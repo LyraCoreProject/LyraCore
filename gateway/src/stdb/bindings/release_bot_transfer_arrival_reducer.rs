@@ -13,6 +13,9 @@ pub(super) struct ReleaseBotTransferArrivalArgs {
     pub intent_id: u64,
     pub controller_generation: u64,
     pub intent_created_micros: i64,
+    pub source_map_id: u32,
+    pub source_instance_id: u64,
+    pub source_locator_revision: u64,
 }
 
 impl From<ReleaseBotTransferArrivalArgs> for super::Reducer {
@@ -24,6 +27,9 @@ impl From<ReleaseBotTransferArrivalArgs> for super::Reducer {
             intent_id: args.intent_id,
             controller_generation: args.controller_generation,
             intent_created_micros: args.intent_created_micros,
+            source_map_id: args.source_map_id,
+            source_instance_id: args.source_instance_id,
+            source_locator_revision: args.source_locator_revision,
         }
     }
 }
@@ -51,6 +57,9 @@ pub trait release_bot_transfer_arrival {
         intent_id: u64,
         controller_generation: u64,
         intent_created_micros: i64,
+        source_map_id: u32,
+        source_instance_id: u64,
+        source_locator_revision: u64,
     ) -> __sdk::Result<()> {
         self.release_bot_transfer_arrival_then(
             transfer_id,
@@ -59,6 +68,9 @@ pub trait release_bot_transfer_arrival {
             intent_id,
             controller_generation,
             intent_created_micros,
+            source_map_id,
+            source_instance_id,
+            source_locator_revision,
             |_, _| {},
         )
     }
@@ -77,6 +89,9 @@ pub trait release_bot_transfer_arrival {
         intent_id: u64,
         controller_generation: u64,
         intent_created_micros: i64,
+        source_map_id: u32,
+        source_instance_id: u64,
+        source_locator_revision: u64,
 
         callback: impl FnOnce(&super::ReducerEventContext, Result<Result<(), String>, __sdk::InternalError>)
             + Send
@@ -93,6 +108,9 @@ impl release_bot_transfer_arrival for super::RemoteReducers {
         intent_id: u64,
         controller_generation: u64,
         intent_created_micros: i64,
+        source_map_id: u32,
+        source_instance_id: u64,
+        source_locator_revision: u64,
 
         callback: impl FnOnce(&super::ReducerEventContext, Result<Result<(), String>, __sdk::InternalError>)
             + Send
@@ -106,6 +124,9 @@ impl release_bot_transfer_arrival for super::RemoteReducers {
                 intent_id,
                 controller_generation,
                 intent_created_micros,
+                source_map_id,
+                source_instance_id,
+                source_locator_revision,
             },
             callback,
         )
