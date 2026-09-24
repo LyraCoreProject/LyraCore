@@ -4,12 +4,15 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::guild_charter_purchase_type::GuildCharterPurchase;
 use super::guild_emblem_purchase_type::GuildEmblemPurchase;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
 pub enum GuildFeeRequest {
     Emblem(GuildEmblemPurchase),
+
+    Charter(GuildCharterPurchase),
 }
 
 impl __sdk::InModule for GuildFeeRequest {
