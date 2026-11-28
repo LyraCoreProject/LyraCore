@@ -1,6 +1,7 @@
 pub(crate) mod area_aura;
 pub(crate) mod cast;
 pub(crate) mod chance_on_hit;
+mod channel_cost;
 mod outcome;
 mod presentation;
 mod repair;

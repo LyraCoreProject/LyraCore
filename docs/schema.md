@@ -1348,6 +1348,29 @@ The Character's own CREATE and an Aura change send `UNIT_FIELD_POWER_COST_MODIFI
 percent total by school divided by 100). The client multiplies a cost by 1 plus the multiplier, so
 both default to 0 and a CREATE carries only the nonzero fields.
 
+### Channel per-second cost
+
+`game_spell.cost_per_second` is the verbatim Spell.dbc manaPerSecond, paid in the spell's
+`power_type`. vmangos `SpellAuraHolder::Update` charges it once a second for each unit that holds
+the spell's Auras. Health pays while it exceeds the cost and power while it covers it; otherwise the
+channel ends, its Auras go and the caster gets `SPELL_FAILED_FIZZLE`.
+
+The Aura pass charges a channel once a pass for each holder whose Aura is a second old or more. The
+pass runs once a second, so the first charge lands 1 to 2 seconds after the Aura, by where the cast
+falls between passes, and a skipped pass loses its charge, as vmangos resets its timer to one second
+instead of carrying the late time. A dead holder pays nothing.
+
+A spell with `SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS` (0x800), such as every Health Funnel rank,
+pays once a pass while its Aura stays on its channel target, the caster for a self channel. This is
+a Deliberate Deviation (`channel_target_pays_the_per_second_cost` in
+`conformance/features/spells/cast_and_interrupt.toml`): vmangos pays for a holder only when that
+unit targets the caster, which leaves Health Funnel unpaid when the Warlock targets the pet.
+
+Only channels pay. vmangos charges every holder with a finite duration. The 1.12 spells outside a
+channel with the cost either last forever, which vmangos never charges, or are the unused test spells
+zzOLDEarthquake (424) and zzOLDEarthquake II (963), whose ground area Auras vmangos would charge.
+Spell.dbc manaPerSecondPerLevel is 0 for every 1.12 spell, so it is not imported.
+
 ### Spell travel
 
 `game_spell.speed_yps` is the source `speed` (Spell.dbc Speed) in yards per second, kept verbatim.
