@@ -198,7 +198,11 @@ pub(crate) fn detach_item(
     Ok(snapshot)
 }
 // vmangos Player::CanUnequipItem; the Module has no logout countdown to check.
-fn can_unequip_now(ctx: &ReducerContext, character_guid: u64, item: &crate::ItemInstance) -> bool {
+pub(crate) fn can_unequip_now(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    item: &crate::ItemInstance,
+) -> bool {
     if item.slot == crate::items::equip_slot::MAINHAND
         && crate::spell::is_disarmed(ctx, character_guid)
     {

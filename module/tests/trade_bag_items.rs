@@ -1,6 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS};
+use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::trade::{decode_offer, event_kind, OfferSlot};
 use support::{number, Standalone};
 
@@ -67,6 +68,34 @@ impl Fixture {
             "UPDATE game_item_instance SET slot = {slot}, soulbound = {soulbound} \
              WHERE owner_guid = 1 AND entry = {entry}"
         ));
+    }
+
+    fn enter_combat(&self) {
+        self.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET unit_flags = {IN_COMBAT}, combat_active = true, \
+             combat_until_ms = 1800000000000 WHERE guid = 1"
+        ));
+    }
+
+    fn max_health(&self) -> u32 {
+        number(
+            &self
+                .shard
+                .query_rows("SELECT max_health FROM game_world_entity WHERE guid = 1")[0],
+            "max_health",
+        )
+    }
+
+    fn make_armour(&self, entry: u32) {
+        self.shard.assert_sql(&format!(
+            "UPDATE game_item_template SET class = 4, subclass = 1, inventory_type = 5 \
+             WHERE entry = {entry}"
+        ));
+    }
+
+    fn accept_both(&self) {
+        self.shard.assert_call("gw_accept_trade", &[ACTOR]);
+        self.shard.assert_call("gw_accept_trade", &[&self.partner]);
     }
 
     fn events(&self, recipient_guid: &str, kind: u8) -> Vec<support::Row> {
@@ -236,4 +265,109 @@ fn a_refused_offer_answers_trade_canceled_to_the_offerer_and_leaves_the_trade_as
         .assert_call("gw_set_trade_item", &[ACTOR, "0", BAG_SLOT]);
     f.assert_canceled_only_for_actor("0", BAG_SLOT, 5);
     f.assert_canceled_only_for_actor("1", BAG_SLOT, 6);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_equipped_weapon_is_offered_and_taken_off_at_the_trade_commit() {
+    let f = fixture("trade-equipped-weapon");
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET stat_stamina = 10 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    let bare_health = f.max_health();
+    f.grant_at(FIXTURE_BLADE, 1, "23", false);
+    f.shard.assert_call("debug_equip_item", &["1", "23"]);
+    assert!(f.max_health() > bare_health, "the blade's stamina applies");
+    f.open_trade();
+
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", "15"]);
+
+    assert_eq!(f.offered_rows().len(), 1);
+    assert!(f.events("1", event_kind::TRADE_CANCELED).is_empty());
+    assert_eq!(
+        f.last_offer(&f.other, event_kind::OFFER_PARTNER)[0].entry,
+        FIXTURE_BLADE
+    );
+    assert_eq!(
+        f.shard
+            .query_rows("SELECT slot FROM game_item_instance WHERE owner_guid = 1")[0]["slot"],
+        "15",
+        "the blade stays equipped until the Trade Commit"
+    );
+
+    f.accept_both();
+
+    assert!(f
+        .shard
+        .query_rows("SELECT * FROM game_item_instance WHERE owner_guid = 1")
+        .is_empty());
+    assert_eq!(f.max_health(), bare_health, "its stamina leaves");
+    let received = f.shard.query_rows(&format!(
+        "SELECT slot FROM game_item_instance WHERE owner_guid = {} AND entry = {FIXTURE_BLADE}",
+        f.other
+    ));
+    assert_eq!(received.len(), 1);
+    assert!(number::<u8>(&received[0], "slot") >= 23, "it is carried");
+    for guid in ["1", f.other.as_str()] {
+        assert_eq!(f.events(guid, event_kind::TRADE_COMPLETE).len(), 1);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_equipped_item_that_cannot_be_unequipped_is_refused_at_accept_and_when_offered() {
+    let f = fixture("trade-equipped-in-combat");
+    f.make_armour(FIXTURE_REINS);
+    f.grant_at(FIXTURE_REINS, 1, "4", false);
+    f.grant_at(FIXTURE_BLADE, 1, "15", false);
+    f.open_trade();
+    f.shard.assert_call("gw_set_trade_item", &[ACTOR, "0", "4"]);
+    assert_eq!(f.offered_rows().len(), 1);
+    f.shard.assert_call("gw_accept_trade", &[&f.partner]);
+    f.enter_combat();
+
+    f.shard.assert_call("gw_accept_trade", &[ACTOR]);
+
+    assert_eq!(f.events("1", event_kind::TRADE_CANCELED).len(), 1);
+    assert!(f.events(&f.other, event_kind::TRADE_CANCELED).is_empty());
+    for guid in ["1", f.other.as_str()] {
+        assert!(f.events(guid, event_kind::TRADE_COMPLETE).is_empty());
+    }
+    assert_eq!(
+        f.shard.query_rows(&format!(
+            "SELECT slot FROM game_item_instance WHERE entry = {FIXTURE_REINS}"
+        ))[0]["slot"],
+        "4"
+    );
+    f.assert_canceled_only_for_actor("1", "4", 2);
+
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "2", "15"]);
+    assert_eq!(f.offered_rows().len(), 2, "a weapon can come off in combat");
+    assert_eq!(f.events("1", event_kind::TRADE_CANCELED).len(), 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_equipped_bag_cancels_the_offer_but_may_go_in_the_will_not_be_traded_slot() {
+    let f = fixture("trade-equipped-bag");
+    f.equip_bag();
+    f.open_trade();
+
+    f.assert_canceled_only_for_actor("0", "19", 1);
+
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "6", "19"]);
+    assert_eq!(f.offered_rows().len(), 1);
+    f.accept_both();
+    let bag = f.shard.query_rows(&format!(
+        "SELECT owner_guid, slot FROM game_item_instance WHERE entry = {FIXTURE_BLADE}"
+    ));
+    assert_eq!(bag.len(), 1);
+    assert_eq!(
+        (bag[0]["owner_guid"].as_str(), bag[0]["slot"].as_str()),
+        ("1", "19"),
+        "the bag never changes hands"
+    );
 }

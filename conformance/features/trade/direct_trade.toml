@@ -11,6 +11,9 @@ prerequisites = []
 tests = [
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_quest_item_with_quest_bonding_is_soulbound_and_cannot_be_traded_or_mailed", rung = "durable_module" },
+    { path = "module/tests/trade_bag_items.rs", function = "an_equipped_weapon_is_offered_and_taken_off_at_the_trade_commit", rung = "durable_module" },
+    { path = "module/tests/trade_bag_items.rs", function = "an_equipped_item_that_cannot_be_unequipped_is_refused_at_accept_and_when_offered", rung = "durable_module" },
+    { path = "module/tests/trade_bag_items.rs", function = "an_equipped_bag_cancels_the_offer_but_may_go_in_the_will_not_be_traded_slot", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -20,18 +23,6 @@ symbol = "WorldSession::HandleInitiateTradeOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "An equipped item is a silent Refusal. vmangos accepts it when the Character can unequip it and unequips it at the Trade Commit."
-path = "module/src/trade.rs"
-symbol = "apply_set_trade_item"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L700-L705 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L932-L954"
-
-[[known_gaps]]
-description = "An equipped bag in slots 19 to 22 is a silent Refusal. vmangos answers TRADE_STATUS_TRADE_CANCELED because Item::CanBeTraded refuses a bag in a bag position."
-path = "module/src/trade.rs"
-symbol = "apply_set_trade_item"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L936"
 
 [[known_gaps]]
 description = "Nothing lets the partner enchant the item in the Will-Not-Be-Traded Slot. vmangos lets the partner cast an enchant on it."
