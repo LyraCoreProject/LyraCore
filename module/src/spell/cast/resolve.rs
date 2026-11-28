@@ -1025,7 +1025,7 @@ fn run_spell_effects(
             if !targets.may_reach(t) || aura_on_slain {
                 continue;
             }
-            // After the GO and cost, so a miss counts; vmangos skips a cast an aura triggers.
+            // After the GO and cost, so a miss counts; vmangos assists no unit for a cast an aura triggers.
             if t != caster_guid && !matches!(origin, CastOrigin::AuraTriggered { .. }) {
                 crate::pvp::spell_targeted(ctx, caster_guid, t, hdr, e);
             }

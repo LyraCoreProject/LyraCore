@@ -32,8 +32,12 @@ const QUIET_TOUCH: u32 = 5_091_410;
 const LOUD_TOUCH: u32 = 5_091_411;
 const QUIET_BLESSING: u32 = 5_091_412;
 const SUMMON_WOLF: u32 = 5_091_413;
-// vmangos SPELL_ATTR_EX_NO_THREAT.
-const NO_THREAT: u32 = 0x400;
+const LOUD_BLESSING: u32 = 5_091_414;
+const INITIAL_QUIET_BLESSING: u32 = 5_091_415;
+// vmangos SPELL_ATTR_EX_NO_THREAT and SPELL_ATTR_EX2_NO_INITIAL_THREAT.
+const NO_THREAT: (u32, u32) = (0x400, 0);
+const NO_INITIAL_THREAT: (u32, u32) = (0, 0x0040_0000);
+const PLAIN: (u32, u32) = (0, 0);
 const HUMAN: &str = "1";
 const ORC: &str = "2";
 const CMSG_TOGGLE_PVP: u32 = 0x253;
@@ -403,53 +407,98 @@ fn a_far_teleport_on_one_shard_keeps_the_running_countdown() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_no_threat_spell_does_not_flag_the_helper_of_a_flagged_character_in_combat() {
-    let (shard, account) = realm("pvp-no-threat-help");
-    let helper = character(&shard, &account, "Helper", HUMAN);
-    let ally = character(&shard, &account, "Ally", HUMAN);
-    for guid in [helper, ally] {
-        shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
-    }
-    hostile_factions(&shard, helper, ally);
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET faction_template = {ALLIANCE_FACTION} WHERE guid = {ally}"
-    ));
+    let (shard, helper, ally) = flagged_ally_in_combat("pvp-no-threat-help");
     help_spell(&shard, QUIET_TOUCH, NO_THREAT, T_TARGET_ANY);
-    help_spell(&shard, LOUD_TOUCH, 0, T_TARGET_ANY);
-    help_spell(&shard, QUIET_BLESSING, NO_THREAT, T_TARGET_ALLY);
-    let help = |spell: u32| {
-        shard.assert_call(
-            "debug_force_cast_at",
-            &[&helper.to_string(), &spell.to_string(), &ally.to_string()],
-        );
-    };
-    let flagged = || flags(&shard, helper).0 & unit_flags::PVP != 0;
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {ally}",
-        flags(&shard, ally).0 | unit_flags::PVP | unit_flags::IN_COMBAT
-    ));
+    help_spell(&shard, LOUD_TOUCH, PLAIN, T_TARGET_ANY);
 
-    help(QUIET_TOUCH);
+    help(&shard, helper, ally, QUIET_TOUCH);
     assert!(
-        !flagged(),
+        !helper_flagged(&shard, helper),
         "vmangos DoSpellHitOnUnit skips SetInCombatWithAssisted for SPELL_ATTR_EX_NO_THREAT"
     );
 
-    help(LOUD_TOUCH);
-    assert!(flagged(), "help to a flagged Character in combat flags");
-
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {ally}",
-        flags(&shard, ally).0 & !unit_flags::IN_COMBAT
-    ));
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {helper}",
-        flags(&shard, helper).0 & !unit_flags::PVP
-    ));
-    help(QUIET_BLESSING);
+    help(&shard, helper, ally, LOUD_TOUCH);
     assert!(
-        flagged(),
-        "a helpful target kind still flags out of combat, as Blessing of Wisdom does"
+        helper_flagged(&shard, helper),
+        "help to a flagged Character in combat flags"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_no_threat_spell_with_an_ally_target_kind_still_flags_its_helper_in_combat() {
+    let (shard, helper, ally) = flagged_ally_in_combat("pvp-no-threat-ally-kind");
+    help_spell(&shard, QUIET_BLESSING, NO_THREAT, T_TARGET_ALLY);
+
+    help(&shard, helper, ally, QUIET_BLESSING);
+    assert!(
+        helper_flagged(&shard, helper),
+        "vmangos DoSpellHitOnUnit falls through to the IsFriendlyTarget flag, as Blessing of Wisdom does"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_no_initial_threat_spell_flags_nothing_on_a_target_in_combat() {
+    let (shard, helper, ally) = flagged_ally_in_combat("pvp-no-initial-threat-help");
+    help_spell(
+        &shard,
+        INITIAL_QUIET_BLESSING,
+        NO_INITIAL_THREAT,
+        T_TARGET_ALLY,
+    );
+    help_spell(&shard, LOUD_BLESSING, PLAIN, T_TARGET_ALLY);
+
+    help(&shard, helper, ally, INITIAL_QUIET_BLESSING);
+    assert!(
+        !helper_flagged(&shard, helper),
+        "vmangos DoSpellHitOnUnit skips an assist for SPELL_ATTR_EX2_NO_INITIAL_THREAT, ally kind or not"
+    );
+
+    help(&shard, helper, ally, LOUD_BLESSING);
+    assert!(helper_flagged(&shard, helper));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_helping_its_flagged_owner_renews_the_owner_countdown() {
+    let (shard, account) = realm("pvp-pet-heals-owner");
+    shard.clear_schedule("game_creature_move_schedule");
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    let hunter = character(&shard, &account, "Hunter", HUMAN);
+    let bystander = character(&shard, &account, "Bystander", HUMAN);
+    let mut connection = enter(&shard, hunter);
+    shard.assert_call("debug_spawn_player_entity", &[&bystander.to_string()]);
+    hostile_factions(&shard, hunter, bystander);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    summon_spell(&shard);
+    heal_spell(&shard);
+    shard.assert_call(
+        "debug_force_cast",
+        &[&hunter.to_string(), &SUMMON_WOLF.to_string()],
+    );
+    let pet: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE owner_guid = {hunter}"
+        ))[0],
+        "guid",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {ALLIANCE_FACTION} WHERE guid = {pet}"
+    ));
+    toggle(&mut connection, &[]);
+    toggle(&mut connection, &[0]);
+
+    advance(&shard, PVP_FLAG_TICKS / 2);
+    help(&shard, pet, hunter, MENDING_TOUCH);
+    advance(&shard, PVP_FLAG_TICKS / 2 + 500);
+    assert_ne!(
+        flags(&shard, hunter).0 & unit_flags::PVP,
+        0,
+        "vmangos DoSpellHitOnUnit: UpdatePvP(true) restarts the 300 s countdown the pet's help renewed"
+    );
+    advance(&shard, PVP_FLAG_TICKS / 2);
+    assert_eq!(flags(&shard, hunter).0 & unit_flags::PVP, 0);
 }
 
 #[test]
@@ -818,10 +867,43 @@ fn duel_spell(shard: &Standalone) {
 }
 
 fn heal_spell(shard: &Standalone) {
-    help_spell(shard, MENDING_TOUCH, 0, T_TARGET_ALLY);
+    help_spell(shard, MENDING_TOUCH, PLAIN, T_TARGET_ALLY);
 }
 
-fn help_spell(shard: &Standalone, spell: u32, attributes_ex: u32, target: u8) {
+/// A flagged Alliance `ally` in combat beside an unflagged Alliance `helper`.
+fn flagged_ally_in_combat(name: &str) -> (Standalone, u64, u64) {
+    let (shard, account) = realm(name);
+    let helper = character(&shard, &account, "Helper", HUMAN);
+    let ally = character(&shard, &account, "Ally", HUMAN);
+    for guid in [helper, ally] {
+        shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    }
+    hostile_factions(&shard, helper, ally);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {ALLIANCE_FACTION}, unit_flags = {} \
+         WHERE guid = {ally}",
+        flags(&shard, ally).0 | unit_flags::PVP | unit_flags::IN_COMBAT
+    ));
+    (shard, helper, ally)
+}
+
+fn help(shard: &Standalone, helper: u64, target: u64, spell: u32) {
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&helper.to_string(), &spell.to_string(), &target.to_string()],
+    );
+}
+
+fn helper_flagged(shard: &Standalone, helper: u64) -> bool {
+    flags(shard, helper).0 & unit_flags::PVP != 0
+}
+
+fn help_spell(
+    shard: &Standalone,
+    spell: u32,
+    (attributes_ex, attributes_ex_2): (u32, u32),
+    target: u8,
+) {
     shard.insert_row(
         "game_spell",
         &[
@@ -833,6 +915,7 @@ fn help_spell(shard: &Standalone, spell: u32, attributes_ex: u32, target: u8) {
             ("cooldown_ms", &0),
             ("spell_level", &1),
             ("attributes_ex", &attributes_ex),
+            ("attributes_ex_2", &attributes_ex_2),
         ],
     );
     shard.insert_row(

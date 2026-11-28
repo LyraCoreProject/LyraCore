@@ -281,10 +281,7 @@ pub(crate) fn harmed(ctx: &ReducerContext, attacker: &WorldEntity, victim: &Worl
     }
 }
 
-/// vmangos `Unit::SetInCombatWithAssisted` and `Spell::DoSpellHitOnUnit`: help to a flagged Character
-/// flags the helper's Character. `assist` is help to a unit in combat: that Character also joins
-/// the target's PvP combat, and neither counts between one Character's units. Otherwise only a
-/// helpful target kind flags, and a Character's unit helping its own Character still renews the flag.
+/// vmangos `Unit::SetInCombatWithAssisted`: `assist` is help to a unit in combat, otherwise a flag only.
 fn helped(ctx: &ReducerContext, helper: &WorldEntity, target: &WorldEntity, assist: bool) {
     let (Some(by), Some(of)) = (
         affecting_character(ctx, helper),
@@ -292,7 +289,7 @@ fn helped(ctx: &ReducerContext, helper: &WorldEntity, target: &WorldEntity, assi
     ) else {
         return;
     };
-    if !(is_flagged(target) || of.flagged) {
+    if !is_flagged(target) {
         return;
     }
     if assist {
@@ -304,10 +301,7 @@ fn helped(ctx: &ReducerContext, helper: &WorldEntity, target: &WorldEntity, assi
     }
 }
 
-/// vmangos `Spell::DoAllEffectOnTarget` and `DoSpellHitOnUnit`, hit or not: effect `e` of `spell`
-/// harms a unit its caster is not friendly to. It helps a friendly unit in combat, unless the spell
-/// is `SPELL_ATTR_EX_NO_THREAT` or `SPELL_ATTR_EX2_NO_INITIAL_THREAT`, or one a helpful target kind
-/// names. A Duel challenge does neither.
+/// vmangos `DoSpellHitOnUnit`: NO_THREAT falls to the target-kind check; NO_INITIAL_THREAT flags none.
 pub(crate) fn spell_targeted(
     ctx: &ReducerContext,
     caster_guid: u64,

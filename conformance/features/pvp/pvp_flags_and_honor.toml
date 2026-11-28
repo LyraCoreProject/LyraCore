@@ -67,6 +67,21 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/pvp.rs"
+function = "a_no_threat_spell_with_an_ally_target_kind_still_flags_its_helper_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
+function = "a_no_initial_threat_spell_flags_nothing_on_a_target_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
+function = "a_pet_helping_its_flagged_owner_renews_the_owner_countdown"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
 function = "a_summoned_pet_takes_its_owner_flag_and_follows_every_change"
 rung = "durable_module"
 
