@@ -70,6 +70,15 @@ each starts its own SpacetimeDB standalone on a free loopback port, publishes th
 the result. The `lyracore-test-support` crate owns that fixture. Standalone logs go to
 `lyracore-standalone-logs` under the system temp directory.
 
+The fixture sends each SQL statement and reducer call to its node over HTTP and returns the
+`Output` the `spacetime` CLI would have produced, which is about fifty times faster than starting
+the CLI. It still runs the CLI to publish, describe, subscribe and read logs, and for any statement
+or call whose CLI text it does not reproduce: a result with a type or text it does not print, or a
+call the node refuses before the reducer runs. Run
+`cargo test -p lyracore-test-support direct_requests_print_what_the_cli_prints -- --ignored` after
+you change the SpacetimeDB version or the fixture's request code; it compares both paths byte for
+byte on every table of the Module.
+
 Build the Module first, so a build failure shows before any fixture starts. Then run one target:
 
 ```bash

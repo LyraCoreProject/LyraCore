@@ -1,7 +1,9 @@
 mod rng;
 pub use rng::Rng;
 
+mod cli_text;
 mod fixture_rows;
+mod http;
 mod module_wasm;
 mod native_packet;
 mod reducer_connection;
@@ -211,6 +213,31 @@ pub struct Standalone {
     database: String,
     storage: Storage,
     fixture_schemas: Mutex<BTreeMap<String, Arc<fixture_rows::FixtureSchema>>>,
+    shard_facts: Mutex<BTreeMap<String, Arc<ShardFacts>>>,
+}
+
+/// What a direct request needs to shape a call and to name the Shard as the CLI does.
+struct ShardFacts {
+    identity: String,
+    reducers: BTreeMap<String, Vec<cli_text::Parameter>>,
+}
+
+fn finished(code: i32, stdout: String, stderr: String) -> Output {
+    use std::os::unix::process::ExitStatusExt;
+
+    Output {
+        status: std::process::ExitStatus::from_raw(code << 8),
+        stdout: stdout.into_bytes(),
+        stderr: stderr.into_bytes(),
+    }
+}
+
+fn interrupted(error: &str) -> Output {
+    finished(
+        1,
+        String::new(),
+        format!("{}Error: {error}\n", cli_text::UNSTABLE_WARNING),
+    )
 }
 
 impl Standalone {
@@ -275,6 +302,7 @@ impl Standalone {
             database: name,
             storage,
             fixture_schemas: Mutex::new(BTreeMap::new()),
+            shard_facts: Mutex::new(BTreeMap::new()),
         };
         standalone.wait_for_server();
         drop(startup);
@@ -310,15 +338,121 @@ impl Standalone {
     }
 
     pub fn owner_token(&self) -> String {
-        let config = fs::read_to_string(&self.cli_config).expect("private CLI config is missing");
-        config
-            .lines()
-            .find_map(|line| {
-                let (key, value) = line.split_once('=')?;
-                (key.trim() == "spacetimedb_token")
-                    .then(|| value.trim().trim_matches('"').to_owned())
-            })
-            .expect("private Owner Token is missing")
+        self.stored_token().expect("private Owner Token is missing")
+    }
+
+    fn stored_token(&self) -> Option<String> {
+        let config = fs::read_to_string(&self.cli_config).ok()?;
+        config.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            (key.trim() == "spacetimedb_token").then(|| value.trim().trim_matches('"').to_owned())
+        })
+    }
+
+    fn shard_facts(&self, database: &str, token: Option<&str>) -> Option<Arc<ShardFacts>> {
+        let mut known = self.shard_facts.lock().unwrap();
+        if let Some(facts) = known.get(database) {
+            return Some(Arc::clone(facts));
+        }
+        let get = |path: &str| {
+            http::request(&self.address, "GET", path, token, None, &[])
+                .ok()
+                .filter(|response| response.status == 200)
+        };
+        let identity = get(&format!("/v1/database/{database}/identity"))?.body;
+        let schema = get(&format!("/v1/database/{database}/schema?version=9"))?.body;
+        let facts = Arc::new(ShardFacts {
+            identity,
+            reducers: cli_text::reducer_parameters(&schema)?,
+        });
+        known.insert(database.to_owned(), Arc::clone(&facts));
+        Some(facts)
+    }
+
+    /// `None` leaves the call to the CLI; the node has not run the reducer.
+    fn call_directly(
+        &self,
+        database: &str,
+        reducer: &str,
+        args: &[&str],
+        token: Option<&str>,
+    ) -> Option<Output> {
+        let facts = self.shard_facts(database, token)?;
+        let arguments = cli_text::reducer_arguments(facts.reducers.get(reducer)?, args);
+        let response = match http::request(
+            &self.address,
+            "POST",
+            &format!("/v1/database/{database}/call/{reducer}"),
+            token,
+            Some("application/json"),
+            arguments.as_bytes(),
+        ) {
+            Ok(response) => response,
+            Err(http::Failure::NotSent) => return None,
+            Err(http::Failure::Interrupted(error)) => return Some(interrupted(&error)),
+        };
+        if !(400..600).contains(&response.status) {
+            return Some(finished(
+                0,
+                String::new(),
+                cli_text::UNSTABLE_WARNING.to_owned(),
+            ));
+        }
+        // The node answers 400 or 404 before the reducer runs, and the CLI words those refusals.
+        if matches!(response.status, 400 | 404) {
+            self.shard_facts.lock().unwrap().remove(database);
+            return None;
+        }
+        let url = format!(
+            "{}/v1/database/{}/call/{reducer}",
+            self.server, facts.identity
+        );
+        Some(finished(
+            1,
+            String::new(),
+            cli_text::call_stderr(response.status, &response.body, &url),
+        ))
+    }
+
+    /// `None` leaves the statement to the CLI: the node did not run it, or it changed nothing.
+    fn sql_directly(&self, database: &str, query: &str, token: Option<&str>) -> Option<Output> {
+        let response = match http::request(
+            &self.address,
+            "POST",
+            &format!("/v1/database/{database}/sql"),
+            token,
+            None,
+            query.as_bytes(),
+        ) {
+            Ok(response) => response,
+            Err(http::Failure::NotSent) => return None,
+            Err(http::Failure::Interrupted(error)) => return Some(interrupted(&error)),
+        };
+        if (400..600).contains(&response.status) {
+            let facts = self.shard_facts(database, token)?;
+            let url = format!("{}/v1/database/{}/sql", self.server, facts.identity);
+            return Some(finished(
+                1,
+                String::new(),
+                cli_text::sql_stderr(response.status, &response.body, &url),
+            ));
+        }
+        match cli_text::sql_stdout(&response.body) {
+            Ok(stdout) => Some(finished(0, stdout, cli_text::UNSTABLE_WARNING.to_owned())),
+            Err(cli_text::Unsupported) => {
+                let reads = query
+                    .trim_start()
+                    .get(..6)
+                    .is_some_and(|verb| verb.eq_ignore_ascii_case("select"));
+                assert!(
+                    reads,
+                    "the node answered a statement that is not a SELECT in a shape the CLI would \
+                     have to render, and running it again would repeat its writes: {query}\n{}",
+                    response.body
+                );
+                None
+            }
+        }
     }
 
     pub fn publish_module(&mut self) {
@@ -397,6 +531,12 @@ impl Standalone {
     }
 
     pub fn call_database(&self, database: &str, reducer: &str, args: &[&str]) -> Output {
+        let direct = self
+            .stored_token()
+            .and_then(|token| self.call_directly(database, reducer, args, Some(&token)));
+        if let Some(output) = direct {
+            return output;
+        }
         let mut command = self.command();
         command.args(["call", "-s", &self.server, database, reducer, "--"]);
         command.args(args);
@@ -479,6 +619,9 @@ impl Standalone {
     }
 
     pub fn call_anonymous(&self, reducer: &str, args: &[&str]) -> Output {
+        if let Some(output) = self.call_directly(&self.database, reducer, args, None) {
+            return output;
+        }
         let mut command = self.command();
         command.args([
             "call",
@@ -564,6 +707,7 @@ impl Standalone {
         }
         self.assert_output_success(&output, "spacetime publish failed");
         self.fixture_schemas.get_mut().unwrap().remove(database);
+        self.shard_facts.get_mut().unwrap().remove(database);
         self.published = true;
     }
 
@@ -632,6 +776,12 @@ impl Standalone {
     }
 
     fn sql_database(&self, database: &str, query: &str) -> Output {
+        let direct = self
+            .stored_token()
+            .and_then(|token| self.sql_directly(database, query, Some(&token)));
+        if let Some(output) = direct {
+            return output;
+        }
         self.command()
             .args([
                 "sql",
@@ -647,6 +797,9 @@ impl Standalone {
     }
 
     pub fn sql_anonymous(&self, query: &str) -> Output {
+        if let Some(output) = self.sql_directly(&self.database, query, None) {
+            return output;
+        }
         self.command()
             .args([
                 "sql",
@@ -824,6 +977,9 @@ pub fn schema_section<'a>(schema: &'a serde_json::Value, kind: &str) -> &'a serd
         .find_map(|section| section.get(kind))
         .unwrap_or_else(|| panic!("the Module definition has no {kind} section"))
 }
+
+#[cfg(test)]
+mod cli_parity;
 
 #[cfg(test)]
 mod tests {

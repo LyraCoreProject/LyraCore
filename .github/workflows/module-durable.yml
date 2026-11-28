@@ -76,6 +76,10 @@ jobs:
       - name: Warm the Module compile caches
         run: cargo test -p lyracore-module --test gm_level -- --ignored
 
+      - name: Check the fixture's direct requests against the CLI
+        if: matrix.shard == 0
+        run: cargo test -p lyracore-test-support direct_requests_print_what_the_cli_prints -- --ignored
+
       # Each test owns a standalone process; one thread per core keeps memory use in bounds.
       - name: Run the durable suite, shard ${{ matrix.shard }} of 2
         id: durable-suite

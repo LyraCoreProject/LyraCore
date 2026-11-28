@@ -16,6 +16,7 @@ fn fixture(name: &str, spell_power_type: u8) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
+    stop_regeneration(&shard);
     shard.assert_sql(&format!(
         "UPDATE game_character SET class = {MAGE_CLASS} WHERE guid = 1"
     ));
@@ -25,8 +26,12 @@ fn fixture(name: &str, spell_power_type: u8) -> Standalone {
         "UPDATE game_spell SET cast_time_ms = 0, gcd_ms = 0, cooldown_ms = 0, \
          power_type = {spell_power_type}, cost = {COST} WHERE spell_id = {FIREBALL}"
     ));
-    shard.assert_sql("UPDATE game_world_entity SET simulation_indexed = false WHERE guid = 1");
     shard
+}
+
+// The creature tick regenerates mana and decays rage, which would move the pool a test reads.
+fn stop_regeneration(shard: &Standalone) {
+    shard.clear_schedule("game_creature_move_schedule");
 }
 
 fn entity(shard: &Standalone) -> Row {
@@ -105,10 +110,10 @@ fn an_item_spell_casts_without_its_cost_for_a_caster_without_that_pool() {
     let mut shard = Standalone::start("cost-pool-item");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
+    stop_regeneration(&shard);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
-    shard.assert_sql("UPDATE game_world_entity SET simulation_indexed = false WHERE guid = 1");
     become_warrior(&shard);
     shard.assert_call("debug_set_power", &["1", "50"]);
     shard.assert_sql(&format!(
