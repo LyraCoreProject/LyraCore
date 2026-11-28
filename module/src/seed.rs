@@ -1408,7 +1408,7 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
     });
     armed += arm(ctx.db.game_aura_schedule(), Ensure, || AuraSchedule {
         scheduled_id: 0,
-        scheduled_at: every(crate::spell::tables::AURA_PASS_MICROS),
+        scheduled_at: every(1_000_000),
     });
     armed += arm(ctx.db.game_breath_schedule(), Ensure, || BreathSchedule {
         scheduled_id: 0,

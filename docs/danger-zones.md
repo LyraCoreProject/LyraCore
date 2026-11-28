@@ -252,7 +252,8 @@ needed. Publish through a planned update; development reload requires an unchang
 Until you reimport `spell`, every row has 0 and Health Funnel and Reconstruct cost nothing per
 second. Reimport `spell` from this revision before play resumes. A Package Delta written before this
 revision has no `cost_per_second`, so its new spells cost nothing per second. Emit the Package again
-from a Base Snapshot of this revision, or set the field, before you apply it.
+from a Base Snapshot of this revision, or set the field, before you apply it. `CastRefusalReason`
+gains `Fizzle` (code 37), which the cast result reports as `SPELL_FAILED_FIZZLE`.
 
 ### Chest despawn and spawn respawn range migration
 

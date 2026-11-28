@@ -1,11 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use spacetimedb::ReducerContext;
 
 use super::control::end_channel;
-use super::tables::AURA_PASS_MICROS;
 use super::{CastRefusalReason, SpellCastEventKind};
-use crate::{game_spell, game_world_entity, Aura, Spell, SpellCastEvent};
+use crate::{game_aura, game_spell, game_world_entity, Aura, Spell, SpellCastEvent};
 
 // vmangos SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS, kept in `attributes_ex_2`.
 const SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS: u32 = 0x800;
@@ -14,26 +13,23 @@ const SECOND_MICROS: i64 = 1_000_000;
 
 /// Drops from `due` the channels that could not pay (docs/schema.md#channel-per-second-cost).
 pub(super) fn charge_per_second_costs(ctx: &ReducerContext, due: &mut Vec<Aura>, now_micros: i64) {
-    let mut holders = HashSet::new();
+    let channels: BTreeSet<(u64, u32)> = due
+        .iter()
+        .map(|aura| (aura.caster_guid, aura.spell_id))
+        .collect();
     let mut ended = HashSet::new();
-    for aura in due.iter() {
-        let seconds = seconds_reached(aura, now_micros);
-        let channel = (aura.caster_guid, aura.spell_id);
-        if seconds <= 0 || ended.contains(&channel) || !holders.insert((channel, aura.target_guid))
-        {
-            continue;
-        }
+    for (caster_guid, spell_id) in channels {
         let Some(spell) = ctx
             .db
             .game_spell()
             .spell_id()
-            .find(aura.spell_id)
+            .find(spell_id)
             .filter(|spell| spell.channelled() && spell.cost_per_second > 0)
         else {
             continue;
         };
-        if !pay(ctx, aura, &spell, seconds) {
-            ended.insert(channel);
+        if !charge_channel(ctx, caster_guid, &spell, now_micros) {
+            ended.insert((caster_guid, spell_id));
         }
     }
     if !ended.is_empty() {
@@ -41,32 +37,29 @@ pub(super) fn charge_per_second_costs(ctx: &ReducerContext, due: &mut Vec<Aura>,
     }
 }
 
-/// Whole seconds of the Aura's age this pass reaches, a pass covering `AURA_PASS_MICROS`.
-fn seconds_reached(aura: &Aura, now_micros: i64) -> i64 {
-    let age = now_micros - aura.applied_at.to_micros_since_unix_epoch();
-    let age_at_last_pass = (age - AURA_PASS_MICROS).max(0);
-    age.div_euclid(SECOND_MICROS) - age_at_last_pass.div_euclid(SECOND_MICROS)
-}
-
 /// False when the caster could not pay and the channel ended.
-fn pay(ctx: &ReducerContext, aura: &Aura, spell: &Spell, seconds: i64) -> bool {
+fn charge_channel(ctx: &ReducerContext, caster_guid: u64, spell: &Spell, now_micros: i64) -> bool {
     let entities = ctx.db.game_world_entity();
-    let (Some(mut caster), Some(holder)) = (
-        entities.guid().find(aura.caster_guid),
-        entities.guid().find(aura.target_guid),
-    ) else {
+    let Some(mut caster) = entities.guid().find(caster_guid).filter(|c| !c.dead) else {
         return true;
     };
-    // vmangos charges such a spell only for a unit whose target is the caster.
-    if caster.dead
-        || holder.dead
-        || (spell.attributes_ex_2 & SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS != 0
-            && holder.target_guid != caster.guid)
-    {
-        return true;
-    }
-    let caster_guid = caster.guid;
-    for _ in 0..seconds {
+    // Deliberate Deviation `channel_target_pays_the_per_second_cost`: one payment per pass.
+    let channel_target_only =
+        spell.attributes_ex_2 & SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS != 0;
+    let holders: BTreeSet<u64> = ctx
+        .db
+        .game_aura()
+        .by_caster()
+        .filter(caster_guid)
+        .filter(|aura| {
+            aura.spell_id == spell.spell_id
+                && now_micros - aura.applied_at.to_micros_since_unix_epoch() >= SECOND_MICROS
+                && (!channel_target_only || aura.target_guid == channel_target(aura))
+        })
+        .map(|aura| aura.target_guid)
+        .filter(|&guid| entities.guid().find(guid).is_some_and(|unit| !unit.dead))
+        .collect();
+    for _ in &holders {
         if caster.spendable_power(spell.power_type) < spell.cost_per_second {
             caster.update(ctx);
             fizzle(ctx, caster_guid, spell.spell_id);
@@ -74,8 +67,18 @@ fn pay(ctx: &ReducerContext, aura: &Aura, spell: &Spell, seconds: i64) -> bool {
         }
         caster.spend_power(spell.power_type, spell.cost_per_second);
     }
-    caster.update(ctx);
+    if !holders.is_empty() {
+        caster.update(ctx);
+    }
     true
+}
+
+fn channel_target(aura: &Aura) -> u64 {
+    if aura.channel_target == 0 {
+        aura.caster_guid
+    } else {
+        aura.channel_target
+    }
 }
 
 fn fizzle(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {

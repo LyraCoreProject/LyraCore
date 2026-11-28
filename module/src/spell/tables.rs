@@ -1213,9 +1213,6 @@ pub struct SchoolLockout {
     pub until: Timestamp,
 }
 
-/// `tick_auras` runs once per this many microseconds.
-pub(crate) const AURA_PASS_MICROS: i64 = 1_000_000;
-
 #[table(accessor = game_aura_schedule, scheduled(tick_auras))]
 pub struct AuraSchedule {
     #[primary_key]

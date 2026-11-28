@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["cast_and_interrupt", "spell_direct_damage_outcomes"]
 deliberate_deviations = [
   { id = "capped_area_effects_share_units", result = "Effects of a spell with MaxAffectedTargets that select the same units keep the same picks, MaxAffectedTargets 1 included. vmangos copies the units of an earlier effect with the same targets only when MaxAffectedTargets is above 1, so with 1 each effect picks its own random unit.", reason = "vmangos SetTargetMap says the copy exists so an area fear's speed and fear land on one unit, and its check of above 1 misses that case. One random draw per cast ranks the units for every effect.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L190-L193" },
+ { id = "channel_target_pays_the_per_second_cost", result = "A channelled spell with SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS (0x800), such as every Health Funnel rank, pays its manaPerSecond cost once a second while its Aura stays on its channel target, whatever any unit targets. vmangos pays for a holder only when the holder unit's UNIT_FIELD_TARGET is the caster, so a Warlock who targets the pet, with the pet on its enemy, pays nothing per second.", reason = "The vmangos comment says the check is there to avoid a double cost for Health Funnel, and comparing the target of the holder unit leaves the cost unpaid in the usual case. One payment for the channel target keeps the single cost without the target condition.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp#L7313-L7314" },
 ]
 prerequisites = []
 
@@ -669,7 +670,12 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/channel_per_second_cost.rs"
-function = "a_no_target_per_second_cost_is_taken_only_for_a_unit_that_targets_the_caster"
+function = "every_unit_holding_the_channel_pays_its_per_second_cost"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channel_per_second_cost.rs"
+function = "health_funnel_pays_once_a_second_while_the_warlock_targets_its_pet"
 rung = "durable_module"
 
 [vmangos]
@@ -733,6 +739,12 @@ description = "Spirit of Redemption is not a Form: its shapeshift effect for For
 path = "crates/lyracore-shared/src/form.rs"
 symbol = "FORM_FACTS"
 evidence = "Source reading, not measured. At d9173eca, 27827 enters FORM_SPIRITOFREDEMPTION when the priest would die (Unit::Kill) and Aura::HandleShapeshiftBoosts adds 27792 and 27795; the Module has no building block that replaces a death."
+
+[[known_gaps]]
+description = "A single-target channel keeps running when one of its Auras goes. vmangos interrupts the caster's channel when any holder of it is removed, such as on the pet's death, a purge or the caster cancelling its own Aura, so Health Funnel ends with its pet. The Module removes only that Aura, so the Warlock's Health Funnel Aura outlives a dead pet and still pays its per-second cost."
+path = "module/src/spell/tables.rs"
+symbol = "shed"
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::RemoveSpellAuraHolder calls InterruptSpell(CURRENT_CHANNELED_SPELL) for a channelled holder of a spell that is not an area spell, unless the removal is by the channel itself or a non-player's expiry. LyraCore shed and scheduler.rs do_cancel_aura never end the channel."
 
 [[known_gaps]]
 description = "A creature never pays a spell cost and is never refused for one. vmangos refuses a creature that holds mana, a pet and any caster whose spell costs health when power or health is short, and charges them; it skips the check only for a creature that casts a power type it lacks."
