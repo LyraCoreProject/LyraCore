@@ -666,8 +666,7 @@ pub(crate) fn apply_unaccept_trade(
     Ok(())
 }
 
-// vmangos Item::CanBeTraded, checked when an item is offered and again at accept. An equipped item
-// passes while its Character can unequip it; the Trade Commit then takes it off.
+// vmangos Item::CanBeTraded, checked when an item is offered and again at accept.
 fn tradeable(ctx: &ReducerContext, item: &crate::ItemInstance) -> bool {
     let equipped_bag = crate::items::is_equipped_bag_slot(item.slot);
     let equipped = item.slot <= crate::items::equip_slot::END;

@@ -271,8 +271,9 @@ fn a_refused_offer_answers_trade_canceled_to_the_offerer_and_leaves_the_trade_as
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_equipped_weapon_is_offered_and_taken_off_at_the_trade_commit() {
     let f = fixture("trade-equipped-weapon");
+    // The fixture blade binds on equip, and a soulbound item cannot be traded.
     f.shard.assert_sql(&format!(
-        "UPDATE game_item_template SET stat_stamina = 10 WHERE entry = {FIXTURE_BLADE}"
+        "UPDATE game_item_template SET stat_stamina = 10, bonding = 0 WHERE entry = {FIXTURE_BLADE}"
     ));
     let bare_health = f.max_health();
     f.grant_at(FIXTURE_BLADE, 1, "23", false);

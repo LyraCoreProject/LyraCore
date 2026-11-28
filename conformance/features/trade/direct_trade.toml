@@ -25,6 +25,12 @@ symbol = "WorldSession::HandleInitiateTradeOpcode"
 status = "unverified"
 
 [[known_gaps]]
+description = "A traded item loses its Temporary Enchantment, which a worn weapon often carries (poison, oil, sharpening stone). vmangos only pauses the timer when the item leaves the Character and resumes it on the receiver."
+path = "module/src/trade.rs"
+symbol = "run_trade_commit"
+evidence = "run_trade_commit deletes the item with ItemInstance::delete, which calls forget_temporary_enchantment, and rebuilds it from an ItemSnapshot that holds no Temporary Enchantment. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L10397 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L10265"
+
+[[known_gaps]]
 description = "Nothing lets the partner enchant the item in the Will-Not-Be-Traded Slot. vmangos lets the partner cast an enchant on it."
 path = "module/src/trade.rs"
 symbol = "apply_set_trade_item"
