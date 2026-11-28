@@ -6,8 +6,8 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, E_DAMAGE, E_DUEL, E_HEAL, P_GAMEOBJECT_ENTRY, P_SCHOOL_MASK, T_AREA_ENEMY, T_SELF,
-    T_TARGET_ALLY, T_TARGET_ENEMY,
+    A_ABSORB, E_DAMAGE, E_DUEL, E_HEAL, E_SUMMON_PET, P_ENTRY, P_GAMEOBJECT_ENTRY, P_SCHOOL_MASK,
+    T_AREA_ENEMY, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
@@ -28,6 +28,12 @@ const IGNORE_CONTACT: u32 = 5_091_406;
 const DUEL: u64 = 5_091_407;
 const ABSORB_SHIELD: u32 = 5_091_408;
 const RAGE_BURST: u32 = 5_091_409;
+const QUIET_TOUCH: u32 = 5_091_410;
+const LOUD_TOUCH: u32 = 5_091_411;
+const QUIET_BLESSING: u32 = 5_091_412;
+const SUMMON_WOLF: u32 = 5_091_413;
+// vmangos SPELL_ATTR_EX_NO_THREAT.
+const NO_THREAT: u32 = 0x400;
 const HUMAN: &str = "1";
 const ORC: &str = "2";
 const CMSG_TOGGLE_PVP: u32 = 0x253;
@@ -396,6 +402,104 @@ fn a_far_teleport_on_one_shard_keeps_the_running_countdown() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_no_threat_spell_does_not_flag_the_helper_of_a_flagged_character_in_combat() {
+    let (shard, account) = realm("pvp-no-threat-help");
+    let helper = character(&shard, &account, "Helper", HUMAN);
+    let ally = character(&shard, &account, "Ally", HUMAN);
+    for guid in [helper, ally] {
+        shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    }
+    hostile_factions(&shard, helper, ally);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {ALLIANCE_FACTION} WHERE guid = {ally}"
+    ));
+    help_spell(&shard, QUIET_TOUCH, NO_THREAT, T_TARGET_ANY);
+    help_spell(&shard, LOUD_TOUCH, 0, T_TARGET_ANY);
+    help_spell(&shard, QUIET_BLESSING, NO_THREAT, T_TARGET_ALLY);
+    let help = |spell: u32| {
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[&helper.to_string(), &spell.to_string(), &ally.to_string()],
+        );
+    };
+    let flagged = || flags(&shard, helper).0 & unit_flags::PVP != 0;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {ally}",
+        flags(&shard, ally).0 | unit_flags::PVP | unit_flags::IN_COMBAT
+    ));
+
+    help(QUIET_TOUCH);
+    assert!(
+        !flagged(),
+        "vmangos DoSpellHitOnUnit skips SetInCombatWithAssisted for SPELL_ATTR_EX_NO_THREAT"
+    );
+
+    help(LOUD_TOUCH);
+    assert!(flagged(), "help to a flagged Character in combat flags");
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {ally}",
+        flags(&shard, ally).0 & !unit_flags::IN_COMBAT
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {helper}",
+        flags(&shard, helper).0 & !unit_flags::PVP
+    ));
+    help(QUIET_BLESSING);
+    assert!(
+        flagged(),
+        "a helpful target kind still flags out of combat, as Blessing of Wisdom does"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summoned_pet_takes_its_owner_flag_and_follows_every_change() {
+    let (shard, account) = realm("pvp-pet-flag");
+    shard.clear_schedule("game_creature_move_schedule");
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    let hunter = character(&shard, &account, "Hunter", HUMAN);
+    let mut connection = enter(&shard, hunter);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    summon_spell(&shard);
+    let summon = || {
+        shard.assert_call(
+            "debug_force_cast",
+            &[&hunter.to_string(), &SUMMON_WOLF.to_string()],
+        );
+    };
+    let pet_flagged = || {
+        let pets = shard.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE owner_guid = {hunter}"
+        ));
+        assert_eq!(pets.len(), 1, "one pet follows the Character");
+        number::<u32>(&pets[0], "unit_flags") & unit_flags::PVP != 0
+    };
+
+    summon();
+    assert!(!pet_flagged(), "an unflagged owner's pet shows no PvP icon");
+
+    toggle(&mut connection, &[]);
+    assert!(
+        pet_flagged(),
+        "vmangos Unit::SetPvP applies the flag to the owner's pet"
+    );
+
+    toggle(&mut connection, &[0]);
+    advance(&shard, PVP_FLAG_TICKS);
+    assert_eq!(flags(&shard, hunter).0 & unit_flags::PVP, 0);
+    assert!(!pet_flagged(), "the flag drops from the pet with its owner");
+
+    toggle(&mut connection, &[]);
+    summon();
+    assert!(
+        pet_flagged(),
+        "vmangos summon effects flag a pet its flagged owner summons"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_duel_challenge_refuses_with_the_vmangos_cast_result() {
     let (shard, account) = realm("duel-challenge");
     shard.clear_schedule("game_duel_schedule");
@@ -714,26 +818,54 @@ fn duel_spell(shard: &Standalone) {
 }
 
 fn heal_spell(shard: &Standalone) {
+    help_spell(shard, MENDING_TOUCH, 0, T_TARGET_ALLY);
+}
+
+fn help_spell(shard: &Standalone, spell: u32, attributes_ex: u32, target: u8) {
     shard.insert_row(
         "game_spell",
         &[
-            ("spell_id", &MENDING_TOUCH),
-            ("name", &"PvP mending touch fixture"),
+            ("spell_id", &spell),
+            ("name", &"PvP help fixture"),
             ("school_mask", &2),
             ("range_yd", &30),
             ("gcd_ms", &0),
             ("cooldown_ms", &0),
             ("spell_level", &1),
+            ("attributes_ex", &attributes_ex),
         ],
     );
     shard.insert_row(
         "game_spell_effect",
         &[
-            ("id", &packed_spell_effect_id(MENDING_TOUCH, 0)),
-            ("spell_id", &MENDING_TOUCH),
+            ("id", &packed_spell_effect_id(spell, 0)),
+            ("spell_id", &spell),
             ("kind", &E_HEAL),
             ("base_points", &20),
-            ("target", &T_TARGET_ALLY),
+            ("target", &target),
+        ],
+    );
+}
+
+fn summon_spell(shard: &Standalone) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SUMMON_WOLF),
+            ("name", &"PvP summon wolf fixture"),
+            ("gcd_ms", &0),
+            ("cooldown_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SUMMON_WOLF, 0)),
+            ("spell_id", &SUMMON_WOLF),
+            ("kind", &E_SUMMON_PET),
+            ("target", &T_SELF),
+            ("p_0", &TEST_WOLF_ENTRY),
+            ("p_0_kind", &P_ENTRY),
         ],
     );
 }

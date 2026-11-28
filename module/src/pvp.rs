@@ -11,6 +11,9 @@ pub(crate) const AREA_FLAG_CAPITAL: u32 = 0x0000_0100;
 const AREA_TEAM_NONE: u32 = 0;
 const AREA_TEAM_ALLIANCE: u32 = 2;
 const AREA_TEAM_HORDE: u32 = 4;
+// vmangos SpellDefines.h SPELL_ATTR_EX_NO_THREAT and SPELL_ATTR_EX2_NO_INITIAL_THREAT.
+const SPELL_ATTR_EX_NO_THREAT: u32 = 0x0000_0400;
+const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
 
 /// The countdown that drops a Character's PvP Flag; [`expire_pvp_flag`] re-arms a held one.
 #[table(accessor = game_pvp_flag_timer, scheduled(expire_pvp_flag))]
@@ -55,6 +58,33 @@ fn hold(ctx: &ReducerContext, character_guid: u64) -> Hold {
 
 pub(crate) fn is_flagged(unit: &WorldEntity) -> bool {
     unit.unit_flags & unit_flags::PVP != 0
+}
+
+/// vmangos `Unit::SetPvP`: sets or clears the flag on `character`, and on every unit it owns (Hunter
+/// pets, demons, guardians). The caller saves `character`.
+fn set_flag(ctx: &ReducerContext, character: &mut WorldEntity, flagged: bool) {
+    if flagged {
+        character.unit_flags |= unit_flags::PVP;
+    } else {
+        character.unit_flags &= !unit_flags::PVP;
+    }
+    let owned: Vec<WorldEntity> = ctx
+        .db
+        .game_world_entity()
+        .by_owner_guid()
+        .filter(character.guid)
+        .filter(|unit| is_flagged(unit) != flagged)
+        .collect();
+    for mut unit in owned {
+        inherit_flag(character, &mut unit);
+        unit.update(ctx);
+    }
+}
+
+/// vmangos `Pet::InitStatsForLevel` and the summon effects: a unit its owner summons takes the
+/// owner's flag.
+pub(crate) fn inherit_flag(owner: &WorldEntity, unit: &mut WorldEntity) {
+    unit.unit_flags = (owner.unit_flags & unit_flags::PVP) | (unit.unit_flags & !unit_flags::PVP);
 }
 
 /// The Character a unit acts for, as vmangos `GetAffectingPlayer`: itself or its owner.
@@ -156,7 +186,7 @@ pub(crate) fn enter_world(
         character.player_flags |= player_flags::PVP_DESIRED;
     }
     if saved.pvp_flagged {
-        character.unit_flags |= unit_flags::PVP;
+        set_flag(ctx, character, true);
         if timers.character_guid().find(character.guid).is_none() {
             arm(ctx, character, Hold::default());
         }
@@ -177,7 +207,7 @@ pub(crate) fn take_off(ctx: &ReducerContext, character: &mut WorldEntity) {
     if character.player_flags & player_flags::PVP_DESIRED != 0 {
         return;
     }
-    character.unit_flags &= !unit_flags::PVP;
+    set_flag(ctx, character, false);
     ctx.db
         .game_pvp_flag_timer()
         .character_guid()
@@ -251,35 +281,43 @@ pub(crate) fn harmed(ctx: &ReducerContext, attacker: &WorldEntity, victim: &Worl
     }
 }
 
-/// vmangos `Unit::SetInCombatWithAssisted` and `Spell::DoSpellHitOnUnit`: help to another
-/// flagged Character flags the helper's Character, which joins the target's PvP combat.
-fn helped(ctx: &ReducerContext, helper: &WorldEntity, target: &WorldEntity) {
+/// vmangos `Unit::SetInCombatWithAssisted` and `Spell::DoSpellHitOnUnit`: help to a flagged Character
+/// flags the helper's Character. `assist` is help to a unit in combat: that Character also joins
+/// the target's PvP combat, and neither counts between one Character's units. Otherwise only a
+/// helpful target kind flags, and a Character's unit helping its own Character still renews the flag.
+fn helped(ctx: &ReducerContext, helper: &WorldEntity, target: &WorldEntity, assist: bool) {
     let (Some(by), Some(of)) = (
         affecting_character(ctx, helper),
         affecting_character(ctx, target),
     ) else {
         return;
     };
-    if by.guid == of.guid || !(is_flagged(target) || of.flagged) {
+    if !(is_flagged(target) || of.flagged) {
         return;
     }
-    let joins_pvp_combat = in_combat(target) && hold(ctx, of.guid).last_pvp_pulse_ms.is_some();
-    pulse(ctx, by.guid, joins_pvp_combat);
+    if assist {
+        if by.guid != of.guid {
+            pulse(ctx, by.guid, hold(ctx, of.guid).last_pvp_pulse_ms.is_some());
+        }
+    } else if of.guid != helper.guid {
+        pulse(ctx, by.guid, false);
+    }
 }
 
-/// vmangos `Spell::DoAllEffectOnTarget` and `DoSpellHitOnUnit`, hit or not: effect `e` harms a
-/// unit its caster is not friendly to. It helps a friendly unit in combat, or one a helpful target
-/// kind names. A Duel challenge does neither.
+/// vmangos `Spell::DoAllEffectOnTarget` and `DoSpellHitOnUnit`, hit or not: effect `e` of `spell`
+/// harms a unit its caster is not friendly to. It helps a friendly unit in combat, unless the spell
+/// is `SPELL_ATTR_EX_NO_THREAT` or `SPELL_ATTR_EX2_NO_INITIAL_THREAT`, or one a helpful target kind
+/// names. A Duel challenge does neither.
 pub(crate) fn spell_targeted(
     ctx: &ReducerContext,
     caster_guid: u64,
     target_guid: u64,
+    spell: &crate::Spell,
     e: &crate::SpellEffect,
 ) {
     if e.kind == lyracore_shared::spell::taxonomy::E_DUEL {
         return;
     }
-    let helpful_target = crate::spell::helps_units(e.target);
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target)) = (
         entities.guid().find(caster_guid),
@@ -290,8 +328,12 @@ pub(crate) fn spell_targeted(
     match crate::combat::relation(ctx, &caster, &target) {
         crate::combat::Relation::SelfUnit => {}
         crate::combat::Relation::Friendly => {
-            if helpful_target || in_combat(&target) {
-                helped(ctx, &caster, &target);
+            if in_combat(&target) && spell.attributes_ex & SPELL_ATTR_EX_NO_THREAT == 0 {
+                if spell.attributes_ex_2 & SPELL_ATTR_EX2_NO_INITIAL_THREAT == 0 {
+                    helped(ctx, &caster, &target, true);
+                }
+            } else if crate::spell::helps_units(e.target) {
+                helped(ctx, &caster, &target, false);
             }
         }
         crate::combat::Relation::Neutral | crate::combat::Relation::Hostile => {
@@ -353,7 +395,7 @@ pub fn expire_pvp_flag(ctx: &ReducerContext, timer: PvpFlagTimer) {
         arm(ctx, &character, held);
         return;
     }
-    character.unit_flags &= !unit_flags::PVP;
+    set_flag(ctx, &mut character, false);
     character.update(ctx);
 }
 
@@ -375,7 +417,7 @@ fn pulse(ctx: &ReducerContext, character_guid: u64, pvp_combat: bool) {
 /// vmangos `Player::UpdatePvP(true)`: flags `character` and restarts its countdown; the caller
 /// saves `character`.
 fn refresh(ctx: &ReducerContext, character: &mut WorldEntity, held: Hold) {
-    character.unit_flags |= unit_flags::PVP;
+    set_flag(ctx, character, true);
     arm(ctx, character, held);
 }
 

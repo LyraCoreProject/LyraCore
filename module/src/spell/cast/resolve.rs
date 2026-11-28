@@ -1027,7 +1027,7 @@ fn run_spell_effects(
             }
             // After the GO and cost, so a miss counts; vmangos skips a cast an aura triggers.
             if t != caster_guid && !matches!(origin, CastOrigin::AuraTriggered { .. }) {
-                crate::pvp::spell_targeted(ctx, caster_guid, t, e);
+                crate::pvp::spell_targeted(ctx, caster_guid, t, hdr, e);
             }
             let Some((roll, immune)) = targets.admit(e, t) else {
                 continue;
