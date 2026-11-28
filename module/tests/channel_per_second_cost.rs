@@ -161,8 +161,8 @@ fn summon_pet(shard: &Standalone) -> u64 {
             ("effect_index", &0),
             ("kind", &E_SUMMON_PET),
             ("target", &T_SELF),
-            ("p0", &TEST_WOLF_ENTRY),
-            ("p0_kind", &P_ENTRY),
+            ("p_0", &TEST_WOLF_ENTRY),
+            ("p_0_kind", &P_ENTRY),
         ],
     );
     shard.assert_call(

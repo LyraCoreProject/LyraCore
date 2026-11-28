@@ -746,7 +746,7 @@ symbol = "FORM_FACTS"
 evidence = "Source reading, not measured. At d9173eca, 27827 enters FORM_SPIRITOFREDEMPTION when the priest would die (Unit::Kill) and Aura::HandleShapeshiftBoosts adds 27792 and 27795; the Module has no building block that replaces a death."
 
 [[known_gaps]]
-description = "A single-target channel keeps running when one of its Auras goes. vmangos interrupts the caster's channel when any holder of it is removed, such as on the pet's death, a purge or the caster cancelling its own Aura, so Health Funnel ends with its pet. The Module removes only that Aura, so the Warlock's Health Funnel Aura outlives a dead pet and still pays its per-second cost."
+description = "A single-target channel keeps running when one of its Auras goes. vmangos interrupts the caster's channel when any holder of it is removed, such as on the pet's death, a purge or the caster cancelling its own Aura, so Health Funnel ends with its pet. The Module removes only that Aura, so the Warlock's Health Funnel Aura outlives a dead pet and runs on without its per-second cost, which only the pet's Aura pays."
 path = "module/src/spell/tables.rs"
 symbol = "shed"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::RemoveSpellAuraHolder calls InterruptSpell(CURRENT_CHANNELED_SPELL) for a channelled holder of a spell that is not an area spell, unless the removal is by the channel itself or a non-player's expiry. LyraCore shed and scheduler.rs do_cancel_aura never end the channel."

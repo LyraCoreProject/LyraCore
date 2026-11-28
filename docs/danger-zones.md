@@ -665,7 +665,14 @@ owner alone. [Area Auras](schema.md#area-auras) gives the rule.
 
 Spell effect 36 aimed at the caster's pet (implicit target 5: grimoires and the pet spells of Dash,
 Dive and Prowl) imports as `E_SCRIPTED` with target `T_CASTER_PET` (8), a value only the importer
-writes. Like vmangos, trainers and the `--trainer` import offer the wrapper and resolve its level,
+writes. Since the [pet target migration](#pet-target-migration), every other effect aimed at the pet
+that imports as `E_SCRIPTED` has the same pair, such as Dark Pact, Demonic Sacrifice, Soul Link,
+Eyes of the Beast, Mana Funnel and the happiness drain of Dismiss Pet. The pair with a trigger
+spell marks a pet learn. In Spell.dbc and the vmangos `spell_template` rows up to build 5875, no
+such effect other than 36 has a trigger spell. The only other effects aimed at the pet with one are
+the proc-trigger Auras of Intimidation and Spirit Bond, which import as `A_PROC_TRIGGER`. A Package
+row that adds a scripted effect aimed at the pet with a trigger spell is read as a pet learn. Like
+vmangos, trainers and the `--trainer` import offer the wrapper and resolve its level,
 known state and previous rank from its trigger spell. Trainers read an `E_SCRIPTED` effect with a
 trigger spell as a learn effect only when its target is `T_SCRIPTED` (rows imported before
 `E_LEARN_SPELL`) or `T_CASTER_PET`; any other `E_SCRIPTED` effect is no longer a learn effect. A

@@ -577,43 +577,6 @@ pub(crate) fn check_pet_gates(
     Ok(())
 }
 
-/// vmangos `Spell::CheckCast` for a spell aimed at the caster's pet: it needs a live pet that
-/// sees the caster, and a pet corpse reports a dead target.
-pub(crate) fn check_caster_pet(
-    ctx: &ReducerContext,
-    caster: &WorldEntity,
-    ignores_line_of_sight: bool,
-) -> Result<(), CastGateRefusal> {
-    let pet = super::caster_pet(ctx, caster);
-    if let Some(pet) = pet.as_ref().filter(|pet| !pet.dead) {
-        let sees_caster = ignores_line_of_sight
-            || crate::nav::has_los(
-                ctx,
-                caster.map_id,
-                caster.instance_id,
-                (pet.x, pet.y, pet.z),
-                (caster.x, caster.y, caster.z),
-            );
-        return if sees_caster {
-            Ok(())
-        } else {
-            Err(CastGateRefusal::new(
-                crate::spell::CastRefusalKind::NoLineOfSight,
-                CastRefusalReason::NoLineOfSight,
-                format!("the caster's pet {} is not in line of sight", pet.guid),
-            ))
-        };
-    }
-    let dead = pet.is_some()
-        || hunter_pet_for_owner(ctx, caster.guid)
-            .is_some_and(|pet| PetPresence::of(pet.presence) == PetPresence::Dead);
-    Err(if dead {
-        CastGateRefusal::other(CastRefusalReason::TargetDead, "the caster's pet is dead")
-    } else {
-        CastGateRefusal::other(CastRefusalReason::NoPet, "the caster has no live pet")
-    })
-}
-
 /// Call Pet is SPELL_EFFECT_SUMMON_PET with no creature entry.
 fn is_call_pet(effect: &SpellEffect) -> bool {
     effect.kind == E_SUMMON_PET && effect.p0 <= 0

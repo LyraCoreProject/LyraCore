@@ -8,7 +8,9 @@ use crate::{
     game_creature_template, game_melee_attack, game_world_entity, CreatureTemplate, WorldEntity,
 };
 
+use super::hunter_pet::PetPresence;
 use super::spawn::{build_creature_entity, CreatureSpawn};
+use crate::spell::{CastGateRefusal, CastRefusalReason};
 
 // Creature-owned guardians use `guid::PET` to avoid colliding with their owner guid.
 pub(crate) fn pet_guid_for(owner_guid: u64) -> u64 {
@@ -187,6 +189,43 @@ pub(crate) fn pet_of(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldEntit
 pub(crate) fn caster_pet(ctx: &ReducerContext, caster: &WorldEntity) -> Option<WorldEntity> {
     pet_of(ctx, caster.guid)
         .filter(|pet| (pet.map_id, pet.instance_id) == (caster.map_id, caster.instance_id))
+}
+
+/// vmangos `Spell::CheckCast` for a spell aimed at the caster's pet: it needs a live pet that
+/// sees the caster, and a pet corpse reports a dead target.
+pub(crate) fn check_caster_pet(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    ignores_line_of_sight: bool,
+) -> Result<(), CastGateRefusal> {
+    let pet = caster_pet(ctx, caster);
+    if let Some(pet) = pet.as_ref().filter(|pet| !pet.dead) {
+        let sees_caster = ignores_line_of_sight
+            || crate::nav::has_los(
+                ctx,
+                caster.map_id,
+                caster.instance_id,
+                (pet.x, pet.y, pet.z),
+                (caster.x, caster.y, caster.z),
+            );
+        return if sees_caster {
+            Ok(())
+        } else {
+            Err(CastGateRefusal::new(
+                crate::spell::CastRefusalKind::NoLineOfSight,
+                CastRefusalReason::NoLineOfSight,
+                format!("the caster's pet {} is not in line of sight", pet.guid),
+            ))
+        };
+    }
+    let dead = pet.is_some()
+        || super::hunter_pet_for_owner(ctx, caster.guid)
+            .is_some_and(|pet| PetPresence::of(pet.presence) == PetPresence::Dead);
+    Err(if dead {
+        CastGateRefusal::other(CastRefusalReason::TargetDead, "the caster's pet is dead")
+    } else {
+        CastGateRefusal::other(CastRefusalReason::NoPet, "the caster has no live pet")
+    })
 }
 
 /// Removes the owner's live pet; a Hunter pet that was out stays dismissed until Call Pet.
