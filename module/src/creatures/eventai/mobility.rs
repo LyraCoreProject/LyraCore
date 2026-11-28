@@ -492,6 +492,9 @@ fn place_summon_entity(
     if guardian {
         entity.owner_guid = summoner.guid;
         entity.faction_template = summoner.faction_template;
+        if let Some(owner) = ctx.db.game_world_entity().guid().find(summoner.guid) {
+            crate::pvp::inherit_flag(&owner, &mut entity);
+        }
     }
     crate::creatures::insert_creature_entity(ctx, entity);
 }
