@@ -263,17 +263,28 @@ pub fn build_virtual_item_values(guid: u64, items: &[VirtualItemView; 3]) -> (u1
     build_values_update_raw(guid, &mask)
 }
 
-pub fn build_armor_values(guid: u64, total: [u32; 7], pos_buff: u32) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |p| {
-        p.set_unit_normal_resistance(total[0] as i32);
-        p.set_unit_holy_resistance(total[1] as i32);
-        p.set_unit_fire_resistance(total[2] as i32);
-        p.set_unit_nature_resistance(total[3] as i32);
-        p.set_unit_frost_resistance(total[4] as i32);
-        p.set_unit_shadow_resistance(total[5] as i32);
-        p.set_unit_arcane_resistance(total[6] as i32);
-        p.set_player_field_resistancebuffmodspositive(pos_buff as i32);
-    })
+/// Resistance by school: the total, and the client's green buff and red malus fields.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResistanceValues {
+    pub total: [u32; 7],
+    pub buff: [i32; 7],
+    pub malus: [i32; 7],
+}
+
+// RESISTANCES 155, RESISTANCEBUFFMODSPOSITIVE 1187 and NEGATIVE 1194; school 0 is armor.
+pub fn resistance_mask(values: &ResistanceValues) -> update_mask::UpdateMaskValues {
+    let mut mask = update_mask::UpdateMaskValues::new();
+    for school in 0..7usize {
+        let field = school as u16;
+        mask.set_u32(155 + field, values.total[school]);
+        mask.set_u32(1187 + field, values.buff[school] as u32);
+        mask.set_u32(1194 + field, values.malus[school] as u32);
+    }
+    mask
+}
+
+pub fn build_player_resistance_values(guid: u64, values: &ResistanceValues) -> (u16, Vec<u8>) {
+    build_values_update_raw(guid, &resistance_mask(values))
 }
 
 #[derive(Debug, PartialEq)]

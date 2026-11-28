@@ -219,7 +219,7 @@ fn defenses_and_each_magic_resistance_reach_combat_callers() {
         .unwrap()["guid"]
         .clone();
 
-    shard.assert_sql("UPDATE game_world_entity SET armor = 40 WHERE guid = 1");
+    shard.assert_sql("UPDATE game_world_entity SET agility = 20 WHERE guid = 1");
     shard.assert_call("debug_compute_swing", &[&wolf, "1"]);
     let bare = readout(&shard, "swing");
     shard.assert_call("debug_compute_swing", &["1", "1"]);

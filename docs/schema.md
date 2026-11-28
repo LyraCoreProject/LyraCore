@@ -1847,10 +1847,14 @@ to the flat total beside layer 0. A Character's armor adds layer 5 amount percen
 effective Intellect to the flat total, as `Player::UpdateArmor` does; other units and magic
 schools take nothing from it, and a change to an Intellect Aura or an item's Intellect moves it.
 A percent factor is `(100 + amount) / 100`, percents multiply, and -100 percent counts as -99.99.
-A Character's `game_world_entity.armor` is its agility armor, which no base percent multiplies; a
-creature's is its template armor, which one does. Only layer 0 and 3 Auras with a positive amount
-count in the client's positive armor buff field, each as the armor it adds. The Holy school reads 0,
-as vmangos `UpdateResistances` sets it.
+A Character's armor adds 2 per point of effective Agility (item, Aura and base), a flat term which
+no base percent multiplies, so a change to an Agility Aura or an item's Agility moves it; a creature's
+`game_world_entity.armor` is its template armor, which a base percent multiplies. The client's buff
+and malus fields of each school hold what each layer 0, 3 or 4 Aura added to or took from the school
+total at the time, outside the Agility and Intellect armor, as vmangos `ApplyResistanceBuffModsMod`
+records it: the buff field for a positive amount, the malus field for a negative one, each change taken
+from the total floored at zero. The Holy school total reads 0, as vmangos `UpdateResistances` sets it,
+though its buff field still records the Aura.
 
 ### Flag auras
 

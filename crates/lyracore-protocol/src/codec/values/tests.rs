@@ -25,7 +25,6 @@ fn every_values_builder_serializes_without_the_object_type_bit() {
         ("mount_display", build_mount_display_values(g, 1147)),
         ("display", build_display_values(g, 1825)),
         ("target", build_target_values(g, 0xF130_0000_0000_0001)),
-        ("armor", build_armor_values(g, [60, 0, 0, 0, 0, 0, 0], 20)),
         (
             "resistance",
             build_resistance_values(g, [40, 0, 0, 0, 0, 0, 0]),
@@ -938,4 +937,25 @@ fn power_cost_values_carry_a_signed_flat_cost_and_a_multiplier_offset_by_school(
     assert!(fields.contains(&(173, 0)));
     assert!(fields.contains(&(181, (-1.0f32).to_bits())));
     assert!(fields.contains(&(180, 0.0f32.to_bits())));
+}
+
+#[test]
+fn player_resistance_values_carry_each_schools_total_buff_and_malus_without_type() {
+    let mut values = ResistanceValues::default();
+    values.total[0] = 60;
+    values.total[4] = 25;
+    values.buff[0] = 20;
+    values.buff[2] = 7;
+    values.malus[6] = -9;
+    let (_, body) = build_player_resistance_values(1, &values);
+    let updates = crate::codec::values_mask::parse_values_updates(&body);
+    let fields = &updates[0].fields;
+    assert!(!fields.iter().any(|(index, _)| *index == 2));
+    assert!(fields.contains(&(155, 60)));
+    assert!(fields.contains(&(159, 25)));
+    assert!(fields.contains(&(1187, 20)));
+    assert!(fields.contains(&(1189, 7)));
+    assert!(fields.contains(&(1200, (-9i32) as u32)));
+    assert!(fields.contains(&(1194, 0)));
+    assert_eq!(fields.len(), 21);
 }
