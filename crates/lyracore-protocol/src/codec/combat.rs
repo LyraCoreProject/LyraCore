@@ -148,6 +148,7 @@ pub mod cast_failure {
     pub const CASTER_AURASTATE: u8 = 0x12;
     pub const CASTER_DEAD: u8 = 0x13;
     pub const DONT_REPORT: u8 = 0x17;
+    pub const FIZZLE: u8 = 0x1D;
     pub const INTERRUPTED: u8 = 0x23;
     pub const NO_AMMO: u8 = 0x24;
     pub const ITEM_GONE: u8 = 0x26;

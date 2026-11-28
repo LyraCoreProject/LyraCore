@@ -40,6 +40,7 @@ game_spell visual_id 0
 game_spell duration_index 0
 game_spell category 0
 game_spell category_cooldown_ms 0
+game_spell cost_per_second 0
 game_item_template spellcategory_1 0
 game_item_template spellcategory_2 0
 game_item_template spellcategory_3 0

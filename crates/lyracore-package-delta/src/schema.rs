@@ -356,6 +356,7 @@ impl Table {
                     | "max_affected_targets"
                     | "speed_yps"
                     | "attributes_ex"
+                    | "cost_per_second"
             ) | (Self::SpellEffect, "bonus_coefficient" | "equip_supported")
                 | (
                     Self::Form,
@@ -475,6 +476,7 @@ const SPELL_COLUMNS: &[Column] = &[
     column("max_affected_targets", FieldType::U32),
     column("speed_yps", FieldType::F32),
     column("attributes_ex", FieldType::U32),
+    column("cost_per_second", FieldType::U32),
 ];
 
 const SPELL_EFFECT_COLUMNS: &[Column] = &[

@@ -88,6 +88,7 @@ fn source_spell(row: &Row, script_name: &str) -> Result<Spell> {
         duration: row.number("durationIndex")?,
         power_type: word(row, "powerType")?,
         mana_cost: row.number("manaCost")?,
+        mana_per_second: row.number("manaPerSecond")?,
         range: row.number("rangeIndex")?,
         stack_amount: row.number("stackAmount")?,
         reagent: array(row, "reagent")?,
@@ -280,6 +281,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
         "equippedItemInventoryTypeMask",
         "equippedItemSubClassMask",
         "manaCost",
+        "manaPerSecond",
         "maxLevel",
         "mechanic",
         "name",
@@ -362,7 +364,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
 #[cfg(test)]
 pub(crate) fn fixture() -> crate::world_source::WorldSource {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
-    let mut columns = "customFlags minTargetLevel spellIconId activeIconId baseLevel spellVisual1 preventionType school dispel mechanic attributes attributesEx attributesEx2 attributesEx3 attributesEx4 dmgClass stances stancesNot category targets requiresSpellFocus castingTimeIndex recoveryTime categoryRecoveryTime startRecoveryCategory startRecoveryTime interruptFlags auraInterruptFlags channelInterruptFlags maxAffectedTargets speed procFlags procChance procCharges maxLevel spellLevel durationIndex powerType manaCost rangeIndex stackAmount equippedItemClass equippedItemSubClassMask equippedItemInventoryTypeMask spellFamilyName spellFamilyFlags".split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let mut columns = "customFlags minTargetLevel spellIconId activeIconId baseLevel spellVisual1 preventionType school dispel mechanic attributes attributesEx attributesEx2 attributesEx3 attributesEx4 dmgClass stances stancesNot category targets requiresSpellFocus castingTimeIndex recoveryTime categoryRecoveryTime startRecoveryCategory startRecoveryTime interruptFlags auraInterruptFlags channelInterruptFlags maxAffectedTargets speed procFlags procChance procCharges maxLevel spellLevel durationIndex powerType manaCost manaPerSecond rangeIndex stackAmount equippedItemClass equippedItemSubClassMask equippedItemInventoryTypeMask spellFamilyName spellFamilyFlags".split_whitespace().map(str::to_owned).collect::<Vec<_>>();
     for prefix in [
         "effectBonusCoefficient",
         "effect",
@@ -399,7 +401,7 @@ pub(crate) fn fixture() -> crate::world_source::WorldSource {
         .join(",");
     connection.execute_batch(&format!("CREATE TABLE spell_template (entry INTEGER,build INTEGER,name TEXT,script_name TEXT DEFAULT '',{declarations},PRIMARY KEY(entry,build));
         INSERT INTO spell_template (entry,build,name,effect1,effectBasePoints1) VALUES (10,4222,'Old',2,1),(10,5875,'Selected',2,19),(10,6000,'Future',2,99);
-        UPDATE spell_template SET school=4,spellLevel=7,castingTimeIndex=1,rangeIndex=1,durationIndex=1,effectDieSides1=1,effectRealPointsPerLevel1=1.25,reagent1=123,reagentCount1=2,powerType=-2,script_name='fixture_script',effect2=6,effectApplyAuraName2=107,effectItemType2=4294967297 WHERE build=5875;")).unwrap();
+        UPDATE spell_template SET school=4,spellLevel=7,manaPerSecond=5,castingTimeIndex=1,rangeIndex=1,durationIndex=1,effectDieSides1=1,effectRealPointsPerLevel1=1.25,reagent1=123,reagentCount1=2,powerType=-2,script_name='fixture_script',effect2=6,effectApplyAuraName2=107,effectItemType2=4294967297 WHERE build=5875;")).unwrap();
     crate::world_source::WorldSource::fixture(connection)
 }
 
@@ -533,6 +535,7 @@ mod tests {
         assert_eq!(spell.name, "Selected");
         assert_eq!(spell.effect_base_points, [19, 0, 0]);
         assert_eq!(spell.power_type, u32::MAX - 1);
+        assert_eq!(spell.mana_per_second, 5);
         assert_eq!(spell.reagent[0], 123);
         assert_eq!(spell.effect_item_type[1], 4_294_967_297);
         assert_eq!(

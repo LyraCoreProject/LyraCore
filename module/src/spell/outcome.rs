@@ -102,6 +102,7 @@ cast_refusal_reasons! {
     MissingReagent = 34,
     AlreadyHaveSummon = 35,
     NoPet = 36,
+    Fizzle = 37,
 }
 
 impl CastRefusalReason {

@@ -81,6 +81,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::MissingReagent => code::ITEM_NOT_READY,
         R::AlreadyHaveSummon => code::ALREADY_HAVE_SUMMON,
         R::NoPet => code::NO_PET,
+        R::Fizzle => code::FIZZLE,
     }
 }
 
@@ -404,6 +405,7 @@ mod tests {
             (R::MissingReagent, 0x28),
             (R::AlreadyHaveSummon, 0x05),
             (R::NoPet, 0x4C),
+            (R::Fizzle, 0x1D),
         ] {
             assert_eq!(cast_result(reason), code, "{reason:?}");
         }

@@ -125,6 +125,9 @@ pub struct Spell {
     // Spell.dbc AttributesEx, kept verbatim.
     #[default(0u32)]
     pub attributes_ex: u32,
+    // Spell.dbc manaPerSecond, in the spell's power type (docs/schema.md#channel-per-second-cost).
+    #[default(0u32)]
+    pub cost_per_second: u32,
 }
 
 impl Spell {
@@ -179,6 +182,7 @@ impl Spell {
             max_affected_targets: 0,
             speed_yps: 0.0,
             attributes_ex: 0,
+            cost_per_second: 0,
         }
     }
 

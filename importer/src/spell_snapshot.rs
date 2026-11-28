@@ -57,6 +57,7 @@ pub(crate) struct SpellHeaderRow {
     pub(crate) max_affected_targets: u32,
     pub(crate) speed_yps: f32,
     pub(crate) attributes_ex: u32,
+    pub(crate) cost_per_second: u32,
 }
 
 impl SpellHeaderRow {
@@ -128,6 +129,7 @@ impl SpellHeaderRow {
             ),
             ("speed_yps", FieldValue::F32(self.speed_yps)),
             ("attributes_ex", FieldValue::U32(self.attributes_ex)),
+            ("cost_per_second", FieldValue::U32(self.cost_per_second)),
         ]
     }
 
@@ -409,6 +411,7 @@ mod tests {
             max_affected_targets: 5,
             speed_yps: 24.0,
             attributes_ex: 0,
+            cost_per_second: 0,
         }
     }
 
@@ -472,7 +475,7 @@ mod tests {
         assert!(sql.contains(",18446744073709551615,"), "{sql}");
         assert!(
             sql.ends_with(
-                ",true,0,0,3,18446744073709551615,0,0,0,8000,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,0,0,133,15,0,1,5,24.0,0)"
+                ",true,0,0,3,18446744073709551615,0,0,0,8000,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,0,0,133,15,0,1,5,24.0,0,0)"
             ),
             "{sql}"
         );
@@ -487,7 +490,7 @@ mod tests {
         spell.single_target_key = 99;
         assert!(spell
             .sql_values()
-            .ends_with(",13000,64,12,99,0,0,0,0,0,0,0,-1,0,0,0,0,0,133,15,0,1,5,24.0,0)"));
+            .ends_with(",13000,64,12,99,0,0,0,0,0,0,0,-1,0,0,0,0,0,133,15,0,1,5,24.0,0,0)"));
 
         let mut effect = effect(133, 0);
         effect.points_per_combo = 3.5;

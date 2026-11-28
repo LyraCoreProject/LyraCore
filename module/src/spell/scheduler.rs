@@ -238,6 +238,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
         .collect();
     // Aura id order determines killing-blow credit when several DoTs share a target.
     due.sort_unstable_by_key(|a| a.id);
+    super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
 
     let mut pending: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
     let mut pending_power: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
