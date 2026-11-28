@@ -680,6 +680,14 @@ money: vmangos casts a wrapper whose SpellVisual is not 222 from the trainer NPC
 so the cast fails. The refusal needs the `spell` reimport: a row imported before #1222 stores the
 wrapper as `E_SCRIPTED` with `T_SCRIPTED`, which looks like an ordinary learn row.
 
+### Pet target migration
+
+Reimport `spell` to aim every effect with implicit target 5 at `T_CASTER_PET`, so Health Funnel,
+Mend Pet, Bestial Wrath and the other spells aimed at the caster's pet reach the pet and are refused
+without one. Until that reimport those effects keep `T_SCRIPTED` and land on the selected unit or
+the caster, as before. Dismiss Pet keeps its Gate on older rows. No schema change, publish or repair
+is needed.
+
 ### PvP Flag persistence migration
 
 `game_character` gains the END-appended columns `pvp_flagged` and `pvp_desired`, default false. A

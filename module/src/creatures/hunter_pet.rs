@@ -1,6 +1,4 @@
-use lyracore_shared::spell::taxonomy::{
-    E_DISMISS_PET, E_REVIVE_PET, E_SUMMON_PET, E_TAME_CREATURE,
-};
+use lyracore_shared::spell::taxonomy::{E_REVIVE_PET, E_SUMMON_PET, E_TAME_CREATURE};
 use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration, Timestamp};
 
 use super::pet::game_pet_command;
@@ -576,26 +574,44 @@ pub(crate) fn check_pet_gates(
     if effects.iter().any(is_call_pet) {
         validate_call_pet(ctx, caster)?;
     }
-    if has_effect(E_DISMISS_PET) {
-        validate_dismiss_pet(ctx, caster)?;
-    }
     Ok(())
 }
 
-/// Dismiss Pet aims at the caster's pet; vmangos `Spell::CheckCast` refuses it with no live pet,
-/// and a pet corpse reports a dead target.
-fn validate_dismiss_pet(ctx: &ReducerContext, caster: &WorldEntity) -> Result<(), CastGateRefusal> {
-    if super::pet_of(ctx, caster.guid).is_some() {
-        return Ok(());
+/// vmangos `Spell::CheckCast` for a spell aimed at the caster's pet: it needs a live pet that
+/// sees the caster, and a pet corpse reports a dead target.
+pub(crate) fn check_caster_pet(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    ignores_line_of_sight: bool,
+) -> Result<(), CastGateRefusal> {
+    let pet = super::caster_pet(ctx, caster);
+    if let Some(pet) = pet.as_ref().filter(|pet| !pet.dead) {
+        let sees_caster = ignores_line_of_sight
+            || crate::nav::has_los(
+                ctx,
+                caster.map_id,
+                caster.instance_id,
+                (pet.x, pet.y, pet.z),
+                (caster.x, caster.y, caster.z),
+            );
+        return if sees_caster {
+            Ok(())
+        } else {
+            Err(CastGateRefusal::new(
+                crate::spell::CastRefusalKind::NoLineOfSight,
+                CastRefusalReason::NoLineOfSight,
+                format!("the caster's pet {} is not in line of sight", pet.guid),
+            ))
+        };
     }
-    let dead = hunter_pet_for_owner(ctx, caster.guid)
-        .is_some_and(|pet| PetPresence::of(pet.presence) == PetPresence::Dead);
-    let reason = if dead {
-        CastRefusalReason::TargetDead
+    let dead = pet.is_some()
+        || hunter_pet_for_owner(ctx, caster.guid)
+            .is_some_and(|pet| PetPresence::of(pet.presence) == PetPresence::Dead);
+    Err(if dead {
+        CastGateRefusal::other(CastRefusalReason::TargetDead, "the caster's pet is dead")
     } else {
-        CastRefusalReason::NoPet
-    };
-    Err(CastGateRefusal::other(reason, "the caster has no live pet"))
+        CastGateRefusal::other(CastRefusalReason::NoPet, "the caster has no live pet")
+    })
 }
 
 /// Call Pet is SPELL_EFFECT_SUMMON_PET with no creature entry.

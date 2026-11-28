@@ -250,6 +250,7 @@ pub(crate) fn select_targets(
     let one = if explicit == 0 { caster_guid } else { explicit };
     match e.target {
         T_SELF => vec![caster_guid],
+        T_CASTER_PET => caster_pet_guid(ctx, caster_guid).into_iter().collect(),
         T_TARGET_ENEMY | T_TARGET_ALLY | T_TARGET_ANY => {
             selected_unit(ctx, caster_guid, one).into_iter().collect()
         }
@@ -364,6 +365,14 @@ pub(crate) fn queued_strike_chain(
         .into_iter()
         .filter(|&unit| unit != victim_guid)
         .collect()
+}
+
+/// The caster's live pet, which vmangos target 5 reaches.
+fn caster_pet_guid(ctx: &ReducerContext, caster_guid: u64) -> Option<u64> {
+    let caster = ctx.db.game_world_entity().guid().find(caster_guid)?;
+    crate::creatures::caster_pet(ctx, &caster)
+        .filter(|pet| !pet.dead)
+        .map(|pet| pet.guid)
 }
 
 /// The cast's selected unit, unless it rides a taxi.
@@ -957,6 +966,27 @@ pub(crate) struct AuraPlacement {
     pub(crate) relays_overflow: bool,
 }
 
+/// vmangos `Spell::GetChannelTarget`: a channel whose first effect aims at the caster's pet is
+/// channelled at the pet.
+fn channel_target_guid(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    caster_guid: u64,
+    cast_target_guid: u64,
+) -> u64 {
+    let first_aims_at_pet = hdr.cast_flags & CAST_FLAG_CHANNELED != 0
+        && ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(&hdr.spell_id)
+            .any(|effect| effect.effect_index == 0 && effect.target == T_CASTER_PET);
+    first_aims_at_pet
+        .then(|| caster_pet_guid(ctx, caster_guid))
+        .flatten()
+        .unwrap_or(cast_target_guid)
+}
+
 /// Puts or refreshes one Aura; false when stacking or a full slot bar refuses it.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn place_aura(
@@ -1057,7 +1087,7 @@ pub(crate) fn place_aura(
     let amount_remaining = if e.kind == A_ABSORB { points.max(0) } else { 0 };
     let channel_target =
         if e.kind == A_PERIODIC_TRIGGER || hdr.cast_flags & CAST_FLAG_CHANNELED != 0 {
-            cast_target_guid
+            channel_target_guid(ctx, hdr, caster_guid, cast_target_guid)
         } else {
             0
         };

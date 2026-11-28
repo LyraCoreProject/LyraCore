@@ -1,5 +1,5 @@
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT,
+    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET,
 };
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
@@ -28,8 +28,8 @@ use crate::spell::{
     E_NEXT_SWING, E_PERSISTENT_AREA, E_SCRIPTED, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
     E_TAME_CREATURE, E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME,
     SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE,
-    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY, T_TARGET_ANY,
-    T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY,
+    T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use crate::{
     game_aura, game_global_cooldown, game_pending_cast, game_school_lockout, game_spell,
@@ -1759,6 +1759,7 @@ enum CastGate {
     TaxiTarget,
     LineOfSight,
     PeacefulTarget,
+    CasterPet,
     HumanoidTarget,
     TargetFaction,
     TargetImmunity,
@@ -1783,7 +1784,7 @@ enum CastGate {
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 35] = [
+const CHECK_CAST_ORDER: [CastGate; 36] = [
     CastGate::SpellReady,
     CastGate::CasterAlive,
     CastGate::CasterLevel,
@@ -1798,6 +1799,7 @@ const CHECK_CAST_ORDER: [CastGate; 35] = [
     CastGate::TaxiTarget,
     CastGate::LineOfSight,
     CastGate::PeacefulTarget,
+    CastGate::CasterPet,
     CastGate::HumanoidTarget,
     CastGate::TargetFaction,
     CastGate::TargetImmunity,
@@ -2009,6 +2011,11 @@ impl GateCheck<'_> {
                 }
                 _ => Ok(()),
             },
+            CastGate::CasterPet if aims_at_caster_pet(effects) => {
+                let ignores_los = hdr.attributes_ex_2 & SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT != 0;
+                crate::creatures::check_caster_pet(ctx, caster, ignores_los)
+            }
+            CastGate::CasterPet => Ok(()),
             CastGate::HumanoidTarget => match self.target {
                 Some(target)
                     if hdr.cast_flags & CAST_FLAG_INCAP_OPENER != 0
@@ -2067,14 +2074,7 @@ impl GateCheck<'_> {
                 }
                 Ok(())
             }
-            CastGate::Range => match self.target {
-                Some(target) if hdr.range_yd > 0 => {
-                    let dist =
-                        distance_3d(caster.x, caster.y, caster.z, target.x, target.y, target.z);
-                    check_cast_range("target", dist, hdr.range_yd, self.range_leeway_yd())
-                }
-                _ => Ok(()),
-            },
+            CastGate::Range => self.check_range(),
             CastGate::Facing => self.check_facing(),
             CastGate::GroundPointRange if aims_at_ground_point => {
                 let (x, y, z) = ground_point(request.dest)?;
@@ -2120,6 +2120,21 @@ impl GateCheck<'_> {
             caster,
             self.request.spell_id,
         )
+    }
+
+    /// vmangos `Spell::CheckRange` measures a spell aimed at the caster's pet to the pet.
+    fn check_range(&self) -> Result<(), CastGateRefusal> {
+        let (caster, range_yd) = (self.caster, self.spell.header.range_yd);
+        let pet = aims_at_caster_pet(&self.spell.effects)
+            .then(|| crate::creatures::caster_pet(self.ctx, caster))
+            .flatten();
+        match pet.as_ref().or(self.target) {
+            Some(target) if range_yd > 0 => {
+                let dist = distance_3d(caster.x, caster.y, caster.z, target.x, target.y, target.z);
+                check_cast_range("target", dist, range_yd, self.range_leeway_yd())
+            }
+            _ => Ok(()),
+        }
     }
 
     fn range_leeway_yd(&self) -> f32 {
@@ -2575,6 +2590,13 @@ fn start_global_cooldown(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell) {
             });
         }
     }
+}
+
+/// An effect aimed at the caster's pet; the importer aims Dismiss Pet at the caster instead.
+fn aims_at_caster_pet(effects: &[SpellEffect]) -> bool {
+    effects
+        .iter()
+        .any(|effect| effect.target == T_CASTER_PET || effect.kind == E_DISMISS_PET)
 }
 
 fn targets_unit(target: u8) -> bool {
@@ -3157,6 +3179,20 @@ mod gate_order_tests {
         );
         assert_before(START, G::Range, &[G::Facing, G::GroundPointRange]);
         assert_before(START, G::GroundPointLineOfSight, &[G::GroundPointRange]);
+    }
+
+    #[test]
+    fn the_caster_pet_gate_follows_the_target_checks_and_precedes_creature_type_and_range() {
+        for run in [START, COMPLETION, GateRun::Resolve(CastPhase::Trigger)] {
+            assert_before(run, G::TaxiTarget, &[G::CasterPet]);
+            assert_before(
+                run,
+                G::CasterPet,
+                &[G::HumanoidTarget, G::TargetFaction, G::Tame],
+            );
+        }
+        assert_before(START, G::PeacefulTarget, &[G::CasterPet]);
+        assert_before(START, G::CasterPet, &[G::Range, G::Power]);
     }
 
     #[test]

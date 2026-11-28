@@ -183,6 +183,12 @@ pub(crate) fn pet_of(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldEntit
         .filter(|pet| pet.owner_guid == owner_guid)
 }
 
+/// The pet a spell aimed at the caster's pet reaches; vmangos `Unit::GetPet` looks on its map.
+pub(crate) fn caster_pet(ctx: &ReducerContext, caster: &WorldEntity) -> Option<WorldEntity> {
+    pet_of(ctx, caster.guid)
+        .filter(|pet| (pet.map_id, pet.instance_id) == (caster.map_id, caster.instance_id))
+}
+
 /// Removes the owner's live pet; a Hunter pet that was out stays dismissed until Call Pet.
 pub(crate) fn despawn_pets(ctx: &ReducerContext, owner_guid: u64) {
     despawn_pets_on_departure(ctx, owner_guid);

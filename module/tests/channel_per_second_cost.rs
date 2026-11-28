@@ -2,9 +2,11 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::guid;
 use lyracore_shared::packing::power_type::HEALTH;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_HEAL, CAST_FLAG_CHANNELED, T_SELF, T_TARGET_ALLY,
+    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_HEAL, CAST_FLAG_CHANNELED, E_SUMMON_PET, P_ENTRY,
+    T_CASTER_PET, T_SELF, T_TARGET_ALLY,
 };
 use support::{event_rows, fence_subscription, number, subscribe_with_fence, Standalone};
 
@@ -23,12 +25,18 @@ const FIZZLE: &str = "37";
 // One debug_advance_roll_batch tick is 50 ms of the virtual clock.
 const TICKS_PER_SECOND: u32 = 20;
 const FRIENDLY_FACTION: u32 = 9_401;
+const SUMMON_PET: u32 = 5_142_102;
+// A Character's pet keeps its owner's low guid under the unit high part.
+const PET: u64 = guid::compose(guid::UNIT, CHARACTER);
+// Health Funnel's range, SpellRange.dbc index 3.
+const HEALTH_FUNNEL_RANGE_YD: u32 = 20;
 
-/// Where the channel's Auras land; `CasterAndFriend` lands them as Health Funnel does.
+/// Who holds the channel's Auras with the caster: a friend it targets, or its pet as Health Funnel.
 #[derive(Clone, Copy, PartialEq)]
 enum Holders {
     Caster,
     CasterAndFriend,
+    CasterAndPet,
 }
 
 /// The channel lands at the virtual clock's start; an Aura pass follows each second.
@@ -39,7 +47,15 @@ fn stage(name: &str, health: u32, attributes_ex_2: u32, holders: Holders) -> Sta
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
     shard.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
-    let friend = (holders == Holders::CasterAndFriend).then(|| spawn_friend(&shard));
+    let second_holder = match holders {
+        Holders::Caster => None,
+        Holders::CasterAndFriend => Some(spawn_friend(&shard)),
+        Holders::CasterAndPet => Some(summon_pet(&shard)),
+    };
+    let (heal_target, range_yd) = match holders {
+        Holders::CasterAndPet => (T_CASTER_PET, HEALTH_FUNNEL_RANGE_YD),
+        _ => (T_TARGET_ALLY, 0),
+    };
     shard.clear_schedule("game_creature_move_schedule");
     shard.clear_schedule("game_melee_schedule");
     shard.clear_schedule("game_event_reaper_schedule");
@@ -60,7 +76,7 @@ fn stage(name: &str, health: u32, attributes_ex_2: u32, holders: Holders) -> Sta
             ("attributes_ex_2", &attributes_ex_2),
             ("is_negative", &false),
             ("gcd_ms", &0),
-            ("range_yd", &0),
+            ("range_yd", &range_yd),
         ],
     );
     shard.insert_row(
@@ -73,7 +89,7 @@ fn stage(name: &str, health: u32, attributes_ex_2: u32, holders: Holders) -> Sta
             ("target", &T_SELF),
         ],
     );
-    if friend.is_some() {
+    if second_holder.is_some() {
         shard.insert_row(
             "game_spell_effect",
             &[
@@ -81,13 +97,16 @@ fn stage(name: &str, health: u32, attributes_ex_2: u32, holders: Holders) -> Sta
                 ("spell_id", &CHANNEL),
                 ("effect_index", &0),
                 ("kind", &A_PERIODIC_HEAL),
-                ("target", &T_TARGET_ALLY),
+                ("target", &heal_target),
                 ("base_points", &1),
                 ("period_ms", &1_000),
             ],
         );
     }
-    let target = friend.unwrap_or(CHARACTER);
+    let target = match holders {
+        Holders::CasterAndFriend => second_holder.unwrap_or(CHARACTER),
+        _ => CHARACTER,
+    };
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET target_guid = {target} WHERE guid = {CHARACTER}"
     ));
@@ -102,13 +121,12 @@ fn stage(name: &str, health: u32, attributes_ex_2: u32, holders: Holders) -> Sta
     );
     assert_eq!(
         holder_count(&shard),
-        if friend.is_some() { 2 } else { 1 },
+        if second_holder.is_some() { 2 } else { 1 },
         "the channel must start on each unit"
     );
     shard
 }
 
-// A unit of the Character's own faction template is friendly to it.
 fn spawn_friend(shard: &Standalone) -> u64 {
     shard.assert_call(
         "debug_spawn_at_feet",
@@ -122,6 +140,45 @@ fn spawn_friend(shard: &Standalone) -> u64 {
         .filter_map(|row| row["guid"].parse::<u64>().ok())
         .max()
         .expect("the spawned friend must exist");
+    befriend(shard, friend);
+    friend
+}
+
+fn summon_pet(shard: &Standalone) -> u64 {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SUMMON_PET),
+            ("name", &"Summon pet fixture"),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SUMMON_PET, 0)),
+            ("spell_id", &SUMMON_PET),
+            ("effect_index", &0),
+            ("kind", &E_SUMMON_PET),
+            ("target", &T_SELF),
+            ("p0", &TEST_WOLF_ENTRY),
+            ("p0_kind", &P_ENTRY),
+        ],
+    );
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &CHARACTER.to_string(),
+            &SUMMON_PET.to_string(),
+            &CHARACTER.to_string(),
+        ],
+    );
+    befriend(shard, PET);
+    PET
+}
+
+// A unit of the Character's own faction template is friendly to it.
+fn befriend(shard: &Standalone, unit: u64) {
     shard.insert_row(
         "game_faction_template",
         &[
@@ -138,10 +195,9 @@ fn spawn_friend(shard: &Standalone) -> u64 {
     ));
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, target_guid = 0, \
-         faction_template = {FRIENDLY_FACTION}, health = 1000, max_health = 1000 \
-         WHERE guid = {friend}"
+         faction_template = {FRIENDLY_FACTION}, health = 500, max_health = 1000 \
+         WHERE guid = {unit}"
     ));
-    friend
 }
 
 fn advance_ms(shard: &Standalone, ms: u32) {
@@ -251,4 +307,52 @@ fn health_funnel_pays_once_a_second_while_the_warlock_targets_its_pet() {
     assert_eq!(health(&shard), 995, "one payment, not one for each unit");
     advance_ms(&shard, 1_000);
     assert_eq!(health(&shard), 990);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn health_funnel_heals_the_pet_and_ends_when_the_pet_leaves_its_range() {
+    let shard = stage(
+        "channel-per-second-pet",
+        1_000,
+        NO_TARGET_PER_SECOND_COSTS,
+        Holders::CasterAndPet,
+    );
+    let channel_targets: Vec<String> = shard
+        .query_rows(&format!(
+            "SELECT channel_target FROM game_aura WHERE caster_guid = {CHARACTER} \
+             AND spell_id = {CHANNEL}"
+        ))
+        .into_iter()
+        .map(|row| row["channel_target"].clone())
+        .collect();
+    assert_eq!(channel_targets, [PET.to_string(), PET.to_string()]);
+
+    let pet_auras = shard.query_rows(&format!(
+        "SELECT eff_kind FROM game_aura WHERE target_guid = {PET} AND spell_id = {CHANNEL}"
+    ));
+    assert_eq!(
+        pet_auras
+            .iter()
+            .map(|row| row["eff_kind"].clone())
+            .collect::<Vec<_>>(),
+        [A_PERIODIC_HEAL.to_string()],
+        "the heal lands on the pet"
+    );
+
+    advance_ms(&shard, 1_000);
+    assert_eq!(health(&shard), 995, "one payment for the pet's Aura");
+
+    let pet_x: f32 = number(
+        &shard.query_rows(&format!(
+            "SELECT x FROM game_world_entity WHERE guid = {PET}"
+        ))[0],
+        "x",
+    );
+    let away = pet_x + 40.0;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {away} WHERE guid = {PET}"
+    ));
+    advance_ms(&shard, 1_000);
+    assert!(!channelling(&shard), "a pet out of range ends the channel");
 }
