@@ -619,11 +619,14 @@ fn trade_and_mail_keep_effects_with_equipment_and_not_with_carried_items() {
     equip(&mut connection, 23);
     shard.assert_call("gw_initiate_trade", &[&actor(guid), &other.to_string()]);
     shard.assert_call("gw_begin_trade", &[&actor(other)]);
-    assert!(!shard
-        .call("gw_set_trade_item", &[&actor(guid), "0", "10"])
-        .status
-        .success());
+    shard.assert_call("gw_set_trade_item", &[&actor(guid), "0", "10"]);
+    assert_eq!(
+        shard.query_rows("SELECT * FROM game_trade_slot").len(),
+        1,
+        "the equipped item is offered"
+    );
     assert_effect(&shard, guid, 1);
+    shard.assert_call("gw_clear_trade_item", &[&actor(guid), "0"]);
     move_item(&mut connection, 10, 23);
     assert_effect(&shard, guid, 0);
     shard.assert_call("gw_set_trade_item", &[&actor(guid), "0", "23"]);
