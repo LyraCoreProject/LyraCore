@@ -985,6 +985,7 @@ fn push_spell_header_row(
         max_affected_targets: s.max_affected_targets,
         speed_yps: s.speed,
         attributes_ex: s.attributes_ex1,
+        cost_per_second: s.mana_per_second,
     });
     if spell_overrides::binding_summon(
         spell_id,
@@ -1649,7 +1650,7 @@ fn assemble_spell_sql(
     push_insert(
         &mut stmts,
         "game_spell",
-        "spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative,cast_flags,stances,family_name,family_flags,proc_flags,proc_chance,proc_charges,max_duration_ms,custom_flags,min_target_level,single_target_key,form_mask,form_exclude,attributes_ex_2,visual_id,duration_index,category,category_cooldown_ms,equipped_item_class,equipped_item_subclass_mask,equipped_item_inventory_mask,attributes_ex_3,attributes_ex_4,damage_class,gcd_category,interrupt_flags,channel_interrupt_flags,prevention_type,max_affected_targets,speed_yps,attributes_ex",
+        "spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative,cast_flags,stances,family_name,family_flags,proc_flags,proc_chance,proc_charges,max_duration_ms,custom_flags,min_target_level,single_target_key,form_mask,form_exclude,attributes_ex_2,visual_id,duration_index,category,category_cooldown_ms,equipped_item_class,equipped_item_subclass_mask,equipped_item_inventory_mask,attributes_ex_3,attributes_ex_4,damage_class,gcd_category,interrupt_flags,channel_interrupt_flags,prevention_type,max_affected_targets,speed_yps,attributes_ex,cost_per_second",
         &rows.headers.iter().map(SpellHeaderRow::sql_values).collect::<Vec<_>>(),
     );
     push_insert(
@@ -3297,6 +3298,7 @@ mod tests {
         dbc.spells[0].duration = 21;
         dbc.spells[0].category = 30;
         dbc.spells[0].category_recovery_time = 60000;
+        dbc.spells[0].mana_per_second = 52;
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         let header = &rows.headers[0];
         assert_eq!((header.form_mask, header.form_exclude), (145, 671588450));
@@ -3304,6 +3306,7 @@ mod tests {
         assert_eq!(header.visual_id, 3580);
         assert_eq!(header.duration_index, 21);
         assert_eq!((header.category, header.category_cooldown_ms), (30, 60000));
+        assert_eq!(header.cost_per_second, 52);
     }
 
     #[test]

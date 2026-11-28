@@ -657,6 +657,21 @@ path = "importer/src/spell_form.rs"
 function = "the_feral_forms_bring_leader_of_the_pack_and_heart_of_the_wild_on_their_talents"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/channel_per_second_cost.rs"
+function = "a_channel_takes_its_per_second_cost_at_each_whole_second"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channel_per_second_cost.rs"
+function = "a_channel_fizzles_when_health_no_longer_exceeds_its_per_second_cost"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channel_per_second_cost.rs"
+function = "a_no_target_per_second_cost_is_taken_only_for_a_unit_that_targets_the_caster"
+rung = "durable_module"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
@@ -718,12 +733,6 @@ description = "Spirit of Redemption is not a Form: its shapeshift effect for For
 path = "crates/lyracore-shared/src/form.rs"
 symbol = "FORM_FACTS"
 evidence = "Source reading, not measured. At d9173eca, 27827 enters FORM_SPIRITOFREDEMPTION when the priest would die (Unit::Kill) and Aura::HandleShapeshiftBoosts adds 27792 and 27795; the Module has no building block that replaces a death."
-
-[[known_gaps]]
-description = "Health Funnel pays only its up-front health cost. vmangos also takes manaPerSecond health every second of the channel (5 at rank 1, 52 at rank 7) and ends the channel when health no longer exceeds it; the Module charges nothing per second."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "charge_spell_cost"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::Update takes manaPerSecond plus manaPerSecondPerLevel times the caster's level from the caster's health or power each second, and interrupts the channel when it cannot pay."
 
 [[known_gaps]]
 description = "A creature never pays a spell cost and is never refused for one. vmangos refuses a creature that holds mana, a pet and any caster whose spell costs health when power or health is short, and charges them; it skips the check only for a creature that casts a power type it lacks."

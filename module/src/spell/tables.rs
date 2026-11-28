@@ -125,6 +125,9 @@ pub struct Spell {
     // Spell.dbc AttributesEx, kept verbatim.
     #[default(0u32)]
     pub attributes_ex: u32,
+    // Spell.dbc manaPerSecond, in the spell's power type (docs/schema.md#channel-per-second-cost).
+    #[default(0u32)]
+    pub cost_per_second: u32,
 }
 
 impl Spell {
@@ -179,6 +182,7 @@ impl Spell {
             max_affected_targets: 0,
             speed_yps: 0.0,
             attributes_ex: 0,
+            cost_per_second: 0,
         }
     }
 
@@ -1208,6 +1212,9 @@ pub struct SchoolLockout {
     pub school: u8,
     pub until: Timestamp,
 }
+
+/// `tick_auras` runs once per this many microseconds.
+pub(crate) const AURA_PASS_MICROS: i64 = 1_000_000;
 
 #[table(accessor = game_aura_schedule, scheduled(tick_auras))]
 pub struct AuraSchedule {

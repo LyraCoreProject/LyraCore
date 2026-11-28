@@ -73,6 +73,7 @@ export const SPELL_COLUMNS: { readonly [K in SpellField]: Column } = {
   maxAffectedTargets: { column: "max_affected_targets", type: "u32", defaultValue: 0 },
   speedYps: { column: "speed_yps", type: "f32", defaultValue: 0 },
   attributesEx: { column: "attributes_ex", type: "u32", defaultValue: 0 },
+  costPerSecond: { column: "cost_per_second", type: "u32", defaultValue: 0 },
 };
 
 export const SPELL_EFFECT_COLUMNS: {

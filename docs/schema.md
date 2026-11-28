@@ -1348,6 +1348,21 @@ The Character's own CREATE and an Aura change send `UNIT_FIELD_POWER_COST_MODIFI
 percent total by school divided by 100). The client multiplies a cost by 1 plus the multiplier, so
 both default to 0 and a CREATE carries only the nonzero fields.
 
+### Channel per-second cost
+
+`game_spell.cost_per_second` is the verbatim Spell.dbc manaPerSecond, paid in the spell's
+`power_type`. vmangos `SpellAuraHolder::Update` charges it once for each unit that holds the
+channel's Auras, at each whole second after they land. Health pays while it exceeds the cost and
+power while it covers it; otherwise the channel ends, its Auras go and the caster gets
+`SPELL_FAILED_FIZZLE`. The Aura pass charges it, so a second is paid at the first pass that reaches
+it. Only channels pay: a 1.12 spell outside a channel with the cost lasts forever, or is an unused
+test spell, and vmangos charges neither.
+
+A spell with `SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS` (0x800) pays only for a unit whose target
+is the caster, as vmangos compares the holder unit's `UNIT_FIELD_TARGET` with the caster. Every
+Health Funnel rank carries it, so a Warlock pays per second only while it targets itself or its pet
+targets it. Spell.dbc manaPerSecondPerLevel is 0 for every 1.12 spell, so it is not imported.
+
 ### Spell travel
 
 `game_spell.speed_yps` is the source `speed` (Spell.dbc Speed) in yards per second, kept verbatim.

@@ -243,6 +243,17 @@ flag, so no creature answers a Call for Assistance, including the pack mates tha
 proximity pull before this revision. Direct SQL INSERTs must supply `flags`; shared import SQL defaults fill
 older inserts. No repair is needed.
 
+### Channel per-second cost migration
+
+`game_spell.cost_per_second` holds the Spell.dbc manaPerSecond ([channel per-second
+cost](schema.md#channel-per-second-cost)). It is END-appended with default 0, so no repair is
+needed. Publish through a planned update; development reload requires an unchanged schema.
+
+Until you reimport `spell`, every row has 0 and Health Funnel and Reconstruct cost nothing per
+second. Reimport `spell` from this revision before play resumes. A Package Delta written before this
+revision has no `cost_per_second`, so its new spells cost nothing per second. Emit the Package again
+from a Base Snapshot of this revision, or set the field, before you apply it.
+
 ### Chest despawn and spawn respawn range migration
 
 `game_gameobject` gains `respawn_min_secs` and `respawn_max_secs`, end-appended with default 0, and
