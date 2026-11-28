@@ -40,6 +40,16 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/forms.rs"
+function = "entering_a_shapeshifted_form_ends_the_auras_that_shapeshifting_cancels"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "entering_a_stance_keeps_the_auras_that_shapeshifting_cancels"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
 function = "furor_gives_a_druid_entering_bear_form_ten_rage"
 rung = "durable_module"
 
@@ -705,12 +715,6 @@ symbol = "item_creation_log_message"
 evidence = "vmangos Server/Packets/Spell.cpp SpellLogExecute::AppendBodyTo groups ExecuteLogInfo per effect index; Conjure Water creates one item per effect, so the scenario's bytes match."
 
 [[known_gaps]]
-description = "Entering a Form that acts as shapeshifted keeps the Auras whose spell carries AURA_INTERRUPT_SHAPESHIFTING_CANCELS; vmangos removes them. The importer keeps only the damage and movement interrupt bits."
-path = "importer/src/spell.rs"
-symbol = "aura_interrupt_bits"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandleAuraModShapeshift calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_SHAPESHIFTING_CANCELS) for a form without SHAPESHIFT_FLAG_STANCE."
-
-[[known_gaps]]
 description = "Entering or leaving a feral Form ends a movement slow whose spell has SpellIconID 15, dispel type 0 and no snare mechanic; vmangos keeps it as a daze. The Module does not store the icon id."
 path = "module/src/form/mod.rs"
 symbol = "clear_snares"
@@ -732,7 +736,7 @@ evidence = "Source reading, not measured. build_armor_values writes the school r
 description = "Travel Form can be entered and kept in deep water, and Aquatic Form on land; vmangos refuses the cast and ends the Form when the unit enters or leaves water. Aquatic Form's water breathing (aura 82 of 5421) does not stop the breath timer."
 path = "importer/src/spell.rs"
 symbol = "aura_interrupt_bits"
-evidence = "Source reading, not measured. 783 carries AURA_INTERRUPT_UNDER_WATER_CANCELS (0x80) and 1066 AURA_INTERRUPT_ABOVE_WATER_CANCELS (0x100); the importer keeps only the damage and movement bits. At d9173eca, Spell::CheckCast returns SPELL_FAILED_ONLY_ABOVEWATER or SPELL_FAILED_ONLY_UNDERWATER, and Player::SetEnvironmentFlags removes such Auras. module/src/breath.rs reads no Aura."
+evidence = "Source reading, not measured. 783 carries AURA_INTERRUPT_UNDER_WATER_CANCELS (0x80) and 1066 AURA_INTERRUPT_ABOVE_WATER_CANCELS (0x100); the importer keeps only the damage, movement and shapeshifting bits. At d9173eca, Spell::CheckCast returns SPELL_FAILED_ONLY_ABOVEWATER or SPELL_FAILED_ONLY_UNDERWATER, and Player::SetEnvironmentFlags removes such Auras. module/src/breath.rs reads no Aura."
 
 [[known_gaps]]
 description = "Spirit of Redemption is not a Form: its shapeshift effect for Form 32 still imports as a flag, so a priest who dies with the talent neither becomes the spirit nor gets passives 27792 and 27795."

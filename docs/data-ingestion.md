@@ -589,7 +589,7 @@ When a location in target A has a companion target B, target B decides the Modul
 Code 45 is a friendly chain unit and code 26 is a lock, so neither uses that rule. Code 0 means no
 implicit target. For a `(0, 0)` pair, the importer uses compatible Spell header target flags, then
 the source effect's default target. An unsupported effect keeps the scripted fallback. The importer
-translates vanilla damage and movement interrupt bits into the Module's compact mask. Gouge's control
+translates vanilla damage, movement and shapeshifting interrupt bits into the Module's compact mask. Gouge's control
 and Stealth's speed penalty come from the third source effect. Their former synthetic additions are
 removed. The Human Spirit maps directly to its percentage aura. Evocation keeps its source
 spirit-regeneration aura in slot 0.
