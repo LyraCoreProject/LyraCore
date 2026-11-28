@@ -1570,9 +1570,9 @@ fn cast_triggered_with_origin(
     check_unit_target(
         ctx,
         &caster,
+        &spell.header,
         &spell.effects,
         request.target_guid,
-        request.spell_id,
     )?;
     take_triggered_reagents(ctx, &caster, request, origin)?;
     let launched = launch_cast(ctx, spell, request, origin);
@@ -1755,6 +1755,7 @@ enum CastGate {
     Mount,
     ReactWindow,
     TargetPartition,
+    ShapeshiftedTarget,
     TargetLevel,
     TaxiTarget,
     LineOfSight,
@@ -1783,7 +1784,7 @@ enum CastGate {
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 35] = [
+const CHECK_CAST_ORDER: [CastGate; 36] = [
     CastGate::SpellReady,
     CastGate::CasterAlive,
     CastGate::CasterLevel,
@@ -1794,6 +1795,7 @@ const CHECK_CAST_ORDER: [CastGate; 35] = [
     CastGate::Mount,
     CastGate::ReactWindow,
     CastGate::TargetPartition,
+    CastGate::ShapeshiftedTarget,
     CastGate::TargetLevel,
     CastGate::TaxiTarget,
     CastGate::LineOfSight,
@@ -1983,6 +1985,9 @@ impl GateCheck<'_> {
                 }
                 _ => Ok(()),
             },
+            CastGate::ShapeshiftedTarget => {
+                check_shapeshifted_target(ctx, &spell.header, effects, caster.guid, target_guid)
+            }
             CastGate::TargetLevel => {
                 let level = if target_guid == caster.guid {
                     Some(caster.level)
@@ -2228,12 +2233,65 @@ impl GateCheck<'_> {
 fn check_unit_target(
     ctx: &ReducerContext,
     caster: &WorldEntity,
+    hdr: &Spell,
     effects: &[SpellEffect],
     target_guid: u64,
-    spell_id: u32,
 ) -> Result<(), CastGateRefusal> {
+    check_shapeshifted_target(ctx, hdr, effects, caster.guid, target_guid)?;
     check_taxi_target(ctx, caster, effects, target_guid)?;
-    check_target_faction(ctx, caster, effects, target_guid, spell_id)
+    check_target_faction(ctx, caster, effects, target_guid, hdr.spell_id)
+}
+
+fn applies_aura(effects: &[SpellEffect]) -> bool {
+    effects
+        .iter()
+        .any(|effect| effect.kind & KIND_AURA_BIT != 0)
+}
+
+fn is_area_effect(effects: &[SpellEffect]) -> bool {
+    effects.iter().any(|effect| {
+        matches!(
+            effect.target,
+            T_AREA_ENEMY
+                | T_AREA_ALLY
+                | T_AREA_NOT_HOSTILE
+                | T_PARTY_AREA
+                | T_RAID_AREA
+                | T_TARGET_SUBGROUP
+                | T_TARGET_GROUP_CLASS
+        )
+    })
+}
+
+// vmangos Spell::CheckCast: a shapeshifted unit refuses a single-target Aura it would cancel.
+fn check_shapeshifted_target(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    effects: &[SpellEffect],
+    caster_guid: u64,
+    target_guid: u64,
+) -> Result<(), CastGateRefusal> {
+    if !crate::spell::breaks_on_shapeshift(hdr.aura_interrupt)
+        || !applies_aura(effects)
+        || is_area_effect(effects)
+    {
+        return Ok(());
+    }
+    let unit_guid = if target_guid == 0 {
+        caster_guid
+    } else {
+        target_guid
+    };
+    if crate::form::active_form(ctx, unit_guid).is_some_and(|form| form.acts_as_shapeshifted) {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::BadTargets,
+            format!(
+                "spell {} cannot target unit {unit_guid} in a Form that acts as shapeshifted",
+                hdr.spell_id
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn check_taxi_target(
@@ -3112,6 +3170,16 @@ mod gate_order_tests {
                 &[G::TargetLevel, G::LineOfSight, G::TargetImmunity, G::Range],
             );
         }
+    }
+
+    #[test]
+    fn a_shapeshifted_target_is_refused_before_target_level_and_for_a_trigger_child_too() {
+        assert_before(
+            START,
+            G::ShapeshiftedTarget,
+            &[G::TargetLevel, G::TaxiTarget],
+        );
+        assert!(order(GateRun::Resolve(CastPhase::Trigger)).contains(&G::ShapeshiftedTarget));
     }
 
     #[test]

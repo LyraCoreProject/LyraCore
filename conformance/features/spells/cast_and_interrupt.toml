@@ -45,6 +45,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/forms.rs"
+function = "a_unit_in_a_shapeshifted_form_refuses_an_aura_that_shapeshifting_cancels"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
 function = "entering_a_stance_keeps_the_auras_that_shapeshifting_cancels"
 rung = "durable_module"
 

@@ -143,18 +143,14 @@ pub(crate) fn entered(ctx: &ReducerContext, guid: u64, spell_id: u32, form_id: u
 /// vmangos SHAPESHIFTING_CANCELS: ends the Auras of each spell with the flag but the entering one.
 fn shed_shapeshift_cancelled(ctx: &ReducerContext, guid: u64, entering_spell: u32) {
     let spells = ctx.db.game_spell();
-    let cancelled: BTreeSet<u32> = auras_on(ctx, guid)
-        .map(|aura| aura.spell_id)
-        .filter(|&spell_id| spell_id != entering_spell)
-        .filter(|&spell_id| {
-            spells
-                .spell_id()
-                .find(spell_id)
-                .is_some_and(|spell| breaks_on_shapeshift(spell.aura_interrupt))
-        })
-        .collect();
     let removed = auras_on(ctx, guid)
-        .filter(|aura| cancelled.contains(&aura.spell_id))
+        .filter(|aura| {
+            aura.spell_id != entering_spell
+                && spells
+                    .spell_id()
+                    .find(aura.spell_id)
+                    .is_some_and(|spell| breaks_on_shapeshift(spell.aura_interrupt))
+        })
         .collect();
     crate::spell::shed_auras_before_projection(ctx, removed);
 }

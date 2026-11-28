@@ -2325,6 +2325,14 @@ fn cast_shapeshift_cancelled_and_kept_buffs(shard: &Standalone) {
     assert!(held.contains(&CANCELLED_BY_SHAPESHIFT) && held.contains(&KEPT_BY_SHAPESHIFT));
 }
 
+fn casts_succeed(shard: &Standalone, spell: u32) -> bool {
+    ready(shard);
+    shard
+        .call("debug_force_cast", &[WARRIOR, &spell.to_string()])
+        .status
+        .success()
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn entering_a_shapeshifted_form_ends_the_auras_that_shapeshifting_cancels() {
@@ -2335,13 +2343,25 @@ fn entering_a_shapeshifted_form_ends_the_auras_that_shapeshifting_cancels() {
     let held = aura_spells(&shard);
     assert!(!held.contains(&CANCELLED_BY_SHAPESHIFT));
     assert!(held.contains(&KEPT_BY_SHAPESHIFT));
+}
 
-    cast(&shard, CANCELLED_BY_SHAPESHIFT);
-    leave(&shard, BEAR_FORM);
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_unit_in_a_shapeshifted_form_refuses_an_aura_that_shapeshifting_cancels() {
+    let (shard, _wire) = feral_druid("forms-shapeshift-refuses");
+    cast_shapeshift_cancelled_and_kept_buffs(&shard);
+    enter(&shard, BEAR_FORM);
+
     assert!(
-        aura_spells(&shard).contains(&CANCELLED_BY_SHAPESHIFT),
-        "leaving a Form cancels nothing"
+        !casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT),
+        "vmangos CheckCast returns SPELL_FAILED_BAD_TARGETS for a self-cast"
     );
+    assert!(!aura_spells(&shard).contains(&CANCELLED_BY_SHAPESHIFT));
+    assert!(casts_succeed(&shard, KEPT_BY_SHAPESHIFT));
+
+    leave(&shard, BEAR_FORM);
+    assert!(casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT));
+    assert!(aura_spells(&shard).contains(&CANCELLED_BY_SHAPESHIFT));
 }
 
 #[test]
@@ -2354,4 +2374,13 @@ fn entering_a_stance_keeps_the_auras_that_shapeshifting_cancels() {
     let held = aura_spells(&shard);
     assert!(held.contains(&CANCELLED_BY_SHAPESHIFT));
     assert!(held.contains(&KEPT_BY_SHAPESHIFT));
+
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[WARRIOR, &CANCELLED_BY_SHAPESHIFT.to_string()],
+    );
+    assert!(
+        casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT),
+        "a stance is not shapeshifted"
+    );
 }
