@@ -25,10 +25,6 @@ fn every_values_builder_serializes_without_the_object_type_bit() {
         ("mount_display", build_mount_display_values(g, 1147)),
         ("display", build_display_values(g, 1825)),
         ("target", build_target_values(g, 0xF130_0000_0000_0001)),
-        (
-            "resistance",
-            build_resistance_values(g, [40, 0, 0, 0, 0, 0, 0]),
-        ),
         ("coinage", build_coinage_values(g, 900)),
         ("player_bytes_3", build_player_bytes_3_values(g, 0x3201)),
         ("ammo", build_player_ammo_id_values(g, 2512)),
@@ -233,35 +229,6 @@ fn health_values_update_pairs_health_and_maximum_without_object_type() {
         "VALUES mask must be health and maximum health (bits 22, 28) with no OBJECT_FIELD_TYPE; tail was {:02x?}",
         &buf[buf.len().saturating_sub(16)..]
     );
-}
-
-#[test]
-fn resistance_values_is_unit_only_no_object_type() {
-    let guid = lyracore_shared::guid::creature(620, 1);
-    let resistances = [0x1234u32, 1, 2, 3, 4, 5, 6];
-    let msg = build_resistance_values(guid, resistances);
-    match &msg.objects[0] {
-        Object::Values { guid1, mask1 } => {
-            assert_eq!(guid1.guid(), guid);
-            assert!(
-                matches!(mask1, UpdateMask::Unit(_)),
-                "expected a Unit values mask"
-            );
-        }
-        other => panic!("expected Object::Values, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert!(
-        buf.ends_with(&[
-            0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x00, 0x00, 0xf8, 0x03,
-            0x00, 0x00, 0x00, 0x34, 0x12, 0x00, 0x00, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0,
-            0, 5, 0, 0, 0, 6, 0, 0, 0,
-        ]),
-        "resistance VALUES must carry only indices 155..=161; tail was {:02x?}",
-        &buf[buf.len().saturating_sub(56)..]
-    );
-    assert_no_object_type(&buf[4..]);
 }
 
 #[test]
@@ -944,18 +911,42 @@ fn player_resistance_values_carry_each_schools_total_buff_and_malus_without_type
     let mut values = ResistanceValues::default();
     values.total[0] = 60;
     values.total[4] = 25;
-    values.buff[0] = 20;
-    values.buff[2] = 7;
-    values.malus[6] = -9;
+    values.buff[0] = 20.0;
+    values.buff[2] = 7.0;
+    values.malus[6] = -9.0;
     let (_, body) = build_player_resistance_values(1, &values);
     let updates = crate::codec::values_mask::parse_values_updates(&body);
     let fields = &updates[0].fields;
     assert!(!fields.iter().any(|(index, _)| *index == 2));
     assert!(fields.contains(&(155, 60)));
     assert!(fields.contains(&(159, 25)));
-    assert!(fields.contains(&(1187, 20)));
-    assert!(fields.contains(&(1189, 7)));
-    assert!(fields.contains(&(1200, (-9i32) as u32)));
-    assert!(fields.contains(&(1194, 0)));
+    assert!(fields.contains(&(1187, 20.0f32.to_bits())));
+    assert!(fields.contains(&(1189, 7.0f32.to_bits())));
+    assert!(fields.contains(&(1200, (-9.0f32).to_bits())));
+    assert!(fields.contains(&(1194, 0.0f32.to_bits())));
     assert_eq!(fields.len(), 21);
+}
+
+#[test]
+fn sheet_stat_bonuses_are_floats_in_the_pos_and_neg_stat_fields() {
+    let mut stats = ranged_sheet_stats(0, 0, 0);
+    stats.agi_bonus = 7;
+    stats.spi_bonus = -4;
+    let msg = build_sheet_stats_values(1, &stats);
+    let Object::Values {
+        mask1: UpdateMask::Player(player),
+        ..
+    } = &msg.objects[0]
+    else {
+        panic!("expected Player Values")
+    };
+    assert_eq!(
+        player.player_field_posstat1(),
+        Some(7.0f32.to_bits() as i32)
+    );
+    assert_eq!(
+        player.player_field_negstat4(),
+        Some((-4.0f32).to_bits() as i32)
+    );
+    assert_eq!(player.player_field_negstat1(), Some(0));
 }

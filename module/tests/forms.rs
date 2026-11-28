@@ -1561,9 +1561,9 @@ fn resistance_auras_show_as_each_schools_buff_and_malus_in_the_client_fields() {
     let mut values = lyracore_protocol::codec::ResistanceValues::default();
     values.total[0] = 40 + 50 - 10;
     values.total[4] = 30;
-    values.buff[0] = 50;
-    values.buff[4] = 30;
-    values.malus[0] = -10;
+    values.buff[0] = 50.0;
+    values.buff[4] = 30.0;
+    values.malus[0] = -10.0;
     let (opcode, body) = lyracore_protocol::codec::build_player_resistance_values(1, &values);
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();

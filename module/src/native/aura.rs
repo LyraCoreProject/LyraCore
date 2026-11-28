@@ -296,11 +296,7 @@ pub(super) fn life_changed(
 
 pub(super) fn armor(ctx: &ReducerContext, guid: u64, current: &[Aura]) -> Option<Packet> {
     let entity = ctx.db.game_world_entity().guid().find(guid)?;
-    let amounts: Vec<_> = current
-        .iter()
-        .map(crate::modifiers::AuraAmount::from)
-        .collect();
-    let values = crate::modifiers::resistance_values(ctx, &entity, &amounts);
+    let values = crate::modifiers::resistance_values(ctx, &entity, current);
     let (opcode, body) = codec::build_player_resistance_values(guid, &values);
     Some(Packet { opcode, body })
 }
