@@ -303,6 +303,10 @@ fn a_dodged_heroic_strike_gives_back_82_percent_of_its_rage() {
          WHERE spell_id = {HEROIC_STRIKE}"
     ));
     standalone.assert_call("debug_spawn_player_entity", &["1"]);
+    // Damage taken gives rage, and the wolf fights back.
+    standalone.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = true WHERE guid = {PLAYER}"
+    ));
     standalone.assert_call("debug_equip_weapon", &["1", &FIXTURE_BLADE.to_string()]);
     let wolf = spawn_target(&standalone);
     standalone.assert_sql(&format!(
