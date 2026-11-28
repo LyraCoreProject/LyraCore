@@ -369,7 +369,7 @@ impl Standalone {
         Some(facts)
     }
 
-    /// `None` leaves the call to the CLI: the node did not run it, or the CLI words the outcome.
+    /// `None` leaves the call to the CLI; the node has not run the reducer.
     fn call_directly(
         &self,
         database: &str,
@@ -398,12 +398,8 @@ impl Standalone {
                 cli_text::UNSTABLE_WARNING.to_owned(),
             ));
         }
-        // The node refuses these before the reducer runs, and the CLI adds the signature.
-        let refusal = response.body.to_ascii_lowercase();
-        if ["invalid arguments", "no such reducer", "no such procedure"]
-            .iter()
-            .any(|prefix| refusal.starts_with(prefix))
-        {
+        // The node answers 400 or 404 before the reducer runs, and the CLI words those refusals.
+        if matches!(response.status, 400 | 404) {
             self.shard_facts.lock().unwrap().remove(database);
             return None;
         }

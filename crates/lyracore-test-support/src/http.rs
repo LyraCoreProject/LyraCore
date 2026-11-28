@@ -35,11 +35,17 @@ pub(crate) fn request(
     let mut message = message.into_bytes();
     message.extend_from_slice(body);
 
-    let interrupted = |error: std::io::Error| Failure::Interrupted(error.to_string());
-    stream.write_all(&message).map_err(interrupted)?;
+    // A node that refuses early answers and closes before it has read the whole request.
+    let written = stream.write_all(&message);
     let mut reply = Vec::new();
-    stream.read_to_end(&mut reply).map_err(interrupted)?;
-    parse(&reply).ok_or_else(|| Failure::Interrupted("malformed HTTP response".to_owned()))
+    let read = stream.read_to_end(&mut reply);
+    parse(&reply).ok_or_else(|| {
+        let error = written.and(read.map(drop)).err();
+        Failure::Interrupted(error.map_or_else(
+            || "malformed HTTP response".to_owned(),
+            |error| error.to_string(),
+        ))
+    })
 }
 
 fn parse(reply: &[u8]) -> Option<Response> {

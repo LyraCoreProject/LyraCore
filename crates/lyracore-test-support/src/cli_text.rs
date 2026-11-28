@@ -10,7 +10,7 @@ use tungstenite::http::StatusCode;
 pub(crate) const UNSTABLE_WARNING: &str =
     "WARNING: This command is UNSTABLE and subject to breaking changes.\n\n";
 
-/// The CLI's text for this input is not reproduced here; the caller runs the CLI instead.
+/// The CLI's text for this input is not reproduced here.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Unsupported;
 
@@ -19,7 +19,6 @@ enum Kind {
     Bool,
     Integer(Integer),
     F32,
-    F64,
     String,
     Array(Box<Kind>),
     Product(Vec<Element>),
@@ -72,7 +71,6 @@ fn kind(value: &Value) -> Result<Kind, Unsupported> {
         "U256" => Kind::Integer(Integer::U256),
         "U16" | "U32" | "U64" | "I8" | "I16" | "I32" | "I128" => Kind::Integer(Integer::Other),
         "F32" => Kind::F32,
-        "F64" => Kind::F64,
         "String" => Kind::String,
         "Array" => Kind::Array(Box::new(kind(body)?)),
         "Product" => Kind::Product(elements(&body["elements"])?),
@@ -256,9 +254,8 @@ fn write_value(
     match kind {
         Kind::Bool => out.push_str(if json::<bool>(raw)? { "true" } else { "false" }),
         Kind::Integer(integer) => write_integer(out, raw, *integer, place)?,
-        // The CLI reads every JSON number as an f64 and narrows it.
+        // The CLI reads a JSON number as an approximate f64; narrowing hides that, an F64 shows it.
         Kind::F32 => out.push_str(&(json::<f64>(raw)? as f32).to_string()),
-        Kind::F64 => out.push_str(&json::<f64>(raw)?.to_string()),
         Kind::String => {
             out.push('"');
             out.push_str(&json::<String>(raw)?);
@@ -639,6 +636,14 @@ mod tests {
     #[test]
     fn an_unknown_type_is_left_to_the_cli() {
         assert_eq!(cell(r#"{"Ref":3}"#, "1"), Err(Unsupported));
+    }
+
+    #[test]
+    fn a_double_is_left_to_the_cli() {
+        assert_eq!(
+            cell(r#"{"F64":[]}"#, "449.49106478873813"),
+            Err(Unsupported)
+        );
     }
 
     #[test]
