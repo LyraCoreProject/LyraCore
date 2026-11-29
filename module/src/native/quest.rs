@@ -726,12 +726,13 @@ pub(crate) fn changed(
             );
         }
     }
-    let after = super::view::quests(ctx, row.character_guid);
-    let mut before = after.clone();
-    before.retain(|slot| slot.quest_id != row.quest_entry);
-    if let Some(old) = old.filter(|old| !old.rewarded && usize::from(slot) < MAX_QUEST_LOG_SIZE) {
-        before.push(super::view::quest_slot(ctx, old, slot));
-    }
+    let in_slot = |quest: Option<&CharacterQuest>| {
+        quest
+            .filter(|quest| !quest.rewarded && usize::from(slot) < MAX_QUEST_LOG_SIZE)
+            .map(|quest| super::view::quest_slot(ctx, quest, slot))
+    };
+    let before: Vec<_> = in_slot(old).into_iter().collect();
+    let after: Vec<_> = in_slot(new).into_iter().collect();
     send_log_changes(ctx, row.character_guid, &before, &after);
 }
 

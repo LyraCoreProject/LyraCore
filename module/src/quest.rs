@@ -536,10 +536,14 @@ pub(crate) fn save_quest_log(ctx: &ReducerContext, guid: u64, entries: Vec<u32>)
         character_guid: guid,
         entries,
     };
-    if table.character_guid().find(guid).is_some() {
-        table.character_guid().update(log);
-    } else {
-        table.insert(log);
+    match table.character_guid().find(guid) {
+        Some(saved) if saved.entries == log.entries => {}
+        Some(_) => {
+            table.character_guid().update(log);
+        }
+        None => {
+            table.insert(log);
+        }
     }
 }
 
