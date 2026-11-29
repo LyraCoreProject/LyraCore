@@ -1636,12 +1636,13 @@ the second publish, each order leaves one hazard:
 
 ### World Session proof migration
 
-`game_native_world_connection` gains `proven`, end-appended with default `None`. No reducer argument
-and no Host layout changes, so the Host and the Module may be published in either order. A World
-Session that stays connected across the publish holds `None`, so its next request hashes the world
-proof against the current Account and Session as before the change and records it. A ban, deleted
-Session or replacement login proof written before the publish therefore still ends it at that
-request. No repair is needed.
+`game_native_world_connection` gains `proven`, end-appended with default `None`. SpacetimeDB 2.14
+disconnects every client when a publish adds a column, and each World Session is its own client
+connection, so `on_disconnect` closes every World Session and deletes its connection and cipher rows.
+No World Session survives the publish holding `None`. Make this release a planned update with
+gameplay closed; players log in again afterwards and authenticate under the new Gate. No reducer
+argument and no Host layout changes, so the Host and the Module may be published in either order. No
+repair is needed.
 
 ### Movement height check migration
 

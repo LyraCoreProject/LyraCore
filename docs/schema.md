@@ -50,9 +50,11 @@ the open menu. SpacetimeDB disconnects clients for this schema update; reconnect
 entry menu. The Host does not decode this table, and its delivery layouts do not change.
 
 `game_native_world_connection.proven` is an end-appended optional record with default `None`: the
-Account name and Session key the connection's world proof covers, once the Module has verified the
-proof on this Shard. `None` makes the next request verify the proof again. The Host does not decode
-this table. See [the Session revocation Gates](architecture.md#host-listeners-and-admission).
+Account name and Session key the connection's world proof covers. World authentication and Handoff
+adoption write it after they verify the proof, and the Gate refuses an authenticated connection
+without one. Adding the column disconnects every client, so the publish ends every World Session;
+see the [World Session proof migration](danger-zones.md#world-session-proof-migration). The Host
+does not decode this table.
 
 `game_native_player.teleport_started_micros` records when a native teleport began. Its typed zero
 default expires a near teleport already pending at migration on the next tick. World ports do not

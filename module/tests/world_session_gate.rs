@@ -4,7 +4,7 @@ use std::io::Cursor;
 use std::time::Duration;
 
 use serde_json::json;
-use support::{module_bytes, poll_until, ReducerConnection, Standalone};
+use support::{database_identity, module_bytes, poll_until, ReducerConnection, Standalone};
 use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
 
 // SHA-1 for CONFORMANCE, client seed 0, server seed 42 and key [0x5a; 40].
@@ -16,23 +16,6 @@ const SERVER_SEED: u32 = 42;
 const CMSG_AUTH_SESSION_OPCODE: u32 = 0x1ed;
 const CMSG_PING_OPCODE: u32 = 0x1dc;
 const BOUND_IDENTITY: &str = r#"{"__identity__":"0x1234"}"#;
-
-// `st_module` stores the database identity as a u256, which SQL prints in decimal.
-fn database_identity(shard: &Standalone, database: &str) -> String {
-    let decimal = &shard.query_database_rows(database, "SELECT database_identity FROM st_module")
-        [0]["database_identity"];
-    let mut limbs = [0u64; 4];
-    for digit in decimal.bytes() {
-        let mut carry = u128::from(digit - b'0');
-        for limb in limbs.iter_mut().rev() {
-            let wide = u128::from(*limb) * 10 + carry;
-            *limb = wide as u64;
-            carry = wide >> 64;
-        }
-    }
-    let hex: String = limbs.iter().map(|limb| format!("{limb:016x}")).collect();
-    format!(r#"{{"__identity__":"0x{hex}"}}"#)
-}
 
 fn ping(wire: &mut ReducerConnection) -> Result<(), String> {
     // CMSG_PING carries a sequence id and the client's latency.
@@ -170,10 +153,18 @@ fn an_established_world_session_continues_past_session_expiry_and_the_reaper() {
     ping(&mut wire).expect("an established World Session outlives its Session's expiry");
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_world_shard_refuses_the_next_request_of_an_away_world_session_its_account_update_bans() {
-    let mut shard = Standalone::start_persistent("world-session-gate-split");
+/// A Realm Shard and a World Shard that list each other, and a World Session of CONFORMANCE the
+/// World Shard adopted by Handoff and the Realm Shard records as away there.
+struct Split {
+    shard: Standalone,
+    realm: String,
+    world: String,
+    account: String,
+    wire: ReducerConnection,
+}
+
+fn split(name: &str) -> Split {
+    let mut shard = Standalone::start_persistent(name);
     shard.publish_module();
     let world = format!("{}-world", shard.shard_name());
     shard.publish_named_module_bytes(&world, module_bytes());
@@ -216,23 +207,91 @@ fn a_world_shard_refuses_the_next_request_of_an_away_world_session_its_account_u
         ],
     );
     wire.call("native_world_adopt", json!([])).unwrap();
-    ping(&mut wire).expect("the adopted World Session answers a ping");
     shard.assert_call(
         "debug_native_away",
         &[&account, &connection.to_string(), &world_identity, "0"],
     );
+    Split {
+        shard,
+        realm,
+        world,
+        account,
+        wire,
+    }
+}
 
-    shard.assert_sql(&format!(
-        "UPDATE game_account SET banned = true WHERE id = {account}"
+impl Split {
+    fn world_session(&self, column: &str) -> String {
+        self.shard.query_database_rows(
+            &self.world,
+            &format!(
+                "SELECT {column} FROM game_session WHERE account_id = {}",
+                self.account
+            ),
+        )[0][column]
+            .clone()
+    }
+
+    /// Replaces the Session on the Realm Shard and waits until the World Shard holds the new key.
+    fn replace_session(&self) {
+        let before = self.world_session("session_key");
+        establish(&self.shard, &self.realm, &self.account, KEY + 1);
+        assert!(
+            poll_until(Duration::from_secs(20), || self
+                .world_session("session_key")
+                != before),
+            "the Account update did not reach the World Shard"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_refuses_the_next_request_of_an_away_world_session_its_account_update_bans() {
+    let mut split = split("world-session-gate-split-ban");
+    ping(&mut split.wire).expect("the adopted World Session answers a ping");
+    split.shard.assert_sql(&format!(
+        "UPDATE game_account SET banned = true WHERE id = {}",
+        split.account
     ));
-    establish(&shard, &realm, &account, KEY);
+    establish(&split.shard, &split.realm, &split.account, KEY);
     assert!(
-        poll_until(Duration::from_secs(20), || shard.query_database_rows(
-            &world,
-            &format!("SELECT banned FROM game_account WHERE id = {account}")
+        poll_until(Duration::from_secs(20), || split.shard.query_database_rows(
+            &split.world,
+            &format!(
+                "SELECT banned FROM game_account WHERE id = {}",
+                split.account
+            )
         )[0]["banned"]
             == "true"),
         "the Account update did not reach the World Shard"
     );
-    assert_refused(&mut wire, "a World Shard kept a banned away World Session");
+    assert_refused(
+        &mut split.wire,
+        "a World Shard kept a banned away World Session",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_refuses_the_first_request_of_an_adopted_world_session_whose_session_was_replaced()
+{
+    let mut split = split("world-session-gate-split-replaced-first");
+    split.replace_session();
+    assert_refused(
+        &mut split.wire,
+        "an adopted World Session kept a replaced Session",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_refuses_the_next_request_of_an_away_world_session_whose_session_was_replaced() {
+    let mut split = split("world-session-gate-split-replaced");
+    ping(&mut split.wire).expect("the adopted World Session answers a ping");
+    split.replace_session();
+    assert_refused(
+        &mut split.wire,
+        "an away World Session kept a replaced Session",
+    );
 }
