@@ -812,7 +812,7 @@ impl AuraProjections {
 
 /// Removes every Aura in `auras`, opens the diminishing-returns window of each control category
 /// that no longer holds the unit, refreshes each touched unit's derived columns once and ends each
-/// single-target channel that lost an Aura.
+/// single-target channel that lost an Aura other than an area Aura copy.
 pub(crate) fn shed_auras(ctx: &ReducerContext, auras: Vec<Aura>) {
     shed(ctx, auras, true);
 }
@@ -828,10 +828,14 @@ fn shed(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool) {
     let mut exited = Vec::new();
     let mut shed_spells = std::collections::BTreeSet::new();
     for aura in auras {
+        // Deliberate Deviation `an_area_aura_copy_never_ends_the_channel`.
+        let copy = super::area_aura::is_copy(ctx, aura.id);
         let Some(aura) = Aura::delete_row(ctx, aura.id) else {
             continue;
         };
-        shed_spells.insert((aura.caster_guid, aura.spell_id));
+        if !copy {
+            shed_spells.insert((aura.caster_guid, aura.spell_id));
+        }
         if let Some(category) = super::stacking::dr_category_for_effect(
             ctx,
             aura.eff_kind,

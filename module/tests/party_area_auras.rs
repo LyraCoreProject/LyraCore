@@ -5,8 +5,8 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{type_mask, unit_flags};
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_STAT, CAST_FLAG_AREA_AURA, CAST_FLAG_PET_AREA_AURA, E_SUMMON_PET, P_ENTRY, P_STAT_ID,
-    SPELL_ATTR_PASSIVE, STAT_STR, TOTEM_TYPE, T_SELF,
+    A_MOD_STAT, CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED, CAST_FLAG_PET_AREA_AURA, E_SUMMON_PET,
+    P_ENTRY, P_STAT_ID, SPELL_ATTR_PASSIVE, STAT_STR, TOTEM_TYPE, T_SELF,
 };
 use support::{actor, number, Standalone};
 
@@ -35,6 +35,8 @@ const TIMED_AURA: u32 = 5_137_408;
 const PERMANENT_MS: u32 = u32::MAX;
 const TIMED_MS: u32 = 60_000;
 const SUMMON_PET: u32 = 5_137_409;
+// Tranquility 740 shape: a channelled party Aura, effect 35 on the caster.
+const CHANNELLED_AURA: u32 = 5_137_410;
 // CMSG_PET_ACTION data 0x07000003: a command action carrying COMMAND_DISMISS.
 const DISMISS: &str = "117440515";
 const TOTEM: u64 = guid::compose(guid::UNIT, 13_742);
@@ -405,6 +407,33 @@ fn a_resummoned_pets_aura_reaches_its_owner_again() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_channelled_party_aura_runs_on_when_a_members_copy_goes() {
+    let shard = stage("party-aura-channel");
+    let member = character(&shard, "Member", 5.0);
+    group(&shard, &[CHARACTER, member]);
+    cast(&shard, CHARACTER, CHANNELLED_AURA);
+    pass(&shard);
+    assert_eq!(
+        auras(&shard, member),
+        vec![(CHANNELLED_AURA, CHARACTER, PARTY_AURA_POINTS)]
+    );
+
+    let (_, x, _, _) = caster_position(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = {member}",
+        x + 2.0 * RADIUS_YD
+    ));
+    pass(&shard);
+    assert!(auras(&shard, member).is_empty());
+    assert_eq!(
+        auras(&shard, CHARACTER),
+        vec![(CHANNELLED_AURA, CHARACTER, PARTY_AURA_POINTS)],
+        "Deliberate Deviation an_area_aura_copy_never_ends_the_channel: the channel runs on"
+    );
+}
+
 fn stage(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
@@ -459,7 +488,7 @@ struct Fixture {
     duration_ms: u32,
 }
 
-const FIXTURES: [Fixture; 8] = [
+const FIXTURES: [Fixture; 9] = [
     area_fixture(PARTY_AURA, "Area aura fixture", 1, PARTY_AURA_POINTS),
     area_fixture(LOW_RANK, "Area aura fixture ranks", 1, LOW_RANK_POINTS),
     area_fixture(
@@ -492,6 +521,16 @@ const FIXTURES: [Fixture; 8] = [
     Fixture {
         duration_ms: TIMED_MS,
         ..area_fixture(TIMED_AURA, "Area aura fixture timed", 1, PARTY_AURA_POINTS)
+    },
+    Fixture {
+        cast_flags: CAST_FLAG_AREA_AURA | CAST_FLAG_CHANNELED,
+        duration_ms: TIMED_MS,
+        ..area_fixture(
+            CHANNELLED_AURA,
+            "Area aura fixture channel",
+            1,
+            PARTY_AURA_POINTS,
+        )
     },
 ];
 
@@ -668,7 +707,7 @@ fn auras(shard: &Standalone, target: u64) -> Vec<(u32, u64, i32)> {
                 number(row, "amount"),
             )
         })
-        .filter(|&(spell_id, _, _)| (PARTY_AURA..=TIMED_AURA).contains(&spell_id))
+        .filter(|&(spell_id, _, _)| (PARTY_AURA..=CHANNELLED_AURA).contains(&spell_id))
         .collect();
     held.sort_unstable();
     held
