@@ -42,7 +42,7 @@ struct Shown {
     creates: Vec<(Variant, Packet)>,
 }
 
-/// The CREATE words that differ between viewers of one subject.
+/// The CREATE words a viewer can change; freshness is the same for every viewer of one fan-out.
 #[derive(Clone, Copy, PartialEq)]
 struct Variant {
     freshness: codec::CreateFreshness,

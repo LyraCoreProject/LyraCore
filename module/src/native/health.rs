@@ -32,7 +32,7 @@ impl VisibleHealth {
     }
 }
 
-/// Sends `unit`'s health and maximum health to each viewer as `visible_health` shows them.
+/// Sends `unit`'s health and maximum health to each viewer as `VisibleHealth::to` shows them.
 pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
     if ctx.db.game_native_player().count() == 0 {
         return;
