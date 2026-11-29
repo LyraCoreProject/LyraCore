@@ -2263,6 +2263,17 @@ fn applies_aura(effects: &[SpellEffect]) -> bool {
         .any(|effect| effect.kind & KIND_AURA_BIT != 0)
 }
 
+/// Approximates vmangos `IsAreaOfEffectSpell`: one target per effect, misses 24 and 52, adds 29.
+pub(crate) fn is_area_spell(ctx: &ReducerContext, spell_id: u32) -> bool {
+    let effects: Vec<SpellEffect> = ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&spell_id)
+        .collect();
+    is_area_effect(&effects)
+}
+
 fn is_area_effect(effects: &[SpellEffect]) -> bool {
     effects.iter().any(|effect| {
         matches!(

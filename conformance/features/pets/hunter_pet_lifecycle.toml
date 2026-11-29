@@ -48,6 +48,12 @@ symbol = "check_cast_gates"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectDummy case 13535"
 
 [[known_gaps]]
+description = "A dismissed or departing pet keeps its Auras: the pet goes, but its Aura rows stay, so a Warlock who dismisses the demon during Health Funnel channels on to expiry. As the pet guid is fixed for each owner, the rows attach to the next pet summoned or called. vmangos removes the pet's Auras when it removes the pet, which ends the channel, and saves and restores the pet's Auras across Call Pet, so a plain removal at dismiss is not enough either."
+path = "module/src/creatures/pet.rs"
+symbol = "despawn_pets_on_departure"
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::CleanupsBeforeDelete calls RemoveAllAuras(AURA_REMOVE_BY_DELETE), and Unit::RemoveSpellAuraHolder interrupts the caster's channel for that mode; Pet.cpp Pet::_SaveAuras and Pet::_LoadAuras keep the Auras across Call Pet. LyraCore despawn_pets_on_departure calls despawn_creature_entity, which sheds no Aura, and pet_guid_for gives each owner one pet guid."
+
+[[known_gaps]]
 description = "A spell aimed at the caster's pet is refused with SPELL_FAILED_NO_PET when the caster's summoned pet, such as a Warlock demon, is dead. LyraCore removes a summoned pet at death and keeps no record of it; vmangos keeps the corpse as the caster's pet and refuses with SPELL_FAILED_TARGETS_DEAD until it is gone."
 path = "module/src/creatures/pet.rs"
 symbol = "check_caster_pet"

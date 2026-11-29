@@ -83,6 +83,8 @@ fn kill_creature_with_attribution(
         crate::creatures::on_pet_death(ctx, target_guid);
         disengage(ctx, target_guid);
         if !guardian {
+            crate::spell::break_channel(ctx, target_guid);
+            crate::spell::remove_auras_on_death(ctx, target_guid);
             crate::WorldEntity::delete(ctx, target_guid);
         }
         crate::creatures::clear_live_pet_kind(ctx, target_guid);

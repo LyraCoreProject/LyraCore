@@ -174,7 +174,8 @@ pub(crate) fn do_cancel_aura(
     if crate::ghost::is_ghost_spell(spell_id) {
         return Err("ghost effects end on resurrection".into());
     }
-    if let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) {
+    let spell = ctx.db.game_spell().spell_id().find(spell_id);
+    if let Some(spell) = &spell {
         const NO_AURA_CANCEL: u32 = 0x80000000;
         const DO_NOT_DISPLAY: u32 = 0x80;
         if spell.attributes & (SPELL_ATTR_PASSIVE | NO_AURA_CANCEL | DO_NOT_DISPLAY) != 0
@@ -186,8 +187,10 @@ pub(crate) fn do_cancel_aura(
             return Err(format!("spell {spell_id} is a debuff and cannot be cancelled").into());
         }
     }
+    // vmangos HandleCancelAuraOpcode cancels only the canceller's own channel.
+    let channelled = spell.is_some_and(|spell| spell.channelled());
     let cancelled: Vec<Aura> = auras_on(ctx, player_guid)
-        .filter(|a| a.spell_id == spell_id)
+        .filter(|a| a.spell_id == spell_id && (!channelled || a.caster_guid == player_guid))
         .collect();
     if cancelled.is_empty() {
         return Err(format!("no cancelable aura {spell_id} on the caller").into());

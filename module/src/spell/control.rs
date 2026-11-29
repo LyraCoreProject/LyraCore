@@ -832,6 +832,21 @@ pub(super) fn end_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u32)
     ended || left_ritual
 }
 
+/// vmangos `Unit::RemoveSpellAuraHolder`: a single-target channel ends when it loses an Aura.
+pub(super) fn end_channel_that_lost_an_aura(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {
+    if ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(spell_id)
+        .is_some_and(|spell| spell.channelled())
+        && channel_auras(ctx, caster_guid).any(|aura| aura.spell_id == spell_id)
+        && !super::cast::is_area_spell(ctx, spell_id)
+    {
+        end_channel(ctx, caster_guid, spell_id);
+    }
+}
+
 /// Spell ids of a unit's channel Auras, channelled ground areas and Summoning Ritual channel.
 fn channel_spell_ids(ctx: &ReducerContext, unit_guid: u64) -> Vec<u32> {
     let mut spell_ids: Vec<u32> = channel_auras(ctx, unit_guid)
