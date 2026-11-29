@@ -377,6 +377,9 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                     super::EncodeFailure::Log,
                 );
             }
+            if old.money != new.money {
+                super::quest::money_changed(ctx, new.guid, old.money, new.money);
+            }
         }
         if (old.agility != new.agility || old.intellect != new.intellect)
             && super::has_world_session(ctx, new.guid)

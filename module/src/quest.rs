@@ -1402,12 +1402,12 @@ pub(crate) fn request_turn_in_quest(
         );
         crate::xp::grant_xp(ctx, &mut player, xp);
     }
-    player.update(ctx);
-
     // Keep rewarded repeatable rows because later quests read them as prerequisite evidence.
+    // The log slot goes before the cost is paid, so paying it sends no slot update for this quest.
     cq.rewarded = true;
     cq.update(ctx);
     CharacterQuestRetake::clear(ctx, player_guid, quest_entry);
+    player.update(ctx);
     crate::hooks::fire_on_quest_turnin(
         ctx,
         &crate::hooks::QuestTurninPayload {

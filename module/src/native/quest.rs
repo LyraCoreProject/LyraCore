@@ -813,6 +813,27 @@ pub(super) fn item_changed(ctx: &ReducerContext, guid: u64, entry: u32) {
     }
 }
 
+/// Resends the quest log when the purse crosses the money an active quest costs.
+pub(super) fn money_changed(ctx: &ReducerContext, guid: u64, old_money: u32, new_money: u32) {
+    let crossed = ctx
+        .db
+        .game_character_quest()
+        .by_character_active()
+        .filter((guid, false, false))
+        .any(|quest| {
+            let required = ctx
+                .db
+                .game_quest_template()
+                .entry()
+                .find(quest.quest_entry)
+                .map_or(0, |tmpl| tmpl.required_money);
+            required != 0 && (old_money >= required) != (new_money >= required)
+        });
+    if crossed {
+        refresh(ctx, guid);
+    }
+}
+
 /// Whether an active quest of the character has an objective to collect the item.
 pub(super) fn collects(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
     ctx.db

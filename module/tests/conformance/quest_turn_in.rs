@@ -7,7 +7,7 @@ use lyracore_shared::constants::npc_flags;
 use lyracore_test_support::{ReducerConnection, Standalone};
 use serde_json::json;
 
-use super::buy_in_slot::{grant, inventory, request};
+use super::buy_in_slot::{delivered, grant, inventory, request};
 use super::{enter, fixture};
 
 const QUEST: u32 = 5_091_200;
@@ -34,6 +34,8 @@ const SMSG_SET_FACTION_STANDING: u16 = 0x124;
 const SMSG_UPDATE_OBJECT: u16 = 0xA9;
 const PLAYER_XP: u16 = 716;
 const PLAYER_NEXT_LEVEL_XP: u16 = 717;
+const PLAYER_QUEST_LOG_1_2: u16 = 199;
+const QUEST_STATE_COMPLETE: u32 = 1;
 const FACTION: u32 = 72;
 const INVENTORY_FULL_REASON: u32 = 4;
 const DUPLICATE_ITEM_REASON: u32 = 17;
@@ -701,6 +703,48 @@ fn a_quest_cost_stays_incomplete_without_the_money_and_is_taken_with_it() {
     assert_eq!(word(&complete.1, 12), 0u32.wrapping_sub(QUEST_COST));
     assert_eq!(money(&shard, guid), 40);
     assert_eq!(rewarded(&shard), "true");
+}
+
+fn set_money(connection: &mut ReducerConnection, guid: u64, copper: u32) -> Vec<(u16, Vec<u8>)> {
+    connection
+        .call("debug_set_money", json!([guid, copper]))
+        .unwrap();
+    delivered(connection)
+}
+
+fn log_slot_state(replies: &[(u16, Vec<u8>)], guid: u64) -> Option<u32> {
+    replies
+        .iter()
+        .filter(|(opcode, _)| *opcode == SMSG_UPDATE_OBJECT)
+        .flat_map(|(opcode, body)| super::properties::updates(*opcode, body).unwrap())
+        .filter(|update| update.guid == guid)
+        .flat_map(|update| update.fields)
+        .find(|(field, _)| *field == PLAYER_QUEST_LOG_1_2)
+        .map(|(_, packed)| packed >> 24)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_quest_log_slot_follows_the_money_when_it_crosses_a_quest_cost() {
+    let (shard, mut connection, guid, _) = stage("quest-turn-in-cost-slot");
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET required_money = {QUEST_COST} WHERE entry = {QUEST}"
+    ));
+    shard.assert_call(
+        "debug_set_money",
+        &[&guid.to_string(), &(QUEST_COST - 1).to_string()],
+    );
+    grant_quest(&shard, guid, QUEST);
+    connection.drain_packets();
+
+    let gained = set_money(&mut connection, guid, QUEST_COST);
+    assert_eq!(log_slot_state(&gained, guid), Some(QUEST_STATE_COMPLETE));
+
+    let more = set_money(&mut connection, guid, QUEST_COST * 2);
+    assert_eq!(log_slot_state(&more, guid), None, "no cost was crossed");
+
+    let lost = set_money(&mut connection, guid, QUEST_COST - 1);
+    assert_eq!(log_slot_state(&lost, guid), Some(0));
 }
 
 #[test]
