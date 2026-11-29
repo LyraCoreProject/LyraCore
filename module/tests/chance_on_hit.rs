@@ -232,6 +232,49 @@ fn an_extra_attack_chance_on_hit_swings_twice_and_grants_no_more() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn extra_attacks_a_spell_grants_between_swings_swing_on_the_next_melee_tick() {
+    let mut standalone = Standalone::start("chance-on-hit-cast-extra-attacks");
+    let wolf = stage(&mut standalone);
+    standalone.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    set_level(&standalone, wolf, 1);
+    stage_spell(
+        &standalone,
+        FURY_OF_FORGEWRIGHT,
+        "Fury of Forgewright",
+        0,
+        (E_ADD_EXTRA_ATTACKS, T_SELF),
+        (0, P_NONE),
+    );
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell_effect SET base_points = {IRONFOE_EXTRA_ATTACKS} \
+         WHERE spell_id = {FURY_OF_FORGEWRIGHT}"
+    ));
+    standalone.assert_sql(&format!(
+        "UPDATE game_item_template SET spellid_1 = 0, delay_ms = {SLOW_SWING_MS} \
+         WHERE entry = {FIXTURE_BLADE}"
+    ));
+    let events = subscribe_with_fence(&standalone, &[SWING_EVENTS]);
+    standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
+    standalone.assert_call("debug_advance_roll_batch", &["4"]);
+    fence_subscription(&standalone, &events);
+    assert_eq!(
+        swings(&events),
+        1,
+        "the 60-second swing timer swings once on engagement"
+    );
+
+    standalone.assert_call("debug_force_cast", &["1", &FURY_OF_FORGEWRIGHT.to_string()]);
+    standalone.assert_call("debug_advance_roll_batch", &["2"]);
+    fence_subscription(&standalone, &events);
+    assert_eq!(
+        swings(&events),
+        1 + IRONFOE_EXTRA_ATTACKS,
+        "the next melee tick spends the granted Extra Attacks"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_aura_ppm_proc_scales_with_the_main_hand_weapons_delay() {
     const PROC_AURA: u32 = 5_090_412;
     const PROC_FLAG_SUCCESSFUL_MELEE_HIT: u32 = 0x4;

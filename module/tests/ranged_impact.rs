@@ -33,6 +33,7 @@ const NOT_BLOCKING_ROLL: u32 = 9_999;
 const RESIST_SEED_STATE: u32 = 6;
 const SHOT_TICKS: &str = "4";
 const START_FORWARD: u32 = lyracore_shared::opcodes::movement::MSG_MOVE_START_FORWARD;
+const IN_COMBAT: u32 = lyracore_shared::constants::unit_flags::IN_COMBAT;
 // 20 ticks of 50 ms pass the longest flight in these tests.
 const FLIGHT_TICKS: &str = "20";
 // Throw's Spell.dbc Speed carries it the 15 yards in 750 ms.
@@ -286,12 +287,10 @@ fn a_wand_auto_shot_ends_on_the_tick_after_the_shooter_starts_moving_between_sho
     equip_ranged(&standalone, WAND, 0);
     aim(&standalone, wolf, SHOOT);
     shoot(&standalone, &[NORMAL_TABLE_ROLL, 0, NOT_BLOCKING_ROLL]);
-    let shooting = || {
-        !standalone
-            .query_rows("SELECT attacker_guid FROM game_melee_attack WHERE attacker_guid = 1")
-            .is_empty()
-    };
-    assert!(shooting(), "the 100 s wand waits for its next shot");
+    assert!(
+        auto_repeating(&standalone),
+        "the 100 s wand waits for its next shot"
+    );
 
     let rows = standalone.query_rows("SELECT x, y, z FROM game_world_entity WHERE guid = 1");
     let [x, y, z] = ["x", "y", "z"].map(|axis| rows[0][axis].parse::<f32>().unwrap());
@@ -310,9 +309,46 @@ fn a_wand_auto_shot_ends_on_the_tick_after_the_shooter_starts_moving_between_sho
     );
     standalone.assert_call("debug_advance_roll_batch", &["2"]);
     assert!(
-        !shooting(),
+        !auto_repeating(&standalone),
         "vmangos interrupts a wand as soon as its shooter moves"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn unequipping_the_ranged_weapon_between_shots_ends_auto_shot_on_the_next_tick() {
+    let mut standalone = Standalone::start("ranged-impact-unequip");
+    let wolf = stage(&mut standalone);
+    insert_shot_spell(&standalone, AUTO_SHOT, PHYSICAL, DAMAGE_CLASS_RANGED);
+    equip_ranged(&standalone, THROWN, 0);
+    aim(&standalone, wolf, AUTO_SHOT);
+    shoot(&standalone, &[NORMAL_TABLE_ROLL, 0, NOT_BLOCKING_ROLL]);
+    assert!(
+        auto_repeating(&standalone),
+        "the 100 s thrown weapon waits for its next shot"
+    );
+    let unit_flags: u32 = standalone
+        .query_rows("SELECT unit_flags FROM game_world_entity WHERE guid = 1")[0]["unit_flags"]
+        .parse()
+        .unwrap();
+    standalone.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {PLAYER}",
+        unit_flags & !IN_COMBAT
+    ));
+
+    // Out of combat the unequip restarts no swing clock, so only the weapon change wakes the shot.
+    standalone.assert_call("debug_unequip_item", &["1", &RANGED_SLOT.to_string()]);
+    standalone.assert_call("debug_advance_roll_batch", &["2"]);
+    assert!(
+        !auto_repeating(&standalone),
+        "Auto Shot ends once no ranged weapon is equipped"
+    );
+}
+
+fn auto_repeating(standalone: &Standalone) -> bool {
+    !standalone
+        .query_rows("SELECT attacker_guid FROM game_melee_attack WHERE attacker_guid = 1")
+        .is_empty()
 }
 
 fn assert_shot_flight(

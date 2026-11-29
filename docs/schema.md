@@ -1449,17 +1449,26 @@ attack-power share that vmangos gives them. The Package API does not claim eithe
 
 ### Melee attacks (`module/src/combat/engage.rs`, `module/src/combat/swing.rs`)
 
-`tick_melee` resolves only a `game_melee_attack` row whose `swing_check_ms` has passed. After
-each pass it stamps the earliest time a hand is due, from the weapon delays and haste at that
-moment; a held Extra Attack or a due hand that could not swing keeps the row due, so it retries
-on every tick. A haste change during a swing takes effect when the stored check comes round, as a
-vmangos attack timer keeps the length it was reset to. A friendly or vanished victim also ends the
-attack at that check, as vmangos `UpdateMeleeAttackingState` tests only a ready attack.
+`tick_melee` resolves only a `game_melee_attack` row whose Swing Check, `swing_check_ms`, has
+passed. After each pass it stamps the earliest time a hand is due, from the weapon delays and
+haste at that moment, and at most 5 s ahead; a held Extra Attack or a due hand that could not
+swing keeps the row due, so it retries on every tick. A check more than 5 s ahead can only have
+been stamped before the Realm Clock stepped back, so it is due at once. A check that a step back
+leaves less than 5 s ahead still waits for the clock, so such an attack can swing up to 5 s later
+than before, when an attack whose last swing lay ahead of the new clock swung on the next tick.
 
-Writers keep the check honest. `MeleeAttack::insert` and a change of target or swing clock through
-`MeleeAttack::update` set it to 0. A weapon change, a granted Extra Attack and a Character with
-an Auto Shot who starts moving call `MeleeAttack::wake`, so a wand stops on the next tick as
-before. A row written past these helpers keeps its stored check.
+A haste or Form change that shortens the current swing takes effect when the stored check comes
+round, as a vmangos attack timer keeps the length it was reset to (`SetAttackTime` with
+`resetAttTime` false for a Form). A change that lengthens it still delays the swing, because the
+check tests the hasted interval again. A friendly or unharmable victim ends the attack at that
+check, as vmangos `UpdateMeleeAttackingState` tests the victim only when an attack is ready.
+Disarm leaves the main-hand swing running in LyraCore, where vmangos resets it.
+
+Writers keep the check honest. `MeleeAttack::insert` sets it to 0, and so does a change of target,
+of a swing clock or between melee and Auto Shot through `MeleeAttack::update`. A weapon change,
+including a weapon that breaks, a granted Extra Attack and a Character with an Auto Shot who
+starts moving also bring it forward to the next tick, so a wand stops on the next tick as before.
+A row written past these helpers keeps its stored check.
 
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 

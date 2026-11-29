@@ -605,13 +605,13 @@ impl MeleeAttack {
         row
     }
 
-    /// A change to the target or a swing clock brings the swing check forward to the next tick.
+    /// A new target, swing clock, or switch between melee and Auto Shot brings the check forward.
     pub(crate) fn update(ctx: &ReducerContext, mut row: Self) -> Self {
         let table = ctx.db.game_melee_attack();
         let old = table.attacker_guid().find(row.attacker_guid);
         if old
             .as_ref()
-            .is_some_and(|old| old.swing_inputs() != row.swing_inputs())
+            .is_some_and(|old| old.swing_inputs_differ(&row))
         {
             row.swing_check_ms = 0;
         }
@@ -620,13 +620,16 @@ impl MeleeAttack {
         row
     }
 
-    fn swing_inputs(&self) -> (u64, u32, u32, u32) {
-        (
-            self.target_guid,
-            self.last_swing_ms,
-            self.last_offhand_swing_ms,
-            self.ranged_spell_id,
-        )
+    fn swing_inputs_differ(&self, other: &Self) -> bool {
+        let inputs = |row: &Self| {
+            (
+                row.target_guid,
+                row.last_swing_ms,
+                row.last_offhand_swing_ms,
+                row.ranged_spell_id,
+            )
+        };
+        inputs(self) != inputs(other)
     }
 
     /// Brings the swing check forward to the next tick, for a change the row does not record.
@@ -1115,6 +1118,47 @@ pub(crate) fn apply_start_ranged_attack(
 
 pub(crate) fn stop_attack_for(ctx: &ReducerContext, attacker_guid: u64) {
     crate::MeleeAttack::delete(ctx, attacker_guid);
+}
+
+#[cfg(test)]
+mod swing_input_tests {
+    use super::MeleeAttack;
+
+    fn attack() -> MeleeAttack {
+        MeleeAttack {
+            attacker_guid: 1,
+            target_guid: 2,
+            last_swing_ms: 5_000,
+            ranged_spell_id: 0,
+            last_offhand_swing_ms: 5_500,
+            rout_ends_ms: 0,
+            pursuit_ends_ms: 0,
+            leash_x: 0.0,
+            leash_y: 0.0,
+            swing_error: 0,
+            swing_check_ms: 7_000,
+        }
+    }
+
+    #[test]
+    fn a_target_switch_or_a_switch_to_auto_shot_brings_the_swing_check_forward() {
+        let old = attack();
+        let switched = |change: fn(&mut MeleeAttack)| {
+            let mut new = attack();
+            change(&mut new);
+            old.swing_inputs_differ(&new)
+        };
+        assert!(switched(|atk| atk.target_guid = 3));
+        assert!(switched(|atk| atk.ranged_spell_id = 75));
+        assert!(switched(|atk| atk.last_swing_ms = 6_000));
+        assert!(switched(|atk| atk.last_offhand_swing_ms = 6_000));
+        assert!(!switched(|atk| {
+            atk.pursuit_ends_ms = 20_000;
+            atk.leash_x = 1.0;
+            atk.swing_error = 1;
+            atk.rout_ends_ms = 9_000;
+        }));
+    }
 }
 
 #[cfg(test)]

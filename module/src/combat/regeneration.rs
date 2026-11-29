@@ -24,7 +24,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_regeneration(
 });
 
 const TICK_MS: u64 = 2000;
-// A Character with nothing to regenerate parks its deadline here, plus its tick grid phase.
+// Parked deadlines start here plus their grid phase: nothing to regenerate, or out of the world.
 const PARKED_MS: u64 = u64::MAX - TICK_MS;
 
 fn parked(deadline_ms: u64) -> u64 {
