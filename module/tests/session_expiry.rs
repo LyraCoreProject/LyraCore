@@ -25,13 +25,12 @@ fn logon_renews_expired_sessions_and_the_scheduler_reaps_only_expired_rows() {
         "game_session",
         "game_session_reaper_schedule",
     ] {
-        let output = standalone.sql_anonymous(&format!("SELECT * FROM {table}"));
-        assert!(!output.status.success(), "anonymous read exposed {table}");
+        let read = standalone.query_rows_anonymous(&format!("SELECT * FROM {table}"));
+        assert!(read.is_err(), "anonymous read exposed {table}");
     }
     assert!(standalone
-        .sql_anonymous("SELECT * FROM game_realm")
-        .status
-        .success());
+        .query_rows_anonymous("SELECT * FROM game_realm")
+        .is_ok());
 
     let renewed = provision(&standalone, "SESSIONRENEW");
     let expired = provision(&standalone, "SESSIONEXPIRE");
