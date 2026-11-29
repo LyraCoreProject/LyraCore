@@ -1793,28 +1793,6 @@
             "values",
             "field_46"
           ]
-        },
-        {
-          "rule": "zone_weather_delivery",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "zones"
-          },
-          "opcode": 756,
-          "field_path": []
-        },
-        {
-          "rule": "zone_world_states_delivery",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "zones"
-          },
-          "opcode": 706,
-          "field_path": []
         }
       ],
       "data": [
