@@ -212,6 +212,7 @@ pub fn native_world_adopt(ctx: &ReducerContext) -> Result<(), String> {
             who_until_micros: 0,
             group_broadcasts: None,
             addon_limit: None,
+            proven: None,
         });
     match handoff.character_guid {
         Some(guid) => super::world::enter_character(

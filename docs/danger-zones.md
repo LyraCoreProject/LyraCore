@@ -1634,6 +1634,15 @@ the second publish, each order leaves one hazard:
   late report can end the owed end and the away record of a World Session that came back to that
   World Shard until it is published.
 
+### World Session proof migration
+
+`game_native_world_connection` gains `proven`, end-appended with default `None`. No reducer argument
+and no Host layout changes, so the Host and the Module may be published in either order. A World
+Session that stays connected across the publish holds `None`, so its next request hashes the world
+proof against the current Account and Session as before the change and records it. A ban, deleted
+Session or replacement login proof written before the publish therefore still ends it at that
+request. No repair is needed.
+
 ### Movement height check migration
 
 `game_config` gains `movement_height_checks_enabled`, end-appended with default false. The Flight

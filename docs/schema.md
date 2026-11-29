@@ -49,6 +49,11 @@ entry menu. Submenu selections keep this root so a Runtime Script menu replaceme
 the open menu. SpacetimeDB disconnects clients for this schema update; reconnect starts at the
 entry menu. The Host does not decode this table, and its delivery layouts do not change.
 
+`game_native_world_connection.proven` is an end-appended optional record with default `None`: the
+Account name and Session key the connection's world proof covers, once the Module has verified the
+proof on this Shard. `None` makes the next request verify the proof again. The Host does not decode
+this table. See [the Session revocation Gates](architecture.md#host-listeners-and-admission).
+
 `game_native_player.teleport_started_micros` records when a native teleport began. Its typed zero
 default expires a near teleport already pending at migration on the next tick. World ports do not
 use this timeout.
