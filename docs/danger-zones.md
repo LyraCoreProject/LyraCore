@@ -149,11 +149,25 @@ Remove a table in two releases:
 
 1. Release N stops every write to the table and adds it to `empty_retired_tables` in
    `module/src/operations.rs`. Publish it to every Shard and call `debug_repair_after_publish` on
-   each. The repair deletes any rows the table still holds.
+   each. The repair deletes any rows the table still holds. `./lyracore publish` does not call it;
+   `lyracore packages apply`, `lyracore import` and `lyracore dev up` do.
 2. Release N+1 deletes the declaration. Publish it as a planned update with gameplay closed.
 
 A Shard that skipped release N, or that gained a row after its repair, makes release N+1 abort
 without touching data. Publish release N there or call the repair again, then retry.
+
+Also check these before release N+1:
+
+- **Character Transfer.** A table with a `character_owned!` sweep is in the Transfer manifest, and
+  each blob carries an entry for it even when it has no rows. Release N lists the table in
+  `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`, so it accepts a blob from release N+1. Release N+1 must
+  accept a blob from release N that still names the table, and refuse one that carries rows for it.
+- **A split Realm.** Shards are published one by one, so Shards on N and N+1 exchange Transfers and
+  IDC calls for a while. Both rules above must hold in both directions.
+- **A Transfer in flight.** `begin_transfer` stores the blob before the publish and the import can
+  run after it, on either release.
+- **Upgrade tests.** A test that publishes an old Wasm, writes rows, and then publishes the current
+  Module skips release N. It must empty the dropped tables first, as the repair would.
 
 ### Vendor stock migration
 

@@ -327,7 +327,7 @@ impl Standalone {
         self.publish(&database, wasm, true);
     }
 
-    /// `Err` holds the node's refusal; a node that plans no migration still panics.
+    /// `Err` holds the node's refusal; under `BreakClients` a node that plans no migration panics.
     pub fn try_publish_module_bytes(
         &mut self,
         wasm: &[u8],

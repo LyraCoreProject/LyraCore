@@ -1134,7 +1134,7 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 20] = [
+const OLD_BLOBS_MAY_LACK: [&str; 22] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_buyback_item",
@@ -1145,6 +1145,7 @@ const OLD_BLOBS_MAY_LACK: [&str; 20] = [
     "game_character_regeneration",
     "game_character_stable",
     "game_drunk_sobering",
+    "game_duel_event",
     "game_fatigue_state",
     "game_group_join_reset",
     "game_group_target_icon",
@@ -1154,6 +1155,7 @@ const OLD_BLOBS_MAY_LACK: [&str; 20] = [
     "game_instance_removal",
     "game_item_spell_charges",
     "game_loot_money",
+    "game_mail_delivery",
     "game_spell_cd",
 ];
 
@@ -1200,6 +1202,16 @@ fn a_blob_lacking_any_listed_table_imports_with_it_empty() {
         payload_for_this_build(&manifest(), std::slice::from_ref(&carried)),
         vec![carried],
         "a current blob is imported as it came, so the coverage check still sees any gap"
+    );
+}
+
+#[test]
+fn a_blob_from_the_release_that_drops_the_emptied_tables_imports_with_them_empty() {
+    let next_release = manifest_without(&["game_duel_event", "game_mail_delivery"]);
+    assert_eq!(check_manifest(7, &next_release), Ok(()));
+    assert_eq!(
+        payload_for_this_build(&next_release, &[]),
+        vec![empty("game_duel_event"), empty("game_mail_delivery")]
     );
 }
 
@@ -1263,6 +1275,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_character_regeneration", count),
         ("game_character_stable", count),
         ("game_drunk_sobering", count),
+        ("game_duel_event", count),
         ("game_fatigue_state", count),
         ("game_group_join_reset", count),
         ("game_group_target_icon", count),
@@ -1272,6 +1285,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_instance_removal", count),
         ("game_item_spell_charges", count),
         ("game_loot_money", count),
+        ("game_mail_delivery", count),
         ("game_spell_cd", count),
     ];
     let carried = [TableRows {
@@ -1287,7 +1301,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         arms,
     )
     .expect("the filled payload imports");
-    assert_eq!(applied.get(), 21);
+    assert_eq!(applied.get(), 23);
 }
 
 #[test]
