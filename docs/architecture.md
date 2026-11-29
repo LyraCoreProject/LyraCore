@@ -83,7 +83,7 @@ A request handler returns a Rollback when the request does not commit. `native_w
 writes a Refusal rollback as a `native_reply:` envelope, a JSON list of Module-encoded packets. The
 list is empty for a silent Refusal. The failed transaction rolls back. The Host parses the list and
 submits its packets to `native_world_reply` on the same connection, which emits the Refusal through
-the ordered output stream. The Host does not classify gameplay errors. A failure rollback returns
+the ordered output stream. For an empty list it makes no second call. The Host does not classify gameplay errors. A failure rollback returns
 plain text, and the Host closes the connection.
 
 ### Host, listeners and admission
