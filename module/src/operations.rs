@@ -8,6 +8,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::items::discard_legacy_buyback(ctx);
     let stealth_remnants = crate::spell::shed_stealth_remnants(ctx);
+    let absent_unit_auras = crate::spell::shed_absent_unit_auras(ctx);
     crate::spell::repair_cast_auras(ctx);
     let form_sets = crate::spell::backfill_dbc_form_sets(ctx);
     let guids: Vec<_> = ctx
@@ -41,6 +42,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     let area_aura_sources = crate::spell::area_aura::record_existing_sources(ctx);
 
     let repaired = stealth_remnants
+        + absent_unit_auras
         + form_sets
         + gm_levels
         + lesser_heal_target
@@ -54,7 +56,8 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
         + area_aura_sources;
     crate::import_meta::stamp(ctx, "debug_repair_after_publish", "", "", repaired);
     log::info!(
-        "debug_repair_after_publish: {stealth_remnants} Stealth remnant Aura(s), {form_sets} spell \
+        "debug_repair_after_publish: {stealth_remnants} Stealth remnant Aura(s), \
+         {absent_unit_auras} Aura(s) of absent units, {form_sets} spell \
          Form Set(s), {gm_levels} GM level(s), {lesser_heal_target} Lesser Heal \
          target(s), {weather_climate} weather row(s), {schedules} schedule(s), {auction_mail} \
          Auction mail, {auction_expiries} Auction expiry(ies), {mail_timers} Mail Timer(s), \

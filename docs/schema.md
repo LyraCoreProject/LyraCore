@@ -538,7 +538,7 @@ channelled, stealth or pet area Aura, no area Aura copy, no single-target Aura a
 and no Aura from an item. `aura` holds the BSATN `Aura` row and `saved_at` when the pet left. The
 next build of the pet restores and deletes them: a positive Aura's times move on by the time away,
 and a negative one keeps its times and the cadence of its ticks, so it is gone if it ran out. A row
-that no longer decodes after `game_aura` gains a column is dropped. Stabling a live pet, abandon
+that no longer decodes after `game_aura` gains a column is dropped with a warning. Stabling a live pet, abandon
 and Character deletion delete its rows, and a Transfer carries them. See the
 [Hunter pet Aura migration](danger-zones.md#hunter-pet-aura-migration).
 

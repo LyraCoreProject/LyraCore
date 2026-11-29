@@ -54,6 +54,12 @@ symbol = "save"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::_SaveAuras"
 
 [[known_gaps]]
+description = "A unit that leaves the world keeps two things vmangos Unit::RemoveFromWorld removes. A single-target Aura it cast on another unit stays on that unit (RemoveNotOwnSingleTargetAuras), and its ground areas that are not channelled stay (RemoveAllDynObjects). The teardown ends only the unit's own channel and the Auras the unit holds."
+path = "module/src/creatures/tick/lifecycle.rs"
+symbol = "despawn_creature_entity"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::RemoveFromWorld"
+
+[[known_gaps]]
 description = "A spell aimed at the caster's pet is refused with SPELL_FAILED_NO_PET when the caster's summoned pet, such as a Warlock demon, is dead. LyraCore removes a summoned pet at death and keeps no record of it; vmangos keeps the corpse as the caster's pet and refuses with SPELL_FAILED_TARGETS_DEAD until it is gone."
 path = "module/src/creatures/pet.rs"
 symbol = "check_caster_pet"
@@ -197,4 +203,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/hunter_pet_aura.rs"
 function = "the_pet_keeps_no_passive_channelled_pet_area_or_foreign_single_target_aura"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/hunter_pet_aura.rs"
+function = "a_saved_aura_row_round_trips_every_aura_field"
 rung = "unit"

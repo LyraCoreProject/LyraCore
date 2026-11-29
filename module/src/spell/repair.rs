@@ -2,7 +2,9 @@ use spacetimedb::{ReducerContext, Table};
 
 use super::*;
 use crate::{game_aura, game_spell, game_spell_effect, Aura};
-use crate::{game_character_talent, game_player_spell, game_talent, game_world_entity};
+use crate::{
+    game_character, game_character_talent, game_player_spell, game_talent, game_world_entity,
+};
 use lyracore_shared::packing::power_type;
 use lyracore_shared::spell::taxonomy::{
     A_MOD_DAMAGE_DONE_FLAT, A_MOD_DAMAGE_DONE_PCT, A_MOD_DAMAGE_TAKEN_FLAT, A_MOD_HEALING_TAKEN,
@@ -36,6 +38,35 @@ pub(crate) fn shed_stealth_remnants(ctx: &ReducerContext) -> u64 {
         .collect();
     let ended = remnants.len() as u64;
     shed_auras(ctx, remnants);
+    ended
+}
+
+/// Ends every Aura on a unit that is neither a Character nor in the world, which a removed unit
+/// left before its removal shed its Auras. Returns how many Auras it ended.
+pub(crate) fn shed_absent_unit_auras(ctx: &ReducerContext) -> u64 {
+    let mut present = std::collections::BTreeMap::<u64, bool>::new();
+    let absent: Vec<Aura> = ctx
+        .db
+        .game_aura()
+        .iter()
+        .filter(|aura| {
+            !*present.entry(aura.target_guid).or_insert_with(|| {
+                ctx.db
+                    .game_character()
+                    .guid()
+                    .find(aura.target_guid)
+                    .is_some()
+                    || ctx
+                        .db
+                        .game_world_entity()
+                        .guid()
+                        .find(aura.target_guid)
+                        .is_some()
+            })
+        })
+        .collect();
+    let ended = absent.len() as u64;
+    shed_auras(ctx, absent);
     ended
 }
 

@@ -85,8 +85,15 @@ pub(super) fn restore(ctx: &ReducerContext, pet_id: u64, pet_guid: u64) {
     forget(ctx, pet_id);
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     for row in saved {
-        let Ok(aura) = bsatn::from_slice::<Aura>(&row.aura) else {
-            continue;
+        let aura = match bsatn::from_slice::<Aura>(&row.aura) {
+            Ok(aura) => aura,
+            Err(error) => {
+                spacetimedb::log::warn!(
+                    "Hunter pet {pet_id}: saved Aura {} no longer decodes and is dropped: {error}",
+                    row.id
+                );
+                continue;
+            }
         };
         let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
             continue;
@@ -254,6 +261,84 @@ mod tests {
             proc_icd_ms: 0,
             proc_ready_micros: 0,
         }
+    }
+
+    #[test]
+    fn a_saved_aura_row_round_trips_every_aura_field() {
+        // A new `Aura` field fails to compile here: docs/danger-zones.md "Hunter pet Aura migration".
+        let Aura {
+            id,
+            target_guid,
+            caster_guid,
+            spell_id,
+            slot,
+            level,
+            flags,
+            applied_at,
+            expires_at,
+            effect_id,
+            eff_kind,
+            amount,
+            eff_p0,
+            eff_p0_kind,
+            eff_p1,
+            period_ms,
+            amount_remaining,
+            stacks,
+            next_tick_micros,
+            channel_target,
+            enters_combat,
+            proc_flags,
+            proc_chance,
+            proc_ppm,
+            proc_ex,
+            proc_school_mask,
+            proc_family_name,
+            proc_family_flags,
+            proc_charges,
+            proc_icd_ms,
+            proc_ready_micros,
+        } = aura(PRIEST, 60_000_000, 2_000_000, 3_000);
+        let saved = bsatn::to_vec(&Aura {
+            id,
+            target_guid,
+            caster_guid,
+            spell_id,
+            slot,
+            level,
+            flags,
+            applied_at,
+            expires_at,
+            effect_id,
+            eff_kind,
+            amount,
+            eff_p0,
+            eff_p0_kind,
+            eff_p1,
+            period_ms,
+            amount_remaining,
+            stacks,
+            next_tick_micros,
+            channel_target,
+            enters_combat,
+            proc_flags,
+            proc_chance,
+            proc_ppm,
+            proc_ex,
+            proc_school_mask,
+            proc_family_name,
+            proc_family_flags,
+            proc_charges,
+            proc_icd_ms,
+            proc_ready_micros,
+        })
+        .expect("an Aura encodes");
+        let back = bsatn::from_slice::<Aura>(&saved).expect("a saved Aura decodes");
+        assert_eq!(bsatn::to_vec(&back).expect("an Aura encodes"), saved);
+        assert!(
+            bsatn::from_slice::<Aura>(&saved[..saved.len() - std::mem::size_of::<i64>()]).is_err(),
+            "a row saved before a new END column must fail to decode, not decode as garbage"
+        );
     }
 
     #[test]

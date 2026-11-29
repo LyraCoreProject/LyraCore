@@ -257,8 +257,6 @@ pub(super) fn build_pet_entity(
     [x, y, z, orientation]: [f32; 4],
 ) -> WorldEntity {
     let pet_guid = pet_guid_for(owner.guid);
-    // A pet starts with no Auras; this sheds rows a Module before the Hunter pet Aura migration left.
-    crate::spell::shed_auras(ctx, crate::spell::auras_on(ctx, pet_guid).collect());
     let spawn = CreatureSpawn {
         guid: pet_guid,
         entry: tmpl.entry,
