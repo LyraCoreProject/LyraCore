@@ -86,6 +86,7 @@ impl Swing {
             .pop()
             .expect("the wolf must be live");
         let (x, y, z) = leg_destination(&wolf);
+        self.shard.assert_call("claim_operator", &[]);
         self.shard.assert_call(
             "debug_encounter_move",
             &[
