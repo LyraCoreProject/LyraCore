@@ -2406,3 +2406,90 @@ fn world_entry_in_cat_form_recasts_heart_of_the_wild_at_the_current_rank() {
         "loading the Form's Aura runs HandleShapeshiftBoosts again at rank 3"
     );
 }
+
+const CANCELLED_BY_SHAPESHIFT: u32 = 5090990;
+const KEPT_BY_SHAPESHIFT: u32 = 5090991;
+const BREAKS_ON_SHAPESHIFT: u32 = 4;
+
+/// Two self buffs, the first of which carries AURA_INTERRUPT_SHAPESHIFTING_CANCELS.
+fn cast_shapeshift_cancelled_and_kept_buffs(shard: &Standalone) {
+    for (spell, name) in [
+        (CANCELLED_BY_SHAPESHIFT, "Cancelled by shapeshift"),
+        (KEPT_BY_SHAPESHIFT, "Kept by shapeshift"),
+    ] {
+        insert_spell(
+            shard,
+            spell,
+            name,
+            (0, 0, 0),
+            &[(A_MOD_STAT, 1, i32::from(STAT_STR), P_STAT_ID)],
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET aura_interrupt = {BREAKS_ON_SHAPESHIFT} WHERE spell_id = {CANCELLED_BY_SHAPESHIFT}"
+    ));
+    cast(shard, CANCELLED_BY_SHAPESHIFT);
+    cast(shard, KEPT_BY_SHAPESHIFT);
+    let held = aura_spells(shard);
+    assert!(held.contains(&CANCELLED_BY_SHAPESHIFT) && held.contains(&KEPT_BY_SHAPESHIFT));
+}
+
+fn casts_succeed(shard: &Standalone, spell: u32) -> bool {
+    ready(shard);
+    shard
+        .call("debug_force_cast", &[WARRIOR, &spell.to_string()])
+        .status
+        .success()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn entering_a_shapeshifted_form_ends_the_auras_that_shapeshifting_cancels() {
+    let (shard, _wire) = feral_druid("forms-shapeshift-cancels");
+    cast_shapeshift_cancelled_and_kept_buffs(&shard);
+
+    enter(&shard, BEAR_FORM);
+    let held = aura_spells(&shard);
+    assert!(!held.contains(&CANCELLED_BY_SHAPESHIFT));
+    assert!(held.contains(&KEPT_BY_SHAPESHIFT));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_unit_in_a_shapeshifted_form_refuses_an_aura_that_shapeshifting_cancels() {
+    let (shard, _wire) = feral_druid("forms-shapeshift-refuses");
+    cast_shapeshift_cancelled_and_kept_buffs(&shard);
+    enter(&shard, BEAR_FORM);
+
+    assert!(
+        !casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT),
+        "vmangos CheckCast returns SPELL_FAILED_BAD_TARGETS for a self-cast"
+    );
+    assert!(!aura_spells(&shard).contains(&CANCELLED_BY_SHAPESHIFT));
+    assert!(casts_succeed(&shard, KEPT_BY_SHAPESHIFT));
+
+    leave(&shard, BEAR_FORM);
+    assert!(casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT));
+    assert!(aura_spells(&shard).contains(&CANCELLED_BY_SHAPESHIFT));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn entering_a_stance_keeps_the_auras_that_shapeshifting_cancels() {
+    let shard = spawned("forms-stance-keeps-shapeshift-cancelled");
+    cast_shapeshift_cancelled_and_kept_buffs(&shard);
+
+    enter(&shard, DEFENSIVE_STANCE);
+    let held = aura_spells(&shard);
+    assert!(held.contains(&CANCELLED_BY_SHAPESHIFT));
+    assert!(held.contains(&KEPT_BY_SHAPESHIFT));
+
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[WARRIOR, &CANCELLED_BY_SHAPESHIFT.to_string()],
+    );
+    assert!(
+        casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT),
+        "a stance is not shapeshifted"
+    );
+}

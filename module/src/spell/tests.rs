@@ -258,3 +258,11 @@ fn break_on_damage_flag_decode() {
     assert!(breaks_on_damage(0x1 | 0x4));
     assert!(!breaks_on_damage(0x2));
 }
+
+#[test]
+fn break_on_shapeshift_flag_decode() {
+    assert!(!breaks_on_shapeshift(0));
+    assert!(breaks_on_shapeshift(0x4));
+    assert!(breaks_on_shapeshift(0x1 | 0x4));
+    assert!(!breaks_on_shapeshift(0x3));
+}
