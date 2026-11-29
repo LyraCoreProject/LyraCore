@@ -78,4 +78,8 @@ pub use weather::*;
 mod test_fixtures;
 
 #[cfg(test)]
+#[path = "update_object/tests.rs"]
+mod update_object_tests;
+
+#[cfg(test)]
 pub mod property_tests;
