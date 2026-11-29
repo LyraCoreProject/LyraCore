@@ -624,6 +624,160 @@ fn abandon_removes_the_hunter_pet_for_good_and_a_new_tame_succeeds() {
     );
 }
 
+const PET_BUFF: u32 = 5_143_101;
+const SUMMON_WOLF: u32 = 5_143_102;
+const PET_BUFF_MS: u32 = 60_000;
+// One debug_advance_roll_batch tick is 50 ms of the virtual clock.
+const TICKS_PER_SECOND: u32 = 20;
+
+/// A positive one-minute Aura the Hunter casts on its pet, and a summon of the fixture wolf.
+fn seed_pet_spells(shard: &Standalone) {
+    use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_shared::spell::taxonomy::{A_INERT, E_SUMMON_PET, P_ENTRY, T_CASTER_PET, T_SELF};
+
+    for (spell_id, name, duration_ms) in [
+        (PET_BUFF, "Pet buff fixture", PET_BUFF_MS),
+        (SUMMON_WOLF, "Summon wolf fixture", 0),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell_id),
+                ("name", &name),
+                ("duration_ms", &duration_ms),
+                ("is_negative", &false),
+                ("gcd_ms", &0),
+                ("range_yd", &30),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(PET_BUFF, 0)),
+            ("spell_id", &PET_BUFF),
+            ("effect_index", &0),
+            ("kind", &A_INERT),
+            ("target", &T_CASTER_PET),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SUMMON_WOLF, 0)),
+            ("spell_id", &SUMMON_WOLF),
+            ("effect_index", &0),
+            ("kind", &E_SUMMON_PET),
+            ("target", &T_SELF),
+            ("p_0", &TEST_WOLF_ENTRY),
+            ("p_0_kind", &P_ENTRY),
+        ],
+    );
+}
+
+fn cast_until_resolved(shard: &Standalone, spell_id: u32) {
+    assert!(
+        poll_until(POLL_TIMEOUT, || shard
+            .call(
+                "debug_force_cast_at",
+                &[HUNTER, &spell_id.to_string(), HUNTER]
+            )
+            .status
+            .success()),
+        "spell {spell_id} must resolve"
+    );
+}
+
+/// When the pet's buff expires, in Unix microseconds; `None` while the pet does not hold it.
+fn pet_buff_expiry(shard: &Standalone) -> Option<i64> {
+    let rows = shard.query_rows(&format!(
+        "SELECT expires_at FROM game_aura WHERE target_guid = {HUNTER_PET} AND spell_id = {PET_BUFF}"
+    ));
+    assert!(rows.len() <= 1, "one buff Aura at most: {rows:?}");
+    rows.first().map(|row| {
+        spacetimedb::Timestamp::parse_from_rfc3339(&row["expires_at"])
+            .unwrap_or_else(|error| panic!("invalid durable timestamp {row:?}: {error}"))
+            .to_micros_since_unix_epoch()
+    })
+}
+
+fn advance_seconds(shard: &Standalone, seconds: u32) {
+    shard.assert_call(
+        "debug_advance_roll_batch",
+        &[&(seconds * TICKS_PER_SECOND).to_string()],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn call_pet_brings_back_the_pets_buff_with_the_time_it_had_left() {
+    let shard = hunter("hunter-pet-saved-aura");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    seed_pet_spells(&shard);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    cast_until_resolved(&shard, PET_BUFF);
+    let cast_expiry = pet_buff_expiry(&shard).expect("the buff lands on the pet");
+
+    advance_seconds(&shard, 10);
+    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    assert_eq!(
+        pet_buff_expiry(&shard),
+        None,
+        "the dismissed pet takes its Aura with it"
+    );
+
+    advance_seconds(&shard, 20);
+    make_tame_call_pet(&shard);
+    cast_at_self(&shard);
+    assert!(live_pet(&shard).is_some(), "Call Pet builds the pet");
+    assert_eq!(
+        pet_buff_expiry(&shard),
+        Some(cast_expiry + 20_000_000),
+        "a buff keeps the 50 seconds it had left while the pet was away"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summoned_pet_starts_without_the_auras_of_the_pet_before_it() {
+    use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+
+    let shard = hunter("hunter-pet-aura-not-inherited");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    seed_pet_spells(&shard);
+    cast_until_resolved(&shard, PET_BUFF);
+    assert!(
+        pet_buff_expiry(&shard).is_some(),
+        "the buff lands on the pet"
+    );
+
+    cast_until_resolved(&shard, SUMMON_WOLF);
+    let summoned = live_pet(&shard).expect("the summon replaces the Hunter pet");
+    assert_eq!(summoned["entry"], TEST_WOLF_ENTRY.to_string());
+    assert_eq!(
+        pet_buff_expiry(&shard),
+        None,
+        "the summoned pet does not inherit the Hunter pet's buff"
+    );
+
+    cast_until_resolved(&shard, PET_BUFF);
+    assert!(
+        pet_buff_expiry(&shard).is_some(),
+        "the buff lands on the summoned pet"
+    );
+    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    cast_until_resolved(&shard, SUMMON_WOLF);
+    assert!(live_pet(&shard).is_some(), "the summon brings a new pet");
+    assert_eq!(
+        pet_buff_expiry(&shard),
+        None,
+        "a summoned pet comes back without the Auras it was dismissed with"
+    );
+}
+
 struct NativeHunter {
     shard: Standalone,
     connection: ReducerConnection,

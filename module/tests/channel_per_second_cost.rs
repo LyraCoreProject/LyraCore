@@ -396,6 +396,24 @@ fn health_funnel_ends_when_its_pet_dies() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn health_funnel_ends_when_its_pet_is_dismissed() {
+    // CMSG_PET_ACTION data 0x07000003: a command action carrying COMMAND_DISMISS.
+    const DISMISS: &str = "117440515";
+    let shard = stage(
+        "channel-ends-with-dismissed-pet",
+        1_000,
+        NO_TARGET_PER_SECOND_COSTS,
+        Holders::CasterAndPet,
+    );
+    shard.assert_call("debug_pet_command", &[&CHARACTER.to_string(), DISMISS, "0"]);
+    assert!(
+        !channelling(&shard),
+        "the Warlock's Aura must end with the dismissed pet's"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_area_channel_runs_on_when_a_unit_in_its_area_dies() {
     let shard = stage(
         "channel-area-holder-dies",

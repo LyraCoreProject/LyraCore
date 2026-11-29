@@ -197,7 +197,7 @@ pub(crate) fn stable_pet(
     )
     .ok_or(StableRefusal::NoFreeSlot)?;
     if live.is_some() {
-        super::despawn_pets_on_departure(ctx, owner_guid);
+        stable_live_pet(ctx, owner_guid);
     }
     let current = hunter_pet_for_owner(ctx, owner_guid).ok_or(StableRefusal::NoCurrentPet)?;
     put_in_slot(ctx, current, slot);
@@ -248,9 +248,17 @@ pub(crate) fn swap_pet(
         return Err(StableRefusal::NotTameable);
     }
     if live.is_some() {
-        super::despawn_pets_on_departure(ctx, owner_guid);
+        stable_live_pet(ctx, owner_guid);
     }
     Ok(bring_out(ctx, &owner, pet.pet_id))
+}
+
+/// vmangos `Pet::SavePetToDB` removes a pet's Auras before it saves the pet to a stable slot.
+fn stable_live_pet(ctx: &ReducerContext, owner_guid: u64) {
+    super::despawn_pets_on_departure(ctx, owner_guid);
+    if let Some(current) = hunter_pet_for_owner(ctx, owner_guid) {
+        super::hunter_pet_aura::forget(ctx, current.pet_id);
+    }
 }
 
 /// Makes `pet_id` the Current Pet, which the previous one swaps slots with; a living pet is built.

@@ -396,6 +396,7 @@ fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
             .game_hunter_pet_protocol()
             .pet_id()
             .delete(pet.pet_id);
+        super::hunter_pet_aura::forget(ctx, pet.pet_id);
     }
     ctx.db.game_pet_command().owner_guid().delete(owner_guid);
 }
@@ -680,8 +681,8 @@ pub(super) fn dismiss_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
     }
 }
 
-/// Saves a living Hunter pet's health and power before its live entity is removed.
-pub(super) fn save_hunter_pet_vitals(ctx: &ReducerContext, live: &WorldEntity) {
+/// Saves a living Hunter pet's health, power and Auras before its live entity is removed.
+pub(super) fn save_hunter_pet(ctx: &ReducerContext, live: &WorldEntity) {
     if live.dead {
         return;
     }
@@ -692,6 +693,7 @@ pub(super) fn save_hunter_pet_vitals(ctx: &ReducerContext, live: &WorldEntity) {
         pet.saved_health = live.health;
         pet.saved_power = live.power;
         ctx.db.game_hunter_pet().pet_id().update(pet);
+        super::hunter_pet_aura::save(ctx, pet_id, live);
     }
 }
 
@@ -781,6 +783,7 @@ fn materialize(
     let pet_guid = live.guid;
     super::spawn::insert_creature_entity(ctx, live);
     mark_live_pet_kind(ctx, pet_guid, pet.pet_id);
+    super::hunter_pet_aura::restore(ctx, pet.pet_id, pet_guid);
 
     // Care pauses while the pet is away; vmangos saves no happiness loss for a dismissed pet.
     pet.care_updated_at = crate::time::now(ctx);

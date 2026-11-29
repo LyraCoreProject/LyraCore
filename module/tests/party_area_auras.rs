@@ -376,7 +376,7 @@ fn a_character_transfer_moves_own_auras_and_leaves_copies_behind() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_resummoned_pets_aura_reaches_its_owner_again() {
+fn a_resummoned_pet_starts_without_its_aura_and_a_new_cast_reaches_its_owner() {
     let shard = stage("party-aura-resummon");
     let pet = pet_guid(CHARACTER);
     let summon = || {
@@ -400,10 +400,17 @@ fn a_resummoned_pets_aura_reaches_its_owner_again() {
 
     summon();
     pass(&shard);
+    assert!(
+        auras(&shard, CHARACTER).is_empty(),
+        "vmangos removes a summoned pet's Auras when it is dismissed, so none returns"
+    );
+
+    cast(&shard, pet, PARTY_AURA);
+    pass(&shard);
     assert_eq!(
         auras(&shard, CHARACTER),
         vec![(PARTY_AURA, pet, PARTY_AURA_POINTS)],
-        "Blood Pact 6307 shape: the pet keeps its Aura, and its world entry makes it a source again"
+        "the resummoned pet's new Aura is a source again"
     );
 }
 

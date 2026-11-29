@@ -97,7 +97,8 @@ auto-migrating publish, so this reducer arms the interval schedules `init` arms
 the Gateway lease reaper, the weather schedule, the Game Event pass, the Meeting Stone reminder and
 the catch-all creature tick, which discards a cadence set with `debug_rearm_creature_tick`. It creates the event reaper,
 melee, pet care, aura, breath, duel, ground area and motion publish schedules only when missing, and
-a Transport crossing for each Transport without one. It also re-freezes Proc profiles, restores
+a Transport crossing for each Transport without one. It also sheds the Auras of each unit that
+is neither a Character nor in the world, re-freezes Proc profiles, restores
 missing Auction expiries, re-tags legacy auction mail as Auction Mail before the Mail Timer pass
 (so a legacy "Auction won" is deleted, not returned), arms a Mail Timer for each Mail that has
 none, moves each legacy Character GM level onto its Account, stamps the current time as the
@@ -577,6 +578,31 @@ Module reads it to heal the caster on each tick. No schema changes. Reimport `sp
 `debug_repair_after_publish` to copy the new `p1` to live leech Auras (`spell/repair.rs` copies
 `effect.p1` onto them). Until the reimport, every leech effect keeps `p1` 0 and ticks as plain periodic
 damage that heals nothing, as before.
+
+### Hunter pet Aura migration
+
+The private Character-owned `game_hunter_pet_aura` table is new and starts empty. A pet dismissed
+before the publish has no saved Auras, so Call Pet brings it back without them. Every creature,
+pet or other owned unit now loses its Auras and its own channel when it leaves the world. Publish
+through a planned update.
+
+An older Module left the Aura rows of each unit it removed alive: a pet that was dismissed or left,
+a tamed creature, and a creature that EventAI or a Package apply despawned. A row that never
+expires comes back when the spawn respawns under the same guid, and the owner's next pet inherits a
+pet's rows. `debug_repair_after_publish` sheds every Aura whose unit is neither a Character nor in
+the world, and its log counts them as Auras of absent units. It is owed after this publish as after
+every publish; until it runs, those rows stay.
+
+`game_hunter_pet_aura` keeps each saved Aura as a BSATN `Aura` row. When `game_aura` gains a
+column, a saved row from before that publish no longer decodes: the next build of its pet drops it
+and logs a warning, so a dismissed Hunter pet comes back without that Aura. Name that loss in the
+new column's migration section. The unit test `a_saved_aura_row_round_trips_every_aura_field` in
+`module/src/creatures/hunter_pet_aura.rs` names every `Aura` field, so a new one fails to compile
+there until you have read this.
+
+`game_hunter_pet_aura` crosses in the Transfer blob, and a blob without it arrives with no saved
+Auras. An older destination refuses the new manifest before it applies any row, so update both
+Shards before moving Hunters.
 
 ### Hunter pet presence migration
 

@@ -8,6 +8,7 @@ pub(crate) mod eventai;
 pub(crate) mod guardian;
 mod hostile_summon;
 pub(crate) mod hunter_pet;
+mod hunter_pet_aura;
 pub(crate) mod leg;
 pub(crate) mod pet;
 pub(crate) mod pet_care;
@@ -91,6 +92,10 @@ pub(crate) use tick::{
 pub(crate) use hunter_pet::{
     sweep_delete_game_hunter_pet, sweep_delete_game_hunter_pet_protocol,
     sweep_transfer_game_hunter_pet, sweep_transfer_game_hunter_pet_protocol,
+};
+
+pub(crate) use hunter_pet_aura::{
+    sweep_delete_game_hunter_pet_aura, sweep_transfer_game_hunter_pet_aura,
 };
 
 pub(crate) use pet::{sweep_delete_game_pet_command, sweep_transfer_game_pet_command};

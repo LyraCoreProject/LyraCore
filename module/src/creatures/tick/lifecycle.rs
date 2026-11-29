@@ -19,6 +19,9 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::combat::disengage(ctx, guid);
     crate::threat::clear_taunt_lock(ctx, guid);
     crate::combat::clear_lethal_damage_floor(ctx, guid);
+    // vmangos `Unit::CleanupsBeforeDelete`: the unit's own channel ends and every Aura it holds goes.
+    crate::spell::break_channel(ctx, guid);
+    crate::spell::shed_auras(ctx, crate::spell::auras_on(ctx, guid).collect());
     crate::creatures::cancel_relay_runs_for_source(ctx, guid);
     crate::creatures::reset_creature_lifecycle(ctx, guid);
     crate::creatures::drop_summon_expiry(ctx, guid);

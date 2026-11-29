@@ -381,7 +381,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/party_area_auras.rs"
-function = "a_resummoned_pets_aura_reaches_its_owner_again"
+function = "a_resummoned_pet_starts_without_its_aura_and_a_new_cast_reaches_its_owner"
 rung = "durable_module"
 
 [[tests]]
