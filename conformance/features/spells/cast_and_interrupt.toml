@@ -729,6 +729,36 @@ path = "module/tests/party_area_auras.rs"
 function = "a_channelled_party_aura_runs_on_when_a_members_copy_goes"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
+function = "a_creature_that_holds_mana_pays_a_mana_cost"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
+function = "a_creature_that_holds_too_little_mana_is_refused_a_mana_cost"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
+function = "a_creature_without_mana_casts_a_mana_spell_free"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
+function = "a_creature_pays_a_health_cost_from_health"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
+function = "a_creature_is_refused_a_health_cost_at_or_below_the_health_it_takes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/world/power_pool.rs"
+function = "a_creature_pays_a_cost_only_from_health_or_a_pool_it_holds"
+rung = "unit"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
@@ -792,10 +822,22 @@ symbol = "end_channel_that_lost_an_aura"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::RemoveSpellAuraHolder skips the interrupt for AURA_REMOVE_BY_EXPIRE unless the caster IsControlledByPlayer and calls Spell::RemoveChanneledAuraHolder instead. LyraCore targeting.rs aura_apply shortens a diminished Aura per effect row, and shed does not know the removal was an expiry."
 
 [[known_gaps]]
-description = "A creature never pays a spell cost and is never refused for one. vmangos refuses a creature that holds mana, a pet and any caster whose spell costs health when power or health is short, and charges them; it skips the check only for a creature that casts a power type it lacks."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_power"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::CheckPower returns SPELL_CAST_OK only for a non-pet creature whose power type is not mana or whose create mana is 0, and Spell::TakePower spends health or power for every caster unit."
+description = "A pet holds no mana or focus pool, so a Warlock demon or a Hunter pet pays nothing for a spell cost in mana or focus and is never refused for one. vmangos gives a demon mana and a Hunter pet focus, refuses a pet whose pool is short and charges it."
+path = "module/src/creatures/pet.rs"
+symbol = "build_pet_entity"
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::CheckPower checks a pet in every power type and Spell::TakePower charges it; Pet.cpp Pet::CreateBaseAtCreature sets a Hunter pet's power type to POWER_FOCUS. build_pet_entity leaves max_power at 0, and WorldEntity::pays_cost_in passes a creature that lacks the pool."
+
+[[known_gaps]]
+description = "A creature without mana holds no rage or energy pool. vmangos gives a rogue-class creature energy and any other one rage, never refuses it for a rage or energy cost, and charges the cost down to 0. When such pools are built, WorldEntity::pays_cost_in would refuse that creature instead."
+path = "module/src/creatures/spawn.rs"
+symbol = "build_creature_from_template"
+evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
+
+[[known_gaps]]
+description = "A creature that paid a mana cost gets its mana back by the Character spirit formula, and gets none for five seconds after the cost even out of combat. vmangos gives a creature out of combat that no player owns a third of its max mana each regeneration, and one in combat or owned by a player a rate from its spirit and intellect that the five-second rule stops."
+path = "module/src/combat/tables.rs"
+symbol = "regen_entity_power"
+evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::RegenerateMana adds maxValue / 3 outside combat for a creature without a player owner and m_manaRegen otherwise unless IsUnderLastManaUseEffect; StatSystem.cpp Creature::UpdateManaRegen adds 0.6 * sqrt(intellect) / 5 to the spirit rate. regen_power_with_flat applies mana_regen_per_tick and stops it while mana_regen_paused_until_ms holds. No imported creature holds mana yet."
 
 [[known_gaps]]
 description = "A SPELL_EFFECT_PERSISTENT_AREA_AURA (27) that carries no periodic damage imports as an Aura on each enemy inside the radius when the cast lands, so a unit that walks in does not get it and one that walks out keeps it. This covers Hurricane's attack speed slow (Aura 138), the snare of Frost Trap Aura, Chill, Toxin and creature Blizzard 26607 (Aura 33), Manastorm's mana drain (Aura 64), the periodic triggers of Frost Trap Aura, Air Bubbles and Summoning Portal (Aura 23), Flare (Aura 41) and the dummy visuals (Aura 4). A spell whose effects 27 carry no periodic damage, such as Frost Trap Aura, Flare or a dummy visual, also draws no DynamicObject."

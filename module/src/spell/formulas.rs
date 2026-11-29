@@ -1,8 +1,8 @@
 use super::CastRefusalReason;
 use crate::Aura;
 
-pub(crate) fn cost_gate_blocks(is_player: bool, power: u32, cost: u32) -> bool {
-    is_player && power < cost
+pub(crate) fn cost_gate_blocks(pays_cost: bool, power: u32, cost: u32) -> bool {
+    pays_cost && power < cost
 }
 
 pub(crate) fn cost_refusal_reason(power_type: u8) -> CastRefusalReason {

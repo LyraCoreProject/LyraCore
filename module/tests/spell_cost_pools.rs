@@ -1,8 +1,10 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{EATING_SPELL, FIXTURE_JERKY, TEST_WOLF_ENTRY};
+use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::guid;
 use lyracore_shared::packing::power_type::{HEALTH, MANA, RAGE};
+use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, T_SELF};
 use support::{actor, number, refused, Row, Standalone};
 
 const WOLF: u64 = guid::creature(TEST_WOLF_ENTRY, 1);
@@ -11,6 +13,7 @@ const FIREBALL: &str = "133";
 const COST: u32 = 10;
 const MAGE_CLASS: u32 = 8;
 const WARRIOR_CLASS: u32 = 1;
+const CREATURE_SPELL: u32 = 5_142_201;
 
 fn fixture(name: &str, spell_power_type: u8) -> Standalone {
     let mut shard = Standalone::start(name);
@@ -138,4 +141,150 @@ fn an_item_spell_casts_without_its_cost_for_a_caster_without_that_pool() {
         50,
         "rage is untouched"
     );
+}
+
+fn creature_fixture(name: &str, spell_power_type: u8) -> (Standalone, u64) {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
+    );
+    stop_regeneration(&shard);
+    shard.clear_schedule("game_melee_schedule");
+    let creature = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .filter_map(|row| row["guid"].parse::<u64>().ok())
+        .max()
+        .expect("the spawned creature must exist");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 50, max_health = 100 WHERE guid = {creature}"
+    ));
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &CREATURE_SPELL),
+            ("name", &"Creature cost fixture"),
+            ("power_type", &spell_power_type),
+            ("cost", &COST),
+            ("duration_ms", &10_000),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(CREATURE_SPELL, 0)),
+            ("spell_id", &CREATURE_SPELL),
+            ("effect_index", &0),
+            ("kind", &A_MOD_HEALTH_REGEN_PCT),
+            ("target", &T_SELF),
+        ],
+    );
+    (shard, creature)
+}
+
+fn creature_cast_args(creature: u64) -> [String; 3] {
+    let creature = creature.to_string();
+    [creature.clone(), CREATURE_SPELL.to_string(), creature]
+}
+
+fn cast_creature_spell(shard: &Standalone, creature: u64) {
+    let args = creature_cast_args(creature);
+    shard.assert_call("debug_force_cast_at", &args.each_ref().map(String::as_str));
+}
+
+fn refuse_creature_spell(shard: &Standalone, creature: u64, tag: &str) {
+    let args = creature_cast_args(creature);
+    refused(
+        shard,
+        "debug_force_cast_at",
+        &args.each_ref().map(String::as_str),
+        tag,
+    );
+}
+
+fn creature_row(shard: &Standalone, creature: u64) -> Row {
+    shard
+        .query_rows(&format!(
+            "SELECT * FROM game_world_entity WHERE guid = {creature}"
+        ))
+        .remove(0)
+}
+
+fn holds_spell_aura(shard: &Standalone, creature: u64) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT spell_id FROM game_aura WHERE target_guid = {creature} \
+             AND spell_id = {CREATURE_SPELL}"
+        ))
+        .is_empty()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_that_holds_mana_pays_a_mana_cost() {
+    let (shard, creature) = creature_fixture("cost-pool-creature-mana", MANA);
+    shard.assert_call("debug_set_power", &[&creature.to_string(), "50"]);
+    cast_creature_spell(&shard, creature);
+    assert_eq!(
+        number::<u32>(&creature_row(&shard, creature), "power"),
+        50 - COST
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_that_holds_too_little_mana_is_refused_a_mana_cost() {
+    let (shard, creature) = creature_fixture("cost-pool-creature-mana-short", MANA);
+    shard.assert_call("debug_set_power", &[&creature.to_string(), "5"]);
+    refuse_creature_spell(&shard, creature, "not enough power: have 5, need 10");
+    assert_eq!(number::<u32>(&creature_row(&shard, creature), "power"), 5);
+    assert!(!holds_spell_aura(&shard, creature));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_without_mana_casts_a_mana_spell_free() {
+    let (shard, creature) = creature_fixture("cost-pool-creature-no-mana", MANA);
+    assert_eq!(
+        number::<u32>(&creature_row(&shard, creature), "max_power"),
+        0
+    );
+    cast_creature_spell(&shard, creature);
+    assert!(holds_spell_aura(&shard, creature));
+    assert_eq!(number::<u32>(&creature_row(&shard, creature), "power"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_pays_a_health_cost_from_health() {
+    let (shard, creature) = creature_fixture("cost-pool-creature-health", HEALTH);
+    cast_creature_spell(&shard, creature);
+    assert_eq!(
+        number::<u32>(&creature_row(&shard, creature), "health"),
+        50 - COST
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_is_refused_a_health_cost_at_or_below_the_health_it_takes() {
+    let (shard, creature) = creature_fixture("cost-pool-creature-health-short", HEALTH);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = {COST} WHERE guid = {creature}"
+    ));
+    refuse_creature_spell(&shard, creature, "not enough power");
+    assert_eq!(
+        number::<u32>(&creature_row(&shard, creature), "health"),
+        COST
+    );
+    assert!(!holds_spell_aura(&shard, creature));
 }

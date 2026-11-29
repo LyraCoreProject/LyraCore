@@ -115,6 +115,15 @@ impl WorldEntity {
         self.pool(power_type).map_or(0, |pool| pool.current)
     }
 
+    /// Whether a spell cost in `power_type` is checked and charged: always for a Character and a
+    /// health cost, and for a creature only from a pool it holds, as vmangos `Spell::CheckPower`
+    /// passes a creature that lacks the pool.
+    pub(crate) fn pays_cost_in(&self, power_type: u8) -> bool {
+        self.is_player()
+            || power_type == power_type::HEALTH
+            || self.pool(power_type).is_some_and(|pool| pool.max > 0)
+    }
+
     /// Pays a cost from the pool of its power type, or from health for a health cost, never below
     /// 1; a unit without the pool pays nothing.
     pub(crate) fn spend_power(&mut self, power_type: u8, amount: u32) {
@@ -331,6 +340,22 @@ mod tests {
         assert_eq!((unit.health, unit.power), (15, 700));
         unit.spend_power(HEALTH, 45);
         assert_eq!(unit.health, 1);
+    }
+
+    #[test]
+    fn a_creature_pays_a_cost_only_from_health_or_a_pool_it_holds() {
+        use lyracore_shared::constants::type_mask;
+        let mut creature = druid(0, 0);
+        creature.type_mask = type_mask::CREATURE;
+        assert!(!creature.pays_cost_in(MANA), "a creature without mana");
+        assert!(creature.pays_cost_in(HEALTH));
+        creature.max_power = 100;
+        assert!(creature.pays_cost_in(MANA));
+        assert!(!creature.pays_cost_in(RAGE));
+
+        let mut character = druid(0, 0);
+        character.type_mask = type_mask::PLAYER;
+        assert!(character.pays_cost_in(RAGE), "a Character lacking the pool");
     }
 
     #[test]
