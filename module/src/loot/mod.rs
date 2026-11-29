@@ -448,9 +448,8 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
     let active: Vec<u32> = ctx
         .db
         .game_character_quest()
-        .by_character()
-        .filter(&killer_guid)
-        .filter(|quest| quest.is_active())
+        .by_character_active()
+        .filter((killer_guid, false, false))
         .map(|quest| quest.quest_entry)
         .collect();
     let objectives = active.iter().flat_map(|quest_entry| {

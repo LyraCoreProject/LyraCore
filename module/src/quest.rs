@@ -496,9 +496,8 @@ pub(crate) fn quest_log_entries(ctx: &ReducerContext, guid: u64) -> Vec<u32> {
     let mut quests: Vec<_> = ctx
         .db
         .game_character_quest()
-        .by_character()
-        .filter(guid)
-        .filter(|quest| !quest.rewarded)
+        .by_character_active()
+        .filter((guid, false))
         .map(|quest| quest.quest_entry)
         .collect();
     quests.sort_unstable();
@@ -1498,13 +1497,13 @@ fn credit_objective(
             objective_kind::KILL_CREATURE | objective_kind::USE_GAMEOBJECT
         );
     let in_raid = kind_is_raid_gated && crate::group::in_raid(ctx, character_guid);
-    let log = ctx.db.game_character_quest();
-    let active: Vec<CharacterQuest> = log
-        .by_character()
-        .filter(&character_guid)
-        .filter(|q| !q.rewarded)
+    let in_log: Vec<CharacterQuest> = ctx
+        .db
+        .game_character_quest()
+        .by_character_active()
+        .filter((character_guid, false))
         .collect();
-    for mut cq in active {
+    for mut cq in in_log {
         if in_raid && !allowed_in_raid(quest_type_of(ctx, cq.quest_entry)) {
             continue;
         }
@@ -1857,9 +1856,8 @@ crate::game_tick_pass!(fn quest_timer_pass(ctx) {
 fn quest_slots_used(ctx: &ReducerContext, character_guid: u64) -> usize {
     ctx.db
         .game_character_quest()
-        .by_character()
-        .filter(&character_guid)
-        .filter(|q| !q.rewarded)
+        .by_character_active()
+        .filter((character_guid, false))
         .count()
 }
 
