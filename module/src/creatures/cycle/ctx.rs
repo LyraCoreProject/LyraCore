@@ -929,7 +929,6 @@ impl CastSink for CtxWorld<'_> {
 impl ThreatSink for CtxWorld<'_> {
     fn fighters(&self, scope: &TickScope) -> Vec<Fighter> {
         use crate::game_threat;
-        let now_ms = crate::time::now_ms_u32(self.ctx);
         let melee = self.ctx.db.game_melee_attack();
         let mut candidates = melee.iter().map(|a| a.attacker_guid).collect::<Vec<_>>();
         candidates.extend(self.ctx.db.game_threat().iter().map(|t| t.creature_guid));
@@ -943,7 +942,7 @@ impl ThreatSink for CtxWorld<'_> {
                     != crate::creatures::CreatureReactState::Passive)
                     .then(|| Fighter {
                         guid: c.guid,
-                        body: MeleeBody::of(self.ctx, &c, now_ms),
+                        body: MeleeBody::of(self.ctx, &c),
                         victim: melee
                             .attacker_guid()
                             .find(guid)
@@ -968,14 +967,13 @@ impl ThreatSink for CtxWorld<'_> {
         let Some(creature) = entities.guid().find(guid) else {
             return Vec::new();
         };
-        let now_ms = crate::time::now_ms_u32(self.ctx);
         crate::threat::ranked(self.ctx, guid)
             .into_iter()
             .filter_map(|(source_guid, threat)| {
                 let source = entities.guid().find(source_guid)?;
                 Some(super::ThreatSource {
                     guid: source_guid,
-                    body: MeleeBody::of(self.ctx, &source, now_ms),
+                    body: MeleeBody::of(self.ctx, &source),
                     threat,
                     standing: crate::threat::source_standing(self.ctx, &creature, &source),
                 })

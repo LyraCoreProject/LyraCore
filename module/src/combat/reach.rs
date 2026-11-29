@@ -1,6 +1,9 @@
 use spacetimedb::ReducerContext;
 
+use lyracore_shared::movement_flags::{BACKWARD, MOVING, WALK_MODE};
+
 use crate::creatures::catalogue::{game_display_combat_reach, DisplayCombatReach};
+use crate::creatures::tick::game_creature_spline;
 use crate::WorldEntity;
 
 // vmangos DEFAULT_COMBAT_REACH, BASE_MELEERANGE_OFFSET, ATTACK_DISTANCE and LEEWAY_BONUS_RANGE.
@@ -12,7 +15,6 @@ const LEEWAY_BONUS_YD: f32 = 2.66;
 const MELEE_Z_LIMIT_SQ: f32 = 36.0;
 // Deliberate Deviation `moving_character_reach_floor`, conformance/features/combat/auto_attack.toml
 const CHARACTER_PURSUIT_REACH_YD: f32 = 9.0;
-const LEEWAY_WINDOW_MS: u32 = 1200;
 
 /// One side of a Melee Reach test.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -26,20 +28,35 @@ pub(crate) struct MeleeBody {
 }
 
 impl MeleeBody {
-    pub(crate) fn of(ctx: &ReducerContext, unit: &WorldEntity, now_ms: u32) -> Self {
+    pub(crate) fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
         Self {
             x: unit.x,
             y: unit.y,
             z: unit.z,
             combat_reach: combat_reach(ctx, unit),
             is_character: unit.is_player(),
-            moving: moved_within_leeway_window(unit.last_move_ms, now_ms),
+            moving: if unit.is_player() {
+                moving_without_walking(unit.movement_flags)
+            } else {
+                runs_on_a_leg(ctx, unit.guid)
+            },
         }
     }
 }
 
-pub(crate) fn moved_within_leeway_window(last_move_ms: u32, now_ms: u32) -> bool {
-    now_ms.wrapping_sub(last_move_ms) < LEEWAY_WINDOW_MS
+/// vmangos `Object::IsMovingButNotWalking`: a moving flag, and neither walk mode nor backward.
+pub(crate) const fn moving_without_walking(movement_flags: u32) -> bool {
+    movement_flags & MOVING != 0 && movement_flags & (WALK_MODE | BACKWARD) == 0
+}
+
+// A creature's walk state is its leg's `run`; the Module keeps no movement flags for a creature.
+fn runs_on_a_leg(ctx: &ReducerContext, guid: u64) -> bool {
+    let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64;
+    ctx.db
+        .game_creature_spline()
+        .guid()
+        .find(guid)
+        .is_some_and(|leg| leg.run && now_micros < leg.start_micros + u64::from(leg.dur_ms) * 1_000)
 }
 
 /// The display's reach scaled by the unit's scale over the display's (`Unit::UpdateModelData`).
@@ -100,6 +117,7 @@ pub(crate) fn in_melee_reach(attacker: &MeleeBody, target: &MeleeBody) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lyracore_shared::movement_flags::FORWARD;
 
     fn creature(x: f32, combat_reach: f32) -> MeleeBody {
         MeleeBody {
@@ -184,6 +202,24 @@ mod tests {
         };
         assert!(in_melee_reach(&attacker, &above(5.9)));
         assert!(!in_melee_reach(&attacker, &above(6.0)));
+    }
+
+    #[test]
+    fn only_a_unit_moving_without_walking_or_backing_up_gets_leeway() {
+        use lyracore_shared::movement_flags::{FALLING_FAR, JUMPING, STRAFE_LEFT};
+        let cases = [
+            ("standing", 0, false),
+            ("walk mode while standing", WALK_MODE, false),
+            ("running", FORWARD, true),
+            ("strafing", STRAFE_LEFT, true),
+            ("jumping", JUMPING, true),
+            ("falling far", FALLING_FAR, true),
+            ("walking", FORWARD | WALK_MODE, false),
+            ("backing up", BACKWARD, false),
+        ];
+        for (case, flags, expected) in cases {
+            assert_eq!(moving_without_walking(flags), expected, "{case}");
+        }
     }
 
     #[test]

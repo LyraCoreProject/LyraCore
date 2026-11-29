@@ -795,18 +795,21 @@ impl Scenario {
     }
 
     fn melee_body(&self, guid: u64) -> Option<MeleeBody> {
-        use crate::combat::reach::moved_within_leeway_window;
-        let now_ms = (self.now_micros.get() / 1000) as u32;
-        let (at, is_character, last_move_ms) = match self.creatures.borrow().get(&guid) {
-            Some(c) => (c.at, false, Some(c.last_move_ms)),
+        use crate::combat::reach::moving_without_walking;
+        let (at, is_character, moving) = match self.creatures.borrow().get(&guid) {
+            Some(c) => (
+                c.at,
+                false,
+                self.legs
+                    .borrow()
+                    .iter()
+                    .any(|l| l.guid == guid && l.dur_ms > 0),
+            ),
             None => {
                 let players = self.players.borrow();
                 let player = players.iter().find(|p| p.guid == guid)?;
-                (
-                    player.at,
-                    true,
-                    self.player_moved_ms.borrow().get(&guid).copied(),
-                )
+                let flags = self.player_move_flags.borrow().get(&guid).copied();
+                (player.at, true, moving_without_walking(flags.unwrap_or(0)))
             }
         };
         Some(MeleeBody {
@@ -815,7 +818,7 @@ impl Scenario {
             z: at.z,
             combat_reach: self.reach_of(guid),
             is_character,
-            moving: last_move_ms.is_some_and(|ms| moved_within_leeway_window(ms, now_ms)),
+            moving,
         })
     }
 

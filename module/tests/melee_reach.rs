@@ -1,10 +1,16 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
-use support::{event_rows, number, poll_until, Row, Standalone, TableSubscription, POLL_TIMEOUT};
+use lyracore_shared::movement_flags::{BACKWARD, FORWARD, WALK_MODE};
+use support::{
+    event_rows, leg_destination, number, poll_until, Row, Standalone, TableSubscription,
+    POLL_TIMEOUT,
+};
 
 const PLAYER: u64 = 1;
 const NOT_IN_RANGE: u8 = 1;
+// Past the 5 yd floor and inside the 9 yd reach of a moving Character at a moving creature.
+const MOVING_REACH_DISTANCE_YD: f32 = 8.0;
 
 struct Swing {
     shard: Standalone,
@@ -61,6 +67,48 @@ impl Swing {
                 ("display_scale", &scale),
             ],
         );
+    }
+
+    fn set_player_movement(&self, flags: u32) {
+        self.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET movement_flags = {flags} WHERE guid = {PLAYER}"
+        ));
+    }
+
+    /// Sends the wolf on a leg held open for ten minutes, so it keeps its place and keeps moving.
+    fn send_wolf_on_leg(&self, run: bool) {
+        let wolf = self
+            .shard
+            .query_rows(&format!(
+                "SELECT x, y, z FROM game_world_entity WHERE guid = {}",
+                self.wolf
+            ))
+            .pop()
+            .expect("the wolf must be live");
+        let (x, y, z) = leg_destination(&wolf);
+        self.shard.assert_call(
+            "debug_encounter_move",
+            &[
+                &self.wolf.to_string(),
+                &x.to_string(),
+                &y.to_string(),
+                &z.to_string(),
+                &run.to_string(),
+            ],
+        );
+        self.shard.assert_sql(&format!(
+            "UPDATE game_creature_spline SET dur_ms = 600000 WHERE guid = {}",
+            self.wolf
+        ));
+    }
+
+    fn assert_swing_reaches_moving_wolf(&self, player_flags: u32, wolf_runs: bool) -> bool {
+        self.place_wolf(MOVING_REACH_DISTANCE_YD);
+        self.set_player_movement(player_flags);
+        self.send_wolf_on_leg(wolf_runs);
+        let events = self.subscribe();
+        self.engage();
+        poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty())
     }
 
     fn subscribe(&self) -> TableSubscription {
@@ -125,6 +173,41 @@ fn a_normal_pair_reaches_five_yards() {
         poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty()),
         "4.8 yd is inside the 5 yd floor"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_running_at_a_running_creature_swings_from_the_leeway_reach() {
+    let swing = Swing::start("melee-reach-both-running");
+    assert!(swing.assert_swing_reaches_moving_wolf(FORWARD, true));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_has_stopped_gets_no_leeway() {
+    let swing = Swing::start("melee-reach-stopped");
+    assert!(!swing.assert_swing_reaches_moving_wolf(0, true));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_walking_gets_no_leeway() {
+    let swing = Swing::start("melee-reach-walking");
+    assert!(!swing.assert_swing_reaches_moving_wolf(FORWARD | WALK_MODE, true));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_moving_backward_gets_no_leeway() {
+    let swing = Swing::start("melee-reach-backward");
+    assert!(!swing.assert_swing_reaches_moving_wolf(BACKWARD, true));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_walking_creature_gets_no_leeway() {
+    let swing = Swing::start("melee-reach-walking-creature");
+    assert!(!swing.assert_swing_reaches_moving_wolf(FORWARD, false));
 }
 
 fn entity(shard: &Standalone, guid: u64) -> Row {

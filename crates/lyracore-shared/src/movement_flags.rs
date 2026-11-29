@@ -4,6 +4,7 @@ pub const FORWARD: u32 = 0x1;
 pub const BACKWARD: u32 = 0x2;
 pub const STRAFE_LEFT: u32 = 0x4;
 pub const STRAFE_RIGHT: u32 = 0x8;
+pub const WALK_MODE: u32 = 0x100;
 pub const LEVITATING: u32 = 0x400;
 pub const FIXED_Z: u32 = 0x800;
 pub const JUMPING: u32 = 0x2000;

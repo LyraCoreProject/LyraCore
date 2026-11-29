@@ -99,7 +99,6 @@ pub(crate) fn stop_casting_for_evade(ctx: &ReducerContext, creature: u64) {
 fn aggro_pass(ctx: &ReducerContext) {
     let melee = ctx.db.game_melee_attack();
     let entities = ctx.db.game_world_entity();
-    let now_ms = crate::time::now_ms_u32(ctx);
 
     let mut new_aggro: Vec<(u64, u64)> = Vec::new();
     for atk in melee.iter() {
@@ -116,7 +115,7 @@ fn aggro_pass(ctx: &ReducerContext) {
             && !target.dead
             && ((is_ranged
                 && target.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0)
-                || (atk.last_swing_ms != 0 && within_moving_reach(ctx, &attacker, &target, now_ms)))
+                || (atk.last_swing_ms != 0 && within_moving_reach(ctx, &attacker, &target)))
             && melee.attacker_guid().find(target.guid).is_none()
             && !new_aggro.iter().any(|(c, _)| *c == target.guid)
         {
@@ -130,15 +129,10 @@ fn aggro_pass(ctx: &ReducerContext) {
 }
 
 // Retaliation always allows the leeway, so a fired swing still counts after either unit stops.
-fn within_moving_reach(
-    ctx: &ReducerContext,
-    attacker: &WorldEntity,
-    target: &WorldEntity,
-    now_ms: u32,
-) -> bool {
+fn within_moving_reach(ctx: &ReducerContext, attacker: &WorldEntity, target: &WorldEntity) -> bool {
     let moving = |unit| MeleeBody {
         moving: true,
-        ..MeleeBody::of(ctx, unit, now_ms)
+        ..MeleeBody::of(ctx, unit)
     };
     in_melee_reach(&moving(attacker), &moving(target))
 }
@@ -330,9 +324,7 @@ fn resolve_swing(ctx: &ReducerContext) {
             target.z - attacker.z,
         );
         let dist_sq = dx * dx + dy * dy + dz * dz;
-        if let Some(block) =
-            swing_blocked(ctx, &attacker, &target, ranged.is_some(), dist_sq, now_ms)
-        {
+        if let Some(block) = swing_blocked(ctx, &attacker, &target, ranged.is_some(), dist_sq) {
             if ranged_due {
                 crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
             } else if ranged.is_none() && attacker.is_player() {
@@ -486,7 +478,6 @@ fn swing_blocked(
     target: &WorldEntity,
     is_ranged: bool,
     dist_sq: f32,
-    now_ms: u32,
 ) -> Option<SwingBlock> {
     if is_ranged {
         if dist_sq > RANGED_RANGE_SQ {
@@ -495,10 +486,7 @@ fn swing_blocked(
         if dist_sq < MELEE_RANGE_SQ {
             return Some(SwingBlock::TooClose);
         }
-    } else if !in_melee_reach(
-        &MeleeBody::of(ctx, attacker, now_ms),
-        &MeleeBody::of(ctx, target, now_ms),
-    ) {
+    } else if !in_melee_reach(&MeleeBody::of(ctx, attacker), &MeleeBody::of(ctx, target)) {
         return Some(SwingBlock::OutOfRange);
     }
     if !crate::nav::has_los(
