@@ -387,9 +387,11 @@ pub(super) fn receive(
             .guid()
             .find(guid)
             .ok_or("Character is not in the world")?;
+        let boarding_may_change = movement.carries(lyracore_shared::movement_flags::ON_TRANSPORT)
+            != (entity.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0);
         let relay_body = (relay == super::MotionRelay::Module).then_some(body);
         crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, relay_body)?;
-        super::motion_permit::refresh(ctx, connection.connection_id, guid);
+        super::motion_permit::moved(ctx, &player, boarding_may_change);
         return Ok(());
     }
     if opcode == codec::CMSG_AUCTION_LIST_ITEMS_OPCODE {
