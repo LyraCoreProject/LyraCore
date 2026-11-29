@@ -245,6 +245,11 @@ pub(crate) fn breaks_on_move(aura_interrupt: u16) -> bool {
     aura_interrupt & BREAK_ON_MOVE != 0
 }
 
+pub(crate) fn breaks_on_shapeshift(aura_interrupt: u16) -> bool {
+    const BREAK_ON_SHAPESHIFT: u16 = 0x4; // game_spell.aura_interrupt bit 2
+    aura_interrupt & BREAK_ON_SHAPESHIFT != 0
+}
+
 /// Auras applied in this Durable Request survive its interruption effects.
 fn break_flagged_auras(ctx: &ReducerContext, target_guid: u64, breaks: fn(&crate::Spell) -> bool) {
     let spells = ctx.db.game_spell();

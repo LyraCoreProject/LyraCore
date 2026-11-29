@@ -193,7 +193,6 @@ pub(crate) fn apply_level_stats(
     e.stamina = stamina;
     e.intellect = intellect;
     e.spirit = spirit;
-    e.armor = agility * 2;
     e.max_health = max_health_for(ctx, race, class, level);
     e.set_own_pool(e.own_pool().current, max_power_for(ctx, race, class, level));
     old

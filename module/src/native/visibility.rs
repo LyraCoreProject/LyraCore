@@ -378,7 +378,7 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 );
             }
         }
-        if (old.armor != new.armor || old.intellect != new.intellect)
+        if (old.agility != new.agility || old.intellect != new.intellect)
             && super::has_world_session(ctx, new.guid)
         {
             let current: Vec<_> = crate::spell::auras_on(ctx, new.guid).collect();

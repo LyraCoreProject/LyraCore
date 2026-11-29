@@ -6,7 +6,7 @@ use lyracore_shared::spell::taxonomy::{
 use spacetimedb::{log, ReducerContext, Table};
 
 use crate::spell::tables::game_spell_form;
-use crate::spell::{auras_on, shed_auras, FormRequirement, ShapeshiftState};
+use crate::spell::{auras_on, breaks_on_shapeshift, shed_auras, FormRequirement, ShapeshiftState};
 use crate::world::power_pool::is_power_type;
 use crate::{
     game_player_spell, game_spell, game_spell_chain, game_spell_effect, game_talent,
@@ -123,6 +123,9 @@ pub(crate) fn entered(ctx: &ReducerContext, guid: u64, spell_id: u32, form_id: u
     let Some(form) = ctx.db.game_form().form_id().find(form_id) else {
         return;
     };
+    if form.acts_as_shapeshifted {
+        shed_shapeshift_cancelled(ctx, guid, spell_id);
+    }
     if form.clears_snares {
         clear_snares(ctx, guid);
     }
@@ -135,6 +138,21 @@ pub(crate) fn entered(ctx: &ReducerContext, guid: u64, spell_id: u32, form_id: u
         }
         cast_entry_chance_spell(ctx, &unit, &form);
     }
+}
+
+/// vmangos SHAPESHIFTING_CANCELS: ends the Auras of each spell with the flag but the entering one.
+fn shed_shapeshift_cancelled(ctx: &ReducerContext, guid: u64, entering_spell: u32) {
+    let spells = ctx.db.game_spell();
+    let removed = auras_on(ctx, guid)
+        .filter(|aura| {
+            aura.spell_id != entering_spell
+                && spells
+                    .spell_id()
+                    .find(aura.spell_id)
+                    .is_some_and(|spell| breaks_on_shapeshift(spell.aura_interrupt))
+        })
+        .collect();
+    crate::spell::shed_auras_before_projection(ctx, removed);
 }
 
 /// vmangos Furor: entering the Form casts its entry spell at the chance of the unit's

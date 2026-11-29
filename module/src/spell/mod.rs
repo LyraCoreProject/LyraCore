@@ -47,7 +47,6 @@ pub(crate) use cast::{
     CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget,
     ItemGrantOutcome, LoadedSpell,
 };
-pub(crate) use control::breaks_on_damage;
 #[cfg(test)]
 pub(crate) use control::cc_blocks;
 pub(crate) use control::{
@@ -59,6 +58,7 @@ pub(crate) use control::{
     is_self_movement_suppressed, is_stunned, pushback_on_damage, refuses_helpful_spell,
     remove_auras_on_death, spell_control, spell_is_harmful,
 };
+pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use effects::{
     absorb_incoming, arm_spell_retaliation, dispel_target, recompute_sheet, recompute_vitals,

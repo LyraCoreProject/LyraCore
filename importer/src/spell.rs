@@ -261,8 +261,11 @@ fn proc_header_fields(flags: u32, chance: u32, charges: u32) -> (u32, u8, u8) {
     (flags, chance.min(255) as u8, charges.min(255) as u8)
 }
 
+// AuraInterruptFlags: damage 0x2, moving 0x8 and shapeshifting 0x8000 become bits 0, 1 and 2.
 fn aura_interrupt_bits(raw: u32) -> u16 {
-    u16::from(raw & 0x2 != 0) | (u16::from(raw & 0x8 != 0) << 1)
+    u16::from(raw & 0x2 != 0)
+        | (u16::from(raw & 0x8 != 0) << 1)
+        | (u16::from(raw & 0x8000 != 0) << 2)
 }
 
 // A modifier aimed at the collapsed child must match the effect the parent now carries.
@@ -5402,10 +5405,12 @@ mod tests {
     }
 
     #[test]
-    fn aura_interrupt_translates_damage_and_movement_without_other_flags() {
+    fn aura_interrupt_translates_damage_movement_and_shapeshifting_without_other_flags() {
         assert_eq!(aura_interrupt_bits(0x2), 1);
         assert_eq!(aura_interrupt_bits(0x8), 2);
         assert_eq!(aura_interrupt_bits(0xa), 3);
+        assert_eq!(aura_interrupt_bits(0x8000), 4);
+        assert_eq!(aura_interrupt_bits(0x28002), 5);
         assert_eq!(aura_interrupt_bits(0x80), 0);
         assert_eq!(aura_interrupt_bits(0x1), 0);
     }

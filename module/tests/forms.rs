@@ -1,6 +1,7 @@
 mod support;
 
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 use lyracore_package_delta::fixture_ids::RECRUITS_TUNIC;
 use lyracore_package_delta::{packed_form_spell_id, packed_spell_form_id};
@@ -1362,6 +1363,17 @@ fn bear_form_shows_rage_and_its_passives_until_the_client_cancels_it() {
 const DIRE_BEAR_PASSIVE: u32 = 9635;
 
 fn add_armor_effect(shard: &Standalone, spell: u32, index: u8, amount: i32, layer: i32) {
+    add_resistance_effect(shard, spell, index, amount, layer, RESIST_ARMOR);
+}
+
+fn add_resistance_effect(
+    shard: &Standalone,
+    spell: u32,
+    index: u8,
+    amount: i32,
+    layer: i32,
+    school_mask: u8,
+) {
     shard.insert_row(
         "game_spell_effect",
         &[
@@ -1374,7 +1386,7 @@ fn add_armor_effect(shard: &Standalone, spell: u32, index: u8, amount: i32, laye
             ("kind", &A_MOD_RESISTANCE),
             ("base_points", &amount),
             ("target", &T_SELF),
-            ("p_0", &i32::from(RESIST_ARMOR)),
+            ("p_0", &i32::from(school_mask)),
             ("p_0_kind", &P_SCHOOL_MASK),
             ("p_1", &layer),
         ],
@@ -1410,7 +1422,7 @@ fn bear_and_dire_bear_forms_multiply_the_armor_from_items_and_nothing_else() {
     ))[0]["slot"]
         .clone();
     shard.assert_call("debug_equip_item", &[DRUID_GUID, &slot]);
-    shard.assert_sql("UPDATE game_world_entity SET armor = 40 WHERE guid = 1");
+    shard.assert_sql("UPDATE game_world_entity SET agility = 20 WHERE guid = 1");
     add_armor_effect(&shard, 1178, 1, 180, RESISTANCE_BASE_PCT);
     add_armor_effect(&shard, 1178, 2, 30, RESISTANCE_TOTAL_VALUE);
     add_armor_effect(&shard, DIRE_BEAR_PASSIVE, 1, 360, RESISTANCE_BASE_PCT);
@@ -1445,7 +1457,7 @@ fn exclusive_resistance_auras_count_only_the_strongest_bonus_and_malus() {
         (5091005, "Flat Bonus", 10, RESISTANCE_TOTAL_VALUE),
     ];
     let (shard, _wire) = druid("forms-druid-exclusive-resistance");
-    shard.assert_sql("UPDATE game_world_entity SET armor = 40 WHERE guid = 1");
+    shard.assert_sql("UPDATE game_world_entity SET agility = 20 WHERE guid = 1");
     for (spell, name, amount, layer) in AURAS {
         insert_spell(&shard, spell, name, (0, 0, 0), &[]);
         add_armor_effect(&shard, spell, 0, amount, layer);
@@ -1474,11 +1486,108 @@ fn exclusive_resistance_auras_count_only_the_strongest_bonus_and_malus() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn agility_from_auras_and_items_adds_two_armor_per_point() {
+    const AGILITY_BUFF: u32 = 5091020;
+    const FRACTIONAL_BUFF: u32 = 5091021;
+    let (shard, _wire) = druid("forms-druid-agility-armor");
+    shard.assert_sql("UPDATE game_world_entity SET agility = 20 WHERE guid = 1");
+    insert_spell(
+        &shard,
+        AGILITY_BUFF,
+        "Agility",
+        (0, 0, 0),
+        &[(A_MOD_STAT, 15, i32::from(STAT_AGI), P_STAT_ID)],
+    );
+    insert_spell(
+        &shard,
+        FRACTIONAL_BUFF,
+        "All Stats",
+        (0, 0, 0),
+        &[(A_MOD_STAT_PCT, 10, i32::from(STAT_ALL), P_STAT_ID)],
+    );
+    assert_eq!(druid_armor(&shard), 40);
+
+    cast(&shard, AGILITY_BUFF);
+    assert_eq!(druid_armor(&shard), 70, "35 Agility");
+    cast(&shard, FRACTIONAL_BUFF);
+    assert_eq!(druid_armor(&shard), 76, "38 Agility, rounded down");
+
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET stat_armor = 0, stat_agility = 5 WHERE entry = {RECRUITS_TUNIC}"
+    ));
+    shard.assert_call(
+        "debug_grant_item",
+        &[DRUID_GUID, &RECRUITS_TUNIC.to_string(), "1"],
+    );
+    let slot = shard.query_rows(&format!(
+        "SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = {RECRUITS_TUNIC}"
+    ))[0]["slot"]
+        .clone();
+    shard.assert_call("debug_equip_item", &[DRUID_GUID, &slot]);
+    assert_eq!(druid_armor(&shard), 88, "44 Agility with gear");
+
+    shed(&shard, AGILITY_BUFF);
+    shed(&shard, FRACTIONAL_BUFF);
+    assert_eq!(druid_armor(&shard), 50, "25 Agility");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn resistance_auras_show_as_each_schools_buff_and_malus_in_the_client_fields() {
+    const ARMOR_BUFF: u32 = 5091030;
+    const FROST_BUFF: u32 = 5091031;
+    const ARMOR_MALUS: u32 = 5091032;
+    let (shard, mut wire) = druid("forms-druid-resistance-fields");
+    shard.assert_sql("UPDATE game_world_entity SET agility = 20 WHERE guid = 1");
+    for (spell, name, amount, school_mask) in [
+        (ARMOR_BUFF, "Armor Buff", 50, RESIST_ARMOR),
+        (FROST_BUFF, "Frost Buff", 30, 16),
+        (ARMOR_MALUS, "Armor Malus", -10, RESIST_ARMOR),
+    ] {
+        insert_spell(&shard, spell, name, (0, 0, 0), &[]);
+        add_resistance_effect(
+            &shard,
+            spell,
+            0,
+            amount,
+            RESISTANCE_TOTAL_VALUE,
+            school_mask,
+        );
+    }
+    for spell in [ARMOR_BUFF, FROST_BUFF, ARMOR_MALUS] {
+        cast(&shard, spell);
+    }
+
+    let mut values = lyracore_protocol::codec::ResistanceValues::default();
+    values.total[0] = 40 + 50 - 10;
+    values.total[4] = 30;
+    values.buff[0] = 50.0;
+    values.buff[4] = 30.0;
+    values.malus[0] = -10.0;
+    let (opcode, body) = lyracore_protocol::codec::build_player_resistance_values(1, &values);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
+    let carries_fields = |packets: &[lyracore_test_support::NativePacket]| {
+        packets
+            .iter()
+            .any(|packet| packet.opcode == Some(opcode) && packet.body == body)
+    };
+    while !carries_fields(&packets) && Instant::now() < deadline {
+        packets.extend(wire.wait_for_packets(Duration::from_secs(1)).unwrap());
+    }
+    assert!(
+        carries_fields(&packets),
+        "the Character's VALUES update carries each school's total, buff and malus"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn arcane_resilience_adds_half_the_intellect_as_armor_and_follows_it() {
     const RESILIENCE: u32 = 5091010;
     const INTELLECT_BUFF: u32 = 5091011;
     let (shard, _wire) = druid("forms-druid-arcane-resilience");
-    shard.assert_sql("UPDATE game_world_entity SET armor = 40, intellect = 100 WHERE guid = 1");
+    shard.assert_sql("UPDATE game_world_entity SET agility = 20, intellect = 100 WHERE guid = 1");
     insert_spell(&shard, RESILIENCE, "Arcane Resilience", (0, 0, 0), &[]);
     add_armor_effect(&shard, RESILIENCE, 0, 50, RESISTANCE_INTELLECT_PCT);
     insert_spell(
@@ -2295,5 +2404,92 @@ fn world_entry_in_cat_form_recasts_heart_of_the_wild_at_the_current_rank() {
         druid_amount(&shard, HEART_OF_THE_WILD_CAT),
         Some(12),
         "loading the Form's Aura runs HandleShapeshiftBoosts again at rank 3"
+    );
+}
+
+const CANCELLED_BY_SHAPESHIFT: u32 = 5090990;
+const KEPT_BY_SHAPESHIFT: u32 = 5090991;
+const BREAKS_ON_SHAPESHIFT: u32 = 4;
+
+/// Two self buffs, the first of which carries AURA_INTERRUPT_SHAPESHIFTING_CANCELS.
+fn cast_shapeshift_cancelled_and_kept_buffs(shard: &Standalone) {
+    for (spell, name) in [
+        (CANCELLED_BY_SHAPESHIFT, "Cancelled by shapeshift"),
+        (KEPT_BY_SHAPESHIFT, "Kept by shapeshift"),
+    ] {
+        insert_spell(
+            shard,
+            spell,
+            name,
+            (0, 0, 0),
+            &[(A_MOD_STAT, 1, i32::from(STAT_STR), P_STAT_ID)],
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET aura_interrupt = {BREAKS_ON_SHAPESHIFT} WHERE spell_id = {CANCELLED_BY_SHAPESHIFT}"
+    ));
+    cast(shard, CANCELLED_BY_SHAPESHIFT);
+    cast(shard, KEPT_BY_SHAPESHIFT);
+    let held = aura_spells(shard);
+    assert!(held.contains(&CANCELLED_BY_SHAPESHIFT) && held.contains(&KEPT_BY_SHAPESHIFT));
+}
+
+fn casts_succeed(shard: &Standalone, spell: u32) -> bool {
+    ready(shard);
+    shard
+        .call("debug_force_cast", &[WARRIOR, &spell.to_string()])
+        .status
+        .success()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn entering_a_shapeshifted_form_ends_the_auras_that_shapeshifting_cancels() {
+    let (shard, _wire) = feral_druid("forms-shapeshift-cancels");
+    cast_shapeshift_cancelled_and_kept_buffs(&shard);
+
+    enter(&shard, BEAR_FORM);
+    let held = aura_spells(&shard);
+    assert!(!held.contains(&CANCELLED_BY_SHAPESHIFT));
+    assert!(held.contains(&KEPT_BY_SHAPESHIFT));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_unit_in_a_shapeshifted_form_refuses_an_aura_that_shapeshifting_cancels() {
+    let (shard, _wire) = feral_druid("forms-shapeshift-refuses");
+    cast_shapeshift_cancelled_and_kept_buffs(&shard);
+    enter(&shard, BEAR_FORM);
+
+    assert!(
+        !casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT),
+        "vmangos CheckCast returns SPELL_FAILED_BAD_TARGETS for a self-cast"
+    );
+    assert!(!aura_spells(&shard).contains(&CANCELLED_BY_SHAPESHIFT));
+    assert!(casts_succeed(&shard, KEPT_BY_SHAPESHIFT));
+
+    leave(&shard, BEAR_FORM);
+    assert!(casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT));
+    assert!(aura_spells(&shard).contains(&CANCELLED_BY_SHAPESHIFT));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn entering_a_stance_keeps_the_auras_that_shapeshifting_cancels() {
+    let shard = spawned("forms-stance-keeps-shapeshift-cancelled");
+    cast_shapeshift_cancelled_and_kept_buffs(&shard);
+
+    enter(&shard, DEFENSIVE_STANCE);
+    let held = aura_spells(&shard);
+    assert!(held.contains(&CANCELLED_BY_SHAPESHIFT));
+    assert!(held.contains(&KEPT_BY_SHAPESHIFT));
+
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[WARRIOR, &CANCELLED_BY_SHAPESHIFT.to_string()],
+    );
+    assert!(
+        casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT),
+        "a stance is not shapeshifted"
     );
 }

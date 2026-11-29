@@ -275,6 +275,7 @@ pub(super) fn build_pet_entity(
     };
     let mut pet = build_creature_entity(ctx, &spawn, tmpl, ctx.random(), owner.instance_id);
     pet.owner_guid = owner.guid;
+    crate::pvp::inherit_flag(owner, &mut pet);
     pet
 }
 
