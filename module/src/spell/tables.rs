@@ -47,7 +47,7 @@ pub struct Spell {
     pub dispel_type: u8,
     pub mechanic: u8,
     pub max_stacks: u8,      // Zero and one both mean non-stacking.
-    pub aura_interrupt: u16, // Bits 0 and 1 mean break on damage and movement.
+    pub aura_interrupt: u16, // Bits 0, 1 and 2 mean break on damage, movement and shapeshifting.
     pub attributes: u32,
     pub spell_level: u8,
     pub max_level: u8,
