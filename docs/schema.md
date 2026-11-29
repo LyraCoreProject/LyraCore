@@ -1447,6 +1447,20 @@ maximum duration. A finisher's aura grows from `duration_ms` toward it by a fift
 Physical finisher damage imports as `E_FINISHER_DAMAGE`. Eviscerate, Ferocious Bite, Rupture and Rip also add the 1.12
 attack-power share that vmangos gives them. The Package API does not claim either new column.
 
+### Melee attacks (`module/src/combat/engage.rs`, `module/src/combat/swing.rs`)
+
+`tick_melee` resolves only a `game_melee_attack` row whose `swing_check_ms` has passed. After
+each pass it stamps the earliest time a hand is due, from the weapon delays and haste at that
+moment; a held Extra Attack or a due hand that could not swing keeps the row due, so it retries
+on every tick. A haste change during a swing takes effect when the stored check comes round, as a
+vmangos attack timer keeps the length it was reset to. A friendly or vanished victim also ends the
+attack at that check, as vmangos `UpdateMeleeAttackingState` tests only a ready attack.
+
+Writers keep the check honest. `MeleeAttack::insert` and a change of target or swing clock through
+`MeleeAttack::update` set it to 0. A weapon change, a granted Extra Attack and a Character with
+an Auto Shot who starts moving call `MeleeAttack::wake`, so a wand stops on the next tick as
+before. A row written past these helpers keeps its stored check.
+
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
 One row per enchantment effect. `kind` is the Stat Kind: an append-only code for the effect's
@@ -1542,7 +1556,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | Scheduled table | Reducer | Cadence | Where |
 |---|---|---|---|
 | `game_motion_publish_schedule` | `publish_motion` | 50 ms (20 Hz) | `motion.rs` |
-| `game_melee_schedule` | `tick_melee` | 100 ms | `combat/engage.rs` |
+| `game_melee_schedule` | `tick_melee` | 100 ms; resolves only attacks whose swing check has passed | `combat/engage.rs` |
 | `game_duel_schedule` | `tick_duels` | 250 ms | `duel.rs` |
 | `game_taxi_flight_schedule` | `advance_taxi_flight` | 100 ms while a passenger is active | `taxi.rs` |
 | `game_transport_carry_schedule` | `carry_transport_passengers` | 500 ms per Transport while it has Passengers, armed by boarding | `transport/mod.rs` |
@@ -2041,6 +2055,8 @@ regeneration by 1.5; polymorph uses 10% maximum health per tick before HP5.
 and next tick deadline. Full pools do not accumulate credit before a new deficit.
 It starts empty, travels with the Character across Transfer, and resets on a fresh login.
 Character deletion removes the row.
-Regeneration selects Character deficits through the composite type/pending index and reads indexed Auras;
-it adds no whole-table scan. The source mana rates have no dedicated 5875 update fields. Health
+Regeneration range-scans the `by_next_tick` index for due deadlines and reads indexed Auras;
+it adds no whole-table scan. A due row whose Character has nothing to regenerate, or is not in the
+world, parks its deadline above every real time with its grid phase, and a new deficit or world
+entry resumes that grid. The source mana rates have no dedicated 5875 update fields. Health
 and power changes use the ordinary unit field updates.
