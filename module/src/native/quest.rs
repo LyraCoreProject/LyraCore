@@ -821,12 +821,7 @@ pub(super) fn money_changed(ctx: &ReducerContext, guid: u64, old_money: u32, new
         .by_character_active()
         .filter((guid, false, false))
         .any(|quest| {
-            let required = ctx
-                .db
-                .game_quest_template()
-                .entry()
-                .find(quest.quest_entry)
-                .map_or(0, |tmpl| tmpl.required_money);
+            let required = required_money(ctx, quest.quest_entry);
             required != 0 && (old_money >= required) != (new_money >= required)
         });
     if crossed {

@@ -617,13 +617,16 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_quest_event_c
 
 pub const MAX_OBJECTIVES: usize = 4;
 
-fn holds_required_money(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
-    let required = ctx
-        .db
+pub(crate) fn required_money(ctx: &ReducerContext, quest_entry: u32) -> u32 {
+    ctx.db
         .game_quest_template()
         .entry()
-        .find(cq.quest_entry)
-        .map_or(0, |tmpl| tmpl.required_money);
+        .find(quest_entry)
+        .map_or(0, |tmpl| tmpl.required_money)
+}
+
+fn holds_required_money(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
+    let required = required_money(ctx, cq.quest_entry);
     required == 0
         || ctx
             .db

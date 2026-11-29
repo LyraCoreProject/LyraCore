@@ -6,6 +6,7 @@ use lyracore_package_delta::fixture_ids::{
 use lyracore_shared::constants::npc_flags;
 use lyracore_test_support::{ReducerConnection, Standalone};
 use serde_json::json;
+use std::collections::BTreeMap;
 
 use super::buy_in_slot::{delivered, grant, inventory, request};
 use super::{enter, fixture};
@@ -34,6 +35,7 @@ const SMSG_SET_FACTION_STANDING: u16 = 0x124;
 const SMSG_UPDATE_OBJECT: u16 = 0xA9;
 const PLAYER_XP: u16 = 716;
 const PLAYER_NEXT_LEVEL_XP: u16 = 717;
+const PLAYER_QUEST_LOG_1_1: u16 = 198;
 const PLAYER_QUEST_LOG_1_2: u16 = 199;
 const QUEST_STATE_COMPLETE: u32 = 1;
 const FACTION: u32 = 72;
@@ -703,6 +705,16 @@ fn a_quest_cost_stays_incomplete_without_the_money_and_is_taken_with_it() {
     assert_eq!(word(&complete.1, 12), 0u32.wrapping_sub(QUEST_COST));
     assert_eq!(money(&shard, guid), 40);
     assert_eq!(rewarded(&shard), "true");
+    let resent_incomplete = character_updates(&accepted, guid)
+        .into_iter()
+        .any(|fields| {
+            fields.get(&PLAYER_QUEST_LOG_1_1) == Some(&QUEST)
+                && fields.get(&PLAYER_QUEST_LOG_1_2).map(|packed| packed >> 24) == Some(0)
+        });
+    assert!(
+        !resent_incomplete,
+        "paying the cost must not resend the handed-in quest as incomplete"
+    );
 }
 
 fn set_money(connection: &mut ReducerConnection, guid: u64, copper: u32) -> Vec<(u16, Vec<u8>)> {
@@ -712,15 +724,20 @@ fn set_money(connection: &mut ReducerConnection, guid: u64, copper: u32) -> Vec<
     delivered(connection)
 }
 
-fn log_slot_state(replies: &[(u16, Vec<u8>)], guid: u64) -> Option<u32> {
+fn character_updates(replies: &[(u16, Vec<u8>)], guid: u64) -> Vec<BTreeMap<u16, u32>> {
     replies
         .iter()
         .filter(|(opcode, _)| *opcode == SMSG_UPDATE_OBJECT)
         .flat_map(|(opcode, body)| super::properties::updates(*opcode, body).unwrap())
         .filter(|update| update.guid == guid)
-        .flat_map(|update| update.fields)
-        .find(|(field, _)| *field == PLAYER_QUEST_LOG_1_2)
-        .map(|(_, packed)| packed >> 24)
+        .map(|update| update.fields)
+        .collect()
+}
+
+fn log_slot_state(replies: &[(u16, Vec<u8>)], guid: u64) -> Option<u32> {
+    character_updates(replies, guid)
+        .into_iter()
+        .find_map(|fields| fields.get(&PLAYER_QUEST_LOG_1_2).map(|packed| packed >> 24))
 }
 
 #[test]
