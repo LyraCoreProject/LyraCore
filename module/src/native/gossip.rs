@@ -43,23 +43,25 @@ fn hello(
     npc: u64,
 ) -> Result<(), Refusal> {
     let character = super::actor(ctx, guid)?;
-    let (_, npc) = if character.player_flags & player_flags::GHOST != 0 {
+    let (actor, npc) = if character.player_flags & player_flags::GHOST != 0 {
         crate::ghost::spirit_healer_gate(ctx, guid, npc)?
     } else {
         crate::npc_interaction::gate(ctx, guid, npc, crate::npc_interaction::NpcService::Gossip)?
     };
     let menu = crate::gossip::active_menu(ctx, &npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
-    let text = menu
-        .map(|menu| menu.text_id)
-        .or_else(|| {
-            ctx.db
+    let text = match &menu {
+        Some(menu) => crate::gossip::menu_greeting(ctx, &actor, menu),
+        None => {
+            let fallback = ctx
+                .db
                 .game_gossip_menu()
                 .entry()
                 .find(npc.entry)
-                .map(|row| row.text_id)
-        })
-        .unwrap_or(codec::GOSSIP_GREETING_TEXT_ID);
+                .map_or(codec::GOSSIP_GREETING_TEXT_ID, |row| row.text_id);
+            crate::gossip::entry_greeting(ctx, &actor, npc.entry, fallback)
+        }
+    };
     send_menu(ctx, connection, guid, &npc, source, source, text)
 }
 
@@ -214,7 +216,7 @@ fn select(
         ctx.db.game_native_player().connection_id().update(player);
         return complete(ctx, connection);
     };
-    super::actor(ctx, guid)?;
+    let actor = super::actor(ctx, guid)?;
     let target_menu = crate::gossip::apply_gossip_select(
         ctx,
         guid,
@@ -248,7 +250,7 @@ fn select(
                 &npc,
                 menu.menu_id,
                 player.gossip_root_menu_id,
-                menu.text_id,
+                crate::gossip::menu_greeting(ctx, &actor, &menu),
             )
             .map_err(|reason| reason.to_string())
         }

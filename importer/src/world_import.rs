@@ -589,6 +589,8 @@ struct GossipEtl {
     option_rows: Vec<String>,
     profile_rows: Vec<String>,
     profile_option_rows: Vec<String>,
+    greeting_rows: Vec<String>,
+    profile_greeting_rows: Vec<String>,
     condition_rows: Vec<String>,
 }
 
@@ -2035,7 +2037,9 @@ fn gossip_statements(stmts: &mut Vec<String>, gossip: &GossipEtl) {
         &gossip.condition_rows,
     );
     stmts.push("DELETE FROM game_gossip_menu_profile_option WHERE row_id > 0".into());
+    stmts.push("DELETE FROM game_gossip_menu_profile_greeting WHERE row_id > 0".into());
     stmts.push("DELETE FROM game_gossip_menu_profile WHERE menu_id > 0".into());
+    stmts.push("DELETE FROM game_gossip_greeting WHERE row_id > 0".into());
     stmts.push("DELETE FROM game_gossip_menu WHERE entry > 0 AND entry < 1000000".into());
     stmts.push("DELETE FROM game_npc_text WHERE text_id > 0 AND text_id < 50000".into());
     stmts.push("DELETE FROM game_npc_text_slot WHERE id >= 0 AND id < 50000".into());
@@ -2045,6 +2049,12 @@ fn gossip_statements(stmts: &mut Vec<String>, gossip: &GossipEtl) {
         "game_gossip_menu",
         "entry,text_id",
         &gossip.menu_rows,
+    );
+    push_insert(
+        stmts,
+        "game_gossip_greeting",
+        "row_id,entry,text_id,condition_id",
+        &gossip.greeting_rows,
     );
     push_insert(
         stmts,
@@ -2064,6 +2074,12 @@ fn gossip_statements(stmts: &mut Vec<String>, gossip: &GossipEtl) {
         "game_gossip_menu_profile",
         "menu_id,text_id",
         &gossip.profile_rows,
+    );
+    push_insert(
+        stmts,
+        "game_gossip_menu_profile_greeting",
+        "row_id,menu_id,text_id,condition_id",
+        &gossip.profile_greeting_rows,
     );
     push_insert(
             stmts,
