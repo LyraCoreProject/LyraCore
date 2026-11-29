@@ -390,9 +390,6 @@ pub(crate) fn apply_set_trade_item(
         return Ok(());
     };
     let trade_slot_valid = trade_slot <= WILL_NOT_BE_TRADED_SLOT;
-    if trade_slot_valid && inv_slot < lyracore_shared::constants::starter_item::BACKPACK_SLOT_0 {
-        return Err("equipped items cannot be traded".into());
-    }
     let partner = if actor.guid == session.initiator_guid {
         session.target_guid
     } else {
@@ -559,6 +556,8 @@ pub(crate) struct CommitSide {
     pub gold_offered: u32,
     pub gold_balance: u32,
     pub items_offered: u32,
+    /// Offered items that leave a storage slot; an equipped item frees none.
+    pub storage_slots_freed: u32,
     pub free_bag_slots: u32,
 }
 
@@ -587,7 +586,7 @@ pub(crate) fn commit_verdict(a: &CommitSide, b: &CommitSide) -> Result<(), Commi
         if gold_after(side.gold_balance, side.gold_offered, other.gold_offered).is_none() {
             return Err(CommitRefusal::GoldOverflow { side: side.guid });
         }
-        if side.free_bag_slots + side.items_offered < other.items_offered {
+        if side.free_bag_slots + side.storage_slots_freed < other.items_offered {
             return Err(CommitRefusal::InventoryFull { side: side.guid });
         }
     }
@@ -669,7 +668,12 @@ pub(crate) fn apply_unaccept_trade(
 
 // vmangos Item::CanBeTraded, checked when an item is offered and again at accept.
 fn tradeable(ctx: &ReducerContext, item: &crate::ItemInstance) -> bool {
-    !item.soulbound && !crate::loot::has_generated_loot(ctx, item.guid)
+    let equipped_bag = crate::items::is_equipped_bag_slot(item.slot);
+    let equipped = item.slot <= crate::items::equip_slot::END;
+    !item.soulbound
+        && !equipped_bag
+        && (!equipped || crate::mail::can_unequip_now(ctx, item.owner_guid, item))
+        && !crate::loot::has_generated_loot(ctx, item.guid)
 }
 
 fn gather_commit_side(
@@ -705,6 +709,10 @@ fn gather_commit_side(
             gold_offered,
             gold_balance: entity.money,
             items_offered: items.len() as u32,
+            storage_slots_freed: items
+                .iter()
+                .filter(|inst| inst.slot > crate::items::equip_slot::END)
+                .count() as u32,
             free_bag_slots: crate::items::count_free_inventory_slots(ctx, entity.guid),
         },
         items,
@@ -996,6 +1004,7 @@ mod tests {
             gold_offered,
             gold_balance,
             items_offered,
+            storage_slots_freed: items_offered,
             free_bag_slots,
         };
 
@@ -1024,6 +1033,15 @@ mod tests {
         assert_eq!(
             commit_verdict(&side(1, 0, 0, 1, 0), &side(2, 0, 0, 2, 0)),
             Err(CommitRefusal::InventoryFull { side: 1 })
+        );
+        let equipped_offer = CommitSide {
+            storage_slots_freed: 0,
+            ..side(1, 0, 0, 1, 0)
+        };
+        assert_eq!(
+            commit_verdict(&equipped_offer, &side(2, 0, 0, 1, 0)),
+            Err(CommitRefusal::InventoryFull { side: 1 }),
+            "an equipped offer frees no storage slot"
         );
     }
 

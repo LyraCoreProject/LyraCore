@@ -538,6 +538,10 @@ pub(crate) fn is_bank_slot(slot: u8) -> bool {
 
 pub(crate) use lyracore_shared::item::is_carried_slot;
 
+pub(crate) fn is_equipped_bag_slot(slot: u8) -> bool {
+    (BAG_SLOT_START..=BAG_SLOT_END_INCL).contains(&slot)
+}
+
 pub(crate) fn is_unequipped_carried_slot(slot: u8) -> bool {
     slot > BAG_SLOT_END_INCL && is_carried_slot(slot)
 }
