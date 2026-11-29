@@ -5,13 +5,30 @@ use super::game_native_player;
 use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
 use crate::{game_world_entity, WorldEntity};
 
-/// A viewer outside the unit's raid sees health as a percent of a maximum of 100.
-/// This follows vmangos Object::BuildValuesUpdate and Player::CanSeeHealthOf.
-pub(super) fn visible_health(ctx: &ReducerContext, unit: &WorldEntity, viewer: u64) -> (u32, u32) {
-    if health_owner(ctx, unit).is_some_and(|owner| raw_viewers(ctx, owner).contains(&viewer)) {
-        (unit.health, unit.max_health)
-    } else {
-        hidden_health(unit.health, unit.max_health)
+/// A unit's health as each viewer sees it, read once for any number of viewers.
+pub(super) struct VisibleHealth {
+    health: u32,
+    max_health: u32,
+    raw_viewers: Vec<u64>,
+}
+
+impl VisibleHealth {
+    pub(super) fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
+        Self {
+            health: unit.health,
+            max_health: unit.max_health,
+            raw_viewers: health_owner(ctx, unit).map_or_else(Vec::new, |o| raw_viewers(ctx, o)),
+        }
+    }
+
+    /// A viewer outside the unit's raid sees health as a percent of a maximum of 100.
+    /// This follows vmangos Object::BuildValuesUpdate and Player::CanSeeHealthOf.
+    pub(super) fn to(&self, viewer: u64) -> (u32, u32) {
+        if self.raw_viewers.contains(&viewer) {
+            (self.health, self.max_health)
+        } else {
+            hidden_health(self.health, self.max_health)
+        }
     }
 }
 

@@ -64,6 +64,7 @@ struct Unit {
     view: codec::EntityView,
     items: Vec<codec::ItemInstanceView>,
     passenger_movement: Option<Vec<u8>>,
+    health: super::health::VisibleHealth,
     pet: Option<super::pet::PetReplay>,
     attack: Option<super::combat::AttackReplay>,
     auras: Vec<Packet>,
@@ -91,6 +92,7 @@ impl Shown {
                     view,
                     items,
                     passenger_movement: super::transport::passenger_movement(ctx, &entity),
+                    health: super::health::VisibleHealth::of(ctx, &entity),
                     pet: super::pet::replay_of(ctx, &entity),
                     attack: super::combat::replay_of(ctx, guid),
                     auras: super::aura::seen(ctx, guid),
@@ -176,7 +178,7 @@ impl Shown {
                     fresh
                 },
                 dynamic_flags: super::loot::dynamic_flags(ctx, &unit.entity, viewer),
-                health: super::health::visible_health(ctx, &unit.entity, viewer),
+                health: unit.health.to(viewer),
             },
             Subject::Object { always_known, .. } => Variant {
                 freshness: if *always_known {
