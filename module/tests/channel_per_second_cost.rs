@@ -6,7 +6,7 @@ use lyracore_shared::guid;
 use lyracore_shared::packing::power_type::HEALTH;
 use lyracore_shared::spell::taxonomy::{
     A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_HEAL, CAST_FLAG_CHANNELED, E_SUMMON_PET, P_ENTRY,
-    T_CASTER_PET, T_SELF, T_TARGET_ALLY,
+    T_AREA_ALLY, T_CASTER_PET, T_SELF, T_TARGET_ALLY,
 };
 use support::{event_rows, fence_subscription, number, subscribe_with_fence, Standalone};
 
@@ -30,12 +30,15 @@ const SUMMON_PET: u32 = 5_142_102;
 const PET: u64 = guid::compose(guid::UNIT, CHARACTER);
 // Health Funnel's range, SpellRange.dbc index 3.
 const HEALTH_FUNNEL_RANGE_YD: u32 = 20;
+const AREA_RADIUS_YD: f32 = 10.0;
 
-/// Who holds the channel's Auras with the caster: a friend it targets, or its pet as Health Funnel.
+/// Who holds the channel's Auras with the caster: a friend it targets, a friend in the channel's
+/// area, or its pet as Health Funnel.
 #[derive(Clone, Copy, PartialEq)]
 enum Holders {
     Caster,
     CasterAndFriend,
+    CasterAndFriendInArea,
     CasterAndPet,
 }
 
@@ -49,12 +52,13 @@ fn stage(name: &str, health: u32, attributes_ex_2: u32, holders: Holders) -> Sta
     shard.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
     let second_holder = match holders {
         Holders::Caster => None,
-        Holders::CasterAndFriend => Some(spawn_friend(&shard)),
+        Holders::CasterAndFriend | Holders::CasterAndFriendInArea => Some(spawn_friend(&shard)),
         Holders::CasterAndPet => Some(summon_pet(&shard)),
     };
-    let (heal_target, range_yd) = match holders {
-        Holders::CasterAndPet => (T_CASTER_PET, HEALTH_FUNNEL_RANGE_YD),
-        _ => (T_TARGET_ALLY, 0),
+    let (heal_target, range_yd, radius_yd) = match holders {
+        Holders::CasterAndPet => (T_CASTER_PET, HEALTH_FUNNEL_RANGE_YD, 0.0),
+        Holders::CasterAndFriendInArea => (T_AREA_ALLY, 0, AREA_RADIUS_YD),
+        _ => (T_TARGET_ALLY, 0, 0.0),
     };
     shard.clear_schedule("game_creature_move_schedule");
     shard.clear_schedule("game_melee_schedule");
@@ -98,13 +102,16 @@ fn stage(name: &str, health: u32, attributes_ex_2: u32, holders: Holders) -> Sta
                 ("effect_index", &0),
                 ("kind", &A_PERIODIC_HEAL),
                 ("target", &heal_target),
+                ("radius_yd", &radius_yd),
                 ("base_points", &1),
                 ("period_ms", &1_000),
             ],
         );
     }
     let target = match holders {
-        Holders::CasterAndFriend => second_holder.unwrap_or(CHARACTER),
+        Holders::CasterAndFriend | Holders::CasterAndFriendInArea => {
+            second_holder.unwrap_or(CHARACTER)
+        }
         _ => CHARACTER,
     };
     shard.assert_sql(&format!(
@@ -355,4 +362,55 @@ fn health_funnel_heals_the_pet_and_ends_when_the_pet_leaves_its_range() {
     ));
     advance_ms(&shard, 1_000);
     assert!(!channelling(&shard), "a pet out of range ends the channel");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn health_funnel_ends_when_its_pet_dies() {
+    let shard = stage(
+        "channel-ends-with-pet",
+        1_000,
+        NO_TARGET_PER_SECOND_COSTS,
+        Holders::CasterAndPet,
+    );
+    advance_ms(&shard, 1_000);
+    assert_eq!(health(&shard), 995);
+
+    shard.assert_call(
+        "debug_kill_creature",
+        &[&CHARACTER.to_string(), &PET.to_string()],
+    );
+    assert!(
+        !channelling(&shard),
+        "the Warlock's Aura must end with the pet's"
+    );
+    advance_ms(&shard, 1_000);
+    assert_eq!(health(&shard), 995, "an ended channel costs nothing");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_area_channel_runs_on_when_a_unit_in_its_area_dies() {
+    let shard = stage(
+        "channel-area-holder-dies",
+        1_000,
+        0,
+        Holders::CasterAndFriendInArea,
+    );
+    let friend = shard
+        .query_rows(&format!(
+            "SELECT target_guid FROM game_aura WHERE caster_guid = {CHARACTER} \
+             AND spell_id = {CHANNEL}"
+        ))
+        .into_iter()
+        .map(|row| row["target_guid"].clone())
+        .find(|guid| *guid != CHARACTER.to_string())
+        .expect("the friend in the area must hold the channel");
+
+    shard.assert_call("debug_kill_creature", &[&CHARACTER.to_string(), &friend]);
+    assert_eq!(
+        holder_count(&shard),
+        1,
+        "the caster still holds the channel"
+    );
 }

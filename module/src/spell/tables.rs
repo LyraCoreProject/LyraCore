@@ -811,7 +811,8 @@ impl AuraProjections {
 }
 
 /// Removes every Aura in `auras`, opens the diminishing-returns window of each control category
-/// that no longer holds the unit, and refreshes each touched unit's derived columns once.
+/// that no longer holds the unit, refreshes each touched unit's derived columns once and ends each
+/// single-target channel that lost an Aura.
 pub(crate) fn shed_auras(ctx: &ReducerContext, auras: Vec<Aura>) {
     shed(ctx, auras, true);
 }
@@ -825,10 +826,12 @@ fn shed(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool) {
     let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
     let mut touched = std::collections::BTreeMap::<u64, AuraProjections>::new();
     let mut exited = Vec::new();
+    let mut shed_spells = std::collections::BTreeSet::new();
     for aura in auras {
         let Some(aura) = Aura::delete_row(ctx, aura.id) else {
             continue;
         };
+        shed_spells.insert((aura.caster_guid, aura.spell_id));
         if let Some(category) = super::stacking::dr_category_for_effect(
             ctx,
             aura.eff_kind,
@@ -854,6 +857,9 @@ fn shed(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool) {
     for (unit_guid, mut projections) in touched {
         projections.form &= project_form;
         projections.refresh(ctx, unit_guid);
+    }
+    for (caster_guid, spell_id) in shed_spells {
+        super::control::end_channel_that_lost_an_aura(ctx, caster_guid, spell_id);
     }
 }
 

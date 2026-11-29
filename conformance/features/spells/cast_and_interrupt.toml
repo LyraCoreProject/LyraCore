@@ -708,6 +708,16 @@ path = "module/tests/channel_per_second_cost.rs"
 function = "health_funnel_heals_the_pet_and_ends_when_the_pet_leaves_its_range"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/channel_per_second_cost.rs"
+function = "health_funnel_ends_when_its_pet_dies"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channel_per_second_cost.rs"
+function = "an_area_channel_runs_on_when_a_unit_in_its_area_dies"
+rung = "durable_module"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
@@ -759,10 +769,10 @@ symbol = "FORM_FACTS"
 evidence = "Source reading, not measured. At d9173eca, 27827 enters FORM_SPIRITOFREDEMPTION when the priest would die (Unit::Kill) and Aura::HandleShapeshiftBoosts adds 27792 and 27795; the Module has no building block that replaces a death."
 
 [[known_gaps]]
-description = "A single-target channel keeps running when one of its Auras goes. vmangos interrupts the caster's channel when any holder of it is removed, such as on the pet's death, a purge or the caster cancelling its own Aura, so Health Funnel ends with its pet. The Module removes only that Aura, so the Warlock's Health Funnel Aura outlives a dead pet and runs on without its per-second cost, which only the pet's Aura pays."
-path = "module/src/spell/tables.rs"
-symbol = "shed"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::RemoveSpellAuraHolder calls InterruptSpell(CURRENT_CHANNELED_SPELL) for a channelled holder of a spell that is not an area spell, unless the removal is by the channel itself or a non-player's expiry. LyraCore shed and scheduler.rs do_cancel_aura never end the channel."
+description = "A channel that ends early sends only MSG_CHANNEL_UPDATE 0 to the caster, not SMSG_SPELL_FAILED_OTHER to the units nearby. vmangos sends both for every cancelled channel, such as one that loses an Aura, is kicked, or is cancelled by damage or by the caster moving. Only a channel that fizzles for its per-second cost and a cancelled Summoning Ritual send SMSG_SPELL_FAILED_OTHER."
+path = "module/src/spell/control.rs"
+symbol = "end_channel"
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::cancel in SPELL_STATE_CASTING calls SendChannelUpdate(0) and SendInterrupted(0), which sends SMSG_SPELL_FAILED_OTHER. LyraCore end_channel and break_channel insert no SpellCastEventKind::Interrupt row."
 
 [[known_gaps]]
 description = "A creature never pays a spell cost and is never refused for one. vmangos refuses a creature that holds mana, a pet and any caster whose spell costs health when power or health is short, and charges them; it skips the check only for a creature that casts a power type it lacks."
