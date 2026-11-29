@@ -719,6 +719,46 @@ fn gather_commit_side(
     ))
 }
 
+struct Leaving {
+    spent_charges: u32,
+    enchantment: Option<crate::items::temporary_enchantment::PausedEnchantment>,
+}
+
+fn deliver_item(
+    ctx: &ReducerContext,
+    recipient: &WorldEntity,
+    inst: &crate::ItemInstance,
+    guid: u64,
+    leaving: Leaving,
+) -> Result<(), String> {
+    let tmpl = ctx
+        .db
+        .game_item_template()
+        .entry()
+        .find(inst.entry)
+        .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
+    crate::items::store_instance_state(
+        ctx,
+        recipient.guid,
+        recipient.owner_identity,
+        &tmpl,
+        Some(guid),
+        &crate::items::ItemSnapshot::from(inst),
+    )?;
+    crate::items::record_spent(ctx, guid, recipient.guid, leaving.spent_charges);
+    crate::items::show_spent_charges(ctx, guid, 0);
+    if let Some(paused) = &leaving.enchantment {
+        let item = ctx
+            .db
+            .game_item_instance()
+            .guid()
+            .find(guid)
+            .ok_or("trade commit: delivered item vanished")?;
+        crate::items::temporary_enchantment::resume(ctx, &item, paused);
+    }
+    Ok(())
+}
+
 fn run_trade_commit(
     ctx: &ReducerContext,
     session: TradeSession,
@@ -780,60 +820,36 @@ fn run_trade_commit(
             let mut partner_guids =
                 crate::items::allocate_item_guids(ctx, acceptor_items.len() + partner_items.len())?;
             let acceptor_guids = partner_guids.split_off(acceptor_items.len());
-            let spent_charges = |items: &[crate::ItemInstance]| -> Vec<u32> {
+            let leaving = |items: &[crate::ItemInstance]| -> Vec<Leaving> {
                 items
                     .iter()
-                    .map(|inst| crate::items::spent_charges(ctx, inst.guid))
+                    .map(|inst| Leaving {
+                        spent_charges: crate::items::spent_charges(ctx, inst.guid),
+                        enchantment: crate::items::temporary_enchantment::pause(ctx, inst.guid),
+                    })
                     .collect()
             };
-            let (acceptor_spent, partner_spent) = (
-                spent_charges(&acceptor_items),
-                spent_charges(&partner_items),
-            );
+            let (acceptor_leaving, partner_leaving) =
+                (leaving(&acceptor_items), leaving(&partner_items));
             // Removed before its offered items, so their removal cannot refresh the Trade Session.
             remove_session(ctx, &session);
             // Remove both outgoing offers first; their freed slots count toward space.
             for inst in acceptor_items.iter().chain(partner_items.iter()) {
                 crate::ItemInstance::delete(ctx, inst.guid);
             }
-            for ((inst, guid), spent) in
-                acceptor_items.iter().zip(partner_guids).zip(acceptor_spent)
+            for ((inst, guid), leaving) in acceptor_items
+                .iter()
+                .zip(partner_guids)
+                .zip(acceptor_leaving)
             {
-                let tmpl = ctx
-                    .db
-                    .game_item_template()
-                    .entry()
-                    .find(inst.entry)
-                    .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
-                crate::items::store_instance_state(
-                    ctx,
-                    partner.guid,
-                    partner.owner_identity,
-                    &tmpl,
-                    Some(guid),
-                    &crate::items::ItemSnapshot::from(inst),
-                )?;
-                crate::items::record_spent(ctx, guid, partner.guid, spent);
-                crate::items::show_spent_charges(ctx, guid, 0);
+                deliver_item(ctx, &partner, inst, guid, leaving)?;
             }
-            for ((inst, guid), spent) in partner_items.iter().zip(acceptor_guids).zip(partner_spent)
+            for ((inst, guid), leaving) in partner_items
+                .iter()
+                .zip(acceptor_guids)
+                .zip(partner_leaving)
             {
-                let tmpl = ctx
-                    .db
-                    .game_item_template()
-                    .entry()
-                    .find(inst.entry)
-                    .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
-                crate::items::store_instance_state(
-                    ctx,
-                    acceptor.guid,
-                    acceptor.owner_identity,
-                    &tmpl,
-                    Some(guid),
-                    &crate::items::ItemSnapshot::from(inst),
-                )?;
-                crate::items::record_spent(ctx, guid, acceptor.guid, spent);
-                crate::items::show_spent_charges(ctx, guid, 0);
+                deliver_item(ctx, acceptor, inst, guid, leaving)?;
             }
             let entities = ctx.db.game_world_entity();
             let mut acceptor_row = entities
