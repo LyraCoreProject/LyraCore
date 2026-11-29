@@ -385,9 +385,7 @@ fn resolve_attack(
 
     if ranged.is_none() {
         resolve_offhand_swing(ctx, atk.attacker_guid, atk.target_guid, &attacker, now_ms);
-        if melee.attacker_guid().find(atk.attacker_guid).is_none() {
-            return None;
-        }
+        melee.attacker_guid().find(atk.attacker_guid)?;
 
         match entities.guid().find(atk.target_guid) {
             Some(refreshed) => target = refreshed,
