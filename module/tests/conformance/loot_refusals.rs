@@ -165,15 +165,19 @@ impl Stage {
     }
 
     fn take(&mut self, slot: u8) -> Vec<(u16, Vec<u8>)> {
-        request(&mut self.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![slot])
+        loot_replies(request(
+            &mut self.connection,
+            CMSG_AUTOSTORE_LOOT_ITEM,
+            vec![slot],
+        ))
     }
 
     fn release(&mut self, named: u64) -> Vec<(u16, Vec<u8>)> {
-        request(
+        loot_replies(request(
             &mut self.connection,
             CMSG_LOOT_RELEASE,
             named.to_le_bytes().into(),
-        )
+        ))
     }
 
     fn open_loot(&self) -> String {
@@ -455,7 +459,7 @@ fn loot_error(target: u64, error: u8) -> (u16, Vec<u8>) {
 }
 
 fn assert_loot_error(packets: &[(u16, Vec<u8>)], target: u64, error: u8) {
-    assert_eq!(loot_replies(packets.to_vec()), [loot_error(target, error)]);
+    assert_eq!(packets, [loot_error(target, error)]);
 }
 
 fn release_response(target: u64) -> (u16, Vec<u8>) {
