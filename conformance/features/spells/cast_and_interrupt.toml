@@ -60,6 +60,16 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/forms.rs"
+function = "agility_from_auras_and_items_adds_two_armor_per_point"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "resistance_auras_show_as_each_schools_buff_and_malus_in_the_client_fields"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
 function = "stealth_is_a_form_that_keeps_energy_and_a_break_ends_all_of_it"
 rung = "durable_module"
 
@@ -717,16 +727,10 @@ symbol = "clear_snares"
 evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectScriptEffect for Shapeshift Form Effect 9033 skips such slows alongside MECHANIC_NOT_REMOVED_BY_SHAPESHIFT."
 
 [[known_gaps]]
-description = "A Character's armor takes nothing from Agility gained after level-up: an Agility item or buff gives no armor, where vmangos gives 2 armor per point of effective Agility."
-path = "module/src/stats.rs"
-symbol = "apply_level_stats"
-evidence = "Source reading, not measured. apply_level_stats sets armor to base Agility times 2 and nothing updates it. At d9173eca, StatSystem.cpp Player::UpdateArmor adds GetStat(STAT_AGILITY) * 2, the effective Agility, and Player::UpdateStats calls it on every Agility or Intellect change."
-
-[[known_gaps]]
-description = "The client shows the resistance an Aura gives as base resistance, not as the green buff or red malus value of the school. vmangos records each school's change in the buff fields."
-path = "crates/lyracore-protocol/src/codec/values.rs"
-symbol = "build_armor_values"
-evidence = "Source reading, not measured. build_armor_values writes the school resistance totals and one positive armor buff, and no school buff or malus field. At d9173eca, Aura::HandleAuraModResistance and HandleAuraModResistanceExclusive call Player::ApplyResistanceBuffModsMod(school, amount > 0, change) for every school the Aura's mask names."
+description = "A creature's or pet's armor takes nothing from its Agility: creature entities carry no class-level Agility, where vmangos adds 1 armor per point of Agility to a creature and a hunter pet 2 per point."
+path = "module/src/modifiers/resistance.rs"
+symbol = "EntityArmor"
+evidence = "Source reading, not measured. At d9173eca, Creature::UpdateArmor adds GetStat(STAT_AGILITY), set from the class-level stats of Creature::InitStatsForLevel, and Pet::UpdateArmor adds it, doubled for a hunter pet, to the armor modifier. EntityArmor::TemplateArmor holds the template armor only."
 
 [[known_gaps]]
 description = "Travel Form can be entered and kept in deep water, and Aquatic Form on land; vmangos refuses the cast and ends the Form when the unit enters or leaves water. Aquatic Form's water breathing (aura 82 of 5421) does not stop the breath timer."

@@ -296,23 +296,9 @@ pub(super) fn life_changed(
 
 pub(super) fn armor(ctx: &ReducerContext, guid: u64, current: &[Aura]) -> Option<Packet> {
     let entity = ctx.db.game_world_entity().guid().find(guid)?;
-    let resistances = std::array::from_fn(|index| {
-        crate::modifiers::effective_resistance(ctx, &entity, 1 << index)
-    });
-    Some(packet(ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(
-        codec::build_armor_values(
-            guid,
-            resistances,
-            crate::modifiers::positive_armor(
-                ctx,
-                &entity,
-                &current
-                    .iter()
-                    .map(crate::modifiers::AuraAmount::from)
-                    .collect::<Vec<_>>(),
-            ),
-        ),
-    ))))
+    let values = crate::modifiers::resistance_values(ctx, &entity, current);
+    let (opcode, body) = codec::build_player_resistance_values(guid, &values);
+    Some(Packet { opcode, body })
 }
 
 pub(crate) fn changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Option<&Aura>) {

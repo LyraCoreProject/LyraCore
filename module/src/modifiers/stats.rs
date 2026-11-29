@@ -111,6 +111,10 @@ pub(crate) fn sheet_stat_bonus(ctx: &ReducerContext, unit: &WorldEntity, stat: u
     )
 }
 
+pub(super) fn moves_agility(kind: u8, parameter: i32) -> bool {
+    moves_stat(kind, parameter, STAT_AGI)
+}
+
 pub(super) fn moves_intellect(kind: u8, parameter: i32) -> bool {
     moves_stat(kind, parameter, STAT_INT)
 }
