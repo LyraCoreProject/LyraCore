@@ -1,7 +1,8 @@
 use lyracore_shared::item_property as stat;
 use lyracore_shared::spell::taxonomy::{
     A_MOD_RESISTANCE, RESISTANCE_BASE_PCT, RESISTANCE_BASE_VALUE, RESISTANCE_EXCLUSIVE,
-    RESISTANCE_INTELLECT_PCT, RESISTANCE_TOTAL_PCT, RESISTANCE_TOTAL_VALUE, RESIST_ARMOR, STAT_INT,
+    RESISTANCE_INTELLECT_PCT, RESISTANCE_TOTAL_PCT, RESISTANCE_TOTAL_VALUE, RESIST_ARMOR, STAT_AGI,
+    STAT_INT,
 };
 use spacetimedb::ReducerContext;
 
@@ -10,6 +11,7 @@ use crate::{Aura, WorldEntity};
 
 // vmangos UpdateResistances sets the Holy resistance field to 0 whatever Auras name it.
 const RESIST_HOLY: u8 = 2;
+const AGILITY_ARMOR: u32 = 2;
 const SCHOOL_BITS: [u8; 7] = [1, 2, 4, 8, 16, 32, 64];
 const STAT_KINDS: [u8; 7] = [
     stat::ARMOR,
@@ -45,7 +47,7 @@ struct ResistanceTerms {
     intellect: u32,
 }
 
-/// What `game_world_entity.armor` adds to armor: a Character stores its agility armor, a flat
+/// What a unit's own stats add to armor: a Character gets 2 per point of effective Agility, a flat
 /// term the percents of the base value never multiply, and a creature its template armor, which
 /// is part of the base value. Magic schools take nothing from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,10 +58,12 @@ enum EntityArmor {
 }
 
 impl EntityArmor {
-    fn of(unit: &WorldEntity, school_mask: u8) -> Self {
+    fn of(ctx: &ReducerContext, unit: &WorldEntity, school_mask: u8) -> Self {
         match (school_mask == RESIST_ARMOR, unit.is_player()) {
             (false, _) => Self::None,
-            (true, true) => Self::AgilityArmor(unit.armor),
+            (true, true) => Self::AgilityArmor(
+                super::effective_stat(ctx, unit, STAT_AGI).saturating_mul(AGILITY_ARMOR),
+            ),
             (true, false) => Self::TemplateArmor(unit.armor),
         }
     }
@@ -97,6 +101,10 @@ impl ResistanceTerms {
     }
 
     fn resolve(self, entity_armor: EntityArmor) -> i32 {
+        self.value(entity_armor) as i32
+    }
+
+    fn value(self, entity_armor: EntityArmor) -> f32 {
         let (create, agility) = match entity_armor {
             EntityArmor::TemplateArmor(armor) => (armor, 0),
             EntityArmor::AgilityArmor(armor) => (0, armor),
@@ -108,7 +116,7 @@ impl ResistanceTerms {
             + i64::from(self.exclusive_bonus)
             + i64::from(self.exclusive_malus);
         let intellect_armor = self.intellect as f32 * (self.intellect_pct as f32 * 0.01);
-        ((base * self.base_pct + total as f32 + intellect_armor) * self.total_pct) as i32
+        (base * self.base_pct + total as f32 + intellect_armor) * self.total_pct
     }
 }
 
@@ -183,10 +191,11 @@ pub(crate) fn resistance_bonus(ctx: &ReducerContext, unit_guid: u64, school_mask
         .resolve_school(school_mask, EntityArmor::None)
 }
 
-/// Whether a change to `changed` moves the armor a Character shows: an armor Aura, or an
-/// Intellect Aura while an Intellect-armor Aura is held.
+/// Whether a change to `changed` moves the resistance a Character shows: a resistance Aura, an
+/// Agility Aura, or an Intellect Aura while an Intellect-armor Aura is held.
 pub(crate) fn moves_armor(changed: &Aura, held: &[Aura]) -> bool {
     (changed.eff_kind == A_MOD_RESISTANCE && changed.eff_p0 & 0x7f != 0)
+        || super::stats::moves_agility(changed.eff_kind, changed.eff_p0)
         || (super::stats::moves_intellect(changed.eff_kind, changed.eff_p0)
             && held.iter().any(|aura| {
                 aura.eff_kind == A_MOD_RESISTANCE && aura.eff_p1 == RESISTANCE_INTELLECT_PCT
@@ -209,42 +218,59 @@ pub(crate) fn effective_resistance(
         terms.intellect = super::effective_stat(ctx, unit, STAT_INT);
     }
     terms
-        .resolve_school(school_mask, EntityArmor::of(unit, school_mask))
+        .resolve_school(school_mask, EntityArmor::of(ctx, unit, school_mask))
         .max(0) as u32
 }
 
-/// The client's positive armor buff field: what each flat or total percent Aura with a positive
-/// amount adds to armor, as vmangos `ApplyResistanceBuffModsMod` records it.
-pub(crate) fn positive_armor(
+/// The resistance fields of a Character: each school's total, and the green buff and red malus
+/// that vmangos `ApplyResistanceBuffModsMod` records from the Auras.
+pub(crate) fn resistance_values(
     ctx: &ReducerContext,
     unit: &WorldEntity,
-    auras: &[AuraAmount],
-) -> u32 {
-    let gear = unit_gear_terms(ctx, unit.guid, RESIST_ARMOR);
-    positive_buff(auras, |held| {
-        gear.with_auras(RESIST_ARMOR, held.iter().copied())
-            .resolve(EntityArmor::of(unit, RESIST_ARMOR))
-    })
+    auras: &[Aura],
+) -> lyracore_protocol::codec::ResistanceValues {
+    let mut in_order: Vec<&Aura> = auras.iter().collect();
+    in_order.sort_by_key(|aura| (aura.applied_at.to_micros_since_unix_epoch(), aura.id));
+    let in_order: Vec<AuraAmount> = in_order.into_iter().map(AuraAmount::from).collect();
+    let mut values = lyracore_protocol::codec::ResistanceValues::default();
+    for (index, school_mask) in SCHOOL_BITS.into_iter().enumerate() {
+        values.total[index] = effective_resistance(ctx, unit, school_mask);
+        let gear = unit_gear_terms(ctx, unit.guid, school_mask);
+        (values.buff[index], values.malus[index]) =
+            recorded_changes(&in_order, school_mask, |held| {
+                gear.with_auras(school_mask, held.iter().copied())
+                    .value(EntityArmor::None)
+            });
+    }
+    values
 }
 
-fn positive_buff(auras: &[AuraAmount], armor_with: impl Fn(&[AuraAmount]) -> i32) -> u32 {
-    let with_all = armor_with(auras);
-    let mut sum = 0u32;
-    for (index, aura) in auras.iter().enumerate() {
-        let buffs_armor = aura.kind == A_MOD_RESISTANCE
-            && matches!(aura.p1, RESISTANCE_TOTAL_VALUE | RESISTANCE_TOTAL_PCT)
-            && aura.parameter as u32 & u32::from(RESIST_ARMOR) != 0
-            && aura.total() > 0;
-        if buffs_armor {
-            let others: Vec<AuraAmount> = auras
-                .iter()
-                .enumerate()
-                .filter_map(|(other, held)| (other != index).then_some(*held))
-                .collect();
-            sum = sum.saturating_add((with_all - armor_with(&others)).max(0) as u32);
+// Replays `auras`, oldest first, as vmangos records them: docs/schema.md#resistance-auras.
+fn recorded_changes(
+    auras: &[AuraAmount],
+    school_mask: u8,
+    resistance_with: impl Fn(&[AuraAmount]) -> f32,
+) -> (f32, f32) {
+    let (mut buff, mut malus) = (0.0f32, 0.0f32);
+    let mut held = Vec::new();
+    let mut total = resistance_with(&held).max(0.0);
+    for aura in auras.iter().filter(|aura| {
+        aura.kind == A_MOD_RESISTANCE && aura.parameter as u32 & u32::from(school_mask) != 0
+    }) {
+        held.push(*aura);
+        let next = resistance_with(&held).max(0.0);
+        let recorded = matches!(
+            aura.p1,
+            RESISTANCE_TOTAL_VALUE | RESISTANCE_TOTAL_PCT | RESISTANCE_EXCLUSIVE
+        ) && aura.total() != 0;
+        if recorded && aura.total() > 0 {
+            buff += next - total;
+        } else if recorded {
+            malus += next - total;
         }
+        total = next;
     }
-    sum
+    (buff, malus)
 }
 
 fn school_index(school_mask: u8) -> Option<usize> {
@@ -277,12 +303,20 @@ mod tests {
         }
     }
 
-    fn positive(auras: &[AuraAmount]) -> u32 {
-        let gear = gear_terms(1, [chest()], enchants);
-        positive_buff(auras, |held| {
-            gear.with_auras(1, held.iter().copied())
-                .resolve(EntityArmor::AgilityArmor(40))
+    fn recorded_with(item: ResistanceItem, school_mask: u8, auras: &[AuraAmount]) -> (f32, f32) {
+        let gear = gear_terms(school_mask, [item], enchants);
+        recorded_changes(auras, school_mask, |held| {
+            gear.with_auras(school_mask, held.iter().copied())
+                .value(EntityArmor::None)
         })
+    }
+
+    fn recorded(school_mask: u8, auras: &[AuraAmount]) -> (f32, f32) {
+        recorded_with(chest(), school_mask, auras)
+    }
+
+    fn positive(auras: &[AuraAmount]) -> f32 {
+        recorded(1, auras).0
     }
 
     fn enchants(id: u32, kind: u8) -> i32 {
@@ -338,7 +372,59 @@ mod tests {
         );
         assert_eq!(resistance(4, auras, items).resolve(EntityArmor::None), 36);
         assert_eq!(resistance(5, auras, items).resolve(EntityArmor::None), 131);
-        assert_eq!(positive(&auras), 20);
+        assert_eq!(recorded(1, &auras), (20.0, -30.0));
+        assert_eq!(recorded(4, &auras), (20.0, 0.0));
+    }
+
+    #[test]
+    fn a_malus_records_only_what_it_takes_from_a_resistance_above_zero() {
+        let auras = [aura(8, -50, 1, RESISTANCE_TOTAL_VALUE)];
+        assert_eq!(recorded(8, &auras), (0.0, -3.0));
+    }
+
+    #[test]
+    fn exclusive_auras_record_only_the_change_of_the_strongest_bonus_and_malus() {
+        let auras = [
+            aura(1, 30, 1, RESISTANCE_EXCLUSIVE),
+            aura(1, 50, 1, RESISTANCE_EXCLUSIVE),
+            aura(1, -10, 1, RESISTANCE_EXCLUSIVE),
+            aura(1, -20, 1, RESISTANCE_EXCLUSIVE),
+        ];
+        assert_eq!(recorded(1, &auras), (50.0, -20.0));
+    }
+
+    #[test]
+    fn a_percent_multiplies_the_flat_aura_held_before_it_and_the_changes_add_to_the_total() {
+        let item = ResistanceItem {
+            template: [2000, 0, 0, 0, 0, 0, 0],
+            enchant_id: 0,
+            property_enchants: [0; 3],
+            ..chest()
+        };
+        let flat = aura(1, 735, 1, RESISTANCE_TOTAL_VALUE);
+        let percent = aura(1, 25, 1, RESISTANCE_TOTAL_PCT);
+        assert_eq!(
+            recorded_with(item, 1, &[flat, percent]),
+            (735.0 + 683.75, 0.0)
+        );
+        assert_eq!(
+            recorded_with(item, 1, &[percent, flat]),
+            (500.0 + 918.75, 0.0)
+        );
+    }
+
+    #[test]
+    fn a_change_is_floored_at_zero_where_the_order_of_the_auras_puts_it() {
+        let malus = aura(8, -50, 1, RESISTANCE_TOTAL_VALUE);
+        let buff = aura(8, 20, 1, RESISTANCE_TOTAL_VALUE);
+        assert_eq!(recorded(8, &[malus, buff]), (0.0, -3.0));
+        assert_eq!(recorded(8, &[buff, malus]), (20.0, -23.0));
+    }
+
+    #[test]
+    fn a_base_value_records_no_buff() {
+        let auras = [aura(1, 40, 1, RESISTANCE_BASE_VALUE)];
+        assert_eq!(recorded(1, &auras), (0.0, 0.0));
     }
 
     #[test]
@@ -361,7 +447,7 @@ mod tests {
             terms.resolve(EntityArmor::TemplateArmor(40)),
             420 + 30 + 11 + 7 - 2
         );
-        assert_eq!(positive(&auras), 30);
+        assert_eq!(positive(&auras), 30.0);
     }
 
     #[test]
@@ -465,7 +551,7 @@ mod tests {
             resistance(4, all_schools, [chest()]).resolve(EntityArmor::None),
             2 + 9 + 25
         );
-        assert_eq!(positive(&fire_resistance), 0);
+        assert_eq!(positive(&fire_resistance), 0.0);
     }
 
     #[test]
@@ -512,28 +598,20 @@ mod tests {
         let mut terms = resistance(1, doubled, [chest()]);
         terms.intellect = 90;
         assert_eq!(terms.resolve(EntityArmor::AgilityArmor(40)), 375);
-        assert_eq!(positive(&arcane_resilience), 0);
+        assert_eq!(positive(&arcane_resilience), 0.0);
     }
 
     #[test]
-    fn the_positive_buff_field_counts_flat_and_total_percent_auras_only() {
+    fn the_buff_field_counts_flat_and_total_percent_auras_outside_the_agility_armor() {
         let held = [
             aura(1, 20, 1, RESISTANCE_TOTAL_VALUE),
             aura(1, 25, 1, RESISTANCE_TOTAL_PCT),
             aura(1, 180, 1, RESISTANCE_BASE_PCT),
             aura(1, 10, 1, RESISTANCE_BASE_VALUE),
-            aura(1, -35, 1, RESISTANCE_TOTAL_PCT),
             aura(4, 50, 1, RESISTANCE_TOTAL_VALUE),
         ];
-        let armor_with = |held: &[AuraAmount]| {
-            gear_terms(1, [chest()], enchants)
-                .with_auras(1, held.iter().copied())
-                .resolve(EntityArmor::AgilityArmor(40))
-        };
-        let flat_only = [held[0]];
-        assert_eq!(positive_buff(&flat_only, armor_with), 20);
-        let inspired = [held[1]];
-        assert_eq!(positive_buff(&inspired, armor_with), 44);
-        assert_eq!(positive_buff(&held[2..], armor_with), 0);
+        assert_eq!(positive(&[held[0]]), 20.0);
+        assert_eq!(positive(&[held[1]]), 34.0);
+        assert_eq!(recorded(1, &held[2..]), (0.0, 0.0));
     }
 }

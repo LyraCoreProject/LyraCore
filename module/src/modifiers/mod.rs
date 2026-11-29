@@ -11,7 +11,7 @@ use crate::spell::auras_on;
 use crate::Aura;
 
 pub(crate) use resistance::{
-    effective_armor, effective_resistance, moves_armor, positive_armor, resistance_bonus,
+    effective_armor, effective_resistance, moves_armor, resistance_bonus, resistance_values,
     ResistanceItem,
 };
 pub(crate) use speed::{

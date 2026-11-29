@@ -263,17 +263,28 @@ pub fn build_virtual_item_values(guid: u64, items: &[VirtualItemView; 3]) -> (u1
     build_values_update_raw(guid, &mask)
 }
 
-pub fn build_armor_values(guid: u64, total: [u32; 7], pos_buff: u32) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |p| {
-        p.set_unit_normal_resistance(total[0] as i32);
-        p.set_unit_holy_resistance(total[1] as i32);
-        p.set_unit_fire_resistance(total[2] as i32);
-        p.set_unit_nature_resistance(total[3] as i32);
-        p.set_unit_frost_resistance(total[4] as i32);
-        p.set_unit_shadow_resistance(total[5] as i32);
-        p.set_unit_arcane_resistance(total[6] as i32);
-        p.set_player_field_resistancebuffmodspositive(pos_buff as i32);
-    })
+/// Resistance by school: the total, and the client's green buff and red malus fields.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ResistanceValues {
+    pub total: [u32; 7],
+    pub buff: [f32; 7],
+    pub malus: [f32; 7],
+}
+
+// RESISTANCES 155; the float RESISTANCEBUFFMODSPOSITIVE 1187 and NEGATIVE 1194; school 0 is armor.
+fn resistance_mask(values: &ResistanceValues) -> update_mask::UpdateMaskValues {
+    let mut mask = update_mask::UpdateMaskValues::new();
+    for school in 0..7usize {
+        let field = school as u16;
+        mask.set_u32(155 + field, values.total[school]);
+        mask.set_f32(1187 + field, values.buff[school]);
+        mask.set_f32(1194 + field, values.malus[school]);
+    }
+    mask
+}
+
+pub fn build_player_resistance_values(guid: u64, values: &ResistanceValues) -> (u16, Vec<u8>) {
+    build_values_update_raw(guid, &resistance_mask(values))
 }
 
 #[derive(Debug, PartialEq)]
@@ -303,6 +314,11 @@ pub struct SheetStatsValues {
     pub ranged_crit_pct: f32,
 }
 
+// vmangos writes the PLAYER_FIELD_POSSTAT and NEGSTAT fields as floats through gtker's i32 setters.
+fn float_bits(value: i32) -> i32 {
+    (value as f32).to_bits() as i32
+}
+
 pub fn build_sheet_stats_values(guid: u64, s: &SheetStatsValues) -> SMSG_UPDATE_OBJECT {
     player_values(guid, |p| {
         p.set_unit_strength(s.strength as i32);
@@ -310,16 +326,16 @@ pub fn build_sheet_stats_values(guid: u64, s: &SheetStatsValues) -> SMSG_UPDATE_
         p.set_unit_stamina(s.stamina as i32);
         p.set_unit_intellect(s.intellect as i32);
         p.set_unit_spirit(s.spirit as i32);
-        p.set_player_field_posstat0(s.str_bonus.max(0));
-        p.set_player_field_posstat1(s.agi_bonus.max(0));
-        p.set_player_field_posstat2(s.sta_bonus.max(0));
-        p.set_player_field_posstat3(s.int_bonus.max(0));
-        p.set_player_field_posstat4(s.spi_bonus.max(0));
-        p.set_player_field_negstat0(s.str_bonus.min(0));
-        p.set_player_field_negstat1(s.agi_bonus.min(0));
-        p.set_player_field_negstat2(s.sta_bonus.min(0));
-        p.set_player_field_negstat3(s.int_bonus.min(0));
-        p.set_player_field_negstat4(s.spi_bonus.min(0));
+        p.set_player_field_posstat0(float_bits(s.str_bonus.max(0)));
+        p.set_player_field_posstat1(float_bits(s.agi_bonus.max(0)));
+        p.set_player_field_posstat2(float_bits(s.sta_bonus.max(0)));
+        p.set_player_field_posstat3(float_bits(s.int_bonus.max(0)));
+        p.set_player_field_posstat4(float_bits(s.spi_bonus.max(0)));
+        p.set_player_field_negstat0(float_bits(s.str_bonus.min(0)));
+        p.set_player_field_negstat1(float_bits(s.agi_bonus.min(0)));
+        p.set_player_field_negstat2(float_bits(s.sta_bonus.min(0)));
+        p.set_player_field_negstat3(float_bits(s.int_bonus.min(0)));
+        p.set_player_field_negstat4(float_bits(s.spi_bonus.min(0)));
         p.set_unit_attack_power(s.attack_power);
         // gtker writes its first short argument into the high half.
         p.set_unit_attack_power_mods((s.ap_modifiers >> 16) as u16, s.ap_modifiers as u16);
@@ -336,18 +352,6 @@ pub fn build_sheet_stats_values(guid: u64, s: &SheetStatsValues) -> SMSG_UPDATE_
         p.set_unit_maxrangeddamage(s.ranged_dmg_max);
         p.set_player_crit_percentage(s.crit_pct);
         p.set_player_ranged_crit_percentage(s.ranged_crit_pct);
-    })
-}
-
-pub fn build_resistance_values(guid: u64, total: [u32; 7]) -> SMSG_UPDATE_OBJECT {
-    unit_values(guid, |unit| {
-        unit.set_unit_normal_resistance(total[0] as i32);
-        unit.set_unit_holy_resistance(total[1] as i32);
-        unit.set_unit_fire_resistance(total[2] as i32);
-        unit.set_unit_nature_resistance(total[3] as i32);
-        unit.set_unit_frost_resistance(total[4] as i32);
-        unit.set_unit_shadow_resistance(total[5] as i32);
-        unit.set_unit_arcane_resistance(total[6] as i32);
     })
 }
 

@@ -1847,10 +1847,19 @@ to the flat total beside layer 0. A Character's armor adds layer 5 amount percen
 effective Intellect to the flat total, as `Player::UpdateArmor` does; other units and magic
 schools take nothing from it, and a change to an Intellect Aura or an item's Intellect moves it.
 A percent factor is `(100 + amount) / 100`, percents multiply, and -100 percent counts as -99.99.
-A Character's `game_world_entity.armor` is its agility armor, which no base percent multiplies; a
-creature's is its template armor, which one does. Only layer 0 and 3 Auras with a positive amount
-count in the client's positive armor buff field, each as the armor it adds. The Holy school reads 0,
-as vmangos `UpdateResistances` sets it.
+A Character's armor adds 2 per point of effective Agility (item, Aura and base), a flat term which
+no base percent multiplies, so a change to an Agility Aura or an item's Agility moves it; a creature's
+`game_world_entity.armor` is its template armor, which a base percent multiplies. The client's buff
+and malus fields of each school are floats. The Module replays the Auras that name the school, oldest
+first (`applied_at`, then `id`), and records each layer 0, 3 or 4 Aura's change of the school total
+(the total after adding it to the Auras applied before it, minus the total before, each floored at zero) under the buff field for
+a positive amount and the malus field for a negative one, as vmangos `ApplyResistanceBuffModsMod`
+does at apply time. The replay leaves out the Agility and Intellect armor, which vmangos adds only
+inside `Player::UpdateArmor`, and a layer 1 or 2 Aura changes the total without recording. A total
+percent Aura's change includes the flat Auras applied before it, and a flat Aura applied after it
+records its amount times that percent, so the order moves a change between the two, not their sum. An exclusive Aura changes the total only
+when it is the strongest of its sign so far. The Holy school total reads 0, as vmangos
+`UpdateResistances` sets it, though its buff field still records the Aura.
 
 ### Flag auras
 
