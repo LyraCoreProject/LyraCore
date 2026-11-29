@@ -3,6 +3,15 @@ use crate::world_source::{sqlite_fixture, FixtureTable, WorldSource};
 use lyracore_shared::gossip::ConditionKind;
 use rusqlite::types::Value::{self, Integer as N, Text};
 
+fn greeting(entry: i64, text: i64, condition: i64) -> [(&'static str, Value); 4] {
+    [
+        ("entry", N(entry)),
+        ("text_id", N(text)),
+        ("condition_id", N(condition)),
+        ("script_id", N(0)),
+    ]
+}
+
 fn option(
     columns: &[(&'static str, &str)],
     [menu, id, action, reference, condition, flags, money]: [i64; 7],
@@ -206,24 +215,12 @@ fn source() -> WorldSource {
             ],
             key: &["entry", "text_id"],
             rows: &[
-                &[
-                    ("entry", N(900)),
-                    ("text_id", N(70)),
-                    ("condition_id", N(0)),
-                    ("script_id", N(0)),
-                ],
-                &[
-                    ("entry", N(900)),
-                    ("text_id", N(69)),
-                    ("condition_id", N(0)),
-                    ("script_id", N(0)),
-                ],
-                &[
-                    ("entry", N(901)),
-                    ("text_id", N(70)),
-                    ("condition_id", N(7)),
-                    ("script_id", N(0)),
-                ],
+                &greeting(899, 73, 99),
+                &greeting(900, 70, 0),
+                &greeting(900, 69, 0),
+                &greeting(900, 71, 1),
+                &greeting(900, 72, 4),
+                &greeting(901, 70, 7),
             ],
         },
         FixtureTable {
@@ -331,4 +328,38 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     ] {
         assert!(manifest.contains(code));
     }
+}
+
+#[test]
+fn a_conditional_greeting_row_is_imported_and_a_missing_or_unavailable_condition_is_a_finding() {
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = plan(&source(), &args).unwrap();
+    let insert = |table| {
+        plan.stmts
+            .iter()
+            .find(|sql| sql.starts_with(&format!("INSERT INTO {table} ")))
+            .unwrap()
+    };
+    assert!(insert("game_gossip_greeting").ends_with("(1,100,71,1),(2,100,72,4)"));
+    assert!(insert("game_gossip_menu_profile_greeting")
+        .ends_with("(1,900,71,1),(2,900,72,4),(3,901,70,7)"));
+    assert!(insert("game_gossip_menu").ends_with("(100,70)"));
+    assert!(insert("game_gossip_menu_profile")
+        .starts_with("INSERT INTO game_gossip_menu_profile (menu_id,text_id) VALUES (899,73),"));
+    let manifest: serde_json::Value =
+        serde_json::from_str(&plan.world_source_manifest.unwrap()).unwrap();
+    let finding = manifest["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["code"] == "gossip.conditional-greeting")
+        .unwrap();
+    assert_eq!(finding["occurrences"], 2);
 }

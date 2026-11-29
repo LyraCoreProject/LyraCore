@@ -271,16 +271,20 @@ Accepted EventAI command lists can select these profiles. Standalone gossip scri
 unsupported.
 Creature options use source NPC flag masks and menu-zero fallback, following
 [Player::PrepareGossipMenu at the pin](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Objects/Player.cpp#L11972-L12021).
-Profile options cannot express those masks. Spawn-specific greetings, dynamic greeting choices,
+Profile options cannot express those masks. Spawn-specific greetings,
 confirmations, POIs, scripts and broadcast metadata are reported in the Compatibility Manifest. Payment and text
 input options are unavailable because the Module cannot enforce those gates.
 
 The native gossip handler follows positive submenu targets on gossip actions and evaluates the
 new menu's conditions before it sends options. Talent reset requires a class trainer of the
 Character's class and level 10 or above.
-Greeting fallback follows [the pinned source](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Objects/Player.cpp#L12330-L12360):
-the last unconditional greeting wins; a menu with none uses `0xffffff`. Conditional greetings
-remain unsupported.
+Greeting choice follows [the pinned source](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Objects/Player.cpp#L12330-L12360).
+The importer keeps each conditional greeting row in `game_gossip_greeting` (a creature's entry
+menu) and `game_gossip_menu_profile_greeting` (a menu profile), and the last unconditional text in
+`game_gossip_menu` and `game_gossip_menu_profile`; a menu with none uses `0xffffff`. At hello the
+Module evaluates each conditional row's condition graph for the Character and shows the satisfied
+row with the highest condition id, the earlier row on a tie; an unavailable condition never
+satisfies. With no satisfied row it shows the unconditional text, as vmangos does.
 
 `lyracore-shared::gossip::ConditionKind` owns runtime meanings and persistent encoding. Only the
 importer translates source numbers into supported Boolean, quest, level, team, race/class and

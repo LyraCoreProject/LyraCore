@@ -104,6 +104,21 @@ fn option_text(row: &Row, broadcast: &Broadcast, findings: &mut Findings) -> Res
         .to_string())
 }
 
+fn condition_unavailable(id: u32, conditions: &gossip_conditions::Conditions) -> bool {
+    evaluate_reference(
+        id,
+        CharacterFacts {
+            race: 1,
+            class: 1,
+            level: 1,
+        },
+        |_| QuestState::Absent,
+        |_| false,
+        |id| conditions.get(&id).copied(),
+    )
+    .is_err()
+}
+
 fn options(
     dump: &impl TableRows,
     broadcast: &Broadcast,
@@ -159,20 +174,7 @@ fn options(
             (kind, a, b) = (gossip_condition::NEVER, 0, 0);
         }
         let condition = row.number::<u32>("condition_id")?;
-        if condition != 0
-            && evaluate_reference(
-                condition,
-                CharacterFacts {
-                    race: 1,
-                    class: 1,
-                    level: 1,
-                },
-                |_| QuestState::Absent,
-                |_| false,
-                |id| conditions.get(&id).copied(),
-            )
-            .is_err()
-        {
+        if condition != 0 && condition_unavailable(condition, conditions) {
             finding(findings, "gossip.option-condition", &key);
         }
         let target = if target == -1 {
@@ -225,16 +227,29 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         })
         .collect::<Result<Vec<_>>>()?;
     greetings.sort_by_key(|(key, _)| *key);
+    let mut conditional: BTreeMap<u64, Vec<(u64, u32)>> = BTreeMap::new();
     for ((menu, text), row) in greetings {
         menus.entry(menu).or_insert(DEFAULT_GREETING);
-        if row.number::<u32>("condition_id")? != 0 {
+        let mut condition = row.number::<u32>("condition_id")?;
+        if condition != 0 && !conditions.contains_key(&condition) {
             finding(
                 &mut findings,
                 "gossip.conditional-greeting",
                 format!("{menu}:{text}"),
             );
-        } else {
+            condition = 0;
+        }
+        if condition == 0 {
             menus.insert(menu, text);
+        } else {
+            conditional.entry(menu).or_default().push((text, condition));
+            if condition_unavailable(condition, &conditions) {
+                finding(
+                    &mut findings,
+                    "gossip.conditional-greeting",
+                    format!("{menu}:{text}"),
+                );
+            }
         }
         if row.number::<u32>("script_id")? != 0 {
             finding(
@@ -251,6 +266,8 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         option_rows: Vec::new(),
         profile_rows: Vec::new(),
         profile_option_rows: Vec::new(),
+        greeting_rows: Vec::new(),
+        profile_greeting_rows: Vec::new(),
         condition_rows: gossip_conditions::sql_rows(&conditions),
     };
     for creature in dump
@@ -270,6 +287,12 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         } else if menu != 0 && !menus.contains_key(&menu) {
             finding(&mut findings, "gossip.missing-menu", entry);
         }
+        for &(text, condition) in conditional.get(&menu).into_iter().flatten() {
+            gossip.greeting_rows.push(format!(
+                "({},{entry},{text},{condition})",
+                gossip.greeting_rows.len() + 1
+            ));
+        }
         if let Some(options) = options.get(&menu).or_else(|| options.get(&0)) {
             let npc_flags = creature.number::<u32>("npc_flags")?;
             for (index, option) in options
@@ -287,6 +310,12 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     }
     for (&menu, &text) in &menus {
         gossip.profile_rows.push(format!("({menu},{text})"));
+        for &(text, condition) in conditional.get(&menu).into_iter().flatten() {
+            gossip.profile_greeting_rows.push(format!(
+                "({},{menu},{text},{condition})",
+                gossip.profile_greeting_rows.len() + 1
+            ));
+        }
         if let Some(options) = options.get(&menu) {
             for (index, option) in options.iter().enumerate() {
                 if option.npc_flags != 0 {
@@ -303,6 +332,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let needed = menus
         .values()
         .copied()
+        .chain(conditional.values().flatten().map(|&(text, _)| text))
         .filter(|id| *id != 0 && *id != DEFAULT_GREETING)
         .collect::<BTreeSet<_>>();
     for id in needed {

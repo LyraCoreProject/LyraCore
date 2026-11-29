@@ -1,7 +1,7 @@
 schema_version = 1
 id = "game_events"
 system = "world"
-scope = "Game Events run on the Realm Clock calendar and decide which creature and GameObject spawns exist, which template, equipment and spells their event creatures take, which event quests givers offer, which event items vendors sell, which Characters an event start mails, and which gossip options, creature and fishing loot and EventAI rules their conditions allow."
+scope = "Game Events run on the Realm Clock calendar and decide which creature and GameObject spawns exist, which template, equipment and spells their event creatures take, which event quests givers offer, which event items vendors sell, which Characters an event start mails, and which gossip options and greetings, creature and fishing loot and EventAI rules their conditions allow."
 requests = []
 replies = []
 dependencies = []
@@ -59,6 +59,7 @@ tests = [
     { path = "crates/lyracore-shared/src/gossip.rs", function = "a_game_event_condition_follows_its_event_alone_and_reversed_or_combined", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "patch_constants_and_unsupported_predicates_keep_boolean_gates", rung = "unit" },
     { path = "module/tests/gossip_conditions.rs", function = "a_game_event_condition_offers_its_option_while_the_event_runs_and_reversed_while_it_does_not", rung = "durable_module" },
+    { path = "module/tests/gossip_greeting.rs", function = "a_greeting_with_a_game_event_condition_shows_while_the_event_runs", rung = "durable_module" },
     { path = "importer/src/world_import_loot_tests.rs", function = "a_game_event_condition_stays_on_its_row_and_a_reference_passes_its_own_to_its_items", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "event_loot_drops_while_its_event_runs_and_reversed_loot_while_it_does_not", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "a_grouped_explicit_member_whose_event_condition_fails_is_skipped_for_the_next_member", rung = "durable_module" },
@@ -192,7 +193,7 @@ symbol = "debug_event_start"
 evidence = "vmangos GameEventMgr::StartEvent runs for the whole world server at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "A Game Event condition is evaluated for gossip options, creature and fishing loot and EventAI events only. The pinned World Source uses it in 14 gossip_menu greetings, which no condition can select yet; 4 creature_ai_scripts commands (Darkmaster Gandling, the Midsummer Bonfire, Bloodmage Thalnos), whose rules the import leaves out because a command keeps only a condition that is always true; and 6 quest_end_scripts rows, which are not imported. Pickpocket, chest, item and skinning loot rows keep no condition, so the Mithril Lockbox (5758) and Thorium Lockbox (5759), whose item loot reaches reference loot 2063 and 2073, give the Hallow's End Pumpkin Bag and the Traveler's Backpack it replaces all year; the loot.condition count keeps those reference rows."
+description = "A Game Event condition is evaluated for gossip options and greetings, creature and fishing loot and EventAI events only. The pinned World Source uses it in 4 creature_ai_scripts commands (Darkmaster Gandling, the Midsummer Bonfire, Bloodmage Thalnos), whose rules the import leaves out because a command keeps only a condition that is always true; and 6 quest_end_scripts rows, which are not imported. Pickpocket, chest, item and skinning loot rows keep no condition, so the Mithril Lockbox (5758) and Thorium Lockbox (5759), whose item loot reaches reference loot 2063 and 2073, give the Hallow's End Pumpkin Bag and the Traveler's Backpack it replaces all year; the loot.condition count keeps those reference rows."
 path = "importer/src/world_import_loot.rs"
 symbol = "parse"
 evidence = "conditions type 12 counted per condition_id user in the pinned World Source; vmangos ConditionEntry::Meets CONDITION_ACTIVE_GAME_EVENT at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
