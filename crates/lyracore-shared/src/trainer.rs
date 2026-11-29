@@ -114,7 +114,7 @@ pub struct LearnEffect {
     pub trigger_spell: u32,
 }
 
-// Spell effect 36 aimed at the caster's pet imports as E_SCRIPTED with target T_CASTER_PET.
+// A pet learn (effect 36); docs/danger-zones.md "Pet learn migration" names who shares the pair.
 pub fn teaches_pet(kind: u8, target: u8) -> bool {
     use crate::spell::taxonomy::{E_SCRIPTED, T_CASTER_PET};
     kind == E_SCRIPTED && target == T_CASTER_PET

@@ -484,6 +484,7 @@ fn resolve_target(target: i32, is_negative: bool) -> u8 {
     match target {
         0 => T_SCRIPTED,
         1 => T_SELF,
+        TARGET_UNIT_CASTER_PET => T_CASTER_PET,
         6 => T_TARGET_ENEMY,
         21 | 35 | 57 => T_TARGET_ALLY,
         37 => T_TARGET_SUBGROUP,
@@ -1141,11 +1142,7 @@ fn push_spell_effect_rows(
             Some(entry) => (E_SUMMON_HOSTILE, entry, P_ENTRY),
             None => (kind, p0, p0_kind),
         };
-        let target = if teaches_caster_pet(effect_id, s.implicit_target_a[i]) {
-            T_CASTER_PET
-        } else {
-            resolve_effect_target(s, i, kind, header)
-        };
+        let target = resolve_effect_target(s, i, kind, header);
         let radius_yd = if s.effect_radius[i] > 0 {
             dbc.radii
                 .get(SpellRadiusKey::new(s.effect_radius[i]))
@@ -2446,6 +2443,17 @@ mod tests {
         // vmangos spell 20270 of Grimoire of Firebolt (Rank 2) 16302 teaches 7799 to the pet.
         let grimoire = temporary_enchantment_effect("UPDATE spell_template SET effect1=36, effectApplyAuraName1=0, effectTriggerSpell1=7799, effectImplicitTargetA1=5, effectImplicitTargetB1=0, targets=0, spellFamilyName=0, effect2=0 WHERE build=5875");
         assert_eq!((grimoire.kind, grimoire.target), (E_SCRIPTED, T_CASTER_PET));
+    }
+
+    #[test]
+    fn a_heal_aimed_at_the_caster_pet_imports_aimed_at_the_pet() {
+        use lyracore_shared::spell::taxonomy::A_PERIODIC_HEAL;
+        // vmangos Health Funnel (Rank 1) 755: effect 1 is SPELL_AURA_PERIODIC_HEAL at target 5.
+        let funnel = temporary_enchantment_effect("UPDATE spell_template SET effect1=6, effectApplyAuraName1=8, effectImplicitTargetA1=5, effectImplicitTargetB1=0, targets=0, spellFamilyName=0, effect2=0 WHERE build=5875");
+        assert_eq!(
+            (funnel.kind, funnel.target),
+            (A_PERIODIC_HEAL, T_CASTER_PET)
+        );
     }
 
     #[test]
@@ -5286,6 +5294,7 @@ mod tests {
         assert_eq!(resolve_target(6, true), T_TARGET_ENEMY);
         assert_eq!(resolve_target(6, false), T_TARGET_ENEMY);
         assert_eq!(resolve_target(1, false), T_SELF);
+        assert_eq!(resolve_target(5, false), T_CASTER_PET);
         assert_eq!(resolve_target(0, false), T_SCRIPTED);
         assert_eq!(resolve_target(20, false), T_PARTY_AREA);
         assert_eq!(resolve_target(34, false), T_PARTY_AREA);

@@ -84,6 +84,15 @@ fn make_tame_dismiss_pet(shard: &Standalone) {
     rewrite_tame(shard, lyracore_shared::spell::taxonomy::E_DISMISS_PET, 0);
 }
 
+/// Rewrites the fixture Tame Beast into an instant cast of `kind` aimed at the caster's pet.
+fn aim_tame_at_pet(shard: &Standalone, kind: u8, points: i32) {
+    use lyracore_shared::spell::taxonomy::T_CASTER_PET;
+    rewrite_tame(shard, kind, points);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET target = {T_CASTER_PET} WHERE spell_id = {TAME}"
+    ));
+}
+
 fn make_tame_revive_pet(shard: &Standalone) {
     rewrite_tame(
         shard,
@@ -363,6 +372,46 @@ fn dismiss_pet_dismisses_the_live_pet_as_the_pet_bar_does_and_call_pet_brings_it
     let live = live_pet(&shard).expect("Call Pet returns the dismissed pet");
     assert_wounded(&live, saved_health);
     assert_eq!(presence(&shard), OUT);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spell_aimed_at_the_caster_pet_heals_the_pet_and_is_refused_without_a_live_pet() {
+    let shard = hunter("hunter-pet-aimed-spell");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    for guid in [HUNTER_PET.to_string(), HUNTER.to_string()] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET health = 1 WHERE guid = {guid}"
+        ));
+    }
+
+    aim_tame_at_pet(&shard, lyracore_shared::spell::taxonomy::E_HEAL, 100_000);
+    cast_at_self(&shard);
+    let live = live_pet(&shard).expect("the pet stays out");
+    assert_eq!(
+        live["health"], live["max_health"],
+        "the heal reaches the pet"
+    );
+    let hunter = shard
+        .query_rows(&format!(
+            "SELECT health, max_health FROM game_world_entity WHERE guid = {HUNTER}"
+        ))
+        .remove(0);
+    assert!(
+        number::<u32>(&hunter, "health") < number::<u32>(&hunter, "max_health") / 2,
+        "the heal passes over the caster: {hunter:?}"
+    );
+
+    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    assert_cast_refused(&shard, "the caster has no live pet");
+
+    make_tame_call_pet(&shard);
+    cast_at_self(&shard);
+    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    assert_eq!(presence(&shard), DEAD);
+    aim_tame_at_pet(&shard, lyracore_shared::spell::taxonomy::E_HEAL, 100_000);
+    assert_cast_refused(&shard, "the caster's pet is dead");
 }
 
 #[test]

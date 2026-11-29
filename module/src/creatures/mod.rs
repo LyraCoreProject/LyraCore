@@ -61,8 +61,8 @@ pub(crate) use hunter_pet::{
 };
 
 pub(crate) use pet::{
-    apply_pet_command, despawn_pets, despawn_pets_on_departure, dismiss_live_pet, pet_guid_for,
-    pet_of, summon_pet,
+    apply_pet_command, caster_pet, check_caster_pet, despawn_pets, despawn_pets_on_departure,
+    dismiss_live_pet, pet_guid_for, pet_of, summon_pet,
 };
 
 pub use pet_care::CARE_INTERVAL_MICROS;
