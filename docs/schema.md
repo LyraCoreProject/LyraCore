@@ -547,11 +547,12 @@ and Character deletion delete its rows, and a Transfer carries them. See the
 
 ### Retired motion tables
 
-`game_entity_motion` (`world.rs`), `game_entity_motion_pending` and
-`game_motion_publish_schedule` (`motion.rs`) held the Module's 50 ms movement staging. The Module
-now relays a movement without a Motion Permit in the transaction that applies it, and nothing
-writes these tables. A schedule row left on a Shard fires `publish_motion` once, which deletes it,
-and `debug_repair_after_publish` empties all three. A later release deletes their declarations.
+`game_entity_motion` (`world.rs`), `game_entity_motion_pending` and `game_motion_publish_schedule`
+(`motion.rs`) held the Module's 50 ms movement staging. The Module now relays each movement that
+reaches it through `native_world_receive` (without a Motion Permit, or after a failed Host check) in
+the transaction that applies it, and nothing writes these tables. A schedule row left on a Shard
+fires `publish_motion` once, which deletes it, and `debug_repair_after_publish` empties all three. A
+later release deletes their declarations.
 
 ### Forms (`module/src/form/`)
 

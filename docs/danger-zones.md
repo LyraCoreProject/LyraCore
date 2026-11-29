@@ -101,7 +101,8 @@ a Transport crossing for each Transport without one. It also sheds the Auras of 
 is neither a Character nor in the world, re-freezes Proc profiles, restores
 missing Auction expiries, re-tags legacy auction mail as Auction Mail before the Mail Timer pass
 (so a legacy "Auction won" is deleted, not returned), arms a Mail Timer for each Mail that has
-none, moves each legacy Character GM level onto its Account, stamps the current time as the
+none, moves each legacy Character GM level onto its Account, empties the retired motion tables
+(see [Retired motion tables](schema.md#retired-motion-tables)), stamps the current time as the
 respawn time of each opened or despawned world chest that has none and a template `respawn_secs`
 above 0, and re-seeds the curated content and fixtures `init` seeds. That chest step reaches only a
 Package or curated chest whose template already has a respawn time. An imported chest has none until

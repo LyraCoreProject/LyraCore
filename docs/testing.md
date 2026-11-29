@@ -367,9 +367,9 @@ keep committed position and inventory, and permit world entry with the saved Ses
 
 The load check reads Linux `/proc` for Host CPU and sampled RSS. It uses the full Module with seed
 fixtures, pre-established world-session keys and synthetic Characters, and it imports no world and
-runs no Package AI. The Host can skip a queued heartbeat for a slow reader or a distant
-observer, so the final stop check verifies that every expected observer receives the final position. Driver CPU and
-loop delay are reported so a saturated driver is not mistaken for the Host's limit. A movement
+runs no Package AI. The Host can skip a queued heartbeat for a slow reader or a distant observer, so
+the final stop check verifies that every expected observer receives the final position. Driver CPU
+and loop delay are reported so a saturated driver is not mistaken for the Host's limit. A movement
 throughput result is not a concurrent-Character capacity claim.
 [`full-module-1000.json`](../native-host/results/full-module-1000.json) is a recorded run with the
 Module and Host binary hashes.
