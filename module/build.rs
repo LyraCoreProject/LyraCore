@@ -530,7 +530,6 @@ const SAME_INSTANT_FIRING_ORDER: &[&str] = &[
     "game_transport_crossing",
     "game_event_reaper_schedule",
     "game_duel_schedule",
-    "game_mail_escrow_reaper_schedule",
     "game_mail_timer",
     "game_auction_expiry",
     "game_session_reaper_schedule",

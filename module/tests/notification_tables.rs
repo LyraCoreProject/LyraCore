@@ -1,6 +1,5 @@
 use lyracore_module::{
-    game_chat_event, game_chat_event_live, game_combat_event, game_combat_event_live,
-    game_emote_event, game_emote_event_live, game_spell_cast_event, game_spell_cast_event_live,
+    game_combat_event, game_combat_event_live, game_spell_cast_event, game_spell_cast_event_live,
     game_spell_impact_event, game_spell_impact_event_live,
 };
 use spacetimedb::{Local, Table};
@@ -29,6 +28,4 @@ fn native_notifications_keep_the_existing_tables_and_row_types() {
         Local::game_spell_impact_event,
         Local::game_spell_impact_event_live,
     );
-    additive_event(Local::game_chat_event, Local::game_chat_event_live);
-    additive_event(Local::game_emote_event, Local::game_emote_event_live);
 }

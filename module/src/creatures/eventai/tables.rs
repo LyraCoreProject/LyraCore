@@ -1,65 +1,36 @@
 use spacetimedb::table;
 
-// Retain this flat schema for additive migration; runtime uses CreatureAiDefinition.
-#[table(
-    accessor = game_creature_ai_event,
-    index(accessor = by_entry, btree(columns = [creature_entry])),
-    index(accessor = by_guid, btree(columns = [creature_guid]))
-)]
+// The flat EventAI row shape the cycle harness decodes; runtime uses CreatureAiDefinition.
+#[cfg(test)]
 #[derive(Clone)]
 pub struct CreatureAiEvent {
-    #[primary_key]
-    #[auto_inc]
     pub id: u64,
     pub creature_entry: u32,
     pub event_type: u8,
     pub action_type: u8,
     pub text: String,
-    #[default(0u32)]
     pub spell_id: u32,
-    #[default(0u32)]
     pub initial_min_ms: u32,
-    #[default(0u32)]
     pub initial_max_ms: u32,
-    #[default(0u32)]
     pub repeat_min_ms: u32,
-    #[default(0u32)]
     pub repeat_max_ms: u32,
-    #[default(0u64)]
     pub source_rule_id: u64,
-    #[default(0u8)]
     pub action_order: u8,
-    #[default(0u64)]
     pub creature_guid: u64,
-    #[default(0u8)]
     pub chance_pct: u8,
-    #[default(0u32)]
     pub allowed_phase_mask: u32,
-    #[default(0u32)]
     pub source_flags: u32,
-    #[default(0u8)]
     pub repeat_policy: u8,
-    #[default(0u32)]
     pub event_param_1: u32,
-    #[default(0u32)]
     pub event_param_2: u32,
-    #[default(0u32)]
     pub event_param_3: u32,
-    #[default(0u32)]
     pub event_param_4: u32,
-    #[default(0u32)]
     pub event_param_5: u32,
-    #[default(0u32)]
     pub event_param_6: u32,
-    #[default(0u32)]
     pub action_param_1: u32,
-    #[default(0u32)]
     pub action_param_2: u32,
-    #[default(0u32)]
     pub action_param_3: u32,
-    #[default(0u8)]
     pub target_policy: u8,
-    #[default(0u32)]
     pub cast_options: u32,
 }
 
