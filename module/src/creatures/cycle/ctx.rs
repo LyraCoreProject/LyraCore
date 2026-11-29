@@ -373,7 +373,7 @@ impl IdleSink for CtxWorld<'_> {
             .filter_map(|guid| entities.guid().find(guid))
             .filter(|c| !c.is_player() && !c.dead)
             .map(|c| {
-                let authored = eventai::movement::intent(self.ctx, c.guid);
+                let authored = eventai::movement::intent_of(self.ctx, &c);
                 let spawn_patrol = waypoints.by_creature().filter(&c.guid).next().is_some();
                 let patrols = authored.as_ref().map_or(spawn_patrol, |intent| {
                     if !intent.idle_active {
@@ -402,7 +402,7 @@ impl IdleSink for CtxWorld<'_> {
                 && intent.idle == AuthoredIdleMovement::Patrol
                 && intent.path_id != 0
             {
-                return eventai::movement::explicit_route(self.ctx, guid, intent.path_id)
+                return eventai::movement::explicit_route(self.ctx, &intent)
                     .into_iter()
                     .map(|waypoint| Waypoint {
                         id: u64::from(waypoint.point),
@@ -447,7 +447,7 @@ impl IdleSink for CtxWorld<'_> {
             return None;
         }
         let creature = self.ctx.db.game_world_entity().guid().find(guid)?;
-        let target_guid = eventai::movement::follow_target(self.ctx, guid)?;
+        let target_guid = eventai::movement::follow_target(self.ctx, &creature)?;
         self.ctx
             .db
             .game_world_entity()
@@ -494,9 +494,12 @@ impl IdleSink for CtxWorld<'_> {
             .map_or(super::WANDER_RADIUS, |intent| intent.random_radius_yd)
     }
     fn home_of(&self, guid: u64) -> Option<Home> {
-        if let Some(intent) = eventai::movement::intent(self.ctx, guid).filter(|intent| {
-            intent.idle_active && intent.idle == AuthoredIdleMovement::RandomAroundCurrentPosition
-        }) {
+        let authored_idle =
+            eventai::movement::intent(self.ctx, guid).filter(|intent| intent.idle_active);
+        if let Some(intent) = authored_idle
+            .as_ref()
+            .filter(|intent| intent.idle == AuthoredIdleMovement::RandomAroundCurrentPosition)
+        {
             return Some(Home {
                 at: Point {
                     x: intent.anchor_x,
@@ -506,9 +509,8 @@ impl IdleSink for CtxWorld<'_> {
                 wanders: true,
             });
         }
-        let authored_home = eventai::movement::intent(self.ctx, guid).is_some_and(|intent| {
-            intent.idle_active && intent.idle == AuthoredIdleMovement::RandomAroundHomePosition
-        });
+        let authored_home = authored_idle
+            .is_some_and(|intent| intent.idle == AuthoredIdleMovement::RandomAroundHomePosition);
         self.ctx
             .db
             .game_creature_spawn()

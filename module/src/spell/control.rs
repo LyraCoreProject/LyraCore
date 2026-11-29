@@ -226,13 +226,12 @@ pub(crate) fn is_movement_blocked(ctx: &ReducerContext, unit_guid: u64) -> bool 
 }
 
 pub(crate) fn is_self_movement_suppressed(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    cc_blocks(
-        is_stunned(ctx, unit_guid),
-        is_rooted(ctx, unit_guid),
-        is_feared(ctx, unit_guid),
-        has_control_mechanic(ctx, unit_guid, M_POLY),
-    )
-    .2
+    let mechanics: Vec<i32> = auras_on(ctx, unit_guid)
+        .filter(|a| a.eff_kind == A_CONTROL)
+        .map(|a| a.eff_p0)
+        .collect();
+    let held = |mechanic| mechanics.contains(&mechanic);
+    cc_blocks(held(M_STUN), held(M_ROOT), held(M_FEAR), held(M_POLY)).2
 }
 
 pub(crate) fn breaks_on_damage(aura_interrupt: u16) -> bool {
