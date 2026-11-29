@@ -405,7 +405,7 @@ pub fn activate_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Res
     Ok(())
 }
 
-/// Removes one bounded batch of a non-active generation; repeat until its row is gone.
+/// Marks a non-active generation discarded and removes one batch; repeat until its row is gone.
 #[reducer]
 pub fn discard_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
@@ -424,7 +424,24 @@ pub fn discard_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Resu
     Ok(())
 }
 
-// One discard call deletes about this much, so one transaction stays small whatever the map size.
+/// Removes one batch of an already discarded generation and refuses any other state.
+#[reducer]
+pub fn remove_discarded_vmap_generation(
+    ctx: &ReducerContext,
+    generation_id: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let Some(generation) = ctx.db.game_vmap_generation().id().find(generation_id) else {
+        return Ok(());
+    };
+    if generation.state != DISCARDED {
+        return Err(format!("vmap generation {generation_id} is not discarded"));
+    }
+    remove_discarded_batch(ctx, generation_id);
+    Ok(())
+}
+
+// One call deletes whole cells until about this much is gone, so a transaction stays small.
 const DISCARD_BATCH_BYTES: usize = 4 * 1024 * 1024;
 const DISCARD_ROW_OVERHEAD_BYTES: usize = 64;
 
@@ -433,13 +450,17 @@ struct RemovalBudget {
 }
 
 impl RemovalBudget {
-    fn admit(&mut self, payload_bytes: usize) -> bool {
-        if self.bytes_left == 0 {
-            return false;
-        }
+    fn charge(&mut self, payload_bytes: usize) {
         self.bytes_left = self
             .bytes_left
             .saturating_sub(payload_bytes + DISCARD_ROW_OVERHEAD_BYTES);
+    }
+
+    fn admit(&mut self, payload_bytes: usize) -> bool {
+        if self.exhausted() {
+            return false;
+        }
+        self.charge(payload_bytes);
         true
     }
 
@@ -459,10 +480,79 @@ impl RemovalBudget {
     }
 }
 
+fn neighbour_keys(key: u64) -> impl Iterator<Item = u64> {
+    let map_id = (key >> 32) as u32;
+    let (cell_x, cell_y) = ((key >> 16) as u16, key as u16);
+    [-1i16, 0, 1].into_iter().flat_map(move |dx| {
+        [-1i16, 0, 1].into_iter().filter_map(move |dy| {
+            let x = cell_x.checked_add_signed(dx).filter(|&v| v < 1024)?;
+            let y = cell_y.checked_add_signed(dy).filter(|&v| v < 1024)?;
+            Some(cell_key(map_id, x, y))
+        })
+    })
+}
+
+// Coverage at a cell derives from its 3 by 3 neighbourhood, so it sits next to a chunk cell.
+fn remove_cell(ctx: &ReducerContext, generation_id: u64, key: u64, budget: &mut RemovalBudget) {
+    let chunks = ctx.db.game_vmap_generation_chunk();
+    let ids: Vec<u64> = chunks
+        .by_generation_cell()
+        .filter((generation_id, key))
+        .map(|chunk| {
+            budget.charge(chunk.blob.len());
+            chunk.id
+        })
+        .collect();
+    for id in ids {
+        chunks.id().delete(id);
+    }
+    let indoor_cells = ctx.db.game_vmap_indoor_cell();
+    let ids: Vec<u64> = indoor_cells
+        .by_generation_cell()
+        .filter((generation_id, key))
+        .map(|cell| cell.id)
+        .collect();
+    for id in ids {
+        indoor_cells.id().delete(id);
+    }
+    let coverage = ctx.db.game_vmap_nav_coverage();
+    for neighbour in neighbour_keys(key) {
+        let ids: Vec<u64> = coverage
+            .by_generation_cell()
+            .filter((generation_id, neighbour))
+            .map(|cell| {
+                budget.charge(cell.walk.len() + cell.obs.len());
+                cell.id
+            })
+            .collect();
+        for id in ids {
+            coverage.id().delete(id);
+        }
+    }
+}
+
+// Walks the small receipt rows and reads chunk and coverage rows only for the cells it deletes.
 fn remove_discarded_batch(ctx: &ReducerContext, generation_id: u64) {
     let mut budget = RemovalBudget {
         bytes_left: DISCARD_BATCH_BYTES,
     };
+    let receipts = ctx.db.game_vmap_generation_receipt();
+    let mut cells: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    for receipt in receipts.by_generation().filter(&generation_id) {
+        cells.entry(receipt.key).or_default().push(receipt.id);
+    }
+    for (key, receipt_ids) in cells {
+        if budget.exhausted() {
+            return;
+        }
+        remove_cell(ctx, generation_id, key, &mut budget);
+        for id in receipt_ids {
+            receipts.id().delete(id);
+        }
+    }
+    if budget.exhausted() {
+        return;
+    }
     let chunks = ctx.db.game_vmap_generation_chunk();
     let ids = budget.take(
         chunks.by_generation().filter(&generation_id),
@@ -471,18 +561,6 @@ fn remove_discarded_batch(ctx: &ReducerContext, generation_id: u64) {
     );
     for id in ids {
         chunks.id().delete(id);
-    }
-    if budget.exhausted() {
-        return;
-    }
-    let receipts = ctx.db.game_vmap_generation_receipt();
-    let ids = budget.take(
-        receipts.by_generation().filter(&generation_id),
-        |_| 0,
-        |receipt| receipt.id,
-    );
-    for id in ids {
-        receipts.id().delete(id);
     }
     if budget.exhausted() {
         return;
@@ -1149,6 +1227,15 @@ mod tests {
             budget.take(oversized.into_iter(), |row| row.1, |row| row.0),
             [7]
         );
+    }
+
+    #[test]
+    fn coverage_removal_reaches_every_neighbour_inside_the_map_grid() {
+        assert_eq!(
+            neighbour_keys(cell_key(36, 0, 5)).collect::<Vec<_>>(),
+            [(0, 4), (0, 5), (0, 6), (1, 4), (1, 5), (1, 6)].map(|(x, y)| cell_key(36, x, y))
+        );
+        assert_eq!(neighbour_keys(cell_key(0, 1023, 1023)).count(), 4);
     }
 
     #[test]

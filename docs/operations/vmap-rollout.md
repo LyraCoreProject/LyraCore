@@ -20,7 +20,12 @@ false while importing and checking. A successful import is data, not permission 
 
 ## Import
 
-1. Dry run, then apply. A retry resumes the same generation and adds no duplicate chunk rows.
+1. Publish the Module from the same checkout first. Dry run, then apply. A retry resumes the same
+   generation and adds no duplicate chunk rows. `--apply` deletes every discarded generation of each
+   map it imports, before and after it activates the new one. The dry run lists those generations
+   and their chunk bytes and deletes nothing. The first `--apply` after an upgrade, on a Shard that
+   re-imported a map several times, deletes all of that map's superseded generations inline
+   ([superseded generations](#superseded-generations)).
 
    ```bash
    lyracore-importer --vmap "$CLIENT_DATA" --world-profile alliance-single \
@@ -91,8 +96,9 @@ Before imported Deadmines acceptance, import the approved DOOR and BUTTON models
    floor, then normal movement and line of sight nearby. Record Character, map, coordinates, client
    build, expected and observed result, and the log window.
 3. If any result is ambiguous, set the Gate off, keep the active generation for diagnosis and mark the
-   rollout inconclusive. The import already removed the prior generation; to go back to it, import
-   its client data again.
+   rollout inconclusive. The import already deleted the prior generation. It could never be
+   activated again (activation needs a verified generation), so only SQL diagnosis of its rows is
+   lost. To go back to it, import its client data again.
 
 ## Superseded generations
 
@@ -100,21 +106,28 @@ Nothing reads a discarded generation: every collision, indoor and Navigation Cov
 resolves the map's active generation first, and no reducer moves a discarded generation back. Its
 chunks, receipts, indoor cells and coverage rows are dead weight in the tables and snapshots.
 
-`discard_vmap_generation <id>` marks a non-active generation discarded and deletes about 4 MB of its
-rows per call, so one transaction stays small at any map size. The call that deletes the last row
-also deletes the `game_vmap_generation` row. Repeat it until that row is gone; a call for an id that
-no longer exists does nothing. It refuses the active generation.
+Two reducers delete them, about 4 MB of rows per call, whole cells at a time, so one transaction
+stays small at any map size. Repeat a call until the `game_vmap_generation` row is gone: a call
+whose batch ends exactly at the last row leaves the generation row for the next call. A call for an
+id that no longer exists does nothing.
+
+- `remove_discarded_vmap_generation <id>` deletes only a generation already in state 3 and refuses
+  any other. The importer uses it, so it never deletes a generation another import staged again.
+- `discard_vmap_generation <id>` first marks a staging or verified generation discarded. It
+  refuses the active generation. Use it by hand for an abandoned import.
 
 A Shard imported before this removal existed keeps every superseded generation of each map it
-re-imported. Find them, with the bytes each holds:
+re-imported. An import interrupted while staging or verifying, followed by an import of other
+content, leaves an abandoned generation in state 0 or 1 that nothing reads and the importer does
+not delete. Find both, with the chunk bytes each holds:
 
 ```bash
-spacetime sql --server "$SPACETIME_SERVER" lyracore "SELECT id, map_id, expected_bytes FROM game_vmap_generation WHERE state = 3"
+spacetime sql --server "$SPACETIME_SERVER" lyracore "SELECT id, map_id, state, expected_bytes FROM game_vmap_generation WHERE state <> 2"
 ```
 
-Clear one with about `expected_bytes / 4 MB + 1` calls, querying again until its id is gone. An
-`--apply` import of the map clears them too, before and after it activates its generation. Publish
-removes nothing.
+A state 0 row can also be an import running now; leave it until that import ends. Clear a row with
+about `expected_bytes / 4 MB + 1` calls, querying again until its id is gone. An `--apply` import
+of the map clears its state 3 rows too. Publish deletes nothing.
 
 ```bash
 spacetime call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation <id>

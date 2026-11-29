@@ -2,14 +2,15 @@ mod support;
 
 use lyracore_shared::terrain::cell_key;
 use lyracore_shared::vmap::{encode, TriClass, VmapTri};
-use support::Standalone;
+use support::{refused, Standalone};
 
 const MAP: u32 = 0;
-const CELL: u16 = 511;
+const WALL_CELL: u16 = 511;
 const FIRST: u64 = 7_001;
 const SECOND: u64 = 7_002;
+const STAGING: u64 = 7_003;
 
-const GENERATION_TABLES: [&str; 5] = [
+const ROW_TABLES: [&str; 5] = [
     "game_vmap_generation_chunk",
     "game_vmap_generation_receipt",
     "game_vmap_indoor_cell",
@@ -17,64 +18,131 @@ const GENERATION_TABLES: [&str; 5] = [
     "game_vmap_nav_coverage_manifest",
 ];
 
-fn indoor_wall_at(x: f32) -> Vec<u8> {
-    encode(&[VmapTri {
-        verts: [[x, 5.0, -5.0], [x, 15.0, -5.0], [x, 10.0, 10.0]],
-        class: TriClass::Wmo {
-            group_id: 1,
-            mogp_flags: 0,
-        },
-    }])
+struct Chunk {
+    cell_x: u16,
+    cell_y: u16,
+    blob: Vec<u8>,
+}
+
+fn indoor_wall_at(x: f32) -> Chunk {
+    Chunk {
+        cell_x: WALL_CELL,
+        cell_y: WALL_CELL,
+        blob: encode(&[VmapTri {
+            verts: [[x, -10.0, -5.0], [x, 15.0, -5.0], [x, 10.0, 10.0]],
+            class: TriClass::Wmo {
+                group_id: 1,
+                mogp_flags: 0,
+            },
+        }]),
+    }
+}
+
+// 250 rows of about 20 KB hold more than one 4 MB removal batch.
+fn distant_bulk() -> Vec<Chunk> {
+    let blob = encode(&vec![
+        VmapTri {
+            verts: [
+                [-4000.0, -4000.0, 0.0],
+                [-3999.0, -4000.0, 0.0],
+                [-4000.0, -3999.0, 0.0]
+            ],
+            class: TriClass::M2,
+        };
+        440
+    ]);
+    (0..25)
+        .flat_map(|cell| {
+            let blob = blob.clone();
+            (0..10).map(move |_| Chunk {
+                cell_x: 600 + cell / 5,
+                cell_y: 600 + cell % 5,
+                blob: blob.clone(),
+            })
+        })
+        .collect()
 }
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn import_generation(shard: &Standalone, generation_id: u64, blob: &[u8]) {
-    let key = cell_key(MAP, CELL, CELL);
+fn stage(shard: &Standalone, generation_id: u64, chunks: &[Chunk], expected_chunks: usize) {
+    let mut rows: Vec<(u64, u32, &[u8])> = Vec::new();
+    let mut ordinals = std::collections::BTreeMap::<u64, u32>::new();
+    for chunk in chunks {
+        let key = cell_key(MAP, chunk.cell_x, chunk.cell_y);
+        let ordinal = ordinals.entry(key).or_default();
+        rows.push((key, *ordinal, &chunk.blob));
+        *ordinal += 1;
+    }
+    rows.sort_by_key(|(key, ordinal, _)| (*key, *ordinal));
     let mut manifest = blake3::Hasher::new();
     manifest.update(b"lyracore-vmap-manifest-v1");
-    manifest.update(&key.to_le_bytes());
-    manifest.update(&0u32.to_le_bytes());
-    manifest.update(&(blob.len() as u32).to_le_bytes());
-    manifest.update(blob);
+    for (key, ordinal, blob) in &rows {
+        manifest.update(&key.to_le_bytes());
+        manifest.update(&ordinal.to_le_bytes());
+        manifest.update(&(blob.len() as u32).to_le_bytes());
+        manifest.update(blob);
+    }
+    let bytes: usize = rows.iter().map(|(_, _, blob)| blob.len()).sum();
     let id = generation_id.to_string();
     shard.assert_call(
         "stage_vmap_generation",
         &[
             &id,
             &MAP.to_string(),
-            "1",
-            &blob.len().to_string(),
+            &expected_chunks.to_string(),
+            &bytes.to_string(),
             &manifest.finalize().to_hex(),
             "fixture-client",
             &format!("fixture-selection-{generation_id}"),
         ],
     );
-    shard.assert_call(
-        "append_vmap_generation_chunks",
-        &[&id, &format!("0,{MAP},{CELL},{CELL},{}", hex(blob))],
-    );
+    for batch in rows.chunks(5) {
+        let packed: Vec<String> = batch
+            .iter()
+            .map(|(key, ordinal, blob)| {
+                let (x, y) = ((key >> 16) as u16, *key as u16);
+                format!("{ordinal},{MAP},{x},{y},{}", hex(blob))
+            })
+            .collect();
+        shard.assert_call("append_vmap_generation_chunks", &[&id, &packed.join(";")]);
+    }
+}
+
+fn import_generation(shard: &Standalone, generation_id: u64, chunks: &[Chunk]) {
+    stage(shard, generation_id, chunks, chunks.len());
+    let id = generation_id.to_string();
     shard.assert_call("verify_vmap_generation", &[&id]);
+    let around_wall: Vec<String> = (WALL_CELL - 1..=WALL_CELL + 1)
+        .flat_map(|x| {
+            (WALL_CELL - 1..=WALL_CELL + 1)
+                .map(move |y| format!(r#"{{"cell_x":{x},"cell_y":{y}}}"#))
+        })
+        .collect();
     shard.assert_call(
         "prepare_vmap_nav_coverage",
-        &[&id, &format!(r#"[{{"cell_x":{CELL},"cell_y":{CELL}}}]"#)],
+        &[&id, &format!("[{}]", around_wall.join(","))],
     );
     shard.assert_call("finalize_vmap_nav_coverage", &[&id]);
     shard.assert_call("activate_vmap_generation", &[&id]);
 }
 
 fn rows_of(shard: &Standalone, generation_id: u64) -> Vec<(&'static str, usize)> {
-    GENERATION_TABLES
+    ROW_TABLES
         .iter()
         .map(|table| {
             let rows = shard.query_rows(&format!(
-                "SELECT * FROM {table} WHERE generation_id = {generation_id}"
+                "SELECT COUNT(*) AS n FROM {table} WHERE generation_id = {generation_id}"
             ));
-            (*table, rows.len())
+            (*table, rows[0]["n"].parse().unwrap())
         })
         .collect()
+}
+
+fn no_rows() -> Vec<(&'static str, usize)> {
+    ROW_TABLES.map(|table| (table, 0)).to_vec()
 }
 
 fn generation_state(shard: &Standalone, generation_id: u64) -> Option<String> {
@@ -86,40 +154,89 @@ fn generation_state(shard: &Standalone, generation_id: u64) -> Option<String> {
         .map(|row| row["state"].clone())
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_superseded_generation_is_removed_by_discard_and_queries_answer_from_its_successor() {
-    let mut shard = Standalone::start("vmap-generation-removal");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-
-    import_generation(&shard, FIRST, &indoor_wall_at(10.0));
-    assert!(
-        rows_of(&shard, FIRST).iter().all(|(_, rows)| *rows > 0),
-        "the first generation must hold a row in every vmap table: {:?}",
-        rows_of(&shard, FIRST)
-    );
-    import_generation(&shard, SECOND, &indoor_wall_at(12.0));
-    assert_eq!(generation_state(&shard, FIRST).as_deref(), Some("3"));
-
-    shard.assert_call("discard_vmap_generation", &[&FIRST.to_string()]);
-    assert_eq!(generation_state(&shard, FIRST), None);
-    assert_eq!(
-        rows_of(&shard, FIRST),
-        GENERATION_TABLES.map(|table| (table, 0)).to_vec()
-    );
-    assert!(rows_of(&shard, SECOND).iter().all(|(_, rows)| *rows > 0));
-    shard.assert_call("discard_vmap_generation", &[&FIRST.to_string()]);
-
+fn ray_hit(shard: &Standalone) -> String {
     shard.assert_call("debug_vmap_ray", &["0", "8", "10", "1", "16", "10", "1"]);
     let logs = shard.module_logs(200);
     let logs = String::from_utf8_lossy(&logs.stdout);
-    let ray = logs
-        .lines()
+    logs.lines()
         .rfind(|line| line.contains("vmap ray (8.0,10.0,1.0)"))
-        .expect("the ray probe logs its hits");
+        .expect("the ray probe logs its hits")
+        .to_owned()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn superseded_and_abandoned_generations_are_removed_in_bounded_calls() {
+    let mut shard = Standalone::start("vmap-generation-removal");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    let first: Vec<Chunk> = std::iter::once(indoor_wall_at(10.0))
+        .chain(distant_bulk())
+        .collect();
+    let first_id = FIRST.to_string();
+
+    import_generation(&shard, FIRST, &first);
+    let first_rows = rows_of(&shard, FIRST);
+    assert!(
+        first_rows.iter().all(|(_, rows)| *rows > 0)
+            && first_rows[3].1 >= 2,
+        "the first generation must hold rows in every table and coverage beside its wall: {first_rows:?}"
+    );
+    refused(&shard, "discard_vmap_generation", &[&first_id], "active");
+    refused(
+        &shard,
+        "remove_discarded_vmap_generation",
+        &[&first_id],
+        "not discarded",
+    );
+
+    import_generation(&shard, SECOND, &[indoor_wall_at(12.0)]);
+    assert_eq!(generation_state(&shard, FIRST).as_deref(), Some("3"));
+    shard.assert_call("remove_discarded_vmap_generation", &[&first_id]);
+    assert_eq!(generation_state(&shard, FIRST).as_deref(), Some("3"));
+    let left = rows_of(&shard, FIRST);
+    assert!(
+        left[0].1 > 0 && left[0].1 < first_rows[0].1,
+        "one call removes part of the generation: {left:?}"
+    );
+    shard.assert_call("discard_vmap_generation", &[&first_id]);
+    assert_eq!(generation_state(&shard, FIRST), None);
+    assert_eq!(rows_of(&shard, FIRST), no_rows());
+    assert!(rows_of(&shard, SECOND).iter().all(|(_, rows)| *rows > 0));
+    shard.assert_call("discard_vmap_generation", &[&first_id]);
+    shard.assert_call("remove_discarded_vmap_generation", &[&first_id]);
+    let ray = ray_hit(&shard);
     assert!(
         ray.contains("collision=Some([12.0, 10.0, 1.0])"),
         "the ray must stop at the second generation's wall: {ray}"
     );
+
+    import_generation(&shard, FIRST, &first);
+    assert_eq!(generation_state(&shard, FIRST).as_deref(), Some("2"));
+    let ray = ray_hit(&shard);
+    assert!(
+        ray.contains("collision=Some([10.0, 10.0, 1.0])"),
+        "the restaged first generation answers again: {ray}"
+    );
+    shard.assert_call("remove_discarded_vmap_generation", &[&SECOND.to_string()]);
+    assert_eq!(generation_state(&shard, SECOND), None);
+    assert_eq!(rows_of(&shard, SECOND), no_rows());
+
+    stage(&shard, STAGING, &[indoor_wall_at(14.0)], 2);
+    let staging_id = STAGING.to_string();
+    refused(
+        &shard,
+        "remove_discarded_vmap_generation",
+        &[&staging_id],
+        "not discarded",
+    );
+    assert_eq!(generation_state(&shard, STAGING).as_deref(), Some("0"));
+    shard.assert_call("discard_vmap_generation", &[&staging_id]);
+    assert_eq!(generation_state(&shard, STAGING), None);
+    assert_eq!(rows_of(&shard, STAGING), no_rows());
+    assert!(shard
+        .query_rows(
+            "SELECT id, map_id, state, expected_bytes FROM game_vmap_generation WHERE state <> 2"
+        )
+        .is_empty());
 }

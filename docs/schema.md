@@ -1502,8 +1502,8 @@ stored ID.
 One row per vmap generation of a map, with `state` staging 0, verified 1, active 2 or discarded 3.
 Its chunks, receipts, indoor cells, Navigation Coverage rows and coverage manifest carry its id.
 Queries read only the map's active generation. A discarded row means rows of that generation
-remain; `discard_vmap_generation` deletes them in bounded batches and the generation row with the
-last of them ([superseded generations](./operations/vmap-rollout.md#superseded-generations)).
+remain; `remove_discarded_vmap_generation` and `discard_vmap_generation` delete them in bounded
+batches, and a call that finds no other row left deletes the generation row ([superseded generations](./operations/vmap-rollout.md#superseded-generations)).
 
 ### `game_vmap_indoor_cell` (`module/src/vmap.rs`)
 
