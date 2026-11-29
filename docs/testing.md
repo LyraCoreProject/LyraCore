@@ -70,14 +70,10 @@ each starts its own SpacetimeDB standalone on a free loopback port, publishes th
 the result. The `lyracore-test-support` crate owns that fixture. Standalone logs go to
 `lyracore-standalone-logs` under the system temp directory.
 
-The fixture sends each SQL statement and reducer call to its node over HTTP and returns the
-`Output` the `spacetime` CLI would have produced, which is about fifty times faster than starting
-the CLI. It still runs the CLI to publish, describe, subscribe and read logs, and for any statement
-or call whose CLI text it does not reproduce: a result with a type or text it does not print, or a
-call the node refuses before the reducer runs. Run
-`cargo test -p lyracore-test-support direct_requests_print_what_the_cli_prints -- --ignored` after
-you change the SpacetimeDB version or the fixture's request code; it compares both paths byte for
-byte on every table of the Module.
+The fixture talks to its node directly. SQL statements, reducer calls, publishing, the Module
+definition and Module logs go over HTTP, and subscriptions go over a WebSocket. It runs the
+`spacetime` CLI only to start the node. SQL cells keep the text and subscribed rows the JSON shape
+that the 2.14 CLI printed, because the expected values in tests are written in them.
 
 Build the Module first, so a build failure shows before any fixture starts. Then run one target:
 
@@ -120,8 +116,8 @@ PR runs; `main` runs on other machines. One job owns `native_conformance`. Its w
 to 1070 seconds: main run 45128465429 measured 676 seconds before the ranged swing contexts added
 about 390.
 
-The job warms the Module compile caches with `gm_level` before the suite. The first publish compiles
-the Module into shared schema and Wasm caches, about 15 to 45 seconds on a default VM, and without
+The job warms the Module compile cache with `gm_level` before the suite. The first publish compiles
+the Module into the shared Wasm cache, about 15 to 45 seconds on a default VM, and without
 the warm-up the first target in each job pays it. `native_debug_gate` builds the Module with other
 features, and this replaces the fixture build, so the suite runs it last in its job and no other
 target rebuilds the fixture. Keep a step that needs the fixture build out of that job, or expect

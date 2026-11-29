@@ -1,16 +1,12 @@
-// Reproduces the text the `spacetime` 2.14 CLI prints for `sql --format text` and `call`.
+// Writes SQL values as `spacetime sql` 2.14 printed them; expected values in tests use that text.
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::Value;
-use tungstenite::http::StatusCode;
 
-pub(crate) const UNSTABLE_WARNING: &str =
-    "WARNING: This command is UNSTABLE and subject to breaking changes.\n\n";
-
-/// The CLI's text for this input is not reproduced here.
+/// The value has a type or shape this module does not write.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Unsupported;
 
@@ -206,18 +202,15 @@ fn hex_as_decimal(digits: &str) -> String {
     decimal.iter().rev().collect()
 }
 
-// chrono's `to_rfc3339`: UTC as `+00:00`, and a fraction of no, three or six digits.
+// chrono's `to_rfc3339`: UTC as `+00:00`, a 0, 3 or 6 digit fraction, a sign on a long year.
 fn rfc3339(micros: i64) -> Option<String> {
-    if micros < 0 {
-        return None;
-    }
-    let seconds = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    let second_of_day = seconds % 86_400;
+    let seconds = micros.div_euclid(1_000_000);
+    let fraction = micros.rem_euclid(1_000_000);
+    let second_of_day = seconds.rem_euclid(86_400);
     // Howard Hinnant's `civil_from_days`, for days since 1970-01-01.
-    let shifted = seconds / 86_400 + 719_468;
-    let era = shifted / 146_097;
-    let day_of_era = shifted % 146_097;
+    let shifted = seconds.div_euclid(86_400) + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
     let year_of_era =
         (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
@@ -229,16 +222,22 @@ fn rfc3339(micros: i64) -> Option<String> {
         shifted_month - 9
     };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
-    if year > 9_999 {
+    // chrono holds no date outside these years, and the CLI panicked on one.
+    if !(-262_143..=262_142).contains(&year) {
         return None;
     }
+    let year = if (0..=9_999).contains(&year) {
+        format!("{year:04}")
+    } else {
+        format!("{year:+05}")
+    };
     let fraction = match fraction {
         0 => String::new(),
         _ if fraction % 1_000 == 0 => format!(".{:03}", fraction / 1_000),
         _ => format!(".{fraction:06}"),
     };
     Some(format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}{fraction}+00:00",
+        "{year}-{month:02}-{day:02}T{:02}:{:02}:{:02}{fraction}+00:00",
         second_of_day / 3_600,
         second_of_day % 3_600 / 60,
         second_of_day % 60
@@ -254,7 +253,6 @@ fn write_value(
     match kind {
         Kind::Bool => out.push_str(if json::<bool>(raw)? { "true" } else { "false" }),
         Kind::Integer(integer) => write_integer(out, raw, *integer, place)?,
-        // The CLI reads a JSON number as an approximate f64; narrowing hides that, an F64 shows it.
         Kind::F32 => out.push_str(&(json::<f64>(raw)? as f32).to_string()),
         Kind::String => {
             out.push('"');
@@ -265,7 +263,7 @@ fn write_value(
             out.push_str("0x");
             out.push_str(&hex(raw)?);
         }
-        // The CLI writes the elements of an array with nothing around or between them.
+        // The CLI wrote the elements of an array with nothing around or between them.
         Kind::Array(element) => {
             for value in json::<Vec<&RawValue>>(raw)? {
                 write_value(out, value, element, place)?;
@@ -338,80 +336,43 @@ struct Statement<'a> {
     rows: Vec<&'a RawValue>,
 }
 
-/// The stdout of `spacetime sql --format text` for the `/sql` response body of one statement.
-pub(crate) fn sql_stdout(response: &str) -> Result<String, Unsupported> {
+/// The rows of a `/sql` response body holding one statement, each cell keyed by its column.
+pub(crate) fn sql_rows(response: &str) -> Result<Vec<BTreeMap<String, String>>, Unsupported> {
     let statements: Vec<Statement> = serde_json::from_str(response).map_err(|_| Unsupported)?;
     let [statement] = statements.as_slice() else {
         return Err(Unsupported);
     };
     let columns = elements(&statement.schema["elements"])?;
-    let headers: Vec<String> = columns
-        .iter()
-        .enumerate()
-        .map(|(index, column)| {
-            column
-                .name
-                .clone()
-                .unwrap_or_else(|| format!("column {index}"))
-        })
-        .collect();
     let mut rows = Vec::with_capacity(statement.rows.len());
     for row in &statement.rows {
         let values: Vec<&RawValue> = json(row)?;
         if values.len() != columns.len() {
             return Err(Unsupported);
         }
-        let mut cells = Vec::with_capacity(columns.len());
-        for (value, column) in values.into_iter().zip(&columns) {
+        let mut cells = BTreeMap::new();
+        for (index, (value, column)) in values.into_iter().zip(&columns).enumerate() {
             let mut cell = String::new();
             let place = Place {
                 tuple: &columns,
                 field: column,
             };
             write_value(&mut cell, value, &column.kind, place)?;
-            cells.push(cell);
+            let name = column
+                .name
+                .clone()
+                .unwrap_or_else(|| format!("column {index}"));
+            cells.insert(name, unquote(&cell));
         }
         rows.push(cells);
     }
-    // The CLI pads by display width and splits a cell at a line break; neither is reproduced.
-    let plain = |text: &String| text.bytes().all(|byte| (0x20..0x7f).contains(&byte));
-    if !headers.iter().chain(rows.iter().flatten()).all(plain) {
-        return Err(Unsupported);
-    }
-    let mut out = psql_table(&headers, &rows);
-    out.push('\n');
-    Ok(out)
+    Ok(rows)
 }
 
-fn psql_table(headers: &[String], rows: &[Vec<String>]) -> String {
-    if headers.is_empty() {
-        return String::new();
-    }
-    let widths: Vec<usize> = headers
-        .iter()
-        .enumerate()
-        .map(|(column, header)| {
-            rows.iter()
-                .map(|row| row[column].len())
-                .fold(header.len(), usize::max)
-        })
-        .collect();
-    let line = |cells: &[String]| {
-        cells
-            .iter()
-            .zip(&widths)
-            .map(|(cell, width)| format!(" {cell:<width$} "))
-            .collect::<Vec<_>>()
-            .join("|")
-    };
-    let rule = widths
-        .iter()
-        .map(|width| "-".repeat(width + 2))
-        .collect::<Vec<_>>()
-        .join("+");
-    let mut lines = vec![line(headers), rule];
-    lines.extend(rows.iter().map(|row| line(row)));
-    lines.join("\n")
+fn unquote(cell: &str) -> String {
+    cell.strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(cell)
+        .to_owned()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -421,10 +382,9 @@ pub(crate) enum Parameter {
     Verbatim,
 }
 
-/// Each reducer's parameters, from the `/schema?version=9` response body.
-pub(crate) fn reducer_parameters(schema: &str) -> Option<BTreeMap<String, Vec<Parameter>>> {
-    let schema: Value = serde_json::from_str(schema).ok()?;
-    schema["reducers"]
+/// Each reducer's parameters, from the `/schema?version=10` Module definition.
+pub(crate) fn reducer_parameters(schema: &Value) -> Option<BTreeMap<String, Vec<Parameter>>> {
+    crate::schema_section(schema, "Reducers")
         .as_array()?
         .iter()
         .map(|reducer| {
@@ -447,12 +407,12 @@ pub(crate) fn reducer_parameters(schema: &str) -> Option<BTreeMap<String, Vec<Pa
                     }
                 })
                 .collect();
-            Some((reducer["name"].as_str()?.to_owned(), parameters))
+            Some((reducer["source_name"].as_str()?.to_owned(), parameters))
         })
         .collect()
 }
 
-/// The request body `spacetime call` sends: it quotes bare strings and wraps identities.
+/// The request body `spacetime call` sent: it quoted bare strings and wrapped identities.
 pub(crate) fn reducer_arguments(parameters: &[Parameter], arguments: &[&str]) -> String {
     let shaped: Vec<String> = arguments
         .iter()
@@ -475,33 +435,6 @@ pub(crate) fn reducer_arguments(parameters: &[Parameter], arguments: &[&str]) ->
     format!("[{}]", shaped.join(", "))
 }
 
-fn status_error(status: u16, url: &str) -> String {
-    let class = if status < 500 {
-        "client error"
-    } else {
-        "server error"
-    };
-    let reason = StatusCode::from_u16(status)
-        .ok()
-        .and_then(|status| status.canonical_reason())
-        .unwrap_or("<none>");
-    format!("HTTP status {class} ({status} {reason}) for url ({url})")
-}
-
-pub(crate) fn sql_stderr(status: u16, body: &str, url: &str) -> String {
-    format!(
-        "{UNSTABLE_WARNING}Error: {body}\n\nCaused by:\n    {}\n",
-        status_error(status, url)
-    )
-}
-
-pub(crate) fn call_stderr(status: u16, body: &str, url: &str) -> String {
-    format!(
-        "{UNSTABLE_WARNING}Error: Response text: {body}\n\nCaused by:\n    {}\n",
-        status_error(status, url)
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,28 +455,28 @@ mod tests {
     const UNIT: &str = r#"{"Product":{"elements":[]}}"#;
 
     fn cell(kind: &str, value: &str) -> Result<String, Unsupported> {
-        let stdout = sql_stdout(&response(&column("c", kind), &format!("[[{value}]]")))?;
-        Ok(stdout.lines().nth(2).expect("a row line").trim().to_owned())
+        let mut rows = sql_rows(&response(&column("c", kind), &format!("[[{value}]]")))?;
+        Ok(rows.remove(0).remove("c").expect("the cell"))
     }
 
     #[test]
-    fn a_table_pads_every_cell_to_its_column() {
+    fn rows_key_each_cell_by_its_column() {
         let schema = [
             column("id", r#"{"U64":[]}"#),
             column("username", r#"{"String":[]}"#),
             column("banned", r#"{"Bool":[]}"#),
         ]
         .join(",");
-        let rows = r#"[[1,"TEST",false],[12,"A",true]]"#;
-        assert_eq!(
-            sql_stdout(&response(&schema, rows)).unwrap(),
-            " id | username | banned \n----+----------+--------\n 1  | \"TEST\"   | false  \n 12 | \"A\"      | true   \n"
-        );
+        let rows = sql_rows(&response(&schema, r#"[[1,"TEST",false],[12,"A",true]]"#)).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["id"], "1");
+        assert_eq!(rows[1]["username"], "A");
+        assert_eq!(rows[1]["banned"], "true");
     }
 
     #[test]
-    fn a_statement_without_columns_prints_an_empty_line() {
-        assert_eq!(sql_stdout(&response("", "[]")).unwrap(), "\n");
+    fn a_statement_that_selects_nothing_has_no_rows() {
+        assert!(sql_rows(&response("", "[]")).unwrap().is_empty());
     }
 
     #[test]
@@ -590,6 +523,26 @@ mod tests {
     }
 
     #[test]
+    fn a_timestamp_before_1970_or_past_9999_keeps_chronos_form() {
+        assert_eq!(
+            cell(TIMESTAMP, "[-1]").unwrap(),
+            "1969-12-31T23:59:59.999999+00:00"
+        );
+        assert_eq!(
+            cell(TIMESTAMP, "[-62198755200000000]").unwrap(),
+            "-0001-01-01T00:00:00+00:00"
+        );
+        assert_eq!(
+            cell(TIMESTAMP, "[253402300800000000]").unwrap(),
+            "+10000-01-01T00:00:00+00:00"
+        );
+        assert_eq!(
+            cell(TIMESTAMP, &format!("[{}]", i64::MAX)),
+            Err(Unsupported)
+        );
+    }
+
+    #[test]
     fn a_schedule_names_its_variant_and_formats_the_interval() {
         let kind = format!(
             r#"{{"Sum":{{"variants":[{{"name":{{"some":"Interval"}},"algebraic_type":{DURATION}}},{{"name":{{"some":"Time"}},"algebraic_type":{TIMESTAMP}}}]}}}}"#
@@ -625,25 +578,22 @@ mod tests {
     }
 
     #[test]
-    fn text_the_table_cannot_hold_on_one_line_is_left_to_the_cli() {
+    fn a_string_keeps_its_text_and_loses_only_the_outer_quotes() {
         assert_eq!(
-            cell(r#"{"String":[]}"#, r#""two\nlines""#),
-            Err(Unsupported)
+            cell(r#"{"String":[]}"#, r#""two\nlines | \"café\"""#).unwrap(),
+            "two\nlines | \"café\""
         );
-        assert_eq!(cell(r#"{"String":[]}"#, r#""café""#), Err(Unsupported));
+        let nested = format!(
+            r#"{{"Product":{{"elements":[{}]}}}}"#,
+            column("message", r#"{"String":[]}"#)
+        );
+        assert_eq!(cell(&nested, r#"["A|B"]"#).unwrap(), r#"(message = "A|B")"#);
     }
 
     #[test]
-    fn an_unknown_type_is_left_to_the_cli() {
+    fn an_unknown_type_is_refused() {
         assert_eq!(cell(r#"{"Ref":3}"#, "1"), Err(Unsupported));
-    }
-
-    #[test]
-    fn a_double_is_left_to_the_cli() {
-        assert_eq!(
-            cell(r#"{"F64":[]}"#, "449.49106478873813"),
-            Err(Unsupported)
-        );
+        assert_eq!(cell(r#"{"F64":[]}"#, "449.5"), Err(Unsupported));
     }
 
     #[test]
@@ -670,34 +620,15 @@ mod tests {
     #[test]
     fn reducer_parameters_tell_strings_and_identities_apart() {
         let schema = format!(
-            r#"{{"reducers":[{{"name":"greet","params":{{"elements":[{},{},{}]}},"lifecycle":{{"none":[]}}}}]}}"#,
+            r#"{{"sections":[{{"Reducers":[{{"source_name":"greet","params":{{"elements":[{},{},{}]}}}}]}}]}}"#,
             column("name", r#"{"String":[]}"#),
             column("who", IDENTITY),
             column("count", r#"{"U32":[]}"#),
         );
+        let schema = serde_json::from_str(&schema).unwrap();
         assert_eq!(
             reducer_parameters(&schema).unwrap()["greet"],
             [Parameter::String, Parameter::Identity, Parameter::Verbatim]
-        );
-    }
-
-    #[test]
-    fn a_refused_call_reads_as_the_cli_reports_it() {
-        assert_eq!(
-            call_stderr(530, "not enough money", "http://127.0.0.1:1/v1/database/c200/call/buy"),
-            "WARNING: This command is UNSTABLE and subject to breaking changes.\n\n\
-             Error: Response text: not enough money\n\nCaused by:\n    \
-             HTTP status server error (530 <none>) for url (http://127.0.0.1:1/v1/database/c200/call/buy)\n"
-        );
-    }
-
-    #[test]
-    fn a_refused_statement_reads_as_the_cli_reports_it() {
-        assert_eq!(
-            sql_stderr(400, "no such table", "http://127.0.0.1:1/v1/database/c200/sql"),
-            "WARNING: This command is UNSTABLE and subject to breaking changes.\n\n\
-             Error: no such table\n\nCaused by:\n    \
-             HTTP status client error (400 Bad Request) for url (http://127.0.0.1:1/v1/database/c200/sql)\n"
         );
     }
 }

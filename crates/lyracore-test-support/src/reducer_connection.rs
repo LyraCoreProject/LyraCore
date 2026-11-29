@@ -106,6 +106,39 @@ enum ServerMessage {
     Other,
 }
 
+pub(crate) fn open_socket(
+    address: &str,
+    shard: &str,
+    token: Option<&str>,
+) -> Result<WebSocket<TcpStream>, String> {
+    let stream = TcpStream::connect_timeout(
+        &address.parse().map_err(|_| "invalid fixture address")?,
+        POLL_TIMEOUT,
+    )
+    .map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(POLL_TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(POLL_TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    let mut request = format!("ws://{address}/v1/database/{shard}/subscribe?compression=None")
+        .into_client_request()
+        .map_err(|error| error.to_string())?;
+    request.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_static("v1.json.spacetimedb"),
+    );
+    if let Some(token) = token {
+        let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| "invalid fixture Owner Token")?;
+        authorization.set_sensitive(true);
+        request.headers_mut().insert("Authorization", authorization);
+    }
+    let (socket, _) = tungstenite::client(request, stream).map_err(|error| error.to_string())?;
+    Ok(socket)
+}
+
 impl ReducerConnection {
     pub(crate) fn connect(
         address: &str,
@@ -113,34 +146,8 @@ impl ReducerConnection {
         token: Option<&str>,
         queries: &[&str],
     ) -> Result<Self, String> {
-        let stream = TcpStream::connect_timeout(
-            &address.parse().map_err(|_| "invalid fixture address")?,
-            POLL_TIMEOUT,
-        )
-        .map_err(|error| error.to_string())?;
-        stream
-            .set_read_timeout(Some(POLL_TIMEOUT))
-            .map_err(|e| e.to_string())?;
-        stream
-            .set_write_timeout(Some(POLL_TIMEOUT))
-            .map_err(|e| e.to_string())?;
-        let mut request = format!("ws://{address}/v1/database/{shard}/subscribe?compression=None")
-            .into_client_request()
-            .map_err(|error| error.to_string())?;
-        request.headers_mut().insert(
-            "Sec-WebSocket-Protocol",
-            HeaderValue::from_static("v1.json.spacetimedb"),
-        );
-        if let Some(token) = token {
-            let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))
-                .map_err(|_| "invalid fixture Owner Token")?;
-            authorization.set_sensitive(true);
-            request.headers_mut().insert("Authorization", authorization);
-        }
-        let (socket, _) =
-            tungstenite::client(request, stream).map_err(|error| error.to_string())?;
         let mut client = Self {
-            socket,
+            socket: open_socket(address, shard, token)?,
             connection_id: ConnectionId {
                 __connection_id__: 0,
             },
