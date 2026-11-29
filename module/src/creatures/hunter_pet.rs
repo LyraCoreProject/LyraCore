@@ -1,6 +1,4 @@
-use lyracore_shared::spell::taxonomy::{
-    E_DISMISS_PET, E_REVIVE_PET, E_SUMMON_PET, E_TAME_CREATURE,
-};
+use lyracore_shared::spell::taxonomy::{E_REVIVE_PET, E_SUMMON_PET, E_TAME_CREATURE};
 use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration, Timestamp};
 
 use super::pet::game_pet_command;
@@ -576,26 +574,7 @@ pub(crate) fn check_pet_gates(
     if effects.iter().any(is_call_pet) {
         validate_call_pet(ctx, caster)?;
     }
-    if has_effect(E_DISMISS_PET) {
-        validate_dismiss_pet(ctx, caster)?;
-    }
     Ok(())
-}
-
-/// Dismiss Pet aims at the caster's pet; vmangos `Spell::CheckCast` refuses it with no live pet,
-/// and a pet corpse reports a dead target.
-fn validate_dismiss_pet(ctx: &ReducerContext, caster: &WorldEntity) -> Result<(), CastGateRefusal> {
-    if super::pet_of(ctx, caster.guid).is_some() {
-        return Ok(());
-    }
-    let dead = hunter_pet_for_owner(ctx, caster.guid)
-        .is_some_and(|pet| PetPresence::of(pet.presence) == PetPresence::Dead);
-    let reason = if dead {
-        CastRefusalReason::TargetDead
-    } else {
-        CastRefusalReason::NoPet
-    };
-    Err(CastGateRefusal::other(reason, "the caster has no live pet"))
 }
 
 /// Call Pet is SPELL_EFFECT_SUMMON_PET with no creature entry.
