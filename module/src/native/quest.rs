@@ -732,7 +732,17 @@ pub(crate) fn changed(
             .map(|quest| super::view::quest_slot(ctx, quest, slot))
     };
     let before: Vec<_> = in_slot(old).into_iter().collect();
-    let after: Vec<_> = in_slot(new).into_iter().collect();
+    let after: Vec<_> = in_slot(new)
+        .or_else(|| {
+            let entry = crate::quest::quest_log_entries(ctx, row.character_guid)
+                .get(usize::from(slot))
+                .copied()
+                .filter(|entry| *entry != 0)?;
+            crate::quest::character_quest_row(ctx, row.character_guid, entry)
+                .map(|quest| super::view::quest_slot(ctx, &quest, slot))
+        })
+        .into_iter()
+        .collect();
     send_log_changes(ctx, row.character_guid, &before, &after);
 }
 

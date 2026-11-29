@@ -105,8 +105,8 @@ mutation saves these positions before changing the log. New quests use the first
 swaps move positions and abandon leaves a hole. Reconnect and Character Transfer retain the row.
 The public `game_character_quest` layout stays unchanged for Package compatibility.
 Runtime paths that want the quest log read it through `by_character_active`, so they skip the
-rewarded history. Its `by_active_deadline` index serves the quest timer pass
-([migration](danger-zones.md#quest-deadline-index-migration)).
+rewarded history. The quest timer pass reads `game_character_quest` through its
+`by_active_deadline` index ([migration](danger-zones.md#quest-deadline-index-migration)).
 A row's `rewarded` describes the current attempt. While a Character is on a rewarded repeatable
 quest again, the private `game_character_quest_retake` row keeps its reward record for
 prerequisites ([migration](danger-zones.md#quest-retake-migration)).

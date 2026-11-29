@@ -79,9 +79,12 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
    `partition_discipline_tripwire` in `module/src/tripwires.rs` enforces this with a per-file
    `WHITELIST` that only shrinks; a new scan fails `cargo test -p lyracore-module --lib`. Raise a
    budget only for a realm-wide or partition-managing read, with a one-line reason. A budget
-   larger than the real count fails its own test. The same test forbids a whole-table scan of
-   `game_character_quest`, which holds every Character's rewarded history; only startup, Operator
-   and repair code may scan it, each with its own `CHARACTER_QUEST_WHITELIST` budget.
+   larger than the real count fails its own test.
+8. **Never `.iter()` or `.count()` `game_character_quest` at runtime.** It holds every
+   Character's rewarded history, so a whole-table scan costs the age of the Realm. Read one
+   Character's log through `by_character_active`. `partition_discipline_tripwire` enforces this
+   too; only startup, Operator and repair code may scan the table, each with its own
+   `CHARACTER_QUEST_WHITELIST` budget.
 
 ### Changing the World Source
 

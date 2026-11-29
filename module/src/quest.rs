@@ -1843,7 +1843,7 @@ pub(crate) fn on_areatrigger_entered(ctx: &ReducerContext, player_guid: u64, tri
 
 crate::game_tick_pass!(fn quest_timer_pass(ctx) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    // A deadline of 0 means untimed; accepted and imported deadlines are positive.
+    // A deadline of 0 means untimed; timed deadlines are positive.
     let expired: Vec<CharacterQuest> = ctx
         .db
         .game_character_quest()
