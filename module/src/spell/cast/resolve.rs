@@ -170,7 +170,9 @@ fn resolve_loaded_cast(
         .map_err(|_| format!("caster {caster_guid} not in world"))?;
 
     check_cast_gates(ctx, &caster, spell, request, GateRun::Resolve(phase))?;
-    let pays_cost = caster.is_player() && !request.is_item_cast() && !queues_next_swing(effects);
+    let pays_cost = caster.pays_cost_in(hdr.power_type)
+        && !request.is_item_cast()
+        && !queues_next_swing(effects);
     let modifier_charges = crate::spell::ModifierCharges::used_by(
         ctx,
         caster_guid,
@@ -2554,7 +2556,8 @@ fn check_power(
     // vmangos `Spell::CheckPower` passes a cast an item starts.
     let power = caster.spendable_power(hdr.power_type);
     let cost = crate::spell::spell_cost(ctx, caster_guid, hdr);
-    if !request.is_item_cast() && cost_gate_blocks(caster.is_player(), power, cost) {
+    let refuses = !request.is_item_cast() && caster.refuses_short_cost_in(hdr.power_type);
+    if cost_gate_blocks(refuses, power, cost) {
         return Err(CastGateRefusal::new(
             CastRefusalKind::InsufficientPower,
             cost_refusal_reason(hdr.power_type),

@@ -39,20 +39,17 @@ pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-/// The cost a Character pays when the swing fires, even on a miss; `None` swings white.
+/// The cost the attacker pays when the swing fires, even on a miss; `None` swings white.
 pub(crate) fn charge(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
     queued_spell: u32,
     strike: Option<&Spell>,
 ) -> Option<u32> {
-    if !attacker.is_player() {
-        return Some(0);
-    }
-    let mut payer = ctx.db.game_world_entity().guid().find(attacker.guid)?;
-    let Some(strike) = strike else {
+    let Some(strike) = strike.filter(|strike| attacker.pays_cost_in(strike.power_type)) else {
         return Some(0);
     };
+    let mut payer = ctx.db.game_world_entity().guid().find(attacker.guid)?;
     // vmangos casts a queued strike at the swing, so the swing spends its charged modifiers.
     let modifier_charges = crate::spell::ModifierCharges::used_by(
         ctx,
@@ -64,7 +61,9 @@ pub(crate) fn charge(
             rolls_crit: true,
         },
     );
-    if payer.spendable_power(strike.power_type) < crate::spell::spell_cost(ctx, payer.guid, strike)
+    let cost = crate::spell::spell_cost(ctx, payer.guid, strike);
+    if payer.refuses_short_cost_in(strike.power_type)
+        && payer.spendable_power(strike.power_type) < cost
     {
         SpellCastEvent::insert(
             ctx,
