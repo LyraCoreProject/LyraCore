@@ -496,7 +496,7 @@ pub(crate) fn run(
     if !apply {
         println!("-- DRY RUN: would stage, append, verify, and activate each map generation, then delete each map's discarded generations");
         for plan in &plans {
-            print_discarded_generations(shard, plan.map_id)?;
+            print_generations_to_delete(shard, plan)?;
         }
         return Ok(());
     }
@@ -1347,31 +1347,38 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
     Ok(())
 }
 
-fn discarded_generations(shard: &Shard, map_id: u32) -> Result<Vec<(u64, u64)>> {
+fn generations_in_state(shard: &Shard, map_id: u32, state: u64) -> Result<Vec<(u64, u64)>> {
     let output = shard.query_json(
         "vmap",
         &format!(
-            "SELECT id, expected_bytes FROM game_vmap_generation WHERE map_id = {map_id} AND state = {DISCARDED}"
+            "SELECT id, expected_bytes FROM game_vmap_generation WHERE map_id = {map_id} AND state = {state}"
         ),
     )?;
     let value: serde_json::Value =
-        serde_json::from_str(&output).context("parse JSON SQL discarded vmap generations")?;
+        serde_json::from_str(&output).context("parse JSON SQL vmap generations")?;
     sql_column_rows(&value, &["id", "expected_bytes"])
         .iter()
         .map(|row| {
             Ok((
-                row[0].as_u64().context("discarded vmap generation id")?,
-                row[1]
-                    .as_u64()
-                    .context("discarded vmap generation expected_bytes")?,
+                row[0].as_u64().context("vmap generation id")?,
+                row[1].as_u64().context("vmap generation expected_bytes")?,
             ))
         })
         .collect()
 }
 
-fn print_discarded_generations(shard: &Shard, map_id: u32) -> Result<()> {
-    for (generation_id, expected_bytes) in discarded_generations(shard, map_id)? {
+fn print_generations_to_delete(shard: &Shard, plan: &VmapPlan) -> Result<()> {
+    let map_id = plan.map_id;
+    for (generation_id, expected_bytes) in generations_in_state(shard, map_id, DISCARDED)? {
         println!("-- DRY RUN: would delete discarded vmap generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes)");
+    }
+    for (generation_id, expected_bytes) in generations_in_state(shard, map_id, ACTIVE)? {
+        if generation_id != plan.generation_id {
+            println!(
+                "-- DRY RUN: would delete active vmap generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes) after generation {} is activated",
+                plan.generation_id
+            );
+        }
     }
     Ok(())
 }
@@ -1421,7 +1428,7 @@ fn drain_generation(
         left = rows_left()?;
         match left {
             Some(after) if after >= before => bail!(
-                "vmap generation {generation_id} still holds {after} row(s) after a removal call; publish the Module from this checkout first"
+                "vmap generation {generation_id} still holds {after} row(s) after a removal call; publish the Module from this checkout first, or wait for the other import of this map to finish"
             ),
             Some(after) => println!(
                 "vmap: generation {generation_id}: {after} row(s) left after {calls} call(s)"
@@ -1433,7 +1440,7 @@ fn drain_generation(
 }
 
 fn remove_discarded_generations(shard: &Shard, map_id: u32) -> Result<()> {
-    for (generation_id, expected_bytes) in discarded_generations(shard, map_id)? {
+    for (generation_id, expected_bytes) in generations_in_state(shard, map_id, DISCARDED)? {
         println!("vmap: deleting discarded generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes)");
         let id = generation_id.to_string();
         let calls = drain_generation(
@@ -1442,7 +1449,7 @@ fn remove_discarded_generations(shard: &Shard, map_id: u32) -> Result<()> {
             || {
                 shard
                     .call_reducer_args("remove_discarded_vmap_generation", &[&id])
-                    .context("remove a discarded vmap generation; publish the Module from this checkout first if the reducer is missing")
+                    .context("remove a discarded vmap generation; publish the Module from this checkout first if the reducer is missing, or wait for the other import of this map to finish if the generation is no longer discarded")
             },
         )?;
         println!("vmap: deleted generation {generation_id} in {calls} call(s)");

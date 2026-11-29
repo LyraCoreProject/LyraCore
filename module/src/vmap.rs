@@ -531,7 +531,7 @@ fn remove_cell(ctx: &ReducerContext, generation_id: u64, key: u64, budget: &mut 
     }
 }
 
-// Walks the small receipt rows and reads chunk and coverage rows only for the cells it deletes.
+// Reads all receipt rows, then rows of the cells it deletes; the scans by generation run last.
 fn remove_discarded_batch(ctx: &ReducerContext, generation_id: u64) {
     let mut budget = RemovalBudget {
         bytes_left: DISCARD_BATCH_BYTES,

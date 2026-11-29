@@ -191,6 +191,8 @@ fn superseded_and_abandoned_generations_are_removed_in_bounded_calls() {
     );
 
     import_generation(&shard, SECOND, &[indoor_wall_at(12.0)]);
+    let second_rows = rows_of(&shard, SECOND);
+    assert!(second_rows.iter().all(|(_, rows)| *rows > 0));
     assert_eq!(generation_state(&shard, FIRST).as_deref(), Some("3"));
     shard.assert_call("remove_discarded_vmap_generation", &[&first_id]);
     assert_eq!(generation_state(&shard, FIRST).as_deref(), Some("3"));
@@ -202,7 +204,7 @@ fn superseded_and_abandoned_generations_are_removed_in_bounded_calls() {
     shard.assert_call("discard_vmap_generation", &[&first_id]);
     assert_eq!(generation_state(&shard, FIRST), None);
     assert_eq!(rows_of(&shard, FIRST), no_rows());
-    assert!(rows_of(&shard, SECOND).iter().all(|(_, rows)| *rows > 0));
+    assert_eq!(rows_of(&shard, SECOND), second_rows);
     shard.assert_call("discard_vmap_generation", &[&first_id]);
     shard.assert_call("remove_discarded_vmap_generation", &[&first_id]);
     let ray = ray_hit(&shard);

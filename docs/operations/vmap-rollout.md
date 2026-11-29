@@ -22,10 +22,11 @@ false while importing and checking. A successful import is data, not permission 
 
 1. Publish the Module from the same checkout first. Dry run, then apply. A retry resumes the same
    generation and adds no duplicate chunk rows. `--apply` deletes every discarded generation of each
-   map it imports, before and after it activates the new one. The dry run lists those generations
-   and their chunk bytes and deletes nothing. The first `--apply` after an upgrade, on a Shard that
-   re-imported a map several times, deletes all of that map's superseded generations inline
-   ([superseded generations](#superseded-generations)).
+   map it imports, before and after it activates the new one, and so also deletes the map's active
+   generation once a new one replaces it. The dry run lists those generations, the active one that
+   will be replaced, and their chunk bytes, and deletes nothing. The first `--apply` after an
+   upgrade, on a Shard that re-imported a map several times, deletes all of that map's superseded
+   generations inline ([superseded generations](#superseded-generations)).
 
    ```bash
    lyracore-importer --vmap "$CLIENT_DATA" --world-profile alliance-single \
@@ -106,10 +107,12 @@ Nothing reads a discarded generation: every collision, indoor and Navigation Cov
 resolves the map's active generation first, and no reducer moves a discarded generation back. Its
 chunks, receipts, indoor cells and coverage rows are dead weight in the tables and snapshots.
 
-Two reducers delete them, about 4 MB of rows per call, whole cells at a time, so one transaction
-stays small at any map size. Repeat a call until the `game_vmap_generation` row is gone: a call
-whose batch ends exactly at the last row leaves the generation row for the next call. A call for an
-id that no longer exists does nothing.
+Two reducers delete them, whole cells at a time, until a call has deleted about 4 MB of chunk and
+coverage rows. The writes of one call stay bounded at any map size. Each call also reads every
+remaining receipt row of the generation (about 28 bytes each), so that read grows with the
+generation and shrinks as removal proceeds. Repeat a call until the `game_vmap_generation` row is
+gone: a call whose batch ends exactly at the last row leaves the generation row for the next call. A
+call for an id that no longer exists does nothing.
 
 - `remove_discarded_vmap_generation <id>` deletes only a generation already in state 3 and refuses
   any other. The importer uses it, so it never deletes a generation another import staged again.
@@ -125,9 +128,10 @@ not delete. Find both, with the chunk bytes each holds:
 spacetime sql --server "$SPACETIME_SERVER" lyracore "SELECT id, map_id, state, expected_bytes FROM game_vmap_generation WHERE state <> 2"
 ```
 
-A state 0 row can also be an import running now; leave it until that import ends. Clear a row with
-about `expected_bytes / 4 MB + 1` calls, querying again until its id is gone. An `--apply` import
-of the map clears its state 3 rows too. Publish deletes nothing.
+A state 0 row, or briefly a state 1 row between verify and activate, can also be an import running
+now; leave it until that import ends. Clear a row with about `expected_bytes / 4 MB + 1` calls,
+querying again until its id is gone. An `--apply` import of the map clears its state 3 rows too.
+Publish deletes nothing.
 
 ```bash
 spacetime call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation <id>
