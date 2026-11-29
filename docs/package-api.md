@@ -749,7 +749,9 @@ identifier must fit 24 bits.
   (`CURATED_TRAINER_ID_BASE`) are a reserved band this range clears, not a Package range.
 - **Gossip.** One band covers `game_npc_text`, `game_npc_text_slot`, `game_gossip_option`,
   `game_gossip_menu_profile` and `game_gossip_menu_profile_option`. `game_gossip_menu` has no band:
-  its key names a creature template, so every insert on it is refused.
+  its key names a creature template, so every insert on it is refused. A satisfied World Source
+  conditional greeting overrides a Package's `game_gossip_menu` text, and a Package cannot change
+  the conditional greeting tables.
 - **Globals.** Covers `game_graveyard_zone`, `game_createinfo_spell` and `game_createinfo_action`.
   The other four tables have no band because no Package may invent their keys:
   `game_class_level_stats`, `game_level_stats` and `game_start_position` key on a race, class and

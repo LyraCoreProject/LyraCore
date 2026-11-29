@@ -10,7 +10,7 @@ scenarios = []
 deliberate_deviations = []
 prerequisites = []
 tests = [
-    { path = "importer/src/world_import_gossip_tests.rs", function = "a_conditional_greeting_row_is_imported_and_only_an_unavailable_condition_is_a_finding", rung = "unit" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "a_conditional_greeting_row_is_imported_and_a_missing_or_unavailable_condition_is_a_finding", rung = "unit" },
     { path = "module/tests/gossip_greeting.rs", function = "a_greeting_with_a_game_event_condition_shows_while_the_event_runs", rung = "durable_module" },
     { path = "module/tests/gossip_greeting.rs", function = "the_satisfied_greeting_with_the_highest_condition_id_wins_and_an_unavailable_one_is_skipped", rung = "durable_module" },
     { path = "module/tests/gossip_greeting.rs", function = "a_replacement_menu_selects_its_greeting_by_condition_too", rung = "durable_module" },
@@ -43,7 +43,7 @@ symbol = "plan"
 evidence = "Compatibility Manifest gossip.condition-kind; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "gossip.conditional-greeting: A greeting row whose condition graph is unavailable (an unsupported source condition kind or flag) is imported but never shown. The Module shows the satisfied greeting with the highest condition id, else the last unconditional greeting, else source default 0xffffff. The Compatibility Manifest counts these rows after a gossip reimport."
+description = "gossip.conditional-greeting: A greeting row with an unavailable condition graph (an unsupported source condition kind or flag, a missing reference, a cycle or a bad operand) is imported but never shown, and a row naming a condition id the source lacks is read as unconditional, as vmangos does. The Module shows the satisfied greeting with the highest condition id, else the last unconditional greeting, else source default 0xffffff. The Compatibility Manifest counts these rows after a gossip reimport."
 path = "importer/src/world_import_gossip.rs"
 symbol = "plan"
 evidence = "Compatibility Manifest gossip.conditional-greeting; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."

@@ -288,6 +288,10 @@ fn winning_greeting(
     fallback: u32,
     rows: impl Iterator<Item = (u32, u32, u32)>,
 ) -> u32 {
+    let mut rows = rows.peekable();
+    if rows.peek().is_none() {
+        return fallback;
+    }
     let Some(facts) = character_facts(ctx, actor.guid, actor.level) else {
         return fallback;
     };

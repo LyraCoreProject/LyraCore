@@ -230,7 +230,15 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let mut conditional: BTreeMap<u64, Vec<(u64, u32)>> = BTreeMap::new();
     for ((menu, text), row) in greetings {
         menus.entry(menu).or_insert(DEFAULT_GREETING);
-        let condition = row.number::<u32>("condition_id")?;
+        let mut condition = row.number::<u32>("condition_id")?;
+        if condition != 0 && !conditions.contains_key(&condition) {
+            finding(
+                &mut findings,
+                "gossip.conditional-greeting",
+                format!("{menu}:{text}"),
+            );
+            condition = 0;
+        }
         if condition == 0 {
             menus.insert(menu, text);
         } else {
