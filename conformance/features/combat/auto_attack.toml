@@ -16,6 +16,13 @@ tests = [
     { path = "module/tests/conformance/queued_strikes.rs", function = "a_dodged_queued_strike_sends_its_go_miss_then_a_dodge_swing", rung = "durable_module" },
     { path = "module/tests/conformance/queued_strikes.rs", function = "a_glancing_queued_strike_sends_go_then_a_glancing_swing_then_its_damage_log", rung = "durable_module" },
     { path = "module/tests/conformance/queued_strikes.rs", function = "a_fully_blocked_queued_strike_still_sends_its_swing_and_a_damage_log", rung = "durable_module" },
+    { path = "module/src/combat/reach.rs", function = "only_a_unit_moving_without_walking_or_backing_up_gets_leeway", rung = "unit" },
+    { path = "module/tests/melee_reach.rs", function = "a_character_running_at_a_running_creature_swings_from_the_leeway_reach", rung = "durable_module" },
+    { path = "module/tests/melee_reach.rs", function = "a_character_that_has_stopped_gets_no_leeway", rung = "durable_module" },
+    { path = "module/tests/melee_reach.rs", function = "a_character_walking_gets_no_leeway", rung = "durable_module" },
+    { path = "module/tests/melee_reach.rs", function = "a_character_moving_backward_gets_no_leeway", rung = "durable_module" },
+    { path = "module/tests/melee_reach.rs", function = "a_walking_creature_gets_no_leeway", rung = "durable_module" },
+    { path = "module/src/combat/reach.rs", function = "a_stored_leg_moves_its_creature_and_a_walking_one_walks_it", rung = "unit" },
 ]
 
 [vmangos]
@@ -56,9 +63,3 @@ description = "Other white melee contexts retain the legacy Character dodge form
 path = "module/src/combat/attack_table.rs"
 symbol = "attack_table_for"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp"
-
-[[known_gaps]]
-description = "Melee leeway applies when both units moved within the last 1.2 s. vmangos requires both units to move without walking at that instant (IsMovingButNotWalking), so a unit that just stopped or walks keeps the leeway here."
-path = "module/src/combat/reach.rs"
-symbol = "moved_within_leeway_window"
-evidence = "Source reading, not measured. At d9173eca, Object.cpp WorldObject::GetLeewayBonusRangeForTargets checks IsMovingButNotWalking on both units for auto attacks: https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp#L1890"

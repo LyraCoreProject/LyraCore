@@ -10,7 +10,7 @@ use super::{
     Pursuit, PursuitSink, Recovering, RegenSink, RoutSink, Router, Sensor, SpellOption, Stop,
     ThreatSink, TickContext, Waypoint,
 };
-use crate::combat::reach::{combat_reach, MeleeBody};
+use crate::combat::reach::{combat_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
 use crate::creatures::distraction;
 use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
@@ -25,7 +25,6 @@ use crate::{
     game_creature_template, game_creature_waypoint, game_melee_attack, game_spell,
     game_world_entity, MeleeAttack, WorldEntity,
 };
-use lyracore_shared::movement_flags::FORWARD;
 
 // Path-search nodes for one chase search and for all of one tick's chase searches.
 const CHASE_SEARCH_EXPANSIONS: u32 = 4_096;
@@ -192,6 +191,7 @@ fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
         dur_ms: s.dur_ms,
         map_id: s.map_id,
         instance_id: s.instance_id,
+        run: s.run,
         mover_gone,
         back_off_from: s.back_off_from,
         waypoints: s
@@ -205,8 +205,7 @@ fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
 }
 
 fn translation_flags(unit: &WorldEntity, leg: Option<CreatureSpline>) -> u32 {
-    let carried = leg.is_some_and(|l| l.dur_ms > 0);
-    unit.movement_flags | if carried { FORWARD } else { 0 }
+    unit.movement_flags | leg.map_or(0, |l| leg_movement_flags(l.dur_ms, l.run))
 }
 
 fn caster_hold_range_yd(ctx: &ReducerContext, entry: u32) -> f32 {
@@ -929,7 +928,6 @@ impl CastSink for CtxWorld<'_> {
 impl ThreatSink for CtxWorld<'_> {
     fn fighters(&self, scope: &TickScope) -> Vec<Fighter> {
         use crate::game_threat;
-        let now_ms = crate::time::now_ms_u32(self.ctx);
         let melee = self.ctx.db.game_melee_attack();
         let mut candidates = melee.iter().map(|a| a.attacker_guid).collect::<Vec<_>>();
         candidates.extend(self.ctx.db.game_threat().iter().map(|t| t.creature_guid));
@@ -943,7 +941,7 @@ impl ThreatSink for CtxWorld<'_> {
                     != crate::creatures::CreatureReactState::Passive)
                     .then(|| Fighter {
                         guid: c.guid,
-                        body: MeleeBody::of(self.ctx, &c, now_ms),
+                        body: MeleeBody::of(self.ctx, &c),
                         victim: melee
                             .attacker_guid()
                             .find(guid)
@@ -968,14 +966,13 @@ impl ThreatSink for CtxWorld<'_> {
         let Some(creature) = entities.guid().find(guid) else {
             return Vec::new();
         };
-        let now_ms = crate::time::now_ms_u32(self.ctx);
         crate::threat::ranked(self.ctx, guid)
             .into_iter()
             .filter_map(|(source_guid, threat)| {
                 let source = entities.guid().find(source_guid)?;
                 Some(super::ThreatSource {
                     guid: source_guid,
-                    body: MeleeBody::of(self.ctx, &source, now_ms),
+                    body: MeleeBody::of(self.ctx, &source),
                     threat,
                     standing: crate::threat::source_standing(self.ctx, &creature, &source),
                 })
