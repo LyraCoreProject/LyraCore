@@ -343,6 +343,10 @@ pub struct GameObjectQuest {
     index(
         accessor = by_character_active,
         btree(columns = [character_guid, rewarded, failed])
+    ),
+    index(
+        accessor = by_active_deadline,
+        btree(columns = [rewarded, failed, deadline_micros])
     )
 )]
 pub struct CharacterQuest {
@@ -1834,18 +1838,16 @@ pub(crate) fn on_areatrigger_entered(ctx: &ReducerContext, player_guid: u64, tri
     );
 }
 
-fn is_expired(now_micros: i64, quest: &CharacterQuest) -> bool {
-    quest.deadline_micros != 0 && quest.is_active() && now_micros >= quest.deadline_micros
-}
-
 crate::game_tick_pass!(fn quest_timer_pass(ctx) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    let log = ctx.db.game_character_quest();
-    let expired: Vec<CharacterQuest> = log
-.iter()
-.filter(|q| is_expired(now, q))
-.filter(|q| !crate::transfer::is_in_transit(ctx, q.character_guid))
-.collect();
+    // A deadline of 0 means untimed; accepted and imported deadlines are positive.
+    let expired: Vec<CharacterQuest> = ctx
+        .db
+        .game_character_quest()
+        .by_active_deadline()
+        .filter((false, false, 1i64..=now))
+        .filter(|q| !crate::transfer::is_in_transit(ctx, q.character_guid))
+        .collect();
     for cq in expired {
         fail_quest(ctx, cq);
     }

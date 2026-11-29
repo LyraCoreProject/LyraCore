@@ -1467,6 +1467,13 @@ or rewarded, whose `next_quest_id` names another quest can no longer take that o
 giver no longer marks it. A giver also shows the blue repeat mark over a repeatable quest the
 Character was rewarded for, unless the quest has flag 0x100.
 
+### Quest deadline index migration
+
+`game_character_quest` gains a `by_active_deadline` index on `rewarded`, `failed` and
+`deadline_micros`. SpacetimeDB builds it in the publish from the rows already stored; no backfill or
+repair is needed. The quest timer pass reads only active rows whose deadline has passed, so a timed
+quest fails at the same tick as before.
+
 ### Quest item bonding migration
 
 An item whose template has quest bonding (`bonding` 4, `BIND_QUEST_ITEM`) is now soulbound from the
