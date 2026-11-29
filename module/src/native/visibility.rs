@@ -64,6 +64,10 @@ struct Unit {
     view: codec::EntityView,
     items: Vec<codec::ItemInstanceView>,
     passenger_movement: Option<Vec<u8>>,
+    pet: Option<super::pet::PetReplay>,
+    attack: Option<super::combat::AttackReplay>,
+    auras: Vec<Packet>,
+    spline: Option<Packet>,
 }
 
 impl Shown {
@@ -87,6 +91,10 @@ impl Shown {
                     view,
                     items,
                     passenger_movement: super::transport::passenger_movement(ctx, &entity),
+                    pet: super::pet::replay_of(ctx, &entity),
+                    attack: super::combat::replay_of(ctx, guid),
+                    auras: super::aura::seen(ctx, guid),
+                    spline: super::creature::spline(ctx, guid),
                     entity,
                 }))
             }
@@ -213,11 +221,16 @@ impl Shown {
         #[cfg(not(feature = "conformance_test_fixture"))]
         let _ = packet_id;
         match &self.subject {
-            Subject::Unit(_) => {
-                super::pet::replay(ctx, connection, viewer, grant.entity_guid)?;
-                super::combat::replay(ctx, connection, grant.entity_guid, viewer)?;
-                super::aura::replay(ctx, connection, grant.entity_guid, false);
-                super::creature::replay(ctx, connection, grant.entity_guid);
+            Subject::Unit(unit) => {
+                if let Some(pet) = &unit.pet {
+                    pet.send(ctx, connection, viewer)?;
+                }
+                if let Some(attack) = &unit.attack {
+                    attack.send(ctx, connection, viewer);
+                }
+                for packet in unit.auras.iter().chain(&unit.spline) {
+                    super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
+                }
             }
             Subject::Object { follow_up, .. } => {
                 if let Some((opcode, body)) = follow_up {
@@ -351,8 +364,10 @@ pub(super) fn create(
 ) -> Result<(), String> {
     if grant.layer == WORLD_ENTITY && grant.viewer_guid == grant.entity_guid {
         recipient_packet(ctx, connection, grant, None, true);
-        super::aura::replay(ctx, connection, grant.entity_guid, true);
-        super::creature::replay(ctx, connection, grant.entity_guid);
+        super::aura::replay(ctx, connection, grant.entity_guid);
+        if let Some(packet) = super::creature::spline(ctx, grant.entity_guid) {
+            super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+        }
         if let Some(entity) = ctx.db.game_world_entity().guid().find(grant.entity_guid) {
             super::book::talent_points(ctx, entity.guid, entity.level);
         }
