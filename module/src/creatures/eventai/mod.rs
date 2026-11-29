@@ -91,3 +91,15 @@ use spacetimedb::ReducerContext;
 pub(crate) fn evaluate_context(ctx: &ReducerContext, request: EventAiRequest) -> u64 {
     engine::evaluate(&mut engine::DatabaseWorld::new(ctx), request)
 }
+
+/// `melee_rows` must be the current `game_melee_attack` rows.
+pub(crate) fn evaluate_with_melee_rows(
+    ctx: &ReducerContext,
+    request: EventAiRequest,
+    melee_rows: std::rc::Rc<[crate::MeleeAttack]>,
+) -> u64 {
+    engine::evaluate(
+        &mut engine::DatabaseWorld::with_melee_rows(ctx, melee_rows),
+        request,
+    )
+}

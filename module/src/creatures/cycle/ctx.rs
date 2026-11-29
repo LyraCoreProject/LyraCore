@@ -1,4 +1,6 @@
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use lyracore_shared::constants;
 use spacetimedb::{ReducerContext, Table};
@@ -19,10 +21,11 @@ use crate::creatures::leg;
 use crate::creatures::pet;
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
 use crate::creatures::TickScope;
+use crate::threat::ThreatEntry;
 use crate::world::MoveClock;
 use crate::{
     game_aura, game_creature_cast, game_creature_spawn, game_creature_spell, game_creature_spline,
-    game_creature_template, game_creature_waypoint, game_melee_attack, game_spell,
+    game_creature_template, game_creature_waypoint, game_melee_attack, game_spell, game_threat,
     game_world_entity, MeleeAttack, WorldEntity,
 };
 
@@ -50,6 +53,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
         advances: Vec::new(),
         profile: tick.now_micros % PROFILE_PERIOD_MICROS < PROFILE_WINDOW_MICROS,
         chase_expansions: std::cell::Cell::new(CHASE_TICK_EXPANSIONS / tick.scope.slice().count),
+        combat_rows: CombatRows::default(),
     };
     let outcome = crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| run_cycle(&mut world, tick))
@@ -64,6 +68,35 @@ struct CtxWorld<'a> {
     advances: Vec<(WorldEntity, WorldEntity)>,
     profile: bool,
     chase_expansions: std::cell::Cell<u32>,
+    combat_rows: CombatRows,
+}
+
+/// This firing's melee and threat rows; each `&mut self` method that may write them calls `forget`.
+#[derive(Default)]
+struct CombatRows {
+    melee: RefCell<Option<Rc<[MeleeAttack]>>>,
+    threat: RefCell<Option<Rc<[ThreatEntry]>>>,
+}
+
+impl CombatRows {
+    fn melee(&self, ctx: &ReducerContext) -> Rc<[MeleeAttack]> {
+        self.melee
+            .borrow_mut()
+            .get_or_insert_with(|| ctx.db.game_melee_attack().iter().collect())
+            .clone()
+    }
+
+    fn threat(&self, ctx: &ReducerContext) -> Rc<[ThreatEntry]> {
+        self.threat
+            .borrow_mut()
+            .get_or_insert_with(|| ctx.db.game_threat().iter().collect())
+            .clone()
+    }
+
+    fn forget(&self) {
+        self.melee.take();
+        self.threat.take();
+    }
 }
 
 fn aggro_target(ctx: &ReducerContext, entity: &WorldEntity) -> AggroTarget {
@@ -113,6 +146,7 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
         advances: Vec::new(),
         profile: false,
         chase_expansions: std::cell::Cell::new(0),
+        combat_rows: CombatRows::default(),
     };
     crate::vmap::with_query_cache(|| {
         super::aggro_with_targets(&mut world, &active, &[target]);
@@ -170,6 +204,7 @@ pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> O
         advances: Vec::new(),
         profile: false,
         chase_expansions: std::cell::Cell::new(0),
+        combat_rows: CombatRows::default(),
     };
     super::stop_on_leg(&world, &as_leg(leg, false), now_micros)
 }
@@ -432,6 +467,7 @@ impl IdleSink for CtxWorld<'_> {
             .or_else(|| distraction::expired_facing(self.ctx, guid))
     }
     fn clear_pending_facing(&mut self, guid: u64) {
+        self.combat_rows.forget();
         if eventai::movement::facing(self.ctx, guid).is_some() {
             eventai::movement::clear_facing(self.ctx, guid);
         } else {
@@ -586,6 +622,7 @@ impl IdleSink for CtxWorld<'_> {
             .is_some_and(|leg| leg.dur_ms == 0)
     }
     fn reached_home(&mut self, guid: u64) {
+        self.combat_rows.forget();
         crate::creatures::eventai_on_reached_home(self.ctx, guid);
     }
     fn commit_leg(&mut self, guid: u64, planned: Leg) {
@@ -667,14 +704,14 @@ impl EngageSink for CtxWorld<'_> {
             })
     }
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull) {
+        self.combat_rows.forget();
         crate::combat::arm_creature_engagement(self.ctx, creature, victim, pull == Pull::Assisted);
     }
     fn engagements(&self) -> Vec<Engagement> {
         let entities = self.ctx.db.game_world_entity();
         let mut engagements: Vec<Engagement> = self
-            .ctx
-            .db
-            .game_melee_attack()
+            .combat_rows
+            .melee(self.ctx)
             .iter()
             .filter_map(|a| {
                 let attacker = entities.guid().find(a.attacker_guid);
@@ -692,9 +729,9 @@ impl EngageSink for CtxWorld<'_> {
                 })
             })
             .collect();
-        use crate::game_threat;
-        let threats = self.ctx.db.game_threat();
-        let members = threats
+        let members = self
+            .combat_rows
+            .threat(self.ctx)
             .iter()
             .filter_map(|threat| {
                 let creature = entities.guid().find(threat.creature_guid)?;
@@ -716,6 +753,7 @@ impl EngageSink for CtxWorld<'_> {
         engagements
     }
     fn enter_combat(&mut self, guid: u64) {
+        self.combat_rows.forget();
         crate::combat::enter_combat(self.ctx, guid);
     }
     fn flagged_in_combat(&self, candidates: &[u64]) -> Vec<Combatant> {
@@ -731,6 +769,7 @@ impl EngageSink for CtxWorld<'_> {
             .collect()
     }
     fn leave_combat(&mut self, guid: u64) {
+        self.combat_rows.forget();
         crate::creatures::eventai::reset_engagement(self.ctx, guid);
         let entities = self.ctx.db.game_world_entity();
         if let Some(mut e) = entities.guid().find(guid) {
@@ -857,9 +896,8 @@ impl CtxWorld<'_> {
 impl CastSink for CtxWorld<'_> {
     fn casters(&self, scope: &TickScope) -> Vec<Caster> {
         let entities = self.ctx.db.game_world_entity();
-        self.ctx
-            .db
-            .game_melee_attack()
+        self.combat_rows
+            .melee(self.ctx)
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
@@ -916,6 +954,7 @@ impl CastSink for CtxWorld<'_> {
         crate::spell::has_aura(self.ctx, guid, spell_id)
     }
     fn begin_cast(&mut self, caster: &Caster, spell_id: u32, target: u64) -> bool {
+        self.combat_rows.forget();
         crate::spell::begin_cast(
             self.ctx,
             &crate::spell::CastRequest::new(caster.guid, spell_id, caster.level, target),
@@ -927,10 +966,19 @@ impl CastSink for CtxWorld<'_> {
 
 impl ThreatSink for CtxWorld<'_> {
     fn fighters(&self, scope: &TickScope) -> Vec<Fighter> {
-        use crate::game_threat;
         let melee = self.ctx.db.game_melee_attack();
-        let mut candidates = melee.iter().map(|a| a.attacker_guid).collect::<Vec<_>>();
-        candidates.extend(self.ctx.db.game_threat().iter().map(|t| t.creature_guid));
+        let mut candidates = self
+            .combat_rows
+            .melee(self.ctx)
+            .iter()
+            .map(|a| a.attacker_guid)
+            .collect::<Vec<_>>();
+        candidates.extend(
+            self.combat_rows
+                .threat(self.ctx)
+                .iter()
+                .map(|t| t.creature_guid),
+        );
         candidates.sort_unstable();
         candidates.dedup();
         candidates
@@ -986,6 +1034,7 @@ impl ThreatSink for CtxWorld<'_> {
             || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
     }
     fn retarget(&mut self, creature: u64, victim: u64) {
+        self.combat_rows.forget();
         let melee = self.ctx.db.game_melee_attack();
         if melee.attacker_guid().find(creature).is_none() {
             if !crate::spell::is_action_blocked(self.ctx, creature) {
@@ -1013,6 +1062,7 @@ impl ThreatSink for CtxWorld<'_> {
         }
     }
     fn evade(&mut self, creature: u64) {
+        self.combat_rows.forget();
         crate::combat::swing::evade(self.ctx, creature);
     }
 }
@@ -1021,9 +1071,8 @@ impl PursuitSink for CtxWorld<'_> {
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit> {
         let entities = self.ctx.db.game_world_entity();
         let splines = self.ctx.db.game_creature_spline();
-        self.ctx
-            .db
-            .game_melee_attack()
+        self.combat_rows
+            .melee(self.ctx)
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
@@ -1071,6 +1120,7 @@ impl PursuitSink for CtxWorld<'_> {
         }
     }
     fn target_not_reachable(&mut self, guid: u64) {
+        self.combat_rows.forget();
         eventai::eventai_on_target_not_reachable(self.ctx, guid);
     }
     fn caster_hold_range(&self, guid: u64) -> f32 {
@@ -1100,6 +1150,7 @@ impl PursuitSink for CtxWorld<'_> {
         }
     }
     fn call_for_help(&mut self, guid: u64, victim: u64) {
+        self.combat_rows.forget();
         crate::creatures::call_for_help(self.ctx, guid, victim, |neighbour| {
             self.home_of(neighbour).is_some_and(|home| home.wanders)
         });
@@ -1110,9 +1161,8 @@ impl RoutSink for CtxWorld<'_> {
     fn routers(&self, scope: &TickScope) -> Vec<Router> {
         let entities = self.ctx.db.game_world_entity();
         let splines = self.ctx.db.game_creature_spline();
-        self.ctx
-            .db
-            .game_melee_attack()
+        self.combat_rows
+            .melee(self.ctx)
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
@@ -1141,6 +1191,7 @@ impl RoutSink for CtxWorld<'_> {
             .collect()
     }
     fn start_rout(&mut self, guid: u64, ends_ms: u32) {
+        self.combat_rows.forget();
         let melee = self.ctx.db.game_melee_attack();
         if let Some(mut row) = melee.attacker_guid().find(guid) {
             row.rout_ends_ms = ends_ms;
@@ -1271,9 +1322,11 @@ impl PetSink for CtxWorld<'_> {
             .and_then(|o| crate::creatures::pet::nearest_hostile_for(self.ctx, o.guid, pet.guid))
     }
     fn cancel_attack_order(&mut self, owner: u64) {
+        self.combat_rows.forget();
         pet::cancel_attack_order(self.ctx, owner);
     }
     fn take_victim(&mut self, guid: u64, victim: u64) {
+        self.combat_rows.forget();
         if eventai::movement::returning_home(self.ctx, victim) {
             return;
         }
@@ -1318,9 +1371,11 @@ impl PetSink for CtxWorld<'_> {
         }
     }
     fn stand_down(&mut self, guid: u64) {
+        self.combat_rows.forget();
         crate::combat::break_own_attacks(self.ctx, guid);
     }
     fn dismiss(&mut self, guid: u64) {
+        self.combat_rows.forget();
         pet::despawn_pet(self.ctx, guid);
     }
     fn restage(&mut self, guid: u64, at: Point, map_id: u32, instance_id: u64, now_ms: u32) {
@@ -1341,6 +1396,7 @@ impl CreatureWorld for CtxWorld<'_> {
         tick::active_cell_creatures(self.ctx, scope, sense)
     }
     fn run_due_world_maintenance(&mut self) -> Vec<(&'static str, u64)> {
+        self.combat_rows.forget();
         vec![
             ("energy*", crate::combat::regenerate_energy(self.ctx) as u64),
             ("decay*", tick::pass_decay(self.ctx) as u64),
@@ -1352,9 +1408,12 @@ impl CreatureWorld for CtxWorld<'_> {
         ]
     }
     fn evaluate_eventai(&mut self, request: EventAiRequest<'_>) -> u64 {
-        eventai::evaluate_context(self.ctx, request)
+        let melee = self.combat_rows.melee(self.ctx);
+        self.combat_rows.forget();
+        eventai::evaluate_with_melee_rows(self.ctx, request, melee)
     }
     fn run_package_passes(&mut self) {
+        self.combat_rows.forget();
         crate::hooks::run_package_tick_passes(self.ctx);
     }
     fn pass_timer(&self, pass: &'static str) -> Option<super::PassTimer> {

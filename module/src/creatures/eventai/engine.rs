@@ -949,11 +949,26 @@ fn random_target(target: super::InstructionTarget) -> bool {
 
 pub(crate) struct DatabaseWorld<'a> {
     ctx: &'a ReducerContext,
+    // Used by the first `eventai_fights` only, which runs before any rule writes.
+    melee_rows: std::cell::Cell<Option<std::rc::Rc<[crate::MeleeAttack]>>>,
 }
 
 impl<'a> DatabaseWorld<'a> {
     pub(crate) fn new(ctx: &'a ReducerContext) -> Self {
-        Self { ctx }
+        Self {
+            ctx,
+            melee_rows: std::cell::Cell::new(None),
+        }
+    }
+
+    pub(crate) fn with_melee_rows(
+        ctx: &'a ReducerContext,
+        melee_rows: std::rc::Rc<[crate::MeleeAttack]>,
+    ) -> Self {
+        Self {
+            ctx,
+            melee_rows: std::cell::Cell::new(Some(melee_rows)),
+        }
     }
 
     fn state_row(&self, creature_guid: u64) -> Option<CreatureAiState> {
@@ -996,9 +1011,11 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_fights(&self, scope: &TickScope) -> Vec<EngagedFight> {
         let entities = self.ctx.db.game_world_entity();
-        self.ctx
-            .db
-            .game_melee_attack()
+        let fights = self
+            .melee_rows
+            .take()
+            .unwrap_or_else(|| self.ctx.db.game_melee_attack().iter().collect());
+        fights
             .iter()
             .filter_map(|fight| {
                 let creature = entities.guid().find(fight.attacker_guid)?;
