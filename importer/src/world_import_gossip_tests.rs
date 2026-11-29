@@ -3,6 +3,15 @@ use crate::world_source::{sqlite_fixture, FixtureTable, WorldSource};
 use lyracore_shared::gossip::ConditionKind;
 use rusqlite::types::Value::{self, Integer as N, Text};
 
+fn greeting(entry: i64, text: i64, condition: i64) -> [(&'static str, Value); 4] {
+    [
+        ("entry", N(entry)),
+        ("text_id", N(text)),
+        ("condition_id", N(condition)),
+        ("script_id", N(0)),
+    ]
+}
+
 fn option(
     columns: &[(&'static str, &str)],
     [menu, id, action, reference, condition, flags, money]: [i64; 7],
@@ -206,36 +215,11 @@ fn source() -> WorldSource {
             ],
             key: &["entry", "text_id"],
             rows: &[
-                &[
-                    ("entry", N(900)),
-                    ("text_id", N(70)),
-                    ("condition_id", N(0)),
-                    ("script_id", N(0)),
-                ],
-                &[
-                    ("entry", N(900)),
-                    ("text_id", N(69)),
-                    ("condition_id", N(0)),
-                    ("script_id", N(0)),
-                ],
-                &[
-                    ("entry", N(900)),
-                    ("text_id", N(71)),
-                    ("condition_id", N(1)),
-                    ("script_id", N(0)),
-                ],
-                &[
-                    ("entry", N(900)),
-                    ("text_id", N(72)),
-                    ("condition_id", N(4)),
-                    ("script_id", N(0)),
-                ],
-                &[
-                    ("entry", N(901)),
-                    ("text_id", N(70)),
-                    ("condition_id", N(7)),
-                    ("script_id", N(0)),
-                ],
+                &greeting(900, 70, 0),
+                &greeting(900, 69, 0),
+                &greeting(900, 71, 1),
+                &greeting(900, 72, 4),
+                &greeting(901, 70, 7),
             ],
         },
         FixtureTable {
