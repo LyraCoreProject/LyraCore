@@ -18,7 +18,7 @@ mod threat;
 
 pub use self::relay::{RelayFlagChange, RelayFlagOperation, RelayForcedMovement, RelayMovement};
 
-pub(crate) use combat::{authored_combat, current_definition_revision};
+pub(crate) use combat::{authored_combat, current_definition_revision, with_definition_cache};
 #[cfg(test)]
 pub(crate) use combat::{beneficiary_guid, condition, AuthoredCombat};
 pub(crate) use edges::reset_creature_lifecycle;

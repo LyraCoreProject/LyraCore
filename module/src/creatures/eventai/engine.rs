@@ -24,7 +24,7 @@ pub(crate) trait EventAiWorld {
     fn eventai_now_ms(&self) -> u64;
     fn eventai_fights(&self, scope: &TickScope) -> Vec<EngagedFight>;
     fn eventai_cycle_actors(&self, scope: &TickScope, active: &HashSet<u64>) -> Vec<CycleActor>;
-    fn eventai_definition(&self, creature_guid: u64) -> EventAiDefinition;
+    fn eventai_definition(&self, creature_guid: u64) -> std::rc::Rc<EventAiDefinition>;
     fn eventai_creature_state(&self, creature_guid: u64) -> CreatureState;
     fn eventai_rule_state(&self, creature_guid: u64, rule_id: u64) -> Option<RuleState>;
     fn eventai_unit(&self, guid: u64) -> Option<EventAiUnit>;
@@ -157,20 +157,18 @@ pub(crate) trait EventAiWorld {
 }
 
 pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'_>) -> u64 {
-    let contexts = match &request {
-        EventAiRequest::Edge(context) => vec![*context],
+    let contexts_by_creature: BTreeMap<u64, RequestContexts> = match &request {
+        EventAiRequest::Edge(context) => {
+            BTreeMap::from([(context.creature_guid, RequestContexts::Edge(*context))])
+        }
         EventAiRequest::Cycle { scope, active } => {
             super::combat::cycle_contexts(world, scope, active)
+                .into_iter()
+                .map(|contexts| (contexts.creature_guid(), RequestContexts::Cycle(contexts)))
+                .collect()
         }
     };
     let mut visited = 0;
-    let mut contexts_by_creature: BTreeMap<u64, Vec<EventContext>> = BTreeMap::new();
-    for context in contexts {
-        contexts_by_creature
-            .entry(context.creature_guid)
-            .or_default()
-            .push(context);
-    }
     for (creature_guid, contexts) in contexts_by_creature {
         let definition = world.eventai_definition(creature_guid);
         visited += definition
@@ -197,17 +195,28 @@ pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'
             .collect();
         world.reap_eventai_rule_state(creature_guid, &valid_rule_ids);
         for rule in &definition.rules {
-            let Some(context) = contexts
-                .iter()
-                .find(|context| context.kind == rule.event.kind())
-            else {
+            let Some(context) = contexts.for_kind(rule.event.kind()) else {
                 continue;
             };
             let creature_state = world.eventai_creature_state(creature_guid);
-            evaluate_rule(world, context, rule, creature_state);
+            evaluate_rule(world, &context, rule, creature_state);
         }
     }
     visited
+}
+
+enum RequestContexts {
+    Edge(EventContext),
+    Cycle(super::combat::CycleContexts),
+}
+
+impl RequestContexts {
+    fn for_kind(&self, kind: super::EventKind) -> Option<EventContext> {
+        match self {
+            RequestContexts::Edge(context) => (context.kind == kind).then_some(*context),
+            RequestContexts::Cycle(contexts) => contexts.for_kind(kind),
+        }
+    }
 }
 
 fn evaluate_rule<W: EventAiWorld>(
@@ -1067,7 +1076,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
         actors.into_values().collect()
     }
 
-    fn eventai_definition(&self, creature_guid: u64) -> EventAiDefinition {
+    fn eventai_definition(&self, creature_guid: u64) -> std::rc::Rc<EventAiDefinition> {
         super::combat::definition_for(self.ctx, creature_guid)
     }
 

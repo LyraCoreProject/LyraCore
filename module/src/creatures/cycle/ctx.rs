@@ -56,7 +56,9 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
         combat_rows: CombatRows::default(),
     };
     let outcome = crate::vmap::with_query_cache(|| {
-        crate::nav::with_cell_cache(|| run_cycle(&mut world, tick))
+        crate::nav::with_cell_cache(|| {
+            eventai::with_definition_cache(|| run_cycle(&mut world, tick))
+        })
     });
     world.settle_advances();
     outcome
