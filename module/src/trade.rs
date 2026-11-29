@@ -820,7 +820,6 @@ fn run_trade_commit(
             let mut partner_guids =
                 crate::items::allocate_item_guids(ctx, acceptor_items.len() + partner_items.len())?;
             let acceptor_guids = partner_guids.split_off(acceptor_items.len());
-            // The enchantment timer pauses while the item changes hands.
             let leaving = |items: &[crate::ItemInstance]| -> Vec<Leaving> {
                 items
                     .iter()
