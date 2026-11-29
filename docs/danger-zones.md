@@ -551,6 +551,15 @@ for a friend and `p0` (`P_SPELL_ID`) the damage spell for any other target. Reim
 family straight after the publish. Until then those effects stay scripted no-ops and Holy Shock
 casts nothing. The spells.script finding no longer lists these three spells. No table changes.
 
+### Gossip greeting migration
+
+`game_gossip_greeting` (a creature entry's conditional greetings) and
+`game_gossip_menu_profile_greeting` (a menu profile's) are new public tables and start empty. No
+existing table, reducer argument or Package band changes, and no Package builds or reads either
+table. A publish alone changes nothing a player sees: with no rows every greeting stays the last
+unconditional text. Reimport the `gossip` family to populate an existing Realm; a rerun writes the
+same rows.
+
 ### Group join reset migration
 
 The private `game_group_join_reset` table is new and starts empty. It is a Character-owned table

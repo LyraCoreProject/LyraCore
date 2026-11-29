@@ -12,6 +12,32 @@ pub struct GossipMenu {
     pub text_id: u32,
 }
 
+#[table(
+    accessor = game_gossip_greeting,
+    public,
+    index(accessor = by_entry, btree(columns = [entry]))
+)]
+pub struct GossipGreeting {
+    #[primary_key]
+    pub row_id: u32,
+    pub entry: u32,
+    pub text_id: u32,
+    pub condition_id: u32,
+}
+
+#[table(
+    accessor = game_gossip_menu_profile_greeting,
+    public,
+    index(accessor = by_menu, btree(columns = [menu_id]))
+)]
+pub struct GossipMenuProfileGreeting {
+    #[primary_key]
+    pub row_id: u32,
+    pub menu_id: u32,
+    pub text_id: u32,
+    pub condition_id: u32,
+}
+
 #[table(accessor = game_gossip_menu_profile, public)]
 pub struct GossipMenuProfile {
     #[primary_key]
@@ -204,36 +230,47 @@ pub(crate) fn active_menu(
         })
 }
 
+fn stored_condition(ctx: &ReducerContext, id: u32) -> Option<Condition> {
+    ctx.db
+        .game_gossip_condition()
+        .condition_id()
+        .find(id)
+        .map(|row| Condition {
+            kind: ConditionKind::from_code(row.kind),
+            values: [row.value1, row.value2, row.value3, row.value4],
+            flags: row.flags,
+        })
+}
+
+fn character_facts(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    level: u32,
+) -> Option<CharacterFacts> {
+    let character = crate::helpers::character_by_guid(ctx, character_guid)?;
+    Some(CharacterFacts {
+        level,
+        race: character.race,
+        class: character.class,
+    })
+}
+
 fn condition_gate(
     ctx: &ReducerContext,
     character_guid: u64,
     level: u32,
     (kind, value1, value2): (u32, u32, u32),
 ) -> Result<(), String> {
-    let character = crate::helpers::character_by_guid(ctx, character_guid)
+    let facts = character_facts(ctx, character_guid, level)
         .ok_or_else(|| "gossip Character is unavailable".to_string())?;
     let result = gossip::evaluate_option(
         kind,
         value1,
         value2,
-        CharacterFacts {
-            level,
-            race: character.race,
-            class: character.class,
-        },
+        facts,
         |quest_entry| quest_state(ctx, character_guid, quest_entry),
         |event_entry| crate::game_events::running(ctx, event_entry),
-        |id| {
-            ctx.db
-                .game_gossip_condition()
-                .condition_id()
-                .find(id)
-                .map(|row| Condition {
-                    kind: ConditionKind::from_code(row.kind),
-                    values: [row.value1, row.value2, row.value3, row.value4],
-                    flags: row.flags,
-                })
-        },
+        |id| stored_condition(ctx, id),
     );
     match result {
         Ok(true) => Ok(()),
@@ -242,6 +279,63 @@ fn condition_gate(
             "gossip option condition is unavailable: {reason:?}"
         )),
     }
+}
+
+/// vmangos `Player::GetGossipTextId`: highest satisfied condition id wins, the earlier row on a tie.
+fn winning_greeting(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    fallback: u32,
+    rows: impl Iterator<Item = (u32, u32, u32)>,
+) -> u32 {
+    let Some(facts) = character_facts(ctx, actor.guid, actor.level) else {
+        return fallback;
+    };
+    rows.filter(|&(_, _, condition_id)| {
+        gossip::evaluate_reference(
+            condition_id,
+            facts,
+            |quest_entry| quest_state(ctx, actor.guid, quest_entry),
+            |event_entry| crate::game_events::running(ctx, event_entry),
+            |id| stored_condition(ctx, id),
+        )
+        .unwrap_or(false)
+    })
+    .min_by_key(|&(row_id, _, condition_id)| (std::cmp::Reverse(condition_id), row_id))
+    .map_or(fallback, |(_, text_id, _)| text_id)
+}
+
+pub(crate) fn entry_greeting(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    entry: u32,
+    fallback: u32,
+) -> u32 {
+    let rows = ctx.db.game_gossip_greeting().by_entry().filter(&entry);
+    winning_greeting(
+        ctx,
+        actor,
+        fallback,
+        rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
+    )
+}
+
+pub(crate) fn menu_greeting(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    menu: &GossipMenuProfile,
+) -> u32 {
+    let rows = ctx
+        .db
+        .game_gossip_menu_profile_greeting()
+        .by_menu()
+        .filter(&menu.menu_id);
+    winning_greeting(
+        ctx,
+        actor,
+        menu.text_id,
+        rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
+    )
 }
 
 fn synthesized_service_matches(

@@ -219,6 +219,18 @@ fn source() -> WorldSource {
                     ("script_id", N(0)),
                 ],
                 &[
+                    ("entry", N(900)),
+                    ("text_id", N(71)),
+                    ("condition_id", N(1)),
+                    ("script_id", N(0)),
+                ],
+                &[
+                    ("entry", N(900)),
+                    ("text_id", N(72)),
+                    ("condition_id", N(4)),
+                    ("script_id", N(0)),
+                ],
+                &[
                     ("entry", N(901)),
                     ("text_id", N(70)),
                     ("condition_id", N(7)),
@@ -331,4 +343,36 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     ] {
         assert!(manifest.contains(code));
     }
+}
+
+#[test]
+fn a_conditional_greeting_row_is_imported_and_only_an_unavailable_condition_is_a_finding() {
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = plan(&source(), &args).unwrap();
+    let insert = |table| {
+        plan.stmts
+            .iter()
+            .find(|sql| sql.starts_with(&format!("INSERT INTO {table} ")))
+            .unwrap()
+    };
+    assert!(insert("game_gossip_greeting").ends_with("(1,100,71,1),(2,100,72,4)"));
+    assert!(insert("game_gossip_menu_profile_greeting")
+        .ends_with("(1,900,71,1),(2,900,72,4),(3,901,70,7)"));
+    assert!(insert("game_gossip_menu").ends_with("(100,70)"));
+    let manifest: serde_json::Value =
+        serde_json::from_str(&plan.world_source_manifest.unwrap()).unwrap();
+    let finding = manifest["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["code"] == "gossip.conditional-greeting")
+        .unwrap();
+    assert_eq!(finding["occurrences"], 1);
 }
