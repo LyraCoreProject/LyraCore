@@ -37,7 +37,8 @@ message is well formed, on foot and newer than the last one, then sends it strai
 AOI Grant holders, sending heartbeats to observers beyond 40 and 80 yards only every second and
 fourth time. It forwards all movement except heartbeats, and one heartbeat sample a second or
 after 4 yards, to `native_world_motion`, which applies it without a Module relay. Without a permit,
-or when a check fails, movement goes to `native_world_receive` as before. The shared opcode lists
+or when a check fails, movement goes to `native_world_receive`, and the Module relays each one in
+the transaction that applies it. The shared opcode lists
 are in `native-host/src/motion_opcodes.rs`.
 
 Output a connection has not taken yet waits in one queue, and the Host writes all of it at once, in
