@@ -1,4 +1,6 @@
-use spacetimedb::{reducer, table, ReducerContext, ScheduleAt};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table};
+
+use crate::game_entity_motion;
 
 // Retired: nothing writes it; see docs/schema.md#retired-motion-tables.
 #[table(accessor = game_entity_motion_pending)]
@@ -35,6 +37,13 @@ pub fn publish_motion(ctx: &ReducerContext, schedule: MotionPublishSchedule) {
         .game_motion_publish_schedule()
         .scheduled_id()
         .delete(schedule.scheduled_id);
+}
+
+/// Empties the retired motion tables for the release that drops them.
+pub(crate) fn empty_retired_tables(ctx: &ReducerContext) -> u64 {
+    ctx.db.game_entity_motion().clear()
+        + ctx.db.game_entity_motion_pending().clear()
+        + ctx.db.game_motion_publish_schedule().clear()
 }
 
 #[cfg_attr(

@@ -7,6 +7,7 @@ use crate::{game_auction, game_auction_expiry, game_aura, game_spell, AuctionExp
 pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::items::discard_legacy_buyback(ctx);
+    crate::motion::empty_retired_tables(ctx);
     let stealth_remnants = crate::spell::shed_stealth_remnants(ctx);
     let absent_unit_auras = crate::spell::shed_absent_unit_auras(ctx);
     crate::spell::repair_cast_auras(ctx);
