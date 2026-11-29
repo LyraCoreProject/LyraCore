@@ -10,7 +10,7 @@ use super::{
     Pursuit, PursuitSink, Recovering, RegenSink, RoutSink, Router, Sensor, SpellOption, Stop,
     ThreatSink, TickContext, Waypoint,
 };
-use crate::combat::reach::{combat_reach, MeleeBody};
+use crate::combat::reach::{combat_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
 use crate::creatures::distraction;
 use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
@@ -25,7 +25,6 @@ use crate::{
     game_creature_template, game_creature_waypoint, game_melee_attack, game_spell,
     game_world_entity, MeleeAttack, WorldEntity,
 };
-use lyracore_shared::movement_flags::FORWARD;
 
 // Path-search nodes for one chase search and for all of one tick's chase searches.
 const CHASE_SEARCH_EXPANSIONS: u32 = 4_096;
@@ -192,6 +191,7 @@ fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
         dur_ms: s.dur_ms,
         map_id: s.map_id,
         instance_id: s.instance_id,
+        run: s.run,
         mover_gone,
         back_off_from: s.back_off_from,
         waypoints: s
@@ -205,8 +205,7 @@ fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
 }
 
 fn translation_flags(unit: &WorldEntity, leg: Option<CreatureSpline>) -> u32 {
-    let carried = leg.is_some_and(|l| l.dur_ms > 0);
-    unit.movement_flags | if carried { FORWARD } else { 0 }
+    unit.movement_flags | leg.map_or(0, |l| leg_movement_flags(l.dur_ms, l.run))
 }
 
 fn caster_hold_range_yd(ctx: &ReducerContext, entry: u32) -> f32 {

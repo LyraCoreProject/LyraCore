@@ -1,4 +1,5 @@
 use super::*;
+use crate::combat::reach::{leg_movement_flags, moving_without_walking};
 use crate::creatures::ai::ROUT_DURATION_MS;
 use crate::creatures::eventai::{
     self, BroadcastLine, CallForHelpInstruction, CastInstruction, CreatureHealthCondition,
@@ -794,17 +795,17 @@ impl Scenario {
             .unwrap_or(crate::combat::reach::DEFAULT_COMBAT_REACH_YD)
     }
 
+    fn leg_flags(&self, guid: u64) -> u32 {
+        self.legs
+            .borrow()
+            .iter()
+            .find(|l| l.guid == guid)
+            .map_or(0, |l| leg_movement_flags(l.dur_ms, l.run))
+    }
+
     fn melee_body(&self, guid: u64) -> Option<MeleeBody> {
-        use crate::combat::reach::moving_without_walking;
         let (at, is_character, moving) = match self.creatures.borrow().get(&guid) {
-            Some(c) => (
-                c.at,
-                false,
-                self.legs
-                    .borrow()
-                    .iter()
-                    .any(|l| l.guid == guid && l.dur_ms > 0),
-            ),
+            Some(c) => (c.at, false, moving_without_walking(self.leg_flags(guid))),
             None => {
                 let players = self.players.borrow();
                 let player = players.iter().find(|p| p.guid == guid)?;
@@ -1006,6 +1007,7 @@ impl Scenario {
             dest,
             started_micros,
             dur_ms,
+            run: true,
             map_id: partition.0,
             instance_id: partition.1,
             back_off_from: 0,
@@ -1219,6 +1221,7 @@ impl Scenario {
             dest: at,
             started_micros: self.now_micros.get(),
             dur_ms: 0,
+            run: false,
             map_id,
             instance_id,
             back_off_from: 0,
@@ -1229,12 +1232,7 @@ impl Scenario {
 
     fn unit(&self, guid: u64) -> Option<(Point, u32)> {
         if let Some(c) = self.creatures.borrow().get(&guid) {
-            let carried = self
-                .legs
-                .borrow()
-                .iter()
-                .any(|l| l.guid == guid && l.dur_ms > 0);
-            return Some((c.at, if carried { FORWARD } else { 0 }));
+            return Some((c.at, self.leg_flags(guid)));
         }
         let flags = self.player_move_flags.borrow().get(&guid).copied();
         self.players
@@ -2613,6 +2611,7 @@ impl IdleSink for Scenario {
             dest,
             started_micros: self.now_micros.get(),
             dur_ms,
+            run: leg.gait == Gait::Run,
             map_id: MAP,
             instance_id: INSTANCE,
             back_off_from: 0,

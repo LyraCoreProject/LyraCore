@@ -102,13 +102,22 @@ impl Swing {
         ));
     }
 
-    fn assert_swing_reaches_moving_wolf(&self, player_flags: u32, wolf_runs: bool) -> bool {
+    fn engage_with_wolf_in_motion(&self, player_flags: u32, wolf_runs: bool) -> TableSubscription {
         self.place_wolf(MOVING_REACH_DISTANCE_YD);
         self.set_player_movement(player_flags);
         self.send_wolf_on_leg(wolf_runs);
         let events = self.subscribe();
         self.engage();
-        poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty())
+        events
+    }
+
+    fn assert_no_leeway(&self, player_flags: u32, wolf_runs: bool) {
+        let events = self.engage_with_wolf_in_motion(player_flags, wolf_runs);
+        wait_for_swing_error(&events, NOT_IN_RANGE);
+        assert!(
+            own_swings(&events).is_empty(),
+            "{MOVING_REACH_DISTANCE_YD} yd is past the 5 yd floor"
+        );
     }
 
     fn subscribe(&self) -> TableSubscription {
@@ -179,35 +188,39 @@ fn a_normal_pair_reaches_five_yards() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_character_running_at_a_running_creature_swings_from_the_leeway_reach() {
     let swing = Swing::start("melee-reach-both-running");
-    assert!(swing.assert_swing_reaches_moving_wolf(FORWARD, true));
+    let events = swing.engage_with_wolf_in_motion(FORWARD, true);
+    assert!(
+        poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty()),
+        "{MOVING_REACH_DISTANCE_YD} yd is inside the 9 yd reach of a moving pair"
+    );
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_character_that_has_stopped_gets_no_leeway() {
     let swing = Swing::start("melee-reach-stopped");
-    assert!(!swing.assert_swing_reaches_moving_wolf(0, true));
+    swing.assert_no_leeway(0, true);
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_character_walking_gets_no_leeway() {
     let swing = Swing::start("melee-reach-walking");
-    assert!(!swing.assert_swing_reaches_moving_wolf(FORWARD | WALK_MODE, true));
+    swing.assert_no_leeway(FORWARD | WALK_MODE, true);
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_character_moving_backward_gets_no_leeway() {
     let swing = Swing::start("melee-reach-backward");
-    assert!(!swing.assert_swing_reaches_moving_wolf(BACKWARD, true));
+    swing.assert_no_leeway(BACKWARD, true);
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_walking_creature_gets_no_leeway() {
     let swing = Swing::start("melee-reach-walking-creature");
-    assert!(!swing.assert_swing_reaches_moving_wolf(FORWARD, false));
+    swing.assert_no_leeway(FORWARD, false);
 }
 
 fn entity(shard: &Standalone, guid: u64) -> Row {

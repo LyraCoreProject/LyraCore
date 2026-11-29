@@ -22,6 +22,7 @@ tests = [
     { path = "module/tests/melee_reach.rs", function = "a_character_walking_gets_no_leeway", rung = "durable_module" },
     { path = "module/tests/melee_reach.rs", function = "a_character_moving_backward_gets_no_leeway", rung = "durable_module" },
     { path = "module/tests/melee_reach.rs", function = "a_walking_creature_gets_no_leeway", rung = "durable_module" },
+    { path = "module/src/combat/reach.rs", function = "a_stored_leg_moves_its_creature_and_a_walking_one_walks_it", rung = "unit" },
 ]
 
 [vmangos]

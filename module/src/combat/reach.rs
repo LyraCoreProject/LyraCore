@@ -1,6 +1,6 @@
 use spacetimedb::ReducerContext;
 
-use lyracore_shared::movement_flags::{BACKWARD, MOVING, WALK_MODE};
+use lyracore_shared::movement_flags::{BACKWARD, FORWARD, MASK_MOVING, WALK_MODE};
 
 use crate::creatures::catalogue::{game_display_combat_reach, DisplayCombatReach};
 use crate::creatures::tick::game_creature_spline;
@@ -35,28 +35,32 @@ impl MeleeBody {
             z: unit.z,
             combat_reach: combat_reach(ctx, unit),
             is_character: unit.is_player(),
-            moving: if unit.is_player() {
-                moving_without_walking(unit.movement_flags)
+            moving: moving_without_walking(if unit.is_player() {
+                unit.movement_flags
             } else {
-                runs_on_a_leg(ctx, unit.guid)
-            },
+                ctx.db
+                    .game_creature_spline()
+                    .guid()
+                    .find(unit.guid)
+                    .map_or(0, |leg| leg_movement_flags(leg.dur_ms, leg.run))
+            }),
         }
     }
 }
 
-/// vmangos `Object::IsMovingButNotWalking`: a moving flag, and neither walk mode nor backward.
+/// vmangos `WorldObject::IsMovingButNotWalking`: a moving flag, and neither walk mode nor backward.
 pub(crate) const fn moving_without_walking(movement_flags: u32) -> bool {
-    movement_flags & MOVING != 0 && movement_flags & (WALK_MODE | BACKWARD) == 0
+    movement_flags & MASK_MOVING != 0 && movement_flags & (WALK_MODE | BACKWARD) == 0
 }
 
-// A creature's walk state is its leg's `run`; the Module keeps no movement flags for a creature.
-fn runs_on_a_leg(ctx: &ReducerContext, guid: u64) -> bool {
-    let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64;
-    ctx.db
-        .game_creature_spline()
-        .guid()
-        .find(guid)
-        .is_some_and(|leg| leg.run && now_micros < leg.start_micros + u64::from(leg.dur_ms) * 1_000)
+/// The flags a creature's stored leg stands for. The row stays until the next 500 ms movement
+/// firing, so a landed leg still reads as moving while its stored position lags the client's.
+pub(crate) const fn leg_movement_flags(dur_ms: u32, run: bool) -> u32 {
+    match (dur_ms > 0, run) {
+        (false, _) => 0,
+        (true, true) => FORWARD,
+        (true, false) => FORWARD | WALK_MODE,
+    }
 }
 
 /// The display's reach scaled by the unit's scale over the display's (`Unit::UpdateModelData`).
@@ -117,7 +121,6 @@ pub(crate) fn in_melee_reach(attacker: &MeleeBody, target: &MeleeBody) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lyracore_shared::movement_flags::FORWARD;
 
     fn creature(x: f32, combat_reach: f32) -> MeleeBody {
         MeleeBody {
@@ -206,7 +209,9 @@ mod tests {
 
     #[test]
     fn only_a_unit_moving_without_walking_or_backing_up_gets_leeway() {
-        use lyracore_shared::movement_flags::{FALLING_FAR, JUMPING, STRAFE_LEFT};
+        use lyracore_shared::movement_flags::{
+            FALLING_FAR, JUMPING, PITCH_DOWN, PITCH_UP, SPLINE_ELEVATION, STRAFE_LEFT,
+        };
         let cases = [
             ("standing", 0, false),
             ("walk mode while standing", WALK_MODE, false),
@@ -214,10 +219,27 @@ mod tests {
             ("strafing", STRAFE_LEFT, true),
             ("jumping", JUMPING, true),
             ("falling far", FALLING_FAR, true),
+            ("pitching up", PITCH_UP, true),
+            ("pitching down", PITCH_DOWN, true),
+            ("on a spline's elevation", SPLINE_ELEVATION, true),
             ("walking", FORWARD | WALK_MODE, false),
             ("backing up", BACKWARD, false),
         ];
         for (case, flags, expected) in cases {
+            assert_eq!(moving_without_walking(flags), expected, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_stored_leg_moves_its_creature_and_a_walking_one_walks_it() {
+        let cases = [
+            ("no leg", 0, true, false),
+            ("a parked leg", 0, false, false),
+            ("a running leg", 4_000, true, true),
+            ("a walking leg", 4_000, false, false),
+        ];
+        for (case, dur_ms, run, expected) in cases {
+            let flags = leg_movement_flags(dur_ms, run);
             assert_eq!(moving_without_walking(flags), expected, "{case}");
         }
     }
