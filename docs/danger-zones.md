@@ -1282,7 +1282,8 @@ A caster now has one global cooldown per `game_spell.gcd_category`, the source
 `startRecoveryCategory`. The column is END-appended with default 0, and the public
 `game_global_cooldown` table replaces `game_spell_cooldown`. The old table was retired and later
 removed. Nothing read it, but it kept one row per caster until the repair after publish emptied
-it. The new table starts empty, and no repair is needed. Publish through a planned update; development reload requires an unchanged schema.
+it. The new table starts empty, and no repair is needed. Publish through a planned update;
+development reload requires an unchanged schema.
 
 Until you reimport `spell` with `--dbc`, every existing spell is in category 0, so they all share
 one global cooldown as before. Stances, Heroic Strike and the other spells without one are still
@@ -1621,8 +1622,8 @@ Deltas written before the change omit the new columns and still apply.
 ### Quest reward spell migration
 
 `game_quest_template` gains `reward_spell` and `reward_spell_cast`, end-appended with default 0, and
-`game_quest_reward_spell` was retired and later removed. Spell effect 36 now imports as `E_LEARN_SPELL`
-(code 0x2D); older spell rows keep it as `E_SCRIPTED`, which trainers still read as a learn effect.
+`game_quest_reward_spell` was retired and later removed. Spell effect 36 now imports as
+`E_LEARN_SPELL` (code 0x2D); older spell rows keep it as `E_SCRIPTED`, which trainers still read as a learn effect.
 Reimport the `spell` and `quests` families straight after the publish. Until then no quest shows or
 casts a reward spell, so a quest that taught a spell teaches nothing. After the `spell` reimport, a
 recipe, tome or manual teaches its spell when it is used. Item use checks the item's class, race,
