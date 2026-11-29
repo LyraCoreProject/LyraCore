@@ -61,7 +61,9 @@ pub(crate) fn charge(
             rolls_crit: true,
         },
     );
-    if payer.spendable_power(strike.power_type) < crate::spell::spell_cost(ctx, payer.guid, strike)
+    let cost = crate::spell::spell_cost(ctx, payer.guid, strike);
+    if payer.refuses_short_cost_in(strike.power_type)
+        && payer.spendable_power(strike.power_type) < cost
     {
         SpellCastEvent::insert(
             ctx,

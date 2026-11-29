@@ -497,12 +497,14 @@ world entry shows it again. A pool that appears sends its current value, so the 
 never keeps the full energy that Character CREATE writes. A spell cost, an energize and an
 energize tick reach the pool of their power type, shown or reserved; an energize skips a pool whose
 max is 0. A Character's cost in a power type it holds in neither pool is refused with `NoPower`, as
-vmangos `Spell::CheckPower` does. A creature, pet included, pays and is refused only for a pool it
-holds with a max above 0, so it casts a spell in a power type it lacks free
-(`WorldEntity::pays_cost_in`). Pets hold no pool yet, so they cast free; `cast_and_interrupt.toml`
-records the gap. A cost in health (power type 254, vmangos `POWER_HEALTH`) is paid from health by
-any caster and refused with `CasterAuraState` when health is at or below it. A cast an item starts
-pays no cost and is never refused for one. Resurrection, corpse reclaim and the GM
+vmangos `Spell::CheckPower` does. Any other unit pays a cost from a pool it holds with a max above
+0, down to 0, and pays nothing in a power type it lacks (`WorldEntity::pays_cost_in`). A short
+pool refuses a creature that is not a pet only for mana, and a pet for any pool it holds
+(`WorldEntity::refuses_short_cost_in`), so a creature in a stance casts a rage spell at 0 rage.
+Pets hold no pool yet, so they cast free; `cast_and_interrupt.toml` records the gap. A cost in
+health (power type 254, vmangos `POWER_HEALTH`) is paid from health by any caster and refused with
+`CasterAuraState` when health is at or below it. A cast an item starts pays no cost and is never
+refused for one. Resurrection, corpse reclaim and the GM
 heal set every pool the unit holds by its power type; a resurrect request sets mana by its
 percentage, energy full and rage to 0.
 

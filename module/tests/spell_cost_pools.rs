@@ -14,6 +14,7 @@ const COST: u32 = 10;
 const MAGE_CLASS: u32 = 8;
 const WARRIOR_CLASS: u32 = 1;
 const CREATURE_SPELL: u32 = 5_142_201;
+const BATTLE_STANCE: u32 = 2457;
 
 fn fixture(name: &str, spell_power_type: u8) -> Standalone {
     let mut shard = Standalone::start(name);
@@ -287,4 +288,29 @@ fn a_creature_is_refused_a_health_cost_at_or_below_the_health_it_takes() {
         COST
     );
     assert!(!holds_spell_aura(&shard, creature));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_in_a_stance_casts_a_rage_spell_at_0_rage_and_keeps_0_rage() {
+    let (shard, creature) = creature_fixture("cost-pool-creature-stance", RAGE);
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    let guid = creature.to_string();
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&guid, &BATTLE_STANCE.to_string(), &guid],
+    );
+    let in_stance = creature_row(&shard, creature);
+    assert_eq!(
+        number::<u32>(&in_stance, "unit_bytes_0") >> 24,
+        u32::from(RAGE)
+    );
+    assert!(
+        number::<u32>(&in_stance, "max_power") > 0,
+        "the stance shows a rage pool"
+    );
+    assert_eq!(number::<u32>(&in_stance, "power"), 0);
+    cast_creature_spell(&shard, creature);
+    assert!(holds_spell_aura(&shard, creature));
+    assert_eq!(number::<u32>(&creature_row(&shard, creature), "power"), 0);
 }

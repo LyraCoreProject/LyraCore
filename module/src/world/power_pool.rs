@@ -115,13 +115,25 @@ impl WorldEntity {
         self.pool(power_type).map_or(0, |pool| pool.current)
     }
 
-    /// Whether a spell cost in `power_type` is checked and charged: always for a Character and a
-    /// health cost, and for a creature only from a pool it holds, as vmangos `Spell::CheckPower`
-    /// passes a creature that lacks the pool.
+    /// Whether a spell cost in `power_type` is charged: always for a Character and a health cost,
+    /// and for any other unit from a pool it holds, down to 0. vmangos `Spell::TakePower` charges
+    /// every caster unit.
     pub(crate) fn pays_cost_in(&self, power_type: u8) -> bool {
+        self.is_player() || power_type == power_type::HEALTH || self.holds_pool(power_type)
+    }
+
+    /// Whether a spell cost in `power_type` that the unit cannot pay refuses the cast, as vmangos
+    /// `Spell::CheckPower`: a creature that is not a pet is refused only for mana it holds. A pet,
+    /// any creature with an owner, is refused for any pool it holds.
+    pub(crate) fn refuses_short_cost_in(&self, power_type: u8) -> bool {
+        let is_pet = self.owner_guid != 0;
         self.is_player()
             || power_type == power_type::HEALTH
-            || self.pool(power_type).is_some_and(|pool| pool.max > 0)
+            || (self.holds_pool(power_type) && (is_pet || power_type == power_type::MANA))
+    }
+
+    fn holds_pool(&self, power_type: u8) -> bool {
+        self.pool(power_type).is_some_and(|pool| pool.max > 0)
     }
 
     /// Pays a cost from the pool of its power type, or from health for a health cost, never below
@@ -356,6 +368,30 @@ mod tests {
         let mut character = druid(0, 0);
         character.type_mask = type_mask::PLAYER;
         assert!(character.pays_cost_in(RAGE), "a Character lacking the pool");
+    }
+
+    #[test]
+    fn a_creature_that_is_not_a_pet_is_refused_only_for_health_or_mana_it_holds() {
+        use lyracore_shared::constants::type_mask;
+        let mut creature = druid(0, 0);
+        creature.type_mask = type_mask::CREATURE;
+        assert!(
+            !creature.refuses_short_cost_in(MANA),
+            "a creature without mana"
+        );
+        assert!(creature.refuses_short_cost_in(HEALTH));
+        creature.max_power = 100;
+        assert!(creature.refuses_short_cost_in(MANA));
+        creature.show_pool(RAGE);
+        assert!(creature.pays_cost_in(RAGE), "a stance shows a rage pool");
+        assert!(!creature.refuses_short_cost_in(RAGE));
+
+        creature.owner_guid = 1;
+        assert!(creature.refuses_short_cost_in(RAGE), "a pet holding rage");
+        assert!(
+            !creature.refuses_short_cost_in(ENERGY),
+            "a pet lacking energy"
+        );
     }
 
     #[test]

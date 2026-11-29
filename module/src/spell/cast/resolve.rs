@@ -2556,8 +2556,8 @@ fn check_power(
     // vmangos `Spell::CheckPower` passes a cast an item starts.
     let power = caster.spendable_power(hdr.power_type);
     let cost = crate::spell::spell_cost(ctx, caster_guid, hdr);
-    let pays_cost = !request.is_item_cast() && caster.pays_cost_in(hdr.power_type);
-    if cost_gate_blocks(pays_cost, power, cost) {
+    let refuses = !request.is_item_cast() && caster.refuses_short_cost_in(hdr.power_type);
+    if cost_gate_blocks(refuses, power, cost) {
         return Err(CastGateRefusal::new(
             CastRefusalKind::InsufficientPower,
             cost_refusal_reason(hdr.power_type),

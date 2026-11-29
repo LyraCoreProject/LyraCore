@@ -759,6 +759,16 @@ path = "module/src/world/power_pool.rs"
 function = "a_creature_pays_a_cost_only_from_health_or_a_pool_it_holds"
 rung = "unit"
 
+[[tests]]
+path = "module/src/world/power_pool.rs"
+function = "a_creature_that_is_not_a_pet_is_refused_only_for_health_or_mana_it_holds"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
+function = "a_creature_in_a_stance_casts_a_rage_spell_at_0_rage_and_keeps_0_rage"
+rung = "durable_module"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
@@ -825,10 +835,10 @@ evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::RemoveSpel
 description = "A pet holds no mana or focus pool, so a Warlock demon or a Hunter pet pays nothing for a spell cost in mana or focus and is never refused for one. vmangos gives a demon mana and a Hunter pet focus, refuses a pet whose pool is short and charges it."
 path = "module/src/creatures/pet.rs"
 symbol = "build_pet_entity"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::CheckPower checks a pet in every power type and Spell::TakePower charges it; Pet.cpp Pet::CreateBaseAtCreature sets a Hunter pet's power type to POWER_FOCUS. build_pet_entity leaves max_power at 0, and WorldEntity::pays_cost_in passes a creature that lacks the pool."
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::CheckPower checks a pet in every power type and Spell::TakePower charges it; Pet.cpp Pet::CreateBaseAtCreature sets a Hunter pet's power type to POWER_FOCUS. build_pet_entity leaves max_power at 0, and WorldEntity::pays_cost_in and refuses_short_cost_in pass a pet that lacks the pool."
 
 [[known_gaps]]
-description = "A creature without mana holds no rage or energy pool. vmangos gives a rogue-class creature energy and any other one rage, never refuses it for a rage or energy cost, and charges the cost down to 0. When such pools are built, WorldEntity::pays_cost_in would refuse that creature instead."
+description = "A creature without mana holds no rage or energy pool outside a Form, so it pays nothing for a rage or energy cost. vmangos gives a rogue-class creature energy and any other one rage, and charges the cost down to 0. Neither vmangos nor the Module refuses such a creature for a rage or energy cost."
 path = "module/src/creatures/spawn.rs"
 symbol = "build_creature_from_template"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
