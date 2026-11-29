@@ -38,21 +38,24 @@ pub(crate) fn refresh_character(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-/// Refreshes the permit after a movement sample. Of the permit's conditions, a movement changes
-/// only whether the Character rides a Transport; every other change refreshes the permit itself.
-pub(super) fn moved(ctx: &ReducerContext, player: &NativePlayer, boarding_may_change: bool) {
-    let guid = player.character_guid;
+/// A held permit is re-checked only when the Transport flag may change.
+pub(super) fn moved(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    guid: u64,
+    boarding_may_change: bool,
+) {
     let permit = ctx
         .db
         .game_native_motion_permit()
         .connection_id()
-        .find(player.connection_id);
+        .find(connection_id);
     if !boarding_may_change && permit.as_ref().is_some_and(|p| p.character_guid == guid) {
         return;
     }
     // The movement's side effects can rewrite the World Session row, so read it again.
     match super::world_session(ctx, guid) {
-        Some(current) if current.connection_id == player.connection_id => {
+        Some(current) if current.connection_id == connection_id => {
             refresh(ctx, &current, permit);
         }
         _ => refresh_character(ctx, guid),

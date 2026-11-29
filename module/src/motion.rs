@@ -39,7 +39,7 @@ pub fn publish_motion(ctx: &ReducerContext, schedule: MotionPublishSchedule) {
         .delete(schedule.scheduled_id);
 }
 
-/// Empties the retired motion tables for the release that drops them.
+/// Empties the retired motion tables for the release that drops them; returns the rows deleted.
 pub(crate) fn empty_retired_tables(ctx: &ReducerContext) -> u64 {
     ctx.db.game_entity_motion().clear()
         + ctx.db.game_entity_motion_pending().clear()
