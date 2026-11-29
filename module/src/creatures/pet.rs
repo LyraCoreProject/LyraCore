@@ -244,7 +244,7 @@ pub(crate) fn dismiss_live_pet(ctx: &ReducerContext, owner_guid: u64) {
 /// Removes the live pet without dismissing it: a Hunter pet left marked out returns at world entry.
 pub(crate) fn despawn_pets_on_departure(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(pet) = pet_of(ctx, owner_guid) {
-        super::hunter_pet::save_hunter_pet_vitals(ctx, &pet);
+        super::hunter_pet::save_hunter_pet(ctx, &pet);
         super::despawn_creature_entity(ctx, pet.guid);
     }
     ctx.db.game_pet_command().owner_guid().delete(owner_guid);

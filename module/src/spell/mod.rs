@@ -5,7 +5,7 @@ mod channel_cost;
 mod outcome;
 mod presentation;
 mod repair;
-pub(crate) use repair::{repair_cast_auras, shed_stealth_remnants};
+pub(crate) use repair::{repair_cast_auras, shed_absent_unit_auras, shed_stealth_remnants};
 mod rolls;
 pub(crate) use outcome::{
     cast_readiness, pending_cast, request_cast, CastFinish, CastGateRefusal, CastHandle,
