@@ -22,7 +22,7 @@ pub(crate) fn set_rest_state_byte(mover: &mut WorldEntity, rest_state: u8) {
 }
 
 /// vmangos `Player::UpdateZone`: a tavern rests, and so does a capital that does not enforce PvP.
-/// A taxi flyer enters no tavern, as vmangos fires no AreaTrigger in flight.
+/// A taxi flyer enters no tavern. vmangos also keeps a tavern rest through a flight; this does not.
 fn in_rest_area(
     ctx: &ReducerContext,
     mover: &WorldEntity,

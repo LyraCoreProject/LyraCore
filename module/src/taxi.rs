@@ -2,7 +2,7 @@ use lyracore_shared::movement_flags;
 use lyracore_shared::movement_path::{
     catmull_rom, catmull_rom_slopes, catmull_rom_weights, extrapolated_start,
 };
-use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::aoi::game_aoi_viewer;
 use crate::world::MoveClock;
@@ -1085,7 +1085,8 @@ pub(crate) fn resume_flight(ctx: &ReducerContext, character_guid: u64) -> Result
     Ok(())
 }
 
-/// Arms the route clock at the next tick a reader needs the flyer's stored state.
+/// Arms the route clock at the next tick a reader needs; a caller arms it as its last write.
+/// docs/danger-zones.md#taxi-route-clock-migration says why it is an interval row.
 fn arm_route_clock(
     ctx: &ReducerContext,
     started_micros: i64,
@@ -1100,16 +1101,20 @@ fn arm_route_clock(
         .guid()
         .find(flyer.guid)
         .map(|viewer| viewer.cell);
-    let due = route.next_due_micros(elapsed_micros, point_index, flyer.cell, viewer_cell);
+    let due = started_micros.saturating_add(route.next_due_micros(
+        elapsed_micros,
+        point_index,
+        flyer.cell,
+        viewer_cell,
+    ));
+    let wait = due
+        .saturating_sub(crate::time::now(ctx).to_micros_since_unix_epoch())
+        .max(1);
     let row = TaxiFlightSchedule {
         scheduled_id: flyer.guid,
-        scheduled_at: crate::time::schedule_time(
-            ctx,
-            Timestamp::from_micros_since_unix_epoch(started_micros.saturating_add(due)),
-        ),
+        scheduled_at: crate::time::schedule_interval(ctx, TimeDuration::from_micros(wait)),
     };
     let schedules = ctx.db.game_taxi_flight_schedule();
-    // SpacetimeDB 2.14 keeps a fired row its reducer rewrote, so a firing re-arms in place.
     if schedules.scheduled_id().find(row.scheduled_id).is_some() {
         schedules.scheduled_id().update(row);
     } else {
@@ -2404,6 +2409,24 @@ mod tests {
         assert_eq!(
             short.next_due_micros(0, 0, cell_id_at(0.0, 0.0), None),
             100_000
+        );
+    }
+
+    #[test]
+    fn a_late_firing_keeps_the_tick_grid() {
+        let short = flown(vec![
+            point(1, 99, 0, 0),
+            point(2, 99, 1, 0),
+            point(3, 99, 2, 0),
+        ]);
+        assert_eq!(
+            short.next_due_micros(1_250_000, 2, cell_id_at(2.0, 0.0), None),
+            1_300_000
+        );
+        let next_cell = cell_id_at(70.0, 0.0);
+        assert_eq!(
+            straight_route().next_due_micros(1_550_000, 0, next_cell, None),
+            2_500_000
         );
     }
 

@@ -436,10 +436,13 @@ announces it; the taxi menu opens only on a known node. A status query only read
 primary key. A successful activation creates the row in the same transaction that deducts the
 fare, so a duplicate activation sees the row before it can charge again. The Module queues the
 activation reply before it arms the flight schedule. `game_taxi_flight_schedule` is the route clock:
-one one-shot row per flyer. A firing moves the flyer to its place on the route, then re-arms for the
-first 100 ms tick that lands, enters a route point, or moves the flyer to another AOI cell. With
-none of those within a second, it re-arms a second on, for the zone and rest check vmangos runs each
-second. So the stored position trails the flight by at most a second, 32 yd. The public `game_taxi_passenger_spline` row carries the remaining route to the owner
+one row per flyer, an interval that each firing rewrites with its wait to the next due tick. A
+firing moves the flyer to its place on the route, then waits for the first 100 ms tick that lands,
+enters a route point, moves the flyer to another AOI cell, or takes it past its AOI viewer's
+hysteresis margin. With none of those within a second, it waits a second, for the zone and rest
+check vmangos runs each second. So the stored position trails the flight by at most a second,
+32 yd. A firing that fails leaves the row unchanged, so it fires again after the same wait. The
+public `game_taxi_passenger_spline` row carries the remaining route to the owner
 and AOI observers, and is refreshed when the passenger changes AOI cell or route point. The active
 flight also records its takeoff position, so a new viewer's CREATE carries the original spline path
 with elapsed time even after the passenger has crossed a cell boundary.
@@ -1547,7 +1550,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_motion_publish_schedule` | `publish_motion` | 50 ms (20 Hz) | `motion.rs` |
 | `game_melee_schedule` | `tick_melee` | 100 ms | `combat/engage.rs` |
 | `game_duel_schedule` | `tick_duels` | 250 ms | `duel.rs` |
-| `game_taxi_flight_schedule` | `advance_taxi_flight` | one-shot per flyer at the next 100 ms tick that lands, enters a route point or AOI cell, else 1 s on; each firing re-arms it | `taxi.rs` |
+| `game_taxi_flight_schedule` | `advance_taxi_flight` | per flyer, an interval each firing rewrites to reach the next 100 ms tick that lands, enters a route point or AOI cell, or passes the AOI viewer margin, else 1 s | `taxi.rs` |
 | `game_transport_carry_schedule` | `carry_transport_passengers` | 500 ms per Transport while it has Passengers, armed by boarding | `transport/mod.rs` |
 | `game_transport_crossing` | `cross_transport_map` | one-shot at a route's next map change, armed by `init`, `debug_repair_after_publish` and each firing | `transport/mod.rs` |
 | `game_creature_move_schedule` | `tick_creatures` | 500 ms (proximity aggro every 2nd pass, 1 s; sensing every 8th, about 4 s) | `creatures/tick/mod.rs` |
