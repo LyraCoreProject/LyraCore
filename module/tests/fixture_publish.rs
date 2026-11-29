@@ -21,18 +21,12 @@ fn concurrent_fixtures_publish_complete_modules() {
                 } else {
                     standalone.publish_module();
                 }
-                let counted =
-                    standalone.sql_anonymous("SELECT COUNT(*) AS count FROM game_item_template");
-                let text = String::from_utf8_lossy(&counted.stdout);
-                let counts: Vec<&str> = text
-                    .lines()
-                    .map(str::trim)
-                    .filter(|line| line.parse::<u64>().is_ok())
-                    .collect();
+                let counted = standalone
+                    .query_rows_anonymous("SELECT COUNT(*) AS count FROM game_item_template")
+                    .expect("an anonymous client reads item templates");
                 assert_eq!(
-                    counts,
-                    ["10"],
-                    "init seeds six core and four fixture item templates: {text}"
+                    counted[0]["count"], "10",
+                    "init seeds six core and four fixture item templates: {counted:?}"
                 );
             });
         }

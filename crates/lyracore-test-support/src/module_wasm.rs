@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::OnceLock;
 
-// Each publisher needs its own copy because the CLI optimizer rewrites its input.
 pub fn module_bytes() -> &'static [u8] {
     static WASM: OnceLock<Vec<u8>> = OnceLock::new();
     WASM.get_or_init(|| {

@@ -6,10 +6,17 @@ pub(crate) struct Response {
     pub(crate) body: String,
 }
 
-pub(crate) enum Failure {
-    /// No byte of the request left this process, so the node did not act on it.
-    NotSent,
-    Interrupted(String),
+impl Response {
+    /// The body of a response below status 400; `Err` holds the node's error text.
+    pub(crate) fn accepted(self) -> Result<String, String> {
+        if self.status < 400 {
+            Ok(self.body)
+        } else if self.body.is_empty() {
+            Err(format!("HTTP status {}", self.status))
+        } else {
+            Err(self.body)
+        }
+    }
 }
 
 pub(crate) fn request(
@@ -19,8 +26,9 @@ pub(crate) fn request(
     token: Option<&str>,
     content_type: Option<&str>,
     body: &[u8],
-) -> Result<Response, Failure> {
-    let mut stream = TcpStream::connect(address).map_err(|_| Failure::NotSent)?;
+) -> Result<Response, String> {
+    let mut stream = TcpStream::connect(address)
+        .map_err(|error| format!("the node at {address} refused a connection: {error}"))?;
     let mut message = format!(
         "{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Length: {}\r\n",
         body.len()
@@ -41,10 +49,10 @@ pub(crate) fn request(
     let read = stream.read_to_end(&mut reply);
     parse(&reply).ok_or_else(|| {
         let error = written.and(read.map(drop)).err();
-        Failure::Interrupted(error.map_or_else(
+        error.map_or_else(
             || "malformed HTTP response".to_owned(),
             |error| error.to_string(),
-        ))
+        )
     })
 }
 

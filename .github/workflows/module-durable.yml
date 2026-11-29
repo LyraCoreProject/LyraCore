@@ -72,13 +72,9 @@ jobs:
         if: matrix.shard == 0
         run: cargo test -p lyracore-importer --test items_reimport -- --ignored --test-threads=1
 
-      # The first publish compiles the Module into shared schema and Wasm caches; do it once here.
+      # The first publish compiles the Module into the shared Wasm cache; do it once here.
       - name: Warm the Module compile caches
         run: cargo test -p lyracore-module --test gm_level -- --ignored
-
-      - name: Check the fixture's direct requests against the CLI
-        if: matrix.shard == 0
-        run: cargo test -p lyracore-test-support direct_requests_print_what_the_cli_prints -- --ignored
 
       # Each test owns a standalone process; one thread per core keeps memory use in bounds.
       - name: Run the durable suite, shard ${{ matrix.shard }} of 2

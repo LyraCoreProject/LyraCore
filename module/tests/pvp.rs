@@ -879,6 +879,8 @@ fn flagged_ally_in_combat(name: &str) -> (Standalone, u64, u64) {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
     hostile_factions(&shard, helper, ally);
+    // The creature tick takes a unit with no combat deadline out of combat.
+    shard.clear_schedule("game_creature_move_schedule");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET faction_template = {ALLIANCE_FACTION}, unit_flags = {} \
          WHERE guid = {ally}",

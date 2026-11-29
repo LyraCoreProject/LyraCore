@@ -1,6 +1,6 @@
 # Private integration fixtures
 
-`Standalone` owns an isolated SpacetimeDB process, CLI configuration and database storage. Tests
+`Standalone` owns an isolated SpacetimeDB process, an Owner Token and database storage. Tests
 can publish the selected Core Module, call reducers, read durable state and retain failure logs.
 `module_bytes()` builds the tested Module once per test process.
 The test Module enables `debug_reducers`, `package_test_fixture` and `conformance_test_fixture`.
@@ -13,7 +13,7 @@ the Package repository.
 
 `Standalone::insert_row` writes one fixture row from named fields, for example
 `shard.insert_row("game_spell", &[("spell_id", &spell), ("name", &"Fixture")])`. It reads the
-table's columns from the published Module's `describe` and caches them per database until the next
+table's columns from the published Module definition and caches them per database until the next
 publish. An unnamed column takes its declared `#[default(..)]`, otherwise the zero of its type.
 String values are quoted for you; other values are written as SQL literals. An unknown table or
 column panics with the table's real columns. `insert_rows` writes several rows in one statement,
@@ -39,7 +39,7 @@ Handoff, and nothing after it. Feed it every packet from World Session entry onw
 nothing; a test checks `close_after`, `not_before_micros` and `authentication_complete` itself. The Host's own router in `native-host/src/feed.rs` cannot be linked by tests, so the two
 must change together.
 
-This uses SpacetimeDB 2.14.0's `v1.json.spacetimedb` protocol. The CLI subscription process cannot
-submit reducer calls on its existing connection. The SDK needs generated Module bindings; this
+This uses SpacetimeDB 2.14.0's `v1.json.spacetimedb` protocol. `Standalone::subscribe` only
+records updates and submits no reducer calls. The SDK needs generated Module bindings; this
 small synchronous client keeps the test's arguments and subscribed rows explicit without those
 bindings. See [ADR 0005](../../docs/adr/0005-1-12-conformance.md) for the conformance boundary.

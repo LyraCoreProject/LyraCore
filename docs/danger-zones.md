@@ -20,7 +20,7 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
      auto-migrate. A column anywhere else makes the publish abort.
    - SpacetimeDB SQL INSERT needs every column, and it matches values to columns by position, not
      by the names it lists. It never checks those names. The importer and `Standalone::assert_sql`
-     read the published columns with `spacetime describe` and pass each statement through
+     read the published columns from the Module definition and pass each statement through
      `lyracore_shared::import_sql::in_table_order`. That writes every published column in published
      order. It takes each value from the statement or else from `import_sql_defaults.txt`, and
      refuses a name the table lacks or a column with neither, before any statement of the batch
