@@ -1347,9 +1347,6 @@ mod gc_reap_tripwire {
 
         let mut missing = Vec::new();
         for file in super::character_owned_tripwire::scanned_files() {
-            if file.file_name().and_then(|n| n.to_str()) == Some("retired.rs") {
-                continue;
-            }
             let relative = file
                 .strip_prefix(&root)
                 .unwrap_or(&file)

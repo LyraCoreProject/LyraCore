@@ -73,7 +73,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     Ok(())
 }
 
-// Nothing in the Module writes these tables; see docs/danger-zones.md#removing-a-table.
+// Nothing in the Module writes these tables (docs/danger-zones.md#native-relay-events).
 fn empty_retired_tables(ctx: &ReducerContext) -> u64 {
     let db = &ctx.db;
     db.game_combat_event().clear()
