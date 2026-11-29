@@ -3,6 +3,7 @@ pub mod auth_session;
 pub mod channel;
 pub mod social;
 pub mod update_mask;
+pub mod update_object;
 pub mod values_mask;
 
 pub mod auction;
@@ -71,15 +72,12 @@ pub use quest::*;
 pub use taxi::*;
 pub use trade::*;
 pub use trainer::*;
+pub use update_object::{CreateFreshness, ObjectCreate, UpdateObject, SMSG_UPDATE_OBJECT_OPCODE};
 pub use values::*;
 pub use weather::*;
 
 #[cfg(test)]
-mod test_fixtures;
-
-#[cfg(test)]
-#[path = "update_object/tests.rs"]
-mod update_object_tests;
+pub(crate) mod test_fixtures;
 
 #[cfg(test)]
 pub mod property_tests;

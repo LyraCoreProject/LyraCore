@@ -1,7 +1,6 @@
 use benilla_protocol::messages::{self, opcode, Object, ServerPacket, TransportPose};
 use benilla_protocol::wire::Vector3d;
 use lyracore_protocol::codec;
-use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
 
 const MOONSPRAY: u64 = (0x1FC0 << 48) | 176_244;
 
@@ -31,10 +30,7 @@ fn benilla_reads_the_transport_path_progress_anchor() {
         orientation: 2.0,
         path_progress_ms: 4_000_000_000,
     });
-    let packet = lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(
-        Box::new(message),
-    ))
-    .unwrap();
+    let packet = message.packet();
     let (guid, movement) = created(packet.opcode, &packet.body);
     assert_eq!(guid, MOONSPRAY);
     assert_eq!(movement.transport_progress, Some(4_000_000_000));
@@ -60,7 +56,7 @@ fn benilla_places_a_late_seen_passenger_on_its_transport() {
         native_display_id: 49,
         ..Default::default()
     };
-    let create = codec::build_create_object(&passenger, codec::CreateKind::Peer, &[], &[]).unwrap();
+    let mut create = codec::build_peer_create_object(&passenger, &[]).unwrap();
     let movement = codec::passenger_movement_bytes(
         0x1,
         99,
@@ -68,7 +64,8 @@ fn benilla_places_a_late_seen_passenger_on_its_transport() {
         MOONSPRAY,
         [1.5, -2.0, 6.25, 0.5],
     );
-    let body = codec::create_with_movement(&create, &movement).unwrap();
+    create.set_passenger_movement(&movement).unwrap();
+    let body = create.packet().body;
     let (guid, movement) = created(opcode::SMSG_UPDATE_OBJECT, &body);
     assert_eq!(guid, 7);
     assert_eq!(
@@ -125,4 +122,23 @@ fn benilla_reads_a_passenger_map_crossing_as_boat_local() {
             z: 6.25,
         }
     );
+}
+
+#[test]
+fn benilla_reads_every_update_object_the_writer_keeps() {
+    let fixture = include_str!("fixtures/update-object-5875.txt");
+    for line in fixture.lines() {
+        let (name, hex) = line.rsplit_once(' ').unwrap();
+        let body: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+            .collect();
+        let (packet, tail) = messages::parse_server_with_tail(opcode::SMSG_UPDATE_OBJECT, &body)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(tail, 0, "{name}: unread bytes");
+        let ServerPacket::UpdateObject { objects } = packet else {
+            panic!("{name}: expected SMSG_UPDATE_OBJECT");
+        };
+        assert_eq!(objects.len(), 1, "{name}");
+    }
 }

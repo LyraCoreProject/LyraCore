@@ -1,8 +1,9 @@
+use super::{CreateFreshness, ObjectCreate, UpdateObject, SMSG_UPDATE_OBJECT_OPCODE};
 use crate::codec::corpse::{build_corpse_create_object, CorpseView};
 use crate::codec::entity::{
-    build_create_object, build_self_create_object, set_create_damage_bonuses, set_create_freshness,
-    set_create_power_costs, set_create_sheet_stats, CreateFreshness, CreateKind, CreateSpline,
-    EntityView, PowerPoolView, SkillView,
+    build_peer_create_object, build_self_create_object, set_create_damage_bonuses,
+    set_create_power_costs, set_create_sheet_stats, CreateSpline, DefenceView, EntityView,
+    PowerPoolView, SkillSlot, SkillView,
 };
 use crate::codec::gameobject::{
     build_dynamicobject_create_object, build_gameobject_create_object,
@@ -13,11 +14,12 @@ use crate::codec::item::{build_item_create_object, ItemInstanceView};
 use crate::codec::pet::{
     build_hunter_pet_identity_values, build_hunter_pet_values, HunterPetProtocolView,
 };
+use crate::codec::test_fixtures::sent;
+use crate::codec::update_mask::UpdateMaskValues;
 use crate::codec::update_mask::{AuraSlot, QuestLogSlot};
 use crate::codec::values::*;
 use crate::world::Packet;
-use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
-use wow_world_messages::vanilla::{Skill, SkillInfo, Vector3d, SMSG_UPDATE_OBJECT};
+use wow_world_messages::vanilla::Vector3d;
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/update-object-5875.txt");
 
@@ -25,23 +27,19 @@ const CHARACTER: u64 = 0x42;
 const PET: u64 = 0xF140_0012_3400_0007;
 const CREATURE: u64 = 0xF130_0001_2B00_0123;
 
-fn generated(message: SMSG_UPDATE_OBJECT) -> Packet {
-    crate::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(message))).unwrap()
-}
-
 fn raw((opcode, body): (u16, Vec<u8>)) -> Packet {
     Packet { opcode, body }
 }
 
-fn both_freshnesses(name: &str, create: SMSG_UPDATE_OBJECT, cases: &mut Vec<(String, Packet)>) {
-    cases.push((name.into(), generated(create.clone())));
+fn both_freshnesses(name: &str, create: ObjectCreate, cases: &mut Vec<(String, Packet)>) {
+    cases.push((name.into(), create.packet()));
     for (suffix, freshness) in [
         ("new", CreateFreshness::New),
         ("known", CreateFreshness::Known),
     ] {
         let mut create = create.clone();
-        set_create_freshness(&mut create, freshness);
-        cases.push((format!("{name}/{suffix}"), generated(create)));
+        create.set_freshness(freshness);
+        cases.push((format!("{name}/{suffix}"), create.packet()));
     }
 }
 
@@ -164,8 +162,6 @@ fn character() -> EntityView {
         sheet_ranged_ap: 10,
         sheet_ranged_dmg_min: 2.5,
         sheet_ranged_dmg_max: 4.5,
-        effective_armor: 250,
-        magic_resistances: [1, 0, 3, 0, 5, 0],
         guild_id: 7,
         guild_rank: 2,
         auras: auras(),
@@ -381,31 +377,34 @@ fn passenger_movement() -> Vec<u8> {
     )
 }
 
+fn defence() -> DefenceView {
+    DefenceView {
+        armor: 250,
+        magic_resistances: [1, 0, 3, 0, 5, 0],
+    }
+}
+
 fn self_creates(cases: &mut Vec<(String, Packet)>) {
     let mut full =
-        build_self_create_object(&character(), &inventory(), &skills(), &quests()).unwrap();
-    set_create_sheet_stats(&mut full, CHARACTER, &sheet()).unwrap();
-    set_create_damage_bonuses(&mut full, &damage_bonuses()).unwrap();
-    set_create_power_costs(&mut full, &power_costs()).unwrap();
+        build_self_create_object(&character(), &defence(), &inventory(), &skills(), &quests())
+            .unwrap();
+    set_create_sheet_stats(&mut full, &sheet());
+    set_create_damage_bonuses(&mut full, &damage_bonuses());
+    set_create_power_costs(&mut full, &power_costs());
     both_freshnesses("self character", full.clone(), cases);
-    set_create_freshness(&mut full, CreateFreshness::Known);
-    cases.push((
-        "self passenger".into(),
-        raw((
-            SMSG_UPDATE_OBJECT_OPCODE,
-            crate::codec::create_with_movement(&full, &passenger_movement()).unwrap(),
-        )),
-    ));
+    full.set_freshness(CreateFreshness::Known);
+    full.set_passenger_movement(&passenger_movement()).unwrap();
+    cases.push(("self passenger".into(), full.packet()));
 
-    let mut minimal = build_self_create_object(&minimal_character(), &[], &[], &[]).unwrap();
+    let mut minimal =
+        build_self_create_object(&minimal_character(), &DefenceView::default(), &[], &[], &[])
+            .unwrap();
     set_create_sheet_stats(
         &mut minimal,
-        1,
         &crate::codec::test_fixtures::ranged_sheet_stats(0, 0, 0),
-    )
-    .unwrap();
-    set_create_damage_bonuses(&mut minimal, &DamageBonusValues::default()).unwrap();
-    set_create_power_costs(&mut minimal, &PowerCostValues::default()).unwrap();
+    );
+    set_create_damage_bonuses(&mut minimal, &DamageBonusValues::default());
+    set_create_power_costs(&mut minimal, &PowerCostValues::default());
     both_freshnesses("self minimal", minimal, cases);
 
     let mounted = EntityView {
@@ -417,21 +416,16 @@ fn self_creates(cases: &mut Vec<(String, Packet)>) {
     };
     both_freshnesses(
         "self mounted",
-        build_create_object(&mounted, CreateKind::SelfPlayer, &[], &[]).unwrap(),
+        build_self_create_object(&mounted, &defence(), &[], &[], &[]).unwrap(),
         cases,
     );
 }
 
 fn peer_creates(cases: &mut Vec<(String, Packet)>) {
-    let peer = build_create_object(&character(), CreateKind::Peer, &inventory(), &[]).unwrap();
+    let mut peer = build_peer_create_object(&character(), &inventory()).unwrap();
     both_freshnesses("peer character", peer.clone(), cases);
-    cases.push((
-        "peer passenger".into(),
-        raw((
-            SMSG_UPDATE_OBJECT_OPCODE,
-            crate::codec::create_with_movement(&peer, &passenger_movement()).unwrap(),
-        )),
-    ));
+    peer.set_passenger_movement(&passenger_movement()).unwrap();
+    cases.push(("peer passenger".into(), peer.packet()));
     let flying = EntityView {
         mount_display_id: 1147,
         unit_flags: 0x0000_1000,
@@ -441,12 +435,12 @@ fn peer_creates(cases: &mut Vec<(String, Packet)>) {
     };
     both_freshnesses(
         "peer flying",
-        build_create_object(&flying, CreateKind::Peer, &[], &[]).unwrap(),
+        build_peer_create_object(&flying, &[]).unwrap(),
         cases,
     );
     both_freshnesses(
         "peer minimal",
-        build_create_object(&minimal_character(), CreateKind::Peer, &[], &[]).unwrap(),
+        build_peer_create_object(&minimal_character(), &[]).unwrap(),
         cases,
     );
 }
@@ -454,7 +448,7 @@ fn peer_creates(cases: &mut Vec<(String, Packet)>) {
 fn creature_creates(cases: &mut Vec<(String, Packet)>) {
     both_freshnesses(
         "creature",
-        build_create_object(&creature(), CreateKind::Peer, &[], &[]).unwrap(),
+        build_peer_create_object(&creature(), &[]).unwrap(),
         cases,
     );
     let pet = EntityView {
@@ -467,11 +461,7 @@ fn creature_creates(cases: &mut Vec<(String, Packet)>) {
         auras: Vec::new(),
         ..creature()
     };
-    both_freshnesses(
-        "pet",
-        build_create_object(&pet, CreateKind::Peer, &[], &[]).unwrap(),
-        cases,
-    );
+    both_freshnesses("pet", build_peer_create_object(&pet, &[]).unwrap(), cases);
 }
 
 fn chest() -> GameObjectView {
@@ -525,7 +515,7 @@ fn world_object_creates(cases: &mut Vec<(String, Packet)>) {
         ));
         cases.push((
             format!("{name} values"),
-            generated(build_gameobject_values(&view)),
+            raw(build_gameobject_values(&view)),
         ));
     }
     both_freshnesses(
@@ -574,8 +564,7 @@ fn world_object_creates(cases: &mut Vec<(String, Packet)>) {
             hide_helm: true,
             hide_cloak: false,
             worn_items,
-        })
-        .unwrap(),
+        }),
         cases,
     );
     both_freshnesses(
@@ -585,8 +574,7 @@ fn world_object_creates(cases: &mut Vec<(String, Packet)>) {
             hide_cloak: true,
             display_id: 55,
             ..Default::default()
-        })
-        .unwrap(),
+        }),
         cases,
     );
 }
@@ -646,119 +634,112 @@ fn item_creates(cases: &mut Vec<(String, Packet)>) {
 fn values(cases: &mut Vec<(String, Packet)>) {
     let mut add = |name: &str, packet: Packet| cases.push((name.into(), packet));
     let g = CHARACTER;
-    add(
-        "watched faction",
-        generated(build_watched_faction_values(g, -1)),
-    );
-    add("health", generated(build_health_values(CREATURE, 40, 55)));
+    add("watched faction", raw(build_watched_faction_values(g, -1)));
+    add("health", raw(build_health_values(CREATURE, 40, 55)));
     add(
         "player flags both",
-        generated(build_player_flags_values(g, Some(0x20), Some(0x0300_0000))),
+        raw(build_player_flags_values(g, Some(0x20), Some(0x0300_0000))),
     );
     add(
         "player flags only",
-        generated(build_player_flags_values(g, Some(0), None)),
+        raw(build_player_flags_values(g, Some(0), None)),
     );
     add(
         "unit bytes 1 only",
-        generated(build_player_flags_values(g, None, Some(0x0001_0000))),
+        raw(build_player_flags_values(g, None, Some(0x0001_0000))),
     );
     add(
         "bank bag slots",
-        generated(build_bank_bag_slots_values(g, 0x0201_0000)),
+        raw(build_bank_bag_slots_values(g, 0x0201_0000)),
     );
     add(
         "player bytes 3",
-        generated(build_player_bytes_3_values(g, 0x3201)),
+        raw(build_player_bytes_3_values(g, 0x3201)),
     );
     add(
         "dynamic flags",
-        generated(build_dynamic_flags_values(CREATURE, 0x4)),
+        raw(build_dynamic_flags_values(CREATURE, 0x4)),
     );
-    add(
-        "unit flags",
-        generated(build_unit_flags_values(g, 0x0004_0008)),
-    );
+    add("unit flags", raw(build_unit_flags_values(g, 0x0004_0008)));
     add(
         "taxi presentation",
-        generated(build_taxi_presentation_values(g, 1147, 0x0000_1008)),
+        raw(build_taxi_presentation_values(g, 1147, 0x0000_1008)),
     );
-    add(
-        "mount display",
-        generated(build_mount_display_values(g, 14_376)),
-    );
-    add("display", generated(build_display_values(CREATURE, 892)));
-    add("sheath", generated(build_sheath_values(g, 0x0000_2801)));
-    add("target", generated(build_target_values(g, PET)));
-    add("target cleared", generated(build_target_values(g, 0)));
-    add(
-        "sheet stats",
-        generated(build_sheet_stats_values(g, &sheet())),
-    );
-    add("coinage", generated(build_coinage_values(g, 9_000)));
+    add("mount display", raw(build_mount_display_values(g, 14_376)));
+    add("display", raw(build_display_values(CREATURE, 892)));
+    add("sheath", raw(build_sheath_values(g, 0x0000_2801)));
+    add("target", raw(build_target_values(g, PET)));
+    add("target cleared", raw(build_target_values(g, 0)));
+    add("sheet stats", raw(build_sheet_stats_values(g, &sheet())));
+    add("coinage", raw(build_coinage_values(g, 9_000)));
     add(
         "bank purchase",
-        generated(build_bank_purchase_values(g, 9_000, 0x0201_0000)),
+        raw(build_bank_purchase_values(g, 9_000, 0x0201_0000)),
     );
-    add("ammo id", generated(build_player_ammo_id_values(g, 2512)));
+    add("ammo id", raw(build_player_ammo_id_values(g, 2512)));
     add(
         "self res spell",
-        generated(build_self_res_spell_values(g, 20_608)),
+        raw(build_self_res_spell_values(g, 20_608)),
     );
-    add("owner summon", generated(build_owner_summon_values(g, PET)));
+    add("owner summon", raw(build_owner_summon_values(g, PET)));
     add(
         "skill",
-        generated(
-            build_skill_values(g, 3, SkillInfo::new(Skill::Fishing, 0, 100, 150, 2, 0xFFFF))
-                .unwrap(),
-        ),
+        raw(build_skill_values(
+            g,
+            3,
+            SkillSlot {
+                line: 356,
+                current: 100,
+                maximum: 150,
+                temporary_bonus: 2,
+                permanent_bonus: -1,
+            },
+        )
+        .unwrap()),
     );
     add(
         "skill slot cleared",
-        generated(build_skill_values(g, 127, SkillInfo::default()).unwrap()),
+        raw(build_skill_values(g, 127, SkillSlot::default()).unwrap()),
     );
-    add("talent points", generated(build_talent_points_values(g, 3)));
+    add("talent points", raw(build_talent_points_values(g, 3)));
     add(
         "free primary professions",
-        generated(build_free_primary_professions_values(g, 1)),
+        raw(build_free_primary_professions_values(g, 1)),
     );
     add(
         "xp both",
-        generated(build_player_xp_values(g, Some(400), Some(1600))),
+        raw(build_player_xp_values(g, Some(400), Some(1600))),
     );
-    add(
-        "xp only",
-        generated(build_player_xp_values(g, Some(0), None)),
-    );
+    add("xp only", raw(build_player_xp_values(g, Some(0), None)));
     add(
         "next level xp only",
-        generated(build_player_xp_values(g, None, Some(1600))),
+        raw(build_player_xp_values(g, None, Some(1600))),
     );
     add(
         "inventory slot",
-        generated(build_inv_slot_values(g, 23, 0x4000_0000_0000_0014).unwrap()),
+        raw(build_inv_slot_values(g, 23, 0x4000_0000_0000_0014).unwrap()),
     );
     add(
         "inventory slot cleared",
-        generated(build_inv_slot_values(g, 112, 0).unwrap()),
+        raw(build_inv_slot_values(g, 112, 0).unwrap()),
     );
     add(
         "visible item",
-        generated(build_visible_item_values(g, 15, &sword()).unwrap()),
+        raw(build_visible_item_values(g, 15, &sword()).unwrap()),
     );
     add(
         "visible item cleared",
-        generated(build_visible_item_values(g, 0, &ItemInstanceView::default()).unwrap()),
+        raw(build_visible_item_values(g, 0, &ItemInstanceView::default()).unwrap()),
     );
     add(
         "item stack and durability",
-        generated(build_item_values(0x4000_0000_0000_0012, 0, 30)),
+        raw(build_item_values(0x4000_0000_0000_0012, 0, 30)),
     );
     add(
         "item enchantment",
-        generated(build_item_enchantment_values(0x4000_0000_0000_0012, 37)),
+        raw(build_item_enchantment_values(0x4000_0000_0000_0012, 37)),
     );
-    add("level", generated(build_level_values(g, 13)));
+    add("level", raw(build_level_values(g, 13)));
     let pet = HunterPetProtocolView {
         pet_id: 0x1_0000_0009,
         owner_guid: g,
@@ -772,10 +753,10 @@ fn values(cases: &mut Vec<(String, Packet)>) {
         happiness: 600_000,
         loyalty_level: 2,
     };
-    add("hunter pet", generated(build_hunter_pet_values(&pet)));
+    add("hunter pet", raw(build_hunter_pet_values(&pet)));
     add(
         "hunter pet identity",
-        generated(build_hunter_pet_identity_values(&pet)),
+        raw(build_hunter_pet_identity_values(&pet)),
     );
     add(
         "power",
@@ -872,24 +853,186 @@ fn every_update_object_keeps_the_bytes_the_generated_codec_wrote() {
             (name, hex(&packet.body))
         })
         .collect();
-    if std::env::var_os("LYRACORE_CAPTURE_UPDATE_OBJECT").is_some() {
-        let lines: String = actual
-            .iter()
-            .map(|(name, body)| format!("{name} {body}\n"))
-            .collect();
-        std::fs::write(
-            concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/update-object-5875.txt"
-            ),
-            lines,
-        )
-        .unwrap();
-        return;
-    }
     assert_eq!(actual.len(), expected.len());
     for ((name, body), (expected_name, expected_body)) in actual.iter().zip(&expected) {
         assert_eq!(name, expected_name);
         assert_eq!(body, expected_body, "{name}");
     }
+}
+
+fn unit_view(type_mask: u32) -> EntityView {
+    EntityView {
+        guid: 1,
+        type_mask,
+        scale_x: 1.0,
+        health: 60,
+        max_health: 60,
+        level: 1,
+        faction_template: 1,
+        unit_bytes_0: 1 | (1 << 8) | (1 << 24),
+        display_id: 49,
+        native_display_id: 49,
+        run_speed_mult_bp: 10_000,
+        offhand_attack_time_ms: (type_mask & lyracore_shared::constants::type_mask::PLAYER != 0)
+            .then_some(2000),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_character_create_keeps_guid_pairs_and_only_nonzero_visible_item_words() {
+    let item = ItemInstanceView {
+        guid: 7,
+        entry: 38,
+        slot: 0,
+        ..Default::default()
+    };
+    let character = unit_view(lyracore_shared::constants::type_mask::PLAYER);
+    for create in [
+        build_self_create_object(
+            &character,
+            &DefenceView::default(),
+            std::slice::from_ref(&item),
+            &[],
+            &[],
+        )
+        .unwrap(),
+        build_peer_create_object(&character, std::slice::from_ref(&item)).unwrap(),
+    ] {
+        let fields = sent(&create.packet()).fields;
+        // OBJECT_FIELD_GUID 0 and 1 go whole, though the high half is zero; target 16 and 17 are
+        // zero; the off-hand timer is 127; guild 191; slot 0's visible item 258 to 269.
+        for (index, sent) in [
+            (0, true),
+            (1, true),
+            (16, false),
+            (17, false),
+            (127, true),
+            (191, false),
+            (258, false),
+            (259, false),
+            (260, true),
+            (261, false),
+        ] {
+            assert_eq!(fields.contains_key(&index), sent, "field {index}");
+        }
+    }
+}
+
+#[test]
+fn a_guid_whose_low_half_is_zero_still_sends_both_halves() {
+    let creature = EntityView {
+        target_guid: 0xF130_0000_0000_0000,
+        ..unit_view(lyracore_shared::constants::type_mask::CREATURE)
+    };
+    let update = sent(&build_peer_create_object(&creature, &[]).unwrap().packet());
+    assert_eq!(
+        (update.field(16), update.field(17)),
+        (Some(0), Some(0xF130_0000))
+    );
+}
+
+#[test]
+fn a_creature_create_omits_a_zero_target_guid() {
+    let creature = EntityView {
+        base_attack_time_ms: 2000,
+        ..unit_view(lyracore_shared::constants::type_mask::CREATURE)
+    };
+    let update = sent(&build_peer_create_object(&creature, &[]).unwrap().packet());
+    assert!(update.field(1).is_some());
+    assert_eq!((update.field(16), update.field(17)), (None, None));
+    assert_eq!(
+        update.field(127),
+        Some(2000),
+        "a creature's off hand swings as its main"
+    );
+}
+
+#[test]
+fn a_character_create_carries_the_offhand_weapon_timer() {
+    let character = EntityView {
+        offhand_attack_time_ms: Some(1300),
+        ..unit_view(lyracore_shared::constants::type_mask::PLAYER)
+    };
+    let update = sent(&build_peer_create_object(&character, &[]).unwrap().packet());
+    assert_eq!(update.field(127), Some(1300));
+}
+
+#[test]
+fn a_gameobject_create_keeps_its_forced_dynamic_flags() {
+    let update = sent(
+        &build_gameobject_create_object(&GameObjectView {
+            guid: 1,
+            size: 1.0,
+            state: 1,
+            ..Default::default()
+        })
+        .packet(),
+    );
+    assert!(update.field(1).is_some());
+    assert_eq!(update.field(9), None, "zero GAMEOBJECT_FLAGS stay out");
+    assert_eq!(update.field(19), Some(0), "GAMEOBJECT_DYN_FLAGS");
+}
+
+#[test]
+fn a_transport_gameobject_create_omits_the_forced_dynamic_flags() {
+    for type_id in [11, 15] {
+        let update = sent(
+            &build_gameobject_create_object(&GameObjectView {
+                guid: 1,
+                type_id,
+                size: 1.0,
+                ..Default::default()
+            })
+            .packet(),
+        );
+        assert_eq!(update.field(19), None, "type {type_id}");
+    }
+}
+
+#[test]
+fn only_a_transport_create_flags_the_packet_as_carrying_a_transport() {
+    let transport = sent(&build_transport_create_object(&TransportView::default()).packet());
+    let chest = sent(&build_gameobject_create_object(&chest()).packet());
+    assert_eq!((transport.has_transport, chest.has_transport), (1, 0));
+    assert_eq!(transport.transport_progress_ms, Some(0));
+}
+
+#[test]
+fn a_passenger_create_carries_its_transport_movement_in_place_of_the_initial_pose() {
+    let mut create = build_peer_create_object(&character(), &[]).unwrap();
+    create
+        .set_passenger_movement(&passenger_movement())
+        .unwrap();
+    let living = sent(&create.packet()).living.unwrap();
+    assert_eq!(living.movement_info, passenger_movement());
+    assert_eq!(living.speeds[1], 7.0 * 1.3);
+
+    let mut flying = build_peer_create_object(
+        &EntityView {
+            spline: Some(spline()),
+            ..character()
+        },
+        &[],
+    )
+    .unwrap();
+    assert!(flying
+        .set_passenger_movement(&passenger_movement())
+        .is_err());
+    let mut corpse = build_corpse_create_object(&CorpseView::default());
+    assert!(corpse
+        .set_passenger_movement(&passenger_movement())
+        .is_err());
+}
+
+#[test]
+fn update_object_counts_every_block_it_writes() {
+    let mut fields = UpdateMaskValues::new();
+    fields.set_u32(crate::codec::update_mask::idx::UNIT_HEALTH, 1);
+    let packet = UpdateObject::new()
+        .values(CREATURE, &fields)
+        .create(&build_item_create_object(&sword()))
+        .values(CHARACTER, &fields)
+        .packet();
+    assert_eq!(packet.body[..5], [3, 0, 0, 0, 0]);
 }

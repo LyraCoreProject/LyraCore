@@ -15,8 +15,8 @@ use crate::{game_item_template, game_spell, ItemInstance};
 
 const SPELL_ATTR_COOLDOWN_ON_EVENT: u32 = 0x02000000;
 
-fn update(message: lyracore_protocol::messages::vanilla::SMSG_UPDATE_OBJECT) -> Packet {
-    packet(ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(message)))
+fn update((opcode, body): (u16, Vec<u8>)) -> Packet {
+    Packet { opcode, body }
 }
 
 pub(crate) fn item_equip_cooldown(ctx: &ReducerContext, owner: u64, item: u64, spell: u32) {
@@ -145,10 +145,8 @@ pub(crate) fn item_purchased(ctx: &ReducerContext, item: &ItemInstance, count: u
 }
 
 fn create_item(view: &codec::ItemInstanceView, packets: &mut Vec<Packet>) {
-    packets.push(update(codec::build_item_create_object(view)));
-    if let Some((opcode, body)) = codec::build_item_followup_values(view) {
-        packets.push(Packet { opcode, body });
-    }
+    packets.push(codec::build_item_create_object(view).packet());
+    packets.extend(codec::build_item_followup_values(view).map(update));
 }
 
 fn armor_and_resistances(ctx: &ReducerContext, guid: u64, packets: &mut Vec<Packet>) {
@@ -250,10 +248,7 @@ pub(crate) fn item_changed(
     match (previous, current) {
         (None, Some(row)) => {
             let view = super::view::item(ctx, row);
-            packets.push(update(codec::build_item_create_object(&view)));
-            if let Some((opcode, body)) = codec::build_item_followup_values(&view) {
-                packets.push(Packet { opcode, body });
-            }
+            create_item(&view, &mut packets);
             slot(ctx, row.owner_guid, row.slot, &view, &mut packets);
             if let Some(push) = push {
                 gain(ctx, row, row.stack_count, false, push, &mut packets);
@@ -269,7 +264,10 @@ pub(crate) fn item_changed(
             let view = super::view::item(ctx, row);
             if old.soulbound != row.soulbound {
                 let mut mask = codec::update_mask::UpdateMaskValues::new();
-                mask.set_u32(21, u32::from(row.soulbound));
+                mask.set_u32(
+                    codec::update_mask::idx::ITEM_FLAGS,
+                    u32::from(row.soulbound),
+                );
                 let (opcode, body) = codec::build_values_update_raw(row.guid, &mask);
                 packets.push(Packet { opcode, body });
             }
@@ -277,10 +275,7 @@ pub(crate) fn item_changed(
                 packets.push(packet(ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
                     codec::build_destroy_object(row.guid),
                 )));
-                packets.push(update(codec::build_item_create_object(&view)));
-                if let Some((opcode, body)) = codec::build_item_followup_values(&view) {
-                    packets.push(Packet { opcode, body });
-                }
+                create_item(&view, &mut packets);
                 if old.slot == row.slot {
                     slot(ctx, row.owner_guid, row.slot, &view, &mut packets);
                 }
@@ -289,7 +284,10 @@ pub(crate) fn item_changed(
                 clear_slot(ctx, old, &mut packets);
                 slot(ctx, row.owner_guid, row.slot, &view, &mut packets);
                 let mut mask = codec::update_mask::UpdateMaskValues::new();
-                mask.set_u64(8, view.contained_guid.unwrap_or(view.owner_guid));
+                mask.set_u64(
+                    codec::update_mask::idx::ITEM_CONTAINED,
+                    view.contained_guid.unwrap_or(view.owner_guid),
+                );
                 let (opcode, body) = codec::build_values_update_raw(row.guid, &mask);
                 packets.push(Packet { opcode, body });
             }

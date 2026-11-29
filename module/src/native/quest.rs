@@ -753,7 +753,7 @@ fn send_log_changes(
             changes.set_u32(field, after.get(field).unwrap_or(0));
         }
     }
-    if changes.block_count() != 0 {
+    if !changes.is_empty() {
         let (opcode, body) = codec::build_values_update_raw(guid, &changes);
         super::send_raw_to_character(ctx, guid, opcode, body);
     }
