@@ -1,12 +1,19 @@
 mod support;
 
+use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::movement_flags::FORWARD;
 use lyracore_shared::opcodes::movement as m;
-use lyracore_test_support::{NativeAudience, NativePacket};
+use lyracore_shared::spell::taxonomy::{A_CONTROL, M_ROOT, M_STUN};
+use lyracore_test_support::{NativeAudience, NativePacket, ReducerConnection};
 use serde_json::json;
 use support::Standalone;
 
 const PLAYER: u64 = 1;
+const ROOT: u32 = 5_091_001;
+const STUN: u32 = 5_091_002;
+const CMSG_REPOP_REQUEST: u32 = 0x15a;
+const MSG_MOVE_TELEPORT_ACK: u32 = 0xc7;
+const MSG_MOVE_WORLDPORT_ACK: u32 = 0xdc;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -50,6 +57,165 @@ fn each_movement_the_module_relays_reaches_observers_in_the_transaction_that_app
             "0x{opcode:03X}: the relay carries the mover's packed guid and its MovementInfo"
         );
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_motion_permit_ends_with_root_stun_death_and_teleport_and_returns_after_them() {
+    let mut shard = Standalone::start("motion-permit");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
+    for (spell_id, mechanic) in [(ROOT, M_ROOT), (STUN, M_STUN)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell_id),
+                ("name", &format!("Fixture {spell_id}")),
+                ("duration_ms", &600000),
+                ("school_mask", &1),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell_id, 0)),
+                ("spell_id", &spell_id),
+                ("kind", &A_CONTROL),
+                ("p_0", &mechanic),
+                ("p_0_kind", &3),
+            ],
+        );
+    }
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([PLAYER]))
+        .unwrap();
+    let mut session = Session { wire, time: 0 };
+
+    session.sample(&shard);
+    assert!(permitted(&shard), "a free mover holds a permit");
+
+    for (spell_id, hold) in [(ROOT, "root"), (STUN, "stun")] {
+        shard.assert_call(
+            "debug_force_cast",
+            &[&PLAYER.to_string(), &spell_id.to_string()],
+        );
+        assert!(!permitted(&shard), "a {hold} withdraws the permit");
+        session.sample(&shard);
+        assert!(
+            !permitted(&shard),
+            "a movement under a {hold} grants no permit"
+        );
+        shard.assert_call(
+            "debug_shed_spell_auras",
+            &[&PLAYER.to_string(), &spell_id.to_string()],
+        );
+        assert!(
+            permitted(&shard),
+            "the end of the {hold} restores the permit"
+        );
+    }
+
+    shard.assert_call("debug_set_health", &[&PLAYER.to_string(), "0"]);
+    assert!(!permitted(&shard), "death withdraws the permit");
+    session.sample(&shard);
+    assert!(
+        !permitted(&shard),
+        "a dead Character's movement grants no permit"
+    );
+    session
+        .wire
+        .call("native_world_receive", json!([CMSG_REPOP_REQUEST, []]))
+        .unwrap();
+    session.acknowledge_teleport(&shard);
+    session.sample(&shard);
+    assert!(permitted(&shard), "a released ghost moves under a permit");
+
+    let (x, y, z) = session.position(&shard);
+    shard.assert_call(
+        "debug_teleport",
+        &[
+            &PLAYER.to_string(),
+            &map_id(&shard).to_string(),
+            &(x + 10.0).to_string(),
+            &y.to_string(),
+            &z.to_string(),
+            "0.0",
+        ],
+    );
+    assert!(
+        !permitted(&shard),
+        "a pending teleport withdraws the permit"
+    );
+    session.sample(&shard);
+    assert!(
+        !permitted(&shard),
+        "movement before the acknowledgement grants no permit"
+    );
+    session.acknowledge_teleport(&shard);
+    session.sample(&shard);
+    assert!(
+        permitted(&shard),
+        "the first movement after the teleport restores the permit"
+    );
+}
+
+struct Session {
+    wire: ReducerConnection,
+    time: u32,
+}
+
+impl Session {
+    /// Sends a heartbeat at the Character's stored position on the Module path.
+    fn sample(&mut self, shard: &Standalone) {
+        self.time += 100;
+        let info = movement_info(0, self.time, self.position(shard));
+        self.wire
+            .call("native_world_receive", json!([m::MSG_MOVE_HEARTBEAT, info]))
+            .unwrap();
+    }
+
+    fn position(&self, shard: &Standalone) -> (f32, f32, f32) {
+        let rows = shard.query_rows(&format!(
+            "SELECT x, y, z FROM game_world_entity WHERE guid = {PLAYER}"
+        ));
+        support::position(&rows[0])
+    }
+
+    /// Acknowledges whichever teleport is pending; the Module ignores the acknowledgement that does
+    /// not match.
+    fn acknowledge_teleport(&mut self, shard: &Standalone) {
+        let rows = shard.query_rows(&format!(
+            "SELECT teleport_counter FROM game_native_player WHERE character_guid = {PLAYER}"
+        ));
+        let counter: u32 = support::number(&rows[0], "teleport_counter");
+        let mut ack = PLAYER.to_le_bytes().to_vec();
+        ack.extend(counter.to_le_bytes());
+        ack.extend(self.time.to_le_bytes());
+        self.wire
+            .call("native_world_receive", json!([MSG_MOVE_TELEPORT_ACK, ack]))
+            .unwrap();
+        self.wire
+            .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+            .unwrap();
+    }
+}
+
+fn permitted(shard: &Standalone) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT character_guid FROM game_native_motion_permit WHERE character_guid = {PLAYER}"
+        ))
+        .is_empty()
+}
+
+fn map_id(shard: &Standalone) -> u32 {
+    let rows = shard.query_rows(&format!(
+        "SELECT map_id FROM game_world_entity WHERE guid = {PLAYER}"
+    ));
+    support::number(&rows[0], "map_id")
 }
 
 fn relays_movement_of(packet: &NativePacket, mover_connection: u128) -> bool {
