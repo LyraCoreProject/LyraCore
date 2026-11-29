@@ -735,7 +735,7 @@ fn fire_melee_swing(
 struct FiredStrike<'a> {
     spell_id: u32,
     header: Option<&'a crate::Spell>,
-    /// The cost a Character paid when the swing fired; a creature pays none.
+    /// The cost the attacker paid when the swing fired.
     paid_cost: u32,
 }
 
