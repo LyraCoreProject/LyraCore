@@ -1596,20 +1596,20 @@ every `tick_creatures` pass, after all core passes, and must quantize itself for
 
 ## 6. Descriptor field indices
 
-The UpdateMask encoder needs each client-visible column's `uint32` field index for build 5875.
-The indices are hand-authored constants in `crates/lyracore-protocol/src/codec/update_mask.rs`,
-module `idx`. Each one is the literal `set_int(N, ..)` or `set_bytes(N, ..)` argument from a
-`wow_world_messages` setter, and byte-equivalence tests compare our output with gtker's for every
-index gtker exposes. The few gtker has no reference for, such as `PLAYER_QUEST_LOG_1_1 = 198`,
-carry their derivation in a comment. They agree across mangos-zero, cmangos and vMaNGOS and were
-verified on a live 5875 client.
+Every `SMSG_UPDATE_OBJECT` field needs its `uint32` index for build 5875. The indices, and the
+GUID fields of each object type, are hand-authored constants in
+`crates/lyracore-protocol/src/codec/update_mask.rs`, module `idx`, taken from vmangos
+`UpdateFields_1_12_1.h`. No generated setter takes part.
 
-The encoder is hand-written because gtker 0.3 keeps its mask serializer crate-private and exposes
-only slot 0 of each indexed descriptor array: auras (48 slots), quest-log counters (20 slots × 3)
-and multi-field item descriptors all hit that wall. One shared encoder owns every field index, and
-`crates/lyracore-protocol/src/codec/values.rs` builds the outbound VALUES blocks with it. The two
-rules that crash the client, partial VALUES without `OBJECT_FIELD_TYPE` and the faction-standing
-reputation index, are in [danger zones](./danger-zones.md) §1.
+`crates/lyracore-protocol/src/codec/update_object.rs` writes every CREATE and VALUES block from
+those indices, and `world::encode` refuses an `SMSG_UPDATE_OBJECT`. The generated
+`wow_world_messages` update-mask types expose only slot 0 of each indexed descriptor array, so
+auras (48 slots), quest-log counters (20 slots × 3) and multi-field item descriptors could not go
+through them. `tests/fixtures/update-object-5875.txt` pins the bodies the generated path wrote
+before the writer replaced it; [Benilla compatibility](./benilla-compatibility.md#update-objects)
+says what it covers. The two rules that crash the client, partial VALUES without
+`OBJECT_FIELD_TYPE` and the faction-standing reputation index, are in
+[danger zones](./danger-zones.md) §1.
 
 ## 7. The seeded fixture
 
