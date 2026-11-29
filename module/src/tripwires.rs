@@ -2059,6 +2059,14 @@ mod creature_teardown_architecture_test {
     const CLEARED: &[(&str, &[(&str, &str)])] = &[
         ("game_creature_spline", &[]),
         (
+            "game_aura",
+            &[
+                ("module/src/spell/tables.rs", "shed_auras"),
+                ("module/src/spell/tables.rs", "shed"),
+                ("module/src/spell/tables.rs", "delete_row"),
+            ],
+        ),
+        (
             "game_encounter_equip",
             &[("module/src/encounter.rs", "forget_equipment")],
         ),

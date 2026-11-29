@@ -1,0 +1,356 @@
+use lyracore_shared::constants::tracer_spell::{AURA_SLOTS, BUFF_SLOT_COUNT};
+use lyracore_shared::spell::taxonomy::{A_STEALTH, CAST_FLAG_PET_AREA_AURA, SPELL_ATTR_PASSIVE};
+use lyracore_shared::spell_custom::SINGLE_TARGET_AURA;
+use spacetimedb::sats::bsatn;
+use spacetimedb::{table, ReducerContext, Table, Timestamp};
+
+use crate::{game_spell, Aura, Spell};
+
+/// An Aura a Hunter pet left the world with, kept for its next build as vmangos `pet_aura` is.
+#[table(
+    accessor = game_hunter_pet_aura,
+    index(accessor = by_pet, btree(columns = [pet_id])),
+    index(accessor = by_owner, btree(columns = [owner_guid]))
+)]
+struct HunterPetAura {
+    #[primary_key]
+    #[auto_inc]
+    id: u64,
+    pet_id: u64,
+    owner_guid: u64,
+    saved_at: Timestamp,
+    /// The BSATN `Aura` row; a row that no longer decodes after `Aura` gains a column is dropped.
+    aura: Vec<u8>,
+}
+
+crate::outside_table_catalog!(game_hunter_pet_aura);
+
+crate::character_owned!(delete, fn sweep_delete_game_hunter_pet_aura(ctx, character_guid) {
+    let saved: Vec<u64> = ctx
+        .db
+        .game_hunter_pet_aura()
+        .by_owner()
+        .filter(&character_guid)
+        .map(|row| row.id)
+        .collect();
+    for id in saved {
+        ctx.db.game_hunter_pet_aura().id().delete(id);
+    }
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_hunter_pet_aura(ctx, character_guid, io) {
+    table = game_hunter_pet_aura,
+    by = by_owner,
+    remint = id,
+});
+
+/// vmangos `Pet::_SaveAuras`: replaces the pet's saved Auras with those it holds now.
+pub(super) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity) {
+    forget(ctx, pet_id);
+    let saved_at = crate::time::now(ctx);
+    let held: Vec<Aura> = crate::spell::auras_on(ctx, live.guid).collect();
+    let spells = ctx.db.game_spell();
+    for aura in &held {
+        let Some(spell) = spells.spell_id().find(aura.spell_id) else {
+            continue;
+        };
+        let stealths = held
+            .iter()
+            .any(|other| other.spell_id == aura.spell_id && other.eff_kind == A_STEALTH);
+        let item_or_copy =
+            aura.item_guid(ctx) != 0 || crate::spell::area_aura::is_copy(ctx, aura.id);
+        if stealths || item_or_copy || !kept_by_pet(&spell, aura.caster_guid == live.guid) {
+            continue;
+        }
+        let Ok(encoded) = bsatn::to_vec(aura) else {
+            continue;
+        };
+        ctx.db.game_hunter_pet_aura().insert(HunterPetAura {
+            id: 0,
+            pet_id,
+            owner_guid: live.owner_guid,
+            saved_at,
+            aura: encoded,
+        });
+    }
+}
+
+/// vmangos `Pet::_LoadAuras`: gives the built pet `pet_guid` the Auras `pet_id` was saved with.
+pub(super) fn restore(ctx: &ReducerContext, pet_id: u64, pet_guid: u64) {
+    let saved: Vec<HunterPetAura> = ctx
+        .db
+        .game_hunter_pet_aura()
+        .by_pet()
+        .filter(&pet_id)
+        .collect();
+    forget(ctx, pet_id);
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    for row in saved {
+        let Ok(aura) = bsatn::from_slice::<Aura>(&row.aura) else {
+            continue;
+        };
+        let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+            continue;
+        };
+        let held: Vec<(u8, u32)> = crate::spell::auras_on(ctx, pet_guid)
+            .map(|held| (held.slot, held.spell_id))
+            .collect();
+        let Some(slot) = restored_slot(aura.slot, aura.spell_id, &held) else {
+            continue;
+        };
+        let saved_at = row.saved_at.to_micros_since_unix_epoch();
+        let Some(aura) = restored(aura, pet_guid, slot, !spell.negative(), saved_at, now) else {
+            continue;
+        };
+        let projections =
+            crate::spell::AuraProjections::of(aura.spell_id, aura.eff_kind, aura.eff_p0);
+        aura.insert(ctx);
+        projections.refresh(ctx, pet_guid);
+    }
+}
+
+pub(super) fn forget(ctx: &ReducerContext, pet_id: u64) {
+    let saved: Vec<u64> = ctx
+        .db
+        .game_hunter_pet_aura()
+        .by_pet()
+        .filter(&pet_id)
+        .map(|row| row.id)
+        .collect();
+    for id in saved {
+        ctx.db.game_hunter_pet_aura().id().delete(id);
+    }
+}
+
+/// vmangos saves no passive or channelled Aura, no pet area Aura and no single-target Aura that
+/// another unit cast.
+fn kept_by_pet(spell: &Spell, cast_by_pet: bool) -> bool {
+    spell.attributes & SPELL_ATTR_PASSIVE == 0
+        && !spell.channelled()
+        && spell.cast_flags & CAST_FLAG_PET_AREA_AURA == 0
+        && (cast_by_pet || spell.custom_flags & SINGLE_TARGET_AURA == 0)
+}
+
+/// The saved slot, or the first free one of its buff or debuff range when another spell holds it.
+fn restored_slot(saved: u8, spell_id: u32, held: &[(u8, u32)]) -> Option<u8> {
+    if saved >= AURA_SLOTS {
+        return Some(saved);
+    }
+    let mut range = if saved < BUFF_SLOT_COUNT {
+        0..BUFF_SLOT_COUNT
+    } else {
+        BUFF_SLOT_COUNT..AURA_SLOTS
+    };
+    if let Some(&(slot, _)) = held
+        .iter()
+        .find(|(slot, spell)| *spell == spell_id && range.contains(slot))
+    {
+        return Some(slot);
+    }
+    if !held.iter().any(|(slot, _)| *slot == saved) {
+        return Some(saved);
+    }
+    range.find(|slot| !held.iter().any(|(taken, _)| taken == slot))
+}
+
+/// A saved Aura on the built pet: a positive Aura's timeline waits while the pet is away, and a
+/// negative one's runs on, so it has lost the ticks it missed or is gone if it ran out.
+fn restored(
+    mut aura: Aura,
+    pet_guid: u64,
+    slot: u8,
+    positive: bool,
+    saved_at: i64,
+    now: i64,
+) -> Option<Aura> {
+    let never = aura.expires_at.to_micros_since_unix_epoch() == i64::MAX;
+    let away = now.saturating_sub(saved_at).max(0);
+    let shift = |micros: i64| {
+        if micros == 0 {
+            0
+        } else {
+            micros.saturating_add(away)
+        }
+    };
+    if positive {
+        aura.applied_at = at(shift(aura.applied_at.to_micros_since_unix_epoch()));
+        if !never {
+            aura.expires_at = at(shift(aura.expires_at.to_micros_since_unix_epoch()));
+        }
+        aura.next_tick_micros = shift(aura.next_tick_micros);
+        aura.proc_ready_micros = shift(aura.proc_ready_micros);
+    } else {
+        if !never && aura.expires_at.to_micros_since_unix_epoch() <= now {
+            return None;
+        }
+        aura.next_tick_micros = next_tick_after(aura.next_tick_micros, aura.period_ms, now);
+    }
+    if aura.caster_guid == aura.target_guid {
+        aura.caster_guid = pet_guid;
+    }
+    aura.id = 0;
+    aura.target_guid = pet_guid;
+    aura.slot = slot;
+    Some(aura)
+}
+
+/// The first tick of the Aura's own cadence after `now`; zero means no pending tick.
+fn next_tick_after(next_tick: i64, period_ms: u32, now: i64) -> i64 {
+    let period = i64::from(period_ms) * 1000;
+    if next_tick == 0 || next_tick > now || period == 0 {
+        return next_tick;
+    }
+    let missed = (now - next_tick) / period + 1;
+    next_tick.saturating_add(missed.saturating_mul(period))
+}
+
+fn at(micros: i64) -> Timestamp {
+    Timestamp::from_micros_since_unix_epoch(micros)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PET: u64 = 0xF130_0000_0000_0007;
+    const PRIEST: u64 = 9;
+    const SAVED_AT: i64 = 1_000_000_000;
+    const AWAY: i64 = 30_000_000;
+
+    fn aura(caster_guid: u64, expires_in: i64, next_tick_in: i64, period_ms: u32) -> Aura {
+        Aura {
+            id: 41,
+            target_guid: PET,
+            caster_guid,
+            spell_id: 1243,
+            slot: 3,
+            level: 1,
+            flags: 0,
+            applied_at: at(SAVED_AT - 10_000_000),
+            expires_at: at(SAVED_AT + expires_in),
+            effect_id: 1243 << 2,
+            eff_kind: 0,
+            amount: 3,
+            eff_p0: 0,
+            eff_p0_kind: 0,
+            eff_p1: 0,
+            period_ms,
+            amount_remaining: 0,
+            stacks: 1,
+            next_tick_micros: if next_tick_in == 0 {
+                0
+            } else {
+                SAVED_AT + next_tick_in
+            },
+            channel_target: 0,
+            enters_combat: false,
+            proc_flags: 0,
+            proc_chance: 0,
+            proc_ppm: 0.0,
+            proc_ex: 0,
+            proc_school_mask: 0,
+            proc_family_name: 0,
+            proc_family_flags: 0,
+            proc_charges: 0,
+            proc_icd_ms: 0,
+            proc_ready_micros: 0,
+        }
+    }
+
+    #[test]
+    fn a_positive_aura_keeps_the_time_it_had_left_while_the_pet_was_away() {
+        let back = restored(
+            aura(PRIEST, 60_000_000, 0, 0),
+            PET,
+            3,
+            true,
+            SAVED_AT,
+            SAVED_AT + AWAY,
+        )
+        .expect("a buff with time left returns");
+        assert_eq!(
+            back.expires_at.to_micros_since_unix_epoch(),
+            SAVED_AT + AWAY + 60_000_000
+        );
+        assert_eq!(
+            back.applied_at.to_micros_since_unix_epoch(),
+            SAVED_AT + AWAY - 10_000_000
+        );
+        assert_eq!(
+            (back.id, back.target_guid, back.caster_guid),
+            (0, PET, PRIEST)
+        );
+    }
+
+    #[test]
+    fn a_negative_aura_runs_on_while_the_pet_is_away_and_skips_the_ticks_it_missed() {
+        let back = restored(
+            aura(PRIEST, 60_000_000, 2_000_000, 3_000),
+            PET,
+            3,
+            false,
+            SAVED_AT,
+            SAVED_AT + AWAY,
+        )
+        .expect("a debuff with time left returns");
+        assert_eq!(
+            back.expires_at.to_micros_since_unix_epoch(),
+            SAVED_AT + 60_000_000
+        );
+        assert_eq!(back.next_tick_micros, SAVED_AT + 32_000_000);
+    }
+
+    #[test]
+    fn a_negative_aura_that_ran_out_while_the_pet_was_away_is_gone() {
+        let spent = aura(PRIEST, 20_000_000, 0, 0);
+        assert!(restored(spent, PET, 3, false, SAVED_AT, SAVED_AT + AWAY).is_none());
+    }
+
+    #[test]
+    fn an_aura_without_expiry_returns_without_expiry() {
+        for positive in [true, false] {
+            let mut lasting = aura(PET, 0, 0, 0);
+            lasting.expires_at = at(i64::MAX);
+            let back = restored(lasting, PET, 3, positive, SAVED_AT, SAVED_AT + AWAY)
+                .expect("a lasting Aura returns");
+            assert_eq!(back.expires_at.to_micros_since_unix_epoch(), i64::MAX);
+        }
+    }
+
+    #[test]
+    fn a_restored_aura_keeps_its_slot_unless_another_spell_holds_it() {
+        assert_eq!(restored_slot(3, 1243, &[]), Some(3));
+        assert_eq!(restored_slot(3, 1243, &[(3, 1243)]), Some(3));
+        assert_eq!(restored_slot(3, 1243, &[(3, 99), (0, 98)]), Some(1));
+        assert_eq!(restored_slot(40, 1243, &[(40, 99)]), Some(32));
+        assert_eq!(restored_slot(u8::MAX, 1243, &[(3, 99)]), Some(u8::MAX));
+        let full: Vec<(u8, u32)> = (0..BUFF_SLOT_COUNT).map(|slot| (slot, 99)).collect();
+        assert_eq!(restored_slot(3, 1243, &full), None);
+    }
+
+    #[test]
+    fn the_pet_keeps_no_passive_channelled_pet_area_or_foreign_single_target_aura() {
+        let buff = Spell::blank(1243, "Power Word: Fortitude");
+        assert!(kept_by_pet(&buff, false));
+        let passive = Spell {
+            attributes: SPELL_ATTR_PASSIVE,
+            ..Spell::blank(1, "passive")
+        };
+        let channel = Spell {
+            cast_flags: lyracore_shared::spell::taxonomy::CAST_FLAG_CHANNELED,
+            ..Spell::blank(2, "channel")
+        };
+        let pet_area = Spell {
+            cast_flags: CAST_FLAG_PET_AREA_AURA,
+            ..Spell::blank(3, "pet area")
+        };
+        let single = Spell {
+            custom_flags: SINGLE_TARGET_AURA,
+            ..Spell::blank(4, "single target")
+        };
+        for spell in [&passive, &channel, &pet_area] {
+            assert!(!kept_by_pet(spell, true), "{}", spell.name);
+        }
+        assert!(!kept_by_pet(&single, false));
+        assert!(kept_by_pet(&single, true));
+    }
+}

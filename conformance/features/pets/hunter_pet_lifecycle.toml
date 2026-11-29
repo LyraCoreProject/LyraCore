@@ -1,7 +1,7 @@
 schema_version = 1
 id = "hunter_pet_lifecycle"
 system = "pets"
-scope = "A Hunter tames an eligible creature and commands, dismisses or abandons the pet with the corresponding ownership and persistence rules. Taming is refused while the Hunter has a pet, live or durable. A cast of a spell with a tame effect that the Gate refuses sends the SMSG_PET_TAME_FAILURE reason of the taming check before SPELL_FAILED_DONT_REPORT, at the start of the cast and at its completion, and a spell that forbids an active pet is refused the same way while a pet is out. Abandon removes the live Hunter pet and its durable identity for good, so the Hunter can tame again. A spell with a Dismiss Pet effect dismisses the live pet through the pet bar's dismiss path, so Call Pet brings it back with the state it left with, and is refused with SPELL_FAILED_NO_PET when no pet is out. Any spell aimed at the caster's pet (implicit target 5) reaches the live pet on the caster's map, measures its range to the pet, and is refused with SPELL_FAILED_NO_PET without one, SPELL_FAILED_TARGETS_DEAD for a dead Hunter pet and SPELL_FAILED_LINE_OF_SIGHT when the pet cannot see the caster; a channel whose first effect aims at the pet is channelled at the pet. Call Pet brings a dismissed pet back with its level, loyalty, happiness, name, model, spells and the health and power it left with, refuses with a tame failure when the Hunter has no pet or the pet is dead, and is refused with SPELL_FAILED_ALREADY_HAVE_SUMMON while a pet is out. Revive Pet brings a dead pet back beside the Hunter with the effect's percent of its maximum health, and is refused with a tame failure when the Hunter has a pet out, has no pet or the pet is not dead. A pet that was out at logout is out again at world entry. Stables and action-bar editing are separate Behaviors."
+scope = "A Hunter tames an eligible creature and commands, dismisses or abandons the pet with the corresponding ownership and persistence rules. Taming is refused while the Hunter has a pet, live or durable. A cast of a spell with a tame effect that the Gate refuses sends the SMSG_PET_TAME_FAILURE reason of the taming check before SPELL_FAILED_DONT_REPORT, at the start of the cast and at its completion, and a spell that forbids an active pet is refused the same way while a pet is out. Abandon removes the live Hunter pet and its durable identity for good, so the Hunter can tame again. A spell with a Dismiss Pet effect dismisses the live pet through the pet bar's dismiss path, so Call Pet brings it back with the state it left with, and is refused with SPELL_FAILED_NO_PET when no pet is out. Any spell aimed at the caster's pet (implicit target 5) reaches the live pet on the caster's map, measures its range to the pet, and is refused with SPELL_FAILED_NO_PET without one, SPELL_FAILED_TARGETS_DEAD for a dead Hunter pet and SPELL_FAILED_LINE_OF_SIGHT when the pet cannot see the caster; a channel whose first effect aims at the pet is channelled at the pet. Call Pet brings a dismissed pet back with its level, loyalty, happiness, name, model, spells and the health and power it left with, refuses with a tame failure when the Hunter has no pet or the pet is dead, and is refused with SPELL_FAILED_ALREADY_HAVE_SUMMON while a pet is out. Revive Pet brings a dead pet back beside the Hunter with the effect's percent of its maximum health, and is refused with a tame failure when the Hunter has a pet out, has no pet or the pet is not dead. A pet that was out at logout is out again at world entry. A pet that leaves the world takes its Auras with it, so a channel aimed at it ends. Call Pet and world entry give a Hunter pet back the Auras vmangos saves: a positive Aura with the time it had left, a negative one less the time it was away. A summoned pet comes back with none. Stables and action-bar editing are separate Behaviors."
 requests = ["0x012E", "0x0175", "0x0176"]
 replies = ["0x0173", "0x0179"]
 dependencies = []
@@ -48,10 +48,10 @@ symbol = "check_cast_gates"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectDummy case 13535"
 
 [[known_gaps]]
-description = "A dismissed or departing pet keeps its Auras: the pet goes, but its Aura rows stay, so a Warlock who dismisses the demon during Health Funnel channels on to expiry. As the pet guid is fixed for each owner, the rows attach to the next pet summoned or called. vmangos removes the pet's Auras when it removes the pet, which ends the channel, and saves and restores the pet's Auras across Call Pet, so a plain removal at dismiss is not enough either."
-path = "module/src/creatures/pet.rs"
-symbol = "despawn_pets_on_departure"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::CleanupsBeforeDelete calls RemoveAllAuras(AURA_REMOVE_BY_DELETE), and Unit::RemoveSpellAuraHolder interrupts the caster's channel for that mode; Pet.cpp Pet::_SaveAuras and Pet::_LoadAuras keep the Auras across Call Pet. LyraCore despawn_pets_on_departure calls despawn_creature_entity, which sheds no Aura, and pet_guid_for gives each owner one pet guid."
+description = "A Hunter pet keeps no Aura cast from an item across Call Pet, and a dead pet keeps none for Revive Pet. vmangos saves an item Aura with its cast item, and a pet that dies saves the death-persistent Auras it still holds."
+path = "module/src/creatures/hunter_pet_aura.rs"
+symbol = "save"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::_SaveAuras"
 
 [[known_gaps]]
 description = "A spell aimed at the caster's pet is refused with SPELL_FAILED_NO_PET when the caster's summoned pet, such as a Warlock demon, is dead. LyraCore removes a summoned pet at death and keeps no record of it; vmangos keeps the corpse as the caster's pet and refuses with SPELL_FAILED_TARGETS_DEAD until it is gone."
@@ -162,4 +162,39 @@ rung = "codec"
 [[tests]]
 path = "module/src/transfer/legacy_item_rows_tests.rs"
 function = "a_hunter_pet_that_travelled_before_presence_arrives_dismissed_with_its_identity"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/channel_per_second_cost.rs"
+function = "health_funnel_ends_when_its_pet_is_dismissed"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_pet.rs"
+function = "call_pet_brings_back_the_pets_buff_with_the_time_it_had_left"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_pet.rs"
+function = "a_summoned_pet_starts_without_the_auras_of_the_pet_before_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/hunter_pet_aura.rs"
+function = "a_positive_aura_keeps_the_time_it_had_left_while_the_pet_was_away"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/hunter_pet_aura.rs"
+function = "a_negative_aura_runs_on_while_the_pet_is_away_and_skips_the_ticks_it_missed"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/hunter_pet_aura.rs"
+function = "a_negative_aura_that_ran_out_while_the_pet_was_away_is_gone"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/hunter_pet_aura.rs"
+function = "the_pet_keeps_no_passive_channelled_pet_area_or_foreign_single_target_aura"
 rung = "unit"

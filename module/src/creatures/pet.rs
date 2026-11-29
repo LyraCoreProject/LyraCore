@@ -244,7 +244,7 @@ pub(crate) fn dismiss_live_pet(ctx: &ReducerContext, owner_guid: u64) {
 /// Removes the live pet without dismissing it: a Hunter pet left marked out returns at world entry.
 pub(crate) fn despawn_pets_on_departure(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(pet) = pet_of(ctx, owner_guid) {
-        super::hunter_pet::save_hunter_pet_vitals(ctx, &pet);
+        super::hunter_pet::save_hunter_pet(ctx, &pet);
         super::despawn_creature_entity(ctx, pet.guid);
     }
     ctx.db.game_pet_command().owner_guid().delete(owner_guid);
@@ -257,6 +257,8 @@ pub(super) fn build_pet_entity(
     [x, y, z, orientation]: [f32; 4],
 ) -> WorldEntity {
     let pet_guid = pet_guid_for(owner.guid);
+    // A pet starts with no Auras; this sheds rows a Module before the Hunter pet Aura migration left.
+    crate::spell::shed_auras(ctx, crate::spell::auras_on(ctx, pet_guid).collect());
     let spawn = CreatureSpawn {
         guid: pet_guid,
         entry: tmpl.entry,

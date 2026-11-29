@@ -569,6 +569,18 @@ Module reads it to heal the caster on each tick. No schema changes. Reimport `sp
 `effect.p1` onto them). Until the reimport, every leech effect keeps `p1` 0 and ticks as plain periodic
 damage that heals nothing, as before.
 
+### Hunter pet Aura migration
+
+The private Character-owned `game_hunter_pet_aura` table is new and starts empty. A pet dismissed
+before the publish has no saved Auras, so Call Pet brings it back without them. Every creature,
+pet or other owned unit now loses its Auras and its own channel when it leaves the world. Aura rows
+that an older Module left on an absent pet's guid stay until that owner's next pet is built, which
+sheds them first. No repair is needed. Publish through a planned update.
+
+`game_hunter_pet_aura` crosses in the Transfer blob, and a blob without it arrives with no saved
+Auras. An older destination refuses the new manifest before it applies any row, so update both
+Shards before moving Hunters.
+
 ### Hunter pet presence migration
 
 `game_hunter_pet` gains the END-appended columns `presence`, `display_id`, `saved_health` and
