@@ -1273,8 +1273,16 @@ def check_trade(host):
     second.send(0x11d, bytes([0, 255, food_slot]))
     offers(second, first, 0, 0, 5090052, 5)
     first.send(0x11d, bytes([1, 255, 4]))
-    assert not trading(first.collect())
+    assert status(3) in first.collect()
     assert not trading(second.collect())
+    host.call('debug_grant_item', [first_guid, 5090052, 1])
+    worn = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {first_guid} AND entry = 5090052')[0][0]
+    host.sql(f'UPDATE game_item_instance SET slot = 4 WHERE guid = {worn}')
+    first.send(0x11d, bytes([1, 255, 4]))
+    offers(first, second, 0, 1, 5090052, 1)
+    first.send(0x11e, bytes([1]))
+    offers(first, second, 0, 1)
+    host.sql(f'DELETE FROM game_item_instance WHERE guid = {worn}')
     for request in [bytes([7, 255, weapon_slot]), bytes([1, 1, weapon_slot]), bytes([1, 255, weapon_slot])]:
         first.send(0x11d, request)
         assert status(3) in first.collect()
