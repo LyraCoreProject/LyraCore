@@ -494,7 +494,7 @@ pub(crate) fn run(
         }
     }
     if !apply {
-        println!("-- DRY RUN: would stage, append, verify, and activate each map generation");
+        println!("-- DRY RUN: would stage, append, verify, and activate each map generation, then remove the map's discarded generations");
         return Ok(());
     }
     for plan in &plans {
@@ -512,7 +512,9 @@ pub(crate) fn run(
             }
             preflight_instance_ownership(shard, plan.map_id)?;
         }
+        remove_discarded_generations(shard, plan.map_id)?;
         apply_plan(shard, plan)?;
+        remove_discarded_generations(shard, plan.map_id)?;
     }
     println!("vmap: applied.");
     Ok(())
@@ -1342,6 +1344,32 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
     Ok(())
 }
 
+// Each discard call removes one bounded batch and the generation row goes with its last row.
+fn remove_discarded_generations(shard: &Shard, map_id: u32) -> Result<()> {
+    let mut calls = 0usize;
+    loop {
+        let output = shard.query_json(
+            "vmap",
+            &format!(
+                "SELECT id FROM game_vmap_generation WHERE map_id = {map_id} AND state = {DISCARDED}"
+            ),
+        )?;
+        let value: serde_json::Value =
+            serde_json::from_str(&output).context("parse JSON SQL discarded vmap generations")?;
+        let Some(generation_id) = sql_column_rows(&value, &["id"])
+            .first()
+            .and_then(|row| row[0].as_u64())
+        else {
+            if calls > 0 {
+                println!("vmap: removed map {map_id}'s discarded generations in {calls} call(s)");
+            }
+            return Ok(());
+        };
+        shard.call_reducer_args("discard_vmap_generation", &[&generation_id.to_string()])?;
+        calls += 1;
+    }
+}
+
 fn matching_generation_state(existing: &serde_json::Value, plan: &VmapPlan) -> Result<Option<u64>> {
     let rows = sql_column_rows(
         existing,
@@ -1395,6 +1423,7 @@ struct GenerationInfo {
 
 const VERIFIED: u64 = 1;
 const ACTIVE: u64 = 2;
+const DISCARDED: u64 = 3;
 
 fn generation_info(shard: &Shard, generation_id: u64) -> Result<GenerationInfo> {
     let output = shard.query_json(

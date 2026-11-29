@@ -16,7 +16,7 @@ false while importing and checking. A successful import is data, not permission 
   `deadmines-entry-exit` Instance Vmap Slice (Map 36, cells x 511 to 513 and y 522 to 524). The slice
   supplies no terrain, Navigation Coverage or collision for the rest of Deadmines.
 - Record the module and importer commit, the client-data identity, the maintenance window, the
-  operator and the importer output. Never use the clear-first `import_vmap_chunks` reducers.
+  operator and the importer output.
 
 ## Import
 
@@ -91,7 +91,37 @@ Before imported Deadmines acceptance, import the approved DOOR and BUTTON models
    floor, then normal movement and line of sight nearby. Record Character, map, coordinates, client
    build, expected and observed result, and the log window.
 3. If any result is ambiguous, set the Gate off, keep the active generation for diagnosis and mark the
-   rollout inconclusive. Never delete the prior generation as part of incident handling.
+   rollout inconclusive. The import already removed the prior generation; to go back to it, import
+   its client data again.
+
+## Superseded generations
+
+Nothing reads a discarded generation: every collision, indoor and Navigation Coverage query
+resolves the map's active generation first, and no reducer moves a discarded generation back. Its
+chunks, receipts, indoor cells and coverage rows are dead weight in the tables and snapshots.
+
+`discard_vmap_generation <id>` marks a non-active generation discarded and deletes about 4 MB of its
+rows per call, so one transaction stays small at any map size. The call that deletes the last row
+also deletes the `game_vmap_generation` row. Repeat it until that row is gone; a call for an id that
+no longer exists does nothing. It refuses the active generation.
+
+A Shard imported before this removal existed keeps every superseded generation of each map it
+re-imported. Find them, with the bytes each holds:
+
+```bash
+spacetime sql --server "$SPACETIME_SERVER" lyracore "SELECT id, map_id, expected_bytes FROM game_vmap_generation WHERE state = 3"
+```
+
+Clear one with about `expected_bytes / 4 MB + 1` calls, querying again until its id is gone. An
+`--apply` import of the map clears them too, before and after it activates its generation. Publish
+removes nothing.
+
+```bash
+spacetime call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation <id>
+```
+
+Deleting rows does not shrink history already written: older snapshots and commit-log segments keep
+the rows until the [history pruner](./disk-policy.md#history-pruner) deletes them.
 
 ## Movement height checks
 
