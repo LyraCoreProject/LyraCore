@@ -4,7 +4,10 @@ use spacetimedb::{table, ReducerContext, Table};
 use crate::modifiers::stacked_amount;
 use crate::{game_spell, game_world_entity, WorldEntity};
 
-#[table(accessor = game_character_regeneration)]
+#[table(
+    accessor = game_character_regeneration,
+    index(accessor = by_next_tick, btree(columns = [next_tick_ms]))
+)]
 pub struct CharacterRegeneration {
     #[primary_key]
     pub character_guid: u64,
@@ -21,6 +24,17 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_regeneration(
 });
 
 const TICK_MS: u64 = 2000;
+// A Character with nothing to regenerate parks its deadline here, plus its tick grid phase.
+const PARKED_MS: u64 = u64::MAX - TICK_MS;
+
+fn parked(deadline_ms: u64) -> u64 {
+    PARKED_MS + deadline_ms % TICK_MS
+}
+
+/// The deadline a parked row resumes from: its grid phase, which lies before any real clock.
+fn unparked(deadline_ms: u64) -> u64 {
+    deadline_ms.checked_sub(PARKED_MS).unwrap_or(deadline_ms)
+}
 
 fn now_ms(ctx: &ReducerContext) -> u64 {
     crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64 / 1000
@@ -44,7 +58,14 @@ fn state(ctx: &ReducerContext, e: &WorldEntity) -> CharacterRegeneration {
 }
 
 pub(crate) fn enter_character_regeneration(ctx: &ReducerContext, e: &WorldEntity) {
-    state(ctx, e);
+    let mut row = state(ctx, e);
+    if row.next_tick_ms >= PARKED_MS {
+        row.next_tick_ms = unparked(row.next_tick_ms);
+        ctx.db
+            .game_character_regeneration()
+            .character_guid()
+            .update(row);
+    }
 }
 
 pub(crate) fn activate_character_regeneration(
@@ -57,10 +78,13 @@ pub(crate) fn activate_character_regeneration(
     }
     let now = now_ms(ctx);
     let mut row = state(ctx, e);
+    let deadline_ms = unparked(row.next_tick_ms);
     if old.dead && !e.dead {
         row.next_tick_ms = now;
-    } else if row.next_tick_ms <= now {
-        row.next_tick_ms = next_tick_after(row.next_tick_ms, now);
+    } else if deadline_ms <= now {
+        row.next_tick_ms = next_tick_after(deadline_ms, now);
+    } else if deadline_ms != row.next_tick_ms {
+        row.next_tick_ms = deadline_ms;
     } else {
         return;
     }
@@ -154,22 +178,32 @@ fn next_tick_after(deadline_ms: u64, now: u64) -> u64 {
 
 pub(super) fn regenerate_characters(ctx: &ReducerContext) {
     let now = now_ms(ctx);
-    let recovering: Vec<_> = ctx
-        .db
-        .game_world_entity()
-        .by_regeneration_type()
-        .filter((lyracore_shared::constants::type_mask::PLAYER, true))
+    let rows = ctx.db.game_character_regeneration();
+    // A deadline over one tick ahead was stamped before the clock stepped back.
+    let due: Vec<_> = rows
+        .by_next_tick()
+        .filter(..=now)
+        .chain(
+            rows.by_next_tick()
+                .filter(now.saturating_add(TICK_MS + 1)..PARKED_MS),
+        )
         .collect();
-    for mut e in recovering {
-        let mut row = state(ctx, &e);
-        // A deadline over one tick ahead was stamped before the clock stepped back.
-        if row.next_tick_ms > now.saturating_add(TICK_MS) {
-            row.next_tick_ms = now;
-        }
-        if row.next_tick_ms > now {
+    for mut row in due {
+        let recovering = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(row.character_guid)
+            .filter(|e| {
+                e.type_mask == lyracore_shared::constants::type_mask::PLAYER
+                    && e.regeneration_pending
+            });
+        let Some(mut e) = recovering else {
+            row.next_tick_ms = parked(row.next_tick_ms);
+            rows.character_guid().update(row);
             continue;
-        }
-        row.next_tick_ms = next_tick_after(row.next_tick_ms, now);
+        };
+        row.next_tick_ms = next_tick_after(row.next_tick_ms.min(now), now);
         if e.health >= e.max_health && !mana_below_max(&e) {
             ctx.db
                 .game_character_regeneration()
@@ -295,6 +329,14 @@ mod tests {
         bonuses.spirit_mana_rate = 5.0;
         assert_eq!(bonuses.mana_per_tick(8, 100, false), 192);
         assert_eq!(bonuses.mana_per_tick(8, 100, true), 61);
+    }
+
+    #[test]
+    fn a_parked_deadline_resumes_on_the_characters_grid() {
+        assert!(parked(10_500) >= PARKED_MS);
+        assert_eq!(unparked(parked(10_500)), 500);
+        assert_eq!(next_tick_after(unparked(parked(10_500)), 20_000), 20_500);
+        assert_eq!(unparked(10_500), 10_500, "a live deadline is not parked");
     }
 
     #[test]
