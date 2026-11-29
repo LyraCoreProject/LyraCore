@@ -1437,6 +1437,15 @@ the node-status query now share one lookup with no 10-yard limit. A Character wh
 before the change may have learned a node that lookup now skips; no repair is needed, and the
 node stays known. The reimport writes the flag from `spell_template` effect 123 and `TaxiPath`.
 
+### Taxi route clock migration
+
+`game_taxi_flight_schedule` keeps its columns. Its row changes from a 100 ms interval to a one-shot
+that each firing rewrites with its next due time. A flight in the air at the publish keeps its
+interval row until the next firing rewrites it, so no repair is needed. The rewrite relies on
+SpacetimeDB 2.14, which leaves a fired one-shot row in place when the reducer changed it. Do not roll
+back to an older Module while a Character is in flight: the old route clock never re-arms a one-shot
+row, so the flight stops after one firing and hangs in the air until the Character logs in again.
+
 ### Trainer skill requirement migration
 
 `game_trainer_spell` gains `required_skill` and `required_skill_value`, end-appended with default 0.
