@@ -76,6 +76,7 @@ impl WorldEntity {
         if let Some(old) = old {
             if entity.is_player() {
                 crate::combat::activate_character_regeneration(ctx, &old, &entity);
+                crate::combat::character_moved(ctx, &old, &entity);
             }
             if entity.is_player() && old.dead != entity.dead {
                 crate::items::equip::reconcile(ctx, entity.guid);

@@ -7,7 +7,7 @@ use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_INERT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_RANGED_AUTO_REPEAT,
     E_WEAPON_STRIKE, P_NONE, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
-use support::{event_rows, fence_subscription, subscribe_with_fence, Row, Standalone};
+use support::{actor, event_rows, fence_subscription, subscribe_with_fence, Row, Standalone};
 
 const PLAYER: u64 = 1;
 const PLAYER_HEALTH: u32 = 10_000;
@@ -32,6 +32,7 @@ const NOT_BLOCKING_ROLL: u32 = 9_999;
 // First Target stream draw of state 6: an integer resist roll of 0, which resists three quarters.
 const RESIST_SEED_STATE: u32 = 6;
 const SHOT_TICKS: &str = "4";
+const START_FORWARD: u32 = lyracore_shared::opcodes::movement::MSG_MOVE_START_FORWARD;
 // 20 ticks of 50 ms pass the longest flight in these tests.
 const FLIGHT_TICKS: &str = "20";
 // Throw's Spell.dbc Speed carries it the 15 yards in 750 ms.
@@ -276,6 +277,44 @@ fn a_wand_shot_flies_at_the_speed_of_its_spell_row() {
     assert_shot_flight(&standalone, wolf, SHOOT, SHOOT_ROW_SPEED);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_wand_auto_shot_ends_on_the_tick_after_the_shooter_starts_moving_between_shots() {
+    let mut standalone = Standalone::start("ranged-impact-wand-moving");
+    let wolf = stage(&mut standalone);
+    insert_shot_spell(&standalone, SHOOT, ARCANE, DAMAGE_CLASS_MAGIC);
+    equip_ranged(&standalone, WAND, 0);
+    aim(&standalone, wolf, SHOOT);
+    shoot(&standalone, &[NORMAL_TABLE_ROLL, 0, NOT_BLOCKING_ROLL]);
+    let shooting = || {
+        !standalone
+            .query_rows("SELECT attacker_guid FROM game_melee_attack WHERE attacker_guid = 1")
+            .is_empty()
+    };
+    assert!(shooting(), "the 100 s wand waits for its next shot");
+
+    let rows = standalone.query_rows("SELECT x, y, z FROM game_world_entity WHERE guid = 1");
+    let [x, y, z] = ["x", "y", "z"].map(|axis| rows[0][axis].parse::<f32>().unwrap());
+    standalone.assert_call(
+        "gw_movement_update",
+        &[
+            &actor("1"),
+            &START_FORWARD.to_string(),
+            "[1,0,0,0]",
+            &(x - 0.5).to_string(),
+            &y.to_string(),
+            &z.to_string(),
+            &std::f32::consts::PI.to_string(),
+            "10",
+        ],
+    );
+    standalone.assert_call("debug_advance_roll_batch", &["2"]);
+    assert!(
+        !shooting(),
+        "vmangos interrupts a wand as soon as its shooter moves"
+    );
+}
+
 fn assert_shot_flight(
     standalone: &Standalone,
     wolf: u64,
@@ -449,7 +488,7 @@ fn equip_ranged(standalone: &Standalone, subclass: u8, damage_school: u8) {
 fn aim(standalone: &Standalone, wolf: u64, spell_id: u32) {
     standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
     standalone.assert_sql(&format!(
-        "UPDATE game_melee_attack SET ranged_spell_id = {spell_id} WHERE attacker_guid = {PLAYER}"
+        "UPDATE game_melee_attack SET ranged_spell_id = {spell_id}, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
     ));
     face_each_other(standalone, wolf);
 }
@@ -482,7 +521,7 @@ fn shoot(standalone: &Standalone, draws: &[u32]) {
             .join(", ")
     );
     standalone.assert_call("debug_script_swing_draws", &[&PLAYER.to_string(), &draws]);
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
     standalone.assert_call("debug_advance_roll_batch", &[SHOT_TICKS]);
     standalone.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
 }

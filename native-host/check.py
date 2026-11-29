@@ -1543,7 +1543,7 @@ def check_duels(host):
     first.send(0x141, struct.pack('<Q', second_guid))
     knocked_out, deadline = [], time.monotonic() + 10
     while time.monotonic() < deadline:
-        host.sql(f'UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = {first_guid}')
+        host.sql(f'UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {first_guid}')
         knocked_out.extend(first.collect())
         if (0x16a, b'\x01') in knocked_out:
             break

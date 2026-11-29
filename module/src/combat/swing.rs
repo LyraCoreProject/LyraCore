@@ -246,138 +246,216 @@ pub(crate) fn offhand_swing_range(
     apply_offhand_penalty(apply(raw_min), apply(raw_max))
 }
 
+// Visits due rows in table order, which decides which attacker swings first in a tick.
 fn resolve_swing(ctx: &ReducerContext) {
-    let now_ms = crate::time::now_ms_u32(ctx);
+    let realm_ms = crate::time::now_ms(ctx);
+    let melee = ctx.db.game_melee_attack();
+    if melee.by_swing_check().filter(..=realm_ms).next().is_none() {
+        return;
+    }
+    let attacks: Vec<MeleeAttack> = melee.iter().collect();
+    for atk in attacks {
+        let checks = melee
+            .attacker_guid()
+            .find(atk.attacker_guid)
+            .is_some_and(|fresh| fresh.swing_check_ms <= realm_ms);
+        if checks {
+            let attacker_guid = atk.attacker_guid;
+            if let Some(attacker) = resolve_attack(ctx, atk, realm_ms) {
+                schedule_swing_check(ctx, attacker_guid, &attacker, realm_ms);
+            }
+        }
+    }
+}
+
+// Returns the attacker while its row may remain, for the next swing check.
+fn resolve_attack(
+    ctx: &ReducerContext,
+    mut atk: MeleeAttack,
+    realm_ms: u64,
+) -> Option<WorldEntity> {
+    let now_ms = realm_ms as u32;
     let melee = ctx.db.game_melee_attack();
     let entities = ctx.db.game_world_entity();
+    let Some(attacker) = entities.guid().find(atk.attacker_guid) else {
+        crate::MeleeAttack::delete(ctx, atk.attacker_guid);
+        return None;
+    };
+    let Some(mut target) = entities.guid().find(atk.target_guid) else {
+        crate::MeleeAttack::delete(ctx, atk.attacker_guid);
+        return None;
+    };
 
-    let attacks: Vec<MeleeAttack> = melee.iter().collect();
-    for mut atk in attacks {
-        let Some(attacker) = entities.guid().find(atk.attacker_guid) else {
-            crate::MeleeAttack::delete(ctx, atk.attacker_guid);
-            continue;
-        };
-        let Some(mut target) = entities.guid().find(atk.target_guid) else {
-            crate::MeleeAttack::delete(ctx, atk.attacker_guid);
-            continue;
-        };
+    if attacker.dead || target.dead || !crate::combat::may_harm(ctx, &attacker, &target) {
+        crate::MeleeAttack::delete(ctx, atk.attacker_guid);
+        return None;
+    }
 
-        if attacker.dead || target.dead {
-            crate::MeleeAttack::delete(ctx, atk.attacker_guid);
-            continue;
-        }
-        if melee.attacker_guid().find(atk.attacker_guid).is_none() {
-            continue;
-        }
-        if !crate::combat::may_harm(ctx, &attacker, &target) {
-            crate::MeleeAttack::delete(ctx, atk.attacker_guid);
-            continue;
-        }
+    if !attacker.is_player() && !crate::creatures::melee_enabled(ctx, attacker.guid) {
+        return Some(attacker);
+    }
+    if crate::spell::is_action_blocked(ctx, atk.attacker_guid) {
+        return Some(attacker);
+    }
 
-        if !attacker.is_player() && !crate::creatures::melee_enabled(ctx, attacker.guid) {
-            continue;
-        }
-        if crate::spell::is_action_blocked(ctx, atk.attacker_guid) {
-            continue;
-        }
+    if !attacker.is_player() && crate::creatures::tick::creature_is_routing(ctx, &attacker) {
+        return Some(attacker);
+    }
 
-        if !attacker.is_player() && crate::creatures::tick::creature_is_routing(ctx, &attacker) {
-            continue;
-        }
-
-        let ranged = if atk.ranged_spell_id != 0 {
-            match equipped_ranged_weapon(ctx, atk.attacker_guid) {
-                Some(w) => Some(w),
-                None => {
-                    crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
-                    continue;
-                }
-            }
-        } else {
-            None
-        };
-
-        let ranged_due =
-            ranged.is_some_and(|(_, _, delay, _)| now_ms.wrapping_sub(atk.last_swing_ms) >= delay);
-
-        if let Some((_, _, delay, subclass)) = ranged {
-            use crate::items::weapon_subclass as ws;
-            if attacker.is_player() && is_translating(attacker.movement_flags) {
-                if subclass == ws::WAND {
-                    crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
-                } else if ranged_due {
-                    if let Some(mut fresh) = melee.attacker_guid().find(atk.attacker_guid) {
-                        fresh.last_swing_ms = now_ms
-                            .wrapping_add(RANGED_INITIAL_SHOT_MS)
-                            .wrapping_sub(delay)
-                            .max(1);
-                        crate::MeleeAttack::update(ctx, fresh);
-                    }
-                }
-                continue;
-            }
-        }
-
-        let (dx, dy, dz) = (
-            target.x - attacker.x,
-            target.y - attacker.y,
-            target.z - attacker.z,
-        );
-        let dist_sq = dx * dx + dy * dy + dz * dz;
-        if let Some(block) = swing_blocked(ctx, &attacker, &target, ranged.is_some(), dist_sq) {
-            if ranged_due {
+    let ranged = if atk.ranged_spell_id != 0 {
+        match equipped_ranged_weapon(ctx, atk.attacker_guid) {
+            Some(w) => Some(w),
+            None => {
                 crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
-            } else if ranged.is_none() && attacker.is_player() {
-                record_swing_error(ctx, &atk, &attacker, block.swing_error(), now_ms);
+                return None;
             }
-            continue;
         }
+    } else {
+        None
+    };
 
-        if ranged.is_none() && has_extra_attacks(ctx, atk.attacker_guid) {
-            if !spend_extra_attacks(ctx, &attacker, &target, now_ms) {
-                continue;
+    let ranged_due =
+        ranged.is_some_and(|(_, _, delay, _)| now_ms.wrapping_sub(atk.last_swing_ms) >= delay);
+
+    if let Some((_, _, delay, subclass)) = ranged {
+        use crate::items::weapon_subclass as ws;
+        if attacker.is_player() && is_translating(attacker.movement_flags) {
+            if subclass == ws::WAND {
+                crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
+                return None;
             }
-            atk.last_swing_ms = now_ms;
-        }
-
-        if ranged.is_none() {
-            resolve_offhand_swing(ctx, atk.attacker_guid, atk.target_guid, &attacker, now_ms);
-            if melee.attacker_guid().find(atk.attacker_guid).is_none() {
-                continue;
-            }
-
-            match entities.guid().find(atk.target_guid) {
-                Some(refreshed) => target = refreshed,
-                None => {
-                    crate::MeleeAttack::delete(ctx, atk.attacker_guid);
-                    continue;
+            if ranged_due {
+                if let Some(mut fresh) = melee.attacker_guid().find(atk.attacker_guid) {
+                    fresh.last_swing_ms = now_ms
+                        .wrapping_add(RANGED_INITIAL_SHOT_MS)
+                        .wrapping_sub(delay)
+                        .max(1);
+                    crate::MeleeAttack::update(ctx, fresh);
                 }
             }
-            if target.dead {
-                continue;
+            return Some(attacker);
+        }
+    }
+
+    let (dx, dy, dz) = (
+        target.x - attacker.x,
+        target.y - attacker.y,
+        target.z - attacker.z,
+    );
+    let dist_sq = dx * dx + dy * dy + dz * dz;
+    if let Some(block) = swing_blocked(ctx, &attacker, &target, ranged.is_some(), dist_sq) {
+        if ranged_due {
+            crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
+            return None;
+        }
+        if ranged.is_none() && attacker.is_player() {
+            record_swing_error(ctx, &atk, &attacker, block.swing_error(), now_ms);
+        }
+        return Some(attacker);
+    }
+
+    if ranged.is_none() && has_extra_attacks(ctx, atk.attacker_guid) {
+        if !spend_extra_attacks(ctx, &attacker, &target, now_ms) {
+            return Some(attacker);
+        }
+        atk.last_swing_ms = now_ms;
+    }
+
+    if ranged.is_none() {
+        resolve_offhand_swing(ctx, atk.attacker_guid, atk.target_guid, &attacker, now_ms);
+        if melee.attacker_guid().find(atk.attacker_guid).is_none() {
+            return None;
+        }
+
+        match entities.guid().find(atk.target_guid) {
+            Some(refreshed) => target = refreshed,
+            None => {
+                crate::MeleeAttack::delete(ctx, atk.attacker_guid);
+                return None;
             }
         }
-
-        let swing_interval = match ranged {
-            Some((_, _, delay, _)) => delay,
-            None => effective_swing_time(ctx, &attacker),
-        };
-        if atk.last_swing_ms != 0 && now_ms.wrapping_sub(atk.last_swing_ms) < swing_interval {
-            continue;
+        if target.dead {
+            return Some(attacker);
         }
+    }
 
-        match ranged {
-            Some(weapon) => fire_ranged_shot(
-                ctx,
-                &attacker,
-                &target,
-                weapon,
-                atk.ranged_spell_id,
-                dist_sq,
-                now_ms,
-            ),
-            None => fire_melee_swing(ctx, &attacker, &target, now_ms, false),
-        }
+    let swing_interval = match ranged {
+        Some((_, _, delay, _)) => delay,
+        None => effective_swing_time(ctx, &attacker),
+    };
+    if atk.last_swing_ms != 0 && now_ms.wrapping_sub(atk.last_swing_ms) < swing_interval {
+        return Some(attacker);
+    }
+
+    match ranged {
+        Some(weapon) => fire_ranged_shot(
+            ctx,
+            &attacker,
+            &target,
+            weapon,
+            atk.ranged_spell_id,
+            dist_sq,
+            now_ms,
+        ),
+        None => fire_melee_swing(ctx, &attacker, &target, now_ms, false),
+    }
+    Some(attacker)
+}
+
+/// Stamps the earliest Realm Clock ms at which a hand or a held Extra Attack is due.
+fn schedule_swing_check(
+    ctx: &ReducerContext,
+    attacker_guid: u64,
+    attacker: &WorldEntity,
+    realm_ms: u64,
+) {
+    let melee = ctx.db.game_melee_attack();
+    let Some(mut atk) = melee.attacker_guid().find(attacker_guid) else {
+        return;
+    };
+    let now_ms = realm_ms as u32;
+    let wait_ms = |last_ms, interval_ms| swing_wait_ms(now_ms, last_ms, interval_ms);
+    let wait_ms = if has_extra_attacks(ctx, attacker_guid) {
+        0
+    } else if atk.ranged_spell_id != 0 {
+        equipped_ranged_weapon(ctx, attacker_guid)
+            .map_or(0, |(_, _, delay, _)| wait_ms(atk.last_swing_ms, delay))
+    } else {
+        let main_ms = wait_ms(atk.last_swing_ms, effective_swing_time(ctx, attacker));
+        equipped_offhand_weapon_damage(ctx, attacker_guid).map_or(main_ms, |(_, _, delay)| {
+            main_ms.min(wait_ms(atk.last_offhand_swing_ms, delay))
+        })
+    };
+    // A due hand keeps the row's past check, so a held swing retries each tick without a write.
+    if wait_ms == 0 {
+        return;
+    }
+    atk.swing_check_ms = realm_ms.saturating_add(u64::from(wait_ms));
+    crate::MeleeAttack::update(ctx, atk);
+}
+
+/// The ms until a hand whose last swing was `last_ms` is due; 0 is a hand that never swung.
+fn swing_wait_ms(now_ms: u32, last_ms: u32, interval_ms: u32) -> u32 {
+    if last_ms == 0 {
+        0
+    } else {
+        interval_ms.saturating_sub(now_ms.wrapping_sub(last_ms))
+    }
+}
+
+/// A Character that starts moving has its Auto Shot checked next tick; vmangos stops a wand at once.
+pub(crate) fn character_moved(ctx: &ReducerContext, old: &WorldEntity, character: &WorldEntity) {
+    if is_translating(old.movement_flags) || !is_translating(character.movement_flags) {
+        return;
+    }
+    let auto_repeat = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(character.guid)
+        .is_some_and(|atk| atk.ranged_spell_id != 0);
+    if auto_repeat {
+        crate::MeleeAttack::wake(ctx, character.guid);
     }
 }
 
@@ -413,6 +491,7 @@ pub(crate) fn grant_extra_attacks(ctx: &ReducerContext, guid: u64, count: i32) {
         attacker_guid: guid,
         count: count.min(i32::from(u8::MAX)) as u8,
     });
+    crate::MeleeAttack::wake(ctx, guid);
 }
 
 pub(crate) fn has_extra_attacks(ctx: &ReducerContext, guid: u64) -> bool {
@@ -1304,6 +1383,24 @@ mod damage_pipeline_drift_tests {
         assert_eq!(super::split_damage_projection(0, 5), (0, 0));
         assert_eq!(super::split_damage_projection(3, 5), (0, 3));
         assert_eq!(super::split_damage_projection(9, 5), (4, 5));
+    }
+}
+
+#[cfg(test)]
+mod swing_check_tests {
+    use super::swing_wait_ms;
+
+    #[test]
+    fn a_hand_waits_out_the_rest_of_its_interval_on_the_wrapping_swing_clock() {
+        assert_eq!(swing_wait_ms(5_000, 0, 2_000), 0, "a hand that never swung");
+        assert_eq!(swing_wait_ms(5_000, 4_500, 2_000), 1_500);
+        assert_eq!(swing_wait_ms(5_000, 3_000, 2_000), 0);
+        assert_eq!(
+            swing_wait_ms(5_000, 1, 2_000),
+            0,
+            "a hand past due stays due"
+        );
+        assert_eq!(swing_wait_ms(200, u32::MAX - 299, 2_000), 1_500);
     }
 }
 
