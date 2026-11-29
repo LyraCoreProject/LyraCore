@@ -415,6 +415,7 @@ impl WorldEntity {
     }
 }
 
+// Retired: nothing writes it; see docs/schema.md#retired-motion-tables.
 #[table(
     accessor = game_entity_motion,
     public,
@@ -630,8 +631,6 @@ fn relocate(
         crate::summoning_ritual::character_left(ctx, player_guid);
     }
     let teleport_counter = crate::native::teleport::begin(ctx, player_guid, cross_map);
-    // Drop queued pre-teleport motion so the next publish cannot snap peers back.
-    crate::motion::drop_pending(ctx, player_guid);
     crate::transport::leave(ctx, player_guid);
 
     let destination_zone = crate::terrain::zone_id_at(ctx, map_id, x, y);
@@ -644,9 +643,6 @@ fn relocate(
     if cross_map && !sessionless {
         crate::WorldEntity::delete(ctx, player_guid);
     } else {
-        if cross_map {
-            ctx.db.game_entity_motion().guid().delete(player_guid);
-        }
         let Some(mut e) = entities.guid().find(player_guid) else {
             return Ok(());
         };
@@ -715,8 +711,6 @@ fn relocate(
     Ok(())
 }
 
-static MOVEMENT_ENTRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 pub(crate) const PERSIST_MAX_DRIFT_YD: f32 = 4.0;
 
 pub(crate) fn snapshot_needs_persist(
@@ -755,19 +749,13 @@ pub(crate) fn apply_movement_update(
     mut mover: WorldEntity,
     opcode: u16,
     movement: &ClientMovement,
-    relay_body: Option<Vec<u8>>,
+    relay_body: Option<&[u8]>,
 ) -> Result<(), String> {
     let info = movement.info();
     let (x, y, z) = (info.position.x, info.position.y, info.position.z);
     let (o, move_time_ms) = (info.orientation, info.timestamp);
     if crate::taxi::is_in_flight(ctx, mover.guid) {
         return Ok(());
-    }
-    {
-        let n = MOVEMENT_ENTRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        if n.is_multiple_of(2000) {
-            spacetimedb::log::info!("MOVEMENT_ENTRIES total={n}");
-        }
     }
     if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         return Ok(());
@@ -808,7 +796,6 @@ pub(crate) fn apply_movement_update(
     }
     let mover_guid = mover.guid;
     let map_id = mover.map_id;
-    let instance_id = mover.instance_id;
     let mut fall_dmg = 0;
     if opcode as u32 == lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND
         && !mover.dead
@@ -901,16 +888,7 @@ pub(crate) fn apply_movement_update(
     }
 
     if let Some(relay_body) = relay_body {
-        crate::motion::queue_motion(
-            ctx,
-            mover_guid,
-            map_id,
-            instance_id,
-            grid_x,
-            grid_y,
-            opcode,
-            relay_body,
-        );
+        crate::native::visibility::motion(ctx, mover_guid, opcode, relay_body);
     }
 
     Ok(())

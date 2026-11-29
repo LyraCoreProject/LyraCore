@@ -1095,7 +1095,6 @@ fn finish_flight(ctx: &ReducerContext, mut player: WorldEntity, plan: FlightEndP
         }
         player.update(ctx);
         if let Some(landing) = plan.landing {
-            crate::motion::drop_pending(ctx, character_guid);
             if let Some(mut character) = crate::helpers::character_by_guid(ctx, character_guid) {
                 character.map_id = landing.map_id;
                 character.x = landing.x;

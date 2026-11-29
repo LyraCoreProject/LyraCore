@@ -311,16 +311,14 @@ pub(super) fn broadcast_aoi(
     });
 }
 
-pub(crate) fn motion(ctx: &ReducerContext, motion: &crate::motion::PendingMotion) {
+pub(crate) fn motion(ctx: &ReducerContext, mover_guid: u64, opcode: u16, movement_info: &[u8]) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
-    if let Some((opcode, body)) = codec::build_movement_relay_raw(
-        u32::from(motion.opcode),
-        motion.guid,
-        &motion.movement_info,
-    ) {
-        broadcast(ctx, motion.guid, opcode, body, true);
+    if let Some((opcode, body)) =
+        codec::build_movement_relay_raw(u32::from(opcode), mover_guid, movement_info)
+    {
+        broadcast(ctx, mover_guid, opcode, body, true);
     }
 }
 

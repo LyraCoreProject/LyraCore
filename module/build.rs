@@ -513,7 +513,6 @@ fn table_accessors(content: &str) -> Vec<String> {
 /// Schedules due at the same virtual instant fire in this order, then unlisted tables by accessor.
 /// Conformance traces observe that order, so keep each listed table where it stands.
 const SAME_INSTANT_FIRING_ORDER: &[&str] = &[
-    "game_motion_publish_schedule",
     "game_melee_schedule",
     "game_taxi_flight_schedule",
     "game_creature_move_schedule",
