@@ -148,9 +148,11 @@ it. This comes from reading the code; no test drives it yet.
 Remove a table in two releases:
 
 1. Release N stops every write to the table and adds it to `empty_retired_tables` in
-   `module/src/operations.rs`. Publish it to every Shard and call `debug_repair_after_publish` on
-   each. The repair deletes any rows the table still holds. `./lyracore publish` does not call it;
-   `lyracore packages apply`, `lyracore import` and `lyracore dev up` do.
+   `module/src/operations.rs`. If the table has a `character_owned!(delete, …)` sweep, release N
+   also adds it to `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK` in `module/src/transfer/transport.rs`; see
+   Character Transfer below. Publish release N to every Shard and call `debug_repair_after_publish`
+   on each. The repair deletes any rows the table still holds. `./lyracore publish` does not call
+   it; `lyracore packages apply`, `lyracore import` and `lyracore dev up` do.
 2. Release N+1 deletes the declaration. Publish it as a planned update with gameplay closed.
 
 A Shard that skipped release N, or that gained a row after its repair, makes release N+1 abort
@@ -158,10 +160,15 @@ without touching data. Publish release N there or call the repair again, then re
 
 Also check these before release N+1:
 
-- **Character Transfer.** A table with a `character_owned!` sweep is in the Transfer manifest, and
-  each blob carries an entry for it even when it has no rows. Release N lists the table in
-  `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`, so it accepts a blob from release N+1. Release N+1 must
-  accept a blob from release N that still names the table, and refuse one that carries rows for it.
+- **Character Transfer.** `module/build.rs` builds the Transfer manifest from the
+  `character_owned!(delete, …)` sweeps, and each blob carries an entry for every manifest table even
+  when it has no rows. Release N accepts a blob from release N+1 that lacks the table, because the
+  table is in `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. Release N+1 must accept a blob from release N
+  that still names the table, and refuse one that carries rows for it: it lists the table in
+  `TRANSFER_TABLES_DROPPED`, which the first such release adds. A Shard still on the release before
+  N refuses a blob from release N+1, which is one more reason release N must reach every Shard
+  before release N+1 reaches any. Delete a `TRANSFER_TABLES_DROPPED` entry once every Shard runs
+  release N+1 and no Escrow from release N remains.
 - **A split Realm.** Shards are published one by one, so Shards on N and N+1 exchange Transfers and
   IDC calls for a while. Both rules above must hold in both directions.
 - **A Transfer in flight.** `begin_transfer` stores the blob before the publish and the import can
