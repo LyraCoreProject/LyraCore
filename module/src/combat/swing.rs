@@ -36,15 +36,15 @@ fn leash_pass(ctx: &ReducerContext) {
     let mut evaders: Vec<u64> = Vec::new();
     let mut seeds: Vec<(u64, f32, f32)> = Vec::new();
     for atk in melee.iter() {
-        let (Some(attacker), Some(target)) = (
-            entities.guid().find(atk.attacker_guid),
-            entities.guid().find(atk.target_guid),
-        ) else {
+        let Some(attacker) = entities.guid().find(atk.attacker_guid) else {
             continue;
         };
         if attacker.is_player() || evaders.contains(&attacker.guid) {
             continue;
         }
+        let Some(target) = entities.guid().find(atk.target_guid) else {
+            continue;
+        };
         let (dx, dy, dz) = (
             target.x - attacker.x,
             target.y - attacker.y,
@@ -102,22 +102,26 @@ fn aggro_pass(ctx: &ReducerContext) {
 
     let mut new_aggro: Vec<(u64, u64)> = Vec::new();
     for atk in melee.iter() {
+        // Retaliation requires a fired attack; entering attack stance alone is not a hit.
+        let is_ranged = atk.ranged_spell_id != 0;
+        if (!is_ranged && atk.last_swing_ms == 0)
+            || melee.attacker_guid().find(atk.target_guid).is_some()
+            || new_aggro.iter().any(|(c, _)| *c == atk.target_guid)
+        {
+            continue;
+        }
         let (Some(attacker), Some(target)) = (
             entities.guid().find(atk.attacker_guid),
             entities.guid().find(atk.target_guid),
         ) else {
             continue;
         };
-        // Retaliation requires a fired attack; entering attack stance alone is not a hit.
-        let is_ranged = atk.ranged_spell_id != 0;
         if attacker.is_player()
             && !target.is_player()
             && !target.dead
             && ((is_ranged
                 && target.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0)
                 || (atk.last_swing_ms != 0 && within_moving_reach(ctx, &attacker, &target)))
-            && melee.attacker_guid().find(target.guid).is_none()
-            && !new_aggro.iter().any(|(c, _)| *c == target.guid)
         {
             new_aggro.push((target.guid, attacker.guid));
         }
