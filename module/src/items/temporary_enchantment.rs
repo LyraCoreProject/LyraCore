@@ -50,7 +50,7 @@ pub struct PausedEnchantment {
     pub charges: u32,
 }
 
-pub(super) fn pause(ctx: &ReducerContext, item_guid: u64) -> Option<PausedEnchantment> {
+pub(crate) fn pause(ctx: &ReducerContext, item_guid: u64) -> Option<PausedEnchantment> {
     let row = temporary_enchantment(ctx, item_guid)?;
     forget_item(ctx, item_guid);
     Some(PausedEnchantment {
@@ -64,7 +64,7 @@ pub(super) fn pause(ctx: &ReducerContext, item_guid: u64) -> Option<PausedEnchan
     })
 }
 
-pub(super) fn resume(ctx: &ReducerContext, item: &ItemInstance, paused: &PausedEnchantment) {
+pub(crate) fn resume(ctx: &ReducerContext, item: &ItemInstance, paused: &PausedEnchantment) {
     let expires_at = crate::time::now(ctx)
         .checked_add(TimeDuration::from_micros(paused.remaining_micros))
         .unwrap_or(crate::time::now(ctx));

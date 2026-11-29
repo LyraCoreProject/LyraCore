@@ -1,13 +1,19 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS};
+use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
+use lyracore_shared::spell::taxonomy::{E_ENCHANT_ITEM_TEMPORARY, P_ENCHANT_ID, T_SELF};
 use lyracore_shared::trade::{decode_offer, event_kind, OfferSlot};
 use support::{number, Standalone};
 
 const ACTOR: &str = r#"{"guid":1,"ownership":null}"#;
 const BAG_SLOT: &str = "120";
 const BANK_SLOT: &str = "39";
+const POISON: u32 = 5_090_200;
+const POISON_ENCHANTMENT: u32 = 323;
+const POISON_CHARGES: u32 = 40;
+const VIRTUAL_START_MICROS: i64 = 1_800_000_000_000_000;
 
 struct Fixture {
     shard: Standalone,
@@ -91,6 +97,68 @@ impl Fixture {
             "UPDATE game_item_template SET class = 4, subclass = 1, inventory_type = 5 \
              WHERE entry = {entry}"
         ));
+    }
+
+    fn poison_the_equipped_weapon(&self) {
+        self.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &POISON),
+                ("name", &"Trade poison"),
+                ("range_yd", &5),
+                ("school_mask", &1),
+            ],
+        );
+        self.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(POISON, 0)),
+                ("spell_id", &POISON),
+                ("kind", &E_ENCHANT_ITEM_TEMPORARY),
+                ("base_points", &60),
+                ("target", &T_SELF),
+                ("p_0", &POISON_ENCHANTMENT),
+                ("p_0_kind", &P_ENCHANT_ID),
+            ],
+        );
+        self.shard.insert_row(
+            "game_item_enchantment",
+            &[
+                ("id", &82688),
+                ("enchant_id", &POISON_ENCHANTMENT),
+                ("kind", &1),
+            ],
+        );
+        self.shard.insert_row(
+            "game_spell_enchant_charges",
+            &[("spell_id", &POISON), ("charges", &POISON_CHARGES)],
+        );
+        self.shard.assert_sql(&format!(
+            "UPDATE game_item_template SET spellid_1 = {POISON}, spelltrigger_1 = 0 \
+             WHERE entry = {FIXTURE_JERKY}"
+        ));
+        self.shard
+            .assert_call("debug_grant_item", &["1", &FIXTURE_JERKY.to_string(), "1"]);
+        let vial_slot = self.shard.query_rows(&format!(
+            "SELECT slot FROM game_item_instance WHERE entry = {FIXTURE_JERKY}"
+        ))[0]["slot"]
+            .clone();
+        self.shard
+            .assert_call("debug_use_item_on_item", &["1", &vial_slot, "15"]);
+        for _ in 0..20 {
+            if !self.enchantments().is_empty() {
+                return;
+            }
+            self.shard
+                .assert_call("debug_advance_virtual_clock", &["50000"]);
+        }
+        panic!("the poison never coated the weapon");
+    }
+
+    fn enchantments(&self) -> Vec<support::Row> {
+        self.shard.query_rows(
+            "SELECT item_guid, enchant_id, charges, expires_at FROM game_temporary_enchantment",
+        )
     }
 
     fn accept_both(&self) {
@@ -370,5 +438,52 @@ fn an_equipped_bag_cancels_the_offer_but_may_go_in_the_will_not_be_traded_slot()
         (bag[0]["owner_guid"].as_str(), bag[0]["slot"].as_str()),
         ("1", "19"),
         "the bag never changes hands"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_traded_weapon_keeps_its_temporary_enchantment_and_the_time_left_on_it() {
+    let f = fixture("trade-temporary-enchantment");
+    f.shard.assert_call(
+        "debug_start_virtual_clock",
+        &[&VIRTUAL_START_MICROS.to_string()],
+    );
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET bonding = 0 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    f.grant_at(FIXTURE_BLADE, 1, "23", false);
+    f.shard.assert_call("debug_equip_item", &["1", "23"]);
+    f.poison_the_equipped_weapon();
+    let coated = f.enchantments();
+    assert_eq!(coated.len(), 1);
+    f.shard.assert_sql(&format!(
+        "UPDATE game_conformance_clock SET now_micros = {} WHERE id = 0",
+        VIRTUAL_START_MICROS + 20_000_000
+    ));
+    f.open_trade();
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", "15"]);
+
+    f.accept_both();
+
+    let carried = f.enchantments();
+    assert_eq!(
+        carried.len(),
+        1,
+        "one Temporary Enchantment, on the new item"
+    );
+    let received = f.shard.query_rows(&format!(
+        "SELECT guid FROM game_item_instance WHERE owner_guid = {} AND entry = {FIXTURE_BLADE}",
+        f.other
+    ));
+    assert_eq!(received.len(), 1);
+    assert_eq!(carried[0]["item_guid"], received[0]["guid"]);
+    assert_ne!(carried[0]["item_guid"], coated[0]["item_guid"]);
+    assert_eq!(carried[0]["enchant_id"], POISON_ENCHANTMENT.to_string());
+    assert_eq!(carried[0]["charges"], POISON_CHARGES.to_string());
+    assert_eq!(
+        carried[0]["expires_at"], coated[0]["expires_at"],
+        "the time left at the Trade Commit is the time left on the receiver"
     );
 }
