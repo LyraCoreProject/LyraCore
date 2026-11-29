@@ -1,4 +1,4 @@
-use spacetimedb::{log, table, Identity, ReducerContext, Timestamp};
+use spacetimedb::{log, ReducerContext};
 
 use crate::game_character;
 use crate::game_world_entity;
@@ -6,41 +6,21 @@ use crate::WorldEntity;
 
 pub(crate) const LEVEL_CAP: u32 = 60;
 
-#[table(accessor = game_xp_event, public, index(accessor = by_recipient, btree(columns = [recipient_identity])))]
 pub struct XpEvent {
-    #[primary_key]
-    #[auto_inc]
-    pub id: u64,
-    pub recipient_identity: Identity,
     pub killed_guid: u64,
     pub total_exp: u32,
-    pub created_at: Timestamp,
-    #[default(true)]
     pub is_kill: bool,
-    #[default(0u32)]
     pub rested_bonus: u32,
 }
 
-#[table(accessor = game_levelup_event, public, index(accessor = by_recipient, btree(columns = [recipient_identity])))]
 pub struct LevelupEvent {
-    #[primary_key]
-    #[auto_inc]
-    pub id: u64,
-    pub recipient_identity: Identity,
     pub new_level: u32,
     pub health_gained: u32,
-    pub created_at: Timestamp,
-    #[default(0)]
     pub mana_gained: u32,
-    #[default(0)]
     pub strength_gained: u32,
-    #[default(0)]
     pub agility_gained: u32,
-    #[default(0)]
     pub stamina_gained: u32,
-    #[default(0)]
     pub intellect_gained: u32,
-    #[default(0)]
     pub spirit_gained: u32,
 }
 
@@ -417,11 +397,8 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
         ctx,
         attacker_guid,
         XpEvent {
-            id: 0,
-            recipient_identity: p.owner_identity,
             killed_guid,
             total_exp: award,
-            created_at: crate::time::now(ctx),
             is_kill: true,
             rested_bonus: award - base,
         },
@@ -472,11 +449,8 @@ pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
             ctx,
             p.guid,
             LevelupEvent {
-                id: 0,
-                recipient_identity: p.owner_identity,
                 new_level: p.level,
                 health_gained: gained,
-                created_at: crate::time::now(ctx),
                 mana_gained,
                 strength_gained,
                 agility_gained,
@@ -515,11 +489,6 @@ pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
         }
         crate::rest::set_rest_state_byte(p, lyracore_shared::packing::REST_STATE_NORMAL);
     }
-}
-
-pub(crate) fn sweep_expired(ctx: &ReducerContext) {
-    crate::gc::reap_expired!(ctx, game_xp_event, crate::EVENT_TTL_MICROS);
-    crate::gc::reap_expired!(ctx, game_levelup_event, crate::EVENT_TTL_MICROS);
 }
 
 #[cfg(test)]

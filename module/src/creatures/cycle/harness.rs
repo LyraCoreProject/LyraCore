@@ -1,6 +1,7 @@
 use super::*;
 use crate::combat::reach::{leg_movement_flags, moving_without_walking};
 use crate::creatures::ai::ROUT_DURATION_MS;
+use crate::creatures::eventai::tables::CreatureAiEvent;
 use crate::creatures::eventai::{
     self, BroadcastLine, CallForHelpInstruction, CastInstruction, CreatureHealthCondition,
     CreatureInstruction, CreaturePresentationInstruction, CreatureReactState, CreatureState,
@@ -17,7 +18,6 @@ use crate::creatures::eventai::{
 use crate::creatures::rout_window_open;
 use crate::quest::{EventAiQuestCredit, EventAiQuestCreditContext, QuestCreditOutcome};
 use crate::threat::SourceStanding;
-use crate::CreatureAiEvent;
 use lyracore_shared::movement_flags::FORWARD;
 use lyracore_shared::movement_path::chase_step;
 use lyracore_shared::spatial;

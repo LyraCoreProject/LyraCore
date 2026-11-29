@@ -10,7 +10,6 @@ pub const CHAT_EMOTE: u8 = lyracore_shared::chat::broadcast_chat::EMOTE;
 
 const MAX_CHAT_LEN: usize = 255;
 
-#[table(accessor = game_chat_event, public)]
 #[table(accessor = game_chat_event_live, public, event)]
 pub struct ChatEvent {
     #[primary_key]
@@ -168,11 +167,6 @@ fn write_chat_event(
     Ok(())
 }
 
-#[table(
-    accessor = game_emote_event,
-    public,
-    index(accessor = by_grid, btree(columns = [map_id, instance_id, grid_x, grid_y]))
-)]
 #[table(accessor = game_emote_event_live, public, event)]
 pub struct EmoteEvent {
     #[primary_key]

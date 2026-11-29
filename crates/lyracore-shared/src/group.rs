@@ -176,7 +176,6 @@ pub mod leave_cause {
     pub const CHARACTER_DELETED: u8 = 1;
 }
 
-// Older game_bot_invite_intent rows default to INVITE.
 pub const COMMAND_DISPATCH_LANES: u8 = 8;
 
 pub const COMMAND_RESULT_WINDOW_MICROS: i64 = 30_000_000;

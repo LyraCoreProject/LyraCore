@@ -219,7 +219,6 @@ fn no_eventai_definition_table_is_claimable() {
     for name in [
         "game_creature_ai_definition",
         "game_creature_ai_relay_definition",
-        "game_creature_ai_event",
         "game_creature_ai_state",
         "game_creature_ai_rule_state",
         "game_creature_ai_spell_metadata",

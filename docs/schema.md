@@ -152,7 +152,7 @@ a triggered cast on the Character after its other rewards and the turn-in hook, 
 `E_CREATE_ITEM` effect or an effect whose imported target is `T_TARGET_ALLY`; otherwise the
 Character casts it. vmangos checks the raw implicit target for 21 or 25, so for a few spells the
 caster differs (the `reward_spell_caster`
-[deviation](../conformance/features/quests/quest_reward.toml)). The retired
+[deviation](../conformance/features/quests/quest_reward.toml)). The removed
 `game_quest_reward_spell` held the taught spell of a single-effect learn reward.
 
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
@@ -255,14 +255,11 @@ grep -rEc '^#\[(spacetimedb::)?table\(' module/src --include='*.rs' | grep -v ':
 | Event GC | `gc.rs` |
 | Config, static data and diagnostics | `config.rs`, `gm.rs`, `faction.rs`, `skilldata.rs`, `stats.rs`, `import_meta.rs`, `debug/*` |
 | Gateway residue and Character Transfer | `realm_core.rs`, `gw.rs`, `transfer/mod.rs` |
-| Retired tables | `retired.rs` |
 
 `install_guid_range` in `auth.rs` installs the Shard's guid range. `realm_core.rs` keeps the
 Gateway-era Realm locator, and `gw.rs` the Gateway Verbs that durable tests still call.
 `transfer/mod.rs` keeps the Transfer ledger: native Transfer between World Shards runs through its
-`apply_*` functions. Nothing writes the tables in `retired.rs`. `debug_repair_after_publish` empties
-them, and a later release deletes their declarations; see
-[Removing a table](danger-zones.md#removing-a-table).
+`apply_*` functions.
 
 Two shapes recur:
 
@@ -741,9 +738,7 @@ refuses an expired row like an absent one, and `reap_sessions` deletes expired r
 minutes. `game_operator` is a singleton holding the one Operator identity, captured by
 `claim_operator`.
 
-`game_account_fence` and `game_account_character_owner` are retired Gateway tables in
-`module/src/retired.rs`, and nothing writes them. Module tests and the native check still open Account Claims in
-`game_account_claim`. Operator reducers that act for a Character take a `SessionActor`; a null
+Module tests and the native check still open Account Claims in `game_account_claim`. Operator reducers that act for a Character take a `SessionActor`; a null
 ownership refuses a Character with an active Account Claim.
 
 ### Character Migration (`module/src/character_migration.rs`)
@@ -783,9 +778,6 @@ Channel Notice with its recipients. `realm_channel_op` runs every channel op fro
 last member to leave deletes the channel with its password and bans.
 
 `game_character_contact` (public) holds friend and ignore rows.
-
-`game_channel_member`, `game_channel_event` and `game_whisper_event` in `module/src/retired.rs`
-are retired. Nothing writes them, and the repair after publish empties them.
 
 ### Buyback (`module/src/items/buyback.rs`)
 
@@ -866,9 +858,8 @@ every item snapshot (mail, trade, auction) keeps it.
 retains refused deliveries and resolves the recipient's current World again on the Realm. Both are
 private and survive Character logout, deletion and Transfer. Resident inboxes use `game_mail`.
 
-`game_mail_escrow` and `game_mail_delivery` hold legacy cross-Shard Mail value. Only Character
-Transfer still writes `game_mail_escrow`, carrying the rows a source Shard holds; the repair after
-publish empties `game_mail_delivery`. World Session mail
+`game_mail_escrow` holds legacy cross-Shard Mail value. Only Character Transfer still writes it,
+carrying the rows a source Shard holds. World Session mail
 uses the forward outbox, and a Reward Letter inserts or forwards its Mail directly
 (`module/src/mail_reward.rs`).
 
@@ -889,8 +880,8 @@ complete item-instance snapshot while no inventory row exists, and the house and
 the policy from listing time. `game_auction_operation_receipt` makes a repeated sell request
 idempotent and keeps the snapshot for expiry. `game_auction_expiry` is a private one-shot schedule
 at the listing's original deadline; it returns an unbid item or settles a winning bid, then does
-nothing when replayed. Native requests create no `game_auction_hold`, `game_auction_bid_hold` or
-`game_auction_bid_decision` rows; those are legacy Gateway rows. Deletion is refused while a
+nothing when replayed. Native requests create no `game_auction_hold` or `game_auction_bid_hold` rows; those are legacy
+Gateway rows. Deletion is refused while a
 Character owns Auction value.
 
 Every mail a bid, buyout, expiry, Cancellation or refused listing sends is an Auction Mail:
@@ -947,8 +938,7 @@ it never travels in a Character export. Successful settlement deletes it. The ex
 command IDC carries these typed operations under internal opcode one, leaving its published
 arguments unchanged.
 
-`game_guild_fee_hold` and
-`game_guild_fee_decision` are retired Gateway tables, and nothing writes them.
+`game_guild_fee_hold` is a retired Gateway table, and nothing writes it.
 
 ### Riding (`module/src/skill.rs`, `module/src/skilldata.rs`, `module/src/trainer.rs`)
 
@@ -1245,7 +1235,7 @@ category 133 cooldown. Cancelling a timed cast clears only its category.
 
 `game_global_cooldown` holds one row per caster and category, keyed by `by_caster_category`. It is
 public and transient: a row lingers after `ready_at` and is overwritten by the next cooldown in its
-category. It replaces `game_spell_cooldown`, which kept one row per caster and is retired. Packages
+category. It replaces `game_spell_cooldown`, which kept one row per caster. Packages
 claim `gcd_category`; a Package Delta without it gives a new spell category 0.
 
 ### Interrupt flags
@@ -1593,7 +1583,6 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_breath_schedule` | `tick_breath` | 1 s | `breath.rs` |
 | `game_event_reaper_schedule` | `reap_movement_events` | 1 s (`EVENT_TTL_MICROS`) | `gc.rs` |
 | `game_transfer_reaper_schedule` | `reap_transfers` | 5 s, armed lazily | `transfer/mod.rs` |
-| `game_mail_escrow_reaper_schedule` | `reap_mail_escrows` | not armed; `debug_repair_after_publish` empties it | `mail_escrow.rs` |
 | `game_meeting_stone_reminder_schedule` | `remind_queued_parties` | 5 s; a queued Party hears `IN_PROGRESS` every 5 min | `meeting_stone/mod.rs` |
 | `game_native_member_stats` | `tick_native_member_stats` | 5 s per grouped native connection | `native/member_stats.rs` |
 | `game_pet_care_schedule` | `tick_pet_care` | 7.5 s | `creatures/pet_care.rs` |

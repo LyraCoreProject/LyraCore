@@ -445,7 +445,7 @@ and guid definitions compose by source rule id, with entry order retained for an
 The family replaces native definitions through the operator-only
 `import_creature_ai_definitions` and `import_creature_ai_definitions_append` reducers. Broadcast text
 and summon locations remain family-only SQL catalogues. The old flat `game_creature_ai_event` table
-is kept for migration safety and is not an evaluator boundary.
+was removed.
 
 Each subject revision is derived from its normalized native definition. A creature compares its
 durable revision on its next behavior visit. A mismatch clears that creature's phase, Ranged

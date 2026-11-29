@@ -243,7 +243,6 @@ mod remote_bindings;
 pub(crate) use refusal::Refusal;
 mod reputation;
 mod rest;
-mod retired;
 
 mod runtime_script;
 

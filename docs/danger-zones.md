@@ -1280,9 +1280,9 @@ The change is in the importer only, so no Module publish, schema change or repai
 
 A caster now has one global cooldown per `game_spell.gcd_category`, the source
 `startRecoveryCategory`. The column is END-appended with default 0, and the public
-`game_global_cooldown` table replaces `game_spell_cooldown`. The old table moves to `retired.rs`;
-its rows end within seconds and nothing reads them. The new table starts empty, and no repair is
-needed. Publish through a planned update; development reload requires an unchanged schema.
+`game_global_cooldown` table replaces `game_spell_cooldown`. The old table was retired and later
+removed; its rows ended within seconds and nothing read them. The new table starts empty, and no
+repair is needed. Publish through a planned update; development reload requires an unchanged schema.
 
 Until you reimport `spell` with `--dbc`, every existing spell is in category 0, so they all share
 one global cooldown as before. Stances, Heroic Strike and the other spells without one are still
@@ -1621,7 +1621,7 @@ Deltas written before the change omit the new columns and still apply.
 ### Quest reward spell migration
 
 `game_quest_template` gains `reward_spell` and `reward_spell_cast`, end-appended with default 0, and
-`game_quest_reward_spell` moves to `retired.rs`. Spell effect 36 now imports as `E_LEARN_SPELL`
+`game_quest_reward_spell` was retired and later removed. Spell effect 36 now imports as `E_LEARN_SPELL`
 (code 0x2D); older spell rows keep it as `E_SCRIPTED`, which trainers still read as a learn effect.
 Reimport the `spell` and `quests` families straight after the publish. Until then no quest shows or
 casts a reward spell, so a quest that taught a spell teaches nothing. After the `spell` reimport, a
@@ -1661,10 +1661,10 @@ Paladin's direct heal now draws a quarter threat a point. No repair is needed.
 
 Combat, spell cast, spell impact, Speech and emote notifications use SpacetimeDB event tables. Each
 adds `_live` to its original table name, such as `game_combat_event_live`. The original
-`game_combat_event`, `game_spell_cast_event`, `game_spell_impact_event`, `game_chat_event` and
-`game_emote_event` stay ordinary tables with their published schemas, and share each row type with
-the event table. The Module writes new notifications only to the event table, nothing reads the
-original tables, and the repair after publish empties them.
+`game_combat_event`, `game_spell_cast_event` and `game_spell_impact_event` stay ordinary tables with
+their published schemas, and share each row type with the event table. The Module writes new
+notifications only to the event table, nothing in the Module reads the original tables, and the
+repair after publish empties them. `game_chat_event` and `game_emote_event` were removed.
 
 SpacetimeDB refuses a change to an existing table's event flag. Keep the old declarations and
 their indexes for additive schema compatibility. Do not clear a Shard to make this migration apply.

@@ -1,18 +1,8 @@
 use spacetimedb::{log, reducer, ReducerContext, Table};
 
 use crate::game_world_entity;
-use crate::{
-    game_account_character_owner, game_account_fence, game_auction_bid_decision,
-    game_bot_invite_intent, game_channel_event, game_channel_member, game_chat_event,
-    game_combat_event, game_creature_ai_event, game_creature_move_event, game_duel_event,
-    game_emote_event, game_gateway_lease, game_gateway_session, game_guid_range_registry,
-    game_guild_fee_decision, game_levelup_event, game_loot_roll_promotion_receipt,
-    game_mail_delivery, game_mail_escrow_reaper_schedule, game_map_region, game_quest_reward_spell,
-    game_region_assignment, game_region_load, game_roll_event, game_shard_load,
-    game_shard_load_total, game_spell_cast_event, game_spell_cooldown, game_spell_impact_event,
-    game_whisper_event, game_xp_event,
-};
 use crate::{game_auction, game_auction_expiry, game_aura, game_spell, AuctionExpiry};
+use crate::{game_combat_event, game_spell_cast_event, game_spell_impact_event};
 
 #[reducer]
 pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
@@ -83,45 +73,12 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     Ok(())
 }
 
-// Nothing writes these tables; the next release drops them (docs/danger-zones.md#removing-a-table).
+// Nothing in the Module writes these tables; see docs/danger-zones.md#removing-a-table.
 fn empty_retired_tables(ctx: &ReducerContext) -> u64 {
     let db = &ctx.db;
-    [
-        db.game_gateway_lease().clear(),
-        db.game_gateway_session().clear(),
-        db.game_account_fence().clear(),
-        db.game_account_character_owner().clear(),
-        db.game_guid_range_registry().clear(),
-        db.game_map_region().clear(),
-        db.game_region_assignment().clear(),
-        db.game_shard_load().clear(),
-        db.game_shard_load_total().clear(),
-        db.game_region_load().clear(),
-        db.game_bot_invite_intent().clear(),
-        db.game_channel_member().clear(),
-        db.game_channel_event().clear(),
-        db.game_whisper_event().clear(),
-        db.game_roll_event().clear(),
-        db.game_guild_fee_decision().clear(),
-        db.game_auction_bid_decision().clear(),
-        db.game_loot_roll_promotion_receipt().clear(),
-        db.game_creature_move_event().clear(),
-        db.game_spell_cooldown().clear(),
-        db.game_quest_reward_spell().clear(),
-        db.game_mail_delivery().clear(),
-        db.game_mail_escrow_reaper_schedule().clear(),
-        db.game_xp_event().clear(),
-        db.game_levelup_event().clear(),
-        db.game_duel_event().clear(),
-        db.game_combat_event().clear(),
-        db.game_spell_cast_event().clear(),
-        db.game_spell_impact_event().clear(),
-        db.game_chat_event().clear(),
-        db.game_emote_event().clear(),
-        db.game_creature_ai_event().clear(),
-    ]
-    .into_iter()
-    .sum()
+    db.game_combat_event().clear()
+        + db.game_spell_cast_event().clear()
+        + db.game_spell_impact_event().clear()
 }
 
 // Preserve one-shot Auction expiries; restore only missing schedule rows.
