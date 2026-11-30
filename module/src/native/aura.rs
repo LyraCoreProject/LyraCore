@@ -383,27 +383,32 @@ pub(crate) fn changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Op
     }
 }
 
-pub(super) fn replay(ctx: &ReducerContext, connection: ConnectionId, guid: u64, own: bool) {
+/// The Aura packets a Character receives with its own CREATE.
+pub(super) fn replay(ctx: &ReducerContext, connection: ConnectionId, guid: u64) {
     let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
-    let mut packets = movement(ctx, guid, &auras, &auras.iter().collect::<Vec<_>>(), own);
-    if own {
-        packets.extend(modifiers(&auras, &[]));
-        packets.extend(auras.iter().filter_map(|aura| duration(ctx, aura)));
-        packets.extend(armor(ctx, guid, &auras));
-        if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
-            let ghost = entity.player_flags & lyracore_shared::constants::player_flags::GHOST != 0;
-            if entity.dead && !ghost {
-                let (opcode, body) = codec::build_force_move_root_raw(guid, true);
-                packets.push(Packet { opcode, body });
-            }
-            if ghost {
-                packets.push(packet(codec::build_move_water_walk(guid, true)));
-            }
+    let mut packets = movement(ctx, guid, &auras, &auras.iter().collect::<Vec<_>>(), true);
+    packets.extend(modifiers(&auras, &[]));
+    packets.extend(auras.iter().filter_map(|aura| duration(ctx, aura)));
+    packets.extend(armor(ctx, guid, &auras));
+    if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
+        let ghost = entity.player_flags & lyracore_shared::constants::player_flags::GHOST != 0;
+        if entity.dead && !ghost {
+            let (opcode, body) = codec::build_force_move_root_raw(guid, true);
+            packets.push(Packet { opcode, body });
+        }
+        if ghost {
+            packets.push(packet(codec::build_move_water_walk(guid, true)));
         }
     }
     for packet in packets {
         super::send_raw(ctx, connection, packet.opcode, packet.body, false);
     }
+}
+
+/// The Aura packets every other viewer receives after a unit's CREATE.
+pub(super) fn seen(ctx: &ReducerContext, guid: u64) -> Vec<Packet> {
+    let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
+    movement(ctx, guid, &auras, &auras.iter().collect::<Vec<_>>(), false)
 }
 
 #[cfg(test)]

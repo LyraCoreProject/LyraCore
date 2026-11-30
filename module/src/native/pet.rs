@@ -11,7 +11,7 @@ use super::{game_native_player, NativeAoi, Rollback};
 use crate::{
     aoi::{game_aoi_grant, WORLD_ENTITY},
     creatures::PetRenameRefusal,
-    game_creature_cast, game_world_entity,
+    game_creature_cast,
 };
 use crate::{game_hunter_pet_protocol, HunterPetProtocol};
 
@@ -85,51 +85,72 @@ fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
     }
 }
 
-pub(super) fn replay(
-    ctx: &ReducerContext,
-    connection: ConnectionId,
-    viewer: u64,
+/// What a Character's pet sends after its CREATE: its identity to every viewer, and its owner's
+/// fields and spells to its owner.
+pub(super) struct PetReplay {
     guid: u64,
-) -> Result<(), String> {
-    let Some(entity) = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .filter(|entity| entity.owner_guid != 0 && entity.guid == pet_guid_for(entity.owner_guid))
-    else {
-        return Ok(());
-    };
-    let owner = entity.owner_guid == viewer;
-    if let Some(pet) = ctx
+    owner: u64,
+    entry: u32,
+    protocol: Option<HunterPetProtocol>,
+    identity: Option<(u16, Vec<u8>)>,
+}
+
+/// `None` when `entity` is not a Character's pet.
+pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Option<PetReplay> {
+    if entity.owner_guid == 0 || entity.guid != pet_guid_for(entity.owner_guid) {
+        return None;
+    }
+    let protocol = ctx
         .db
         .game_hunter_pet_protocol()
         .by_owner()
         .filter(entity.owner_guid)
-        .find(|pet| pet.live_pet_guid == guid)
-    {
-        let (opcode, body) = values(&pet, owner);
-        super::send_raw(ctx, connection, opcode, body, false);
-    }
-    if owner {
-        let (opcode, body) = codec::build_owner_summon_values(viewer, guid);
+        .find(|pet| pet.live_pet_guid == entity.guid);
+    Some(PetReplay {
+        guid: entity.guid,
+        owner: entity.owner_guid,
+        entry: entity.entry,
+        identity: protocol.as_ref().map(|pet| values(pet, false)),
+        protocol,
+    })
+}
+
+impl PetReplay {
+    pub(super) fn send(
+        &self,
+        ctx: &ReducerContext,
+        connection: ConnectionId,
+        viewer: u64,
+    ) -> Result<(), String> {
+        if viewer != self.owner {
+            if let Some((opcode, body)) = &self.identity {
+                super::send_raw(ctx, connection, *opcode, body.clone(), false);
+            }
+            return Ok(());
+        }
+        if let Some(pet) = &self.protocol {
+            let (opcode, body) = values(pet, true);
+            super::send_raw(ctx, connection, opcode, body, false);
+        }
+        let (opcode, body) = codec::build_owner_summon_values(viewer, self.guid);
         super::send_raw(ctx, connection, opcode, body, false);
         let spells: Vec<_> = ctx
             .db
             .game_creature_cast()
             .creature_entry()
-            .find(entity.entry)
+            .find(self.entry)
             .into_iter()
             .map(|cast| cast.spell_id)
             .collect();
         super::send(
             ctx,
             connection,
-            ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(guid, &spells))),
+            ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(
+                self.guid, &spells,
+            ))),
             false,
-        )?;
+        )
     }
-    Ok(())
 }
 
 pub(super) fn removed(ctx: &ReducerContext, connection: ConnectionId, viewer: u64, guid: u64) {

@@ -245,30 +245,35 @@ pub(crate) fn engagement_changed(
     }
 }
 
-pub(super) fn replay(
-    ctx: &ReducerContext,
-    connection: ConnectionId,
-    guid: u64,
-    viewer_guid: u64,
-) -> Result<(), String> {
-    if let Some(row) = ctx
+/// A melee attacker's SMSG_ATTACKSTART, which every viewer but its victim receives after the
+/// attacker's CREATE.
+pub(super) struct AttackReplay {
+    target_guid: u64,
+    packet: lyracore_protocol::world::Packet,
+}
+
+pub(super) fn replay_of(ctx: &ReducerContext, guid: u64) -> Option<AttackReplay> {
+    let row = ctx
         .db
         .game_melee_attack()
         .attacker_guid()
         .find(guid)
-        .filter(|row| row.ranged_spell_id == 0 && row.target_guid != viewer_guid)
-    {
-        super::send(
-            ctx,
-            connection,
-            ServerOpcodeMessage::SMSG_ATTACKSTART(Box::new(codec::build_attack_start(
-                row.attacker_guid,
-                row.target_guid,
-            ))),
-            false,
-        )?;
+        .filter(|row| row.ranged_spell_id == 0)?;
+    Some(AttackReplay {
+        target_guid: row.target_guid,
+        packet: super::bounded(ServerOpcodeMessage::SMSG_ATTACKSTART(Box::new(
+            codec::build_attack_start(row.attacker_guid, row.target_guid),
+        ))),
+    })
+}
+
+impl AttackReplay {
+    pub(super) fn send(&self, ctx: &ReducerContext, connection: ConnectionId, viewer: u64) {
+        if self.target_guid != viewer {
+            let packet = &self.packet;
+            super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
+        }
     }
-    Ok(())
 }
 
 pub(crate) fn combo_points_changed(
