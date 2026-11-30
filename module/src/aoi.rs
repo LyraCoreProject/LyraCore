@@ -226,7 +226,7 @@ pub(crate) fn refresh_entity(ctx: &ReducerContext, guid: u64) {
     refresh_entity_with_freshness(ctx, guid, false);
 }
 
-fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, newly_added: bool) {
+pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, newly_added: bool) {
     if ctx.db.game_aoi_viewer().count() == 0 {
         return;
     }

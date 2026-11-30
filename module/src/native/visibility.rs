@@ -15,6 +15,35 @@ thread_local! {
     static SHOWN: RefCell<Option<HashMap<(u8, u64), Shown>>> = const { RefCell::new(None) };
 }
 
+#[cfg(feature = "debug_reducers")]
+thread_local! {
+    /// The viewer whose CREATE `debug_regrant_unit` refuses, and how often subjects were read.
+    static PROBE: std::cell::Cell<(u64, u32)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// Re-grants the unit `guid` to its viewers in one fan-out where `refused_viewer`'s CREATE fails;
+/// the call fails unless that fan-out read its subjects `reads` times.
+#[cfg(feature = "debug_reducers")]
+#[spacetimedb::reducer]
+pub fn debug_regrant_unit(
+    ctx: &ReducerContext,
+    guid: u64,
+    newly_added: bool,
+    refused_viewer: u64,
+    reads: u32,
+) -> Result<(), String> {
+    crate::aoi::remove_subject(ctx, WORLD_ENTITY, guid);
+    PROBE.with(|probe| probe.set((refused_viewer, 0)));
+    crate::aoi::refresh_entity_with_freshness(ctx, guid, newly_added);
+    let (_, read) = PROBE.with(|probe| probe.replace((0, 0)));
+    if read != reads {
+        return Err(format!(
+            "the fan-out read subjects {read} times, not {reads}"
+        ));
+    }
+    Ok(())
+}
+
 /// Each subject that fans out inside `fan_out` is read and encoded once for all its viewers.
 pub(crate) fn with_shared_creates<T>(fan_out: impl FnOnce() -> T) -> T {
     struct Restore(Option<HashMap<(u8, u64), Shown>>);
@@ -73,6 +102,11 @@ struct Unit {
 
 impl Shown {
     fn read(ctx: &ReducerContext, layer: u8, guid: u64) -> Result<Self, String> {
+        #[cfg(feature = "debug_reducers")]
+        PROBE.with(|probe| {
+            let (refused, reads) = probe.get();
+            probe.set((refused, reads + 1));
+        });
         let subject = match layer {
             WORLD_ENTITY => {
                 let entity = ctx
@@ -165,6 +199,10 @@ impl Shown {
         newly_added: bool,
     ) -> Result<(), String> {
         let viewer = grant.viewer_guid;
+        #[cfg(feature = "debug_reducers")]
+        if PROBE.with(|probe| probe.get().0) == viewer {
+            return Err("debug_regrant_unit refused this CREATE".into());
+        }
         let fresh = if newly_added {
             codec::CreateFreshness::New
         } else {
