@@ -1,5 +1,5 @@
 use crate::actor::{ActionRefusal, ActionRefusalKind};
-use spacetimedb::{Identity, ReducerContext, Timestamp};
+use spacetimedb::{ReducerContext, Timestamp};
 
 use super::inventory::{free_inventory_slots, is_carried_slot, item_fits_bag};
 use super::ItemPush;
@@ -14,9 +14,9 @@ pub(crate) fn exchange_items(
     granted: &[(u32, u32)],
     push: ItemPush,
 ) -> Result<(), ActionRefusal> {
-    let character = crate::helpers::live_entity(ctx, character_guid)
+    let _ = crate::helpers::live_entity(ctx, character_guid)
         .map_err(|_| "player not in world".to_string())?;
-    let mut plan = ItemStoragePlan::read(ctx, character_guid, character.owner_identity);
+    let mut plan = ItemStoragePlan::read(ctx, character_guid);
     for &(entry, count) in consumed {
         plan.consume_untraded(ctx, entry, count)?;
     }
@@ -113,21 +113,15 @@ fn consume_matching_stacks(
 // Reserve every new GUID before committing any inventory change.
 pub(crate) struct ItemStoragePlan {
     character_guid: u64,
-    owner_identity: Identity,
     created_at: Timestamp,
     items: Vec<ItemInstance>,
     original_stacks: Vec<(u8, u32, bool)>,
 }
 
 impl ItemStoragePlan {
-    pub(crate) fn read(
-        ctx: &ReducerContext,
-        character_guid: u64,
-        owner_identity: Identity,
-    ) -> Self {
+    pub(crate) fn read(ctx: &ReducerContext, character_guid: u64) -> Self {
         Self::new(
             character_guid,
-            owner_identity,
             crate::time::now(ctx),
             ctx.db
                 .game_item_instance()
@@ -137,12 +131,7 @@ impl ItemStoragePlan {
         )
     }
 
-    fn new(
-        character_guid: u64,
-        owner_identity: Identity,
-        created_at: Timestamp,
-        mut items: Vec<ItemInstance>,
-    ) -> Self {
+    fn new(character_guid: u64, created_at: Timestamp, mut items: Vec<ItemInstance>) -> Self {
         items.sort_by_key(|item| item.slot);
         let original_stacks = items
             .iter()
@@ -150,7 +139,6 @@ impl ItemStoragePlan {
             .collect();
         Self {
             character_guid,
-            owner_identity,
             created_at,
             items,
             original_stacks,
@@ -544,7 +532,7 @@ impl ItemStoragePlan {
         ItemInstance {
             guid: 0,
             entry: template.entry,
-            owner_identity: self.owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: self.character_guid,
             slot,
             stack_count: count,
@@ -840,7 +828,7 @@ mod tests {
         ItemInstance {
             guid: u64::from(slot) + 1,
             entry,
-            owner_identity: Identity::ZERO,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: 1,
             slot,
             stack_count: count,
@@ -854,7 +842,7 @@ mod tests {
     }
 
     fn plan(items: Vec<ItemInstance>) -> ItemStoragePlan {
-        ItemStoragePlan::new(1, Identity::ZERO, Timestamp::UNIX_EPOCH, items)
+        ItemStoragePlan::new(1, Timestamp::UNIX_EPOCH, items)
     }
 
     fn grant(

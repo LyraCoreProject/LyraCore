@@ -226,7 +226,7 @@ pub(crate) fn grant_snapshot(
     if snapshot.is_empty() {
         return Err(lyracore_shared::mail::NOTHING_TO_TAKE.to_string().into());
     }
-    let payee = crate::helpers::acting_entity_by_guid(ctx, payee_guid)
+    let _ = crate::helpers::acting_entity_by_guid(ctx, payee_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
     let tmpl = ctx
         .db
@@ -235,12 +235,7 @@ pub(crate) fn grant_snapshot(
         .find(snapshot.entry)
         .ok_or_else(|| format!("mail: no template for attached item {}", snapshot.entry))?;
     Ok(crate::items::store_instance_state(
-        ctx,
-        payee_guid,
-        payee.owner_identity,
-        &tmpl,
-        None,
-        snapshot,
+        ctx, payee_guid, &tmpl, None, snapshot,
     )?)
 }
 #[derive(Clone, PartialEq, Eq, Debug)]

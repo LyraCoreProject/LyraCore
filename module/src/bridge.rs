@@ -195,21 +195,17 @@ pub struct AddonMessage {
 }
 
 pub(crate) fn send(ctx: &ReducerContext, character_guid: u64, cmd: &str, payload: &str) {
-    let Some(c) = crate::helpers::character_by_guid(ctx, character_guid) else {
+    if crate::helpers::character_by_guid(ctx, character_guid).is_none() {
         return;
-    };
-    send_to_identity(ctx, c.owner_identity, cmd, payload);
-}
-
-fn send_to_identity(ctx: &ReducerContext, recipient_identity: Identity, cmd: &str, payload: &str) {
+    }
     let row = ctx.db.game_addon_message().insert(AddonMessage {
         id: 0,
-        recipient_identity,
+        recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         cmd: cmd.to_string(),
         payload: payload.to_string(),
         created_at: crate::time::now(ctx),
     });
-    crate::native::addon::appeared(ctx, &row);
+    crate::native::addon::appeared(ctx, &row, character_guid);
 }
 
 #[cfg(not(feature = "debug_reducers"))]
@@ -276,12 +272,9 @@ pub(crate) fn apply_client_command(
             match parsed {
                 Some((handler, Ok(command))) => {
                     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-                    let Some(reply_identity) =
-                        crate::helpers::character_by_guid(ctx, character_guid)
-                            .map(|character| character.owner_identity)
-                    else {
+                    if crate::helpers::character_by_guid(ctx, character_guid).is_none() {
                         return Ok(());
-                    };
+                    }
                     let issuers = ctx.db.game_party_command_issuer();
                     let current_issuer = issuers.character_guid().find(character_guid);
                     let issuer_sequence = current_issuer
@@ -306,7 +299,7 @@ pub(crate) fn apply_client_command(
                             id: 0,
                             source_identity: ctx.database_identity(),
                             issuer_guid: character_guid,
-                            reply_identity,
+                            reply_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                             issuer_sequence,
                             command,
                             created_micros: now,
@@ -421,12 +414,12 @@ fn complete_party_command(
         .to_micros_since_unix_epoch()
         .saturating_add(COMMAND_RESULT_WINDOW_MICROS);
     let response_id = intent.id;
-    let reply_identity = intent.reply_identity;
+    let issuer_guid = intent.issuer_guid;
     ctx.db.game_party_command_intent().id().update(intent);
     if let Some(handler) = client_command_handler() {
-        send_to_identity(
+        send(
             ctx,
-            reply_identity,
+            issuer_guid,
             handler.reply,
             &format!("{response_id}|{}", outcome.tag()),
         );

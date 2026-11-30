@@ -1,6 +1,9 @@
 // Tables nothing writes; removing one aborts publish (docs/danger-zones.md).
 use spacetimedb::{table, Identity, Timestamp};
 
+/// What a new row writes to a retired `owner_identity` column; docs/schema.md says why it stays.
+pub const RETIRED_OWNER_IDENTITY: Identity = Identity::ZERO;
+
 #[table(accessor = game_gateway_lease)]
 pub struct GatewayLease {
     #[primary_key]

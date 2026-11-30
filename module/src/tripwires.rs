@@ -427,7 +427,7 @@ pub(crate) mod character_owned_tripwire {
             let end = end.unwrap_or_else(|| panic!("unterminated character_owned marker"));
             let marker = &code[start..end];
             let kind = code[open + 1..].trim_start();
-            if kind.starts_with("delete") || kind.starts_with("restamp") {
+            if kind.starts_with("delete") {
                 markers.push(marker.to_string());
             }
             search_from = end;
@@ -451,7 +451,6 @@ pub(crate) mod character_owned_tripwire {
         }
 
         contains_identifier(marker, &format!("sweep_delete_{accessor}"))
-            || contains_identifier(marker, &format!("sweep_restamp_{accessor}"))
             || marker.contains(&format!(".{accessor}()"))
     }
 
@@ -1074,18 +1073,18 @@ mod character_fence_tripwire {
         ("module/src/transfer/mod.rs", 4, "Transfer reads the fenced Character for export, destination materialization, durability checks, and the in-transit Instance census."),
         ("module/src/world.rs", 1, "`teleport` takes a guid already resolved through a fenced live entity"),
         ("module/src/character.rs", 9, "World entry carries its own `is_in_transit` fence (2 reads); `set_home` and `persist_entity` take a guid resolved through a fenced entity (`begin_transfer` calls `persist_entity`); `debug_delete_character` keeps a raw existence probe so a missing Character stays a no-op while an in-transit one is refused, and `cascade_delete_character`'s raw delete is the sweep that probe guards; creation checks name uniqueness; the deletion Gate distinguishes absence, ownership and the Transfer fence"),
-        ("module/src/group.rs", 2, "Group events and departure read member identity while changing membership."),
+        ("module/src/group.rs", 1, "the Shard invite Gate refuses a target with no Character row here; no write"),
         ("module/src/instance.rs", 2, "the Group join reset reads the rows a Transfer fence hides, so a fenced joiner on this Shard is reset here and gets no marker"),
         ("module/src/auth.rs", 2, "the guid allocator seeds from every Character guid; `adopt_character_gm_levels` is the Realm-wide repair scan that moves legacy Character GM levels onto Accounts"),
         ("module/src/items/ops.rs", 2, "race/class reads for the starter loadout and the mana-class gate — no write to the character"),
         ("module/src/spell/cast/targeting.rs", 1, "caster NAME for the resurrect prompt — no write"),
         ("module/src/spell/repair.rs", 1, "the absent-unit Aura repair probes every Character row, one behind the Transfer Gate included, so a fenced Character keeps its Auras — no write to the character"),
-        ("module/src/reputation.rs", 1, "owner_identity fallback for RLS visibility of a new rep row — no write to the character"),
-        ("module/src/stats.rs", 2, "set_character_level reads (race, class) and writes level/xp for a guid the caller already resolved through a fenced entity (gm_command's entity_by_owner) or through the FENCED `debug::debug_set_level`; the core itself also serves guids with no character row, so the gate belongs at its callers"),
+        ("module/src/reputation.rs", 1, "a new rep row needs a live or stored Character — no write to the character"),
+        ("module/src/stats.rs", 2, "set_character_level reads (race, class) and writes level/xp for a guid the caller already resolved through a fenced entity (the GM command caller's live entity) or through the FENCED `debug::debug_set_level`; the core itself also serves guids with no character row, so the gate belongs at its callers"),
         ("module/src/xp.rs", 1, "rested-pool drain keyed on the ATTACKER's guid, which came from a live entity (kill credit)"),
         ("module/src/rest.rs", 2, "the rest-state flip takes a live `mover` entity; the 30s accrual pass is BACKGROUND (no entity anywhere in it) and so carries its OWN `is_in_transit` fence — begin_transfer persists with set_offline:false, which is the branch that would have stopped the rest clock, so an escrowed character keeps resting==true and stays in the scan"),
-        ("module/src/talent.rs", 1, "the guid comes from the caller's own entity_by_owner-resolved entity"),
-        ("module/src/gm.rs", 2, "set_gm_level is FENCED (character_by_name); the two raw reads are gm_command's own Account authority probe and its .money write, both on the caller's entity_by_owner-resolved guid"),
+        ("module/src/talent.rs", 1, "the guid comes from the caller's live entity"),
+        ("module/src/gm.rs", 2, "set_gm_level is FENCED (character_by_name); the two raw reads are gm_command's own Account authority probe and its .money write, both on the GM command caller's live-entity guid"),
         ("module/src/loot/mod.rs", 1, "DEFER: credit_purse writes the durable row AFTER folding the delta into the escrowed blob (`transfer::defer_money_delta`) — refusing would drop a third party's copper"),
         ("module/src/game_events/mail.rs", 1, "Game Event mail reads the race of every Character the Shard holds; one behind the Transfer Gate still gets its letter, which `insert_letter` routes to its new home — no write to the character"),
     ];
@@ -2453,6 +2452,94 @@ mod fixture_row_discipline {
             violations.is_empty(),
             "write fixture rows with Standalone::insert_row, not raw SQL:\n{}",
             violations.join("\n")
+        );
+    }
+}
+
+#[cfg(test)]
+mod retired_owner_identity_tripwire {
+    use lyracore_test_support::source_scan::code_only;
+
+    const WHITELIST: &[(&str, usize, &str)] = &[
+        ("module/src/native/debug.rs", 2, "the conformance connection's owner_identity is the fixture Account's login identity, not the retired column"),
+        ("module/src/transfer/legacy_item_rows.rs", 2, "the legacy Escrow row shapes declare the column so persisted bytes still decode"),
+    ];
+
+    fn is_exempt(rel: &str) -> bool {
+        rel == "module/src/tripwires.rs" || rel.ends_with("_tests.rs") || rel.ends_with("/tests.rs")
+    }
+
+    fn uses(content: &str) -> Vec<usize> {
+        let code = code_only(content);
+        let field = "owner_identity";
+        code.match_indices(field)
+            .filter(|&(start, _)| {
+                let before = code[..start].chars().next_back();
+                let after = code[start + field.len()..].chars().next();
+                let is_word =
+                    |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+                !is_word(before) && !is_word(after)
+            })
+            .filter(|&(start, _)| {
+                let line_start = code[..start].rfind('\n').map_or(0, |i| i + 1);
+                let declared_public = code[line_start..start].trim() == "pub";
+                let rest = code[start + field.len()..].trim_start();
+                let Some(value) = rest.strip_prefix(':') else {
+                    return true;
+                };
+                let value = value.trim_start();
+                let value = &value[..value.find([',', '\n', '}']).unwrap_or(value.len())];
+                let value = value.trim();
+                let declares = value == "Identity" || value == "spacetimedb::Identity";
+                let writes_retired = value.rsplit("::").next() == Some("RETIRED_OWNER_IDENTITY");
+                !(writes_retired || declared_public && declares)
+            })
+            .map(|(start, _)| crate::test_scan::line_of(&code, start))
+            .collect()
+    }
+
+    #[test]
+    fn the_scan_flags_reads_and_other_values_but_not_the_retired_write() {
+        let source = "pub struct Row {\n    pub owner_identity: Identity,\n}\n\
+                      fn f(row: Row) {\n    let a = row.owner_identity;\n    \
+                      Row { owner_identity: crate::tables::RETIRED_OWNER_IDENTITY };\n    \
+                      Row { owner_identity: Identity::ZERO };\n    Row { owner_identity };\n    \
+                      // row.owner_identity\n}\nfn g(owner_identity: Identity) {}\n\
+                      #[cfg(test)]\nmod tests {\n    fn h(row: Row) { let _ = row.owner_identity; }\n}\n";
+        assert_eq!(uses(source), vec![5, 7, 8, 11]);
+    }
+
+    #[test]
+    fn nothing_reads_the_retired_owner_identity() {
+        let root = crate::test_scan::repo_root();
+        let mut violations = Vec::new();
+        for file in super::character_owned_tripwire::scanned_files() {
+            let rel = file
+                .strip_prefix(&root)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if is_exempt(&rel) {
+                continue;
+            }
+            let content =
+                std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
+            let found = uses(&content);
+            let allowed = WHITELIST
+                .iter()
+                .find(|(path, _, _)| *path == rel)
+                .map_or(0, |(_, count, _)| *count);
+            if found.len() != allowed {
+                violations.push(format!(
+                    "{rel}: {} use(s) of owner_identity (allowed {allowed}) at line(s) {found:?}",
+                    found.len()
+                ));
+            }
+        }
+        assert!(
+            violations.is_empty(),
+            "owner_identity is a retired column (docs/schema.md): write crate::tables::RETIRED_OWNER_IDENTITY and read nothing from it:\n  {}",
+            violations.join("\n  ")
         );
     }
 }

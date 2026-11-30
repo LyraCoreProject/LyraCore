@@ -84,7 +84,6 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
         crate::skill::ensure_player_skills(
             ctx,
             character.guid,
-            character.owner_identity,
             character.level,
             character.class(),
             crate::skill::SkillStart::LevelCap,

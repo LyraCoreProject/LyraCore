@@ -114,15 +114,6 @@ crate::character_owned!(delete, fn sweep_delete_game_group_member(ctx, character
         remove_member(ctx, character_guid, Departure::Left);
     }
 });
-crate::character_owned!(restamp, fn sweep_restamp_game_group_member(ctx, character_guid, identity) {
-    let members = ctx.db.game_group_member();
-    for mut m in members.by_character().filter(&character_guid).collect::<Vec<_>>() {
-        if m.owner_identity != identity {
-            m.owner_identity = identity;
-            members.id().update(m);
-        }
-    }
-});
 
 // Membership snapshots must not travel because they can overwrite a newer roster.
 crate::character_owned!(not_transported, fn sweep_transfer_game_group_member());
@@ -298,7 +289,7 @@ pub(crate) fn apply_action_for(
 
 use lyracore_shared::group::{event_kind as group_event_kind, leave_cause, GroupRefusal};
 
-#[table(accessor = game_group_event, public, index(accessor = by_recipient, btree(columns = [recipient_identity])))]
+#[table(accessor = game_group_event, public)]
 pub struct GroupEvent {
     #[primary_key]
     #[auto_inc]
@@ -321,16 +312,9 @@ pub(crate) fn push_event(
     payload: String,
 ) {
     crate::native::group_event(ctx, recipient_guid, kind, other_guid, &payload);
-    let bound = ctx
-        .db
-        .game_character()
-        .guid()
-        .find(recipient_guid)
-        .map(|c| c.owner_identity)
-        .or_else(|| crate::native::realm_party::identity(ctx, recipient_guid));
     ctx.db.game_group_event().insert(GroupEvent {
         id: 0,
-        recipient_identity: crate::helpers::event_recipient_identity(bound),
+        recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         kind,
         other_guid,
         other_name: String::new(),
@@ -1234,7 +1218,7 @@ impl JoinPlan {
                     id: 0,
                     group_id: group.group_id,
                     character_guid: leader_guid,
-                    owner_identity: member_identity(ctx, leader_guid),
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     raid_slot: RaidSlot::default().wire(),
                 });
                 let invites = ctx.db.game_group_invite();
@@ -1258,7 +1242,7 @@ impl JoinPlan {
             id: 0,
             group_id: joined.group_id,
             character_guid: joiner_guid,
-            owner_identity: member_identity(ctx, joiner_guid),
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             raid_slot: slot.wire(),
         });
         push_list_to_all(ctx, joined.group_id);
@@ -1278,14 +1262,6 @@ impl JoinPlan {
         }
         joined
     }
-}
-
-fn member_identity(ctx: &ReducerContext, character_guid: u64) -> Identity {
-    crate::helpers::event_recipient_identity(
-        crate::helpers::character_by_guid(ctx, character_guid)
-            .map(|character| character.owner_identity)
-            .or_else(|| crate::native::realm_party::identity(ctx, character_guid)),
-    )
 }
 
 fn decline_invite_on(ctx: &ReducerContext, decliner_guid: u64) -> Result<(), GroupOpError> {
@@ -2344,7 +2320,7 @@ mod tests {
             id,
             group_id: 7,
             character_guid,
-            owner_identity: Identity::ZERO,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             raid_slot: RaidSlot::new(0, assistant).unwrap().wire(),
         }
     }
@@ -2418,7 +2394,7 @@ mod tests {
             id: character_guid,
             group_id: 7,
             character_guid,
-            owner_identity: Identity::ZERO,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             raid_slot: RaidSlot::new(subgroup, assistant).unwrap().wire(),
         }
     }

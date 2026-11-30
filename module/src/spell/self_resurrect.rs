@@ -40,9 +40,8 @@ fn prepare_self_resurrect_reagents(
     {
         return Err("self-resurrection spell is on cooldown".into());
     }
-    let character = crate::helpers::live_entity(ctx, character_guid)?;
-    let mut plan =
-        crate::items::ItemStoragePlan::read(ctx, character_guid, character.owner_identity);
+    let _ = crate::helpers::live_entity(ctx, character_guid)?;
+    let mut plan = crate::items::ItemStoragePlan::read(ctx, character_guid);
     for (entry, count) in super::recipe_reagents(ctx, spell_id) {
         plan.consume(entry, count).map_err(String::from)?;
     }
