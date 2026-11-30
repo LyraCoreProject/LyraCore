@@ -29,15 +29,6 @@ crate::character_owned!(transfer, fn sweep_transfer_game_player_spell(ctx, chara
     by = by_character,
     remint = id,
 });
-crate::character_owned!(restamp, fn sweep_restamp_game_player_spell(ctx, character_guid, identity) {
-    let spells = ctx.db.game_player_spell();
-    for mut r in spells.by_character().filter(&character_guid).collect::<Vec<_>>() {
-        if r.owner_identity != identity {
-            r.owner_identity = identity;
-            spells.id().update(r);
-        }
-    }
-});
 
 // Zero race or class matches every value in that field.
 #[table(accessor = game_createinfo_spell)]
@@ -53,14 +44,13 @@ pub struct CreateinfoSpell {
 pub(crate) fn grant_createinfo_spells(
     ctx: &ReducerContext,
     guid: u64,
-    owner: Identity,
     race: u8,
     class: u8,
     start: SkillStart,
 ) {
     for row in ctx.db.game_createinfo_spell().iter() {
         if createinfo_row_matches(row.race, row.class, race, class) {
-            learn(ctx, guid, owner, row.spell_id, start);
+            learn(ctx, guid, row.spell_id, start);
         }
     }
 }
@@ -102,23 +92,23 @@ pub(crate) fn apply_starting_passives(
     }
 }
 
-pub(crate) fn learn_spell(ctx: &ReducerContext, guid: u64, owner: Identity, spell_id: u32) {
-    learn(ctx, guid, owner, spell_id, SkillStart::Starting);
+pub(crate) fn learn_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    learn(ctx, guid, spell_id, SkillStart::Starting);
 }
 
-fn learn(ctx: &ReducerContext, guid: u64, owner: Identity, spell_id: u32, start: SkillStart) {
+fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
     if knows_spell(ctx, guid, spell_id) {
         return;
     }
     ctx.db.game_player_spell().insert(PlayerSpell {
         id: 0,
         character_guid: guid,
-        owner_identity: owner,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         spell_id,
     });
     crate::native::book::spell_learned(ctx, guid, spell_id);
-    crate::skill::grant_lockpicking_on_learn(ctx, guid, owner, spell_id);
-    crate::skill::grant_combat_skill_on_learn(ctx, guid, owner, spell_id, start);
+    crate::skill::grant_lockpicking_on_learn(ctx, guid, spell_id);
+    crate::skill::grant_combat_skill_on_learn(ctx, guid, spell_id, start);
 }
 
 pub(crate) fn forget_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
@@ -168,13 +158,8 @@ pub struct SpellLearn {
     pub learn_spell: u32,
 }
 
-pub(crate) fn learn_spell_with_dependents(
-    ctx: &ReducerContext,
-    guid: u64,
-    owner: Identity,
-    spell_id: u32,
-) {
-    learn_spell(ctx, guid, owner, spell_id);
+pub(crate) fn learn_spell_with_dependents(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    learn_spell(ctx, guid, spell_id);
     let rows: Vec<(u32, u32)> = ctx
         .db
         .game_spell_learn()
@@ -183,13 +168,13 @@ pub(crate) fn learn_spell_with_dependents(
         .map(|r| (r.parent_spell, r.learn_spell))
         .collect();
     for dep in dependent_spell_ids(&rows, spell_id) {
-        learn_spell(ctx, guid, owner, dep);
+        learn_spell(ctx, guid, dep);
     }
 }
 
 /// vmangos `Spell::EffectLearnSpell`: a Character target learns the spell; any other unit does not.
 pub(crate) fn learn_from_effect(ctx: &ReducerContext, target_guid: u64, spell_id: u32) {
-    let Some(learner) = ctx
+    let Some(_) = ctx
         .db
         .game_world_entity()
         .guid()
@@ -199,7 +184,7 @@ pub(crate) fn learn_from_effect(ctx: &ReducerContext, target_guid: u64, spell_id
         return;
     };
     if spell_id != 0 {
-        learn_spell_with_dependents(ctx, target_guid, learner.owner_identity, spell_id);
+        learn_spell_with_dependents(ctx, target_guid, spell_id);
     }
 }
 

@@ -823,7 +823,7 @@ pub fn debug_grant_default_actions(
 ) -> Result<(), String> {
     let c = crate::helpers::character_by_name(ctx, &character_name)
         .ok_or_else(|| format!("no character named {character_name}"))?;
-    crate::action_bar::grant_createinfo_actions(ctx, c.guid, c.owner_identity, c.race, c.class);
+    crate::action_bar::grant_createinfo_actions(ctx, c.guid, c.race, c.class);
     log::info!("debug_grant_default_actions: {} (guid {})", c.name, c.guid);
     Ok(())
 }

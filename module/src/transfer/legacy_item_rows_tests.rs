@@ -27,7 +27,7 @@ fn legacy_item_rows_keep_every_value_and_arrive_plain() {
         .map(|id| LegacyItemInstance {
             guid: id,
             entry: 509_0000 + id as u32,
-            owner_identity: Identity::ZERO,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: 73,
             slot: 22 + id as u8,
             stack_count: id as u32,
@@ -64,7 +64,7 @@ fn an_item_escrowed_before_item_text_arrives_with_no_text_id() {
     let rows = vec![RandomPropertyItemInstance {
         guid: 1,
         entry: 509_0001,
-        owner_identity: Identity::ZERO,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         owner_guid: 73,
         slot: 23,
         stack_count: 1,
