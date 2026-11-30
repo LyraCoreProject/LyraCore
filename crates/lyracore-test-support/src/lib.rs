@@ -118,6 +118,14 @@ fn signing_keys() -> Arc<SigningKeys> {
     keys
 }
 
+/// The policy a publish to an existing Shard sends; `BreakClients` acknowledges the node's plan,
+/// as `spacetime publish --yes` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MigrationPolicy {
+    Compatible,
+    BreakClients,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Storage {
     Memory,
@@ -317,6 +325,16 @@ impl Standalone {
     pub fn publish_module_bytes(&mut self, wasm: &[u8]) {
         let database = self.database.clone();
         self.publish(&database, wasm, true);
+    }
+
+    /// `Err` holds the node's refusal; under `BreakClients` a node that plans no migration panics.
+    pub fn try_publish_module_bytes(
+        &mut self,
+        wasm: &[u8],
+        policy: MigrationPolicy,
+    ) -> Result<(), String> {
+        let database = self.database.clone();
+        self.try_publish(&database, wasm, true, policy)
     }
 
     /// Publishes without a token, so the Shard's owner is an identity nobody holds.
@@ -530,6 +548,19 @@ impl Standalone {
     }
 
     fn publish(&mut self, database: &str, wasm: &[u8], owned: bool) {
+        if let Err(refusal) = self.try_publish(database, wasm, owned, MigrationPolicy::BreakClients)
+        {
+            panic!("{refusal}\n{}", self.log_tail());
+        }
+    }
+
+    fn try_publish(
+        &mut self,
+        database: &str,
+        wasm: &[u8],
+        owned: bool,
+        policy: MigrationPolicy,
+    ) -> Result<(), String> {
         let token = owned.then_some(self.owner_token.as_str());
         let node = |method: &str, path: &str, body: &[u8]| {
             http::request(&self.address, method, path, token, None, body).unwrap_or_else(|error| {
@@ -540,8 +571,10 @@ impl Standalone {
             })
         };
         let mut path = format!("/v1/database/{database}?host_type=Wasm");
-        // An existing Shard takes the migration the node plans, client-breaking or not.
-        if node("GET", &format!("/v1/database/{database}/identity"), &[]).status == 200 {
+        let exists = node("GET", &format!("/v1/database/{database}/identity"), &[]).status == 200;
+        if exists && policy == MigrationPolicy::Compatible {
+            path.push_str("&policy=Compatible");
+        } else if exists {
             let plan = node(
                 "POST",
                 &format!("/v1/database/{database}/pre_publish?host_type=Wasm"),
@@ -561,15 +594,15 @@ impl Standalone {
             path.push_str(&format!("&token={approval}&policy=BreakClients"));
         }
         let published = node("PUT", &path, wasm);
-        assert!(
-            published.status == 200,
-            "publishing {database} failed ({}): {}\n{}",
-            published.status,
-            published.body,
-            self.log_tail()
-        );
+        if published.status != 200 {
+            return Err(format!(
+                "publishing {database} failed ({}): {}",
+                published.status, published.body
+            ));
+        }
         self.schemas.get_mut().unwrap().remove(database);
         self.published = true;
+        Ok(())
     }
 
     pub fn process_id(&self) -> u32 {
