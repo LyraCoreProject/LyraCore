@@ -255,6 +255,8 @@ pub struct QuestScript {
     pub quest_entry: u32,
     pub start_script: u32,
     pub complete_script: u32,
+    /// The acceptance script gives this quest's event credit, so the quest cannot be shared.
+    pub start_script_credits: bool,
 }
 
 #[table(accessor = game_quest_text, public)]
@@ -1188,7 +1190,7 @@ pub(crate) fn accept_offered_quest(
     Ok(())
 }
 
-/// A creature giver is the script's source and the Character its target, as vmangos `AddQuest` has.
+/// vmangos `AddQuest` and `RewardQuest`: a creature giver is the source, the Character the target.
 fn start_giver_script(
     ctx: &ReducerContext,
     giver: &GiverKind,

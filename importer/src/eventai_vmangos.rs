@@ -423,11 +423,16 @@ impl Source {
         for (table, id) in &self.world.roots {
             if scripts.refusal(*table, *id).is_none() {
                 let relay_id = table.relay_id(*id).expect("an accepted script has an id");
-                used_relays.extend(
-                    scripts
-                        .closure(&[relay_id])
-                        .expect("an accepted script has a closure"),
-                );
+                let closure = scripts
+                    .closure(&[relay_id])
+                    .expect("an accepted script has a closure");
+                for quest in closure
+                    .iter()
+                    .flat_map(|relay| &scripts.definitions[relay].quests)
+                {
+                    plan.script_credit.insert((*table, *id, *quest));
+                }
+                used_relays.extend(closure);
                 plan.scripts.insert((*table, *id));
             }
         }

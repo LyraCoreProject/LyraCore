@@ -2,8 +2,8 @@ use lyracore_shared::quest::{share_event_kind, share_result, ShareCandidate};
 use spacetimedb::{table, ReducerContext, Table};
 
 use super::{
-    accept_gates, character_quest_row, game_quest_flags, game_quest_template, quest_is_complete,
-    quest_slots_used, QuestTemplate, MAX_QUEST_LOG_SIZE,
+    accept_gates, character_quest_row, game_quest_flags, game_quest_script, game_quest_template,
+    quest_is_complete, quest_slots_used, QuestTemplate, MAX_QUEST_LOG_SIZE,
 };
 use crate::game_world_entity;
 use crate::online::{is_online, Online};
@@ -127,12 +127,19 @@ pub(super) fn can_share(ctx: &ReducerContext, sharer_guid: u64, quest_entry: u32
         && character_quest_row(ctx, sharer_guid, quest_entry).is_some_and(|q| q.is_active())
 }
 
+/// The script test is Deliberate Deviation `share_starts_no_acceptance_script`, quest_sharing.toml.
 fn quest_shareable(ctx: &ReducerContext, quest_entry: u32) -> bool {
     ctx.db
         .game_quest_flags()
         .quest_entry()
         .find(quest_entry)
         .is_some_and(|quest| lyracore_shared::quest::shareable(quest.flags))
+        && !ctx
+            .db
+            .game_quest_script()
+            .quest_entry()
+            .find(quest_entry)
+            .is_some_and(|scripts| scripts.start_script_credits)
 }
 
 pub(super) fn require_quest_share(

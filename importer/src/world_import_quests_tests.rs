@@ -520,25 +520,41 @@ fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
             (ScriptTable::QuestEnd, 31),
         ])
     );
-    let accepted = BTreeSet::from([
-        (ScriptTable::QuestStart, 11),
-        (ScriptTable::QuestStart, 21),
-        (ScriptTable::QuestStart, 41),
-        (ScriptTable::QuestEnd, 31),
-    ]);
+    let creature_ai = crate::eventai::EventAiPlan {
+        scripts: BTreeSet::from([
+            (ScriptTable::QuestStart, 11),
+            (ScriptTable::QuestStart, 21),
+            (ScriptTable::QuestStart, 41),
+            (ScriptTable::QuestEnd, 31),
+        ]),
+        script_credit: BTreeSet::from([
+            (ScriptTable::QuestStart, 11, 1),
+            (ScriptTable::QuestEnd, 31, 3),
+        ]),
+        ..Default::default()
+    };
     let (rows, findings) =
-        script_rows(&source, &givers, &HashSet::from([1, 2, 3]), &accepted).unwrap();
+        script_rows(&source, &givers, &HashSet::from([1, 2, 3]), &creature_ai).unwrap();
     let kept = rows
         .iter()
         .map(|row| {
-            ["quest_entry", "start_script", "complete_script"]
-                .map(|column| row.get(column).cloned())
+            [
+                "quest_entry",
+                "start_script",
+                "complete_script",
+                "start_script_credits",
+            ]
+            .map(|column| row.get(column).cloned())
         })
         .collect::<Vec<_>>();
     let int = |value| Some(crate::load::Value::Int(value));
+    let flag = |value| Some(crate::load::Value::Bool(value));
     assert_eq!(
         kept,
-        [[int(1), int(11), int(0)], [int(3), int(0), int(31)],]
+        [
+            [int(1), int(11), int(0), flag(true)],
+            [int(3), int(0), int(31), flag(false)],
+        ]
     );
     assert_eq!(
         findings,

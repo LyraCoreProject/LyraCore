@@ -314,7 +314,7 @@ fn script_rows(
     dump: &impl TableRows,
     givers: &Givers,
     quests: &HashSet<u64>,
-    accepted: &BTreeSet<(ScriptTable, u32)>,
+    creature_ai: &crate::eventai::EventAiPlan,
 ) -> Result<(Vec<Row>, BTreeMap<&'static str, usize>)> {
     let mut rows = Vec::new();
     let mut findings = BTreeMap::new();
@@ -323,6 +323,7 @@ fn script_rows(
         if !quests.contains(&entry) {
             continue;
         }
+        let quest: u32 = row.number("entry")?;
         let mut kept = [0u32; 2];
         for (edge, (column, table, not_kept, gameobject_giver)) in
             SCRIPT_EDGES.into_iter().enumerate()
@@ -334,7 +335,9 @@ fn script_rows(
             if givers.gameobject[edge].contains(&entry) {
                 *findings.entry(gameobject_giver).or_default() += 1;
             }
-            if givers.creature[edge].contains(&entry) && accepted.contains(&(table, script)) {
+            if givers.creature[edge].contains(&entry)
+                && creature_ai.scripts.contains(&(table, script))
+            {
                 kept[edge] = script;
             } else {
                 *findings.entry(not_kept).or_default() += 1;
@@ -345,7 +348,15 @@ fn script_rows(
                 Row::new()
                     .with("quest_entry", entry)
                     .with("start_script", kept[0])
-                    .with("complete_script", kept[1]),
+                    .with("complete_script", kept[1])
+                    .with(
+                        "start_script_credits",
+                        creature_ai.script_credit.contains(&(
+                            ScriptTable::QuestStart,
+                            kept[0],
+                            quest,
+                        )),
+                    ),
             );
         }
     }
@@ -368,7 +379,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         dump,
         &Givers::read(dump, args)?,
         &quests.entries,
-        &creature_ai.scripts,
+        &creature_ai,
     )?;
     Ok(DumpPlan {
         stmts,
