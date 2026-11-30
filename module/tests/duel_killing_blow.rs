@@ -228,7 +228,7 @@ fn a_duel_ending_swing_is_no_killing_blow_and_wins_the_duel() {
     assert!(
         poll_until(POLL_TIMEOUT, || {
             standalone.assert_sql(&format!(
-                "UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = {PLAYER}"
+                "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
             ));
             events
                 .deletes("game_duel")

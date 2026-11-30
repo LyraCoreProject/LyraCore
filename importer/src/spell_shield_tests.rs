@@ -122,7 +122,7 @@ fn imported_thorns_reflects_melee_with_its_school_packet_and_bearer_credit() {
         .parse()
         .unwrap();
     character.shard.assert_sql(&format!(
-        "UPDATE game_melee_attack SET last_swing_ms={} WHERE attacker_guid={}",
+        "UPDATE game_melee_attack SET last_swing_ms={}, swing_check_ms = 0 WHERE attacker_guid={}",
         (now_micros / 1000) as u32,
         character.guid
     ));

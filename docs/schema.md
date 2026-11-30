@@ -1477,6 +1477,29 @@ maximum duration. A finisher's aura grows from `duration_ms` toward it by a fift
 Physical finisher damage imports as `E_FINISHER_DAMAGE`. Eviscerate, Ferocious Bite, Rupture and Rip also add the 1.12
 attack-power share that vmangos gives them. The Package API does not claim either new column.
 
+### Melee attacks (`module/src/combat/engage.rs`, `module/src/combat/swing.rs`)
+
+`tick_melee` resolves only a `game_melee_attack` row whose Swing Check, `swing_check_ms`, has
+passed. After each pass it stamps the earliest time a hand is due, from the weapon delays and
+haste at that moment, and at most 5 s ahead; a held Extra Attack or a due hand that could not
+swing keeps the row due, so it retries on every tick. A check more than 5 s ahead can only have
+been stamped before the Realm Clock stepped back, so it is due at once. A check that a step back
+leaves less than 5 s ahead still waits for the clock, so such an attack can swing up to 5 s later
+than before, when an attack whose last swing lay ahead of the new clock swung on the next tick.
+
+A haste or Form change that shortens the current swing takes effect when the stored check comes
+round, as a vmangos attack timer keeps the length it was reset to (`SetAttackTime` with
+`resetAttTime` false for a Form). A change that lengthens it still delays the swing, because the
+check tests the hasted interval again. A friendly or unharmable victim ends the attack at that
+check, as vmangos `UpdateMeleeAttackingState` tests the victim only when an attack is ready.
+Disarm leaves the main-hand swing running in LyraCore, where vmangos resets it.
+
+Writers keep the check honest. `MeleeAttack::insert` sets it to 0, and so does a change of target,
+of a swing clock or between melee and Auto Shot through `MeleeAttack::update`. A weapon change,
+including a weapon that breaks, a granted Extra Attack and a Character with an Auto Shot who
+starts moving also bring it forward to the next tick, so a wand stops on the next tick as before.
+A row written past these helpers keeps its stored check.
+
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
 One row per enchantment effect. `kind` is the Stat Kind: an append-only code for the effect's
@@ -1581,7 +1604,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | Scheduled table | Reducer | Cadence | Where |
 |---|---|---|---|
 | `game_motion_publish_schedule` | `publish_motion` | retired, not armed; a leftover row deletes itself | `motion.rs` |
-| `game_melee_schedule` | `tick_melee` | 100 ms | `combat/engage.rs` |
+| `game_melee_schedule` | `tick_melee` | 100 ms; resolves only attacks whose swing check has passed | `combat/engage.rs` |
 | `game_duel_schedule` | `tick_duels` | 250 ms | `duel.rs` |
 | `game_taxi_flight_schedule` | `advance_taxi_flight` | per flyer, an interval each firing rewrites to reach the next 100 ms tick that lands, enters a route point or AOI cell, or passes the AOI viewer margin, else 1 s | `taxi.rs` |
 | `game_transport_carry_schedule` | `carry_transport_passengers` | 500 ms per Transport while it has Passengers, armed by boarding | `transport/mod.rs` |
@@ -2087,6 +2110,8 @@ regeneration by 1.5; polymorph uses 10% maximum health per tick before HP5.
 and next tick deadline. Full pools do not accumulate credit before a new deficit.
 It starts empty, travels with the Character across Transfer, and resets on a fresh login.
 Character deletion removes the row.
-Regeneration selects Character deficits through the composite type/pending index and reads indexed Auras;
-it adds no whole-table scan. The source mana rates have no dedicated 5875 update fields. Health
+Regeneration range-scans the `by_next_tick` index for due deadlines and reads indexed Auras;
+it adds no whole-table scan. A due row whose Character has nothing to regenerate, or is not in the
+world, parks its deadline above every real time with its grid phase, and a new deficit or world
+entry resumes that grid. The source mana rates have no dedicated 5875 update fields. Health
 and power changes use the ordinary unit field updates.

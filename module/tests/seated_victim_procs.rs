@@ -157,7 +157,7 @@ fn wolf_swing_at_the_sitting_player(standalone: &Standalone, wolf: u64) -> Row {
             return swing;
         }
         standalone.assert_sql(&format!(
-            "UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = {wolf}"
+            "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {wolf}"
         ));
         standalone.assert_call("debug_advance_roll_batch", &["4"]);
         fence_subscription(standalone, &events);

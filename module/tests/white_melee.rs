@@ -324,7 +324,7 @@ fn a_usable_weapon_change_in_combat_restarts_the_main_hand_swing() {
     ));
     let equip = |shard: &Standalone| {
         shard.assert_call("debug_equip_weapon", &["1", &FIXTURE_BLADE.to_string()]);
-        shard.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+        shard.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
     };
     let unequip_restarts = |shard: &Standalone| {
         shard.assert_call("debug_unequip_item", &["1", MAINHAND]);

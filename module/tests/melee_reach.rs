@@ -138,7 +138,7 @@ impl Swing {
     /// Stamping the swing clock at 1 makes the next swing tick due at once.
     fn make_swing_due(&self) {
         self.shard.assert_sql(&format!(
-            "UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = {PLAYER}"
+            "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
         ));
     }
 }

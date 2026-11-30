@@ -1189,6 +1189,7 @@ pub fn debug_stage_eventai_revision_fixture(
                 leash_x: 0.0,
                 leash_y: 0.0,
                 swing_error: 0,
+                swing_check_ms: 0,
             },
         );
     }

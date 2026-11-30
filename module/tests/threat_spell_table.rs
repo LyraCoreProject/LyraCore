@@ -243,7 +243,7 @@ fn a_landed_heroic_strike_adds_its_table_threat_and_scaled_damage_threat() {
         cast(&shard, PLAYER, FIXTURE_HEROIC_STRIKE, wolf);
         let swings =
             shard.subscribe(&["SELECT * FROM game_combat_event_live WHERE attacker_guid = 1"]);
-        shard.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+        shard.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
         assert!(
             poll_until(POLL_TIMEOUT, || !event_rows(
                 &swings,

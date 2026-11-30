@@ -41,14 +41,13 @@ pub(super) fn evade_inactive_grids(ctx: &ReducerContext) {
         .collect();
     let mut grids: BTreeMap<Grid, Vec<u64>> = BTreeMap::new();
     for guid in candidates {
+        if melee.attacker_guid().find(guid).is_some() {
+            continue;
+        }
         let Some(c) = entities.guid().find(guid) else {
             continue;
         };
-        if c.is_player()
-            || c.dead
-            || c.owner_guid != 0
-            || melee.attacker_guid().find(guid).is_some()
-        {
+        if c.is_player() || c.dead || c.owner_guid != 0 {
             continue;
         }
         if crate::threat::top_threat_target(ctx, guid).is_none() {

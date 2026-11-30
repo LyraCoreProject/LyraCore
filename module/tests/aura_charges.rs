@@ -2714,7 +2714,7 @@ fn hit_player(standalone: &Standalone, wolf: u64) {
 }
 
 fn swing(standalone: &Standalone) {
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
 }
 
