@@ -8,6 +8,7 @@ use lyracore_shared::spell::taxonomy::{
     CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_INTERRUPT, E_PERSISTENT_AREA,
     M_ROOT, P_MECHANIC, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
+use lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT;
 use spacetimedb::Timestamp;
 use support::{
     event_rows, fence_subscription, number, subscribe_with_fence, Field, Row, Standalone,
@@ -564,10 +565,20 @@ fn a_ground_area_tick_of_a_channelled_spell_with_no_initial_threat_puts_both_uni
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_bolt_that_a_channels_periodic_trigger_casts_puts_both_units_in_combat() {
     let (shard, wolf) = stage("periodic-trigger-bolt-combat");
-    insert_drain_life_channel(
+    insert_spell(
         &shard,
         BOLT_CHANNEL,
-        CHANNEL_DURATION_MS,
+        &[
+            ("duration_ms", &CHANNEL_DURATION_MS),
+            (
+                "cast_flags",
+                &(CAST_FLAG_IGNORE_RESISTANCES | CAST_FLAG_CHANNELED),
+            ),
+            ("interrupt_flags", &FIREBALL_INTERRUPT_FLAGS),
+            ("channel_interrupt_flags", &DRAIN_LIFE_CHANNEL_FLAGS),
+            ("prevention_type", &PREVENTION_SILENCE),
+            ("custom_flags", &CHAN_NO_DIST_LIMIT),
+        ],
         &[
             ("kind", &A_PERIODIC_TRIGGER),
             ("target", &T_TARGET_ENEMY),
