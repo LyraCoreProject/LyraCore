@@ -43,6 +43,16 @@ taxi resumption keeps the combat flag until the 1,200 ms check, including when t
 - **Migration discipline.** Every table grows by END-appending a column with an explicitly typed
   `#[default(...)]`. Ordering-sensitive data uses explicit sequence or timestamp columns, never
   auto-inc ordering.
+- **Retired columns.** SpacetimeDB 2.14 cannot remove a column, and its table macro names the
+  stored column after the Rust field, so a retired column keeps its field name. Every
+  `owner_identity` column is retired. Before the Native Host, it held the Identity with which a
+  client found its own rows. New rows write `crate::tables::RETIRED_OWNER_IDENTITY`
+  (`Identity::ZERO`) and nothing reads it. The columns that copied it are retired the same way:
+  every `recipient_identity` (the event tables and `game_addon_message`),
+  `game_resurrect_request.target_identity` and `game_party_command_intent.reply_identity`.
+  `retired_owner_identity_tripwire` in `module/src/tripwires.rs` refuses any other use of these
+  field names. `game_party_character.identity` is retired by convention only, because its name is
+  too generic to scan. Rows written before the retirement keep their old value.
 
 `game_native_player.gossip_root_menu_id` is an end-appended column with default 0, the creature
 entry menu. Submenu selections keep this root so a Runtime Script menu replacement invalidates
@@ -480,7 +490,6 @@ deletes it. It is the visibility source and the descriptor source for `SMSG_UPDA
   because an Instance is its own spatial partition.
 - `by_cell` serves AOI. SpacetimeDB 2.7.1 serves that subscription only with three
   equality-indexed columns, `(map_id, instance_id, cell)`.
-- `by_owner` turns the owner lookup in `helpers::entity_by_owner` into an index probe.
 
 Never `.iter()` this table or the other spatial tables; see [danger zones](./danger-zones.md) §1.7.
 `game_creature_spline` carries the same grid and cell keys.
@@ -693,7 +702,7 @@ byte shows, or else its class default; a dead or ghost unit enters no Form its d
 ### `game_character` (`module/src/character.rs`)
 
 Public. It exists whether or not the Character is online, so an offline Character costs no live
-world machinery. `owner_identity` is `Identity::ZERO` until `establish_session` binds it.
+world machinery.
 `rest_state` records the client rest-state byte. Login seeds it from normal and rested XP.
 WorldPort keeps the existing state, so hysteresis lasts through map changes in one World Session.
 
@@ -820,7 +829,7 @@ Both buyback tables travel in the Character Transfer manifest. A Handoff or Worl
 the same World Session: ring positions, prices, timestamps, `login_at`, `current_slot`, complete
 Items and paused Temporary Enchantments stay intact and replay on arrival. Buyback Items still
 have no ordinary inventory row. Import checks GUID collisions across both tables and the whole
-arriving payload. Nested Item ownership is restamped at entry. Item Text travels with its
+arriving payload. Item Text travels with its
 references and receives local ids; the source deletion sweep releases each buyback reference once
 and sends no destroy delivery for transported Items. Fresh login discards transported buyback,
 including after a sessionless Transfer; Package relocation clears it while making its source dormant.

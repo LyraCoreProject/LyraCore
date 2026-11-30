@@ -459,7 +459,7 @@ fn fixture_character(guid: u64, name: &str) -> crate::character::Character {
     crate::character::Character {
         guid,
         account_id: 77,
-        owner_identity: spacetimedb::Identity::ZERO,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         name: name.to_string(),
         race: 1,
         class: 4,
