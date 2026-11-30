@@ -128,6 +128,10 @@ def check(host, worlds, character, received):
     settled(eastern)
     crossing = [(opcode, body) for opcode, body in packets + peer.collect() + client.collect() if opcode == 0x92]
     assert not [body for _, body in crossing if body[0] in (2, 12, 13)], crossing
+    host.sql(f'UPDATE game_world_entity SET zone_id = 14 WHERE guid = {peer_guid}', eastern)
+    host.call('debug_set_level', [peer_guid, 37], database=eastern)
+    host.wait_until(lambda: host.rows(f'SELECT level, zone FROM game_guild_character WHERE guid = {peer_guid}') == [[37, 14]],
+        'the member\'s level and zone did not reach the Realm')
     [[account_id, [connection]]] = host.rows(f'SELECT account_id, connection_id FROM game_native_away WHERE character_guid = {peer_guid}')
     [[[world_hex]]] = host.rows(f'SELECT world FROM game_character_directory WHERE guid = {peer_guid}')
     world = {'__identity__': f'0x{int(world_hex, 16):064x}'}
@@ -136,7 +140,7 @@ def check(host, worlds, character, received):
     assert host.rows(f'SELECT logout_micros FROM game_guild_character WHERE guid = {peer_guid}') != [[0]]
     client.send(0x89)
     offline = roster(received(client, 0x8a)[-1][1])[2][peer_guid]
-    assert offline[:5] == ('Guildbeta', 0, 3, 1, 1) and 0 <= offline[6] < 0.01, offline
+    assert offline[:6] == ('Guildbeta', 0, 3, 37, 1, 14) and 0 <= offline[6] < 0.01, offline
     host.call('debug_native_away', [account_id, connection, world, peer_guid])
     membership([guid, peer_guid])
     peer.send(0x89)
@@ -158,6 +162,8 @@ def check(host, worlds, character, received):
     received(client, 0x4d)
     client.send(0x38, struct.pack('<Q', guid))
     assert received(client, 0x3c) == [(0x3c, b'\x39')]
+    host.wait_until(lambda: not host.rows(f'SELECT guid FROM game_guild_character WHERE guid = {guid} OR guid = {peer_guid}'),
+        'deleted Characters kept their Realm guild facts')
     client.close()
     peer.close()
     check_authority_ordering(host)
@@ -205,9 +211,9 @@ def check_authority_ordering(host):
     host.sql(f"INSERT INTO game_guild (guild_id,name_key,name,leader_guid,team,motd,info,emblem_style,emblem_color,border_style,border_color,background_color,created_micros) VALUES (33,'legacy guild','Legacy Guild',{guid},469,'','',0,0,0,0,0,0)", shard)
     try:
         update(51, empty_guild=33)
-        raise AssertionError('a projection removed unmigrated guild state')
+        raise AssertionError('a projection replaced a guild from before the Shard role')
     except RuntimeError as error:
-        assert 'projection conflicts with unmigrated local guild state' in str(error)
+        assert 'projection conflicts with a guild from before the Shard role' in str(error)
     assert host.rows('SELECT name FROM game_guild WHERE guild_id = 33', shard) == [['Legacy Guild']]
     assert not host.rows('SELECT revision FROM game_guild_projection WHERE guild_id = 33', shard)
     host.sql('DELETE FROM game_guild WHERE guild_id = 33', shard)

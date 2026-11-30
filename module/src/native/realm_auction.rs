@@ -189,7 +189,7 @@ fn ready(ctx: &ReducerContext, guid: u64) -> Result<(), Rollback> {
     if pending(ctx, guid) || ctx.db.game_auction().iter().next().is_some() {
         return Err(Rollback::reply(
             unavailable(),
-            "Auction transaction or migration is pending",
+            "Auction transaction is pending or this World Shard holds Listings from before its Shard role",
         ));
     }
     Ok(())

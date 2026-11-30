@@ -153,6 +153,25 @@ def check(host, worlds, character, received):
     owner.send(0x8f)
     received(owner, 0x92)
     host.wait_until(lambda: not host.rows(f'SELECT guild_id FROM game_guild WHERE guild_id = {guild_id}'), 'guild was not disbanded')
+    owner.collect()
+    buy('Discarded Founders', npc_west)
+    host.wait_until(lambda: host.rows(f'SELECT petition_id FROM game_guild_petition WHERE owner_guid = {guid}'),
+        'second charter purchase did not reach Realm')
+    settled(host, western, guid)
+    second, discarded = host.rows(f'SELECT petition_id, charter_item_guid FROM game_guild_petition WHERE owner_guid = {guid}')[0]
+    _, witness, witness_guid = signers[3]
+    witness.collect()
+    owner.send(0x1c3, struct.pack('<QQ', discarded, witness_guid))
+    received(witness, 0x1bf)
+    witness.send(0x1c0, struct.pack('<QB', discarded, 0))
+    assert (0x1c1, struct.pack('<QQI', discarded, witness_guid, 0)) in received(witness, 0x1c1)
+    assert host.rows(f'SELECT signer_guid FROM game_guild_petition_signature WHERE petition_id = {second}') == [[witness_guid]]
+    host.call('gw_destroy_guild_charter', [{'guid': guid, 'ownership': None}, discarded], database=western)
+    host.wait_until(lambda: not host.rows(f'SELECT petition_id FROM game_guild_petition WHERE petition_id = {second}')
+        and not host.rows(f'SELECT signature_key FROM game_guild_petition_signature WHERE petition_id = {second}'),
+        'a discarded charter left its Realm petition')
+    settled(host, western, guid)
+    owner.collect()
     host.call('debug_grant_item', [guid, 5863, 1], database=western)
     inert = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = 5863', western)[0][0]
     owner.send(0x4b)

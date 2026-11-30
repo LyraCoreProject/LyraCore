@@ -329,7 +329,7 @@ pub(super) fn submit(
     if has_local_guilds(ctx) {
         return Err(Rollback::reply(
             unavailable(),
-            "local guild state requires migration",
+            "this World Shard holds guilds from before its Shard role",
         ));
     }
     let character = realm_party::facts(ctx, guid, true).ok_or("Character is not in world")?;
@@ -597,9 +597,8 @@ fn project(ctx: &ReducerContext, snapshot: Snapshot, revision: u64) -> Result<()
             .guild_id()
             .find(snapshot.guild_id)
             .is_some()
-        && !same_import(&self::snapshot(ctx, snapshot.guild_id), &snapshot)
     {
-        return Err("projection conflicts with unmigrated local guild state".into());
+        return Err("projection conflicts with a guild from before the Shard role".into());
     }
     ctx.db.game_guild().guild_id().delete(snapshot.guild_id);
     if let Some(guild) = snapshot.guild {
@@ -839,7 +838,7 @@ pub fn operator_report_realm_guilds(ctx: &ReducerContext) -> Result<(), String> 
     Ok(())
 }
 
-pub(super) fn has_local_guilds(ctx: &ReducerContext) -> bool {
+pub(crate) fn has_local_guilds(ctx: &ReducerContext) -> bool {
     ctx.db.game_guild().iter().any(|guild| {
         ctx.db
             .game_guild_projection()
@@ -847,30 +846,6 @@ pub(super) fn has_local_guilds(ctx: &ReducerContext) -> bool {
             .find(guild.guild_id)
             .is_none()
     })
-}
-
-fn same_import(left: &Snapshot, right: &Snapshot) -> bool {
-    let ranks = |state: &Snapshot| {
-        let mut ranks: Vec<_> = state
-            .ranks
-            .iter()
-            .map(|rank| (rank.rank_id, rank.name.clone(), rank.rights))
-            .collect();
-        ranks.sort();
-        ranks
-    };
-    let members = |state: &Snapshot| {
-        let mut members: Vec<_> = state
-            .members
-            .iter()
-            .map(|member| (member.character_guid, encode(member)))
-            .collect();
-        members.sort();
-        members
-    };
-    encode(&left.guild) == encode(&right.guild)
-        && ranks(left) == ranks(right)
-        && members(left) == members(right)
 }
 
 fn gm_refusal(cause: impl Into<String>) -> Rollback {
@@ -890,7 +865,9 @@ pub(super) fn dot_command(
 ) -> Result<(), Rollback> {
     let realm = realm_shard(ctx).ok_or("World Shard has no Realm Shard")?;
     if has_local_guilds(ctx) {
-        return Err(gm_refusal("local guild state requires migration"));
+        return Err(gm_refusal(
+            "this World Shard holds guilds from before its Shard role",
+        ));
     }
     let (leader, name) = super::guild::parse_create(text)
         .ok_or_else(|| gm_refusal("usage: .guild create [<leader>] \"<name>\""))?;

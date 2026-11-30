@@ -619,11 +619,12 @@ these projections; actual deletion reaches the Realm through the Character direc
 leader succession or disband there. Refused projections retry while the destination is a Peer Shard.
 `operator_report_realm_guilds` replays current guilds and disband records.
 
-No reducer moves guilds or their petitions from a World Shard to the Realm, so a populated
-single-Shard Realm cannot be split in place; a split needs its own reviewed migration
-([Multi-Shard Realms](migrating-to-native-host.md#multi-shard-realms)). A World Shard that holds
-local guilds refuses native guild and charter requests, and a projection that differs from its local
-guild state is refused rather than replacing it.
+No reducer moves guilds, guild petitions or Listings from a World Shard to the Realm, so a
+populated single-Shard Realm cannot be split in place
+([ADR 0010 decision 11](adr/0010-peer-call-channel.md#11-deletions-that-need-no-design)).
+`operator_set_shard_role` refuses a World role to a Shard that holds any of them. A World Shard
+that took its role before this refusal and holds local guilds refuses native guild and charter
+requests, and refuses a projection for one of its local guilds.
 
 Guild charters, signatures, renames, offers, declines, founding and emblem purchases also use the
 Realm. The World checks NPC access and the purse, debits copper and creates a purchased charter
@@ -801,5 +802,5 @@ selection and Auction delivery streams. The guard remains after a client disconn
 timeout. Only the matching World result or confirmed request rollback clears it; a successful
 result updates the Character directory before clearing the guard.
 
-No reducer moves Listings from a World Shard to the Realm. A World Shard that still holds local
-Listings refuses Auction requests, and their expiry waits.
+A World Shard that took its role before `operator_set_shard_role` refused a Shard with Listings,
+and still holds local Listings, refuses Auction requests, and their expiry waits.

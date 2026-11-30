@@ -133,7 +133,7 @@ pub(super) fn receive(
     {
         return Err(Rollback::reply(
             realm_guild::unavailable(),
-            "guild migration or transaction is pending",
+            "guild transaction is pending or this World Shard holds guild state from before its Shard role",
         ));
     }
     use ClientOpcodeMessage as C;
