@@ -105,8 +105,8 @@ auto-migrating publish, so this reducer arms the interval schedules `init` arms
 (`arm_interval_schedules` in `module/src/seed.rs`). It deletes and re-creates the instance reaper,
 the Gateway lease reaper, the weather schedule, the Game Event pass, the Meeting Stone reminder and
 the catch-all creature tick, which discards a cadence set with `debug_rearm_creature_tick`. It creates the event reaper,
-melee, pet care, aura, breath, duel and ground area schedules only when missing, the away revocation
-check when a World Session is away and the check is missing, and
+melee, pet care, aura, breath, duel, ground area and honor roll schedules only when missing, the
+away revocation check when a World Session is away and the check is missing, and
 a Transport crossing for each Transport without one. It also sheds the Auras of each unit that
 is neither a Character nor in the world, re-freezes Proc profiles, restores
 missing Auction expiries, re-tags legacy auction mail as Auction Mail before the Mail Timer pass
@@ -740,6 +740,34 @@ Module reads it to heal the caster on each tick. No schema changes. Reimport `sp
 `effect.p1` onto them). Until the reimport, every leech effect keeps `p1` 0 and ticks as plain periodic
 damage that heals nothing, as before.
 
+### Honor migration
+
+`game_character_honor` and `game_honor_damage` are new private Character-owned tables, and
+`game_honor_roll_schedule` is a new private one-shot schedule. `game_creature_template` gains the
+END-appended columns `civilian` and `racial_leader`, default false, and `BuyRefusal` gains
+`HonorRank`. SpacetimeDB 2.14 disconnects every client when a publish adds a column, so this
+publish ends every World Session; publish with gameplay closed. Then call
+`debug_repair_after_publish`, which arms the honor roll for the next UTC midnight; without it no
+day or week ever rolls.
+
+Reimport the `creatures` family: until then no template is a civilian or a racial leader, so no
+kill is a Dishonorable Kill and a leader's death pays no honor. Honorless Target needs Spell 2479
+from the `spell` family, which an imported Realm already holds; without the Spell a teleport logs
+the refusal and casts nothing. Every Character starts with no honor, so an item or a vendor sale that
+asks for an Honor Rank stays refused until a Character earns one. The first weekly pass runs at the
+first UTC midnight on or after a Wednesday.
+
+The combo point VALUES update now carries the highest Honor Rank in byte 3 of `PLAYER_FIELD_BYTES`.
+The creature query answers with the template's `civilian` and `racial_leader`. Package Deltas may
+claim the two template columns; one that omits them keeps the defaults. The Operator Content API
+does not carry them, so a created template has neither and an update keeps the template's own.
+Direct SQL INSERTs may omit them; shared import SQL defaults fill older inserts. The Source
+Profile now approves `creature_template.civilian` and `racial_leader`.
+
+A Character Transfer carries `game_character_honor`. A blob from a Shard before the publish has
+none, and the Character arrives without honor, so update both Shards before you move a Character.
+On a split Realm each Shard runs its own weekly pass; see [Honor](schema.md#honor-modulesrchonor).
+
 ### Hunter pet Aura migration
 
 The private Character-owned `game_hunter_pet_aura` table is new and starts empty. A pet dismissed
@@ -831,10 +859,10 @@ manifest, so update both Shards before moving active World Sessions.
 `game_item_template` gains `required_spell` and `required_honor_rank`, end-appended with default 0,
 and `ItemRefusal` gains `CantEquipRank` and `NoChargesRemain`. Shared import SQL defaults fill older
 inserts. Between the publish and the reimport every template has both at zero, so no item asks for
-a spell or an honor rank. Reimport the `items` family before players can reach the Realm. The
-Module keeps no honor, so every Character holds rank 0 and an item with a required honor rank above
-0 is refused until one does. The Operator Content API and Package Deltas do not carry the columns,
-so a created item needs neither and an update keeps them.
+a spell or an honor rank. Reimport the `items` family before players can reach the Realm. An item
+with a required honor rank above 0 is refused until the Character has held that Honor Rank
+([Honor migration](#honor-migration)). The Operator Content API and Package Deltas do not carry
+the columns, so a created item needs neither and an update keeps them.
 
 An item's client charges now come from the template: the item query carries the `spellcharges` of
 each slot that has a spell, and an item's create carries the first `ITEM_FIELD_SPELL_CHARGES` word

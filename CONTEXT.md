@@ -27,7 +27,7 @@ entry in both files.
 
 **G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
 
-**H** [Handoff](#requests-and-delivery) · [Headless Client](CORE_TERMS.md#headless-client) · [Hold](#retired-terms) · [Host Operation](#runtime-scripts)
+**H** [Handoff](#requests-and-delivery) · [Headless Client](CORE_TERMS.md#headless-client) · [Hold](#retired-terms) · [Honor Rank](#pvp) · [Honor Week](#pvp) · [Host Operation](#runtime-scripts)
 
 **I** [Idle Bot](#bots) · [Import Family](#packages) · [Instance Lease](#groups) · [Instance Placement](#realm-topology) · [Instance Shard](#realm-topology) · [Instance Pool](#retired-terms) · [Instance Removal](#groups) · [Instance Vmap Slice](#realm-topology) · [Invocation](#runtime-scripts) · [Item Exchange](#procs) · [Item Spell Charges](#random-properties) · [Item Text](#mail)
 
@@ -1613,6 +1613,17 @@ Static geometry retains its separate active-generation rule.
 **Duel**:
 A fight that one Character challenges another of its own team to, beside a flag GameObject. A started
 Duel lets the two harm each other, and nobody else may help either of them.
+
+**Honor Rank**:
+The rank byte the 1.12 client reads for a Character: 0 for no rank and 5 to 18 for the fourteen
+ranks, from the Character's rank points. The rank number players use, 1 to 14, is the byte minus 4.
+A Character holds the rank of its rank points now and keeps the highest rank it has held.
+_Avoid_: PvP rank, title
+
+**Honor Week**:
+The seven days from Wednesday 00:00 UTC whose kills and honor one weekly pass turns into standings
+and rank points.
+_Avoid_: maintenance week
 
 **PvP Flag**:
 `UNIT_FLAG_PVP` on a Character's `WorldEntity`. Another Character may harm it only while the flag is

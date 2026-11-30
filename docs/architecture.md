@@ -878,3 +878,11 @@ result updates the Character directory before clearing the guard.
 
 A World Shard that took its role before `operator_set_shard_role` refused a Shard with Listings,
 and still holds local Listings, refuses Auction requests, and their expiry waits.
+
+### Honor across World Shards
+
+Honor stays with its Character: `game_character_honor` lives on the Character's World Shard and
+crosses in the Transfer manifest. No Peer Call carries honor. Each Shard closes the Honor Week of
+the Characters resident on it, so a team's standings count one Shard's Characters, not the Realm's.
+[Honor](schema.md#honor-modulesrchonor) gives the pass and what keeps a Character from being closed
+twice.
