@@ -578,6 +578,38 @@ fn a_three_node_route_pays_each_leg_on_entry_and_lands_at_the_last_node() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_three_node_route_lands_on_the_real_scheduler() {
+    let (shard, mut wire, master) = stage("taxi-multi-hop-real-clock", 1000);
+    let (x, node_y) = insert_hops(&shard, &[0, 1, 2]);
+    assert_eq!(
+        replies(&express(
+            &mut wire,
+            master.parse().unwrap(),
+            &HOP_CLIENT_NODES
+        )),
+        [status(0)]
+    );
+
+    // A point every 32 yd, one a second, re-arms the route clock at each of them.
+    let mut seen_x = Vec::new();
+    assert!(support::poll_until(
+        std::time::Duration::from_secs(10),
+        || {
+            let (flown_x, _) = position(&shard);
+            if seen_x.last() != Some(&flown_x) {
+                seen_x.push(flown_x);
+            }
+            flights(&shard) == 0
+        }
+    ));
+    assert!(seen_x.len() >= 4, "route clock fired at {seen_x:?}");
+    assert_eq!(money(&shard), 1000 - 25 - 30);
+    assert_eq!(position(&shard), (x + 2.0 * HOP_YARDS, node_y));
+    assert_eq!(onward_legs(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_route_needs_money_for_every_leg() {
     let (shard, mut wire, master) = stage("taxi-multi-hop-fare", 25 + 30 - 1);
     insert_hops(&shard, &[0, 1, 2]);
