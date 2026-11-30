@@ -302,10 +302,8 @@ fn snapshot(shard: &Standalone) -> Vec<Vec<std::collections::BTreeMap<String, St
     .to_vec()
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn populated_items_reimport_refuses_package_replay_that_removes_an_owned_template() {
-    let (shard, path, _, second) = populated("items-reimport-packages");
+/// Applies a Package Delta that inserts item 7000000, a copy of the Operator item.
+fn apply_package_item(shard: &Standalone) -> Value {
     let row = shard
         .query_rows(&format!(
             "SELECT * FROM game_item_template WHERE entry = {OPERATOR_ITEM}"
@@ -332,6 +330,29 @@ fn populated_items_reimport_refuses_package_replay_that_removes_an_owned_templat
         "apply_package_deltas",
         &[r#""items""#, &json!(artifact.to_string()).to_string()],
     );
+    artifact
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_items_reimport_without_package_replay_keeps_package_and_operator_templates() {
+    let (shard, path, _, _) = populated("items-reimport-package-rows");
+    apply_package_item(&shard);
+    let kept = format!("SELECT * FROM game_item_template WHERE entry >= {OPERATOR_ITEM}");
+    let before = shard.query_rows(&kept);
+    assert_eq!(before.len(), 2);
+
+    let output = import(&shard, &path);
+
+    assert!(output.status.success(), "{}", output_text(&output));
+    assert_eq!(shard.query_rows(&kept), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn populated_items_reimport_refuses_package_replay_that_removes_an_owned_template() {
+    let (shard, path, _, second) = populated("items-reimport-packages");
+    let artifact = apply_package_item(&shard);
     shard.assert_call("debug_grant_item", &[&second, "7000000", "1"]);
     let packages = path.with_file_name("packages");
     std::fs::create_dir(&packages).unwrap();

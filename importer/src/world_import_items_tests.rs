@@ -1,5 +1,45 @@
 use super::*;
 use crate::world_source::{sqlite_fixture, FixtureTable};
+
+fn loaded<'a>(plan: &'a DumpPlan, table: &str) -> &'a [Row] {
+    &plan
+        .loads
+        .iter()
+        .find(|load| load.table == table)
+        .unwrap_or_else(|| panic!("the plan loads no {table}"))
+        .rows
+}
+
+fn int(row: &Row, column: &str) -> i128 {
+    match row.get(column) {
+        Some(Value::Int(n)) => *n,
+        other => panic!("{column} is {other:?}"),
+    }
+}
+
+fn named<'a>(items: &'a [Row], name: &str) -> &'a Row {
+    items
+        .iter()
+        .find(|row| row.get("name") == Some(&Value::from(name)))
+        .unwrap_or_else(|| panic!("no item named {name}"))
+}
+
+fn offers(rows: &[Row]) -> Vec<[i128; 7]> {
+    rows.iter()
+        .map(|row| {
+            [
+                "id",
+                "creature_entry",
+                "item_entry",
+                "slot",
+                "max_count",
+                "restock_seconds",
+                "stock_flags",
+            ]
+            .map(|column| int(row, column))
+        })
+        .collect()
+}
 use rusqlite::types::Value::{Integer as N, Real as F, Text};
 use std::collections::HashSet;
 
@@ -200,14 +240,15 @@ fn vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_off
         "full-world",
     ]);
     let plan = build_vmangos_plan(&source, &args).unwrap();
-    let sql = plan.stmts.join(";\n");
     assert_eq!(plan.stamps, [("items", 2)]);
-    assert!(sql.contains("'Fixture broth'"));
-    assert!(!sql.contains("Old drink"));
-    assert!(sql.contains(",false,500,0,"));
-    assert!(sql.contains("(1,100,1001,1,0,0,0),(2,100,1000,2,0,0,0)"));
-    assert!(!sql.contains("INSERT INTO game_creature_loot"));
-    assert!(!sql.contains("1002"));
+    let items = loaded(&plan, "game_item_template");
+    assert_eq!(items.len(), 2);
+    assert_eq!(int(named(items, "Fixture broth"), "spellid_1"), 500);
+    assert_eq!(
+        offers(loaded(&plan, "game_npc_vendor")),
+        [[1, 100, 1001, 1, 0, 0, 0], [2, 100, 1000, 2, 0, 0, 0]]
+    );
+    assert!(loaded(&plan, "game_creature_loot").is_empty());
     assert!(plan.reducer_batches(&args).unwrap().is_empty());
 }
 
@@ -256,16 +297,9 @@ fn patch_conditions_remove_unavailable_vendor_offers_and_creature_drops() {
         &HashSet::new(),
     )
     .unwrap();
-    let items = |rows: &[String]| {
+    let items = |rows: &[Row]| {
         rows.iter()
-            .map(|row| {
-                row.trim_matches(['(', ')'])
-                    .split(',')
-                    .nth(2)
-                    .unwrap()
-                    .parse::<u64>()
-                    .unwrap()
-            })
+            .map(|row| int(row, "item_entry"))
             .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -333,13 +367,13 @@ fn an_imported_item_keeps_the_procs_per_minute_of_each_spell_slot() {
         &HashSet::new(),
     )
     .unwrap();
-    let water = items
-        .iter()
-        .find(|row| row.contains("'Ordinary Water'"))
-        .unwrap();
-    assert!(
-        water.ends_with(",9.5,0,0,0,0.8,30,0,0,0,1160,0,0,0,0,0,0,0,0,0,0,0)"),
-        "{water}"
+    let water = named(&items, "Ordinary Water");
+    assert_eq!(water.get("spellppmrate_1"), Some(&Value::Float(9.5)));
+    assert_eq!(water.get("spellppmrate_2"), Some(&Value::Float(0.0)));
+    assert_eq!(water.get("spellppmrate_5"), Some(&Value::from(0.8f32)));
+    assert_eq!(
+        ["spellcategory_1", "spellcategory_2", "spellcategory_5"].map(|column| int(water, column)),
+        [30, 0, 1160]
     );
 }
 
@@ -360,11 +394,11 @@ fn an_imported_item_keeps_its_lock_and_money_range() {
         &HashSet::new(),
     )
     .unwrap();
-    let water = items
-        .iter()
-        .find(|row| row.contains("'Ordinary Water'"))
-        .unwrap();
-    assert!(water.ends_with(",5,12,34,0,0,0,0,0,0,0)"), "{water}");
+    let water = named(&items, "Ordinary Water");
+    assert_eq!(
+        ["lock_id", "money_min", "money_max"].map(|column| int(water, column)),
+        [5, 12, 34]
+    );
 }
 
 #[test]
@@ -384,11 +418,13 @@ fn an_imported_item_keeps_the_charges_of_each_spell_slot() {
         &HashSet::new(),
     )
     .unwrap();
-    let water = items
-        .iter()
-        .find(|row| row.contains("'Ordinary Water'"))
-        .unwrap();
-    assert!(water.ends_with(",0,0,0,-1,0,0,0,3,0,0)"), "{water}");
+    let water = named(&items, "Ordinary Water");
+    assert_eq!(
+        (1..=5)
+            .map(|slot| int(water, &format!("spellcharges_{slot}")))
+            .collect::<Vec<_>>(),
+        [-1, 0, 0, 0, 3]
+    );
 }
 
 #[test]
@@ -408,11 +444,11 @@ fn an_imported_item_keeps_its_required_spell_and_honor_rank() {
         &HashSet::new(),
     )
     .unwrap();
-    let water = items
-        .iter()
-        .find(|row| row.contains("'Ordinary Water'"))
-        .unwrap();
-    assert!(water.ends_with(",0,0,0,0,0,7,4)"), "{water}");
+    let water = named(&items, "Ordinary Water");
+    assert_eq!(
+        ["required_spell", "required_honor_rank"].map(|column| int(water, column)),
+        [7, 4]
+    );
 }
 
 #[test]
@@ -503,10 +539,11 @@ fn vendor_stock_import_retains_direct_and_shared_restock_policies() {
         "full-world",
     ]);
     let plan = build_vmangos_plan(&source, &args).unwrap();
-    let sql = plan.stmts.join(";\n");
-    assert!(sql.contains("id,creature_entry,item_entry,slot,max_count,restock_seconds,stock_flags"));
-    assert!(sql.contains("(1,100,1001,1,4,600,3),(2,100,1000,2,8,1200,0)"));
-    assert!(sql.contains("DELETE FROM game_vendor_stock"));
+    assert_eq!(
+        offers(loaded(&plan, "game_npc_vendor")),
+        [[1, 100, 1001, 1, 4, 600, 3], [2, 100, 1000, 2, 8, 1200, 0]]
+    );
+    assert!(loaded(&plan, "game_vendor_stock").is_empty());
     let findings = items_findings(&source, &HashSet::from([100]))
         .unwrap()
         .to_string();
@@ -533,17 +570,16 @@ fn vendor_stock_import_omits_inconsistent_stock_limits() {
             "full-world",
         ]);
         let plan = build_vmangos_plan(&source, &args).unwrap();
-        let vendors = plan
-            .stmts
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_npc_vendor"))
-            .unwrap();
         let expected = if change.contains("npc_vendor_template") {
-            "(1,100,1001,1,0,0,0)"
+            [1, 100, 1001, 1, 0, 0, 0]
         } else {
-            "(1,100,1000,2,0,0,0)"
+            [1, 100, 1000, 2, 0, 0, 0]
         };
-        assert!(vendors.ends_with(expected), "{change}: {vendors}");
+        assert_eq!(
+            offers(loaded(&plan, "game_npc_vendor")),
+            [expected],
+            "{change}"
+        );
     }
 }
 
@@ -566,11 +602,8 @@ fn an_imported_item_drops_a_required_spell_that_was_not_imported() {
             Some(&spells.iter().copied().collect()),
         )
         .unwrap();
-        items
-            .into_iter()
-            .find(|row| row.contains("'Ordinary Water'"))
-            .unwrap()
+        int(named(&items, "Ordinary Water"), "required_spell")
     };
-    assert!(water_with(&[7]).ends_with(",0,0,0,0,0,7,0)"));
-    assert!(water_with(&[8]).ends_with(",0,0,0,0,0,0,0)"));
+    assert_eq!(water_with(&[7]), 7);
+    assert_eq!(water_with(&[8]), 0);
 }

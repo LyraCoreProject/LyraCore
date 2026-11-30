@@ -259,14 +259,17 @@ fn import_items(shard: &crate::standalone_support::Standalone, entries: &[u32]) 
         .filter(|row| {
             entries
                 .iter()
-                .any(|entry| row.starts_with(&format!("({entry},")))
+                .any(|&entry| row.get("entry") == Some(&Value::from(entry)))
         })
         .collect::<Vec<_>>();
-    let mut sql = Vec::new();
-    push_item_statements(&mut sql, &templates, &[], &[]);
-    for statement in sql {
-        shard.assert_sql(&statement);
-    }
+    crate::load::load_into(
+        shard,
+        &[TableLoad {
+            family: lyracore_package_delta::ITEM_FAMILY,
+            table: "game_item_template",
+            rows: templates,
+        }],
+    );
 }
 
 fn equip_weapon(shard: &crate::standalone_support::Standalone, entry: u32) {

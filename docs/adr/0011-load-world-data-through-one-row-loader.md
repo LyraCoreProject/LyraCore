@@ -301,6 +301,13 @@ Each step is one pull request that merges on its own. The steps that need no des
    `importer/tests/items_reimport.rs`, `module/tests/full_world_eventai.rs`, the native checks that
    import a world. The packed-string reducers go in the same pull request. Operator: publish, then
    import with the matching importer; stored rows stay valid, so no reimport is needed.
+   Split in two pull requests. The first adds `load_rows` and the row builder and moves the items
+   family; the second moves the other families and removes the packed-string reducers. The
+   reducer takes the Import Family as its first argument, `load_rows(family, table, mode, rows)`,
+   because two families load disjoint slices of one table (`game_start_item`: the `dbc` family
+   below id 1,000,000, the `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s
+   variants as `clear` and `insert`. No native check imports a world; `import_sql_defaults.txt` has
+   124 lines, and each still equals its published `#[default]`.
 6. **Spell Base Snapshot from reflected rows.** Owns `importer/src/spell_snapshot.rs` and
    `importer/src/spell.rs`. Tests: the snapshot tests in `spell.rs` and the `datascripts` tests.
    Operator: none.

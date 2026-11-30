@@ -388,6 +388,20 @@ It refuses `https://`: reach a remote node through an SSH tunnel to its loopback
 reads the published Module definition before its first write, and any reply other than 2xx fails
 the run.
 
+The items family writes its rows through the Module's `load_rows` reducer; the other families still
+write SQL until the rest of step 5 of
+[ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
+column of a row and encodes it as BSATN against the published definition. A column it leaves out
+takes its published default. Before its first write the importer encodes every batch and refuses a
+Module without this importer's `load_rows`, a column the published table lacks and an omitted
+column without a default: publish the Module from the importer's checkout, then rerun. A batch
+holds at most 1,046,528 bytes of rows, because the call route takes JSON only and the rows travel as
+hex under the node's 2 MiB body limit. Each batch is one transaction. A table's first batch deletes
+the rows its Import Family owns there, then inserts. The Module holds those bounds, such as item
+templates below the Operator Template Range, and refuses a row outside them, so Operator and
+Package rows survive a reimport. A failure after a table's first batch leaves it partly loaded;
+rerunning the same import clears it again and repairs it.
+
 The script reads the profile's primary map with `--print-primary-map`. Without a profile on map 0,
 it reads the default slice, forced creatures and Deadmines map from `--print-legacy-defaults`.
 Before and after the import, the script compares the database's spatial maps with the maps that
@@ -471,7 +485,8 @@ After import, `import-world.sh` verifies that native definition subjects are wel
 The Compatibility Manifest remains the authority for source values and dependency paths. Real-client
 Verification should cover one source-backed rule and one creature with no native definition.
 
-The SQL apply path checks every generated INSERT's column and value counts after adding shared
+The SQL apply path of the families not yet on `load_rows` checks every generated INSERT's column
+and value counts after adding shared
 migration defaults, before its first write. A malformed plan therefore cannot clear spell effects
 and then fail on an INSERT arity error. SQL statements still commit separately. Runtime constraints
 or a transport failure can leave a partial import; stop play and rerun the same import before

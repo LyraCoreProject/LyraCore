@@ -1,0 +1,637 @@
+//! The base import's row builder: rows named by column, encoded as BSATN against the published
+//! Module definition for its `load_rows` reducer. ADR 0011 §3 and §4 hold the design.
+
+use std::collections::BTreeMap;
+
+use anyhow::{bail, Context, Result};
+use serde_json::Value as Json;
+
+/// A value a family names for a column. The published column type decides its encoding.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Value {
+    Int(i128),
+    Float(f64),
+    Text(String),
+    Bool(bool),
+}
+
+impl Value {
+    /// Reads a World Source number as its literal: an integer, else a float.
+    pub(crate) fn numeric(text: &str) -> Result<Self> {
+        if let Ok(n) = text.parse::<i128>() {
+            return Ok(Self::Int(n));
+        }
+        text.parse::<f64>()
+            .map(Self::Float)
+            .with_context(|| format!("{text:?} is not a number"))
+    }
+}
+
+macro_rules! int_value {
+    ($($ty:ty),*) => {$(
+        impl From<$ty> for Value {
+            fn from(value: $ty) -> Self {
+                Self::Int(i128::from(value))
+            }
+        }
+    )*};
+}
+int_value!(u8, u16, u32, u64, i8, i16, i32, i64);
+
+impl From<usize> for Value {
+    fn from(value: usize) -> Self {
+        Self::Int(value as i128)
+    }
+}
+
+impl From<f32> for Value {
+    fn from(value: f32) -> Self {
+        Self::Float(f64::from(value))
+    }
+}
+
+impl From<f64> for Value {
+    fn from(value: f64) -> Self {
+        Self::Float(value)
+    }
+}
+
+impl From<bool> for Value {
+    fn from(value: bool) -> Self {
+        Self::Bool(value)
+    }
+}
+
+impl From<&str> for Value {
+    fn from(value: &str) -> Self {
+        Self::Text(value.to_owned())
+    }
+}
+
+impl From<String> for Value {
+    fn from(value: String) -> Self {
+        Self::Text(value)
+    }
+}
+
+/// One row named by column. A column it leaves out takes its published default.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct Row(Vec<(&'static str, Value)>);
+
+impl Row {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub(crate) fn with(mut self, column: &'static str, value: impl Into<Value>) -> Self {
+        self.0.push((column, value.into()));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn get(&self, column: &str) -> Option<&Value> {
+        self.0
+            .iter()
+            .find_map(|(name, value)| (*name == column).then_some(value))
+    }
+}
+
+/// Every row a base import of `family` stores in `table`. Its first batch clears the rows the
+/// family owns there, so the table reloads as a unit and a rerun repairs a partial load.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TableLoad {
+    pub(crate) family: &'static str,
+    pub(crate) table: &'static str,
+    pub(crate) rows: Vec<Row>,
+}
+
+/// The arguments of one `load_rows` call.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Batch {
+    pub(crate) family: &'static str,
+    pub(crate) table: &'static str,
+    pub(crate) mode: Mode,
+    pub(crate) row_count: usize,
+    /// The BSATN of `Vec<Row>`.
+    pub(crate) rows: Vec<u8>,
+}
+
+/// The Module's `LoadMode`; SpacetimeDB 2.14 publishes its variant names in snake case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Clear,
+    Insert,
+}
+
+impl Mode {
+    pub(crate) fn json(self) -> Json {
+        let name = match self {
+            Self::Clear => "clear",
+            Self::Insert => "insert",
+        };
+        serde_json::json!({ name: [] })
+    }
+}
+
+/// The reducer and parameters this importer calls, which the published Module must declare.
+pub(crate) const LOAD_ROWS: (&str, [&str; 4]) = ("load_rows", ["family", "table", "mode", "rows"]);
+
+#[derive(Debug, Default)]
+pub(crate) struct Published {
+    pub(crate) tables: BTreeMap<String, Vec<Column>>,
+    reducers: BTreeMap<String, Vec<String>>,
+}
+
+/// A published column in stored order. `default` is the declared default's BSATN.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Column {
+    pub(crate) name: String,
+    ty: ColumnType,
+    default: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ColumnType {
+    Bool,
+    U8,
+    U16,
+    U32,
+    U64,
+    U128,
+    I8,
+    I16,
+    I32,
+    I64,
+    I128,
+    F32,
+    F64,
+    String,
+    /// A column only its published default can fill.
+    Composite,
+}
+
+impl Published {
+    /// Reads a V10 Module definition, as `/schema?version=10` returns it.
+    pub(crate) fn read(definition: &Json) -> Result<Self> {
+        let section = |kind: &str| {
+            definition["sections"]
+                .as_array()
+                .and_then(|sections| sections.iter().find_map(|section| section.get(kind)))
+                .with_context(|| format!("the Module definition has no {kind} section"))
+        };
+        let types = section("Typespace")?["types"]
+            .as_array()
+            .context("the Module definition has no types")?;
+        let tables = section("Tables")?
+            .as_array()
+            .context("the Module definition tables are not a list")?
+            .iter()
+            .map(|table| table_columns(table, types))
+            .collect::<Result<_>>()?;
+        let reducers = match section("Reducers") {
+            Ok(reducers) => reducers
+                .as_array()
+                .context("the Module definition reducers are not a list")?
+                .iter()
+                .map(|reducer| {
+                    let name = reducer["source_name"]
+                        .as_str()
+                        .context("a reducer has no name")?;
+                    let params = element_names(&reducer["params"]["elements"])
+                        .with_context(|| format!("reducer {name}"))?;
+                    Ok((name.to_owned(), params))
+                })
+                .collect::<Result<_>>()?,
+            Err(_) => BTreeMap::new(),
+        };
+        Ok(Self { tables, reducers })
+    }
+
+    /// Refuses a Module older or newer than this importer before the importer writes to it.
+    pub(crate) fn require_load_rows(&self) -> Result<()> {
+        let (name, params) = LOAD_ROWS;
+        if self
+            .reducers
+            .get(name)
+            .is_some_and(|found| found == &params)
+        {
+            return Ok(());
+        }
+        bail!(
+            "the Shard's Module has no {name}({}) reducer, so it does not match this importer: publish the Module from this importer's checkout, then import",
+            params.join(", ")
+        )
+    }
+
+    /// Encodes `load` as `load_rows` batches of at most `batch_bytes` BSATN each. Refuses a name
+    /// the published table lacks and an omitted column without a published default.
+    pub(crate) fn batches(&self, load: &TableLoad, batch_bytes: usize) -> Result<Vec<Batch>> {
+        let TableLoad {
+            family,
+            table,
+            rows,
+        } = load;
+        let columns = self.tables.get(*table).with_context(|| {
+            format!("the Shard's Module has no table {table}: publish the Module from this importer's checkout, then import")
+        })?;
+        let mut batches: Vec<Batch> = Vec::new();
+        let mut open = Batch::new(family, table, Mode::Clear);
+        for row in rows {
+            let encoded = encode_row(table, columns, row)?;
+            if 4 + encoded.len() > batch_bytes {
+                bail!(
+                    "a {table} row encodes to {} bytes, more than one load_rows batch carries",
+                    encoded.len()
+                );
+            }
+            if open.row_count > 0 && open.rows.len() + encoded.len() > batch_bytes {
+                batches.push(open.finish());
+                open = Batch::new(family, table, Mode::Insert);
+            }
+            open.rows.extend_from_slice(&encoded);
+            open.row_count += 1;
+        }
+        batches.push(open.finish());
+        Ok(batches)
+    }
+}
+
+impl Batch {
+    fn new(family: &'static str, table: &'static str, mode: Mode) -> Self {
+        Self {
+            family,
+            table,
+            mode,
+            row_count: 0,
+            rows: vec![0; 4],
+        }
+    }
+
+    fn finish(mut self) -> Self {
+        let count = u32::try_from(self.row_count).expect("a batch fits its bytes, so its count");
+        self.rows[..4].copy_from_slice(&count.to_le_bytes());
+        self
+    }
+}
+
+fn table_columns(table: &Json, types: &[Json]) -> Result<(String, Vec<Column>)> {
+    let name = table["source_name"]
+        .as_str()
+        .context("a table has no name")?;
+    let row = table["product_type_ref"]
+        .as_u64()
+        .and_then(|at| types.get(usize::try_from(at).ok()?))
+        .with_context(|| format!("{name} has no row type"))?;
+    let elements = row["Product"]["elements"]
+        .as_array()
+        .with_context(|| format!("{name} rows are not a product"))?;
+    let mut defaults: BTreeMap<u64, Vec<u8>> = BTreeMap::new();
+    for default in table["default_values"].as_array().into_iter().flatten() {
+        let column = default["col_id"]
+            .as_u64()
+            .with_context(|| format!("{name} has a default without a column"))?;
+        let bytes = default["value"]
+            .as_str()
+            .and_then(hex_bytes)
+            .with_context(|| format!("{name} column {column} has an unreadable default"))?;
+        defaults.insert(column, bytes);
+    }
+    let names =
+        element_names(&row["Product"]["elements"]).with_context(|| format!("table {name}"))?;
+    let columns = names
+        .into_iter()
+        .zip(elements)
+        .enumerate()
+        .map(|(at, (column, element))| Column {
+            name: column,
+            ty: column_type(&element["algebraic_type"]),
+            default: defaults.remove(&(at as u64)),
+        })
+        .collect();
+    Ok((name.to_owned(), columns))
+}
+
+fn element_names(elements: &Json) -> Result<Vec<String>> {
+    elements
+        .as_array()
+        .context("the elements are not a list")?
+        .iter()
+        .map(|element| {
+            element["name"]["some"]
+                .as_str()
+                .map(str::to_owned)
+                .context("an element has no name")
+        })
+        .collect()
+}
+
+fn column_type(ty: &Json) -> ColumnType {
+    let Some((kind, _)) = ty.as_object().and_then(|kind| kind.iter().next()) else {
+        return ColumnType::Composite;
+    };
+    match kind.as_str() {
+        "Bool" => ColumnType::Bool,
+        "U8" => ColumnType::U8,
+        "U16" => ColumnType::U16,
+        "U32" => ColumnType::U32,
+        "U64" => ColumnType::U64,
+        "U128" => ColumnType::U128,
+        "I8" => ColumnType::I8,
+        "I16" => ColumnType::I16,
+        "I32" => ColumnType::I32,
+        "I64" => ColumnType::I64,
+        "I128" => ColumnType::I128,
+        "F32" => ColumnType::F32,
+        "F64" => ColumnType::F64,
+        "String" => ColumnType::String,
+        _ => ColumnType::Composite,
+    }
+}
+
+fn encode_row(table: &str, columns: &[Column], row: &Row) -> Result<Vec<u8>> {
+    let mut named: BTreeMap<&str, &Value> = BTreeMap::new();
+    for (name, value) in &row.0 {
+        if named.insert(name, value).is_some() {
+            bail!("{table}.{name} is named twice in one row");
+        }
+        if !columns.iter().any(|column| column.name == *name) {
+            bail!("the Shard's Module has no column {table}.{name}: publish the Module from this importer's checkout, then import");
+        }
+    }
+    let mut bytes = Vec::new();
+    for column in columns {
+        match (named.get(column.name.as_str()), &column.default) {
+            (Some(value), _) => encode_value(&mut bytes, column.ty, value)
+                .with_context(|| format!("{table}.{} cannot hold {value:?}", column.name))?,
+            (None, Some(default)) => bytes.extend_from_slice(default),
+            (None, None) => bail!(
+                "{table}.{} has no published default, and the importer names no value for it",
+                column.name
+            ),
+        }
+    }
+    Ok(bytes)
+}
+
+fn encode_value(out: &mut Vec<u8>, ty: ColumnType, value: &Value) -> Result<()> {
+    macro_rules! int {
+        ($ty:ty, $n:expr) => {
+            out.extend_from_slice(&<$ty>::try_from($n)?.to_le_bytes())
+        };
+    }
+    match (ty, value) {
+        (ColumnType::Bool, Value::Bool(b)) => out.push(u8::from(*b)),
+        (ColumnType::U8, Value::Int(n)) => int!(u8, *n),
+        (ColumnType::U16, Value::Int(n)) => int!(u16, *n),
+        (ColumnType::U32, Value::Int(n)) => int!(u32, *n),
+        (ColumnType::U64, Value::Int(n)) => int!(u64, *n),
+        (ColumnType::U128, Value::Int(n)) => int!(u128, *n),
+        (ColumnType::I8, Value::Int(n)) => int!(i8, *n),
+        (ColumnType::I16, Value::Int(n)) => int!(i16, *n),
+        (ColumnType::I32, Value::Int(n)) => int!(i32, *n),
+        (ColumnType::I64, Value::Int(n)) => int!(i64, *n),
+        (ColumnType::I128, Value::Int(n)) => out.extend_from_slice(&n.to_le_bytes()),
+        (ColumnType::F32, Value::Float(x)) => out.extend_from_slice(&(*x as f32).to_le_bytes()),
+        (ColumnType::F64, Value::Float(x)) => out.extend_from_slice(&x.to_le_bytes()),
+        (ColumnType::F32, Value::Int(n)) => out.extend_from_slice(&(*n as f32).to_le_bytes()),
+        (ColumnType::F64, Value::Int(n)) => out.extend_from_slice(&(*n as f64).to_le_bytes()),
+        (ColumnType::String, Value::Text(text)) => {
+            let length = u32::try_from(text.len()).context("the text is over 4 GiB")?;
+            out.extend_from_slice(&length.to_le_bytes());
+            out.extend_from_slice(text.as_bytes());
+        }
+        (ty, _) => bail!("the column is a {ty:?}"),
+    }
+    Ok(())
+}
+
+fn hex_bytes(hex: &str) -> Option<Vec<u8>> {
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok())
+        .collect()
+}
+
+pub(crate) fn hex_text(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        text.push(char::from(DIGITS[usize::from(byte & 0xf)]));
+    }
+    text
+}
+
+/// Sends `loads` to a test Shard the way an import does.
+#[cfg(test)]
+pub(crate) fn load_into(node: &lyracore_test_support::Standalone, loads: &[TableLoad]) {
+    let published = Published::read(&node.describe()).unwrap();
+    published.require_load_rows().unwrap();
+    for load in loads {
+        for batch in published.batches(load, 1 << 20).unwrap() {
+            node.assert_call(
+                LOAD_ROWS.0,
+                &[
+                    &Json::from(batch.family).to_string(),
+                    &Json::from(batch.table).to_string(),
+                    &batch.mode.json().to_string(),
+                    &Json::from(hex_text(&batch.rows)).to_string(),
+                ],
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn definition(load_rows_params: Option<&[&str]>) -> Json {
+        let column =
+            |name: &str, kind: Json| json!({"name": {"some": name}, "algebraic_type": kind});
+        let reducers: Vec<Json> = load_rows_params
+            .into_iter()
+            .map(|params| {
+                let params: Vec<Json> = params
+                    .iter()
+                    .map(|name| column(name, json!({"String": []})))
+                    .collect();
+                json!({"source_name": "load_rows", "params": {"elements": params}})
+            })
+            .collect();
+        json!({"sections": [
+            {"Typespace": {"types": [
+                {"Product": {"elements": [
+                    column("entry", json!({"U32": []})),
+                    column("name", json!({"String": []})),
+                    column("buy_count", json!({"U32": []})),
+                    column("ppm", json!({"F32": []})),
+                    column("bonus", json!({"I8": []})),
+                    column("quest_only", json!({"Bool": []})),
+                ]}},
+            ]}},
+            {"Tables": [{
+                "source_name": "game_demo",
+                "product_type_ref": 0,
+                "default_values": [
+                    {"col_id": 2, "value": "01000000"},
+                    {"col_id": 5, "value": "00"},
+                ],
+            }]},
+            {"Reducers": reducers},
+        ]})
+    }
+
+    fn published() -> Published {
+        Published::read(&definition(Some(&LOAD_ROWS.1))).unwrap()
+    }
+
+    fn demo(rows: Vec<Row>) -> TableLoad {
+        TableLoad {
+            family: "items",
+            table: "game_demo",
+            rows,
+        }
+    }
+
+    fn named(entry: u32) -> Row {
+        Row::new()
+            .with("bonus", -2i8)
+            .with("ppm", 1.5f32)
+            .with("name", "Ab")
+            .with("entry", entry)
+    }
+
+    #[test]
+    fn a_row_encodes_its_named_columns_in_published_order_and_takes_each_omitted_default() {
+        let batches = published().batches(&demo(vec![named(7)]), 1024).unwrap();
+
+        let mut expected = vec![1, 0, 0, 0];
+        expected.extend([7, 0, 0, 0]);
+        expected.extend([2, 0, 0, 0, b'A', b'b']);
+        expected.extend([1, 0, 0, 0]);
+        expected.extend(1.5f32.to_le_bytes());
+        expected.push(0xfe);
+        expected.push(0);
+        assert_eq!(batches.len(), 1);
+        assert_eq!((batches[0].mode, batches[0].row_count), (Mode::Clear, 1));
+        assert_eq!(batches[0].rows, expected);
+    }
+
+    #[test]
+    fn rows_split_into_batches_by_encoded_size_and_only_the_first_clears() {
+        let row_bytes = 4 + 6 + 4 + 4 + 1 + 1;
+        let rows = (1..=5).map(named).collect();
+
+        let batches = published().batches(&demo(rows), 4 + 2 * row_bytes).unwrap();
+
+        let shape: Vec<_> = batches
+            .iter()
+            .map(|batch| (batch.mode, batch.row_count, batch.rows.len()))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                (Mode::Clear, 2, 4 + 2 * row_bytes),
+                (Mode::Insert, 2, 4 + 2 * row_bytes),
+                (Mode::Insert, 1, 4 + row_bytes),
+            ]
+        );
+        assert_eq!(batches[2].rows[..4], [1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_load_without_rows_still_clears_the_family_rows() {
+        let batches = published().batches(&demo(Vec::new()), 1024).unwrap();
+
+        assert_eq!(batches.len(), 1);
+        assert_eq!((batches[0].mode, batches[0].row_count), (Mode::Clear, 0));
+        assert_eq!(batches[0].rows, [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_column_the_published_table_lacks_refuses_the_load() {
+        let error = published()
+            .batches(&demo(vec![named(7).with("charm", 1u8)]), 1024)
+            .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "the Shard's Module has no column game_demo.charm: publish the Module from this importer's checkout, then import"
+        );
+    }
+
+    #[test]
+    fn an_omitted_column_without_a_published_default_refuses_the_load() {
+        let row = Row::new().with("entry", 7u32).with("name", "Ab");
+
+        let error = published().batches(&demo(vec![row]), 1024).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "game_demo.ppm has no published default, and the importer names no value for it"
+        );
+    }
+
+    #[test]
+    fn a_value_outside_its_column_type_is_refused_rather_than_narrowed() {
+        let wide = Row::new()
+            .with("entry", 7u32)
+            .with("name", "Ab")
+            .with("ppm", 1.5f32)
+            .with("bonus", 200u8);
+
+        let error = published().batches(&demo(vec![wide]), 1024).unwrap_err();
+
+        assert!(
+            format!("{error:#}").starts_with("game_demo.bonus cannot hold Int(200)"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_table_the_published_module_lacks_refuses_the_load() {
+        let load = TableLoad {
+            table: "game_missing",
+            ..demo(Vec::new())
+        };
+
+        let error = published().batches(&load, 1024).unwrap_err();
+
+        assert!(error
+            .to_string()
+            .starts_with("the Shard's Module has no table game_missing"));
+    }
+
+    #[test]
+    fn a_module_without_this_importers_load_rows_is_refused() {
+        let older = Published::read(&definition(None)).unwrap();
+        let other = Published::read(&definition(Some(&["table", "mode", "rows"]))).unwrap();
+
+        for module in [older, other] {
+            assert_eq!(
+                module.require_load_rows().unwrap_err().to_string(),
+                "the Shard's Module has no load_rows(family, table, mode, rows) reducer, so it does not match this importer: publish the Module from this importer's checkout, then import"
+            );
+        }
+        assert!(published().require_load_rows().is_ok());
+    }
+
+    #[test]
+    fn a_source_number_keeps_its_literal_kind() {
+        assert_eq!(Value::numeric("-12").unwrap(), Value::Int(-12));
+        assert_eq!(Value::numeric("2.5").unwrap(), Value::Float(2.5));
+        assert!(Value::numeric("ten").is_err());
+    }
+
+    #[test]
+    fn hex_text_is_lowercase_and_reads_back() {
+        assert_eq!(hex_text(&[0, 0xab, 0x7f]), "00ab7f");
+        assert_eq!(hex_bytes("00ab7f"), Some(vec![0, 0xab, 0x7f]));
+    }
+}
