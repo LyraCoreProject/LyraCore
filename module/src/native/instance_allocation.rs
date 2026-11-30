@@ -69,46 +69,6 @@ pub fn operator_set_instance_host(
     Ok(())
 }
 
-#[reducer]
-pub fn operator_adopt_instance_placement(
-    ctx: &ReducerContext,
-    group_id: u64,
-    map_id: u32,
-    world: Identity,
-) -> Result<(), String> {
-    use crate::group::game_group;
-    crate::helpers::require_operator(ctx)?;
-    if !crate::instance::is_dungeon_map(map_id)
-        || crate::peer::world_shard(ctx).is_none()
-        || !hosts(ctx, map_id, world)
-        || ctx.db.game_group().group_id().find(group_id).is_none()
-    {
-        return Err(
-            "Instance placement requires a Realm Group and a configured dungeon host".into(),
-        );
-    }
-    let placements = ctx.db.game_instance_placement();
-    if let Some(old) = placements
-        .by_owner()
-        .filter(group_id)
-        .find(|placement| placement.grouped && placement.map_id == map_id)
-    {
-        return if old.world == world {
-            Ok(())
-        } else {
-            Err("Instance placement cannot move an existing run".into())
-        };
-    }
-    placements.insert(InstancePlacement {
-        id: 0,
-        owner: group_id,
-        grouped: true,
-        map_id,
-        world,
-    });
-    Ok(())
-}
-
 pub(crate) fn configured(ctx: &ReducerContext, map: u32) -> bool {
     ctx.db
         .game_instance_host()

@@ -41,6 +41,7 @@ def sell(client, npc, item):
 
 
 def check_deletion(host, worlds, character, received):
+    fixtures(host, worlds)
     shard = worlds[0]
     account, client, guid = character('Auctiondelete', 0)
     settled(host, shard, guid)
@@ -79,46 +80,6 @@ def check_deletion(host, worlds, character, received):
     assert received(client, 0x3c) == [(0x3c, b'\x39')]
     assert not host.rows(f'SELECT guid FROM game_auction_deletion WHERE guid = {guid}')
     client.close()
-
-
-def check_import(host, worlds, character, received):
-    fixtures(host, worlds)
-    owners = []
-    expected = []
-    for index, shard in enumerate(worlds):
-        _, client, guid = character(('Auctionoldone', 'Auctionoldtwo')[index], index)
-        settled(host, shard, guid)
-        npc = auctioneer(host, shard, guid)
-        host.call('debug_set_money', [guid, 1000], database=shard)
-        item = grant(host, shard, guid)
-        host.call('operator_set_shard_role', [{'none': []}], database=shard)
-        try:
-            sell(client, npc, item)
-            [(_, response)] = received(client, 0x25b)
-            assert struct.unpack('<III', response)[1:] == (0, 0)
-        finally:
-            host.call('operator_set_shard_role', [{'some': {'world': host.identity()}}], database=shard)
-        expected.extend(host.rows('SELECT owner_guid,item_guid,deposit,created_at,expires_at,item_enchant_id FROM game_auction', shard))
-        client.send(0x4b)
-        received(client, 0x4d)
-        owners.append((client, guid, shard))
-    host.wait_until(lambda: not host.rows('SELECT account_id FROM game_native_away'), 'migration still has World Sessions')
-    for shard in worlds:
-        host.call('operator_route_auctions', database=shard)
-    host.wait_until(lambda: all(not host.rows('SELECT operation FROM game_auction_transaction', shard) for shard in worlds), 'Listing migration did not settle')
-    assert sorted(host.rows('SELECT owner_guid,item_guid,deposit,created_at,expires_at,item_enchant_id FROM game_auction')) == sorted(expected)
-    assert all(not host.rows('SELECT id FROM game_auction', shard) for shard in worlds)
-    assert len({row[0] for row in host.rows('SELECT id FROM game_auction')}) == 2
-    for client, guid, shard in owners:
-        client.send(0x38, struct.pack('<Q', guid))
-        assert received(client, 0x3c) == [(0x3c, b'\x3a')]
-        [listing] = host.rows(f'SELECT id FROM game_auction WHERE owner_guid = {guid}')
-        host.call('debug_auction_due', listing)
-        host.wait_until(lambda: not host.rows(f'SELECT id FROM game_auction WHERE owner_guid = {guid}'), 'imported Listing did not expire')
-        host.wait_until(lambda: host.rows(f'SELECT id FROM game_mail WHERE recipient_guid = {guid}', shard), 'expired Listing item did not return')
-        client.send(0x38, struct.pack('<Q', guid))
-        assert received(client, 0x3c) == [(0x3c, b'\x39')]
-        client.close()
 
 
 def check(host, worlds, character, received):

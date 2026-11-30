@@ -193,6 +193,13 @@ pub(crate) fn require_sender(
     }
 }
 
+fn holds_realm_state(ctx: &ReducerContext) -> bool {
+    use crate::{auction::game_auction, guild::petition::game_guild_petition};
+    crate::native::realm_guild::has_local_guilds(ctx)
+        || ctx.db.game_guild_petition().iter().next().is_some()
+        || ctx.db.game_auction().iter().next().is_some()
+}
+
 #[reducer]
 pub fn operator_set_shard_role(
     ctx: &ReducerContext,
@@ -207,6 +214,13 @@ pub fn operator_set_shard_role(
     let (ShardRole::Realm { world: peer } | ShardRole::World { realm: peer }) = role;
     if !is_peer(ctx, peer) {
         return Err("the Shard a role names must be a Peer Shard".into());
+    }
+    if matches!(role, ShardRole::World { .. }) && holds_realm_state(ctx) {
+        return Err(
+            "this Shard holds guilds, guild petitions or Listings, and a populated Realm \
+            cannot be split in place (ADR 0010 decision 11)"
+                .into(),
+        );
     }
     roles.insert(ShardRoleRow { id: 0, role });
     if matches!(role, ShardRole::World { .. }) {

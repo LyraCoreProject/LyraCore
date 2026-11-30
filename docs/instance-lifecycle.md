@@ -194,15 +194,36 @@ column is end-appended to `game_instance_binding`; old rows use the unchanged de
 Existing admission payloads remain decodable, and IDC signatures and Host delivery layouts do not
 change. `game_instance_host` and `game_instance_placement` start empty.
 
-Before enabling additional hosts, capture every live dungeon lease and its Group on each existing
-Instance Shard. For each grouped run, call `operator_adopt_instance_placement(group_id, map_id, world)`
-on the Realm. It refuses to replace an existing placement with another host. Conflicting live runs
-for the same Group and map require reconciliation before reopening gameplay. Solo bindings need no
-placement import. Register hosts on every Shard, then call `operator_report_character_profiles`
-and `operator_report_realm_guilds` on the Realm. Verify Group and guild projections with a
-disposable member on each new host before reopening gameplay. Group admission carries the Realm
-snapshot. Preserve captures of leases, bindings, population identities, Characters and inventory
-through this update.
+### Add Instance hosts
+
+The Realm records a Group's placement only when a member enters a dungeon whose map has a
+registered host. A grouped run that started before the map had a host has no placement. The Group
+placement overrides each member's binding, so a member without a binding who enters first can put
+the Group on a second copy of the dungeon. No reducer adopts a live run: this procedure replaces
+`operator_adopt_instance_placement`, which [ADR 0010](adr/0010-peer-call-channel.md#11-deletions-that-need-no-design)
+removed. Add hosts with gameplay closed and no grouped run left on the map:
+
+1. Close gameplay and keep it closed until this query returns no rows on the World Shard that owns
+   the map:
+
+   ```sql
+   SELECT instance_id FROM game_instance WHERE map_id = <map> AND party_id != 0
+   ```
+
+   The reaper removes a run about 30 minutes after it empties, or after 12 hours on a Shard whose
+   `game_config.hosts_instances` is off. Expect gameplay to stay closed for up to about 30 minutes.
+2. On the Realm Shard and on every World Shard, call `operator_set_instance_host(<map>, <host>,
+   true)` for each host. Register the map owner too if it should keep taking new runs. A World Shard
+   that owns the map handles an entry itself unless it has a host row for the map, so every Shard
+   needs every row.
+3. Call `operator_report_character_profiles` and `operator_report_realm_guilds` on the Realm. Each
+   new run goes to the accepting host chosen least recently, so disposable solo Characters that
+   enter in turn reach each host. Check their Group and guild projections there, then reopen
+   gameplay.
+
+Solo bindings need no placement: an entry with a binding goes to the bound Shard. Group admission
+carries the Realm snapshot. Preserve captures of leases, bindings, population identities,
+Characters and inventory through this update.
 
 ## Manual resets
 
