@@ -32,8 +32,8 @@ use crate::spell_snapshot::{
     TrainerRow,
 };
 use lyracore_importer::spell_kind::{
-    aura_mod_to_kind, correct_script_effect_kind, equip_aura_supported, instant_effect_to_kind,
-    misc_effect_kind, resistance_layer,
+    aura_mod_to_kind, correct_script_effect_kind, effect_kind_by_misc_value, equip_aura_supported,
+    instant_effect_to_kind, resistance_layer,
 };
 use lyracore_importer::spell_overrides::{self, NamedSpell};
 use std::path::Path;
@@ -1461,7 +1461,7 @@ fn resolve_effect_kind(
         _ => p0,
     };
 
-    let kind = misc_effect_kind(effect_id, s.effect_misc_value[i]).unwrap_or(kind);
+    let kind = effect_kind_by_misc_value(effect_id, s.effect_misc_value[i]).unwrap_or(kind);
 
     let (p0, p0_kind) = proc_damage_school_p0(kind, p0, p0_kind, school_mask);
 
@@ -5383,17 +5383,17 @@ mod tests {
 
     #[test]
     fn a_power_drain_imports_only_when_it_drains_happiness() {
-        assert_eq!(misc_effect_kind(8, 4), Some(E_DRAIN_HAPPINESS));
-        assert_eq!(misc_effect_kind(8, 0), None);
+        assert_eq!(effect_kind_by_misc_value(8, 4), Some(E_DRAIN_HAPPINESS));
+        assert_eq!(effect_kind_by_misc_value(8, 0), None);
         assert_eq!(instant_effect_to_kind(8), E_SCRIPTED);
     }
 
     #[test]
     fn dispel_mechanic_reclassifies_the_mount_parameter_only() {
-        assert_eq!(misc_effect_kind(108, 21), Some(E_DISMOUNT));
-        assert_eq!(misc_effect_kind(108, 1), None);
-        assert_eq!(misc_effect_kind(108, 0), None);
-        assert_eq!(misc_effect_kind(2, 21), None);
+        assert_eq!(effect_kind_by_misc_value(108, 21), Some(E_DISMOUNT));
+        assert_eq!(effect_kind_by_misc_value(108, 1), None);
+        assert_eq!(effect_kind_by_misc_value(108, 0), None);
+        assert_eq!(effect_kind_by_misc_value(2, 21), None);
         assert_eq!(instant_effect_to_kind(108), E_SCRIPTED);
     }
 

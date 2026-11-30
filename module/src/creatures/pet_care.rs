@@ -291,20 +291,22 @@ fn feed_item(ctx: &ReducerContext, actor_guid: u64, slot: u8) -> Result<(), Stri
 
 /// Takes up to `amount` happiness from a living Hunter pet, as vmangos `EffectPowerDrain` does.
 pub(crate) fn drain_pet_happiness(ctx: &ReducerContext, pet_guid: u64, amount: i32) {
+    let super::PetKind::Hunter { pet_id } = super::live_pet_kind(ctx, pet_guid) else {
+        return;
+    };
     let living = ctx
         .db
         .game_world_entity()
         .guid()
         .find(pet_guid)
         .is_some_and(|live| !live.dead);
-    let durable = ctx
+    let Some(mut pet) = ctx
         .db
-        .game_live_pet_kind()
-        .pet_guid()
-        .find(pet_guid)
-        .filter(|kind| kind.hunter_pet_id != 0)
-        .and_then(|kind| ctx.db.game_hunter_pet().pet_id().find(kind.hunter_pet_id));
-    let Some(mut pet) = durable.filter(|_| living) else {
+        .game_hunter_pet()
+        .pet_id()
+        .find(pet_id)
+        .filter(|_| living)
+    else {
         return;
     };
     let drained = u32::try_from(amount).unwrap_or(0).min(pet.happiness);

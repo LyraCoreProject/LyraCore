@@ -2300,6 +2300,10 @@ def check_pets(host):
     assert values(replayed, pet)[140] == current[2]
     assert not any(opcode == 0x179 for opcode, _ in replayed)
     assert all(field not in values(replayed, pet) for field in (27, 33, 141, 142))
+    owner.send(0x175, struct.pack('<QIQ', pet, 0x07000003, 0))
+    time.sleep(0.5)
+    assert pet not in destroys(owner.collect()) and pet not in destroys(observer.collect())
+    assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {pet}')
     host.call('debug_dismiss_pet', [owner_guid])
     dismissed, observed = owner.collect(), observer.collect()
     assert pet in destroys(dismissed) and pet in destroys(observed)

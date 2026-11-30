@@ -138,7 +138,7 @@ effect_kinds! {
     E_DISMISS_PET => DismissPet = 0x2F,
     // Casts `trigger_spell` at a friendly target and the spell in p0 (`P_SPELL_ID`) at any other.
     E_CAST_FRIEND_OR_FOE => CastFriendOrFoe = 0x30,
-    // Takes the effect points from a Hunter pet's happiness, to at most what it has.
+    // Takes the effect points, after spell damage bonuses, from a Hunter pet's happiness, to at most what it has.
     E_DRAIN_HAPPINESS => DrainHappiness = 0x31,
 }
 

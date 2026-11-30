@@ -814,7 +814,7 @@ symbol = "WorldSession::HandleCastSpellOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "Only a create-item effect sends the SMSG_SPELLLOGEXECUTE execute log; vmangos also logs power drain, heal, energize, extra attacks, interrupt, dispel, resurrect, summon and other effects."
+description = "Only a create-item effect sends the SMSG_SPELLLOGEXECUTE execute log; vmangos also logs power drain (including Dismiss Pet's happiness drain, EffectPowerDrain), heal, energize, extra attacks, interrupt, dispel, resurrect, summon and other effects."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "finish_item_creation"
 evidence = "vmangos SpellEffects.cpp calls AddExecuteLogInfo from many effect handlers; EffectCreateItem is the only one covered. cast_and_interrupt tier 1 with conformance.19 has no remaining signatures, so the scenario cannot show the difference."

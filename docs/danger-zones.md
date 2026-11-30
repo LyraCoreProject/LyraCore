@@ -481,20 +481,14 @@ equipment as it enters the world; the reimport despawns every creature and the r
 each back armed. Nothing arms a living creature in place. A creature's CREATE now carries its
 virtual items, so a viewer no longer receives them as a separate values update after the CREATE.
 
-### Dismiss Pet happiness drain migration
-
-Spell effect 8 (power drain) of happiness now imports as `E_DRAIN_HAPPINESS` (code 0x31), which
-takes its points from a Hunter pet's happiness. Reimport the `spell` family straight after the
-publish. Until then Dismiss Pet (2641) drains nothing and Call Pet returns the pet with the
-happiness it had. The pet bar's dismiss no longer dismisses a Hunter pet; only the Dismiss Pet
-spell does. No table changes.
-
 ### Dismiss Pet migration
 
-Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F). Reimport the `spell`
-family straight after the publish. Until then Dismiss Pet (2641) stays a scripted no-op and only the
-pet bar dismisses a pet. `CastRefusalReason` gains `AlreadyHaveSummon` (code 35) and `NoPet`
-(code 36), which the cast result reports as `SPELL_FAILED_ALREADY_HAVE_SUMMON` and
+Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F), and a power drain of
+happiness (effect 8, misc value 4) as `E_DRAIN_HAPPINESS` (code 0x31). Reimport the `spell` family
+straight after the publish. Until then Dismiss Pet (2641) stays a scripted no-op: it drains no
+happiness and dismisses no pet. The pet bar's dismiss no longer dismisses a Hunter pet, so until the
+reimport a Hunter cannot dismiss one. `CastRefusalReason` gains `AlreadyHaveSummon` (code 35) and
+`NoPet` (code 36), which the cast result reports as `SPELL_FAILED_ALREADY_HAVE_SUMMON` and
 `SPELL_FAILED_NO_PET`. No table changes.
 
 ### Drunk value migration

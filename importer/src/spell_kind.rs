@@ -217,7 +217,7 @@ pub fn equip_aura_supported(aura: u32, misc: u32, equipment: [u32; 3]) -> bool {
     }
 }
 
-pub fn misc_effect_kind(effect_id: i32, misc: u32) -> Option<u8> {
+pub fn effect_kind_by_misc_value(effect_id: i32, misc: u32) -> Option<u8> {
     match (effect_id, misc) {
         (108, 21) => Some(E_DISMOUNT),
         (8, m) if m == u32::from(power_type::HAPPINESS) => Some(E_DRAIN_HAPPINESS),
@@ -245,7 +245,7 @@ pub fn supported_effect(name: &str, slot: &EffectSlot) -> bool {
     };
     let kind = correct_script_effect_kind(name, kind, aura);
     !matches!(
-        misc_effect_kind(slot.effect, slot.misc as u32).unwrap_or(kind),
+        effect_kind_by_misc_value(slot.effect, slot.misc as u32).unwrap_or(kind),
         E_SCRIPTED | A_INERT
     )
 }

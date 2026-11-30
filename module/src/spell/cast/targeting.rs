@@ -1381,16 +1381,7 @@ pub(crate) fn apply_effect(
             );
             EffectHit::none()
         }
-        EffectKind::Dispel => {
-            let category = if e.p0 != 0 {
-                e.p0 as u8
-            } else {
-                hdr.dispel_type
-            };
-            let removed = dispel_target(ctx, caster_guid, target_guid, category);
-            log::info!("dispel (cat {category}) on {target_guid} removed {removed} aura(s)");
-            EffectHit::none()
-        }
+        EffectKind::Dispel => apply_dispel(ctx, e, hdr, caster_guid, target_guid),
         EffectKind::EnchantItemTemporary => {
             enchant_item_temporarily(ctx, e, caster_guid, item_target, points);
             EffectHit::none()
@@ -1862,6 +1853,23 @@ fn apply_restore_effect(
         }
         _ => EffectHit::none(),
     }
+}
+
+fn apply_dispel(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    hdr: &Spell,
+    caster_guid: u64,
+    target_guid: u64,
+) -> EffectHit {
+    let category = if e.p0 != 0 {
+        e.p0 as u8
+    } else {
+        hdr.dispel_type
+    };
+    let removed = dispel_target(ctx, caster_guid, target_guid, category);
+    log::info!("dispel (cat {category}) on {target_guid} removed {removed} aura(s)");
+    EffectHit::none()
 }
 
 /// vmangos `Spell::EffectPowerDrain` for happiness: the amount takes the spell damage bonuses.
