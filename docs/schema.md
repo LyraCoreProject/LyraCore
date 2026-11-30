@@ -335,14 +335,23 @@ report revision, expected batch count and accepted batch indexes until that Worl
 All three tables start empty. See the
 [upgrade procedure](architecture.md#upgrade-character-name-reservations).
 
+### Peer Calls (`module/src/native/peer_call.rs`)
+
+`game_peer_call` is the private outbox of [Peer Calls](architecture.md#peer-calls): a target, a kind
+number, the BSATN payload of that kind and the count of earlier failed sends. The host deletes a row
+once its result commits. `game_peer_call_retry` is private and scheduled; it holds a call that waits
+to resend. A Shard without a Shard role writes neither. Both tables are new and start empty. The
+three Package outboxes and retry tables they replace stay until they drain on every Shard; see
+[Package outbox removal](danger-zones.md#package-outbox-removal).
+
 ### Package Character creation (`module/src/native/package_creation.rs`)
 
 `game_package_character_request` retains each World's Package request and its Pending, Created or
 Refused result until the Package consumes it. It has at most 64 rows per Package per Shard.
-`game_package_creation_delivery` carries request, grant, created-profile and completion messages.
-`game_package_creation_retry` retains refused result deliveries for retry while the target is a
-Peer Shard; a refused Grant's Refusal retries regardless. Transport failures stay in the outbox.
-All three tables are private and new. Request ids are local to the requesting World.
+Request, grant, created-profile and completion messages travel as [Peer
+Calls](architecture.md#peer-calls). `game_package_creation_delivery` and
+`game_package_creation_retry` only drain rows queued before the Peer Call channel; nothing new
+writes them. All three tables are private. Request ids are local to the requesting World.
 A grant failure rolls back World creation before its Realm callback releases the pending name.
 Package Account allocation on the Realm includes both directory entries and pending reservations.
 See [the Package contract](package-api.md#asynchronous-package-character-creation) for result
@@ -353,9 +362,9 @@ consumption and upgrade obligations.
 `game_package_relocation` retains the source request, entrance and authority snapshot, and result.
 It is Shard-owned: source Character cleanup must not discard the completion that the Package polls.
 `game_package_arrival` holds the exact Transfer and source that may release an imported body. It is
-deleted with successful release. `game_package_relocation_delivery` and its retry table retain work
-after source removal. These four private tables are new; existing table layouts and Host delivery
-layouts do not change. See [Package relocation ordering](character-transfer.md#package-relocation).
+deleted with successful release. Import, Moved and Release travel as Peer Calls.
+`game_package_relocation_delivery` and its retry table only drain rows queued before the Peer Call
+channel. These four tables are private. See [Package relocation ordering](character-transfer.md#package-relocation).
 
 ### Package Groups (`module/src/native/realm_party/package.rs`)
 
@@ -376,12 +385,11 @@ presence report starts the timer for existing membership.
 
 ### Package guilds (`module/src/native/package_guild.rs`)
 
-`game_package_guild_delivery` carries World requests and Realm invitation projections through
-`idc_package_guild`. `game_package_guild_retry` retains refused projection deliveries for retry;
-transport failures remain in the outbox. `game_package_guild_invitation` retains one current
-invitation or cleared revision per Character on its World. Cleared rows survive Character removal
-to prevent a delayed delivery from restoring an old invitation. All three tables are new and
-private. The existing `game_package_party_authority` layout is unchanged and fences both Group and
+World requests and Realm invitation projections travel as Peer Calls. `game_package_guild_delivery`
+and `game_package_guild_retry` only drain rows queued before the Peer Call channel.
+`game_package_guild_invitation` retains one current invitation or cleared revision per Character on
+its World. Cleared rows survive Character removal to prevent a delayed delivery from restoring an
+old invitation. All three tables are private. The existing `game_package_party_authority` layout is unchanged and fences both Group and
 guild actions. See [the Package contract](package-api.md#sessionless-guild-membership) for explicit
 acceptance, asynchronous completion and the presence report required after an upgrade.
 

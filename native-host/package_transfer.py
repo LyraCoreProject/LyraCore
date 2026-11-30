@@ -40,7 +40,7 @@ def check(host):
         def done():
             rows = host.rows(f'SELECT result FROM game_package_relocation WHERE id = {id}', world)
             return rows and rows[0][0][0] == outcome
-        host.wait_until(done, f'Package relocation did not reach result {outcome}', timeout=30)
+        host.wait_until(done, f'Package relocation did not reach result {outcome}', timeout=60)
 
     def take(world, id):
         host.call('debug_take_package_relocation', ['test_fixture', id], database=world)

@@ -575,6 +575,38 @@ Shard that once ran a split Realm, also check each table's delivery streams as [
 table](#removing-a-table) says. Publish as a planned update with gameplay closed: the plan is
 client-breaking, so it disconnects every client and ends every World Session. No repair is needed.
 
+### Package outbox removal
+
+Package Character creation, Package guild actions and Package relocation send [Peer
+Calls](architecture.md#peer-calls). This release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop). It writes nothing new to the six tables
+below, and it keeps their `idc_` receivers, result reducers and retry reducers. Rows queued before
+the publish therefore still deliver; their results settle by the Peer Call rules, and a resend goes
+through `game_peer_call`.
+
+On a split Realm, Shards on the two releases call each other until every Shard runs publish A. A
+Shard on the older Module has no `idc_peer_call`, so calls to it are Undelivered and resend every 30
+seconds at most until it is published. A Package creation Request or Grant, or a relocation Import,
+stays Pending meanwhile instead of settling `Refused`. A Package guild request to it is dropped, as a
+refused one was before. Calls from the older Shard reach the kept receivers.
+
+Publish B deletes the six tables and their reducers. Before it, run on every Shard:
+
+```sql
+SELECT COUNT(*) FROM game_package_creation_delivery;
+SELECT COUNT(*) FROM game_package_creation_retry;
+SELECT COUNT(*) FROM game_package_guild_delivery;
+SELECT COUNT(*) FROM game_package_guild_retry;
+SELECT COUNT(*) FROM game_package_relocation_delivery;
+SELECT COUNT(*) FROM game_package_relocation_retry;
+```
+
+Each must return 0, and every Shard must already run publish A, because an older Module still writes
+these tables. On a Shard that ever held a Shard role, also check the delivery streams of the three
+`_delivery` outboxes as [Removing a table](#removing-a-table) says. Publish B is client-breaking:
+publish it as a planned update with gameplay closed. A Shard that never held a Shard role never wrote
+these tables, so there publish A and publish B may be one publish.
+
 ### Dismiss Pet migration
 
 Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F), and a power drain of

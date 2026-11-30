@@ -1,11 +1,11 @@
 use spacetimedb::{
     reducer, sats::bsatn, table, Identity, ReducerContext, ScheduleAt, SpacetimeType, Table,
-    TimeDuration,
 };
 
 use super::{
     directory::{self, game_character_directory},
     instance_shard, package_actor,
+    peer_call::{self, Answer, Outcome},
 };
 use crate::{
     auth::game_account,
@@ -37,7 +37,7 @@ pub struct PackageRelocation {
 }
 
 #[derive(SpacetimeType, Clone, PartialEq, Eq)]
-struct Crossing {
+pub(super) struct Crossing {
     id: u64,
     guid: u64,
     account_id: u64,
@@ -65,17 +65,21 @@ pub(super) fn arriving(ctx: &ReducerContext) -> Vec<u64> {
 }
 
 #[derive(SpacetimeType)]
-struct Import {
+pub(super) struct Import {
     crossing: Crossing,
     account: Vec<u8>,
     blob: Vec<u8>,
 }
 
 #[derive(SpacetimeType)]
-enum Message {
+pub(super) enum Message {
     Import(Import),
     Moved(Crossing),
     Release(Crossing),
+}
+
+impl peer_call::Call for Message {
+    const KIND: peer_call::CallKind = peer_call::CallKind::PackageRelocation;
 }
 
 #[table(accessor = game_package_relocation_delivery, outbox(remote::idc_package_relocation))]
@@ -106,13 +110,7 @@ crate::outside_table_catalog!(
 crate::virtual_clock_exempt!(game_package_relocation_retry);
 
 fn send(ctx: &ReducerContext, target: Identity, message: Message) {
-    ctx.db
-        .game_package_relocation_delivery()
-        .insert(RelocationDelivery {
-            id: 0,
-            database: remote::Identity(target),
-            message: bsatn::to_vec(&message).expect("Package relocation message encodes"),
-        });
+    peer_call::send(ctx, target, &message);
 }
 
 fn route(
@@ -383,12 +381,7 @@ fn require_source(ctx: &ReducerContext, crossing: &Crossing) -> Result<(), Strin
     Ok(())
 }
 
-#[reducer]
-pub fn idc_package_relocation(ctx: &ReducerContext, message: Vec<u8>) -> Result<(), String> {
-    if !is_peer(ctx, ctx.sender()) {
-        return Err("caller is not a Peer Shard".into());
-    }
-    let message: Message = bsatn::from_slice(&message).map_err(|e| e.to_string())?;
+pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     match message {
         Message::Import(import) => {
             let crossing = import.crossing;
@@ -521,83 +514,102 @@ pub fn idc_package_relocation(ctx: &ReducerContext, message: Vec<u8>) -> Result<
     Ok(())
 }
 
+#[reducer]
+pub fn idc_package_relocation(ctx: &ReducerContext, message: Vec<u8>) -> Result<(), String> {
+    if !is_peer(ctx, ctx.sender()) {
+        return Err("caller is not a Peer Shard".into());
+    }
+    apply(ctx, bsatn::from_slice(&message).map_err(|e| e.to_string())?)
+}
+
+// An Import that never committed on its target may abort; Moved and Release follow a committed
+// Import, so they resend until they land.
+pub(super) fn answered(
+    ctx: &ReducerContext,
+    message: Message,
+    outcome: Outcome,
+) -> Result<Answer, String> {
+    match (message, outcome) {
+        (_, Outcome::Undelivered(_))
+        | (Message::Moved(_) | Message::Release(_), Outcome::Refused(_) | Outcome::TargetRemoved) => {
+            return Ok(Answer::Resend)
+        }
+        (Message::Import(import), Outcome::Refused(reason)) => {
+            refuse_import(ctx, &import.crossing, reason)?;
+        }
+        (Message::Import(import), Outcome::TargetRemoved) => {
+            let reason = "the destination is no longer a Peer Shard".to_string();
+            refuse_import(ctx, &import.crossing, reason)?;
+        }
+        (Message::Import(import), Outcome::Accepted) => {
+            transfer::apply_confirm(&mut CtxShard { ctx }, import.crossing.id)?;
+            transfer::apply_finish_step(&mut CtxShard { ctx }, import.crossing.id)?;
+            send(ctx, import.crossing.realm, Message::Moved(import.crossing));
+        }
+        (Message::Moved(crossing), Outcome::Accepted) => {
+            send(ctx, crossing.target, Message::Release(crossing));
+        }
+        (Message::Release(crossing), Outcome::Accepted) => {
+            finish(ctx, crossing.id, Relocation::Arrived(crossing.target));
+        }
+    }
+    Ok(Answer::Settled)
+}
+
+fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) -> Result<(), String> {
+    transfer::apply_abort(&mut CtxShard { ctx }, crossing.id)?;
+    crate::actor::restore_sessionless_body(ctx, crossing.guid)
+        .ok_or("refused Package Character is missing")?;
+    finish(ctx, crossing.id, Relocation::Refused(reason));
+    Ok(())
+}
+
 #[reducer(on_result(game_package_relocation_delivery))]
 pub fn package_relocation_answered(
     ctx: &ReducerContext,
     call: RelocationDelivery,
     result: Result<(), String>,
 ) -> Result<(), String> {
-    let message: Message =
-        bsatn::from_slice(&call.message).expect("stored Package relocation decodes");
-    match (message, result) {
-        (Message::Import(import), Err(error)) => {
-            transfer::apply_abort(&mut CtxShard { ctx }, import.crossing.id)?;
-            crate::actor::restore_sessionless_body(ctx, import.crossing.guid)
-                .ok_or("refused Package Character is missing")?;
-            finish(ctx, import.crossing.id, Relocation::Refused(error));
-        }
-        (Message::Import(import), Ok(())) => {
-            transfer::apply_confirm(&mut CtxShard { ctx }, import.crossing.id)?;
-            transfer::apply_finish_step(&mut CtxShard { ctx }, import.crossing.id)?;
-            send(ctx, import.crossing.realm, Message::Moved(import.crossing));
-        }
-        (Message::Moved(crossing), Ok(())) => {
-            send(ctx, crossing.target, Message::Release(crossing))
-        }
-        (Message::Release(crossing), Ok(())) => {
-            finish(ctx, crossing.id, Relocation::Arrived(crossing.target))
-        }
-        (_, Err(error)) => {
-            spacetimedb::log::warn!(
-                "Package relocation settlement to {} waits: {error}",
-                call.database.0
-            );
-            ctx.db
-                .game_package_relocation_retry()
-                .insert(RelocationRetry {
-                    id: 0,
-                    scheduled_at: (ctx.timestamp + TimeDuration::from_micros(1_000_000)).into(),
-                    call,
-                });
-        }
-    }
-    Ok(())
+    peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result)
 }
 
 #[reducer]
-pub fn retry_package_relocation(ctx: &ReducerContext, retry: RelocationRetry) {
-    if crate::time::scheduler_authorized(ctx) {
-        ctx.db
-            .game_package_relocation_delivery()
-            .insert(RelocationDelivery {
-                id: 0,
-                ..retry.call
-            });
+pub fn retry_package_relocation(
+    ctx: &ReducerContext,
+    retry: RelocationRetry,
+) -> Result<(), String> {
+    if !crate::time::scheduler_authorized(ctx) {
+        return Ok(());
     }
+    peer_call::resend_before_channel::<Message>(ctx, retry.call.database.0, retry.call.message)
 }
 
-/// Counts the Package relocation outbox and retry rows that address `shard` or name it as the
-/// destination World Shard.
+/// Counts the Package relocation messages that address `shard` or name it as the destination World
+/// Shard: Peer Calls not yet settled, and rows of the outbox from before the channel.
 pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
-    let toward = |call: &RelocationDelivery| {
-        let message: Message =
-            bsatn::from_slice(&call.message).expect("stored Package relocation decodes");
+    let toward = |database: Identity, message: &Message| {
         let (Message::Import(Import { crossing, .. })
         | Message::Moved(crossing)
         | Message::Release(crossing)) = message;
-        call.database.0 == shard || crossing.target == shard
+        database == shard || crossing.target == shard
     };
-    ctx.db
+    let before_channel: Vec<_> = ctx
+        .db
         .game_package_relocation_delivery()
         .iter()
-        .filter(toward)
+        .chain(
+            ctx.db
+                .game_package_relocation_retry()
+                .iter()
+                .map(|retry| retry.call),
+        )
+        .filter_map(|call| Some((call.database.0, peer_call::decode(&call.message).ok()?)))
+        .collect();
+    peer_call::unsettled::<Message>(ctx)
+        .into_iter()
+        .chain(before_channel)
+        .filter(|(database, message)| toward(*database, message))
         .count()
-        + ctx
-            .db
-            .game_package_relocation_retry()
-            .iter()
-            .filter(|retry| toward(&retry.call))
-            .count()
 }
 
 /// Counts the Package relocation arrivals from `shard` whose release has not arrived.

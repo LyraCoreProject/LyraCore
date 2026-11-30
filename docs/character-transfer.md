@@ -121,6 +121,11 @@ queuing the Realm directory change. Directory settlement must name the target be
 queues release. Release checks the stored arrival, clears Escrow and restores the body atomically.
 Only its successful reply records `Arrived` on the source.
 
+The three steps are [Peer Calls](architecture.md#peer-calls) of one kind. An undelivered import,
+such as one sent to a Shard that still runs a Module without `idc_peer_call`, committed nothing on
+its target; the source keeps the Character frozen and resends it while the target is a Peer Shard.
+Only a resend that falls due after the target left the Peer Shards aborts it as refused.
+
 Committed import cannot be cancelled. Directory and release refusals retain retries; timeout and
 Host restart do not release the target fence or recreate the source. No Session copy, WorldPort
 Handoff or client acknowledgement participates. Package Teardown waits for pending relocation even
@@ -139,9 +144,12 @@ The reducer counts these rows on the Shard where it runs:
   `game_native_transfer_release` and the retry rows `game_native_transfer_moved_retry` and
   `game_native_transfer_release_retry`. A row counts when it addresses the Shard or names it as the
   destination World Shard.
-- Package relocation messages: `game_package_relocation_delivery` and
-  `game_package_relocation_retry`, counted the same way; the Realm directory message of a crossing
-  toward the Shard counts too.
+- Package relocation messages: Peer Calls of the Package relocation kind in `game_peer_call` and
+  `game_peer_call_retry`, and rows of `game_package_relocation_delivery` and
+  `game_package_relocation_retry` queued before the Peer Call channel, counted the same way; the
+  Realm directory message of a crossing toward the Shard counts too. Peer Calls of the Package
+  creation and guild kinds do not block removal; a resend that falls due afterwards follows its
+  kind's rule in [Peer Calls](architecture.md#peer-calls).
 - Transfer arrivals: Handoffs in `game_native_handoff` whose `transfer_source` is the Shard and
   whose Transfer still fences them (a `game_transfer_in` row). The Shard still owes this Shard a
   release, and this Shard would refuse it once the Shard is removed.

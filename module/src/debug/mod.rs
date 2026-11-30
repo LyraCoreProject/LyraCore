@@ -1542,6 +1542,7 @@ pub fn debug_disarm_instance_tick(ctx: &ReducerContext, instance_id: u64) -> Res
 pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), String> {
     use crate::game_events::game_event_schedule;
     use crate::native::package_relocation::game_package_relocation_retry;
+    use crate::native::peer_call::game_peer_call_retry;
     use crate::native::{game_native_transfer_moved_retry, game_native_transfer_release_retry};
     use crate::summoning_ritual::game_summoning_ritual_schedule;
     use crate::{
@@ -1565,6 +1566,7 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
         "game_native_transfer_moved_retry" => clear(ctx.db.game_native_transfer_moved_retry()),
         "game_native_transfer_release_retry" => clear(ctx.db.game_native_transfer_release_retry()),
         "game_package_relocation_retry" => clear(ctx.db.game_package_relocation_retry()),
+        "game_peer_call_retry" => clear(ctx.db.game_peer_call_retry()),
         "game_summoning_ritual_schedule" => clear(ctx.db.game_summoning_ritual_schedule()),
         _ => return Err(format!("{table} is not a clearable schedule")),
     }

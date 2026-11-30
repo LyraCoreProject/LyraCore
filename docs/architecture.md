@@ -515,6 +515,43 @@ includes an empty World Shard. The Realm records readiness only after accepting 
 including its names. Conflicting existing names refuse the report and keep creation closed for
 that World configuration. A report made during Character Transfer does not establish readiness.
 
+### Peer Calls
+
+Package Character creation, Package guild requests and invitations, and Package relocation travel
+as Peer Calls ([ADR 0010](adr/0010-peer-call-channel.md)). `native::peer_call` owns their one
+outbox, `game_peer_call`. Its receiver, `idc_peer_call(kind, payload, attempt)`, decodes the payload
+as that kind's own type and runs the kind's Gates. The receiver's signature never changes: a changed
+payload layout takes a new kind number, and a kind number is never reused. A payload with bytes left
+over does not decode. `attempt` counts earlier failed sends; the receiver ignores it.
+
+The sender reads each result as one of three outcomes. Accepted is success. Refused is an error that
+the receiver starts with `peer_refusal:`, including a caller that is not a Peer Shard. The rest is
+the Gate's reason, which may be a `native_reply:` envelope. Undelivered is any other error: an
+unknown kind or undecodable payload, a receiver without `idc_peer_call`, a signature mismatch, a
+panic or an exhausted budget. The receiver then committed nothing. SpacetimeDB 2.14.0 reports a
+panic as "The instance encountered a fatal error." and an exhausted budget as "Module energy budget
+exhausted.", and neither can start with the prefix.
+
+A call to resend waits in `game_peer_call_retry`, 1 s after its first failure and twice as long
+after each later one, up to 30 s. A resend goes to the back of the lane. When one falls due after
+the Operator removed its target from the Peer Shards, its kind decides what happens:
+
+| Call | Refused | Undelivered | Due after its target left the Peer Shards |
+| --- | --- | --- | --- |
+| Package creation Request | Settles `Refused` | Resends | Settles `Refused` |
+| Package creation Grant | Releases the name and sends a refused Complete | Resends | As refused |
+| Package creation Created | Resends | Resends | Settles `Created` |
+| Package creation Complete | Resends | Resends | A refused one resends; a created one drops |
+| Package guild Request | Drops | Drops: a resent command could overtake a later one | Not resent |
+| Package guild Invitation | Resends | Resends | Drops; the next change sends it again |
+| Package relocation Import | Aborts, restores the source body, settles `Refused` | Resends | As refused |
+| Package relocation Moved and Release | Resend | Resend | Resend |
+
+An outbox table is one ordered lane to each target, with one message in flight. These kinds share
+the lane, so each call waits for the round trips of the calls queued ahead of it. No World Session
+waits on them: a Package polls their results. Package relocation calls toward a Shard refuse its
+removal ([Removing a Peer Shard](character-transfer.md#removing-a-peer-shard)).
+
 ### Upgrade Character name reservations
 
 Close gameplay and drain Character selection and Transfers. Publish all Shards, call
