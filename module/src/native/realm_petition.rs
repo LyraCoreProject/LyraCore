@@ -15,8 +15,8 @@ use spacetimedb::{
 };
 
 use super::{
-    game_native_player, guild::Actor, petition as wire, realm_guild,
-    realm_guild::game_guild_character, NativeWorldConnection, Rollback,
+    guild::Actor, petition as wire, realm_guild, realm_guild::game_guild_character,
+    NativeWorldConnection, Rollback,
 };
 use crate::game_item_instance;
 use crate::guild::{
@@ -25,8 +25,8 @@ use crate::guild::{
         self, GuildCharterPurchase, GuildEmblem, GuildEmblemPurchase, GuildFeeRequest, GuildPayment,
     },
     petition::{
-        self, game_guild_petition, game_guild_petition_signature, GuildPetition,
-        GuildPetitionOffer, GuildPetitionRename, GuildPetitionSign, GuildPetitionSignature,
+        self, game_guild_petition, GuildPetition, GuildPetitionOffer, GuildPetitionRename,
+        GuildPetitionSign, GuildPetitionSignature,
     },
     GuildOp,
 };
@@ -41,6 +41,7 @@ pub enum Operation {
     TurnIn(u64),
     Close(u64),
     Verify(u64),
+    // Retired and refused; `game_guild_transaction.operation` stores variants by position.
     Import(GuildPetitionImport),
     Reconcile(Vec<u64>),
 }
@@ -286,10 +287,7 @@ pub(super) fn apply(
             super::petition::charter_opened(ctx, &row);
             Ok(None)
         }
-        Operation::Import(state) => {
-            import(ctx, actor, state)?;
-            Ok(None)
-        }
+        Operation::Import(_) => Err("legacy petition import is retired".into()),
         Operation::Reconcile(items) => {
             if let Some(row) = ctx.db.game_guild_petition().owner_guid().find(actor.guid) {
                 if items.contains(&row.charter_item_guid) {
@@ -369,27 +367,6 @@ fn settle(ctx: &ReducerContext, guid: u64) {
             crate::ItemInstance::delete(ctx, charter);
         }
     }
-    if accepted {
-        if let Operation::Import(state) = &row.operation {
-            let original = ctx
-                .db
-                .game_guild_petition()
-                .petition_id()
-                .find(state.petition.petition_id);
-            if original
-                .is_some_and(|old| bsatn::to_vec(&old).ok() == bsatn::to_vec(&state.petition).ok())
-            {
-                ctx.db
-                    .game_guild_petition_signature()
-                    .by_petition()
-                    .delete(state.petition.petition_id);
-                ctx.db
-                    .game_guild_petition()
-                    .petition_id()
-                    .delete(state.petition.petition_id);
-            }
-        }
-    }
     table.guid().delete(guid);
     if let Operation::Reconcile(items) = row.operation {
         if charter_items(ctx, guid) != items {
@@ -403,7 +380,7 @@ fn settle(ctx: &ReducerContext, guid: u64) {
                 }
             }
         }
-    } else if !matches!(row.operation, Operation::Import(_)) {
+    } else {
         reconcile(ctx, guid);
     }
 }
@@ -614,113 +591,4 @@ pub(super) fn request(
 pub struct GuildPetitionImport {
     pub petition: GuildPetition,
     pub signatures: Vec<GuildPetitionSignature>,
-}
-
-#[reducer]
-pub fn operator_report_guild_petitions(ctx: &ReducerContext) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    if crate::peer::realm_shard(ctx).is_none()
-        || ctx.db.game_native_player().iter().next().is_some()
-    {
-        return Err("petition migration requires a World Shard with gameplay closed".into());
-    }
-    for petition in ctx.db.game_guild_petition().iter() {
-        if !petition::holds_charter(ctx, petition.owner_guid, petition.charter_item_guid) {
-            return Err("legacy petition has no owned charter item".into());
-        }
-        let signatures = ctx
-            .db
-            .game_guild_petition_signature()
-            .by_petition()
-            .filter(petition.petition_id)
-            .collect();
-        start(
-            ctx,
-            petition.owner_guid,
-            Operation::Import(GuildPetitionImport {
-                petition,
-                signatures,
-            }),
-            0,
-        )?;
-    }
-    Ok(())
-}
-
-fn import(ctx: &ReducerContext, actor: &Actor, state: GuildPetitionImport) -> Result<(), String> {
-    use super::{directory::game_character_profile, realm_shard::game_native_away};
-    use lyracore_shared::guild::{
-        petition_signature_key, validate_guild_name, MAX_PETITION_SIGNATURES,
-    };
-    if ctx
-        .db
-        .game_native_away()
-        .iter()
-        .any(|away| away.character_guid != 0)
-    {
-        return Err("petition migration requires a Realm Shard with gameplay closed".into());
-    }
-    let row = &state.petition;
-    let profile = ctx
-        .db
-        .game_character_profile()
-        .guid()
-        .find(row.owner_guid)
-        .filter(|profile| !profile.deleted)
-        .ok_or("petition owner needs a Character profile")?;
-    if row.petition_id == 0
-        || row.charter_item_guid == 0
-        || row.owner_guid != actor.guid
-        || row.owner_name != profile.name
-        || profile.account_id != actor.account_id
-        || row.team != team_for_race(profile.race)
-        || validate_guild_name(&row.name).is_err()
-        || guild::member(ctx, row.owner_guid).is_some()
-        || state.signatures.len() > MAX_PETITION_SIGNATURES
-    {
-        return Err("legacy petition facts are inconsistent".into());
-    }
-    let table = ctx.db.game_guild_petition();
-    if table.petition_id().find(row.petition_id).is_some()
-        || table.owner_guid().find(row.owner_guid).is_some()
-        || table
-            .charter_item_guid()
-            .find(row.charter_item_guid)
-            .is_some()
-    {
-        return Err("legacy petition conflicts with Realm state".into());
-    }
-    let mut signers = std::collections::BTreeSet::new();
-    let mut accounts = std::collections::BTreeSet::new();
-    let mut slots = std::collections::BTreeSet::new();
-    for signature in &state.signatures {
-        let profile = ctx
-            .db
-            .game_character_profile()
-            .guid()
-            .find(signature.signer_guid)
-            .filter(|profile| !profile.deleted)
-            .ok_or("petition signer needs a Character profile")?;
-        if signature.petition_id != row.petition_id
-            || signature.signer_guid == row.owner_guid
-            || signature.signer_name != profile.name
-            || signature.signer_realm_account != profile.account_id
-            || profile.account_id == 0
-            || team_for_race(profile.race) != row.team
-            || !signers.insert(signature.signer_guid)
-            || !accounts.insert(profile.account_id)
-            || !slots.insert(signature.signature_key)
-            || !(0..MAX_PETITION_SIGNATURES).any(|slot| {
-                petition_signature_key(row.petition_id, slot) == signature.signature_key
-            })
-        {
-            return Err("legacy petition signatures are inconsistent".into());
-        }
-    }
-    crate::guild::IdSequence::Petition.observe(ctx, row.petition_id);
-    state.petition.insert(ctx);
-    for signature in state.signatures {
-        ctx.db.game_guild_petition_signature().insert(signature);
-    }
-    Ok(())
 }

@@ -39,58 +39,6 @@ def remove(client, guid, received):
     client.close()
 
 
-def check_import(host, worlds, character, received):
-    eastern, western = worlds
-    for shard in worlds:
-        template(host, shard)
-    owner_account, owner, guid = character('Petoldlead', 0)
-    signer_account, signer, signer_guid = character('Petoldsign', 1)
-    settled(host, eastern, guid)
-    settled(host, western, signer_guid)
-    host.call('debug_grant_item', [guid, 5863, 1], database=eastern)
-    charter = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = 5863', eastern)[0][0]
-    for client in (owner, signer):
-        client.send(0x4b)
-        received(client, 0x4d)
-    petition = dict(petition_id=7000, charter_item_guid=charter, owner_guid=guid,
-        owner_name='Petoldlead', team=469, name='Legacy Petition', created_micros=1234)
-    signature = dict(signature_key=7000 << 8, petition_id=7000, signer_guid=signer_guid,
-        signer_name='Petoldsign', signer_realm_account=signer_account.id, signed_micros=5678)
-    insert(host, eastern, 'game_guild_petition', petition)
-    insert(host, eastern, 'game_guild_petition_signature', signature)
-    for shard in worlds:
-        host.call('operator_report_character_profiles', database=shard)
-    host.wait_until(lambda: host.rows(f'SELECT guid FROM game_character_profile WHERE guid = {signer_guid}'),
-        'legacy signer profile did not reach Realm')
-    host.sql(f'UPDATE game_guild_petition_signature SET signer_realm_account = 0 WHERE petition_id = 7000', eastern)
-    host.call('operator_report_guild_petitions', database=eastern)
-    settled(host, eastern, guid)
-    assert not host.rows('SELECT petition_id FROM game_guild_petition WHERE petition_id = 7000')
-    assert host.rows('SELECT petition_id FROM game_guild_petition WHERE petition_id = 7000', eastern) == [[7000]]
-    host.sql(f'UPDATE game_guild_petition_signature SET signer_realm_account = {signer_account.id} WHERE petition_id = 7000', eastern)
-    host.call('operator_report_guild_petitions', database=eastern)
-    settled(host, eastern, guid)
-    assert host.rows('SELECT petition_id, charter_item_guid, created_micros FROM game_guild_petition WHERE petition_id = 7000') == [[7000, charter, 1234]]
-    assert host.rows('SELECT signer_guid, signer_realm_account, signed_micros FROM game_guild_petition_signature WHERE petition_id = 7000') == [[signer_guid, signer_account.id, 5678]]
-    assert not host.rows('SELECT petition_id FROM game_guild_petition', eastern)
-    assert not host.rows('SELECT signature_key FROM game_guild_petition_signature', eastern)
-    assert host.rows(f'SELECT guid FROM game_item_instance WHERE guid = {charter}', eastern) == [[charter]]
-    host.call('operator_report_guild_petitions', database=eastern)
-    assert host.rows('SELECT last_id FROM game_guild_petition_sequence') == [[7000]]
-    enter(owner, guid)
-    settled(host, eastern, guid)
-    owner.send(0x1be, struct.pack('<Q', charter))
-    assert received(owner, 0x1bf) == [(0x1bf, struct.pack('<QQIBQI', charter, guid, 7000, 1, signer_guid, 0))]
-    host.call('gw_destroy_guild_charter', [{'guid': guid, 'ownership': None}, charter], database=eastern)
-    settled(host, eastern, guid)
-    assert not host.rows('SELECT petition_id FROM game_guild_petition WHERE petition_id = 7000')
-    assert not host.rows('SELECT signature_key FROM game_guild_petition_signature WHERE petition_id = 7000')
-    remove(owner, guid, received)
-    signer.send(0x38, struct.pack('<Q', signer_guid))
-    assert received(signer, 0x3c) == [(0x3c, b'\x39')]
-    signer.close()
-
-
 def vendor(host, shard, guid):
     before = {row[0] for row in host.rows('SELECT guid FROM game_world_entity WHERE entry = 51004', shard)}
     host.call('debug_spawn_at_feet', [guid, 51004, 2], database=shard)
@@ -113,6 +61,8 @@ def transfer(host, client, guid, source, map_id, received):
 
 def check(host, worlds, character, received):
     eastern, western = worlds
+    for shard in worlds:
+        template(host, shard)
     _, owner, guid = character('Charterlead', 0)
     signers = [character('Pet' + suffix, index % 2) for index, suffix in
         enumerate(('one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'))]
@@ -148,7 +98,7 @@ def check(host, worlds, character, received):
         'charter purchase did not reach Realm')
     settled(host, eastern, guid)
     petition_id, charter = host.rows(f'SELECT petition_id, charter_item_guid FROM game_guild_petition WHERE owner_guid = {guid}')[0]
-    assert petition_id > 7000 and money(eastern) == 149000
+    assert petition_id > 0 and money(eastern) == 149000
     assert host.rows(f'SELECT guid FROM game_item_instance WHERE guid = {charter}', eastern) == [[charter]]
     assert not host.rows(f'SELECT petition_id FROM game_guild_petition WHERE owner_guid = {guid}', eastern)
     owner.collect()

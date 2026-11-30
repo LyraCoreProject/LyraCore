@@ -194,15 +194,15 @@ column is end-appended to `game_instance_binding`; old rows use the unchanged de
 Existing admission payloads remain decodable, and IDC signatures and Host delivery layouts do not
 change. `game_instance_host` and `game_instance_placement` start empty.
 
-Before enabling additional hosts, capture every live dungeon lease and its Group on each existing
-Instance Shard. For each grouped run, call `operator_adopt_instance_placement(group_id, map_id, world)`
-on the Realm. It refuses to replace an existing placement with another host. Conflicting live runs
-for the same Group and map require reconciliation before reopening gameplay. Solo bindings need no
-placement import. Register hosts on every Shard, then call `operator_report_character_profiles`
-and `operator_report_realm_guilds` on the Realm. Verify Group and guild projections with a
-disposable member on each new host before reopening gameplay. Group admission carries the Realm
-snapshot. Preserve captures of leases, bindings, population identities, Characters and inventory
-through this update.
+The Realm records a Group's placement when a member enters a dungeon whose map has a registered
+host, so a grouped run that started before any host was registered has none. Register the map's
+current owner first as its only accepting host, and the new hosts with `accepting` false. Make them
+accept once every live grouped run on that map has a `game_instance_placement` row on the Realm or
+has ended. Solo bindings need no placement. Register hosts on every Shard, then call
+`operator_report_character_profiles` and `operator_report_realm_guilds` on the Realm. Verify Group
+and guild projections with a disposable member on each new host before reopening gameplay. Group
+admission carries the Realm snapshot. Preserve captures of leases, bindings, population identities,
+Characters and inventory through this update.
 
 ## Manual resets
 
