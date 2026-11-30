@@ -3,7 +3,8 @@ use spacetimedb::ReducerContext;
 use lyracore_shared::movement_flags::{BACKWARD, FORWARD, MASK_MOVING, WALK_MODE};
 
 use crate::creatures::catalogue::{game_display_combat_reach, DisplayCombatReach};
-use crate::creatures::tick::game_creature_spline;
+use crate::creatures::tick::{game_creature_spline, CreatureSpline};
+use crate::world::Position;
 use crate::WorldEntity;
 
 // vmangos DEFAULT_COMBAT_REACH, BASE_MELEERANGE_OFFSET, ATTACK_DISTANCE and LEEWAY_BONUS_RANGE.
@@ -28,23 +29,53 @@ pub(crate) struct MeleeBody {
 }
 
 impl MeleeBody {
+    /// The unit's body where it is: one seek on its leg.
     pub(crate) fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
+        Self::on_leg(
+            ctx,
+            unit,
+            ctx.db.game_creature_spline().guid().find(unit.guid),
+        )
+    }
+
+    /// The unit's body when the caller already read its leg row.
+    pub(crate) fn on_leg(
+        ctx: &ReducerContext,
+        unit: &WorldEntity,
+        leg: Option<CreatureSpline>,
+    ) -> Self {
+        let moving = moving_without_walking(if unit.is_player() {
+            unit.movement_flags
+        } else {
+            leg.as_ref()
+                .map_or(0, |leg| leg_movement_flags(leg.dur_ms, leg.run))
+        });
+        let at = crate::world::position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx));
         Self {
-            x: unit.x,
-            y: unit.y,
-            z: unit.z,
+            x: at.x,
+            y: at.y,
+            z: at.z,
             combat_reach: combat_reach(ctx, unit),
             is_character: unit.is_player(),
-            moving: moving_without_walking(if unit.is_player() {
-                unit.movement_flags
-            } else {
-                ctx.db
-                    .game_creature_spline()
-                    .guid()
-                    .find(unit.guid)
-                    .map_or(0, |leg| leg_movement_flags(leg.dur_ms, leg.run))
-            }),
+            moving,
         }
+    }
+}
+
+/// A unit's Melee Reach body, its position, and whether a leg is moving it, from one seek.
+pub(crate) struct Placed {
+    pub body: MeleeBody,
+    pub at: Position,
+    pub in_flight: bool,
+}
+
+pub(crate) fn placed(ctx: &ReducerContext, unit: &WorldEntity) -> Placed {
+    let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+    let now_micros = crate::time::now_micros(ctx);
+    Placed {
+        at: crate::world::position_on_leg(unit, leg.as_ref(), now_micros),
+        in_flight: crate::world::leg_in_flight(unit, leg.as_ref(), now_micros),
+        body: MeleeBody::on_leg(ctx, unit, leg),
     }
 }
 

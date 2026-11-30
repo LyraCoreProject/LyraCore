@@ -112,11 +112,12 @@ fn kill_creature_with_attribution(
     let victim_instance = target.instance_id;
     let current_target_guid = target.target_guid;
     // Resolve the Loot Tag while live; death hooks still need its reward ceiling.
+    let died_at = crate::world::position(ctx, &target);
     let entitlement = crate::loot::tag::death_entitlement(
         ctx,
         target_guid,
-        target.x,
-        target.y,
+        died_at.x,
+        died_at.y,
         target.map_id,
         target.instance_id,
     );

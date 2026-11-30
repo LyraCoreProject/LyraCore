@@ -1,4 +1,5 @@
 //! Even successful verification aborts the transaction to preserve existing rows.
+#![expect(clippy::disallowed_fields, reason = "debug fixtures stage stored rows")]
 
 use crate::game_world_entity;
 use crate::gameobject::game_gameobject;

@@ -22,7 +22,7 @@ mod tables;
 mod wear;
 
 pub(crate) use attack_table::{
-    attack_table_for, roll_attack, AttackOutcome, AttackType, DeliveredSpell,
+    attack_table_for, roll_attack, target_faces, AttackOutcome, AttackType, DeliveredSpell,
 };
 #[cfg_attr(
     not(any(has_packages, feature = "debug_reducers")),

@@ -34,7 +34,7 @@ pub(super) fn passenger_movement(ctx: &ReducerContext, entity: &WorldEntity) -> 
     Some(codec::passenger_movement_bytes(
         entity.movement_flags,
         entity.last_move_ms,
-        [entity.x, entity.y, entity.z, entity.orientation],
+        crate::world::Position::stored(entity).pose(),
         crate::transport::guid(passenger.transport_entry),
         [passenger.x, passenger.y, passenger.z, passenger.orientation],
     ))

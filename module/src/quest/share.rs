@@ -98,7 +98,7 @@ fn evaluate_share(
     let on_quest = existing.as_ref().is_some_and(|q| q.is_active());
     lyracore_shared::quest::share_result(ShareCandidate {
         same_partition: same_partition(member, sender),
-        in_range: within_share_distance(member, sender),
+        in_range: within_share_distance(ctx, member, sender),
         on_quest,
         finished: existing.as_ref().is_some_and(|q| {
             (q.rewarded && !tmpl.repeatable) || (q.is_active() && quest_is_complete(ctx, q))
@@ -113,9 +113,12 @@ fn same_partition(a: &crate::WorldEntity, b: &crate::WorldEntity) -> bool {
     a.map_id == b.map_id && a.instance_id == b.instance_id
 }
 
-fn within_share_distance(a: &crate::WorldEntity, b: &crate::WorldEntity) -> bool {
-    let (dx, dy, dz) = (a.x - b.x, a.y - b.y, a.z - b.z);
-    dx * dx + dy * dy + dz * dz < QUEST_SHARE_DISTANCE * QUEST_SHARE_DISTANCE
+fn within_share_distance(
+    ctx: &ReducerContext,
+    a: &crate::WorldEntity,
+    b: &crate::WorldEntity,
+) -> bool {
+    crate::world::distance_sq(ctx, a, b) < QUEST_SHARE_DISTANCE * QUEST_SHARE_DISTANCE
 }
 
 /// vmangos `Player::CanShareQuest`: a shareable quest the sharer is on.
@@ -164,7 +167,7 @@ pub(super) fn reach_sharer(
         .find(share.sharer_guid)
         .filter(|sharer| same_partition(receiver, sharer))
         .ok_or("the party member who shared that quest is not here")?;
-    if !within_share_distance(receiver, &sharer) {
+    if !within_share_distance(ctx, receiver, &sharer) {
         push_result(ctx, share.sharer_guid, receiver.guid, share_result::TOO_FAR);
         return Err("the party member who shared that quest is too far away".to_string());
     }

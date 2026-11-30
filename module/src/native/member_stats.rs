@@ -138,8 +138,14 @@ fn presence(ctx: &ReducerContext, guid: u64) -> Presence {
             return Presence::Loading;
         }
     }
-    match ctx.db.game_world_entity().guid().find(guid) {
-        Some(entity) => Presence::Live(MemberEntity {
+    match ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .map(|entity| (crate::world::position(ctx, &entity), entity))
+    {
+        Some((at, entity)) => Presence::Live(MemberEntity {
             health: entity.health,
             max_health: entity.max_health,
             power: entity.power,
@@ -147,8 +153,8 @@ fn presence(ctx: &ReducerContext, guid: u64) -> Presence {
             unit_bytes_0: entity.unit_bytes_0,
             level: entity.level,
             zone_id: entity.zone_id,
-            x: entity.x,
-            y: entity.y,
+            x: at.x,
+            y: at.y,
             dead: entity.dead,
             player_flags: entity.player_flags,
             auras: auras(ctx, guid),

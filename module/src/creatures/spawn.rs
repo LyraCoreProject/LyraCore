@@ -371,6 +371,10 @@ pub(crate) fn scale_creature_damage_for_level(
     (scale(min).max(1), scale(max).max(1))
 }
 
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a spawn places the row it inserts"
+)]
 pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut entity: WorldEntity) {
     let worn = super::event_data::wear_at_spawn(ctx, &mut entity);
     if let Some(floor) = crate::vmap::floor_z(

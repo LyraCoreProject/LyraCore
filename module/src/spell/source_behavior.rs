@@ -7,7 +7,6 @@ use super::{
     RESIST_ARMOR,
 };
 use crate::game_world_entity;
-use crate::geometry::distance_3d;
 use crate::{game_aura, game_spell, Aura, Spell};
 
 pub(crate) fn bonus_magnitude(points: i32, power: i32, coefficient: f32, flags: u32) -> i32 {
@@ -205,7 +204,7 @@ fn channel_in_range(ctx: &ReducerContext, hdr: &Spell, caster: u64, target: u64)
     } else {
         hdr.range_yd as f32 + 1.25
     };
-    distance_3d(caster.x, caster.y, caster.z, target.x, target.y, target.z) <= limit
+    crate::world::distance_sq(ctx, &caster, &target).sqrt() <= limit
 }
 
 pub(crate) fn check_target_level(minimum: u32, actual: u32) -> Result<(), CastGateRefusal> {

@@ -41,6 +41,10 @@ impl WorldEntity {
         }
         CellCrossing((grid_x, grid_y) != previous_grid)
     }
+
+    pub(crate) fn turn(&mut self, orientation: f32) {
+        self.orientation = orientation;
+    }
 }
 
 impl CellCrossing {

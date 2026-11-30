@@ -130,6 +130,10 @@ pub(crate) fn deep_water_level_at(
 
 #[cfg(feature = "debug_reducers")]
 #[reducer]
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a debug probe reports the stored position"
+)]
 pub fn debug_check_submerged(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
     let entity = crate::helpers::live_entity(ctx, guid)?;
     if !entity.is_player() {

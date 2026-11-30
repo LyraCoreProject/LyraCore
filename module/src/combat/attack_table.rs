@@ -331,6 +331,22 @@ pub(crate) fn attack_table(facts: &AttackFacts) -> AttackTable {
     }
 }
 
+/// Whether `target` faces `attacker`, where each unit is: two seeks.
+pub(crate) fn target_faces(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target: &WorldEntity,
+) -> bool {
+    faces(
+        crate::world::position(ctx, target),
+        crate::world::position(ctx, attacker),
+    )
+}
+
+pub(crate) fn faces(unit: crate::world::Position, other: crate::world::Position) -> bool {
+    crate::geometry::is_facing(unit.x, unit.y, unit.orientation, other.x, other.y)
+}
+
 /// One weapon outcome: a swing draws from `RollStream::Swing`, a cast Spell from `Caster`.
 pub(crate) fn roll_attack(
     ctx: &ReducerContext,
@@ -338,8 +354,16 @@ pub(crate) fn roll_attack(
     target: &WorldEntity,
     attack_type: AttackType,
     spell: Option<DeliveredSpell>,
+    target_faces_attacker: bool,
 ) -> (AttackOutcome, AttackTable) {
-    let table = attack_table_for(ctx, attacker, target, attack_type, spell);
+    let table = attack_table_for(
+        ctx,
+        attacker,
+        target,
+        attack_type,
+        spell,
+        target_faces_attacker,
+    );
     let stream = match spell {
         Some(spell) if !spell.next_melee_swing => RollStream::Caster(attacker.guid),
         _ => RollStream::Swing(attacker.guid),
@@ -353,6 +377,7 @@ pub(crate) fn attack_table_for(
     target: &WorldEntity,
     attack_type: AttackType,
     spell: Option<DeliveredSpell>,
+    target_faces_attacker: bool,
 ) -> AttackTable {
     use crate::creatures::catalogue::game_creature_defense;
 
@@ -438,13 +463,7 @@ pub(crate) fn attack_table_for(
         spell,
         attacker_is_creature: !attacker.is_player(),
         attacker_can_glance: character_controls(ctx, attacker) && !character_controls(ctx, target),
-        target_faces_attacker: crate::geometry::is_facing(
-            target.x,
-            target.y,
-            target.orientation,
-            attacker.x,
-            attacker.y,
-        ),
+        target_faces_attacker,
         target_standing: target.is_standing_up(),
         no_parry: flags.as_ref().is_some_and(|flags| flags.no_parry),
         no_block: flags.as_ref().is_some_and(|flags| flags.no_block),
