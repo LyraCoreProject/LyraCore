@@ -21,7 +21,7 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [contribute-fix](../.claude/skills/contribute-fix/SKILL.md) | Agent skill | An outside contributor's agent takes a Feature Ledger gap from Workshop to a pull request |
 | [testing.md](./testing.md) | Reference | You run CI checks locally or choose a verification rung |
 | [benilla-compatibility.md](./benilla-compatibility.md) | Reference | You change packet layouts or the opcode inventory |
-| [native-operations.md](./native-operations.md) | Runbook | An Operator updates a deployed Realm |
+| [native-operations.md](./native-operations.md) | Runbook | An Operator updates a deployed Realm, or bans an Account |
 | [operations/disk-policy.md](./operations/disk-policy.md) | Runbook | An Operator installs pruning and disk monitoring |
 | [operations/vmap-rollout.md](./operations/vmap-rollout.md) | Runbook | A maintainer enables exact collision on a Realm |
 | [data-ingestion.md](./data-ingestion.md) | How-to | You run importer stages or read a dry run |

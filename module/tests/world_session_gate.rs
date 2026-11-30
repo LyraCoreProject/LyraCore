@@ -221,6 +221,26 @@ fn split(name: &str) -> Split {
 }
 
 impl Split {
+    /// Asserts that the World Shard ends the away World Session within the revocation check's
+    /// five-second period, with margin for delivery, after an SQL write on the Realm Shard.
+    fn assert_ended_after(&mut self, sql: &str, revocation: &str) {
+        ping(&mut self.wire).expect("the adopted World Session answers a ping");
+        self.shard.assert_sql(sql);
+        let mut refusal = None;
+        assert!(
+            poll_until(Duration::from_secs(15), || {
+                refusal = ping(&mut self.wire).err();
+                refusal.is_some()
+            }),
+            "{revocation}"
+        );
+        let refusal = refusal.unwrap();
+        assert!(
+            refusal.contains("not open"),
+            "{revocation}: unexpected refusal {refusal}"
+        );
+    }
+
     fn world_session(&self, column: &str) -> String {
         self.shard.query_database_rows(
             &self.world,
@@ -247,28 +267,19 @@ impl Split {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_world_shard_refuses_the_next_request_of_an_away_world_session_its_account_update_bans() {
+fn a_world_shard_refuses_the_next_request_of_an_away_world_session_whose_account_copy_is_banned() {
     let mut split = split("world-session-gate-split-ban");
     ping(&mut split.wire).expect("the adopted World Session answers a ping");
-    split.shard.assert_sql(&format!(
-        "UPDATE game_account SET banned = true WHERE id = {}",
-        split.account
-    ));
-    establish(&split.shard, &split.realm, &split.account, KEY);
-    assert!(
-        poll_until(Duration::from_secs(20), || split.shard.query_database_rows(
-            &split.world,
-            &format!(
-                "SELECT banned FROM game_account WHERE id = {}",
-                split.account
-            )
-        )[0]["banned"]
-            == "true"),
-        "the Account update did not reach the World Shard"
+    split.shard.assert_sql_database(
+        &split.world,
+        &format!(
+            "UPDATE game_account SET banned = true WHERE id = {}",
+            split.account
+        ),
     );
     assert_refused(
         &mut split.wire,
-        "a World Shard kept a banned away World Session",
+        "a World Shard kept an away World Session of a banned Account copy",
     );
 }
 
@@ -294,4 +305,67 @@ fn a_world_shard_refuses_the_next_request_of_an_away_world_session_whose_session
         &mut split.wire,
         "an away World Session kept a replaced Session",
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_ends_an_away_world_session_whose_account_the_realm_shard_bans_by_sql() {
+    let mut split = split("world-session-gate-split-sql-ban");
+    let sql = format!(
+        "UPDATE game_account SET banned = true WHERE id = {}",
+        split.account
+    );
+    split.assert_ended_after(
+        &sql,
+        "a World Shard kept an away World Session of a banned Account",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_ends_an_away_world_session_whose_session_the_realm_shard_deletes_by_sql() {
+    let mut split = split("world-session-gate-split-sql-delete");
+    let sql = format!(
+        "DELETE FROM game_session WHERE account_id = {}",
+        split.account
+    );
+    split.assert_ended_after(
+        &sql,
+        "a World Shard kept an away World Session of a deleted Session",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_away_world_session_continues_past_session_expiry_and_the_realm_shards_reaper() {
+    let mut split = split("world-session-gate-split-expiry");
+    let idle = provision(&split.shard, &split.realm, "IDLE");
+    establish(&split.shard, &split.realm, &idle, KEY);
+    split
+        .shard
+        .assert_call("debug_expire_session", &[&split.account]);
+    split.shard.assert_call("debug_expire_session", &[&idle]);
+    split
+        .shard
+        .assert_call("debug_accelerate_session_reaper", &[]);
+    let sessions = |id: &str| {
+        split
+            .shard
+            .query_rows(&format!(
+                "SELECT account_id FROM game_session WHERE account_id = {id}"
+            ))
+            .len()
+    };
+    assert!(
+        poll_until(Duration::from_secs(10), || sessions(&idle) == 0),
+        "the reaper did not reap the expired Session without a World Session"
+    );
+    let revocation_check_period = Duration::from_secs(5);
+    std::thread::sleep(revocation_check_period + Duration::from_secs(1));
+    assert_eq!(
+        sessions(&split.account),
+        1,
+        "the reaper took the Session of an away World Session"
+    );
+    ping(&mut split.wire).expect("an away World Session outlives its Session's expiry");
 }

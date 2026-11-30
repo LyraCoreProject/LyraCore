@@ -5377,7 +5377,8 @@ def check_realm_shard(host):
     """Logon and Sessions stay on the Realm Shard; Character selection and the world run on its World
     Shard, and a World Session moves between them by Handoff. A second connection for the Account
     replaces the World Session that is away on the World Shard, and a late end for the replaced
-    connection leaves the new World Session alone."""
+    connection leaves the new World Session alone. A ban by SQL on the Realm Shard ends the away
+    World Session within the 5-second revocation check."""
     world = host.add_database()
     host.call('debug_seed_scenario_fixtures', database=world)
     host.call('operator_add_peer_shard', [host.identity(world), 'world'])
@@ -5455,6 +5456,12 @@ def check_realm_shard(host):
     assert host.rows('SELECT character_guid FROM game_native_player', world) == [[guid]], \
         'a late end for the replaced connection ended the new World Session'
     assert host.rows('SELECT connection_id FROM game_native_away') == replaced
+
+    host.sql(f'UPDATE game_account SET banned = true WHERE id = {account}')
+    client.read_until_closed(timeout=15)
+    host.wait_until(lambda: not host.rows('SELECT character_guid FROM game_native_player', world)
+        and not host.rows('SELECT connection_id FROM game_native_away'),
+        'a ban on the Realm Shard did not end the away World Session')
 
 
 def check_continent_shards(host):

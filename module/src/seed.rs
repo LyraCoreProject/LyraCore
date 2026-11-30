@@ -1440,6 +1440,7 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
     crate::game_events::rearm_schedule(ctx);
     crate::meeting_stone::rearm_reminder_schedule(ctx);
     crate::transport::arm_crossings(ctx);
+    armed += crate::native::replacement::arm_revocation_check(ctx);
     armed
 }
 

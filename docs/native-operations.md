@@ -143,6 +143,34 @@ those Character records. The unsupported behavior ledger lists the accepted ques
 6. Recreate Instances through fresh entry and verify Character reconnect, quests, inventory,
    credits and the imported content census. Reopen clients only after those checks pass.
 
+## Ban an Account or end its Session
+
+There is no ban reducer. Write the Account or Session row with SQL on the Shard that holds logon:
+the one Shard of a single-Shard Realm, or the Realm Shard of a split Realm. Find the Account id
+by name first.
+
+```bash
+spacetime --config-path .lyracore/native-cli.toml sql -s <http-uri> <shard> \
+  "SELECT id FROM game_account WHERE username = 'NAME'"
+spacetime --config-path .lyracore/native-cli.toml sql -s <http-uri> <shard> \
+  "UPDATE game_account SET banned = true WHERE id = <id>"
+```
+
+A banned Account fails its next logon proof. To unban, set `banned = false`. To end the World
+Session without a ban, delete the Session instead; the player can log on again at once:
+
+```bash
+spacetime --config-path .lyracore/native-cli.toml sql -s <http-uri> <shard> \
+  "DELETE FROM game_session WHERE account_id = <id>"
+```
+
+A live World Session ends without a restart. On a single Shard, and at Character selection on a
+split Realm, the Gate refuses its next request and the Host closes it; a client sends a request at
+least every 30 seconds. On a split Realm, a World Session in the world on a World Shard ends within
+about 5 seconds, when the Realm Shard's revocation check sees the write. Do not write these rows
+on a World Shard: the Realm Shard replaces its copies when it next sends the Account.
+[Host, listeners and admission](architecture.md#host-listeners-and-admission) gives the rules.
+
 ## Verify the result
 
 Record the new PID, executable hash, start time, restart count and listener ownership. HTTP health

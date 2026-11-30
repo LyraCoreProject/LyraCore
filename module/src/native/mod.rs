@@ -55,7 +55,7 @@ pub(crate) mod realm_mail;
 pub(crate) mod realm_party;
 pub(crate) mod realm_petition;
 pub(crate) mod realm_shard;
-mod replacement;
+pub(crate) mod replacement;
 pub(crate) mod reputation;
 mod rollback;
 mod social;
@@ -1003,6 +1003,7 @@ fn current_account(
 pub(crate) fn active_session_accounts(ctx: &ReducerContext) -> std::collections::HashSet<u64> {
     let mut active = local_session_accounts(ctx);
     active.extend(realm_shard::away_accounts(ctx));
+    active.extend(handoff::waiting_accounts(ctx));
     active
 }
 

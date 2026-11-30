@@ -62,6 +62,21 @@ impl Split {
         );
     }
 
+    /// Records a World Session of the Account as away on the World Shard, with the Session that
+    /// the Realm Shard keeps for it.
+    fn record_away(&self, account: &str) {
+        establish(&self.shard, account);
+        self.shard.assert_call(
+            "debug_native_away",
+            &[
+                account,
+                &AWAY_CONNECTION.to_string(),
+                &self.world_identity,
+                "1",
+            ],
+        );
+    }
+
     fn realm_rows(&self, table: &str) -> usize {
         self.shard
             .query_rows(&format!("SELECT scheduled_id FROM {table}"))
@@ -91,8 +106,7 @@ fn provision(shard: &Standalone, database: &str) -> String {
         .clone()
 }
 
-/// Authenticates a new world connection for the CONFORMANCE Account on the Realm Shard.
-fn authenticate(shard: &Standalone, account: &str) -> ReducerConnection {
+fn establish(shard: &Standalone, account: &str) {
     shard.assert_call(
         "establish_session",
         &[
@@ -101,6 +115,11 @@ fn authenticate(shard: &Standalone, account: &str) -> ReducerConnection {
             r#"{"__identity__":"0x1234"}"#,
         ],
     );
+}
+
+/// Authenticates a new world connection for the CONFORMANCE Account on the Realm Shard.
+fn authenticate(shard: &Standalone, account: &str) -> ReducerConnection {
+    establish(shard, account);
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     let mut frame = Vec::new();
@@ -171,15 +190,7 @@ fn an_end_its_world_shard_refuses_stays_owed_until_the_world_shard_accepts_it() 
 fn a_bound_that_passes_while_no_ticket_waits_leaves_the_away_world_session_recorded() {
     let split = split("closed-ticket-keeps-away");
     let account = provision(&split.shard, split.shard.shard_name());
-    split.shard.assert_call(
-        "debug_native_away",
-        &[
-            &account,
-            &AWAY_CONNECTION.to_string(),
-            &split.world_identity,
-            "1",
-        ],
-    );
+    split.record_away(&account);
     let away = split.away_connections();
     let wire = authenticate(&split.shard, &account);
     assert!(
@@ -211,15 +222,7 @@ fn an_accepted_end_drops_the_owed_end_and_the_away_record_of_its_arrival() {
     let split = split("accepted-end-drops-away");
     split.accept_the_realm();
     let account = provision(&split.shard, split.shard.shard_name());
-    split.shard.assert_call(
-        "debug_native_away",
-        &[
-            &account,
-            &AWAY_CONNECTION.to_string(),
-            &split.world_identity,
-            "1",
-        ],
-    );
+    split.record_away(&account);
     let connection = format!(r#"{{"__connection_id__":{AWAY_CONNECTION}}}"#);
     split
         .shard
@@ -238,15 +241,7 @@ fn an_accepted_end_drops_the_owed_end_and_the_away_record_of_its_arrival() {
 fn a_late_answer_after_the_world_session_came_back_leaves_the_owed_end_and_the_away_record() {
     let split = split("late-end-answer");
     let account = provision(&split.shard, split.shard.shard_name());
-    split.shard.assert_call(
-        "debug_native_away",
-        &[
-            &account,
-            &AWAY_CONNECTION.to_string(),
-            &split.world_identity,
-            "1",
-        ],
-    );
+    split.record_away(&account);
     let connection = format!(r#"{{"__connection_id__":{AWAY_CONNECTION}}}"#);
     split
         .shard

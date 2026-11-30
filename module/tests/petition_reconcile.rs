@@ -137,6 +137,19 @@ fn realm_and_world(name: &str) -> Realm {
     shard.assert_call_database(&database, "claim_operator", &[]);
     let world = with_character(shard);
     let shard = &world.shard;
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    shard.assert_call_database(
+        &database,
+        "provision_account",
+        &["\"CONFORMANCE\"", &credentials, &credentials],
+    );
+    assert_eq!(
+        shard.query_database_rows(
+            &database,
+            "SELECT id FROM game_account WHERE username = 'CONFORMANCE'"
+        )[0]["id"],
+        world.account
+    );
     let world_identity = database_identity(shard, shard.shard_name());
     let realm_identity = database_identity(shard, &database);
     shard.assert_call("operator_add_peer_shard", &[&realm_identity, "\"realm\""]);
@@ -192,6 +205,7 @@ impl Realm {
     /// Logs in and records the World Session on the Realm, as a Realm login handoff does.
     fn log_in(&self) -> ReducerConnection {
         let wire = self.world.log_in();
+        self.world.establish_session(&self.database);
         self.world.shard.assert_call_database(
             &self.database,
             "debug_native_away",
@@ -317,9 +331,9 @@ impl World {
         );
     }
 
-    /// Logs in with a world proof, which the Transfer handoff requires.
-    fn log_in(&self) -> ReducerConnection {
-        self.shard.assert_call(
+    fn establish_session(&self, database: &str) {
+        self.shard.assert_call_database(
+            database,
             "establish_session",
             &[
                 &self.account,
@@ -327,6 +341,11 @@ impl World {
                 r#"{"__identity__":"0x1234"}"#,
             ],
         );
+    }
+
+    /// Logs in with a world proof, which the Transfer handoff requires.
+    fn log_in(&self) -> ReducerConnection {
+        self.establish_session(self.shard.shard_name());
         let mut wire = self
             .shard
             .connect_reducers(&["SELECT * FROM game_native_packet"]);

@@ -310,6 +310,7 @@ pub fn world_entry_answered(ctx: &ReducerContext, entry: WorldEntry, result: Res
         character_guid: entry.character_guid,
         arrival: directory::revision(ctx),
     });
+    super::replacement::arm_revocation_check(ctx);
     super::handoff::write_marker(ctx, connection_id, entry.database.0);
 }
 
@@ -738,6 +739,7 @@ pub fn debug_native_away(
         character_guid,
         arrival: directory::revision(ctx),
     });
+    super::replacement::arm_revocation_check(ctx);
     Ok(())
 }
 

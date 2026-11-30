@@ -151,6 +151,28 @@ Session and when a Shard adopts one by Handoff. Both record the Account name and
 proof covers (`game_native_world_connection.proven`), and every request compares them with the
 current rows instead of hashing again. The Gate refuses an authenticated connection with no record.
 
+On a split Realm the Gate of the World Shard reads its own copies of the Account and Session. An
+Operator bans an Account or deletes a Session by SQL on the Realm Shard, where no reducer sees the
+write. So while a World Session is away, the Realm Shard checks every 5 seconds
+(`game_away_revocation_check`) the Account and Session of each away World Session. When the
+Account is banned or gone, or the Session is gone, it owes the World Shard the end of that World
+Session as a replacement does, and the World Shard closes it at once. If that World Shard is no
+longer a Peer Shard, the Realm Shard gives the away record up instead. The check reads two rows
+per away World Session per pass. It does not run on a single Shard or while no World Session is
+away.
+
+An away World Session thus acts for at most 5 seconds and one delivery after the write, unless a
+Character Transfer fences it, which delays the end to a later 30-second send. The bound holds once
+the check runs: world entry starts it, and so does `debug_repair_after_publish` for World Sessions
+that were away at the publish that added it. On a single Shard a World Session stops at its next
+request, which a client sends at least with each 30-second ping.
+
+A split Realm does not catch an SQL write on the Realm Shard that changes a Session key or
+identity, or an Account's identity or name, without a delete. The World Shard keeps its copies
+until the next logon proof for the Account sends new ones. No Operator procedure makes such a
+write; [ban an Account](./native-operations.md#ban-an-account-or-end-its-session) gives the ones
+that are caught.
+
 The local CLI starts this runtime. It builds the Host, publishes the `lyracore` Shard and
 provisions Accounts through the Module. Native data lives in `.lyracore/native-data`. See
 [local setup](./quickstart.md#3-start-the-realm) for process ownership and credential files, and
