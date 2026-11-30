@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lyracore_shared::constants::{gossip_condition, gossip_option};
+use lyracore_shared::eventai::{gossip_script_scope, ScriptTable};
 use lyracore_shared::gossip::{evaluate_reference, CharacterFacts, QuestState};
 
 use super::*;
@@ -14,6 +15,83 @@ struct OptionRow {
     key: String,
     npc_flags: u32,
     fields: String,
+    script: u32,
+}
+
+/// The menus a creature of `entries` opens: its own, menu 0 and the submenus options lead to.
+fn creature_menus(
+    dump: &impl TableRows,
+    entries: &std::collections::HashSet<u64>,
+) -> Result<BTreeSet<u64>> {
+    let mut menus = BTreeSet::from([0]);
+    for creature in dump
+        .columns("creature_template", &["entry", "gossip_menu_id"])?
+        .iter()
+    {
+        if entries.contains(&creature.number::<u64>("entry")?) {
+            menus.insert(creature.number::<u64>("gossip_menu_id")?);
+        }
+    }
+    let mut submenus: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
+    for option in dump.rows("gossip_menu_option")?.iter() {
+        if let Ok(submenu) = u64::try_from(option.number::<i64>("action_menu_id")?) {
+            submenus
+                .entry(option.number("menu_id")?)
+                .or_default()
+                .insert(submenu);
+        }
+    }
+    let mut pending: Vec<u64> = menus.iter().copied().collect();
+    while let Some(menu) = pending.pop() {
+        for &submenu in submenus.get(&menu).into_iter().flatten() {
+            if menus.insert(submenu) {
+                pending.push(submenu);
+            }
+        }
+    }
+    Ok(menus)
+}
+
+/// The scripts a creature starts: vmangos `Player::OnGossipSelect` and `Player::GetGossipTextId`.
+pub(super) fn script_roots(
+    dump: &impl TableRows,
+    entries: &std::collections::HashSet<u64>,
+) -> Result<BTreeSet<(ScriptTable, u32)>> {
+    let menus = creature_menus(dump, entries)?;
+    let mut roots = BTreeSet::new();
+    for option in dump.rows("gossip_menu_option")?.iter() {
+        let script = option.number::<u32>("action_script_id")?;
+        // The plan imports no quest-giver option, so nothing selects one.
+        if script != 0
+            && option.number::<u32>("option_id")? != gossip_option::QUESTGIVER
+            && menus.contains(&option.number::<u64>("menu_id")?)
+        {
+            roots.insert((ScriptTable::Gossip, script));
+        }
+    }
+    for greeting in dump.rows("gossip_menu")?.iter() {
+        let script = greeting.number::<u32>("script_id")?;
+        if script != 0 && menus.contains(&greeting.number::<u64>("entry")?) {
+            roots.insert((ScriptTable::Gossip, script));
+        }
+    }
+    Ok(roots)
+}
+
+#[derive(Default)]
+struct ScriptRows(Vec<crate::load::Row>);
+
+impl ScriptRows {
+    fn push(&mut self, scope: u8, owner: u64, text_id: u64, script: u32) {
+        self.0.push(
+            crate::load::Row::new()
+                .with("id", self.0.len() + 1)
+                .with("scope", scope)
+                .with("owner", owner)
+                .with("text_id", text_id)
+                .with("script_id", script),
+        );
+    }
 }
 
 type Broadcast = BTreeMap<u64, (String, String)>;
@@ -119,10 +197,12 @@ fn condition_unavailable(id: u32, conditions: &gossip_conditions::Conditions) ->
     .is_err()
 }
 
+/// `runs` tells whether a menu's script starts from a creature and the import kept it.
 fn options(
     dump: &impl TableRows,
     broadcast: &Broadcast,
     conditions: &gossip_conditions::Conditions,
+    runs: &dyn Fn(u64, u32) -> bool,
     findings: &mut Findings,
 ) -> Result<BTreeMap<u64, Vec<OptionRow>>> {
     let mut menus: BTreeMap<u64, Vec<OptionRow>> = BTreeMap::new();
@@ -148,8 +228,11 @@ fn options(
         let icon = row.number::<u32>("option_icon")?;
         let target = row.number::<i64>("action_menu_id")?;
         let (mut kind, mut a, mut b) = gossip_conditions::resolve(row, conditions)?;
+        let script = row.number::<u32>("action_script_id")?;
+        if script != 0 && !runs(menu, script) {
+            finding(findings, "gossip.option-script", &key);
+        }
         for (column, code) in [
-            ("action_script_id", "gossip.option-script"),
             ("action_poi_id", "gossip.option-poi"),
             ("box_coded", "gossip.option-input"),
             ("box_money", "gossip.option-payment"),
@@ -187,13 +270,73 @@ fn options(
             key,
             npc_flags,
             fields: format!("{icon},{},{action},{target},{kind},{a},{b}", sql_str(&text)),
+            script: if runs(menu, script) { script } else { 0 },
         });
     }
     Ok(menus)
 }
 
+fn condition_findings(conditions: &gossip_conditions::Conditions, findings: &mut Findings) {
+    for (&id, condition) in conditions {
+        if matches!(
+            condition.kind,
+            lyracore_shared::gossip::ConditionKind::Unsupported(_)
+        ) {
+            finding(findings, "gossip.condition-kind", id);
+        }
+        if condition.flags & !1 != 0 {
+            finding(findings, "gossip.condition-flags", id);
+        }
+    }
+}
+
+fn push_npc_texts(
+    needed: BTreeSet<u64>,
+    texts: &BTreeMap<u64, [NpcTextSlot; 8]>,
+    gossip: &mut GossipEtl,
+    findings: &mut Findings,
+) {
+    for id in needed {
+        let Some(slots) = texts.get(&id) else {
+            finding(findings, "gossip.missing-npc-text", id);
+            continue;
+        };
+        gossip
+            .npc_text_rows
+            .push(format!("({id},{})", sql_str(&slots_first_nonempty(slots))));
+        for (index, (male, female, probability)) in slots.iter().enumerate() {
+            if male.is_empty() && female.is_empty() && *probability == 0.0 {
+                continue;
+            }
+            gossip.npc_text_slot_rows.push(format!(
+                "({},{id},{index},{},{},{probability})",
+                gossip.npc_text_slot_rows.len() + 1,
+                sql_str(male),
+                sql_str(female)
+            ));
+        }
+    }
+}
+
 pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
+    let (creature_ai, _) = vmangos_creature_ai(dump, args)?;
+    plan_with_scripts(dump, args, &creature_ai.scripts)
+}
+
+/// `accepted` holds the scripts whose Relay Definitions the creature-ai catalogue carries.
+fn plan_with_scripts(
+    dump: &impl TableRows,
+    args: &WorldImportArgs,
+    accepted: &BTreeSet<(ScriptTable, u32)>,
+) -> Result<DumpPlan> {
     let entries = vmangos_creature_entries(dump, args)?;
+    let creature_menus = creature_menus(dump, &entries)?;
+    let runs = |menu: u64, script: u32| {
+        script != 0
+            && creature_menus.contains(&menu)
+            && accepted.contains(&(ScriptTable::Gossip, script))
+    };
+    let mut scripts = ScriptRows::default();
     let mut findings = Findings::new();
     for row in dump.rows("npc_gossip")?.iter() {
         let guid = row.number::<u32>("npc_guid")?;
@@ -203,18 +346,8 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let broadcast = broadcast(dump, &mut findings)?;
     let texts = slots(dump, &broadcast, &mut findings)?;
     let conditions = gossip_conditions::read(dump)?;
-    for (&id, condition) in &conditions {
-        if matches!(
-            condition.kind,
-            lyracore_shared::gossip::ConditionKind::Unsupported(_)
-        ) {
-            finding(&mut findings, "gossip.condition-kind", id);
-        }
-        if condition.flags & !1 != 0 {
-            finding(&mut findings, "gossip.condition-flags", id);
-        }
-    }
-    let options = options(dump, &broadcast, &conditions, &mut findings)?;
+    condition_findings(&conditions, &mut findings);
+    let options = options(dump, &broadcast, &conditions, &runs, &mut findings)?;
     let mut menus = BTreeMap::new();
     let rows = dump.rows("gossip_menu")?;
     let mut greetings = rows
@@ -228,6 +361,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         .collect::<Result<Vec<_>>>()?;
     greetings.sort_by_key(|(key, _)| *key);
     let mut conditional: BTreeMap<u64, Vec<(u64, u32)>> = BTreeMap::new();
+    let mut greeting_scripts: BTreeMap<u64, Vec<(u64, u32)>> = BTreeMap::new();
     for ((menu, text), row) in greetings {
         menus.entry(menu).or_insert(DEFAULT_GREETING);
         let mut condition = row.number::<u32>("condition_id")?;
@@ -251,7 +385,13 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 );
             }
         }
-        if row.number::<u32>("script_id")? != 0 {
+        let script = row.number::<u32>("script_id")?;
+        if runs(menu, script) {
+            greeting_scripts
+                .entry(menu)
+                .or_default()
+                .push((text, script));
+        } else if script != 0 {
             finding(
                 &mut findings,
                 "gossip.menu-script",
@@ -293,6 +433,9 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 gossip.greeting_rows.len() + 1
             ));
         }
+        for &(text, script) in greeting_scripts.get(&menu).into_iter().flatten() {
+            scripts.push(gossip_script_scope::ENTRY_GREETING, entry, text, script);
+        }
         if let Some(options) = options.get(&menu).or_else(|| options.get(&0)) {
             let npc_flags = creature.number::<u32>("npc_flags")?;
             for (index, option) in options
@@ -300,11 +443,13 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 .filter(|option| option.npc_flags & npc_flags != 0)
                 .enumerate()
             {
-                gossip.option_rows.push(format!(
-                    "({},{entry},{index},{})",
-                    gossip.option_rows.len() + 1,
-                    option.fields
-                ));
+                let row_id = gossip.option_rows.len() as u64 + 1;
+                gossip
+                    .option_rows
+                    .push(format!("({row_id},{entry},{index},{})", option.fields));
+                if option.script != 0 {
+                    scripts.push(gossip_script_scope::ENTRY_OPTION, row_id, 0, option.script);
+                }
             }
         }
     }
@@ -316,16 +461,26 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 gossip.profile_greeting_rows.len() + 1
             ));
         }
+        for &(text, script) in greeting_scripts.get(&menu).into_iter().flatten() {
+            scripts.push(gossip_script_scope::PROFILE_GREETING, menu, text, script);
+        }
         if let Some(options) = options.get(&menu) {
             for (index, option) in options.iter().enumerate() {
                 if option.npc_flags != 0 {
                     finding(&mut findings, "gossip.profile-npc-flags", &option.key);
                 }
-                gossip.profile_option_rows.push(format!(
-                    "({},{menu},{index},{})",
-                    gossip.profile_option_rows.len() + 1,
-                    option.fields
-                ));
+                let row_id = gossip.profile_option_rows.len() as u64 + 1;
+                gossip
+                    .profile_option_rows
+                    .push(format!("({row_id},{menu},{index},{})", option.fields));
+                if option.script != 0 {
+                    scripts.push(
+                        gossip_script_scope::PROFILE_OPTION,
+                        row_id,
+                        0,
+                        option.script,
+                    );
+                }
             }
         }
     }
@@ -335,32 +490,18 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         .chain(conditional.values().flatten().map(|&(text, _)| text))
         .filter(|id| *id != 0 && *id != DEFAULT_GREETING)
         .collect::<BTreeSet<_>>();
-    for id in needed {
-        let Some(slots) = texts.get(&id) else {
-            finding(&mut findings, "gossip.missing-npc-text", id);
-            continue;
-        };
-        gossip
-            .npc_text_rows
-            .push(format!("({id},{})", sql_str(&slots_first_nonempty(slots))));
-        for (index, (male, female, probability)) in slots.iter().enumerate() {
-            if male.is_empty() && female.is_empty() && *probability == 0.0 {
-                continue;
-            }
-            gossip.npc_text_slot_rows.push(format!(
-                "({},{id},{index},{},{},{probability})",
-                gossip.npc_text_slot_rows.len() + 1,
-                sql_str(male),
-                sql_str(female)
-            ));
-        }
-    }
+    push_npc_texts(needed, &texts, &mut gossip, &mut findings);
     let mut stmts = Vec::new();
     gossip_statements(&mut stmts, &gossip);
     let count = insert_row_count(&stmts);
     let findings = findings.into_iter().map(|(code, keys)| serde_json::json!({"code":code,"classification":"unsupported","occurrences":keys.len()})).collect::<Vec<_>>();
     Ok(DumpPlan {
         stmts,
+        loads: vec![TableLoad {
+            family: lyracore_package_delta::GOSSIP_FAMILY,
+            table: "game_gossip_script",
+            rows: scripts.0,
+        }],
         stamps: vec![(lyracore_package_delta::GOSSIP_FAMILY, count)],
         world_source_manifest: Some(serde_json::to_string_pretty(
             &serde_json::json!({"format_version":1,"source":"vmangos","family":"gossip","patch":crate::source_selection::PATCH,"client_build":crate::source_selection::CLIENT_BUILD,"findings":findings}),

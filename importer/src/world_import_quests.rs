@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anyhow::Result;
+use lyracore_shared::eventai::ScriptTable;
 
 use crate::dump::{qt, TableRows};
+use crate::load::{Row, TableLoad};
 use crate::world_import_scope::{WorldImportProfile, WorldImportScope};
 
 use super::{
@@ -240,6 +242,116 @@ pub(super) fn event_requirement_rows(
     Ok(event_requirements(dump, &entries, credit_sources)?.0)
 }
 
+/// The quests a giver placed in the import's own scope starts or ends, by the giver's kind.
+struct Givers {
+    creature: [HashSet<u64>; 2],
+    gameobject: [HashSet<u64>; 2],
+}
+
+impl Givers {
+    fn read(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Self> {
+        let creatures = placed_creatures(dump, &args.scope)?;
+        let gameobjects = collect_gameobject_spawns(dump, &args.scope)?.used_go;
+        let quests = |table, owners| -> Result<HashSet<u64>> {
+            Ok(super::quest_relations(dump, table, owners)?
+                .into_iter()
+                .map(|(_, quest)| quest)
+                .collect())
+        };
+        Ok(Self {
+            creature: [
+                quests("creature_questrelation", &creatures)?,
+                quests("creature_involvedrelation", &creatures)?,
+            ],
+            gameobject: [
+                quests("gameobject_questrelation", &gameobjects)?,
+                quests("gameobject_involvedrelation", &gameobjects)?,
+            ],
+        })
+    }
+}
+
+// Source column, script table, and the manifest codes for a script not kept and a GameObject giver.
+const SCRIPT_EDGES: [(&str, ScriptTable, &str, &str); 2] = [
+    (
+        "StartScript",
+        ScriptTable::QuestStart,
+        "quests.start-script",
+        "quests.start-script-gameobject-giver",
+    ),
+    (
+        "CompleteScript",
+        ScriptTable::QuestEnd,
+        "quests.complete-script",
+        "quests.complete-script-gameobject-giver",
+    ),
+];
+
+/// The scripts a creature giver starts, as vmangos `Player::AddQuest` and `Player::RewardQuest` do.
+pub(super) fn script_roots(
+    dump: &impl TableRows,
+    args: &WorldImportArgs,
+) -> Result<BTreeSet<(ScriptTable, u32)>> {
+    script_roots_of(dump, &Givers::read(dump, args)?)
+}
+
+fn script_roots_of(dump: &impl TableRows, givers: &Givers) -> Result<BTreeSet<(ScriptTable, u32)>> {
+    let mut roots = BTreeSet::new();
+    for row in dump.rows("quest_template")?.iter() {
+        let entry = row.number::<u64>("entry")?;
+        for (edge, (column, table, ..)) in SCRIPT_EDGES.into_iter().enumerate() {
+            let script = row.number::<u32>(column)?;
+            if script != 0 && givers.creature[edge].contains(&entry) {
+                roots.insert((table, script));
+            }
+        }
+    }
+    Ok(roots)
+}
+
+/// The `game_quest_script` rows and the count of quests under each `SCRIPT_EDGES` finding code.
+fn script_rows(
+    dump: &impl TableRows,
+    givers: &Givers,
+    quests: &HashSet<u64>,
+    accepted: &BTreeSet<(ScriptTable, u32)>,
+) -> Result<(Vec<Row>, BTreeMap<&'static str, usize>)> {
+    let mut rows = Vec::new();
+    let mut findings = BTreeMap::new();
+    for row in dump.rows("quest_template")?.iter() {
+        let entry = row.number::<u64>("entry")?;
+        if !quests.contains(&entry) {
+            continue;
+        }
+        let mut kept = [0u32; 2];
+        for (edge, (column, table, not_kept, gameobject_giver)) in
+            SCRIPT_EDGES.into_iter().enumerate()
+        {
+            let script = row.number::<u32>(column)?;
+            if script == 0 {
+                continue;
+            }
+            if givers.gameobject[edge].contains(&entry) {
+                *findings.entry(gameobject_giver).or_default() += 1;
+            }
+            if givers.creature[edge].contains(&entry) && accepted.contains(&(table, script)) {
+                kept[edge] = script;
+            } else {
+                *findings.entry(not_kept).or_default() += 1;
+            }
+        }
+        if kept != [0, 0] {
+            rows.push(
+                Row::new()
+                    .with("quest_entry", entry)
+                    .with("start_script", kept[0])
+                    .with("complete_script", kept[1]),
+            );
+        }
+    }
+    Ok((rows, findings))
+}
+
 pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let Catalogue {
         quests,
@@ -252,8 +364,19 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let (creature_ai, _) = super::vmangos_creature_ai(dump, args)?;
     let (_, without_source) =
         event_requirements(dump, &quests.entries, &creature_ai.quest_event_entries)?;
+    let (scripts, script_findings) = script_rows(
+        dump,
+        &Givers::read(dump, args)?,
+        &quests.entries,
+        &creature_ai.scripts,
+    )?;
     Ok(DumpPlan {
         stmts,
+        loads: vec![TableLoad {
+            family: lyracore_package_delta::QUEST_FAMILY,
+            table: "game_quest_script",
+            rows: scripts,
+        }],
         stamps: vec![(
             lyracore_package_delta::QUEST_FAMILY,
             quests.templates.len() as u64,
@@ -264,6 +387,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             &obtainable,
             &goober_entries,
             &without_source,
+            script_findings,
         )?)?),
         ..Default::default()
     })
@@ -275,8 +399,8 @@ fn findings(
     obtainable: &HashSet<u64>,
     goobers: &HashSet<u64>,
     without_source: &[u32],
+    mut counts: BTreeMap<&'static str, usize>,
 ) -> Result<serde_json::Value> {
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     let mut add = |code, present| {
         if present {
             *counts.entry(code).or_default() += 1;
@@ -290,8 +414,6 @@ fn findings(
             ("RequiredCondition", "quests.condition"),
             ("BreadcrumbForQuestId", "quests.breadcrumb"),
             ("SrcSpell", "quests.start-spell"),
-            ("StartScript", "quests.start-script"),
-            ("CompleteScript", "quests.complete-script"),
             ("RewRepSpilloverMask", "quests.reputation-spillover-mask"),
         ] {
             add(code, row.number::<i64>(column)? != 0);

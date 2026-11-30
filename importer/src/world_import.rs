@@ -2636,13 +2636,14 @@ fn vmangos_creature_ai(
     dump: &impl TableRows,
     args: &WorldImportArgs,
 ) -> Result<(eventai::EventAiPlan, serde_json::Value)> {
-    let source = eventai::vmangos::Source::read(dump)?;
+    let mut source = eventai::vmangos::Source::read(dump)?;
     let templates = dump
         .columns("creature_template", &["entry"])?
         .iter()
         .map(|row| row.number::<u64>("entry"))
         .collect::<Result<std::collections::HashSet<_>>>()?;
     let mut entries = vmangos_creature_entries(dump, args)?;
+    source.set_script_world(script_world(dump, args, &entries)?);
     let (eventai, manifest) = loop {
         let (plan, manifest) = source.assemble(&entries, &templates);
         if plan
@@ -2656,6 +2657,51 @@ fn vmangos_creature_ai(
         }
     };
     Ok((eventai, manifest))
+}
+
+/// The spawns, GameObject templates and starting rows this import holds for its scripts.
+fn script_world(
+    dump: &impl TableRows,
+    args: &WorldImportArgs,
+    entries: &std::collections::HashSet<u64>,
+) -> Result<eventai::vmangos::ScriptWorld> {
+    let mut roots = vmangos_quests::script_roots(dump, args)?;
+    roots.extend(vmangos_gossip::script_roots(dump, entries)?);
+    let mut creature_spawns = std::collections::BTreeMap::new();
+    for row in dump.rows("creature")?.iter() {
+        let entry = row.number::<u32>("id")?;
+        if entry != 0
+            && row.number::<u32>("spawn_flags")? & 2 == 0
+            && creature_row_kept_in_scope(
+                &args.scope,
+                row.number("map")?,
+                row.number("position_x")?,
+                row.number("position_y")?,
+                row.number("position_z")?,
+                u64::from(entry),
+            )
+        {
+            creature_spawns.insert(row.number("guid")?, entry);
+        }
+    }
+    let gameobjects = collect_gameobject_spawns(dump, &args.scope)?;
+    let pools = gameobject_pools::collect(dump, &gameobjects.placements)?;
+    Ok(eventai::vmangos::ScriptWorld {
+        roots,
+        creature_spawns,
+        // A pooled placement spawns under its pool point's guid, which no script names.
+        gameobject_spawns: gameobjects
+            .placements
+            .iter()
+            .map(|placement| placement.db_guid)
+            .filter(|guid| !pools.owns(*guid))
+            .collect(),
+        gameobject_templates: gameobjects
+            .used_go
+            .iter()
+            .filter_map(|entry| u32::try_from(*entry).ok())
+            .collect(),
+    })
 }
 
 fn vmangos_eventai_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {

@@ -483,3 +483,70 @@ fn prerequisites_follow_vmangos_prev_quests_from_prev_and_next_quest_ids() {
         ["(1,12,11,true)", "(2,13,11,true)"]
     );
 }
+
+fn scripted(entry: i64, start: i64, complete: i64) -> [(&'static str, rusqlite::types::Value); 4] {
+    [
+        ("entry", N(entry)),
+        ("patch", N(10)),
+        ("StartScript", N(start)),
+        ("CompleteScript", N(complete)),
+    ]
+}
+
+#[test]
+fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
+    let source = sqlite_fixture(&[FixtureTable {
+        name: "quest_template",
+        columns: &["entry", "patch", "StartScript", "CompleteScript"].map(|name| (name, "INTEGER")),
+        key: &["entry", "patch"],
+        rows: &[
+            &scripted(1, 11, 12),
+            &scripted(2, 21, 0),
+            &scripted(3, 0, 31),
+            &scripted(4, 41, 0),
+        ],
+    }])
+    .unwrap();
+    let givers = Givers {
+        creature: [HashSet::from([1, 4]), HashSet::from([1, 3])],
+        gameobject: [HashSet::from([2]), HashSet::from([3])],
+    };
+    assert_eq!(
+        script_roots_of(&source, &givers).unwrap(),
+        BTreeSet::from([
+            (ScriptTable::QuestStart, 11),
+            (ScriptTable::QuestStart, 41),
+            (ScriptTable::QuestEnd, 12),
+            (ScriptTable::QuestEnd, 31),
+        ])
+    );
+    let accepted = BTreeSet::from([
+        (ScriptTable::QuestStart, 11),
+        (ScriptTable::QuestStart, 21),
+        (ScriptTable::QuestStart, 41),
+        (ScriptTable::QuestEnd, 31),
+    ]);
+    let (rows, findings) =
+        script_rows(&source, &givers, &HashSet::from([1, 2, 3]), &accepted).unwrap();
+    let kept = rows
+        .iter()
+        .map(|row| {
+            ["quest_entry", "start_script", "complete_script"]
+                .map(|column| row.get(column).cloned())
+        })
+        .collect::<Vec<_>>();
+    let int = |value| Some(crate::load::Value::Int(value));
+    assert_eq!(
+        kept,
+        [[int(1), int(11), int(0)], [int(3), int(0), int(31)],]
+    );
+    assert_eq!(
+        findings,
+        BTreeMap::from([
+            ("quests.complete-script", 1),
+            ("quests.start-script", 1),
+            ("quests.start-script-gameobject-giver", 1),
+            ("quests.complete-script-gameobject-giver", 1),
+        ])
+    );
+}

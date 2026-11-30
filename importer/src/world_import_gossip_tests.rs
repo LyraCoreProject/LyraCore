@@ -306,7 +306,7 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
         "--world-profile",
         "full-world",
     ]);
-    let plan = plan(&source(), &args).unwrap();
+    let plan = plan_with_scripts(&source(), &args, &BTreeSet::new()).unwrap();
     let insert = |table| {
         plan.stmts
             .iter()
@@ -340,7 +340,7 @@ fn a_conditional_greeting_row_is_imported_and_a_missing_or_unavailable_condition
         "--world-profile",
         "full-world",
     ]);
-    let plan = plan(&source(), &args).unwrap();
+    let plan = plan_with_scripts(&source(), &args, &BTreeSet::new()).unwrap();
     let insert = |table| {
         plan.stmts
             .iter()
@@ -362,4 +362,78 @@ fn a_conditional_greeting_row_is_imported_and_a_missing_or_unavailable_condition
         .find(|finding| finding["code"] == "gossip.conditional-greeting")
         .unwrap();
     assert_eq!(finding["occurrences"], 2);
+}
+
+#[test]
+fn a_kept_script_writes_its_row_and_a_script_that_cannot_start_is_a_finding() {
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let source = source();
+    source
+        .fixture_connection()
+        .execute_batch(
+            "UPDATE gossip_menu_option SET action_script_id = 40 WHERE menu_id = 900 AND id = 2;
+             UPDATE gossip_menu_option SET action_script_id = 41 WHERE menu_id = 900 AND id = 9;
+             UPDATE gossip_menu SET script_id = 42 WHERE entry = 900 AND text_id = 69;
+             UPDATE gossip_menu SET script_id = 43 WHERE entry = 899;",
+        )
+        .unwrap();
+    let entries = std::collections::HashSet::from([100, 101]);
+    assert_eq!(
+        script_roots(&source, &entries).unwrap(),
+        BTreeSet::from([40, 41, 42].map(|script| (ScriptTable::Gossip, script)))
+    );
+    // No creature opens menu 899, so its accepted script 43 cannot start.
+    let accepted = BTreeSet::from([40, 42, 43].map(|script| (ScriptTable::Gossip, script)));
+    let plan = plan_with_scripts(&source, &args, &accepted).unwrap();
+    let load = &plan.loads[0];
+    assert_eq!((load.family, load.table), ("gossip", "game_gossip_script"));
+    let rows = load
+        .rows
+        .iter()
+        .map(|row| {
+            ["id", "scope", "owner", "text_id", "script_id"].map(|column| match row.get(column) {
+                Some(crate::load::Value::Int(value)) => *value,
+                other => panic!("{column} holds {other:?}"),
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows,
+        [
+            [
+                1,
+                i128::from(gossip_script_scope::ENTRY_GREETING),
+                100,
+                69,
+                42
+            ],
+            [2, i128::from(gossip_script_scope::ENTRY_OPTION), 1, 0, 40],
+            [
+                3,
+                i128::from(gossip_script_scope::PROFILE_GREETING),
+                900,
+                69,
+                42
+            ],
+            [4, i128::from(gossip_script_scope::PROFILE_OPTION), 1, 0, 40],
+        ]
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(&plan.world_source_manifest.unwrap()).unwrap();
+    for code in ["gossip.option-script", "gossip.menu-script"] {
+        let finding = manifest["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|finding| finding["code"] == code)
+            .unwrap();
+        assert_eq!(finding["occurrences"], 1, "{code}");
+    }
 }
