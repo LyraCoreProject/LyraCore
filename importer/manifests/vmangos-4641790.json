@@ -85,6 +85,92 @@
       },
       "locked_rows": 502
     },
+    "areatrigger_bg_entrance": {
+      "columns": {
+        "integer": [
+          "bg_template",
+          "exit_map",
+          "id",
+          "team"
+        ],
+        "real": [
+          "exit_orientation",
+          "exit_position_x",
+          "exit_position_y",
+          "exit_position_z"
+        ]
+      },
+      "locked_rows": 6
+    },
+    "battleground_events": {
+      "columns": {
+        "integer": [
+          "event1",
+          "event2",
+          "map"
+        ]
+      },
+      "locked_rows": 252
+    },
+    "battleground_template": {
+      "columns": {
+        "integer": [
+          "alliance_lose_spell",
+          "alliance_start_location",
+          "alliance_win_spell",
+          "horde_lose_spell",
+          "horde_start_location",
+          "horde_win_spell",
+          "id",
+          "max_level",
+          "max_players_per_team",
+          "min_level",
+          "min_players_per_team",
+          "patch"
+        ]
+      },
+      "locked_rows": 10
+    },
+    "battlemaster_entry": {
+      "columns": {
+        "integer": [
+          "bg_template",
+          "entry"
+        ]
+      },
+      "locked_rows": 24
+    },
+    "creature_battleground": {
+      "columns": {
+        "integer": [
+          "event1",
+          "event2",
+          "guid"
+        ]
+      },
+      "locked_rows": 1472
+    },
+    "gameobject_battleground": {
+      "columns": {
+        "integer": [
+          "event1",
+          "event2",
+          "guid"
+        ]
+      },
+      "locked_rows": 926
+    },
+    "world_safe_locs_facing": {
+      "columns": {
+        "integer": [
+          "id"
+        ],
+        "real": [
+          "orientation"
+        ]
+      },
+      "locked_rows": 94
+    },
     "broadcast_text": {
       "columns": {
         "integer": [
