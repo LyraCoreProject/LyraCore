@@ -45,7 +45,9 @@ matches them to the imported `areatrigger_template` geometry for inn rest. Reimp
 selected id set.
 
 Exact collision geometry has its own live-acceptance contract in
-[`vmap-rollout.md`](./operations/vmap-rollout.md). Importing it never turns on collision.
+[`vmap-rollout.md`](./operations/vmap-rollout.md). Importing it never turns on collision. An
+`--apply` run removes each imported map's discarded generations, before and after it activates the
+new one, through repeated `remove_discarded_vmap_generation` calls. The dry run lists them.
 
 ## Reading the World Source
 

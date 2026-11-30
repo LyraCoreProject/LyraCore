@@ -494,7 +494,10 @@ pub(crate) fn run(
         }
     }
     if !apply {
-        println!("-- DRY RUN: would stage, append, verify, and activate each map generation");
+        println!("-- DRY RUN: would stage, append, verify, and activate each map generation, then delete each map's discarded generations");
+        for plan in &plans {
+            print_generations_to_delete(shard, plan)?;
+        }
         return Ok(());
     }
     for plan in &plans {
@@ -512,7 +515,9 @@ pub(crate) fn run(
             }
             preflight_instance_ownership(shard, plan.map_id)?;
         }
+        remove_discarded_generations(shard, plan.map_id)?;
         apply_plan(shard, plan)?;
+        remove_discarded_generations(shard, plan.map_id)?;
     }
     println!("vmap: applied.");
     Ok(())
@@ -1342,6 +1347,116 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
     Ok(())
 }
 
+fn generations_in_state(shard: &Shard, map_id: u32, state: u64) -> Result<Vec<(u64, u64)>> {
+    let output = shard.query_json(
+        "vmap",
+        &format!(
+            "SELECT id, expected_bytes FROM game_vmap_generation WHERE map_id = {map_id} AND state = {state}"
+        ),
+    )?;
+    let value: serde_json::Value =
+        serde_json::from_str(&output).context("parse JSON SQL vmap generations")?;
+    sql_column_rows(&value, &["id", "expected_bytes"])
+        .iter()
+        .map(|row| {
+            Ok((
+                row[0].as_u64().context("vmap generation id")?,
+                row[1].as_u64().context("vmap generation expected_bytes")?,
+            ))
+        })
+        .collect()
+}
+
+fn print_generations_to_delete(shard: &Shard, plan: &VmapPlan) -> Result<()> {
+    let map_id = plan.map_id;
+    for (generation_id, expected_bytes) in generations_in_state(shard, map_id, DISCARDED)? {
+        println!("-- DRY RUN: would delete discarded vmap generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes)");
+    }
+    for (generation_id, expected_bytes) in generations_in_state(shard, map_id, ACTIVE)? {
+        if generation_id != plan.generation_id {
+            println!(
+                "-- DRY RUN: would delete active vmap generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes) after generation {} is activated",
+                plan.generation_id
+            );
+        }
+    }
+    Ok(())
+}
+
+// None once the generation row is gone; otherwise its rows left in the four row tables.
+fn generation_rows_left(shard: &Shard, generation_id: u64) -> Result<Option<u64>> {
+    let count = |query: String| -> Result<u64> {
+        let output = shard.query_json("vmap", &query)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&output).context("parse JSON SQL vmap row count")?;
+        sql_column_rows(&value, &["n"])
+            .first()
+            .and_then(|row| row[0].as_u64())
+            .with_context(|| format!("no row count from {query}"))
+    };
+    if count(format!(
+        "SELECT COUNT(*) AS n FROM game_vmap_generation WHERE id = {generation_id}"
+    ))? == 0
+    {
+        return Ok(None);
+    }
+    let mut rows = 0;
+    for table in [
+        "game_vmap_generation_receipt",
+        "game_vmap_generation_chunk",
+        "game_vmap_indoor_cell",
+        "game_vmap_nav_coverage",
+    ] {
+        rows += count(format!(
+            "SELECT COUNT(*) AS n FROM {table} WHERE generation_id = {generation_id}"
+        ))?;
+    }
+    Ok(Some(rows))
+}
+
+// Each call deletes at least one row, or the generation row once no other row is left.
+fn drain_generation(
+    generation_id: u64,
+    mut rows_left: impl FnMut() -> Result<Option<u64>>,
+    mut remove_batch: impl FnMut() -> Result<()>,
+) -> Result<usize> {
+    let mut left = rows_left()?;
+    let mut calls = 0;
+    while let Some(before) = left {
+        remove_batch()?;
+        calls += 1;
+        left = rows_left()?;
+        match left {
+            Some(after) if after >= before => bail!(
+                "vmap generation {generation_id} still holds {after} row(s) after a removal call; publish the Module from this checkout first, or wait for the other import of this map to finish"
+            ),
+            Some(after) => println!(
+                "vmap: generation {generation_id}: {after} row(s) left after {calls} call(s)"
+            ),
+            None => {}
+        }
+    }
+    Ok(calls)
+}
+
+fn remove_discarded_generations(shard: &Shard, map_id: u32) -> Result<()> {
+    for (generation_id, expected_bytes) in generations_in_state(shard, map_id, DISCARDED)? {
+        println!("vmap: deleting discarded generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes)");
+        let id = generation_id.to_string();
+        let calls = drain_generation(
+            generation_id,
+            || generation_rows_left(shard, generation_id),
+            || {
+                shard
+                    .call_reducer_args("remove_discarded_vmap_generation", &[&id])
+                    .context("remove a discarded vmap generation; publish the Module from this checkout first if the reducer is missing, or wait for the other import of this map to finish if the generation is no longer discarded")
+            },
+        )?;
+        println!("vmap: deleted generation {generation_id} in {calls} call(s)");
+    }
+    Ok(())
+}
+
 fn matching_generation_state(existing: &serde_json::Value, plan: &VmapPlan) -> Result<Option<u64>> {
     let rows = sql_column_rows(
         existing,
@@ -1395,6 +1510,7 @@ struct GenerationInfo {
 
 const VERIFIED: u64 = 1;
 const ACTIVE: u64 = 2;
+const DISCARDED: u64 = 3;
 
 fn generation_info(shard: &Shard, generation_id: u64) -> Result<GenerationInfo> {
     let output = shard.query_json(
@@ -1533,6 +1649,41 @@ mod tests {
     use super::*;
     use lyracore_shared::spatial::MAP_COORD_MAX;
     use lyracore_shared::terrain::CELL_SIZE;
+
+    #[test]
+    fn draining_a_generation_stops_when_a_call_removes_nothing() {
+        let mut calls = 0;
+        let error = drain_generation(
+            7,
+            || Ok(Some(12)),
+            || {
+                calls += 1;
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(calls, 1);
+        assert!(error.to_string().contains("publish the Module"), "{error}");
+    }
+
+    #[test]
+    fn draining_a_generation_calls_until_its_row_is_gone() {
+        let left = std::cell::Cell::new(Some(3u64));
+        let calls = drain_generation(
+            7,
+            || Ok(left.get()),
+            || {
+                left.set(match left.get() {
+                    Some(0) | None => None,
+                    Some(rows) => Some(rows.saturating_sub(2)),
+                });
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(calls, 3);
+        assert_eq!(left.get(), None);
+    }
 
     fn cell_bounds(cx: u16, cy: u16) -> (f32, f32, f32, f32) {
         let x_hi = MAP_COORD_MAX - cx as f32 * CELL_SIZE;
