@@ -152,7 +152,8 @@ write. So while a World Session is away, the Realm Shard checks every 5 seconds
 (`game_away_revocation_check`) the Account and Session of each away World Session. When the Account
 is banned or gone, or the Session is gone, it owes the World Shard the end of that World Session as
 a replacement does, and the World Shard closes it at once. An away World Session thus acts for at
-most 5 seconds and one delivery after the write; on a single Shard it stops at its next request,
+most 5 seconds and one delivery after the write, unless a Character Transfer fences it, which
+delays the end to a later 30-second send. On a single Shard it stops at its next request,
 which a client sends at least with each 30-second ping. The check reads two rows per away World
 Session per pass and does not run on a single Shard or while no World Session is away. The Module hashes the world proof only when it authenticates a World
 Session and when a Shard adopts one by Handoff. Both record the Account name and Session key the
