@@ -1,32 +1,50 @@
 use std::collections::BTreeMap;
-use std::process::Command;
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
-use anyhow::{bail, Context, Result};
-use serde_json::Value;
+use anyhow::{anyhow, bail, Context, Result};
+use serde::Deserialize;
+use serde_json::{json, Value};
 
+/// The target Shard. The first request resolves the node and the Operator's token; see
+/// `docs/data-ingestion.md` for how `--server` and the CLI configuration resolve.
 #[derive(Clone)]
 pub(crate) struct Shard {
     pub(crate) server: String,
     pub(crate) db: String,
+    node: OnceLock<Node>,
+    columns: OnceLock<BTreeMap<String, Vec<String>>>,
+}
+
+#[derive(Clone)]
+struct Node {
+    address: String,
+    token: String,
 }
 
 impl Shard {
-    // Each spacetime CLI argument is Sats JSON; encode the whole payload once.
-    pub(crate) fn call_reducer(&self, reducer: &str, payload: &str) -> Result<()> {
-        let payload = serde_json::to_string(payload).context("encode reducer String argument")?;
-        self.call_reducer_args(reducer, &[&payload])
+    pub(crate) fn new(server: String, db: String) -> Self {
+        Self {
+            server,
+            db,
+            node: OnceLock::new(),
+            columns: OnceLock::new(),
+        }
     }
 
-    pub(crate) fn call_reducer_args(&self, reducer: &str, values: &[&str]) -> Result<()> {
-        let mut command = spacetime();
-        command.args(["call", "-s", &self.server, &self.db, reducer]);
-        command.args(values);
-        let out = command
-            .output()
-            .with_context(|| format!("run spacetime call {reducer}"))?;
-        if !out.status.success() {
-            bail!("{reducer} failed: {}", String::from_utf8_lossy(&out.stderr));
-        }
+    pub(crate) fn call_reducer(&self, reducer: &str, payload: &str) -> Result<()> {
+        self.call_reducer_args(reducer, &[json!(payload)])
+    }
+
+    pub(crate) fn call_reducer_args(&self, reducer: &str, args: &[Value]) -> Result<()> {
+        let body = serde_json::to_vec(args).context("encode reducer arguments")?;
+        self.request(
+            "POST",
+            &format!("/v1/database/{}/call/{reducer}", self.db),
+            Some("application/json"),
+            &body,
+        )
+        .map_err(|error| anyhow!("{reducer} failed: {error:#}"))?;
         Ok(())
     }
 
@@ -37,33 +55,21 @@ impl Shard {
         file_hash: &str,
         row_count: u64,
     ) -> Result<()> {
-        let row_count_s = row_count.to_string();
-        let out = spacetime()
-            .args([
-                "call",
-                "-s",
-                &self.server,
-                &self.db,
-                "stamp_import_meta",
-                family,
-                source_sha,
-                file_hash,
-                &row_count_s,
-            ])
-            .output()
-            .with_context(|| format!("stamp_import_meta({family})"))?;
-        if !out.status.success() {
-            bail!(
-                "stamp_import_meta({family}) failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        }
-        Ok(())
+        self.call_reducer_args(
+            "stamp_import_meta",
+            &[
+                json!(family),
+                json!(source_sha),
+                json!(file_hash),
+                json!(row_count),
+            ],
+        )
+        .with_context(|| format!("stamp_import_meta({family})"))
     }
 
     // Each SQL statement commits separately; a failed sequence requires an idempotent rerun.
     pub(crate) fn run_sql_statements(&self, stmts: &[String], label: &str) -> Result<()> {
-        let stmts = in_published_order(stmts, &self.published_columns()?)
+        let stmts = in_published_order(stmts, self.published_columns()?)
             .with_context(|| format!("{label}: no import statements applied"))?;
         for (n, s) in stmts.iter().enumerate() {
             eprintln!(
@@ -74,56 +80,149 @@ impl Shard {
                     .nth(60)
                     .map_or(s.as_str(), |(at, _)| &s[..at])
             );
-            let out = spacetime()
-                .args(["sql", "-s", &self.server, &self.db, s])
-                .output()
-                .context("run spacetime sql")?;
-            if !out.status.success() {
-                bail!(
-                    "statement {} failed: {}",
-                    n + 1,
-                    String::from_utf8_lossy(&out.stderr)
-                );
-            }
+            self.sql(s)
+                .map_err(|error| anyhow!("statement {} failed: {error:#}", n + 1))?;
         }
         Ok(())
     }
 
-    fn published_columns(&self) -> Result<BTreeMap<String, Vec<String>>> {
-        let out = spacetime()
-            .args(["describe", "-s", &self.server, "--json", &self.db])
-            .output()
-            .context("run spacetime describe")?;
-        if !out.status.success() {
-            bail!(
-                "spacetime describe failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        }
-        table_columns(&serde_json::from_slice(&out.stdout).context("read the Module definition")?)
+    /// The node's SQL response body: one `{schema, rows}` object per statement.
+    pub(crate) fn query_json(&self, label: &str, query: &str) -> Result<String> {
+        self.sql(query)
+            .map_err(|error| anyhow!("{label} SQL query failed: {error:#}\n  query: {query}"))
     }
 
-    pub(crate) fn query_json(&self, label: &str, query: &str) -> Result<String> {
-        let out = spacetime()
-            .args([
-                "sql",
-                "--format",
-                "json",
-                "-s",
-                &self.server,
-                &self.db,
-                query,
-            ])
-            .output()
-            .with_context(|| format!("run {label} SQL query: {query}"))?;
-        if !out.status.success() {
-            bail!(
-                "{label} SQL query failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    fn sql(&self, statement: &str) -> Result<String> {
+        self.request(
+            "POST",
+            &format!("/v1/database/{}/sql", self.db),
+            None,
+            statement.as_bytes(),
+        )
     }
+
+    fn published_columns(&self) -> Result<&BTreeMap<String, Vec<String>>> {
+        if let Some(columns) = self.columns.get() {
+            return Ok(columns);
+        }
+        let definition = self
+            .request(
+                "GET",
+                &format!("/v1/database/{}/schema?version=10", self.db),
+                None,
+                &[],
+            )
+            .context("read the Module definition")?;
+        let columns = table_columns(
+            &serde_json::from_str(&definition).context("parse the Module definition")?,
+        )?;
+        Ok(self.columns.get_or_init(|| columns))
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        content_type: Option<&str>,
+        body: &[u8],
+    ) -> Result<String> {
+        let node = self.node()?;
+        let response = lyracore_http::request(
+            &node.address,
+            method,
+            path,
+            Some(&node.token),
+            content_type,
+            body,
+        )
+        .map_err(|error| anyhow!("{} did not answer: {error}", node.address))?;
+        if response.status >= 400 {
+            bail!("HTTP {}: {}", response.status, response.body.trim_end());
+        }
+        Ok(response.body)
+    }
+
+    fn node(&self) -> Result<&Node> {
+        if let Some(node) = self.node.get() {
+            return Ok(node);
+        }
+        let path = cli_config_path()?;
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => {
+                return Err(error).with_context(|| format!("read {}", path.display()));
+            }
+        };
+        // A TOML error quotes the offending line, which may hold the token.
+        let config: CliConfig = toml::from_str(&text)
+            .map_err(|_| anyhow!("{} is not a SpacetimeDB CLI configuration", path.display()))?;
+        let node = Node::resolve(&self.server, config)
+            .with_context(|| format!("reach --server {} with {}", self.server, path.display()))?;
+        Ok(self.node.get_or_init(|| node))
+    }
+}
+
+/// The part of the SpacetimeDB CLI's `cli.toml` that names nodes and the caller's identity.
+#[derive(Deserialize)]
+struct CliConfig {
+    spacetimedb_token: Option<String>,
+    #[serde(default)]
+    server_configs: Vec<SavedServer>,
+}
+
+#[derive(Deserialize)]
+struct SavedServer {
+    nickname: Option<String>,
+    host: String,
+    protocol: String,
+}
+
+impl Node {
+    fn resolve(server: &str, config: CliConfig) -> Result<Self> {
+        let (protocol, host) = match server.split_once("://") {
+            Some((protocol, rest)) => (protocol, rest.trim_end_matches('/')),
+            None => match config
+                .server_configs
+                .iter()
+                .find(|saved| saved.nickname.as_deref() == Some(server) || saved.host == server)
+            {
+                Some(saved) => (saved.protocol.as_str(), saved.host.as_str()),
+                None if server == "local" => ("http", "127.0.0.1:3000"),
+                None => {
+                    bail!("no saved server is named {server}; pass --server http://<host>:<port>")
+                }
+            },
+        };
+        if protocol != "http" {
+            bail!("the importer reaches a node over http, not {protocol}; reach a remote node through an SSH tunnel to its loopback listener");
+        }
+        let token = config.spacetimedb_token.context(
+            "the configuration holds no spacetimedb_token; set LYRACORE_SPACETIME_CONFIG_PATH to the Operator's configuration",
+        )?;
+        let address = if host.contains(':') {
+            host.to_owned()
+        } else {
+            format!("{host}:80")
+        };
+        Ok(Self { address, token })
+    }
+}
+
+// The SpacetimeDB 2.14 CLI keeps its configuration under the XDG configuration directory.
+fn cli_config_path() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("LYRACORE_SPACETIME_CONFIG_PATH") {
+        return Ok(path.into());
+    }
+    let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
+        Some(base) => PathBuf::from(base),
+        None => PathBuf::from(
+            std::env::var_os("HOME")
+                .context("HOME is unset; set LYRACORE_SPACETIME_CONFIG_PATH")?,
+        )
+        .join(".config"),
+    };
+    Ok(base.join("spacetime/cli.toml"))
 }
 
 fn in_published_order(
@@ -139,7 +238,7 @@ fn in_published_order(
         .collect()
 }
 
-// `spacetime describe --json` returns a V10 Module definition: sections keyed by kind.
+// `/schema?version=10` returns a V10 Module definition: sections keyed by kind.
 fn table_columns(definition: &Value) -> Result<BTreeMap<String, Vec<String>>> {
     let section = |kind: &str| {
         definition["sections"]
@@ -178,18 +277,182 @@ fn table_columns(definition: &Value) -> Result<BTreeMap<String, Vec<String>>> {
         .collect()
 }
 
-fn spacetime() -> Command {
-    let mut command = Command::new("spacetime");
-    if let Some(path) = std::env::var_os("LYRACORE_SPACETIME_CONFIG_PATH") {
-        command.arg("--config-path").arg(path);
-    }
-    command
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+
+    fn definition() -> Value {
+        let column = |name: &str| json!({"name": {"some": name}, "algebraic_type": {"U32": []}});
+        json!({"sections": [
+            {"Typespace": {"types": [
+                {"Product": {"elements": [column("id")]}},
+                {"Product": {"elements": [
+                    column("faction_id"),
+                    column("base_standing"),
+                    column("base_race_mask_1"),
+                ]}},
+            ]}},
+            {"Tables": [{"source_name": "game_faction", "product_type_ref": 1}]},
+        ]})
+    }
+
+    /// A node that answers each request in turn from `replies` and records what it received.
+    fn node(replies: Vec<(u16, String)>) -> (Shard, mpsc::Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let (sent, received) = mpsc::channel();
+        std::thread::spawn(move || {
+            for (status, body) in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let length = loop {
+                    let read = stream.read(&mut chunk).unwrap();
+                    request.extend_from_slice(&chunk[..read]);
+                    let text = String::from_utf8_lossy(&request);
+                    if let Some((head, _)) = text.split_once("\r\n\r\n") {
+                        let length = head
+                            .lines()
+                            .find_map(|line| line.strip_prefix("Content-Length: "))
+                            .map_or(0, |value| value.parse::<usize>().unwrap());
+                        break head.len() + 4 + length;
+                    }
+                };
+                while request.len() < length {
+                    let read = stream.read(&mut chunk).unwrap();
+                    request.extend_from_slice(&chunk[..read]);
+                }
+                sent.send(String::from_utf8(request).unwrap()).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        let shard = Shard::new(format!("http://{address}"), "realm".into());
+        let operator = Node {
+            address,
+            token: "operator-token".into(),
+        };
+        assert!(shard.node.set(operator).is_ok());
+        (shard, received)
+    }
+
+    #[test]
+    fn sql_batches_read_the_published_definition_once_and_send_each_statement_as_the_operator() {
+        let (shard, requests) = node(vec![
+            (200, definition().to_string()),
+            (200, "[]".into()),
+            (200, "[]".into()),
+        ]);
+        shard
+            .run_sql_statements(&["DELETE FROM game_faction".into()], "first")
+            .unwrap();
+        shard
+            .run_sql_statements(
+                &["INSERT INTO game_faction (base_standing,faction_id,base_race_mask_1) VALUES (5,1,2)".into()],
+                "second",
+            )
+            .unwrap();
+        let requests: Vec<String> = requests.try_iter().collect();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[0].starts_with("GET /v1/database/realm/schema?version=10 HTTP/1.1\r\n"));
+        assert!(requests[1].starts_with("POST /v1/database/realm/sql HTTP/1.1\r\n"));
+        assert!(requests[1].ends_with("\r\n\r\nDELETE FROM game_faction"));
+        assert!(requests[2].ends_with(
+            "\r\n\r\nINSERT INTO game_faction (faction_id,base_standing,base_race_mask_1) VALUES (1,5,2)"
+        ));
+        assert!(requests
+            .iter()
+            .all(|request| request.contains("\r\nAuthorization: Bearer operator-token\r\n")));
+    }
+
+    #[test]
+    fn a_reducer_call_sends_its_arguments_as_one_json_array() {
+        let (shard, requests) = node(vec![(200, String::new())]);
+        shard.stamp_family("items", "abc", "f00", 7).unwrap();
+        let request = requests.recv().unwrap();
+        assert!(request.starts_with("POST /v1/database/realm/call/stamp_import_meta HTTP/1.1\r\n"));
+        assert!(request.contains("\r\nContent-Type: application/json\r\n"));
+        assert!(request.ends_with("\r\n\r\n[\"items\",\"abc\",\"f00\",7]"));
+    }
+
+    #[test]
+    fn a_reducer_error_reaches_the_operator_with_the_node_text() {
+        let (shard, _requests) = node(vec![(530, "caller is not the Operator".into())]);
+        let error = shard
+            .call_reducer("import_terrain_chunks", "1,2")
+            .unwrap_err();
+        assert_eq!(
+            format!("{error:#}"),
+            "import_terrain_chunks failed: HTTP 530: caller is not the Operator"
+        );
+    }
+
+    #[test]
+    fn an_sql_error_names_the_statement_and_the_node_text() {
+        let (shard, _requests) = node(vec![
+            (200, definition().to_string()),
+            (400, "no such table: `game_faction`".into()),
+        ]);
+        let error = shard
+            .run_sql_statements(&["DELETE FROM game_faction".into()], "dbc")
+            .unwrap_err();
+        assert_eq!(
+            format!("{error:#}"),
+            "statement 1 failed: HTTP 400: no such table: `game_faction`"
+        );
+    }
+
+    fn config(text: &str) -> CliConfig {
+        toml::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn a_saved_nickname_resolves_to_its_host_with_the_saved_token() {
+        let node = Node::resolve(
+            "local",
+            config(
+                "spacetimedb_token = \"t\"\n[[server_configs]]\nnickname = \"local\"\nhost = \"127.0.0.1:3100\"\nprotocol = \"http\"\n",
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            (node.address.as_str(), node.token.as_str()),
+            ("127.0.0.1:3100", "t")
+        );
+    }
+
+    #[test]
+    fn an_http_url_names_the_node_without_a_saved_server() {
+        let node =
+            Node::resolve("http://10.0.0.5:3000/", config("spacetimedb_token = \"t\"")).unwrap();
+        assert_eq!(node.address, "10.0.0.5:3000");
+    }
+
+    #[test]
+    fn an_https_node_is_refused() {
+        let error = Node::resolve("https://realm.example", config("spacetimedb_token = \"t\""))
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("not https"), "{error}");
+    }
+
+    #[test]
+    fn a_configuration_without_a_token_is_refused() {
+        let error = Node::resolve("http://127.0.0.1:3000", config(""))
+            .err()
+            .unwrap();
+        assert!(
+            error.to_string().contains("no spacetimedb_token"),
+            "{error}"
+        );
+    }
 
     #[test]
     fn one_malformed_insert_refuses_the_whole_batch() {
@@ -212,20 +475,8 @@ mod tests {
 
     #[test]
     fn table_columns_keep_the_published_row_order() {
-        let column = |name: &str| json!({"name": {"some": name}, "algebraic_type": {"U32": []}});
-        let definition = json!({"sections": [
-            {"Typespace": {"types": [
-                {"Product": {"elements": [column("id")]}},
-                {"Product": {"elements": [
-                    column("faction_id"),
-                    column("base_standing"),
-                    column("base_race_mask_1"),
-                ]}},
-            ]}},
-            {"Tables": [{"source_name": "game_faction", "product_type_ref": 1}]},
-        ]});
         assert_eq!(
-            table_columns(&definition).unwrap(),
+            table_columns(&definition()).unwrap(),
             BTreeMap::from([(
                 "game_faction".to_owned(),
                 vec![

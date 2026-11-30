@@ -1,6 +1,7 @@
 use anyhow::{bail, Context, Result};
 use lyracore_shared::terrain::cell_key;
 use lyracore_shared::vmap::{encode, TriClass, VmapTri, HEADER_BYTES, TRI_BYTES};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Cursor, Read, Write};
@@ -1284,25 +1285,23 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
             return Ok(());
         }
         Some(VERIFIED) => {
-            shard.call_reducer_args("activate_vmap_generation", &[&generation_id])?;
+            shard.call_reducer_args("activate_vmap_generation", &[json!(plan.generation_id)])?;
             return Ok(());
         }
         Some(0) | None => {}
         Some(state) => bail!("vmap generation {generation_id} cannot resume from state {state}"),
     }
     let map_id = plan.map_id.to_string();
-    let expected_chunks = plan.shard_rows.to_string();
-    let expected_bytes = plan.total_bytes.to_string();
     shard.call_reducer_args(
         "stage_vmap_generation",
         &[
-            &generation_id,
-            &map_id,
-            &expected_chunks,
-            &expected_bytes,
-            &plan.manifest,
-            &plan.source_identity,
-            &plan.selection_identity,
+            json!(plan.generation_id),
+            json!(plan.map_id),
+            json!(plan.shard_rows),
+            json!(plan.total_bytes),
+            json!(plan.manifest),
+            json!(plan.source_identity),
+            json!(plan.selection_identity),
         ],
     )?;
     let accepted = accepted_chunk_ids(shard, plan.generation_id)?;
@@ -1324,7 +1323,7 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
             if !current.is_empty() && current.len() + row.len() + 1 > BATCH_BYTES {
                 shard.call_reducer_args(
                     "append_vmap_generation_chunks",
-                    &[&generation_id, &current],
+                    &[json!(plan.generation_id), json!(current)],
                 )?;
                 batches += 1;
                 current.clear();
@@ -1338,11 +1337,14 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
         })?;
     }
     if !current.is_empty() {
-        shard.call_reducer_args("append_vmap_generation_chunks", &[&generation_id, &current])?;
+        shard.call_reducer_args(
+            "append_vmap_generation_chunks",
+            &[json!(plan.generation_id), json!(current)],
+        )?;
         batches += 1;
     }
-    shard.call_reducer_args("verify_vmap_generation", &[&generation_id])?;
-    shard.call_reducer_args("activate_vmap_generation", &[&generation_id])?;
+    shard.call_reducer_args("verify_vmap_generation", &[json!(plan.generation_id)])?;
+    shard.call_reducer_args("activate_vmap_generation", &[json!(plan.generation_id)])?;
     println!("vmap: activated generation {generation_id} after {batches} batch(es), skipping {skipped} already-accepted shard row(s)");
     Ok(())
 }
@@ -1442,13 +1444,12 @@ fn drain_generation(
 fn remove_discarded_generations(shard: &Shard, map_id: u32) -> Result<()> {
     for (generation_id, expected_bytes) in generations_in_state(shard, map_id, DISCARDED)? {
         println!("vmap: deleting discarded generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes)");
-        let id = generation_id.to_string();
         let calls = drain_generation(
             generation_id,
             || generation_rows_left(shard, generation_id),
             || {
                 shard
-                    .call_reducer_args("remove_discarded_vmap_generation", &[&id])
+                    .call_reducer_args("remove_discarded_vmap_generation", &[json!(generation_id)])
                     .context("remove a discarded vmap generation; publish the Module from this checkout first if the reducer is missing, or wait for the other import of this map to finish if the generation is no longer discarded")
             },
         )?;
@@ -1627,12 +1628,11 @@ pub(crate) fn run_coverage(generation_id: u64, apply: bool, shard: &Shard) -> Re
     }
 
     for batch in &batches {
-        shard.call_reducer_args(
-            "prepare_vmap_nav_coverage",
-            &[&generation_id.to_string(), batch],
-        )?;
+        let cells: Value =
+            serde_json::from_str(batch).context("encode vmap navigation coverage cells")?;
+        shard.call_reducer_args("prepare_vmap_nav_coverage", &[json!(generation_id), cells])?;
     }
-    shard.call_reducer_args("finalize_vmap_nav_coverage", &[&generation_id.to_string()])?;
+    shard.call_reducer_args("finalize_vmap_nav_coverage", &[json!(generation_id)])?;
 
     let manifest = shard.query_json(
         "vmap",

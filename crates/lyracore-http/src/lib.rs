@@ -1,14 +1,14 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
-pub(crate) struct Response {
-    pub(crate) status: u16,
-    pub(crate) body: String,
+pub struct Response {
+    pub status: u16,
+    pub body: String,
 }
 
 impl Response {
     /// The body of a response below status 400; `Err` holds the node's error text.
-    pub(crate) fn accepted(self) -> Result<String, String> {
+    pub fn accepted(self) -> Result<String, String> {
         if self.status < 400 {
             Ok(self.body)
         } else if self.body.is_empty() {
@@ -19,7 +19,8 @@ impl Response {
     }
 }
 
-pub(crate) fn request(
+/// Sends one request to `address` (`host:port`) on its own connection; `Err` when no response came.
+pub fn request(
     address: &str,
     method: &str,
     path: &str,

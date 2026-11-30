@@ -378,6 +378,13 @@ WORLD_PROFILE=full-world DBC=/path/to/client/Data \
   bash importer/scripts/import-world.sh
 ```
 
+The importer reaches the node over plain HTTP as the Operator and does not run the `spacetime` CLI.
+`--server` takes an `http://<host>:<port>` URL or a server nickname saved in the SpacetimeDB CLI
+configuration; it defaults to `local`. The importer reads the nickname and the Operator's
+`spacetimedb_token` from the CLI configuration at `LYRACORE_SPACETIME_CONFIG_PATH`, or else
+`$XDG_CONFIG_HOME/spacetime/cli.toml` (`~/.config/spacetime/cli.toml`). It refuses `https://`: reach
+a remote node through an SSH tunnel to its loopback listener.
+
 The script reads the profile's primary map with `--print-primary-map`. Without a profile on map 0,
 it reads the default slice, forced creatures and Deadmines map from `--print-legacy-defaults`.
 Before and after the import, the script compares the database's spatial maps with the maps that
