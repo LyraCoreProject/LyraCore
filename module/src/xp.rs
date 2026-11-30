@@ -103,7 +103,7 @@ fn zero_difference(player_level: u32) -> u32 {
     }
 }
 
-fn base_gain_level_factor(player_level: u32, mob_level: u32) -> f32 {
+pub(crate) fn base_gain_level_factor(player_level: u32, mob_level: u32) -> f32 {
     if mob_level >= player_level {
         return 1.0 + 0.05 * (mob_level - player_level).min(4) as f32;
     }
@@ -166,7 +166,7 @@ fn kill_xp(player_level: u32, rules: &KillXpRules) -> u32 {
     pet_kill_xp(player_level, player_level, rules)
 }
 
-fn group_xp_rate(members: u32) -> f32 {
+pub(crate) fn group_xp_rate(members: u32) -> f32 {
     match members {
         0..=2 => 1.0,
         3 => 1.166,

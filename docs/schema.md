@@ -173,8 +173,8 @@ nothing. An `E_CREATE_ITEM` effect that a creature casts on a Character fills th
 bags. Every item use first checks the item's class and race masks, its required skill and rank,
 its required spell, its required honor rank, its required level and its required reputation rank,
 as vmangos `Player::CanUseItem` does. The importer keeps `required_spell` and
-`required_honor_rank` in `game_item_template`. The Module keeps no honor, so every Character holds
-honor rank 0.
+`required_honor_rank` in `game_item_template`. An item's use and equip read the highest Honor Rank
+the Character has held, and a vendor's sale the rank it holds now ([Honor](#honor-modulesrchonor)).
 
 ### The three migration rules that have bitten
 
@@ -749,6 +749,83 @@ minutes since logout, as vmangos `Player::LoadFromDB` does; with no logout time 
 The 1.12 client slurs a drunk Character's own chat, so the server sends say and yell text unchanged.
 vmangos has no `SMSG_CROSSED_INEBRIATION_THRESHOLD`; that packet arrived after 1.12. vmangos also
 lets a drunk Character see units with invisibility type 6; LyraCore has no invisibility yet.
+
+### Honor (`module/src/honor/`)
+
+`game_character_honor` holds one row for each Character with any honor: its rank points, the
+highest Honor Rank it has held, last week's standing, kills and honor, its lifetime kills up to the
+last closed Honor Week, and the counters of the open week, of today and of yesterday. vmangos keeps
+one `character_honor_cp` record per kill and counts them by date at each `HonorMgr::Update`;
+LyraCore keeps the counts, which gives the same Honor tab from one row per Character. `day` dates
+the `today_*` and `yesterday_*` columns. A read on a later day moves today's counts to yesterday's,
+or drops them after two days, without a write, so no pass has to touch every row at midnight.
+`today_victims` counts today's honorable kills per victim Character and empties with the day.
+`week_start_day` dates the `week_*` columns. A Character's lifetime kills are the stored count plus
+the open week's.
+
+The rank byte follows vmangos `HonorMgr::CalculateRank`: 0 below the first rank point, 5 below
+2000, then one rank per 5000 rank points up to 18. vmangos stops rank points at 0, so no Character
+holds the dishonorable ranks 1 to 4. The rank held now rides in byte 3 of `player_bytes_3` on
+`game_world_entity`, so every viewer reads it from CREATE and from the `PLAYER_BYTES_3` VALUES
+update. The owner alone gets `PLAYER_FIELD_SESSION_KILLS` to `PLAYER_FIELD_BYTES2` and the highest
+rank in byte 3 of `PLAYER_FIELD_BYTES`, in its CREATE and after each change. That word also holds
+the combo points, so the combo point update and the honor update each write both bytes.
+
+`game_honor_damage` is vmangos `m_damageTakenHistory`: one row per Character victim with the damage
+each attacking Character dealt, itself or through a unit it owns, and the damage of every other
+unit under guid 0. Damage after 60 s without any starts the row afresh. A Character's death pays
+from it as `Player::RewardHonorOnDeath` does. Each enemy Character on the victim's map that has no
+Group, lives and stands within 74 yards earns its part of the damage. A Group's part is split
+evenly among its living enemy members within 74 yards, whoever dealt it, times the experience rate
+of that count. One kill is worth `GetHonorGain`: 188.3 times a coefficient for the killer's level
+band, the experience factor of the level difference, e^(0.05331 x the victim's visual rank) and
+one tenth less for each earlier kill of that victim today. A share below 1 honor is no kill. A
+victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport to
+another map that lands in a PvP-enforced area casts Honorless Target 2479 on the Character
+(`pvp::landed`).
+
+A creature with kill credit pays through `honor::creature_killed`, as `Player::RewardHonor` does.
+A `civilian` template that is grey to the killer is a Dishonorable Kill: it takes
+`DishonorableKillPoints` of the killer's level from the rank points at once and counts in the
+week. A `racial_leader` template is an honorable kill worth 488. `SMSG_PVP_CREDIT` carries each
+kill's honor, negative for a Dishonorable Kill.
+
+`game_honor_roll_schedule` is one interval row that fires `roll_honor` every minute, as vmangos
+`HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute. A firing returns at once
+unless the UTC day differs from the row's `rolled_day`. Then it rolls and writes the new day to the
+row as its last write. The row is an interval and not a one-shot that re-arms itself: SpacetimeDB
+2.14 deletes a fired one-shot row even when the reducer traps
+([Taxi route clock migration](danger-zones.md#taxi-route-clock-migration)), which would end every
+later roll. A trapped roll leaves `rolled_day` as it was and runs again a minute later. A row armed
+anew has `rolled_day` 0, so its first firing rolls.
+
+A roll closes the Honor Week of every row whose `week_start_day` lies before the current week's
+Wednesday, as `HonorMaintenancer::DoMaintenance` does at the first start after the week ends. The
+open week becomes last week and its kills join the lifetime counts. On a Realm of one Shard,
+Characters with at least 15 honorable kills in the week stand by week honor, one pool per team. The
+standings give each place its rank point earning, a fifth of the old rank points decays, a net loss
+is halved and capped at 2500, and the Character's level caps the result. A Character below 15 kills
+only decays, and a row that missed several weeks decays once for each. The roll then sends every
+Character with a World Session its Honor tab for the new day; vmangos shows it at the Player's next
+save.
+
+A Shard with a Shard role is part of a split Realm and holds only some of each team's Characters.
+Standings among them would pay too much: a pool of one earns 3000 rank points for any 15 kills, and
+the highest rank is permanent and opens rank gear. So such a Shard closes the day and the week as
+above but gives standing 0 and neither awards nor decays rank points, until a pass over the whole
+Realm exists. A Dishonorable Kill still costs rank points at once. `week_start_day` keeps a
+Character that crosses Shards around the roll from being closed twice. A Character in a Transfer at
+the roll is skipped, and the destination's next nightly roll closes it.
+`game_character_honor` crosses with its Character; `game_honor_damage` does not.
+
+LyraCore leaves vmangos in three results, recorded as Deliberate Deviations in
+`conformance/features/pvp/pvp_flags_and_honor.toml`. The roll runs within a minute after 00:00 UTC
+with Characters in the world, not at a restart. A week without activity shows an empty last week,
+where vmangos leaves the kills and honor of an older week in place. A Dishonorable Kill on the last
+day of a week counts once in the lifetime total, where vmangos counts it twice until the next pass.
+
+`debug_set_honor` sets a Character's rank points and open week. `debug_roll_honor_day` ages every
+row by one day and `debug_roll_honor_week` closes every row's week at once.
 
 ### Accounts and Sessions (`module/src/auth.rs`, `module/src/account_ownership.rs`)
 
@@ -1661,6 +1738,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_native_logon_reaper` | `native_reap_logon_addresses` | 60 s, armed by a logon connection | `native/logon.rs` |
 | `game_instance_reaper_schedule` | `reap_instances` | 60 s | `instance.rs` |
 | `game_event_schedule` | `tick_game_events` | 60 s | `game_events.rs` |
+| `game_honor_roll_schedule` | `roll_honor` | 60 s; rolls once the UTC day has changed | `honor/mod.rs` |
 | `game_session_reaper_schedule` | `reap_sessions` | 5 min, armed by `establish_session` | `auth.rs` |
 | `game_weather_schedule` | `tick_weather` | 10 min | `weather.rs` |
 | `game_pending_cast` | `fire_pending_cast` | one-shot at cast completion | `spell/tables.rs` |

@@ -856,6 +856,7 @@
       "columns": {
         "integer": [
           "base_attack_time",
+          "civilian",
           "display_id1",
           "display_id2",
           "display_id3",
@@ -881,6 +882,7 @@
           "patch",
           "pet_family",
           "pickpocket_loot_id",
+          "racial_leader",
           "rank",
           "school_immune_mask",
           "skinning_loot_id",

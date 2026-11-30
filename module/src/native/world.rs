@@ -163,6 +163,7 @@ pub(super) fn enter_character(
         &mut self_create,
         &crate::spell::power_cost_fields(ctx, guid),
     );
+    codec::set_create_honor(&mut self_create, &crate::honor::view(ctx, guid));
     self_create.set_freshness(codec::CreateFreshness::Known);
     let mut grants: Vec<_> = ctx.db.game_aoi_grant().by_viewer().filter(guid).collect();
     grants.sort_by_key(|grant| grant.layer != crate::aoi::TRANSPORT);

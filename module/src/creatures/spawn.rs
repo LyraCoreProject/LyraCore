@@ -81,6 +81,13 @@ pub struct CreatureTemplate {
     // vmangos `unit_class`: 1 warrior, 2 paladin, 4 rogue or 8 mage.
     #[default(0u8)]
     pub unit_class: u8,
+
+    // vmangos `civilian`: killing it when it yields no experience is a Dishonorable Kill.
+    #[default(false)]
+    pub civilian: bool,
+    // vmangos `racial_leader`: killing it is an honorable kill worth 488 honor.
+    #[default(false)]
+    pub racial_leader: bool,
 }
 
 impl CreatureTemplate {

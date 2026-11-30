@@ -94,6 +94,8 @@ game_creature_template school_immune_mask 0
 game_creature_template mana 0
 game_creature_template max_level_mana 0
 game_creature_template unit_class 0
+game_creature_template civilian false
+game_creature_template racial_leader false
 game_faction base_standing_2 0
 game_faction base_standing_3 0
 game_faction base_standing_4 0

@@ -294,7 +294,7 @@ pub(super) fn validate_equipment(
 }
 
 /// vmangos `Player::CanUseItem`: the class and race masks, the required skill and its rank, the
-/// required spell, then the required honor rank.
+/// required spell, then the required honor rank, which the highest rank ever held meets.
 pub(super) fn check_user_requirements(
     ctx: &ReducerContext,
     character: &crate::WorldEntity,
@@ -329,14 +329,12 @@ pub(super) fn check_user_requirements(
     {
         return Err(InventoryResult::NoRequiredProficiency);
     }
-    if !meets_required_honor_rank(CHARACTER_HONOR_RANK, template.required_honor_rank) {
+    let highest_rank = u32::from(crate::honor::highest_rank(ctx, character.guid));
+    if !meets_required_honor_rank(highest_rank, template.required_honor_rank) {
         return Err(InventoryResult::CantEquipRank);
     }
     Ok(())
 }
-
-/// The Module keeps no honor, so every Character holds rank 0.
-const CHARACTER_HONOR_RANK: u32 = 0;
 
 fn equipment_refusal(result: lyracore_protocol::messages::vanilla::InventoryResult) -> ItemRefusal {
     use lyracore_protocol::messages::vanilla::InventoryResult;

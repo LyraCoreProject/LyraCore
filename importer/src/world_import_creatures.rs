@@ -522,12 +522,14 @@ fn templates(
             finding(findings, "creatures.negative-call-for-help-range", entry);
             call_for_help_range = 5.0;
         }
-        templates.push(format!("({entry},{},{},{display},{min},{health},{},{},{unit},{},{},{kind},{},{scale},{},{},{},{max},{max_health},0,{low},{high},{armor},{},{},{},{},{},{call_for_help_range},{},{},{max_level_mana},{unit_class})",
+        let civilian = row.number::<u32>("civilian")? != 0;
+        let racial_leader = row.number::<u32>("racial_leader")? != 0;
+        templates.push(format!("({entry},{},{},{display},{min},{health},{},{},{unit},{},{},{kind},{},{scale},{},{},{},{max},{max_health},0,{low},{high},{armor},{},{},{},{},{},{call_for_help_range},{},{},{max_level_mana},{unit_class},{civilian},{racial_leader})",
             sql_text(row.text("name")?), sql_text(row.optional_text("subname")?.unwrap_or_default()), fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6], fields[7], fields[8], fields[9], fields[10], fields[11], fields[12], fields[13], first.mana));
         template_findings(row, entry, restored, findings)?;
     }
     for (table, key, columns, rows) in [
-        ("game_creature_template", "entry", "entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class", templates),
+        ("game_creature_template", "entry", "entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader", templates),
         ("game_creature_defense", "entry", "entry,no_parry,no_block,no_defense", defenses),
         ("game_creature_level_stats", "id", "id,entry,level,health,damage_min,damage_max,armor,mana,intellect,spirit", levels),
         ("game_creature_display", "id", "id,entry,display_id,scale,weight,gender,bounding_radius", displays),
@@ -839,7 +841,7 @@ mod tests {
 
     fn template_source() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
-        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id";
+        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader";
         let columns = fields
             .split_whitespace()
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
@@ -976,8 +978,8 @@ mod tests {
             .unwrap();
         assert!(
             insert.contains(
-                ",trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class) VALUES"
-            ) && insert.ends_with(&format!(",0,0,{stun_and_fear},0,0,0,0,1)")),
+                ",trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader) VALUES"
+            ) && insert.ends_with(&format!(",0,0,{stun_and_fear},0,0,0,0,1,false,false)")),
             "{insert}"
         );
         assert!(
@@ -1014,7 +1016,7 @@ mod tests {
             .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
             .unwrap();
         assert!(
-            insert.ends_with(&format!(",0,0,{fire_and_frost},0,0,1)")),
+            insert.ends_with(&format!(",0,0,{fire_and_frost},0,0,1,false,false)")),
             "{insert}"
         );
         assert!(
@@ -1085,9 +1087,9 @@ mod tests {
             .unwrap();
         assert!(
             insert.contains(
-                ",mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class) VALUES"
+                ",mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader) VALUES"
             )
-                && insert.ends_with(",0,12.5,0,0,0,1)"),
+                && insert.ends_with(",0,12.5,0,0,0,1,false,false)"),
             "{insert}"
         );
     }
@@ -1115,11 +1117,48 @@ mod tests {
             .iter()
             .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
             .unwrap();
-        assert!(insert.ends_with(",0,0,5,0,0,0,1)"), "{insert}");
+        assert!(insert.ends_with(",0,0,5,0,0,0,1,false,false)"), "{insert}");
         assert_eq!(
             findings.get("creatures.negative-call-for-help-range"),
             Some(&BTreeSet::from(["5090042".to_string()]))
         );
+    }
+
+    #[test]
+    fn a_civilian_and_a_racial_leader_reach_the_template() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute("UPDATE creature_template SET civilian = 1", [])
+            .unwrap();
+        let import = |source: &WorldSource| {
+            let mut statements = Vec::new();
+            templates(
+                source,
+                &HashSet::from([5090042]),
+                &HashSet::new(),
+                None,
+                &mut statements,
+                &mut Findings::new(),
+                &BTreeMap::new(),
+            )
+            .unwrap();
+            statements
+                .into_iter()
+                .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
+                .unwrap()
+        };
+        let insert = import(&source);
+        assert!(insert.ends_with(",0,0,0,1,true,false)"), "{insert}");
+        source
+            .fixture_connection()
+            .execute(
+                "UPDATE creature_template SET civilian = 0, racial_leader = 1",
+                [],
+            )
+            .unwrap();
+        let insert = import(&source);
+        assert!(insert.ends_with(",0,0,0,1,false,true)"), "{insert}");
     }
 
     #[test]
@@ -1217,7 +1256,7 @@ mod tests {
                 .clone()
         };
         let template = insert("game_creature_template");
-        assert!(template.ends_with(",600,660,8)"), "{template}");
+        assert!(template.ends_with(",600,660,8,false,false)"), "{template}");
         let levels = insert("game_creature_level_stats");
         assert!(
             levels.contains(",600,70,60)") && levels.contains(",660,74,63)"),

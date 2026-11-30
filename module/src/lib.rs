@@ -182,6 +182,7 @@ mod group;
 pub mod guild;
 mod gw;
 mod helpers;
+mod honor;
 pub mod hooks;
 mod import_meta;
 

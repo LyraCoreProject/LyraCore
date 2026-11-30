@@ -193,6 +193,24 @@ pub(crate) fn enter_world(
     }
     let zone = zone_at(ctx, character);
     update_zone(ctx, character, zone.as_ref());
+    crate::honor::enter_world(ctx, character);
+}
+
+/// vmangos `DELAYED_CAST_HONORLESS_TARGET`: a far teleport into a PvP-enforced area casts 2479.
+pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
+    let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
+        return;
+    };
+    if !in_enforced_area(ctx, &character) {
+        return;
+    }
+    let level = character.level.min(u32::from(u8::MAX)) as u8;
+    let spell = crate::honor::HONORLESS_TARGET_SPELL;
+    if let Err(cause) =
+        crate::spell::cast_triggered(ctx, character_guid, spell, level, character_guid)
+    {
+        spacetimedb::log::info!("Honorless Target on {character_guid} refused: {cause}");
+    }
 }
 
 /// vmangos `Player::UpdateCharacterFlags`: the Character row keeps the PvP Flag and `PVP_DESIRED`.
