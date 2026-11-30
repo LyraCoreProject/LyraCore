@@ -158,6 +158,7 @@ pub mod cast_failure {
     pub const LOW_LEVEL: u8 = 0x2b;
     pub const LINE_OF_SIGHT: u8 = 0x2A;
     pub const NOT_BEHIND: u8 = 0x33;
+    pub const NOT_HERE: u8 = 0x35;
     pub const NOT_KNOWN: u8 = 0x38;
     pub const NOT_READY: u8 = 0x3C;
     pub const NOT_SHAPESHIFT: u8 = 0x3D;

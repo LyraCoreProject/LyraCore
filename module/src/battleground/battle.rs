@@ -2,7 +2,7 @@
 
 use lyracore_protocol::codec::{BattlefieldStatus, BattlegroundChat, BattlegroundScore};
 use lyracore_shared::battleground::{self as shared, event, sound, status, Side};
-use lyracore_shared::constants::{go_type, npc_flags};
+use lyracore_shared::constants::npc_flags;
 use lyracore_shared::group::{GroupKind, RaidSlot, RosterMember, RosterPayload};
 use spacetimedb::{ReducerContext, Table};
 
@@ -14,9 +14,11 @@ use super::tables::{
     BattlegroundPlayer, BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundTemplate,
 };
 use super::{elapsed_ms, now_micros, queue};
-use crate::gameobject::{game_gameobject, game_gameobject_template, game_gameobject_trap};
+use crate::gameobject::{game_gameobject, game_gameobject_trap};
 use crate::native::battleground as notify;
-use crate::{game_character, game_creature_spawn, game_graveyard, game_world_entity, WorldEntity};
+use crate::{
+    game_character, game_creature_spawn, game_graveyard, game_group, game_world_entity, WorldEntity,
+};
 
 /// Bits of `Battleground.progress`.
 pub(super) mod progress {
@@ -28,6 +30,7 @@ pub(super) mod progress {
 const TICK_MS: u32 = (super::tables::TICK_MICROS / 1000) as u32;
 /// vmangos `BUFF_RESPAWN_TIME`, for a buff spawn that names no respawn time.
 const BUFF_RESPAWN_SECS: u32 = 180;
+const SPIRIT_OF_REDEMPTION_SPELL: u32 = 27827;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Departure {
@@ -77,11 +80,11 @@ fn objects(ctx: &ReducerContext, instance_id: u64) -> Vec<BattlegroundObject> {
         .collect()
 }
 
-/// A `game_graveyard` row as a pose; WorldSafeLocs carries no facing, so the caller gives one.
+/// A `game_graveyard` row as a pose, facing `facing` when the caller knows better than the row.
 pub(super) fn safe_loc(
     ctx: &ReducerContext,
     id: u32,
-    facing: f32,
+    facing: Option<f32>,
 ) -> Option<crate::graveyard::Graveyard> {
     ctx.db
         .game_graveyard()
@@ -92,7 +95,7 @@ pub(super) fn safe_loc(
             x: loc.x,
             y: loc.y,
             z: loc.z,
-            o: facing,
+            o: facing.unwrap_or(loc.o),
         })
 }
 
@@ -102,8 +105,12 @@ fn start_position(
     side: Side,
 ) -> Option<crate::graveyard::Graveyard> {
     match side {
-        Side::Alliance => safe_loc(ctx, template.alliance_start_loc, template.alliance_start_o),
-        Side::Horde => safe_loc(ctx, template.horde_start_loc, template.horde_start_o),
+        Side::Alliance => safe_loc(
+            ctx,
+            template.alliance_start_loc,
+            Some(template.alliance_start_o),
+        ),
+        Side::Horde => safe_loc(ctx, template.horde_start_loc, Some(template.horde_start_o)),
     }
 }
 
@@ -215,23 +222,6 @@ fn bind_objects(ctx: &ReducerContext, map_id: u32, instance_id: u64) {
             ),
         }
     }
-    for copy in &copies {
-        let is_buff = ctx
-            .db
-            .game_gameobject_template()
-            .entry()
-            .find(copy.template_entry)
-            .is_some_and(|template| template.type_id == go_type::TRAP)
-            && ctx
-                .db
-                .game_gameobject_trap()
-                .entry()
-                .find(copy.template_entry)
-                .is_some_and(|trap| trap.spell_id != 0);
-        if is_buff {
-            bind(event::NONE, 0, true, copy.guid);
-        }
-    }
 }
 
 /// vmangos `CreateNewBattleGround`.
@@ -241,6 +231,9 @@ pub(super) fn create(
     bracket: u8,
 ) -> Result<Battleground, String> {
     let rules = rules::of(template.kind).ok_or("battleground type has no rules")?;
+    if !crate::instance::hosts_instance_populations(ctx) {
+        return Err("this Shard hosts no Instance populations".into());
+    }
     let instance_id = crate::instance::create_instance(ctx, 0, template.map_id, 0)?;
     let table = ctx.db.game_battleground();
     let mut listed: Vec<u32> = table
@@ -366,13 +359,7 @@ pub(super) fn admit(
         );
         return false;
     };
-    if let Err(refusal) =
-        crate::world::teleport_gate(ctx, guid, battleground.map_id, battleground.instance_id)
-    {
-        spacetimedb::log::warn!("battleground entry of {guid} refused: {refusal}");
-        return false;
-    }
-    revive(ctx, guid);
+    // The teleport Gate admits only a Character with a place in the battleground.
     let player = ctx
         .db
         .game_battleground_player()
@@ -397,6 +384,17 @@ pub(super) fn admit(
             return_z: row.return_z,
             return_o: row.return_o,
         });
+    if let Err(refusal) =
+        crate::world::teleport_gate(ctx, guid, battleground.map_id, battleground.instance_id)
+    {
+        spacetimedb::log::warn!("battleground entry of {guid} refused: {refusal}");
+        ctx.db
+            .game_battleground_player()
+            .character_guid()
+            .delete(guid);
+        return false;
+    }
+    revive(ctx, guid);
     notify::status(
         ctx,
         guid,
@@ -429,8 +427,19 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
         .filter(|player| player.side == side)
         .collect();
     members.sort_unstable_by_key(|player| (player.entered_micros, player.character_guid));
+    // vmangos gives the raid to each arrival that leads its own Group, else to the first arrival.
+    let leads_own_group = |member: &&BattlegroundPlayer| {
+        crate::group::group_of(ctx, member.character_guid)
+            .and_then(|own| ctx.db.game_group().group_id().find(own.group_id))
+            .is_some_and(|own| own.leader_guid == member.character_guid)
+    };
+    let leader = members
+        .iter()
+        .rev()
+        .find(leads_own_group)
+        .or(members.first());
     RosterPayload {
-        leader: members.first().map_or(0, |leader| leader.character_guid),
+        leader: leader.map_or(0, |leader| leader.character_guid),
         loot_method: crate::group::loot_method::FFA,
         loot_threshold: 2,
         master_looter_guid: 0,
@@ -526,14 +535,18 @@ fn rest_at_return_point(ctx: &ReducerContext, player: &BattlegroundPlayer) {
     ctx.db.game_character().guid().update(character);
 }
 
+/// The Module has no GM mode, so an Account GM level stands for vmangos `Player::IsGameMaster`.
+fn is_game_master(ctx: &ReducerContext, character_guid: u64) -> bool {
+    crate::helpers::character_by_guid(ctx, character_guid)
+        .is_some_and(|character| crate::auth::gm_level(ctx, character.account_id) > 0)
+}
+
 fn deserts(ctx: &ReducerContext, battleground: &Battleground, character_guid: u64) -> bool {
     let in_play = matches!(
         u32::from(battleground.status),
         status::WAIT_JOIN | status::IN_PROGRESS
     );
-    in_play
-        && crate::helpers::character_by_guid(ctx, character_guid)
-            .is_some_and(|character| crate::auth::gm_level(ctx, character.account_id) == 0)
+    in_play && !is_game_master(ctx, character_guid)
 }
 
 pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64, departure: Departure) {
@@ -619,9 +632,15 @@ fn depart(ctx: &ReducerContext, character_guid: u64, departure: Departure, retur
         if let Err(refusal) =
             crate::world::teleport(ctx, character_guid, player.return_map, 0, pose)
         {
-            spacetimedb::log::error!(
-                "{character_guid} could not return from its battleground: {refusal}"
+            spacetimedb::log::warn!(
+                "{character_guid} could not return to where it queued: {refusal}"
             );
+            // It must still leave the battleground, so it goes home.
+            if let Err(refusal) = crate::character::recall_to_home(ctx, character_guid) {
+                spacetimedb::log::error!(
+                    "{character_guid} could not leave its battleground: {refusal}"
+                );
+            }
         }
     } else if returns && in_world.is_none() {
         rest_at_return_point(ctx, &player);
@@ -827,15 +846,20 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
     score(ctx, victim_guid, |row| row.deaths += 1);
 }
 
-/// Whether the Character may use a battleground's objects: alive, on foot and inside.
+/// vmangos `Player::CanUseBattleGroundObject`.
 pub(super) fn can_use_objects(ctx: &ReducerContext, player: &BattlegroundPlayer) -> bool {
+    let guid = player.character_guid;
     player.entered
         && ctx
             .db
             .game_world_entity()
             .guid()
-            .find(player.character_guid)
+            .find(guid)
             .is_some_and(|entity| !entity.dead && entity.mount_display_id == 0)
+        && !crate::spell::has_aura(ctx, guid, SPIRIT_OF_REDEMPTION_SPELL)
+        && !is_game_master(ctx, guid)
+        && !crate::spell::totally_immune(ctx, guid)
+        && !crate::spell::is_action_blocked(ctx, guid)
 }
 
 /// The spirit guide `guide_guid`, when the Character's battleground holds it beside the Character.

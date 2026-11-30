@@ -510,7 +510,19 @@ pub(crate) fn teleport(
     instance_id: u64,
     pose: [f32; 4],
 ) -> Result<(), crate::actor::ActionRefusal> {
+    battleground_gate(ctx, player_guid, map_id, instance_id)?;
     relocate(ctx, player_guid, map_id, instance_id, pose, None)
+}
+
+/// An Operator's teleport: it may stand on a battleground map without a place in a battleground.
+#[cfg_attr(not(feature = "debug_reducers"), allow(dead_code))]
+pub(crate) fn teleport_as_operator(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    map_id: u32,
+    pose: [f32; 4],
+) -> Result<(), crate::actor::ActionRefusal> {
+    relocate(ctx, player_guid, map_id, 0, pose, None)
 }
 
 /// Carries a Passenger to `map_id` with its Transport; `pose` is its world pose there.
@@ -533,7 +545,23 @@ pub(crate) fn teleport_gate(
 ) -> Result<Option<Identity>, crate::actor::ActionRefusal> {
     let destination = travel_gate(ctx, player_guid, map_id, instance_id)?;
     raid_gate(ctx, player_guid, map_id)?;
+    battleground_gate(ctx, player_guid, map_id, instance_id)?;
     Ok(destination)
+}
+
+fn battleground_gate(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    map_id: u32,
+    instance_id: u64,
+) -> Result<(), crate::actor::ActionRefusal> {
+    if crate::battleground::entry_refused(ctx, player_guid, map_id, instance_id) {
+        return Err(crate::actor::ActionRefusal::new(
+            crate::actor::ActionRefusalKind::Prerequisite,
+            "a place in the battleground is required to enter this map",
+        ));
+    }
+    Ok(())
 }
 
 fn travel_gate(
@@ -619,6 +647,7 @@ pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
         ctx,
         crate::spell::source_behavior::single_target_auras_across(ctx, unit_guid),
     );
+    crate::spell::break_auras_on_leaving(ctx, unit_guid);
 }
 
 fn relocate(

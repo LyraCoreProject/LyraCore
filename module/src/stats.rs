@@ -235,6 +235,7 @@ pub(crate) fn set_character_level(
         c.next_level_xp = crate::xp::xp_to_next_level(level);
         chars.guid().update(c);
     }
+    crate::battleground::level_changed(ctx, character_guid, level);
     spacetimedb::log::info!("set_character_level: guid {character_guid} -> level {level}");
     Ok(())
 }

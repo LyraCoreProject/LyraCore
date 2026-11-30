@@ -15,7 +15,6 @@ pub(crate) fn xp(ctx: &ReducerContext, guid: u64, row: &crate::xp::XpEvent) {
 }
 
 pub(crate) fn levelup(ctx: &ReducerContext, guid: u64, row: &crate::xp::LevelupEvent) {
-    crate::battleground::level_changed(ctx, guid, row.new_level);
     super::send_to_character(
         ctx,
         guid,

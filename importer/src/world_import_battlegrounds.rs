@@ -7,10 +7,11 @@ use lyracore_shared::battleground as shared;
 
 use super::{collect_gameobject_spawns, go_guid, world_guid, DumpPlan, WorldImportArgs};
 use crate::creature_population;
-use crate::dump::{parse_table, TableRows};
+use crate::dump::{got, parse_table, TableRows};
 use crate::load::{Row, TableLoad};
 
 pub(crate) const FAMILY: &str = shared::IMPORT_FAMILY;
+const GO_TYPE_TRAP: u32 = 6;
 
 /// One `creature_battleground` or `gameobject_battleground` row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +73,27 @@ fn event_spawns(
         ));
     }
     resolved
+}
+
+/// vmangos `GameObject::Update`: a battleground buff is a trap with a spell, radius 0, cooldown 3.
+fn is_buff_trap(radius: i64, spell_id: i64, cooldown: i64) -> bool {
+    radius == 0 && spell_id != 0 && cooldown == 3
+}
+
+fn buff_entries(dump: &(impl TableRows + ?Sized)) -> Result<BTreeSet<u64>> {
+    let mut entries = BTreeSet::new();
+    for row in parse_table(dump, "gameobject_template")?.iter() {
+        if row.number::<u32>(got::TYPE)? == GO_TYPE_TRAP
+            && is_buff_trap(
+                row.number(got::DATA2)?,
+                row.number(got::DATA3)?,
+                row.number(got::DATA5)?,
+            )
+        {
+            entries.insert(row.number(got::ENTRY)?);
+        }
+    }
+    Ok(entries)
 }
 
 fn links(
@@ -169,8 +191,8 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
             )
         })
         .collect();
-    let objects: BTreeMap<u32, KeptSpawn> = collect_gameobject_spawns(dump, &args.scope)?
-        .placements
+    let placements = collect_gameobject_spawns(dump, &args.scope)?.placements;
+    let objects: BTreeMap<u32, KeptSpawn> = placements
         .iter()
         .map(|placement| {
             (
@@ -182,6 +204,21 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
             )
         })
         .collect();
+    let buffs = buff_entries(dump)?;
+    let on_battleground_map =
+        |map: i64| u32::try_from(map).is_ok_and(|map| shared::kind_of_map(map).is_some());
+    let buff_rows = placements
+        .iter()
+        .filter(|placement| on_battleground_map(placement.map) && buffs.contains(&placement.entry))
+        .map(|placement| {
+            (
+                placement.map,
+                go_guid(placement.db_guid),
+                true,
+                shared::event::NONE,
+                0,
+            )
+        });
     let described: BTreeSet<(i64, u8, u8)> = parse_table(dump, "battleground_events")?
         .iter()
         .map(|row| {
@@ -198,8 +235,10 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
     let spawns: Vec<Row> = resolved
         .rows
         .iter()
+        .copied()
+        .chain(buff_rows)
         .zip(1u32..)
-        .map(|(&(map, guid, is_gameobject, event, variant), id)| {
+        .map(|((map, guid, is_gameobject, event, variant), id)| {
             Row::new()
                 .with("id", id)
                 .with("map_id", map)
@@ -307,6 +346,14 @@ mod tests {
                 undescribed: 1,
             }
         );
+    }
+
+    #[test]
+    fn a_buff_is_a_trap_with_a_spell_no_radius_and_a_three_second_cooldown() {
+        assert!(is_buff_trap(0, 23451, 3));
+        assert!(!is_buff_trap(2, 7897, 3), "a campfire has a radius");
+        assert!(!is_buff_trap(4, 22498, 30), "a landmine");
+        assert!(!is_buff_trap(0, 0, 3), "a banner aura casts nothing");
     }
 
     #[test]

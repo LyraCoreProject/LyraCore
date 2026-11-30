@@ -1547,6 +1547,9 @@ fn use_resolved_gameobject(
             if locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
             }
+            if crate::battleground::holds(ctx, &go) {
+                return Err("its battleground opens it".to_string());
+            }
             go.state = toggle_state(go.state);
             go.update(ctx);
         }

@@ -49,7 +49,7 @@ pub fn debug_teleport(
     {
         return Err(format!("no live entity for guid {character_guid}"));
     }
-    crate::world::teleport(ctx, character_guid, map_id, 0, [x, y, z, o])
+    crate::world::teleport_as_operator(ctx, character_guid, map_id, [x, y, z, o])
         .map_err(|refusal| refusal.to_string())
 }
 

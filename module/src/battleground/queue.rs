@@ -327,7 +327,7 @@ fn member_refusal(
         .guid()
         .find(member_guid)
         .is_some();
-    if !in_world || super::participates(ctx, member_guid) {
+    if !in_world {
         return Some(JoinRefusal::GroupOfflineMember);
     }
     if super::side_of(ctx, member_guid) != Some(side) {
@@ -339,9 +339,10 @@ fn member_refusal(
     if deserter(ctx, member_guid) {
         return Some(JoinRefusal::GroupDeserter);
     }
-    free_slot(ctx, member_guid)
-        .is_none()
-        .then_some(JoinRefusal::GroupNoFreeSlot)
+    if free_slot(ctx, member_guid).is_none() {
+        return Some(JoinRefusal::GroupNoFreeSlot);
+    }
+    super::participates(ctx, member_guid).then_some(JoinRefusal::GroupOfflineMember)
 }
 
 pub(super) fn join(
@@ -396,31 +397,32 @@ pub(super) fn join(
         if roster.len() as u32 > template.max_players_per_team {
             return Err(JoinRefusal::GroupTooLarge);
         }
-        let mut admitted = Vec::new();
+        // vmangos checks every member before it seats or answers any of them.
+        let refusal = roster
+            .iter()
+            .find_map(|member| member_refusal(ctx, member.character_guid, side, template.kind));
+        if let Some(refusal) = refusal {
+            return Err(refusal);
+        }
+        let entry = ctx.db.game_battleground_queue_group().insert(entry);
+        let mut seated = Vec::new();
         for member in &roster {
             let guid = member.character_guid;
-            if let Some(refusal) = member_refusal(ctx, guid, side, template.kind) {
-                return Err(refusal);
-            }
             let level = crate::helpers::character_by_guid(ctx, guid).map(|member| member.level);
             let fits = level.and_then(|level| shared::bracket_of(template.min_level, level))
                 == Some(bracket);
             match free_slot(ctx, guid).filter(|_| fits) {
-                Some(slot) => admitted.push((guid, slot)),
+                Some(slot) => {
+                    seated.push((seat(ctx, guid, &entry, slot, returns_to), entry.clone()))
+                }
                 None => notify::group_joined(ctx, guid, group_join::FAILED),
             }
         }
-        if admitted.is_empty() {
+        if seated.is_empty() {
+            ctx.db.game_battleground_queue_group().id().delete(entry.id);
             return Err(JoinRefusal::Ignored);
         }
-        let entry = ctx.db.game_battleground_queue_group().insert(entry);
-        admitted
-            .into_iter()
-            .map(|(guid, slot)| {
-                notify::group_joined(ctx, guid, map_id as i32);
-                (seat(ctx, guid, &entry, slot, returns_to), entry.clone())
-            })
-            .collect()
+        seated
     } else {
         if deserter(ctx, character_guid) {
             return Err(JoinRefusal::Deserter);
@@ -432,11 +434,29 @@ pub(super) fn join(
         let entry = ctx.db.game_battleground_queue_group().insert(entry);
         vec![(seat(ctx, character_guid, &entry, slot, returns_to), entry)]
     };
+    // vmangos answers a join that names a running battleground with its bracket and number.
+    let named = ctx
+        .db
+        .game_battleground()
+        .by_kind()
+        .filter(template.kind)
+        .find(|running| {
+            wanted_instance != 0
+                && running.bracket == bracket
+                && running.client_instance == wanted_instance
+        });
     for (row, entry) in &seated {
         let mut slot = queued_status(ctx, row, entry, map_id, now);
         // The queue answers a join before any time in the queue has passed.
         slot.time_2 = 0;
+        if let Some(named) = &named {
+            slot.bracket = named.bracket;
+            slot.client_instance = named.client_instance;
+        }
         notify::status(ctx, row.character_guid, &slot);
+        if as_group {
+            notify::group_joined(ctx, row.character_guid, map_id as i32);
+        }
     }
     ensure_tick(ctx);
     update(ctx, &template, bracket);

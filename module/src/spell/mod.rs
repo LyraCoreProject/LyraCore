@@ -51,9 +51,10 @@ pub(crate) use cast::{
 #[cfg(test)]
 pub(crate) use control::cc_blocks;
 pub(crate) use control::{
-    aura_survives_death, break_auras_on_absorbed_hit, break_auras_on_damage, break_auras_on_move,
-    break_channel, buff_status, cancel_cast_attempt, cannot_react, casting_ms, channel_cancelled,
-    control_status, effect_is_harmful, expire_cast_attempt, fear_source, has_aura, interrupt_cast,
+    aura_survives_death, break_auras_on_absorbed_hit, break_auras_on_aura_landed,
+    break_auras_on_damage, break_auras_on_leaving, break_auras_on_move, break_channel, buff_status,
+    cancel_cast_attempt, cannot_react, casting_ms, channel_cancelled, control_status,
+    effect_is_harmful, expire_cast_attempt, fear_source, has_aura, interrupt_cast,
     interrupt_cast_and_lock, interrupt_on_absorbed_hit, is_action_blocked,
     is_casting_a_spell_movement_ends, is_disarmed, is_immune_to_effect, is_immune_to_spell,
     is_movement_blocked, is_non_melee_spell_casting, is_rooted, is_self_movement_suppressed,
@@ -90,7 +91,7 @@ pub(crate) use scheduler::{
 pub use scheduler::{fire_spell_impact, tick_auras, tick_ground_areas};
 pub(crate) use school_immunity::{
     aura_refuses_damage, damage_school_mask, immune_to_school, school_refuses_spell,
-    spell_school_mask, template_immune_to_school, SCHOOL_MASK_PHYSICAL,
+    spell_school_mask, template_immune_to_school, totally_immune, SCHOOL_MASK_PHYSICAL,
 };
 pub(crate) use self_resurrect::{
     clear_resurrect_request_and_option, do_self_resurrect, record_self_resurrect_option,

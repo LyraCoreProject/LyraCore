@@ -1,10 +1,14 @@
 mod support;
 
-use lyracore_package_delta::packed_spell_effect_id;
-use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
+use lyracore_package_delta::{packed_gameobject_spawn_guid, packed_spell_effect_id};
+use lyracore_shared::constants::unit_flags;
+use lyracore_shared::spell::taxonomy::{
+    A_FLAG, A_IMMUNITY, A_MOUNTED, E_SUMMON_PLAYER, P_DISPLAY_ID, P_SCHOOL_MASK, T_SELF,
+    T_TARGET_ALLY,
+};
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
-use support::{group_op, number, Row, Standalone};
+use support::{number, stage_group, Row, Standalone};
 
 const WARSONG_GULCH: u32 = 489;
 // vmangos `STATUS_WAIT_QUEUE` to `STATUS_WAIT_LEAVE`.
@@ -14,12 +18,29 @@ const IN_PROGRESS: u32 = 3;
 const WAIT_LEAVE: u32 = 4;
 // The first test Character `debug_fill_battleground_queue` stages; Alliance comes first.
 const FILLED: u64 = 489_000_000;
-const ALLIANCE_FLAG_SPAWN: u64 = 9_489_001;
-const HORDE_FLAG_SPAWN: u64 = 9_489_002;
+const FLAG_STAND: u8 = 24;
+const LEADER: u64 = 5001;
+const MEMBER: u64 = 5002;
 const SILVERWING_FLAG: u32 = 179_830;
 const WARSONG_FLAG: u32 = 179_831;
 const WARSONG_FLAG_GROUND: u32 = 179_786;
 const DESERTER: u32 = 26013;
+// The Aura an Alliance Character carries the Horde flag under.
+const WARSONG_FLAG_AURA: u32 = 23333;
+// `game_spell.aura_interrupt` bits 3 to 6: mount, leave world, stealth, invulnerability.
+const FLAG_AURA_INTERRUPT: u16 = 0x78;
+const MOUNT_FIXTURE: u32 = 5_489_001;
+const IMMUNITY_FIXTURE: u32 = 5_489_002;
+const SUMMON_FIXTURE: u32 = 5_489_003;
+const RIDING: u32 = 762;
+const ALL_SCHOOLS: i32 = 0x7F;
+// vmangos SPELL_AURA_SCHOOL_IMMUNITY, the source aura an immunity Aura keeps in `p1`.
+const SOURCE_SCHOOL_IMMUNITY: i32 = 39;
+const DOOR: u8 = 0;
+const GATE: u32 = 179_918;
+const DOOR_EVENT: u8 = 254;
+const WARSONG_GULCH_ZONE: u32 = 3277;
+const UNPLACED_TRIGGER: u32 = 5_489_010;
 // Each side starts beside the other side's flag, so a test Character reaches it without moving.
 const ALLIANCE_START: [f32; 3] = [1523.0, 1481.0, 352.0];
 const HORDE_START: [f32; 3] = [933.0, 1433.0, 345.0];
@@ -45,42 +66,42 @@ fn graveyard(shard: &Standalone, id: u32, at: [f32; 3]) {
     );
 }
 
-fn flag(shard: &Standalone, spawn: u64, entry: u32, event: u8, at: [f32; 3]) {
-    shard.insert_row(
-        "game_gameobject_template",
-        &[
-            ("entry", &entry),
-            ("type_id", &24),
-            ("display_id", &1),
-            ("name", &"Flag fixture"),
-            ("data0", &0),
-            ("data1", &0),
-        ],
-    );
-    shard.insert_row(
-        "game_gameobject",
-        &[
-            ("guid", &spawn),
-            ("template_entry", &entry),
-            ("map_id", &WARSONG_GULCH),
-            ("x", &(at[0] + 1.0)),
-            ("y", &at[1]),
-            ("z", &at[2]),
-            ("orientation", &0.0),
-            ("state", &0),
-        ],
-    );
+fn spawn_object(shard: &Standalone, entry: u32, type_id: u8, at: [f32; 3]) {
+    let args = [
+        entry.to_string(),
+        type_id.to_string(),
+        "1".into(),
+        "0".into(),
+        WARSONG_GULCH.to_string(),
+        at[0].to_string(),
+        at[1].to_string(),
+        at[2].to_string(),
+        "0".into(),
+        "0".into(),
+        "0".into(),
+        "0".into(),
+    ];
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    shard.assert_call("debug_spawn_gameobject", &args);
+}
+
+fn bind_event(shard: &Standalone, entry: u32, event: u8) {
     shard.insert_row(
         "game_battleground_spawn",
         &[
-            ("id", &u32::from(event + 1)),
+            ("id", &(u32::from(event) + 1)),
             ("map_id", &WARSONG_GULCH),
-            ("spawn", &spawn),
+            ("spawn", &packed_gameobject_spawn_guid(entry)),
             ("is_gameobject", &true),
             ("event", &event),
             ("variant", &0),
         ],
     );
+}
+
+fn flag(shard: &Standalone, entry: u32, event: u8, at: [f32; 3]) {
+    spawn_object(shard, entry, FLAG_STAND, [at[0] + 1.0, at[1], at[2]]);
+    bind_event(shard, entry, event);
 }
 
 /// A Shard that can run Warsong Gulch with `min_per_team` Characters a side, on the virtual clock.
@@ -112,8 +133,8 @@ fn warsong(name: &str, min_per_team: u32) -> Standalone {
     graveyard(&shard, 770, HORDE_START);
     graveyard(&shard, 771, ALLIANCE_START);
     graveyard(&shard, 772, HORDE_START);
-    flag(&shard, ALLIANCE_FLAG_SPAWN, SILVERWING_FLAG, 0, HORDE_START);
-    flag(&shard, HORDE_FLAG_SPAWN, WARSONG_FLAG, 1, ALLIANCE_START);
+    flag(&shard, SILVERWING_FLAG, 0, HORDE_START);
+    flag(&shard, WARSONG_FLAG, 1, ALLIANCE_START);
     shard.insert_row(
         "game_gameobject_template",
         &[
@@ -121,11 +142,28 @@ fn warsong(name: &str, min_per_team: u32) -> Standalone {
             ("type_id", &26),
             ("display_id", &1),
             ("name", &"Dropped flag fixture"),
-            ("data0", &0),
-            ("data1", &0),
         ],
     );
     shard
+}
+
+/// A human warrior on map 0 with its own Account and no World Session.
+fn stage(shard: &Standalone, guid: u64, level: u8) {
+    let guid = guid.to_string();
+    shard.assert_call(
+        "debug_stage_meeting_stone_character",
+        &[
+            &guid,
+            &guid,
+            "1",
+            "1",
+            &level.to_string(),
+            "0",
+            "-8949.95",
+            "-132.493",
+            "83.5312",
+        ],
+    );
 }
 
 fn fill_at_level(shard: &Standalone, alliance: u32, horde: u32, level: u8) {
@@ -462,12 +500,12 @@ fn a_ghost_goes_to_its_sides_graveyard_inside_the_battleground_and_waits_to_be_r
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_group_queues_as_one_entry_and_a_member_cannot_queue_twice() {
     let shard = warsong("battleground-group-join", 2);
-    for guid in ["1", "2"] {
-        shard.assert_call("debug_spawn_player_entity", &[guid]);
+    for guid in [LEADER, MEMBER] {
+        stage(&shard, guid, 60);
     }
-    group_op(&shard, "0", 1, 2, 0);
-    group_op(&shard, "1", 2, 0, 0);
-    shard.assert_call("debug_queue_for_battleground", &["1", "489", "true"]);
+    stage_group(&shard, LEADER, &[MEMBER]);
+    let leader = LEADER.to_string();
+    shard.assert_call("debug_queue_for_battleground", &[&leader, "489", "true"]);
 
     let mut seats = shard.query_rows(
         "SELECT character_guid, group_id, queue_slot FROM game_battleground_queue_player",
@@ -480,7 +518,7 @@ fn a_group_queues_as_one_entry_and_a_member_cannot_queue_twice() {
     );
     assert_eq!(seats[1]["queue_slot"], "0");
 
-    let again = shard.call("debug_queue_for_battleground", &["1", "489", "true"]);
+    let again = shard.call("debug_queue_for_battleground", &[&leader, "489", "true"]);
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&again.stdout),
@@ -490,53 +528,245 @@ fn a_group_queues_as_one_entry_and_a_member_cannot_queue_twice() {
     assert!(text.contains("GroupMemberQueued"), "{text}");
 }
 
-fn deserter_spell(shard: &Standalone) {
+/// A spell whose one effect lands on its target as an Aura.
+fn aura_spell(shard: &Standalone, spell_id: u32, aura_interrupt: u16, effect: &[support::Field]) {
     shard.insert_row(
         "game_spell",
         &[
-            ("spell_id", &DESERTER),
-            ("name", &"Deserter fixture"),
+            ("spell_id", &spell_id),
+            ("name", &"Battleground fixture"),
             ("duration_ms", &900_000),
             ("spell_level", &1),
-            ("gcd_ms", &0),
+            ("aura_interrupt", &aura_interrupt),
         ],
     );
-    shard.insert_row(
-        "game_spell_effect",
-        &[
-            ("id", &packed_spell_effect_id(DESERTER, 0)),
-            ("spell_id", &DESERTER),
-            ("kind", &A_FLAG),
-            ("base_points", &0),
-            ("target", &T_SELF),
-        ],
+    let id = packed_spell_effect_id(spell_id, 0);
+    let mut fields: Vec<support::Field> = vec![("id", &id), ("spell_id", &spell_id)];
+    fields.extend_from_slice(effect);
+    shard.insert_row("game_spell_effect", &fields);
+}
+
+fn flag_aura(shard: &Standalone, spell_id: u32, aura_interrupt: u16) {
+    aura_spell(
+        shard,
+        spell_id,
+        aura_interrupt,
+        &[("kind", &A_FLAG), ("target", &T_SELF)],
     );
 }
 
-/// The status ids of the SMSG_BATTLEFIELD_STATUS packets a call delivered, 0 for an empty slot.
-fn statuses(
-    connection: &mut ReducerConnection,
-    reducer: &str,
-    args: serde_json::Value,
-) -> Vec<u32> {
-    connection
-        .call(reducer, args)
-        .unwrap()
-        .packets()
-        .iter()
-        .filter(|packet| packet.opcode == Some(SMSG_BATTLEFIELD_STATUS))
-        .map(|packet| match packet.body.get(13..17) {
-            Some(status) => u32::from_le_bytes(status.try_into().unwrap()),
-            None => 0,
-        })
-        .collect()
+fn auras(shard: &Standalone, guid: u64, spell_id: u32) -> usize {
+    shard
+        .query_rows(&format!(
+            "SELECT spell_id FROM game_aura WHERE target_guid = {guid} AND spell_id = {spell_id}"
+        ))
+        .len()
+}
+
+/// The first Alliance test Character carries the Horde flag under its Aura, one second ago.
+fn carrying(name: &str) -> (Standalone, u64) {
+    let shard = warsong(name, 1);
+    flag_aura(&shard, WARSONG_FLAG_AURA, FLAG_AURA_INTERRUPT);
+    fill(&shard, 1, 1);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    take_horde_flag(&shard, instance_id);
+    assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 1);
+    advance(&shard, 1);
+    (shard, instance_id)
+}
+
+fn assert_flag_dropped(shard: &Standalone, instance_id: u64) {
+    let flag = warsong_flag(shard, instance_id, 1);
+    assert_eq!((&flag["state"][..], &flag["carrier"][..]), ("3", "0"));
+    assert_eq!(auras(shard, FILLED, WARSONG_FLAG_AURA), 0);
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_makes_a_deserter() {
-    let shard = warsong("battleground-world-session", 1);
-    deserter_spell(&shard);
+fn a_carrier_that_mounts_drops_the_flag() {
+    let (shard, instance_id) = carrying("battleground-flag-mount");
+    aura_spell(
+        &shard,
+        MOUNT_FIXTURE,
+        0,
+        &[
+            ("kind", &A_MOUNTED),
+            ("target", &T_SELF),
+            ("p_0", &2404),
+            ("p_0_kind", &P_DISPLAY_ID),
+        ],
+    );
+    shard.insert_row(
+        "game_skill_ability",
+        &[
+            ("id", &MOUNT_FIXTURE),
+            ("spell_id", &MOUNT_FIXTURE),
+            ("skill_line", &RIDING),
+        ],
+    );
+    let rider = FILLED.to_string();
+    shard.assert_call("debug_set_skill", &[&rider, &RIDING.to_string(), "75"]);
+
+    shard.assert_call("debug_force_cast", &[&rider, &MOUNT_FIXTURE.to_string()]);
+
+    assert_eq!(auras(&shard, FILLED, MOUNT_FIXTURE), 1, "it is mounted");
+    assert_flag_dropped(&shard, instance_id);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_carrier_that_gains_a_school_immunity_drops_the_flag() {
+    let (shard, instance_id) = carrying("battleground-flag-immunity");
+    aura_spell(
+        &shard,
+        IMMUNITY_FIXTURE,
+        0,
+        &[
+            ("kind", &A_IMMUNITY),
+            ("target", &T_SELF),
+            ("p_0", &ALL_SCHOOLS),
+            ("p_0_kind", &P_SCHOOL_MASK),
+            ("p_1", &SOURCE_SCHOOL_IMMUNITY),
+        ],
+    );
+    let carrier = FILLED.to_string();
+
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&carrier, &IMMUNITY_FIXTURE.to_string(), &carrier],
+    );
+
+    assert_eq!(auras(&shard, FILLED, IMMUNITY_FIXTURE), 1);
+    assert_flag_dropped(&shard, instance_id);
+    let dropped = warsong_flag(&shard, instance_id, 1)["dropped"].clone();
+    shard.assert_call("debug_use_gameobject", &[&carrier, &dropped]);
+    assert_eq!(
+        warsong_flag(&shard, instance_id, 1)["carrier"],
+        "0",
+        "an immune Character cannot take a flag"
+    );
+}
+
+fn map_of(shard: &Standalone, guid: u64) -> u32 {
+    place(shard, guid).0
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_a_character_with_a_place_enters_a_battleground_map_and_an_operator_may_put_one_there() {
+    let shard = warsong("battleground-entry-gate", 1);
+    stage(&shard, LEADER, 60);
+    shard.insert_row(
+        "game_areatrigger_teleport",
+        &[
+            ("trigger_id", &UNPLACED_TRIGGER),
+            ("target_map", &WARSONG_GULCH),
+            ("x", &ALLIANCE_START[0]),
+            ("y", &ALLIANCE_START[1]),
+            ("z", &ALLIANCE_START[2]),
+            ("name", &"Into Warsong Gulch without a place"),
+        ],
+    );
+    let guid = LEADER.to_string();
+
+    shard.assert_call(
+        "debug_enter_areatrigger",
+        &[&guid, &UNPLACED_TRIGGER.to_string()],
+    );
+    assert_eq!(map_of(&shard, LEADER), 0, "the teleport Gate refuses it");
+
+    shard.assert_call(
+        "debug_teleport",
+        &[&guid, "489", "1523", "1481", "352", "0"],
+    );
+    assert_eq!(
+        place(&shard, LEADER),
+        (WARSONG_GULCH, 0, ALLIANCE_START),
+        "an Operator's teleport still reaches the map"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_inside_a_battleground_cannot_summon() {
+    let shard = warsong("battleground-summon-refused", 1);
+    aura_spell(
+        &shard,
+        SUMMON_FIXTURE,
+        0,
+        &[("kind", &E_SUMMON_PLAYER), ("target", &T_TARGET_ALLY)],
+    );
+    for guid in [LEADER, MEMBER] {
+        stage(&shard, guid, 60);
+    }
+    stage_group(&shard, LEADER, &[MEMBER]);
+    let leader = LEADER.to_string();
+    shard.assert_call("debug_queue_for_battleground", &[&leader, "489", "true"]);
+    fill(&shard, 0, 1);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+    assert_eq!(place(&shard, MEMBER).1, instance_id, "both are inside");
+
+    let summon = shard.call(
+        "debug_force_cast_at",
+        &[&leader, &SUMMON_FIXTURE.to_string(), &MEMBER.to_string()],
+    );
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&summon.stdout),
+        String::from_utf8_lossy(&summon.stderr)
+    );
+    assert!(!summon.status.success(), "a summon inside is refused");
+    assert!(text.contains("cannot summon"), "{text}");
+    assert!(shard
+        .query_rows("SELECT summoner_guid FROM game_summon_offer")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_gate_opens_only_when_its_battleground_opens_it() {
+    let shard = warsong("battleground-gate", 1);
+    spawn_object(&shard, GATE, DOOR, [ALLIANCE_START[0] + 2.0, 1481.0, 352.0]);
+    bind_event(&shard, GATE, DOOR_EVENT);
+    fill(&shard, 1, 1);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+    let gate = copy_of(&shard, instance_id, GATE);
+    let state = |shard: &Standalone| {
+        shard.query_rows(&format!(
+            "SELECT state FROM game_gameobject WHERE guid = {}",
+            gate["guid"]
+        ))[0]["state"]
+            .clone()
+    };
+
+    let used = shard.call(
+        "debug_use_gameobject",
+        &[&FILLED.to_string(), &gate["guid"]],
+    );
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&used.stdout),
+        String::from_utf8_lossy(&used.stderr)
+    );
+    assert!(text.contains("its battleground opens it"), "{text}");
+    assert_eq!(state(&shard), "0", "the gate stays shut in the preparation");
+
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    assert_eq!(state(&shard), "1", "the battleground opens it");
+}
+
+/// A new human warrior in the world with a World Session, and that session's connection.
+fn world_session(shard: &Standalone) -> (ReducerConnection, u64) {
     shard.assert_call("install_guid_range", &["0"]);
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     shard.assert_call(
@@ -569,6 +799,97 @@ fn a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_make
     connection
         .call("debug_native_enter_world", json!([guid]))
         .unwrap();
+    (connection, guid)
+}
+
+/// CMSG_BATTLEFIELD_PORT: the map, then 1 to enter.
+fn enter_request() -> Vec<u8> {
+    let mut port = WARSONG_GULCH.to_le_bytes().to_vec();
+    port.push(1);
+    port
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_battleground_enforces_pvp_on_a_normal_realm() {
+    let shard = warsong("battleground-pvp-flag", 1);
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &WARSONG_GULCH_ZONE),
+            ("area_bit", &1),
+            ("name", &"Warsong Gulch"),
+        ],
+    );
+    let cell = |at: f32| lyracore_shared::terrain::cell_index(at).unwrap();
+    let heights = vec!["0"; 145].join(":");
+    shard.assert_call(
+        "import_terrain_chunks",
+        &[&format!(
+            "{WARSONG_GULCH},{},{},0,0,0,{WARSONG_GULCH_ZONE},{heights}",
+            cell(ALLIANCE_START[0]),
+            cell(ALLIANCE_START[1])
+        )],
+    );
+    let (mut connection, guid) = world_session(&shard);
+    let flagged = |shard: &Standalone| {
+        let rows = shard.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
+        ));
+        number::<u32>(&rows[0], "unit_flags") & unit_flags::PVP != 0
+    };
+    assert!(!flagged(&shard), "a Normal Realm flags nobody at home");
+    fill_at_level(&shard, 0, 1, 1);
+    connection
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
+        )
+        .unwrap();
+    connection
+        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+
+    assert_eq!(map_of(&shard, guid), WARSONG_GULCH);
+    assert!(flagged(&shard), "the battleground flags its Character");
+}
+
+fn deserter_spell(shard: &Standalone) {
+    flag_aura(shard, DESERTER, 0);
+}
+
+/// The status ids of the SMSG_BATTLEFIELD_STATUS packets a call delivered, 0 for an empty slot.
+fn statuses(
+    connection: &mut ReducerConnection,
+    reducer: &str,
+    args: serde_json::Value,
+) -> Vec<u32> {
+    connection
+        .call(reducer, args)
+        .unwrap()
+        .packets()
+        .iter()
+        .filter(|packet| packet.opcode == Some(SMSG_BATTLEFIELD_STATUS))
+        .map(|packet| match packet.body.get(13..17) {
+            Some(status) => u32::from_le_bytes(status.try_into().unwrap()),
+            None => 0,
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_makes_a_deserter() {
+    let shard = warsong("battleground-world-session", 1);
+    deserter_spell(&shard);
+    let (mut connection, guid) = world_session(&shard);
     let home = shard.query_rows(&format!(
         "SELECT map_id FROM game_character WHERE guid = {guid}"
     ))[0]["map_id"]
@@ -585,13 +906,11 @@ fn a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_make
         [WAIT_QUEUE, WAIT_JOIN],
         "queued, then invited as the queue fills both sides"
     );
-    let mut port = WARSONG_GULCH.to_le_bytes().to_vec();
-    port.push(1);
     assert_eq!(
         statuses(
             &mut connection,
             "native_world_receive",
-            json!([CMSG_BATTLEFIELD_PORT, port])
+            json!([CMSG_BATTLEFIELD_PORT, enter_request()])
         ),
         [IN_PROGRESS]
     );

@@ -87,6 +87,33 @@ pub(crate) fn participates(ctx: &ReducerContext, character_guid: u64) -> bool {
     player(ctx, character_guid).is_some()
 }
 
+/// vmangos `Player::TeleportTo`; a Character already standing in the partition moves within it.
+pub(crate) fn entry_refused(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    map_id: u32,
+    instance_id: u64,
+) -> bool {
+    if shared::kind_of_map(map_id).is_none() {
+        return false;
+    }
+    let placed = participation(ctx, character_guid).is_some_and(|(battleground, _)| {
+        battleground.map_id == map_id && battleground.instance_id == instance_id
+    });
+    let stands_there = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(character_guid)
+        .is_some_and(|entity| entity.map_id == map_id && entity.instance_id == instance_id);
+    !placed && !stands_there
+}
+
+/// Whether a battleground shows and hides the GameObject, so that nobody else may operate it.
+pub(crate) fn holds(ctx: &ReducerContext, object: &crate::gameobject::GameObject) -> bool {
+    object.instance_id != 0 && battle::event_of(ctx, object.instance_id, object.guid).is_some()
+}
+
 /// The Character's bracket and the client instance numbers in it; `None` below the lowest level.
 pub(crate) fn listing(
     ctx: &ReducerContext,
@@ -174,7 +201,7 @@ pub(crate) fn release_graveyard(
     let (battleground, player) = participation(ctx, character_guid)?;
     let side = Side::from_index(player.side)?;
     let id = rules::of(battleground.kind)?.graveyard(&battleground, side);
-    let graveyard = battle::safe_loc(ctx, id, 0.0)?;
+    let graveyard = battle::safe_loc(ctx, id, None)?;
     Some((graveyard, battleground.instance_id))
 }
 
@@ -203,7 +230,12 @@ pub(crate) fn object_used(
     let Some((battleground, player)) = participation(ctx, character_guid) else {
         return false;
     };
-    if battleground.instance_id != object.instance_id || !battle::can_use_objects(ctx, &player) {
+    if battleground.instance_id != object.instance_id {
+        return false;
+    }
+    // vmangos `GameObject::Use` dismounts the user of an object that is not usable mounted.
+    crate::mount::dismount(ctx, character_guid);
+    if !battle::can_use_objects(ctx, &player) {
         return false;
     }
     if let Some(rules) = rules::of(battleground.kind) {

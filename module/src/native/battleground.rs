@@ -107,33 +107,20 @@ fn join(
     }
 }
 
-/// CMSG_BATTLEFIELD_JOIN: vmangos reads one map id, so a longer body keeps its first four bytes.
+/// CMSG_BATTLEFIELD_JOIN, a u32 map: vmangos queues nobody through it on build 5875.
 pub(super) fn join_raw(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
     body: &[u8],
 ) -> Result<(), Rollback> {
-    let map_id = body
-        .get(..4)
-        .filter(|_| body.len() <= 9)
-        .and_then(|head| head.try_into().ok())
-        .map(u32::from_le_bytes)
-        .ok_or("invalid CMSG_BATTLEFIELD_JOIN body")?;
+    if body.len() != 4 {
+        return Err("invalid CMSG_BATTLEFIELD_JOIN body".into());
+    }
     super::actor(ctx, guid)?;
     if !crate::battleground::offered(ctx) {
         send_all(ctx, connection, refused_join());
-        return Ok(());
     }
-    join(
-        ctx,
-        connection,
-        guid,
-        map_id,
-        0,
-        false,
-        JoinSource::Entrance,
-    );
     Ok(())
 }
 

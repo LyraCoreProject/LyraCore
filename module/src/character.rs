@@ -539,7 +539,9 @@ pub(crate) fn apply_player_login(
         character = chars.guid().find(character_guid).unwrap_or(character);
     }
 
-    crate::battleground::restore_at_login(ctx, &mut character);
+    if entry == WorldEntry::Login {
+        crate::battleground::restore_at_login(ctx, &mut character);
+    }
     restore_reaped_instance(ctx, &mut character);
     if !crate::native::directory::owns_map(ctx, character.map_id) {
         return Err("World Shard does not own the Character map".into());

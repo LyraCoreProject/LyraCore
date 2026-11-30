@@ -63,7 +63,7 @@ pub struct BattlefieldStatus {
     pub time_2: u32,
 }
 
-/// u32 slot, map, u8 bracket, u32 client instance, status, time; a second time unless `WAIT_JOIN`.
+/// u32 slot, map, u8 bracket, u32 client instance, status, time; queued and inside add a time.
 pub fn build_battlefield_status(view: &BattlefieldStatus) -> (u16, Vec<u8>) {
     if view.status == status::NONE {
         return build_battlefield_status_none(view.queue_slot);
@@ -75,7 +75,7 @@ pub fn build_battlefield_status(view: &BattlefieldStatus) -> (u16, Vec<u8>) {
     body.extend_from_slice(&view.client_instance.to_le_bytes());
     body.extend_from_slice(&view.status.to_le_bytes());
     body.extend_from_slice(&view.time_1.to_le_bytes());
-    if view.status != status::WAIT_JOIN {
+    if matches!(view.status, status::WAIT_QUEUE | status::IN_PROGRESS) {
         body.extend_from_slice(&view.time_2.to_le_bytes());
     }
     (SMSG_BATTLEFIELD_STATUS_OPCODE, body)
@@ -267,12 +267,15 @@ mod tests {
     }
 
     #[test]
-    fn an_invitation_carries_one_time_and_the_other_states_two() {
+    fn only_the_queued_and_inside_states_carry_a_second_time() {
         let head = [
             1, 0, 0, 0, 0xE9, 0x01, 0, 0, 2, 7, 0, 0, 0, 2, 0, 0, 0, 0x80, 0x38, 0x01, 0,
         ];
-        let (_, invited) = build_battlefield_status(&slot(status::WAIT_JOIN));
-        assert_eq!(invited, head);
+        for state in [status::WAIT_JOIN, status::WAIT_LEAVE] {
+            let mut expected = head;
+            expected[13] = state as u8;
+            assert_eq!(build_battlefield_status(&slot(state)).1, expected);
+        }
         for state in [status::WAIT_QUEUE, status::IN_PROGRESS] {
             let (_, body) = build_battlefield_status(&slot(state));
             assert_eq!(body.len(), 25);
