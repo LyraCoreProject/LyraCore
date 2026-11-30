@@ -788,7 +788,7 @@ _Avoid_: melee range, attack distance
 A unit's modifier totals that combat reads, such as its effective stats, attack power, crit, hit,
 damage range, defense and per-school bonuses. One builder re-derives them from the unit's Auras,
 equipped Items, level, talents, skills and Form when one of these changes. Modifiers that depend on
-the cast spell, the target or the swing stay folded when they are read. Proposed in
+the cast spell, the target or the swing stay folded when they are read. Decided in
 [ADR 0012](docs/adr/0012-narrow-unit-rows.md). Never a second state machine.
 
 **Swing Error**:
@@ -919,7 +919,7 @@ creature-leg writer remains the only position writer.
 **Leg Position**:
 Where a unit on a creature leg is at a given time: the point and heading that its
 `game_creature_spline` row gives at that time. Its stored position is the leg's start, written again
-when the leg crosses a cell, lands, halts or is replaced. Proposed in
+when the leg crosses a cell, lands, halts or is replaced. Decided in
 [ADR 0012](docs/adr/0012-narrow-unit-rows.md).
 
 **Patrol Pause**:

@@ -1,6 +1,7 @@
 # 0012. Measure the unit row, write less of it, and fold modifiers on write
 
-Proposed, 2026-11-29.
+Accepted, 2026-11-30. The maintainer accepted every decision as written: decisions 2, 3, 4, 5a
+and 5b are adopted, and decisions 6 and 7 reject the holder table and the dirty-unit set.
 
 A Shard runs its transactions one at a time on one writer
 ([ADR 0006](./0006-relay-motion-in-the-native-host.md)). Every unit lives in one
@@ -9,9 +10,9 @@ every index of the table. So a creature step, a health change and a movement sam
 columns and 12 indexes. Combat then derives each modifier again from the unit's Auras and Items on
 every swing. Nothing in the repository measures what this costs.
 
-This record proposes a benchmark first, then changes that need no schema migration, then new
-narrow tables. Each numbered section ends in a decision that the maintainer can accept, amend or
-reject alone. Counts come from the code at `a16683649`. They are counts, not measurements.
+This record decides a benchmark first, then changes that need no schema migration, then new
+narrow tables. Each numbered section ends in its decision. Counts come from the code at
+`a16683649`. They are counts, not measurements.
 
 ## 1. What the row holds today
 
