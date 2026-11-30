@@ -818,12 +818,6 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
             row.honorable_kills += 1;
             row.killing_blows += 1;
         });
-        rewards::grant(
-            ctx,
-            &battleground,
-            killer.character_guid,
-            Reward::HonorableKill { victim_guid },
-        );
         let fell = ctx.db.game_world_entity().guid().find(victim_guid);
         for mate in entered(ctx, battleground.instance_id) {
             if mate.side != killer.side || mate.character_guid == killer.character_guid {
@@ -843,7 +837,9 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
             }
         }
     }
-    score(ctx, victim_guid, |row| row.deaths += 1);
+    if !crate::spell::has_aura(ctx, victim_guid, SPIRIT_OF_REDEMPTION_SPELL) {
+        score(ctx, victim_guid, |row| row.deaths += 1);
+    }
 }
 
 /// vmangos `Player::CanUseBattleGroundObject`.
@@ -1021,6 +1017,21 @@ pub(crate) fn moved(ctx: &ReducerContext, unit: &WorldEntity) {
     take_buffs(ctx, unit.instance_id, unit);
 }
 
+/// The Instance and side of the Battleground Raid the Character is in.
+pub(crate) fn raid_of(ctx: &ReducerContext, character_guid: u64) -> Option<(u64, u8)> {
+    super::player(ctx, character_guid)
+        .filter(|player| player.entered)
+        .map(|player| (player.instance_id, player.side))
+}
+
+pub(crate) fn raid_members(ctx: &ReducerContext, instance_id: u64, side: u8) -> Vec<u64> {
+    entered(ctx, instance_id)
+        .into_iter()
+        .filter(|member| member.side == side)
+        .map(|member| member.character_guid)
+        .collect()
+}
+
 /// The Character's side in its battleground; `None` outside one.
 pub(crate) fn raid_mates(ctx: &ReducerContext, character_guid: u64) -> Option<Vec<u64>> {
     let player = super::player(ctx, character_guid).filter(|player| player.entered)?;
@@ -1059,8 +1070,7 @@ pub(crate) fn scoreboard(
         .into_iter()
         .map(|row| BattlegroundScore {
             guid: row.character_guid,
-            // The Module keeps no honor, so every Character holds rank 0.
-            rank: 0,
+            rank: u32::from(crate::honor::current_rank(ctx, row.character_guid)),
             killing_blows: row.killing_blows,
             honorable_kills: row.honorable_kills,
             deaths: row.deaths,

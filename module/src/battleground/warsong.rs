@@ -680,6 +680,15 @@ impl Rules for Warsong {
             Announcement::Wins(Side::Horde) => text::HORDE_WINS,
         }
     }
+
+    fn bonus_honor(&self, reward: Reward, bracket: u8) -> u32 {
+        let by_bracket = match reward {
+            Reward::FlagCaptured => ws::FLAG_CAPTURED_HONOR,
+            Reward::MatchEnded { won: true } => ws::WIN_HONOR,
+            Reward::MatchEnded { won: false } => return 0,
+        };
+        by_bracket.get(usize::from(bracket)).copied().unwrap_or(0)
+    }
 }
 
 #[cfg(test)]

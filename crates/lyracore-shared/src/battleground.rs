@@ -255,6 +255,9 @@ pub mod warsong {
     pub const MAX_SCORE: u32 = 3;
     pub const FLAG_RESPAWN_MS: u32 = 23_000;
     pub const FLAG_DROP_MS: u32 = 10_000;
+    // vmangos `BG_WSG_FlagCapturedHonor` and `BG_WSG_WinMatchHonor`, by level bracket.
+    pub const FLAG_CAPTURED_HONOR: [u32; 6] = [48, 82, 136, 226, 378, 396];
+    pub const WIN_HONOR: [u32; 6] = [24, 41, 68, 113, 189, 198];
 
     // Battleground Events of map 489 in `battleground_events`.
     pub const EVENT_FLAG_ALLIANCE: u8 = 0;

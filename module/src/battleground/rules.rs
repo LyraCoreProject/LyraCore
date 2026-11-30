@@ -3,6 +3,7 @@
 use lyracore_shared::battleground::{self as shared, Side};
 use spacetimedb::ReducerContext;
 
+use super::rewards::Reward;
 use super::tables::{Battleground, BattlegroundPlayer};
 use crate::gameobject::GameObject;
 
@@ -74,6 +75,8 @@ pub(super) trait Rules {
     ) -> Vec<u64>;
     /// The `game_battleground_text` id of an announcement.
     fn text(&self, announcement: Announcement) -> u32;
+    /// The bonus honor each Character of the side earns for `reward` in level bracket `bracket`.
+    fn bonus_honor(&self, reward: Reward, bracket: u8) -> u32;
 }
 
 pub(super) fn of(kind: u8) -> Option<&'static dyn Rules> {

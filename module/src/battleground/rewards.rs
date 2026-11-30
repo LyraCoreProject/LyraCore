@@ -1,24 +1,28 @@
-//! The one place battleground honor and Marks of Honor will be granted; `grant` gives nothing yet.
+//! Bonus honor, as vmangos `BattleGround::RewardHonorToTeam`; a kill earns honor in `crate::honor`.
 
 use spacetimedb::ReducerContext;
 
 use super::tables::Battleground;
 
-#[allow(dead_code, reason = "the honor system will read what was earned")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reward {
-    /// The battleground ended; vmangos casts the template's win or lose spell and gives honor.
-    MatchEnded { won: bool },
-    /// The Character killed `victim_guid`; vmangos counts an honorable kill.
-    HonorableKill { victim_guid: u64 },
-    /// The Character's side captured a flag; vmangos gives bonus honor and reputation.
+    MatchEnded {
+        won: bool,
+    },
+    /// The Character's side captured a flag.
     FlagCaptured,
 }
 
+/// vmangos `UpdatePlayerScore(SCORE_BONUS_HONOR)`: the scoreboard counts only honor that was added.
 pub(crate) fn grant(
-    _ctx: &ReducerContext,
-    _battleground: &Battleground,
-    _character_guid: u64,
-    _reward: Reward,
+    ctx: &ReducerContext,
+    battleground: &Battleground,
+    character_guid: u64,
+    reward: Reward,
 ) {
+    let honor = super::rules::of(battleground.kind)
+        .map_or(0, |rules| rules.bonus_honor(reward, battleground.bracket));
+    if crate::honor::award_bonus(ctx, character_guid, honor) {
+        super::battle::score(ctx, character_guid, |row| row.bonus_honor += honor);
+    }
 }

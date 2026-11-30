@@ -211,7 +211,8 @@ pub(crate) fn spirit_released(ctx: &ReducerContext, character_guid: u64) {
 
 pub(crate) use battle::{
     arrived, character_killed, initial_world_states, logged_out, moved, positions, raid_mates,
-    restore_at_login, scoreboard, spirit_guide_time, team_chat_audience, teleporting,
+    raid_members, raid_of, restore_at_login, scoreboard, spirit_guide_time, team_chat_audience,
+    teleporting,
 };
 
 /// CMSG_AREA_SPIRIT_HEALER_QUEUE.

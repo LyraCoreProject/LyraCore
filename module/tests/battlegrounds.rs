@@ -3,8 +3,8 @@ mod support;
 use lyracore_package_delta::{packed_gameobject_spawn_guid, packed_spell_effect_id};
 use lyracore_shared::constants::unit_flags;
 use lyracore_shared::spell::taxonomy::{
-    A_FLAG, A_IMMUNITY, A_MOUNTED, E_SUMMON_PLAYER, P_DISPLAY_ID, P_SCHOOL_MASK, T_SELF,
-    T_TARGET_ALLY,
+    A_FLAG, A_IMMUNITY, A_MOUNTED, E_DAMAGE, E_SUMMON_PLAYER, P_DISPLAY_ID, P_SCHOOL_MASK, T_SELF,
+    T_TARGET_ALLY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
@@ -41,6 +41,13 @@ const GATE: u32 = 179_918;
 const DOOR_EVENT: u8 = 254;
 const WARSONG_GULCH_ZONE: u32 = 3277;
 const UNPLACED_TRIGGER: u32 = 5_489_010;
+const SMITE_FIXTURE: u32 = 5_489_004;
+const ALLIANCE_FACTION: u32 = 5_489_020;
+const HORDE_FACTION: u32 = 5_489_021;
+// vmangos `BG_WSG_FlagCapturedHonor` and `BG_WSG_WinMatchHonor` in the level 60 bracket.
+const CAPTURE_HONOR: u32 = 396;
+const WIN_HONOR: u32 = 198;
+const MSG_PVP_LOG_DATA: u16 = 0x02E0;
 // Each side starts beside the other side's flag, so a test Character reaches it without moving.
 const ALLIANCE_START: [f32; 3] = [1523.0, 1481.0, 352.0];
 const HORDE_START: [f32; 3] = [933.0, 1433.0, 345.0];
@@ -106,6 +113,10 @@ fn flag(shard: &Standalone, entry: u32, event: u8, at: [f32; 3]) {
 
 /// A Shard that can run Warsong Gulch with `min_per_team` Characters a side, on the virtual clock.
 fn warsong(name: &str, min_per_team: u32) -> Standalone {
+    warsong_at(name, min_per_team, HORDE_START)
+}
+
+fn warsong_at(name: &str, min_per_team: u32, horde_start: [f32; 3]) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
@@ -130,10 +141,10 @@ fn warsong(name: &str, min_per_team: u32) -> Standalone {
         ],
     );
     graveyard(&shard, 769, ALLIANCE_START);
-    graveyard(&shard, 770, HORDE_START);
+    graveyard(&shard, 770, horde_start);
     graveyard(&shard, 771, ALLIANCE_START);
-    graveyard(&shard, 772, HORDE_START);
-    flag(&shard, SILVERWING_FLAG, 0, HORDE_START);
+    graveyard(&shard, 772, horde_start);
+    flag(&shard, SILVERWING_FLAG, 0, horde_start);
     flag(&shard, WARSONG_FLAG, 1, ALLIANCE_START);
     shard.insert_row(
         "game_gameobject_template",
@@ -147,7 +158,7 @@ fn warsong(name: &str, min_per_team: u32) -> Standalone {
     shard
 }
 
-/// A human warrior on map 0 with its own Account and no World Session.
+/// A human warrior on map 0 with its own Account; offline, so a teleport moves it with no client.
 fn stage(shard: &Standalone, guid: u64, level: u8) {
     let guid = guid.to_string();
     shard.assert_call(
@@ -164,6 +175,9 @@ fn stage(shard: &Standalone, guid: u64, level: u8) {
             "83.5312",
         ],
     );
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET online = false WHERE guid = {guid}"
+    ));
 }
 
 fn fill_at_level(shard: &Standalone, alliance: u32, horde: u32, level: u8) {
@@ -206,7 +220,9 @@ fn instance(shard: &Standalone) -> u64 {
 }
 
 fn status(shard: &Standalone) -> u32 {
-    number(&battlegrounds(shard)[0], "status")
+    let rows = battlegrounds(shard);
+    let row = rows.first().expect("no battleground runs");
+    number(row, "status")
 }
 
 fn invitations(shard: &Standalone) -> Vec<u64> {
@@ -222,7 +238,8 @@ fn invitations(shard: &Standalone) -> Vec<u64> {
 fn player(shard: &Standalone, guid: u64) -> Option<Row> {
     shard
         .query_rows(&format!(
-            "SELECT side, entered, deaths, objective_1, objective_2, awaits_resurrection \
+            "SELECT side, entered, deaths, killing_blows, honorable_kills, bonus_honor, \
+             objective_1, objective_2, awaits_resurrection \
              FROM game_battleground_player WHERE character_guid = {guid}"
         ))
         .into_iter()
@@ -233,7 +250,9 @@ fn place(shard: &Standalone, guid: u64) -> (u32, u64, [f32; 3]) {
     let rows = shard.query_rows(&format!(
         "SELECT map_id, instance_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
     ));
-    let row = &rows[0];
+    let row = rows
+        .first()
+        .unwrap_or_else(|| panic!("Character {guid} has no entity in the world"));
     (
         number(row, "map_id"),
         number(row, "instance_id"),
@@ -247,7 +266,9 @@ fn warsong_flag(shard: &Standalone, instance_id: u64, side: u64) -> Row {
             "SELECT state, carrier, dropped FROM game_warsong_flag WHERE key = {}",
             instance_id * 2 + side
         ))
-        .remove(0)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("battleground {instance_id} has no flag of side {side}"))
 }
 
 fn copy_of(shard: &Standalone, instance_id: u64, entry: u32) -> Row {
@@ -443,6 +464,11 @@ fn three_flag_captures_win_warsong_gulch() {
     }
     assert_eq!(status(&shard), WAIT_LEAVE);
     assert_eq!(battlegrounds(&shard)[0]["winner"], "1", "the Alliance won");
+    let earned = 3 * CAPTURE_HONOR + WIN_HONOR;
+    let scored = player(&shard, FILLED).unwrap();
+    assert_eq!(number::<u32>(&scored, "bonus_honor"), earned);
+    assert_eq!(week_honor(&shard, FILLED), Some(earned));
+    assert_eq!(player(&shard, FILLED + 1).unwrap()["bonus_honor"], "0");
 }
 
 #[test]
@@ -649,6 +675,137 @@ fn a_carrier_that_gains_a_school_immunity_drops_the_flag() {
         warsong_flag(&shard, instance_id, 1)["carrier"],
         "0",
         "an immune Character cannot take a flag"
+    );
+}
+
+fn week_honor(shard: &Standalone, guid: u64) -> Option<u32> {
+    shard
+        .query_rows(&format!(
+            "SELECT week_honor FROM game_character_honor WHERE character_guid = {guid}"
+        ))
+        .first()
+        .map(|row| number(row, "week_honor"))
+}
+
+/// Makes the two test Characters hostile and flags the Horde one, so the Alliance one may hit it.
+fn rivals(shard: &Standalone) {
+    shard.insert_rows(
+        "game_faction_template",
+        &[
+            &[
+                ("id", &ALLIANCE_FACTION),
+                ("faction", &ALLIANCE_FACTION),
+                ("faction_group", &1),
+                ("friend_group", &1),
+                ("enemy_group", &2),
+            ],
+            &[
+                ("id", &HORDE_FACTION),
+                ("faction", &HORDE_FACTION),
+                ("faction_group", &2),
+                ("friend_group", &2),
+                ("enemy_group", &1),
+            ],
+        ],
+    );
+    for (guid, faction) in [(FILLED, ALLIANCE_FACTION), (FILLED + 1, HORDE_FACTION)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
+        ));
+    }
+    let rows = shard.query_rows(&format!(
+        "SELECT unit_flags FROM game_world_entity WHERE guid = {}",
+        FILLED + 1
+    ));
+    let flags: u32 = number(&rows[0], "unit_flags");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {}",
+        flags | unit_flags::PVP,
+        FILLED + 1
+    ));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_kill_inside_a_battleground_earns_honor_and_a_win_earns_bonus_honor() {
+    let beside = [
+        ALLIANCE_START[0] + 2.0,
+        ALLIANCE_START[1],
+        ALLIANCE_START[2],
+    ];
+    let shard = warsong_at("battleground-honor", 1, beside);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SMITE_FIXTURE),
+            ("name", &"Battleground kill fixture"),
+            ("school_mask", &64),
+            ("is_negative", &true),
+            ("spell_level", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SMITE_FIXTURE, 0)),
+            ("spell_id", &SMITE_FIXTURE),
+            ("kind", &E_DAMAGE),
+            ("base_points", &500),
+            ("target", &T_TARGET_ENEMY),
+            ("radius_yd", &10.0),
+        ],
+    );
+    fill(&shard, 1, 1);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    rivals(&shard);
+    let (killer, victim) = (FILLED.to_string(), (FILLED + 1).to_string());
+    let dead = |shard: &Standalone| {
+        shard.query_rows(&format!(
+            "SELECT dead FROM game_world_entity WHERE guid = {victim}"
+        ))[0]["dead"]
+            == "true"
+    };
+
+    for _ in 0..40 {
+        if dead(&shard) {
+            break;
+        }
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[&killer, &SMITE_FIXTURE.to_string(), &victim],
+        );
+    }
+    assert!(dead(&shard), "the victim survived forty casts");
+
+    let kill_honor = week_honor(&shard, FILLED).expect("the kill opens the killer's honor");
+    assert!(kill_honor > 0, "a level 60 kill of a level 60 pays honor");
+    let killer_score = player(&shard, FILLED).unwrap();
+    assert_eq!(
+        (
+            &killer_score["killing_blows"][..],
+            &killer_score["honorable_kills"][..]
+        ),
+        ("1", "1")
+    );
+    assert_eq!(player(&shard, FILLED + 1).unwrap()["deaths"], "1");
+    assert_eq!(week_honor(&shard, FILLED + 1), None, "dying earns nothing");
+
+    shard.assert_call("debug_end_battleground", &[&instance_id.to_string(), "0"]);
+
+    assert_eq!(week_honor(&shard, FILLED), Some(kill_honor + WIN_HONOR));
+    assert_eq!(
+        player(&shard, FILLED).unwrap()["bonus_honor"],
+        WIN_HONOR.to_string()
+    );
+    assert_eq!(
+        week_honor(&shard, FILLED + 1),
+        None,
+        "the loser earns nothing"
     );
 }
 
@@ -918,6 +1075,27 @@ fn a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_make
         .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
         .unwrap();
     assert_eq!(player(&shard, guid).unwrap()["entered"], "true");
+    // 100 rank points are the first Honor Rank, 5.
+    shard.assert_call("debug_set_honor", &[&guid.to_string(), "100", "0", "0"]);
+    let scoreboard = connection
+        .call("native_world_receive", json!([MSG_PVP_LOG_DATA, []]))
+        .unwrap()
+        .packets()
+        .iter()
+        .find(|packet| packet.opcode == Some(MSG_PVP_LOG_DATA))
+        .map(|packet| packet.body.clone())
+        .expect("the scoreboard answers its request");
+    assert_eq!(
+        scoreboard[..17],
+        [
+            &[0u8][..],
+            &1u32.to_le_bytes()[..],
+            &guid.to_le_bytes()[..],
+            &5u32.to_le_bytes()[..]
+        ]
+        .concat(),
+        "running, one row: the Character and its Honor Rank"
+    );
     let instance_id = instance(&shard);
     shard.assert_call("debug_accept_battleground_invitations", &[]);
     shard.assert_call(
