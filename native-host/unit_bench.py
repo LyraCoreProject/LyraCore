@@ -1,0 +1,654 @@
+#!/usr/bin/env python3
+"""Measures what units cost a Shard: reducer time, rows and index entries written, commit log
+growth and Host CPU, per phase. ADR 0012 section 2 specifies it; `--compare a.json b.json` prints
+two results side by side."""
+import argparse
+import asyncio
+from datetime import date, datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import re
+import resource
+import signal
+import statistics
+import struct
+import subprocess
+import sys
+import time
+
+from headless import AUTH_CHALLENGE, KEY, auth_session
+from host import MODULE, Host
+from load import Client, usage
+
+TRACKED_REDUCERS = ('tick_creatures', 'tick_melee', 'native_world_motion', 'native_world_receive')
+DURATION = 'spacetime_reducer_plus_query_duration_sec'
+CPU = 'spacetime_txn_cpu_time_sec'
+WRITES = {
+    'spacetime_num_rows_inserted_total': 'inserted',
+    'spacetime_num_rows_deleted_total': 'deleted',
+    'spacetime_num_index_rows_inserted_total': 'index_inserted',
+    'spacetime_num_index_rows_deleted_total': 'index_deleted',
+}
+DATABASE_COUNTERS = {
+    'spacetime_num_rows_scanned_total': 'rows_scanned',
+    'spacetime_num_index_seeks_total': 'index_seeks',
+    'spacetime_num_bytes_written_total': 'bytes_written',
+}
+ADR_METRICS = (DURATION, *WRITES, *DATABASE_COUNTERS)
+PHASES = ('idle', 'wander', 'motion', 'combat', 'idle_end')
+# Per phase, the activity a window must show, as (table, reducer) inserts per second.
+ACTIVITY = {
+    'wander': ('game_creature_spline', 'tick_creatures'),
+    'motion': ('game_world_entity', 'native_world_motion'),
+    'combat': ('game_combat_event_live', 'tick_melee'),
+}
+NOTES = [
+    'Firings are the count of spacetime_reducer_plus_query_duration_sec. spacetime_num_txns_total counts '
+    'two transactions per committed firing (the write and the read that evaluates subscriptions), so it is not used.',
+    'Duration runs from the start of the write transaction, so it includes the wait for the write lock and '
+    'subscription evaluation. The Host queue before the transaction is not in it. Its buckets are the Prometheus '
+    'defaults, 5 ms and up, so the p95 is a coarse bound.',
+    'CPU per firing is the spacetime_txn_cpu_time_sec sum over firings. It adds the write and the read transaction '
+    'and leaves out the lock wait.',
+    'Busy ms/s is the duration sum per second. It ranks the largest costs.',
+    'Rows and index entries are the counters SpacetimeDB derives at commit: index entries are row versions times '
+    'the indexes of the table, and an update equal to the committed row counts nothing. They are not measured work.',
+    'Rows count inserts plus deletes, so an update counts 2 rows.',
+]
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / 'native-host/results/unit-cost'
+HEALTH = 1_000_000
+NEUTRAL_FACTION_TEMPLATE = 50909
+STANDING_RESPAWN_SECS, WANDERING_RESPAWN_SECS = 300, 301
+MOVEMENT_IDLE, MOVEMENT_RANDOM = 0, 1
+SPAWN_BATCH = 256
+# World opcodes: MSG_MOVE_START_FORWARD, MSG_MOVE_STOP, MSG_MOVE_HEARTBEAT, CMSG_ATTACKSTOP.
+START_FORWARD, STOP, HEARTBEAT, ATTACK_STOP = 0xb5, 0xb7, 0xee, 0x142
+MOVEFLAG_FORWARD = 0x1
+FACING_CREATURE = math.pi / 2
+
+# A Prometheus text sample: name, optional {labels}, value. Label values escape \\, \" and \n.
+SAMPLE = re.compile(r'^([A-Za-z_:][A-Za-z0-9_:]*)(?:\{(.*)\})?\s+(\S+)')
+LABEL = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"')
+UNESCAPE = {'\\\\': '\\', '\\"': '"', '\\n': '\n'}
+
+
+def parse_metrics(text):
+    """Returns {(name, ((label, value), ...)): value} for every sample, labels sorted by name."""
+    samples = {}
+    for line in text.splitlines():
+        match = SAMPLE.match(line)
+        if not match or line.startswith('#'):
+            continue
+        name, labels, value = match.groups()
+        pairs = tuple(sorted((key, re.sub(r'\\[\\"n]', lambda m: UNESCAPE[m[0]], raw))
+                             for key, raw in LABEL.findall(labels or '')))
+        samples[(name, pairs)] = float(value)
+    return samples
+
+
+def delta(before, after):
+    return {key: value - before.get(key, 0.0) for key, value in after.items()}
+
+
+def samples_of(samples, name, database, **labels):
+    """Yields (labels dict, value) for `name` samples of `database` that carry every given label."""
+    for (sample_name, pairs), value in samples.items():
+        if sample_name != name:
+            continue
+        found = dict(pairs)
+        if found.get('db', '').removeprefix('0x').lower() != database:
+            continue
+        if all(found.get(key) == wanted for key, wanted in labels.items()):
+            yield found, value
+
+
+def total(samples, name, database, **labels):
+    return sum(value for _, value in samples_of(samples, name, database, **labels))
+
+
+def p95_bound_ms(samples, database, reducer, count):
+    """The smallest duration bucket bound that holds 95% of the firings; None above the top finite bucket."""
+    buckets = {}
+    for labels, value in samples_of(samples, f'{DURATION}_bucket', database, reducer=reducer):
+        bound = float(labels['le'])
+        buckets[bound] = buckets.get(bound, 0.0) + value
+    p95 = next((bound for bound in sorted(buckets) if buckets[bound] >= 0.95 * count), math.inf)
+    return None if math.isinf(p95) else p95 * 1000
+
+
+def window_costs(samples, database, seconds):
+    """Summarises one window's metric delta for `database`. NOTES states what each value means."""
+    reducers = {}
+    for labels, value in samples_of(samples, f'{DURATION}_count', database):
+        firings = int(value)
+        if not firings:
+            continue
+        reducer = labels['reducer']
+        duration_ms = total(samples, f'{DURATION}_sum', database, reducer=reducer) * 1000
+        reducers[reducer] = {
+            'firings': firings,
+            'mean_ms': duration_ms / firings,
+            'p95_bound_ms': p95_bound_ms(samples, database, reducer, firings),
+            'cpu_ms_per_firing': total(samples, f'{CPU}_sum', database, reducer=reducer) * 1000 / firings,
+            'busy_ms_per_second': duration_ms / seconds,
+        }
+    reducers = dict(sorted(reducers.items(), key=lambda item: -item[1]['busy_ms_per_second']))
+    writes = {}
+    for name, field in WRITES.items():
+        for labels, value in samples_of(samples, name, database):
+            if value:
+                table = writes.setdefault(labels['table_name'], {})
+                counts = table.setdefault(labels['reducer_or_query'], dict.fromkeys(WRITES.values(), 0))
+                counts[field] += int(value)
+    tables = {}
+    for table, by_reducer in writes.items():
+        entry = {'rows': 0, 'index_entries': 0, 'by_reducer': {}}
+        for reducer, counts in sorted(by_reducer.items()):
+            rows = counts['inserted'] + counts['deleted']
+            index_entries = counts['index_inserted'] + counts['index_deleted']
+            entry['rows'] += rows
+            entry['index_entries'] += index_entries
+            fired = reducers.get(reducer, {}).get('firings', 0)
+            entry['by_reducer'][reducer] = dict(counts, rows=rows, index_entries=index_entries, firings=fired,
+                rows_per_firing=rows / fired if fired else None,
+                index_entries_per_firing=index_entries / fired if fired else None)
+        entry['rows_per_second'] = entry['rows'] / seconds
+        entry['index_entries_per_second'] = entry['index_entries'] / seconds
+        tables[table] = entry
+    tables = dict(sorted(tables.items(), key=lambda item: -item[1]['rows']))
+    per_second = {field: total(samples, name, database) / seconds for name, field in DATABASE_COUNTERS.items()}
+    return {'seconds': seconds, 'reducers': reducers, 'tables': tables, 'per_second': per_second}
+
+
+def missing_metrics(samples):
+    names = {name for name, _ in samples}
+    return [name for name in ADR_METRICS if name not in names and f'{name}_count' not in names]
+
+
+def activity_rate(name, window):
+    """Inserts per second of the phase's ACTIVITY table by its reducer, or None for an idle phase."""
+    if name not in ACTIVITY:
+        return None
+    table, reducer = ACTIVITY[name]
+    written = window['tables'].get(table, {}).get('by_reducer', {}).get(reducer, {})
+    return written.get('inserted', 0) / window['seconds']
+
+
+def stopped_early(rates):
+    """Whether an activity fell to below half of its median rate in some window."""
+    return any(rate < statistics.median(rates) / 2 or not rate for rate in rates)
+
+
+def largest(phase, key, field, count):
+    """The `count` names with the largest summed `field` over the phase's windows."""
+    sums = {}
+    for window in phase['windows']:
+        for name, entry in window[key].items():
+            sums[name] = sums.get(name, 0) + entry[field]
+    return sorted(sums, key=lambda name: -sums[name])[:count]
+
+
+def ranked(phase):
+    """The reducers and tables a phase's summary shows: the tracked reducers, the five largest by busy
+    time, and the three tables with the most rows."""
+    busiest = largest(phase, 'reducers', 'busy_ms_per_second', 5)
+    return [*TRACKED_REDUCERS, *(name for name in busiest if name not in TRACKED_REDUCERS)], largest(phase, 'tables', 'rows', 3)
+
+
+def window_rows(window, reducers, tables):
+    """(label, value) rows of one window for the given reducers and tables, for printing and comparing."""
+    rows = []
+    for reducer in reducers:
+        cost = window['reducers'].get(reducer, {})
+        rows += [(f'{reducer} busy ms/s', cost.get('busy_ms_per_second', 0.0)),
+                 (f'{reducer} firings/s', cost.get('firings', 0) / window['seconds']),
+                 (f'{reducer} mean ms', cost.get('mean_ms')),
+                 (f'{reducer} p95 bucket ms', cost.get('p95_bound_ms')),
+                 (f'{reducer} cpu ms/firing', cost.get('cpu_ms_per_firing'))]
+    for table in tables:
+        entry = window['tables'].get(table, {'rows_per_second': 0.0, 'index_entries_per_second': 0.0, 'by_reducer': {}})
+        rows += [(f'{table} rows/s', entry['rows_per_second']),
+                 (f'{table} index entries/s', entry['index_entries_per_second'])]
+        for reducer in TRACKED_REDUCERS:
+            written = entry['by_reducer'].get(reducer)
+            if written and written['firings']:
+                rows += [(f'{table} rows/firing of {reducer}', written['rows_per_firing']),
+                         (f'{table} index entries/firing of {reducer}', written['index_entries_per_firing'])]
+    rows += [(f'{name}/s', value) for name, value in window['per_second'].items()]
+    rows += [('commit log bytes/s', window['commit_log_bytes_per_second']),
+             ('Host CPU cores', window['host_cpu_cores']),
+             ('driver CPU cores', window['driver_cpu_cores'])]
+    return rows
+
+
+def spread(phase, reducers, tables):
+    """{label: (median, min, max)} over the phase's windows; a label missing from a window is skipped there."""
+    values = {}
+    for window in phase['windows']:
+        for label, value in window_rows(window, reducers, tables):
+            values.setdefault(label, [])
+            if value is not None:
+                values[label].append(value)
+    return {label: (statistics.median(found), min(found), max(found)) if found else (None, None, None)
+            for label, found in values.items()}
+
+
+def number(value):
+    if value is None:
+        return '-'
+    return f'{value:,.0f}' if abs(value) >= 100 else f'{value:.3f}'
+
+
+def cell(values):
+    middle, low, high = values
+    if middle is None:
+        return '-'
+    return number(middle) if low == high else f'{number(middle)} ({number(low)}–{number(high)})'
+
+
+def change(label, first, second):
+    """The change of the medians. A p95 bucket bound gets none, and a change inside the combined spread
+    of both results is marked as noise."""
+    (a, low_a, high_a), (b, low_b, high_b) = first, second
+    if 'p95 bucket' in label or not a or b is None:
+        return '-'
+    noise = ' (noise)' if max(low_a, low_b) <= min(high_a, high_b) else ''
+    return f'{(b - a) / a * 100:+.1f}%{noise}'
+
+
+def comparison(first, second):
+    """A Markdown table of each phase's summary rows in both results: median (min–max) and the change."""
+    lines = []
+    for key in ('cpu_model', 'parameters'):
+        if first.get(key) != second.get(key):
+            lines.append(f'Warning: the results differ in {key}; ADR 0012 compares runs from one machine with one set of parameters.')
+    lines += ['| Phase | Measure | A | B | Change |', '| --- | --- | ---: | ---: | ---: |']
+    for name in PHASES:
+        if name not in first['phases'] or name not in second['phases']:
+            continue
+        a_phase, b_phase = first['phases'][name], second['phases'][name]
+        (a_reducers, a_tables), (b_reducers, b_tables) = ranked(a_phase), ranked(b_phase)
+        reducers = [*a_reducers, *(reducer for reducer in b_reducers if reducer not in a_reducers)]
+        tables = [*a_tables, *(table for table in b_tables if table not in a_tables)]
+        a, b = spread(a_phase, reducers, tables), spread(b_phase, reducers, tables)
+        for label in [*a, *(label for label in b if label not in a)]:
+            a.setdefault(label, (None, None, None))
+            b.setdefault(label, (None, None, None))
+            lines.append(f'| {name} | {label} | {cell(a[label])} | {cell(b[label])} | {change(label, a[label], b[label])} |')
+    return '\n'.join(lines)
+
+
+def summary(result):
+    lines = ['| Phase | Measure | Median (min–max) |', '| --- | --- | ---: |']
+    for name, phase in result['phases'].items():
+        rows = spread(phase, *ranked(phase))
+        lines += [f'| {name} | {label} | {cell(values)} |' for label, values in rows.items()]
+    return '\n'.join(lines)
+
+
+def commit_log_bytes(data):
+    return sum(path.stat().st_size for path in data.glob('replicas/*/clog/*') if path.is_file())
+
+
+def character_name(index):
+    letters = ''
+    for _ in range(4):
+        letters += chr(ord('a') + index % 26)
+        index //= 26
+    return 'Bench' + letters
+
+
+class Layout:
+    """Where each Character and creature stands. Group g centres at (x0 + g * spacing, y0). Each
+    Character faces +y, and its paired creature stands 1.5 yd in front of it facing back."""
+
+    def __init__(self, args, x0=3000.0, y0=3000.0):
+        self.characters, self.creatures = [], []
+        per_group = args.characters // args.groups
+        for index in range(args.characters):
+            group, slot = divmod(index, per_group)
+            centre = x0 + group * args.group_spacing
+            self.characters.append((centre + (slot - per_group / 2) * 4, y0, 0.0, FACING_CREATURE))
+        for index in range(args.pairs):
+            x, y, z, _ = self.characters[index]
+            self.creatures.append(((x, y + 1.5, z, 3 * math.pi / 2), False))
+        creatures_per_group = args.creatures // args.groups
+        wanderers = args.creatures // 2
+        golden = math.pi * (3 - math.sqrt(5))
+        for index in range(args.creatures - args.pairs):
+            group = index % args.groups
+            ring = index // args.groups
+            radius = 10 + (args.radius - 10) * math.sqrt((ring + 0.5) / creatures_per_group)
+            angle = ring * golden
+            centre = x0 + group * args.group_spacing
+            place = (centre + radius * math.cos(angle), y0 + radius * math.sin(angle), 0.0, angle)
+            self.creatures.append((place, index < wanderers))
+
+
+def host_metadata(host, binary):
+    git = lambda *command: subprocess.run(['git', *command], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    cpu = next((line.split(':', 1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
+                if line.startswith('model name')), platform.processor())
+    return {
+        'date': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        'tool_commit': git('rev-parse', 'HEAD'),
+        'host_binary_sha256': hashlib.sha256(Path(binary).read_bytes()).hexdigest(),
+        'module_sha256': hashlib.sha256(host.module.read_bytes()).hexdigest(),
+        'cpu_model': cpu,
+        'cpu_threads': os.cpu_count(),
+        'python': platform.python_version(),
+    }
+
+
+def create_template(host):
+    template = host.sql('SELECT * FROM game_creature_template WHERE entry = 620')[0]
+    fields = dict(zip([column['name']['some'] for column in template['schema']['elements']], template['rows'][0]))
+    for dropped in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask'):
+        del fields[dropped]
+    host.sql(f'INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,'
+             f'friend_0,friend_1,friend_2,friend_3) VALUES ({NEUTRAL_FACTION_TEMPLATE},0,0,0,0,0,0,0,0,0,0,0,0)')
+    fields.update(health=HEALTH, max_level_health=HEALTH, max_level=fields['level'], faction_template=NEUTRAL_FACTION_TEMPLATE)
+    before = {row[0] for row in host.rows('SELECT entry FROM game_creature_template')}
+    host.call('operator_apply_creature_edits', [[{'createCreature': {'fields': fields}}]])
+    (entry,) = {row[0] for row in host.rows('SELECT entry FROM game_creature_template')} - before
+    return entry
+
+
+def spawn_creatures(host, entry, layout):
+    edits = [{'createCreature': {'entry': entry, 'placement': dict(map_id=0, x=x, y=y, z=z, orientation=o,
+              movement_type=MOVEMENT_IDLE, respawn_secs=WANDERING_RESPAWN_SECS if wanders else STANDING_RESPAWN_SECS)}}
+             for (x, y, z, o), wanders in layout.creatures]
+    for start in range(0, len(edits), SPAWN_BATCH):
+        host.call('operator_apply_spawn_edits', [edits[start:start + SPAWN_BATCH]])
+    host.wait_until(lambda: len(host.rows(f'SELECT guid FROM game_world_entity WHERE entry = {entry}')) == len(edits),
+                    f'{len(edits)} benchmark creatures did not spawn', timeout=60)
+    return sorted(row[0] for row in host.rows(f'SELECT guid FROM game_creature_spawn WHERE entry = {entry}'))
+
+
+def creatures_away_from_spawn(host, entry):
+    spawns = {guid: (x, y) for guid, x, y in host.rows(f'SELECT guid, x, y FROM game_creature_spawn WHERE entry = {entry}')}
+    return sum(math.dist(spawns[guid], (x, y)) > 0.5
+               for guid, x, y in host.rows(f'SELECT guid, x, y FROM game_world_entity WHERE entry = {entry}'))
+
+
+def set_wandering(host, entry, wanders):
+    movement = MOVEMENT_RANDOM if wanders else MOVEMENT_IDLE
+    host.sql(f'UPDATE game_creature_spawn SET movement_type = {movement} '
+             f'WHERE entry = {entry} AND respawn_secs = {WANDERING_RESPAWN_SECS}')
+
+
+def wounds(host, guids):
+    """How many of the units lost health, and how many died or lost their benchmark maximum health."""
+    wounded = failed = 0
+    for guid in guids:
+        [(health, max_health, dead)] = host.rows(f'SELECT health, max_health, dead FROM game_world_entity WHERE guid = {guid}')
+        wounded += health < HEALTH
+        failed += dead or max_health != HEALTH
+    return wounded, failed
+
+
+async def log_in(host, index, place):
+    name = character_name(index)
+    x, y, z, orientation = place
+    guid = host.character(name, at=(0, x, y, z))
+    host.sql(f'UPDATE game_character SET orientation = {orientation} WHERE guid = {guid}')
+    reader, writer = await asyncio.open_connection('127.0.0.1', host.world_port)
+    client = Client(reader, writer, guid, x, {'started': None, 'received_movements': 0, 'motion_ms': []})
+    client.place = place
+    challenge = await asyncio.wait_for(reader.readexactly(8), timeout=10)
+    assert challenge[:4] == AUTH_CHALLENGE
+    writer.write(auth_session(name.upper(), KEY, challenge[4:]))
+    await writer.drain()
+    opcode, body = await asyncio.wait_for(client.read(), timeout=10)
+    assert opcode == 0x1ee and body[0] == 12, (opcode, body.hex())
+    client.task = asyncio.create_task(client.drain())
+    client.send(0x3d, struct.pack('<Q', guid))
+    await client.fence()
+    host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
+    return client
+
+
+class Runs:
+    """Moves every Character as a client does: run along +x from its place to `length` yd away and
+    back at `speed` yd/s, a start and a stop at each turn, and heartbeats at `hz` between them.
+    `stop()` brings each Character back to its place, facing its creature."""
+
+    def __init__(self, clients, speed, length, hz):
+        self.clients, self.speed, self.length, self.hz = clients, speed, length, hz
+        self.clock = time.monotonic()
+        self.stopping = asyncio.Event()
+        self.task = asyncio.create_task(self.run())
+
+    async def send(self, opcode, flags, offset, orientation):
+        timestamp = int((time.monotonic() - self.clock) * 1000) + 1
+        for client in self.clients:
+            x, y, z, _ = client.place
+            client.send(opcode, struct.pack('<IIffffI', flags, timestamp, x + offset, y, z, orientation, 0))
+        await asyncio.gather(*(client.writer.drain() for client in self.clients))
+
+    async def leg(self, start, end):
+        direction = 1 if end > start else -1
+        orientation = 0.0 if direction > 0 else math.pi
+        await self.send(START_FORWARD, MOVEFLAG_FORWARD, start, orientation)
+        began = time.monotonic()
+        arrives = began + abs(end - start) / self.speed
+        while (now := time.monotonic()) < arrives:
+            if self.stopping.is_set() and direction > 0:
+                end = start + direction * self.speed * (now - began)
+                break
+            await asyncio.sleep(min(1 / self.hz, arrives - now))
+            if time.monotonic() < arrives:
+                await self.send(HEARTBEAT, MOVEFLAG_FORWARD, start + direction * self.speed * (time.monotonic() - began), orientation)
+        await self.send(STOP, 0, end, orientation)
+        return end
+
+    async def run(self):
+        offset = 0.0
+        while True:
+            offset = await self.leg(offset, self.length if offset == 0.0 else 0.0)
+            if self.stopping.is_set() and offset == 0.0:
+                break
+        await self.send(STOP, 0, 0.0, FACING_CREATURE)
+        await asyncio.gather(*(client.fence() for client in self.clients))
+
+    async def stop(self):
+        self.stopping.set()
+        await self.task
+
+
+async def observe(host):
+    samples = parse_metrics((await asyncio.to_thread(host.request, '/v1/metrics')).decode())
+    return (samples, usage(host.pid)[0], resource.getrusage(resource.RUSAGE_SELF),
+            commit_log_bytes(host.data), time.monotonic())
+
+
+async def measure(host, database, clients, seconds, windows):
+    """Measures `windows` consecutive windows of `seconds` each. Returns them and the last samples."""
+    measured = []
+    before, cpu, own, log_bytes, started = await observe(host)
+    for _ in range(windows):
+        await asyncio.sleep(seconds)
+        after, cpu_end, own_end, log_bytes_end, ended = await observe(host)
+        if any(client.closed for client in clients):
+            raise ConnectionError('a Headless Client closed during the benchmark')
+        elapsed = ended - started
+        window = window_costs(delta(before, after), database, elapsed)
+        window.update(commit_log_bytes_per_second=(log_bytes_end - log_bytes) / elapsed,
+                      host_cpu_cores=(cpu_end - cpu) / elapsed,
+                      driver_cpu_cores=(own_end.ru_utime + own_end.ru_stime - own.ru_utime - own.ru_stime) / elapsed)
+        measured.append(window)
+        before, cpu, own, log_bytes, started = after, cpu_end, own_end, log_bytes_end, ended
+    return measured, after
+
+
+async def end_combat(host, clients):
+    """Each Character stops attacking; the Shard forgets the fight and every unit is healed, with no
+    rage left. SQL skips the regeneration flag a unit write would clear, so it clears it too."""
+    for client in clients:
+        client.send(ATTACK_STOP)
+    await asyncio.gather(*(client.fence() for client in clients))
+    host.sql('DELETE FROM game_melee_attack')
+    host.sql('DELETE FROM game_threat')
+    host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, power = 0, regeneration_pending = false WHERE max_health = {HEALTH}')
+
+
+async def run(host, args):
+    database = host.identity()['__identity__'].removeprefix('0x').lower()
+    layout = Layout(args)
+    entry = create_template(host)
+    creatures = spawn_creatures(host, entry, layout)
+    clients = []
+    try:
+        for index, place in enumerate(layout.characters):
+            clients.append(await log_in(host, index, place))
+        paired = [*creatures[:args.pairs], *(client.guid for client in clients[:args.pairs])]
+        phases = {}
+        for name in PHASES:
+            runs = None
+            if name == 'wander':
+                set_wandering(host, entry, True)
+            elif name == 'motion':
+                runs = Runs(clients, args.speed, args.run_length, args.hz)
+            elif name == 'combat':
+                for client, creature in zip(clients[:args.pairs], creatures):
+                    host.call('debug_engage', [client.guid, creature])
+                    host.call('debug_engage', [creature, client.guid])
+            await asyncio.sleep(args.warmup)
+            print(f'measuring {name} for {args.repeat} x {args.seconds / args.repeat:g} s', file=sys.stderr, flush=True)
+            windows, samples = await measure(host, database, clients, args.seconds / args.repeat, args.repeat)
+            phase = {'windows': windows}
+            rates = [activity_rate(name, window) for window in windows]
+            if name in ACTIVITY:
+                phase['activity'] = {'table': ACTIVITY[name][0], 'reducer': ACTIVITY[name][1], 'inserts_per_second': rates}
+                if stopped_early(rates):
+                    raise AssertionError(f'the {name} activity stopped early: {rates} inserts/s')
+            if name == 'wander':
+                phase['creatures_away_from_spawn'] = creatures_away_from_spawn(host, entry)
+                set_wandering(host, entry, False)
+            elif name == 'motion':
+                await runs.stop()
+            elif name == 'combat':
+                phase['wounded'], failed = wounds(host, paired)
+                if phase['wounded'] != len(paired) or failed:
+                    raise AssertionError(f'of {len(paired)} paired units {phase["wounded"]} were wounded and '
+                                         f'{failed} died or lost their maximum health')
+                await end_combat(host, clients)
+            elif name == 'idle_end':
+                fights = host.rows('SELECT attacker_guid FROM game_melee_attack')
+                if fights:
+                    raise AssertionError(f'{len(fights)} units still fought after the combat phase')
+            phases[name] = phase
+        return phases, missing_metrics(samples)
+    finally:
+        await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
+
+
+def stop(exception):
+    """A signal handler that disarms the alarm and further signals, so that the Host stop that follows
+    is not interrupted, then raises `exception`."""
+    def handler(signum, _frame):
+        signal.alarm(0)
+        for ignored in (signal.SIGTERM, signal.SIGHUP, signal.SIGALRM):
+            signal.signal(ignored, signal.SIG_IGN)
+        raise exception(f'stopped by signal {signal.Signals(signum).name}')
+    return handler
+
+
+def reaper(pid):
+    """A process that kills `pid` once this driver has gone, even by SIGKILL."""
+    script = 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; kill -9 "$2" 2>/dev/null'
+    return subprocess.Popen(['sh', '-c', script, 'unit-bench-reaper', str(os.getpid()), str(pid)], start_new_session=True)
+
+
+def benchmark(args):
+    signal.signal(signal.SIGTERM, stop(SystemExit))
+    signal.signal(signal.SIGHUP, stop(SystemExit))
+    signal.signal(signal.SIGALRM, stop(TimeoutError))
+    signal.alarm(args.timeout)
+    started = time.monotonic()
+    guard = None
+    try:
+        with Host(args.host, args.module, seeded=True) as host:
+            guard = reaper(host.pid)
+            try:
+                phases, missing = asyncio.run(run(host, args))
+            except BaseException:
+                print('\n'.join(host.log_text().splitlines()[-60:]), file=sys.stderr)
+                raise
+            metadata = host_metadata(host, args.host)
+    finally:
+        signal.alarm(0)
+        if guard:
+            guard.kill()
+            guard.wait()
+    parameters = {key: getattr(args, key) for key in ('characters', 'creatures', 'groups', 'group_spacing', 'radius',
+                  'pairs', 'warmup', 'seconds', 'repeat', 'hz', 'speed', 'run_length')}
+    return dict(metadata, label=args.label, parameters=parameters, wall_seconds=time.monotonic() - started,
+                missing_metrics=missing, notes=NOTES, phases=phases)
+
+
+def output_path(label):
+    stem = f'{date.today().isoformat()}-{label}'
+    path, number = RESULTS / f'{stem}.json', 2
+    while path.exists():
+        path, number = RESULTS / f'{stem}-{number}.json', number + 1
+    return path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'), help='print two results side by side and exit')
+    parser.add_argument('--host', type=Path, help='spacetimedb-standalone built by prepare-host.py')
+    parser.add_argument('--module', type=Path, default=MODULE)
+    parser.add_argument('--label', help='the commit the Module and Host were built from; names the result file')
+    parser.add_argument('--output', type=Path, help=f'result file; default {RESULTS.relative_to(ROOT)}/<date>-<label>.json without --quick')
+    parser.add_argument('--characters', type=int, default=40)
+    parser.add_argument('--creatures', type=int, default=800)
+    parser.add_argument('--groups', type=int, default=4)
+    parser.add_argument('--group-spacing', type=float, default=200, help='yards between group centres')
+    parser.add_argument('--radius', type=float, default=60, help='yards from a group centre to its farthest creature')
+    parser.add_argument('--pairs', type=int, default=40, help='Characters that fight their own creature in the combat phase')
+    parser.add_argument('--warmup', type=float, default=10)
+    parser.add_argument('--seconds', type=float, default=60, help='measured seconds per phase')
+    parser.add_argument('--repeat', type=int, default=3, help='windows the measured seconds of a phase split into')
+    parser.add_argument('--hz', type=float, default=2, help='heartbeats per second of a running Character')
+    parser.add_argument('--speed', type=float, default=7, help='yards per second of a running Character')
+    parser.add_argument('--run-length', type=float, default=40, help='yards of each run before a Character turns')
+    parser.add_argument('--quick', action='store_true', help='5 s warm-up and 15 s phases; writes no result unless --output')
+    parser.add_argument('--timeout', type=int, default=900, help='seconds before the run stops its Host and fails')
+    args = parser.parse_args()
+    if args.compare:
+        first, second = (json.loads(path.read_text()) for path in args.compare)
+        print(comparison(first, second))
+        return
+    if not args.host:
+        parser.error('--host is required unless --compare is given')
+    if args.quick:
+        args.warmup, args.seconds = 5, 15
+    if (args.groups < 1 or args.characters < args.groups or args.characters % args.groups
+            or not 0 < args.pairs <= args.characters or args.creatures < args.pairs + args.groups
+            or args.radius <= 10 or args.timeout < 1 or args.repeat < 1
+            or any(not math.isfinite(value) or value <= 0
+                   for value in (args.group_spacing, args.warmup, args.seconds, args.hz, args.speed, args.run_length))):
+        parser.error('needs characters a multiple of groups, 1 to characters pairs, pairs + groups <= creatures, '
+                     'a radius over 10 yd, at least one window and positive times, speed and run length')
+    if not args.quick and not args.output and not args.label:
+        parser.error('a result file needs --label or --output')
+    result = benchmark(args)
+    output = args.output or (None if args.quick else output_path(args.label))
+    if output:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(result, indent=2) + '\n')
+        print(f'wrote {output}', file=sys.stderr)
+    if result['missing_metrics']:
+        print(f'missing at /v1/metrics: {", ".join(result["missing_metrics"])}', file=sys.stderr)
+    print(summary(result))
+
+
+if __name__ == '__main__':
+    main()
