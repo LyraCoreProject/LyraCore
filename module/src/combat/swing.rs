@@ -36,6 +36,13 @@ fn leash_pass(ctx: &ReducerContext) {
 
     let mut evaders: Vec<u64> = Vec::new();
     let mut seeds: Vec<(u64, f32, f32)> = Vec::new();
+    // A unit under many attackers is placed once; the pass writes only after the loop.
+    let mut placed: std::collections::HashMap<u64, Position> = std::collections::HashMap::new();
+    let mut position_of = |unit: &WorldEntity| {
+        *placed
+            .entry(unit.guid)
+            .or_insert_with(|| crate::world::position(ctx, unit))
+    };
     for atk in melee.iter() {
         let Some(attacker) = entities.guid().find(atk.attacker_guid) else {
             continue;
@@ -46,8 +53,8 @@ fn leash_pass(ctx: &ReducerContext) {
         let Some(target) = entities.guid().find(atk.target_guid) else {
             continue;
         };
-        let attacker_at = crate::world::position(ctx, &attacker);
-        let target_at = crate::world::position(ctx, &target);
+        let attacker_at = position_of(&attacker);
+        let target_at = position_of(&target);
         if crate::combat::beyond_combat_backstop(attacker_at.dist_sq(&target_at)) {
             evaders.push(attacker.guid);
             continue;
@@ -145,6 +152,7 @@ fn resolve_offhand_swing(
     target_guid: u64,
     attacker: &WorldEntity,
     now_ms: u32,
+    target_faces_attacker: bool,
 ) {
     let Some((dmin, dmax, delay)) = equipped_offhand_weapon_damage(ctx, attacker_guid) else {
         return;
@@ -169,7 +177,8 @@ fn resolve_offhand_swing(
 
     let range = offhand_swing_range(ctx, attacker, (dmin, dmax, delay));
     crate::conformance_rolls::observe_offhand_range(ctx, range);
-    let (rolled, hit_info, blocked) = roll_swing_with_range(ctx, attacker, &target, range, None);
+    let (rolled, hit_info, blocked) =
+        roll_swing_with_range(ctx, attacker, &target, range, None, target_faces_attacker);
 
     crate::spell::break_stealth(ctx, attacker_guid);
 
@@ -360,6 +369,7 @@ fn resolve_attack(
     let attacker_placed = body_and_position(ctx, &attacker);
     let target_placed = body_and_position(ctx, &target);
     let dist_sq = attacker_placed.1.dist_sq(&target_placed.1);
+    let target_faces_attacker = super::attack_table::faces(target_placed.1, attacker_placed.1);
     if let Some(block) = swing_blocked(
         ctx,
         &attacker,
@@ -372,7 +382,11 @@ fn resolve_attack(
             crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
             return None;
         }
-        if ranged.is_none() && attacker.is_player() {
+        // A Character on a leg in flight, a Charge, reports nothing until it lands.
+        if ranged.is_none()
+            && attacker.is_player()
+            && !crate::world::on_leg_in_flight(ctx, attacker.guid)
+        {
             record_swing_error(ctx, &atk, &attacker, block.swing_error(), now_ms);
         }
         return Some(attacker);
@@ -386,7 +400,14 @@ fn resolve_attack(
     }
 
     if ranged.is_none() {
-        resolve_offhand_swing(ctx, atk.attacker_guid, atk.target_guid, &attacker, now_ms);
+        resolve_offhand_swing(
+            ctx,
+            atk.attacker_guid,
+            atk.target_guid,
+            &attacker,
+            now_ms,
+            target_faces_attacker,
+        );
         melee.attacker_guid().find(atk.attacker_guid)?;
 
         match entities.guid().find(atk.target_guid) {
@@ -419,7 +440,14 @@ fn resolve_attack(
             dist_sq,
             now_ms,
         ),
-        None => fire_melee_swing(ctx, &attacker, &target, now_ms, false),
+        None => fire_melee_swing(
+            ctx,
+            &attacker,
+            &target,
+            now_ms,
+            false,
+            target_faces_attacker,
+        ),
     }
     Some(attacker)
 }
@@ -455,6 +483,45 @@ fn schedule_swing_check(
     }
     atk.swing_check_ms = realm_ms.saturating_add(u64::from(wait_ms));
     crate::MeleeAttack::update(ctx, atk);
+}
+
+/// vmangos `Spell::OnSpellLaunch` adds `delay_ms` to both attack timers when a Charge launches.
+pub(crate) fn delay_swings(ctx: &ReducerContext, attacker: &WorldEntity, delay_ms: u32) {
+    let melee = ctx.db.game_melee_attack();
+    let Some(mut atk) = melee.attacker_guid().find(attacker.guid) else {
+        return;
+    };
+    let realm_ms = crate::time::now_ms(ctx);
+    let now_ms = realm_ms as u32;
+    let mut wait_ms = delayed_swing(
+        now_ms,
+        &mut atk.last_swing_ms,
+        effective_swing_time(ctx, attacker),
+        delay_ms,
+    );
+    if let Some((_, _, off_hand_ms)) = equipped_offhand_weapon_damage(ctx, attacker.guid) {
+        wait_ms = wait_ms.min(delayed_swing(
+            now_ms,
+            &mut atk.last_offhand_swing_ms,
+            off_hand_ms,
+            delay_ms,
+        ));
+    }
+    atk.swing_check_ms = realm_ms.saturating_add(u64::from(wait_ms));
+    crate::MeleeAttack::update(ctx, atk);
+}
+
+/// Moves a hand's last swing so it is due `delay_ms` later than now; returns its new wait.
+// A hand can wait at most one interval, so a delay past the interval leaves it due after one.
+fn delayed_swing(now_ms: u32, last_ms: &mut u32, interval_ms: u32, delay_ms: u32) -> u32 {
+    let wait_ms = swing_wait_ms(now_ms, *last_ms, interval_ms)
+        .saturating_add(delay_ms)
+        .min(interval_ms);
+    *last_ms = now_ms
+        .wrapping_add(wait_ms)
+        .wrapping_sub(interval_ms)
+        .max(1);
+    wait_ms
 }
 
 /// What an attack's next swing check waits on, read when the check is stamped.
@@ -596,7 +663,8 @@ fn spend_extra_attacks(
             drop_extra_attacks(ctx, attacker.guid);
             continue;
         }
-        fire_melee_swing(ctx, &attacker, &target, now_ms, true);
+        let faces = super::attack_table::target_faces(ctx, &attacker, &target);
+        fire_melee_swing(ctx, &attacker, &target, now_ms, true, faces);
         let Some(mut extra) = held.attacker_guid().find(attacker.guid) else {
             return meleeing();
         };
@@ -714,6 +782,7 @@ fn fire_melee_swing(
     target: &WorldEntity,
     now_ms: u32,
     extra: bool,
+    target_faces_attacker: bool,
 ) {
     let attacker_guid = attacker.guid;
     let target_guid = target.guid;
@@ -737,7 +806,8 @@ fn fire_melee_swing(
         spell: DeliveredSpell::queued_strike(queued_header.as_ref()),
     });
 
-    let (mut rolled, hit_info, blocked) = roll_swing(ctx, attacker, target, strike);
+    let (mut rolled, hit_info, blocked) =
+        roll_swing(ctx, attacker, target, strike, target_faces_attacker);
     let fired = swing_is_spell.then_some(FiredStrike {
         spell_id: queued_spell,
         header: queued_header.as_ref(),
@@ -929,7 +999,9 @@ fn roll_chained_strikes(
         .into_iter()
         .filter_map(|guid| entities.guid().find(guid))
         .map(|target| {
-            let (rolled, hit_info, blocked) = roll_swing(ctx, attacker, &target, Some(strike));
+            let faces = super::attack_table::target_faces(ctx, attacker, &target);
+            let (rolled, hit_info, blocked) =
+                roll_swing(ctx, attacker, &target, Some(strike), faces);
             ChainedStrike {
                 target,
                 rolled,

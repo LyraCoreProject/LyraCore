@@ -1536,6 +1536,7 @@ fn direct_spell_crit_chance(
                 &target,
                 attack_type,
                 Some(crate::combat::DeliveredSpell::cast(hdr)),
+                crate::combat::target_faces(ctx, &caster, &target),
             )
             .crit as f32
                 / 100.0
@@ -2458,9 +2459,10 @@ fn charge_to_target(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
     ) else {
         return;
     };
-    // The charge leg starts where the caster is stored, and ends where the target is.
+    // The charge leg starts where the caster is stored and stops 3 yd short of the target.
     let from = Position::stored(&caster);
     let to = crate::world::position(ctx, &target);
+    let swing_delay_ms = charge_swing_delay_ms(ctx, &caster, from, &target, to);
     let (sx, sy) = charge_stop(from.x, from.y, to.x, to.y, 3.0);
     let (nx, ny) = charge_clamp(ctx, caster.map_id, from.x, from.y, sx, sy);
     let facing = (to.y - from.y).atan2(to.x - from.x);
@@ -2471,6 +2473,7 @@ fn charge_to_target(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
             c.turn(facing);
             c.update(ctx);
         }
+        charge_attack(ctx, caster_guid, target_guid, swing_delay_ms);
         return;
     }
     let nz = crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, nx, ny, to.z);
@@ -2486,6 +2489,46 @@ fn charge_to_target(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
     c.place(nx, ny, nz, clock).unexplored();
     c.turn(facing);
     c.update(ctx);
+    charge_attack(ctx, caster_guid, target_guid, swing_delay_ms);
+}
+
+/// vmangos `Spell::OnSpellLaunch`: a Character's swings wait 200 ms and 40 ms a yard of the
+/// distance to the target, less both bounding radii.
+fn charge_swing_delay_ms(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    from: Position,
+    target: &WorldEntity,
+    to: Position,
+) -> Option<u32> {
+    caster.is_player().then(|| {
+        let gap = from.dist_sq(&to).sqrt()
+            - crate::creatures::catalogue::bounding_radius(ctx, caster)
+            - crate::creatures::catalogue::bounding_radius(ctx, target);
+        (200.0 + 40.0 * gap.max(0.0)) as u32
+    })
+}
+
+/// vmangos `MoveCharge` with `triggerAutoAttack`: a Character's Charge starts its melee attack on
+/// the target, with its swings delayed.
+fn charge_attack(ctx: &ReducerContext, caster_guid: u64, target_guid: u64, delay_ms: Option<u32>) {
+    use crate::game_melee_attack;
+
+    let Some(delay_ms) = delay_ms else {
+        return;
+    };
+    let armed = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(caster_guid)
+        .is_some_and(|attack| attack.target_guid == target_guid && attack.ranged_spell_id == 0);
+    if !armed && crate::combat::start_melee_attack(ctx, caster_guid, target_guid).is_err() {
+        return;
+    }
+    if let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) {
+        crate::combat::delay_swings(ctx, &caster, delay_ms);
+    }
 }
 
 // Vanilla Charge stops at obstructions instead of routing around them.

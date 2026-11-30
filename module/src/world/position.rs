@@ -50,6 +50,22 @@ pub(crate) fn position(ctx: &ReducerContext, unit: &WorldEntity) -> Position {
     position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx))
 }
 
+/// Whether the unit's leg is still moving it at the transaction's time: one seek.
+pub(crate) fn on_leg_in_flight(ctx: &ReducerContext, guid: u64) -> bool {
+    let now_micros = crate::time::now_micros(ctx);
+    ctx.db
+        .game_creature_spline()
+        .guid()
+        .find(guid)
+        .is_some_and(|leg| {
+            leg.dur_ms > 0
+                && leg
+                    .start_micros
+                    .saturating_add(u64::from(leg.dur_ms) * 1000)
+                    > now_micros
+        })
+}
+
 /// The squared 3D distance between where `a` and `b` are: two seeks.
 pub(crate) fn distance_sq(ctx: &ReducerContext, a: &WorldEntity, b: &WorldEntity) -> f32 {
     position(ctx, a).dist_sq(&position(ctx, b))

@@ -1548,7 +1548,9 @@ impl EventAiWorld for Scenario {
         guids
             .into_iter()
             .filter_map(|guid| self.eventai_unit(guid))
-            .filter(|unit| unit.map_id == center.map_id && unit.instance_id == center.instance_id)
+            .filter(|unit| {
+                !unit.dead && unit.map_id == center.map_id && unit.instance_id == center.instance_id
+            })
             .collect()
     }
 
@@ -2648,7 +2650,7 @@ impl EngageSink for Scenario {
     fn hostile(&self, faction_template: u32, other: u32) -> bool {
         self.at_war.borrow().contains(&(faction_template, other))
     }
-    fn line_of_sight(&self, looker: u64, at: Point) -> bool {
+    fn line_of_sight(&self, looker: u64, _eye: Option<Point>, at: Point) -> bool {
         let seen = self
             .creatures
             .borrow()

@@ -1406,6 +1406,7 @@ fn hit_roll(
                     crate::combat::DeliveredSpell::cast(&spell.header)
                         .crits_through(&spell.effects),
                 ),
+                crate::combat::target_faces(ctx, &caster, &target),
             );
             roll
         }

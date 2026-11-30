@@ -20,7 +20,7 @@ mod tables;
 mod wear;
 
 pub(crate) use attack_table::{
-    attack_table_for, roll_attack, AttackOutcome, AttackType, DeliveredSpell,
+    attack_table_for, roll_attack, target_faces, AttackOutcome, AttackType, DeliveredSpell,
 };
 #[cfg_attr(
     not(any(has_packages, feature = "debug_reducers")),
@@ -71,7 +71,7 @@ pub(crate) use wear::wear_for_environmental_damage;
 #[cfg(feature = "debug_reducers")]
 pub(crate) use swing::offhand_swing_range;
 pub(crate) use swing::{
-    character_moved, drop_extra_attacks, grant_extra_attacks, has_extra_attacks,
+    character_moved, delay_swings, drop_extra_attacks, grant_extra_attacks, has_extra_attacks,
     launch_ranged_strike,
 };
 pub use swing::{ranged_impact, tick_melee};

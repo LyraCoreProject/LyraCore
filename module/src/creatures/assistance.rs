@@ -64,9 +64,9 @@ fn called_neighbours(
         radius,
     )
     .into_iter()
+    .filter(|n| can_be_called(ctx, n, caller, victim, kin))
     .map(|n| (crate::world::position(ctx, &n), n))
     .filter(|(at, _)| at.dist_sq(&caller_at) <= radius * radius)
-    .filter(|(_, n)| can_be_called(ctx, n, caller, victim, kin))
     .filter(|(at, _)| {
         crate::nav::has_los(
             ctx,

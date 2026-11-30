@@ -29,6 +29,7 @@ pub(crate) trait EventAiWorld {
     fn eventai_rule_state(&self, creature_guid: u64, rule_id: u64) -> Option<RuleState>;
     fn eventai_unit(&self, guid: u64) -> Option<EventAiUnit>;
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64>;
+    /// The living units in the cells around `center`; callers check the distance.
     fn eventai_units_near(&self, center: &EventAiUnit, radius_yd: f32) -> Vec<EventAiUnit>;
     /// Threat on the creature in `threat::rank` order.
     fn eventai_threat(&self, creature_guid: u64) -> Vec<(u64, i64)>;
@@ -1134,6 +1135,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
             radius_yd,
         )
         .iter()
+        .filter(|unit| !unit.dead)
         .map(|unit| unit_of(self.ctx, unit))
         .collect()
     }

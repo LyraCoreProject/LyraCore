@@ -172,8 +172,9 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
 }
 
 impl CtxWorld<'_> {
-    /// `unit`'s leg row. A leg written after the advance pass's scan starts where its mover is
-    /// stored, so a unit the scan covered and did not find on a leg needs no seek.
+    /// `unit`'s leg row, or `None` without a seek for a unit the advance pass's scan covered and
+    /// did not find on a leg. A leg written after the scan starts where its mover is stored, except
+    /// a Charge, which stores its landing at once: such a unit reads at its landing here.
     fn leg_of(&self, unit: &WorldEntity) -> Option<CreatureSpline> {
         let known_still = self.legs.borrow().as_ref().is_some_and(|legs| {
             legs.scope.covers(unit.instance_id) && !legs.on_leg.contains(&unit.guid)
@@ -261,7 +262,7 @@ pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> O
 pub(crate) fn leg_position(leg: &CreatureSpline, now_micros: u64) -> (Point, Option<f32>) {
     let leg = as_leg(leg.clone(), false);
     let (at, _) = leg.rendered_at(now_micros);
-    (at, leg.heading_on_path(at, now_micros))
+    (at, leg.drawn_heading_on_path(at, now_micros))
 }
 
 fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
@@ -750,14 +751,14 @@ impl EngageSink for CtxWorld<'_> {
     fn hostile(&self, faction_template: u32, other: u32) -> bool {
         crate::faction::is_hostile(self.ctx, faction_template, other)
     }
-    fn line_of_sight(&self, looker: u64, at: Point) -> bool {
+    fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool {
         self.ctx
             .db
             .game_world_entity()
             .guid()
             .find(looker)
             .is_none_or(|c| {
-                let eye = self.point_of(&c);
+                let eye = eye.unwrap_or_else(|| self.point_of(&c));
                 crate::nav::has_los(
                     self.ctx,
                     c.map_id,

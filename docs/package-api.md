@@ -439,7 +439,8 @@ Its `kind` identifies actionable Gates and `detail` preserves the client message
 opaque refusal; Package policy must not classify its text.
 
 `actor::position(ctx, &unit)` returns where a unit is at the transaction's time as an
-`actor::Position` with `x`, `y`, `z` and `orientation`. A unit on a leg, a creature or a Package
+`actor::Position` with `x`, `y`, `z` and `orientation`. `point()` gives `(x, y, z)`, and
+`dist_sq(&other)` and `dist_2d_sq(&other)` give squared distances in yards. A unit on a leg, a creature or a Package
 Character, is at its Leg Position: the point the client draws on that leg. Any other unit is at its
 stored position. Use it wherever a Package means where a unit is: range, facing, a movement goal or
 progress along a leg. The stored columns of a unit on a leg hold where the unit was last written,

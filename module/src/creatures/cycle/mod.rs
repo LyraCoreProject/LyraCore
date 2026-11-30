@@ -72,6 +72,21 @@ impl LegInFlight {
         (at, t >= 1.0)
     }
 
+    /// The heading the client draws at `now_micros` on a path: toward the next point, and along
+    /// the last segment once the path has landed. `None` on a straight leg.
+    fn drawn_heading_on_path(&self, at: Point, now_micros: u64) -> Option<f32> {
+        let (_, landed) = self.rendered_at(now_micros);
+        if !landed {
+            return self.heading_on_path(at, now_micros);
+        }
+        let (&last, before) = self.waypoints.split_last()?;
+        let from = before
+            .last()
+            .copied()
+            .unwrap_or((self.start.x, self.start.y, self.start.z));
+        (from != last).then(|| (last.1 - from.1).atan2(last.0 - from.0))
+    }
+
     fn heading_on_path(&self, at: Point, now_micros: u64) -> Option<f32> {
         let (_, next) = lyracore_shared::movement_path::sample(
             (self.start.x, self.start.y, self.start.z),
@@ -266,7 +281,8 @@ pub(crate) trait EngageSink {
     fn players(&self, scope: &TickScope) -> Vec<AggroTarget>;
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor>;
     fn hostile(&self, faction_template: u32, other: u32) -> bool;
-    fn line_of_sight(&self, looker: u64, at: Point) -> bool;
+    /// `eye` is where the looker is, when the caller already knows it.
+    fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool;
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull);
     fn engagements(&self) -> Vec<Engagement>;
     fn enter_combat(&mut self, guid: u64);
@@ -845,7 +861,7 @@ fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) ->
             if !w.hostile(s.faction_template, p.faction_template) {
                 return None;
             }
-            if !w.line_of_sight(s.guid, p.at) {
+            if !w.line_of_sight(s.guid, Some(s.at), p.at) {
                 return None;
             }
             Some((p.guid, d2))
@@ -1015,7 +1031,9 @@ fn cast<W: CastSink + EngageSink>(
                 .collect()
         };
         if candidates.iter().any(|&(_, t)| t != c.guid) {
-            let blocked = c.victim_at.is_some_and(|at| !w.line_of_sight(c.guid, at));
+            let blocked = c
+                .victim_at
+                .is_some_and(|at| !w.line_of_sight(c.guid, None, at));
             if blocked {
                 candidates.retain(|&(_, t)| t == c.guid);
             }
@@ -1180,7 +1198,7 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         }
         let posture = w.authored_ranged_posture(c.guid);
         if let Some(aim) = posture.and_then(|(distance, angle)| {
-            (distance > 0.0 && w.line_of_sight(c.guid, c.victim_at))
+            (distance > 0.0 && w.line_of_sight(c.guid, Some(c.at), c.victim_at))
                 .then(|| ranged_hold_point(&c, distance, angle))
         }) {
             if dist_sq(c.at, aim) <= RANGED_HOLD_ARRIVED_SQ {
@@ -1200,7 +1218,10 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         }
         if posture.is_none() {
             let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
-            if hold > 0.0 && gap_sq <= hold * hold && w.line_of_sight(c.guid, c.victim_at) {
+            if hold > 0.0
+                && gap_sq <= hold * hold
+                && w.line_of_sight(c.guid, Some(c.at), c.victim_at)
+            {
                 continue;
             }
         }
@@ -1600,6 +1621,59 @@ fn fear<W: FearSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
         w.commit_leg(c.guid, leg);
     }
     visited
+}
+
+#[cfg(test)]
+mod drawn_heading_tests {
+    use super::*;
+
+    fn path_leg(waypoints: Vec<(f32, f32, f32)>) -> LegInFlight {
+        LegInFlight {
+            guid: 1,
+            start: Point {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            dest: Point {
+                x: 10.0,
+                y: 10.0,
+                z: 0.0,
+            },
+            started_micros: 0,
+            dur_ms: 1_000,
+            run: false,
+            map_id: 0,
+            instance_id: 0,
+            mover_gone: false,
+            back_off_from: 0,
+            waypoints,
+        }
+    }
+
+    #[test]
+    fn a_landed_path_faces_along_its_last_segment() {
+        // East to (10, 0), then north to (10, 10): the client ends facing north.
+        let leg = path_leg(vec![(10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]);
+        let (at, _) = leg.rendered_at(2_000_000);
+        let heading = leg
+            .drawn_heading_on_path(at, 2_000_000)
+            .expect("a landed path has a heading");
+        assert!(
+            (heading - std::f32::consts::FRAC_PI_2).abs() < 1e-5,
+            "{heading}"
+        );
+    }
+
+    #[test]
+    fn a_path_in_flight_faces_its_next_point() {
+        let leg = path_leg(vec![(10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]);
+        let (at, _) = leg.rendered_at(250_000);
+        let heading = leg
+            .drawn_heading_on_path(at, 250_000)
+            .expect("a path in flight has a heading");
+        assert!(heading.abs() < 1e-5, "east toward (10, 0): {heading}");
+    }
 }
 
 #[cfg(test)]

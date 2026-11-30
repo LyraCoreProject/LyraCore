@@ -1960,13 +1960,13 @@ fn check_arrival(
     source: &crate::WorldEntity,
     spline: Option<&crate::CreatureSpline>,
     arrival: &RelayArrival,
+    now_micros: u64,
 ) -> ArrivalCheck {
     if source.dead || (source.map_id, source.instance_id) != (arrival.map_id, arrival.instance_id) {
         return ArrivalCheck::Stale;
     }
-    // The position counts only once the leg is gone, when the stored position is where it landed.
     arrival_motion(
-        crate::world::Position::stored(source).point(),
+        crate::world::position_on_leg(source, spline, now_micros).point(),
         spline.map(|spline| spline.spline_id),
         arrival,
     )
@@ -2010,7 +2010,12 @@ pub(crate) fn run_relay_arrival(ctx: &ReducerContext, arrival: RelayArrival) {
         .game_creature_spline()
         .guid()
         .find(arrival.source_guid);
-    match check_arrival(&source, spline.as_ref(), &arrival) {
+    match check_arrival(
+        &source,
+        spline.as_ref(),
+        &arrival,
+        crate::time::now_micros(ctx),
+    ) {
         ArrivalCheck::Stale => {
             reap_unused_definitions(ctx);
             return;

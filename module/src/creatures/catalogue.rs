@@ -67,6 +67,20 @@ crate::outside_table_catalog!(
     game_display_combat_reach
 );
 
+/// vmangos `GetObjectBoundingRadius`: the display's radius times the unit's scale.
+pub(crate) fn bounding_radius(ctx: &ReducerContext, unit: &crate::WorldEntity) -> f32 {
+    if unit.is_player() {
+        return 0.389 * unit.scale_x;
+    }
+    ctx.db
+        .game_creature_display()
+        .by_display()
+        .filter(unit.display_id)
+        .next()
+        .map_or(0.389, |display| display.bounding_radius)
+        * unit.scale_x
+}
+
 pub(crate) fn display_gender(ctx: &ReducerContext, display_id: u32) -> u8 {
     ctx.db
         .game_creature_display()

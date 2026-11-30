@@ -241,7 +241,7 @@ fn an_instant_area_spell_hits_a_walking_creature_where_its_leg_has_taken_it() {
     let along = |yards: f32| x + toward_centre * yards;
     stand(&shard, near, along(1.0), y, z);
     stand(&shard, far, along(12.0), y, z);
-    // Halfway along each leg: the near wolf has walked 14 yd out, the far one back past the caster.
+    // Halfway along each leg: the near wolf has walked 14 yd out, the far one back to the caster.
     walk_halfway(&shard, near, (along(29.0), y, z));
     walk_halfway(&shard, far, (along(-12.0), y, z));
 
@@ -264,7 +264,7 @@ fn stand(shard: &Standalone, guid: u64, x: f32, y: f32, z: f32) {
     ));
 }
 
-/// Sends the wolf on a 100 s leg to `to` that started 50 s ago, so it is halfway there.
+/// Sends the wolf on a 100 s leg to the given point that started 50 s ago, so it is halfway there.
 fn walk_halfway(shard: &Standalone, guid: u64, (x, y, z): (f32, f32, f32)) {
     shard.assert_call(
         "debug_encounter_move",
