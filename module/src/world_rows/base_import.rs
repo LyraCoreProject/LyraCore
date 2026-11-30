@@ -1,0 +1,121 @@
+use std::fmt::Display;
+
+use lyracore_package_delta::ids::OPERATOR_TEMPLATE_ID_FLOOR;
+use lyracore_package_delta::ITEM_FAMILY;
+use spacetimedb::table::TableInternal;
+use spacetimedb::{DeserializeOwned, Local, ReducerContext, Table};
+
+use super::{decode_rows, LoadMode};
+use crate::items::tables::game_vendor_stock;
+use crate::{game_creature_loot, game_item_property_weight, game_item_template, game_npc_vendor};
+
+/// Each arm names the stored rows a base import of `family` owns in `table`: a `Clear` deletes
+/// only those, and a batch row outside them is refused. Rows that name an Operator template or a
+/// Package item lie outside them; `docs/data-ingestion.md` lists what a reimport replaces.
+pub(super) fn load(
+    ctx: &ReducerContext,
+    family: &str,
+    table: &str,
+    mode: LoadMode,
+    rows: &[u8],
+) -> Result<(), String> {
+    let db = &ctx.db;
+    match (family, table) {
+        (ITEM_FAMILY, "game_item_template") => write(
+            db.game_item_template(),
+            mode,
+            rows,
+            |row| row.entry > 0 && row.entry < OPERATOR_TEMPLATE_ID_FLOOR,
+            |row| row.entry,
+            |entry| db.game_item_template().entry().delete(entry),
+        ),
+        (ITEM_FAMILY, "game_creature_loot") => write(
+            db.game_creature_loot(),
+            mode,
+            rows,
+            |row| names_only_base_templates(row.creature_entry, row.item_entry),
+            |row| row.id,
+            |id| db.game_creature_loot().id().delete(id),
+        ),
+        (ITEM_FAMILY, "game_npc_vendor") => {
+            if mode == LoadMode::Clear {
+                clear_vendor_stock(db);
+            }
+            write(
+                db.game_npc_vendor(),
+                mode,
+                rows,
+                |row| names_only_base_templates(row.creature_entry, row.item_entry),
+                |row| row.id,
+                |id| db.game_npc_vendor().id().delete(id),
+            )
+        }
+        (ITEM_FAMILY, "game_item_property_weight") => write(
+            db.game_item_property_weight(),
+            mode,
+            rows,
+            |row| row.id > 0,
+            |row| row.id,
+            |id| db.game_item_property_weight().id().delete(id),
+        ),
+        _ => Err(format!(
+            "`{table}` is not a table the `{family}` Import Family loads"
+        )),
+    }
+}
+
+fn names_only_base_templates(creature_entry: u32, item_entry: u32) -> bool {
+    creature_entry < OPERATOR_TEMPLATE_ID_FLOOR && item_entry < OPERATOR_TEMPLATE_ID_FLOOR
+}
+
+/// Stock belongs to the offers a reimport replaces, so every vendor's stock restarts, an Operator
+/// NPC's included.
+fn clear_vendor_stock(db: &Local) {
+    let stock = db.game_vendor_stock();
+    let keys: Vec<u128> = stock
+        .iter()
+        .map(|row| row.key)
+        .filter(|&key| key > 0)
+        .collect();
+    for key in keys {
+        stock.key().delete(key);
+    }
+}
+
+fn write<T: Table, K: Copy + Display>(
+    table: T,
+    mode: LoadMode,
+    bytes: &[u8],
+    owned: impl Fn(&T::Row) -> bool,
+    key: impl Fn(&T::Row) -> K,
+    delete: impl Fn(K) -> bool,
+) -> Result<(), String>
+where
+    T::Row: DeserializeOwned,
+{
+    let name = <T as TableInternal>::TABLE_NAME;
+    let rows: Vec<T::Row> = decode_rows(bytes).map_err(|e| format!("`{name}`: {e}"))?;
+    if let Some(row) = rows.iter().find(|row| !owned(row)) {
+        return Err(format!(
+            "`{name}` row {}: lies outside the rows a base import owns",
+            key(row)
+        ));
+    }
+    if mode == LoadMode::Clear {
+        let stored: Vec<K> = table
+            .iter()
+            .filter(|row| owned(row))
+            .map(|row| key(&row))
+            .collect();
+        for stored in stored {
+            delete(stored);
+        }
+    }
+    for row in rows {
+        let at = key(&row);
+        table
+            .try_insert(row)
+            .map_err(|e| format!("`{name}` row {at}: {e}"))?;
+    }
+    Ok(())
+}

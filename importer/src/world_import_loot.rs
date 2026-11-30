@@ -37,8 +37,7 @@ impl LootDrop {
         format!("({id},{key},{item},{chance_bp},{max_count},{group_id},{quest_only},{min_count})")
     }
 
-    /// `row` followed by `event_entry,event_reversed,equal_chance`, for creature loot.
-    pub(super) fn creature_row(&self, id: u64, key: u64) -> String {
+    pub(super) fn creature_row(&self, id: u64, creature_entry: u64) -> crate::load::Row {
         let Self {
             item,
             chance_bp,
@@ -50,10 +49,18 @@ impl LootDrop {
             equal_chance,
         } = *self;
         let (event_entry, event_reversed) = event.unwrap_or_default();
-        format!(
-            "({id},{key},{item},{chance_bp},{max_count},{group_id},{quest_only},{min_count},\
-             {event_entry},{event_reversed},{equal_chance})"
-        )
+        crate::load::Row::new()
+            .with("id", id)
+            .with("creature_entry", creature_entry)
+            .with("item_entry", item)
+            .with("chance_bp", chance_bp)
+            .with("count", max_count)
+            .with("group_id", group_id)
+            .with("quest_only", quest_only)
+            .with("min_count", min_count)
+            .with("event_entry", event_entry)
+            .with("event_reversed", event_reversed)
+            .with("equal_chance", equal_chance)
     }
 
     /// `(id,key,item_entry,chance_bp,count,group_id,min_count)` for skinning and fishing.

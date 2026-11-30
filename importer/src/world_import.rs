@@ -30,6 +30,7 @@ use crate::dump::{
     ai, at, cls, go, got, insert_row_count, it, lvl, mlt, nv, parse_table, pc, pca, pci, pcs,
     push_insert, qr, qt, sql_text, TableRows,
 };
+use crate::load::{Row, TableLoad, Value};
 use crate::shard::Shard;
 use crate::world_import_scope::{WorldImportProfile, WorldImportScope};
 use crate::world_source::WorldSource;
@@ -1031,7 +1032,7 @@ fn build_items_and_loot_with_spells(
     let drops_by_lootid = parse_creature_drops(dump)?;
     let forbidden = forbidden_items(dump)?;
 
-    let mut loot_rows: Vec<String> = Vec::new();
+    let mut loot_rows: Vec<Row> = Vec::new();
     let mut item_ids: HashSet<u64> = [25, 50, 51, 52].into_iter().collect();
     item_ids.extend(extra_item_entries.iter().copied());
     item_ids.extend(mail_loot_item_entries.iter().copied());
@@ -1046,13 +1047,14 @@ fn build_items_and_loot_with_spells(
             if forbidden.contains(&drop.item) {
                 continue;
             }
+            below_operator_templates("creature_loot_template", *creature_entry, drop.item)?;
             item_ids.insert(drop.item);
             loot_rows.push(drop.creature_row(loot_id, *creature_entry));
             loot_id += 1;
         }
     }
 
-    let mut vendor_rows: Vec<String> = Vec::new();
+    let mut vendor_rows: Vec<Row> = Vec::new();
     let mut vendor_id: u64 = 1;
     let mut nv_seen: HashSet<(u64, u64)> = HashSet::new();
     for row in parse_table(dump, "npc_vendor")?.iter() {
@@ -1072,9 +1074,15 @@ fn build_items_and_loot_with_spells(
             continue;
         }
         item_ids.insert(item);
-        vendor_rows.push(format!(
-            "({vendor_id},{entry},{item},{slot},{max_count},{restock_seconds},{stock_flags})"
-        ));
+        vendor_rows.push(vendor_offer(
+            vendor_id,
+            entry,
+            item,
+            slot,
+            max_count,
+            restock_seconds,
+            stock_flags,
+        )?);
         vendor_id += 1;
     }
 
@@ -1117,14 +1125,20 @@ fn build_items_and_loot_with_spells(
                 continue;
             }
             item_ids.insert(item);
-            vendor_rows.push(format!(
-                "({vendor_id},{entry},{item},{slot},{max_count},{restock_seconds},{stock_flags})"
-            ));
+            vendor_rows.push(vendor_offer(
+                vendor_id,
+                entry,
+                item,
+                slot,
+                max_count,
+                restock_seconds,
+                stock_flags,
+            )?);
             vendor_id += 1;
         }
     }
 
-    let mut item_rows: Vec<String> = Vec::new();
+    let mut item_rows: Vec<Row> = Vec::new();
     let mut emitted: HashSet<u64> = HashSet::new();
     let mut resist_nonzero_count: u64 = 0;
     let mut startquest_nonzero_count: u64 = 0;
@@ -1159,7 +1173,6 @@ fn build_items_and_loot_with_spells(
             normalize_item_mask(row.number(it::ALLOWED_CLASS)?, ALL_PLAYABLE_CLASS_MASK)?;
         let allowed_race =
             normalize_item_mask(row.number(it::ALLOWED_RACE)?, ALL_PLAYABLE_RACE_MASK)?;
-        let is_drink = false;
         let holy: i32 = row.number(it::HOLY_RES)?;
         let fire: i32 = row.number(it::FIRE_RES)?;
         let nature: i32 = row.number(it::NATURE_RES)?;
@@ -1200,53 +1213,90 @@ fn build_items_and_loot_with_spells(
         let lock_id: u32 = row.number(it::LOCK_ID)?;
         let money_min: u32 = row.number(it::MIN_MONEY_LOOT)?;
         let money_max: u32 = row.number(it::MAX_MONEY_LOOT)?;
-        item_rows.push(format!(
-            "({entry},{class},{subclass},{name},{disp},{qual},{inv},{ilvl},{rlvl},{dur},{buy},{sell},{stack},{dmin},{dmax},{delay},{s_str},{s_agi},{s_sta},{s_int},{s_spi},0,0,{armor},{block},{drink},{sp1},{spt1},{sp2},{spt2},{cslots},{sheath},{bonding},{holy},{fire},{nature},{frost},{shadow},{arcane},{sp3},{spt3},{sp4},{spt4},{sp5},{spt5},{req_skill},{req_skill_rank},{req_rep_faction},{req_rep_rank},{max_count},{item_flags},{page_text},{start_quest},{bag_family},{buy_count},{food_type},{allowed_class},{allowed_race},{random_property},{ppm1},{ppm2},{ppm3},{ppm4},{ppm5},{cat1},{cat2},{cat3},{cat4},{cat5},{damage_school},{lock_id},{money_min},{money_max},{charges1},{charges2},{charges3},{charges4},{charges5},{req_spell},{req_honor_rank})",
-            sheath = row.number::<u8>(it::SHEATH)?,
-            sp1 = row.number::<u32>(it::SPELLID_1)?,
-            spt1 = row.number::<u8>(it::SPELLTRIGGER_1)?,
-            sp2 = row.number::<u32>(it::SPELLID_2)?,
-            spt2 = row.number::<u8>(it::SPELLTRIGGER_2)?,
-            cslots = row.number::<u8>(it::CONTAINER_SLOTS)?,
-            bonding = row.number::<u8>(it::BONDING)?,
-            class = read(it::CLASS)?,
-            subclass = read(it::SUBCLASS)?,
-            name = sql_text(read(it::NAME)?),
-            drink = is_drink,
-            disp = read(it::DISPLAY_ID)?,
-            qual = read(it::QUALITY)?,
-            inv = read(it::INVENTORY_TYPE)?,
-            ilvl = read(it::ITEM_LEVEL)?,
-            rlvl = read(it::REQUIRED_LEVEL)?,
-            dur = read(it::MAX_DURABILITY)?,
-            buy = read(it::BUY_PRICE)?,
-            sell = read(it::SELL_PRICE)?,
-            dmin = read(it::DMG_MIN1)?,
-            dmax = read(it::DMG_MAX1)?,
-            delay = read(it::DELAY)?,
-            armor = read(it::ARMOR)?,
-            block = read(it::BLOCK)?,
-            random_property = item_property::template_pool(row)?,
-            ppm1 = row.number::<f32>(it::SPELLPPMRATE_1)?,
-            ppm2 = row.number::<f32>(it::SPELLPPMRATE_2)?,
-            ppm3 = row.number::<f32>(it::SPELLPPMRATE_3)?,
-            ppm4 = row.number::<f32>(it::SPELLPPMRATE_4)?,
-            ppm5 = row.number::<f32>(it::SPELLPPMRATE_5)?,
-            cat1 = row.number::<u32>("spellcategory_1")?,
-            cat2 = row.number::<u32>("spellcategory_2")?,
-            cat3 = row.number::<u32>("spellcategory_3")?,
-            cat4 = row.number::<u32>("spellcategory_4")?,
-            cat5 = row.number::<u32>("spellcategory_5")?,
-            damage_school = row.number::<u8>("dmg_type1")?,
-            charges1 = row.number::<i32>(it::SPELLCHARGES_1)?,
-            charges2 = row.number::<i32>(it::SPELLCHARGES_2)?,
-            charges3 = row.number::<i32>(it::SPELLCHARGES_3)?,
-            charges4 = row.number::<i32>(it::SPELLCHARGES_4)?,
-            charges5 = row.number::<i32>(it::SPELLCHARGES_5)?,
-
-            allowed_class = allowed_class,
-            allowed_race = allowed_race,
-        ));
+        let number = |column: &str| Value::numeric(read(column)?);
+        item_rows.push(
+            Row::new()
+                .with("entry", entry)
+                .with("class", number(it::CLASS)?)
+                .with("subclass", number(it::SUBCLASS)?)
+                .with("name", read(it::NAME)?)
+                .with("display_id", number(it::DISPLAY_ID)?)
+                .with("quality", number(it::QUALITY)?)
+                .with("inventory_type", number(it::INVENTORY_TYPE)?)
+                .with("item_level", number(it::ITEM_LEVEL)?)
+                .with("required_level", number(it::REQUIRED_LEVEL)?)
+                .with("max_durability", number(it::MAX_DURABILITY)?)
+                .with("buy_price", number(it::BUY_PRICE)?)
+                .with("sell_price", number(it::SELL_PRICE)?)
+                .with("max_stack", stack)
+                .with("damage_min", number(it::DMG_MIN1)?)
+                .with("damage_max", number(it::DMG_MAX1)?)
+                .with("delay_ms", number(it::DELAY)?)
+                .with("stat_strength", s_str)
+                .with("stat_agility", s_agi)
+                .with("stat_stamina", s_sta)
+                .with("stat_intellect", s_int)
+                .with("stat_spirit", s_spi)
+                .with("stat_crit", 0u32)
+                .with("stat_hit", 0u32)
+                .with("stat_armor", number(it::ARMOR)?)
+                .with("block_value", number(it::BLOCK)?)
+                .with("restores_power", false)
+                .with("spellid_1", row.number::<u32>(it::SPELLID_1)?)
+                .with("spelltrigger_1", row.number::<u8>(it::SPELLTRIGGER_1)?)
+                .with("spellid_2", row.number::<u32>(it::SPELLID_2)?)
+                .with("spelltrigger_2", row.number::<u8>(it::SPELLTRIGGER_2)?)
+                .with("container_slots", row.number::<u8>(it::CONTAINER_SLOTS)?)
+                .with("sheath", row.number::<u8>(it::SHEATH)?)
+                .with("bonding", row.number::<u8>(it::BONDING)?)
+                .with("holy_res", holy)
+                .with("fire_res", fire)
+                .with("nature_res", nature)
+                .with("frost_res", frost)
+                .with("shadow_res", shadow)
+                .with("arcane_res", arcane)
+                .with("spellid_3", sp3)
+                .with("spelltrigger_3", spt3)
+                .with("spellid_4", sp4)
+                .with("spelltrigger_4", spt4)
+                .with("spellid_5", sp5)
+                .with("spelltrigger_5", spt5)
+                .with("required_skill", req_skill)
+                .with("required_skill_rank", req_skill_rank)
+                .with("required_reputation_faction", req_rep_faction)
+                .with("required_reputation_rank", req_rep_rank)
+                .with("max_count", max_count)
+                .with("item_flags", item_flags)
+                .with("page_text", page_text)
+                .with("start_quest", start_quest)
+                .with("bag_family", bag_family)
+                .with("buy_count", buy_count)
+                .with("food_type", food_type)
+                .with("allowed_class", allowed_class)
+                .with("allowed_race", allowed_race)
+                .with("random_property", item_property::template_pool(row)?)
+                .with("spellppmrate_1", row.number::<f32>(it::SPELLPPMRATE_1)?)
+                .with("spellppmrate_2", row.number::<f32>(it::SPELLPPMRATE_2)?)
+                .with("spellppmrate_3", row.number::<f32>(it::SPELLPPMRATE_3)?)
+                .with("spellppmrate_4", row.number::<f32>(it::SPELLPPMRATE_4)?)
+                .with("spellppmrate_5", row.number::<f32>(it::SPELLPPMRATE_5)?)
+                .with("spellcategory_1", row.number::<u32>("spellcategory_1")?)
+                .with("spellcategory_2", row.number::<u32>("spellcategory_2")?)
+                .with("spellcategory_3", row.number::<u32>("spellcategory_3")?)
+                .with("spellcategory_4", row.number::<u32>("spellcategory_4")?)
+                .with("spellcategory_5", row.number::<u32>("spellcategory_5")?)
+                .with("damage_school", row.number::<u8>("dmg_type1")?)
+                .with("lock_id", lock_id)
+                .with("money_min", money_min)
+                .with("money_max", money_max)
+                .with("spellcharges_1", row.number::<i32>(it::SPELLCHARGES_1)?)
+                .with("spellcharges_2", row.number::<i32>(it::SPELLCHARGES_2)?)
+                .with("spellcharges_3", row.number::<i32>(it::SPELLCHARGES_3)?)
+                .with("spellcharges_4", row.number::<i32>(it::SPELLCHARGES_4)?)
+                .with("spellcharges_5", row.number::<i32>(it::SPELLCHARGES_5)?)
+                .with("required_spell", req_spell)
+                .with("required_honor_rank", req_honor_rank),
+        );
     }
     eprintln!(
         "items: {} of {} imported templates carry a nonzero resistance; {} carry a nonzero startquest",
@@ -1293,13 +1343,44 @@ fn build_items_and_loot_with_spells(
 
 #[derive(Debug)]
 struct ItemRows {
-    templates: Vec<String>,
-    loot: Vec<String>,
-    vendors: Vec<String>,
+    templates: Vec<Row>,
+    loot: Vec<Row>,
+    vendors: Vec<Row>,
     replacement: ItemReplacement,
 }
 
-#[derive(Debug)]
+fn vendor_offer(
+    id: u64,
+    creature_entry: u64,
+    item_entry: u64,
+    slot: u32,
+    max_count: u32,
+    restock_seconds: u32,
+    stock_flags: u32,
+) -> Result<Row> {
+    below_operator_templates("npc_vendor", creature_entry, item_entry)?;
+    Ok(Row::new()
+        .with("id", id)
+        .with("creature_entry", creature_entry)
+        .with("item_entry", item_entry)
+        .with("slot", slot)
+        .with("max_count", max_count)
+        .with("restock_seconds", restock_seconds)
+        .with("stock_flags", stock_flags))
+}
+
+/// The Module refuses a base loot or vendor row that names an Operator template, so the import
+/// refuses it before its first write.
+fn below_operator_templates(table: &str, creature_entry: u64, item_entry: u64) -> Result<()> {
+    let floor = u64::from(OPERATOR_TEMPLATE_ID_FLOOR);
+    ensure!(
+        creature_entry < floor && item_entry < floor,
+        "{table}: creature {creature_entry} item {item_entry} reaches the Operator Template Range ({floor})"
+    );
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct ItemReplacement {
     entries: std::collections::HashSet<u64>,
     loot_row_count: u64,
@@ -1415,6 +1496,7 @@ fn run_package_stage(args: &WorldImportArgs, family: &str) -> Result<()> {
 #[derive(Default)]
 pub(crate) struct DumpPlan {
     pub(crate) stmts: Vec<String>,
+    pub(crate) loads: Vec<TableLoad>,
     pub(crate) spawn_batches: Vec<String>,
     pub(crate) spawn_row_count: usize,
     pub(crate) go_batches: Vec<String>,
@@ -1954,32 +2036,17 @@ fn build_loot_family_rows(
     })
 }
 
-fn push_item_statements(
-    stmts: &mut Vec<String>,
-    item_rows: &[String],
-    loot_rows: &[String],
-    vendor_rows: &[String],
-) {
-    stmts.push(format!(
-        "DELETE FROM game_item_template WHERE entry > 0 AND entry < {OPERATOR_TEMPLATE_ID_FLOOR}"
-    ));
-    for table in ["game_creature_loot", "game_npc_vendor"] {
-        stmts.push(format!("DELETE FROM {table} WHERE item_entry < {OPERATOR_TEMPLATE_ID_FLOOR} AND creature_entry < {OPERATOR_TEMPLATE_ID_FLOOR}"));
-    }
-    stmts.push("DELETE FROM game_vendor_stock WHERE key > 0".into());
-    push_insert(stmts, "game_item_template", "entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms,stat_strength,stat_agility,stat_stamina,stat_intellect,stat_spirit,stat_crit,stat_hit,stat_armor,block_value,restores_power,spellid_1,spelltrigger_1,spellid_2,spelltrigger_2,container_slots,sheath,bonding,holy_res,fire_res,nature_res,frost_res,shadow_res,arcane_res,spellid_3,spelltrigger_3,spellid_4,spelltrigger_4,spellid_5,spelltrigger_5,required_skill,required_skill_rank,required_reputation_faction,required_reputation_rank,max_count,item_flags,page_text,start_quest,bag_family,buy_count,food_type,allowed_class,allowed_race,random_property,spellppmrate_1,spellppmrate_2,spellppmrate_3,spellppmrate_4,spellppmrate_5,spellcategory_1,spellcategory_2,spellcategory_3,spellcategory_4,spellcategory_5,damage_school,lock_id,money_min,money_max,spellcharges_1,spellcharges_2,spellcharges_3,spellcharges_4,spellcharges_5,required_spell,required_honor_rank", item_rows);
-    push_insert(
-        stmts,
-        "game_creature_loot",
-        "id,creature_entry,item_entry,chance_bp,count,group_id,quest_only,min_count,event_entry,event_reversed,equal_chance",
-        loot_rows,
-    );
-    push_insert(
-        stmts,
-        "game_npc_vendor",
-        "id,creature_entry,item_entry,slot,max_count,restock_seconds,stock_flags",
-        vendor_rows,
-    );
+fn item_loads(items: ItemRows) -> Vec<TableLoad> {
+    let load = |table, rows| TableLoad {
+        family: lyracore_package_delta::ITEM_FAMILY,
+        table,
+        rows,
+    };
+    vec![
+        load("game_item_template", items.templates),
+        load("game_creature_loot", items.loot),
+        load("game_npc_vendor", items.vendors),
+    ]
 }
 
 fn push_loot_statements(stmts: &mut Vec<String>, loot: &LootFamilyRows) {
@@ -2354,15 +2421,19 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
         &Default::default(),
         Some(&spells),
     )?;
-    let (mut stmts, properties) = item_property::dump_sql(dump, args.dbc.as_deref())?;
-    push_item_statements(&mut stmts, &items.templates, &items.loot, &items.vendors);
+    let (stmts, weights, properties) = item_property::dump_sql(dump, args.dbc.as_deref())?;
+    let template_count = items.templates.len() as u64;
+    let replacement = items.replacement.clone();
+    let mut loads = item_loads(items);
+    loads.extend(weights);
     Ok(DumpPlan {
         stmts,
+        loads,
         stamps: vec![(
             lyracore_package_delta::ITEM_FAMILY,
-            items.templates.len() as u64 + properties,
+            template_count + properties,
         )],
-        item_replacement: Some(items.replacement),
+        item_replacement: Some(replacement),
         world_source_manifest: Some(serde_json::to_string_pretty(&items_findings(
             dump, &entries,
         )?)?),
@@ -2691,6 +2762,7 @@ fn combined_vmangos_plan(source: &impl TableRows, args: &WorldImportArgs) -> Res
             combined.item_replacement = plan.item_replacement;
         }
         combined.stmts.extend(plan.stmts);
+        combined.loads.extend(plan.loads);
         combined.stamps.extend(plan.stamps);
         combined.spawn_batches.extend(plan.spawn_batches);
         combined.spawn_row_count += plan.spawn_row_count;
@@ -2865,6 +2937,14 @@ pub(crate) fn emit_plan(
         for s in &plan.stmts {
             println!("{s};\n");
         }
+        for load in &plan.loads {
+            println!(
+                "-- load_rows {} {}: {} rows; the first batch clears the rows the family owns.\n",
+                load.family,
+                load.table,
+                load.rows.len()
+            );
+        }
         if family_active(args, "creature-ai") {
             println!(
                 "-- load native EventAI definitions via reducer: batch 0 replaces the family, and later batches append.\n  e.g. spacetime call -s {} {} import_creature_ai_definitions '<batch>'\n  (sample definition: {})",
@@ -2901,7 +2981,9 @@ pub(crate) fn emit_plan(
     if let Some(items) = &plan.item_replacement {
         preflight_item_replacement(args, items)?;
     }
+    let loads = args.shard.prepare_loads(&plan.loads)?;
     args.shard.run_sql_statements(&plan.stmts, "creatures")?;
+    args.shard.load(&loads)?;
     for (reducer, batch) in plan.reducer_batches(args)? {
         args.shard
             .call_reducer(reducer, batch)

@@ -144,7 +144,7 @@ entry and its own Gates, so no caller can borrow another's Gates:
 
 | Caller | Public entry | Gates kept explicit | Transaction |
 | --- | --- | --- | --- |
-| Base import | New `load_rows(table: String, mode: LoadMode, rows: Vec<u8>)`. `Clear` for a table's first batch, `Insert` after it, `Upsert` where the importer now deletes single keys first (`spell.rs:1717`) | Operator; the table belongs to an Import Family; `Clear` keeps the bounds the importer's `DELETE`s use now, such as `entry < OPERATOR_TEMPLATE_ID_FLOOR` (`world_import.rs:1962`), moved into the Module; the hooks that run today, such as `population::check_definitions` and despawns before spawns | One batch, ≤ 1 MiB of BSATN |
+| Base import | New `load_rows(family: String, table: String, mode: LoadMode, rows: Vec<u8>)`. `clear` for a table's first batch, `insert` after it. The spell family's single-key and per-spell deletes (`spell.rs:1717`, `spell.rs:1772`) need a mode that step 5's second pull request adds | Operator; the table belongs to the named Import Family; `Clear` keeps the bounds the importer's `DELETE`s use now, such as `entry < OPERATOR_TEMPLATE_ID_FLOOR` (`world_import.rs:1962`), moved into the Module; the hooks that run today, such as `population::check_definitions` and despawns before spawns | One batch, ≤ 1 MiB of BSATN |
 | Package Delta apply | `apply_package_deltas(family, packed)`, unchanged | Claim trace, update-target presence, references, Package range clear, provenance | The whole family, unchanged |
 | Operator Content API | `operator_apply_*_edits`, unchanged | Operator Template Range, field Gates, edit limits, world effects such as refreshing wearers | One batch, unchanged |
 | Seeds | `init`, `debug_repair_after_publish` | None beyond the import check in `seed_curated_content` | Unchanged |
@@ -301,6 +301,13 @@ Each step is one pull request that merges on its own. The steps that need no des
    `importer/tests/items_reimport.rs`, `module/tests/full_world_eventai.rs`, the native checks that
    import a world. The packed-string reducers go in the same pull request. Operator: publish, then
    import with the matching importer; stored rows stay valid, so no reimport is needed.
+   Split in two pull requests. The first adds `load_rows` and the row builder and moves the items
+   family; the second moves the other families and removes the packed-string reducers. The
+   reducer takes the Import Family as its first argument, `load_rows(family, table, mode, rows)`,
+   because two families load disjoint slices of one table (`game_start_item`: the `dbc` family
+   below id 1,000,000, the `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s
+   variants as `clear` and `insert`. No native check imports a world; `import_sql_defaults.txt` has
+   124 lines, and each still equals its published `#[default]`.
 6. **Spell Base Snapshot from reflected rows.** Owns `importer/src/spell_snapshot.rs` and
    `importer/src/spell.rs`. Tests: the snapshot tests in `spell.rs` and the `datascripts` tests.
    Operator: none.

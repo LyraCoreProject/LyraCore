@@ -1,5 +1,6 @@
 use crate::dbc;
 use crate::dump::{field, parse_table, push_insert, sql_text};
+use crate::load::{Row, TableLoad};
 use crate::spell_dbc::{read_spells, Spell};
 use anyhow::{bail, Context, Result};
 use lyracore_shared::item_property as kind;
@@ -318,7 +319,7 @@ pub(crate) fn template_pool(row: &crate::world_source::Row) -> Result<u32> {
 fn property_weights(
     raw: &[crate::world_source::Row],
     properties: &BTreeSet<u32>,
-) -> Result<(BTreeMap<u64, String>, BTreeSet<u32>)> {
+) -> Result<(BTreeMap<u64, Row>, BTreeSet<u32>)> {
     let mut rows = BTreeMap::new();
     let mut pools = BTreeSet::new();
     for row in raw.iter() {
@@ -333,10 +334,12 @@ fn property_weights(
         }
         let weight = decimal_weight_at_precision(row.numeric_text("chance")?, 4)?;
         let id = (u64::from(pool) << 32) | u64::from(property);
-        if rows
-            .insert(id, format!("({id},{pool},{property},{weight})"))
-            .is_some()
-        {
+        let member = Row::new()
+            .with("id", id)
+            .with("pool_id", pool)
+            .with("property_id", property)
+            .with("weight", weight);
+        if rows.insert(id, member).is_some() {
             bail!("duplicate property {property} in pool {pool}");
         }
         pools.insert(pool);
@@ -344,10 +347,11 @@ fn property_weights(
     Ok((rows, pools))
 }
 
+/// The Random Property catalogue statements, the Property Pool weights and their row count.
 pub(crate) fn dump_sql(
     dump: &(impl crate::dump::TableRows + ?Sized),
     dbc_dir: Option<&str>,
-) -> Result<(Vec<String>, u64)> {
+) -> Result<(Vec<String>, Option<TableLoad>, u64)> {
     let raw = parse_table(dump, "item_enchantment_template")?;
     let property_column = "random_property";
     let required: BTreeSet<u32> = dump
@@ -359,13 +363,13 @@ pub(crate) fn dump_sql(
         .filter(|id| *id != 0)
         .collect();
     if raw.is_empty() && required.is_empty() {
-        return Ok((Vec::new(), 0));
+        return Ok((Vec::new(), None, 0));
     }
     let dir = dbc_dir.context(
         "Random Properties require --dbc to check pool and enchantment references before apply",
     )?;
     let mut chain = dbc::open_chain(std::path::Path::new(dir))?;
-    let (mut sql, properties, catalogue_row_count) = catalogue_sql(&mut chain)?;
+    let (sql, properties, catalogue_row_count) = catalogue_sql(&mut chain)?;
     let (rows, pools) = property_weights(&raw, &properties)?;
     if let Some(pool) = required.difference(&pools).next() {
         bail!("item template references missing Property Pool {pool}");
@@ -376,19 +380,18 @@ pub(crate) fn dump_sql(
         pools.len()
     );
     let row_count = catalogue_row_count + rows.len() as u64;
-    sql.push("DELETE FROM game_item_property_weight WHERE id > 0".into());
-    push_insert(
-        &mut sql,
-        "game_item_property_weight",
-        "id,pool_id,property_id,weight",
-        &rows.into_values().collect::<Vec<_>>(),
-    );
-    Ok((sql, row_count))
+    let weights = TableLoad {
+        family: lyracore_package_delta::ITEM_FAMILY,
+        table: "game_item_property_weight",
+        rows: rows.into_values().collect(),
+    };
+    Ok((sql, Some(weights), row_count))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::load::Value;
 
     #[test]
     fn vmangos_pool_weights_preserve_four_decimal_places_after_patch_selection() {
@@ -436,9 +439,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pools, BTreeSet::from([1]));
+        let weights: Vec<_> = rows
+            .into_values()
+            .map(|row| (row.get("id").cloned(), row.get("weight").cloned()))
+            .collect();
         assert_eq!(
-            rows.into_values().collect::<Vec<_>>(),
-            ["(4294967298,1,2,1234)", "(4294967299,1,3,998766)"]
+            weights,
+            [
+                (Some(Value::Int(4_294_967_298)), Some(Value::Int(1234))),
+                (Some(Value::Int(4_294_967_299)), Some(Value::Int(998_766))),
+            ]
         );
     }
 

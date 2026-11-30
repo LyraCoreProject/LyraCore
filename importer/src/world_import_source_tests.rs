@@ -85,6 +85,7 @@ fn full_world_source_loads_every_definition_and_spawn_locally() {
             );
         }
     }
+    crate::load::load_into(&node, &plan.loads);
     for (index, (reducer, batch)) in plan.reducer_batches(&args).unwrap().iter().enumerate() {
         if index % 50 == 0 {
             eprintln!("full-world reducer batch {index}: {reducer}");

@@ -516,8 +516,8 @@ fn a_game_event_condition_stays_on_its_row_and_a_reference_passes_its_own_to_its
     assert_eq!(event_of(100), None);
     assert_eq!(event_of(101), Some((12, false)));
     let creature = drops[&1].iter().find(|drop| drop.item == 4500).unwrap();
-    assert_eq!(
-        creature.creature_row(5, 1),
-        "(5,1,4500,10000,1,0,false,1,12,true,false)"
-    );
+    let row = creature.creature_row(5, 1);
+    assert_eq!(row.get("event_entry"), Some(&Value::Int(12)));
+    assert_eq!(row.get("event_reversed"), Some(&Value::Bool(true)));
+    assert_eq!(row.get("equal_chance"), Some(&Value::Bool(false)));
 }
