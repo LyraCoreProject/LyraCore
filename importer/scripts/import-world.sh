@@ -313,12 +313,14 @@ quest_giver_levels_in_band() {
   printf '%s' "$matched"
 }
 verify_caster_spell_catalogue() {
-  local table spell entries missing=0
-  for table in game_creature_cast game_creature_spell; do
+  local pair table owner spell entries missing=0
+  for pair in game_creature_cast:creature_entry game_creature_spell:creature_entry \
+              game_creature_spell_list_slot:list_id; do
+    table="${pair%%:*}" owner="${pair##*:}"
     for spell in $(q_list "SELECT spell_id FROM $table" | sort -u); do
       [ "$(n "SELECT spell_id FROM game_spell WHERE spell_id = $spell")" -gt 0 ] && continue
-      entries="$(q_list "SELECT creature_entry FROM $table WHERE spell_id = $spell" | sort -u | tr '\n' ' ')"
-      echo "  FAIL  caster spell catalogue: $table creature entry/entries ${entries% } reference missing spell $spell"
+      entries="$(q_list "SELECT $owner FROM $table WHERE spell_id = $spell" | sort -u | tr '\n' ' ')"
+      echo "  FAIL  caster spell catalogue: $table $owner ${entries% } reference missing spell $spell"
       missing=1
     done
   done
@@ -516,9 +518,9 @@ chk0 "Imp(416) Firebolt cast row"         "$FLOOR_IMP_FIREBOLT_CAST_ROW" "$(n "S
 chk "Imp Firebolt(3110) in game_spell"    "$FLOOR_IMP_FIREBOLT_SPELL" "$(n "SELECT spell_id FROM game_spell WHERE spell_id=3110")"
 chk0 "Defias Pillager Fireball cast row" "$FLOOR_DEFIAS_CASTER_CAST_ROW" \
     "$(n "SELECT creature_entry FROM game_creature_cast WHERE creature_entry=589 AND spell_id=19816")"
-chk0 "rotation rows (game_creature_spell)" "$FLOOR_ROTATION_ROWS" "$(n "SELECT id FROM game_creature_spell")"
+chk0 "spell list slots (game_creature_spell_list_slot)" "$FLOOR_SPELL_LIST_SLOTS" "$(n "SELECT id FROM game_creature_spell_list_slot")"
 chk0 "476 Geomancer Fireball cast row"     "$FLOOR_GEOMANCER_CAST_ROW" "$(n "SELECT spell_id FROM game_creature_cast WHERE creature_entry=476 AND spell_id=20793")"
-chk0 "449 Knuckleduster Pummel rotation row"    "$FLOOR_KNUCKLEDUSTER_ROTATION" "$(n "SELECT id FROM game_creature_spell WHERE creature_entry=449 AND spell_id=12555")"
+chk0 "449 Knuckleduster Pummel list slot"       "$FLOOR_KNUCKLEDUSTER_PUMMEL_SLOT" "$(n "SELECT id FROM game_creature_spell_list_slot WHERE list_id=4490 AND spell_id=12555")"
 verify_caster_spell_catalogue
 verify_eventai_catalogue
 
