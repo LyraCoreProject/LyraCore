@@ -132,12 +132,6 @@ symbol = "impact_refusal"
 evidence = "Source reading, not measured. At d9173eca, Spell::DoSpellHitOnUnit (Spell.cpp:1697-1702) sends SPELL_MISS_EVADE for a delayed negative spell only when !IsFriendlyTo is false; impact_refusal asks combat::may_harm, which also refuses a flying target and a Character not flagged for PvP."
 
 [[known_gaps]]
-description = "A travelling spell lands after its caster leaves the world. vmangos removes the caster's spell events with the caster, so nothing lands."
-path = "module/src/spell/cast/impact.rs"
-symbol = "land_spell_impact"
-evidence = "Source reading, not measured. At d9173eca, a delayed spell is a SpellEvent in the caster's m_Events, which Unit::CleanupsBeforeDelete kills; land_spell_impact lands an impact whose caster row is gone."
-
-[[known_gaps]]
 description = "An energize or power burn effect of a travelling spell sends no SMSG_SPELLENERGIZELOG when it lands. vmangos sends the log from the effect handler at impact."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "log_each"
@@ -289,6 +283,11 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/spell_flight.rs"
 function = "a_target_that_dies_while_the_spell_travels_gets_no_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_flight.rs"
+function = "a_travelling_spell_from_a_character_that_logs_out_does_not_land"
 rung = "durable_module"
 
 [[tests]]

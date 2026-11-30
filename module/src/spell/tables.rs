@@ -1406,7 +1406,11 @@ impl PendingCast {
     }
 }
 
-#[table(accessor = game_pending_spell_impact, scheduled(fire_spell_impact))]
+#[table(
+    accessor = game_pending_spell_impact,
+    scheduled(fire_spell_impact),
+    index(accessor = by_caster, btree(columns = [caster_guid]))
+)]
 pub struct PendingSpellImpact {
     #[primary_key]
     #[auto_inc]

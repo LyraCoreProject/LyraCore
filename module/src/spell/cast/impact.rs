@@ -174,7 +174,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
         return;
     };
     let caster = entities.guid().find(impact.caster_guid);
-    // vmangos finds the unit only on its caster's map.
+    // A caster that changes partition drops its impacts; this refuses a target that changed it.
     if caster.as_ref().is_some_and(|caster| {
         !crate::helpers::in_same_partition(&target, caster.map_id, caster.instance_id)
     }) {

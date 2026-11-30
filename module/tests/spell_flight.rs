@@ -86,6 +86,28 @@ fn a_target_that_dies_while_the_spell_travels_gets_no_aura() {
         .is_empty());
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_travelling_spell_from_a_character_that_logs_out_does_not_land() {
+    let mut standalone = Standalone::start("spell-flight-caster-logs-out");
+    let wolf = stage(&mut standalone);
+    cast(&standalone, wolf);
+
+    standalone.assert_call("debug_logout_character", &[&PLAYER.to_string()]);
+    standalone.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+
+    assert_eq!(
+        (health(&standalone, wolf), slow_stacks(&standalone, wolf)),
+        (WOLF_HEALTH, None),
+        "vmangos kills the caster's spell events with the caster, so nothing lands"
+    );
+    assert!(standalone
+        .query_rows(&format!(
+            "SELECT scheduled_id FROM game_pending_spell_impact WHERE caster_guid = {PLAYER}"
+        ))
+        .is_empty());
+}
+
 fn stage(standalone: &mut Standalone) -> u64 {
     standalone.publish_module();
     standalone.assert_call("claim_operator", &[]);
