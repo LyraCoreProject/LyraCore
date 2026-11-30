@@ -1,11 +1,14 @@
 mod support;
 
-use support::Standalone;
+use std::time::Duration;
+
+use support::{poll_until, Standalone};
 
 const CHARACTER: &str = "1";
 const REPEATABLE: u32 = 5_115_800;
 const PLAIN: u32 = 5_115_801;
 const TIMED_REPEATABLE: u32 = 5_115_802;
+const TIMED: u32 = 5_115_803;
 
 fn setup(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
@@ -17,6 +20,7 @@ fn setup(name: &str) -> Standalone {
         (REPEATABLE, true, 0u32),
         (PLAIN, false, 0),
         (TIMED_REPEATABLE, true, 600),
+        (TIMED, false, 600),
     ] {
         shard.insert_row(
             "game_quest_template",
@@ -98,4 +102,32 @@ fn a_failed_quest_that_is_not_repeatable_or_is_timed_stays_in_the_log() {
         assert_eq!(rows.len(), 1, "{quest}: {rows:?}");
         assert_eq!(rows[0]["failed"], "true", "{quest}: {rows:?}");
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_quest_timer_fails_only_an_active_timed_quest_past_its_deadline() {
+    let shard = setup("quest-failure-timer");
+    for quest in [PLAIN, TIMED, TIMED_REPEATABLE] {
+        grant(&shard, quest);
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_character_quest SET deadline_micros = 1 \
+         WHERE character_guid = {CHARACTER} AND quest_entry = {TIMED_REPEATABLE}"
+    ));
+    // A reward keeps the attempt's deadline.
+    shard.assert_sql(&format!(
+        "UPDATE game_character_quest SET rewarded = true, deadline_micros = 1 \
+         WHERE character_guid = {CHARACTER} AND quest_entry = {TIMED}"
+    ));
+
+    let expired = poll_until(Duration::from_secs(30), || {
+        attempts(&shard, TIMED_REPEATABLE)[0]["failed"] == "true"
+    });
+    assert!(expired, "{:?}", attempts(&shard, TIMED_REPEATABLE));
+    let rewarded = attempts(&shard, TIMED);
+    assert_eq!(rewarded[0]["rewarded"], "true", "{rewarded:?}");
+    assert_eq!(rewarded[0]["failed"], "false", "{rewarded:?}");
+    let untimed = attempts(&shard, PLAIN);
+    assert_eq!(untimed[0]["failed"], "false", "{untimed:?}");
 }
