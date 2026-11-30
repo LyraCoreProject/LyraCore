@@ -213,6 +213,8 @@ fn display_reaches(
 // vmangos `ObjectMgr::LoadEquipmentTemplates` keeps items of these inventory types: weapons,
 // shields, held off-hand items, ranged and thrown weapons and relics.
 const HAND_INVENTORY_TYPES: [u32; 10] = [13, 14, 15, 17, 21, 22, 23, 25, 26, 28];
+// vmangos `CreatureImmunityFlags`: area spells pass over the creature.
+const CREATURE_IMMUNITY_AOE: u32 = 0x01;
 
 /// One `creature_equip_template` row: its probability and main hand, off hand and ranged items.
 struct EquipmentChoice {
@@ -348,10 +350,13 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
     if extra & !0x14 != 0 {
         finding(findings, "creatures.template-behavior", entry);
     }
-    for name in ["spawn_spell_id", "totem_spell_id", "immunity_flags"] {
+    for name in ["spawn_spell_id", "totem_spell_id"] {
         if row.number::<u32>(name)? != 0 {
             finding(findings, "creatures.template-behavior", entry);
         }
+    }
+    if row.number::<u32>("immunity_flags")? & !CREATURE_IMMUNITY_AOE != 0 {
+        finding(findings, "creatures.template-behavior", entry);
     }
     Ok(())
 }
@@ -438,7 +443,10 @@ fn templates(
         let no_parry = extra & 4 != 0;
         let no_block = extra & 16 != 0;
         let no_defense = row.number::<u32>("static_flags1")? & 0x4000 != 0;
-        defenses.push(format!("({entry},{no_parry},{no_block},{no_defense})"));
+        let immune_to_area = row.number::<u32>("immunity_flags")? & CREATURE_IMMUNITY_AOE != 0;
+        defenses.push(format!(
+            "({entry},{no_parry},{no_block},{no_defense},{immune_to_area})"
+        ));
         let mut display = 0;
         let mut scale = 1.0;
         let mut display_rows = Vec::new();
@@ -530,7 +538,7 @@ fn templates(
     }
     for (table, key, columns, rows) in [
         ("game_creature_template", "entry", "entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader", templates),
-        ("game_creature_defense", "entry", "entry,no_parry,no_block,no_defense", defenses),
+        ("game_creature_defense", "entry", "entry,no_parry,no_block,no_defense,immune_to_area", defenses),
         ("game_creature_level_stats", "id", "id,entry,level,health,damage_min,damage_max,armor,mana,intellect,spirit", levels),
         ("game_creature_display", "id", "id,entry,display_id,scale,weight,gender,bounding_radius", displays),
         ("game_creature_equipment", "id", "id,entry,weight,main_hand,off_hand,ranged", equipment),
@@ -1003,7 +1011,31 @@ mod tests {
         )
         .unwrap();
         assert!(statements.iter().any(|sql| sql ==
-            "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense) VALUES (5090042,true,true,true)"));
+            "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense,immune_to_area) VALUES (5090042,true,true,true,false)"));
+    }
+
+    #[test]
+    fn area_immunity_reaches_the_defense_row_and_is_no_finding() {
+        let source = template_source();
+        let connection = source.fixture_connection();
+        connection
+            .execute("UPDATE creature_template SET immunity_flags = 1", [])
+            .unwrap();
+        let mut statements = Vec::new();
+        let mut findings = Findings::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut statements,
+            &mut findings,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(statements.iter().any(|sql| sql ==
+            "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense,immune_to_area) VALUES (5090042,false,false,false,true)"));
+        assert!(!findings.contains_key("creatures.template-behavior"));
     }
 
     #[test]

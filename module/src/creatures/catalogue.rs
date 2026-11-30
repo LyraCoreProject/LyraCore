@@ -9,6 +9,9 @@ pub struct CreatureDefense {
     pub no_parry: bool,
     pub no_block: bool,
     pub no_defense: bool,
+    // vmangos `immunity_flags` CREATURE_IMMUNITY_AOE: area spells pass over the creature.
+    #[default(false)]
+    pub immune_to_area: bool,
 }
 
 #[table(accessor = game_creature_level_stats, public, index(accessor = by_entry, btree(columns = [entry])))]
