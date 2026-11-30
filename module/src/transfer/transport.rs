@@ -521,7 +521,7 @@ pub(crate) fn decode_character_row(
     })
 }
 
-// Keep each compatibility entry until every Shard can export that table.
+// Old Shards cannot export these yet, or the next release drops them; see docs/danger-zones.md.
 pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_auction_bid_hold",
     "game_auction_hold",
@@ -533,6 +533,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_character_regeneration",
     "game_character_stable",
     "game_drunk_sobering",
+    "game_duel_event",
     "game_fatigue_state",
     "game_group_join_reset",
     "game_group_target_icon",
@@ -542,6 +543,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_instance_removal",
     "game_item_spell_charges",
     "game_loot_money",
+    "game_mail_delivery",
     "game_spell_cd",
 ];
 

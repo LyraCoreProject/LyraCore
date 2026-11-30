@@ -86,7 +86,7 @@ fn only_a_white_swing_that_connects_casts_the_chance_on_hit_spell() {
 
     for count in 1..=AVOIDED_SWINGS {
         standalone
-            .assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+            .assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
         standalone.assert_call("debug_advance_roll_batch", &["4"]);
         fence_subscription(&standalone, &events);
         let outcomes = event_rows(&events, "game_combat_event_live");
@@ -102,7 +102,7 @@ fn only_a_white_swing_that_connects_casts_the_chance_on_hit_spell() {
     set_level(&standalone, wolf, 1);
     standalone
         .assert_sql("UPDATE game_conformance_swing_random SET state = 1 WHERE character_guid = 1");
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
     fence_subscription(&standalone, &events);
     let outcomes = event_rows(&events, "game_combat_event_live");
@@ -205,7 +205,7 @@ fn an_extra_attack_chance_on_hit_swings_twice_and_grants_no_more() {
         );
         normal_swings += 1;
         standalone
-            .assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+            .assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
         assert!(
             poll_until(POLL_TIMEOUT, || swings(&events) >= normal_swings),
             "the forced swing never fired"
@@ -227,6 +227,49 @@ fn an_extra_attack_chance_on_hit_swings_twice_and_grants_no_more() {
         gos_of(&events, FURY_OF_FORGEWRIGHT),
         1,
         "an Extra Attack must not roll the extra-attack Chance on Hit again"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn extra_attacks_a_spell_grants_between_swings_swing_on_the_next_melee_tick() {
+    let mut standalone = Standalone::start("chance-on-hit-cast-extra-attacks");
+    let wolf = stage(&mut standalone);
+    standalone.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    set_level(&standalone, wolf, 1);
+    stage_spell(
+        &standalone,
+        FURY_OF_FORGEWRIGHT,
+        "Fury of Forgewright",
+        0,
+        (E_ADD_EXTRA_ATTACKS, T_SELF),
+        (0, P_NONE),
+    );
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell_effect SET base_points = {IRONFOE_EXTRA_ATTACKS} \
+         WHERE spell_id = {FURY_OF_FORGEWRIGHT}"
+    ));
+    standalone.assert_sql(&format!(
+        "UPDATE game_item_template SET spellid_1 = 0, delay_ms = {SLOW_SWING_MS} \
+         WHERE entry = {FIXTURE_BLADE}"
+    ));
+    let events = subscribe_with_fence(&standalone, &[SWING_EVENTS]);
+    standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
+    standalone.assert_call("debug_advance_roll_batch", &["4"]);
+    fence_subscription(&standalone, &events);
+    assert_eq!(
+        swings(&events),
+        1,
+        "the 60-second swing timer swings once on engagement"
+    );
+
+    standalone.assert_call("debug_force_cast", &["1", &FURY_OF_FORGEWRIGHT.to_string()]);
+    standalone.assert_call("debug_advance_roll_batch", &["2"]);
+    fence_subscription(&standalone, &events);
+    assert_eq!(
+        swings(&events),
+        1 + IRONFOE_EXTRA_ATTACKS,
+        "the next melee tick spends the granted Extra Attacks"
     );
 }
 
@@ -285,7 +328,7 @@ fn an_aura_ppm_proc_scales_with_the_main_hand_weapons_delay() {
         attempts += 1;
         let before = swings(&events);
         standalone
-            .assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+            .assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
         assert!(
             poll_until(POLL_TIMEOUT, || swings(&events) > before),
             "the forced swing never fired"

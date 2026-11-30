@@ -1,0 +1,140 @@
+import unittest
+
+from unit_bench import comparison, delta, missing_metrics, parse_metrics, stopped_early, window_costs
+
+SHARD = 'c200aa'
+
+BEFORE = '''# HELP spacetime_num_txns_total The cumulative number of transactions
+# TYPE spacetime_num_txns_total counter
+spacetime_num_txns_total{committed="true",db="c200aa",reducer="tick_creatures",txn_type="Reducer"} 20
+spacetime_reducer_plus_query_duration_sec_bucket{db="c200aa",reducer="tick_creatures",le="0.005"} 10
+spacetime_reducer_plus_query_duration_sec_bucket{db="c200aa",reducer="tick_creatures",le="0.01"} 10
+spacetime_reducer_plus_query_duration_sec_bucket{db="c200aa",reducer="tick_creatures",le="+Inf"} 10
+spacetime_reducer_plus_query_duration_sec_sum{db="c200aa",reducer="tick_creatures"} 0.01
+spacetime_reducer_plus_query_duration_sec_count{db="c200aa",reducer="tick_creatures"} 10
+spacetime_txn_cpu_time_sec_sum{db="c200aa",reducer="tick_creatures",txn_type="Reducer"} 0.005
+spacetime_num_rows_inserted_total{db="c200aa",reducer_or_query="tick_creatures",table_id="4097",table_name="game_world_entity",txn_type="Reducer"} 100
+'''
+
+# Four firings after BEFORE. Three commit: each reports a write and a read transaction and updates
+# two rows of a table with 12 indexes. One rolls back: it reports one transaction and no rows. An
+# Sql transaction also writes a row.
+AFTER = '''spacetime_num_txns_total{committed="true",db="c200aa",reducer="tick_creatures",txn_type="Reducer"} 26
+spacetime_num_txns_total{committed="false",db="c200aa",reducer="tick_creatures",txn_type="Reducer"} 1
+spacetime_reducer_plus_query_duration_sec_bucket{db="c200aa",reducer="tick_creatures",le="0.005"} 13
+spacetime_reducer_plus_query_duration_sec_bucket{db="c200aa",reducer="tick_creatures",le="0.01"} 14
+spacetime_reducer_plus_query_duration_sec_bucket{db="c200aa",reducer="tick_creatures",le="+Inf"} 14
+spacetime_reducer_plus_query_duration_sec_sum{db="c200aa",reducer="tick_creatures"} 0.03
+spacetime_reducer_plus_query_duration_sec_count{db="c200aa",reducer="tick_creatures"} 14
+spacetime_txn_cpu_time_sec_sum{db="c200aa",reducer="tick_creatures",txn_type="Reducer"} 0.013
+spacetime_num_rows_inserted_total{db="c200aa",reducer_or_query="tick_creatures",table_id="4097",table_name="game_world_entity",txn_type="Reducer"} 106
+spacetime_num_rows_deleted_total{db="c200aa",reducer_or_query="tick_creatures",table_id="4097",table_name="game_world_entity",txn_type="Reducer"} 6
+spacetime_num_index_rows_inserted_total{db="c200aa",reducer_or_query="tick_creatures",table_id="4097",table_name="game_world_entity",txn_type="Reducer"} 72
+spacetime_num_index_rows_deleted_total{db="c200aa",reducer_or_query="tick_creatures",table_id="4097",table_name="game_world_entity",txn_type="Reducer"} 72
+spacetime_num_rows_inserted_total{db="c200aa",reducer_or_query="SELECT * FROM game_account",table_id="4098",table_name="game_account",txn_type="Sql"} 1
+spacetime_num_rows_inserted_total{db="ffff",reducer_or_query="tick_creatures",table_id="4097",table_name="game_world_entity",txn_type="Reducer"} 5000
+spacetime_num_rows_scanned_total{db="c200aa",txn_type="Reducer"} 30
+spacetime_num_rows_scanned_total{db="c200aa",txn_type="Sql"} 10
+spacetime_num_index_seeks_total{db="c200aa",txn_type="Reducer"} 6
+spacetime_num_bytes_written_total{db="c200aa",txn_type="Reducer"} 4000
+'''
+
+
+def window(after=AFTER, seconds=2):
+    costs = window_costs(delta(parse_metrics(BEFORE), parse_metrics(after)), SHARD, seconds)
+    costs.update(commit_log_bytes_per_second=100.0, host_cpu_cores=0.5, driver_cpu_cores=0.1)
+    return costs
+
+
+class ParseMetricsTest(unittest.TestCase):
+    def test_reads_labels_with_escapes_and_skips_comments(self):
+        samples = parse_metrics('# TYPE x counter\nx{b="say \\"hi\\"",a="back\\\\slash"} 2.5\ny 7\n')
+        self.assertEqual(samples, {
+            ('x', (('a', 'back\\slash'), ('b', 'say "hi"'))): 2.5,
+            ('y', ()): 7.0,
+        })
+
+    def test_names_the_metrics_the_adr_lists_that_are_absent(self):
+        self.assertEqual(missing_metrics(parse_metrics(AFTER)), [])
+        samples = parse_metrics('spacetime_reducer_plus_query_duration_sec_count{db="c200aa",reducer="r"} 1\n')
+        self.assertIn('spacetime_num_bytes_written_total', missing_metrics(samples))
+        self.assertNotIn('spacetime_reducer_plus_query_duration_sec', missing_metrics(samples))
+
+
+class WindowCostsTest(unittest.TestCase):
+    def test_firings_are_the_duration_count_not_the_transactions(self):
+        self.assertEqual(window()['reducers']['tick_creatures']['firings'], 4)
+
+    def test_reducer_time_is_the_change_between_two_scrapes(self):
+        cost = window()['reducers']['tick_creatures']
+        self.assertAlmostEqual(cost['mean_ms'], 5.0)
+        self.assertAlmostEqual(cost['p95_bound_ms'], 10.0)
+        self.assertAlmostEqual(cost['busy_ms_per_second'], 10.0)
+
+    def test_cpu_per_firing_adds_the_write_and_read_transactions(self):
+        self.assertAlmostEqual(window()['reducers']['tick_creatures']['cpu_ms_per_firing'], 2.0)
+
+    def test_writes_per_firing_count_both_row_versions_of_an_update(self):
+        written = window()['tables']['game_world_entity']['by_reducer']['tick_creatures']
+        self.assertEqual((written['rows_per_firing'], written['index_entries_per_firing']), (3.0, 36.0))
+
+    def test_other_databases_are_ignored(self):
+        self.assertEqual(window()['tables']['game_world_entity']['rows'], 12)
+
+    def test_database_counters_are_per_second(self):
+        self.assertEqual(window()['per_second'], {'rows_scanned': 20.0, 'index_seeks': 3.0, 'bytes_written': 2000.0})
+
+    def test_a_p95_above_the_top_finite_bucket_has_no_bound(self):
+        samples = parse_metrics('\n'.join([
+            'spacetime_reducer_plus_query_duration_sec_bucket{db="c200aa",reducer="tick_melee",le="0.005"} 1',
+            'spacetime_reducer_plus_query_duration_sec_bucket{db="c200aa",reducer="tick_melee",le="+Inf"} 2',
+            'spacetime_reducer_plus_query_duration_sec_sum{db="c200aa",reducer="tick_melee"} 0.2',
+            'spacetime_reducer_plus_query_duration_sec_count{db="c200aa",reducer="tick_melee"} 2',
+        ]))
+        self.assertIsNone(window_costs(samples, SHARD, 1)['reducers']['tick_melee']['p95_bound_ms'])
+
+
+def result(*windows):
+    return {'cpu_model': 'one', 'parameters': {'seconds': 60}, 'phases': {'idle': {'windows': list(windows)}}}
+
+
+def slower(sum_seconds):
+    return window(AFTER.replace('_sum{db="c200aa",reducer="tick_creatures"} 0.03',
+                                f'_sum{{db="c200aa",reducer="tick_creatures"}} {sum_seconds}'))
+
+
+class ComparisonTest(unittest.TestCase):
+    def test_prints_the_median_spread_and_change(self):
+        table = comparison(result(slower(0.03)), result(slower(0.05), slower(0.07), slower(0.09))).splitlines()
+        self.assertIn('| idle | tick_creatures mean ms | 5.000 | 15.000 (10.000–20.000) | +200.0% |', table)
+
+    def test_marks_a_change_inside_the_combined_spread(self):
+        table = comparison(result(slower(0.03), slower(0.05)), result(slower(0.04))).splitlines()
+        self.assertIn('| idle | tick_creatures mean ms | 7.500 (5.000–10.000) | 7.500 | +0.0% (noise) |', table)
+
+    def test_gives_a_p95_bucket_bound_no_change(self):
+        table = comparison(result(slower(0.03)), result(slower(0.05))).splitlines()
+        self.assertIn('| idle | tick_creatures p95 bucket ms | 10.000 | 10.000 | - |', table)
+
+    def test_shows_a_table_that_leaves_the_top_three(self):
+        busy = window(AFTER + ''.join(
+            f'spacetime_num_rows_inserted_total{{db="c200aa",reducer_or_query="tick_creatures",table_id="5",'
+            f'table_name="{table}",txn_type="Reducer"}} 500\n' for table in ('game_a', 'game_b', 'game_c')))
+        table = comparison(result(window()), result(busy)).splitlines()
+        self.assertIn('| idle | game_world_entity rows/s | 6.000 | 6.000 | +0.0% (noise) |', table)
+        self.assertIn('| idle | game_a rows/s | 0.000 | 250 | - |', table)
+
+    def test_warns_when_the_machines_differ(self):
+        other = dict(result(window()), cpu_model='two')
+        self.assertTrue(comparison(result(window()), other).startswith('Warning: the results differ in cpu_model'))
+
+
+class StoppedEarlyTest(unittest.TestCase):
+    def test_an_activity_that_falls_below_half_its_median_stopped(self):
+        self.assertFalse(stopped_early([10.0, 9.0, 11.0]))
+        self.assertTrue(stopped_early([10.0, 10.0, 4.0]))
+        self.assertTrue(stopped_early([0.0]))
+
+
+if __name__ == '__main__':
+    unittest.main()

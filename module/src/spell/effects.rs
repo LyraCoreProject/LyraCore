@@ -128,6 +128,7 @@ pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {
         return;
     };
     if !e.is_player() {
+        recompute_creature_swing_times(ctx, e);
         return;
     }
     let eff_str =
@@ -168,6 +169,7 @@ pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {
     let (ranged_dmg_min, ranged_dmg_max) = (ranged_dmg_min as u32, ranged_dmg_max as u32);
     let crit_bp = crate::combat::effective_crit_bp(ctx, &e);
     let ranged_crit_bp = crate::combat::effective_ranged_crit_bp(ctx, &e);
+    let swing_times = crate::combat::visible_swing_times(ctx, &e);
 
     if str_bonus == e.sheet_str_bonus
         && agi_bonus == e.sheet_agi_bonus
@@ -189,6 +191,7 @@ pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {
         && ranged_dmg_max == e.sheet_ranged_dmg_max
         && ranged_min_fraction == e.sheet_ranged_dmg_min_fraction
         && ranged_max_fraction == e.sheet_ranged_dmg_max_fraction
+        && swing_times == (e.swing_time_ms, e.off_hand_swing_time_ms)
     {
         return;
     }
@@ -212,7 +215,16 @@ pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {
     e.sheet_ranged_dmg_max = ranged_dmg_max;
     e.sheet_ranged_dmg_min_fraction = ranged_min_fraction;
     e.sheet_ranged_dmg_max_fraction = ranged_max_fraction;
+    (e.swing_time_ms, e.off_hand_swing_time_ms) = swing_times;
     e.update(ctx);
+}
+
+fn recompute_creature_swing_times(ctx: &ReducerContext, mut e: crate::WorldEntity) {
+    let swing_times = crate::combat::visible_swing_times(ctx, &e);
+    if swing_times != (e.swing_time_ms, e.off_hand_swing_time_ms) {
+        (e.swing_time_ms, e.off_hand_swing_time_ms) = swing_times;
+        e.update(ctx);
+    }
 }
 
 /// Mana per point a Mana Shield absorbs, in hundredths, after the target's multiple-value mods.

@@ -175,7 +175,7 @@ fn a_swing_the_flagged_target_absorbs_still_flags_the_attacker() {
     assert!(
         poll_until(POLL_TIMEOUT, || {
             shard.assert_sql(&format!(
-                "UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = {warrior}"
+                "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {warrior}"
             ));
             flags(&shard, warrior).0 & unit_flags::PVP != 0
         }),

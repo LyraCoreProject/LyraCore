@@ -335,6 +335,19 @@ fn power_values_carry_the_power_type_and_each_pool_on_its_own_descriptors() {
 }
 
 #[test]
+fn swing_time_values_carry_each_changed_hand_on_its_own_descriptor() {
+    let (opcode, body) = build_swing_time_values(7, Some(2600), Some(1400));
+    assert_eq!(opcode, SMSG_UPDATE_OBJECT_OPCODE);
+    let updates = crate::codec::values_mask::parse_values_updates(&body);
+    assert_eq!(updates[0].guid, 7);
+    assert_eq!(updates[0].fields, [(126, 2600), (127, 1400)]);
+    let (_, main_only) = build_swing_time_values(7, Some(1500), None);
+    let updates = crate::codec::values_mask::parse_values_updates(&main_only);
+    assert_eq!(updates[0].fields, [(126, 1500)]);
+    assert_no_object_type(&body);
+}
+
+#[test]
 fn target_values_is_unit_only_no_object_type() {
     let update = sent_raw(&build_target_values(1, 555));
     assert_eq!(update.guid, 1);
