@@ -79,7 +79,7 @@ symbol = "roster"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::AddOrSetPlayerToCorrectBgGroup"
 
 [[known_gaps]]
-description = "Inside a battleground a Character's party requests still act on its own Group; vmangos refuses to leave a Group there with ERR_INVITE_RESTRICTED."
+description = "Inside a battleground a Character's party requests still act on its own Group; vmangos ignores a request to leave the Group or to convert it to a Raid there."
 path = "module/src/native/party.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/GroupHandler.cpp WorldSession::HandleGroupDisbandOpcode"
