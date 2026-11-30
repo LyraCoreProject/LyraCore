@@ -55,6 +55,16 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/battlegrounds.rs"
+function = "a_kill_inside_a_battleground_earns_honor_and_a_win_earns_bonus_honor"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "bonus_honor_adds_to_today_and_the_week_and_counts_no_kill"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
 function = "a_carrier_that_mounts_drops_the_flag"
 rung = "durable_module"
 
@@ -92,7 +102,7 @@ symbol = "graveyard_sql"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RepopAtGraveyard"
 
 [[known_gaps]]
-description = "Battleground honor and Marks of Honor are not granted: the template's win and lose spells, bonus honor for a capture and a win, honorable-kill honor, the capture reputation and the battleground holiday amounts. The scoreboard shows honor rank 0 and bonus honor 0."
+description = "A Warsong Gulch capture and win give bonus honor, and a kill pays honor through the honor path. Not given: Marks of Honor, which are the template's win and lose spells; the capture reputation; and the holiday amounts for a win and for a completed match."
 path = "module/src/battleground/rewards.rs"
 symbol = "grant"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundWS.cpp BattleGroundWS::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::RewardMark"

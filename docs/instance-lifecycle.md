@@ -176,8 +176,13 @@ A Character that releases its spirit goes to its side's graveyard inside the Ins
 durability. A ghost within 20 yards of its side's spirit guide revives at full health with the
 next wave.
 
-Honor, Marks of Honor and reputation are not granted. `rewards::grant` is the one place that
-hears what a Character earned, and it does nothing yet.
+A kill inside a battleground pays honor through `honor::character_died` like any other kill; the
+attackers of one side share it as their Battleground Raid, not as their own Groups. The
+scoreboard counts kills as vmangos `BattleGround::HandleKillPlayer` does, whatever honor the kill
+paid: the killer gets a killing blow and an honorable kill, and each side mate within 74 yards an
+honorable kill. `rewards::grant` gives the bonus honor of a Warsong Gulch capture and win
+by level bracket through `honor::award_bonus`, and the scoreboard shows what was added. Marks of
+Honor, the capture reputation and the holiday amounts are not given.
 
 Battlegrounds run only on a Realm of one Shard. `battleground::offered` is false on a Shard that
 has a Realm Shard, and every battleground request there answers as it did before battlegrounds

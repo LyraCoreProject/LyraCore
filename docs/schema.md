@@ -810,12 +810,17 @@ unit under guid 0. A hit and the tick of a periodic Aura both count, as both pas
 from it as `Player::RewardHonorOnDeath` does. Each enemy Character on the victim's map that has no
 Group, lives and stands within 74 yards earns its part of the damage. A Group's part is split
 evenly among its living enemy members within 74 yards, whoever dealt it, times the experience rate
-of that count. One kill is worth `GetHonorGain`: 188.3 times a coefficient for the killer's level
+of that count. Inside a battleground the Group is the attacker's Battleground Raid, as vmangos
+`Player::GetGroup` answers there. One kill is worth `GetHonorGain`: 188.3 times a coefficient for the killer's level
 band, the experience factor of the level difference, e^(0.05331 x the victim's visual rank) and
 one tenth less for each earlier kill of that victim today. A share below 1 honor is no kill. A
 victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport to
 another map that lands in a PvP-enforced area casts Honorless Target 2479 on the Character
 (`pvp::landed`).
+
+`honor::award_bonus` is vmangos `HonorMgr::Add` with `BONUS`: honor that joins today's and the
+week's honor, counts no kill and names no victim in `SMSG_PVP_CREDIT`. A battleground calls it for
+a capture and a win.
 
 A creature with kill credit pays through `honor::creature_killed`, as `Player::RewardHonor` does.
 A `civilian` template that is grey to the killer is a Dishonorable Kill: it takes
