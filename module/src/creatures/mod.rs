@@ -12,7 +12,9 @@ mod hunter_pet_aura;
 pub(crate) mod leg;
 pub(crate) mod pet;
 pub(crate) mod pet_care;
+pub(crate) mod pet_power;
 mod pet_progression;
+pub(crate) mod pet_spell;
 pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod spawn;
@@ -103,6 +105,8 @@ pub(crate) use hunter_pet_aura::{
 };
 
 pub(crate) use pet::{sweep_delete_game_pet_command, sweep_transfer_game_pet_command};
+
+pub(crate) use pet_spell::{sweep_delete_game_pet_bar, sweep_transfer_game_pet_bar};
 
 pub(crate) use stable::{sweep_delete_game_character_stable, sweep_transfer_game_character_stable};
 

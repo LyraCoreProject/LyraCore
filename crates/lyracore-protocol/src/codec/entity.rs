@@ -14,10 +14,9 @@ use lyracore_shared::packing::unpack4;
 use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
 use wow_world_messages::vanilla::{
     Area, Class, DateTime, FactionFlag, FactionInitializer, Gender, InitialSpell, Map, Month,
-    PetCommandState, PetEnabled, PetReactState, Power, Race, SMSG_PET_SPELLS_action_bars, Skill,
-    Vector3d, Weekday, SMSG_ACCOUNT_DATA_TIMES, SMSG_ACTION_BUTTONS, SMSG_BINDPOINTUPDATE,
-    SMSG_DESTROY_OBJECT, SMSG_INITIALIZE_FACTIONS, SMSG_INITIAL_SPELLS, SMSG_LOGIN_SETTIMESPEED,
-    SMSG_LOGIN_VERIFY_WORLD, SMSG_PET_SPELLS, SMSG_SET_REST_START, SMSG_TUTORIAL_FLAGS,
+    Power, Race, Skill, Vector3d, Weekday, SMSG_ACCOUNT_DATA_TIMES, SMSG_ACTION_BUTTONS,
+    SMSG_BINDPOINTUPDATE, SMSG_DESTROY_OBJECT, SMSG_INITIALIZE_FACTIONS, SMSG_INITIAL_SPELLS,
+    SMSG_LOGIN_SETTIMESPEED, SMSG_LOGIN_VERIFY_WORLD, SMSG_SET_REST_START, SMSG_TUTORIAL_FLAGS,
 };
 use wow_world_messages::Guid;
 
@@ -747,43 +746,6 @@ pub fn login_sequence_messages(
 pub fn build_destroy_object(guid: u64) -> SMSG_DESTROY_OBJECT {
     SMSG_DESTROY_OBJECT {
         guid: Guid::new(guid),
-    }
-}
-
-pub fn build_pet_spells(pet_guid: u64, spells: &[u32]) -> SMSG_PET_SPELLS {
-    const ACT_COMMAND: u32 = 0x07;
-    const ACT_REACT: u32 = 0x06;
-    const ACT_DISABLED: u32 = 0x81;
-    let pack = |action: u32, state: u32| (action & 0x00FF_FFFF) | (state << 24);
-    let mut bars = [0u32; 10];
-    bars[0] = pack(PetCommandState::Attack.as_int() as u32, ACT_COMMAND);
-    bars[1] = pack(PetCommandState::Follow.as_int() as u32, ACT_COMMAND);
-    bars[2] = pack(PetCommandState::Stay.as_int() as u32, ACT_COMMAND);
-    for (i, &spell) in spells.iter().take(4).enumerate() {
-        bars[3 + i] = pack(spell, ACT_DISABLED);
-    }
-    bars[7] = pack(PetReactState::Aggressive.as_int() as u32, ACT_REACT);
-    bars[8] = pack(PetReactState::Defensive.as_int() as u32, ACT_REACT);
-    bars[9] = pack(PetReactState::Passive.as_int() as u32, ACT_REACT);
-    SMSG_PET_SPELLS {
-        pet: Guid::new(pet_guid),
-        action_bars: Some(SMSG_PET_SPELLS_action_bars {
-            duration: 0,
-            react: PetReactState::Defensive,
-            command: PetCommandState::Follow,
-            unknown: 0,
-            pet_enabled: PetEnabled::Enabled,
-            action_bars: bars,
-            spells: spells.iter().map(|&s| pack(s, ACT_DISABLED)).collect(),
-            cooldowns: Vec::new(),
-        }),
-    }
-}
-
-pub fn build_pet_spells_clear() -> SMSG_PET_SPELLS {
-    SMSG_PET_SPELLS {
-        pet: Guid::new(0),
-        action_bars: None,
     }
 }
 

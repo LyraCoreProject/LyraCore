@@ -375,8 +375,13 @@ impl RegenWindow {
 
     /// The creature regenerations in the window, one on each 5 s step of the world clock.
     pub(crate) fn creature_regenerations(self) -> u32 {
+        self.steps_of(CREATURE_REGEN_MS)
+    }
+
+    /// The steps of `period_ms` on the world clock that fall in the window.
+    pub(crate) fn steps_of(self, period_ms: u64) -> u32 {
         let previous_ms = self.now_ms.saturating_sub(self.elapsed_ms);
-        (self.now_ms / CREATURE_REGEN_MS).saturating_sub(previous_ms / CREATURE_REGEN_MS) as u32
+        (self.now_ms / period_ms).saturating_sub(previous_ms / period_ms) as u32
     }
 }
 

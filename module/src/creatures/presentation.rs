@@ -606,7 +606,7 @@ fn project(
     entity.faction_template = if state.has_faction_template_override {
         state.faction_template_override
     } else {
-        super::guardian::faction(ctx, entity.guid).unwrap_or(base.faction_template)
+        base_faction(ctx, entity, base)
     };
     let display = if state.display_template_override == 0 {
         base.display_id
@@ -632,13 +632,23 @@ fn project(
     entity.unit_flags = project_unit_flags(entity.unit_flags, base.unit_flags, state);
 }
 
+/// A unit's faction without an override: its summoner's or owner's, else its template's.
+fn base_faction(
+    ctx: &ReducerContext,
+    entity: &crate::WorldEntity,
+    base: &crate::CreatureTemplate,
+) -> u32 {
+    super::guardian::faction(ctx, entity.guid)
+        .or_else(|| super::pet::owner_faction(ctx, entity))
+        .unwrap_or(base.faction_template)
+}
+
 fn restore_base(
     ctx: &ReducerContext,
     entity: &mut crate::WorldEntity,
     base: &crate::CreatureTemplate,
 ) {
-    entity.faction_template =
-        super::guardian::faction(ctx, entity.guid).unwrap_or(base.faction_template);
+    entity.faction_template = base_faction(ctx, entity, base);
     entity.display_id = base.display_id;
     entity.native_display_id = base.display_id;
     entity.mount_display_id = 0;

@@ -881,6 +881,7 @@
           "npc_flags",
           "patch",
           "pet_family",
+          "pet_spell_list_id",
           "pickpocket_loot_id",
           "racial_leader",
           "rank",
@@ -2120,6 +2121,47 @@
       "bits": {
         "itemflags": 0
       }
+    },
+    "pet_levelstats": {
+      "columns": {
+        "integer": [
+          "armor",
+          "entry",
+          "health",
+          "intellect",
+          "level",
+          "mana",
+          "spirit"
+        ]
+      },
+      "locked_rows": 483
+    },
+    "pet_spell_data": {
+      "columns": {
+        "integer": [
+          "build",
+          "entry",
+          "spell_id1",
+          "spell_id2",
+          "spell_id3",
+          "spell_id4"
+        ]
+      },
+      "locked_rows": 379
+    },
+    "petcreateinfo_spell": {
+      "columns": {
+        "integer": [
+          "entry",
+          "patch_max",
+          "patch_min",
+          "spell1",
+          "spell2",
+          "spell3",
+          "spell4"
+        ]
+      },
+      "locked_rows": 7
     },
     "pickpocketing_loot_template": {
       "columns": {

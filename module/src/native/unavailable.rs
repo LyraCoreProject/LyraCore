@@ -118,23 +118,6 @@ pub(super) fn responses(msg: &ClientOpcodeMessage, notices: &mut u8) -> Option<V
             opcode: MSG_BATTLEGROUND_PLAYER_POSITIONS_OPCODE,
             body: vec![0; 5],
         },
-        ClientOpcodeMessage::CMSG_PET_SET_ACTION(_) => unavailable("Pet action bar changes"),
-        ClientOpcodeMessage::CMSG_PET_STOP_ATTACK(_) => unavailable("Pet stop-attack requests"),
-        ClientOpcodeMessage::CMSG_PET_CANCEL_AURA(_) => unavailable("Pet aura cancellations"),
-        ClientOpcodeMessage::CMSG_PET_UNLEARN(_) => unavailable("Pet talent resets"),
-        ClientOpcodeMessage::CMSG_PET_SPELL_AUTOCAST(_) => unavailable("Pet autocast changes"),
-        // SMSG_PET_CAST_FAILED: status 2 (failed), reason 0x17 (not reported).
-        ClientOpcodeMessage::CMSG_PET_CAST_SPELL(request) => {
-            let mut body = request.id.to_le_bytes().to_vec();
-            body.extend_from_slice(&[0x02, 0x17]);
-            return Some(vec![
-                Packet {
-                    opcode: SMSG_PET_CAST_FAILED_OPCODE,
-                    body,
-                },
-                unavailable("Pet spell casts"),
-            ]);
-        }
         ClientOpcodeMessage::CMSG_SET_AMMO(_) => unavailable("Ammunition selections"),
         ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
         ClientOpcodeMessage::CMSG_FAR_SIGHT(_) => unavailable("Remote camera requests"),
@@ -277,6 +260,5 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
             | ClientOpcodeMessage::CMSG_NEXT_CINEMATIC_CAMERA
             | ClientOpcodeMessage::CMSG_COMPLETE_CINEMATIC
             | ClientOpcodeMessage::CMSG_CANCEL_GROWTH_AURA
-            | ClientOpcodeMessage::CMSG_REQUEST_PET_INFO
     )
 }

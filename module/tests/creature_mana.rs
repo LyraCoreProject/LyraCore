@@ -271,9 +271,10 @@ fn a_resting_creature_regains_a_third_of_its_max_mana_each_regeneration() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_pet_of_a_caster_template_holds_no_mana() {
+fn a_summoned_pet_holds_its_templates_mana_or_the_pet_stats_of_its_owners_level() {
     let shard = fixture("creature-mana-pet");
     shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("debug_set_level", &["1", "20"]);
     shard.insert_row(
         "game_spell",
         &[
@@ -295,5 +296,44 @@ fn a_pet_of_a_caster_template_holds_no_mana() {
         ],
     );
     shard.assert_call("debug_force_cast_at", &["1", &SUMMON_PET.to_string(), "1"]);
-    assert_eq!(mana(&shard, PET), (0, 0));
+    assert_eq!(
+        mana(&shard, PET),
+        (MAX_MANA, MAX_MANA),
+        "vmangos Pet::InitStatsForLevel falls back to the template's class-level mana"
+    );
+
+    // vmangos `pet_levelstats`: the demon's health, mana and armor at its owner's level.
+    shard.insert_row(
+        "game_pet_level_stats",
+        &[
+            ("id", &((u64::from(TEST_WOLF_ENTRY) << 8) | 20)),
+            ("entry", &TEST_WOLF_ENTRY),
+            ("level", &20),
+            ("health", &457),
+            ("mana", &643),
+            ("armor", &910),
+            ("intellect", &70),
+            ("spirit", &84),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET gcd_ms = 0, cooldown_ms = 0 WHERE spell_id = {SUMMON_PET}"
+    ));
+    shard.assert_call("debug_force_cast_at", &["1", &SUMMON_PET.to_string(), "1"]);
+    let pet = &shard.query_rows(&format!(
+        "SELECT level, health, max_health, power, max_power, armor FROM game_world_entity \
+         WHERE guid = {PET}"
+    ))[0];
+    let stat = |column| number::<u32>(pet, column);
+    assert_eq!(
+        (
+            stat("level"),
+            stat("health"),
+            stat("max_health"),
+            stat("power"),
+            stat("max_power"),
+            stat("armor")
+        ),
+        (20, 457, 457, 643, 643, 910)
+    );
 }

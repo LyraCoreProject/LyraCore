@@ -68,6 +68,8 @@ FLOOR_SPELL_TOTAL=22000
 FLOOR_SPELL_CHAIN=1500
 FLOOR_SPELL_LEARN=7
 FLOOR_SPELL_PROC_EVENT=190
+FLOOR_PET_CREATE_SPELLS=330
+FLOOR_PET_LEVEL_STATS=470
 
 # Custom slices use presence floors because corridor counts do not apply.
 if [ "${SLICE:-0}" = 1 ] || [ "${MAP:-0}" != 0 ]; then
