@@ -471,7 +471,7 @@ deletes it. It is the visibility source and the descriptor source for `SMSG_UPDA
 - `by_owner` turns the owner lookup in `helpers::entity_by_owner` into an index probe.
 
 Never `.iter()` this table or the other spatial tables; see [danger zones](./danger-zones.md) §1.7.
-`game_entity_motion` and `game_creature_spline` carry the same grid and cell keys.
+`game_creature_spline` carries the same grid and cell keys.
 `game_gameobject`'s grid key has three columns, without `instance_id`.
 `game_gameobject.respawn_min_secs` and `respawn_max_secs` END-append a source spawn's respawn range
 (0 and 0: the spawn takes its template's `respawn_secs`). `despawned` END-appends with a false
@@ -555,6 +555,15 @@ and a negative one keeps its times and the cadence of its ticks, so it is gone i
 that no longer decodes after `game_aura` gains a column is dropped with a warning. Stabling a live pet, abandon
 and Character deletion delete its rows, and a Transfer carries them. See the
 [Hunter pet Aura migration](danger-zones.md#hunter-pet-aura-migration).
+
+### Retired motion tables
+
+`game_entity_motion` (`world.rs`), `game_entity_motion_pending` and `game_motion_publish_schedule`
+(`motion.rs`) held the Module's 50 ms movement staging. The Module now relays each movement that
+reaches it through `native_world_receive` (without a Motion Permit, or after a failed Host check) in
+the transaction that applies it, and nothing writes these tables. A schedule row left on a Shard
+fires `publish_motion` once, which deletes it, and `debug_repair_after_publish` empties all three. A
+later release deletes their declarations.
 
 ### Forms (`module/src/form/`)
 
@@ -1552,7 +1561,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 
 | Scheduled table | Reducer | Cadence | Where |
 |---|---|---|---|
-| `game_motion_publish_schedule` | `publish_motion` | 50 ms (20 Hz) | `motion.rs` |
+| `game_motion_publish_schedule` | `publish_motion` | retired, not armed; a leftover row deletes itself | `motion.rs` |
 | `game_melee_schedule` | `tick_melee` | 100 ms | `combat/engage.rs` |
 | `game_duel_schedule` | `tick_duels` | 250 ms | `duel.rs` |
 | `game_taxi_flight_schedule` | `advance_taxi_flight` | per flyer, an interval each firing rewrites to reach the next 100 ms tick that lands, enters a route point or AOI cell, or passes the AOI viewer margin, else 1 s | `taxi.rs` |

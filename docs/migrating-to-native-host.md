@@ -73,7 +73,7 @@ files.
 | `gateway/src/world/{whisper,presence}.rs` | `module/src/native/chat.rs` and `social.rs` |
 | Opcode routing in `gateway/src/world/routing.rs`, `family.rs` | `receive` in `module/src/native/world.rs` |
 | `gateway/src/logon/*`, World Session and Login Queue code | `module/src/native/logon.rs`, `admission.rs`, `mod.rs` |
-| Movement handler, `coalesce.rs`, `stdb/movement_batch.rs` | `native/world.rs` calls `crate::world::apply_movement_update`; batching is in `module/src/motion.rs` |
+| Movement handler, `coalesce.rs`, `stdb/movement_batch.rs` | `native/world.rs` calls `crate::world::apply_movement_update`; the Host's output queue supersedes queued Coalescible Motion (`native-host/src/feed.rs`) |
 | `gateway/src/stdb/{store,reads}/*`, `relays.rs`, `subscriptions.rs` | Gone. Read tables through `ctx.db` |
 | `gateway/src/codec/*/subscriptions.rs`, Relay fanout | The Module code that raises the Relay calls `crate::native::<relay>` |
 | `gateway/src/stdb/aoi.rs`, `world_view/*` | `module/src/aoi.rs` and `module/src/native/visibility.rs` |
