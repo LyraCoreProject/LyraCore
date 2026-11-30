@@ -182,6 +182,32 @@ Native Character creation, inventory changes, quests, Mail and auctions return g
 without committing partial state. The Module constructs those replies. The Host delivers them
 after the failed transaction has rolled back.
 
+## Update objects
+
+`crates/lyracore-protocol/src/codec/update_object.rs` writes every `SMSG_UPDATE_OBJECT` body
+straight from a field set; no generated update-mask type takes part. The field indices and the
+GUID fields of each object type are one table, `idx` in `codec/update_mask.rs`, taken from vmangos
+`UpdateFields_1_12_1.h`. `world::encode` refuses an `SMSG_UPDATE_OBJECT`.
+
+A CREATE block is the update type (3 for an object the viewer has not seen, 2 otherwise), the
+packed GUID, the object type, the movement block and the field mask. The writer adds
+`OBJECT_FIELD_GUID` and `OBJECT_FIELD_TYPE` and then applies the vmangos `_SetCreateBits` rule: a
+field goes only when it is not zero, a GUID goes whole when either half is not zero, and a
+GameObject other than a Transport (types 11 and 15) always carries `GAMEOBJECT_DYN_FLAGS`. A unit's
+movement block sets `HAS_POSITION`, `LIVING` and `ALL`, as vmangos does; the client reads `LIVING`
+first. A Passenger's CREATE replaces the unit's initial MovementInfo with its transport
+MovementInfo. Only a Transport's CREATE sets the packet's transport byte.
+
+A VALUES block carries exactly the fields its builder sets, zero or not. A builder must not set
+`OBJECT_FIELD_TYPE`; the writer checks this only in debug builds. Its mask ends at the block that
+holds the highest field.
+
+`tests/fixtures/update-object-5875.txt` holds the bodies the generated codec wrote for every
+CREATE builder and for the VALUES builders it built before this writer replaced it. The protocol
+tests require the same bytes, and the Benilla test reads each body back with tail zero. The
+charter-petition, duel, spell-charge and Temporary Enchantment VALUES builders are not in the
+fixture; their own tests in `codec/item/tests.rs` and `codec/duel.rs` pin them.
+
 ## Missing gameplay and deliberate responses
 
 `module/src/native/unavailable.rs` defines responses for services that remain absent.

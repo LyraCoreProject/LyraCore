@@ -1,14 +1,12 @@
 use super::*;
 use crate::codec::mail::{build_mail_list, MailView};
-use crate::codec::test_fixtures::proficiency;
+use crate::codec::test_fixtures::{proficiency, sent, SentUpdate};
 use crate::codec::values::build_inv_slot_values;
 use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
 use wow_world_messages::vanilla::{
     AllowedClass, AllowedRace, BagFamily, Bonding, Faction, InventoryType, ItemClassAndSubClass,
-    ItemFlag, ItemQuality, Level, Object, ObjectType, ServerMessage, SheatheType, Skill,
-    SpellTriggerType, UpdateMask,
+    ItemFlag, ItemQuality, Level, ServerMessage, SheatheType, Skill, SpellTriggerType,
 };
-use wow_world_messages::Guid;
 
 fn framed(message: ServerOpcodeMessage) -> Vec<u8> {
     let mut wire = Vec::new();
@@ -125,19 +123,16 @@ fn charter(enchantment: u32) -> ItemInstanceView {
     }
 }
 
-fn item_mask(inst: &ItemInstanceView) -> wow_world_messages::vanilla::UpdateItem {
-    match build_item_create_object(inst).objects.as_slice() {
-        [Object::CreateObject {
-            mask2: UpdateMask::Item(item),
-            ..
-        }] => item.clone(),
-        other => panic!("expected one Item CREATE, got {other:?}"),
-    }
+fn item_create(inst: &ItemInstanceView) -> SentUpdate {
+    sent(&build_item_create_object(inst).packet())
 }
 
 #[test]
 fn a_charter_create_carries_its_petition_id_in_the_first_enchantment_word() {
-    assert_eq!(item_mask(&charter(42)).item_enchantment(), Some(42));
+    assert_eq!(
+        item_create(&charter(42)).field(idx::ITEM_ENCHANTMENT),
+        Some(42)
+    );
 }
 
 #[test]
@@ -148,12 +143,12 @@ fn a_permanent_enchant_create_carries_the_client_enchantment_id_in_word_22() {
         enchantment: 823,
         ..charter(0)
     };
-    assert_eq!(item_mask(&bracer).item_enchantment(), Some(823));
+    assert_eq!(item_create(&bracer).field(idx::ITEM_ENCHANTMENT), Some(823));
 }
 
 #[test]
 fn an_item_without_an_enchantment_leaves_the_word_unwritten() {
-    assert_eq!(item_mask(&charter(0)).item_enchantment(), None);
+    assert_eq!(item_create(&charter(0)).field(idx::ITEM_ENCHANTMENT), None);
 }
 
 #[test]
@@ -234,16 +229,22 @@ fn charged_item(spell_charges: [i32; 5]) -> ItemInstanceView {
 #[test]
 fn a_charged_item_create_carries_its_first_charges_word() {
     let item = charged_item([-3, 0, 0, 0, 0]);
-    assert_eq!(item_mask(&item).item_spell_charges(), Some(-3));
+    assert_eq!(
+        item_create(&item).field(idx::ITEM_SPELL_CHARGES),
+        Some(-3i32 as u32)
+    );
     assert_eq!(build_item_followup_values(&item), None);
 }
 
 #[test]
 fn an_uncharged_item_create_leaves_the_charges_word_unwritten() {
-    assert_eq!(item_mask(&charged_item([0; 5])).item_spell_charges(), None);
+    assert_eq!(
+        item_create(&charged_item([0; 5])).field(idx::ITEM_SPELL_CHARGES),
+        None
+    );
 }
 
-/// ITEM_FIELD_SPELL_CHARGES holds five signed words from word 16; the typed CREATE reaches word 16.
+/// ITEM_FIELD_SPELL_CHARGES holds five signed words from word 16; the CREATE sends word 16.
 #[test]
 fn a_later_spell_slot_charge_follows_the_create_in_values() {
     assert_eq!(
@@ -698,25 +699,13 @@ fn item_create_object_is_item_typed_and_serializes() {
         temporary_enchantment: TemporaryEnchantmentView::default(),
         spell_charges: [0; 5],
     };
-    let msg = build_item_create_object(&inst);
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert!(!buf.is_empty());
-    match &msg.objects[0] {
-        Object::CreateObject {
-            object_type,
-            mask2: UpdateMask::Item(it),
-            ..
-        } => {
-            assert_eq!(*object_type, ObjectType::Item);
-            assert_eq!(it.object_entry(), Some(25));
-            assert_eq!(it.item_owner(), Some(Guid::new(1)));
-            assert_eq!(it.item_contained(), Some(Guid::new(1)));
-            assert_eq!(it.item_maxdurability(), Some(20));
-            assert_eq!(it.item_random_properties_id(), Some(509_0101));
-        }
-        other => panic!("expected an Item CreateObject, got {other:?}"),
-    }
+    let item = item_create(&inst);
+    assert_eq!(item.object_type, Some(1), "TYPEID_ITEM");
+    assert_eq!(item.field(idx::OBJECT_ENTRY), Some(25));
+    assert_eq!(item.field(idx::ITEM_OWNER), Some(1));
+    assert_eq!(item.field(idx::ITEM_CONTAINED), Some(1));
+    assert_eq!(item.field(idx::ITEM_MAXDURABILITY), Some(20));
+    assert_eq!(item.field(idx::ITEM_RANDOM_PROPERTIES_ID), Some(509_0101));
 }
 
 #[test]
@@ -739,28 +728,16 @@ fn a_copied_letters_create_block_carries_its_item_text_id() {
         temporary_enchantment: TemporaryEnchantmentView::default(),
         spell_charges: [0; 5],
     };
-    match &build_item_create_object(&inst).objects[0] {
-        Object::CreateObject {
-            mask2: UpdateMask::Item(it),
-            ..
-        } => assert_eq!(it.item_item_text_id(), Some(7)),
-        other => panic!("expected an Item CreateObject, got {other:?}"),
-    }
+    assert_eq!(item_create(&inst).field(idx::ITEM_TEXT_ID), Some(7));
     let plain = ItemInstanceView {
         item_text_id: 0,
         ..inst
     };
-    match &build_item_create_object(&plain).objects[0] {
-        Object::CreateObject {
-            mask2: UpdateMask::Item(it),
-..
-        } => assert_eq!(
-            it.item_item_text_id(),
-            None,
-            "a plain item must leave ITEM_FIELD_ITEM_TEXT_ID unset, byte-identical to before Letter Copy"
-        ),
-        other => panic!("expected an Item CreateObject2, got {other:?}"),
-    }
+    assert_eq!(
+        item_create(&plain).field(idx::ITEM_TEXT_ID),
+        None,
+        "a plain item must leave ITEM_FIELD_ITEM_TEXT_ID unset, byte-identical to before Letter Copy"
+    );
 }
 
 #[test]
@@ -783,32 +760,25 @@ fn item_create_object_bag_slots_build_a_container_with_num_slots() {
         temporary_enchantment: TemporaryEnchantmentView::default(),
         spell_charges: [0; 5],
     };
-    let msg = build_item_create_object(&inst);
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert!(!buf.is_empty());
-    match &msg.objects[0] {
-        Object::CreateObject {
-            object_type,
-            mask2: UpdateMask::Container(c),
-            ..
-        } => {
-            assert_eq!(
-                *object_type,
-                ObjectType::Container,
-                "a bag must build a CONTAINER object"
-            );
-            assert_eq!(c.object_entry(), Some(5000));
-            assert_eq!(c.item_random_properties_id(), Some(509_0101));
-            assert_eq!(c.item_owner(), Some(Guid::new(1)));
-            assert_eq!(
-                c.container_num_slots(),
-                Some(8),
-                "the bag window needs its slot count"
-            );
-        }
-        other => panic!("expected a Container CreateObject, got {other:?}"),
-    }
+    let bag = item_create(&inst);
+    assert_eq!(
+        bag.object_type,
+        Some(2),
+        "a bag must build a CONTAINER object"
+    );
+    assert_eq!(
+        bag.field(idx::OBJECT_TYPE),
+        Some(0x07),
+        "OBJECT | ITEM | CONTAINER"
+    );
+    assert_eq!(bag.field(idx::OBJECT_ENTRY), Some(5000));
+    assert_eq!(bag.field(idx::ITEM_RANDOM_PROPERTIES_ID), Some(509_0101));
+    assert_eq!(bag.field(idx::ITEM_OWNER), Some(1));
+    assert_eq!(
+        bag.field(idx::CONTAINER_NUM_SLOTS),
+        Some(8),
+        "the bag window needs its slot count"
+    );
 }
 
 #[test]
@@ -900,41 +870,20 @@ fn item_guid_allocation_bits_survive_item_and_container_wire_updates() {
                 container_slots,
                 ..Default::default()
             };
-            let mut bytes = Vec::new();
-            build_item_create_object(&item)
-                .write_unencrypted_server(&mut bytes)
-                .unwrap();
-            let ServerOpcodeMessage::SMSG_UPDATE_OBJECT(decoded) =
-                ServerOpcodeMessage::read_unencrypted(&mut bytes.as_slice()).unwrap()
-            else {
-                panic!("expected item object update");
-            };
-            match &decoded.objects[0] {
-                Object::CreateObject {
-                    guid3,
-                    object_type: ObjectType::Item,
-                    mask2: UpdateMask::Item(fields),
-                    ..
-                } if container_slots == 0 => {
-                    assert_eq!(guid3.guid(), guid);
-                    assert_eq!(fields.object_guid(), Some(Guid::new(guid)));
-                }
-                Object::CreateObject {
-                    guid3,
-                    object_type: ObjectType::Container,
-                    mask2: UpdateMask::Container(fields),
-                    ..
-                } if container_slots == 8 => {
-                    assert_eq!(guid3.guid(), guid);
-                    assert_eq!(fields.object_guid(), Some(Guid::new(guid)));
-                }
-                other => panic!("expected item or container, got {other:?}"),
-            }
-            let mut slot_bytes = Vec::new();
-            build_inv_slot_values(item.owner_guid, item.slot, guid)
-                .unwrap()
-                .write_unencrypted_server(&mut slot_bytes)
-                .unwrap();
+            let create = item_create(&item);
+            assert_eq!(create.guid, guid);
+            assert_eq!(
+                create.object_type,
+                Some(if container_slots == 0 { 1 } else { 2 })
+            );
+            assert_eq!(
+                (
+                    create.field(idx::OBJECT_GUID),
+                    create.field(idx::OBJECT_GUID + 1)
+                ),
+                (Some(guid as u32), Some((guid >> 32) as u32))
+            );
+            let (_, slot_bytes) = build_inv_slot_values(item.owner_guid, item.slot, guid).unwrap();
             assert!(slot_bytes
                 .windows(8)
                 .any(|bytes| bytes == guid.to_le_bytes()));

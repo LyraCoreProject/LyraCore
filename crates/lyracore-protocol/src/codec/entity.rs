@@ -1,23 +1,23 @@
 use super::item::{build_set_proficiency_msgs, ItemInstanceView};
-use super::update_mask;
+use super::update_mask::{self, idx, ObjectKind, UpdateMaskValues};
+use super::update_object::{
+    CreateFreshness, CreateMovement, ObjectCreate, SplineBlock, MOVEFLAG_SPLINE_ENABLED,
+};
 use super::values::{
-    build_sheet_stats_values, virtual_item_fields, SheetStatsValues, VirtualItemView,
+    inventory_field, set_damage_bonuses, set_power_costs, set_sheet_stats, set_visible_item,
+    skill_field, virtual_item_fields, visible_item_field, DamageBonusValues, PowerCostValues,
+    SheetStatsValues, VirtualItemView,
 };
 use anyhow::{anyhow, Result};
 use lyracore_shared::constants::speeds;
 use lyracore_shared::packing::unpack4;
 use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
 use wow_world_messages::vanilla::{
-    Area, Class, DateTime, FactionFlag, FactionInitializer, Gender, InitialSpell, ItemSlot, Map,
-    Month, MovementBlock, MovementBlock_MovementFlags, MovementBlock_MovementFlags_SplineEnabled,
-    MovementBlock_SplineFlag, MovementBlock_UpdateFlag, MovementBlock_UpdateFlag_All,
-    MovementBlock_UpdateFlag_Living, Object, ObjectType, PetCommandState, PetEnabled,
-    PetReactState, Power, Race, SMSG_PET_SPELLS_action_bars, Skill, SkillInfo, SkillInfoIndex,
-    UpdateMask, UpdatePlayer, UpdatePlayerBuilder, UpdateUnit, Vector3d, VisibleItem,
-    VisibleItemIndex, Weekday, SMSG_ACCOUNT_DATA_TIMES, SMSG_ACTION_BUTTONS, SMSG_BINDPOINTUPDATE,
+    Area, Class, DateTime, FactionFlag, FactionInitializer, Gender, InitialSpell, Map, Month,
+    PetCommandState, PetEnabled, PetReactState, Power, Race, SMSG_PET_SPELLS_action_bars, Skill,
+    Vector3d, Weekday, SMSG_ACCOUNT_DATA_TIMES, SMSG_ACTION_BUTTONS, SMSG_BINDPOINTUPDATE,
     SMSG_DESTROY_OBJECT, SMSG_INITIALIZE_FACTIONS, SMSG_INITIAL_SPELLS, SMSG_LOGIN_SETTIMESPEED,
     SMSG_LOGIN_VERIFY_WORLD, SMSG_PET_SPELLS, SMSG_SET_REST_START, SMSG_TUTORIAL_FLAGS,
-    SMSG_UPDATE_OBJECT,
 };
 use wow_world_messages::Guid;
 
@@ -83,8 +83,6 @@ pub struct EntityView {
     pub sheet_ranged_dmg_max: f32,
     pub npc_flags: u32,
     pub owner_guid: u64,
-    pub effective_armor: u32,
-    pub magic_resistances: [u32; 6],
     pub home_map: u32,
     pub home_zone: u32,
     pub home_x: f32,
@@ -114,123 +112,40 @@ pub struct CreateSpline {
     pub id: u32,
 }
 
-fn create_movement_flags(entity: &EntityView) -> Result<MovementBlock_MovementFlags> {
-    let mut flags = MovementBlock_MovementFlags::new(
-        entity.movement_flags & super::movement_info::SIMPLE_MOVE_MASK,
-        None,
-        None,
-        None,
-        None,
-        None,
+/// A Character's armor and the holy, fire, nature, frost, shadow and arcane resistances.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DefenceView {
+    pub armor: u32,
+    pub magic_resistances: [u32; 6],
+}
+
+fn create_spline(entity: &EntityView) -> Result<Option<SplineBlock>> {
+    let Some(spline) = &entity.spline else {
+        return Ok(None);
+    };
+    anyhow::ensure!(
+        spline.nodes.len() >= 4
+            && spline.duration_ms > 0
+            && spline.time_passed_ms < spline.duration_ms
+            && spline
+                .nodes
+                .iter()
+                .all(|node| node.x.is_finite() && node.y.is_finite() && node.z.is_finite()),
+        "invalid CREATE spline"
     );
-    if let Some(spline) = &entity.spline {
-        anyhow::ensure!(
-            spline.nodes.len() >= 4
-                && spline.duration_ms > 0
-                && spline.time_passed_ms < spline.duration_ms
-                && spline
-                    .nodes
-                    .iter()
-                    .all(|node| node.x.is_finite() && node.y.is_finite() && node.z.is_finite()),
-            "invalid CREATE spline"
-        );
-        let mut nodes = spline.nodes.clone();
-        for (index, node) in nodes.iter_mut().enumerate().skip(1) {
-            if spline.nodes[index] == spline.nodes[index - 1] {
-                node.z += if index & 1 == 0 { 0.02 } else { 0.01 };
-            }
+    let mut nodes = spline.nodes.clone();
+    for (index, node) in nodes.iter_mut().enumerate().skip(1) {
+        if spline.nodes[index] == spline.nodes[index - 1] {
+            node.z += if index & 1 == 0 { 0.02 } else { 0.01 };
         }
-        flags = flags.set_spline_enabled(MovementBlock_MovementFlags_SplineEnabled {
-            spline_flags: MovementBlock_SplineFlag::new(0x0000_0300, None),
-            time_passed: spline.time_passed_ms,
-            duration: spline.duration_ms,
-            id: spline.id,
-            nodes,
-            final_node: *spline.nodes.last().expect("validated spline has nodes"),
-        });
     }
-    Ok(flags)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CreateKind {
-    SelfPlayer,
-    Peer,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CreateFreshness {
-    New,
-    Known,
-}
-
-pub fn set_create_freshness(message: &mut SMSG_UPDATE_OBJECT, freshness: CreateFreshness) {
-    for object in &mut message.objects {
-        let (guid3, object_type, movement2, mask2) = match object.clone() {
-            Object::CreateObject {
-                guid3,
-                object_type,
-                movement2,
-                mask2,
-            }
-            | Object::CreateObject2 {
-                guid3,
-                object_type,
-                movement2,
-                mask2,
-            } => (guid3, object_type, movement2, mask2),
-            _ => continue,
-        };
-        *object = match freshness {
-            CreateFreshness::New => Object::CreateObject2 {
-                guid3,
-                object_type,
-                movement2,
-                mask2,
-            },
-            CreateFreshness::Known => Object::CreateObject {
-                guid3,
-                object_type,
-                movement2,
-                mask2,
-            },
-        };
-    }
-}
-
-pub fn visible_item_index(slot: u8) -> Option<VisibleItemIndex> {
-    use VisibleItemIndex::*;
-    Some(match slot {
-        0 => Index0,
-        1 => Index1,
-        2 => Index2,
-        3 => Index3,
-        4 => Index4,
-        5 => Index5,
-        6 => Index6,
-        7 => Index7,
-        8 => Index8,
-        9 => Index9,
-        10 => Index10,
-        11 => Index11,
-        12 => Index12,
-        13 => Index13,
-        14 => Index14,
-        15 => Index15,
-        16 => Index16,
-        17 => Index17,
-        18 => Index18,
-        _ => return None,
-    })
-}
-
-pub fn visible_item_of(item: &ItemInstanceView) -> VisibleItem {
-    VisibleItem {
-        item: item.entry,
-        enchants: [item.enchantment, 0],
-        random_property_id: item.random_property_id,
-        ..Default::default()
-    }
+    Ok(Some(SplineBlock {
+        time_passed_ms: spline.time_passed_ms,
+        duration_ms: spline.duration_ms,
+        id: spline.id,
+        nodes,
+        final_node: *spline.nodes.last().expect("validated spline has nodes"),
+    }))
 }
 
 /// Skill descriptor slots must stay stable throughout the World Session.
@@ -353,27 +268,51 @@ pub struct SkillView {
     pub permanent_bonus: i16,
 }
 
-pub fn skill_slot_layout(class_b: u8, learned: &[SkillView]) -> Vec<SkillInfo> {
+/// One Character skill slot as PLAYER_SKILL_INFO writes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SkillSlot {
+    pub line: u16,
+    pub current: u16,
+    pub maximum: u16,
+    pub temporary_bonus: i16,
+    pub permanent_bonus: i16,
+}
+
+impl SkillSlot {
+    /// The line, current and maximum, then the temporary bonus low and the permanent bonus high.
+    pub(super) fn words(&self) -> [u32; 3] {
+        [
+            u32::from(self.line),
+            u32::from(self.maximum) << 16 | u32::from(self.current),
+            u32::from(self.permanent_bonus as u16) << 16 | u32::from(self.temporary_bonus as u16),
+        ]
+    }
+}
+
+pub fn skill_slot_layout(class_b: u8, learned: &[SkillView]) -> Vec<SkillSlot> {
     let mut lines: Vec<_> = class_static_skills(class_b)
         .iter()
-        .map(|&(skill, current, maximum)| SkillInfo::new(skill, 0, current, maximum, 0, 0))
+        .map(|&(skill, current, maximum)| SkillSlot {
+            line: skill.as_int(),
+            current,
+            maximum,
+            ..Default::default()
+        })
         .collect();
     for row in learned {
         let Ok(skill) = Skill::try_from(row.line) else {
             continue;
         };
-        // wow_world_messages names the low bonus half permanent; 5875 stores temporary there.
-        let info = SkillInfo::new(
-            skill,
-            0,
-            row.current,
-            row.maximum,
-            row.temporary_bonus as u16,
-            row.permanent_bonus as u16,
-        );
-        match lines.iter_mut().find(|entry| entry.skill == skill) {
-            Some(entry) => *entry = info,
-            None => lines.push(info),
+        let slot = SkillSlot {
+            line: skill.as_int(),
+            current: row.current,
+            maximum: row.maximum,
+            temporary_bonus: row.temporary_bonus,
+            permanent_bonus: row.permanent_bonus,
+        };
+        match lines.iter_mut().find(|entry| entry.line == slot.line) {
+            Some(entry) => *entry = slot,
+            None => lines.push(slot),
         }
     }
     lines
@@ -402,359 +341,261 @@ fn create_packed_bytes(entity: &EntityView, power: u8) -> (u32, u32, u32) {
     (player_bytes_2, unit_bytes_1, unit_bytes_2)
 }
 
-fn with_power_pool(builder: UpdatePlayerBuilder, pool: &PowerPoolView) -> UpdatePlayerBuilder {
-    let (current, max) = (pool.current as i32, pool.max as i32);
-    match pool.power_type {
-        1 => builder.set_unit_power2(current).set_unit_maxpower2(max),
-        2 => builder.set_unit_power3(current).set_unit_maxpower3(max),
-        3 => builder.set_unit_power4(current).set_unit_maxpower4(max),
-        4 => builder.set_unit_power5(current).set_unit_maxpower5(max),
-        0 => builder.set_unit_power1(current).set_unit_maxpower1(max),
-        _ => builder,
+fn set_power_pool(fields: &mut UpdateMaskValues, pool: &PowerPoolView) {
+    if pool.power_type < 5 {
+        let offset = u16::from(pool.power_type);
+        fields
+            .set_u32(idx::UNIT_POWER1 + offset, pool.current)
+            .set_u32(idx::UNIT_MAXPOWER1 + offset, pool.max);
     }
 }
 
-fn free_primary_professions(learned_skills: &[SkillView]) -> i32 {
+fn free_primary_professions(learned_skills: &[SkillView]) -> u32 {
     let held = learned_skills
         .iter()
         .filter(|skill| lyracore_shared::trainer::is_primary_profession_line(skill.line))
         .count();
-    lyracore_shared::trainer::free_primary_profession_slots(held) as i32
+    lyracore_shared::trainer::free_primary_profession_slots(held)
 }
 
-pub fn build_create_object(
+/// A unit's CREATE for any viewer but itself; a Character shows its equipment.
+pub fn build_peer_create_object(
     entity: &EntityView,
-    kind: CreateKind,
+    equipment: &[ItemInstanceView],
+) -> Result<ObjectCreate> {
+    build_unit_create_object(entity, false, equipment, &[])
+}
+
+fn build_unit_create_object(
+    entity: &EntityView,
+    is_self: bool,
     inventory: &[ItemInstanceView],
     learned_skills: &[SkillView],
-) -> Result<SMSG_UPDATE_OBJECT> {
+) -> Result<ObjectCreate> {
     let (race_b, class_b, gender_b, power_b) = unpack4(entity.unit_bytes_0);
-    let race = Race::try_from(race_b).map_err(|_| anyhow!("invalid race {race_b}"))?;
-    let class = Class::try_from(class_b).map_err(|_| anyhow!("invalid class {class_b}"))?;
-    let gender = Gender::try_from(gender_b).map_err(|_| anyhow!("invalid gender {gender_b}"))?;
-    let power = Power::try_from(power_b).map_err(|_| anyhow!("invalid power {power_b}"))?;
+    Race::try_from(race_b).map_err(|_| anyhow!("invalid race {race_b}"))?;
+    Class::try_from(class_b).map_err(|_| anyhow!("invalid class {class_b}"))?;
+    Gender::try_from(gender_b).map_err(|_| anyhow!("invalid gender {gender_b}"))?;
+    Power::try_from(power_b).map_err(|_| anyhow!("invalid power {power_b}"))?;
 
     let is_player = entity.type_mask & lyracore_shared::constants::type_mask::PLAYER_BIT != 0;
-    let (object_type, mask2) = if is_player {
-        let (skin, face, hair_style, hair_color) = unpack4(entity.player_bytes);
-        let (player_bytes_2, unit_bytes_1, unit_bytes_2) = create_packed_bytes(entity, power_b);
-        let (facial_hair, pb2_b, pb2_c, pb2_d) = unpack4(player_bytes_2);
-        let (pb3_a, pb3_b, pb3_c, pb3_d) = unpack4(entity.player_bytes_3);
-        let (ub1_a, ub1_b, ub1_c, ub1_d) = unpack4(unit_bytes_1);
-        let (ub2_a, ub2_b, ub2_c, ub2_d) = unpack4(unit_bytes_2);
-
-        let mut builder = UpdatePlayer::builder()
-            .set_object_guid(Guid::new(entity.guid))
-            .set_object_scale_x(entity.scale_x)
-            .set_unit_health(entity.health as i32)
-            .set_unit_maxhealth(entity.max_health as i32)
-            .set_unit_level(entity.level as i32)
-            .set_unit_factiontemplate(entity.faction_template as i32)
-            .set_unit_target(Guid::new(entity.target_guid))
-            .set_unit_bytes_0(race, class, gender, power)
-            .set_unit_displayid(entity.display_id as i32)
-            .set_unit_nativedisplayid(entity.native_display_id as i32)
-            .set_unit_flags(entity.unit_flags as i32)
-            .set_unit_baseattacktime(entity.base_attack_time_ms as i32)
-            .set_unit_mod_cast_speed(1.0)
-            .set_unit_bytes_1(ub1_a, ub1_b, ub1_c, ub1_d)
-            // gtker misnames these parameters; field 164 is UNIT_FIELD_BYTES_2, sheath in byte 0.
-            .set_unit_bytes_2(ub2_a, ub2_b, ub2_c, ub2_d)
-            .set_player_features(skin, face, hair_style, hair_color)
-            .set_player_bytes_2(facial_hair, pb2_b, pb2_c, pb2_d)
-            .set_player_bytes_3(pb3_a, pb3_b, pb3_c, pb3_d)
-            .set_player_flags(entity.player_flags as i32);
-        builder = builder.set_unit_power4(100).set_unit_maxpower4(100);
-        if matches!(kind, CreateKind::SelfPlayer) {
-            let ap_mods = entity.sheet_ap_modifiers;
-            let ranged_mods = entity.sheet_ranged_ap_modifiers;
-            builder = builder
-                .set_player_xp(entity.xp as i32)
-                .set_player_next_level_xp(entity.next_level_xp as i32)
-                .set_player_field_coinage(entity.money as i32)
-                .set_player_character_points1(lyracore_shared::talent::points_available(
-                    entity.level,
-                    0,
-                ) as i32)
-                .set_player_character_points2(free_primary_professions(learned_skills))
-                .set_unit_strength(entity.strength as i32)
-                .set_unit_agility(entity.agility as i32)
-                .set_unit_stamina(entity.stamina as i32)
-                .set_unit_intellect(entity.intellect as i32)
-                .set_unit_spirit(entity.spirit as i32)
-                .set_unit_normal_resistance(entity.effective_armor as i32)
-                .set_unit_holy_resistance(entity.magic_resistances[0] as i32)
-                .set_unit_fire_resistance(entity.magic_resistances[1] as i32)
-                .set_unit_nature_resistance(entity.magic_resistances[2] as i32)
-                .set_unit_frost_resistance(entity.magic_resistances[3] as i32)
-                .set_unit_shadow_resistance(entity.magic_resistances[4] as i32)
-                .set_unit_arcane_resistance(entity.magic_resistances[5] as i32)
-                // Unset damage fields become uninitialized floats in the build 5875 paperdoll.
-                .set_unit_attack_power(entity.sheet_ap_base)
-                // gtker writes its first short argument into the high half.
-                .set_unit_attack_power_mods((ap_mods >> 16) as u16, ap_mods as u16)
-                .set_unit_mindamage(entity.sheet_dmg_min as f32)
-                .set_unit_maxdamage(entity.sheet_dmg_max as f32)
-                .set_unit_ranged_attack_power(entity.sheet_ranged_ap)
-                .set_unit_ranged_attack_power_mods((ranged_mods >> 16) as u16, ranged_mods as u16)
-                .set_unit_minrangeddamage(entity.sheet_ranged_dmg_min)
-                .set_unit_maxrangeddamage(entity.sheet_ranged_dmg_max)
-                // The paperdoll divides damage by this multiplier; zero produces infinities.
-                .set_player_field_mod_damage_done_pct(1.0_f32.to_bits() as i32);
-            // Attack power uses 1 + multiplier: unset reads 0, and 1.0 would double displayed AP.
-            if entity.sheet_ap_multiplier != 0.0 {
-                builder = builder.set_unit_attack_power_multiplier(entity.sheet_ap_multiplier);
-            }
-            if entity.sheet_ranged_ap_multiplier != 0.0 {
-                builder = builder
-                    .set_unit_ranged_attack_power_multiplier(entity.sheet_ranged_ap_multiplier);
-            }
-        }
-
-        builder = builder
-            .set_player_guildid(entity.guild_id as i32)
-            .set_player_guildrank(entity.guild_rank as i32);
-        if matches!(kind, CreateKind::SelfPlayer) {
-            builder = builder
-                .set_player_field_watched_faction_index(entity.watched_faction_index.unwrap_or(-1));
-        }
-        if entity.mount_display_id != 0 {
-            builder = builder.set_unit_mountdisplayid(entity.mount_display_id as i32);
-        }
-
-        let shown = PowerPoolView {
-            power_type: power_b,
-            current: entity.power,
-            max: entity.max_power,
-        };
-        for pool in entity.reserve_pool.iter().chain([&shown]) {
-            builder = with_power_pool(builder, pool);
-        }
-
-        if matches!(kind, CreateKind::SelfPlayer) {
-            let skill_lines = skill_slot_layout(class_b, learned_skills);
-            for (i, &info) in skill_lines.iter().enumerate() {
-                if let Ok(idx) = SkillInfoIndex::try_from(i as u8) {
-                    builder = builder.set_player_skill_info(info, idx);
-                }
-            }
-        }
-        for item in inventory {
-            if matches!(kind, CreateKind::SelfPlayer) {
-                if let Ok(s) = ItemSlot::try_from(item.slot) {
-                    builder = builder.set_player_field_inv(s, Guid::new(item.guid));
-                }
-            }
-            if let Some(vi_index) = visible_item_index(item.slot) {
-                builder = builder.set_player_visible_item(visible_item_of(item), vi_index);
-            }
-        }
-        (ObjectType::Player, UpdateMask::Player(builder.finalize()))
-    } else {
-        let (cb2_a, cb2_b, cb2_c, cb2_d) = unpack4(entity.unit_bytes_2);
-        let mut unit_builder = UpdateUnit::builder()
-            .set_object_guid(Guid::new(entity.guid))
-            .set_object_entry(entity.entry as i32)
-            .set_object_scale_x(entity.scale_x)
-            .set_unit_health(entity.health as i32)
-            .set_unit_maxhealth(entity.max_health as i32)
-            .set_unit_level(entity.level as i32)
-            .set_unit_factiontemplate(entity.faction_template as i32)
-            .set_unit_target(Guid::new(entity.target_guid))
-            .set_unit_bytes_0(race, class, gender, power)
-            .set_unit_displayid(entity.display_id as i32)
-            .set_unit_nativedisplayid(entity.native_display_id as i32)
-            .set_unit_flags(entity.unit_flags as i32)
-            .set_unit_baseattacktime(entity.base_attack_time_ms as i32)
-            .set_unit_mod_cast_speed(1.0)
-            .set_unit_bytes_2(cb2_a, cb2_b, cb2_c, cb2_d)
-            .set_unit_dynamic_flags(entity.dynamic_flags as i32)
-            .set_unit_npc_flags(entity.npc_flags as i32);
-        if entity.owner_guid != 0 {
-            unit_builder = unit_builder
-                .set_unit_summonedby(Guid::new(entity.owner_guid))
-                .set_unit_createdby(Guid::new(entity.owner_guid));
-        }
-        if entity.mount_display_id != 0 {
-            unit_builder = unit_builder.set_unit_mountdisplayid(entity.mount_display_id as i32);
-        }
-        (ObjectType::Unit, UpdateMask::Unit(unit_builder.finalize()))
-    };
-
-    let running_speed = speeds::RUN * (entity.run_speed_mult_bp as f32 / 10_000.0);
-    let mut update_flag = MovementBlock_UpdateFlag::new(0x40, None, None, None, None, None)
-        .set_all(MovementBlock_UpdateFlag_All { unknown1: 1 })
-        .set_living(MovementBlock_UpdateFlag_Living::Living {
-            flags: create_movement_flags(entity)?,
-            timestamp: entity.last_move_ms,
-            living_position: Vector3d {
-                x: entity.x,
-                y: entity.y,
-                z: entity.z,
-            },
-            living_orientation: entity.orientation,
-            fall_time: 0.0,
-            walking_speed: speeds::WALK,
-            running_speed,
-            backwards_running_speed: speeds::RUN_BACK,
-            swimming_speed: speeds::SWIM,
-            backwards_swimming_speed: speeds::SWIM_BACK,
-            turn_rate: speeds::TURN_RATE,
-        });
-    if kind == CreateKind::SelfPlayer {
-        update_flag = update_flag.set_self();
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_f32(idx::OBJECT_SCALE_X, entity.scale_x)
+        .set_u32(idx::UNIT_HEALTH, entity.health)
+        .set_u32(idx::UNIT_MAXHEALTH, entity.max_health)
+        .set_u32(idx::UNIT_LEVEL, entity.level)
+        .set_u32(idx::UNIT_FACTIONTEMPLATE, entity.faction_template)
+        .set_u64(idx::UNIT_TARGET, entity.target_guid)
+        .set_u32(idx::UNIT_BYTES_0, entity.unit_bytes_0)
+        .set_u32(idx::UNIT_DISPLAYID, entity.display_id)
+        .set_u32(idx::UNIT_NATIVEDISPLAYID, entity.native_display_id)
+        .set_u32(idx::UNIT_FLAGS, entity.unit_flags)
+        .set_u32(idx::UNIT_BASEATTACKTIME, entity.base_attack_time_ms)
+        .set_f32(idx::UNIT_MOD_CAST_SPEED, 1.0);
+    if entity.mount_display_id != 0 {
+        fields.set_u32(idx::UNIT_MOUNTDISPLAYID, entity.mount_display_id);
     }
-
-    let create = match kind {
-        CreateKind::SelfPlayer => Object::CreateObject2 {
-            guid3: Guid::new(entity.guid),
-            object_type,
-            movement2: MovementBlock { update_flag },
-            mask2,
-        },
-        CreateKind::Peer => Object::CreateObject {
-            guid3: Guid::new(entity.guid),
-            object_type,
-            movement2: MovementBlock { update_flag },
-            mask2,
-        },
+    let object_kind = if is_player {
+        set_character_fields(&mut fields, entity, is_self, inventory, learned_skills);
+        ObjectKind::Player
+    } else {
+        fields
+            .set_u32(idx::OBJECT_ENTRY, entity.entry)
+            .set_u32(idx::UNIT_BYTES_2, entity.unit_bytes_2)
+            .set_u32(idx::UNIT_DYNAMIC_FLAGS, entity.dynamic_flags)
+            .set_u32(idx::UNIT_NPC_FLAGS, entity.npc_flags);
+        if entity.owner_guid != 0 {
+            fields
+                .set_u64(idx::UNIT_SUMMONEDBY, entity.owner_guid)
+                .set_u64(idx::UNIT_CREATEDBY, entity.owner_guid);
+        }
+        for (index, value) in virtual_item_fields(&entity.virtual_items) {
+            fields.set_u32(index, value);
+        }
+        ObjectKind::Unit
     };
-    let mut message = SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![create],
-    };
-    add_create_extras(&mut message, entity, is_player)?;
-    Ok(message)
-}
-
-fn add_create_extras(
-    message: &mut SMSG_UPDATE_OBJECT,
-    entity: &EntityView,
-    is_player: bool,
-) -> Result<()> {
     let offhand_attack_time_ms = if is_player {
         entity.offhand_attack_time_ms
     } else {
         Some(entity.base_attack_time_ms)
     };
-    // vmangos `Object::_SetCreateBits` writes only the non-zero fields into a CREATE.
-    let virtual_items: Vec<_> = if is_player {
-        Vec::new()
-    } else {
-        virtual_item_fields(&entity.virtual_items)
-            .into_iter()
-            .filter(|&(_, value)| value != 0)
-            .collect()
-    };
-    if offhand_attack_time_ms.is_some() || !entity.auras.is_empty() || !virtual_items.is_empty() {
-        add_create_fields(message, |mask| {
-            if let Some(delay) = offhand_attack_time_ms {
-                mask.set_u32(127, delay);
-            }
-            update_mask::write_auras(mask, &entity.auras);
-            for (index, value) in virtual_items {
-                mask.set_u32(index, value);
-            }
-        })?;
+    if let Some(delay) = offhand_attack_time_ms {
+        fields.set_u32(idx::UNIT_OFFHANDATTACKTIME, delay);
     }
-    Ok(())
+    update_mask::write_auras(&mut fields, &entity.auras);
+
+    let spline = create_spline(entity)?;
+    let spline_flag = if spline.is_some() {
+        MOVEFLAG_SPLINE_ENABLED
+    } else {
+        0
+    };
+    let movement = CreateMovement::living(
+        is_self,
+        entity.movement_flags & super::movement_info::SIMPLE_MOVE_MASK | spline_flag,
+        entity.last_move_ms,
+        Vector3d {
+            x: entity.x,
+            y: entity.y,
+            z: entity.z,
+        },
+        entity.orientation,
+        speeds::RUN * (entity.run_speed_mult_bp as f32 / 10_000.0),
+        spline,
+    );
+    let freshness = if is_self {
+        CreateFreshness::New
+    } else {
+        CreateFreshness::Known
+    };
+    Ok(ObjectCreate::new(
+        entity.guid,
+        object_kind,
+        freshness,
+        movement,
+        fields,
+    ))
 }
 
+fn set_character_fields(
+    fields: &mut UpdateMaskValues,
+    entity: &EntityView,
+    is_self: bool,
+    inventory: &[ItemInstanceView],
+    learned_skills: &[SkillView],
+) {
+    let power = (entity.unit_bytes_0 >> 24) as u8;
+    let (player_bytes_2, unit_bytes_1, unit_bytes_2) = create_packed_bytes(entity, power);
+    fields
+        .set_u32(idx::UNIT_BYTES_1, unit_bytes_1)
+        .set_u32(idx::UNIT_BYTES_2, unit_bytes_2)
+        .set_u32(idx::PLAYER_BYTES, entity.player_bytes)
+        .set_u32(idx::PLAYER_BYTES_2, player_bytes_2)
+        .set_u32(idx::PLAYER_BYTES_3, entity.player_bytes_3)
+        .set_u32(idx::PLAYER_FLAGS, entity.player_flags)
+        .set_u32(idx::PLAYER_GUILDID, entity.guild_id)
+        .set_u32(idx::PLAYER_GUILDRANK, entity.guild_rank);
+    set_power_pool(
+        fields,
+        &PowerPoolView {
+            power_type: lyracore_shared::packing::power_type::ENERGY,
+            current: 100,
+            max: 100,
+        },
+    );
+    let shown = PowerPoolView {
+        power_type: power,
+        current: entity.power,
+        max: entity.max_power,
+    };
+    for pool in entity.reserve_pool.iter().chain([&shown]) {
+        set_power_pool(fields, pool);
+    }
+    if is_self {
+        fields
+            .set_u32(idx::PLAYER_XP, entity.xp)
+            .set_u32(idx::PLAYER_NEXT_LEVEL_XP, entity.next_level_xp)
+            .set_u32(idx::PLAYER_FIELD_COINAGE, entity.money)
+            .set_u32(
+                idx::PLAYER_CHARACTER_POINTS1,
+                lyracore_shared::talent::points_available(entity.level, 0),
+            )
+            .set_u32(
+                idx::PLAYER_CHARACTER_POINTS2,
+                free_primary_professions(learned_skills),
+            )
+            .set_u32(idx::UNIT_STAT0, entity.strength)
+            .set_u32(idx::UNIT_STAT0 + 1, entity.agility)
+            .set_u32(idx::UNIT_STAT0 + 2, entity.stamina)
+            .set_u32(idx::UNIT_STAT0 + 3, entity.intellect)
+            .set_u32(idx::UNIT_STAT0 + 4, entity.spirit)
+            .set_u32(idx::UNIT_ATTACK_POWER, entity.sheet_ap_base as u32)
+            .set_u32(idx::UNIT_ATTACK_POWER_MODS, entity.sheet_ap_modifiers)
+            .set_f32(idx::UNIT_MINDAMAGE, entity.sheet_dmg_min as f32)
+            .set_f32(idx::UNIT_MAXDAMAGE, entity.sheet_dmg_max as f32)
+            .set_u32(idx::UNIT_RANGED_ATTACK_POWER, entity.sheet_ranged_ap as u32)
+            .set_u32(
+                idx::UNIT_RANGED_ATTACK_POWER_MODS,
+                entity.sheet_ranged_ap_modifiers,
+            )
+            .set_f32(idx::UNIT_MINRANGEDDAMAGE, entity.sheet_ranged_dmg_min)
+            .set_f32(idx::UNIT_MAXRANGEDDAMAGE, entity.sheet_ranged_dmg_max)
+            // The paperdoll divides damage by this multiplier; zero produces infinities.
+            .set_f32(idx::PLAYER_FIELD_MOD_DAMAGE_DONE_PCT, 1.0)
+            .set_u32(
+                idx::PLAYER_FIELD_WATCHED_FACTION_INDEX,
+                entity.watched_faction_index.unwrap_or(-1) as u32,
+            );
+        // Attack power uses 1 + multiplier: unset reads 0, and 1.0 would double displayed AP.
+        if entity.sheet_ap_multiplier != 0.0 {
+            fields.set_f32(
+                idx::UNIT_ATTACK_POWER_MULTIPLIER,
+                entity.sheet_ap_multiplier,
+            );
+        }
+        if entity.sheet_ranged_ap_multiplier != 0.0 {
+            fields.set_f32(
+                idx::UNIT_RANGED_ATTACK_POWER_MULTIPLIER,
+                entity.sheet_ranged_ap_multiplier,
+            );
+        }
+        let class = (entity.unit_bytes_0 >> 8) as u8;
+        for (slot, skill) in (0..).zip(skill_slot_layout(class, learned_skills)) {
+            let Some(field) = skill_field(slot) else {
+                break;
+            };
+            for (offset, word) in (0..).zip(skill.words()) {
+                fields.set_u32(field + offset, word);
+            }
+        }
+    }
+    for item in inventory {
+        if let Some(field) = inventory_field(item.slot).filter(|_| is_self) {
+            fields.set_u64(field, item.guid);
+        }
+        if let Some(field) = visible_item_field(item.slot) {
+            set_visible_item(fields, field, item);
+        }
+    }
+}
+
+/// The Character's own CREATE, with the fields only its owner sees.
 pub fn build_self_create_object(
     entity: &EntityView,
+    defence: &DefenceView,
     inventory: &[ItemInstanceView],
     learned_skills: &[SkillView],
     quests: &[update_mask::QuestLogSlot],
-) -> Result<SMSG_UPDATE_OBJECT> {
-    let mut create =
-        build_create_object(entity, CreateKind::SelfPlayer, inventory, learned_skills)?;
-    if quests.is_empty() {
-        return Ok(create);
-    }
+) -> Result<ObjectCreate> {
     anyhow::ensure!(
         quests
             .iter()
-            .all(|q| u16::from(q.slot) < update_mask::idx::QUEST_LOG_SLOTS),
+            .all(|q| u16::from(q.slot) < idx::QUEST_LOG_SLOTS),
         "quest log slot outside the Character descriptor"
     );
-    add_create_fields(&mut create, |mask| {
-        let quest_mask = update_mask::full_quest_log_mask(quests);
-        for index in update_mask::idx::PLAYER_QUEST_LOG_1_1
-            ..update_mask::quest_log_field(update_mask::idx::QUEST_LOG_SLOTS, 0)
-        {
-            mask.set_u32(index, quest_mask.get(index).unwrap_or(0));
-        }
-    })?;
+    let mut create = build_unit_create_object(entity, true, inventory, learned_skills)?;
+    let fields = create.fields_mut();
+    fields.set_u32(idx::UNIT_RESISTANCES, defence.armor);
+    for (offset, &resistance) in (1..).zip(&defence.magic_resistances) {
+        fields.set_u32(idx::UNIT_RESISTANCES + offset, resistance);
+    }
+    for quest in quests {
+        let field = update_mask::quest_log_field(u16::from(quest.slot), 0);
+        create
+            .fields_mut()
+            .set_u32(field, quest.quest_id)
+            .set_u32(
+                field + 1,
+                update_mask::pack_quest_counts(&quest.counts, quest.state),
+            )
+            .set_u32(field + 2, quest.timer);
+    }
     Ok(create)
 }
 
-pub fn set_create_sheet_stats(
-    create: &mut SMSG_UPDATE_OBJECT,
-    guid: u64,
-    stats: &SheetStatsValues,
-) -> Result<()> {
-    use wow_world_messages::vanilla::ServerMessage;
-
-    let mut bytes = Vec::new();
-    build_sheet_stats_values(guid, stats).write_unencrypted_server(&mut bytes)?;
-    let updates = crate::codec::values_mask::parse_values_updates(&bytes[4..]);
-    let fields = &updates
-        .first()
-        .ok_or_else(|| anyhow!("could not read sheet descriptor"))?
-        .fields;
-    add_create_fields(create, |mask| {
-        for &(field, value) in fields {
-            if value != 0 || mask.get(field).is_some() {
-                mask.set_u32(field, value);
-            }
-        }
-    })
-}
-
-pub(super) fn add_create_fields(
-    create: &mut SMSG_UPDATE_OBJECT,
-    add: impl FnOnce(&mut update_mask::UpdateMaskValues),
-) -> Result<()> {
-    use wow_world_messages::vanilla::ServerMessage;
-
-    let mask2 = match &mut create.objects[0] {
-        Object::CreateObject { mask2, .. } | Object::CreateObject2 { mask2, .. } => mask2,
-        _ => unreachable!("build_create_object returns one CREATE"),
-    };
-    // This local envelope carries OBJECT_FIELD_TYPE and must never reach the client.
-    let envelope = SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: Guid::new(0),
-            mask1: mask2.clone(),
-        }],
-    };
-    let mut bytes = Vec::new();
-    envelope.write_unencrypted_server(&mut bytes)?;
-    let decoded = crate::codec::values_mask::parse_values_updates(&bytes[4..]);
-    let fields = &decoded
-        .first()
-        .ok_or_else(|| anyhow!("could not read CREATE descriptor"))?
-        .fields;
-    let mut mask = update_mask::UpdateMaskValues::new();
-    for &(index, value) in fields {
-        mask.set_u32(index, value);
-    }
-    add(&mut mask);
-    bytes.truncate(4 + 4 + 1 + 1 + 1);
-    mask.write_to(&mut bytes);
-    let size = u16::try_from(bytes.len() - 2)?;
-    bytes[..2].copy_from_slice(&size.to_be_bytes());
-    let ServerOpcodeMessage::SMSG_UPDATE_OBJECT(mut envelope) =
-        ServerOpcodeMessage::read_unencrypted(&mut bytes.as_slice())?
-    else {
-        unreachable!("the local envelope is SMSG_UPDATE_OBJECT");
-    };
-    let Object::Values { mask1, .. } = envelope.objects.remove(0) else {
-        unreachable!("the local envelope contains one VALUES descriptor");
-    };
-    *mask2 = mask1;
-    Ok(())
+pub fn set_create_sheet_stats(create: &mut ObjectCreate, stats: &SheetStatsValues) {
+    set_sheet_stats(create.fields_mut(), stats);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -953,31 +794,12 @@ pub fn build_set_faction_standing_raw(
     Some((SMSG_SET_FACTION_STANDING_OPCODE, body))
 }
 
-pub fn set_create_damage_bonuses(
-    create: &mut SMSG_UPDATE_OBJECT,
-    values: &super::values::DamageBonusValues,
-) -> Result<()> {
-    let fields = super::values::damage_bonus_mask(values);
-    add_create_fields(create, |mask| {
-        for index in 1201..1222 {
-            mask.set_u32(index, fields.get(index).unwrap_or(0));
-        }
-    })
+pub fn set_create_damage_bonuses(create: &mut ObjectCreate, bonuses: &DamageBonusValues) {
+    set_damage_bonuses(create.fields_mut(), bonuses);
 }
 
-/// Adds the nonzero power cost fields; a zero field is the client's default.
-pub fn set_create_power_costs(
-    create: &mut SMSG_UPDATE_OBJECT,
-    values: &super::values::PowerCostValues,
-) -> Result<()> {
-    let fields = super::values::power_cost_mask(values);
-    add_create_fields(create, |mask| {
-        for index in 173..187 {
-            if let Some(value) = fields.get(index).filter(|value| *value != 0) {
-                mask.set_u32(index, value);
-            }
-        }
-    })
+pub fn set_create_power_costs(create: &mut ObjectCreate, costs: &PowerCostValues) {
+    set_power_costs(create.fields_mut(), costs);
 }
 
 #[cfg(test)]

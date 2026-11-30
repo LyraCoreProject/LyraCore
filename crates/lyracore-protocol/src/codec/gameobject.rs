@@ -1,12 +1,9 @@
-use super::update_mask;
+use super::update_mask::{idx, ObjectKind, UpdateMaskValues};
+use super::update_object::{CreateFreshness, CreateMovement, ObjectCreate};
 use super::values::build_values_update_raw;
 use wow_world_messages::vanilla::{
-    MovementBlock, MovementBlock_UpdateFlag, MovementBlock_UpdateFlag_All,
-    MovementBlock_UpdateFlag_Living, MovementBlock_UpdateFlag_Transport, Object, ObjectType,
-    SMSG_GAMEOBJECT_QUERY_RESPONSE_found, UpdateDynamicObject, UpdateGameObject, UpdateMask,
-    Vector3d, SMSG_GAMEOBJECT_QUERY_RESPONSE, SMSG_UPDATE_OBJECT,
+    SMSG_GAMEOBJECT_QUERY_RESPONSE_found, Vector3d, SMSG_GAMEOBJECT_QUERY_RESPONSE,
 };
-use wow_world_messages::Guid;
 
 #[derive(Clone, Debug, Default)]
 pub struct GameObjectView {
@@ -44,41 +41,39 @@ pub struct GameObjectTemplateView {
     pub data2: u32,
 }
 
-pub fn build_gameobject_create_object(go: &GameObjectView) -> SMSG_UPDATE_OBJECT {
-    let mask = UpdateGameObject::builder()
-        .set_object_guid(Guid::new(go.guid))
-        .set_object_entry(go.template_entry as i32)
-        .set_object_scale_x(object_scale_x(go.size))
-        .set_gameobject_displayid(go.display_id as i32)
-        .set_gameobject_state(go.state as i32)
-        .set_gameobject_type_id(go.type_id as i32)
-        .set_gameobject_faction(0)
-        .set_gameobject_flags(0)
-        .set_gameobject_pos_x(go.x)
-        .set_gameobject_pos_y(go.y)
-        .set_gameobject_pos_z(go.z)
-        .set_gameobject_facing(go.orientation)
-        .set_gameobject_animprogress(100)
-        .finalize();
-    let update_flag = MovementBlock_UpdateFlag::empty()
-        .set_all(MovementBlock_UpdateFlag_All { unknown1: 1 })
-        .set_living(MovementBlock_UpdateFlag_Living::HasPosition {
-            orientation: go.orientation,
-            position: Vector3d {
-                x: go.x,
-                y: go.y,
-                z: go.z,
-            },
-        });
-    SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::CreateObject2 {
-            guid3: Guid::new(go.guid),
-            object_type: ObjectType::GameObject,
-            movement2: MovementBlock { update_flag },
-            mask2: UpdateMask::GameObject(mask),
-        }],
+fn placed(x: f32, y: f32, z: f32, orientation: f32) -> CreateMovement {
+    CreateMovement::Position {
+        position: Vector3d { x, y, z },
+        orientation,
+        transport_progress_ms: None,
     }
+}
+
+fn set_gameobject_pose(fields: &mut UpdateMaskValues, x: f32, y: f32, z: f32, orientation: f32) {
+    fields
+        .set_f32(idx::GAMEOBJECT_POS_X, x)
+        .set_f32(idx::GAMEOBJECT_POS_Y, y)
+        .set_f32(idx::GAMEOBJECT_POS_Z, z)
+        .set_f32(idx::GAMEOBJECT_FACING, orientation);
+}
+
+pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::OBJECT_ENTRY, go.template_entry)
+        .set_f32(idx::OBJECT_SCALE_X, object_scale_x(go.size))
+        .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
+        .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
+        .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id))
+        .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
+    set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
+    ObjectCreate::new(
+        go.guid,
+        ObjectKind::GameObject,
+        CreateFreshness::New,
+        placed(go.x, go.y, go.z, go.orientation),
+        fields,
+    )
 }
 
 #[derive(Clone, Debug, Default)]
@@ -95,71 +90,56 @@ pub struct TransportView {
     pub path_progress_ms: u32,
 }
 
-const GAMEOBJECT_TYPE_MO_TRANSPORT: i32 = 15;
-const GO_STATE_READY: i32 = 1;
+const GAMEOBJECT_TYPE_MO_TRANSPORT: u32 = 15;
+const GO_STATE_READY: u32 = 1;
 
 /// The client moves an MO_TRANSPORT along its TaxiPathNode path from `path_progress_ms` alone.
-pub fn build_transport_create_object(transport: &TransportView) -> SMSG_UPDATE_OBJECT {
-    let mask = UpdateGameObject::builder()
-        .set_object_guid(Guid::new(transport.guid))
-        .set_object_entry(transport.entry as i32)
-        .set_object_scale_x(object_scale_x(transport.size))
-        .set_gameobject_displayid(transport.display_id as i32)
-        .set_gameobject_flags(transport.flags as i32)
-        .set_gameobject_state(GO_STATE_READY)
-        .set_gameobject_type_id(GAMEOBJECT_TYPE_MO_TRANSPORT)
-        .set_gameobject_pos_x(transport.x)
-        .set_gameobject_pos_y(transport.y)
-        .set_gameobject_pos_z(transport.z)
-        .set_gameobject_facing(transport.orientation)
-        .set_gameobject_animprogress(100)
-        .finalize();
-    let update_flag = MovementBlock_UpdateFlag::empty()
-        .set_transport(MovementBlock_UpdateFlag_Transport {
-            transport_progress_in_ms: transport.path_progress_ms,
-        })
-        .set_all(MovementBlock_UpdateFlag_All { unknown1: 1 })
-        .set_living(MovementBlock_UpdateFlag_Living::HasPosition {
-            orientation: transport.orientation,
+pub fn build_transport_create_object(transport: &TransportView) -> ObjectCreate {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::OBJECT_ENTRY, transport.entry)
+        .set_f32(idx::OBJECT_SCALE_X, object_scale_x(transport.size))
+        .set_u32(idx::GAMEOBJECT_DISPLAYID, transport.display_id)
+        .set_u32(idx::GAMEOBJECT_FLAGS, transport.flags)
+        .set_u32(idx::GAMEOBJECT_STATE, GO_STATE_READY)
+        .set_u32(idx::GAMEOBJECT_TYPE_ID, GAMEOBJECT_TYPE_MO_TRANSPORT)
+        .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
+    set_gameobject_pose(
+        &mut fields,
+        transport.x,
+        transport.y,
+        transport.z,
+        transport.orientation,
+    );
+    ObjectCreate::new(
+        transport.guid,
+        ObjectKind::GameObject,
+        CreateFreshness::New,
+        CreateMovement::Position {
             position: Vector3d {
                 x: transport.x,
                 y: transport.y,
                 z: transport.z,
             },
-        });
-    SMSG_UPDATE_OBJECT {
-        has_transport: 1,
-        objects: vec![Object::CreateObject2 {
-            guid3: Guid::new(transport.guid),
-            object_type: ObjectType::GameObject,
-            movement2: MovementBlock { update_flag },
-            mask2: UpdateMask::GameObject(mask),
-        }],
-    }
+            orientation: transport.orientation,
+            transport_progress_ms: Some(transport.path_progress_ms),
+        },
+        fields,
+    )
 }
 
-pub fn build_gameobject_values(go: &GameObjectView) -> SMSG_UPDATE_OBJECT {
-    let mut mask = UpdateGameObject::builder().finalize();
-    mask.dirty_reset();
-    mask.set_object_entry(go.template_entry as i32);
-    mask.set_object_scale_x(object_scale_x(go.size));
-    mask.set_gameobject_displayid(go.display_id as i32);
-    mask.set_gameobject_state(go.state as i32);
-    mask.set_gameobject_type_id(go.type_id as i32);
-    mask.set_gameobject_pos_x(go.x);
-    mask.set_gameobject_pos_y(go.y);
-    mask.set_gameobject_pos_z(go.z);
-    mask.set_gameobject_facing(go.orientation);
-    SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: Guid::new(go.guid),
-            mask1: UpdateMask::GameObject(mask),
-        }],
-    }
+pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::OBJECT_ENTRY, go.template_entry)
+        .set_f32(idx::OBJECT_SCALE_X, object_scale_x(go.size))
+        .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
+        .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
+        .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id));
+    set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
+    build_values_update_raw(go.guid, &fields)
 }
 
-/// gtker's rotation setter reaches only slot 0 of the four-float quaternion.
 pub fn build_gameobject_rotation_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     let (rot0, rot1, rot2, rot3) = if go.rotation_0 == 0.0
         && go.rotation_1 == 0.0
@@ -171,12 +151,11 @@ pub fn build_gameobject_rotation_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     } else {
         (go.rotation_0, go.rotation_1, go.rotation_2, go.rotation_3)
     };
-    let mut mask = update_mask::UpdateMaskValues::new();
-    mask.set_f32(update_mask::idx::GAMEOBJECT_ROTATION, rot0);
-    mask.set_f32(update_mask::idx::GAMEOBJECT_ROTATION + 1, rot1);
-    mask.set_f32(update_mask::idx::GAMEOBJECT_ROTATION + 2, rot2);
-    mask.set_f32(update_mask::idx::GAMEOBJECT_ROTATION + 3, rot3);
-    build_values_update_raw(go.guid, &mask)
+    let mut fields = UpdateMaskValues::new();
+    for (offset, value) in (0..).zip([rot0, rot1, rot2, rot3]) {
+        fields.set_f32(idx::GAMEOBJECT_ROTATION + offset, value);
+    }
+    build_values_update_raw(go.guid, &fields)
 }
 
 pub fn build_gameobject_query_response(
@@ -212,43 +191,34 @@ pub fn build_dynamicobject_create_object(
     y: f32,
     z: f32,
     radius: f32,
-) -> SMSG_UPDATE_OBJECT {
-    let mask = UpdateDynamicObject::builder()
-        .set_object_guid(Guid::new(guid))
-        .set_object_entry(spell_id as i32)
-        .set_object_scale_x(1.0)
-        .set_dynamicobject_caster(Guid::new(caster_guid))
-        .set_dynamicobject_bytes(1, 0, 0, 0)
-        .set_dynamicobject_spellid(spell_id as i32)
-        .set_dynamicobject_radius(radius)
-        .set_dynamicobject_pos_x(x)
-        .set_dynamicobject_pos_y(y)
-        .set_dynamicobject_pos_z(z)
-        .set_dynamicobject_facing(0.0)
-        .finalize();
-    let update_flag = MovementBlock_UpdateFlag::empty()
-        .set_all(MovementBlock_UpdateFlag_All { unknown1: 1 })
-        .set_living(MovementBlock_UpdateFlag_Living::HasPosition {
-            orientation: 0.0,
-            position: Vector3d { x, y, z },
-        });
-    SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::CreateObject2 {
-            guid3: Guid::new(guid),
-            object_type: ObjectType::DynamicObject,
-            movement2: MovementBlock { update_flag },
-            mask2: UpdateMask::DynamicObject(mask),
-        }],
-    }
+) -> ObjectCreate {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::OBJECT_ENTRY, spell_id)
+        .set_f32(idx::OBJECT_SCALE_X, 1.0)
+        .set_u64(idx::DYNAMICOBJECT_CASTER, caster_guid)
+        .set_u32(idx::DYNAMICOBJECT_BYTES, 1)
+        .set_u32(idx::DYNAMICOBJECT_SPELLID, spell_id)
+        .set_f32(idx::DYNAMICOBJECT_RADIUS, radius)
+        .set_f32(idx::DYNAMICOBJECT_POS_X, x)
+        .set_f32(idx::DYNAMICOBJECT_POS_Y, y)
+        .set_f32(idx::DYNAMICOBJECT_POS_Z, z)
+        .set_f32(idx::DYNAMICOBJECT_FACING, 0.0);
+    ObjectCreate::new(
+        guid,
+        ObjectKind::DynamicObject,
+        CreateFreshness::New,
+        placed(x, y, z, 0.0),
+        fields,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::codec::test_fixtures::{sent, sent_raw};
     use crate::codec::values::write_packed_guid_u64;
     use std::f32::consts::FRAC_1_SQRT_2;
-    use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
 
     #[test]
     fn gameobject_changes_use_values_without_resending_the_object_type() {
@@ -261,24 +231,16 @@ mod tests {
             orientation: 1.5,
             ..Default::default()
         };
-        let message = build_gameobject_values(&go);
-        let Object::Values {
-            mask1: UpdateMask::GameObject(mask),
-            ..
-        } = &message.objects[0]
-        else {
-            panic!("GameObject change must use VALUES");
-        };
-        assert_eq!(mask.gameobject_state(), Some(1));
-        assert_eq!(mask.gameobject_pos_x(), Some(12.0));
-        assert_eq!(mask.gameobject_pos_y(), Some(-7.0));
-        assert_eq!(mask.gameobject_pos_z(), Some(3.0));
-        assert_eq!(mask.gameobject_facing(), Some(1.5));
-        let packet =
-            crate::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(message)))
-                .unwrap();
-        assert_eq!(&packet.body[..8], &[1, 0, 0, 0, 0, 0, 1, 1]);
-        let bits = u32::from_le_bytes(packet.body[9..13].try_into().unwrap());
+        let (opcode, body) = build_gameobject_values(&go);
+        let values = sent_raw(&(opcode, body.clone()));
+        assert_eq!(values.update_type, 0, "GameObject change must use VALUES");
+        assert_eq!(values.field(idx::GAMEOBJECT_STATE), Some(1));
+        assert_eq!(values.float(idx::GAMEOBJECT_POS_X), Some(12.0));
+        assert_eq!(values.float(idx::GAMEOBJECT_POS_Y), Some(-7.0));
+        assert_eq!(values.float(idx::GAMEOBJECT_POS_Z), Some(3.0));
+        assert_eq!(values.float(idx::GAMEOBJECT_FACING), Some(1.5));
+        assert_eq!(&body[..8], &[1, 0, 0, 0, 0, 0, 1, 1]);
+        let bits = u32::from_le_bytes(body[9..13].try_into().unwrap());
         assert_eq!(bits & (1 << 2), 0);
     }
 
@@ -300,28 +262,15 @@ mod tests {
             rotation_3: 0.0,
             size: 0.7,
         };
-        let built = build_gameobject_create_object(&go);
-        match &built.objects[0] {
-            Object::CreateObject2 {
-                guid3,
-                object_type,
-                mask2: UpdateMask::GameObject(m),
-                ..
-            } => {
-                assert_eq!(guid3.guid(), go.guid);
-                assert_eq!(*object_type, ObjectType::GameObject);
-                assert_eq!(m.object_entry(), Some(50100));
-                assert_eq!(m.gameobject_displayid(), Some(259));
-                assert_eq!(m.gameobject_state(), Some(1));
-                assert_eq!(m.gameobject_type_id(), Some(3));
-                assert_eq!(m.object_scale_x(), Some(0.7));
-            }
-            other => panic!("expected a GameObject CreateObject2, got {other:?}"),
-        }
-        let msg = ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(built));
-        let mut buf = Vec::new();
-        msg.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
+        let create = sent(&build_gameobject_create_object(&go).packet());
+        assert_eq!(create.update_type, 3, "CREATE_OBJECT2");
+        assert_eq!(create.guid, go.guid);
+        assert_eq!(create.object_type, Some(5), "TYPEID_GAMEOBJECT");
+        assert_eq!(create.field(idx::OBJECT_ENTRY), Some(50100));
+        assert_eq!(create.field(idx::GAMEOBJECT_DISPLAYID), Some(259));
+        assert_eq!(create.field(idx::GAMEOBJECT_STATE), Some(1));
+        assert_eq!(create.field(idx::GAMEOBJECT_TYPE_ID), Some(3));
+        assert_eq!(create.float(idx::OBJECT_SCALE_X), Some(0.7));
     }
 
     #[test]
@@ -338,22 +287,13 @@ mod tests {
             orientation: 2.0,
             path_progress_ms: 123_456,
         };
-        let message = build_transport_create_object(&transport);
-        let Object::CreateObject2 {
-            object_type,
-            mask2: UpdateMask::GameObject(mask),
-            ..
-        } = &message.objects[0]
-        else {
-            panic!("a Transport must use CREATE_OBJECT2");
-        };
-        assert_eq!(*object_type, ObjectType::GameObject);
-        assert_eq!(mask.gameobject_type_id(), Some(15));
-        assert_eq!(mask.gameobject_flags(), Some(40));
-        assert_eq!(mask.gameobject_displayid(), Some(3015));
-        let packet =
-            crate::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(message)))
-                .unwrap();
+        let packet = build_transport_create_object(&transport).packet();
+        let create = sent(&packet);
+        assert_eq!(create.update_type, 3, "a Transport must use CREATE_OBJECT2");
+        assert_eq!(create.object_type, Some(5));
+        assert_eq!(create.field(idx::GAMEOBJECT_TYPE_ID), Some(15));
+        assert_eq!(create.field(idx::GAMEOBJECT_FLAGS), Some(40));
+        assert_eq!(create.field(idx::GAMEOBJECT_DISPLAYID), Some(3015));
         // Block count, has_transport and CREATE_OBJECT2, then a 6-byte packed GUID and the type.
         assert_eq!(&packet.body[..6], &[1, 0, 0, 0, 1, 3]);
         let movement = 6 + 6 + 1;
@@ -384,13 +324,10 @@ mod tests {
             size: 0.0,
             ..Default::default()
         };
-        match &build_gameobject_create_object(&go).objects[0] {
-            Object::CreateObject2 {
-                mask2: UpdateMask::GameObject(m),
-                ..
-            } => assert_eq!(m.object_scale_x(), Some(1.0)),
-            other => panic!("expected a GameObject CreateObject2, got {other:?}"),
-        }
+        assert_eq!(
+            sent(&build_gameobject_create_object(&go).packet()).float(idx::OBJECT_SCALE_X),
+            Some(1.0)
+        );
     }
 
     fn decode_rotation_floats(guid: u64, body: &[u8]) -> [f32; 4] {
