@@ -640,10 +640,11 @@ fn relocate(
     let cross_map = departing.map_id != map_id || destination.is_some();
     if cross_map || departing.instance_id != instance_id {
         end_spells_before_leaving(ctx, player_guid);
+        crate::battleground::teleporting(ctx, player_guid, map_id, instance_id);
     } else {
         crate::spell::break_channel(ctx, player_guid);
     }
-    // Ending a cast can rewrite the entity row.
+    // Ending a cast or leaving a battleground can rewrite the entity row.
     let e = entities
         .guid()
         .find(player_guid)
@@ -652,7 +653,6 @@ fn relocate(
         .is_some_and(|character| !character.online);
     let changes_partition = e.map_id != map_id || e.instance_id != instance_id;
     if changes_partition {
-        crate::battleground::teleporting(ctx, player_guid, map_id, instance_id);
         crate::duel::flee_by_teleport(ctx, player_guid);
         crate::trade::cancel_trade_for(ctx, player_guid);
         crate::summoning_ritual::character_left(ctx, player_guid);
