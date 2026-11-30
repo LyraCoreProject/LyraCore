@@ -12,10 +12,10 @@ source importer/scripts/import-manifest.sh
 # shellcheck source=importer/scripts/vmangos-source.sh
 source importer/scripts/vmangos-source.sh || exit 1
 
-cargo build -q --bin lyracore-importer || exit 1
+cargo build -q --release --bin lyracore-importer || exit 1
 PROFILE_FLAGS=()
 if [ -n "$WORLD_PROFILE" ]; then
-  MAP="$(./target/debug/lyracore-importer --print-primary-map --world-profile "$WORLD_PROFILE")" || exit 2
+  MAP="$(./target/release/lyracore-importer --print-primary-map --world-profile "$WORLD_PROFILE")" || exit 2
   export MAP SLICE=1
   source importer/scripts/import-manifest.sh
   PROFILE_FLAGS=(--world-profile "$WORLD_PROFILE")
@@ -23,7 +23,7 @@ fi
 
 DBC="${DBC:-../wowclient/Data}"
 if [ -z "$WORLD_PROFILE" ] && [ "$MAP" = 0 ]; then
-  LEGACY_DEFAULTS="$(./target/debug/lyracore-importer --print-legacy-defaults)" || exit 1
+  LEGACY_DEFAULTS="$(./target/release/lyracore-importer --print-legacy-defaults)" || exit 1
   legacy_default() { printf '%s\n' "$LEGACY_DEFAULTS" | sed -n "s/^$1=//p"; }
   BOX="${BOX:-$(legacy_default BOX)}"
   INCLUDE_CREATURES="${INCLUDE_CREATURES-$(legacy_default INCLUDE_CREATURES)}"
@@ -69,7 +69,7 @@ CENTER="${CENTER:-}"
 GRAVEYARD_ZONE="${GRAVEYARD_ZONE:-}"
 
 if [ -z "$WORLD_PROFILE" ] && [ "$MAP" != 0 ]; then
-  DERIVE="cargo build -q --bin lyracore-importer && ./target/debug/lyracore-importer --db \"$DB\" --dump $DUMP --map $MAP --print-extents"
+  DERIVE="cargo build -q --release --bin lyracore-importer && ./target/release/lyracore-importer --db \"$DB\" --dump $DUMP --map $MAP --print-extents"
   : "${BOX:?MAP=$MAP needs an explicit BOX=X0,X1,Y0,Y1 — derive it, do not guess: $DERIVE (then re-run it with a candidate --box to narrow; see this script header)}"
   : "${CENTER:?MAP=$MAP needs an explicit CENTER=X,Y,Z inside BOX — the terrain/nav self-checks sample it; use the suggested --center that $DERIVE prints for your box}"
 fi
@@ -79,7 +79,7 @@ if [ -z "$WORLD_PROFILE" ] && [ "$MAP" = 0 ] && [ "$SLICE" = 1 ] && [ -z "${CENT
   echo "The default --center is Northshire (-8949.95,-132.49,83.53), which is outside any box that" >&2
   echo "does not contain Northshire — the terrain self-check would hard-fail mid-run." >&2
   echo "Derive one (read-only):" >&2
-  echo "  cargo build -q --bin lyracore-importer && ./target/debug/lyracore-importer --db \"$DB\" --dump $DUMP \\" >&2
+  echo "  cargo build -q --release --bin lyracore-importer && ./target/release/lyracore-importer --db \"$DB\" --dump $DUMP \\" >&2
   echo "    --map 0 --box \"$BOX\" --print-extents" >&2
   echo "…then pass the printed 'suggested --center' as CENTER." >&2
   exit 2
@@ -94,7 +94,7 @@ else
   SCOPE_FLAGS=(--map "$MAP" --box "$BOX" ${INC_MAP_FLAGS[@]+"${INC_MAP_FLAGS[@]}"} ${INC_CREATURE_FLAGS[@]+"${INC_CREATURE_FLAGS[@]}"} ${CENTER_FLAGS[@]+"${CENTER_FLAGS[@]}"})
 fi
 # The source decides which maps an all-maps scope such as full-world owns.
-if ! EXPECTED_MAPS="$(./target/debug/lyracore-importer --db "$DB" --dump "$DUMP" "${SCOPE_FLAGS[@]}" --print-scope-maps)" \
+if ! EXPECTED_MAPS="$(./target/release/lyracore-importer --db "$DB" --dump "$DUMP" "${SCOPE_FLAGS[@]}" --print-scope-maps)" \
   || [ -z "$EXPECTED_MAPS" ]; then
   echo "[world] ABORT — could not read this run's map scope from $DUMP" >&2
   exit 1
@@ -176,7 +176,7 @@ else
 fi
 run_checked_step "world content for $WORLD_PROFILE into $DB" \
   "filter:|mapped|applied|error|abort|WARNING" 12 \
-  ./target/debug/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
+  ./target/release/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
   --dump "$DUMP" --dbc "$DBC" "${SCOPE_FLAGS[@]}" \
   --source-sha "$SOURCE_SHA" --apply || exit 1
 # Map 36 has stacked floors that a single terrain height cannot represent.
@@ -187,7 +187,7 @@ else
   echo "[world] terrain heightmap ETL $terrain_scope"
   run_checked_step "terrain for $WORLD_PROFILE into $DB" \
     "terrain:|self-check|error|abort" 8 \
-    ./target/debug/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
+    ./target/release/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
     --terrain "$DBC" "${SCOPE_FLAGS[@]}" --apply || exit 1
 fi
 if { [ "$WORLD_PROFILE" = instances ] || [ "$WORLD_PROFILE" = full-instances ]; }; then
@@ -197,7 +197,7 @@ else
   echo "[world] nav grid ETL $nav_scope"
   run_checked_step "navigation for $WORLD_PROFILE into $DB" \
     "nav: [0-9]|calibration|self-check|applied|error|abort" 8 \
-    ./target/debug/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
+    ./target/release/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
     --nav "$DBC" "${SCOPE_FLAGS[@]}" --apply || exit 1
 fi
 case "$WORLD_PROFILE" in
@@ -205,12 +205,12 @@ case "$WORLD_PROFILE" in
   *)
     echo "[world] character-creation + faction DBC tables"
     run_checked_step "standalone DBC catalogue import" "dbc: loaded|error|abort" 6 \
-      ./target/debug/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" --dbc "$DBC" --taxi-mounts "$DUMP" --source-sha "$SOURCE_SHA" --apply || exit 1
+      ./target/release/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" --dbc "$DBC" --taxi-mounts "$DUMP" --source-sha "$SOURCE_SHA" --apply || exit 1
     ;;
 esac
 echo "[world] real talent trees (TalentTab.dbc + Talent.dbc → game_talent)"
 run_checked_step "talents into $DB" "loaded [0-9]+ tabs|error|abort" 2 \
-  ./target/debug/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
+  ./target/release/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
   --dbc "$DBC" --talents --apply || exit 1
 # An unexported DB shell variable does not reach the child without env.
 echo "[world] curated spell-import (functional 1-20 trainer offerings + castable ranks) → $DB"

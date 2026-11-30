@@ -357,7 +357,7 @@ spatial scopes.
 For a complete source import, supply the dump and client data together:
 
 ```sh
-cargo run -p lyracore-importer -- \
+cargo run --release -p lyracore-importer -- \
   --dump "$DUMP" --source-sha "$SOURCE_SHA" --dbc /path/to/client/Data \
   --world-profile full-world
 ```
@@ -418,7 +418,7 @@ is `vmangos-4641790`; its column and value contracts apply to every family. Run 
 `--apply`:
 
 ```sh
-./target/debug/lyracore-importer \
+./target/release/lyracore-importer \
   --dump "$DUMP" --source-sha "$SOURCE_SHA" --family creature-ai
 ```
 
@@ -511,7 +511,7 @@ the binary alone does not repair stored displays. With flights stopped, an Opera
 them on the Shard with explicit targets:
 
 ```bash
-cargo run -p lyracore-importer -- --server "$SPACETIME_SERVER" --db "$DB" \
+cargo run --release -p lyracore-importer -- --server "$SPACETIME_SERVER" --db "$DB" \
   --dbc "$DBC" --taxi-mounts "$DUMP" --source-sha "$SOURCE_SHA"
 # Review the dry run, then repeat with --apply during the import maintenance window.
 ```

@@ -27,7 +27,7 @@ stub_log="$sandbox/stub.log"
 : >"$stub_log"
 
 checkout="$sandbox/checkout"
-mkdir -p "$checkout/importer/scripts" "$checkout/target/debug"
+mkdir -p "$checkout/importer/scripts" "$checkout/target/release"
 cp "$repo_root/importer/scripts/import-world.sh" "$checkout/importer/scripts/import-world.sh"
 cp "$repo_root/importer/scripts/import-manifest.sh" "$checkout/importer/scripts/import-manifest.sh"
 cp "$repo_root/importer/scripts/vmangos-source.sh" "$checkout/importer/scripts/vmangos-source.sh"
@@ -36,7 +36,7 @@ cp "$repo_root/importer/scripts/import-class-spells.sh" "$checkout/importer/scri
 chmod +x "$checkout/importer/scripts/import-world.sh" "$checkout/importer/scripts/import-class-spells.sh"
 under_test="$checkout/importer/scripts/import-world.sh"
 
-cat >"$checkout/target/debug/lyracore-importer" <<'STUB'
+cat >"$checkout/target/release/lyracore-importer" <<'STUB'
 #!/bin/sh
 echo "lyracore-importer $*" >>"$STUB_LOG"
 case " $* " in
@@ -62,7 +62,7 @@ esac
 echo "mapped 1 applied 1"
 exit 0
 STUB
-chmod +x "$checkout/target/debug/lyracore-importer"
+chmod +x "$checkout/target/release/lyracore-importer"
 
 cat >"$stubs/cargo" <<'STUB'
 #!/bin/sh
@@ -180,6 +180,7 @@ echo "import-world.sh — canonical profile argument"
 : >"$stub_log"
 STUB_MODE=succeed STUB_ROW_COUNT=150 WORLD_PROFILE=alliance-single STUB_SCOPE_MAPS="0 1 36 369" run_import
 check "the profile run reaches the assertion stage" not_contains "$out" '[world] ABORT'
+check "the importer builds in release mode" grep -q -- '^cargo build -q --release --bin lyracore-importer$' "$stub_log"
 check "the profile is displayed with all of its planned maps" \
     contains "$out" 'canonical profile alliance-single (maps: 0 1 36 369)'
 check "the standalone DBC catalogue receives the full taxi mount dump" \

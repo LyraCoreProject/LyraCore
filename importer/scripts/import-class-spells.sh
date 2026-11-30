@@ -67,4 +67,4 @@ bind "${OVR_MAGE}"    ${TRAINERS_MAGE}
 bind "${IDS_HUNTER}"  ${TRAINERS_HUNTER}
 bind "${IDS_SHAMAN}"  ${TRAINERS_SHAMAN}
 bind "${IDS_DRUID}"   ${TRAINERS_DRUID}
-exec ./target/debug/lyracore-importer --server "$SPACETIME_SERVER" --db "$DB" --dump "$DUMP" --source-sha "$SOURCE_SHA" --dbc "${DBC}" --spells --only "${IDS}" "${TRAINER_ARGS[@]}" --apply
+exec ./target/release/lyracore-importer --server "$SPACETIME_SERVER" --db "$DB" --dump "$DUMP" --source-sha "$SOURCE_SHA" --dbc "${DBC}" --spells --only "${IDS}" "${TRAINER_ARGS[@]}" --apply
