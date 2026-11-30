@@ -382,7 +382,7 @@ fn resolve_attack(
             crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
             return None;
         }
-        // A Character on a leg in flight, a Charge, reports nothing until it lands.
+        // A Character on a leg in flight, such as a Charge, reports nothing until it lands.
         if ranged.is_none()
             && attacker.is_player()
             && !crate::world::on_leg_in_flight(ctx, attacker.guid)
