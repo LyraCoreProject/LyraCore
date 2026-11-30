@@ -602,6 +602,18 @@ that no longer decodes after `game_aura` gains a column is dropped with a warnin
 and Character deletion delete its rows, and a Transfer carries them. See the
 [Hunter pet Aura migration](danger-zones.md#hunter-pet-aura-migration).
 
+`game_pet_bar` (`module/src/creatures/pet_spell.rs`) holds one row per pet a Character has had
+out: the ten bar buttons and the spells the pet knows, each packed as `action | state << 24` in
+the form SMSG_PET_SPELLS carries. A Hunter pet's row is found by `hunter_pet_id`, so it follows
+the pet through dismissal, stabling and a Transfer and is deleted with the pet. A summoned pet's
+row has `hunter_pet_id` 0 and is found by its owner and `creature_entry`, as vmangos keeps one
+`character_pet` row per demon. `game_pet_create_spell` and `game_pet_level_stats`
+(`module/src/creatures/catalogue.rs`) are imported by the `pets` family: the spells a pet of an
+entry knows at its first build, and a summoned pet's health, mana, armor, intellect and spirit by
+entry and level, keyed `entry << 8 | level`. A Hunter pet's focus and a summoned pet's mana are
+the pet's shown pool on `game_world_entity`. See the
+[pet spell migration](danger-zones.md#pet-spell-migration).
+
 ### Retired motion tables
 
 `game_entity_motion` (`world.rs`), `game_entity_motion_pending` and `game_motion_publish_schedule`

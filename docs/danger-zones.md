@@ -947,6 +947,25 @@ money: vmangos casts a wrapper whose SpellVisual is not 222 from the trainer NPC
 so the cast fails. The refusal needs the `spell` reimport: a row imported before #1222 stores the
 wrapper as `E_SCRIPTED` with `T_SCRIPTED`, which looks like an ordinary learn row.
 
+### Pet spell migration
+
+`game_pet_bar`, `game_pet_create_spell` and `game_pet_level_stats` are new private tables, and no
+existing table changes. Adding tables disconnects every client, so the publish ends every World
+Session; no repair is needed. Import the `pets` family after the publish
+([data ingestion](data-ingestion.md#full-source-import)). Until then a pet knows no spell, its bar
+holds only the command and reaction buttons, and a summoned pet keeps its template's level,
+health and mana. A pet built before the import stores a bar without spells and learns its entry's
+create spells at its first build after it.
+
+A Character's pet no longer casts through the creature cast pass, so the spell
+`game_creature_cast` holds for its entry is neither cast nor listed in SMSG_PET_SPELLS. A Hunter
+pet now shows a focus pool of 100 and a summoned pet its mana, and both pay spell costs.
+`game_hunter_pet.saved_power` is still written and no longer read: a Hunter pet returns with full
+focus, as vmangos `Pet::LoadPetFromDB` leaves it.
+
+`game_pet_bar` is Character-owned and crosses in the Transfer blob with fresh keys. A blob from an
+older Shard has no bars, so each pet takes a new bar with its create spells at its next build.
+
 ### Pet target migration
 
 Reimport `spell` to aim every effect with implicit target 5 at `T_CASTER_PET`, so Health Funnel,

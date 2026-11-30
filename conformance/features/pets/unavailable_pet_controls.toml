@@ -1,15 +1,14 @@
 schema_version = 1
 id = "unavailable_pet_controls"
 system = "pets"
-scope = "A Character edits the action bar of its own pet. Invalid slots and attempts to remove command buttons leave the bar unchanged."
+scope = "A Character edits the action bar of its own pet with CMSG_PET_SET_ACTION: one button change, or two that swap. A position past the ten buttons, a lone change that would take a command or reaction button off the bar, and a command or reaction that is not the one now at the other position leave the bar unchanged. A button for a spell the pet does not know is skipped. A spell button's state sets the spell's autocast on or off; removing the button keeps it. The server sends no reply. The bar and the known spells are kept with the pet: a Hunter pet's across dismissal, Call Pet, stabling, logout and a Transfer, and a summoned pet's for its owner and creature entry across summons. Abandoning a Hunter pet, and replacing it with a summon, deletes its bar. SMSG_PET_SPELLS shows the pet's react and command state, its ten buttons, its known spells and its running cooldowns after the pet's CREATE and again after a build changes them."
 requests = ["0x0174"]
-replies = ["0x0096"]
+replies = ["0x0179"]
 dependencies = []
-required_rungs = ["tier1", "conformance_audit", "real_client"]
+required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,3 +17,34 @@ symbol = "WorldSession::HandlePetSetAction"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A bar rebuilt from stored rows is not checked against the spells the pet knows. vmangos Pet::CleanupActionBar empties a button whose spell the pet no longer knows after each load, and CharmInfo::LoadPetActionBar empties one whose spell no longer exists."
+path = "module/src/creatures/pet_spell.rs"
+symbol = "pet_built"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::CleanupActionBar"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "bar_buttons_swap_and_the_bar_outlives_a_dismissal"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "a_new_bar_holds_three_commands_four_empty_spell_buttons_and_three_reactions"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "two_buttons_swap_places_and_a_spell_button_moves_to_an_empty_one"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "a_command_button_swaps_with_a_spell_button_but_cannot_be_removed_or_invented"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "a_button_for_a_spell_the_pet_does_not_know_is_skipped_and_a_state_sets_autocast"
+rung = "unit"
