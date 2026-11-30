@@ -15,8 +15,8 @@ pub(crate) use resistance::{
     ResistanceItem,
 };
 pub(crate) use speed::{
-    effective_move_speed, holds_in_place, move_speed_with_pct, moves_run_speed, run_speed,
-    speed_bonus, swim_speed,
+    effective_move_speed, holds_in_place, move_speed_with_pct, moves_run_speed, moves_swing_speed,
+    run_speed, speed_bonus, swim_speed,
 };
 pub(crate) use stats::{
     effective_stat, is_predatory_strikes, moves_sheet, moves_vitals, sheet_stat_bonus, SHEET_STATS,

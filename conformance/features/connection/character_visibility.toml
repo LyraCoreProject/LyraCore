@@ -146,6 +146,31 @@ function = "sheet_values_carry_a_negative_base_and_the_attack_power_multipliers"
 rung = "unit"
 
 [[tests]]
+path = "crates/lyracore-protocol/src/codec/values/tests.rs"
+function = "swing_time_values_carry_each_changed_hand_on_its_own_descriptor"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/visibility.rs"
+function = "a_swing_time_change_sends_only_the_hand_that_changed"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/swing_times.rs"
+function = "a_weapon_swap_sends_the_new_attack_times_to_viewers"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/swing_times.rs"
+function = "a_haste_aura_changes_the_attack_times_viewers_see_and_its_end_restores_them"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/swing_times.rs"
+function = "a_creatures_attack_speed_slow_reaches_viewers_and_its_end_restores_it"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/white_melee.rs"
 function = "a_negative_base_attack_power_reaches_the_sheet_as_a_signed_value"
 rung = "durable_module"
@@ -354,10 +379,10 @@ symbol = "build_create_object"
 evidence = "Tier 1 two_character_visibility at harness 004d8d74: field_26 is 60 in the reference and 100 in core; the opposite-faction variant records 80. At d9173eca, Player.cpp Player::RegenerateAll regenerates POWER_ENERGY for all classes."
 
 [[known_gaps]]
-description = "No VALUES update follows a weapon swap or a haste change, so a viewer keeps the attack time fields from CREATE. The off-hand field had this gap before."
-path = "module/src/native/view.rs"
-symbol = "entity"
-evidence = "Review of PR 1040: view.rs sends UNIT_FIELD_BASEATTACKTIME and the off-hand attack time only in CREATE. At d9173eca, Unit.h Unit::SetAttackTime and Unit.cpp Unit::ApplyAttackTimePercentMod write the fields, so each change reaches viewers."
+description = "The private ranged attack time (UNIT_FIELD_RANGEDATTACKTIME) reaches nobody, and melee and ranged haste share one swing speed, so a ranged haste Aura such as Rapid Fire also shortens the melee swing viewers see."
+path = "importer/src/spell.rs"
+symbol = "resolve_aura_params"
+evidence = "Source reading, not measured. At d9173eca, UpdateFields_1_12_1.h marks UNIT_FIELD_RANGEDATTACKTIME PRIVATE, and SpellAuras.cpp Aura::HandleAuraModRangedHaste applies the percent to RANGED_ATTACK only, while Aura::HandleModMeleeSpeedPct applies it to BASE_ATTACK and OFF_ATTACK. The importer maps aura kinds ModAttackspeed, ModMeleeHaste, ModRangedHaste and ModRangedAmmoHaste to the one SPEED_SWING Aura kind."
 
 [[known_gaps]]
 description = "Only a unit's raid sees its real health. An Empathy (Beast Lore) caster and a charmer still see a percent, because the Module models neither the Empathy Aura nor a charmer."

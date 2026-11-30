@@ -1,6 +1,6 @@
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_MOD_SPEED, A_MOUNTED, M_POLY, M_ROOT, M_STUN, SPEED_MOUNTED, SPEED_MOVE,
-    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM,
+    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPEED_SWING,
 };
 use spacetimedb::ReducerContext;
 
@@ -57,6 +57,10 @@ pub(crate) fn holds_in_place(kind: u8, parameter: i32) -> bool {
     kind == A_CONTROL && matches!(parameter, M_STUN | M_ROOT | M_POLY)
 }
 
+pub(crate) fn moves_swing_speed(kind: u8, parameter: i32) -> bool {
+    kind == A_MOD_SPEED && parameter == i32::from(SPEED_SWING)
+}
+
 pub(crate) fn moves_run_speed(kind: u8, parameter: i32) -> bool {
     kind == A_MOD_SPEED
         && [SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK]
@@ -87,7 +91,7 @@ fn mounted_move_pct(movement: i32, mount: i32, mounted: bool) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lyracore_shared::spell::taxonomy::{SPEED_CAST, SPEED_SWING};
+    use lyracore_shared::spell::taxonomy::SPEED_CAST;
 
     #[test]
     fn stacked_snare_reaches_the_movement_floor() {

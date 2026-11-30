@@ -1664,6 +1664,12 @@ Damage uses the signed total scaled by `1 + multiplier`, where `sheet_ap_multipl
 retain the individual modifier halves. `sheet_ap_base` and `sheet_ranged_ap` store the bits of a
 signed base. Priests, mages and warlocks ignore ranged AP Auras, flat and percent.
 
+`game_world_entity.swing_time_ms` and `off_hand_swing_time_ms` cache the public attack time
+fields with haste applied (a creature's off hand equals its main hand). `recompute_sheet` refreshes
+them after a weapon change, a Form change and any Aura of kind `A_MOD_SPEED` with `SPEED_SWING`;
+the viewer diff in `native/visibility.rs` sends the changed fields in one VALUES update. Melee and
+ranged haste share `SPEED_SWING`, and the private ranged attack time is not sent.
+
 `game_item_aura` retains the exact BSATN source definition for each active derived aura. Repair
 compares it with the current header and effect, so unchanged auras keep their identity and timing.
 The source bytes stay local to the Shard and are excluded from Character records and Transfer.

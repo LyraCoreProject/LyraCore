@@ -123,6 +123,16 @@ pub(super) fn changed(
         crate::spell::recompute_vitals(ctx, owner_guid);
         crate::spell::recompute_sheet(ctx, owner_guid);
     }
+    for item in [previous, current].into_iter().flatten() {
+        if equipped(item) && holds_weapon_slot(item.slot) {
+            crate::spell::recompute_sheet(ctx, item.owner_guid);
+        }
+    }
+}
+
+fn holds_weapon_slot(slot: u8) -> bool {
+    use super::equip_slot::{MAINHAND, OFFHAND, RANGED};
+    matches!(slot, MAINHAND | OFFHAND | RANGED)
 }
 
 pub(crate) fn reconcile(ctx: &ReducerContext, guid: u64) {

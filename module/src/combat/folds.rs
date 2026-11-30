@@ -194,6 +194,18 @@ pub(crate) fn effective_swing_time(ctx: &ReducerContext, attacker: &WorldEntity)
     swing_time_with_haste(main_hand_attack_time(ctx, attacker), speed)
 }
 
+/// The main-hand and off-hand swing times a viewer reads, haste applied.
+pub(crate) fn visible_swing_times(ctx: &ReducerContext, unit: &WorldEntity) -> (u32, u32) {
+    let haste = crate::modifiers::speed_bonus(ctx, unit.guid, crate::spell::SPEED_SWING);
+    let main_hand = swing_time_with_haste(main_hand_attack_time(ctx, unit), haste);
+    let off_hand = if unit.is_player() {
+        swing_time_with_haste(off_hand_attack_time(ctx, unit), haste)
+    } else {
+        main_hand
+    };
+    (main_hand, off_hand)
+}
+
 /// The unhasted attack time of the hand or weapon that made `source`; vmangos Unit::GetAttackTime.
 pub(crate) fn attack_time(ctx: &ReducerContext, unit: &WorldEntity, source: HitSource) -> u32 {
     match source {
