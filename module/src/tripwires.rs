@@ -987,8 +987,73 @@ mod partition_discipline_tripwire {
         tail.starts_with(".iter()") || tail.starts_with(".count()")
     }
 
+    const CHARACTER_QUEST_ACCESSORS: &[&str] = &["game_character_quest"];
+
+    // A Character's quest rows hold its whole rewarded history; runtime paths read one Character.
+    const CHARACTER_QUEST_WHITELIST: &[(&str, usize, &str)] = &[];
+
     fn raw_scans(content: &str) -> Vec<(usize, &'static str)> {
         crate::test_scan::raw_table_reads(content, SPATIAL_ACCESSORS, opens_whole_table_read)
+    }
+
+    fn raw_character_quest_scans(content: &str) -> Vec<(usize, &'static str)> {
+        crate::test_scan::raw_table_reads(
+            content,
+            CHARACTER_QUEST_ACCESSORS,
+            opens_whole_table_read,
+        )
+    }
+
+    fn over_budget(
+        scans: fn(&str) -> Vec<(usize, &'static str)>,
+        whitelist: &[(&str, usize, &str)],
+    ) -> Vec<String> {
+        let root = repo_root();
+        let mut violations = Vec::new();
+        for file in super::character_owned_tripwire::scanned_files() {
+            if file.file_name().and_then(|n| n.to_str()) == Some("tripwires.rs") {
+                continue;
+            }
+            let rel = file
+                .strip_prefix(&root)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let content =
+                std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
+            let found = scans(&content);
+            let allowed = whitelist
+                .iter()
+                .find(|(p, _, _)| *p == rel)
+                .map(|(_, n, _)| *n)
+                .unwrap_or(0);
+            if found.len() > allowed {
+                for (line, accessor) in found {
+                    violations.push(format!("{rel}:{line} scans {accessor} (budget {allowed})"));
+                }
+            }
+        }
+        violations
+    }
+
+    fn stale_budgets(
+        scans: fn(&str) -> Vec<(usize, &'static str)>,
+        whitelist: &[(&str, usize, &str)],
+    ) -> Vec<String> {
+        let root = repo_root();
+        let mut stale = Vec::new();
+        for (rel, allowed, _) in whitelist {
+            if !crate::test_scan::is_installed(rel) {
+                continue;
+            }
+            let actual = std::fs::read_to_string(root.join(rel))
+                .map(|c| scans(&c).len())
+                .unwrap_or(0);
+            if actual < *allowed {
+                stale.push(format!("{rel}: budget {allowed}, actual {actual}"));
+            }
+        }
+        stale
     }
 
     #[test]
@@ -1004,33 +1069,21 @@ mod partition_discipline_tripwire {
     }
 
     #[test]
-    fn no_unwhitelisted_raw_spatial_scans() {
-        let root = repo_root();
-        let mut violations = Vec::new();
-        for file in super::character_owned_tripwire::scanned_files() {
-            if file.file_name().and_then(|n| n.to_str()) == Some("tripwires.rs") {
-                continue;
-            }
-            let rel = file
-                .strip_prefix(&root)
-                .unwrap_or(&file)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let content =
-                std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
-            let found = raw_scans(&content);
-            let allowed = WHITELIST
-                .iter()
-                .find(|(p, _, _)| *p == rel)
-                .map(|(_, n, _)| *n)
-                .unwrap_or(0);
-            if found.len() > allowed {
-                for (line, accessor) in found {
-                    violations.push(format!("{rel}:{line} scans {accessor} (budget {allowed})"));
-                }
-            }
-        }
+    fn the_character_quest_scan_counts_whole_table_reads_but_not_per_character_reads() {
+        let src = "fn f(ctx: &ReducerContext) {\n    \
+                   let log = ctx.db.game_character_quest();\n    \
+                   let expired: Vec<_> = log\n.iter()\n.collect();\n    \
+                   let mine = log.by_character().filter(guid).count();\n    \
+                   ctx.db.game_character_quest_log().iter();\n}\n";
+        assert_eq!(
+            raw_character_quest_scans(src),
+            vec![(3, "game_character_quest")]
+        );
+    }
 
+    #[test]
+    fn no_unwhitelisted_raw_spatial_scans() {
+        let violations = over_budget(raw_scans, WHITELIST);
         assert!(
             violations.is_empty(),
             "whole-table scan(s) of a spatial table over budget:\n  {}\nUse `helpers::entities_near` or `helpers::in_same_partition`, or raise the file's `WHITELIST` budget with a reason ({} scan(s) across {} file(s) today).",
@@ -1041,20 +1094,24 @@ mod partition_discipline_tripwire {
     }
 
     #[test]
+    fn no_unwhitelisted_raw_character_quest_scans() {
+        let violations = over_budget(raw_character_quest_scans, CHARACTER_QUEST_WHITELIST);
+        assert!(
+            violations.is_empty(),
+            "whole-table scan(s) of game_character_quest over budget:\n  {}\nRead one Character's rows through `by_character_active` or `by_character`, or add a startup, Operator or repair site with its reason to `CHARACTER_QUEST_WHITELIST`.",
+            violations.join("\n  "),
+        );
+    }
+
+    #[test]
     fn whitelist_has_no_stale_entries() {
-        let root = repo_root();
-        let mut stale = Vec::new();
-        for (rel, allowed, _) in WHITELIST {
-            if !crate::test_scan::is_installed(rel) {
-                continue;
-            }
-            let actual = std::fs::read_to_string(root.join(rel))
-                .map(|c| raw_scans(&c).len())
-                .unwrap_or(0);
-            if actual < *allowed {
-                stale.push(format!("{rel}: budget {allowed}, actual {actual}"));
-            }
-        }
+        let stale: Vec<_> = stale_budgets(raw_scans, WHITELIST)
+            .into_iter()
+            .chain(stale_budgets(
+                raw_character_quest_scans,
+                CHARACTER_QUEST_WHITELIST,
+            ))
+            .collect();
         assert!(
             stale.is_empty(),
             "WHITELIST budget(s) larger than the scans that actually exist — lower them:\n  {}",

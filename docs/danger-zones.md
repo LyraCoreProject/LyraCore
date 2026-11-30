@@ -80,6 +80,11 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
    `WHITELIST` that only shrinks; a new scan fails `cargo test -p lyracore-module --lib`. Raise a
    budget only for a realm-wide or partition-managing read, with a one-line reason. A budget
    larger than the real count fails its own test.
+8. **Never `.iter()` or `.count()` `game_character_quest` at runtime.** It holds every
+   Character's rewarded history, so a whole-table scan costs the age of the Realm. Read one
+   Character's log through `by_character_active`. `partition_discipline_tripwire` enforces this
+   too; only startup, Operator and repair code may scan the table, each with its own
+   `CHARACTER_QUEST_WHITELIST` budget.
 
 ### Changing the World Source
 
@@ -1466,6 +1471,13 @@ publish; no reimport or repair is needed. From the publish on, a Character on a 
 or rewarded, whose `next_quest_id` names another quest can no longer take that other quest, and its
 giver no longer marks it. A giver also shows the blue repeat mark over a repeatable quest the
 Character was rewarded for, unless the quest has flag 0x100.
+
+### Quest deadline index migration
+
+`game_character_quest` gains a `by_active_deadline` index on `rewarded`, `failed` and
+`deadline_micros`. SpacetimeDB builds it in the publish from the rows already stored; no backfill or
+repair is needed. The quest timer pass reads only active rows whose deadline has passed, so a timed
+quest fails at the same tick as before.
 
 ### Quest item bonding migration
 
