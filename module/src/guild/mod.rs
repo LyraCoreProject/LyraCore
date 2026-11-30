@@ -66,22 +66,6 @@ impl IdSequence {
         }
     }
 
-    pub(crate) fn observe(self, ctx: &ReducerContext, id: u32) {
-        let last_id = self.last_id(ctx).map_or(id, |last| last.max(id));
-        match self {
-            Self::Guild => {
-                let sequence = ctx.db.game_guild_sequence();
-                sequence.id().delete(0);
-                sequence.insert(GuildSequence { id: 0, last_id });
-            }
-            Self::Petition => {
-                let sequence = ctx.db.game_guild_petition_sequence();
-                sequence.id().delete(0);
-                sequence.insert(petition::GuildPetitionSequence { id: 0, last_id });
-            }
-        }
-    }
-
     // A Realm Shard mints Realm-wide ids; any other Shard returns 0 and lets `auto_inc` choose.
     pub(crate) fn next(self, ctx: &ReducerContext) -> Result<u32, GuildRefusal> {
         if crate::peer::world_shard(ctx).is_none() {
@@ -92,7 +76,24 @@ impl IdSequence {
             .unwrap_or(0)
             .checked_add(1)
             .ok_or(GuildRefusal::NoPermission)?;
-        self.observe(ctx, next);
+        match self {
+            Self::Guild => {
+                let sequence = ctx.db.game_guild_sequence();
+                sequence.id().delete(0);
+                sequence.insert(GuildSequence {
+                    id: 0,
+                    last_id: next,
+                });
+            }
+            Self::Petition => {
+                let sequence = ctx.db.game_guild_petition_sequence();
+                sequence.id().delete(0);
+                sequence.insert(petition::GuildPetitionSequence {
+                    id: 0,
+                    last_id: next,
+                });
+            }
+        }
         Ok(next)
     }
 }

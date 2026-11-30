@@ -1,4 +1,31 @@
+import struct
+
+from headless import creates
 from package_groups import package_character, shards
+
+
+def gm_create_guild(host, world, leader):
+    account = host.account('GUILDMAKER')
+    host.sql(f'UPDATE game_account SET gm_level = 1 WHERE id = {account.id}')
+    client = host.connect(account.username)
+    assert client.read()[0] == 0x1ee
+    host.call('operator_set_character_start_map', [1, 1, 0])
+    client.send(0x36, b'Guildmaker\0' + bytes([1, 1, 0, 0, 0, 0, 0, 0, 0]))
+    assert client.read() == (0x3a, b'\x2e')
+    guid = host.rows("SELECT guid FROM game_character WHERE name = 'Guildmaker'", world)[0][0]
+    host.sql(f'UPDATE game_character SET x = 0, y = 0, z = 0 WHERE guid = {guid}', world)
+    client.send(0x3d, struct.pack('<Q', guid))
+    packets = []
+    while guid not in creates(packets):
+        packets.append(client.read())
+    client.collect()
+    client.send(0x95, struct.pack('<II', 0, 7) + f'.guild create {leader} "Retirement Guild"'.encode() + b'\0')
+    host.wait_until(lambda: not host.rows('SELECT id FROM game_realm_guild_command', world),
+                    'guild creation did not reach the Realm')
+    client.send(0x4b)
+    host.wait_until(lambda: not host.rows('SELECT connection_id FROM game_native_player', world),
+                    'Game Master did not log out')
+    client.close()
 
 
 def check(host):
@@ -7,18 +34,14 @@ def check(host):
     beta = package_character(host, west, 'Retiree')
     host.call('debug_emit_sessionless_group_intent', [alpha, beta, False], database=east)
     host.wait_until(lambda: len(host.rows('SELECT character_guid FROM game_group_member')) == 2, 'Group did not form')
-    guild_id = 500
-    guild = dict(guild_id=guild_id, name_key='retirement guild', name='Retirement Guild', leader_guid=alpha,
-                 team=469, motd='', info='', emblem_style=0, emblem_color=0, border_style=0,
-                 border_color=0, background_color=0, created_micros=0)
-    ranks = [dict(id=rank + 1, guild_id=guild_id, rank_id=rank, name=name, rights=0xff1ff if rank < 2 else 0x43)
-             for rank, name in enumerate(('Guild Master', 'Officer', 'Veteran', 'Member', 'Initiate'))]
-    members = []
-    for guid, name, shard, rank in ((alpha, 'Keeper', east, 0), (beta, 'Retiree', west, 4)):
-        account = host.rows(f'SELECT account_id FROM game_character WHERE guid = {guid}', shard)[0][0]
-        members.append(dict(character_guid=guid, guild_id=guild_id, rank_id=rank, name=name,
-                            public_note='', officer_note='', realm_account_id=account, joined_micros=0))
-    host.call('operator_import_guild', [dict(guild=guild, ranks=ranks, members=members, invites=[])])
+    gm_create_guild(host, east, 'Keeper')
+    host.wait_until(lambda: host.rows(f'SELECT guild_id FROM game_guild_member WHERE character_guid = {alpha}'),
+                    'Package leader did not get a guild')
+    host.call('debug_package_guild_action', [alpha, 'invite', beta], database=east)
+    host.wait_until(lambda: [row[0][0] for row in host.rows(
+        f'SELECT invitation FROM game_package_guild_invitation WHERE guid = {beta}', west)] == [0],
+                    'Package guild invitation did not arrive')
+    host.call('debug_package_guild_action', [beta, 'accept', 0], database=west)
     host.wait_until(lambda: all(len(host.rows('SELECT character_guid FROM game_guild_member', shard)) == 2
                                for shard in (None, *worlds)), 'guild did not project')
 

@@ -934,18 +934,18 @@ at most one Guild; each row keeps a name snapshot. `game_guild_event` is an even
 `game_guild_petition` is one open Petition, at most one per owner, tied to its Guild Charter item
 guid. `game_guild_petition_signature` is keyed by `petition_signature_key(petition_id, slot)` for
 slots 0 to 8. Turn-in deletes both and founds the Guild in the same transaction. These rows are
-Realm-owned in a split topology. `game_guild_petition_sequence` keeps its highest allocated or
-imported petition id, including after a petition closes. The typed `GuildOp` gets each new variant
-at the end, because BSATN encodes a variant by its position.
+Realm-owned in a split topology. `game_guild_petition_sequence` keeps its highest allocated
+petition id, including after a petition closes. The typed `GuildOp` gets each new variant at the
+end, because BSATN encodes a variant by its position.
 
 PLAYER_GUILDID and PLAYER_GUILDRANK are not stored. The Module projects them from
 `game_guild_member`. With a Realm Shard, guilds, ranks, memberships and invitations are
 Realm-owned; World Shards hold guild, rank and membership projections. `game_guild_sequence`
-keeps the highest allocated or imported Realm guild id, including after disband.
+keeps the highest allocated Realm guild id, including after disband.
 
 `game_guild_character` holds current connection facts, roster fields and private ignore snapshots
-on the Realm. Presence reports include stored roster fields for offline members; the Operator
-backfills them before guild import. `game_guild_projection` retains guild revisions and disband records.
+on the Realm. Presence reports include stored roster fields for offline members.
+`game_guild_projection` retains guild revisions and disband records.
 `game_guild_membership_projection` retains each membership's own revision and optional member row;
 a missing member is a deletion record, not permission to restore an older roster. These records
 survive Transfer. `game_realm_guild_command`, `game_realm_guild_presence` and

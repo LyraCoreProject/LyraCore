@@ -641,22 +641,12 @@ these projections; actual deletion reaches the Realm through the Character direc
 leader succession or disband there. Refused projections retry while the destination is a Peer Shard.
 `operator_report_realm_guilds` replays current guilds and disband records.
 
-For existing state, keep gameplay closed across all Shards and backfill Character profiles first.
-Call `operator_report_guild_characters` on every World Shard and wait for the Realm's
-`game_guild_character` rows to cover the resident guild members. This preserves offline level,
-class, zone and last logout without making members log in; it refuses a World with active players.
-Capture each World Shard's `game_guild`, `game_guild_rank`, `game_guild_member` and
-`game_guild_invite` rows. Resolve conflicting guild ids, names, memberships and invitations before
-importing. Call `operator_import_guild` on the Realm with one `Import` object per guild, containing
-`guild`, `ranks`, `members` and `invites`. It preserves guild ids, rank numbers, notes, invitations
-and join times; internal rank row ids are reassigned. It refuses occupied ids or names and
-inconsistent Character facts. Imported ids advance the Realm's persistent guild sequence.
-
-A World Shard with unmigrated guilds refuses native guild mutations. Its first projection must
-match the captured local guild state before it can replace that state. Wait for every World
-projection and retry to settle, then compare memberships, ranks and settings with the capture.
-The import reducer refuses a Realm with Characters away in World Sessions. This Gate does not
-replace closing the listeners and checking every Shard before migration.
+No reducer moves guilds, guild petitions or Listings from a World Shard to the Realm, so a
+populated single-Shard Realm cannot be split in place
+([ADR 0010 decision 11](adr/0010-peer-call-channel.md#11-deletions-that-need-no-design)).
+`operator_set_shard_role` refuses a World role to a Shard that holds any of them. A World Shard
+that took its role before this refusal and holds local guilds refuses native guild and charter
+requests, and refuses a projection for one of its local guilds.
 
 Guild charters, signatures, renames, offers, declines, founding and emblem purchases also use the
 Realm. The World checks NPC access and the purse, debits copper and creates a purchased charter
@@ -683,17 +673,6 @@ cross-Shard teleport, Instance admission on another Shard, Package relocation an
 deletion: the transaction row and its retries stay on this Shard, and a retry sent after the
 Character returns would carry a stale charter list. A refused AreaTrigger teleport tells the client
 to try again. A Character on a taxi flight ignores AreaTriggers, as the reference does.
-
-Before reopening an existing Realm, capture `game_guild_petition`,
-`game_guild_petition_signature` and the matching owned charter items on every World Shard. Resolve
-petition id conflicts and missing charter items. With gameplay closed and Character profiles
-backfilled, call `operator_report_guild_petitions` on each World. It sends each petition and its
-signatures to the Realm, preserving petition ids, item GUIDs, Account attribution and timestamps.
-The Realm validates owners, signers and conflicts, then advances its petition id sequence. Only a
-successful result removes the original World petition and signatures; charter items stay in their
-inventory. Wait for source transactions to drain, require the source petition tables to be empty,
-and compare Realm rows and World items with the capture. A refused import leaves its source rows
-for correction and another report. Reopening gameplay before these checks is unsupported.
 
 Publish the Realm Module before the World Modules and drain guild outboxes before changing their
 private operation encoding. Sessionless guild mutations remain refused in the split topology;
@@ -722,12 +701,8 @@ Item Text referenced by inventory, Mail and legacy value rows, allocating new lo
 rewriting references on arrival. Text ids share the Mail id space, so importing text consumes an id
 before future Mail can use it. Older destinations refuse the additional text payload.
 
-With gameplay closed on an existing split Realm, publish the Realm and every World, backfill Character
-profiles and wait for the profile outboxes to drain. Capture Mail, attached items and Item Text on
-each Shard, then call `operator_route_mail` on each World to move letters whose recipient is elsewhere.
-Compare recipient totals and attachment contents after Mail outboxes and retries drain. Ordinary
-resident inboxes need no migration. Do not transfer Characters carrying Letter Copies to an older
-Module. A missing text record refuses the delivery or Transfer rather than dropping the text.
+Do not transfer Characters carrying Letter Copies to an older Module. A missing text record refuses
+the delivery or Transfer rather than dropping the text.
 
 ### Groups across World Shards
 
@@ -849,17 +824,5 @@ selection and Auction delivery streams. The guard remains after a client disconn
 timeout. Only the matching World result or confirmed request rollback clears it; a successful
 result updates the Character directory before clearing the guard.
 
-With gameplay closed, publish every Shard and backfill Character profiles before migrating existing
-Listings. Capture each World’s `game_auction`, `game_auction_operation_receipt` and referenced
-`game_item_text` rows. Call `operator_route_auctions` on each World. The Realm imports each Listing
-with a new local id, preserving the operation id, seller, bidder, bids, deposit, rates, item state
-and dates. Item Text gets a fresh local id. Missing receipts or text and conflicting operation ids
-refuse import. Resolve those conflicts against the capture before retrying.
-
-World expiry pauses while Listings await migration; World auction requests refuse while any local
-Listing remains. Only a successful result removes the source Listing, expiry and receipt and releases
-its Item Text reference. Wait for transactions and result retries to drain, require source Listing
-tables to be empty, and compare the Realm rows by operation id with the capture. An overdue Listing
-can settle on the Realm during this wait, so include its resulting Auction Mail in the comparison.
-Repeated migration calls skip owners with work already pending. The reducer’s active-session checks
-do not replace closing listeners on every Shard before this procedure.
+A World Shard that took its role before `operator_set_shard_role` refused a Shard with Listings,
+and still holds local Listings, refuses Auction requests, and their expiry waits.

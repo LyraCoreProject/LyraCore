@@ -1136,6 +1136,15 @@ fn selling_a_guild_charter_preserves_its_petition_for_buyback() {
         .map(|key| (key, &template[key] as _))
         .collect();
     shard.insert_row("game_item_template", &fields);
+    let realm = format!(r#"{{"__identity__":"0x{}"}}"#, "11".repeat(32));
+    shard.assert_call(
+        "operator_add_peer_shard",
+        &[&realm, "\"unavailable-realm\""],
+    );
+    shard.assert_call(
+        "operator_set_shard_role",
+        &[&format!(r#"{{"some":{{"world":{realm}}}}}"#)],
+    );
     let charter = grant(&shard, guid, 5863, 1);
     shard.insert_row(
         "game_guild_petition",
@@ -1152,15 +1161,6 @@ fn selling_a_guild_charter_preserves_its_petition_for_buyback() {
     shard.assert_sql(&format!(
         "UPDATE game_item_instance SET enchant_id = 123 WHERE guid = {charter}"
     ));
-    let realm = format!(r#"{{"__identity__":"0x{}"}}"#, "11".repeat(32));
-    shard.assert_call(
-        "operator_add_peer_shard",
-        &[&realm, "\"unavailable-realm\""],
-    );
-    shard.assert_call(
-        "operator_set_shard_role",
-        &[&format!(r#"{{"some":{{"world":{realm}}}}}"#)],
-    );
     let petition = shard.query_rows("SELECT * FROM game_guild_petition");
     sell(&mut connection, vendor, charter, 0);
     assert!(

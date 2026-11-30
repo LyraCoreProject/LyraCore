@@ -118,36 +118,3 @@ pub(crate) fn cancel(
     }
     market.apply_decision(request, row, decision)
 }
-
-pub(crate) fn import(
-    ctx: &ReducerContext,
-    mut row: Auction,
-    receipt: AuctionOperationReceipt,
-) -> Result<(), String> {
-    if row.listing_operation_id != receipt.operation_id
-        || row.id != receipt.auction_id
-        || row.owner_guid != receipt.actor_guid
-        || ctx
-            .db
-            .game_auction_operation_receipt()
-            .operation_id()
-            .find(receipt.operation_id)
-            .is_some()
-    {
-        return Err("Listing import conflicts with a retained receipt".into());
-    }
-    row.id = 0;
-    let row = ctx.db.game_auction().insert(row);
-    ctx.db
-        .game_auction_operation_receipt()
-        .insert(AuctionOperationReceipt {
-            auction_id: row.id,
-            ..receipt
-        });
-    ctx.db.game_auction_expiry().insert(AuctionExpiry {
-        scheduled_id: 0,
-        scheduled_at: crate::time::schedule_time(ctx, row.expires_at),
-        auction_id: row.id,
-    });
-    Ok(())
-}

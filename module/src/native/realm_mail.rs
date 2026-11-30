@@ -157,31 +157,3 @@ pub fn retry_mail_forward(ctx: &ReducerContext, retry: MailForwardRetry) -> Resu
     }
     Ok(())
 }
-
-#[reducer]
-pub fn operator_route_mail(ctx: &ReducerContext) -> Result<(), String> {
-    use super::game_native_player;
-    use crate::mail::game_mail;
-    crate::helpers::require_operator(ctx)?;
-    if realm_shard(ctx).is_none() || ctx.db.game_native_player().iter().next().is_some() {
-        return Err("Mail migration requires a World Shard with gameplay closed".into());
-    }
-    let rows = ctx.db.game_mail().iter().collect::<Vec<_>>();
-    for row in rows {
-        if row.item_text_id != 0
-            && ctx
-                .db
-                .game_item_text()
-                .id()
-                .find(row.item_text_id)
-                .is_none()
-        {
-            return Err(format!(
-                "Mail {} is missing Item Text {}",
-                row.id, row.item_text_id
-            ));
-        }
-        mail::deliver_or_route(ctx, &row);
-    }
-    Ok(())
-}

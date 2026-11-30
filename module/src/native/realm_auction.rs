@@ -13,14 +13,13 @@ use spacetimedb::{
 use super::{
     auction as wire,
     directory::{self, game_character_directory},
-    game_native_player,
     realm_shard::game_native_away,
     Rollback,
 };
 use crate::{
     auction::{
-        self as auctions, game_auction, game_auction_expiry, game_auction_operation_receipt,
-        Auction, AuctionOperationReceipt,
+        self as auctions, game_auction, game_auction_operation_receipt, Auction,
+        AuctionOperationReceipt,
     },
     game_item_instance,
     mail_text::game_item_text,
@@ -190,7 +189,7 @@ fn ready(ctx: &ReducerContext, guid: u64) -> Result<(), Rollback> {
     if pending(ctx, guid) || ctx.db.game_auction().iter().next().is_some() {
         return Err(Rollback::reply(
             unavailable(),
-            "Auction transaction or migration is pending",
+            "Auction transaction is pending or this World Shard holds Listings from before its Shard role",
         ));
     }
     Ok(())
@@ -505,13 +504,12 @@ pub fn idc_realm_auction_request(
     if ctx.db.game_auction_deletion().guid().find(guid).is_some() {
         return Err("Character deletion is pending".into());
     }
-    if !matches!(&request, Request::Import(ListingImport { .. }))
-        && ctx
-            .db
-            .game_character_directory()
-            .guid()
-            .find(guid)
-            .is_none_or(|entry| entry.world != ctx.sender())
+    if ctx
+        .db
+        .game_character_directory()
+        .guid()
+        .find(guid)
+        .is_none_or(|entry| entry.world != ctx.sender())
     {
         return Err("World Shard does not own this Character".into());
     }
@@ -624,26 +622,7 @@ pub fn idc_realm_auction_request(
                 )),
             })
         }
-        Request::Import(ListingImport {
-            mut listing,
-            mut receipt,
-            text,
-        }) => {
-            if listing.owner_guid != guid || listing.item_text_id != receipt.item_text_id {
-                return Err("Listing import owner or text changed".into());
-            }
-            if ctx.db.game_native_away().iter().next().is_some() {
-                return Err("Listing import requires closed gameplay".into());
-            }
-            let text = import_text(ctx, listing.item_text_id, text)?;
-            listing.item_text_id = text;
-            receipt.item_text_id = text;
-            auctions::realm::import(ctx, listing, receipt)?;
-            Answer::Complete(Completion {
-                spent: 0,
-                packets: Vec::new(),
-            })
-        }
+        Request::Import(_) => return Err("Listing import is retired".into()),
     };
     deliver(
         ctx,
@@ -817,33 +796,12 @@ fn settle(ctx: &ReducerContext, operation: u64) -> Result<(), String> {
         return Ok(());
     }
     let request: Request = bsatn::from_slice(&row.request).map_err(|error| error.to_string())?;
-    match request {
-        Request::List(ListingRequest { receipt, .. }) => {
-            if outcome.accepted {
-                crate::mail_text::drop_letter_text(ctx, receipt.item_text_id);
-            } else {
-                auctions::realm::return_listing(ctx, receipt);
-            }
+    if let Request::List(ListingRequest { receipt, .. }) = request {
+        if outcome.accepted {
+            crate::mail_text::drop_letter_text(ctx, receipt.item_text_id);
+        } else {
+            auctions::realm::return_listing(ctx, receipt);
         }
-        Request::Import(ListingImport { listing, .. }) if outcome.accepted => {
-            let original = ctx
-                .db
-                .game_auction()
-                .id()
-                .find(listing.id)
-                .ok_or("Imported Listing disappeared from its source")?;
-            if encode(&original) != encode(&listing) {
-                return Err("Imported Listing changed on its source".into());
-            }
-            ctx.db.game_auction_expiry().auction_id().delete(listing.id);
-            ctx.db.game_auction().id().delete(listing.id);
-            ctx.db
-                .game_auction_operation_receipt()
-                .operation_id()
-                .delete(listing.listing_operation_id);
-            crate::mail_text::drop_letter_text(ctx, listing.item_text_id);
-        }
-        _ => {}
     }
     send(
         ctx,
@@ -935,45 +893,6 @@ pub(super) fn notice(ctx: &ReducerContext, guid: u64, message: ServerOpcodeMessa
             .collect(),
         None,
     );
-}
-
-#[reducer]
-pub fn operator_route_auctions(ctx: &ReducerContext) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    if realm_shard(ctx).is_none() || ctx.db.game_native_player().iter().next().is_some() {
-        return Err("Listing migration requires a World Shard with gameplay closed".into());
-    }
-    let waiting: std::collections::BTreeSet<_> = ctx
-        .db
-        .game_auction_transaction()
-        .iter()
-        .map(|row| row.guid)
-        .collect();
-    for listing in ctx.db.game_auction().iter() {
-        if waiting.contains(&listing.owner_guid) {
-            continue;
-        }
-        let receipt = ctx
-            .db
-            .game_auction_operation_receipt()
-            .operation_id()
-            .find(listing.listing_operation_id)
-            .ok_or("Listing has no receipt")?;
-        let text = text(ctx, listing.item_text_id)?;
-        start(
-            ctx,
-            operation(ctx)?,
-            listing.owner_guid,
-            ConnectionId::from_u128(0),
-            Request::Import(ListingImport {
-                listing,
-                receipt,
-                text,
-            }),
-            0,
-        )?;
-    }
-    Ok(())
 }
 
 #[derive(SpacetimeType)]

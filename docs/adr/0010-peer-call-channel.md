@@ -328,7 +328,7 @@ change. `game_auction_retry` keeps only `Settle` after step 2.
 | The legacy profile decode, `directory.rs:461-468` | Not in step 0: it is the live decode for `send_changes` and `publish_profiles`, which still send a bare `Vec<CharacterProfile>`. Step 3 replaces those senders and the decode |
 | The three older admission layouts, `instance_shard.rs:43-71` and the bare-snapshot party leg | No World Shard runs a Module older than `Admission` and `AdmissionParty`. With no split Realm, this always holds |
 | The 12 `#[default]` attributes above | Deferred until the upgrade floor reaches `41de8ceb0` (2026-11-25). `auto_migrate.rs:921` reads a default only for an added column, so removing an attribute changes no stored layout. But a Shard on a Module older than `41de8ceb0` lacks some of these columns, and its publish to a Module without the attributes refuses with "Adding a column … requires a default value annotation". Remove them when no Realm, a contributor's local Realm included, can still run a Module older than `41de8ceb0` |
-| `operator_import_guild`, `operator_report_guild_characters`, `operator_route_auctions`, `operator_report_guild_petitions`, `operator_route_mail`, `operator_adopt_instance_placement`, and their import paths: 391 lines | The maintainer rules out splitting a populated Realm in place, so a future split gets its own reviewed migration, as [migrating to the Native Host](../migrating-to-native-host.md#multi-shard-realms) already requires. Their Native Host checks and the `package_deletion.py` guild fixture are rewritten in the same change. The `ListingImport` and `Operation::Import` variants stay, because removing `Operation::Import` renumbers a typed column |
+| `operator_import_guild`, `operator_report_guild_characters`, `operator_route_auctions`, `operator_report_guild_petitions`, `operator_route_mail`, `operator_adopt_instance_placement`, and their import paths: about 480 Rust lines, 762 lines with their checks and documents | The maintainer rules out splitting a populated Realm in place, so a future split gets its own reviewed migration, as [migrating to the Native Host](../migrating-to-native-host.md#multi-shard-realms) already requires. `operator_set_shard_role` refuses a World role to a Shard that holds guilds, guild petitions or Listings. `operator_adopt_instance_placement` also served adding the first Instance host to a running split Realm; the closed-gameplay procedure in [Instance lifecycle](../instance-lifecycle.md#add-instance-hosts) replaces it. The reducers' Native Host checks and the `package_deletion.py` guild fixture are rewritten in the same change. The `ListingImport` and `Operation::Import` variants stay, because removing `Operation::Import` renumbers a typed column |
 
 Step 0 also regenerates the bindings with `scripts/idc-bindings.py`. Dropping the two dead outboxes
 is a client-breaking publish ([decision 6](#6-upgrade-keep-drain-drop)).
@@ -355,13 +355,13 @@ columns: 102 today, 36 after step 4.
 | After | Tables | Outboxes | `idc_` | `on_result` | Retry or resend schedules | Hand-written lines | Generated lines |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Today | 89 | 35 | 35 | 25 | 14 | 12,635 | 5,331 |
-| Step 0 | 87 | 33 | 33 | 25 | 14 | about -100; -391 more with the Operator reducers | about -300 |
+| Step 0 | 87 | 33 | 33 | 25 | 14 | about -100; about -480 more with the Operator reducers | about -300 |
 | Step 1 | 83 | 31 | 31 | 23 | 12 | -124, +200: about +80 | regenerated |
 | Step 2 | 70 | 18 | 18 | 13 | 12 | -135 outbox structs and about -130 receiver wrappers: about -250 | regenerated |
 | Step 3 | 66 | 14 | 14 | 11 | 10 | -280, +150: about -130 | regenerated |
 | Step 4 | 61 | 11 | 11 | 8 | 8 | about 800 saga lines become about 550: about -250 | about 1,900 |
 
-The hand-written count barely moves: about 650 lines, or 1,050 with the Operator reducers. The
+The hand-written count barely moves: about 650 lines, or about 1,130 with the Operator reducers. The
 case rests on 28 fewer tables, 24 fewer receivers, 17 fewer result reducers and 6 fewer retry
 schedules. It also rests on bounded retry rows, one place to version a payload, and a refusal told
 apart from an older peer.

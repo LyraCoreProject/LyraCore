@@ -88,12 +88,6 @@ def check(host):
     received(leader, 0x7d)
     group = host.rows(f'SELECT group_id FROM game_group_member WHERE character_guid = {leader_guid}')[0][0]
     party_run = cross(leader, leader_guid, first, entrance)
-    host.call('operator_adopt_instance_placement', [group, 36, host.identity(first)])
-    try:
-        host.call('operator_adopt_instance_placement', [group, 36, host.identity(second)])
-        raise AssertionError('existing Group placement moved to another host')
-    except RuntimeError as error:
-        assert 'cannot move an existing run' in str(error)
     solo_run = cross(solo, solo_guid, second, entrance)
     assert party_run == solo_run != 0
     assert cross(member, member_guid, first, entrance) == party_run

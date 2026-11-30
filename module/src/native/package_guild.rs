@@ -207,7 +207,7 @@ fn submit(ctx: &ReducerContext, guid: u64, action: Action) -> Result<(), String>
         .map_err(|refusal| refusal.as_tag().to_string())?;
     if let Some(realm) = realm_shard(ctx) {
         if realm_guild::has_local_guilds(ctx) {
-            return Err("local guild state requires migration".into());
+            return Err("this World Shard holds guilds from before its Shard role".into());
         }
         let (character, authority) = package_actor::local(ctx, guid)?;
         let facts = realm_guild::facts(ctx, character).ok_or("Package Character is unavailable")?;
