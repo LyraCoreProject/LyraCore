@@ -671,6 +671,9 @@ pub(crate) fn apply_player_login(
     }
     crate::instance::reconcile_instance_removal(ctx, character_guid);
     crate::creatures::restore_hunter_pet(ctx, character_guid);
+    if entry == WorldEntry::WorldPort {
+        crate::pvp::landed(ctx, character_guid);
+    }
     crate::hooks::fire_on_login(ctx, &crate::hooks::LoginPayload { character_guid });
     Ok(())
 }

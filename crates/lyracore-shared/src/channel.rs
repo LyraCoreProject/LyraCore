@@ -142,7 +142,7 @@ impl BuiltinChannel {
         flags
     }
 
-    // WorldDefense requires honor ranks, which this realm does not implement.
+    // vmangos lets honor rank byte 15 and above speak in WorldDefense; here no Character may.
     pub fn players_may_speak(self) -> bool {
         self.id != WORLD_DEFENSE_ID
     }

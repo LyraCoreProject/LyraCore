@@ -461,6 +461,7 @@ pub(crate) fn apply_hit(
     if !target_is_player {
         crate::loot::tag::record_first_threat(ctx, target_guid, attacker_guid);
     }
+    crate::honor::damaged(ctx, attacker.as_ref(), &target, dmg);
 
     if weapon {
         if let Some(a) = &attacker {

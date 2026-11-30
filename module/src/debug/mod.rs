@@ -9,6 +9,7 @@ mod encounter;
 mod eventai;
 pub(crate) mod fingerprint;
 mod forms;
+mod honor;
 mod instance;
 mod mail;
 mod meeting_stone;
@@ -1546,6 +1547,7 @@ pub fn debug_disarm_instance_tick(ctx: &ReducerContext, instance_id: u64) -> Res
 #[reducer]
 pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), String> {
     use crate::game_events::game_event_schedule;
+    use crate::honor::game_honor_roll_schedule;
     use crate::native::package_relocation::game_package_relocation_retry;
     use crate::native::peer_call::game_peer_call_retry;
     use crate::native::{game_native_transfer_moved_retry, game_native_transfer_release_retry};
@@ -1567,6 +1569,7 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
         "game_event_reaper_schedule" => clear(ctx.db.game_event_reaper_schedule()),
         "game_event_schedule" => clear(ctx.db.game_event_schedule()),
         "game_gateway_lease_reaper_schedule" => clear(ctx.db.game_gateway_lease_reaper_schedule()),
+        "game_honor_roll_schedule" => clear(ctx.db.game_honor_roll_schedule()),
         "game_melee_schedule" => clear(ctx.db.game_melee_schedule()),
         "game_native_transfer_moved_retry" => clear(ctx.db.game_native_transfer_moved_retry()),
         "game_native_transfer_release_retry" => clear(ctx.db.game_native_transfer_release_retry()),

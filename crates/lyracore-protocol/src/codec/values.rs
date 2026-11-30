@@ -52,7 +52,7 @@ pub fn build_bank_bag_slots_values(guid: u64, player_bytes_2: u32) -> (u16, Vec<
     })
 }
 
-/// PLAYER_BYTES_3: bit 0 is gender and bits 1 to 15 the drunk value the client draws its tier from.
+/// PLAYER_BYTES_3: bit 0 is gender, bits 1 to 15 the drunk value and byte 3 the honor rank.
 pub fn build_player_bytes_3_values(guid: u64, player_bytes_3: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(idx::PLAYER_BYTES_3, player_bytes_3);
@@ -77,11 +77,16 @@ pub fn build_explored_zones_values(guid: u64, word_idx: u16, word_value: u32) ->
     build_values_update_raw(guid, &mask)
 }
 
-/// Replaces all of PLAYER_FIELD_BYTES; the Module never sets its bytes 0, 2 and 3.
-pub fn build_combo_points_values(guid: u64, target_guid: u64, points: u8) -> (u16, Vec<u8>) {
+/// Replaces all of PLAYER_FIELD_BYTES, so it also carries the highest honor rank in byte 3.
+pub fn build_combo_points_values(
+    guid: u64,
+    target_guid: u64,
+    points: u8,
+    highest_honor_rank: u8,
+) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     mask.set_u64(idx::PLAYER_FIELD_COMBO_TARGET, target_guid);
-    mask.set_bytes(idx::PLAYER_FIELD_BYTES, 0, points, 0, 0);
+    super::honor::set_player_field_bytes(&mut mask, points, highest_honor_rank);
     build_values_update_raw(guid, &mask)
 }
 

@@ -784,7 +784,7 @@ fn values(cases: &mut Vec<(String, Packet)>) {
     );
     add(
         "combo points",
-        raw(build_combo_points_values(g, CREATURE, 3)),
+        raw(build_combo_points_values(g, CREATURE, 3, 0)),
     );
     add(
         "virtual items",
