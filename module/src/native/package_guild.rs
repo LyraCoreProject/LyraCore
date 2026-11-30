@@ -3,10 +3,14 @@ use std::collections::BTreeSet;
 use lyracore_shared::faction::team_for_race;
 use spacetimedb::{
     reducer, sats::bsatn, table, Identity, ReducerContext, ScheduleAt, SpacetimeType, Table,
-    TimeDuration,
 };
 
-use super::{directory, package_actor, realm_guild, realm_party::PartyCharacter};
+use super::{
+    directory, package_actor,
+    peer_call::{self, Answer, Outcome},
+    realm_guild,
+    realm_party::PartyCharacter,
+};
 use crate::{
     guild::{self, membership::game_guild_invite, GuildAcceptRequest, GuildInviteRequest, GuildOp},
     package_account::game_package_account,
@@ -30,7 +34,7 @@ pub struct PackageGuildInvitation {
 }
 
 #[derive(SpacetimeType)]
-enum Action {
+pub(super) enum Action {
     Invite(u64),
     Accept(GuildInvitation),
     Decline(GuildInvitation),
@@ -38,16 +42,34 @@ enum Action {
 }
 
 #[derive(SpacetimeType)]
-struct Request {
+pub(super) struct Request {
     facts: realm_guild::Facts,
     authority: package_actor::PackagePartyAuthority,
     action: Option<Action>,
 }
 
 #[derive(SpacetimeType)]
-enum Message {
+pub(super) enum Message {
     Request(Box<Request>),
     Invitation(PackageGuildInvitation),
+}
+
+impl peer_call::Call for Message {
+    const KIND: peer_call::CallKind = peer_call::CallKind::PackageGuild;
+
+    fn subject(&self) -> String {
+        match self {
+            Self::Request(request) => {
+                format!(
+                    "guild request for Character {}",
+                    request.facts.character.guid
+                )
+            }
+            Self::Invitation(invitation) => {
+                format!("guild invitation for Character {}", invitation.guid)
+            }
+        }
+    }
 }
 
 #[table(accessor = game_package_guild_delivery, outbox(remote::idc_package_guild))]
@@ -76,18 +98,8 @@ crate::outside_table_catalog!(
 );
 crate::virtual_clock_exempt!(game_package_guild_retry);
 
-fn encode<T: spacetimedb::Serialize>(value: &T) -> Vec<u8> {
-    bsatn::to_vec(value).expect("Package guild message encodes")
-}
-
 fn send(ctx: &ReducerContext, database: Identity, message: Message) {
-    ctx.db
-        .game_package_guild_delivery()
-        .insert(PackageGuildDelivery {
-            id: 0,
-            database: remote::Identity(database),
-            message: encode(&message),
-        });
+    peer_call::send(ctx, database, &message);
 }
 
 fn pending(ctx: &ReducerContext, guid: u64) -> Option<GuildInvitation> {
@@ -224,11 +236,15 @@ fn submit(ctx: &ReducerContext, guid: u64, action: Action) -> Result<(), String>
     } else {
         let character =
             package_actor::facts(ctx, guid, true).ok_or("Character is not owned by a Package")?;
-        apply(ctx, &character, action)
+        apply_action(ctx, &character, action)
     }
 }
 
-fn apply(ctx: &ReducerContext, character: &PartyCharacter, action: Action) -> Result<(), String> {
+fn apply_action(
+    ctx: &ReducerContext,
+    character: &PartyCharacter,
+    action: Action,
+) -> Result<(), String> {
     let guid = character.guid;
     let op = match action {
         Action::Invite(target) => {
@@ -269,12 +285,7 @@ fn apply(ctx: &ReducerContext, character: &PartyCharacter, action: Action) -> Re
         .map_err(|refusal| refusal.as_tag().to_string())
 }
 
-#[reducer]
-pub fn idc_package_guild(ctx: &ReducerContext, message: Vec<u8>) -> Result<(), String> {
-    if !crate::peer::is_peer(ctx, ctx.sender()) {
-        return Err("caller is not a Peer Shard".into());
-    }
-    let message: Message = bsatn::from_slice(&message).map_err(|error| error.to_string())?;
+pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     match message {
         Message::Request(request) => {
             let request = *request;
@@ -290,7 +301,7 @@ pub fn idc_package_guild(ctx: &ReducerContext, message: Vec<u8>) -> Result<(), S
                 if !character.online {
                     return Err("Package Character is not active".into());
                 }
-                apply(ctx, character, action)?;
+                apply_action(ctx, character, action)?;
             }
             realm_guild::record_presence(ctx, request.facts)?;
             guilds.extend(guild::member(ctx, guid).map(|member| member.guild_id));
@@ -314,53 +325,52 @@ pub fn idc_package_guild(ctx: &ReducerContext, message: Vec<u8>) -> Result<(), S
     Ok(())
 }
 
+#[reducer]
+pub fn idc_package_guild(ctx: &ReducerContext, message: Vec<u8>) -> Result<(), String> {
+    if !crate::peer::is_peer(ctx, ctx.sender()) {
+        return Err("caller is not a Peer Shard".into());
+    }
+    apply(
+        ctx,
+        bsatn::from_slice(&message).map_err(|error| error.to_string())?,
+    )
+}
+
+// A Request is a guild command: resending one could overtake the Character's later command.
+// A later invitation change sends the Character's state again, so a removed Shard's copy drops.
+pub(super) fn answered(
+    _ctx: &ReducerContext,
+    target: Identity,
+    message: Message,
+    outcome: Outcome,
+) -> Answer {
+    match (message, outcome) {
+        (_, Outcome::Accepted) | (Message::Invitation(_), Outcome::Abandoned) => Answer::Settled,
+        (Message::Invitation(_), Outcome::Refused(_) | Outcome::Undelivered(_)) => Answer::Resend,
+        (Message::Request(request), _) => {
+            spacetimedb::log::warn!(
+                "Package guild request for {} to {target} dropped",
+                request.facts.character.guid
+            );
+            Answer::Settled
+        }
+    }
+}
+
 #[reducer(on_result(game_package_guild_delivery))]
 pub fn package_guild_answered(
     ctx: &ReducerContext,
     call: PackageGuildDelivery,
     result: Result<(), String>,
 ) {
-    let Err(error) = result else { return };
-    let message: Message =
-        bsatn::from_slice(&call.message).expect("stored Package guild message decodes");
-    match message {
-        Message::Request(request) => spacetimedb::log::warn!(
-            "Package guild request for {} refused: {error}",
-            request.facts.character.guid
-        ),
-        Message::Invitation(_) => {
-            spacetimedb::log::warn!(
-                "Package guild invitation to {} waits: {error}",
-                call.database.0
-            );
-            ctx.db.game_package_guild_retry().insert(PackageGuildRetry {
-                id: 0,
-                scheduled_at: (ctx.timestamp + TimeDuration::from_micros(1_000_000)).into(),
-                call,
-            });
-        }
-    }
+    peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }
 
 #[reducer]
 pub fn retry_package_guild(ctx: &ReducerContext, retry: PackageGuildRetry) {
-    if !crate::time::scheduler_authorized(ctx) {
-        return;
+    if crate::time::scheduler_authorized(ctx) {
+        peer_call::resend_before_channel::<Message>(ctx, retry.call.database.0, retry.call.message);
     }
-    // A later invitation change re-sends the Character's state, so a removed Shard's copy is dropped.
-    if !crate::peer::is_peer(ctx, retry.call.database.0) {
-        spacetimedb::log::warn!(
-            "Package guild invitation retry to {} dropped: not a Peer Shard",
-            retry.call.database.0
-        );
-        return;
-    }
-    ctx.db
-        .game_package_guild_delivery()
-        .insert(PackageGuildDelivery {
-            id: 0,
-            ..retry.call
-        });
 }
 
 /// Queues an invitation that clears `guid`'s invitation on `target`, which a test makes refuse it.

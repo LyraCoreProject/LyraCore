@@ -584,14 +584,54 @@ every Shard. One release is therefore enough, not the two in [Removing a table](
 Before the publish, run on each Shard:
 
 ```sql
-SELECT COUNT(*) FROM game_character_directory_update;
-SELECT COUNT(*) FROM game_selection_reply;
+SELECT COUNT(*) AS n FROM game_character_directory_update;
+SELECT COUNT(*) AS n FROM game_selection_reply;
 ```
 
 Both must return 0. A Shard where either holds a row refuses the publish and keeps its data. On a
 Shard that once ran a split Realm, also check each table's delivery streams as [Removing a
 table](#removing-a-table) says. Publish as a planned update with gameplay closed: the plan is
 client-breaking, so it disconnects every client and ends every World Session. No repair is needed.
+
+### Package outbox removal
+
+Package Character creation, Package guild actions and Package relocation send [Peer
+Calls](architecture.md#peer-calls). This release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop). It writes nothing new to the six tables
+below, and it keeps their `idc_` receivers, result reducers and retry reducers. Rows queued before
+the publish therefore still deliver; their results settle by the Peer Call rules, and a resend goes
+through `game_peer_call`.
+
+On a split Realm, Shards on the two releases call each other until every Shard runs publish A. A
+Shard on the older Module has no `idc_peer_call`, so calls to it are Undelivered and resend every 30
+seconds at most until it is published. A Package creation Request or Grant, or a relocation Import,
+stays Pending meanwhile instead of settling `Refused`. A Package guild request to it is dropped, as a
+refused one was before. Calls from the older Shard reach the kept receivers. A reply leg waits too:
+a Grant from a Realm Shard on publish A to a World Shard on the older Module stays Undelivered until
+that World Shard is published, and its request stays Pending.
+
+Do not delete a Shard's database while another Shard holds Peer Calls toward it. The host then
+fails each delivery before any reducer runs and resends it forever at its own level; the Module
+never sees a result, so no rule settles the call and the outbox stream stays blocked. Remove the
+Shard from every Peer Shard listing first and let its calls drain or [abandon
+them](character-transfer.md#abandoning-a-peer-call).
+
+Publish B deletes the six tables and their reducers. Before it, run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_package_creation_delivery;
+SELECT COUNT(*) AS n FROM game_package_creation_retry;
+SELECT COUNT(*) AS n FROM game_package_guild_delivery;
+SELECT COUNT(*) AS n FROM game_package_guild_retry;
+SELECT COUNT(*) AS n FROM game_package_relocation_delivery;
+SELECT COUNT(*) AS n FROM game_package_relocation_retry;
+```
+
+Each must return 0, and every Shard must already run publish A, because an older Module still writes
+these tables. On a Shard that ever held a Shard role, also check the delivery streams of the three
+`_delivery` outboxes as [Removing a table](#removing-a-table) says. Publish B is client-breaking:
+publish it as a planned update with gameplay closed. A Shard that never held a Shard role never wrote
+these tables, so there publish A and publish B may be one publish.
 
 ### Dismiss Pet migration
 
