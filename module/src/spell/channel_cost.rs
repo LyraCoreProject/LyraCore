@@ -2,9 +2,9 @@ use std::collections::{BTreeSet, HashSet};
 
 use spacetimedb::ReducerContext;
 
-use super::control::end_channel;
-use super::{CastRefusalReason, SpellCastEventKind};
-use crate::{game_aura, game_spell, game_world_entity, Aura, Spell, SpellCastEvent};
+use super::control::end_channel_reporting;
+use super::CastRefusalReason;
+use crate::{game_aura, game_spell, game_world_entity, Aura, Spell};
 
 // vmangos SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS, kept in `attributes_ex_2`.
 const SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS: u32 = 0x800;
@@ -82,13 +82,5 @@ fn channel_target(aura: &Aura) -> u64 {
 }
 
 fn fizzle(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {
-    end_channel(ctx, caster_guid, spell_id);
-    SpellCastEvent::insert(
-        ctx,
-        SpellCastEvent {
-            is_interrupted: true,
-            failure_reason: CastRefusalReason::Fizzle.failure_code(),
-            ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Interrupt)
-        },
-    );
+    end_channel_reporting(ctx, caster_guid, spell_id, Some(CastRefusalReason::Fizzle));
 }
