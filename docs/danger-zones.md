@@ -689,6 +689,14 @@ spending a charge updates the words it changes. An older client session sees the
 its next login. The importer sets a `required_spell` that names no imported spell to 0, as vmangos
 does.
 
+### Leave world migration
+
+`game_pending_spell_impact` gains a `by_caster` index on `caster_guid`. SpacetimeDB builds it in
+the publish; no reimport or repair is needed. From the publish on, a unit that changes map or
+Instance or leaves the world drops its travelling spells and sheds each single-target Aura it cast
+on another unit or another unit cast on it. A single-target Aura left on a unit by an earlier
+departure stays until it expires or is removed.
+
 ### Party area Aura migration
 
 A plain Module publish adds the private `game_area_aura_source` and `game_area_aura_copy` tables,

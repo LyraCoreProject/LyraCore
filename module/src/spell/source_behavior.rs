@@ -117,6 +117,29 @@ pub(crate) fn finish_aura_apply(ctx: &ReducerContext, hdr: &Spell, caster: u64, 
     }
 }
 
+/// The single-target Auras the unit cast on other units and those other units cast on it.
+pub(crate) fn single_target_auras_across(ctx: &ReducerContext, unit: u64) -> Vec<Aura> {
+    let spells = ctx.db.game_spell();
+    let auras = ctx.db.game_aura();
+    let cast_on_others = auras
+        .by_caster()
+        .filter(&unit)
+        .filter(|a| a.target_guid != unit);
+    let held_from_others = auras
+        .by_target()
+        .filter(&unit)
+        .filter(|a| a.caster_guid != unit);
+    cast_on_others
+        .chain(held_from_others)
+        .filter(|a| {
+            spells
+                .spell_id()
+                .find(a.spell_id)
+                .is_some_and(|s| s.custom_flags & custom::SINGLE_TARGET_AURA != 0)
+        })
+        .collect()
+}
+
 pub(crate) fn remove_auras_on_evade(ctx: &ReducerContext, unit: u64) {
     let spells = ctx.db.game_spell();
     let shed = ctx
