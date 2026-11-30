@@ -141,6 +141,9 @@ The update checks each removed table inside its transaction. If one holds a row,
 with "Cannot remove table `…`: table contains data", and the data and the running Module stay as
 they were. A scheduled table is removed the same way, with its schedule. A table that stays cannot
 lose its `outbox(...)` attribute; that needs a manual migration, which SpacetimeDB does not run.
+An outbox table is empty once the host has delivered its rows, because delivery deletes each row.
+Its drop leaves the table's `st_outbound_stream` rows. A stream whose messages are all acknowledged
+is not resumed when the host starts, so these rows do nothing.
 
 Dropping a table puts a disconnect of every client in the plan, so the plan is client-breaking.
 `policy=Compatible` refuses it; `./lyracore dev watch` sends that policy, and the Native Host's
@@ -150,7 +153,8 @@ drop. `module/tests/table_removal.rs` publishes each case.
 
 Each World Session holds its own client connection to the Module (`native-host/src/mod.rs`), so the
 disconnect ends every World Session on the Shard: the Module's `client_disconnected` reducer closes
-it. This comes from reading the code; no test drives it yet.
+it. A manual run on the pinned Native Host showed it: the World Session closed, and a new one
+connected after the publish. No committed test drives it yet.
 
 Remove a table in two releases:
 

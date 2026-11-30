@@ -36,14 +36,8 @@ pub struct Request {
 struct Admission {
     request: Request,
     binding_world: Option<Identity>,
-    /// The source's Group when it queued the entry; `None` from a source without the field.
+    /// The source's Group when it queued the entry, 0 for none. Every source sends `Some`.
     queued_group: Option<u64>,
-}
-
-#[derive(SpacetimeType)]
-struct AdmissionBeforeQueuedGroup {
-    request: Request,
-    binding_world: Option<Identity>,
 }
 
 #[derive(SpacetimeType)]
@@ -53,22 +47,7 @@ struct AdmissionParty {
 }
 
 fn admission(bytes: &[u8]) -> Result<Admission, String> {
-    bsatn::from_slice(bytes)
-        .or_else(|_| {
-            bsatn::from_slice::<AdmissionBeforeQueuedGroup>(bytes).map(|admission| Admission {
-                request: admission.request,
-                binding_world: admission.binding_world,
-                queued_group: None,
-            })
-        })
-        .or_else(|_| {
-            bsatn::from_slice::<Request>(bytes).map(|request| Admission {
-                request,
-                binding_world: None,
-                queued_group: None,
-            })
-        })
-        .map_err(|error| error.to_string())
+    bsatn::from_slice(bytes).map_err(|error| error.to_string())
 }
 
 #[table(accessor = game_instance_entry, scheduled(expire_instance_entry))]
@@ -314,19 +293,15 @@ pub fn idc_world_instance_entry(
         return Err("Instance Shard routing changed".into());
     }
     let guid = decoded.actor.guid;
-    let mut joined_after_queue = false;
-    if let Ok(party) = bsatn::from_slice::<AdmissionParty>(&party) {
-        realm_party::apply_snapshot(ctx, &party.snapshot)?;
-        if crate::group::group_of(ctx, guid).map_or(0, |member| member.group_id) != party.group {
-            return Err("Group changed during Instance admission".into());
-        }
-        joined_after_queue = admission
-            .queued_group
-            .is_some_and(|queued| queued != party.group)
-            && joins_as_member(ctx, guid, party.group);
-    } else {
-        realm_party::apply_snapshot(ctx, &party)?;
+    let party: AdmissionParty = bsatn::from_slice(&party).map_err(|error| error.to_string())?;
+    realm_party::apply_snapshot(ctx, &party.snapshot)?;
+    if crate::group::group_of(ctx, guid).map_or(0, |member| member.group_id) != party.group {
+        return Err("Group changed during Instance admission".into());
     }
+    let joined_after_queue = admission
+        .queued_group
+        .is_some_and(|queued| queued != party.group)
+        && joins_as_member(ctx, guid, party.group);
     if source == ctx.database_identity() {
         if !ctx
             .db

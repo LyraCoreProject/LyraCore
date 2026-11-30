@@ -31,13 +31,10 @@ pub struct NativeAway {
     #[primary_key]
     pub account_id: u64,
     pub connection_id: ConnectionId,
-    #[default(None::<Identity>)]
     pub world: Option<Identity>,
-    #[default(0u64)]
     pub character_guid: u64,
     /// This Realm Shard's stamp for the arrival of the World Session on `world`, unique per
     /// arrival; 0 for a record from before arrivals were stamped.
-    #[default(0u64)]
     pub arrival: u64,
 }
 
@@ -96,7 +93,6 @@ pub struct SelectionRequest {
     pub account: Vec<u8>,
     pub opcode: u32,
     pub body: Vec<u8>,
-    #[default(0u64)]
     pub selection_id: u64,
 }
 
@@ -1103,18 +1099,6 @@ mod tests {
     }
 }
 
-#[table(accessor = game_selection_reply, outbox(remote::idc_selection_reply))]
-pub struct SelectionReply {
-    #[primary_key]
-    #[auto_inc]
-    pub id: u64,
-    #[target]
-    pub database: remote::Identity,
-    pub connection: u128,
-    pub opcode: u16,
-    pub body: Vec<u8>,
-}
-
 crate::outside_table_catalog!(
     game_native_away,
     game_selection_request,
@@ -1124,21 +1108,5 @@ crate::outside_table_catalog!(
     game_return_to_selection,
     game_native_return_pending,
     game_world_session_closed,
-    game_pending_selection,
-    game_selection_reply
+    game_pending_selection
 );
-
-#[reducer]
-pub fn idc_selection_reply(
-    ctx: &ReducerContext,
-    connection: u128,
-    opcode: u16,
-    body: Vec<u8>,
-) -> Result<(), String> {
-    directory::require_world(ctx)?;
-    let connection_id = ConnectionId::from_u128(connection);
-    if at_selection(ctx, connection_id).is_some() {
-        super::send_raw(ctx, connection_id, opcode, body, false);
-    }
-    Ok(())
-}

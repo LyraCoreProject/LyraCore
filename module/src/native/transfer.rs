@@ -54,7 +54,6 @@ pub struct NativeTransfer {
     pub blob: Vec<u8>,
     pub revision: u64,
     pub origin: Vec<u8>,
-    #[default(true)]
     pub world_port: bool,
 }
 
