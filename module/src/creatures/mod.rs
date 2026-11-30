@@ -89,7 +89,8 @@ pub(crate) use spawn::{
 };
 
 pub(crate) use tick::{
-    despawn_creature_entity, show_spawn_for_events, CREATURE_CORPSE_DECAY_MICROS,
+    corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
+    CREATURE_CORPSE_DECAY_MICROS,
 };
 
 pub(crate) use hunter_pet::{

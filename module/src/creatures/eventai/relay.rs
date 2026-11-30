@@ -270,6 +270,7 @@ pub struct RelayMove {
     pub facing: Option<f32>,
     // 0 moves at the mover's own speed.
     pub travel_ms: u32,
+    pub pathfinding: bool,
 }
 
 /// vmangos SF_SUMMONCREATURE_UNIQUE and UNIQUE_TEMP: the summon is refused at `count` creatures.
@@ -285,6 +286,7 @@ pub struct RelaySummonLimit {
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
 pub struct RelaySummon {
     pub spawn: RelaySpawnCreature,
+    pub despawn: super::mobility::SummonDespawn,
     pub limit: Option<RelaySummonLimit>,
     // The Relay Definition started with the summon as its source; 0 starts none.
     pub relay_id: u32,
@@ -293,9 +295,9 @@ pub struct RelaySummon {
 
 impl RelayMove {
     fn parse(fields: &[&str]) -> Result<Self, String> {
-        let [movement, x, y, z, facing, travel_ms] = fields else {
+        let [movement, x, y, z, facing, travel_ms, route] = fields else {
             return Err(format!(
-                "relay move needs a gait, a point, a facing and a travel time: {}",
+                "relay move needs a gait, a point, a facing, a travel time and a route: {}",
                 fields.join(":")
             ));
         };
@@ -309,23 +311,39 @@ impl RelayMove {
                 facing => Some(parse_f32(facing)?),
             },
             travel_ms: parse_u32(travel_ms)?,
+            pathfinding: match *route {
+                "path" => true,
+                "straight" => false,
+                route => return Err(format!("unknown relay move route: {route}")),
+            },
         })
     }
 }
 
 impl RelaySummon {
     fn parse(fields: &[&str]) -> Result<Self, String> {
-        let Some((spawn, [count, distance, temporary, dead, relay, attack])) =
+        use super::mobility::SummonDespawn;
+        let Some((spawn, [despawn, count, distance, temporary, dead, relay, attack])) =
             fields.split_first_chunk::<8>()
         else {
             return Err(format!(
-                "relay summon needs a spawn, a limit, a relay and an attack switch: {}",
+                "relay summon needs a spawn, a despawn rule, a limit, a relay and an attack \
+                 switch: {}",
                 fields.join(":")
             ));
         };
         let count = parse_u32(count)?;
         Ok(Self {
             spawn: RelaySpawnCreature::parse(spawn)?,
+            despawn: match *despawn {
+                "timed-or-dead" => SummonDespawn::TimedOrDead,
+                "timed-or-corpse" => SummonDespawn::TimedOrCorpse,
+                "timed" => SummonDespawn::Timed,
+                "timed-out-of-combat" => SummonDespawn::TimedOutOfCombat,
+                "timed-combat-or-dead" => SummonDespawn::TimedCombatOrDead,
+                "timed-combat-or-corpse" => SummonDespawn::TimedCombatOrCorpse,
+                rule => return Err(format!("unknown relay summon despawn rule: {rule}")),
+            },
             limit: if count == 0 {
                 None
             } else {
@@ -1831,19 +1849,25 @@ fn apply_leaf_for_pair(
             }
         },
         RelayInstruction::Move(movement) => {
-            crate::creatures::leg::move_to_point_in(
-                ctx,
-                guid,
-                (movement.x, movement.y, movement.z),
-                relay_runs(ctx, guid, movement.movement),
-                movement.travel_ms,
-            )?;
+            crate::creatures::leg::ScriptedMove {
+                to: (movement.x, movement.y, movement.z),
+                run: relay_runs(ctx, guid, movement.movement),
+                travel_ms: movement.travel_ms,
+                pathfinding: movement.pathfinding,
+            }
+            .start(ctx, guid)?;
             match movement.facing {
                 Some(facing) => super::movement::apply_relay_orientation(ctx, guid, facing),
                 None => Ok(()),
             }
         }
-        RelayInstruction::SpawnCreature(spawn) => place_summon(ctx, guid, spawn).map(|_| ()),
+        RelayInstruction::SpawnCreature(spawn) => place_summon(
+            ctx,
+            guid,
+            spawn,
+            super::mobility::SummonDespawn::TimedOrCorpse,
+        )
+        .map(|_| ()),
         RelayInstruction::Summon(summon) => summon_creature(ctx, run, guid, target_guid, summon),
         RelayInstruction::CreatureControl(control) => {
             let source = live_unit_in_run(ctx, run, guid)?;
@@ -2108,6 +2132,7 @@ fn place_summon(
     ctx: &ReducerContext,
     summoner_guid: u64,
     spawn: &RelaySpawnCreature,
+    despawn: super::mobility::SummonDespawn,
 ) -> Result<u64, String> {
     super::mobility::place_relay_summon(
         ctx,
@@ -2120,6 +2145,7 @@ fn place_summon(
             orientation: spawn.orientation,
             lifetime_ms: spawn.despawn_ms,
         },
+        despawn,
         spawn.active,
         spawn.run_by_default,
     )
@@ -2142,7 +2168,7 @@ fn summon_creature(
             ));
         }
     }
-    let guid = place_summon(ctx, summoner_guid, &summon.spawn)?;
+    let guid = place_summon(ctx, summoner_guid, &summon.spawn, summon.despawn)?;
     if summon.attack_target && live_unit_in_run(ctx, run, target_guid).is_ok() {
         super::mobility::engage_summon(ctx, guid, target_guid);
     }
@@ -3169,6 +3195,7 @@ mod tests {
                 active: false,
                 run_by_default: true,
             },
+            despawn: crate::creatures::eventai::mobility::SummonDespawn::TimedOrDead,
             limit,
             relay_id,
             attack_target: true,
@@ -3178,13 +3205,20 @@ mod tests {
     #[test]
     fn script_summons_and_moves_parse_their_wire_shapes() {
         assert_eq!(
-            parse_instruction("summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:0:0:0:0:0:1")
-                .unwrap(),
+            parse_instruction(
+                "summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:timed-or-dead:0:0:0:0:0:1"
+            )
+            .unwrap(),
             summon(None, 0)
         );
+        assert!(parse_instruction(
+            "summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:manual:0:0:0:0:0:1"
+        )
+        .unwrap_err()
+        .contains("despawn rule"));
         assert_eq!(
             parse_instruction(
-                "summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:2:50:1:0:314:1"
+                "summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:timed-or-dead:2:50:1:0:314:1"
             )
             .unwrap(),
             summon(
@@ -3198,7 +3232,7 @@ mod tests {
             )
         );
         assert_eq!(
-            parse_instruction("move:run:1:2:3:none:1800").unwrap(),
+            parse_instruction("move:run:1:2:3:none:1800:path").unwrap(),
             RelayInstruction::Move(RelayMove {
                 movement: RelayForcedMovement::Run,
                 x: 1.0,
@@ -3206,10 +3240,11 @@ mod tests {
                 z: 3.0,
                 facing: None,
                 travel_ms: 1800,
+                pathfinding: true,
             })
         );
         assert_eq!(
-            parse_instruction("move:inherit:1:2:3:4.5:0").unwrap(),
+            parse_instruction("move:inherit:1:2:3:4.5:0:straight").unwrap(),
             RelayInstruction::Move(RelayMove {
                 movement: RelayForcedMovement::Inherit,
                 x: 1.0,
@@ -3217,6 +3252,7 @@ mod tests {
                 z: 3.0,
                 facing: Some(4.5),
                 travel_ms: 0,
+                pathfinding: false,
             })
         );
         assert_eq!(

@@ -323,3 +323,76 @@ fn a_script_the_import_refused_runs_nothing() {
         .query_rows("SELECT id FROM game_creature_ai_relay_run")
         .is_empty());
 }
+
+// vmangos TemporarySummon::Update: TIMED_OR_DEAD waits for the corpse to go, TIMED does not.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_script_summon_that_dies_keeps_its_corpse_and_a_timed_one_goes_at_its_time() {
+    const STAYING_MS: u32 = 300_000;
+    const TIMED_MS: u32 = 2_000;
+    let (shard, npc) = stage("quest-script-summons");
+    let at = shard
+        .query_rows(&format!(
+            "SELECT x, y, z FROM game_world_entity WHERE guid = {npc}"
+        ))
+        .remove(0);
+    let summon = |order: u32, lifetime_ms: u32, despawn: &str| {
+        format!(
+            "0,0,{order},source>optional-selected,summon:{SCENARIO_QUESTGIVER_ENTRY}:\
+             {lifetime_ms}:0:0:{}:{}:{}:0:{despawn}:0:0:0:0:0:0",
+            at["x"], at["y"], at["z"]
+        )
+    };
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    load_scripts(
+        &shard,
+        &[(
+            ScriptTable::QuestStart,
+            ACCEPT_SCRIPT,
+            format!(
+                "0,0,0,source>source,failure-policy:continue~{}~{}",
+                summon(1, STAYING_MS, "timed-or-dead"),
+                summon(3, TIMED_MS, "timed")
+            ),
+        )],
+    );
+
+    accept(&shard, npc);
+
+    let expiries = |lifetime_ms: u32| {
+        shard.query_rows(&format!(
+            "SELECT creature_guid, remaining_ms FROM game_creature_ai_summon_expiry \
+             WHERE lifetime_ms = {lifetime_ms}"
+        ))
+    };
+    assert!(
+        poll_until(POLL_TIMEOUT, || expiries(STAYING_MS).len() == 1
+            && expiries(TIMED_MS).len() == 1),
+        "the script summoned nothing"
+    );
+    let staying = expiries(STAYING_MS)[0]["creature_guid"].clone();
+    let timed = expiries(TIMED_MS)[0]["creature_guid"].clone();
+    shard.assert_call("debug_kill_creature", &[CHARACTER, &staying]);
+
+    let in_world = |guid: &str| {
+        shard.query_rows(&format!(
+            "SELECT dead FROM game_world_entity WHERE guid = {guid}"
+        ))
+    };
+    assert!(
+        poll_until(POLL_TIMEOUT, || in_world(&timed).is_empty()),
+        "the timed summon outlived its time"
+    );
+    // A corpse counts down the 60 s corpse time, far below the summon's own five minutes.
+    assert!(
+        poll_until(POLL_TIMEOUT, || expiries(STAYING_MS).iter().any(|row| {
+            row["remaining_ms"].parse::<u32>().unwrap() <= 59_000
+        })),
+        "the dead summon never took the corpse time"
+    );
+    assert_eq!(
+        in_world(&staying)[0]["dead"],
+        "true",
+        "the dead summon lost its corpse"
+    );
+}

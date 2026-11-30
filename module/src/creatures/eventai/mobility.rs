@@ -9,6 +9,7 @@ use super::{
 use crate::{game_creature_ai_state, game_creature_template, game_world_entity};
 
 const SUMMON_CHECK_MS: u32 = 500;
+const CORPSE_MS: u32 = (crate::creatures::CREATURE_CORPSE_DECAY_MICROS / 1_000) as u32;
 use crate::creatures::population::SUMMON_LOW_BAND;
 const SUMMON_SEQUENCE_MASK: u64 = SUMMON_LOW_BAND - 1;
 
@@ -31,6 +32,75 @@ pub struct CreatureAiSummonExpiry {
     pub life_seq: u64,
     #[default(None::<u32>)]
     pub guardian_faction: Option<u32>,
+    #[default(SummonDespawn::TimedOrCorpse)]
+    pub despawn: SummonDespawn,
+}
+
+/// What ends a temporary summon: a vmangos `TempSummonType`, ruled by `TemporarySummon::Update`.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SummonDespawn {
+    TimedOrCorpse,
+    TimedOrDead,
+    Timed,
+    TimedOutOfCombat,
+    TimedCombatOrDead,
+    TimedCombatOrCorpse,
+    /// A corpse vmangos leaves to decay: it goes at its time, once its loot is settled.
+    Corpse,
+}
+
+/// One lifetime check of a summon that is still in the world.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SummonCheck {
+    pub dead: bool,
+    pub engaged: bool,
+    /// An open Loot Roll or a withheld item on the corpse.
+    pub loot_open: bool,
+    pub lifetime_ms: u32,
+    pub remaining_ms: u32,
+    pub elapsed_ms: u32,
+}
+
+impl SummonDespawn {
+    /// The rule and the time left after the check, or `None` when the summon goes.
+    pub(crate) fn after(self, check: SummonCheck) -> Option<(Self, u32)> {
+        let SummonCheck {
+            dead,
+            engaged,
+            loot_open,
+            lifetime_ms,
+            remaining_ms,
+            elapsed_ms,
+        } = check;
+        let counted = remaining_ms.saturating_sub(elapsed_ms);
+        let stays = |remaining_ms| (remaining_ms != 0).then_some((self, remaining_ms));
+        let corpse = |time_ms: u32| Some((Self::Corpse, time_ms.clamp(1, CORPSE_MS)));
+        let out_of_combat = || {
+            summon_lifetime_after(engaged, lifetime_ms, remaining_ms, elapsed_ms)
+                .map(|remaining_ms| (self, remaining_ms))
+        };
+        // vmangos holds the summon at the end of its time until it leaves combat.
+        let through_combat = || {
+            if counted == 0 && engaged {
+                Some((self, 0))
+            } else {
+                stays(counted)
+            }
+        };
+        match (self, dead) {
+            (Self::Corpse, _) if counted == 0 && loot_open => Some((self, 0)),
+            (Self::Corpse, _) | (Self::Timed, false) => stays(counted),
+            (Self::TimedOrCorpse | Self::TimedCombatOrCorpse, true) => None,
+            (Self::TimedOrDead, true) => corpse(CORPSE_MS),
+            (Self::Timed | Self::TimedOutOfCombat, true) if counted == 0 => None,
+            (Self::Timed | Self::TimedOutOfCombat, true) => corpse(counted),
+            (Self::TimedCombatOrDead, true) => corpse(lifetime_ms),
+            (Self::TimedOrCorpse | Self::TimedOrDead | Self::TimedOutOfCombat, false) => {
+                out_of_combat()
+            }
+            (Self::TimedCombatOrDead | Self::TimedCombatOrCorpse, false) => through_combat(),
+        }
+    }
 }
 
 #[table(accessor = game_creature_ai_summon_origin)]
@@ -421,6 +491,7 @@ pub(super) fn claim_summon_sequence(ctx: &ReducerContext, lifetime_ms: u32) -> u
             last_checked_ms: crate::time::now_ms(ctx),
             life_seq: 0,
             guardian_faction: None,
+            despawn: SummonDespawn::TimedOrCorpse,
         })
         .scheduled_id
 }
@@ -516,6 +587,7 @@ pub(super) fn place_relay_summon(
     summoner_guid: u64,
     entry: u32,
     location: SummonLocation,
+    despawn: SummonDespawn,
     active: bool,
     run_by_default: bool,
 ) -> Result<u64, String> {
@@ -527,6 +599,12 @@ pub(super) fn place_relay_summon(
         .filter(|unit| !unit.is_player() && !unit.dead)
         .ok_or_else(|| format!("relay summoner {summoner_guid} is unavailable"))?;
     let guid = place_temporary_summon(ctx, &summoner, entry, location)?;
+    let expiries = ctx.db.game_creature_ai_summon_expiry();
+    if let Some(expiry) = expiries.creature_guid().find(guid) {
+        expiries
+            .scheduled_id()
+            .update(CreatureAiSummonExpiry { despawn, ..expiry });
+    }
     if active {
         set_active_object(ctx, guid, true)?;
     }
@@ -670,10 +748,6 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         despawn_temporary_summon(ctx, expiry.creature_guid);
         return;
     }
-    if creature.dead && expiry.guardian_faction.is_none() {
-        despawn_temporary_summon(ctx, expiry.creature_guid);
-        return;
-    }
 
     let now_ms = crate::time::now_ms(ctx);
     let elapsed_ms = now_ms
@@ -681,13 +755,23 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         .min(u64::from(u32::MAX)) as u32;
     let engaged =
         expiry.guardian_faction.is_none() && crate::combat::is_engaged(ctx, expiry.creature_guid);
-    let Some(remaining_ms) =
-        (if expiry.guardian_faction.is_some() && !creature.dead && expiry.lifetime_ms == 0 {
-            Some(0)
-        } else {
-            summon_lifetime_after(engaged, expiry.lifetime_ms, expiry.remaining_ms, elapsed_ms)
+    let fate = if expiry.guardian_faction.is_none() {
+        expiry.despawn.after(SummonCheck {
+            dead: creature.dead,
+            engaged,
+            loot_open: creature.dead
+                && crate::creatures::corpse_loot_is_open(ctx, expiry.creature_guid),
+            lifetime_ms: expiry.lifetime_ms,
+            remaining_ms: expiry.remaining_ms,
+            elapsed_ms,
         })
-    else {
+    } else if !creature.dead && expiry.lifetime_ms == 0 {
+        Some((expiry.despawn, 0))
+    } else {
+        summon_lifetime_after(false, expiry.lifetime_ms, expiry.remaining_ms, elapsed_ms)
+            .map(|remaining_ms| (expiry.despawn, remaining_ms))
+    };
+    let Some((despawn, remaining_ms)) = fate else {
         despawn_temporary_summon(ctx, expiry.creature_guid);
         return;
     };
@@ -705,6 +789,7 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         last_checked_ms: now_ms,
         life_seq: expiry.life_seq,
         guardian_faction: expiry.guardian_faction,
+        despawn,
     });
 }
 
@@ -825,5 +910,110 @@ mod tests {
             SUMMON_LOW_BAND | 1
         );
         assert!(summon_guid(123, 0).is_none());
+    }
+
+    const LIFETIME_MS: u32 = 300_000;
+
+    fn check(dead: bool, engaged: bool, remaining_ms: u32) -> SummonCheck {
+        SummonCheck {
+            dead,
+            engaged,
+            loot_open: false,
+            lifetime_ms: LIFETIME_MS,
+            remaining_ms,
+            elapsed_ms: 500,
+        }
+    }
+
+    #[test]
+    fn a_summon_that_waits_for_its_despawn_keeps_its_corpse_for_the_corpse_time() {
+        use SummonDespawn::{Corpse, TimedCombatOrDead, TimedOrDead};
+        let died = check(true, false, 4_000);
+        assert_eq!(TimedOrDead.after(died), Some((Corpse, CORPSE_MS)));
+        // vmangos TIMED_COMBAT_OR_DEAD starts its time again at death.
+        assert_eq!(TimedCombatOrDead.after(died), Some((Corpse, CORPSE_MS)));
+        let short = SummonCheck {
+            lifetime_ms: 10_000,
+            ..died
+        };
+        assert_eq!(TimedCombatOrDead.after(short), Some((Corpse, 10_000)));
+
+        let lies = check(true, false, CORPSE_MS);
+        assert_eq!(Corpse.after(lies), Some((Corpse, CORPSE_MS - 500)));
+        let over = check(true, false, 500);
+        assert_eq!(Corpse.after(over), None);
+        let rolling = SummonCheck {
+            loot_open: true,
+            ..over
+        };
+        assert_eq!(Corpse.after(rolling), Some((Corpse, 0)));
+    }
+
+    #[test]
+    fn a_summon_that_ends_at_death_leaves_no_corpse() {
+        use SummonDespawn::{TimedCombatOrCorpse, TimedOrCorpse};
+        for rule in [TimedOrCorpse, TimedCombatOrCorpse] {
+            assert_eq!(
+                rule.after(check(true, false, LIFETIME_MS)),
+                None,
+                "{rule:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_timed_summon_goes_at_its_time_alive_or_dead() {
+        use SummonDespawn::{Corpse, Timed, TimedOutOfCombat};
+        assert_eq!(Timed.after(check(false, true, 4_000)), Some((Timed, 3_500)));
+        assert_eq!(Timed.after(check(false, true, 500)), None);
+        // Its corpse stays only for what is left of its time.
+        assert_eq!(
+            Timed.after(check(true, false, 4_000)),
+            Some((Corpse, 3_500))
+        );
+        assert_eq!(Timed.after(check(true, false, 500)), None);
+        assert_eq!(
+            Timed.after(check(true, false, LIFETIME_MS)),
+            Some((Corpse, CORPSE_MS))
+        );
+        assert_eq!(
+            TimedOutOfCombat.after(check(true, false, 4_000)),
+            Some((Corpse, 3_500))
+        );
+    }
+
+    #[test]
+    fn combat_holds_a_summon_as_its_rule_says() {
+        use SummonDespawn::{
+            TimedCombatOrCorpse, TimedCombatOrDead, TimedOrCorpse, TimedOrDead, TimedOutOfCombat,
+        };
+        for rule in [TimedOrCorpse, TimedOrDead, TimedOutOfCombat] {
+            // Combat starts the time again; out of combat it runs down.
+            assert_eq!(
+                rule.after(check(false, true, 4_000)),
+                Some((rule, LIFETIME_MS)),
+                "{rule:?}"
+            );
+            assert_eq!(
+                rule.after(check(false, false, 4_000)),
+                Some((rule, 3_500)),
+                "{rule:?}"
+            );
+            assert_eq!(rule.after(check(false, false, 500)), None, "{rule:?}");
+        }
+        for rule in [TimedCombatOrDead, TimedCombatOrCorpse] {
+            // The time runs down in combat too, and the summon goes once combat ends.
+            assert_eq!(
+                rule.after(check(false, true, 4_000)),
+                Some((rule, 3_500)),
+                "{rule:?}"
+            );
+            assert_eq!(
+                rule.after(check(false, true, 500)),
+                Some((rule, 0)),
+                "{rule:?}"
+            );
+            assert_eq!(rule.after(check(false, false, 0)), None, "{rule:?}");
+        }
     }
 }

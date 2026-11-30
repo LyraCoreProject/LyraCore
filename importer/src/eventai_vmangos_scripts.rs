@@ -570,23 +570,27 @@ impl Compiling<'_> {
         Ok(instruction)
     }
 
-    /// vmangos `Map::ScriptCommand_MoveTo` with fixed coordinates; MoveOptions pick walk or run.
+    /// vmangos `Map::ScriptCommand_MoveTo`; docs/data-ingestion.md#script-tables has what is kept.
     fn move_to(&self) -> Result<String, String> {
         const PATHFINDING: u32 = 0x1;
         const WALK: u32 = 0x2;
         const RUN: u32 = 0x4;
         const FORCE_DESTINATION: u32 = 0x40;
-        const STRAIGHT_PATH: u32 = 0x100;
         let c = self.command;
         let [coordinates, travel_ms, options, flags] = c.longs;
+        let [point_id, unused @ ..] = c.ints;
         if coordinates != 0 {
             return Err(self.refused("coordinates-type"));
         }
-        if options & !(PATHFINDING | WALK | RUN | FORCE_DESTINATION | STRAIGHT_PATH) != 0 {
+        if options & !(PATHFINDING | WALK | RUN | FORCE_DESTINATION) != 0 {
             return Err(self.refused("movement-options"));
         }
+        // The Module reports no arrival at a point, so a move that names one is refused.
+        if point_id != 0 {
+            return Err(self.refused("point-id"));
+        }
         // SF_MOVETO_FORCED and SF_MOVETO_POINT_MOVEGEN.
-        if flags & !3 != 0 || c.ints[1..] != [0; 3] {
+        if flags & !3 != 0 || unused != [0; 3] {
             return Err(self.refused("parameters"));
         }
         let movement = if options & RUN != 0 {
@@ -602,7 +606,14 @@ impl Compiling<'_> {
         } else {
             "none".into()
         };
-        Ok(format!("move:{movement}:{x}:{y}:{z}:{facing}:{travel_ms}"))
+        let route = if options & PATHFINDING != 0 {
+            "path"
+        } else {
+            "straight"
+        };
+        Ok(format!(
+            "move:{movement}:{x}:{y}:{z}:{facing}:{travel_ms}:{route}"
+        ))
     }
 
     /// vmangos `Map::ScriptCommand_SummonCreature`.
@@ -618,10 +629,16 @@ impl Compiling<'_> {
         if flags & !(SET_RUN | ACTIVE | UNIQUE | UNIQUE_TEMP) != 0 {
             return Err(self.refused("flags"));
         }
-        // The timed TempSummonTypes; docs/data-ingestion.md#script-tables has what each keeps.
-        if !matches!(despawn_type, 1..=4 | 9 | 10) {
-            return Err(self.refused("despawn-type"));
-        }
+        // The timed TempSummonTypes; the Module has the rule of each.
+        let despawn = match despawn_type {
+            1 => "timed-or-dead",
+            2 => "timed-or-corpse",
+            3 => "timed",
+            4 => "timed-out-of-combat",
+            9 => "timed-combat-or-dead",
+            10 => "timed-combat-or-corpse",
+            _ => return Err(self.refused("despawn-type")),
+        };
         let attacks = match attack_target {
             -1 => false,
             0 => {
@@ -647,7 +664,7 @@ impl Compiling<'_> {
             script.dependencies.push(script_id);
         }
         Ok(format!(
-            "summon:{entry}:{despawn_ms}:{}:{}:{x}:{y}:{z}:{o}:{limit}:{unique_distance}:{}:{}:{script_id}:{}",
+            "summon:{entry}:{despawn_ms}:{}:{}:{x}:{y}:{z}:{o}:{despawn}:{limit}:{unique_distance}:{}:{}:{script_id}:{}",
             u8::from(flags & ACTIVE != 0),
             u8::from(flags & SET_RUN != 0),
             u8::from(flags & UNIQUE == 0),
@@ -909,7 +926,7 @@ mod tests {
     }
 
     #[test]
-    fn a_summon_keeps_its_limit_its_script_and_its_attack() {
+    fn a_summon_keeps_its_despawn_rule_its_limit_its_script_and_its_attack() {
         let mut source = source();
         source.delayed.insert(
             "generic_scripts",
@@ -929,7 +946,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             script.steps[1],
-            "0,0,1,source>optional-selected,summon:101:60000:0:1:1.5:2:3:4:2:50:1:0:20:1"
+            "0,0,1,source>optional-selected,summon:101:60000:0:1:1.5:2:3:4:timed-or-dead:2:50:1:0:20:1"
         );
         assert_eq!(script.dependencies, [20]);
 
@@ -939,8 +956,17 @@ mod tests {
         };
         assert_eq!(
             compiled(&source, &[with_ints([0, 0, -1, 3])]).unwrap(),
-            ["source>optional-selected,summon:101:60000:0:0:1.5:2:3:4:0:50:1:1:0:0"]
+            ["source>optional-selected,summon:101:60000:0:0:1.5:2:3:4:timed:0:50:1:1:0:0"]
         );
+        for (despawn_type, rule) in [
+            (2, "timed-or-corpse"),
+            (4, "timed-out-of-combat"),
+            (9, "timed-combat-or-dead"),
+            (10, "timed-combat-or-corpse"),
+        ] {
+            let steps = compiled(&source, &[with_ints([0, 0, -1, despawn_type])]).unwrap();
+            assert!(steps[0].contains(&format!(":4:{rule}:0:50:")), "{steps:?}");
+        }
         for (command, reason) in [
             (
                 Command {
@@ -952,6 +978,7 @@ mod tests {
             (with_ints([0x10, 20, 0, 1]), "command:10:flags"),
             (with_ints([1 | 8, 20, 1, 1]), "command:10:attack-target"),
             (with_ints([1 | 8, 20, 0, 7]), "command:10:despawn-type"),
+            (with_ints([1 | 8, 20, 0, 8]), "command:10:despawn-type"),
             (
                 Command {
                     position: [0.0; 4],
@@ -964,9 +991,9 @@ mod tests {
         }
     }
 
-    // vmangos MoveOptions: 0x1 pathfinding, 0x2 walk, 0x4 run, 0x8 fly, 0x40 force destination.
+    // MoveOptions: 0x1 pathfinding, 0x2 walk, 0x4 run, 0x8 fly, 0x40 force destination, 0x100 line.
     #[test]
-    fn a_move_keeps_its_travel_time_gait_and_facing() {
+    fn a_move_keeps_its_travel_time_gait_route_and_facing() {
         let source = source();
         let moved = |longs: [u32; 4], orientation: f32| {
             let mut command = step(3, longs);
@@ -974,9 +1001,21 @@ mod tests {
             compiled(&source, &[command])
         };
         for (longs, orientation, expected) in [
-            ([0, 1800, 0x45, 2], 0.0, "move:run:10.5:-20.25:3:none:1800"),
-            ([0, 0, 0x2, 0], 1.5, "move:walk:10.5:-20.25:3:1.5:0"),
-            ([0, 0, 0, 1], 0.0, "move:inherit:10.5:-20.25:3:none:0"),
+            (
+                [0, 1800, 0x45, 2],
+                0.0,
+                "move:run:10.5:-20.25:3:none:1800:path",
+            ),
+            (
+                [0, 0, 0x2, 0],
+                1.5,
+                "move:walk:10.5:-20.25:3:1.5:0:straight",
+            ),
+            (
+                [0, 0, 0, 1],
+                0.0,
+                "move:inherit:10.5:-20.25:3:none:0:straight",
+            ),
         ] {
             assert_eq!(
                 moved(longs, orientation).unwrap(),
@@ -987,9 +1026,18 @@ mod tests {
             moved([2, 0, 0, 0], 0.0).unwrap_err(),
             "command:3:coordinates-type"
         );
+        for options in [0x8, 0x101] {
+            assert_eq!(
+                moved([0, 0, options, 0], 0.0).unwrap_err(),
+                "command:3:movement-options"
+            );
+        }
+        let mut to_a_point = step(3, [0, 0, 0x1, 2]);
+        to_a_point.position = [10.5, -20.25, 3.0, 0.0];
+        to_a_point.ints = [7, 0, 0, 0];
         assert_eq!(
-            moved([0, 0, 0x8, 0], 0.0).unwrap_err(),
-            "command:3:movement-options"
+            compiled(&source, &[to_a_point]).unwrap_err(),
+            "command:3:point-id"
         );
     }
 
