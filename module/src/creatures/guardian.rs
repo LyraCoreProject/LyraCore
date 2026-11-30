@@ -45,6 +45,23 @@ pub(crate) fn check(
     Ok(())
 }
 
+fn guardians_of(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    entry: u32,
+) -> impl Iterator<Item = WorldEntity> + '_ {
+    ctx.db
+        .game_world_entity()
+        .by_owner_guid()
+        .filter(owner_guid)
+        .filter(move |entity| entity.entry == entry && is_guardian(ctx, entity.guid))
+}
+
+/// vmangos `Unit::GetGuardianCountWithEntry`: whether the owner has a living guardian of `entry`.
+pub(crate) fn has_guardian(ctx: &ReducerContext, owner_guid: u64, entry: u32) -> bool {
+    guardians_of(ctx, owner_guid, entry).any(|guardian| !guardian.dead)
+}
+
 pub(crate) fn summon(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -54,13 +71,7 @@ pub(crate) fn summon(
 ) -> Result<(), String> {
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     check(ctx, &caster, effect)?;
-    let count = ctx
-        .db
-        .game_world_entity()
-        .by_owner_guid()
-        .filter(caster_guid)
-        .filter(|entity| entity.entry == effect.p0 as u32 && is_guardian(ctx, entity.guid))
-        .count();
+    let count = guardians_of(ctx, caster_guid, effect.p0 as u32).count();
     if count > 15 {
         return Ok(());
     }
