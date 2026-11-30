@@ -473,6 +473,32 @@ fn imported_items_cannot_use_the_operator_template_range() {
 }
 
 #[test]
+fn loot_and_vendor_rows_that_name_an_operator_template_refuse_the_plan() {
+    for (sql, table) in [
+        (
+            "UPDATE creature_loot_template SET item = 5200500",
+            "creature_loot_template: creature 100 item 5200500",
+        ),
+        (
+            "UPDATE npc_vendor SET item = 7000000 WHERE item = 1001",
+            "npc_vendor: creature 100 item 7000000",
+        ),
+    ] {
+        let source = item_source();
+        edit_source(&source, sql);
+        let refusal = build_items_and_loot(
+            &source,
+            &HashMap::from([(100, 3)]),
+            &HashSet::from([100]),
+            &HashSet::new(),
+            &HashSet::new(),
+        )
+        .unwrap_err();
+        assert!(refusal.to_string().starts_with(table), "{refusal}");
+    }
+}
+
+#[test]
 fn imported_items_cannot_use_entries_above_the_source_range() {
     let source = item_source();
     edit_source(
@@ -543,7 +569,6 @@ fn vendor_stock_import_retains_direct_and_shared_restock_policies() {
         offers(loaded(&plan, "game_npc_vendor")),
         [[1, 100, 1001, 1, 4, 600, 3], [2, 100, 1000, 2, 8, 1200, 0]]
     );
-    assert!(loaded(&plan, "game_vendor_stock").is_empty());
     let findings = items_findings(&source, &HashSet::from([100]))
         .unwrap()
         .to_string();

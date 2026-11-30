@@ -1047,6 +1047,7 @@ fn build_items_and_loot_with_spells(
             if forbidden.contains(&drop.item) {
                 continue;
             }
+            below_operator_templates("creature_loot_template", *creature_entry, drop.item)?;
             item_ids.insert(drop.item);
             loot_rows.push(drop.creature_row(loot_id, *creature_entry));
             loot_id += 1;
@@ -1081,7 +1082,7 @@ fn build_items_and_loot_with_spells(
             max_count,
             restock_seconds,
             stock_flags,
-        ));
+        )?);
         vendor_id += 1;
     }
 
@@ -1132,7 +1133,7 @@ fn build_items_and_loot_with_spells(
                 max_count,
                 restock_seconds,
                 stock_flags,
-            ));
+            )?);
             vendor_id += 1;
         }
     }
@@ -1356,15 +1357,27 @@ fn vendor_offer(
     max_count: u32,
     restock_seconds: u32,
     stock_flags: u32,
-) -> Row {
-    Row::new()
+) -> Result<Row> {
+    below_operator_templates("npc_vendor", creature_entry, item_entry)?;
+    Ok(Row::new()
         .with("id", id)
         .with("creature_entry", creature_entry)
         .with("item_entry", item_entry)
         .with("slot", slot)
         .with("max_count", max_count)
         .with("restock_seconds", restock_seconds)
-        .with("stock_flags", stock_flags)
+        .with("stock_flags", stock_flags))
+}
+
+/// The Module refuses a base loot or vendor row that names an Operator template, so the import
+/// refuses it before its first write.
+fn below_operator_templates(table: &str, creature_entry: u64, item_entry: u64) -> Result<()> {
+    let floor = u64::from(OPERATOR_TEMPLATE_ID_FLOOR);
+    ensure!(
+        creature_entry < floor && item_entry < floor,
+        "{table}: creature {creature_entry} item {item_entry} reaches the Operator Template Range ({floor})"
+    );
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -2033,7 +2046,6 @@ fn item_loads(items: ItemRows) -> Vec<TableLoad> {
         load("game_item_template", items.templates),
         load("game_creature_loot", items.loot),
         load("game_npc_vendor", items.vendors),
-        load("game_vendor_stock", Vec::new()),
     ]
 }
 

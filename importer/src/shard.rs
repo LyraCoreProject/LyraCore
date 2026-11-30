@@ -6,7 +6,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::load::{hex_text, Batch, Published, TableLoad, LOAD_ROWS};
+use crate::load::{hex_text, Batch, Mode, Published, TableLoad, LOAD_ROWS};
 
 /// The target Shard. The first request resolves the node and the Operator's token and reads the
 /// published Module definition once for the Shard and all its clones; see
@@ -76,17 +76,38 @@ impl Shard {
         .with_context(|| format!("stamp_import_meta({family})"))
     }
 
-    /// Encodes every load against the published Module, so a Module that does not match this
-    /// importer refuses the run before its first write.
+    /// Encodes every load against the published Module and sends each table an empty `insert`,
+    /// which commits nothing, so a Module that cannot take a load refuses the run before its
+    /// first write.
     pub(crate) fn prepare_loads(&self, loads: &[TableLoad]) -> Result<Vec<Batch>> {
         if loads.is_empty() {
             return Ok(Vec::new());
         }
         let published = self.published()?;
         published.require_load_rows()?;
+        let mut tables = std::collections::BTreeSet::new();
         let mut batches = Vec::new();
         for load in loads {
+            if !tables.insert((load.family, load.table)) {
+                bail!(
+                    "the plan loads {} for the {} family twice; each load clears the other",
+                    load.table,
+                    load.family
+                );
+            }
             batches.extend(published.batches(load, LOAD_BATCH_BYTES)?);
+        }
+        for (family, table) in tables {
+            self.call_reducer_args(
+                LOAD_ROWS.0,
+                &[
+                    json!(family),
+                    json!(table),
+                    Mode::Insert.json(),
+                    json!(hex_text(&0u32.to_le_bytes())),
+                ],
+            )
+            .with_context(|| format!("the Shard's Module cannot load {table} for the {family} family: publish the Module from this importer's checkout, then import"))?;
         }
         Ok(batches)
     }
@@ -324,7 +345,7 @@ const NODE_BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 // The call route takes JSON only, so a batch travels as hex at twice its size; 4 KiB is left
 // for the other arguments.
-const LOAD_BATCH_BYTES: usize = (NODE_BODY_LIMIT - 4096) / 2;
+pub(crate) const LOAD_BATCH_BYTES: usize = (NODE_BODY_LIMIT - 4096) / 2;
 
 fn in_published_order(stmts: &[String], published: &Published) -> Result<Vec<String>> {
     stmts
@@ -357,12 +378,16 @@ mod tests {
                     column("base_standing"),
                     column("base_race_mask_1"),
                 ]}},
+                {"Sum": {"variants": [
+                    {"name": {"some": "clear"}, "algebraic_type": {"Product": {"elements": []}}},
+                    {"name": {"some": "insert"}, "algebraic_type": {"Product": {"elements": []}}},
+                ]}},
             ]}},
             {"Tables": [{"source_name": "game_faction", "product_type_ref": 1}]},
             {"Reducers": [{"source_name": "load_rows", "params": {"elements": [
                 column("family"),
                 column("table"),
-                column("mode"),
+                {"name": {"some": "mode"}, "algebraic_type": {"Ref": 2}},
                 column("rows"),
             ]}}]},
         ]})
@@ -611,14 +636,22 @@ mod tests {
     }
 
     #[test]
-    fn a_load_reads_the_definition_once_and_sends_each_batch_as_hex_bsatn_to_load_rows() {
-        let (shard, requests) = node(vec![(200, definition().to_string()), (200, String::new())]);
+    fn a_load_probes_each_table_then_sends_each_batch_as_hex_bsatn_to_load_rows() {
+        let (shard, requests) = node(vec![
+            (200, definition().to_string()),
+            (200, String::new()),
+            (200, String::new()),
+        ]);
         let batches = shard.prepare_loads(&[faction_load()]).unwrap();
         shard.load(&batches).unwrap();
         assert!(requests
             .recv()
             .unwrap()
             .starts_with("GET /v1/database/realm/schema?version=10 HTTP/1.1\r\n"));
+        assert!(requests
+            .recv()
+            .unwrap()
+            .ends_with("\r\n\r\n[\"dbc\",\"game_faction\",{\"insert\":[]},\"00000000\"]"));
         let request = requests.recv().unwrap();
         assert!(request.starts_with("POST /v1/database/realm/call/load_rows HTTP/1.1\r\n"));
         assert!(request.ends_with(
@@ -637,6 +670,37 @@ mod tests {
                 .to_string()
                 .starts_with("the Shard's Module has no load_rows("),
             "{error}"
+        );
+        assert_eq!(requests.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_table_the_module_cannot_load_refuses_the_import_before_any_write() {
+        let (shard, requests) = node(vec![
+            (200, definition().to_string()),
+            (
+                530,
+                "`game_faction` is not a table the `dbc` Import Family loads".into(),
+            ),
+        ]);
+        let error = shard.prepare_loads(&[faction_load()]).unwrap_err();
+        assert!(
+            format!("{error:#}")
+                .starts_with("the Shard's Module cannot load game_faction for the dbc family"),
+            "{error:#}"
+        );
+        assert_eq!(requests.try_iter().count(), 2);
+    }
+
+    #[test]
+    fn a_plan_that_loads_one_table_twice_for_one_family_is_refused() {
+        let (shard, requests) = node(vec![(200, definition().to_string())]);
+        let error = shard
+            .prepare_loads(&[faction_load(), faction_load()])
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "the plan loads game_faction for the dbc family twice; each load clears the other"
         );
         assert_eq!(requests.try_iter().count(), 1);
     }

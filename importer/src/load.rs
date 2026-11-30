@@ -125,10 +125,12 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
+    const VARIANTS: [&str; 2] = ["clear", "insert"];
+
     pub(crate) fn json(self) -> Json {
         let name = match self {
-            Self::Clear => "clear",
-            Self::Insert => "insert",
+            Self::Clear => Self::VARIANTS[0],
+            Self::Insert => Self::VARIANTS[1],
         };
         serde_json::json!({ name: [] })
     }
@@ -140,7 +142,13 @@ pub(crate) const LOAD_ROWS: (&str, [&str; 4]) = ("load_rows", ["family", "table"
 #[derive(Debug, Default)]
 pub(crate) struct Published {
     pub(crate) tables: BTreeMap<String, Vec<Column>>,
-    reducers: BTreeMap<String, Vec<String>>,
+    load_rows: Option<Signature>,
+}
+
+#[derive(Debug, PartialEq)]
+struct Signature {
+    params: Vec<String>,
+    modes: Vec<String>,
 }
 
 /// A published column in stored order. `default` is the declared default's BSATN.
@@ -189,38 +197,32 @@ impl Published {
             .iter()
             .map(|table| table_columns(table, types))
             .collect::<Result<_>>()?;
-        let reducers = match section("Reducers") {
-            Ok(reducers) => reducers
-                .as_array()
-                .context("the Module definition reducers are not a list")?
-                .iter()
-                .map(|reducer| {
-                    let name = reducer["source_name"]
-                        .as_str()
-                        .context("a reducer has no name")?;
-                    let params = element_names(&reducer["params"]["elements"])
-                        .with_context(|| format!("reducer {name}"))?;
-                    Ok((name.to_owned(), params))
-                })
-                .collect::<Result<_>>()?,
-            Err(_) => BTreeMap::new(),
-        };
-        Ok(Self { tables, reducers })
+        let load_rows = section("Reducers")
+            .ok()
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+            .find(|reducer| reducer["source_name"] == LOAD_ROWS.0)
+            .map(|reducer| signature(&reducer["params"]["elements"], types))
+            .transpose()?;
+        Ok(Self { tables, load_rows })
     }
 
-    /// Refuses a Module older or newer than this importer before the importer writes to it.
+    /// Refuses a Module whose `load_rows` parameter names or `LoadMode` variant names differ
+    /// from the ones this importer sends.
     pub(crate) fn require_load_rows(&self) -> Result<()> {
         let (name, params) = LOAD_ROWS;
-        if self
-            .reducers
-            .get(name)
-            .is_some_and(|found| found == &params)
-        {
+        let expected = Signature {
+            params: params.map(str::to_owned).to_vec(),
+            modes: Mode::VARIANTS.map(str::to_owned).to_vec(),
+        };
+        if self.load_rows.as_ref() == Some(&expected) {
             return Ok(());
         }
         bail!(
-            "the Shard's Module has no {name}({}) reducer, so it does not match this importer: publish the Module from this importer's checkout, then import",
-            params.join(", ")
+            "the Shard's Module has no {name}({}) reducer with modes {}, so it does not match this importer: publish the Module from this importer's checkout, then import",
+            params.join(", "),
+            Mode::VARIANTS.join(" and ")
         )
     }
 
@@ -310,6 +312,36 @@ fn table_columns(table: &Json, types: &[Json]) -> Result<(String, Vec<Column>)> 
         })
         .collect();
     Ok((name.to_owned(), columns))
+}
+
+fn signature(params: &Json, types: &[Json]) -> Result<Signature> {
+    let names = element_names(params).context("reducer load_rows")?;
+    let mut mode = params
+        .as_array()
+        .and_then(|params| params.iter().find(|param| param["name"]["some"] == "mode"))
+        .map_or(&Json::Null, |param| &param["algebraic_type"]);
+    while let Some(at) = mode["Ref"].as_u64() {
+        mode = usize::try_from(at)
+            .ok()
+            .and_then(|at| types.get(at))
+            .context("load_rows mode names a missing type")?;
+    }
+    let modes = match mode["Sum"]["variants"].as_array() {
+        Some(variants) => variants
+            .iter()
+            .map(|variant| {
+                variant["name"]["some"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    Ok(Signature {
+        params: names,
+        modes,
+    })
 }
 
 fn element_names(elements: &Json) -> Result<Vec<String>> {
@@ -432,7 +464,10 @@ pub(crate) fn load_into(node: &lyracore_test_support::Standalone, loads: &[Table
     let published = Published::read(&node.describe()).unwrap();
     published.require_load_rows().unwrap();
     for load in loads {
-        for batch in published.batches(load, 1 << 20).unwrap() {
+        for batch in published
+            .batches(load, crate::shard::LOAD_BATCH_BYTES)
+            .unwrap()
+        {
             node.assert_call(
                 LOAD_ROWS.0,
                 &[
@@ -451,18 +486,26 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn definition(load_rows_params: Option<&[&str]>) -> Json {
+    fn definition(load_rows: Option<(&[&str], &[&str])>) -> Json {
         let column =
             |name: &str, kind: Json| json!({"name": {"some": name}, "algebraic_type": kind});
-        let reducers: Vec<Json> = load_rows_params
-            .into_iter()
-            .map(|params| {
+        let reducers: Vec<Json> = load_rows
+            .iter()
+            .map(|(params, _)| {
                 let params: Vec<Json> = params
                     .iter()
-                    .map(|name| column(name, json!({"String": []})))
+                    .map(|&name| match name {
+                        "mode" => column(name, json!({"Ref": 1})),
+                        _ => column(name, json!({"String": []})),
+                    })
                     .collect();
                 json!({"source_name": "load_rows", "params": {"elements": params}})
             })
+            .collect();
+        let modes: Vec<Json> = load_rows
+            .map_or(&[][..], |(_, modes)| modes)
+            .iter()
+            .map(|&name| column(name, json!({"Product": {"elements": []}})))
             .collect();
         json!({"sections": [
             {"Typespace": {"types": [
@@ -474,6 +517,7 @@ mod tests {
                     column("bonus", json!({"I8": []})),
                     column("quest_only", json!({"Bool": []})),
                 ]}},
+                {"Sum": {"variants": modes}},
             ]}},
             {"Tables": [{
                 "source_name": "game_demo",
@@ -488,7 +532,7 @@ mod tests {
     }
 
     fn published() -> Published {
-        Published::read(&definition(Some(&LOAD_ROWS.1))).unwrap()
+        Published::read(&definition(Some((&LOAD_ROWS.1, &Mode::VARIANTS)))).unwrap()
     }
 
     fn demo(rows: Vec<Row>) -> TableLoad {
@@ -611,12 +655,18 @@ mod tests {
     #[test]
     fn a_module_without_this_importers_load_rows_is_refused() {
         let older = Published::read(&definition(None)).unwrap();
-        let other = Published::read(&definition(Some(&["table", "mode", "rows"]))).unwrap();
+        let other_params = Published::read(&definition(Some((
+            &["table", "mode", "rows"],
+            &Mode::VARIANTS,
+        ))))
+        .unwrap();
+        let other_modes =
+            Published::read(&definition(Some((&LOAD_ROWS.1, &["Clear", "Insert"])))).unwrap();
 
-        for module in [older, other] {
+        for module in [older, other_params, other_modes] {
             assert_eq!(
                 module.require_load_rows().unwrap_err().to_string(),
-                "the Shard's Module has no load_rows(family, table, mode, rows) reducer, so it does not match this importer: publish the Module from this importer's checkout, then import"
+                "the Shard's Module has no load_rows(family, table, mode, rows) reducer with modes clear and insert, so it does not match this importer: publish the Module from this importer's checkout, then import"
             );
         }
         assert!(published().require_load_rows().is_ok());

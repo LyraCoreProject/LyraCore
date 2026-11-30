@@ -120,7 +120,7 @@ fn a_refused_batch_leaves_the_table_as_it_was() {
             "game_creature_loot",
             "clear",
             &operator_row,
-            "lies outside the rows a base import owns",
+            "`game_creature_loot` row 10: lies outside the rows a base import owns",
         ),
         (
             "loot",
@@ -141,7 +141,14 @@ fn a_refused_batch_leaves_the_table_as_it_was() {
             "game_creature_loot",
             "insert",
             &duplicate,
-            "game_creature_loot",
+            "`game_creature_loot` row 1: insertion error on table `game_creature_loot`:duplicate unique column",
+        ),
+        (
+            "items",
+            "game_vendor_stock",
+            "clear",
+            &bsatn::to_vec(&Vec::<u8>::new()).unwrap(),
+            "`game_vendor_stock` is not a table the `items` Import Family loads",
         ),
     ] {
         let output = call(&shard, family, table, mode, rows);
@@ -164,4 +171,39 @@ fn only_the_operator_loads_rows() {
 
     assert!(!output.status.success());
     assert_eq!(loot_ids(&shard), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_vendor_offer_clear_restarts_every_vendors_stock() {
+    let shard = shard_with_loot("load-rows-vendor-stock");
+    for (key, vendor_guid) in [(7u128, 100u64), (8, u64::from(OPERATOR_ENTRY))] {
+        shard.insert_row(
+            "game_vendor_stock",
+            &[
+                ("key", &key),
+                ("vendor_guid", &vendor_guid),
+                ("count", &1),
+                ("last_increment_seconds", &0),
+                ("restock_seconds", &60),
+            ],
+        );
+    }
+    let no_offers = bsatn::to_vec(&Vec::<u8>::new()).unwrap();
+
+    let offers = |mode| args("items", "game_npc_vendor", mode, &no_offers);
+
+    shard.assert_call(
+        "load_rows",
+        &offers("insert").each_ref().map(String::as_str),
+    );
+    assert_eq!(
+        shard.query_rows("SELECT key FROM game_vendor_stock").len(),
+        2
+    );
+    shard.assert_call("load_rows", &offers("clear").each_ref().map(String::as_str));
+
+    assert!(shard
+        .query_rows("SELECT key FROM game_vendor_stock")
+        .is_empty());
 }
