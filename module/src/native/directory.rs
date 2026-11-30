@@ -237,18 +237,6 @@ pub(super) fn create_world(ctx: &ReducerContext, race: u8, class: u8) -> Option<
         .map(|owner| owner.world)
 }
 
-#[table(accessor = game_character_directory_update, outbox(remote::idc_character_directory))]
-pub struct CharacterDirectoryUpdate {
-    #[primary_key]
-    #[auto_inc]
-    pub id: u64,
-    #[target]
-    pub database: remote::Identity,
-    pub account_id: u64,
-    pub changes: Vec<u8>,
-    pub revision: u64,
-}
-
 #[table(accessor = game_directory_clock)]
 pub struct DirectoryClock {
     #[primary_key]
@@ -410,17 +398,6 @@ pub(super) fn apply(
     Ok(())
 }
 
-#[reducer]
-pub fn idc_character_directory(
-    ctx: &ReducerContext,
-    account_id: u64,
-    changes: Vec<u8>,
-    revision: u64,
-) -> Result<(), String> {
-    require_world(ctx)?;
-    apply(ctx, account_id, &changes, revision)
-}
-
 #[table(accessor = game_character_profile)]
 #[derive(Clone)]
 pub struct CharacterProfile {
@@ -466,7 +443,6 @@ crate::outside_table_catalog!(
     game_character_start_map,
     game_character_directory,
     game_character_directory_version,
-    game_character_directory_update,
     game_directory_clock,
     game_character_profile,
     game_character_profiles,
