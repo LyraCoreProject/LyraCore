@@ -1,6 +1,12 @@
+use std::time::Duration;
+
 use super::update_mask::{idx, UpdateMaskValues};
 use super::values::build_values_update_raw;
-use wow_world_messages::vanilla::SMSG_PET_NAME_QUERY_RESPONSE;
+use wow_world_messages::vanilla::{
+    PetCommandState, PetEnabled, PetReactState, PetSpellCooldown, SMSG_PET_SPELLS_action_bars,
+    SMSG_CLEAR_COOLDOWN, SMSG_PET_NAME_QUERY_RESPONSE, SMSG_PET_SPELLS,
+};
+use wow_world_messages::Guid;
 
 const MAX_HAPPINESS: u32 = 1_000_000;
 
@@ -50,6 +56,64 @@ fn set_pet_identity(fields: &mut UpdateMaskValues, pet: &HunterPetProtocolView) 
     fields
         .set_u32(idx::UNIT_PETNUMBER, pet.pet_id as u32)
         .set_u32(idx::UNIT_PET_NAME_TIMESTAMP, pet.name_timestamp);
+}
+
+/// What SMSG_PET_SPELLS shows of a pet. A button or known spell is `action | state << 24`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PetSpellsView {
+    pub pet_guid: u64,
+    pub react: u8,
+    pub command: u8,
+    pub buttons: [u32; 10],
+    pub spells: Vec<u32>,
+    /// `(spell, milliseconds left)` of each running cooldown.
+    pub cooldowns: Vec<(u32, u32)>,
+}
+
+pub fn build_pet_spells(view: &PetSpellsView) -> SMSG_PET_SPELLS {
+    SMSG_PET_SPELLS {
+        pet: Guid::new(view.pet_guid),
+        action_bars: Some(SMSG_PET_SPELLS_action_bars {
+            duration: 0,
+            react: PetReactState::try_from(view.react).unwrap_or(PetReactState::Defensive),
+            command: PetCommandState::try_from(view.command).unwrap_or(PetCommandState::Follow),
+            unknown: 0,
+            pet_enabled: PetEnabled::Enabled,
+            action_bars: view.buttons,
+            spells: view.spells.clone(),
+            cooldowns: view
+                .cooldowns
+                .iter()
+                .map(|&(spell, left_ms)| PetSpellCooldown {
+                    spell: spell as u16,
+                    spell_category: 0,
+                    cooldown: Duration::from_millis(left_ms.into()),
+                    category_cooldown: Duration::ZERO,
+                })
+                .collect(),
+        }),
+    }
+}
+
+pub fn build_pet_spells_clear() -> SMSG_PET_SPELLS {
+    SMSG_PET_SPELLS {
+        pet: Guid::new(0),
+        action_bars: None,
+    }
+}
+
+/// SMSG_PET_CAST_FAILED: the spell, status 2 (failed) and a 1.12.1 SpellCastResult.
+pub fn build_pet_cast_failed(spell_id: u32, result: u8) -> Vec<u8> {
+    let mut body = spell_id.to_le_bytes().to_vec();
+    body.extend_from_slice(&[0x02, result]);
+    body
+}
+
+pub fn build_clear_cooldown(spell_id: u32, caster_guid: u64) -> SMSG_CLEAR_COOLDOWN {
+    SMSG_CLEAR_COOLDOWN {
+        id: spell_id,
+        target: Guid::new(caster_guid),
+    }
 }
 
 pub fn build_pet_name_query_response(pet: &PetNameView) -> SMSG_PET_NAME_QUERY_RESPONSE {
@@ -117,6 +181,81 @@ mod tests {
             tail.extend_from_slice(&value.to_le_bytes());
         }
         assert!(bytes.ends_with(&tail), "unexpected Hunter pet VALUES tail");
+    }
+
+    #[test]
+    fn pet_spells_carry_the_states_ten_buttons_known_spells_and_cooldowns() {
+        let message = build_pet_spells(&PetSpellsView {
+            pet_guid: 0xF130_0000_0000_0007,
+            react: 0,
+            command: 0,
+            buttons: [
+                0x0700_0002,
+                0x0700_0001,
+                0x0700_0000,
+                0xC100_4365,
+                0x8100_0000,
+                0x8100_0000,
+                0x8100_0000,
+                0x0600_0002,
+                0x0600_0001,
+                0x0600_0000,
+            ],
+            spells: vec![0xC100_4365, 0x0100_5136],
+            cooldowns: vec![(0x4365, 9_500)],
+        });
+        let mut bytes = Vec::new();
+        message.write_unencrypted_server(&mut bytes).unwrap();
+        // Size and opcode 0x0179, then the pet, a zero duration, passive, stay, 0 and enabled.
+        let mut expected = vec![0x00, 0x53, 0x79, 0x01];
+        expected.extend_from_slice(&0xF130_0000_0000_0007u64.to_le_bytes());
+        expected.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+        for button in [
+            0x0700_0002u32,
+            0x0700_0001,
+            0x0700_0000,
+            0xC100_4365,
+            0x8100_0000,
+            0x8100_0000,
+            0x8100_0000,
+            0x0600_0002,
+            0x0600_0001,
+            0x0600_0000,
+        ] {
+            expected.extend_from_slice(&button.to_le_bytes());
+        }
+        expected.push(2);
+        expected.extend_from_slice(&0xC100_4365u32.to_le_bytes());
+        expected.extend_from_slice(&0x0100_5136u32.to_le_bytes());
+        expected.push(1);
+        expected.extend_from_slice(&0x4365u16.to_le_bytes());
+        expected.extend_from_slice(&0u16.to_le_bytes());
+        expected.extend_from_slice(&9_500u32.to_le_bytes());
+        expected.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn an_unknown_react_or_command_code_shows_defensive_and_follow() {
+        let message = build_pet_spells(&PetSpellsView {
+            pet_guid: 7,
+            react: 9,
+            command: 9,
+            buttons: [0; 10],
+            spells: Vec::new(),
+            cooldowns: Vec::new(),
+        });
+        let bars = message.action_bars.unwrap();
+        assert_eq!(bars.react, PetReactState::Defensive);
+        assert_eq!(bars.command, PetCommandState::Follow);
+    }
+
+    #[test]
+    fn a_failed_pet_cast_names_the_spell_status_two_and_the_cast_result() {
+        assert_eq!(
+            build_pet_cast_failed(0x4365, 0x38),
+            vec![0x65, 0x43, 0, 0, 0x02, 0x38]
+        );
     }
 
     #[test]
