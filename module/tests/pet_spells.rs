@@ -1,9 +1,13 @@
 mod support;
 
+use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::unit_flags;
 use lyracore_shared::guid;
 use lyracore_shared::packing::power_type::FOCUS;
-use lyracore_shared::spell::taxonomy::{A_INERT, E_DAMAGE, E_SUMMON_PET, T_SELF, T_TARGET_ENEMY};
+use lyracore_shared::spell::taxonomy::{
+    A_INERT, E_DAMAGE, E_SUMMON_PET, P_ENTRY, T_SELF, T_TARGET_ENEMY,
+};
 use serde_json::json;
 use support::{number, ReducerConnection, Row, Standalone};
 
@@ -15,6 +19,11 @@ const BITE: u32 = 5_150_001;
 const HOWL: u32 = 5_150_002;
 /// A spell no pet create row teaches.
 const UNKNOWN: u32 = 5_150_003;
+/// Summons the fixture wolf as the caster's pet.
+const SUMMON: u32 = 5_150_004;
+/// The owner's faction, and one hostile to it that the wolf's template holds, as a demon's does.
+const OWNER_FACTION: u32 = 13_751;
+const ENEMY_FACTION: u32 = 13_752;
 const BITE_COST: u32 = 25;
 const MAX_FOCUS: u32 = 100;
 
@@ -26,6 +35,7 @@ const CMSG_PET_STOP_ATTACK: u32 = 0x02EA;
 const CMSG_PET_UNLEARN: u32 = 0x02F0;
 const CMSG_PET_SPELL_AUTOCAST: u32 = 0x02F3;
 const SMSG_PET_CAST_FAILED: u16 = 0x0138;
+const SMSG_CLEAR_COOLDOWN: u16 = 0x01DE;
 
 // vmangos `ActiveStates` and 1.12.1 `SpellCastResult` values.
 const ACT_PASSIVE: u32 = 0x01;
@@ -41,6 +51,7 @@ const REACT_DEFENSIVE: u32 = 1;
 const REACT_AGGRESSIVE: u32 = 2;
 const EMPTY: u32 = button(0, ACT_DISABLED);
 const SPELL_FAILED_BAD_IMPLICIT_TARGETS: u8 = 0x09;
+const SPELL_FAILED_BAD_TARGETS: u8 = 0x0A;
 const SPELL_FAILED_NOT_KNOWN: u8 = 0x38;
 const SPELL_FAILED_NOT_READY: u8 = 0x3C;
 const SPELL_FAILED_NO_POWER: u8 = 0x4D;
@@ -119,16 +130,29 @@ fn seed_pet_spells(shard: &Standalone) {
         &[("is_negative", &false)],
     );
     seed_effect(shard, UNKNOWN, &[("kind", &A_INERT), ("target", &T_SELF)]);
-    shard.insert_row(
-        "game_pet_create_spell",
+    seed_spell(shard, SUMMON, "Summon wolf fixture", &[]);
+    seed_effect(
+        shard,
+        SUMMON,
         &[
-            ("creature_entry", &BOAR),
-            ("spell_1", &BITE),
-            ("spell_2", &HOWL),
-            ("spell_3", &0),
-            ("spell_4", &0),
+            ("kind", &E_SUMMON_PET),
+            ("target", &T_SELF),
+            ("p_0", &TEST_WOLF_ENTRY),
+            ("p_0_kind", &P_ENTRY),
         ],
     );
+    for (entry, second) in [(BOAR.to_string(), HOWL), (TEST_WOLF_ENTRY.to_string(), 0)] {
+        shard.insert_row(
+            "game_pet_create_spell",
+            &[
+                ("creature_entry", &entry),
+                ("spell_1", &BITE),
+                ("spell_2", &second),
+                ("spell_3", &0),
+                ("spell_4", &0),
+            ],
+        );
+    }
 }
 
 /// A level 60 Hunter in the world on a native connection, with the fixture pet spells seeded.
@@ -304,6 +328,35 @@ impl Owner {
     fn advance_seconds(&self, seconds: u32) {
         self.shard
             .assert_call("debug_advance_roll_batch", &[&(seconds * 20).to_string()]);
+    }
+
+    /// Casts the fixture spell on the owner; it resolves at once.
+    fn cast_on_self(&self, spell: &str) {
+        let me = self.guid.to_string();
+        self.shard
+            .assert_call("debug_force_cast_at", &[&me, spell, &me]);
+    }
+
+    /// Casts Call Pet: the fixture Tame Beast as SPELL_EFFECT_SUMMON_PET with no entry.
+    fn call_pet(&self) {
+        self.shard.assert_sql(&format!(
+            "DELETE FROM game_spell_effect WHERE spell_id = {TAME} AND effect_index = 1"
+        ));
+        self.shard.assert_sql(&format!(
+            "UPDATE game_spell SET cast_flags = 0, duration_ms = 0 WHERE spell_id = {TAME}"
+        ));
+        self.shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET kind = {E_SUMMON_PET}, target = {T_SELF}, p0 = 0, \
+             base_points = 0, die_sides = 0 WHERE spell_id = {TAME}"
+        ));
+        self.cast_on_self(TAME);
+        assert_eq!(self.pet_rows("guid").len(), 1, "Call Pet builds the pet");
+    }
+
+    fn set_faction(&self, unit: u64, faction: u32) {
+        self.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {unit}"
+        ));
     }
 }
 
@@ -556,22 +609,7 @@ fn bar_buttons_swap_and_the_bar_outlives_a_dismissal() {
         "vmangos saves the bar with the pet in character_pet.action_bar_data"
     );
 
-    // Call Pet is SPELL_EFFECT_SUMMON_PET with no creature entry.
-    hunter.shard.assert_sql(&format!(
-        "DELETE FROM game_spell_effect WHERE spell_id = {TAME} AND effect_index = 1"
-    ));
-    hunter.shard.assert_sql(&format!(
-        "UPDATE game_spell SET cast_flags = 0, duration_ms = 0 WHERE spell_id = {TAME}"
-    ));
-    hunter.shard.assert_sql(&format!(
-        "UPDATE game_spell_effect SET kind = {E_SUMMON_PET}, target = {T_SELF}, p0 = 0, \
-         base_points = 0, die_sides = 0 WHERE spell_id = {TAME}"
-    ));
-    let me = hunter.guid.to_string();
-    hunter
-        .shard
-        .assert_call("debug_force_cast_at", &[&me, TAME, &me]);
-    assert_eq!(hunter.pet_rows("guid").len(), 1, "Call Pet builds the pet");
+    hunter.call_pet();
     assert_eq!(hunter.bar()["buttons"], swapped);
     assert_eq!(hunter.focus(), MAX_FOCUS);
 }
@@ -643,4 +681,176 @@ fn a_passive_create_spell_is_applied_to_the_pet_and_kept_off_the_bar() {
     let bite = button(BITE, ACT_DISABLED);
     assert_eq!(bar["spells"], column(&[bite, button(HOWL, ACT_PASSIVE)]));
     assert_eq!(bar["buttons"], bar_with([bite, EMPTY, EMPTY, EMPTY]));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summoned_pet_takes_its_owners_faction_so_its_attack_spares_a_friend_and_lands_on_an_enemy() {
+    let mut warlock = owner("pet-spells-owner-faction");
+    for (faction, own_group, enemy_group) in [(OWNER_FACTION, 1, 2), (ENEMY_FACTION, 2, 1)] {
+        warlock.shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &faction),
+                ("faction", &faction),
+                ("faction_group", &own_group),
+                ("friend_group", &own_group),
+                ("enemy_group", &enemy_group),
+            ],
+        );
+    }
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET faction_template = {ENEMY_FACTION} \
+         WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    warlock.set_faction(warlock.guid, OWNER_FACTION);
+    warlock.cast_on_self(&SUMMON.to_string());
+    let pet = &warlock.pet_rows("faction_template, entry")[0];
+    assert_eq!(
+        (
+            number::<u32>(pet, "entry"),
+            number::<u32>(pet, "faction_template")
+        ),
+        (TEST_WOLF_ENTRY, OWNER_FACTION),
+        "vmangos Unit::SummonPet gives the pet its owner's faction"
+    );
+
+    const FRIEND: u64 = 1;
+    warlock
+        .shard
+        .assert_call("debug_spawn_player_entity", &[&FRIEND.to_string()]);
+    let at = warlock
+        .shard
+        .query_rows(&format!(
+            "SELECT map_id, instance_id, x, y, z FROM game_world_entity WHERE guid = {}",
+            warlock.guid
+        ))
+        .remove(0);
+    let flags: u32 = number(
+        &warlock.shard.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {FRIEND}"
+        ))[0],
+        "unit_flags",
+    );
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = {}, instance_id = {}, x = {}, y = {}, z = {}, \
+         faction_template = {OWNER_FACTION}, unit_flags = {} WHERE guid = {FRIEND}",
+        at["map_id"],
+        at["instance_id"],
+        at["x"],
+        at["y"],
+        at["z"],
+        flags | unit_flags::PVP
+    ));
+    assert_eq!(
+        warlock.press(button(BITE, ACT_DISABLED), FRIEND),
+        Err(vec![pet_cast_failed(BITE, SPELL_FAILED_BAD_TARGETS)]),
+        "the pet may not harm a Character of its owner's faction"
+    );
+    assert!(!warlock.on_cooldown(BITE));
+
+    let enemy = warlock.wild_boar();
+    warlock.set_faction(enemy, ENEMY_FACTION);
+    warlock
+        .press(button(BITE, ACT_DISABLED), enemy)
+        .expect("the pet's attack lands on a unit hostile to its owner");
+    assert!(warlock.on_cooldown(BITE));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cmsg_pet_cast_spell_refuses_a_harmful_spell_aimed_at_the_pet_itself() {
+    let mut hunter = owner("pet-spells-self-harm");
+    hunter.tame();
+
+    // An empty SpellCastTargets mask aims the spell at the pet.
+    let mut tail = BITE.to_le_bytes().to_vec();
+    tail.extend_from_slice(&0u16.to_le_bytes());
+    let body = hunter.pet_request(&tail);
+    let mut cleared = BITE.to_le_bytes().to_vec();
+    cleared.extend_from_slice(&hunter.pet().to_le_bytes());
+    assert_eq!(
+        hunter.send(CMSG_PET_CAST_SPELL, body),
+        Err(vec![
+            pet_cast_failed(BITE, SPELL_FAILED_BAD_TARGETS),
+            (SMSG_CLEAR_COOLDOWN, cleared)
+        ]),
+        "vmangos Spell::CheckPetCast refuses a pet as its own attack target"
+    );
+    assert_eq!(hunter.focus(), MAX_FOCUS);
+    assert!(!hunter.on_cooldown(BITE));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_keeps_its_cooldowns_through_a_dismissal_and_another_pet_starts_without_them() {
+    let mut hunter = owner("pet-spells-cooldown-owner");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    hunter
+        .press(button(BITE, ACT_DISABLED), boar)
+        .expect("the pet casts its known spell");
+    assert!(hunter.on_cooldown(BITE));
+
+    hunter
+        .shard
+        .assert_call("debug_dismiss_pet", &[&hunter.guid.to_string()]);
+    hunter.call_pet();
+    assert!(
+        hunter.on_cooldown(BITE),
+        "vmangos saves a pet's cooldowns in pet_spell_cooldown"
+    );
+
+    // A summon with a creature entry replaces the Hunter pet behind the same pet GUID.
+    hunter.cast_on_self(&SUMMON.to_string());
+    assert_eq!(
+        number::<u32>(&hunter.pet_rows("entry")[0], "entry"),
+        TEST_WOLF_ENTRY
+    );
+    assert!(
+        !hunter.on_cooldown(BITE),
+        "the new pet knows the same spell and owes no cooldown for it"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_request_that_names_another_unit_as_the_pet_is_dropped() {
+    let mut hunter = owner("pet-spells-wrong-pet");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    let named = |tail: &[u8]| {
+        let mut body = boar.to_le_bytes().to_vec();
+        body.extend_from_slice(tail);
+        body
+    };
+
+    let mut attack = button(COMMAND_ATTACK, ACT_COMMAND).to_le_bytes().to_vec();
+    attack.extend_from_slice(&boar.to_le_bytes());
+    hunter
+        .send(CMSG_PET_ACTION, named(&attack))
+        .expect("vmangos drops a command for a unit that is not the sender's pet");
+    let mut autocast = BITE.to_le_bytes().to_vec();
+    autocast.push(1);
+    hunter
+        .send(CMSG_PET_SPELL_AUTOCAST, named(&autocast))
+        .expect("vmangos drops an autocast change for another unit");
+    let mut swap = 3u32.to_le_bytes().to_vec();
+    swap.extend_from_slice(&EMPTY.to_le_bytes());
+    hunter
+        .send(CMSG_PET_SET_ACTION, named(&swap))
+        .expect("vmangos drops a bar change for another unit");
+
+    let orders = hunter.shard.query_rows(&format!(
+        "SELECT command FROM game_pet_command WHERE owner_guid = {}",
+        hunter.guid
+    ));
+    assert!(
+        orders.iter().all(|row| row["command"] != "2"),
+        "no attack order: {orders:?}"
+    );
+    let (bite, howl) = (button(BITE, ACT_DISABLED), button(HOWL, ACT_DISABLED));
+    let bar = hunter.bar();
+    assert_eq!(bar["spells"], column(&[bite, howl]));
+    assert_eq!(bar["buttons"], bar_with([bite, howl, EMPTY, EMPTY]));
 }

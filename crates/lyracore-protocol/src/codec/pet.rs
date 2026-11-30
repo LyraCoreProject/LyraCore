@@ -66,7 +66,7 @@ pub struct PetSpellsView {
     pub command: u8,
     pub buttons: [u32; 10],
     pub spells: Vec<u32>,
-    /// `(spell, milliseconds left)` of each running cooldown.
+    /// `(spell, milliseconds left)` of each running cooldown; an id above 65,535 is not sent.
     pub cooldowns: Vec<(u32, u32)>,
 }
 
@@ -82,14 +82,17 @@ pub fn build_pet_spells(view: &PetSpellsView) -> SMSG_PET_SPELLS {
             pet_enabled: PetEnabled::Disabled,
             action_bars: view.buttons,
             spells: view.spells.clone(),
+            // The 1.12 cooldown entry holds a u16 spell id; pet_commands.toml has the vmangos layout.
             cooldowns: view
                 .cooldowns
                 .iter()
-                .map(|&(spell, left_ms)| PetSpellCooldown {
-                    spell: spell as u16,
-                    spell_category: 0,
-                    cooldown: Duration::from_millis(left_ms.into()),
-                    category_cooldown: Duration::ZERO,
+                .filter_map(|&(spell, left_ms)| {
+                    Some(PetSpellCooldown {
+                        spell: u16::try_from(spell).ok()?,
+                        spell_category: 0,
+                        cooldown: Duration::from_millis(left_ms.into()),
+                        category_cooldown: Duration::ZERO,
+                    })
                 })
                 .collect(),
         }),
@@ -234,6 +237,21 @@ mod tests {
         expected.extend_from_slice(&9_500u32.to_le_bytes());
         expected.extend_from_slice(&0u32.to_le_bytes());
         assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn a_cooldown_whose_spell_id_does_not_fit_sixteen_bits_is_left_out() {
+        let message = build_pet_spells(&PetSpellsView {
+            pet_guid: 7,
+            react: 1,
+            command: 1,
+            buttons: [0; 10],
+            spells: Vec::new(),
+            cooldowns: vec![(5_150_001, 4_000), (65_535, 2_000), (65_536, 1_000)],
+        });
+        let cooldowns = message.action_bars.unwrap().cooldowns;
+        assert_eq!(cooldowns.len(), 1, "5,150,001 would read as spell 38,193");
+        assert_eq!(cooldowns[0].spell, 65_535);
     }
 
     #[test]

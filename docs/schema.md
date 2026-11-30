@@ -570,17 +570,17 @@ Hunter pets keep a durable identity in `game_hunter_pet`. A materialized pet is 
 care state. Taming retires the wild entity and arms its authored `game_creature_spawn` for a later
 respawn, so the spawn point never moves into the pet identity. Tame, Call Pet, Revive Pet and world
 entry build the live pet from the durable row through one builder: Revive Pet at its effect's
-percent of maximum health, the others with the saved health and power, or at full health when none
-are saved.
+percent of maximum health, the others with the saved health, or at full health when none is
+saved. Every build gives the pet full focus.
 
 `game_hunter_pet` end-appends `presence`, `display_id`, `saved_health` and `saved_power`, each with
 default 0. `presence` is 1 while the pet is out, including across logout and Transfer, so world
 entry rebuilds it; 0 after a dismiss, a spirit release or the owner's death, so only Call Pet brings
 it back; 2 once it dies, so only Revive Pet does. Abandon, and a summon with a creature entry over a
 live Hunter pet, delete the row. `display_id` is the pet's model; 0 until the first build, which
-stores the model it chose. `saved_health` and `saved_power` hold the vitals of a living pet that
-left the world; 0 health means none are saved, and each build clears them. A Transfer carries all
-four columns; see the
+stores the model it chose. `saved_health` holds the health of a living pet that left the world; 0
+means none is saved, and each build clears it. `saved_power` is retired: nothing writes or reads
+it. A Transfer carries all four columns; see the
 [Hunter pet presence migration](danger-zones.md#hunter-pet-presence-migration).
 
 `game_hunter_pet` also end-appends `stable_slot`: 0 for the owner's Current Pet, otherwise the
@@ -607,7 +607,9 @@ out: the ten bar buttons and the spells the pet knows, each packed as `action | 
 the form SMSG_PET_SPELLS carries. A Hunter pet's row is found by `hunter_pet_id`, so it follows
 the pet through dismissal, stabling and a Transfer and is deleted with the pet. A summoned pet's
 row has `hunter_pet_id` 0 and is found by its owner and `creature_entry`, as vmangos keeps one
-`character_pet` row per demon. `game_pet_create_spell` and `game_pet_level_stats`
+`character_pet` row per demon. A pet's cooldowns are `game_spell_cd` rows under its owner's pet
+GUID, which every pet of that owner shares; `last_out` marks the bar of the pet they belong to, the
+build of another pet deletes them, and so does deleting the Character. `game_pet_create_spell` and `game_pet_level_stats`
 (`module/src/creatures/catalogue.rs`) are imported by the `pets` family: the spells a pet of an
 entry knows at its first build, and a summoned pet's health, mana, armor, intellect and spirit by
 entry and level, keyed `entry << 8 | level`. A Hunter pet's focus and a summoned pet's mana are

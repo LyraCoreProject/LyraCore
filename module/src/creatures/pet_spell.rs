@@ -1,34 +1,35 @@
 //! A Character's pet's action bar, the spells it knows, its commanded casts and its autocast.
 
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_DAMAGE_DONE_FLAT, A_MOD_DAMAGE_DONE_PCT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE,
-    T_CHAIN_ALLY, T_CHAIN_ENEMY,
+    A_MOD_DAMAGE_DONE_FLAT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CHAIN_ALLY,
+    T_CHAIN_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use lyracore_shared::spell_custom::FACE_TARGET;
 use spacetimedb::{table, ReducerContext, Table};
 
 use super::catalogue::game_pet_create_spell;
 use super::hunter_pet::PetKind;
-use super::pet::{CMD_ATTACK, CMD_FOLLOW, CMD_STAY, REACT_AGGRESSIVE, REACT_PASSIVE};
+use super::pet::{
+    CMD_ATTACK, CMD_FOLLOW, CMD_STAY, REACT_AGGRESSIVE, REACT_DEFENSIVE, REACT_PASSIVE,
+};
 use crate::combat::reach::{in_melee_reach, MeleeBody};
 use crate::spell::cast::resolve::LoadedSpell;
 use crate::spell::{
-    CastGateRefusal, CastRequest, CreatureSpellCasterAdmission, A_CONTROL, A_MOD_SPEED, E_DAMAGE,
-    E_HEAL, KIND_AURA_BIT, M_STUN, SPELL_ATTR_PASSIVE, T_PARTY_AREA, T_RAID_AREA, T_SELF,
-    T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
+    CastGateRefusal, CastRefusalReason, CastRequest, CreatureSpellCasterAdmission, A_CONTROL,
+    A_MOD_SPEED, E_DAMAGE, E_HEAL, KIND_AURA_BIT, M_STUN, SPELL_ATTR_PASSIVE, T_PARTY_AREA,
+    T_RAID_AREA, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
 };
 use crate::{
-    game_melee_attack, game_spell, game_spell_chain, game_world_entity, Spell, SpellEffect,
-    WorldEntity,
+    game_melee_attack, game_spell, game_spell_cd, game_spell_chain, game_world_entity, Spell,
+    SpellEffect, WorldEntity,
 };
 
 // vmangos `ActiveStates`: the state byte of a pet bar button and of a known spell.
 const ACT_PASSIVE: u8 = 0x01;
 const ACT_DISABLED: u8 = 0x81;
 const ACT_ENABLED: u8 = 0xC1;
-const ACT_COMMAND: u8 = 0x07;
-const ACT_REACTION: u8 = 0x06;
-const REACT_DEFENSIVE: u8 = 1;
+pub(crate) const ACT_COMMAND: u8 = 0x07;
+pub(crate) const ACT_REACTION: u8 = 0x06;
 
 pub(crate) const BAR_BUTTONS: usize = 10;
 
@@ -53,6 +54,8 @@ pub struct PetBar {
     buttons: Vec<u32>,
     /// The spells the pet knows, each `spell | state << 24`.
     spells: Vec<u32>,
+    /// Whether this pet was its owner's last pet out, so the pet GUID's cooldowns are its.
+    last_out: bool,
 }
 
 crate::outside_table_catalog!(game_pet_bar);
@@ -68,6 +71,7 @@ crate::character_owned!(delete, fn sweep_delete_game_pet_bar(ctx, character_guid
     for id in bars {
         ctx.db.game_pet_bar().id().delete(id);
     }
+    forget_cooldowns(ctx, super::pet_guid_for(character_guid));
 });
 crate::character_owned!(transfer, fn sweep_transfer_game_pet_bar(ctx, character_guid, io) {
     table = game_pet_bar,
@@ -88,7 +92,7 @@ const fn state_of(button: u32) -> u8 {
 }
 
 /// vmangos `UnitActionBarEntry::IsActionBarForSpell`.
-const fn holds_spell(button: u32) -> bool {
+pub(crate) const fn holds_spell(button: u32) -> bool {
     matches!(state_of(button), ACT_PASSIVE | ACT_DISABLED | ACT_ENABLED)
 }
 
@@ -120,14 +124,16 @@ pub(crate) struct Bar {
     pub(crate) spells: Vec<u32>,
 }
 
-impl Bar {
-    fn new() -> Self {
+impl Default for Bar {
+    fn default() -> Self {
         Self {
             buttons: NEW_BAR,
             spells: Vec::new(),
         }
     }
+}
 
+impl Bar {
     fn known(&self, spell_id: u32) -> Option<u8> {
         self.spells
             .iter()
@@ -271,23 +277,38 @@ fn spell_chain(ctx: &ReducerContext, spell_id: u32) -> (u32, u8) {
         .map_or((spell_id, 0), |chain| (chain.first_spell, chain.rank))
 }
 
-fn identity(ctx: &ReducerContext, pet: &WorldEntity) -> (u64, u32) {
-    match super::live_pet_kind(ctx, pet.guid) {
-        PetKind::Hunter { pet_id } => (pet_id, pet.entry),
-        PetKind::Summoned => (0, pet.entry),
+/// Which of its owner's bars is a live pet's: a Hunter pet's `pet_id`, else the creature entry.
+#[derive(Clone, Copy)]
+struct BarOwner {
+    hunter_pet_id: u64,
+    creature_entry: u32,
+}
+
+impl BarOwner {
+    fn of(ctx: &ReducerContext, pet: &WorldEntity) -> Self {
+        let hunter_pet_id = match super::live_pet_kind(ctx, pet.guid) {
+            PetKind::Hunter { pet_id } => pet_id,
+            PetKind::Summoned => 0,
+        };
+        Self {
+            hunter_pet_id,
+            creature_entry: pet.entry,
+        }
+    }
+
+    fn owns(self, row: &PetBar) -> bool {
+        row.hunter_pet_id == self.hunter_pet_id
+            && (self.hunter_pet_id != 0 || row.creature_entry == self.creature_entry)
     }
 }
 
 fn stored(ctx: &ReducerContext, pet: &WorldEntity) -> Option<PetBar> {
-    let (hunter_pet_id, entry) = identity(ctx, pet);
+    let owner = BarOwner::of(ctx, pet);
     ctx.db
         .game_pet_bar()
         .by_owner()
         .filter(&pet.owner_guid)
-        .find(|row| {
-            row.hunter_pet_id == hunter_pet_id
-                && (hunter_pet_id != 0 || row.creature_entry == entry)
-        })
+        .find(|row| owner.owns(row))
 }
 
 fn bar_from(row: &PetBar) -> Bar {
@@ -303,37 +324,82 @@ pub(crate) fn bar_of(ctx: &ReducerContext, pet: &WorldEntity) -> Option<Bar> {
 }
 
 fn store(ctx: &ReducerContext, pet: &WorldEntity, bar: &Bar) {
-    let (hunter_pet_id, creature_entry) = identity(ctx, pet);
-    let row = PetBar {
-        id: stored(ctx, pet).map_or(0, |row| row.id),
-        owner_guid: pet.owner_guid,
+    let BarOwner {
         hunter_pet_id,
         creature_entry,
-        buttons: bar.buttons.to_vec(),
-        spells: bar.spells.clone(),
-    };
-    if row.id == 0 {
-        ctx.db.game_pet_bar().insert(row);
-    } else {
-        ctx.db.game_pet_bar().id().update(row);
+    } = BarOwner::of(ctx, pet);
+    let (buttons, spells) = (bar.buttons.to_vec(), bar.spells.clone());
+    match stored(ctx, pet) {
+        Some(row) => {
+            ctx.db.game_pet_bar().id().update(PetBar {
+                buttons,
+                spells,
+                ..row
+            });
+        }
+        None => {
+            ctx.db.game_pet_bar().insert(PetBar {
+                id: 0,
+                owner_guid: pet.owner_guid,
+                hunter_pet_id,
+                creature_entry,
+                buttons,
+                spells,
+                last_out: false,
+            });
+        }
     }
 }
 
-/// Stores the bar `change` edits when it returns true; returns the pet when the bar changed.
+/// Stores the bar of the Character's live pet when `change` returns true.
 pub(crate) fn edit_bar(
     ctx: &ReducerContext,
-    owner_guid: u64,
-    pet_guid: u64,
+    pet: &WorldEntity,
     change: impl FnOnce(&ReducerContext, &mut Bar) -> bool,
-) -> Option<WorldEntity> {
-    let pet = super::pet_of(ctx, owner_guid).filter(|pet| pet.guid == pet_guid)?;
-    let mut bar = bar_of(ctx, &pet)?;
+) {
+    let Some(mut bar) = bar_of(ctx, pet) else {
+        return;
+    };
     let before = bar.clone();
-    if !change(ctx, &mut bar) || bar == before {
-        return None;
+    if change(ctx, &mut bar) && bar != before {
+        store(ctx, pet, &bar);
     }
-    store(ctx, &pet, &bar);
-    Some(pet)
+}
+
+fn forget_cooldowns(ctx: &ReducerContext, pet_guid: u64) {
+    let cooldowns = ctx.db.game_spell_cd();
+    let ids: Vec<u64> = cooldowns
+        .by_caster()
+        .filter(&pet_guid)
+        .map(|row| row.id)
+        .collect();
+    for id in ids {
+        cooldowns.id().delete(id);
+    }
+}
+
+/// Makes the built pet the one its GUID's cooldowns belong to; another pet's cooldowns go.
+fn take_cooldowns(ctx: &ReducerContext, pet: &WorldEntity) {
+    let owner = BarOwner::of(ctx, pet);
+    let bars: Vec<PetBar> = ctx
+        .db
+        .game_pet_bar()
+        .by_owner()
+        .filter(&pet.owner_guid)
+        .collect();
+    if bars.iter().any(|row| row.last_out && owner.owns(row)) {
+        return;
+    }
+    forget_cooldowns(ctx, pet.guid);
+    for row in bars {
+        let last_out = owner.owns(&row);
+        if row.last_out != last_out {
+            ctx.db
+                .game_pet_bar()
+                .id()
+                .update(PetBar { last_out, ..row });
+        }
+    }
 }
 
 /// vmangos `SpellEntry::IsAutocastable`.
@@ -352,7 +418,7 @@ fn autocastable(spell: &Spell) -> bool {
 
 /// A built pet: a bar that knows no spell learns the create spells, and passives are applied.
 pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
-    let mut bar = bar_of(ctx, pet).unwrap_or_else(Bar::new);
+    let mut bar = bar_of(ctx, pet).unwrap_or_default();
     if bar.spells.is_empty() {
         let create_spells = ctx
             .db
@@ -370,6 +436,7 @@ pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
     if stored(ctx, pet).is_none_or(|row| bar_from(&row) != bar) {
         store(ctx, pet, &bar);
     }
+    take_cooldowns(ctx, pet);
     crate::native::pet::bar_changed(ctx, pet);
     for spell_id in bar.passives() {
         crate::spell::apply_spell_auras(ctx, spell_id, pet.guid, pet.level as u8, 1);
@@ -421,22 +488,24 @@ pub(crate) enum PetCastRequest {
     CastSpell,
 }
 
-fn bad_targets(cause: &str) -> PetCastRefusal {
-    PetCastRefusal::Gate(CastGateRefusal::other(
-        crate::spell::CastRefusalReason::BadTargets,
-        cause,
-    ))
+/// vmangos `IsExplicitlySelectedUnitTarget`; its target 53 imports as T_SCRIPTED and is not here.
+fn selects_unit(target: u8) -> bool {
+    matches!(
+        target,
+        T_TARGET_ENEMY | T_TARGET_ALLY | T_TARGET_ANY | T_CHAIN_ALLY | T_TARGET_GROUP_CLASS
+    )
 }
 
-fn first_effect(effects: &[SpellEffect]) -> Option<&SpellEffect> {
-    effects.iter().min_by_key(|effect| effect.effect_index)
+/// vmangos `Spell::CheckPetCast`: an effect target that needs a unit; 53 is not here either.
+fn needs_unit(target: u8) -> bool {
+    matches!(target, T_TARGET_ENEMY | T_TARGET_ALLY | T_TARGET_ANY)
 }
 
-/// vmangos `Spells::IsExplicitlySelectedUnitTarget` of the spell's first effect.
-fn aims_at_selected_unit(effects: &[SpellEffect]) -> bool {
-    first_effect(effects).is_some_and(|effect| {
-        matches!(effect.target, T_TARGET_ENEMY | T_TARGET_ALLY | T_TARGET_ANY)
-    })
+fn first_effect_selects_unit(effects: &[SpellEffect]) -> bool {
+    effects
+        .iter()
+        .min_by_key(|effect| effect.effect_index)
+        .is_some_and(|effect| selects_unit(effect.target))
 }
 
 fn ready(ctx: &ReducerContext, pet: &WorldEntity, spell: &Spell) -> bool {
@@ -477,18 +546,20 @@ pub(crate) fn cast_by_command(
     request: PetCastRequest,
 ) -> Result<(), PetCastRefusal> {
     let ignored = |cause: &str| PetCastRefusal::Ignored(cause.to_string());
+    let refused = |reason, cause: &str| PetCastRefusal::Gate(CastGateRefusal::other(reason, cause));
+    let by_button = request == PetCastRequest::Button;
     let pet = super::pet_of(ctx, owner_guid)
-        .filter(|pet| pet.guid == pet_guid && !pet.dead)
-        .ok_or_else(|| ignored("the Character has no such living pet"))?;
+        .filter(|pet| pet.guid == pet_guid)
+        .ok_or_else(|| ignored("the Character has no such pet"))?;
+    // vmangos `HandlePetAction` drops a dead pet's button; `CheckPetCast` reports the dead caster.
+    if pet.dead && by_button {
+        return Err(ignored("the pet is dead"));
+    }
     let spell = LoadedSpell::load(ctx, spell_id).map_err(PetCastRefusal::Ignored)?;
     let hdr = &spell.header;
-    let by_button = request == PetCastRequest::Button;
     if !ready(ctx, &pet, hdr) {
         return Err(if by_button {
-            PetCastRefusal::Gate(CastGateRefusal::other(
-                crate::spell::CastRefusalReason::NotReady,
-                "the pet spell is not ready",
-            ))
+            refused(CastRefusalReason::NotReady, "the pet spell is not ready")
         } else {
             ignored("the pet spell is not ready")
         });
@@ -504,26 +575,49 @@ pub(crate) fn cast_by_command(
     let target = (target_guid != 0)
         .then(|| ctx.db.game_world_entity().guid().find(target_guid))
         .flatten();
-    let selects_unit = aims_at_selected_unit(&spell.effects);
-    if target.is_none() && selects_unit {
-        return Err(PetCastRefusal::BadImplicitTargets);
-    }
-    let at_itself = target.as_ref().is_some_and(|unit| unit.guid == pet.guid);
-    if by_button
-        && at_itself
-        && ((selects_unit && hdr.negative())
-            || hdr.attributes_ex & SPELL_ATTR_EX_EXCLUDE_CASTER != 0)
-    {
-        return Err(bad_targets("the pet cannot cast that spell on itself"));
-    }
-    if crate::spell::is_non_melee_spell_casting(ctx, pet.guid) {
-        return Err(PetCastRefusal::SpellInProgress);
-    }
-    if owner_is_dead(ctx, owner_guid) {
-        return Err(PetCastRefusal::Gate(CastGateRefusal::other(
-            crate::spell::CastRefusalReason::CasterDead,
-            "the pet's owner is dead",
-        )));
+    let selects_unit = first_effect_selects_unit(&spell.effects);
+    let harms_itself =
+        selects_unit && hdr.negative() && target.as_ref().is_some_and(|unit| unit.guid == pet.guid);
+    let excludes_itself = hdr.attributes_ex & SPELL_ATTR_EX_EXCLUDE_CASTER != 0
+        && target.as_ref().is_some_and(|unit| unit.guid == pet.guid);
+    let casting = crate::spell::is_non_melee_spell_casting(ctx, pet.guid);
+    if by_button {
+        // vmangos `HandlePetAction`, then `Spell::prepare`.
+        if target.is_none() && selects_unit {
+            return Err(PetCastRefusal::BadImplicitTargets);
+        }
+        if harms_itself || excludes_itself {
+            return Err(refused(
+                CastRefusalReason::BadTargets,
+                "the pet cannot cast that spell on itself",
+            ));
+        }
+        if casting {
+            return Err(PetCastRefusal::SpellInProgress);
+        }
+    } else {
+        // vmangos `Spell::CheckPetCast`, in its order.
+        if pet.dead {
+            return Err(refused(CastRefusalReason::CasterDead, "the pet is dead"));
+        }
+        if casting {
+            return Err(PetCastRefusal::SpellInProgress);
+        }
+        if owner_is_dead(ctx, owner_guid) {
+            return Err(refused(
+                CastRefusalReason::CasterDead,
+                "the pet's owner is dead",
+            ));
+        }
+        if target.is_none() && spell.effects.iter().any(|effect| needs_unit(effect.target)) {
+            return Err(PetCastRefusal::BadImplicitTargets);
+        }
+        if harms_itself {
+            return Err(refused(
+                CastRefusalReason::BadTargets,
+                "the pet cannot harm itself",
+            ));
+        }
     }
     let target = target.filter(|_| selects_unit || !by_button);
     let pet = match &target {
@@ -573,11 +667,28 @@ fn waits_for_combat(spell: &LoadedSpell) -> bool {
         || spell
             .effects
             .iter()
-            .any(|effect| matches!(effect.kind, A_MOD_DAMAGE_DONE_FLAT | A_MOD_DAMAGE_DONE_PCT))
+            .any(|effect| effect.kind == A_MOD_DAMAGE_DONE_FLAT)
 }
 
 fn within(ctx: &ReducerContext, pet: &WorldEntity, target: &WorldEntity, radius_yd: f32) -> bool {
     crate::world::distance_sq(ctx, pet, target) <= radius_yd * radius_yd
+}
+
+/// Whether an effect aimed at `target` reaches a unit; `may_harm` is `combat::may_harm` of it.
+fn effect_reaches(target: u8, itself: bool, may_harm: bool, in_radius: bool) -> bool {
+    // `may_harm` holds for a unit and itself, and a pet is never its own enemy.
+    let hostile = may_harm && !itself;
+    match target {
+        T_SELF => itself,
+        T_TARGET_ANY => true,
+        T_TARGET_ENEMY | T_CHAIN_ENEMY => hostile,
+        T_TARGET_ALLY | T_CHAIN_ALLY | T_TARGET_SUBGROUP | T_TARGET_GROUP_CLASS => !hostile,
+        T_AREA_ENEMY => hostile && in_radius,
+        T_AREA_ALLY | T_AREA_NOT_HOSTILE | T_PARTY_AREA | T_RAID_AREA => {
+            !hostile && (itself || in_radius)
+        }
+        _ => false,
+    }
 }
 
 /// vmangos `Spell::CanAutoCast`: whether `target` is among the units a cast aimed at it reaches.
@@ -588,17 +699,10 @@ fn reaches(
     target: &WorldEntity,
 ) -> bool {
     let itself = target.guid == pet.guid;
-    let hostile = crate::combat::may_harm(ctx, pet, target);
-    spell.effects.iter().any(|effect| match effect.target {
-        T_SELF => itself,
-        T_TARGET_ANY => true,
-        T_TARGET_ENEMY | T_CHAIN_ENEMY => hostile && !itself,
-        T_TARGET_ALLY | T_CHAIN_ALLY => !hostile,
-        T_AREA_ENEMY => hostile && !itself && within(ctx, pet, target, effect.radius_yd),
-        T_AREA_ALLY | T_AREA_NOT_HOSTILE | T_PARTY_AREA | T_RAID_AREA => {
-            !hostile && (itself || within(ctx, pet, target, effect.radius_yd))
-        }
-        _ => false,
+    let may_harm = crate::combat::may_harm(ctx, pet, target);
+    spell.effects.iter().any(|effect| {
+        let in_radius = within(ctx, pet, target, effect.radius_yd);
+        effect_reaches(effect.target, itself, may_harm, in_radius)
     })
 }
 
@@ -774,41 +878,19 @@ pub(crate) fn autocast(ctx: &ReducerContext, pet_guid: u64) {
     }
 }
 
-/// The owner's live pet with its command state and bar, as SMSG_PET_SPELLS shows them.
-pub(crate) struct PetBarView {
-    pub(crate) react: u8,
-    pub(crate) command: u8,
-    pub(crate) bar: Bar,
-    /// `(spell, milliseconds left)` of each cooldown the pet is on.
-    pub(crate) cooldowns: Vec<(u32, u32)>,
-}
-
-pub(crate) fn view(ctx: &ReducerContext, pet: &WorldEntity) -> PetBarView {
-    use crate::game_spell_cd;
-    let (command, react, _) = super::pet::pet_command_state(ctx, pet.owner_guid);
+/// `(spell, milliseconds left)` of each cooldown the pet is on.
+pub(crate) fn cooldowns_left(ctx: &ReducerContext, pet_guid: u64) -> Vec<(u32, u32)> {
     let now = crate::time::now(ctx);
-    let cooldowns = ctx
-        .db
+    ctx.db
         .game_spell_cd()
         .by_caster()
-        .filter(&pet.guid)
+        .filter(&pet_guid)
         .filter_map(|cooldown| {
             let left = cooldown.ready_at.duration_since(now)?;
             let left_ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
             (left_ms > 0).then_some((cooldown.spell_id, left_ms))
         })
-        .collect();
-    PetBarView {
-        react,
-        // An attack order shows as follow: the bar has no state for it.
-        command: if command == CMD_STAY {
-            CMD_STAY
-        } else {
-            CMD_FOLLOW
-        },
-        bar: bar_of(ctx, pet).unwrap_or_else(Bar::new),
-        cooldowns,
-    }
+        .collect()
 }
 
 #[cfg(test)]
@@ -829,7 +911,7 @@ mod tests {
     }
 
     fn bar_with(spells: &[u32]) -> Bar {
-        let mut bar = Bar::new();
+        let mut bar = Bar::default();
         for &spell_id in spells {
             bar.learn(spell_id, spell_id == PASSIVE, &chain);
         }
@@ -838,7 +920,7 @@ mod tests {
 
     #[test]
     fn a_new_bar_holds_three_commands_four_empty_spell_buttons_and_three_reactions() {
-        let bar = Bar::new();
+        let bar = Bar::default();
         assert_eq!(
             bar.buttons,
             [
@@ -977,37 +1059,93 @@ mod tests {
     }
 
     #[test]
-    fn a_buff_shorter_than_its_cooldown_or_one_that_adds_damage_waits_for_combat() {
+    fn a_buff_shorter_than_its_cooldown_or_one_that_adds_flat_damage_waits_for_combat() {
+        use lyracore_shared::spell::taxonomy::A_MOD_DAMAGE_DONE_PCT;
         assert!(waits_for_combat(&spell_with(
             30_000,
             15_000,
             &[A_MOD_SPEED]
         )));
         assert!(!waits_for_combat(&spell_with(0, 0, &[A_MOD_SPEED])));
+        // Furious Howl: SPELL_AURA_MOD_DAMAGE_DONE, with a cooldown as long as its Aura.
         assert!(waits_for_combat(&spell_with(
             10_000,
             10_000,
             &[A_MOD_DAMAGE_DONE_FLAT]
         )));
+        assert!(!waits_for_combat(&spell_with(
+            10_000,
+            10_000,
+            &[A_MOD_DAMAGE_DONE_PCT]
+        )));
+    }
+
+    fn effects_aimed_at(targets: &[u8]) -> Vec<SpellEffect> {
+        targets
+            .iter()
+            .enumerate()
+            .map(|(index, &target)| SpellEffect {
+                target,
+                ..SpellEffect::blank(1, index as u8)
+            })
+            .collect()
     }
 
     #[test]
-    fn only_a_first_effect_aimed_at_a_selected_unit_needs_a_target() {
-        let aimed = |targets: &[u8]| {
-            let effects: Vec<SpellEffect> = targets
+    fn a_button_cast_needs_a_target_only_when_its_first_effect_selects_a_unit() {
+        let selects = |targets: &[u8]| first_effect_selects_unit(&effects_aimed_at(targets));
+        for target in [
+            T_TARGET_ENEMY,
+            T_TARGET_ALLY,
+            T_TARGET_ANY,
+            T_CHAIN_ALLY,
+            T_TARGET_GROUP_CLASS,
+        ] {
+            assert!(selects(&[target, T_SELF]), "{target}");
+        }
+        assert!(!selects(&[T_SELF, T_TARGET_ENEMY]));
+        assert!(!selects(&[T_PARTY_AREA]));
+        assert!(!selects(&[T_TARGET_SUBGROUP]), "target 37 is not selected");
+        assert!(!selects(&[]));
+    }
+
+    #[test]
+    fn cmsg_pet_cast_spell_needs_a_target_when_any_effect_aims_at_a_unit() {
+        let needs = |targets: &[u8]| {
+            effects_aimed_at(targets)
                 .iter()
-                .enumerate()
-                .map(|(index, &target)| SpellEffect {
-                    target,
-                    ..SpellEffect::blank(1, index as u8)
-                })
-                .collect();
-            aims_at_selected_unit(&effects)
+                .any(|effect| needs_unit(effect.target))
         };
-        assert!(aimed(&[T_TARGET_ENEMY]));
-        assert!(aimed(&[T_TARGET_ALLY, T_SELF]));
-        assert!(!aimed(&[T_SELF, T_TARGET_ENEMY]));
-        assert!(!aimed(&[T_PARTY_AREA]));
-        assert!(!aimed(&[]));
+        assert!(needs(&[T_SELF, T_TARGET_ENEMY]));
+        assert!(needs(&[T_TARGET_ALLY]));
+        assert!(!needs(&[T_SELF, T_PARTY_AREA]));
+        assert!(!needs(&[T_CHAIN_ALLY]), "target 45 is not in CheckPetCast");
+    }
+
+    #[test]
+    fn a_party_buff_reaches_the_pet_itself_and_an_ally_in_its_radius() {
+        let (itself, other) = (true, false);
+        let (harmable, friend) = (true, false);
+        let (inside, outside) = (true, false);
+        // `combat::may_harm` holds for the pet and itself.
+        assert!(effect_reaches(T_PARTY_AREA, itself, harmable, outside));
+        assert!(effect_reaches(T_PARTY_AREA, other, friend, inside));
+        assert!(!effect_reaches(T_PARTY_AREA, other, friend, outside));
+        assert!(!effect_reaches(T_PARTY_AREA, other, harmable, inside));
+    }
+
+    #[test]
+    fn an_attack_reaches_an_enemy_and_a_self_buff_only_the_pet() {
+        let (itself, other) = (true, false);
+        let (harmable, friend) = (true, false);
+        assert!(effect_reaches(T_TARGET_ENEMY, other, harmable, false));
+        assert!(!effect_reaches(T_TARGET_ENEMY, other, friend, false));
+        assert!(!effect_reaches(T_TARGET_ENEMY, itself, harmable, true));
+        assert!(effect_reaches(T_AREA_ENEMY, other, harmable, true));
+        assert!(!effect_reaches(T_AREA_ENEMY, other, harmable, false));
+        assert!(effect_reaches(T_SELF, itself, harmable, true));
+        assert!(!effect_reaches(T_SELF, other, friend, true));
+        assert!(effect_reaches(T_TARGET_ALLY, itself, harmable, true));
+        assert!(!effect_reaches(T_TARGET_ALLY, other, harmable, true));
     }
 }

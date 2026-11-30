@@ -18,9 +18,6 @@ use crate::{
 };
 use crate::{game_hunter_pet_protocol, HunterPetProtocol};
 
-// vmangos `ActiveStates` of a spell button: passive, castable, and castable with autocast.
-const SPELL_BUTTON_STATES: [u8; 3] = [0x01, 0x81, 0xC1];
-
 pub(super) fn rename(
     ctx: &ReducerContext,
     owner: u64,
@@ -78,6 +75,11 @@ fn refused(
     Err(Rollback::replies(replies, refusal.to_string()))
 }
 
+/// The Character's pet a request names; vmangos drops a request for any other unit.
+fn own_pet(ctx: &ReducerContext, owner: u64, pet: u64) -> Option<crate::WorldEntity> {
+    crate::creatures::pet_of(ctx, owner).filter(|live| live.guid == pet)
+}
+
 /// CMSG_PET_ACTION: a spell button casts the spell; a command or reaction button sets the state.
 pub(super) fn action(
     ctx: &ReducerContext,
@@ -87,14 +89,18 @@ pub(super) fn action(
     target: u64,
 ) -> Result<(), Rollback> {
     super::actor(ctx, owner)?;
-    if !SPELL_BUTTON_STATES.contains(&((data >> 24) as u8)) {
-        return Ok(crate::creatures::apply_pet_command(
-            ctx, owner, data, target,
-        )?);
+    if pet_spell::holds_spell(data) {
+        let spell = data & 0x00FF_FFFF;
+        return pet_spell::cast_by_command(ctx, owner, pet, spell, target, PetCastRequest::Button)
+            .or_else(|refusal| refused(ctx, pet, spell, &refusal, false));
     }
-    let spell = data & 0x00FF_FFFF;
-    pet_spell::cast_by_command(ctx, owner, pet, spell, target, PetCastRequest::Button)
-        .or_else(|refusal| refused(ctx, pet, spell, &refusal, false))
+    // vmangos `HandlePetAction` drops a command for a dead pet.
+    if own_pet(ctx, owner, pet).is_none_or(|live| live.dead) {
+        return Ok(());
+    }
+    Ok(crate::creatures::apply_pet_command(
+        ctx, owner, data, target,
+    )?)
 }
 
 /// CMSG_PET_CAST_SPELL: an empty target mask aims at the pet, as vmangos `PrepareForSpellSystem`.
@@ -126,9 +132,9 @@ pub(super) fn set_action(
     if let Some(extra) = &request.extra {
         changes.push((extra.position2, extra.data2));
     }
-    pet_spell::edit_bar(ctx, owner, request.guid.guid(), |_, bar| {
-        bar.set_actions(&changes)
-    });
+    if let Some(pet) = own_pet(ctx, owner, request.guid.guid()) {
+        pet_spell::edit_bar(ctx, &pet, |_, bar| bar.set_actions(&changes));
+    }
     Ok(())
 }
 
@@ -141,16 +147,18 @@ pub(super) fn autocast(
     on: bool,
 ) -> Result<(), Rollback> {
     super::actor(ctx, owner)?;
-    pet_spell::edit_bar(ctx, owner, pet, |ctx, bar| {
-        pet_spell::is_autocastable(ctx, spell) && bar.set_autocast(spell, on)
-    });
+    if let Some(pet) = own_pet(ctx, owner, pet) {
+        pet_spell::edit_bar(ctx, &pet, |ctx, bar| {
+            pet_spell::is_autocastable(ctx, spell) && bar.set_autocast(spell, on)
+        });
+    }
     Ok(())
 }
 
 /// CMSG_PET_STOP_ATTACK: the living pet drops its victim and its attack order.
 pub(super) fn stop_attack(ctx: &ReducerContext, owner: u64, pet: u64) -> Result<(), Rollback> {
     super::actor(ctx, owner)?;
-    if crate::creatures::pet_of(ctx, owner).is_some_and(|live| live.guid == pet && !live.dead) {
+    if own_pet(ctx, owner, pet).is_some_and(|live| !live.dead) {
         crate::creatures::pet::cancel_attack_order(ctx, owner);
         crate::combat::break_own_attacks(ctx, pet);
     }
@@ -165,7 +173,7 @@ pub(super) fn cancel_aura(
     spell: u32,
 ) -> Result<(), Rollback> {
     super::actor(ctx, owner)?;
-    if crate::creatures::pet_of(ctx, owner).is_none_or(|live| live.guid != pet || live.dead) {
+    if own_pet(ctx, owner, pet).is_none_or(|live| live.dead) {
         return Ok(());
     }
     // An Aura that cannot be cancelled is an expected Refusal, and vmangos sends no reply.
@@ -207,14 +215,21 @@ pub(crate) fn bar_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
 }
 
 fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMessage {
-    let view = pet_spell::view(ctx, pet);
+    use crate::creatures::pet::{pet_command_state, CMD_FOLLOW, CMD_STAY};
+    let (command, react, _) = pet_command_state(ctx, pet.owner_guid);
+    let bar = pet_spell::bar_of(ctx, pet).unwrap_or_default();
     ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(&codec::PetSpellsView {
         pet_guid: pet.guid,
-        react: view.react,
-        command: view.command,
-        buttons: view.bar.buttons,
-        spells: view.bar.spells,
-        cooldowns: view.cooldowns,
+        react,
+        // vmangos keeps an attack order out of the command state: the pet still follows or stays.
+        command: if command == CMD_STAY {
+            CMD_STAY
+        } else {
+            CMD_FOLLOW
+        },
+        buttons: bar.buttons,
+        spells: bar.spells,
+        cooldowns: pet_spell::cooldowns_left(ctx, pet.guid),
     })))
 }
 

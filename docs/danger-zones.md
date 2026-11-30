@@ -960,8 +960,16 @@ create spells at its first build after it.
 A Character's pet no longer casts through the creature cast pass, so the spell
 `game_creature_cast` holds for its entry is neither cast nor listed in SMSG_PET_SPELLS. A Hunter
 pet now shows a focus pool of 100 and a summoned pet its mana, and both pay spell costs.
-`game_hunter_pet.saved_power` is still written and no longer read: a Hunter pet returns with full
-focus, as vmangos `Pet::LoadPetFromDB` leaves it.
+`game_hunter_pet.saved_power` is retired: nothing writes or reads it, and a Hunter pet returns with
+full focus, as vmangos `Pet::LoadPetFromDB` leaves it. A summoned pet now takes its owner's
+faction at its build, as a Hunter pet already did.
+
+A pet's cooldowns are `game_spell_cd` rows under its owner's pet GUID. `game_pet_bar.last_out`
+marks the pet they belong to, so the first build of each pet after the publish finds no marked bar
+and deletes the cooldowns under that GUID.
+
+`import-world.sh` fails below 330 `game_pet_create_spell` rows or 470 `game_pet_level_stats` rows
+([floors](../importer/manifests/vmangos-floors.md)).
 
 `game_pet_bar` is Character-owned and crosses in the Transfer blob with fresh keys. A blob from an
 older Shard has no bars, so each pet takes a new bar with its create spells at its next build.

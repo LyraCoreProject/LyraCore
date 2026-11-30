@@ -129,7 +129,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/creatures/hunter_pet.rs"
-function = "a_built_pet_gets_its_saved_vitals_clamped_or_full_health_when_none_were_saved"
+function = "a_built_pet_gets_its_saved_health_clamped_or_full_health_when_none_was_saved"
 rung = "unit"
 
 [[tests]]
