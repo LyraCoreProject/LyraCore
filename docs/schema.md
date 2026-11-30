@@ -159,14 +159,18 @@ quest, with `must_be_active` for a negative link. `prev_quest_id` keeps the posi
 so Packages can still set one. Reimport quests to populate an existing Realm.
 
 `game_quest_script` and `game_gossip_script` are new private companion tables for the source
-scripts a creature starts. A quest's row holds its `StartScript` and `CompleteScript`, 0 for none.
+scripts a creature starts. A quest's row holds its `StartScript` and `CompleteScript`, 0 for none,
+and `start_script_credits`: the acceptance script gives the quest's own event credit, so the quest
+cannot be shared.
 A gossip row holds one script and whose it is: `scope` is a `gossip_script_scope` from
 `lyracore-shared`, which makes `owner` a `game_gossip_option` row, a
 `game_gossip_menu_profile_option` row, a creature entry or a menu id, and `text_id` is the greeting
 that starts a greeting's script. A row exists only for a script whose Relay Definition the
 `creature-ai` catalogue carries, and the Module finds that definition by the script's table and
 id; a row without one starts nothing. The public quest and gossip layouts stay unchanged for
-Packages. [Script tables](data-ingestion.md#script-tables) has the rules and
+Packages. `game_creature_ai_summon_expiry` gains `despawn`, end-appended with default
+`TimedOrCorpse`: the rule that ends the summon, which a script's summon names. [Script
+tables](data-ingestion.md#script-tables) has the rules and
 [the migration](danger-zones.md#quest-and-gossip-script-migration) the reimport.
 
 `game_quest_template.reward_spell` is the source `RewSpell`, which the quest details, offer-reward and

@@ -489,7 +489,9 @@ resolves up to three command lists per source event. Native lists can contain mo
 and guid definitions compose by source rule id, with entry order retained for an equal id.
 
 The family replaces native definitions through the operator-only
-`import_creature_ai_definitions` and `import_creature_ai_definitions_append` reducers. Broadcast text
+`import_creature_ai_definitions` and `import_creature_ai_definitions_append` reducers. A
+`creature-ai` import writes the `quests` and `gossip` families with it; [script
+tables](#script-tables) says why. Broadcast text
 and summon locations remain family-only SQL catalogues. The old flat `game_creature_ai_event` table
 is kept for migration safety and is not an evaluator boundary.
 
@@ -786,6 +788,8 @@ as its target, as `Player::AddQuest`, `Player::RewardQuest`, `Player::OnGossipSe
 `event_scripts`, `creature_movement_scripts` and `gameobject_scripts` have no dispatcher, so the
 manifest lists each of their scripts as `no-dispatcher`. A quest a GameObject gives, a shared quest
 and a GameObject's gossip start no script either. vmangos starts none for a quest an item gives.
+A `game_quest_script` row marks a quest whose event credit comes from its own acceptance script,
+and the Module refuses to share that quest: its receiver could not complete it.
 
 `game_quest_script` and `game_gossip_script` hold the references. The `quests` and `gossip`
 families write a row only for a script the `creature-ai` catalogue carries, and that catalogue
@@ -793,8 +797,10 @@ carries a quest or gossip script only when a row of this import can start it fro
 quest a creature placed in the import's scope starts or ends, or an option or greeting of a menu a
 creature opens. Such a menu is an imported creature template's `gossip_menu_id`, menu 0 for default
 options, or a submenu an option of those leads to. So a quest never waits for credit from a script
-that cannot start. The three families share one compile, and each needs a reimport after the other
-changes its part: reimport `creature-ai`, `quests` and `gossip` together.
+that cannot start. The three families share one compile. A `creature-ai` import writes the
+`quests` and `gossip` families in the same run and replays their Package Deltas, so a quest event
+requirement never names a script that no row starts. A `quests` or `gossip` import alone writes no
+event requirement.
 
 A script is kept whole or refused whole. A command, target type, flag or condition the compiler
 does not translate refuses its script and every script that starts it, and the manifest names the
@@ -826,16 +832,25 @@ refused.
 
 Where the Module does less than vmangos, the command still runs and the difference is fixed:
 
-- Move (3) walks one straight leg. `MOVE_PATHFINDING` and `MOVE_FORCE_DESTINATION` change nothing.
-  A travel time is the leg's duration. Fly, cyclic and falling moves are refused.
-- Summon (10) takes the timed `TempSummonType` values 1 to 4, 9 and 10 and gives each the Module's
-  one lifetime rule: the timer holds while the summon fights, and the summon leaves at the first
-  lifetime check after it dies. `SF_SUMMONCREATURE_UNIQUE` and `UNIQUE_TEMP` count creatures of the
-  entry around the summoner, the dead too for types 3 and 4, where the Module sees a dead creature
-  only while its corpse lies. The summon's generic script starts with the summon as source. Null AI
-  and an attack target other than the script's target are refused.
-- Emote (1) plays every emote once through `SMSG_EMOTE`. A state emote does not stay, and emote 0,
-  which clears one, is refused.
+- Move (3) with `MOVE_PATHFINDING` follows a Route Path when navigation finds one that arrives at
+  the point, which a Route Path can within 112 yd. Otherwise, and without the option, it walks one
+  straight leg. So the move always ends at the point, as `MOVE_FORCE_DESTINATION` asks. A travel
+  time sets the speed over the straight distance, as on vmangos, so a longer route takes longer.
+  The creature's idle movement leaves the leg alone until it lands. `SF_MOVETO_FORCED` changes
+  nothing, because the Module does not check whether a rooted or stunned creature can move.
+  `SF_MOVETO_POINT_MOVEGEN` changes nothing either: no leg reports its arrival, so a nonzero point
+  id is refused. Every other MoveOption is refused: straight path, fly, cyclic and falling.
+- Summon (10) takes the timed `TempSummonType` values 1 to 4, 9 and 10, each with its rule from
+  `TemporarySummon::Update`: whether its time runs down in combat, and whether it leaves at death
+  or keeps its corpse. Where vmangos waits for the corpse to decay, the corpse stays the Module's
+  60 s corpse time, or what is left of the summon's time when that is shorter, and then until no
+  Loot Roll or withheld item waits on it. Types 5 to 8 and 11 are refused. A summon an EventAI rule
+  makes itself names no type and keeps type 2's rule. `SF_SUMMONCREATURE_UNIQUE` and `UNIQUE_TEMP`
+  count creatures of the entry around the summoner, the dead too for types 3 and 4, where the
+  Module sees a dead creature only while its corpse lies. The summon's generic script starts with
+  the summon as source. Null AI and an attack target other than the script's target are refused.
+- Emote (1) plays every emote once through `SMSG_EMOTE`. A state emote does not stay, because
+  creatures have no emote state, and emote 0, which clears one, is refused.
 - Faction (22) lasts until the creature's next life for flags 0 and 1, where vmangos keeps a flag-0
   faction across a respawn, and until combat stops or the next life for flags 2 and 3. A flag that
   restores on reaching home is refused.

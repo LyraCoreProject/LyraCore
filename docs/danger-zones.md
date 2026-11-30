@@ -1662,26 +1662,30 @@ first rank. No repair is needed.
 ### Quest and gossip script migration
 
 The private `game_quest_script` and `game_gossip_script` tables are new and start empty; the
-importer loads them through `load_rows`. The stored `RelayInstruction` gains `Move`, `Summon` and
-`TurnToTarget` after its existing variants, so stored Relay Definitions keep their discriminants;
-SpacetimeDB classifies the appended variants as a client-breaking change, which a normal publish
-acknowledges without deleting data. No existing table, reducer argument or Package band changes,
-and no Package builds or reads either table.
+importer loads them through `load_rows`. `game_creature_ai_summon_expiry` gains `despawn`,
+end-appended with default `TimedOrCorpse`, the rule every summon had, so a summon alive across the
+publish keeps its lifetime. The stored `RelayInstruction` gains `Move`, `Summon` and `TurnToTarget`
+after its existing variants, so stored Relay Definitions keep their discriminants. SpacetimeDB
+classifies the appended variants as a client-breaking change: the plan disconnects every client
+and ends every World Session, as [Removing a table](#removing-a-table) describes. Publish as a
+planned update with gameplay closed. The publish deletes no data. No reducer argument or Package
+band changes, and no Package builds or reads either new table.
 
-**A publish alone changes nothing a player sees.** With no rows no quest or gossip script starts.
-From the publish on a Relay Definition's `nearby-creature` and `nearby-gameobject` subjects resolve
-the nearest match, where they took the lowest guid, and `despawn-source` takes a delay; no
-definition the vmangos import wrote before used either.
+**The publish alone starts no script.** With no rows no quest or gossip script starts and every
+quest with the shareable flag can still be shared. From the publish on a Relay Definition's
+`nearby-creature` and `nearby-gameobject` subjects resolve the nearest match, where they took the
+lowest guid, and `despawn-source` takes a delay; no definition the vmangos import wrote before
+used either.
 
-Reimport `creature-ai`, `quests` and `gossip` in one run with the updated importer, as
-`import-world.sh` does. The three share one compile: `creature-ai` writes the Relay Definitions and
-the quest event requirements, `quests` and `gossip` write the rows that start them. A
-`creature-ai` reimport alone adds an event requirement to each quest a kept script credits while
-no row starts that script yet, so that quest cannot be completed until the other two follow. A
-`quests` or `gossip` reimport alone names scripts the catalogue lacks, and nothing starts. A rerun
-writes the same rows. A Character already on a quest that gains an event requirement gets its
-credit when the script next runs for them. A split Realm reimports the three families on each
-Shard; a Relay Run lives on the Shard of its source creature. See
+Reimport with one command: `--family creature-ai` with the updated importer, and `--packages` as
+for a `quests` or `gossip` import. It writes the `quests` and `gossip` families in the same run and
+replays their Package Deltas, so the Relay Definitions, the quest event requirements and the rows
+that start the scripts arrive together. The combined import of `import-world.sh` writes them too.
+The run is not one transaction: if it fails part-way, rerun it, and a rerun writes the same rows.
+A `quests` or `gossip` import alone writes no event requirement; a row it writes for a script the
+catalogue lacks starts nothing. A Character already on a quest that gains an event requirement
+gets its credit when the script next runs for them. A split Realm reimports on each Shard; a Relay
+Run lives on the Shard of its source creature. See
 [script tables](data-ingestion.md#script-tables).
 
 ### Quest availability migration
