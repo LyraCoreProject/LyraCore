@@ -10,7 +10,7 @@ use std::rc::Rc;
 use spacetimedb::sats::algebraic_value::de::ValueDeserializer;
 use spacetimedb::sats::algebraic_value::ser::value_serialize;
 use spacetimedb::sats::{
-    AlgebraicType, AlgebraicValue, ArrayValue, ProductValue, SumValue, Typespace,
+    AlgebraicType, AlgebraicValue, ArrayValue, ProductType, ProductValue, SumValue, Typespace,
 };
 use spacetimedb::spacetimedb_lib::db::raw_def::v9::RawModuleDefV9Builder;
 use spacetimedb::table::TableInternal;
@@ -42,12 +42,13 @@ pub(crate) struct RowShape {
     pub(crate) table: &'static str,
     pub(crate) key: Option<usize>,
     pub(crate) columns: Vec<Column>,
+    positions: BTreeMap<String, usize>,
     typespace: Typespace,
 }
 
 impl RowShape {
     fn position(&self, name: &str) -> Option<usize> {
-        self.columns.iter().position(|column| column.name == name)
+        self.positions.get(name).copied()
     }
 
     fn key_text(&self, row: &ProductValue) -> String {
@@ -133,31 +134,61 @@ fn reflect<R: WorldRow>() -> RowShape {
     let AlgebraicType::Product(product) = resolved else {
         unreachable!("a `#[table]` row type reflects as a product")
     };
+    let table = <R::Table as TableInternal>::TABLE_NAME;
     // `get_default_col_values` is doc-hidden in SpacetimeDB 2.14; recheck it on every upgrade.
-    let mut defaults: BTreeMap<u16, AlgebraicValue> =
-        <R::Table as TableInternal>::get_default_col_values()
-            .into_iter()
-            .map(|default| (default.col_id, default.value))
-            .collect();
+    let defaults = <R::Table as TableInternal>::get_default_col_values()
+        .into_iter()
+        .map(|default| (default.col_id, default.value))
+        .collect();
+    let columns = columns_with_defaults(table, product, defaults, &typespace);
+    let positions = columns
+        .iter()
+        .enumerate()
+        .map(|(at, column)| (column.name.clone(), at))
+        .collect();
+    RowShape {
+        table,
+        key: <R::Table as TableInternal>::PRIMARY_KEY.map(usize::from),
+        columns,
+        positions,
+        typespace,
+    }
+}
+
+/// Pairs each column with its declared default; panics at the first reflect when a default does
+/// not fit its column's type or names no column, so a changed `col_id` cannot shift defaults.
+fn columns_with_defaults(
+    table: &str,
+    product: &ProductType,
+    mut defaults: BTreeMap<u16, AlgebraicValue>,
+    typespace: &Typespace,
+) -> Vec<Column> {
     let columns = product
         .elements
         .iter()
         .enumerate()
-        .map(|(at, element)| Column {
-            name: element
+        .map(|(at, element)| {
+            let name = element
                 .name()
-                .map(|name| name.to_string())
-                .unwrap_or_else(|| unreachable!("a `#[table]` row type names every column")),
-            ty: element.algebraic_type.clone(),
-            default: u16::try_from(at).ok().and_then(|at| defaults.remove(&at)),
+                .map(ToString::to_string)
+                .unwrap_or_else(|| unreachable!("a `#[table]` row type names every column"));
+            let ty = element.algebraic_type.clone();
+            let default = u16::try_from(at).ok().and_then(|at| defaults.remove(&at));
+            if let Some(default) = &default {
+                assert!(
+                    ty.type_check(default, typespace),
+                    "`{table}.{name}` declares a default of another type: {default:?}"
+                );
+            }
+            Column { name, ty, default }
         })
         .collect();
-    RowShape {
-        table: <R::Table as TableInternal>::TABLE_NAME,
-        key: <R::Table as TableInternal>::PRIMARY_KEY.map(usize::from),
-        columns,
-        typespace,
-    }
+    assert!(
+        defaults.is_empty(),
+        "`{table}` declares defaults for column ids it lacks: {:?}",
+        defaults.keys().collect::<Vec<_>>()
+    );
+    columns
 }
 
 /// Returns `row` with each named column set to its value. A name the row lacks or a value of
@@ -215,7 +246,7 @@ pub(crate) fn defaulted<R: WorldRow>(key: R::Key) -> R {
     })
 }
 
-// Each element was type-checked against the reflected type, so the row decodes.
+// Elements fit their columns: set values and defaults are type-checked, zeros and keys are typed.
 fn decode<R: WorldRow>(product: ProductValue) -> R {
     R::deserialize(ValueDeserializer::new(AlgebraicValue::Product(product)))
         .unwrap_or_else(|e| unreachable!("a type-checked row decodes: {e:?}"))
@@ -384,6 +415,54 @@ mod tests {
             spacetimedb::Timestamp::from_micros_since_unix_epoch(1_000_000)
         );
         assert_eq!(spawn.despawn_at, spacetimedb::Timestamp::UNIX_EPOCH);
+    }
+
+    fn two_u32_columns() -> ProductType {
+        ProductType::from([
+            ("entry", AlgebraicType::U32),
+            ("buy_count", AlgebraicType::U32),
+        ])
+    }
+
+    #[test]
+    fn each_declared_default_lands_on_the_column_it_names() {
+        let defaults = BTreeMap::from([(1, AlgebraicValue::U32(1))]);
+
+        let columns = columns_with_defaults(
+            "game_demo",
+            &two_u32_columns(),
+            defaults,
+            &Typespace::default(),
+        );
+
+        assert_eq!(columns[0].default, None);
+        assert_eq!(columns[1].default, Some(AlgebraicValue::U32(1)));
+    }
+
+    #[test]
+    #[should_panic(expected = "`game_demo.buy_count` declares a default of another type")]
+    fn a_default_of_another_type_fails_the_first_reflect() {
+        let defaults = BTreeMap::from([(1, AlgebraicValue::String("1".into()))]);
+
+        columns_with_defaults(
+            "game_demo",
+            &two_u32_columns(),
+            defaults,
+            &Typespace::default(),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "`game_demo` declares defaults for column ids it lacks: [2]")]
+    fn a_default_for_a_column_past_the_row_fails_the_first_reflect() {
+        let defaults = BTreeMap::from([(2, AlgebraicValue::U32(1))]);
+
+        columns_with_defaults(
+            "game_demo",
+            &two_u32_columns(),
+            defaults,
+            &Typespace::default(),
+        );
     }
 
     #[test]

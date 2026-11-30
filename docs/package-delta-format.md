@@ -67,6 +67,10 @@ each claimable table's row as SpacetimeDB reflects it (the Row Loader,
 fails when either checked-in file differs from the Module and rewrites both when
 `LYRACORE_BLESS=1` is set; nobody edits them. A new column on a claimable table becomes claimable,
 with its declared default, once the files are blessed.
+Since [#1470](https://github.com/LyraCoreProject/LyraCore/pull/1470), 31 more columns are claimable
+and an insert may omit any column with a declared default. An artifact that claims one of those
+columns, or omits a column that became defaulted, needs a Module and a `lyracore-delta-check` built
+from that change or later; an older one refuses it at parse.
 
 Every column of the row is claimable except its key columns (the primary key and
 `Table::is_key_column`) and the columns `Table::unclaimable_columns` names. A claimable column
