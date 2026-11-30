@@ -76,25 +76,42 @@ database `spacetime_num_rows_scanned_total`, `spacetime_num_index_seeks_total` a
 **Decision 2.** Commit `native-host/unit_bench.py` before any restructuring.
 
 - **Setup.** One Disposable Host (`native-host/host.py`, seeded). M = 40 Characters as Headless
-  Clients in 4 groups 200 yd apart, with godmode on. N = 800 creatures of one benchmark template
-  with 1,000,000 health, 200 per group within 60 yd of its Characters, so in active cells. Half
-  wander and half stand. K = 40 engaged pairs through `debug_engage` both ways. The seeded world has
-  no navigation data, so legs are straight lines.
-- **Phases.** `idle` (nobody moves or fights), `wander`, `combat` (the K pairs swing) and
-  `motion` (the Characters move at 10 Hz as `load.py` does). Each phase runs 10 s to warm up and
-  60 s to measure.
-- **Records, per phase.** The count, mean and p95 bucket bound of
-  `spacetime_reducer_plus_query_duration_sec` for `tick_creatures`, `tick_melee`,
-  `native_world_motion` and `native_world_receive`. Rows and index entries written per firing for
-  each table, from the counters above. Rows scanned and index seeks per second. The growth in
-  bytes per second of the Shard's commit log files. Host CPU. The Module hash, Host commit, CPU
-  model, date and parameters.
-- **Bound.** About 6 minutes with the defaults, and `--quick` runs 15 s phases. It starts one Host
-  and stops `spacetimedb-standalone` on every exit path. All counts are arguments.
-- **Where.** Results go to `native-host/results/unit-cost/<date>-<sha>.json`. Each later step's
-  pull request commits a result from the same machine as its baseline and quotes both. Results from
-  different machines are not compared. A unit test of the metric parsing runs with the other
-  `native-host/test_*.py` tests in CI. The benchmark itself does not run in CI.
+  Clients in 4 groups 200 yd apart, with 1,000,000 health set by SQL, so creature hits land and no
+  Character dies. N = 800 creatures of one benchmark template with 1,000,000 health and a neutral
+  faction, so none aggroes, 200 per group within 60 yd of its Characters, so in active cells. Half
+  can wander and half stand. K = 40 engaged pairs through `debug_engage` both ways. The seeded
+  world has no navigation data, so legs are straight lines.
+- **Phases,** in this order. Each phase adds only its own activity.
+  - `idle`: nobody moves or fights.
+  - `wander`: the wanderers wander.
+  - `motion`: the Characters move as a client does. They run at 7 yd/s along a 40 yd line and
+    back, with a start and a stop at each turn and heartbeats at 2 Hz.
+  - `combat`: the K pairs fight. It comes last of the activities, so nothing has to stop a fight
+    while another activity runs.
+  - `idle_end`: after the Characters stop attacking and the fight is cleared, a second idle phase
+    shows drift over the run.
+
+  Each phase runs 10 s to warm up and 60 s to measure, in 3 windows of 20 s. Each window
+  is stored, and summaries give the median, minimum and maximum. A run fails when an activity
+  falls below half its median rate in a window, or when a pair did not wound both units.
+- **Records, per window.** For every reducer: firings, which are the count of
+  `spacetime_reducer_plus_query_duration_sec`, and the mean, p95 bucket bound and busy time per
+  second of that histogram. Also CPU per firing from `spacetime_txn_cpu_time_sec`. A committed
+  firing reports two transactions, so `spacetime_num_txns_total` does not count firings. Rows and
+  index entries written per firing for each table, from the counters above. Rows scanned and index
+  seeks per second. The growth in bytes per second of the Shard's commit log files. Host CPU. The
+  Module and Host hashes, the commit they were built from, the CPU model, the date and the
+  parameters.
+- **Costs.** Reducer busy time ranks the largest costs. Rows and index entries are supporting
+  detail: SpacetimeDB derives them at commit, with index entries as row versions times the
+  indexes of the table, and an update equal to the committed row counts nothing.
+- **Bound.** About 6 minutes with the defaults, and `--quick` runs 15 s phases. It starts one
+  Host and stops `spacetimedb-standalone` on every exit path. All counts are arguments.
+- **Where.** Results go to `native-host/results/unit-cost/<date>-<commit>.json`. Each later step's
+  pull request commits a result from the same machine as its baseline and quotes both, with
+  `unit_bench.py --compare`. Results from different machines are not compared. A unit test of
+  the metric parsing runs with the other `native-host/test_*.py` tests in CI. The benchmark itself
+  does not run in CI.
 
 ## 3. Narrow rows
 
@@ -105,7 +122,8 @@ database `spacetime_num_rows_scanned_total`, `spacetime_num_index_seeks_total` a
 | C. One row, fewer indexes and writes | `game_world_entity` unchanged | 814 bytes, 18 index entries | Unchanged | Index removal only |
 
 **Decision 3.** Shape B, but only after §10 steps 1 to 6, which split nothing. Ship each table
-only when the §2 benchmark, run after step 6, shows its writes among the three largest costs.
+only when the §2 benchmark, run after step 6, shows the reducers that write it among the three
+largest by busy time, with its rows written as supporting detail.
 Shape A is rejected: reads outnumber writes, and it multiplies them.
 
 The tables afterwards:
@@ -231,8 +249,8 @@ Aura on the unit and broadcasts a full sync (`native/aura.rs:304`).
   writers record each changed unit. At the end of the scope the Relay sends one sync per unit.
   Projections are batched only where no effect in the scope reads a value that an earlier effect
   changes. `shed_auras` already batches them.
-- Reopen when the benchmark shows Aura writes among the three largest costs, or when Transfer's
-  Aura rows change for another reason.
+- Reopen when the benchmark shows the reducers that write Auras among the three largest by busy
+  time, or when Transfer's Aura rows change for another reason.
 
 ## 7. Coalesced writes
 
