@@ -101,6 +101,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/honor.rs"
+function = "a_kill_by_the_tick_of_a_ground_areas_aura_is_an_honorable_kill"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
 function = "a_second_kill_of_one_victim_on_one_day_is_worth_a_tenth_less"
 rung = "durable_module"
 

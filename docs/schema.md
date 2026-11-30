@@ -804,7 +804,8 @@ the combo points, so the combo point update and the honor update each write both
 
 `game_honor_damage` is vmangos `m_damageTakenHistory`: one row per Character victim with the damage
 each attacking Character dealt, itself or through a unit it owns, and the damage of every other
-unit under guid 0. Damage after 60 s without any starts the row afresh. A Character's death pays
+unit under guid 0. A hit and the tick of a periodic Aura both count, as both pass through vmangos
+`Unit::DealDamage`. Damage after 60 s without any starts the row afresh. A Character's death pays
 from it as `Player::RewardHonorOnDeath` does. Each enemy Character on the victim's map that has no
 Group, lives and stands within 74 yards earns its part of the damage. A Group's part is split
 evenly among its living enemy members within 74 yards, whoever dealt it, times the experience rate
