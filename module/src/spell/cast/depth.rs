@@ -5,10 +5,15 @@ pub(super) const TRIGGER_DEPTH_LIMIT: usize = 8;
 /// The most spells one reducer resolves inside other spells' effects (CONTEXT.md "Trigger Depth").
 pub(super) const NESTED_RESOLUTION_BUDGET: u32 = 1024;
 
+struct ResolvingSpell {
+    spell_id: u32,
+    raised_by_proc: bool,
+}
+
 #[derive(Default)]
 struct ResolvingSpells {
     reducer: Option<Timestamp>,
-    spell_ids: Vec<u32>,
+    stack: Vec<ResolvingSpell>,
     nested_resolutions: u32,
     depth_warned: bool,
     budget_warned: bool,
@@ -25,27 +30,31 @@ impl ResolvingSpells {
         self
     }
 
+    fn spell_ids(&self) -> Vec<u32> {
+        self.stack.iter().map(|spell| spell.spell_id).collect()
+    }
+
     fn admit(&mut self, spell_id: u32) -> Result<(), String> {
-        if self.spell_ids.len() >= TRIGGER_DEPTH_LIMIT {
+        if self.stack.len() >= TRIGGER_DEPTH_LIMIT {
             if !self.depth_warned {
                 self.depth_warned = true;
                 log::warn!(
                     "spell {spell_id} refused past Trigger Depth {TRIGGER_DEPTH_LIMIT}: \
                      spells {:?} resolve inside each other's effects",
-                    self.spell_ids
+                    self.spell_ids()
                 );
             }
             return Err(format!(
                 "spell {spell_id} is past Trigger Depth {TRIGGER_DEPTH_LIMIT}"
             ));
         }
-        if !self.spell_ids.is_empty() && self.nested_resolutions >= NESTED_RESOLUTION_BUDGET {
+        if !self.stack.is_empty() && self.nested_resolutions >= NESTED_RESOLUTION_BUDGET {
             if !self.budget_warned {
                 self.budget_warned = true;
                 log::warn!(
                     "spell {spell_id} refused past {NESTED_RESOLUTION_BUDGET} nested resolutions \
                      in one reducer: spells {:?} resolve inside each other's effects",
-                    self.spell_ids
+                    self.spell_ids()
                 );
             }
             return Err(format!(
@@ -67,15 +76,33 @@ pub(super) struct TriggerLink;
 
 impl TriggerLink {
     /// Refuses the spell when it would resolve past the Trigger Depth or the nested budget.
-    pub(super) fn enter(reducer: Timestamp, spell_id: u32) -> Result<Self, String> {
+    pub(super) fn enter(
+        reducer: Timestamp,
+        spell_id: u32,
+        raised_by_proc: bool,
+    ) -> Result<Self, String> {
         RESOLVING.with_borrow_mut(|resolving| {
             let resolving = resolving.in_reducer(reducer);
             resolving.admit(spell_id)?;
-            if !resolving.spell_ids.is_empty() {
+            if !resolving.stack.is_empty() {
                 resolving.nested_resolutions += 1;
             }
-            resolving.spell_ids.push(spell_id);
+            resolving.stack.push(ResolvingSpell {
+                spell_id,
+                raised_by_proc,
+            });
             Ok(Self)
+        })
+    }
+
+    /// Whether the innermost cast resolving in this reducer was raised by a proc.
+    pub(super) fn innermost_raised_by_proc(reducer: Timestamp) -> bool {
+        RESOLVING.with_borrow_mut(|resolving| {
+            resolving
+                .in_reducer(reducer)
+                .stack
+                .last()
+                .is_some_and(|spell| spell.raised_by_proc)
         })
     }
 
@@ -88,8 +115,8 @@ impl TriggerLink {
 impl Drop for TriggerLink {
     fn drop(&mut self) {
         RESOLVING.with_borrow_mut(|resolving| {
-            resolving.spell_ids.pop();
-            if resolving.spell_ids.is_empty() {
+            resolving.stack.pop();
+            if resolving.stack.is_empty() {
                 resolving.depth_warned = false;
             }
         });
@@ -110,36 +137,36 @@ mod tests {
     fn the_spell_past_the_limit_is_refused_and_a_returned_link_frees_its_place() {
         let at = reducer(0);
         let mut links: Vec<TriggerLink> = (0..TRIGGER_DEPTH_LIMIT as u32)
-            .map(|spell_id| TriggerLink::enter(at, spell_id).unwrap())
+            .map(|spell_id| TriggerLink::enter(at, spell_id, false).unwrap())
             .collect();
         assert!(TriggerLink::check(at, 99).is_err());
-        assert!(TriggerLink::enter(at, 99).is_err());
+        assert!(TriggerLink::enter(at, 99, false).is_err());
 
         links.pop();
-        assert!(TriggerLink::enter(at, 99).is_ok());
+        assert!(TriggerLink::enter(at, 99, false).is_ok());
     }
 
     #[test]
     fn a_later_reducer_ignores_links_a_trapped_reducer_left_behind() {
         let trapped: Vec<TriggerLink> = (0..TRIGGER_DEPTH_LIMIT as u32)
-            .map(|spell_id| TriggerLink::enter(reducer(10), spell_id).unwrap())
+            .map(|spell_id| TriggerLink::enter(reducer(10), spell_id, false).unwrap())
             .collect();
         std::mem::forget(trapped);
 
-        assert!(TriggerLink::enter(reducer(11), 1).is_ok());
+        assert!(TriggerLink::enter(reducer(11), 1, false).is_ok());
     }
 
     #[test]
     fn nested_resolutions_past_the_budget_are_refused_and_top_level_casts_stay_free() {
         let at = reducer(20);
-        let root = TriggerLink::enter(at, 1).unwrap();
+        let root = TriggerLink::enter(at, 1, false).unwrap();
         for _ in 0..NESTED_RESOLUTION_BUDGET {
-            drop(TriggerLink::enter(at, 2).unwrap());
+            drop(TriggerLink::enter(at, 2, false).unwrap());
         }
         assert!(TriggerLink::check(at, 2).is_err());
-        assert!(TriggerLink::enter(at, 2).is_err());
+        assert!(TriggerLink::enter(at, 2, false).is_err());
 
         drop(root);
-        assert!(TriggerLink::enter(at, 3).is_ok());
+        assert!(TriggerLink::enter(at, 3, false).is_ok());
     }
 }

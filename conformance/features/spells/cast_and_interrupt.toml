@@ -621,6 +621,71 @@ function = "a_hit_a_shield_absorbs_whole_breaks_an_aura_that_damage_breaks"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_hit_that_lands_leaves_an_aura_of_its_own_spell_that_damage_breaks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_hit_a_shield_absorbs_whole_leaves_an_aura_of_its_own_spell_that_damage_breaks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_spell_hit_a_shield_absorbs_whole_puts_both_units_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_spell_dealt_as_periodic_damage_a_shield_absorbs_whole_puts_neither_unit_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_spell_hit_on_a_godmode_unit_that_a_shield_takes_whole_enters_no_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_spell_hit_that_resistance_reduces_to_nothing_puts_both_units_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_ground_area_tick_of_a_spell_without_threat_attributes_puts_both_units_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_ground_area_tick_of_a_spell_with_no_initial_threat_enters_no_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_ground_area_tick_of_a_channelled_spell_with_no_initial_threat_puts_both_units_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_bolt_that_a_channels_periodic_trigger_casts_puts_both_units_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_tick.rs"
+function = "a_periodic_tick_that_lands_breaks_another_spells_aura_but_spares_its_own"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_tick.rs"
+function = "a_periodic_tick_a_shield_takes_whole_breaks_another_spells_aura_but_spares_its_own"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_tick.rs"
+function = "a_pass_that_ticks_two_spells_on_one_unit_spares_neither_spells_aura"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/movement_interrupts.rs"
 function = "a_damaging_fall_breaks_an_aura_that_damage_breaks"
 rung = "durable_module"
@@ -940,16 +1005,16 @@ symbol = "break_auras_on_absorbed_hit"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_DAMAGE_CANCELS, ..., checkProcFlags = true), which skips a spell with procFlags. UnitAuraProcHandler.cpp HandleRemoveByDamageChanceProc (roots, aura 26) rolls amount / (25 * level - 150), so 0% at zero damage, and HandleRemoveFearByDamageChanceProc rolls on originalAmount. The Module runs no proc pass for an absorbed spell hit."
 
 [[known_gaps]]
-description = "Damage breaks a damage-breakable Aura of the same spell that deals it. vmangos exempts the damaging spell's own Aura, landed or absorbed."
-path = "module/src/spell/control.rs"
-symbol = "break_flagged_auras"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage passes spellProto->Id as the except argument of RemoveAurasWithInterruptFlags in both the absorbed and the landed branch."
+description = "A landed hit of a Spell that an Aura's spell trigger effect fired spares only an Aura of the Spell it deals, and a ground area tick spares none. vmangos spares the Aura whose trigger fired the Spell for a landed hit, and the Spell of the ground area for its tick."
+path = "module/src/combat/damage.rs"
+symbol = "apply_hit"
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage (L897-L905) passes spell->m_triggeredByParentSpellInfo->Id as the except argument of RemoveAurasWithInterruptFlags for a landed hit when m_triggeredBySpellInfo->HasAuraWithSpellTriggerEffect (SPELL_AURA_PROC_TRIGGER_SPELL), and spellProto->Id for any other landed hit including a DOT tick. A hit absorbed whole always spares its own spellProto->Id (L741). apply_hit passes the hit's own Spell id for both, which Hit::periodic leaves at 0."
 
 [[known_gaps]]
-description = "A spell hit that a shield absorbs whole puts neither the attacker nor the target into combat. vmangos does for a hit that is not from the unit itself, a proc, a damage shield or a DOT that is not channelled."
-path = "module/src/combat/damage.rs"
-symbol = "deal_damage"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage calls SetInCombatWithAggressor and SetInCombatWithVictim in the absorbed branch when ShouldEnterCombat holds. The Module's deal_damage calls enter_combat only for damage that lands."
+description = "Two damage-breakable Auras that both tick damage on one unit break each other when their ticks fall in one pass, so neither Aura survives and both Spells deal their tick. vmangos updates a unit's Auras in spell id order and breaks per tick, sparing that tick's own Spell, so the Aura of the lower spell id ticks first, survives, and removes the other before it ticks."
+path = "module/src/spell/scheduler.rs"
+symbol = "tick_auras"
+evidence = "Source reading, not measured. At d9173eca, Unit.h L310 declares SpellAuraHolderMap as a multimap keyed by spell id, Unit.cpp Unit::Update (L2688-L2698) updates the holders in that order, and Unit::DealDamage passes the ticking Spell's id as the except argument of RemoveAurasWithInterruptFlags. tick_auras batches a pass's tick damage per target, and spares a Spell's Aura only when no other Spell ticked that target."
 
 [[known_gaps]]
 description = "A Subgroup spell (target 37) always reaches its caster when the caster is in the selected Character's Subgroup, and measures the selected Character's pet from that Character when there is no Group. vmangos measures the caster from the selected Character and that pet from the caster. Any owned selected unit, a totem or a guardian too, stands for its owner; vmangos does that only for a pet."
