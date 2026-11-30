@@ -933,24 +933,34 @@ mod tests {
         );
         assert_eq!(script.dependencies, [20]);
 
-        let changed = |change: fn(&mut Command)| {
-            let mut command = summon.clone();
-            change(&mut command);
-            compiled(&source, &[command])
+        let with_ints = |ints| Command {
+            ints,
+            ..summon.clone()
         };
         assert_eq!(
-            changed(|c| c.ints = [0, 0, -1, 3]).unwrap(),
+            compiled(&source, &[with_ints([0, 0, -1, 3])]).unwrap(),
             ["source>optional-selected,summon:101:60000:0:0:1.5:2:3:4:0:50:1:1:0:0"]
         );
-        let refusals: [(fn(&mut Command), &str); 5] = [
-            (|c| c.longs[0] = 102, "command:10:template"),
-            (|c| c.ints[0] = 0x10, "command:10:flags"),
-            (|c| c.ints[2] = 1, "command:10:attack-target"),
-            (|c| c.ints[3] = 7, "command:10:despawn-type"),
-            (|c| c.position = [0.0; 4], "command:10:position"),
-        ];
-        for (change, reason) in refusals {
-            assert_eq!(changed(change).unwrap_err(), reason);
+        for (command, reason) in [
+            (
+                Command {
+                    longs: [102, 60_000, 2, 50],
+                    ..summon.clone()
+                },
+                "command:10:template",
+            ),
+            (with_ints([0x10, 20, 0, 1]), "command:10:flags"),
+            (with_ints([1 | 8, 20, 1, 1]), "command:10:attack-target"),
+            (with_ints([1 | 8, 20, 0, 7]), "command:10:despawn-type"),
+            (
+                Command {
+                    position: [0.0; 4],
+                    ..summon.clone()
+                },
+                "command:10:position",
+            ),
+        ] {
+            assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
         }
     }
 
