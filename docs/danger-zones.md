@@ -104,7 +104,8 @@ auto-migrating publish, so this reducer arms the interval schedules `init` arms
 (`arm_interval_schedules` in `module/src/seed.rs`). It deletes and re-creates the instance reaper,
 the Gateway lease reaper, the weather schedule, the Game Event pass, the Meeting Stone reminder and
 the catch-all creature tick, which discards a cadence set with `debug_rearm_creature_tick`. It creates the event reaper,
-melee, pet care, aura, breath, duel and ground area schedules only when missing, and
+melee, pet care, aura, breath, duel and ground area schedules only when missing, the away revocation
+check when a World Session is away and the check is missing, and
 a Transport crossing for each Transport without one. It also sheds the Auras of each unit that
 is neither a Character nor in the world, re-freezes Proc profiles, restores
 missing Auction expiries, re-tags legacy auction mail as Auction Mail before the Mail Timer pass
@@ -1793,6 +1794,15 @@ No World Session survives the publish holding `None`. Make this release a planne
 gameplay closed; players log in again afterwards and authenticate under the new Gate. No reducer
 argument and no Host layout changes, so the Host and the Module may be published in either order. No
 repair is needed.
+
+### Away revocation check migration
+
+The Realm Shard gains the private scheduled `game_away_revocation_check` table and its
+`check_away_revocations` reducer. Adding a table disconnects no client, so away World Sessions
+survive the publish without a running check. Call `debug_repair_after_publish` on the Realm Shard,
+which starts the check while a World Session is away; the next world entry starts it too. The check
+ends an away World Session through `idc_end_world_session`, which World Shards already answer, so
+the publish order does not matter.
 
 ### Movement height check migration
 
