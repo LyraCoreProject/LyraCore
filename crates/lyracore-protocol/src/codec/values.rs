@@ -173,8 +173,7 @@ pub fn build_power_values(
     build_values_update_raw(guid, &mask)
 }
 
-/// vmangos d9173eca marks UNIT_FIELD_BASEATTACKTIME and its off-hand twin public; the private
-/// UNIT_FIELD_RANGEDATTACKTIME is not sent.
+/// vmangos d9173eca marks both attack time fields public; the private ranged one is not sent.
 pub fn build_swing_time_values(
     guid: u64,
     main_hand_ms: Option<u32>,

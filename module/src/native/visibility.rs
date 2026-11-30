@@ -478,8 +478,7 @@ fn power_values(old: &WorldEntity, new: &WorldEntity, is_player: bool) -> Option
         .then(|| codec::build_power_values(new.guid, unit_bytes_0, &pools))
 }
 
-/// The swing times that changed. Weapon swaps, haste Auras and Forms reach `swing_time_ms` through
-/// `recompute_sheet`, so one diff covers every cause.
+/// The main-hand and off-hand swing times that changed.
 fn swing_time_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> {
     let main_hand = (old.swing_time_ms != new.swing_time_ms).then_some(new.swing_time_ms);
     let off_hand = (old.off_hand_swing_time_ms != new.off_hand_swing_time_ms)

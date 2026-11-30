@@ -6,16 +6,17 @@ use spacetimedb::ReducerContext;
 
 use super::{aura_amounts, AuraAmount};
 
-pub(crate) fn speed_bonus(ctx: &ReducerContext, unit_guid: u64, speed_kind: u8) -> i32 {
-    speed_total(aura_amounts(ctx, unit_guid), speed_kind)
+/// The percent of each swing speed Aura, haste positive and slow negative.
+pub(crate) fn swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) -> Vec<i32> {
+    speed_percents(aura_amounts(ctx, unit_guid), SPEED_SWING)
 }
 
-fn speed_total(auras: impl IntoIterator<Item = AuraAmount>, speed_kind: u8) -> i32 {
+fn speed_percents(auras: impl IntoIterator<Item = AuraAmount>, speed_kind: u8) -> Vec<i32> {
     auras
         .into_iter()
         .filter(|a| a.kind == A_MOD_SPEED && a.parameter == i32::from(speed_kind))
         .map(AuraAmount::total)
-        .sum()
+        .collect()
 }
 
 pub(crate) fn effective_move_speed(ctx: &ReducerContext, guid: u64, base: f32) -> f32 {
@@ -118,8 +119,11 @@ mod tests {
                 p1: 0,
             },
         ];
-        assert_eq!(speed_total(auras, SPEED_MOVE), -110);
-        assert!((move_speed_with_pct(7.0, speed_total(auras, SPEED_MOVE)) - 0.7).abs() < 0.0001);
+        assert_eq!(speed_percents(auras, SPEED_MOVE), [-120, 10]);
+        assert!(
+            (move_speed_with_pct(7.0, speed_percents(auras, SPEED_MOVE).iter().sum()) - 0.7).abs()
+                < 0.0001
+        );
     }
 
     #[test]

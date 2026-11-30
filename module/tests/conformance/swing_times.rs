@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
+use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_protocol::codec::values_mask::parse_values_updates;
 use lyracore_shared::spell::taxonomy::{A_MOD_SPEED, P_SPEED_KIND, SPEED_SWING, T_SELF};
 use lyracore_test_support::{NativeAudience, ReducerConnection, Standalone};
@@ -44,7 +45,7 @@ fn swing_spell(shard: &Standalone, spell_id: u32, percent: i32) {
     shard.insert_row(
         "game_spell_effect",
         &[
-            ("id", &(spell_id * 4)),
+            ("id", &packed_spell_effect_id(spell_id, 0)),
             ("spell_id", &spell_id),
             ("kind", &A_MOD_SPEED),
             ("base_points", &percent),
@@ -170,13 +171,13 @@ fn a_creatures_attack_speed_slow_reaches_viewers_and_its_end_restores_it() {
         .unwrap();
     swing_spell(&shard, SLOW, -10);
 
-    // vmangos Unit::ApplyAttackTimePercentMod: a 10% slow stretches 2000 to 2222 on both hands.
+    // vmangos Unit::ApplyAttackTimePercentMod: a 10% slow multiplies 2000 by 1.10 to 2200 on both hands.
     let slowed = swing_fields_after(&mut own, wolf, || {
         shard.assert_call("debug_force_cast", &[&wolf.to_string(), &SLOW.to_string()]);
     });
     assert_eq!(
         slowed,
-        BTreeMap::from([(BASE_ATTACK_TIME, 2222), (OFF_HAND_ATTACK_TIME, 2222)])
+        BTreeMap::from([(BASE_ATTACK_TIME, 2200), (OFF_HAND_ATTACK_TIME, 2200)])
     );
 
     let restored = swing_fields_after(&mut own, wolf, || {

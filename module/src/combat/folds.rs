@@ -190,16 +190,15 @@ fn crit_bp_for_weapon_skill(
 }
 
 pub(crate) fn effective_swing_time(ctx: &ReducerContext, attacker: &WorldEntity) -> u32 {
-    let speed = crate::modifiers::speed_bonus(ctx, attacker.guid, crate::spell::SPEED_SWING);
-    swing_time_with_haste(main_hand_attack_time(ctx, attacker), speed)
+    visible_swing_times(ctx, attacker).0
 }
 
-/// The main-hand and off-hand swing times a viewer reads, haste applied.
+/// The main-hand and off-hand swing times a viewer reads, swing speed Auras applied.
 pub(crate) fn visible_swing_times(ctx: &ReducerContext, unit: &WorldEntity) -> (u32, u32) {
-    let haste = crate::modifiers::speed_bonus(ctx, unit.guid, crate::spell::SPEED_SWING);
-    let main_hand = swing_time_with_haste(main_hand_attack_time(ctx, unit), haste);
+    let percents = crate::modifiers::swing_speed_percents(ctx, unit.guid);
+    let main_hand = swing_time_with_auras(main_hand_attack_time(ctx, unit), &percents);
     let off_hand = if unit.is_player() {
-        swing_time_with_haste(off_hand_attack_time(ctx, unit), haste)
+        swing_time_with_auras(off_hand_attack_time(ctx, unit), &percents)
     } else {
         main_hand
     };

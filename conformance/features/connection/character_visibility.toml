@@ -379,10 +379,16 @@ symbol = "build_create_object"
 evidence = "Tier 1 two_character_visibility at harness 004d8d74: field_26 is 60 in the reference and 100 in core; the opposite-faction variant records 80. At d9173eca, Player.cpp Player::RegenerateAll regenerates POWER_ENERGY for all classes."
 
 [[known_gaps]]
-description = "The private ranged attack time (UNIT_FIELD_RANGEDATTACKTIME) reaches nobody, and melee and ranged haste share one swing speed, so a ranged haste Aura such as Rapid Fire also shortens the melee swing viewers see."
+description = "UNIT_FIELD_RANGEDATTACKTIME is never sent to the owner, in CREATE or in VALUES, so the client keeps no ranged attack time."
+path = "module/src/native/view.rs"
+symbol = "entity"
+evidence = "Tier 1 taxi_single_hop__reconnect at harness 004d8d74: the baseline holds a field_shape difference on field_128 in the flight values. At d9173eca, UpdateFields_1_12_1.h marks UNIT_FIELD_RANGEDATTACKTIME PRIVATE, so only the owner receives it."
+
+[[known_gaps]]
+description = "Melee and ranged haste share one swing speed, so a ranged haste Aura such as Rapid Fire also speeds the real melee swing (effective_swing_time) and the melee attack time viewers see."
 path = "importer/src/spell.rs"
 symbol = "resolve_aura_params"
-evidence = "Source reading, not measured. At d9173eca, UpdateFields_1_12_1.h marks UNIT_FIELD_RANGEDATTACKTIME PRIVATE, and SpellAuras.cpp Aura::HandleAuraModRangedHaste applies the percent to RANGED_ATTACK only, while Aura::HandleModMeleeSpeedPct applies it to BASE_ATTACK and OFF_ATTACK. The importer maps aura kinds ModAttackspeed, ModMeleeHaste, ModRangedHaste and ModRangedAmmoHaste to the one SPEED_SWING Aura kind."
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandleAuraModRangedHaste applies the percent to RANGED_ATTACK only, while Aura::HandleModMeleeSpeedPct applies it to BASE_ATTACK and OFF_ATTACK. The importer maps ModAttackspeed, ModMeleeHaste, ModRangedHaste and ModRangedAmmoHaste to the one SPEED_SWING Aura kind."
 
 [[known_gaps]]
 description = "Only a unit's raid sees its real health. An Empathy (Beast Lore) caster and a charmer still see a percent, because the Module models neither the Empathy Aura nor a charmer."

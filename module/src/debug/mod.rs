@@ -1052,6 +1052,8 @@ fn equip_into(
             },
         );
     }
+    crate::spell::recompute_vitals(ctx, character_guid);
+    crate::spell::recompute_sheet(ctx, character_guid);
     Ok(())
 }
 

@@ -1665,7 +1665,7 @@ retain the individual modifier halves. `sheet_ap_base` and `sheet_ranged_ap` sto
 signed base. Priests, mages and warlocks ignore ranged AP Auras, flat and percent.
 
 `game_world_entity.swing_time_ms` and `off_hand_swing_time_ms` cache the public attack time
-fields with haste applied (a creature's off hand equals its main hand). `recompute_sheet` refreshes
+fields with swing speed Auras applied, each Aura's percent folded in turn as vmangos does (a creature's off hand equals its main hand). `recompute_sheet` refreshes
 them after a weapon change, a Form change and any Aura of kind `A_MOD_SPEED` with `SPEED_SWING`;
 the viewer diff in `native/visibility.rs` sends the changed fields in one VALUES update. Melee and
 ranged haste share `SPEED_SWING`, and the private ranged attack time is not sent.
