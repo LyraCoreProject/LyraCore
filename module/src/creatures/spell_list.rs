@@ -2,7 +2,10 @@
 
 use spacetimedb::{table, ReducerContext};
 
-use crate::{game_creature_spell_list, game_creature_spell_list_slot, CreatureSpellListSlot};
+use crate::{
+    game_creature_cast, game_creature_spell, game_creature_spell_list,
+    game_creature_spell_list_slot, CreatureSpellListSlot,
+};
 
 /// One row per fighting creature that casts from a Spell List, for one Engagement.
 #[table(accessor = game_creature_spell_list_state)]
@@ -15,20 +18,39 @@ pub struct CreatureSpellListState {
     pub holds_position: bool,
     // When the chase last found no path to the victim; 0 when it never did.
     pub victim_unreachable_ms: u64,
+    // The cast-time spell the list last started; 0 when it started none.
+    pub cast_spell_id: u32,
+    // When that cast ends, counted from its pass's due time.
+    pub cast_ends_ms: u64,
 }
 
 crate::outside_table_catalog!(game_creature_spell_list_state);
 
-/// The Spell List `creature` casts from. A Character's pet has none: vmangos `PetAI` runs no list.
+/// The Spell List `creature` casts from; none for a Character's pet or an authored Flat Cast.
 pub(crate) fn list_of(ctx: &ReducerContext, creature: &crate::WorldEntity) -> Option<u32> {
     if creature.is_player() || creature.has_character_owner() {
         return None;
     }
-    ctx.db
+    let list = ctx
+        .db
         .game_creature_spell_list()
         .creature_entry()
-        .find(creature.entry)
-        .map(|list| list.list_id)
+        .find(creature.entry)?;
+    (!has_flat_cast(ctx, creature.entry)).then_some(list.list_id)
+}
+
+fn has_flat_cast(ctx: &ReducerContext, entry: u32) -> bool {
+    let db = &ctx.db;
+    db.game_creature_cast()
+        .creature_entry()
+        .find(entry)
+        .is_some()
+        || db
+            .game_creature_spell()
+            .by_entry()
+            .filter(&entry)
+            .next()
+            .is_some()
 }
 
 /// The list's slots in slot order.
@@ -60,15 +82,25 @@ pub(crate) fn holds_position(ctx: &ReducerContext, creature_guid: u64) -> bool {
         .is_some_and(|state| state.holds_position)
 }
 
-/// vmangos `ChaseMovementGenerator::Update`: a held or casting list creature does not chase.
+/// vmangos `ChaseMovementGenerator::Update`: no chase while held or in a cast that moving ends.
 pub(crate) fn stands_still(ctx: &ReducerContext, creature_guid: u64) -> bool {
     ctx.db
         .game_creature_spell_list_state()
         .creature_guid()
         .find(creature_guid)
         .is_some_and(|state| {
-            state.holds_position || crate::spell::is_non_melee_spell_casting(ctx, creature_guid)
+            state.holds_position
+                || crate::spell::is_casting_a_spell_movement_ends(ctx, creature_guid)
         })
+}
+
+/// Whether `spell_id` is the cast-time spell the creature's Spell List last started.
+pub(crate) fn is_casting(ctx: &ReducerContext, creature_guid: u64, spell_id: u32) -> bool {
+    ctx.db
+        .game_creature_spell_list_state()
+        .creature_guid()
+        .find(creature_guid)
+        .is_some_and(|state| state.cast_spell_id == spell_id)
 }
 
 /// vmangos `CreatureAI::SetMeleeAttack`: a script or a held main ranged spell stops the swings.

@@ -687,7 +687,7 @@ fn spell_list_slot(
     ))
 }
 
-// `game_creature_cast` keeps each list's first spell, which a Character pet shows and casts.
+// Both Flat Cast tables are cleared and left empty: a row there outranks the entry's Spell List.
 fn casts(
     dump: &impl TableRows,
     entries: &HashSet<u64>,
@@ -704,7 +704,6 @@ fn casts(
         .iter()
         .map(|r| Ok((r.number::<u32>("entry")?, r)))
         .collect::<Result<BTreeMap<_, _>>>()?;
-    let mut casts = Vec::new();
     let mut links = Vec::new();
     let mut slots = BTreeMap::new();
     for row in dump
@@ -719,7 +718,6 @@ fn casts(
         let spells = lists
             .get(&list)
             .with_context(|| format!("creature {entry}: missing spell list {list}"))?;
-        let mut first_spell = None;
         let mut list_slots = Vec::new();
         for slot in 1..=lyracore_shared::creature_spell_list::SLOTS_PER_LIST {
             let spell: u32 = spells.number(&format!("spellId_{slot}"))?;
@@ -734,11 +732,7 @@ fn casts(
                 );
                 continue;
             }
-            first_spell.get_or_insert(spell);
             list_slots.extend(spell_list_slot(list, slot, spell, spells, findings)?);
-        }
-        if let Some(first) = first_spell {
-            casts.push(format!("({entry},{first})"));
         }
         if !list_slots.is_empty() {
             links.push(
@@ -753,12 +747,6 @@ fn casts(
         .push("DELETE FROM game_creature_cast WHERE creature_entry > 0".into());
     plan.stmts
         .push("DELETE FROM game_creature_spell WHERE id > 0".into());
-    push_insert(
-        &mut plan.stmts,
-        "game_creature_cast",
-        "creature_entry,spell_id",
-        &casts,
-    );
     let load = |table, rows| TableLoad {
         family: lyracore_package_delta::CAST_FAMILY,
         table,
@@ -1674,24 +1662,18 @@ mod tests {
     }
 
     #[test]
-    fn the_cast_row_keeps_a_lists_first_spell_and_no_rotation_rows_are_written() {
+    fn a_list_template_gets_no_flat_cast_row_and_both_flat_cast_tables_are_cleared() {
         let source = spell_list_source("spellId_3 = 133, spellId_5 = 116");
 
         let (plan, _) = planned_casts(&source);
 
-        let insert = plan
-            .stmts
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_creature_cast "))
-            .expect("the cast rows");
-        assert!(
-            insert.contains("(100,133)") && insert.contains("(101,133)"),
-            "{insert}"
-        );
-        assert_eq!(insert_row_count(&plan.stmts), 2, "{:?}", plan.stmts);
-        assert!(plan
-            .stmts
-            .contains(&"DELETE FROM game_creature_spell WHERE id > 0".to_owned()));
+        assert_eq!(insert_row_count(&plan.stmts), 0, "{:?}", plan.stmts);
+        for cleared in [
+            "DELETE FROM game_creature_cast WHERE creature_entry > 0",
+            "DELETE FROM game_creature_spell WHERE id > 0",
+        ] {
+            assert!(plan.stmts.contains(&cleared.to_owned()), "{cleared}");
+        }
         assert!(
             loaded(&plan, "game_creature_spell_list_slot")
                 .iter()

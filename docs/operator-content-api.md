@@ -596,9 +596,10 @@ An authority Refusal has no edit index.
 | `setCreatureCast` | `creature_entry: u32, spell_id: Option<u32>` | Sets the fallback cast; `{"some":133}` sets a spell, `null` removes it. |
 
 `setCreatureSpells` and `setCreatureCast` write the creature's Flat Cast, in `game_creature_spell`
-and `game_creature_cast`. A creature whose template has an imported
-[Spell List](schema.md#creature-spell-lists) casts from that list and ignores both, and no edit
-here changes a Spell List. A template in the Operator Template Range has none.
+and `game_creature_cast`. A creature whose entry has a row in either table casts from those rows
+and not from its imported [Spell List](schema.md#creature-spell-lists); removing the rows, with an
+empty `spells` and a `null` cast, returns it to the list. No edit here changes a Spell List, and
+a `casts` reimport clears both tables. A template in the Operator Template Range has no list.
 
 The JSON variant names use camelCase; payload fields use snake_case. Send the array as the
 reducer's sole argument. All fields are required, including zero values. The examples below are

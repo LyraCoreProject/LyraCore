@@ -41,6 +41,10 @@ pub(crate) struct ListTimers {
     pub ready_ms: Vec<u64>,
     /// The main ranged spell's last cast started, so the creature neither chases nor swings.
     pub holds_position: bool,
+    /// The cast-time spell the list last started; 0 when it started none.
+    pub cast_spell_id: u32,
+    /// When that cast ends, counted from its pass's due time.
+    pub cast_ends_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,6 +63,8 @@ pub(crate) struct ListUnit {
     pub is_game_master: bool,
     pub is_totem: bool,
     pub is_pet: bool,
+    /// vmangos keeps a Character's pet out of the grid a creature search visits.
+    pub is_character_pet: bool,
     pub power_type: u8,
     pub distance_yd: f32,
     pub in_melee_reach: bool,
@@ -68,17 +74,9 @@ pub(crate) struct ListUnit {
     /// `false` for a unit the caster may not harm, whatever its stance.
     pub attackable: bool,
     pub missing_health_pct: u32,
-    /// vmangos `FriendlyCCedInRangeCheck`: charmed, frozen or unable to react.
+    /// Stunned, confused or fleeing: the part of vmangos `FriendlyCCedInRangeCheck` LyraCore has.
     pub controlled: bool,
     pub fights_victim: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum ListCastCheck {
-    Ready,
-    /// vmangos `SPELL_FAILED_SPELL_IN_PROGRESS`: the slot stays ready and nothing changes.
-    Waits,
-    Refused,
 }
 
 pub(crate) trait SpellListSink {
@@ -94,9 +92,26 @@ pub(crate) trait SpellListSink {
     fn list_owner(&self, guid: u64) -> Option<u64>;
     fn list_spell_range_yd(&self, spell_id: u32) -> u32;
     fn list_roll(&self) -> u32;
-    /// The slot's cast flags and every cast Gate, without the probability roll.
-    fn check_list_cast(&self, caster: &ListCaster, slot: &ListSlot, target: u64) -> ListCastCheck;
-    fn start_list_cast(&mut self, caster: &ListCaster, slot: &ListSlot, target: u64) -> bool;
+    /// vmangos `Creature::TryToCast`: the slot's cast flags and the checks a forced cast skips.
+    fn list_slot_allows(&self, caster: &ListCaster, slot: &ListSlot, target: u64) -> bool;
+    /// Ends the caster's cast or channel, and the global cooldown of the cast it ends.
+    fn interrupt_list_caster(&mut self, guid: u64);
+    /// Every cast Gate, with `pass_ms` as the clock of the cooldown and lockout Gates.
+    fn list_gates_pass(
+        &self,
+        caster: &ListCaster,
+        slot: &ListSlot,
+        target: u64,
+        pass_ms: u64,
+    ) -> bool;
+    /// Starts the cast; returns how long the caster stays in its cast or channel, 0 for neither.
+    fn start_list_cast(
+        &mut self,
+        caster: &ListCaster,
+        slot: &ListSlot,
+        target: u64,
+        pass_ms: u64,
+    ) -> Option<u32>;
     fn store_list_timers(&mut self, caster: &ListCaster, timers: ListTimers);
 }
 
@@ -112,7 +127,7 @@ pub(super) fn spell_lists<W: SpellListSink>(w: &mut W, scope: &TickScope, now_ms
         let pass_ms = pass_time(timers.next_pass_ms, now_ms);
         timers.next_pass_ms = pass_ms + PASS_INTERVAL_MS;
         if !caster.fleeing {
-            run_pass(w, &caster, &mut timers, pass_ms);
+            run_pass(w, &caster, &mut timers, PassClock { pass_ms, now_ms });
         }
         w.store_list_timers(&caster, timers);
     }
@@ -128,6 +143,8 @@ fn armed<W: SpellListSink>(w: &W, slots: &[ListSlot], now_ms: u64) -> ListTimers
             .map(|slot| now_ms + rolled(w, slot.initial_ms).saturating_sub(PASS_INTERVAL_MS))
             .collect(),
         holds_position: false,
+        cast_spell_id: 0,
+        cast_ends_ms: 0,
     }
 }
 
@@ -152,19 +169,32 @@ fn chance_passes<W: SpellListSink>(w: &W, probability: u8) -> bool {
     probability == 0 || probability >= 100 || w.list_roll() % 100 < u32::from(probability)
 }
 
+#[derive(Clone, Copy)]
+struct PassClock {
+    /// The pass's due time, which the timers and the cooldown Gates count from.
+    pass_ms: u64,
+    now_ms: u64,
+}
+
 enum Attempt {
-    Started,
-    Waits,
+    Started { busy_ms: u32 },
     ChanceFailed,
     Refused,
+}
+
+// A list cast that ended between the pass's due time and this firing was in progress for vmangos.
+fn was_casting<W: SpellListSink>(w: &W, guid: u64, timers: &ListTimers, clock: PassClock) -> bool {
+    w.list_caster_is_casting(guid)
+        || (clock.pass_ms < timers.cast_ends_ms && timers.cast_ends_ms <= clock.now_ms)
 }
 
 fn run_pass<W: SpellListSink>(
     w: &mut W,
     caster: &ListCaster,
     timers: &mut ListTimers,
-    pass_ms: u64,
+    clock: PassClock,
 ) {
+    let pass_ms = clock.pass_ms;
     let mut cast_this_pass = false;
     for (index, slot) in caster.slots.iter().enumerate() {
         if timers
@@ -175,18 +205,21 @@ fn run_pass<W: SpellListSink>(
             continue;
         }
         if slot.cast_flags & INTERRUPTING == 0
-            && (cast_this_pass || w.list_caster_is_casting(caster.guid))
+            && (cast_this_pass || was_casting(w, caster.guid, timers, clock))
         {
             continue;
         }
         let main_ranged = slot.cast_flags & cast_flag::MAIN_RANGED_SPELL != 0;
-        match attempt(w, caster, slot) {
-            Attempt::Started => {
+        match attempt(w, caster, slot, timers, pass_ms) {
+            Attempt::Started { busy_ms } => {
                 cast_this_pass = slot.cast_flags & cast_flag::TRIGGERED == 0;
                 timers.ready_ms[index] = pass_ms + rolled(w, slot.repeat_ms);
                 timers.holds_position |= main_ranged;
+                if busy_ms > 0 {
+                    timers.cast_spell_id = slot.spell_id;
+                    timers.cast_ends_ms = pass_ms + u64::from(busy_ms);
+                }
             }
-            Attempt::Waits => {}
             Attempt::ChanceFailed => {
                 timers.ready_ms[index] = pass_ms + rolled(w, slot.repeat_ms);
                 timers.holds_position &= !main_ranged;
@@ -196,16 +229,34 @@ fn run_pass<W: SpellListSink>(
     }
 }
 
-fn attempt<W: SpellListSink>(w: &mut W, caster: &ListCaster, slot: &ListSlot) -> Attempt {
+// vmangos order: `TryToCast`'s checks, the interrupt, `Spell::CheckCast`, then the chance roll.
+fn attempt<W: SpellListSink>(
+    w: &mut W,
+    caster: &ListCaster,
+    slot: &ListSlot,
+    timers: &mut ListTimers,
+    pass_ms: u64,
+) -> Attempt {
     let Some(target) = slot_target(w, caster, slot) else {
         return Attempt::Refused;
     };
-    match w.check_list_cast(caster, slot, target) {
-        ListCastCheck::Waits => Attempt::Waits,
-        ListCastCheck::Refused => Attempt::Refused,
-        ListCastCheck::Ready if !chance_passes(w, slot.probability) => Attempt::ChanceFailed,
-        ListCastCheck::Ready if w.start_list_cast(caster, slot, target) => Attempt::Started,
-        ListCastCheck::Ready => Attempt::Refused,
+    if !w.list_slot_allows(caster, slot, target) {
+        return Attempt::Refused;
+    }
+    if slot.cast_flags & cast_flag::INTERRUPT_PREVIOUS != 0 && w.list_caster_is_casting(caster.guid)
+    {
+        w.interrupt_list_caster(caster.guid);
+        (timers.cast_spell_id, timers.cast_ends_ms) = (0, 0);
+    }
+    if !w.list_gates_pass(caster, slot, target, pass_ms) {
+        return Attempt::Refused;
+    }
+    if !chance_passes(w, slot.probability) {
+        return Attempt::ChanceFailed;
+    }
+    match w.start_list_cast(caster, slot, target, pass_ms) {
+        Some(busy_ms) => Attempt::Started { busy_ms },
+        None => Attempt::Refused,
     }
 }
 
@@ -267,10 +318,12 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
             spell_id,
             except_caster,
         } => friends(w, caster, slot, radius_yd, except_caster)
+            .filter(in_creature_search)
             .filter(|unit| unit.in_combat && !w.list_unit_has_aura(unit.guid, spell_id))
             .map(|unit| unit.guid)
             .min(),
         SlotTarget::ControlledFriend { radius_yd } => friends(w, caster, slot, radius_yd, false)
+            .filter(in_creature_search)
             .filter(|unit| unit.in_combat && unit.controlled)
             .map(|unit| unit.guid)
             .min(),
@@ -280,6 +333,11 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
 
 fn guid_of(unit: &ListUnit) -> u64 {
     unit.guid
+}
+
+// vmangos `Cell::VisitGridObjects` with a creature searcher: no Character and no Character's pet.
+fn in_creature_search(unit: &ListUnit) -> bool {
+    !unit.is_character && !unit.is_character_pet
 }
 
 fn pick<W: SpellListSink>(w: &W, units: &[ListUnit]) -> Option<u64> {
@@ -354,14 +412,24 @@ mod tests {
     const FRIEND: u64 = 11;
     const T0: u64 = 100_000;
 
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Step {
+        Gates(u32),
+        Interrupt,
+        Start(u32),
+    }
+
     #[derive(Default)]
     struct Fight {
         casters: Vec<ListCaster>,
         timers: RefCell<HashMap<u64, ListTimers>>,
         casting: RefCell<HashSet<u64>>,
-        cast_time: HashSet<u32>,
+        cast_ms: HashMap<u32, u32>,
         refused: RefCell<HashSet<u32>>,
-        waits: HashSet<u32>,
+        /// The global cooldown every cast starts, counted from its pass's due time.
+        gcd_ms: u64,
+        gcd_ready_ms: Cell<u64>,
+        steps: RefCell<Vec<Step>>,
         threat: Vec<ListUnit>,
         near: Vec<ListUnit>,
         blind: HashSet<u64>,
@@ -465,26 +533,39 @@ mod tests {
         fn list_roll(&self) -> u32 {
             self.rolls.borrow_mut().pop_front().unwrap_or(0)
         }
-        fn check_list_cast(
+        fn list_slot_allows(&self, _caster: &ListCaster, _slot: &ListSlot, _target: u64) -> bool {
+            true
+        }
+        fn interrupt_list_caster(&mut self, guid: u64) {
+            self.steps.borrow_mut().push(Step::Interrupt);
+            self.casting.borrow_mut().remove(&guid);
+            self.gcd_ready_ms.set(0);
+        }
+        fn list_gates_pass(
             &self,
             _caster: &ListCaster,
             slot: &ListSlot,
             _target: u64,
-        ) -> ListCastCheck {
-            if self.waits.contains(&slot.spell_id) {
-                ListCastCheck::Waits
-            } else if self.refused.borrow().contains(&slot.spell_id) {
-                ListCastCheck::Refused
-            } else {
-                ListCastCheck::Ready
-            }
+            pass_ms: u64,
+        ) -> bool {
+            self.steps.borrow_mut().push(Step::Gates(slot.spell_id));
+            !self.refused.borrow().contains(&slot.spell_id) && pass_ms >= self.gcd_ready_ms.get()
         }
-        fn start_list_cast(&mut self, caster: &ListCaster, slot: &ListSlot, target: u64) -> bool {
+        fn start_list_cast(
+            &mut self,
+            caster: &ListCaster,
+            slot: &ListSlot,
+            target: u64,
+            pass_ms: u64,
+        ) -> Option<u32> {
+            self.steps.borrow_mut().push(Step::Start(slot.spell_id));
             self.casts.push((caster.guid, slot.spell_id, target));
-            if self.cast_time.contains(&slot.spell_id) {
+            self.gcd_ready_ms.set(pass_ms + self.gcd_ms);
+            let cast_ms = self.cast_ms.get(&slot.spell_id).copied().unwrap_or(0);
+            if cast_ms > 0 {
                 self.casting.borrow_mut().insert(caster.guid);
             }
-            true
+            Some(cast_ms)
         }
         fn store_list_timers(&mut self, caster: &ListCaster, timers: ListTimers) {
             self.timers.borrow_mut().insert(caster.guid, timers);
@@ -510,6 +591,7 @@ mod tests {
             is_game_master: false,
             is_totem: false,
             is_pet: false,
+            is_character_pet: false,
             power_type: power_type::MANA,
             distance_yd: 5.0,
             in_melee_reach: false,
@@ -632,14 +714,104 @@ mod tests {
             ..slot(3)
         };
         let mut fight = Fight::of(vec![slot(1), slot(2), interrupting]);
-        fight.cast_time.insert(1);
+        fight.cast_ms.insert(1, 3_000);
 
         fight.pass(T0);
         assert_eq!(fight.cast_spells(), [1, 3]);
 
-        fight.casting.borrow_mut().clear();
         fight.pass(T0 + 1_200);
         assert_eq!(fight.cast_spells(), [1, 3, 2], "slot 2 kept its place");
+    }
+
+    #[test]
+    fn a_second_slot_waits_out_a_global_cooldown_of_1_5_s_until_the_pass_due_at_2_4_s() {
+        let mut fight = Fight::of(vec![slot(1), slot(2)]);
+        fight.gcd_ms = 1_500;
+
+        fight.passes((0..=3).map(|tick| T0 + tick * 500));
+        assert_eq!(
+            fight.cast_spells(),
+            [1],
+            "the pass due at 1,200 ms runs at 1,500 ms and reads the cooldown at 1,200 ms"
+        );
+
+        fight.passes([T0 + 2_000, T0 + 2_500]);
+        assert_eq!(fight.cast_spells(), [1, 2]);
+        assert_eq!(fight.timers().ready_ms[1], T0 + 2_400 + 10_000);
+    }
+
+    #[test]
+    fn a_cast_that_ended_after_the_passs_due_time_holds_the_next_slot_back_one_pass() {
+        let mut fight = Fight::of(vec![slot(1), slot(2)]);
+        fight.cast_ms.insert(1, 1_500);
+
+        fight.pass(T0);
+        fight.casting.borrow_mut().clear();
+        fight.pass(T0 + 1_500);
+        assert_eq!(
+            fight.cast_spells(),
+            [1],
+            "the cast was in progress at 1,200 ms"
+        );
+
+        fight.pass(T0 + 2_500);
+        assert_eq!(fight.cast_spells(), [1, 2]);
+    }
+
+    #[test]
+    fn a_cast_cut_short_before_the_passs_due_time_leaves_the_next_slot_free() {
+        let mut fight = Fight::of(vec![slot(1), slot(2)]);
+        fight.cast_ms.insert(1, 3_000);
+
+        fight.pass(T0);
+        fight.casting.borrow_mut().clear();
+        fight.pass(T0 + 1_200);
+
+        assert_eq!(fight.cast_spells(), [1, 2]);
+    }
+
+    fn bolt_then_interrupt(probability: u8) -> Fight {
+        let interrupting = ListSlot {
+            cast_flags: cast_flag::INTERRUPT_PREVIOUS,
+            initial_ms: (2_400, 2_400),
+            probability,
+            ..slot(2)
+        };
+        let mut fight = Fight::of(vec![slot(1), interrupting]);
+        fight.cast_ms.insert(1, 3_000);
+        fight.gcd_ms = 1_500;
+        fight
+    }
+
+    #[test]
+    fn an_interrupting_slot_ends_the_cast_in_progress_before_its_gates_and_its_cooldown() {
+        let mut fight = bolt_then_interrupt(100);
+
+        fight.passes([T0, T0 + 1_200]);
+
+        assert_eq!(
+            *fight.steps.borrow(),
+            [
+                Step::Gates(1),
+                Step::Start(1),
+                Step::Interrupt,
+                Step::Gates(2),
+                Step::Start(2)
+            ],
+            "the interrupt ended the global cooldown that ran until 1,500 ms"
+        );
+    }
+
+    #[test]
+    fn an_interrupting_slot_that_fails_its_chance_roll_has_ended_the_cast_in_progress() {
+        let mut fight = bolt_then_interrupt(40).rolling([40]);
+
+        fight.passes([T0, T0 + 1_200]);
+
+        assert_eq!(fight.cast_spells(), [1]);
+        assert!(!fight.list_caster_is_casting(CREATURE));
+        assert_eq!(fight.steps.borrow()[2..], [Step::Interrupt, Step::Gates(2)]);
+        assert_eq!(fight.timers().cast_ends_ms, 0);
     }
 
     #[test]
@@ -677,15 +849,14 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_cast_stays_ready_and_a_waiting_cast_changes_nothing() {
-        let mut fight = Fight::of(vec![slot(1), slot(2)]);
+    fn a_refused_cast_stays_ready_for_the_next_pass() {
+        let mut fight = Fight::of(vec![slot(1)]);
         fight.refused.borrow_mut().insert(1);
-        fight.waits.insert(2);
 
         fight.pass(T0);
 
         assert!(fight.casts.is_empty());
-        assert_eq!(fight.timers().ready_ms, [T0, T0]);
+        assert_eq!(fight.timers().ready_ms, [T0]);
 
         fight.refused.borrow_mut().clear();
         fight.pass(T0 + 1_200);
@@ -729,7 +900,7 @@ mod tests {
     }
 
     #[test]
-    fn the_main_ranged_spell_frees_the_creature_on_a_failed_roll_but_not_while_it_waits() {
+    fn the_main_ranged_spell_frees_the_creature_on_a_failed_roll_but_not_while_it_casts() {
         let main_ranged = ListSlot {
             cast_flags: cast_flag::MAIN_RANGED_SPELL,
             probability: 50,
@@ -737,16 +908,16 @@ mod tests {
             ..slot(133)
         };
         let mut fight = Fight::of(vec![main_ranged]).rolling([0, 50]);
+        fight.cast_ms.insert(133, 3_000);
 
         fight.pass(T0);
         assert!(fight.timers().holds_position);
 
-        fight.waits.insert(133);
         fight.pass(T0 + 1_200);
-        assert!(fight.timers().holds_position, "a cast in progress waits");
+        assert!(fight.timers().holds_position, "its cast is in progress");
 
-        fight.waits.clear();
-        fight.pass(T0 + 2_400);
+        fight.casting.borrow_mut().clear();
+        fight.pass(T0 + 3_600);
         assert!(!fight.timers().holds_position, "the roll of 50 failed");
     }
 
@@ -1015,6 +1186,43 @@ mod tests {
         assert_eq!(
             target_of(&fight, SlotTarget::ControlledFriend { radius_yd: 30 }),
             Some(13)
+        );
+    }
+
+    #[test]
+    fn a_friend_missing_an_aura_or_under_control_is_no_character_and_no_characters_pet() {
+        let mut fight = Fight::of(Vec::new());
+        let character = ListUnit {
+            is_character: true,
+            controlled: true,
+            ..friend(5)
+        };
+        let pet = ListUnit {
+            is_pet: true,
+            is_character_pet: true,
+            controlled: true,
+            ..friend(6)
+        };
+        let stunned = ListUnit {
+            controlled: true,
+            ..friend(FRIEND)
+        };
+        fight.near = vec![character, pet, stunned];
+
+        assert_eq!(
+            target_of(
+                &fight,
+                SlotTarget::FriendMissingAura {
+                    radius_yd: 30,
+                    spell_id: 600,
+                    except_caster: false,
+                }
+            ),
+            Some(FRIEND)
+        );
+        assert_eq!(
+            target_of(&fight, SlotTarget::ControlledFriend { radius_yd: 30 }),
+            Some(FRIEND)
         );
     }
 

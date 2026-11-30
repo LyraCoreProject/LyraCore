@@ -920,14 +920,15 @@ consumed, keyed to the creature's lifecycle and Engagement.
 
 **Flat Cast**:
 The spell use a creature derives from its `game_creature_spell` rows alone: the rotation and the
-lone spell, cast on cooldown with no authored condition. Off for an Authored Casting creature and
-for a creature that casts from a Spell List.
+lone spell, cast on cooldown with no authored condition. Off for an Authored Casting creature. A
+creature whose entry has a Flat Cast row runs no Spell List.
 
 **Spell List**:
 The up to eight spells a creature template casts in a fight, each slot with its chance, target,
 cast flags and first and repeat delays, imported from vmangos `creature_spells`. A fighting
-creature goes through its list every 1.2 seconds. It runs beside the creature's EventAI rules; a
-Character's pet has none. See `docs/schema.md#creature-spell-lists`.
+creature goes through its list every 1.2 seconds. It runs beside the creature's EventAI rules. A
+Character's pet has none, and neither has a creature whose entry has a Flat Cast row. See
+`docs/schema.md#creature-spell-lists`.
 _Avoid_: spell template, creature spells, rotation
 
 **Fixed Rout**:

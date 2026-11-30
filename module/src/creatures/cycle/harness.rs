@@ -165,6 +165,7 @@ struct Scenario {
     fights: RefCell<Vec<Engagement>>,
     rout_clock: RefCell<HashMap<u64, u32>>,
     hold_ranges: RefCell<HashMap<u64, f32>>,
+    standing_still: RefCell<HashSet<u64>>,
     player_moved_ms: RefCell<HashMap<u64, u32>>,
     player_move_flags: RefCell<HashMap<u64, u32>>,
     combat_reaches: RefCell<HashMap<u64, f32>>,
@@ -655,6 +656,11 @@ impl Scenario {
 
     fn caster(self, guid: u64, yards: f32) -> Self {
         self.hold_ranges.borrow_mut().insert(guid, yards);
+        self
+    }
+
+    fn standing_still(self, guid: u64) -> Self {
+        self.standing_still.borrow_mut().insert(guid);
         self
     }
 
@@ -2907,16 +2913,27 @@ impl SpellListSink for Scenario {
     fn list_roll(&self) -> u32 {
         0
     }
-    fn check_list_cast(
+    fn list_slot_allows(&self, _caster: &ListCaster, _slot: &ListSlot, _target: u64) -> bool {
+        false
+    }
+    fn interrupt_list_caster(&mut self, _guid: u64) {}
+    fn list_gates_pass(
         &self,
         _caster: &ListCaster,
         _slot: &ListSlot,
         _target: u64,
-    ) -> ListCastCheck {
-        ListCastCheck::Refused
-    }
-    fn start_list_cast(&mut self, _caster: &ListCaster, _slot: &ListSlot, _target: u64) -> bool {
+        _pass_ms: u64,
+    ) -> bool {
         false
+    }
+    fn start_list_cast(
+        &mut self,
+        _caster: &ListCaster,
+        _slot: &ListSlot,
+        _target: u64,
+        _pass_ms: u64,
+    ) -> Option<u32> {
+        None
     }
     fn store_list_timers(&mut self, _caster: &ListCaster, _timers: ListTimers) {}
 }
@@ -3044,6 +3061,9 @@ impl PursuitSink for Scenario {
             Some(WalkingMode::WalkWhileChasing) => Gait::Walk,
             _ => Gait::Run,
         }
+    }
+    fn stands_still(&self, guid: u64) -> bool {
+        self.standing_still.borrow().contains(&guid)
     }
     fn target_not_reachable(&mut self, guid: u64) {
         let current_target_guid = self
@@ -5052,6 +5072,36 @@ fn a_caster_whose_victim_stops_inside_reach_turns_and_halts_its_leg() {
         "a caster stops and faces a victim inside melee reach"
     );
     assert_eq!((w.at(WOLF).at, w.at(WOLF).orientation), (rendered, 0.0));
+}
+
+#[test]
+fn a_creature_that_stands_still_turns_to_its_victim_and_throws_no_chase_leg() {
+    let far_victim = || {
+        wolf_fighting(p(20.0, 0.0, 10.0))
+            .attacking(WOLF, HUNTER)
+            .facing(WOLF, std::f32::consts::PI)
+    };
+    let mut chasing = far_victim();
+    let tick = chasing.tick(false, catch_all());
+    run_cycle(&mut chasing, tick);
+    assert!(
+        chasing.effects().iter().any(|e| e.dur_ms > 0),
+        "without the hold the creature runs at its victim"
+    );
+
+    let mut w = far_victim().standing_still(WOLF);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+
+    let origin = p(0.0, 0.0, 10.0);
+    assert_eq!(
+        w.effects()
+            .iter()
+            .map(|e| (e.start, e.dest, e.dur_ms, e.facing, e.facing_angle))
+            .collect::<Vec<_>>(),
+        [(origin, origin, 0, true, 0.0)]
+    );
+    assert_eq!((w.at(WOLF).at, w.at(WOLF).orientation), (origin, 0.0));
 }
 
 #[test]

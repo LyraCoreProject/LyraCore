@@ -16,10 +16,12 @@ pub(crate) const SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS: u32 = 0x2000_0000;
 // SPELLCATEGORY_GLOBAL: the StartRecoveryCategory of most spells with a global cooldown.
 const GCD_CATEGORY_GLOBAL: u32 = 133;
 // vmangos SpellDefines.h SpellInterruptFlags, AuraInterruptFlags and SpellPreventionType.
+const INTERRUPT_FLAG_MOVEMENT: u32 = 0x01;
 const INTERRUPT_FLAG_DAMAGE_PUSHBACK: u32 = 0x02;
 const INTERRUPT_FLAG_DAMAGE_CANCELS: u32 = 0x10;
 const CHANNEL_INTERRUPT_DAMAGE_CANCELS: u32 = 0x02;
 const CHANNEL_INTERRUPT_ACTION_CANCELS: u32 = 0x04;
+const CHANNEL_INTERRUPT_MOVING_CANCELS: u32 = 0x08;
 const CHANNEL_INTERRUPT_DAMAGE_DELAYS: u32 = 0x4000;
 const PREVENTION_TYPE_SILENCE: u8 = 1;
 
@@ -147,6 +149,17 @@ impl Spell {
 
     pub(crate) fn channelled(&self) -> bool {
         self.cast_flags & super::CAST_FLAG_CHANNELED != 0
+    }
+
+    /// vmangos `SpellCaster::IsNoMovementSpellCasted`: moving interrupts the spell's cast.
+    pub(crate) fn cast_ends_on_movement(&self) -> bool {
+        self.interrupt_flags & INTERRUPT_FLAG_MOVEMENT != 0
+    }
+
+    /// vmangos `SpellCaster::IsNoMovementSpellCasted`: moving interrupts the spell's channel.
+    pub(crate) fn channel_ends_on_movement(&self) -> bool {
+        self.cast_ends_on_movement()
+            || self.channel_interrupt_flags & CHANNEL_INTERRUPT_MOVING_CANCELS != 0
     }
 
     /// vmangos `Unit::DealDamage` on a cast in progress; a channelled spell's cast is unaffected.
@@ -1350,6 +1363,7 @@ impl PendingCast {
             item_target: (self.item_target_guid != 0).then_some(self.item_target_guid),
             cast_item: (self.cast_item_guid != 0).then_some(self.cast_item_guid),
             cooldown_category: self.cooldown_category,
+            list_pass_ms: None,
         }
     }
 }

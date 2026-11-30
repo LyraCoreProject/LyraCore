@@ -52,6 +52,8 @@ pub(crate) struct CastRequest {
     /// The item that started the cast; its spell charges decide what the cast takes from it.
     pub cast_item: Option<u64>,
     pub cooldown_category: Option<u32>,
+    /// A creature's Spell List cast: its pass's due time in Unix milliseconds, the cast's clock.
+    pub list_pass_ms: Option<u64>,
 }
 
 impl CastRequest {
@@ -66,7 +68,18 @@ impl CastRequest {
             item_target: None,
             cast_item: None,
             cooldown_category: None,
+            list_pass_ms: None,
         }
+    }
+
+    /// The time the cooldown and lockout Gates read; docs/schema.md#creature-spell-lists.
+    fn clock(&self, ctx: &ReducerContext) -> Timestamp {
+        self.list_pass_ms
+            .and_then(|ms| i64::try_from(ms.saturating_mul(1_000)).ok())
+            .map_or(
+                crate::time::now(ctx),
+                Timestamp::from_micros_since_unix_epoch,
+            )
     }
 
     fn is_item_cast(&self) -> bool {
@@ -254,7 +267,7 @@ fn resolve_loaded_cast(
     }
 
     if phase == CastPhase::Start {
-        start_global_cooldown(ctx, caster_guid, hdr);
+        start_global_cooldown(ctx, caster_guid, hdr, request.clock(ctx));
     }
 
     // A queued strike starts its cooldown when its swing fires.
@@ -1702,14 +1715,34 @@ pub(crate) fn start_creature_spell(
     ctx: &ReducerContext,
     request: CreatureSpellStart,
 ) -> Result<(), String> {
+    start_creature_cast(ctx, request, None)
+}
+
+/// Starts a Spell List slot's cast, whose clock is the due time of its pass.
+pub(crate) fn start_list_spell(
+    ctx: &ReducerContext,
+    request: CreatureSpellStart,
+    pass_ms: u64,
+) -> Result<(), String> {
+    start_creature_cast(ctx, request, Some(pass_ms))
+}
+
+fn start_creature_cast(
+    ctx: &ReducerContext,
+    request: CreatureSpellStart,
+    list_pass_ms: Option<u64>,
+) -> Result<(), String> {
     let route = creature_spell_route(request);
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
-    let cast = CastRequest::new(
-        request.caster_guid,
-        request.spell_id,
-        request.caster_level,
-        route.target_guid,
-    );
+    let cast = CastRequest {
+        list_pass_ms,
+        ..CastRequest::new(
+            request.caster_guid,
+            request.spell_id,
+            request.caster_level,
+            route.target_guid,
+        )
+    };
     if route.interrupt_previous {
         if route.mode == CreatureSpellStartMode::Direct {
             let caster = ctx
@@ -1949,7 +1982,7 @@ impl GateCheck<'_> {
         let (spell_id, target_guid) = (request.spell_id, request.target_guid);
         let aims_at_ground_point = checks_ground_point(effects, request.dest);
         match gate {
-            CastGate::SpellReady => check_spell_ready(ctx, caster.guid, hdr, request),
+            CastGate::SpellReady => check_spell_ready(ctx, caster.guid, hdr, request, self.run),
             CastGate::CasterAlive => self.check_caster_alive(),
             CastGate::CasterLevel => {
                 if level_gate_blocks(caster.is_player(), hdr.spell_level, request.level) {
@@ -1963,7 +1996,7 @@ impl GateCheck<'_> {
                 }
                 Ok(())
             }
-            CastGate::GlobalCooldown => check_global_cooldown(ctx, caster.guid, hdr),
+            CastGate::GlobalCooldown => check_global_cooldown(ctx, hdr, request),
             CastGate::Form => check_form(ctx, caster, spell),
             CastGate::Stealth => {
                 // Check stealth before cast acceptance breaks it.
@@ -2435,16 +2468,25 @@ fn is_humanoid(ctx: &ReducerContext, target: &WorldEntity) -> bool {
             .is_some_and(|t| t.creature_type == HUMANOID_TYPE)
 }
 
+/// vmangos `Spell::CheckCast` reads a cooldown for a player only: a slot's repeat delay paces it.
+fn paced_by_spell_list(ctx: &ReducerContext, request: &CastRequest, run: GateRun) -> bool {
+    request.list_pass_ms.is_some()
+        || (run == GateRun::Resolve(CastPhase::Completion)
+            && crate::creatures::spell_list::is_casting(ctx, request.caster_guid, request.spell_id))
+}
+
 // vmangos `SpellCaster::IsSpellReady`: the spell's own cooldown, then its school lockout.
 fn check_spell_ready(
     ctx: &ReducerContext,
     caster_guid: u64,
     hdr: &Spell,
     request: &CastRequest,
+    run: GateRun,
 ) -> Result<(), CastGateRefusal> {
     let spell_id = hdr.spell_id;
     if hdr.attributes & SPELL_ATTR_PASSIVE == 0
         && hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0
+        && !paced_by_spell_list(ctx, request, run)
         && !crate::items::equip::spell_ready(
             ctx,
             caster_guid,
@@ -2463,7 +2505,7 @@ fn check_spell_ready(
         .game_school_lockout()
         .by_caster()
         .filter(&caster_guid)
-        .any(|r| r.school == hdr.school_mask && r.until > crate::time::now(ctx))
+        .any(|r| r.school == hdr.school_mask && r.until > request.clock(ctx))
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::SchoolLocked,
@@ -2656,10 +2698,10 @@ fn check_effect_data(ctx: &ReducerContext, spell: &LoadedSpell) -> Result<(), Ca
 
 fn check_global_cooldown(
     ctx: &ReducerContext,
-    caster_guid: u64,
     hdr: &Spell,
+    request: &CastRequest,
 ) -> Result<(), CastGateRefusal> {
-    let now = crate::time::now(ctx);
+    let (caster_guid, now) = (request.caster_guid, request.clock(ctx));
     if ctx
         .db
         .game_global_cooldown()
@@ -2676,11 +2718,10 @@ fn check_global_cooldown(
     Ok(())
 }
 
-fn start_global_cooldown(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell) {
+fn start_global_cooldown(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell, now: Timestamp) {
     if hdr.gcd_ms == 0 {
         return;
     }
-    let now = crate::time::now(ctx);
     let ready_at = now
         .checked_add(TimeDuration::from_micros(i64::from(hdr.gcd_ms) * 1000))
         .unwrap_or(now);
@@ -2789,6 +2830,27 @@ pub(crate) fn check_cast_start_gates(
         target_guid,
     );
     check_cast_gates(ctx, caster, spell, &request, GateRun::Readiness(admission))
+}
+
+/// The Gates of a living creature's Spell List cast, read at the due time of its pass.
+pub(crate) fn check_list_cast_gates(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &LoadedSpell,
+    target_guid: u64,
+    pass_ms: u64,
+) -> Result<(), CastGateRefusal> {
+    let request = CastRequest {
+        list_pass_ms: Some(pass_ms),
+        ..CastRequest::new(
+            caster.guid,
+            spell.header.spell_id,
+            caster.level as u8,
+            target_guid,
+        )
+    };
+    let run = GateRun::Readiness(CreatureSpellCasterAdmission::Living);
+    check_cast_gates(ctx, caster, spell, &request, run)
 }
 
 // Vanilla adds 2 yd combat reach and 8/3 yd moving-target tolerance.
@@ -3093,7 +3155,7 @@ pub(crate) fn begin_loaded_cast(
         completion_ms,
         crate::time::now(ctx),
     ));
-    start_global_cooldown(ctx, caster_guid, hdr);
+    start_global_cooldown(ctx, caster_guid, hdr, request.clock(ctx));
     crate::SpellCastEvent::insert(
         ctx,
         SpellCastEvent {

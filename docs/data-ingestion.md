@@ -130,10 +130,10 @@ with reversed delays or with select flags vmangos does not know is skipped. A li
 template names is not imported. A slot whose target type the Module does not resolve is imported
 and never casts; the Compatibility Manifest lists it as `creatures.spell-slot-target`. No Relay
 Definition carries `creature_spells_scripts`, so a slot with a script casts without it and is
-listed as `creatures.spell-slot-script`. The family still writes each list's first spell to
-`game_creature_cast`, which a Character pet's action bar and cast read, and it clears
-`game_creature_spell` without writing rotation rows. The Source Profile approves the slot columns,
-the nine cast flag bits and the target types at the pin.
+listed as `creatures.spell-slot-script`. The family clears `game_creature_cast` and
+`game_creature_spell` and writes no row to either: a row in one of them is an authored Flat Cast,
+which outranks the entry's Spell List. The Source Profile approves the slot columns, the nine cast
+flag bits and the target types at the pin.
 
 Creature health is rounded after the class-level health and template multiplier are multiplied.
 Mana is the class-level mana times `mana_multiplier`, rounded, and the level row keeps the

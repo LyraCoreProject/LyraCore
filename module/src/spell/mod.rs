@@ -40,23 +40,24 @@ pub(crate) use cast::blink_forward;
 pub(crate) use cast::{
     apply_direct_heal, apply_effect, apply_item_auras, apply_spell_auras,
     apply_spell_auras_with_amount, aura_apply, begin_cast, begin_loaded_cast, cast_aura_triggered,
-    cast_triggered, charge_spell_cost, check_cast_start_gates, clear_dead_callback_cast_admission,
-    complete_cast, faction_target_violation, helps_units, place_ground_area, queued_strike_chain,
-    recipe_reagents, record_spell_cooldown, refund_avoided_cost, resolve_cast, revive_amount,
-    select_targets, start_creature_spell, start_spell_cooldown, CastRequest,
-    CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget,
-    ItemGrantOutcome, LoadedSpell,
+    cast_triggered, charge_spell_cost, check_cast_start_gates, check_list_cast_gates,
+    clear_dead_callback_cast_admission, complete_cast, faction_target_violation, helps_units,
+    place_ground_area, queued_strike_chain, recipe_reagents, record_spell_cooldown,
+    refund_avoided_cost, resolve_cast, revive_amount, select_targets, start_creature_spell,
+    start_list_spell, start_spell_cooldown, CastRequest, CreatureSpellCasterAdmission,
+    CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget, ItemGrantOutcome, LoadedSpell,
 };
 #[cfg(test)]
 pub(crate) use control::cc_blocks;
 pub(crate) use control::{
     aura_survives_death, break_auras_on_absorbed_hit, break_auras_on_damage, break_auras_on_move,
-    break_channel, buff_status, cancel_cast_attempt, cannot_react, channel_cancelled,
+    break_channel, buff_status, cancel_cast_attempt, cannot_react, casting_ms, channel_cancelled,
     control_status, effect_is_harmful, expire_cast_attempt, fear_source, has_aura, interrupt_cast,
-    interrupt_cast_and_lock, interrupt_on_absorbed_hit, is_action_blocked, is_disarmed,
-    is_immune_to_effect, is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting,
-    is_rooted, is_self_movement_suppressed, is_stunned, pushback_on_damage, refuses_helpful_spell,
-    remove_auras_on_death, spell_control, spell_is_harmful,
+    interrupt_cast_and_lock, interrupt_on_absorbed_hit, is_action_blocked,
+    is_casting_a_spell_movement_ends, is_disarmed, is_immune_to_effect, is_immune_to_spell,
+    is_movement_blocked, is_non_melee_spell_casting, is_rooted, is_self_movement_suppressed,
+    is_stunned, pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, spell_control,
+    spell_is_harmful,
 };
 pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};

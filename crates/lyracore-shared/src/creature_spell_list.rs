@@ -9,10 +9,10 @@ pub const PASS_INTERVAL_MS: u64 = 1_200;
 /// vmangos `ObjectMgr::LoadCreatureSpells` loads a probability of 0 or above 100 as 100.
 #[must_use]
 pub fn loaded_probability(source: u32) -> u8 {
-    match u8::try_from(source) {
-        Ok(probability @ 1..=100) => probability,
-        _ => 100,
-    }
+    u8::try_from(source)
+        .ok()
+        .filter(|probability| (1..=100).contains(probability))
+        .unwrap_or(100)
 }
 
 /// vmangos `CastFlags`.

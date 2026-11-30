@@ -24,9 +24,7 @@ mod harness;
 mod spell_list;
 
 pub(crate) use ctx::{character_arrived, leg_position, run, stop_on_stored_leg};
-pub(crate) use spell_list::{
-    ListCastCheck, ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance,
-};
+pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Point {
@@ -410,7 +408,7 @@ pub(crate) trait PursuitSink {
     fn combat_movement_enabled(&self, _guid: u64) -> bool {
         true
     }
-    /// Whether the creature's Spell List keeps it where it stands: a hold or a cast in progress.
+    /// Whether the creature's Spell List keeps it where it stands: a hold or a cast moving ends.
     fn stands_still(&self, _guid: u64) -> bool {
         false
     }

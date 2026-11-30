@@ -166,6 +166,18 @@ fn has_aura(shard: &Standalone, unit: &str, spell: u32) -> bool {
     !aura_casters(shard, unit, spell).is_empty()
 }
 
+/// Puts the creature `yards` from the Character with no leg in flight, so no test waits on a path.
+fn place(shard: &Standalone, creature: &str, yards: f32) {
+    let character = &shard.query_rows("SELECT x, y FROM game_world_entity WHERE guid = 1")[0];
+    let (x, y) = (number::<f32>(character, "x") + yards, &character["y"]);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_spline WHERE guid = {creature}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {x}, y = {y} WHERE guid = {creature}"
+    ));
+}
+
 fn yards_from_character(shard: &Standalone, creature: &str) -> f32 {
     let at = |guid: &str| {
         position(
@@ -272,7 +284,7 @@ fn an_injured_friend_slot_casts_on_the_hurt_ally_and_not_on_the_caster() {
 
     assert_eq!(
         aura_casters(&shard, &hurt, FIRST_SPELL),
-        [healthy.clone()],
+        std::slice::from_ref(&healthy),
         "the healthy creature casts on its ally that lacks 70% of its health"
     );
     assert!(
@@ -313,16 +325,17 @@ fn a_melee_only_slot_waits_for_melee_reach_and_a_not_in_melee_slot_casts_at_rang
         "the melee-only slot does not cast at range"
     );
 
-    advance_ms(&shard, 9_000);
+    place(&shard, &creature, 2.0);
+    advance_ms(&shard, 1_800);
     assert!(
         has_aura(&shard, &creature, FIRST_SPELL),
-        "the melee-only slot stayed ready and cast once the creature reached its victim"
+        "the melee-only slot stayed ready and cast at the first pass inside melee reach"
     );
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_main_ranged_spell_holds_the_creature_at_range_until_it_cannot_cast() {
+fn a_main_ranged_spell_holds_the_creature_until_it_cannot_cast() {
     let shard = stage("spell-list-main-ranged");
     aura_spell(&shard, FIRST_SPELL, T_SELF, 30);
     give_wolves_the_list(
@@ -336,23 +349,139 @@ fn a_main_ranged_spell_holds_the_creature_at_range_until_it_cannot_cast() {
     let creature = wolf(&shard, 20.0);
     pull(&shard, &creature);
 
-    advance_ms(&shard, 5_000);
+    advance_ms(&shard, 1_500);
     let held_at = yards_from_character(&shard, &creature);
-    assert!(
-        held_at > 15.0,
-        "a creature whose main ranged spell casts stays where it stood, {held_at} yd away"
-    );
+    advance_ms(&shard, 2_500);
     assert_eq!(list_states(&shard, &creature)[0]["holds_position"], "true");
+    let still_at = yards_from_character(&shard, &creature);
+    assert!(
+        (held_at - still_at).abs() < 0.1,
+        "a creature whose main ranged spell casts stays where it stood: {held_at} then {still_at} yd"
+    );
 
     shard.assert_sql(&format!(
         "UPDATE game_spell SET range_yd = 5 WHERE spell_id = {FIRST_SPELL}"
     ));
-    advance_ms(&shard, 6_000);
-    let closed_to = yards_from_character(&shard, &creature);
-    assert!(
-        closed_to < 10.5,
-        "out of range the creature closes until the spell reaches again, {closed_to} yd away"
+    advance_ms(&shard, 1_800);
+    assert_eq!(
+        list_states(&shard, &creature)[0]["holds_position"],
+        "false",
+        "the first pass that finds the victim out of range frees the creature to chase and swing"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_list_creature_stands_still_through_a_cast_that_moving_would_end() {
+    // vmangos `SPELL_INTERRUPT_FLAG_MOVEMENT`.
+    const INTERRUPTED_BY_MOVEMENT: u32 = 0x01;
+    let shard = stage("spell-list-cast-time");
+    aura_spell(&shard, FIRST_SPELL, T_SELF, 100);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 3000, interrupt_flags = {INTERRUPTED_BY_MOVEMENT} \
+         WHERE spell_id = {FIRST_SPELL}"
+    ));
+    give_wolves_the_list(&shard, &[Slot::at_once(1, FIRST_SPELL, TARGET_VICTIM)]);
+    let creature = wolf(&shard, 20.0);
+    pull(&shard, &creature);
+
+    advance_ms(&shard, 1_500);
+    let casting = |shard: &Standalone| {
+        !shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {creature}"
+            ))
+            .is_empty()
+    };
+    assert!(casting(&shard), "the slot's 3 s cast is in progress");
+    let cast_from = yards_from_character(&shard, &creature);
+
+    advance_ms(&shard, 1_000);
+    assert!(casting(&shard));
+    let still_at = yards_from_character(&shard, &creature);
+    assert!(
+        (cast_from - still_at).abs() < 0.1,
+        "the casting creature does not chase: {cast_from} then {still_at} yd"
+    );
+
+    advance_ms(&shard, 1_500);
+    assert!(
+        has_aura(&shard, &creature, FIRST_SPELL),
+        "the cast the creature stood through lands"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_list_slot_casts_again_after_its_repeat_delay_while_its_spell_is_on_cooldown() {
+    let shard = stage("spell-list-cooldown");
+    aura_spell(&shard, FIRST_SPELL, T_SELF, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cooldown_ms = 180000, duration_ms = 2000, cast_time_ms = 500 \
+         WHERE spell_id = {FIRST_SPELL}"
+    ));
+    give_wolves_the_list(
+        &shard,
+        &[Slot {
+            repeat_ms: (6_000, 6_000),
+            ..Slot::at_once(1, FIRST_SPELL, TARGET_CASTER)
+        }],
+    );
+    let creature = wolf(&shard, 2.0);
+    pull(&shard, &creature);
+
+    advance_ms(&shard, 1_200);
+    assert!(has_aura(&shard, &creature, FIRST_SPELL));
+    assert!(
+        !shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_spell_cd WHERE caster_guid = {creature}"
+            ))
+            .is_empty(),
+        "the cast started the spell's 3 min cooldown"
+    );
+
+    advance_ms(&shard, 3_800);
+    assert!(
+        !has_aura(&shard, &creature, FIRST_SPELL),
+        "the 2 s Aura of the first cast ran out"
+    );
+
+    advance_ms(&shard, 2_500);
+    assert!(
+        has_aura(&shard, &creature, FIRST_SPELL),
+        "the second cast, 6 s after the first, starts and completes inside the cooldown"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_list_creature_with_an_authored_flat_cast_casts_that_spell_and_not_its_list() {
+    let shard = stage("spell-list-authored-flat-cast");
+    aura_spell(&shard, FIRST_SPELL, T_SELF, 0);
+    aura_spell(&shard, SECOND_SPELL, T_SELF, 30);
+    give_wolves_the_list(&shard, &[Slot::at_once(1, FIRST_SPELL, TARGET_CASTER)]);
+    shard.insert_row(
+        "game_creature_cast",
+        &[
+            ("creature_entry", &TEST_WOLF_ENTRY),
+            ("spell_id", &SECOND_SPELL),
+        ],
+    );
+    let creature = wolf(&shard, 2.0);
+    pull(&shard, &creature);
+
+    advance_ms(&shard, 6_000);
+
+    assert!(
+        has_aura(&shard, &creature, SECOND_SPELL),
+        "the authored Flat Cast casts as it does without a Spell List"
+    );
+    assert!(
+        !has_aura(&shard, &creature, FIRST_SPELL),
+        "an authored Flat Cast row outranks the Spell List of its creature entry"
+    );
+    assert!(list_states(&shard, &creature).is_empty());
 }
 
 #[test]
