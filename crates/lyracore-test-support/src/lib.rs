@@ -3,7 +3,6 @@ pub use rng::Rng;
 
 mod cli_text;
 mod fixture_rows;
-mod http;
 mod module_wasm;
 mod native_packet;
 mod reducer_connection;
@@ -254,7 +253,7 @@ impl Standalone {
         content_type: Option<&str>,
         body: &[u8],
     ) -> Result<String, String> {
-        http::request(&self.address, method, path, token, content_type, body)?.accepted()
+        lyracore_http::request(&self.address, method, path, token, content_type, body)?.accepted()
     }
 
     pub fn server(&self) -> &str {
@@ -563,12 +562,14 @@ impl Standalone {
     ) -> Result<(), String> {
         let token = owned.then_some(self.owner_token.as_str());
         let node = |method: &str, path: &str, body: &[u8]| {
-            http::request(&self.address, method, path, token, None, body).unwrap_or_else(|error| {
-                panic!(
-                    "the node did not answer {method} {path}: {error}\n{}",
-                    self.log_tail()
-                )
-            })
+            lyracore_http::request(&self.address, method, path, token, None, body).unwrap_or_else(
+                |error| {
+                    panic!(
+                        "the node did not answer {method} {path}: {error}\n{}",
+                        self.log_tail()
+                    )
+                },
+            )
         };
         let mut path = format!("/v1/database/{database}?host_type=Wasm");
         let exists = node("GET", &format!("/v1/database/{database}/identity"), &[]).status == 200;

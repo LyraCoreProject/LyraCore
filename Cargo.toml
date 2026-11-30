@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "conformance",
+    "crates/lyracore-http",
     "crates/lyracore-package-delta",
     "crates/lyracore-protocol",
     "crates/lyracore-shared",
@@ -27,6 +28,7 @@ too_many_lines = "warn"
 [workspace.dependencies]
 wire-client = { git = "https://github.com/LyraCoreProject/wire-harness", rev = "004d8d740dbbc5d06548b6710d6ede0f682c3807" }
 lyracore-conformance = { path = "conformance" }
+lyracore-http = { path = "crates/lyracore-http" }
 lyracore-shared = { path = "crates/lyracore-shared" }
 lyracore-protocol = { path = "crates/lyracore-protocol" }
 lyracore-test-support = { path = "crates/lyracore-test-support" }
