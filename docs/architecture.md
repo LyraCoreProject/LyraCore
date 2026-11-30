@@ -145,6 +145,12 @@ closes. Account bans, deleted Sessions and replacement login proofs still revoke
 connections. On a split Realm, the World Shard that holds an away World Session receives the new
 Session and revokes that World Session on its next request.
 
+The Gate reads the Account and Session rows on every request, so a change made by SQL revokes as
+one made by a reducer does. The Module hashes the world proof only when it authenticates a World
+Session and when a Shard adopts one by Handoff. Both record the Account name and Session key the
+proof covers (`game_native_world_connection.proven`), and every request compares them with the
+current rows instead of hashing again. The Gate refuses an authenticated connection with no record.
+
 The local CLI starts this runtime. It builds the Host, publishes the `lyracore` Shard and
 provisions Accounts through the Module. Native data lives in `.lyracore/native-data`. See
 [local setup](./quickstart.md#3-start-the-realm) for process ownership and credential files, and

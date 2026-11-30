@@ -191,6 +191,14 @@ pub fn native_world_adopt(ctx: &ReducerContext) -> Result<(), String> {
         .account_id()
         .find(account.id)
         .ok_or("Session no longer exists")?;
+    let proven = super::proof::ProvenSession::verify(
+        &account.username,
+        &session.session_key,
+        handoff.server_seed,
+        handoff.client_seed,
+        &handoff.client_proof,
+    )
+    .ok_or("authenticated Session is no longer current")?;
     ctx.db.game_native_cipher().insert(NativeCipher {
         connection_id,
         username: account.username,
@@ -212,6 +220,7 @@ pub fn native_world_adopt(ctx: &ReducerContext) -> Result<(), String> {
             who_until_micros: 0,
             group_broadcasts: None,
             addon_limit: None,
+            proven: Some(proven),
         });
     match handoff.character_guid {
         Some(guid) => super::world::enter_character(
