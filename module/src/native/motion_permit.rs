@@ -2,7 +2,7 @@ use lyracore_shared::constants::player_flags::GHOST;
 use lyracore_shared::movement_flags::ON_TRANSPORT;
 use spacetimedb::{table, ConnectionId, ReducerContext, Table};
 
-use super::game_native_player;
+use super::NativePlayer;
 use crate::world::game_world_entity;
 
 /// A World Session whose own movement the Native Host relays to observers.
@@ -29,19 +29,43 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_native_motion_pe
 /// Refreshes the Motion Permit of the Character's World Session, if it has one.
 pub(crate) fn refresh_character(ctx: &ReducerContext, guid: u64) {
     if let Some(player) = super::world_session(ctx, guid) {
-        refresh(ctx, player.connection_id, guid);
+        let permit = ctx
+            .db
+            .game_native_motion_permit()
+            .connection_id()
+            .find(player.connection_id);
+        refresh(ctx, &player, permit);
+    }
+}
+
+/// A held permit is re-checked only when the Transport flag may change.
+pub(super) fn moved(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    guid: u64,
+    boarding_may_change: bool,
+) {
+    let permit = ctx
+        .db
+        .game_native_motion_permit()
+        .connection_id()
+        .find(connection_id);
+    if !boarding_may_change && permit.as_ref().is_some_and(|p| p.character_guid == guid) {
+        return;
+    }
+    // The movement's side effects can rewrite the World Session row, so read it again.
+    match super::world_session(ctx, guid) {
+        Some(current) if current.connection_id == connection_id => {
+            refresh(ctx, &current, permit);
+        }
+        _ => refresh_character(ctx, guid),
     }
 }
 
 /// Holds the permit while the Character moves freely and withdraws it otherwise.
-pub(super) fn refresh(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) {
-    let in_world = ctx
-        .db
-        .game_native_player()
-        .connection_id()
-        .find(connection_id)
-        .is_some_and(|player| player.character_guid == guid && player.teleport.is_none());
-    let permitted = in_world
+fn refresh(ctx: &ReducerContext, player: &NativePlayer, permit: Option<NativeMotionPermit>) {
+    let (connection_id, guid) = (player.connection_id, player.character_guid);
+    let permitted = player.teleport.is_none()
         && ctx
             .db
             .game_world_entity()
@@ -50,15 +74,11 @@ pub(super) fn refresh(ctx: &ReducerContext, connection_id: ConnectionId, guid: u
             .is_some_and(|entity| {
                 (!entity.dead || entity.player_flags & GHOST != 0)
                     && entity.movement_flags & ON_TRANSPORT == 0
-                    && !crate::taxi::is_in_flight(ctx, guid)
-                    && !crate::spell::is_movement_blocked(ctx, guid)
-            });
-    if permitted {
-        // A permitted mover's Module relays go out in this transaction, not at the motion tick.
-        crate::motion::flush(ctx, guid);
-    }
+            })
+        && !crate::taxi::is_in_flight(ctx, guid)
+        && !crate::spell::is_movement_blocked(ctx, guid);
     let permits = ctx.db.game_native_motion_permit();
-    match (permits.connection_id().find(connection_id), permitted) {
+    match (permit, permitted) {
         (None, true) => {
             permits.insert(NativeMotionPermit {
                 connection_id,

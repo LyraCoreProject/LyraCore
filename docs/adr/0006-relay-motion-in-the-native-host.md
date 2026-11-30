@@ -20,9 +20,10 @@ transaction: keep the fast path out of the database and cross into it on purpose
    the Character moves on foot and freely: alive or a ghost, not on a taxi, a Transport or a
    loading screen, and not held in place. It withdraws the permit in the transaction that ends any
    of those, and when the World Session leaves the world. Without a permit, movement takes the
-   Module path unchanged. A permitted mover's Module relays go out in their own transaction, not
-   at the motion tick. A Host relay can overtake one only while the Host has not yet applied that
-   transaction, which affects at most the first movement after a permit is granted.
+   Module path, which relays each movement in the transaction that applies it (since 2026-11-29;
+   it was staged for a 50 ms motion tick before). A Host relay can overtake a Module relay only
+   while the Host has not yet applied that transaction, which affects at most the first movement
+   after a permit is granted.
 3. The Host checks what the Module's movement Gate checks before it relays: a client movement
    opcode, a complete MovementInfo with finite position, no Transport flag, and a client time newer
    than the last accepted one. A message that fails goes to the Module, which decides.

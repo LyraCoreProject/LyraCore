@@ -4719,11 +4719,12 @@ def check_aoi(host):
     client, peer = native_and_peer(host, at=(0, 0, 0, 0))
     guid, peer_guid = client.guid, peer.guid
     client.send(0xee, struct.pack('<IIffffI', 0, 1000, 2, 0, 0, 0, 0))
+    motion = []
     for _ in range(100):
-        if host.rows(f'SELECT guid FROM game_entity_motion WHERE guid = {guid}'):
+        motion += peer.collect()
+        if any(opcode == 0xee and packed_guid(body) == guid for opcode, body in motion):
             break
         time.sleep(0.02)
-    motion = peer.collect()
     assert any(opcode == 0xee and packed_guid(body) == guid for opcode, body in motion)
     assert not any(opcode == 0xee for opcode, _ in client.collect())
     host.call('debug_teleport', [guid, 0, 150, 0, 0, 0])

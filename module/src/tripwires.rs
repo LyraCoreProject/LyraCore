@@ -264,8 +264,8 @@ pub(crate) mod character_owned_tripwire {
             "retired Gateway Session table that nothing writes",
         ),
         (
-            &["game_entity_motion_pending"],
-            "short-lived motion staging row drained by the next publish tick",
+            &["game_entity_motion", "game_entity_motion_pending"],
+            "retired motion tables that nothing writes",
         ),
         (
             &["game_movement_violation"],
@@ -280,7 +280,7 @@ pub(crate) mod character_owned_tripwire {
             "the Character's corpse is deleted directly through its deterministic corpse guid",
         ),
         (
-            &["game_entity_motion", "game_world_entity"],
+            &["game_world_entity"],
             "live unit state removed directly when the unit leaves the world",
         ),
         (
@@ -2128,19 +2128,8 @@ mod creature_teardown_architecture_test {
             &[("module/src/encounter.rs", "forget_equipment")],
         ),
         (
-            "game_entity_motion",
-            &[("module/src/world/simulation.rs", "delete")],
-        ),
-        (
             "game_world_entity",
             &[("module/src/world/simulation.rs", "delete")],
-        ),
-        (
-            "game_entity_motion_pending",
-            &[
-                ("module/src/world/simulation.rs", "delete"),
-                ("module/src/motion.rs", "drop_pending"),
-            ],
         ),
         (
             "game_melee_attack",

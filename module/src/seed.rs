@@ -23,12 +23,12 @@ use crate::{
     game_event_reaper_schedule, game_gameobject_pool, game_gameobject_pool_member,
     game_gameobject_template, game_gateway_lease_reaper_schedule, game_graveyard,
     game_graveyard_zone, game_ground_area_schedule, game_instance_reaper_schedule,
-    game_item_template, game_melee_schedule, game_motion_publish_schedule, game_pet_care_schedule,
-    game_realm, game_spell, game_spell_effect, game_spell_follow_up, game_start_position, Account,
-    AuraSchedule, BreathSchedule, Character, CreatureLoot, CreatureSpawn, CreatureTemplate,
-    CreatureWaypoint, EventReaperSchedule, GameObject, GameObjectPool, GameObjectPoolMember,
-    GameObjectTemplate, GraveyardLoc, GraveyardZone, GroundAreaSchedule, ItemTemplate,
-    MeleeSchedule, PetCareSchedule, Realm, Spell, SpellEffect, StartPosition, EVENT_TTL_MICROS,
+    game_item_template, game_melee_schedule, game_pet_care_schedule, game_realm, game_spell,
+    game_spell_effect, game_spell_follow_up, game_start_position, Account, AuraSchedule,
+    BreathSchedule, Character, CreatureLoot, CreatureSpawn, CreatureTemplate, CreatureWaypoint,
+    EventReaperSchedule, GameObject, GameObjectPool, GameObjectPoolMember, GameObjectTemplate,
+    GraveyardLoc, GraveyardZone, GroundAreaSchedule, ItemTemplate, MeleeSchedule, PetCareSchedule,
+    Realm, Spell, SpellEffect, StartPosition, EVENT_TTL_MICROS,
 };
 use crate::{game_alpha_test_tools_enrollment, AlphaTestToolsEnrollment};
 
@@ -1424,13 +1424,6 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
         GroundAreaSchedule {
             scheduled_id: 0,
             scheduled_at: every(500_000),
-        }
-    });
-    // Ensure, not rearm: scheduled_at keeps the Operator's chosen motion cadence.
-    armed += arm(ctx.db.game_motion_publish_schedule(), Ensure, || {
-        crate::motion::MotionPublishSchedule {
-            scheduled_id: 0,
-            scheduled_at: every(crate::motion::MOTION_TICK_MICROS),
         }
     });
     armed += arm(ctx.db.game_gateway_lease_reaper_schedule(), Rearm, || {

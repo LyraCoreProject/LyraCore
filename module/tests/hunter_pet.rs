@@ -211,11 +211,7 @@ fn tame_and_dismiss_keep_one_durable_identity_and_a_second_tame_is_refused() {
     assert_eq!(number::<u64>(&protocol[0], "live_pet_guid"), HUNTER_PET);
 
     shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
-    for table in [
-        "game_world_entity",
-        "game_entity_motion",
-        "game_live_pet_kind",
-    ] {
+    for table in ["game_world_entity", "game_live_pet_kind"] {
         let key = if table == "game_live_pet_kind" {
             "pet_guid"
         } else {
