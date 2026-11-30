@@ -855,7 +855,10 @@ impl RegenSink for CtxWorld<'_> {
                         crate::modifiers::power_regen_rate(self.ctx, e.guid, e.power_type());
                     return crate::combat::regen_entity_power(&e, u.in_combat, regen_rate);
                 }
-                if e.is_player() {
+                if e.is_player()
+                    || e.power >= e.max_power
+                    || self.regen_window.creature_regenerations() == 0
+                {
                     return e.power;
                 }
                 let regen = if u.in_combat || e.has_character_owner() {

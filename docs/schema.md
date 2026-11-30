@@ -2133,9 +2133,9 @@ Character deletion removes the row.
 A creature regenerates mana as vmangos `Creature::RegenerateMana` does, on each 5 s step of the
 world clock that falls in its regeneration pass. Out of combat, a creature that no Character owns
 regains a third of its max mana. In combat, or when a Character owns it, it regains its
-`Creature::UpdateManaRegen` rate: its template's `unit_class` spirit rate, scaled by aura 110, plus
-MP5 over five and `0.6 * sqrt(intellect) / 5`, all times five, with the fraction rounded up by
-chance. Paying mana stops that rate for five seconds, as the Character five-second rule does.
+`Creature::UpdateManaRegen` rate: the per-second spirit rate of its template's `unit_class`
+(`Unit::GetRegenMPPerSpirit`, which halves the class table), scaled by aura 110, plus MP5 over five
+and `0.6 * sqrt(intellect) / 5`, all times five, with the fraction rounded up by chance. Paying mana stops that rate for five seconds, as the Character five-second rule does.
 Spirit and intellect come from the creature's level row, with their Auras.
 
 Regeneration range-scans the `by_next_tick` index for due deadlines and reads indexed Auras;

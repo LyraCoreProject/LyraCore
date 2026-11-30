@@ -316,7 +316,10 @@ fn creature_create_carries_its_mana_and_leaves_out_an_empty_pool() {
     let create = peer_sent(&caster(250, 300), &[]);
     assert_eq!((create.field(23), create.field(29)), (Some(250), Some(300)));
     let without_mana = peer_sent(&caster(0, 0), &[]);
-    assert_eq!((without_mana.field(23), without_mana.field(29)), (None, None));
+    assert_eq!(
+        (without_mana.field(23), without_mana.field(29)),
+        (None, None)
+    );
 }
 
 #[test]

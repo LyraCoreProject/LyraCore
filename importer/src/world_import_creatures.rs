@@ -20,13 +20,14 @@ struct ClassLevelStats {
 }
 
 impl ClassLevelStats {
-    // vmangos `LoadCreatureClassLevelStats` raises an intellect or spirit below 1 to 1.
+    // vmangos `LoadCreatureClassLevelStats` takes a negative mana as positive and raises an
+    // intellect or spirit below 1 to 1.
     fn read(base: &Row) -> Result<Self> {
         Ok(Self {
             health: base.number("health")?,
             melee_damage: base.number("melee_damage")?,
             armor: base.number("armor")?,
-            mana: base.number("mana")?,
+            mana: base.number::<f32>("mana")?.abs(),
             intellect: base.number::<f32>("intellect")?.max(1.0),
             spirit: base.number::<f32>("spirit")?.max(1.0),
         })
@@ -975,8 +976,8 @@ mod tests {
             .unwrap();
         assert!(
             insert.contains(
-                ",trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask) VALUES"
-            ) && insert.ends_with(&format!(",0,0,{stun_and_fear},0,0)")),
+                ",trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class) VALUES"
+            ) && insert.ends_with(&format!(",0,0,{stun_and_fear},0,0,0,0,1)")),
             "{insert}"
         );
         assert!(
@@ -1013,7 +1014,7 @@ mod tests {
             .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
             .unwrap();
         assert!(
-            insert.ends_with(&format!(",0,0,{fire_and_frost})")),
+            insert.ends_with(&format!(",0,0,{fire_and_frost},0,0,1)")),
             "{insert}"
         );
         assert!(
@@ -1083,7 +1084,9 @@ mod tests {
             .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
             .unwrap();
         assert!(
-            insert.contains(",mechanic_immune_mask,call_for_help_range,school_immune_mask) VALUES")
+            insert.contains(
+                ",mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class) VALUES"
+            )
                 && insert.ends_with(",0,12.5,0,0,0,1)"),
             "{insert}"
         );
@@ -1171,6 +1174,18 @@ mod tests {
             (zero.health, zero.mana, zero.intellect, zero.spirit),
             (1, 0, 1, 1)
         );
+        let negative_mana = numbers(
+            "creature_classlevelstats",
+            &[
+                ("health", "1"),
+                ("melee_damage", "1"),
+                ("armor", "0"),
+                ("mana", "-100"),
+                ("intellect", "1"),
+                ("spirit", "1"),
+            ],
+        );
+        assert_eq!(derived_stats(&template, &negative_mana).unwrap().mana, 150);
     }
 
     #[test]

@@ -322,16 +322,13 @@ pub(crate) enum CreatureManaRegen {
     Fighting { per_regeneration: f32, roll: f32 },
 }
 
-/// The creature's mana after the regenerations that fall in `window`, one on each 5 s step of
-/// the world clock.
+/// The creature's mana after the regenerations that fall in `window`.
 pub(crate) fn regen_creature_mana(
     e: &WorldEntity,
     regen: CreatureManaRegen,
     window: RegenWindow,
 ) -> u32 {
-    let previous_ms = window.now_ms.saturating_sub(window.elapsed_ms);
-    let regenerations =
-        (window.now_ms / CREATURE_REGEN_MS).saturating_sub(previous_ms / CREATURE_REGEN_MS) as u32;
+    let regenerations = window.creature_regenerations();
     let gain = match regen {
         _ if regenerations == 0 => 0,
         CreatureManaRegen::Resting => (e.max_power / 3).saturating_mul(regenerations),
@@ -374,6 +371,12 @@ pub(crate) struct RegenWindow {
 impl RegenWindow {
     pub(crate) fn new(now_ms: u64, elapsed_ms: u64) -> Self {
         Self { now_ms, elapsed_ms }
+    }
+
+    /// The creature regenerations in the window, one on each 5 s step of the world clock.
+    pub(crate) fn creature_regenerations(self) -> u32 {
+        let previous_ms = self.now_ms.saturating_sub(self.elapsed_ms);
+        (self.now_ms / CREATURE_REGEN_MS).saturating_sub(previous_ms / CREATURE_REGEN_MS) as u32
     }
 }
 

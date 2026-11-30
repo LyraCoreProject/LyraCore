@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::packing::power_type::MANA;
-use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, T_SELF};
+use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, E_SUMMON_PET, P_ENTRY, T_SELF};
 use lyracore_test_support::{NativeAudience, NativePacket};
 use serde_json::json;
 use support::{number, ReducerConnection, Standalone};
@@ -14,6 +14,9 @@ use wire_client::decode::{self, Field};
 const MAX_MANA: u32 = 300;
 const COST: u32 = 10;
 const CREATURE_SPELL: u32 = 5_142_202;
+const SUMMON_PET: u32 = 5_142_203;
+// A Character's pet keeps its owner's low guid under the unit high part.
+const PET: u64 = lyracore_shared::guid::compose(lyracore_shared::guid::UNIT, 1);
 const SMSG_UPDATE_OBJECT: u16 = 0x00a9;
 const SMSG_COMPRESSED_UPDATE_OBJECT: u16 = 0x01f6;
 // Build 5875 UNIT_FIELD_POWER1 and UNIT_FIELD_MAXPOWER1.
@@ -264,4 +267,33 @@ fn a_resting_creature_regains_a_third_of_its_max_mana_each_regeneration() {
         [MAX_MANA / 3, MAX_MANA / 3],
         "vmangos Creature::RegenerateMana gives maxValue / 3 every 5 s"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_of_a_caster_template_holds_no_mana() {
+    let shard = fixture("creature-mana-pet");
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SUMMON_PET),
+            ("name", &"Summon pet fixture"),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SUMMON_PET, 0)),
+            ("spell_id", &SUMMON_PET),
+            ("effect_index", &0),
+            ("kind", &E_SUMMON_PET),
+            ("target", &T_SELF),
+            ("p_0", &TEST_WOLF_ENTRY),
+            ("p_0_kind", &P_ENTRY),
+        ],
+    );
+    shard.assert_call("debug_force_cast_at", &["1", &SUMMON_PET.to_string(), "1"]);
+    assert_eq!(mana(&shard, PET), (0, 0));
 }

@@ -247,17 +247,13 @@ fn mana_below_max(e: &WorldEntity) -> bool {
     e.pool(MANA).is_some_and(|pool| pool.current < pool.max)
 }
 
+// vmangos `Unit::GetRegenMPPerSpirit`, which halves the per-tick rate to a per-second rate.
 fn mana_per_second(class: u8, spirit: u32) -> f32 {
-    mana_per_spirit(class, spirit) / 2.0
-}
-
-// vmangos `Unit::GetRegenMPPerSpirit`.
-fn mana_per_spirit(class: u8, spirit: u32) -> f32 {
     let spirit = spirit as f32;
     match class {
-        2 | 3 | 9 | 11 => spirit / 5.0 + 15.0,
-        5 | 8 => spirit / 4.0 + 12.5,
-        7 => spirit / 5.0 + 17.0,
+        2 | 3 | 9 | 11 => (spirit / 5.0 + 15.0) / 2.0,
+        5 | 8 => (spirit / 4.0 + 12.5) / 2.0,
+        7 => (spirit / 5.0 + 17.0) / 2.0,
         _ => 0.0,
     }
 }
@@ -270,12 +266,20 @@ pub(crate) fn creature_mana_per_regeneration(ctx: &ReducerContext, e: &WorldEnti
     let base = template
         .and_then(|template| crate::creatures::catalogue::level_stats(ctx, &template, e.level));
     let (intellect, spirit) = base.map_or((0, 0), |stats| (stats.intellect, stats.spirit));
-    let spirit = crate::modifiers::stat_from_base(ctx, e.guid, spirit, STAT_SPI);
-    let intellect = crate::modifiers::stat_from_base(ctx, e.guid, intellect, STAT_INT).max(1);
     let bonuses = Bonuses::read(ctx, e);
-    (mana_per_spirit(unit_class, spirit) * bonuses.spirit_mana_rate
+    creature_mana_rate(
+        unit_class,
+        crate::modifiers::stat_from_base(ctx, e.guid, spirit, STAT_SPI),
+        crate::modifiers::stat_from_base(ctx, e.guid, intellect, STAT_INT),
+        &bonuses,
+    )
+}
+
+fn creature_mana_rate(unit_class: u8, spirit: u32, intellect: u32, bonuses: &Bonuses) -> f32 {
+    let intellect = intellect.max(1) as f32;
+    (mana_per_second(unit_class, spirit) * bonuses.spirit_mana_rate
         + bonuses.mana_per_five / 5.0
-        + 0.6 * (intellect as f32).sqrt() / 5.0)
+        + 0.6 * intellect.sqrt() / 5.0)
         * 5.0
 }
 
@@ -359,6 +363,28 @@ mod tests {
         assert_eq!(unparked(parked(10_500)), 500);
         assert_eq!(next_tick_after(unparked(parked(10_500)), 20_000), 20_500);
         assert_eq!(unparked(10_500), 10_500, "a live deadline is not parked");
+    }
+
+    #[test]
+    fn a_fighting_creature_regains_the_vmangos_update_mana_regen_rate() {
+        let bonuses = Bonuses {
+            spirit_mana_rate: 1.0,
+            ..Bonuses::default()
+        };
+        // vmangos: ((60 / 4 + 12.5) / 2 + 0.6 * sqrt(70) / 5) * 5.
+        let mage = creature_mana_rate(8, 60, 70, &bonuses);
+        assert!((mage - 73.77).abs() < 0.01, "{mage}");
+        // A warrior has no spirit rate; intellect 0 counts as 1.
+        assert!((creature_mana_rate(1, 60, 0, &bonuses) - 0.6).abs() < 0.001);
+        let with_mp5 = Bonuses {
+            mana_per_five: 10.0,
+            spirit_mana_rate: 2.0,
+            ..Bonuses::default()
+        };
+        // vmangos: ((50 / 5 + 15) / 2 * 2 + 10 / 5 + 0.6 * sqrt(1) / 5) * 5; aura 110 scales
+        // only the spirit rate.
+        let paladin = creature_mana_rate(2, 50, 1, &with_mp5);
+        assert!((paladin - 135.6).abs() < 0.01, "{paladin}");
     }
 
     #[test]

@@ -801,6 +801,16 @@ function = "a_fighting_creature_regains_its_rate_after_the_five_second_rule"
 rung = "unit"
 
 [[tests]]
+path = "module/src/combat/regeneration.rs"
+function = "a_fighting_creature_regains_the_vmangos_update_mana_regen_rate"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_mana.rs"
+function = "a_pet_of_a_caster_template_holds_no_mana"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/creature_mana.rs"
 function = "a_resting_creature_regains_a_third_of_its_max_mana_each_regeneration"
 rung = "durable_module"

@@ -533,15 +533,16 @@ shared import SQL defaults fill older inserts.
 and `game_creature_level_stats` gains `mana`, `intellect` and `spirit`, all with default 0. Until a
 reimport of the `creatures` family every creature keeps zero mana, as before. After it, a creature
 spawns or respawns with its level's mana; a creature already in the world keeps zero mana until it
-respawns or takes another template, and the reimport respawns every creature. A creature's CREATE
-now carries its non-zero `UNIT_FIELD_POWERn` and `MAXPOWERn` words, and a change to its current
-power reaches viewers in a values update. A live creature reads its template and level row on each
-regeneration in combat and keeps no copy, so it needs no repair or `debug_repair_after_publish`
-step. Package Deltas may claim the template columns; one that omits them keeps the defaults. The
-Operator Content API does not carry them, so a created template has no mana and an update keeps the
-template's own. Direct SQL INSERTs may omit them; shared import SQL defaults fill older inserts.
-The Source Profile now approves `creature_template.mana_multiplier` and the
-`creature_classlevelstats` columns `mana`, `intellect` and `spirit`.
+respawns or takes another template, and the reimport respawns every creature. A pet holds no mana
+whatever its template's. A creature's CREATE now carries its non-zero `UNIT_FIELD_POWERn` and
+`MAXPOWERn` words, and a change to its current power reaches viewers in a values update. A live
+creature reads its template and level row on each regeneration in combat and keeps no copy, so it
+needs no repair or `debug_repair_after_publish` step. Package Deltas may claim the template columns;
+one that omits them keeps the defaults. The Operator Content API does not carry them, so a created
+template has no mana and an update keeps the template's own. Direct SQL INSERTs may omit them;
+shared import SQL defaults fill older inserts. The Source Profile now approves
+`creature_template.mana_multiplier` and the `creature_classlevelstats` columns `mana`, `intellect`
+and `spirit`.
 
 ### Creature school immunity migration
 
