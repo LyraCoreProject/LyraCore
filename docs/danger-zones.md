@@ -801,7 +801,10 @@ current time.
 
 A test or script that forces a swing with `UPDATE game_melee_attack SET last_swing_ms = 1` must
 also set `swing_check_ms = 0`; otherwise the swing waits for the stored check. A Character's swing
-also waits for its `game_swing_clock` row; delete it to force the swing.
+also waits for its Swing Clock, so it also runs
+`DELETE FROM game_swing_clock WHERE character_guid = <guid>`. Durable tests call
+`Standalone::force_melee_swing`, which runs both. Stopping and starting an attack does not make a
+swing due: a test that attacks again after a stop advances the virtual clock past the swing.
 
 ### Swing Clock migration
 
