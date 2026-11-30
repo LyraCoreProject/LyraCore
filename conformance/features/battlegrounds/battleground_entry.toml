@@ -1,15 +1,13 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A Character can browse, join and leave battleground queues and instances."
+scope = "A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, enters Warsong Gulch at its side's start, and leaves by request, by its side's tunnel or when the battleground ends. A Character that leaves a battleground in play is a Deserter, and every Character returns to where it queued."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
-replies = []
-dependencies = []
+replies = ["0x023D", "0x02D4", "0x02E8"]
+dependencies = ["battleground_queue"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
-prerequisites = []
-tests = []
+prerequisites = ["The battlegrounds Import Family, with the creatures, gameobjects and dbc families it refers to."]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -19,11 +17,97 @@ symbol = "WorldSession::HandleBattlefieldListOpcode"
 [real_client]
 status = "unverified"
 
+[[deliberate_deviations]]
+id = "return_point_per_queue"
+result = "A Character returns to where it joined the queue of the battleground it leaves. The Reference Server keeps one entry point per Character, so the last queue joined decides where every battleground returns it."
+reason = "Each queue place carries its own return point, which needs no shared Character state and returns a Character queued at two battlemasters to the right one."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "warsong_brackets_are_ten_levels_wide_from_level_ten"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/battleground.rs"
+function = "the_list_names_the_battlemaster_the_map_the_bracket_and_each_instance"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "accepting_enters_at_the_sides_start_and_the_end_returns_each_character_to_where_it_queued"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_group_queues_as_one_entry_and_a_member_cannot_queue_twice"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_makes_a_deserter"
+rung = "durable_module"
+
 [[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_BATTLEFIELD_LIST, CMSG_BATTLEFIELD_JOIN, CMSG_BATTLEFIELD_PORT, CMSG_BATTLEMASTER_HELLO, CMSG_BATTLEMASTER_JOIN, CMSG_LEAVE_BATTLEFIELD."
-path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+description = "On a Realm with a Realm Shard every battleground request answers as before battlegrounds existed: an empty list, empty queue slots and the 'Battlegrounds are not available on this realm.' line, and a battleground entrance does nothing. The Battleground Queue and the battleground live on one Shard, and nothing shares them between World Shards."
+path = "module/src/battleground/mod.rs"
+symbol = "offered"
+evidence = "module/src/native/battleground.rs unoffered; docs/instance-lifecycle.md#battlegrounds"
+
+[[known_gaps]]
+description = "Arathi Basin and Alterac Valley have no rules. Their battlemasters and join requests answer 'Battlegrounds are not available on this realm.', their lists are empty and their entrances do nothing."
+path = "module/src/battleground/rules.rs"
+symbol = "of"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAV.cpp"
+
+[[known_gaps]]
+description = "A Character on a taxi flight cannot accept its invitation; vmangos ends the flight and enters. The invitation stays until the Character lands or it expires."
+path = "module/src/battleground/battle.rs"
+symbol = "admit"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/BattleGroundHandler.cpp WorldSession::HandleBattleFieldPortOpcode"
+
+[[known_gaps]]
+description = "A Character whose client disconnects while it loads into a battleground leaves without the Deserter Aura; vmangos casts it once the teleport ends."
+path = "module/src/battleground/battle.rs"
+symbol = "depart"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::LeaveBattleground"
+
+[[known_gaps]]
+description = "A side's Battleground Raid is a roster the battleground keeps, shown to the client as its raid with member stats and battleground chat. Group rules still read the Character's own Group there: party-wide Auras and Group-targeted spells, raid target icons, ready checks, subgroup moves, leader changes and loot rules. vmangos makes the raid the Character's Group while it is inside."
+path = "module/src/battleground/battle.rs"
+symbol = "roster"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::AddOrSetPlayerToCorrectBgGroup"
+
+[[known_gaps]]
+description = "Inside a battleground a Character's party requests still act on its own Group; vmangos refuses to leave a Group there with ERR_INVITE_RESTRICTED."
+path = "module/src/native/party.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/GroupHandler.cpp WorldSession::HandleGroupDisbandOpcode"
+
+[[known_gaps]]
+description = "A Group cannot queue while one of its members is inside a battleground; it is refused as for an offline member. vmangos BattleGround.TagInBattleGrounds, on by default, queues that member too. The premade wait, the queue announcer, queue randomizing and balanced invitations are config choices vmangos leaves off by default and are not built."
+path = "module/src/battleground/queue.rs"
+symbol = "member_refusal"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp Group::CanJoinBattleGroundQueue; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/World.cpp"
+
+[[known_gaps]]
+description = "A Character that goes AFK inside a battleground stays in it; vmangos removes it."
+path = "module/src/away.rs"
+symbol = "apply_set_away"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::ToggleAFK"
+
+[[known_gaps]]
+description = "The GM battleground test mode that starts a battleground with one Character is not built; debug reducers fill a queue instead."
+path = "module/src/battleground/debug.rs"
+symbol = "debug_fill_battleground_queue"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::ToggleTesting"
+
+[[known_gaps]]
+description = "CMSG_BATTLEFIELD_JOIN is read as vmangos reads it, one map id, and up to five more bytes are ignored. Build 5875 queues through CMSG_BATTLEMASTER_JOIN; check whether the client still sends this request and with what body."
+path = "module/src/native/battleground.rs"
+symbol = "join_raw"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Packets/Battleground.cpp"
+needs_real_client = true
 
 [[known_gaps]]
 description = "Stock-client use of CMSG_PVP_PORT_OBSOLETE is unverified; vmangos marks it unhandled. Check whether the client sends it and what result to preserve."
@@ -31,3 +115,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "battleground_template.player_loot_id, the loot of a skinned Character in Alterac Valley, is not imported."
+path = "importer/src/world_import_battlegrounds.rs"
+symbol = "template_rows"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::CreateInitialBattleGrounds"

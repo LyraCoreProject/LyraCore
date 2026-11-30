@@ -1,15 +1,14 @@
 schema_version = 1
 id = "battleground_state"
 system = "battlegrounds"
-scope = "A battleground participant can inspect score, positions and spirit-healer state."
+scope = "In Warsong Gulch a side wins with three flag captures after a two-minute preparation. A Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base; each change sends its world states, sound and chat line. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests."
 requests = ["0x02E0", "0x02E2", "0x02E3", "0x02E9"]
-replies = []
-dependencies = []
+replies = ["0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
+dependencies = ["battleground_entry"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
-prerequisites = []
-tests = []
+prerequisites = ["The battlegrounds Import Family, and the spell family for the flag, buff, Deserter and Waiting to Resurrect Auras."]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -19,8 +18,79 @@ symbol = "WorldSession::HandlePVPLogDataOpcode"
 [real_client]
 status = "unverified"
 
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "a_flag_shows_taken_dropped_or_home"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/battleground.rs"
+function = "a_running_scoreboard_has_no_winner_byte"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/battleground.rs"
+function = "positions_list_teammates_then_flag_carriers"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "the_first_arrival_starts_two_minutes_of_preparation_before_the_flags_appear"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "three_flag_captures_win_warsong_gulch"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_killed_carrier_drops_the_flag_and_it_returns_to_its_base_after_ten_seconds"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_ghost_goes_to_its_sides_graveyard_inside_the_battleground_and_waits_to_be_resurrected"
+rung = "durable_module"
+
 [[known_gaps]]
-description = "The Module returns an unavailable response for MSG_PVP_LOG_DATA, CMSG_AREA_SPIRIT_HEALER_QUERY, CMSG_AREA_SPIRIT_HEALER_QUEUE, MSG_BATTLEGROUND_PLAYER_POSITIONS."
-path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+description = "Battleground honor and Marks of Honor are not granted: the template's win and lose spells, bonus honor for a capture and a win, honorable-kill honor, the capture reputation and the battleground holiday amounts. The scoreboard shows honor rank 0 and bonus honor 0."
+path = "module/src/battleground/rewards.rs"
+symbol = "grant"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundWS.cpp BattleGroundWS::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::RewardMark"
+
+[[known_gaps]]
+description = "The spirit guide does not channel Spirit Heal; the battleground's clock resurrects the waiting ghosts within 20 yards every 30 seconds, and a Hunter's or Warlock's pet is not summoned again."
+path = "module/src/battleground/battle.rs"
+symbol = "resurrect_waiting"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectSpiritHeal"
+
+[[known_gaps]]
+description = "A ghost can reclaim its corpse during the preparation, and reclaiming in a battleground revives at half health; vmangos refuses outside a battle in progress and revives at full health."
+path = "module/src/corpse.rs"
+symbol = "apply_reclaim_corpse"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp WorldSession::HandleReclaimCorpseOpcode"
+
+[[known_gaps]]
+description = "A Character that dies in a battleground has no insignia to remove: its corpse is not lootable and gives no money."
+path = "module/src/battleground/battle.rs"
+symbol = "character_killed"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RemovedInsignia"
+
+[[known_gaps]]
+description = "Characters can still move and cast after a battleground ends; vmangos takes client control and refuses every cast until they leave. During the preparation Blink is allowed and Characters far from their start are not sent back when the gates open."
+path = "module/src/battleground/battle.rs"
+symbol = "end"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::BlockMovement; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CheckCast"
+
+[[known_gaps]]
+description = "The final scoreboard is built when it is asked for, so a Character that left after the end is missing from it; vmangos keeps the scoreboard as it stood at the end."
+path = "module/src/battleground/battle.rs"
+symbol = "scoreboard"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::EndBattleGround"
+
+[[known_gaps]]
+description = "A buff is taken when a position sample of a Character lies within its 3 yards, or once a second for a Character standing there. A Character that crosses a buff between two samples misses it."
+path = "module/src/battleground/battle.rs"
+symbol = "take_buffs"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp GameObject::Update"

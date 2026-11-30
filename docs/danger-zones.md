@@ -296,6 +296,35 @@ Character with a reputation row is in Transfer; a later `dbc` stamp then runs it
 on new masks before the stamp: the repair would shift them too. Move no Character between Shards
 until both Shards have run the repair, because a Transfer carries its rows unchanged.
 
+### Battleground migration
+
+The private tables in `module/src/battleground/tables.rs` and the scheduled
+`game_battleground_tick` are new and start empty. No existing column, reducer argument or Native
+Host delivery layout changes, so no Package builds a changed row and connected World Sessions stay
+connected through the publish. `debug_repair_after_publish` has nothing to arm: the tick arms
+itself when a Character queues.
+
+**A publish alone changes one thing a player sees.** A Character stored on map 30, 489 or 529 that
+no battleground admits enters the world at its home, as vmangos sends it to its homebind. Until
+then only a GM teleport could store a Character there. Every battleground request answers as
+before, because `game_battleground_template` is empty: empty lists, queue slots, scoreboards and
+positions, and "Battlegrounds are not available on this realm." for a battlemaster, a join and a
+spirit guide.
+
+Publish the Module before you import: the `battlegrounds` Import Family loads through the Row
+Loader, which refuses a Module without its tables. Then import `--family battlegrounds` with the
+updated importer, or run the full `import-world.sh`, with play stopped as for any base import. No
+other reimport is owed on a Realm whose `creatures`, `gameobjects` and `dbc` families came from the
+same World Source and a World Import Scope that holds map 489: the family names the flags, gates,
+buffs and spirit guides by the guids those families already wrote, and the start positions and
+graveyards by their `game_graveyard` ids. On a narrower scope the family imports the template
+without its spawns and reports each as `battleground_event_spawn_absent`; a battleground there has
+no flags, so widen the scope and reimport `creatures` and `gameobjects` first. The import needs no
+Shard clear and no repair, and Warsong Gulch is playable from the next queue join.
+
+A Realm with a Realm Shard keeps the unavailable answers on every Shard after the import; see
+[Battlegrounds](instance-lifecycle.md#battlegrounds).
+
 ### Buyback migration
 
 `game_buyback_item` and `game_buyback_state` are new private tables. Existing table layouts and the

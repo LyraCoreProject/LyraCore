@@ -1,15 +1,13 @@
 schema_version = 1
 id = "battleground_queue"
 system = "battlegrounds"
-scope = "A queue-status request reports each battleground queue slot and its current waiting or active state."
+scope = "A queue-status request reports each queue slot the Character uses: waiting with the average wait of its side and bracket and its own time in the queue, invited with the time left to answer, or inside with the battleground's age and the time to its automatic removal. A queue starts a battleground when both sides hold the minimum, fills the free places of running ones first, reminds an invited Character after 60 seconds and drops it after 80."
 requests = ["0x02D3"]
 replies = ["0x02D4"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
-prerequisites = []
-tests = []
+prerequisites = ["The battlegrounds Import Family."]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,3 +16,44 @@ symbol = "WorldSession::HandleBattlefieldStatusOpcode"
 
 [real_client]
 status = "unverified"
+
+[[deliberate_deviations]]
+id = "invitation_shown_after_login"
+result = "A Character that logs in again while invited sees the invitation with the time left to answer. The Reference Server sends that Character a waiting status, so its client cannot accept before the invitation expires."
+reason = "The Reference Server's login path reports every queue place as waiting, which hides an invitation the Character still holds."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "a_match_needs_the_minimum_on_both_sides"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "two_premades_meet_before_the_entries_ahead_of_them"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "free_places_fill_in_join_order_and_stop_when_full"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "the_average_wait_is_unknown_until_ten_characters_were_invited"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/battleground.rs"
+function = "an_invitation_carries_one_time_and_the_other_states_two"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_queue_waits_until_both_sides_hold_the_minimum"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "an_unanswered_invitation_expires_and_the_empty_battleground_goes"
+rung = "durable_module"

@@ -423,17 +423,17 @@ It refuses `https://`: reach a remote node through an SSH tunnel to its loopback
 reads the published Module definition before its first write, and any reply other than 2xx fails
 the run.
 
-The items family writes its rows through the Module's `load_rows` reducer, and so do the
-`game_quest_script` table of the quests family, the `game_gossip_script` table of the gossip family
-and the Spell List tables of the casts family. The other tables still take SQL until the rest of
-step 5 of [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names
-each column of a row and encodes it as BSATN against the published definition. A column it leaves
-out takes its published default. Before its first write the importer encodes every batch and sends
-each table an empty `insert`, which commits nothing. It refuses a Module without this importer's
-`load_rows` or `LoadMode`, a table the Module does not load for the family, a column the published
-table lacks and an omitted column without a default: publish the Module from the importer's
-checkout, then rerun. A batch holds at most 1,046,528 bytes of rows, because the call route takes
-JSON only and the rows travel as hex under the node's 2 MiB body limit.
+The items and battlegrounds families write their rows through the Module's `load_rows` reducer, and
+so do the `game_quest_script` table of the quests family, the `game_gossip_script` table of the
+gossip family and the Spell List tables of the casts family. The other tables still take SQL until
+the rest of step 5 of [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The
+importer names each column of a row and encodes it as BSATN against the published definition. A
+column it leaves out takes its published default. Before its first write the importer encodes every
+batch and sends each table an empty `insert`, which commits nothing. It refuses a Module without
+this importer's `load_rows` or `LoadMode`, a table the Module does not load for the family, a column
+the published table lacks and an omitted column without a default: publish the Module from the
+importer's checkout, then rerun. A batch holds at most 1,046,528 bytes of rows, because the call
+route takes JSON only and the rows travel as hex under the node's 2 MiB body limit.
 
 Each batch is one transaction. A table's first batch deletes the rows its Import Family owns there,
 then inserts. The Module holds those bounds and refuses a batch row outside them. An items reimport
@@ -474,7 +474,8 @@ SQL entry choices remain inspectable source rows with entry zero and never becom
 Dungeon, raid and battleground source rows stay dormant in Instance zero. Creating a dungeon or
 raid Instance copies its selected creatures and patrols into that Instance. The copies respawn
 and are removed with the Instance. This supplies map populations; it does not supply missing
-encounter scripts, raid lockouts or battleground rules. Continent terrain covers the full client
+encounter scripts or raid lockouts. The [battlegrounds family](#battlegrounds-family) says which
+of a battleground map's spawns its rules show and hide. Continent terrain covers the full client
 grid; imported spawn coverage does not imply complete collision coverage for every interior.
 Zone-wide creature speech requires imported terrain and area metadata to resolve its audience.
 Reimport clears creature copies in existing Instances but keeps their Instance leases. Recreate
@@ -483,6 +484,30 @@ those Instances before play resumes.
 The EventAI compatibility gate still applies to the full catalogue. A larger scope does not
 approve dropped rules or unknown behavior. Existing smaller profiles retain their shared starting
 quest catalogue and their local quest-giver relations.
+
+## Battlegrounds family
+
+`--family battlegrounds` reads what vmangos `BattleGroundMgr` loads and writes five tables through
+the Row Loader; [Battlegrounds](schema.md#battlegrounds) describes them.
+
+| Source table | Module table | Notes |
+|---|---|---|
+| `battleground_template` at the Source Profile's patch, `world_safe_locs_facing` | `game_battleground_template` | A type id other than 1, 2 or 3 is the finding `battleground_template_unknown_type`. `player_loot_id` is not imported. |
+| `battlemaster_entry` | `game_battlemaster` | |
+| `creature_battleground`, `gameobject_battleground`, `battleground_events` | `game_battleground_spawn` | See below. |
+| `areatrigger_bg_entrance` | `game_battleground_entrance` | |
+| `broadcast_text` | `game_battleground_text` | Only the ids in `lyracore_shared::battleground::warsong::text`; a missing one is `battleground_text_missing`. |
+
+A link row names a source spawn guid and a Battleground Event, its `event1` and `event2`. The
+importer keeps a link as vmangos `LoadBattleEventIndexes` does: both events set, and a
+`battleground_events` row for the spawn's map and events (`battleground_event_undescribed`
+otherwise). It writes the identity the `creatures` or `gameobjects` family gives that spawn in the
+same World Import Scope, so the family needs no order among them. A link whose spawn the scope
+leaves out is `battleground_event_spawn_absent`.
+
+The family replaces all five tables on each import and stamps `battlegrounds` in
+`game_import_meta`. No Package claims its rows, so it has no Package stage. Start positions and
+graveyards are `game_graveyard` ids from the `dbc` family.
 
 ## Creature EventAI family
 

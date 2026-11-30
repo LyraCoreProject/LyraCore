@@ -278,6 +278,7 @@ grep -rEc '^#\[(spacetimedb::)?table\(' module/src --include='*.rs' | grep -v ':
 | Loot | `loot/*` |
 | Group, Meeting Stones and Guild | `group.rs`, `meeting_stone/mod.rs`, `guild/*` |
 | Instance and encounter | `instance.rs`, `encounter.rs` |
+| Battlegrounds | `battleground/tables.rs` |
 | Taxi, Transport, weather and Game Events | `taxi.rs`, `transport/mod.rs`, `weather.rs`, `game_events.rs` |
 | Packages | `package_account.rs`, `package_config.rs`, `package_import.rs`, `package_teardown.rs`, `script_binding.rs` |
 | Event GC | `gc.rs` |
@@ -1431,6 +1432,58 @@ before Game Events. Once links exist, the first selection of a population whose 
 a positive `event_ids` is dropped and those ids are cleared, so the population rolls again under the
 links.
 
+### Battlegrounds
+
+`module/src/battleground/tables.rs` holds every battleground table. All are private, and no Package
+claims or reads them, so they stay out of the table catalogue.
+[Battlegrounds](instance-lifecycle.md#battlegrounds) describes how they are used.
+
+The `battlegrounds` Import Family owns five of them and loads them through the Row Loader:
+
+- `game_battleground_template`: one battleground type, keyed by vmangos `BattleGroundTypeId` in
+  `kind`. `alliance_start_loc` and `horde_start_loc` are `game_graveyard` ids; `alliance_start_o`
+  and `horde_start_o` are the facings vmangos keeps in `world_safe_locs_facing`. Nothing reads the
+  four win and lose spells yet.
+- `game_battlemaster`: the battleground type a creature entry is a battlemaster of.
+- `game_battleground_spawn`: one authored spawn that a Battleground Event shows and hides. `spawn`
+  is the instance-zero identity the `creatures` or `gameobjects` family gave the spawn, and
+  `is_gameobject` says which family. Event 253 holds the ghost gates and 254 the doors on every
+  map; the other numbers belong to the map's rules.
+- `game_battleground_entrance`: an AreaTrigger outside a battleground that offers its queue.
+  `team` is faction 469 or 67, and the exit pose is where a Character that queued there returns.
+- `game_battleground_text`: the `broadcast_text` lines the rules send, by their source ids.
+
+The other tables are runtime state and belong to the Shard:
+
+- `game_battleground_queue_group` is one Battleground Queue entry, a Character alone or the
+  members of one Group. A queue is the entries of one `kind` and `bracket`, served in `id` order.
+  `invited_instance` is 0 while the entry waits. An invited entry holds its places in that
+  battleground until `invite_expires_micros`; nothing stores a count of invited Characters.
+- `game_battleground_queue_player` is a Character's place in one queue, with the pose it returns
+  to. A Character holds at most one row per `kind` and three in all, one per `queue_slot`.
+  `offline_since_micros` is nonzero while the Character holds no World Session.
+- `game_battleground_wait` keeps the last ten waits of one side of one queue. `key` is
+  `kind << 16 | bracket << 8 | side`.
+- `game_battleground` is a battleground in play, keyed by its Instance. `status` moves from
+  `WAIT_JOIN` through `IN_PROGRESS` to `WAIT_LEAVE` and never back. `prepared_micros` is 0 until
+  the first Character stands inside. `client_instance` is the number the client lists, the lowest
+  one free for the type and bracket.
+- `game_battleground_player` is a Character an invitation admitted, with its scoreboard row. A
+  Character has at most one row. `entered` is false until its client has loaded the map; only
+  entered rows count as members of the side's Battleground Raid. A row and a
+  `game_battleground_queue_player` row never share a `queue_slot` for one Character.
+- `game_battleground_object` names the Instance copy of each `game_battleground_spawn` row. Event
+  255 marks a buff, which no Battleground Event shows or hides.
+- `game_warsong_flag` is one flag of a Warsong Gulch battleground, keyed by
+  `instance_id * 2 + side`. Exactly one of these holds: the flag stands at its base, `carrier`
+  names a Character, `dropped` names its GameObject on the ground, or `due_micros` says when a
+  captured flag respawns. The dropped GameObject's identity is `1 << 43 | key` in the GameObject
+  low field, a band nothing else allocates.
+
+`game_battleground_queue_player` and `game_battleground_player` are Character-owned. Deleting a
+Character takes it out of its queues and its battleground. Neither table travels in a Character
+Transfer: battlegrounds run only on a Realm of one Shard, where no Transfer happens.
+
 ### Global cooldowns (`module/src/spell/tables.rs`)
 
 `game_spell.gcd_ms` and `gcd_category` are the source `StartRecoveryTime` and
@@ -1908,6 +1961,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_creature_move_schedule` | `tick_creatures` | 125 ms in four guid slices, so each creature runs every 500 ms (proximity aggro every 2nd run, 1 s; sensing every 8th, about 4 s); the Realm-wide passes run with slice 0 | `creatures/tick/mod.rs` |
 | `game_ground_area_schedule` | `tick_ground_areas` | 100 ms while a Ground Area exists; the pass removes the row when none is left and the next cast arms it | `spell/tables.rs` |
 | `game_native_admission_tick` | `native_admission_tick` | 1 s while the Login Queue holds waiters | `native/admission.rs` |
+| `game_battleground_tick` | `tick_battlegrounds` | 1 s while a Battleground Queue entry or a battleground exists, armed by a queue join | `battleground/tables.rs` |
 | `game_aura_schedule` | `tick_auras` | 1 s | `spell/tables.rs` |
 | `game_breath_schedule` | `tick_breath` | 1 s | `breath.rs` |
 | `game_event_reaper_schedule` | `reap_movement_events` | 1 s (`EVENT_TTL_MICROS`) | `gc.rs` |
@@ -1939,7 +1993,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 
 `init` inserts the interval rows (`arm_interval_schedules` in `module/src/seed.rs`). The transfer,
 mail-escrow, session and native logon reapers, the native admission and member-stat ticks, the
-away revocation check and the Transport carry schedules are armed by their own entry points, lazily and idempotently. Scheduled
+battleground tick, the away revocation check and the Transport carry schedules are armed by their own entry points, lazily and idempotently. Scheduled
 reducers check `ctx.sender() == ctx.database_identity()`, so nothing outside can drive them.
 
 In a conformance build the virtual clock drives every scheduled table that is not marked

@@ -97,7 +97,8 @@ corpse; the `death_and_resurrection` Feature Ledger entry records this gap.
 Each Instance copies its selected source spawn rows and waypoint routes. The copies own their death and
 respawn timers, movement home, and life sequence. Reaping an Instance deletes those copies,
 including dead creatures awaiting respawn. Imported dungeon and battleground source rows stay
-dormant at instance zero. Battleground creation is unimplemented.
+dormant at instance zero. A battleground Instance copies every GameObject of its map, whatever its
+type; see [Battlegrounds](#battlegrounds).
 
 Dungeon exits and graveyard release use imported Area Trigger, area, and graveyard metadata.
 Missing exit metadata sends a reaped-instance login to the Character's home. The small fixture keeps
@@ -119,6 +120,66 @@ neither it nor a member of its Group holds, gets a 60-second removal timer.
 projection. `expire_instance_removal` checks the rule again before moving the Character home.
 
 All tables are private.
+
+## Battlegrounds
+
+`module/src/battleground/` runs battlegrounds as vmangos does at d9173eca. `queue.rs` is the
+Battleground Queue, `battle.rs` one battleground from its creation to its last Character's return,
+and `rules.rs` the interface a battleground type implements. `warsong.rs` is the only type so far.
+A new type implements `Rules` and gains an arm in `rules::of`; the queue and the lifecycle need no
+change. [Battlegrounds](schema.md#battlegrounds) describes the tables.
+
+A battleground is an Instance of its map with no Instance Lease. The queue creates it through
+`create_instance` when both sides of one level bracket hold the type's minimum, and
+`game_battleground` keeps its state under the Instance id. Creation binds the Instance copies of
+the map's Battleground Event spawns, and the rules hide what the battle starts without. The tick
+tears the Instance down once nobody is inside and nobody holds an invitation; the Instance reaper
+does not wait for it.
+
+One scheduled table, `game_battleground_tick`, drives every deadline once a second. It exists only
+while a queue entry or a battleground does.
+
+| Moment | What happens |
+|---|---|
+| A queue changes | Free places of running battlegrounds fill first, newest battleground first, in join order. Then a new battleground starts if both sides hold the minimum. Two Groups of six or more that fit meet each other before the entries ahead of them. |
+| Invitation | The entry holds its places for 80 s. The client hears a reminder after 60 s. An unanswered entry leaves the queue. |
+| First arrival | The 2 min preparation starts, with a line at 1 min and at 30 s. |
+| Start | The gates open, the rules show what the battle needs, and the resurrection wave starts its 30 s cycle. The gates despawn 60 s later. |
+| A side stays below the minimum for 5 min | The battleground ends for the side that holds it, or for nobody. |
+| End | Every Character is revived and leaves combat. After 2 min the battleground returns everyone still inside. |
+
+A Character leaves its battleground when it asks to, when it teleports to another map or Instance
+by any means, when its World Session ends, and when it is deleted. Leaving a battleground that has
+not ended applies Deserter, except for a GM and for a Character the battleground removes. Each
+queue place stores where the Character stood when it joined, or a dungeon's graveyard outside, and
+the Character returns there. `world::relocate` reports the teleport, so no caller needs its own
+check. A Character whose World Session ends keeps its queue places for 60 s.
+
+A side's Battleground Raid is a roster the battleground keeps in `game_battleground_player` and
+shows the client as its raid with `SMSG_GROUP_LIST`. The Character's own Group is untouched: its
+roster packets wait until the Character leaves, and `/p` and `/raid` still reach it, as in
+vmangos. Member Stats and `/bg` go to the side. Group rules that read `game_group` still see the
+own Group inside a battleground; the `battleground_entry` Feature Ledger entry lists what that
+leaves out.
+
+A Character that releases its spirit goes to its side's graveyard inside the Instance and loses no
+durability. A ghost within 20 yards of its side's spirit guide revives at full health with the
+next wave.
+
+Honor, Marks of Honor and reputation are not granted. `rewards::grant` is the one place that
+hears what a Character earned, and it does nothing yet.
+
+Battlegrounds run only on a Realm of one Shard. `battleground::offered` is false on a Shard that
+has a Realm Shard, and every battleground request there answers as it did before battlegrounds
+existed: empty lists, queue slots, scoreboards and positions, and "Battlegrounds are not available
+on this realm." A queue and its battleground live in one Shard's tables, while the Characters of
+one bracket stand on several World Shards, and an Instance Shard hosts only dungeon Instance
+Leases. Lifting this needs the queue on the Realm Shard and a Transfer into the battleground's
+Shard.
+
+With `debug_reducers`, `debug_fill_battleground_queue` queues session-less Characters,
+`debug_accept_battleground_invitations` enters them, `debug_skip_battleground_preparation` opens
+the gates and `debug_end_battleground` ends a battleground for a side or for nobody.
 
 ## Dedicated Instance Shard
 
