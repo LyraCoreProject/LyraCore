@@ -1,0 +1,1016 @@
+//! A Character's pet's action bar, the spells it knows, its commanded casts and its autocast.
+
+use lyracore_shared::spell::taxonomy::{
+    A_MOD_DAMAGE_DONE_FLAT, A_MOD_DAMAGE_DONE_PCT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE,
+    T_CHAIN_ALLY, T_CHAIN_ENEMY,
+};
+use lyracore_shared::spell_custom::FACE_TARGET;
+use spacetimedb::{table, ReducerContext, Table};
+
+use super::catalogue::game_pet_create_spell;
+use super::hunter_pet::PetKind;
+use super::pet::{CMD_ATTACK, CMD_FOLLOW, CMD_STAY, REACT_AGGRESSIVE, REACT_PASSIVE};
+use crate::combat::reach::{in_melee_reach, MeleeBody};
+use crate::spell::cast::resolve::LoadedSpell;
+use crate::spell::{
+    CastGateRefusal, CastRequest, CreatureSpellCasterAdmission, A_CONTROL, A_MOD_SPEED, E_DAMAGE,
+    E_HEAL, KIND_AURA_BIT, M_STUN, SPELL_ATTR_PASSIVE, T_PARTY_AREA, T_RAID_AREA, T_SELF,
+    T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
+};
+use crate::{
+    game_melee_attack, game_spell, game_spell_chain, game_world_entity, Spell, SpellEffect,
+    WorldEntity,
+};
+
+// vmangos `ActiveStates`: the state byte of a pet bar button and of a known spell.
+const ACT_PASSIVE: u8 = 0x01;
+const ACT_DISABLED: u8 = 0x81;
+const ACT_ENABLED: u8 = 0xC1;
+const ACT_COMMAND: u8 = 0x07;
+const ACT_REACTION: u8 = 0x06;
+const REACT_DEFENSIVE: u8 = 1;
+
+pub(crate) const BAR_BUTTONS: usize = 10;
+
+const SPELL_ATTR_CANCELS_AUTO_ATTACK_COMBAT: u32 = 0x0010_0000;
+const SPELL_ATTR_EX_NO_AUTOCAST_AI: u32 = 0x0002_0000;
+const SPELL_ATTR_EX_EXCLUDE_CASTER: u32 = 0x0008_0000;
+
+/// A pet's Pet Bar, kept while the pet is away; docs/schema.md says how a row finds its pet.
+#[table(
+    accessor = game_pet_bar,
+    index(accessor = by_owner, btree(columns = [owner_guid]))
+)]
+pub struct PetBar {
+    #[primary_key]
+    #[auto_inc]
+    id: u64,
+    owner_guid: u64,
+    /// Zero for a summoned pet.
+    hunter_pet_id: u64,
+    creature_entry: u32,
+    /// The ten buttons, each `action | state << 24`.
+    buttons: Vec<u32>,
+    /// The spells the pet knows, each `spell | state << 24`.
+    spells: Vec<u32>,
+}
+
+crate::outside_table_catalog!(game_pet_bar);
+
+crate::character_owned!(delete, fn sweep_delete_game_pet_bar(ctx, character_guid) {
+    let bars: Vec<u64> = ctx
+        .db
+        .game_pet_bar()
+        .by_owner()
+        .filter(&character_guid)
+        .map(|row| row.id)
+        .collect();
+    for id in bars {
+        ctx.db.game_pet_bar().id().delete(id);
+    }
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_pet_bar(ctx, character_guid, io) {
+    table = game_pet_bar,
+    by = by_owner,
+    remint = id,
+});
+
+const fn button(action: u32, state: u8) -> u32 {
+    (action & 0x00FF_FFFF) | (state as u32) << 24
+}
+
+const fn action_of(button: u32) -> u32 {
+    button & 0x00FF_FFFF
+}
+
+const fn state_of(button: u32) -> u8 {
+    (button >> 24) as u8
+}
+
+/// vmangos `UnitActionBarEntry::IsActionBarForSpell`.
+const fn holds_spell(button: u32) -> bool {
+    matches!(state_of(button), ACT_PASSIVE | ACT_DISABLED | ACT_ENABLED)
+}
+
+const fn is_command_or_reaction(button: u32) -> bool {
+    matches!(state_of(button), ACT_COMMAND | ACT_REACTION)
+}
+
+/// vmangos `CharmInfo::InitPetActionBar`: three commands, four spell buttons, three reactions.
+const NEW_BAR: [u32; BAR_BUTTONS] = [
+    button(CMD_ATTACK as u32, ACT_COMMAND),
+    button(CMD_FOLLOW as u32, ACT_COMMAND),
+    button(CMD_STAY as u32, ACT_COMMAND),
+    button(0, ACT_DISABLED),
+    button(0, ACT_DISABLED),
+    button(0, ACT_DISABLED),
+    button(0, ACT_DISABLED),
+    button(REACT_AGGRESSIVE as u32, ACT_REACTION),
+    button(REACT_DEFENSIVE as u32, ACT_REACTION),
+    button(REACT_PASSIVE as u32, ACT_REACTION),
+];
+
+/// A spell's first rank and its rank number; a spell outside a chain is its own first rank.
+type Chain<'a> = &'a dyn Fn(u32) -> (u32, u8);
+
+/// The bar and known spells of one pet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Bar {
+    pub(crate) buttons: [u32; BAR_BUTTONS],
+    pub(crate) spells: Vec<u32>,
+}
+
+impl Bar {
+    fn new() -> Self {
+        Self {
+            buttons: NEW_BAR,
+            spells: Vec::new(),
+        }
+    }
+
+    fn known(&self, spell_id: u32) -> Option<u8> {
+        self.spells
+            .iter()
+            .find(|&&known| action_of(known) == spell_id)
+            .map(|&known| state_of(known))
+    }
+
+    pub(crate) fn knows(&self, spell_id: u32) -> bool {
+        self.known(spell_id).is_some()
+    }
+
+    fn autocast_spells(&self) -> impl Iterator<Item = u32> + '_ {
+        self.spells
+            .iter()
+            .filter(|&&known| state_of(known) == ACT_ENABLED)
+            .map(|&known| action_of(known))
+    }
+
+    fn passives(&self) -> impl Iterator<Item = u32> + '_ {
+        self.spells
+            .iter()
+            .filter(|&&known| state_of(known) == ACT_PASSIVE)
+            .map(|&known| action_of(known))
+    }
+
+    /// vmangos `Pet::AddSpell`: a higher rank takes the known rank's place and autocast state.
+    fn learn(&mut self, spell_id: u32, passive: bool, chain: Chain<'_>) -> bool {
+        if self.knows(spell_id) {
+            return false;
+        }
+        let (first, rank) = chain(spell_id);
+        let mut state = if passive { ACT_PASSIVE } else { ACT_DISABLED };
+        if let Some(at) = self
+            .spells
+            .iter()
+            .position(|&known| chain(action_of(known)).0 == first)
+        {
+            let known = self.spells[at];
+            if chain(action_of(known)).1 >= rank {
+                return false;
+            }
+            state = state_of(known);
+            self.spells.remove(at);
+        }
+        self.spells.push(button(spell_id, state));
+        if !passive {
+            self.place(spell_id, state, chain);
+        }
+        true
+    }
+
+    /// vmangos `CharmInfo::AddSpellToActionBar`: another rank's button, else the first empty one.
+    fn place(&mut self, spell_id: u32, state: u8, chain: Chain<'_>) {
+        let first = chain(spell_id).0;
+        if let Some(listed) = self.buttons.iter_mut().find(|listed| {
+            action_of(**listed) != 0
+                && holds_spell(**listed)
+                && chain(action_of(**listed)).0 == first
+        }) {
+            *listed = button(spell_id, state_of(*listed));
+        } else if let Some(empty) = self
+            .buttons
+            .iter_mut()
+            .find(|empty| action_of(**empty) == 0 && holds_spell(**empty))
+        {
+            *empty = button(spell_id, state);
+        }
+    }
+
+    /// vmangos `Pet::ToggleAutocast`: a passive or unknown spell keeps its state.
+    fn set_known_autocast(&mut self, spell_id: u32, on: bool) -> bool {
+        let Some(known) = self
+            .spells
+            .iter_mut()
+            .find(|known| action_of(**known) == spell_id && state_of(**known) != ACT_PASSIVE)
+        else {
+            return false;
+        };
+        *known = button(spell_id, if on { ACT_ENABLED } else { ACT_DISABLED });
+        true
+    }
+
+    /// CMSG_PET_SPELL_AUTOCAST: the known spell and its first bar button take the state.
+    pub(crate) fn set_autocast(&mut self, spell_id: u32, on: bool) -> bool {
+        if !self.set_known_autocast(spell_id, on) {
+            return false;
+        }
+        let state = if on { ACT_ENABLED } else { ACT_DISABLED };
+        if let Some(listed) = self
+            .buttons
+            .iter_mut()
+            .find(|listed| action_of(**listed) == spell_id && holds_spell(**listed))
+        {
+            *listed = button(spell_id, state);
+        }
+        true
+    }
+
+    /// vmangos `HandlePetSetAction` for `(position, button)` changes; false changes nothing.
+    pub(crate) fn set_actions(&mut self, changes: &[(u32, u32)]) -> bool {
+        if changes
+            .iter()
+            .any(|&(position, _)| position as usize >= BAR_BUTTONS)
+        {
+            return false;
+        }
+        let moves_command = changes
+            .iter()
+            .any(|&(_, data)| is_command_or_reaction(data));
+        if moves_command {
+            // A command or reaction button can only swap places, never leave the bar.
+            let &[(first_at, first), (second_at, second)] = changes else {
+                return false;
+            };
+            let swaps = |data: u32, from: u32| {
+                !is_command_or_reaction(data) || self.buttons[from as usize] == data
+            };
+            if !swaps(first, second_at) || !swaps(second, first_at) {
+                return false;
+            }
+        }
+        for &(position, data) in changes {
+            let (spell_id, state) = (action_of(data), state_of(data));
+            if holds_spell(data) && spell_id != 0 && !self.knows(spell_id) {
+                continue;
+            }
+            if spell_id != 0 && matches!(state, ACT_ENABLED | ACT_DISABLED) {
+                self.set_known_autocast(spell_id, state == ACT_ENABLED);
+            }
+            self.buttons[position as usize] = data;
+        }
+        true
+    }
+}
+
+fn spell_chain(ctx: &ReducerContext, spell_id: u32) -> (u32, u8) {
+    ctx.db
+        .game_spell_chain()
+        .spell_id()
+        .find(spell_id)
+        .map_or((spell_id, 0), |chain| (chain.first_spell, chain.rank))
+}
+
+fn identity(ctx: &ReducerContext, pet: &WorldEntity) -> (u64, u32) {
+    match super::live_pet_kind(ctx, pet.guid) {
+        PetKind::Hunter { pet_id } => (pet_id, pet.entry),
+        PetKind::Summoned => (0, pet.entry),
+    }
+}
+
+fn stored(ctx: &ReducerContext, pet: &WorldEntity) -> Option<PetBar> {
+    let (hunter_pet_id, entry) = identity(ctx, pet);
+    ctx.db
+        .game_pet_bar()
+        .by_owner()
+        .filter(&pet.owner_guid)
+        .find(|row| {
+            row.hunter_pet_id == hunter_pet_id
+                && (hunter_pet_id != 0 || row.creature_entry == entry)
+        })
+}
+
+fn bar_from(row: &PetBar) -> Bar {
+    Bar {
+        buttons: row.buttons.as_slice().try_into().unwrap_or(NEW_BAR),
+        spells: row.spells.clone(),
+    }
+}
+
+/// The bar of a Character's live pet; `None` before the pet's first build stored one.
+pub(crate) fn bar_of(ctx: &ReducerContext, pet: &WorldEntity) -> Option<Bar> {
+    stored(ctx, pet).map(|row| bar_from(&row))
+}
+
+fn store(ctx: &ReducerContext, pet: &WorldEntity, bar: &Bar) {
+    let (hunter_pet_id, creature_entry) = identity(ctx, pet);
+    let row = PetBar {
+        id: stored(ctx, pet).map_or(0, |row| row.id),
+        owner_guid: pet.owner_guid,
+        hunter_pet_id,
+        creature_entry,
+        buttons: bar.buttons.to_vec(),
+        spells: bar.spells.clone(),
+    };
+    if row.id == 0 {
+        ctx.db.game_pet_bar().insert(row);
+    } else {
+        ctx.db.game_pet_bar().id().update(row);
+    }
+}
+
+/// Stores the bar `change` edits when it returns true; returns the pet when the bar changed.
+pub(crate) fn edit_bar(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    pet_guid: u64,
+    change: impl FnOnce(&ReducerContext, &mut Bar) -> bool,
+) -> Option<WorldEntity> {
+    let pet = super::pet_of(ctx, owner_guid).filter(|pet| pet.guid == pet_guid)?;
+    let mut bar = bar_of(ctx, &pet)?;
+    let before = bar.clone();
+    if !change(ctx, &mut bar) || bar == before {
+        return None;
+    }
+    store(ctx, &pet, &bar);
+    Some(pet)
+}
+
+/// vmangos `SpellEntry::IsAutocastable`.
+pub(crate) fn is_autocastable(ctx: &ReducerContext, spell_id: u32) -> bool {
+    ctx.db
+        .game_spell()
+        .spell_id()
+        .find(spell_id)
+        .is_some_and(|spell| autocastable(&spell))
+}
+
+fn autocastable(spell: &Spell) -> bool {
+    spell.attributes & SPELL_ATTR_PASSIVE == 0
+        && spell.attributes_ex & SPELL_ATTR_EX_NO_AUTOCAST_AI == 0
+}
+
+/// A built pet: a bar that knows no spell learns the create spells, and passives are applied.
+pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
+    let mut bar = bar_of(ctx, pet).unwrap_or_else(Bar::new);
+    if bar.spells.is_empty() {
+        let create_spells = ctx
+            .db
+            .game_pet_create_spell()
+            .creature_entry()
+            .find(pet.entry)
+            .map_or_else(Vec::new, |row| row.spells().collect());
+        for spell_id in create_spells {
+            if let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) {
+                let passive = spell.attributes & SPELL_ATTR_PASSIVE != 0;
+                bar.learn(spell_id, passive, &|spell_id| spell_chain(ctx, spell_id));
+            }
+        }
+    }
+    if stored(ctx, pet).is_none_or(|row| bar_from(&row) != bar) {
+        store(ctx, pet, &bar);
+    }
+    crate::native::pet::bar_changed(ctx, pet);
+    for spell_id in bar.passives() {
+        crate::spell::apply_spell_auras(ctx, spell_id, pet.guid, pet.level as u8, 1);
+    }
+}
+
+/// Deletes the bar of a Hunter pet that is gone for good.
+pub(super) fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64, pet_id: u64) {
+    let bars: Vec<u64> = ctx
+        .db
+        .game_pet_bar()
+        .by_owner()
+        .filter(&owner_guid)
+        .filter(|row| row.hunter_pet_id == pet_id)
+        .map(|row| row.id)
+        .collect();
+    for id in bars {
+        ctx.db.game_pet_bar().id().delete(id);
+    }
+}
+
+/// What the pet's owner is told about a pet cast that did not start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PetCastRefusal {
+    /// vmangos drops the request without a reply.
+    Ignored(String),
+    NotKnown,
+    BadImplicitTargets,
+    SpellInProgress,
+    Gate(CastGateRefusal),
+}
+
+impl std::fmt::Display for PetCastRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ignored(cause) => cause.fmt(f),
+            Self::NotKnown => f.write_str("the pet does not know that spell"),
+            Self::BadImplicitTargets => f.write_str("the pet spell needs a target"),
+            Self::SpellInProgress => f.write_str("the pet is casting another spell"),
+            Self::Gate(refusal) => refusal.fmt(f),
+        }
+    }
+}
+
+/// How the owner asked for the cast: a bar button (CMSG_PET_ACTION) or CMSG_PET_CAST_SPELL.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PetCastRequest {
+    Button,
+    CastSpell,
+}
+
+fn bad_targets(cause: &str) -> PetCastRefusal {
+    PetCastRefusal::Gate(CastGateRefusal::other(
+        crate::spell::CastRefusalReason::BadTargets,
+        cause,
+    ))
+}
+
+fn first_effect(effects: &[SpellEffect]) -> Option<&SpellEffect> {
+    effects.iter().min_by_key(|effect| effect.effect_index)
+}
+
+/// vmangos `Spells::IsExplicitlySelectedUnitTarget` of the spell's first effect.
+fn aims_at_selected_unit(effects: &[SpellEffect]) -> bool {
+    first_effect(effects).is_some_and(|effect| {
+        matches!(effect.target, T_TARGET_ENEMY | T_TARGET_ALLY | T_TARGET_ANY)
+    })
+}
+
+fn ready(ctx: &ReducerContext, pet: &WorldEntity, spell: &Spell) -> bool {
+    crate::items::equip::spell_ready(ctx, pet.guid, spell.spell_id, spell.category)
+}
+
+fn facing(ctx: &ReducerContext, pet: &WorldEntity, target: &WorldEntity) -> Option<f32> {
+    let (at, target_at) = (
+        crate::world::position(ctx, pet),
+        crate::world::position(ctx, target),
+    );
+    (!crate::geometry::is_facing(at.x, at.y, at.orientation, target_at.x, target_at.y))
+        .then(|| (target_at.y - at.y).atan2(target_at.x - at.x))
+}
+
+/// Turns the pet toward `target` when it is not facing it; returns the pet as it now stands.
+fn face(ctx: &ReducerContext, mut pet: WorldEntity, target: &WorldEntity) -> WorldEntity {
+    if target.guid == pet.guid || crate::spell::is_action_blocked(ctx, pet.guid) {
+        return pet;
+    }
+    match facing(ctx, &pet, target) {
+        Some(orientation) => {
+            super::leg::stop(ctx, &mut pet);
+            super::leg::face(ctx, &mut pet, orientation);
+            pet.update(ctx)
+        }
+        None => pet,
+    }
+}
+
+/// A commanded pet cast: vmangos's pet handler checks, then the cast path with the pet as caster.
+pub(crate) fn cast_by_command(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    pet_guid: u64,
+    spell_id: u32,
+    target_guid: u64,
+    request: PetCastRequest,
+) -> Result<(), PetCastRefusal> {
+    let ignored = |cause: &str| PetCastRefusal::Ignored(cause.to_string());
+    let pet = super::pet_of(ctx, owner_guid)
+        .filter(|pet| pet.guid == pet_guid && !pet.dead)
+        .ok_or_else(|| ignored("the Character has no such living pet"))?;
+    let spell = LoadedSpell::load(ctx, spell_id).map_err(PetCastRefusal::Ignored)?;
+    let hdr = &spell.header;
+    let by_button = request == PetCastRequest::Button;
+    if !ready(ctx, &pet, hdr) {
+        return Err(if by_button {
+            PetCastRefusal::Gate(CastGateRefusal::other(
+                crate::spell::CastRefusalReason::NotReady,
+                "the pet spell is not ready",
+            ))
+        } else {
+            ignored("the pet spell is not ready")
+        });
+    }
+    let known = bar_of(ctx, &pet).is_some_and(|bar| bar.knows(spell_id));
+    if !known || hdr.attributes & SPELL_ATTR_PASSIVE != 0 {
+        return Err(if by_button {
+            PetCastRefusal::NotKnown
+        } else {
+            ignored("the pet does not know that spell")
+        });
+    }
+    let target = (target_guid != 0)
+        .then(|| ctx.db.game_world_entity().guid().find(target_guid))
+        .flatten();
+    let selects_unit = aims_at_selected_unit(&spell.effects);
+    if target.is_none() && selects_unit {
+        return Err(PetCastRefusal::BadImplicitTargets);
+    }
+    let at_itself = target.as_ref().is_some_and(|unit| unit.guid == pet.guid);
+    if by_button
+        && at_itself
+        && ((selects_unit && hdr.negative())
+            || hdr.attributes_ex & SPELL_ATTR_EX_EXCLUDE_CASTER != 0)
+    {
+        return Err(bad_targets("the pet cannot cast that spell on itself"));
+    }
+    if crate::spell::is_non_melee_spell_casting(ctx, pet.guid) {
+        return Err(PetCastRefusal::SpellInProgress);
+    }
+    if owner_is_dead(ctx, owner_guid) {
+        return Err(PetCastRefusal::Gate(CastGateRefusal::other(
+            crate::spell::CastRefusalReason::CasterDead,
+            "the pet's owner is dead",
+        )));
+    }
+    let target = target.filter(|_| selects_unit || !by_button);
+    let pet = match &target {
+        Some(unit) if hdr.custom_flags & FACE_TARGET != 0 => face(ctx, pet, unit),
+        _ => pet,
+    };
+    let cast = CastRequest::new(
+        pet.guid,
+        spell_id,
+        pet.level as u8,
+        target.map_or(pet.guid, |unit| unit.guid),
+    );
+    crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living)
+        .map(|_| ())
+        .map_err(PetCastRefusal::Gate)
+}
+
+fn owner_is_dead(ctx: &ReducerContext, owner_guid: u64) -> bool {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(owner_guid)
+        .is_none_or(|owner| owner.dead)
+}
+
+/// Whether the pet's spell is off cooldown, when vmangos clears a refused cast's client cooldown.
+pub(crate) fn spell_is_ready(ctx: &ReducerContext, pet_guid: u64, spell_id: u32) -> bool {
+    let (Some(pet), Some(spell)) = (
+        ctx.db.game_world_entity().guid().find(pet_guid),
+        ctx.db.game_spell().spell_id().find(spell_id),
+    ) else {
+        return false;
+    };
+    ready(ctx, &pet, &spell)
+}
+
+fn has_aura_effect(effects: &[SpellEffect]) -> bool {
+    effects
+        .iter()
+        .any(|effect| effect.kind & KIND_AURA_BIT != 0)
+}
+
+/// vmangos `PetAI::UpdateAI`: a positive spell the pet keeps for combat.
+fn waits_for_combat(spell: &LoadedSpell) -> bool {
+    let hdr = &spell.header;
+    hdr.cooldown_ms > hdr.duration_ms
+        || spell
+            .effects
+            .iter()
+            .any(|effect| matches!(effect.kind, A_MOD_DAMAGE_DONE_FLAT | A_MOD_DAMAGE_DONE_PCT))
+}
+
+fn within(ctx: &ReducerContext, pet: &WorldEntity, target: &WorldEntity, radius_yd: f32) -> bool {
+    crate::world::distance_sq(ctx, pet, target) <= radius_yd * radius_yd
+}
+
+/// vmangos `Spell::CanAutoCast`: whether `target` is among the units a cast aimed at it reaches.
+fn reaches(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+    spell: &LoadedSpell,
+    target: &WorldEntity,
+) -> bool {
+    let itself = target.guid == pet.guid;
+    let hostile = crate::combat::may_harm(ctx, pet, target);
+    spell.effects.iter().any(|effect| match effect.target {
+        T_SELF => itself,
+        T_TARGET_ANY => true,
+        T_TARGET_ENEMY | T_CHAIN_ENEMY => hostile && !itself,
+        T_TARGET_ALLY | T_CHAIN_ALLY => !hostile,
+        T_AREA_ENEMY => hostile && !itself && within(ctx, pet, target, effect.radius_yd),
+        T_AREA_ALLY | T_AREA_NOT_HOSTILE | T_PARTY_AREA | T_RAID_AREA => {
+            !hostile && (itself || within(ctx, pet, target, effect.radius_yd))
+        }
+        _ => false,
+    })
+}
+
+/// vmangos `Spell::CanAutoCast`: the reasons a pet keeps a ready spell from `target`.
+fn can_autocast(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+    spell: &LoadedSpell,
+    target: &WorldEntity,
+    victim: Option<&WorldEntity>,
+) -> bool {
+    let hdr = &spell.header;
+    if hdr.attributes & SPELL_ATTR_CANCELS_AUTO_ATTACK_COMBAT != 0 && victim.is_some() {
+        return false;
+    }
+    let deals_damage = spell.effects.iter().any(|effect| effect.kind == E_DAMAGE);
+    if !deals_damage && hdr.max_stacks <= 1 && has_aura_effect(&spell.effects) {
+        if crate::spell::has_aura(ctx, target.guid, hdr.spell_id) {
+            return false;
+        }
+        let speeds_up = !hdr.negative()
+            && spell
+                .effects
+                .iter()
+                .any(|effect| effect.kind == A_MOD_SPEED);
+        if speeds_up
+            && victim.is_some_and(|victim| {
+                in_melee_reach(&MeleeBody::of(ctx, pet), &MeleeBody::of(ctx, victim))
+            })
+        {
+            return false;
+        }
+        let stuns = spell
+            .effects
+            .iter()
+            .any(|effect| effect.kind == A_CONTROL && effect.p0 == M_STUN);
+        if stuns && crate::spell::is_stunned(ctx, target.guid) {
+            return false;
+        }
+    }
+    let heals = spell.effects.iter().any(|effect| effect.kind == E_HEAL);
+    if heals && target.health >= target.max_health {
+        return false;
+    }
+    reaches(ctx, pet, spell, target)
+        && crate::spell::check_cast_start_gates(
+            ctx,
+            pet,
+            spell,
+            target.guid,
+            CreatureSpellCasterAdmission::Living,
+        )
+        .is_ok()
+}
+
+/// vmangos `PetAI::UpdateAllies`: the pet, its owner and the owner's Subgroup, in GUID order.
+fn allies(ctx: &ReducerContext, pet: &WorldEntity, owner: &WorldEntity) -> Vec<WorldEntity> {
+    let entities = ctx.db.game_world_entity();
+    let mut allies: Vec<WorldEntity> = Vec::new();
+    if let Some(member) = crate::group::group_of(ctx, owner.guid) {
+        let subgroup = crate::group::raid_slot_of(&member).subgroup();
+        allies.extend(
+            crate::group::members_of(ctx, member.group_id)
+                .into_iter()
+                .filter(|other| {
+                    other.character_guid != owner.guid
+                        && crate::group::raid_slot_of(other).subgroup() == subgroup
+                })
+                .filter_map(|other| entities.guid().find(other.character_guid))
+                .filter(|unit| {
+                    !unit.dead && (unit.map_id, unit.instance_id) == (pet.map_id, pet.instance_id)
+                }),
+        );
+    }
+    if let Some(owner) = entities.guid().find(owner.guid) {
+        allies.push(owner);
+    }
+    if let Some(pet) = entities.guid().find(pet.guid) {
+        allies.push(pet);
+    }
+    allies.sort_unstable_by_key(|unit| unit.guid);
+    allies
+}
+
+fn autocast_target(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+    owner: &WorldEntity,
+    spell: &LoadedSpell,
+    victim: Option<&WorldEntity>,
+) -> Option<u64> {
+    let hdr = &spell.header;
+    if hdr.negative() {
+        let victim = victim?;
+        return (!hdr.non_combat() && can_autocast(ctx, pet, spell, victim, Some(victim)))
+            .then_some(victim.guid);
+    }
+    if !hdr.non_combat() && waits_for_combat(spell) && victim.is_none() {
+        return None;
+    }
+    let owner_enemy = if victim.is_none() {
+        let guid = super::pet::owner_combat_target(ctx, owner);
+        ctx.db.game_world_entity().guid().find(guid)
+    } else {
+        None
+    };
+    let enemy = victim.or(owner_enemy.as_ref()).filter(|enemy| {
+        !enemy.dead
+            && super::pet::may_attack(ctx, owner.guid, pet.guid, enemy.guid)
+            && can_autocast(ctx, pet, spell, enemy, victim)
+    });
+    if let Some(enemy) = enemy {
+        return Some(enemy.guid);
+    }
+    allies(ctx, pet, owner)
+        .into_iter()
+        .find(|ally| can_autocast(ctx, pet, spell, ally, victim))
+        .map(|ally| ally.guid)
+}
+
+/// vmangos `PetAI::UpdateAI`: casts one of the pet's ready autocast spells, chosen at random.
+pub(crate) fn autocast(ctx: &ReducerContext, pet_guid: u64) {
+    let entities = ctx.db.game_world_entity();
+    let Some(pet) = entities
+        .guid()
+        .find(pet_guid)
+        .filter(|pet| !pet.dead && super::pet_power::is_character_pet(pet))
+    else {
+        return;
+    };
+    if crate::spell::is_non_melee_spell_casting(ctx, pet.guid)
+        || crate::spell::is_action_blocked(ctx, pet.guid)
+    {
+        return;
+    }
+    let Some(owner) = entities.guid().find(pet.owner_guid).filter(|o| !o.dead) else {
+        return;
+    };
+    let Some(bar) = bar_of(ctx, &pet) else {
+        return;
+    };
+    let victim = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(pet.guid)
+        .and_then(|attack| entities.guid().find(attack.target_guid))
+        .filter(|victim| !victim.dead);
+    let mut casts: Vec<(u32, u64)> = Vec::new();
+    for spell_id in bar.autocast_spells() {
+        let Ok(spell) = LoadedSpell::load(ctx, spell_id) else {
+            continue;
+        };
+        if !autocastable(&spell.header) {
+            continue;
+        }
+        if let Some(target) = autocast_target(ctx, &pet, &owner, &spell, victim.as_ref()) {
+            casts.push((spell_id, target));
+        }
+    }
+    if casts.is_empty() {
+        return;
+    }
+    let (spell_id, target_guid) = casts[ctx.random::<u32>() as usize % casts.len()];
+    let pet = match entities.guid().find(target_guid) {
+        Some(target) => face(ctx, pet, &target),
+        None => pet,
+    };
+    let cast = CastRequest::new(pet.guid, spell_id, pet.level as u8, target_guid);
+    if let Err(refusal) = crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living)
+    {
+        spacetimedb::log::debug!("pet {pet_guid} autocast of {spell_id} did not start: {refusal}");
+    }
+}
+
+/// The owner's live pet with its command state and bar, as SMSG_PET_SPELLS shows them.
+pub(crate) struct PetBarView {
+    pub(crate) react: u8,
+    pub(crate) command: u8,
+    pub(crate) bar: Bar,
+    /// `(spell, milliseconds left)` of each cooldown the pet is on.
+    pub(crate) cooldowns: Vec<(u32, u32)>,
+}
+
+pub(crate) fn view(ctx: &ReducerContext, pet: &WorldEntity) -> PetBarView {
+    use crate::game_spell_cd;
+    let (command, react, _) = super::pet::pet_command_state(ctx, pet.owner_guid);
+    let now = crate::time::now(ctx);
+    let cooldowns = ctx
+        .db
+        .game_spell_cd()
+        .by_caster()
+        .filter(&pet.guid)
+        .filter_map(|cooldown| {
+            let left = cooldown.ready_at.duration_since(now)?;
+            let left_ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
+            (left_ms > 0).then_some((cooldown.spell_id, left_ms))
+        })
+        .collect();
+    PetBarView {
+        react,
+        // An attack order shows as follow: the bar has no state for it.
+        command: if command == CMD_STAY {
+            CMD_STAY
+        } else {
+            CMD_FOLLOW
+        },
+        bar: bar_of(ctx, pet).unwrap_or_else(Bar::new),
+        cooldowns,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BITE_1: u32 = 17253;
+    const BITE_2: u32 = 17255;
+    const DASH: u32 = 23099;
+    const PASSIVE: u32 = 20782;
+
+    fn chain(spell_id: u32) -> (u32, u8) {
+        match spell_id {
+            BITE_1 => (BITE_1, 1),
+            BITE_2 => (BITE_1, 2),
+            other => (other, 0),
+        }
+    }
+
+    fn bar_with(spells: &[u32]) -> Bar {
+        let mut bar = Bar::new();
+        for &spell_id in spells {
+            bar.learn(spell_id, spell_id == PASSIVE, &chain);
+        }
+        bar
+    }
+
+    #[test]
+    fn a_new_bar_holds_three_commands_four_empty_spell_buttons_and_three_reactions() {
+        let bar = Bar::new();
+        assert_eq!(
+            bar.buttons,
+            [
+                0x0700_0002,
+                0x0700_0001,
+                0x0700_0000,
+                0x8100_0000,
+                0x8100_0000,
+                0x8100_0000,
+                0x8100_0000,
+                0x0600_0002,
+                0x0600_0001,
+                0x0600_0000,
+            ]
+        );
+        assert!(bar.spells.is_empty());
+    }
+
+    #[test]
+    fn a_learned_spell_takes_the_first_empty_button_with_autocast_off_and_a_passive_takes_none() {
+        let bar = bar_with(&[BITE_1, PASSIVE, DASH]);
+        assert_eq!(bar.buttons[3], button(BITE_1, ACT_DISABLED));
+        assert_eq!(bar.buttons[4], button(DASH, ACT_DISABLED));
+        assert_eq!(bar.buttons[5], button(0, ACT_DISABLED));
+        assert_eq!(
+            bar.spells,
+            [
+                button(BITE_1, ACT_DISABLED),
+                button(PASSIVE, ACT_PASSIVE),
+                button(DASH, ACT_DISABLED)
+            ]
+        );
+        assert_eq!(bar.passives().collect::<Vec<_>>(), [PASSIVE]);
+    }
+
+    #[test]
+    fn a_higher_rank_replaces_the_known_rank_on_its_button_and_keeps_its_autocast() {
+        let mut bar = bar_with(&[BITE_1]);
+        assert!(bar.set_autocast(BITE_1, true));
+        assert!(bar.learn(BITE_2, false, &chain));
+        assert_eq!(bar.buttons[3], button(BITE_2, ACT_ENABLED));
+        assert_eq!(bar.spells, [button(BITE_2, ACT_ENABLED)]);
+        assert!(!bar.learn(BITE_1, false, &chain), "a lower rank");
+        assert!(!bar.learn(BITE_2, false, &chain), "the same rank");
+        assert_eq!(bar.spells, [button(BITE_2, ACT_ENABLED)]);
+    }
+
+    #[test]
+    fn a_fifth_spell_is_known_but_stays_off_the_full_bar() {
+        let bar = bar_with(&[1, 2, 3, 4, 5]);
+        assert_eq!(bar.spells.len(), 5);
+        assert!(!bar.buttons.iter().any(|&listed| action_of(listed) == 5));
+    }
+
+    #[test]
+    fn autocast_changes_the_known_spell_and_its_button_and_skips_passive_and_unknown_spells() {
+        let mut bar = bar_with(&[BITE_1, PASSIVE]);
+        assert!(bar.set_autocast(BITE_1, true));
+        assert_eq!(bar.buttons[3], button(BITE_1, ACT_ENABLED));
+        assert_eq!(bar.autocast_spells().collect::<Vec<_>>(), [BITE_1]);
+        assert!(bar.set_autocast(BITE_1, false));
+        assert_eq!(bar.buttons[3], button(BITE_1, ACT_DISABLED));
+        assert_eq!(bar.autocast_spells().count(), 0);
+        assert!(!bar.set_autocast(PASSIVE, true));
+        assert!(!bar.set_autocast(DASH, true));
+        assert_eq!(bar.known(PASSIVE), Some(ACT_PASSIVE));
+    }
+
+    #[test]
+    fn two_buttons_swap_places_and_a_spell_button_moves_to_an_empty_one() {
+        let mut bar = bar_with(&[BITE_1, DASH]);
+        let (bite, dash) = (bar.buttons[3], bar.buttons[4]);
+        assert!(bar.set_actions(&[(3, dash), (4, bite)]));
+        assert_eq!((bar.buttons[3], bar.buttons[4]), (dash, bite));
+        assert!(bar.set_actions(&[(6, bite), (4, button(0, ACT_DISABLED))]));
+        assert_eq!(bar.buttons[6], bite);
+        assert_eq!(bar.buttons[4], button(0, ACT_DISABLED));
+    }
+
+    #[test]
+    fn a_command_button_swaps_with_a_spell_button_but_cannot_be_removed_or_invented() {
+        let mut bar = bar_with(&[BITE_1]);
+        let (attack, bite) = (bar.buttons[0], bar.buttons[3]);
+        let before = bar.clone();
+        assert!(
+            !bar.set_actions(&[(0, bite)]),
+            "one change removes a command"
+        );
+        assert!(
+            !bar.set_actions(&[(0, bite), (3, button(1, ACT_COMMAND))]),
+            "the command moved is not the one at the other position"
+        );
+        assert!(!bar.set_actions(&[(10, bite), (3, attack)]), "position 10");
+        assert_eq!(bar, before);
+        assert!(bar.set_actions(&[(0, bite), (3, attack)]));
+        assert_eq!((bar.buttons[0], bar.buttons[3]), (bite, attack));
+    }
+
+    #[test]
+    fn a_button_for_a_spell_the_pet_does_not_know_is_skipped_and_a_state_sets_autocast() {
+        let mut bar = bar_with(&[BITE_1]);
+        assert!(bar.set_actions(&[(4, button(DASH, ACT_DISABLED))]));
+        assert_eq!(bar.buttons[4], button(0, ACT_DISABLED));
+        assert!(bar.set_actions(&[(4, button(BITE_1, ACT_ENABLED))]));
+        assert_eq!(bar.buttons[4], button(BITE_1, ACT_ENABLED));
+        assert_eq!(bar.known(BITE_1), Some(ACT_ENABLED));
+        assert!(bar.set_actions(&[(4, button(0, ACT_DISABLED))]));
+        assert_eq!(
+            bar.known(BITE_1),
+            Some(ACT_ENABLED),
+            "removing keeps the state"
+        );
+    }
+
+    #[test]
+    fn a_passive_or_no_autocast_spell_is_not_autocastable() {
+        let mut spell = Spell::blank(1, "Fixture");
+        assert!(autocastable(&spell));
+        spell.attributes = SPELL_ATTR_PASSIVE;
+        assert!(!autocastable(&spell));
+        spell.attributes = 0;
+        spell.attributes_ex = SPELL_ATTR_EX_NO_AUTOCAST_AI;
+        assert!(!autocastable(&spell));
+    }
+
+    fn spell_with(cooldown_ms: u32, duration_ms: u32, kinds: &[u8]) -> LoadedSpell {
+        let mut header = Spell::blank(1, "Fixture");
+        header.cooldown_ms = cooldown_ms;
+        header.duration_ms = duration_ms;
+        let effects = kinds
+            .iter()
+            .enumerate()
+            .map(|(index, &kind)| SpellEffect {
+                kind,
+                ..SpellEffect::blank(1, index as u8)
+            })
+            .collect();
+        LoadedSpell { header, effects }
+    }
+
+    #[test]
+    fn a_buff_shorter_than_its_cooldown_or_one_that_adds_damage_waits_for_combat() {
+        assert!(waits_for_combat(&spell_with(
+            30_000,
+            15_000,
+            &[A_MOD_SPEED]
+        )));
+        assert!(!waits_for_combat(&spell_with(0, 0, &[A_MOD_SPEED])));
+        assert!(waits_for_combat(&spell_with(
+            10_000,
+            10_000,
+            &[A_MOD_DAMAGE_DONE_FLAT]
+        )));
+    }
+
+    #[test]
+    fn only_a_first_effect_aimed_at_a_selected_unit_needs_a_target() {
+        let aimed = |targets: &[u8]| {
+            let effects: Vec<SpellEffect> = targets
+                .iter()
+                .enumerate()
+                .map(|(index, &target)| SpellEffect {
+                    target,
+                    ..SpellEffect::blank(1, index as u8)
+                })
+                .collect();
+            aims_at_selected_unit(&effects)
+        };
+        assert!(aimed(&[T_TARGET_ENEMY]));
+        assert!(aimed(&[T_TARGET_ALLY, T_SELF]));
+        assert!(!aimed(&[T_SELF, T_TARGET_ENEMY]));
+        assert!(!aimed(&[T_PARTY_AREA]));
+        assert!(!aimed(&[]));
+    }
+}

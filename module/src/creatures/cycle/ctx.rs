@@ -912,6 +912,16 @@ impl RegenSink for CtxWorld<'_> {
                 if e.power_type() != lyracore_shared::packing::power_type::MANA {
                     let regen_rate =
                         crate::modifiers::power_regen_rate(self.ctx, e.guid, e.power_type());
+                    if e.power_type() == lyracore_shared::packing::power_type::FOCUS {
+                        let regenerations = self
+                            .regen_window
+                            .steps_of(crate::creatures::pet_power::FOCUS_REGEN_MS);
+                        return crate::creatures::pet_power::regenerated_focus(
+                            &e,
+                            regenerations,
+                            regen_rate,
+                        );
+                    }
                     return crate::combat::regen_entity_power(&e, u.in_combat, regen_rate);
                 }
                 if e.is_player()
@@ -969,6 +979,10 @@ impl CastSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
+                // A Character's pet casts from its bar and its autocast spells instead.
+                if crate::creatures::pet_power::is_character_pet(&c) {
+                    return None;
+                }
                 let guid = c.guid;
                 let casting = crate::spell::is_non_melee_spell_casting(self.ctx, guid);
                 Some(Caster {
@@ -1353,7 +1367,9 @@ impl PetSink for CtxWorld<'_> {
                             combat_target: pet::owner_combat_target(self.ctx, &o),
                         }),
                     dead: p.dead,
-                    suppressed: crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
+                    suppressed: crate::spell::is_self_movement_suppressed(self.ctx, p.guid)
+                        || (crate::creatures::pet_power::is_character_pet(&p)
+                            && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid)),
                     command: PetOrder::of(command, command_target),
                     react: PetReact::of(react),
                     fighting: melee.attacker_guid().find(p.guid).is_some(),
@@ -1437,6 +1453,10 @@ impl PetSink for CtxWorld<'_> {
         p.place(at.x, at.y, at.z, MoveClock::At(now_ms))
             .unexplored();
         p.update(self.ctx);
+    }
+    fn autocast(&mut self, guid: u64) {
+        self.combat_rows.forget();
+        crate::creatures::pet_spell::autocast(self.ctx, guid);
     }
 }
 

@@ -290,8 +290,6 @@ pub(super) fn build_pet_entity(
         instance_id: owner.instance_id,
     };
     let mut pet = build_creature_entity(ctx, &spawn, tmpl, ctx.random(), owner.instance_id);
-    // A pet holds no pool whatever its template's mana; cast_and_interrupt.toml records the gap.
-    (pet.power, pet.max_power) = (0, 0);
     pet.owner_guid = owner.guid;
     crate::pvp::inherit_flag(owner, &mut pet);
     pet
@@ -307,10 +305,14 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
     match ctx.db.game_creature_template().entry().find(entry) {
         Some(tmpl) => {
             let at = crate::world::position(ctx, &caster).pose();
-            let pet = build_pet_entity(ctx, &caster, &tmpl, at);
+            let mut pet = build_pet_entity(ctx, &caster, &tmpl, at);
+            super::pet_power::take_owner_level(ctx, &mut pet, caster.level);
             let pet_guid = pet.guid;
             super::spawn::insert_creature_entity(ctx, pet);
             super::mark_summoned_pet(ctx, pet_guid);
+            if let Some(pet) = entities.guid().find(pet_guid) {
+                super::pet_spell::pet_built(ctx, &pet);
+            }
         }
         None => spacetimedb::log::info!(
             "E_SUMMON_PET: creature template {entry} not loaded — no pet summoned for {caster_guid}"

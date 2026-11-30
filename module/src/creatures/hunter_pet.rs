@@ -396,6 +396,7 @@ fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
             .pet_id()
             .delete(pet.pet_id);
         super::hunter_pet_aura::forget(ctx, pet.pet_id);
+        super::pet_spell::forget_hunter_pet(ctx, owner_guid, pet.pet_id);
     }
     ctx.db.game_pet_command().owner_guid().delete(owner_guid);
 }
@@ -766,11 +767,13 @@ fn materialize(
     {
         live.max_health = max_health;
     }
-    (live.health, live.power) = restored_vitals(
+    // vmangos `Pet::LoadPetFromDB` restores health and mana; `SetPowerType` then fills focus.
+    (live.health, _) = restored_vitals(
         (live.max_health, live.max_power, live.power),
         (pet.saved_health, pet.saved_power),
         revive_percent,
     );
+    super::pet_power::give_focus(&mut live);
     if pet.display_id == 0 {
         pet.display_id = live.display_id;
     } else {
@@ -783,6 +786,9 @@ fn materialize(
     super::spawn::insert_creature_entity(ctx, live);
     mark_live_pet_kind(ctx, pet_guid, pet.pet_id);
     super::hunter_pet_aura::restore(ctx, pet.pet_id, pet_guid);
+    if let Some(live) = ctx.db.game_world_entity().guid().find(pet_guid) {
+        super::pet_spell::pet_built(ctx, &live);
+    }
 
     // Care pauses while the pet is away; vmangos saves no happiness loss for a dismissed pet.
     pet.care_updated_at = crate::time::now(ctx);
