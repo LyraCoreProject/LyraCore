@@ -406,8 +406,11 @@ impl WorldEntity {
 
     /// vmangos `GetSpellCritChance`: a creature crits with spells only when a player owns it.
     pub(crate) fn crits_with_spells(&self) -> bool {
-        self.is_player()
-            || (self.owner_guid != 0 && lyracore_shared::guid::high(self.owner_guid) == 0)
+        self.is_player() || self.has_character_owner()
+    }
+
+    pub(crate) fn has_character_owner(&self) -> bool {
+        self.owner_guid != 0 && lyracore_shared::guid::high(self.owner_guid) == 0
     }
 
     pub(crate) fn race(&self) -> u8 {

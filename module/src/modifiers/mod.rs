@@ -19,8 +19,8 @@ pub(crate) use speed::{
     run_speed, swim_speed, swing_speed_percents,
 };
 pub(crate) use stats::{
-    effective_stat, is_predatory_strikes, moves_sheet, moves_vitals, sheet_stat_bonus, SHEET_STATS,
-    VITALS_STATS,
+    effective_stat, is_predatory_strikes, moves_sheet, moves_vitals, sheet_stat_bonus,
+    stat_from_base, SHEET_STATS, VITALS_STATS,
 };
 
 #[derive(Clone, Copy, Debug)]

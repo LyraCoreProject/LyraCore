@@ -290,6 +290,8 @@ pub(super) fn build_pet_entity(
         instance_id: owner.instance_id,
     };
     let mut pet = build_creature_entity(ctx, &spawn, tmpl, ctx.random(), owner.instance_id);
+    // A pet holds no pool whatever its template's mana; cast_and_interrupt.toml records the gap.
+    (pet.power, pet.max_power) = (0, 0);
     pet.owner_guid = owner.guid;
     crate::pvp::inherit_flag(owner, &mut pet);
     pet

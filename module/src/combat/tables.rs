@@ -290,82 +290,58 @@ const ENERGY_PER_TICK: u32 = 20;
 
 const RAGE_DECAY_PER_TICK: u32 = 50;
 
-fn mana_regen_per_tick(spirit: u32, level: u32) -> u32 {
-    spirit / 2 + level / 2 + 1
-}
+// vmangos REGEN_TIME_CREATURE_FULL.
+const CREATURE_REGEN_MS: u64 = 5_000;
 
 fn health_regen_per_tick(spirit: u32, level: u32) -> u32 {
     spirit + level + 1
-}
-
-#[cfg(test)]
-pub(crate) fn regen_power(
-    power_type: u8,
-    current: u32,
-    max: u32,
-    spirit: u32,
-    level: u32,
-    in_combat: bool,
-    mana_paused: bool,
-) -> u32 {
-    regen_power_with_flat(
-        power_type,
-        current,
-        max,
-        spirit,
-        level,
-        PowerRegenTick {
-            in_combat,
-            mana_paused,
-            mana_flat_tick: 0,
-            regen_rate: 1.0,
-        },
-    )
-}
-
-struct PowerRegenTick {
-    in_combat: bool,
-    mana_paused: bool,
-    mana_flat_tick: i32,
-    regen_rate: f64,
 }
 
 fn scale_regen(base: u32, regen_rate: f64) -> u32 {
     (f64::from(base) * regen_rate) as u32
 }
 
-fn regen_power_with_flat(
-    power_type: u8,
-    current: u32,
-    max: u32,
-    spirit: u32,
-    level: u32,
-    tick: PowerRegenTick,
+/// A unit's shown rage after one regeneration: it decays out of combat. Every other pool holds;
+/// creature mana regenerates through `regen_creature_mana`.
+pub(crate) fn regen_entity_power(e: &WorldEntity, in_combat: bool, regen_rate: f64) -> u32 {
+    if e.max_power == 0 || in_combat || e.power_type() != lyracore_shared::packing::power_type::RAGE
+    {
+        return e.power;
+    }
+    e.power
+        .saturating_sub(scale_regen(RAGE_DECAY_PER_TICK, regen_rate))
+}
+
+/// How a creature's mana comes back, as vmangos `Creature::RegenerateMana` chooses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum CreatureManaRegen {
+    /// Out of combat and owned by no Character: a third of its max mana each regeneration.
+    Resting,
+    /// In combat or owned by a Character: `per_regeneration` each regeneration, and none within
+    /// five seconds of paying mana. `roll`, in [0, 1), rounds the fraction up by chance.
+    Fighting { per_regeneration: f32, roll: f32 },
+}
+
+/// The creature's mana after the regenerations that fall in `window`.
+pub(crate) fn regen_creature_mana(
+    e: &WorldEntity,
+    regen: CreatureManaRegen,
+    window: RegenWindow,
 ) -> u32 {
-    use lyracore_shared::packing::power_type as pt;
-    if max == 0 {
-        return current;
-    }
-    match power_type {
-        pt::MANA => apply_regen(
-            current,
-            max,
-            if tick.mana_paused {
-                0
-            } else {
-                scale_regen(mana_regen_per_tick(spirit, level), tick.regen_rate)
-            },
-            tick.mana_flat_tick,
-        ),
-        pt::RAGE => {
-            if tick.in_combat {
-                current
-            } else {
-                current.saturating_sub(scale_regen(RAGE_DECAY_PER_TICK, tick.regen_rate))
-            }
+    let regenerations = window.creature_regenerations();
+    let gain = match regen {
+        _ if regenerations == 0 => 0,
+        CreatureManaRegen::Resting => (e.max_power / 3).saturating_mul(regenerations),
+        CreatureManaRegen::Fighting { .. } if window.now_ms < e.mana_regen_paused_until_ms => 0,
+        CreatureManaRegen::Fighting {
+            per_regeneration,
+            roll,
+        } => {
+            let total = (per_regeneration * regenerations as f32).max(0.0);
+            total.floor() as u32 + u32::from(roll < total - total.floor())
         }
-        _ => current,
-    }
+    };
+    e.power.saturating_add(gain).min(e.max_power)
 }
 
 fn regen_health_with_flat(
@@ -396,6 +372,12 @@ impl RegenWindow {
     pub(crate) fn new(now_ms: u64, elapsed_ms: u64) -> Self {
         Self { now_ms, elapsed_ms }
     }
+
+    /// The creature regenerations in the window, one on each 5 s step of the world clock.
+    pub(crate) fn creature_regenerations(self) -> u32 {
+        let previous_ms = self.now_ms.saturating_sub(self.elapsed_ms);
+        (self.now_ms / CREATURE_REGEN_MS).saturating_sub(previous_ms / CREATURE_REGEN_MS) as u32
+    }
 }
 
 fn per_five_in_window(per_five: i32, window: RegenWindow) -> i32 {
@@ -409,30 +391,6 @@ fn apply_regen(current: u32, max: u32, base_tick: u32, flat_tick: i32) -> u32 {
     let tick =
         (i128::from(base_tick) + i128::from(flat_tick)).clamp(0, i128::from(u32::MAX)) as u32;
     current.saturating_add(tick).min(max)
-}
-
-pub(crate) fn regen_entity_power(
-    e: &WorldEntity,
-    in_combat: bool,
-    window: RegenWindow,
-    mana_per_five: i32,
-    regen_rate: f64,
-) -> u32 {
-    let power_type = (e.unit_bytes_0 >> 24) as u8;
-    let mana_paused = window.now_ms < e.mana_regen_paused_until_ms;
-    regen_power_with_flat(
-        power_type,
-        e.power,
-        e.max_power,
-        e.spirit,
-        e.level,
-        PowerRegenTick {
-            in_combat,
-            mana_paused,
-            mana_flat_tick: per_five_in_window(mana_per_five, window),
-            regen_rate,
-        },
-    )
 }
 
 pub(crate) fn regen_entity_health(
@@ -975,32 +933,80 @@ mod tests {
         assert!(rage_from_damage(10, true) > rage_from_damage(10, false));
     }
 
-    #[test]
-    fn regen_entity_power_wrapper_reads_fields_and_straddles_the_fsr_window() {
-        use lyracore_shared::packing::{power_type, unit_bytes_0};
-        let mage = entity_for_regen(
-            unit_bytes_0(1, 8, 0, power_type::MANA),
+    fn caster_creature(power: u32, max_power: u32, mana_regen_paused_until_ms: u64) -> WorldEntity {
+        entity_for_regen(
+            0x0101,
             100,
-            500,
             100,
-            500,
-            40,
+            power,
+            max_power,
+            0,
             10,
-            5_000,
-        );
-        assert_eq!(
-            regen_entity_power(&mage, false, RegenWindow::new(4_999, 4_000), 0, 1.0),
-            100
-        );
-        assert_eq!(
-            regen_entity_power(&mage, false, RegenWindow::new(5_000, 4_000), 0, 1.0),
-            100 + 26
-        );
-        assert_eq!(
-            regen_entity_power(&mage, true, RegenWindow::new(6_000, 4_000), 0, 1.0),
-            100 + 26
-        );
+            mana_regen_paused_until_ms,
+        )
+    }
 
+    #[test]
+    fn a_resting_creature_regains_a_third_of_its_max_mana_on_each_five_second_step() {
+        let caster = caster_creature(100, 900, 0);
+        let rest = |now_ms| {
+            regen_creature_mana(
+                &caster,
+                CreatureManaRegen::Resting,
+                RegenWindow::new(now_ms, 4_000),
+            )
+        };
+        assert_eq!(rest(4_999), 100, "no step in (999, 4999]");
+        assert_eq!(rest(5_000), 400);
+        assert_eq!(rest(9_000), 100, "no step in (5000, 9000]");
+        assert_eq!(rest(10_000), 400);
+        assert_eq!(
+            regen_creature_mana(
+                &caster_creature(800, 900, 0),
+                CreatureManaRegen::Resting,
+                RegenWindow::new(5_000, 4_000)
+            ),
+            900
+        );
+    }
+
+    #[test]
+    fn a_resting_creature_regains_mana_within_five_seconds_of_paying_it() {
+        let caster = caster_creature(100, 900, 6_000);
+        assert_eq!(
+            regen_creature_mana(
+                &caster,
+                CreatureManaRegen::Resting,
+                RegenWindow::new(5_000, 4_000)
+            ),
+            400
+        );
+    }
+
+    #[test]
+    fn a_fighting_creature_regains_its_rate_after_the_five_second_rule() {
+        let fight = |paused_until_ms, roll| {
+            regen_creature_mana(
+                &caster_creature(100, 900, paused_until_ms),
+                CreatureManaRegen::Fighting {
+                    per_regeneration: 62.5,
+                    roll,
+                },
+                RegenWindow::new(5_000, 4_000),
+            )
+        };
+        assert_eq!(fight(5_001, 0.0), 100, "within five seconds of paying mana");
+        assert_eq!(
+            fight(5_000, 0.9),
+            162,
+            "a roll above the fraction rounds down"
+        );
+        assert_eq!(fight(0, 0.1), 163, "a roll below the fraction rounds up");
+    }
+
+    #[test]
+    fn rage_decays_out_of_combat_and_holds_in_combat() {
+        use lyracore_shared::packing::{power_type, unit_bytes_0};
         let warrior = entity_for_regen(
             unit_bytes_0(1, 1, 0, power_type::RAGE),
             1,
@@ -1011,14 +1017,15 @@ mod tests {
             10,
             0,
         );
-        assert_eq!(
-            regen_entity_power(&warrior, false, RegenWindow::new(0, 4_000), 0, 1.0),
-            1000 - 50
-        );
-        assert_eq!(
-            regen_entity_power(&warrior, true, RegenWindow::new(0, 4_000), 0, 1.0),
-            1000
-        );
+        assert_eq!(regen_entity_power(&warrior, false, 1.0), 1000 - 50);
+        assert_eq!(regen_entity_power(&warrior, true, 1.0), 1000);
+        assert_eq!(regen_entity_power(&warrior, false, 2.0), 1000 - 100);
+        let low = |rage| WorldEntity {
+            power: rage,
+            ..entity_for_regen(warrior.unit_bytes_0, 1, 1, 0, 1000, 0, 10, 0)
+        };
+        assert_eq!(regen_entity_power(&low(30), false, 1.0), 0);
+        assert_eq!(regen_entity_power(&low(80), false, 1.0), 30);
     }
 
     #[test]
@@ -1031,7 +1038,7 @@ mod tests {
     }
 
     #[test]
-    fn points_per_five_are_converted_to_the_four_second_regen_tick() {
+    fn health_per_five_is_converted_to_the_four_second_regen_tick() {
         use lyracore_shared::packing::{power_type, unit_bytes_0};
 
         let mage = entity_for_regen(
@@ -1045,9 +1052,7 @@ mod tests {
             0,
         );
         let window = RegenWindow::new(8_000, 4_000);
-        assert_eq!(regen_entity_power(&mage, false, window, 10, 1.0), 134);
         assert_eq!(regen_entity_health(&mage, 15, window), 163);
-        assert_eq!(regen_entity_power(&mage, false, window, -40, 1.0), 100);
         assert_eq!(regen_entity_health(&mage, -100, window), 100);
 
         let low_rate_total: i32 = (4_000..=20_000)
@@ -1058,94 +1063,13 @@ mod tests {
     }
 
     #[test]
-    fn flat_mana_regen_continues_during_the_five_second_rule() {
-        use lyracore_shared::packing::{power_type, unit_bytes_0};
-
-        let mage = entity_for_regen(
-            unit_bytes_0(1, 8, 0, power_type::MANA),
-            100,
-            1000,
-            100,
-            1000,
-            40,
-            10,
-            10_000,
-        );
-        assert_eq!(
-            regen_entity_power(&mage, false, RegenWindow::new(8_000, 4_000), 10, 1.0),
-            108
-        );
-    }
-
-    #[test]
-    fn regen_power_default_branch_leaves_focus_and_happiness_unchanged() {
-        use lyracore_shared::packing::power_type as pt;
-        assert_eq!(regen_power(pt::FOCUS, 50, 100, 40, 10, false, false), 50);
-        assert_eq!(regen_power(pt::HAPPINESS, 50, 100, 40, 10, true, false), 50);
-    }
-
-    #[test]
-    #[allow(clippy::identity_op)]
-    fn power_regen_by_type_and_combat_state() {
-        use lyracore_shared::packing::power_type as pt;
-        const FSR_ACTIVE: bool = true;
-        const FSR_CLEAR: bool = false;
-        const IN_COMBAT: bool = true;
-        const OUT_OF_COMBAT: bool = false;
-
-        assert_eq!(
-            regen_power(pt::MANA, 100, 500, 40, 10, OUT_OF_COMBAT, FSR_CLEAR),
-            100 + 26
-        );
-        assert_eq!(
-            regen_power(pt::MANA, 100, 500, 40, 10, OUT_OF_COMBAT, FSR_ACTIVE),
-            100
-        );
-        assert_eq!(
-            regen_power(pt::MANA, 100, 500, 40, 10, IN_COMBAT, FSR_ACTIVE),
-            100
-        );
-        assert_eq!(
-            regen_power(pt::MANA, 100, 500, 40, 10, IN_COMBAT, FSR_CLEAR),
-            100 + 26
-        );
-        assert_eq!(
-            regen_power(pt::MANA, 490, 500, 40, 10, OUT_OF_COMBAT, FSR_CLEAR),
-            500
-        );
-        let lo = regen_power(pt::MANA, 0, 5000, 20, 10, OUT_OF_COMBAT, FSR_CLEAR);
-        let hi = regen_power(pt::MANA, 0, 5000, 200, 10, OUT_OF_COMBAT, FSR_CLEAR);
-        assert!(hi > lo, "more spirit must regen more mana ({hi} !> {lo})");
-        assert_eq!(
-            regen_power(pt::MANA, 0, 500, 0, 10, OUT_OF_COMBAT, FSR_CLEAR),
-            0 + (10 / 2 + 1)
-        );
-        assert!(regen_power(pt::MANA, 0, 500, 0, 1, OUT_OF_COMBAT, FSR_CLEAR) > 0);
-        assert_eq!(
-            regen_power(pt::ENERGY, 20, 100, 0, 10, IN_COMBAT, FSR_CLEAR),
-            20,
-            "energy has its own 2 s pass"
-        );
-        assert_eq!(
-            regen_power(pt::RAGE, 1000, 1000, 0, 10, OUT_OF_COMBAT, FSR_CLEAR),
-            1000 - 50
-        );
-        assert_eq!(
-            regen_power(pt::RAGE, 1000, 1000, 0, 10, IN_COMBAT, FSR_CLEAR),
-            1000
-        );
-        assert_eq!(
-            regen_power(pt::RAGE, 30, 1000, 0, 10, OUT_OF_COMBAT, FSR_CLEAR),
-            0
-        );
-        assert_eq!(
-            regen_power(pt::RAGE, 80, 1000, 0, 10, OUT_OF_COMBAT, FSR_CLEAR),
-            30
-        );
-        assert_eq!(
-            regen_power(pt::MANA, 0, 0, 40, 10, OUT_OF_COMBAT, FSR_CLEAR),
-            0
-        );
+    fn regen_entity_power_leaves_mana_energy_focus_and_happiness_unchanged() {
+        use lyracore_shared::packing::{power_type as pt, unit_bytes_0};
+        for power_type in [pt::MANA, pt::ENERGY, pt::FOCUS, pt::HAPPINESS] {
+            let unit =
+                entity_for_regen(unit_bytes_0(1, 1, 0, power_type), 1, 1, 50, 100, 40, 10, 0);
+            assert_eq!(regen_entity_power(&unit, false, 1.0), 50, "{power_type}");
+        }
     }
 
     #[test]
@@ -1172,58 +1096,6 @@ mod tests {
         assert_eq!(regen_energy(0, 100, 1, 2.0), 40);
         assert_eq!(regen_energy(90, 100, 1, 1.0), 100);
         assert_eq!(regen_energy(0, 100, u64::MAX, 2.0), 100);
-    }
-
-    #[test]
-    fn power_regen_percent_scales_spirit_mana_and_rage_decay() {
-        use lyracore_shared::packing::{power_type, unit_bytes_0};
-        let mage = entity_for_regen(
-            unit_bytes_0(1, 8, 0, power_type::MANA),
-            100,
-            1000,
-            100,
-            1000,
-            40,
-            10,
-            0,
-        );
-        assert_eq!(
-            regen_entity_power(&mage, false, RegenWindow::new(8_000, 4_000), 0, 2.0),
-            100 + 52
-        );
-        let warrior = entity_for_regen(
-            unit_bytes_0(1, 1, 0, power_type::RAGE),
-            1,
-            1,
-            1000,
-            1000,
-            0,
-            10,
-            0,
-        );
-        assert_eq!(
-            regen_entity_power(&warrior, false, RegenWindow::new(0, 4_000), 0, 2.0),
-            1000 - 100
-        );
-    }
-
-    #[test]
-    fn fsr_gate_pins_mana_regen_window() {
-        use lyracore_shared::packing::power_type as pt;
-        let spirit = 40u32;
-        let level = 10u32;
-        assert_eq!(
-            regen_power(pt::MANA, 100, 500, spirit, level, false, true),
-            100
-        );
-        assert_eq!(
-            regen_power(pt::MANA, 100, 500, spirit, level, true, false),
-            100 + 26
-        );
-        assert_eq!(
-            regen_power(pt::MANA, 100, 500, spirit, level, false, false),
-            100 + 26
-        );
     }
 
     #[test]
