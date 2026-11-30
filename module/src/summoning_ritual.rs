@@ -339,8 +339,12 @@ pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64) -> bool {
     let Some(row) = participants.character_guid().find(character_guid) else {
         return false;
     };
+    let channelled = channel_spell(ctx, character_guid);
     participants.character_guid().delete(character_guid);
     crate::native::aura::channel_ended(ctx, character_guid);
+    if let Some(spell_id) = channelled {
+        crate::spell::channel_cancelled(ctx, character_guid, spell_id, None);
+    }
     let Some(ritual) = ctx.db.game_summoning_ritual().id().find(row.ritual_id) else {
         return true;
     };

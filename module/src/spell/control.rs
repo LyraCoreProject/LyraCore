@@ -788,27 +788,36 @@ fn channelled_areas(
 }
 
 pub(crate) fn break_channel(ctx: &ReducerContext, caster_guid: u64) -> bool {
-    let removed: Vec<Aura> = channel_auras(ctx, caster_guid).collect();
-    let channelled_areas: Vec<GroundArea> = channelled_areas(ctx, caster_guid).collect();
-    let broke_channel = !removed.is_empty() || !channelled_areas.is_empty();
+    let spell_ids: std::collections::BTreeSet<u32> = channel_auras(ctx, caster_guid)
+        .map(|aura| aura.spell_id)
+        .chain(channelled_areas(ctx, caster_guid).map(|area| area.spell_id))
+        .collect();
     ctx.db
         .game_channel_delay()
         .caster_guid()
         .delete(caster_guid);
-    shed_auras(ctx, removed);
-    for area in &channelled_areas {
-        super::cast::end_ground_area(ctx, area);
+    let mut broke_channel = false;
+    for spell_id in spell_ids {
+        broke_channel |= end_channel(ctx, caster_guid, spell_id);
     }
     let broke_cast = interrupt_cast(ctx, caster_guid);
     let left_ritual = crate::summoning_ritual::leave(ctx, caster_guid);
-    if broke_channel {
-        log::info!("channel broken: caster {caster_guid}'s channel cancelled");
-    }
     broke_channel || broke_cast || left_ritual
 }
 
-/// Ends the caster's channel of one spell, leaving any cast in progress; returns whether it had one.
+/// Ends the caster's channel of one spell early, leaving any cast in progress; returns whether it
+/// had one.
 pub(super) fn end_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) -> bool {
+    end_channel_reporting(ctx, caster_guid, spell_id, None)
+}
+
+/// As `end_channel`, also sending the caster `result` as its failed cast result.
+pub(super) fn end_channel_reporting(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell_id: u32,
+    result: Option<CastRefusalReason>,
+) -> bool {
     let auras: Vec<Aura> = channel_auras(ctx, caster_guid)
         .filter(|aura| aura.spell_id == spell_id)
         .collect();
@@ -820,30 +829,61 @@ pub(super) fn end_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u32)
         .game_channel_delay()
         .caster_guid()
         .delete(caster_guid);
-    shed_auras(ctx, auras);
+    super::tables::shed_auras_of_ending_channel(ctx, auras);
     for area in &areas {
         super::cast::end_ground_area(ctx, area);
     }
     let left_ritual = crate::summoning_ritual::channel_spell(ctx, caster_guid) == Some(spell_id)
         && crate::summoning_ritual::leave(ctx, caster_guid);
+    if ended && !left_ritual {
+        channel_cancelled(ctx, caster_guid, spell_id, result);
+    }
     if ended {
         log::info!("channel ended: caster {caster_guid}'s spell {spell_id} channel cancelled");
     }
     ended || left_ritual
 }
 
-/// vmangos `Unit::RemoveSpellAuraHolder`: a single-target channel ends when it loses an Aura.
-pub(super) fn end_channel_that_lost_an_aura(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) {
-    if ctx
+/// vmangos `Spell::cancel` for a channel: after its MSG_CHANNEL_UPDATE 0, the caster and the units
+/// nearby get SMSG_SPELL_FAILED_OTHER; `result` adds the caster's failed cast result.
+pub(crate) fn channel_cancelled(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell_id: u32,
+    result: Option<CastRefusalReason>,
+) {
+    SpellCastEvent::insert(
+        ctx,
+        SpellCastEvent {
+            is_interrupted: true,
+            failure_reason: result.map_or(0, CastRefusalReason::failure_code),
+            ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Interrupt)
+        },
+    );
+}
+
+/// vmangos `Unit::RemoveSpellAuraHolder`: a single-target channel ends when it loses an Aura, and
+/// one whose last Aura goes before that Aura's expiry was cancelled.
+pub(super) fn end_channel_that_lost_an_aura(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell_id: u32,
+    before_expiry: bool,
+) {
+    if !ctx
         .db
         .game_spell()
         .spell_id()
         .find(spell_id)
         .is_some_and(|spell| spell.channelled())
-        && channel_auras(ctx, caster_guid).any(|aura| aura.spell_id == spell_id)
-        && !super::cast::is_area_spell(ctx, spell_id)
+        || super::cast::is_area_spell(ctx, spell_id)
     {
+        return;
+    }
+    if channel_auras(ctx, caster_guid).any(|aura| aura.spell_id == spell_id) {
         end_channel(ctx, caster_guid, spell_id);
+    } else if before_expiry {
+        channel_cancelled(ctx, caster_guid, spell_id, None);
     }
 }
 
