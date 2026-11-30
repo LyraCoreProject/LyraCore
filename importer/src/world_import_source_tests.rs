@@ -16,6 +16,80 @@ fn tavern_import_selects_patch_and_replaces_rows() {
     );
 }
 
+#[test]
+fn a_creature_ai_import_brings_the_quests_and_gossip_families() {
+    let args = |family| {
+        crate::cli::world_import_args([
+            "--dump",
+            "fixture.sqlite",
+            "--family",
+            family,
+            "--world-profile",
+            "full-world",
+        ])
+    };
+    let ai = args("creature-ai");
+    assert_eq!(companion_families(&ai), ["quests", "gossip"]);
+    assert_eq!(
+        companion_families(&args("creatures")),
+        [game_events::FAMILY]
+    );
+    assert!(companion_families(&args("quests")).is_empty());
+    // The Package stage of a companion family runs with the import too.
+    for family in ["creature-ai", "quests", "gossip"] {
+        assert!(writes_family(&ai, family), "{family}");
+    }
+    assert!(!writes_family(&ai, "items"));
+
+    let manifest = |family: &str| Some(format!(r#"{{"family":"{family}"}}"#));
+    let mut plan = DumpPlan {
+        stmts: vec!["DELETE FROM game_creature_ai_summon".into()],
+        stamps: vec![("creature-ai", 1)],
+        world_source_manifest: manifest("creature-ai"),
+        ..Default::default()
+    };
+    for (family, table) in [
+        ("quests", "game_quest_script"),
+        ("gossip", "game_gossip_script"),
+    ] {
+        plan.absorb(DumpPlan {
+            stmts: vec![format!("DELETE FROM {table}")],
+            loads: vec![crate::load::TableLoad {
+                family,
+                table,
+                rows: Vec::new(),
+            }],
+            stamps: vec![(family, 2)],
+            world_source_manifest: manifest(family),
+            ..Default::default()
+        })
+        .unwrap();
+    }
+    assert_eq!(
+        plan.stmts,
+        [
+            "DELETE FROM game_creature_ai_summon",
+            "DELETE FROM game_quest_script",
+            "DELETE FROM game_gossip_script"
+        ]
+    );
+    let loaded: Vec<_> = plan.loads.iter().map(|load| load.table).collect();
+    assert_eq!(loaded, ["game_quest_script", "game_gossip_script"]);
+    assert_eq!(
+        plan.stamps,
+        [("creature-ai", 1), ("quests", 2), ("gossip", 2)]
+    );
+    let manifests: serde_json::Value =
+        serde_json::from_str(&plan.world_source_manifest.unwrap()).unwrap();
+    let families: Vec<_> = manifests
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|manifest| manifest["family"].as_str().unwrap())
+        .collect();
+    assert_eq!(families, ["creature-ai", "quests", "gossip"]);
+}
+
 fn source_args(profile: &str) -> (WorldSource, WorldImportArgs) {
     let path = std::env::var("LYRACORE_VMANGOS_SQLITE").unwrap();
     let client = std::env::var("LYRACORE_TEST_DBC").unwrap();

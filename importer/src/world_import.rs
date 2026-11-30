@@ -1483,7 +1483,7 @@ fn run_package_stage(args: &WorldImportArgs, family: &str) -> Result<()> {
     let quest_event_reload =
         family == "creature-ai" && args.world_profile.is_some() && family_active(args, "quests");
     // No Package claims Game Event rows.
-    if (!family_active(args, family) && !quest_event_reload) || family == game_events::FAMILY {
+    if (!writes_family(args, family) && !quest_event_reload) || family == game_events::FAMILY {
         return Ok(());
     }
     match &args.packages {
@@ -2636,13 +2636,14 @@ fn vmangos_creature_ai(
     dump: &impl TableRows,
     args: &WorldImportArgs,
 ) -> Result<(eventai::EventAiPlan, serde_json::Value)> {
-    let source = eventai::vmangos::Source::read(dump)?;
+    let mut source = eventai::vmangos::Source::read(dump)?;
     let templates = dump
         .columns("creature_template", &["entry"])?
         .iter()
         .map(|row| row.number::<u64>("entry"))
         .collect::<Result<std::collections::HashSet<_>>>()?;
     let mut entries = vmangos_creature_entries(dump, args)?;
+    source.set_script_world(script_world(dump, args, &entries)?);
     let (eventai, manifest) = loop {
         let (plan, manifest) = source.assemble(&entries, &templates);
         if plan
@@ -2656,6 +2657,51 @@ fn vmangos_creature_ai(
         }
     };
     Ok((eventai, manifest))
+}
+
+/// The spawns, GameObject templates and starting rows this import holds for its scripts.
+fn script_world(
+    dump: &impl TableRows,
+    args: &WorldImportArgs,
+    entries: &std::collections::HashSet<u64>,
+) -> Result<eventai::vmangos::ScriptWorld> {
+    let mut roots = vmangos_quests::script_roots(dump, args)?;
+    roots.extend(vmangos_gossip::script_roots(dump, entries)?);
+    let mut creature_spawns = std::collections::BTreeMap::new();
+    for row in dump.rows("creature")?.iter() {
+        let entry = row.number::<u32>("id")?;
+        if entry != 0
+            && row.number::<u32>("spawn_flags")? & 2 == 0
+            && creature_row_kept_in_scope(
+                &args.scope,
+                row.number("map")?,
+                row.number("position_x")?,
+                row.number("position_y")?,
+                row.number("position_z")?,
+                u64::from(entry),
+            )
+        {
+            creature_spawns.insert(row.number("guid")?, entry);
+        }
+    }
+    let gameobjects = collect_gameobject_spawns(dump, &args.scope)?;
+    let pools = gameobject_pools::collect(dump, &gameobjects.placements)?;
+    Ok(eventai::vmangos::ScriptWorld {
+        roots,
+        creature_spawns,
+        // A pooled placement spawns under its pool point's guid, which no script names.
+        gameobject_spawns: gameobjects
+            .placements
+            .iter()
+            .map(|placement| placement.db_guid)
+            .filter(|guid| !pools.owns(*guid))
+            .collect(),
+        gameobject_templates: gameobjects
+            .used_go
+            .iter()
+            .filter_map(|entry| u32::try_from(*entry).ok())
+            .collect(),
+    })
 }
 
 fn vmangos_eventai_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
@@ -2812,34 +2858,50 @@ pub(crate) fn globals_findings(dump: &impl TableRows) -> Result<serde_json::Valu
 pub(crate) fn run(dump_path: &str, args: &WorldImportArgs) -> Result<()> {
     let dump = WorldSource::open(std::path::Path::new(dump_path))?;
     let mut plan = build_vmangos_plan(&dump, args)?;
-    if matches!(args.family.as_deref(), Some("creatures" | "gameobjects")) {
-        with_game_events(&dump, args, &mut plan)?;
+    for family in companion_families(args) {
+        let mut selected = args.clone();
+        selected.family = Some((*family).into());
+        plan.absorb(vmangos_family_plan(&dump, &selected)?)?;
     }
     emit_plan(&dump, args, &plan)
 }
 
-/// Adds the `events` family to a creatures or gameobjects import, so the Game Event Links always
-/// name the spawns the import writes and come before its spawn batches.
-fn with_game_events(
-    dump: &impl TableRows,
-    args: &WorldImportArgs,
-    plan: &mut DumpPlan,
-) -> Result<()> {
-    let mut events_args = args.clone();
-    events_args.family = Some(game_events::FAMILY.into());
-    let events = game_events::plan(dump, &events_args)?;
-    plan.stmts.extend(events.stmts);
-    plan.stamps.extend(events.stamps);
-    let manifests = [
-        plan.world_source_manifest.take(),
-        events.world_source_manifest,
-    ]
-    .into_iter()
-    .flatten()
-    .map(|manifest| serde_json::from_str::<serde_json::Value>(&manifest))
-    .collect::<std::result::Result<Vec<_>, _>>()?;
-    plan.world_source_manifest = Some(serde_json::to_string_pretty(&manifests)?);
-    Ok(())
+/// The families an import of one family always writes with it, because their rows name its rows.
+fn companion_families(args: &WorldImportArgs) -> &'static [&'static str] {
+    match args.family.as_deref() {
+        Some("creatures" | "gameobjects") => &[game_events::FAMILY],
+        Some("creature-ai") => &["quests", "gossip"],
+        _ => &[],
+    }
+}
+
+/// Whether the import writes the family: the one named, a companion of it, or every family.
+fn writes_family(args: &WorldImportArgs, family: &str) -> bool {
+    family_active(args, family) || companion_families(args).contains(&family)
+}
+
+impl DumpPlan {
+    /// Adds a companion family's plan; its statements run before this plan's reducer batches.
+    fn absorb(&mut self, companion: DumpPlan) -> Result<()> {
+        self.stmts.extend(companion.stmts);
+        self.loads.extend(companion.loads);
+        self.stamps.extend(companion.stamps);
+        let mut manifests = Vec::new();
+        for manifest in [
+            self.world_source_manifest.take(),
+            companion.world_source_manifest,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            match serde_json::from_str::<serde_json::Value>(&manifest)? {
+                serde_json::Value::Array(listed) => manifests.extend(listed),
+                manifest => manifests.push(manifest),
+            }
+        }
+        self.world_source_manifest = Some(serde_json::to_string_pretty(&manifests)?);
+        Ok(())
+    }
 }
 
 fn item_replacement_rows<T: serde::de::DeserializeOwned>(
