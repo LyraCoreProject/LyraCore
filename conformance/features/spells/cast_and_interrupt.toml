@@ -652,12 +652,17 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/interrupt_cast.rs"
-function = "a_ground_area_tick_of_a_spell_that_is_not_channelled_enters_no_combat"
+function = "a_ground_area_tick_of_a_spell_without_threat_attributes_puts_both_units_in_combat"
 rung = "durable_module"
 
 [[tests]]
 path = "module/tests/interrupt_cast.rs"
-function = "a_ground_area_tick_of_a_channelled_spell_puts_both_units_in_combat"
+function = "a_ground_area_tick_of_a_spell_with_no_initial_threat_enters_no_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_ground_area_tick_of_a_channelled_spell_with_no_initial_threat_puts_both_units_in_combat"
 rung = "durable_module"
 
 [[tests]]
@@ -1010,12 +1015,6 @@ description = "Two damage-breakable Auras that both tick damage on one unit brea
 path = "module/src/spell/scheduler.rs"
 symbol = "tick_auras"
 evidence = "Source reading, not measured. At d9173eca, Unit.h L310 declares SpellAuraHolderMap as a multimap keyed by spell id, Unit.cpp Unit::Update (L2688-L2698) updates the holders in that order, and Unit::DealDamage passes the ticking Spell's id as the except argument of RemoveAurasWithInterruptFlags. tick_auras batches a pass's tick damage per target, and spares a Spell's Aura only when no other Spell ticked that target."
-
-[[known_gaps]]
-description = "A proc missile, a Spell that a proc fired and that flies, puts both units in combat when it lands. vmangos puts neither unit in combat for a Spell that a proc fired. A proc Spell that lands in the Durable Request of the proc puts neither, as in vmangos."
-path = "module/src/combat/damage.rs"
-symbol = "spell_hit_enters_combat"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage ShouldEnterCombat (L696-L716) refuses a hit whose Spell::IsTriggeredByProc holds (SPELL_ATTR_EX3_NOT_A_PROC unset, fired by an Aura with proc flags). The Module marks a proc-raised cast on its trigger link (TriggerLink::mark_raised_by_proc), which hit_of copies onto a hit dealt inside that cast; PendingSpellImpact keeps only a triggered flag, so a missile that lands later carries no mark."
 
 [[known_gaps]]
 description = "A Subgroup spell (target 37) always reaches its caster when the caster is in the selected Character's Subgroup, and measures the selected Character's pet from that Character when there is no Group. vmangos measures the caster from the selected Character and that pet from the caster. Any owned selected unit, a totem or a guardian too, stands for its owner; vmangos does that only for a pet."

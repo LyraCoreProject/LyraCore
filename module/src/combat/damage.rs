@@ -699,8 +699,8 @@ pub(crate) fn deal_damage(
         crate::spell::break_stealth(ctx, attacker_guid);
     }
     // Enter combat before a lethal hit, which removes the target.
-    if !target.godmode {
-        enter_combat_for_spell_hit(ctx, attacker_guid, target_guid, hit);
+    if spell_hit_enters_combat(ctx, attacker_guid, target_guid, hit) {
+        engage_hit_units(ctx, attacker_guid, target_guid);
     }
     let resolved = resolve_damage(
         ctx,
@@ -719,24 +719,32 @@ pub(crate) fn deal_damage(
     (resolved.amount(), resolved.absorbed())
 }
 
+fn unit_may_enter_combat_with(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) -> bool {
+    attacker_guid != target_guid
+        && !ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(target_guid)
+            .is_some_and(|target| target.godmode)
+}
+
 /// vmangos `Unit::DealDamage` ShouldEnterCombat: any spell hit, whatever its damage, enters combat
-/// unless it hits the unit itself, comes from a proc or a damage shield, or is a periodic hit of a
-/// Spell that is not channelled.
+/// unless it hits the unit itself or a unit in godmode, comes from a proc or a damage shield, or is
+/// a periodic hit of a Spell that is not channelled.
 pub(crate) fn spell_hit_enters_combat(
     ctx: &ReducerContext,
     attacker_guid: u64,
     target_guid: u64,
     hit: Hit,
 ) -> bool {
-    if attacker_guid == target_guid || hit.raised_by_proc || hit.source == HitSource::DamageShield {
+    if hit.periodic && hit.spell_id == 0 {
         return false;
     }
-    if ctx
-        .db
-        .game_spell_effect()
-        .by_spell()
-        .filter(&hit.spell_id)
-        .any(|effect| effect.kind == A_DAMAGE_SHIELD)
+    if !unit_may_enter_combat_with(ctx, attacker_guid, target_guid)
+        || hit.raised_by_proc
+        || hit.source == HitSource::DamageShield
+        || spell_has_damage_shield(ctx, hit.spell_id)
     {
         return false;
     }
@@ -749,16 +757,45 @@ pub(crate) fn spell_hit_enters_combat(
             .is_some_and(|spell| spell.channelled())
 }
 
-/// Puts both units in combat when `spell_hit_enters_combat` holds.
-pub(crate) fn enter_combat_for_spell_hit(
+// vmangos SPELL_ATTR_EX_NO_THREAT and SPELL_ATTR_EX_THREAT_ONLY_ON_MISS, kept in `attributes_ex`.
+const SPELL_ATTR_EX_NO_THREAT: u32 = 0x0000_0400;
+const SPELL_ATTR_EX_THREAT_ONLY_ON_MISS: u32 = 0x0020_0000;
+// vmangos SPELL_ATTR_EX2_NO_INITIAL_THREAT and NOT_AN_ACTION, kept in `attributes_ex_2`.
+const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
+const SPELL_ATTR_EX2_NOT_AN_ACTION: u32 = 0x1000_0000;
+
+/// A ground-area tick enters combat for each unit in the area when the Spell is channelled, or
+/// when it lacks the threat attributes that vmangos `DynamicObjectUpdater::VisitHelper` checks.
+pub(crate) fn ground_area_enters_combat(
     ctx: &ReducerContext,
-    attacker_guid: u64,
+    caster_guid: u64,
     target_guid: u64,
-    hit: Hit,
-) {
-    if spell_hit_enters_combat(ctx, attacker_guid, target_guid, hit) {
-        engage_hit_units(ctx, attacker_guid, target_guid);
-    }
+    spell_id: u32,
+) -> bool {
+    unit_may_enter_combat_with(ctx, caster_guid, target_guid)
+        && !spell_has_damage_shield(ctx, spell_id)
+        && ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .is_some_and(|spell| {
+                spell.channelled()
+                    || (spell.attributes_ex
+                        & (SPELL_ATTR_EX_NO_THREAT | SPELL_ATTR_EX_THREAT_ONLY_ON_MISS)
+                        == 0
+                        && spell.attributes_ex_2
+                            & (SPELL_ATTR_EX2_NO_INITIAL_THREAT | SPELL_ATTR_EX2_NOT_AN_ACTION)
+                            == 0)
+            })
+}
+
+fn spell_has_damage_shield(ctx: &ReducerContext, spell_id: u32) -> bool {
+    ctx.db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&spell_id)
+        .any(|effect| effect.kind == A_DAMAGE_SHIELD)
 }
 
 /// vmangos `SetInCombatWithAggressor` and `SetInCombatWithVictim`.

@@ -815,6 +815,9 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
             .zip(ctx.db.game_spell_effect().id().find(a.effect_id));
         for target in targets {
             let t = target.guid;
+            if crate::combat::ground_area_enters_combat(ctx, a.caster_guid, t, a.spell_id) {
+                crate::combat::engage_hit_units(ctx, a.caster_guid, t);
+            }
             let immune = source.as_ref().map_or_else(
                 || crate::spell::immune_to_school(ctx, &target, a.school_mask),
                 |(header, _)| {
@@ -852,7 +855,6 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
                 a.spell_id,
                 true,
             );
-            crate::combat::enter_combat_for_spell_hit(ctx, a.caster_guid, t, tick_hit(a.spell_id));
             let (dealt, absorbed) = crate::combat::deal_damage(
                 ctx,
                 a.caster_guid,

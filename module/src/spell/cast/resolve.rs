@@ -164,7 +164,7 @@ fn resolve_loaded_cast(
         ..
     } = *request;
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
-    let _link = TriggerLink::enter(ctx.timestamp, spell_id)?;
+    let _link = TriggerLink::enter(ctx.timestamp, spell_id, false)?;
 
     let mut caster = crate::helpers::live_entity(ctx, caster_guid)
         .map_err(|_| format!("caster {caster_guid} not in world"))?;
@@ -306,12 +306,14 @@ impl CastOrigin {
     }
 
     /// vmangos `Spell::IsTriggeredByProc`: an Aura with proc flags fired a spell that is not
-    /// marked NOT_A_PROC.
+    /// marked NOT_A_PROC. A flying Spell is not one: vmangos `DoSpellHitOnUnit` starts combat for
+    /// it on impact.
     fn raised_by_proc(self, ctx: &ReducerContext, hdr: &Spell) -> bool {
         let Self::AuraTriggered { source_spell } = self else {
             return false;
         };
         hdr.attributes_ex_3 & crate::spell::tables::SPELL_ATTR_EX3_NOT_A_PROC == 0
+            && hdr.speed_yps <= 0.0
             && ctx
                 .db
                 .game_spell()
@@ -1577,10 +1579,11 @@ fn cast_triggered_with_origin(
     origin: CastOrigin,
 ) -> Result<(), CastGateRefusal> {
     let caster_guid = request.caster_guid;
-    let link = TriggerLink::enter(ctx.timestamp, request.spell_id)?;
-    if origin.raised_by_proc(ctx, &spell.header) {
-        link.mark_raised_by_proc();
-    }
+    let _link = TriggerLink::enter(
+        ctx.timestamp,
+        request.spell_id,
+        origin.raised_by_proc(ctx, &spell.header),
+    )?;
     let caster = ctx
         .db
         .game_world_entity()

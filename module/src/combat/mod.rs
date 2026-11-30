@@ -30,7 +30,7 @@ pub(crate) use damage::{apply_hit, final_damage, fold_incoming_damage};
 pub(crate) use damage::{
     clear_lethal_damage_floor, clear_stale_lethal_damage_floor, commit_death_prevention,
     damage_result, deal_damage, deal_environmental_damage, duel_finished_by, engage_hit_units,
-    enter_combat_for_spell_hit, immune_to_environmental_damage, is_killing_blow,
+    ground_area_enters_combat, immune_to_environmental_damage, is_killing_blow,
     lethal_floor_protects, resolve_damage, set_lethal_damage_floor, spell_hit_enters_combat,
     DamageResult, EnvironmentalHit, FrozenDamage, Hit, HitSource,
 };

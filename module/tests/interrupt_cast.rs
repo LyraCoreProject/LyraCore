@@ -342,7 +342,11 @@ fn a_hit_a_shield_absorbs_whole_leaves_a_root_whose_spell_has_proc_flags() {
 
 const OWN_AURA_STRIKE: u32 = 5_124_301;
 const BITE_TREATED_AS_PERIODIC: u32 = 5_124_302;
-const PLAIN_AREA: u32 = 5_124_303;
+const CONSECRATION_AREA: u32 = 5_124_303;
+const QUIET_AREA: u32 = 5_124_306;
+const BLIZZARD_AREA: u32 = 5_124_307;
+// vmangos SPELL_ATTR_EX2_NO_INITIAL_THREAT, kept in `attributes_ex_2`.
+const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
 const RESISTED_BITE: u32 = 5_124_304;
 const BOLT_CHANNEL: u32 = 5_124_305;
 // vmangos SPELL_ATTR_EX3_TREAT_AS_PERIODIC, kept in `attributes_ex_3`.
@@ -500,10 +504,28 @@ fn a_spell_hit_that_resistance_reduces_to_nothing_puts_both_units_in_combat() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_ground_area_tick_of_a_spell_that_is_not_channelled_enters_no_combat() {
-    let (shard, wolf) = stage("plain-area-tick-no-combat");
-    insert_plain_area(&shard);
-    cast_area_spell(&shard, PLAIN_AREA);
+fn a_ground_area_tick_of_a_spell_without_threat_attributes_puts_both_units_in_combat() {
+    let (shard, wolf) = stage("consecration-area-tick-combat");
+    insert_area_spell(&shard, CONSECRATION_AREA, &[]);
+    cast_area_spell(&shard, CONSECRATION_AREA);
+
+    tick_ground_areas(&shard);
+
+    assert!(health(&shard, wolf) < 100_000, "the area must tick");
+    assert!(in_combat(&shard, CHARACTER));
+    assert!(in_combat(&shard, wolf));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ground_area_tick_of_a_spell_with_no_initial_threat_enters_no_combat() {
+    let (shard, wolf) = stage("quiet-area-tick-no-combat");
+    insert_area_spell(
+        &shard,
+        QUIET_AREA,
+        &[("attributes_ex_2", &SPELL_ATTR_EX2_NO_INITIAL_THREAT)],
+    );
+    cast_area_spell(&shard, QUIET_AREA);
 
     tick_ground_areas(&shard);
 
@@ -514,9 +536,22 @@ fn a_ground_area_tick_of_a_spell_that_is_not_channelled_enters_no_combat() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_ground_area_tick_of_a_channelled_spell_puts_both_units_in_combat() {
-    let (shard, wolf) = stage("channelled-area-tick-combat");
-    cast_area_spell(&shard, CHANNELLED_AREA);
+fn a_ground_area_tick_of_a_channelled_spell_with_no_initial_threat_puts_both_units_in_combat() {
+    let (shard, wolf) = stage("blizzard-area-tick-combat");
+    insert_area_spell(
+        &shard,
+        BLIZZARD_AREA,
+        &[
+            (
+                "cast_flags",
+                &(CAST_FLAG_IGNORE_RESISTANCES | CAST_FLAG_CHANNELED),
+            ),
+            ("channel_interrupt_flags", &DRAIN_LIFE_CHANNEL_FLAGS),
+            ("prevention_type", &PREVENTION_SILENCE),
+            ("attributes_ex_2", &SPELL_ATTR_EX2_NO_INITIAL_THREAT),
+        ],
+    );
+    cast_area_spell(&shard, BLIZZARD_AREA);
 
     tick_ground_areas(&shard);
 
@@ -562,11 +597,13 @@ fn a_bolt_that_a_channels_periodic_trigger_casts_puts_both_units_in_combat() {
     assert!(in_combat(&shard, wolf));
 }
 
-fn insert_plain_area(shard: &Standalone) {
+fn insert_area_spell(shard: &Standalone, spell_id: u32, fields: &[Field]) {
+    let mut spell: Vec<Field> = vec![("duration_ms", &CHANNEL_DURATION_MS)];
+    spell.extend_from_slice(fields);
     insert_spell(
         shard,
-        PLAIN_AREA,
-        &[("duration_ms", &CHANNEL_DURATION_MS)],
+        spell_id,
+        &spell,
         &[
             ("kind", &E_PERSISTENT_AREA),
             ("target", &T_SELF),
