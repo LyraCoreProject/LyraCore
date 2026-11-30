@@ -825,12 +825,12 @@ Stored on the engagement row and reported to the player once per change.
 _Avoid_: swing failure, attack error
 
 **Swing Clock**:
-When each of a Character's hands last swung or restarted, which with the hand's interval decides
-when it may swing again. It belongs to the Character, not to its attack, as vmangos keeps the
-attack timers on the unit: re-sending the attack, stopping and starting it, switching to Auto Shot
-or switching target keep the main hand's clock. A new attack or a new target restarts the off
-hand, as vmangos `Unit::Attack` does, and a usable weapon change in combat restarts its hand. A
-creature's attack carries no Swing Clock between engagements. See
+When each of a Character's hands, Auto Shot included, last swung or restarted, which with the
+hand's interval decides when it may swing again. It belongs to the Character, not to its attack, as
+vmangos keeps the attack timers on the unit: re-sending the attack, stopping and starting it,
+switching to Auto Shot and back or switching target keep the main hand's clock, and re-casting Auto
+Shot keeps the ranged hand's. A new attack or a new target restarts the off hand, as vmangos
+`Unit::Attack` does, and a usable weapon change in combat restarts its hand. A creature or a pet carries no Swing Clock between engagements. See
 `module/src/combat/swing_clock.rs`.
 _Avoid_: swing timer, attack timer
 

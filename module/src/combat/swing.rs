@@ -103,9 +103,10 @@ fn aggro_pass(ctx: &ReducerContext) {
 
     let mut new_aggro: Vec<(u64, u64)> = Vec::new();
     for atk in melee.iter() {
-        // Retaliation requires a fired attack; entering attack stance alone is not a hit.
+        // Retaliation requires a fired attack, from either hand; entering attack stance is none.
         let is_ranged = atk.ranged_spell_id != 0;
-        if (!is_ranged && atk.last_swing_ms == 0)
+        let fired = atk.last_swing_ms != 0 || atk.last_offhand_swing_ms != 0;
+        if (!is_ranged && !fired)
             || melee.attacker_guid().find(atk.target_guid).is_some()
             || new_aggro.iter().any(|(c, _)| *c == atk.target_guid)
         {
@@ -122,7 +123,7 @@ fn aggro_pass(ctx: &ReducerContext) {
             && !target.dead
             && ((is_ranged
                 && target.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0)
-                || (atk.last_swing_ms != 0 && within_moving_reach(ctx, &attacker, &target)))
+                || (fired && within_moving_reach(ctx, &attacker, &target)))
         {
             new_aggro.push((target.guid, attacker.guid));
         }
@@ -260,7 +261,7 @@ fn swing_check_due(check_ms: u64, realm_ms: u64) -> bool {
     check_ms <= realm_ms || check_ms > stepped_back_after(realm_ms)
 }
 
-pub(super) fn stepped_back_after(realm_ms: u64) -> u64 {
+fn stepped_back_after(realm_ms: u64) -> u64 {
     realm_ms.saturating_add(u64::from(MAX_SWING_CHECK_WAIT_MS))
 }
 
@@ -338,8 +339,10 @@ fn resolve_attack(
         None
     };
 
-    let ranged_due =
-        ranged.is_some_and(|(_, _, delay, _)| now_ms.wrapping_sub(atk.last_swing_ms) >= delay);
+    let clock = SwingClock::of(ctx, atk.attacker_guid);
+    let ranged_due = ranged.is_some_and(|(_, _, delay, _)| {
+        clock.wait_ms(Hand::Ranged, atk.last_swing_ms, delay, realm_ms) == 0
+    });
 
     if let Some((_, _, delay, subclass)) = ranged {
         use crate::items::weapon_subclass as ws;
@@ -385,7 +388,6 @@ fn resolve_attack(
         atk.last_swing_ms = now_ms;
     }
 
-    let clock = SwingClock::of(ctx, &attacker);
     if ranged.is_none() {
         resolve_offhand_swing(
             ctx,
@@ -408,16 +410,11 @@ fn resolve_attack(
         }
     }
 
-    let main_wait_ms = match ranged {
-        Some((_, _, delay, _)) => swing_wait_ms(now_ms, atk.last_swing_ms, delay),
-        None => clock.wait_ms(
-            Hand::Main,
-            atk.last_swing_ms,
-            effective_swing_time(ctx, &attacker),
-            realm_ms,
-        ),
+    let (hand, interval_ms) = match ranged {
+        Some((_, _, delay, _)) => (Hand::Ranged, delay),
+        None => (Hand::Main, effective_swing_time(ctx, &attacker)),
     };
-    if main_wait_ms > 0 {
+    if clock.wait_ms(hand, atk.last_swing_ms, interval_ms, realm_ms) > 0 {
         return Some(attacker);
     }
 
@@ -460,7 +457,7 @@ fn schedule_swing_check(
                 .map(|(_, _, delay)| delay),
         }
     };
-    let wait_ms = swing_check_wait_ms(realm_ms, &atk, hands, &SwingClock::of(ctx, attacker));
+    let wait_ms = swing_check_wait_ms(realm_ms, &atk, hands, &SwingClock::of(ctx, attacker_guid));
     // A due hand keeps the row's past check, so a held swing retries each tick without a write.
     if wait_ms == 0 {
         return;
@@ -493,7 +490,7 @@ fn swing_check_wait_ms(
     match hands {
         SwingHands::HeldExtraAttack => 0,
         SwingHands::Ranged { delay_ms } => delay_ms.map_or(0, |delay| {
-            swing_wait_ms(realm_ms as u32, atk.last_swing_ms, delay)
+            clock.wait_ms(Hand::Ranged, atk.last_swing_ms, delay, realm_ms)
         }),
         SwingHands::Melee {
             main_ms,
@@ -697,7 +694,7 @@ fn record_swing_error(
     swing_error: u8,
     realm_ms: u64,
 ) {
-    let clock = SwingClock::of(ctx, attacker);
+    let clock = SwingClock::of(ctx, attacker.guid);
     let hand_due =
         |hand, last_ms, interval_ms| clock.wait_ms(hand, last_ms, interval_ms, realm_ms) == 0;
     let due = hand_due(
@@ -1482,6 +1479,7 @@ mod swing_check_tests {
             character_guid: 1,
             main_hand_ms: 0,
             off_hand_ms: 0,
+            ranged_ms: 0,
         };
         swing_check_wait_ms(u64::from(NOW_MS), atk, hands, &nothing_carried)
     }

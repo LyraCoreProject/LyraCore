@@ -326,11 +326,28 @@ fn a_usable_weapon_change_in_combat_restarts_the_main_hand_swing() {
         shard.assert_call("debug_equip_weapon", &["1", &FIXTURE_BLADE.to_string()]);
         shard.assert_sql("DELETE FROM game_swing_clock WHERE character_guid = 1");
     };
+    // The virtual clock stands at `beside_a_wolf`'s start, so a restart stamps that ms.
     let unequip_restarts = |shard: &Standalone| {
         shard.assert_call("debug_unequip_item", &["1", MAINHAND]);
-        !shard
-            .query_rows("SELECT main_hand_ms FROM game_swing_clock WHERE character_guid = 1")
-            .is_empty()
+        let clock = shard.query_rows(
+            "SELECT main_hand_ms, off_hand_ms, ranged_ms FROM game_swing_clock WHERE character_guid = 1",
+        );
+        match clock.as_slice() {
+            [] => false,
+            [hands] => {
+                assert_eq!(
+                    (
+                        hands["main_hand_ms"].as_str(),
+                        hands["off_hand_ms"].as_str(),
+                        hands["ranged_ms"].as_str()
+                    ),
+                    ("1800000000000", "0", "0"),
+                    "only the main hand restarts, at the change"
+                );
+                true
+            }
+            _ => unreachable!("one Swing Clock per Character"),
+        }
     };
     shard.assert_call("debug_engage", &["1", &target]);
     let flags: u32 = shard.query_rows("SELECT unit_flags FROM game_world_entity WHERE guid = 1")[0]

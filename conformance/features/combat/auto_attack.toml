@@ -26,6 +26,12 @@ tests = [
     { path = "module/tests/swing_clock.rs", function = "resending_the_attack_request_keeps_the_swing_clock", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "stopping_and_starting_the_attack_keeps_the_swing_clock", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "switching_to_another_target_keeps_the_main_hand_swing_clock", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "switching_between_two_targets_every_step_keeps_the_main_hand_swing_clock", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "a_new_attack_and_a_new_target_restart_the_off_hand", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "an_off_hand_miss_before_the_main_hand_makes_the_new_target_retaliate", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "a_weapon_change_in_combat_restarts_its_hand_while_not_attacking", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "auto_shot_between_two_melee_swings_keeps_the_main_hand_swing_clock", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "recasting_auto_shot_keeps_the_ranged_swing_clock", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -72,3 +78,16 @@ description = "Disarm does not restart a Character's swing timer. vmangos restar
 path = "module/src/combat/engage.rs"
 symbol = "weapon_changed"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandleAuraModDisarm calls SetAttackTime(BASE_ATTACK, BASE_ATTACK_TIME) on apply and Player::SetRegularAttackTime() on removal; both reset the attack timer by default (Unit.h SetAttackTime resetAttTime = true). LyraCore: only an equipment change restarts a swing, through weapon_changed; no Disarm Aura apply or removal restarts a hand on the Swing Clock. Found in PR 1442."
+
+[[known_gaps]]
+description = "CMSG_ATTACKSWING at the victim a Character already attacks answers SMSG_ATTACKSTART to that Character. vmangos Unit::Attack returns false for the current victim and HandleAttackSwingOpcode then sends nothing. Check whether the stock client needs the reply before removing it."
+path = "module/src/native/combat.rs"
+symbol = "attack"
+evidence = "Source reading at vmangos development: Unit.cpp Unit::Attack returns false when m_attacking is the victim and the melee state is already set; CombatHandler.cpp HandleAttackSwingOpcode sends SMSG_ATTACKSTOP only when Attack fails with no victim. LyraCore: native::combat::attack emits SMSG_ATTACKSTART to the source for AttackStart::AlreadyArmed."
+needs_real_client = true
+
+[[known_gaps]]
+description = "A slow or Form change that lengthens a hand's interval while it waits delays that swing, because the hand is due at its last swing plus the current interval. A haste that shortens it brings that swing forward when the attack is resolved before its stored Swing Check, as when the off hand swings in between. vmangos keeps the running attack timer and applies the new speed from the next swing."
+path = "module/src/combat/swing_clock.rs"
+symbol = "SwingClock::wait_ms"
+evidence = "Source reading at vmangos development: Unit.cpp Unit::ApplyAttackTimePercentMod changes m_modAttackSpeedPct and UNIT_FIELD_BASEATTACKTIME but not m_attackTimer; Player.cpp Player::InitDataForForm calls SetAttackTime with resetAttTime false. LyraCore: swing::resolve_attack reads effective_swing_time at each check, and wait_ms measures it from the hand's last stamp."
