@@ -2120,7 +2120,7 @@ fn apply_character_effect(
                         .unwrap_or_default();
                     ResurrectRequest {
                         target_guid,
-                        target_identity: t.owner_identity,
+                        target_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                         caster_guid,
                         caster_name,
                         points,

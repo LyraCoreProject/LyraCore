@@ -81,7 +81,7 @@ fn door(ctx: &ReducerContext, instance: u64) -> Result<crate::gameobject::GameOb
 fn blink(ctx: &ReducerContext, instance: u64, expected_x: f32) -> Result<(), String> {
     if ctx.db.game_world_entity().guid().find(1).is_none() {
         let character = crate::helpers::require_character(ctx, 1)?;
-        crate::world::build_player_entity(ctx, &character, character.owner_identity).insert(ctx);
+        crate::world::build_player_entity(ctx, &character).insert(ctx);
         crate::mount::restore_mount_on_rebuild(ctx, 1);
     }
     let mut caster = ctx

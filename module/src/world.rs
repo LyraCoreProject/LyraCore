@@ -107,7 +107,6 @@ pub(crate) fn clear_relay_world_states_for_instance(ctx: &ReducerContext, instan
     // SpacetimeDB 2.14.0 serves this subscription only with three equality-indexed columns.
     index(accessor = by_cell, btree(columns = [map_id, instance_id, cell])),
     index(accessor = by_cell_entry, btree(columns = [map_id, instance_id, cell, entry])),
-    index(accessor = by_owner, btree(columns = [owner_identity])),
     index(accessor = by_entry, btree(columns = [entry])),
     index(accessor = by_owner_guid, btree(columns = [owner_guid])),
     index(accessor = by_regeneration_pending, btree(columns = [regeneration_pending])),
@@ -298,7 +297,7 @@ impl WorldEntity {
         let [x, y, z, orientation] = pose;
         let mut entity = Self {
             guid,
-            owner_identity: Identity::ZERO,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             account_id: 0,
             map_id,
             x: 0.0,
@@ -465,7 +464,7 @@ pub struct MovementViolation {
     pub created_at: spacetimedb::Timestamp,
 }
 
-#[table(accessor = game_teleport_event, public, index(accessor = by_recipient, btree(columns = [recipient_identity])))]
+#[table(accessor = game_teleport_event, public)]
 pub struct TeleportEvent {
     #[primary_key]
     #[auto_inc]
@@ -646,7 +645,6 @@ fn relocate(
         .guid()
         .find(player_guid)
         .expect("teleport Gate requires a live entity");
-    let recipient_identity = e.owner_identity;
     let sessionless = crate::helpers::character_by_guid(ctx, player_guid)
         .is_some_and(|character| !character.online);
     let changes_partition = e.map_id != map_id || e.instance_id != instance_id;
@@ -715,7 +713,7 @@ fn relocate(
 
     let event = ctx.db.game_teleport_event().insert(TeleportEvent {
         id: 0,
-        recipient_identity,
+        recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         mover_guid: player_guid,
         map_id,
         x,

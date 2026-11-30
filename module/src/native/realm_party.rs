@@ -326,7 +326,7 @@ pub(super) fn facts(ctx: &ReducerContext, guid: u64, online: bool) -> Option<Par
         chat_tag: super::available_entity(ctx, guid).map_or(0, |entity| {
             lyracore_shared::chat::chat_tag_for(entity.player_flags)
         }),
-        identity: character.owner_identity,
+        identity: crate::tables::RETIRED_OWNER_IDENTITY,
         online,
         stats: online
             .then(|| super::member_stats::snapshot(ctx, guid))
@@ -1033,7 +1033,6 @@ pub(super) fn restore(ctx: &ReducerContext, guid: u64) {
     {
         let mut member = previous.into_iter().next().expect("one member checked");
         member.raid_slot = membership.raid_slot;
-        member.owner_identity = identity(ctx, guid).unwrap_or(member.owner_identity);
         members.id().update(member);
         return;
     }
@@ -1052,17 +1051,11 @@ pub(super) fn restore(ctx: &ReducerContext, guid: u64) {
             .find(membership.group_id)
             .is_some()
     {
-        let identity = ctx
-            .db
-            .game_party_character()
-            .guid()
-            .find(guid)
-            .map_or(ctx.database_identity(), |character| character.identity);
         members.insert(GroupMember {
             id: 0,
             group_id: membership.group_id,
             character_guid: guid,
-            owner_identity: identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             raid_slot: membership.raid_slot,
         });
     }
@@ -1136,14 +1129,6 @@ pub(crate) fn relay_chat(ctx: &ReducerContext, line: &crate::realm_chat::RealmCh
             line.ignorable.then_some(line.speaker_guid),
         );
     }
-}
-
-pub(crate) fn identity(ctx: &ReducerContext, guid: u64) -> Option<Identity> {
-    ctx.db
-        .game_party_character()
-        .guid()
-        .find(guid)
-        .map(|character| character.identity)
 }
 
 pub(super) fn snapshot(ctx: &ReducerContext, guid: u64) -> Vec<u8> {

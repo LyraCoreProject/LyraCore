@@ -61,16 +61,6 @@ crate::character_owned!(transfer, fn sweep_transfer_game_player_reputation(ctx, 
     remint = id,
 });
 
-crate::character_owned!(restamp, fn sweep_restamp_game_player_reputation(ctx, character_guid, identity) {
-    let reps = ctx.db.game_player_reputation();
-    for mut r in reps.by_character().filter(&character_guid).collect::<Vec<_>>() {
-        if r.owner_identity != identity {
-            r.owner_identity = identity;
-            r.update(ctx);
-        }
-    }
-});
-
 // vmangos ReputationMgr Reputation_Bottom and Reputation_Cap.
 const REP_MIN: i32 = -42000;
 const REP_MAX: i32 = 42999;
@@ -412,23 +402,22 @@ fn new_row(
     faction: &Faction,
     state: &CharacterFaction,
 ) -> Option<PlayerReputation> {
-    let owner_identity = ctx
+    let present = ctx
         .db
         .game_world_entity()
         .guid()
         .find(character_guid)
-        .map(|e| e.owner_identity)
-        .or_else(|| {
-            ctx.db
-                .game_character()
-                .guid()
-                .find(character_guid)
-                .map(|c| c.owner_identity)
-        })?;
-    Some(PlayerReputation {
+        .is_some()
+        || ctx
+            .db
+            .game_character()
+            .guid()
+            .find(character_guid)
+            .is_some();
+    present.then_some(PlayerReputation {
         id: 0,
         character_guid,
-        owner_identity,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         faction_id: faction.faction_id,
         standing: clamped_standing(state.base),
         reputation_index: faction.reputation_index,
@@ -478,7 +467,7 @@ pub(crate) fn apply_set_faction_at_war(
         PlayerReputation {
             id: 0,
             character_guid: player.guid,
-            owner_identity: player.owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             faction_id: faction.faction_id,
             standing: clamped_standing(state.base),
             reputation_index: reputation_index as i32,

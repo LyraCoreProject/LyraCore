@@ -100,7 +100,6 @@ pub(crate) fn apply_fish(ctx: &ReducerContext, guid: u64) -> Result<(), crate::R
     crate::skill::learn_profession(
         ctx,
         guid,
-        player.owner_identity,
         crate::skill::skill_line::FISHING,
         crate::skill::APPRENTICE_CAP,
     );
@@ -164,7 +163,6 @@ pub(crate) fn apply_disenchant(
     crate::skill::learn_profession(
         ctx,
         guid,
-        player.owner_identity,
         crate::skill::skill_line::ENCHANTING,
         crate::skill::APPRENTICE_CAP,
     );

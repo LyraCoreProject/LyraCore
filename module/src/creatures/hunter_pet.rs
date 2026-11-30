@@ -290,7 +290,7 @@ impl TameEligibility {
             ));
         }
         if !self.caster_owned {
-            return Err("the Hunter has no matching durable owner"
+            return Err("the Hunter has no Character row on this Shard"
                 .to_string()
                 .into());
         }
@@ -333,8 +333,7 @@ fn eligibility(
         .and_then(|template| creature_family(ctx, template));
     TameEligibility {
         caster_is_player: caster.is_player(),
-        caster_owned: crate::helpers::character_by_guid(ctx, caster.guid)
-            .is_some_and(|row| row.owner_identity == caster.owner_identity),
+        caster_owned: crate::helpers::character_by_guid(ctx, caster.guid).is_some(),
         caster_class: caster.class(),
         caster_dead: caster.dead,
         target_exists: target.is_some(),

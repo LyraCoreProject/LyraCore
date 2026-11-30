@@ -313,7 +313,7 @@ mod fixture {
                 CharacterQuest {
                     id: 0,
                     character_guid: CHARACTER,
-                    owner_identity: character.owner_identity,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     quest_entry: quest,
                     counts: Vec::new(),
                     rewarded: false,

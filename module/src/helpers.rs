@@ -1,5 +1,5 @@
 use crate::{game_character, game_operator, game_world_entity, Character, WorldEntity};
-use spacetimedb::{Identity, ReducerContext, Table};
+use spacetimedb::{ReducerContext, Table};
 
 pub(crate) fn require_operator(ctx: &ReducerContext) -> Result<(), String> {
     match ctx.db.game_operator().id().find(0) {
@@ -7,14 +7,6 @@ pub(crate) fn require_operator(ctx: &ReducerContext) -> Result<(), String> {
         Some(_) => Err("operator only".to_string()),
         None => Err("operator not claimed".to_string()),
     }
-}
-
-pub(crate) fn entity_by_owner(ctx: &ReducerContext, owner: Identity) -> Option<WorldEntity> {
-    gate_by_guid(
-        ctx,
-        ctx.db.game_world_entity().by_owner().filter(&owner).next(),
-        |e| e.guid,
-    )
 }
 
 pub(crate) fn acting_entity_by_guid(ctx: &ReducerContext, guid: u64) -> Option<WorldEntity> {
@@ -163,10 +155,6 @@ pub(crate) fn nearest_entity(
         }
     }
     best.map(|(e, _)| e)
-}
-
-pub(crate) fn event_recipient_identity(bound: Option<Identity>) -> Identity {
-    bound.unwrap_or(Identity::ZERO)
 }
 
 pub(crate) fn live_entity(ctx: &ReducerContext, guid: u64) -> Result<WorldEntity, String> {

@@ -11,13 +11,6 @@ macro_rules! character_owned {
     (delete, fn $name:ident($ctx:ident, $guid:ident) $body:block) => {
         pub(crate) fn $name($ctx: &spacetimedb::ReducerContext, $guid: u64) $body
     };
-    (restamp, fn $name:ident($ctx:ident, $guid:ident, $identity:ident) $body:block) => {
-        pub(crate) fn $name(
-            $ctx: &spacetimedb::ReducerContext,
-            $guid: u64,
-            $identity: spacetimedb::Identity,
-        ) $body
-    };
     (transfer, fn $name:ident($ctx:ident, $guid:ident, $io:ident) {
         table = $table:ident,
         by = $index:ident,

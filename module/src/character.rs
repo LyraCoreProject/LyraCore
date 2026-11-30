@@ -4,10 +4,7 @@ use spacetimedb::{reducer, table, Identity, ReducerContext, Table};
 use crate::auth::{game_account, next_character_guid, require_guid_range};
 use crate::guild::game_guild;
 use crate::world::{build_player_entity, teleport, WorldEntity};
-use crate::{
-    game_char_base_info, game_instance, game_start_position, game_world_entity,
-    helpers::entity_by_owner,
-};
+use crate::{game_char_base_info, game_instance, game_start_position, game_world_entity};
 
 // The named constant avoids unary-expression precedence in the table macro's default serializer.
 const NO_WATCHED_FACTION: i32 = -1;
@@ -235,7 +232,7 @@ pub(crate) fn insert_new_character(
         return Err(CreateCharacterRefusal::AccountFull);
     }
     let chars = ctx.db.game_character();
-    let account = ctx
+    let _ = ctx
         .db
         .game_account()
         .id()
@@ -259,7 +256,7 @@ pub(crate) fn insert_new_character(
     let row = Character {
         guid: next_guid,
         account_id,
-        owner_identity: account.identity.unwrap_or(Identity::ZERO),
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         name: name.clone(),
         race,
         class,
@@ -317,18 +314,16 @@ pub(crate) fn insert_new_character(
             Err("character create failed".to_string().into())
         };
     }
-    let owner = account.identity.unwrap_or(Identity::ZERO);
     crate::spell::spellbook::grant_createinfo_spells(
         ctx,
         next_guid,
-        owner,
         race,
         class,
         crate::skill::SkillStart::Starting,
     );
-    crate::action_bar::grant_createinfo_actions(ctx, next_guid, owner, race, class);
+    crate::action_bar::grant_createinfo_actions(ctx, next_guid, race, class);
 
-    crate::items::grant_starter_item(ctx, next_guid, owner)?;
+    crate::items::grant_starter_item(ctx, next_guid)?;
     crate::native::directory::changed(ctx, account_id, next_guid, true);
     Ok(next_guid)
 }
@@ -513,7 +508,6 @@ pub(crate) fn apply_player_login(
     ctx: &ReducerContext,
     account: &crate::Account,
     character_guid: u64,
-    owner: spacetimedb::Identity,
     entry: WorldEntry,
 ) -> Result<(), String> {
     let chars = ctx.db.game_character();
@@ -535,7 +529,6 @@ pub(crate) fn apply_player_login(
         crate::items::begin_buyback_session(ctx, character_guid);
         crate::combat::sweep_delete_game_character_regeneration(ctx, character_guid);
     }
-    restamp_owned_data(ctx, character_guid, owner);
 
     let entities = ctx.db.game_world_entity();
     let replaced = entities.guid().find(character_guid);
@@ -561,7 +554,7 @@ pub(crate) fn apply_player_login(
             crate::time::now(ctx).to_micros_since_unix_epoch(),
         );
     }
-    let mut entity = build_player_entity(ctx, &character, owner);
+    let mut entity = build_player_entity(ctx, &character);
     if entry == WorldEntry::Login {
         crate::taxi::prepare_world_entry(ctx, &mut entity);
     }
@@ -589,12 +582,11 @@ pub(crate) fn apply_player_login(
     }
     crate::mount::restore_mount_on_rebuild(ctx, character_guid);
 
-    crate::items::grant_starter_item(ctx, character.guid, owner)?;
+    crate::items::grant_starter_item(ctx, character.guid)?;
     let skill_start = crate::skill::SkillStart::at_login(character.first_login);
     crate::spell::spellbook::grant_createinfo_spells(
         ctx,
         character.guid,
-        owner,
         character.race,
         character.class,
         skill_start,
@@ -603,13 +595,12 @@ pub(crate) fn apply_player_login(
     crate::skill::ensure_player_skills(
         ctx,
         character.guid,
-        owner,
         character.level as u32,
         character.class,
         skill_start,
     );
 
-    crate::talent::apply_learned_talents(ctx, character.guid, owner, character.level as u32);
+    crate::talent::apply_learned_talents(ctx, character.guid, character.level as u32);
 
     crate::spell::apply_starting_passives(
         ctx,
@@ -653,7 +644,6 @@ pub(crate) fn apply_player_login(
 
     character.session_start_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
 
-    character.owner_identity = owner;
     character.online = true;
     character.first_login = false;
     let rest_state = character.rest_state;
@@ -683,12 +673,6 @@ pub(crate) fn apply_player_login(
     crate::creatures::restore_hunter_pet(ctx, character_guid);
     crate::hooks::fire_on_login(ctx, &crate::hooks::LoginPayload { character_guid });
     Ok(())
-}
-
-fn restamp_owned_data(ctx: &ReducerContext, character_guid: u64, identity: Identity) {
-    for sweep in crate::CHARACTER_OWNED_RESTAMP_SWEEPS {
-        sweep(ctx, character_guid, identity);
-    }
 }
 
 pub(crate) fn cascade_delete_character(ctx: &ReducerContext, character_guid: u64) {
@@ -897,11 +881,6 @@ pub fn on_disconnect(ctx: &ReducerContext) {
         return;
     }
     crate::native::close(ctx);
-    if let Some(entity) = entity_by_owner(ctx, ctx.sender()) {
-        if !crate::native::has_world_session(ctx, entity.guid) {
-            remove_live_character(ctx, entity, CharacterDeparture::Logout);
-        }
-    }
 }
 
 #[cfg(test)]

@@ -555,7 +555,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
             id: 0,
             group_id: group.group_id,
             character_guid,
-            owner_identity: spacetimedb::Identity::ZERO,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             raid_slot: 0,
         });
     }
@@ -572,7 +572,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
         id: 0,
         group_id: group.group_id,
         character_guid: LOOT_TAG_FIXTURE_CHARACTER_E,
-        owner_identity: spacetimedb::Identity::ZERO,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         raid_slot: 0,
     });
     expect_live_loot_tag_eligibility(
@@ -590,7 +590,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
         id: 0,
         group_id: group.group_id,
         character_guid: LOOT_TAG_FIXTURE_CHARACTER_C,
-        owner_identity: spacetimedb::Identity::ZERO,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         raid_slot: 0,
     });
     expect_live_loot_tag_eligibility(
@@ -840,7 +840,7 @@ fn insert_fixture_member(ctx: &ReducerContext, group_id: u64, character_guid: u6
         id: 0,
         group_id,
         character_guid,
-        owner_identity: spacetimedb::Identity::ZERO,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         raid_slot: 0,
     });
 }
@@ -1086,7 +1086,7 @@ fn insert_fixture_skinning(ctx: &ReducerContext, character_guid: u64) {
         crate::PlayerSkill {
             id: 0,
             character_guid,
-            owner_identity: spacetimedb::Identity::ZERO,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             skill_line: crate::skill::skill_line::SKINNING,
             current: 1,
             max_rank: 75,

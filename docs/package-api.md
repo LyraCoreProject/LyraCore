@@ -1,7 +1,14 @@
 # Package API, version 5
 
-Version 5 is an unreleased draft for the vmangos World Source switch. No collection tag
-has been created for it.
+Version 5 is a draft for the vmangos World Source switch. Packages CI moves its collection tag,
+`api-v5`, to each `main` commit that passes the compatibility checks. A breaking change within
+version 5 lands as a LyraCore change and then a paired collection change. Until the collection
+change merges, `lyracore packages add` installs a collection that does not compile against Core.
+
+Version 5 also retires the `owner_identity` column (see [schema conventions](schema.md#1-conventions)).
+`character_owned!` has no `restamp` form. `package::character::build_player_entity` and
+`package::fixture::learn_spell` no longer take an owner Identity. A Package row literal writes
+`tables::RETIRED_OWNER_IDENTITY` to an `owner_identity` field, and Package code reads none.
 
 Imported creature and GameObject spawn identifiers now come from vmangos. A Package Delta
 that names a classic-db `spawn_id` must be rebuilt against the vmangos import. The same
@@ -61,7 +68,7 @@ which must be written literally.
 | `crate::game_hook!(EVENT, fn NAME(ctx, payload) { .. })` | a notify handler for one hook event |
 | `crate::game_tick_pass!(fn NAME(ctx) { .. })` | a periodic pass, run at the end of every `tick_creatures` tick (0.5s), after every core pass |
 | `crate::game_client_command!(PARSE, APPLY, REPLY)` | the single Package parser, admitted apply operation and reply command name for authenticated addon commands |
-| `crate::character_owned!(delete \| restamp \| transfer \| not_transported, ..)` | a Package table's character-keyed sweeps and its transport arm |
+| `crate::character_owned!(delete \| transfer \| not_transported, ..)` | a Package table's character-keyed sweeps and its transport arm |
 | `crate::encounter_package!(BINDING, fn NAME(ctx, instance_id, signal) { .. })` | encounter authority for one Encounter Binding |
 | `crate::game_package_characters!(fn NAME(ctx) { .. })` | the guids of the Characters the Package controls, read by Package Teardown |
 

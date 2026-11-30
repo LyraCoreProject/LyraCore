@@ -1,13 +1,9 @@
 use lyracore_shared::{constants, packing};
-use spacetimedb::{Identity, ReducerContext};
+use spacetimedb::ReducerContext;
 
 use crate::{game_active_taxi_flight, game_race_info, Character, WorldEntity};
 
-pub(crate) fn build_player_entity(
-    ctx: &ReducerContext,
-    character: &Character,
-    owner_identity: Identity,
-) -> WorldEntity {
+pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -> WorldEntity {
     let level = character.level as u32;
     let power_type = packing::power_type::for_class(character.class);
     let race_info = ctx.db.game_race_info().race().find(character.race);
@@ -21,7 +17,6 @@ pub(crate) fn build_player_entity(
         .map(|ri| ri.faction_template)
         .unwrap_or(1);
     let mut entity = WorldEntity {
-        owner_identity,
         account_id: character.account_id,
         type_mask: constants::type_mask::PLAYER,
         level,

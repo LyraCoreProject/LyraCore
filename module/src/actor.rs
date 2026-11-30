@@ -277,13 +277,12 @@ pub(crate) fn restore_sessionless_body(
     character_guid: u64,
 ) -> Option<crate::tables::WorldEntity> {
     use crate::tables::game_creature_spline;
-    use spacetimedb::Identity;
 
     if let Ok(entity) = crate::helpers::live_entity(ctx, character_guid) {
         return Some(entity);
     }
     let character = crate::helpers::character_by_guid(ctx, character_guid)?;
-    let mut entity = crate::world::build_player_entity(ctx, &character, Identity::ZERO);
+    let mut entity = crate::world::build_player_entity(ctx, &character);
     if character.pending_ghost {
         let (dead, health, player_flags, unit_bytes_1) =
             crate::ghost::ghost_restored_fields(entity.player_flags, entity.unit_bytes_1);

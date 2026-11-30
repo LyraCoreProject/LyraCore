@@ -68,7 +68,7 @@ pub(crate) fn check_area_exploration(
             mover.guid,
             XpEvent {
                 id: 0,
-                recipient_identity: mover.owner_identity,
+                recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 killed_guid: 0,
                 total_exp: xp,
                 created_at: crate::time::now(ctx),

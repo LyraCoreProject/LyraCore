@@ -365,15 +365,14 @@ pub(crate) fn realm_chat_line(ctx: &ReducerContext, line: &RealmChatLine) {
 }
 
 pub(super) fn replay_system_messages(ctx: &ReducerContext, guid: u64) {
-    let Some(character) = crate::helpers::character_by_guid(ctx, guid) else {
+    if crate::helpers::character_by_guid(ctx, guid).is_none() {
         return;
-    };
+    }
     let mut pending = ctx
         .db
         .game_system_message_event()
         .by_recipient()
-        .filter(character.owner_identity)
-        .filter(|event| event.recipient_guid == guid)
+        .filter(guid)
         .collect::<Vec<_>>();
     pending.sort_unstable_by_key(|event| event.id);
     for event in pending {

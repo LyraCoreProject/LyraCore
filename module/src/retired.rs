@@ -1,6 +1,9 @@
 // Nothing writes these tables; see docs/danger-zones.md#removing-a-table.
 use spacetimedb::{table, Identity, Timestamp};
 
+/// What a new row writes to a retired Identity column; see docs/schema.md#1-conventions.
+pub const RETIRED_OWNER_IDENTITY: Identity = Identity::ZERO;
+
 #[table(accessor = game_gateway_lease)]
 pub struct GatewayLease {
     #[primary_key]
