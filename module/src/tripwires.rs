@@ -99,20 +99,8 @@ pub(crate) mod character_owned_tripwire {
             "Account Claim keyed by Account and retained across Character deletion",
         ),
         (
-            &["game_account_fence", "game_account_character_owner"],
-            "retired Account Fence tables that nothing writes",
-        ),
-        (
             &["game_auction", "game_auction_operation_receipt"],
             "Shard-owned Listings and receipts retained across Character Transfer; settlement and expiry consume the listed value",
-        ),
-        (
-            &["game_auction_bid_decision"],
-            "retired Auction decision table that nothing writes",
-        ),
-        (
-            &["game_bot_invite_intent"],
-            "retired Group Intent table that nothing writes",
         ),
         (
             &["game_bot_transfer_intent"],
@@ -144,16 +132,12 @@ pub(crate) mod character_owned_tripwire {
                 "game_system_message_event",
                 "game_teleport_event",
                 "game_trade_event",
-                "game_xp_event",
             ],
             "short-lived Relay event reaped by event GC",
         ),
         (
             &[
-                "game_chat_event",
                 "game_combat_event",
-                "game_emote_event",
-                "game_roll_event",
                 "game_spell_cast_event",
                 "game_spell_impact_event",
             ],
@@ -169,14 +153,6 @@ pub(crate) mod character_owned_tripwire {
                 "game_creature_quest_tap_member",
             ],
             "creature-owned state cleared by `despawn_creature_entity`; `creature_teardown_architecture_test` checks each",
-        ),
-        (
-            &["game_creature_move_event"],
-            "retired creature movement event table that nothing writes",
-        ),
-        (
-            &["game_spell_cooldown"],
-            "retired per-caster global cooldown table that nothing writes",
         ),
         (
             &[
@@ -232,20 +208,8 @@ pub(crate) mod character_owned_tripwire {
             "shared Guild state; single-Shard deletion cleans membership and petitions, while split topology preserves World projections and applies directory deletion on the Realm",
         ),
         (
-            &["game_guild_fee_decision"],
-            "retired guild fee table that nothing writes",
-        ),
-        (
             &["game_loot_roll_vote"],
             "Loot Roll-owned vote snapshot resolved or removed with the roll",
-        ),
-        (
-            &["game_channel_event", "game_channel_member"],
-            "retired shard-local channel tables that nothing writes",
-        ),
-        (
-            &["game_whisper_event"],
-            "retired whisper table that nothing writes; whispers are Realm Chat Lines",
         ),
         (
             &[
@@ -258,10 +222,6 @@ pub(crate) mod character_owned_tripwire {
         (
             &["game_meeting_stone_seeker"],
             "Meeting Stone Queue; a solo Seeker ends at World Session end or with its Account Claim, a party Seeker with its party membership",
-        ),
-        (
-            &["game_gateway_session"],
-            "retired Gateway Session table that nothing writes",
         ),
         (
             &["game_entity_motion", "game_entity_motion_pending"],
@@ -743,7 +703,6 @@ mod native_delivery_write_discipline {
                 "game_guild_event",
                 "game_trade_event",
                 "game_guild_petition",
-                "game_duel_event",
                 "game_auction_notice",
                 "game_hunter_pet_protocol",
                 "game_mail_arrival",
@@ -760,8 +719,6 @@ mod native_delivery_write_discipline {
                 "game_character_quest_event_credit",
                 "game_player_skill",
                 "game_player_spell",
-                "game_xp_event",
-                "game_levelup_event",
                 "game_player_reputation",
             ],
             |source, offset| {
@@ -841,8 +798,6 @@ mod native_delivery_write_discipline {
                 ctx.db.game_character_quest_event_credit().id().delete(7);
                 ctx.db.game_player_skill().id().update(row);
                 ctx.db.game_player_spell().insert(row);
-                ctx.db.game_xp_event().insert(row);
-                ctx.db.game_levelup_event().insert(row);
                 ctx.db.game_player_reputation().insert(row);
                 ctx.db.game_corpse().guid().delete(7);
                 ctx.db.game_zone_weather().zone_id().update(row);
@@ -855,7 +810,6 @@ mod native_delivery_write_discipline {
                 ctx.db.game_group_event().insert(row);
                 ctx.db.game_guild_event().insert(row);
                 ctx.db.game_trade_event().insert(row);
-                ctx.db.game_duel_event().insert(row);
                 ctx.db.game_creature_spline().insert(row);
                 ctx.db.game_creature_spline().guid().update(row);
                 ctx.db.game_creature_spline().guid().delete(7);
@@ -890,7 +844,7 @@ mod native_delivery_write_discipline {
                 ctx.db.game_world_entity().insert(row);
             }
         "#;
-        assert_eq!(raw_writes(source).len(), 54);
+        assert_eq!(raw_writes(source).len(), 51);
     }
 
     #[test]
@@ -918,7 +872,6 @@ mod native_delivery_write_discipline {
                     "game_chat_channel_notice_event" => "module/src/channel.rs",
                     "game_group_event" => "module/src/group.rs",
                     "game_trade_event" => "module/src/trade.rs",
-                    "game_duel_event" => "module/src/duel.rs",
                     "game_auction_notice" => "module/src/auction.rs",
                     "game_hunter_pet_protocol" => "module/src/creatures/hunter_pet.rs",
                     "game_mail_arrival" => "module/src/mail_timer.rs",
@@ -927,7 +880,6 @@ mod native_delivery_write_discipline {
                     "game_guild_event" | "game_guild_member" => "module/src/guild/mod.rs",
                     "game_player_skill" => "module/src/skill.rs",
                     "game_player_spell" => "module/src/spell/spellbook.rs",
-                    "game_xp_event" | "game_levelup_event" => "module/src/xp.rs",
                     "game_player_reputation" => "module/src/reputation.rs",
                     "game_character_quest" | "game_character_quest_event_credit" => {
                         "module/src/quest.rs"
@@ -1276,9 +1228,7 @@ mod gc_reap_tripwire {
         // Keep source Intents until their Transfer completes.
         "game_bot_transfer_intent",
         // Nothing writes these; each shares its row type with its `_live` event table.
-        "game_chat_event",
         "game_combat_event",
-        "game_emote_event",
         "game_spell_cast_event",
         "game_spell_impact_event",
     ];
@@ -1397,9 +1347,6 @@ mod gc_reap_tripwire {
 
         let mut missing = Vec::new();
         for file in super::character_owned_tripwire::scanned_files() {
-            if file.file_name().and_then(|n| n.to_str()) == Some("retired.rs") {
-                continue;
-            }
             let relative = file
                 .strip_prefix(&root)
                 .unwrap_or(&file)

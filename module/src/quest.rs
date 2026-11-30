@@ -1401,11 +1401,8 @@ pub(crate) fn request_turn_in_quest(
             ctx,
             player_guid,
             crate::xp::XpEvent {
-                id: 0,
-                recipient_identity: player.owner_identity,
                 killed_guid: 0,
                 total_exp: xp,
-                created_at: crate::time::now(ctx),
                 is_kill: false,
                 rested_bonus: 0,
             },

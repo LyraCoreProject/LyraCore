@@ -172,10 +172,10 @@ Also check these before release N+1:
   when it has no rows. Release N accepts a blob from release N+1 that lacks the table, because the
   table is in `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. Release N+1 must accept a blob from release N
   that still names the table, and refuse one that carries rows for it: it lists the table in
-  `TRANSFER_TABLES_DROPPED`, which the first such release adds. A Shard still on the release before
-  N refuses a blob from release N+1, which is one more reason release N must reach every Shard
-  before release N+1 reaches any. Delete a `TRANSFER_TABLES_DROPPED` entry once every Shard runs
-  release N+1 and no Escrow from release N remains.
+  `TRANSFER_TABLES_DROPPED`. A Shard still on the release before N refuses a blob from release N+1,
+  which is one more reason release N must reach every Shard before release N+1 reaches any. Delete a
+  `TRANSFER_TABLES_DROPPED` entry once every Shard runs release N+1 and no Escrow from release N
+  remains.
 - **A split Realm.** Shards are published one by one, so Shards on N and N+1 exchange Transfers and
   IDC calls for a while. Both rules above must hold in both directions.
 - **A Transfer in flight.** `begin_transfer` stores the blob before the publish and the import can
@@ -1280,9 +1280,10 @@ The change is in the importer only, so no Module publish, schema change or repai
 
 A caster now has one global cooldown per `game_spell.gcd_category`, the source
 `startRecoveryCategory`. The column is END-appended with default 0, and the public
-`game_global_cooldown` table replaces `game_spell_cooldown`. The old table moves to `retired.rs`;
-its rows end within seconds and nothing reads them. The new table starts empty, and no repair is
-needed. Publish through a planned update; development reload requires an unchanged schema.
+`game_global_cooldown` table replaces `game_spell_cooldown`. The old table was retired and later
+removed. Nothing read it, but it kept one row per caster until the repair after publish emptied
+it. The new table starts empty, and no repair is needed. Publish through a planned update;
+development reload requires an unchanged schema.
 
 Until you reimport `spell` with `--dbc`, every existing spell is in category 0, so they all share
 one global cooldown as before. Stances, Heroic Strike and the other spells without one are still
@@ -1621,8 +1622,8 @@ Deltas written before the change omit the new columns and still apply.
 ### Quest reward spell migration
 
 `game_quest_template` gains `reward_spell` and `reward_spell_cast`, end-appended with default 0, and
-`game_quest_reward_spell` moves to `retired.rs`. Spell effect 36 now imports as `E_LEARN_SPELL`
-(code 0x2D); older spell rows keep it as `E_SCRIPTED`, which trainers still read as a learn effect.
+`game_quest_reward_spell` was retired and later removed. Spell effect 36 now imports as
+`E_LEARN_SPELL` (code 0x2D); older spell rows keep it as `E_SCRIPTED`, which trainers still read as a learn effect.
 Reimport the `spell` and `quests` families straight after the publish. Until then no quest shows or
 casts a reward spell, so a quest that taught a spell teaches nothing. After the `spell` reimport, a
 recipe, tome or manual teaches its spell when it is used. Item use checks the item's class, race,
@@ -1661,13 +1662,14 @@ Paladin's direct heal now draws a quarter threat a point. No repair is needed.
 
 Combat, spell cast, spell impact, Speech and emote notifications use SpacetimeDB event tables. Each
 adds `_live` to its original table name, such as `game_combat_event_live`. The original
-`game_combat_event`, `game_spell_cast_event`, `game_spell_impact_event`, `game_chat_event` and
-`game_emote_event` stay ordinary tables with their published schemas, and share each row type with
-the event table. The Module writes new notifications only to the event table, nothing reads the
-original tables, and the repair after publish empties them.
+`game_combat_event`, `game_spell_cast_event` and `game_spell_impact_event` stay ordinary tables with
+their published schemas, and share each row type with the event table. The Module writes new
+notifications only to the event table, nothing in the Module reads the original tables, and the
+repair after publish empties them. `game_chat_event` and `game_emote_event` were removed.
 
-SpacetimeDB refuses a change to an existing table's event flag. Keep the old declarations and
-their indexes for additive schema compatibility. Do not clear a Shard to make this migration apply.
+SpacetimeDB refuses a change to an existing table's event flag, so an original table stays an
+ordinary table until it is removed (see [Removing a table](#removing-a-table)). Do not clear a Shard
+to make this migration apply.
 
 Event tables reach connected subscribers without initial replay, cached rows, update callbacks or
 delete callbacks. The Module emits client packets in the transaction that changes gameplay state. A

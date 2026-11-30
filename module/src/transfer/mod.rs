@@ -6,7 +6,7 @@ mod transport;
 pub(crate) use transport::{
     admit_command_issuer_import, encode_rows, export_rows_via, import_rows_via, manifest,
     CommandIssuerImportRefusal, ManifestEntry, TransportArm, HOT_TABLES, MANIFEST_EXCLUDE,
-    TRANSFER_TABLES_OLD_BLOBS_MAY_LACK,
+    TRANSFER_TABLES_DROPPED, TRANSFER_TABLES_OLD_BLOBS_MAY_LACK,
 };
 pub(crate) use transport::{
     build_export_blob, check_manifest, decode_blob, decode_character_row, decode_rows, export_rows,
@@ -1196,7 +1196,8 @@ pub(crate) fn apply_import_blob<S: ImportSink>(
     if crate::auth::in_guid_range(sink.own_guid_range(), guid) {
         sink.bump_guid_high_water(guid);
     }
-    let payload = payload_for_this_build(&decoded.manifest, &decoded.payload);
+    let payload = payload_for_this_build(&decoded.manifest, &decoded.payload)
+        .map_err(|refusal| format!("transfer {transfer_id}: {refusal}"))?;
     sink.import_rows(guid, &payload)?;
 
     sink.ensure_shadow_account(account_id);

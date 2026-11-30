@@ -12,9 +12,10 @@ const LEGACY_NOTIFICATIONS: &[&str] = &[
     "game_combat_event",
     "game_spell_cast_event",
     "game_spell_impact_event",
-    "game_chat_event",
-    "game_emote_event",
 ];
+
+// Empty in the baseline, so the upgrade drops them (docs/danger-zones.md#removing-a-table).
+const DROPPED_NOTIFICATIONS: &[&str] = &["game_chat_event", "game_emote_event"];
 
 // Columns END-appended after the upgrade baseline; every other published column must stay intact.
 const APPENDED_NOTIFICATION_COLUMNS: &[(&str, &[&str])] = &[
@@ -106,8 +107,12 @@ fn populated_old_module_upgrades_without_clearing() {
     }
     assert!(!effect_before[0].contains_key("bonus_coefficient"));
     assert!(!effect_before[0].contains_key("equip_supported"));
-    let legacy_emotes = shard.query_rows("SELECT * FROM game_emote_event WHERE sender_guid = 1");
-    assert!(legacy_emotes.is_empty(), "main emits only live emotes");
+    assert!(
+        shard
+            .query_rows("SELECT * FROM game_emote_event WHERE sender_guid = 1")
+            .is_empty(),
+        "main emits only live emotes"
+    );
     let old_schema = shard.describe();
     let motion_schedule = "SELECT * FROM game_motion_publish_schedule";
     assert_eq!(
@@ -209,11 +214,15 @@ fn populated_old_module_upgrades_without_clearing() {
         effect_after, effect_before,
         "published effect columns must survive"
     );
-    assert_eq!(
-        shard.query_rows("SELECT * FROM game_emote_event WHERE sender_guid = 1"),
-        legacy_emotes
-    );
     let new_schema = shard.describe();
+    for name in DROPPED_NOTIFICATIONS {
+        table(&old_schema, name);
+        assert!(
+            !has_table(&new_schema, name),
+            "the upgrade must drop the empty {name}"
+        );
+        table(&new_schema, &format!("{name}_live"));
+    }
     for name in LEGACY_NOTIFICATIONS {
         assert_eq!(
             without_appended_columns(table_schema(&new_schema, name), name),
@@ -237,10 +246,7 @@ fn populated_old_module_upgrades_without_clearing() {
 
     let events = subscribe_with_fence(
         &shard,
-        &[
-            "SELECT * FROM game_emote_event_live WHERE sender_guid = 1",
-            "SELECT * FROM game_emote_event WHERE sender_guid = 1",
-        ],
+        &["SELECT * FROM game_emote_event_live WHERE sender_guid = 1"],
     );
     send_emote(&shard, 35);
     fence_subscription(&shard, &events);
@@ -248,14 +254,9 @@ fn populated_old_module_upgrades_without_clearing() {
     assert_eq!(emotes.len(), 1);
     assert_eq!(emotes[0]["sender_guid"], "1");
     assert_eq!(emotes[0]["text_emote"], "35");
-    assert!(event_rows(&events, "game_emote_event").is_empty());
     assert!(shard
         .query_rows("SELECT * FROM game_emote_event_live")
         .is_empty());
-    assert_eq!(
-        shard.query_rows("SELECT * FROM game_emote_event WHERE sender_guid = 1"),
-        legacy_emotes
-    );
 }
 
 fn populated_old_module(baseline: &[u8]) -> Standalone {
@@ -328,6 +329,14 @@ fn entity(shard: &Standalone) -> Row {
     shard
         .query_rows("SELECT * FROM game_world_entity WHERE guid = 1")
         .remove(0)
+}
+
+fn has_table(schema: &Value, name: &str) -> bool {
+    schema_section(schema, "Tables")
+        .as_array()
+        .expect("Module tables")
+        .iter()
+        .any(|table| table["source_name"] == name)
 }
 
 fn table<'a>(schema: &'a Value, name: &str) -> &'a Value {
