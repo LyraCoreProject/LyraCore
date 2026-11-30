@@ -62,6 +62,8 @@ mod spell_world;
 mod strike_collector;
 #[path = "../../conformance/support/strike_rolls.rs"]
 mod strike_rolls;
+#[path = "conformance/swing_times.rs"]
+mod swing_times;
 #[path = "conformance/taxi.rs"]
 mod taxi;
 #[path = "../../conformance/support/taxi_route.rs"]

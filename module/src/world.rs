@@ -277,6 +277,12 @@ pub struct WorldEntity {
     pub sheet_ap_multiplier: f32,
     #[default(0.0f32)]
     pub sheet_ranged_ap_multiplier: f32,
+    /// UNIT_FIELD_BASEATTACKTIME as viewers read it, haste applied.
+    #[default(0u32)]
+    pub swing_time_ms: u32,
+    /// The off-hand twin; a creature's off hand swings with its main hand.
+    #[default(0u32)]
+    pub off_hand_swing_time_ms: u32,
 }
 
 impl WorldEntity {
@@ -360,6 +366,8 @@ impl WorldEntity {
             sheet_ranged_crit_bp: 0,
             sheet_ap_multiplier: 0.0,
             sheet_ranged_ap_multiplier: 0.0,
+            swing_time_ms: 0,
+            off_hand_swing_time_ms: 0,
             reserve_power_type: power_pool::NO_RESERVE_POOL,
             reserve_power: 0,
             reserve_max_power: 0,

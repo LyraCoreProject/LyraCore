@@ -1,21 +1,22 @@
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_MOD_SPEED, A_MOUNTED, M_POLY, M_ROOT, M_STUN, SPEED_MOUNTED, SPEED_MOVE,
-    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM,
+    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPEED_SWING,
 };
 use spacetimedb::ReducerContext;
 
 use super::{aura_amounts, AuraAmount};
 
-pub(crate) fn speed_bonus(ctx: &ReducerContext, unit_guid: u64, speed_kind: u8) -> i32 {
-    speed_total(aura_amounts(ctx, unit_guid), speed_kind)
+/// The percent of each swing speed Aura, haste positive and slow negative.
+pub(crate) fn swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) -> Vec<i32> {
+    speed_percents(aura_amounts(ctx, unit_guid), SPEED_SWING)
 }
 
-fn speed_total(auras: impl IntoIterator<Item = AuraAmount>, speed_kind: u8) -> i32 {
+fn speed_percents(auras: impl IntoIterator<Item = AuraAmount>, speed_kind: u8) -> Vec<i32> {
     auras
         .into_iter()
         .filter(|a| a.kind == A_MOD_SPEED && a.parameter == i32::from(speed_kind))
         .map(AuraAmount::total)
-        .sum()
+        .collect()
 }
 
 pub(crate) fn effective_move_speed(ctx: &ReducerContext, guid: u64, base: f32) -> f32 {
@@ -57,6 +58,10 @@ pub(crate) fn holds_in_place(kind: u8, parameter: i32) -> bool {
     kind == A_CONTROL && matches!(parameter, M_STUN | M_ROOT | M_POLY)
 }
 
+pub(crate) fn moves_swing_speed(kind: u8, parameter: i32) -> bool {
+    kind == A_MOD_SPEED && parameter == i32::from(SPEED_SWING)
+}
+
 pub(crate) fn moves_run_speed(kind: u8, parameter: i32) -> bool {
     kind == A_MOD_SPEED
         && [SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK]
@@ -87,7 +92,7 @@ fn mounted_move_pct(movement: i32, mount: i32, mounted: bool) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lyracore_shared::spell::taxonomy::{SPEED_CAST, SPEED_SWING};
+    use lyracore_shared::spell::taxonomy::SPEED_CAST;
 
     #[test]
     fn stacked_snare_reaches_the_movement_floor() {
@@ -114,8 +119,11 @@ mod tests {
                 p1: 0,
             },
         ];
-        assert_eq!(speed_total(auras, SPEED_MOVE), -110);
-        assert!((move_speed_with_pct(7.0, speed_total(auras, SPEED_MOVE)) - 0.7).abs() < 0.0001);
+        assert_eq!(speed_percents(auras, SPEED_MOVE), [-120, 10]);
+        assert!(
+            (move_speed_with_pct(7.0, speed_percents(auras, SPEED_MOVE).iter().sum()) - 0.7).abs()
+                < 0.0001
+        );
     }
 
     #[test]

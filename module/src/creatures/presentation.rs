@@ -438,6 +438,8 @@ pub(crate) fn take_template(
     entity.npc_flags = template.npc_flags;
     entity.unit_flags = template.unit_flags | in_combat;
     entity.base_attack_time_ms = template.base_attack_time_ms;
+    (entity.swing_time_ms, entity.off_hand_swing_time_ms) =
+        crate::combat::visible_swing_times(ctx, entity);
     entity.armor = stats.map_or(template.armor, |stats| stats.armor);
 }
 

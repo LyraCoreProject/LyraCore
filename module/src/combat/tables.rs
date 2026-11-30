@@ -194,9 +194,16 @@ pub(crate) fn apply_offhand_penalty(min: u32, max: u32) -> (u32, u32) {
     (halve(min), halve(max))
 }
 
-pub(crate) fn swing_time_with_haste(base_ms: u32, haste_pct: i32) -> u32 {
-    let denom = (100 + haste_pct).max(1) as u32;
-    base_ms.saturating_mul(100) / denom
+/// vmangos Unit::ApplyAttackTimePercentMod folds each Aura's percent into the f32 attack time in
+/// turn: haste divides by 1 + percent, a slow multiplies by 1 + its size.
+pub(crate) fn swing_time_with_auras(base_ms: u32, percents: &[i32]) -> u32 {
+    percents.iter().fold(base_ms as f32, |time, &percent| {
+        if percent > 0 {
+            time * (100.0 / (100.0 + percent as f32))
+        } else {
+            time * ((100.0 - percent as f32) / 100.0)
+        }
+    }) as u32
 }
 
 pub(crate) fn rank_damage_multiplier_permille(rank: u8) -> u32 {
@@ -824,14 +831,27 @@ mod tests {
 
     #[test]
     fn swing_time_haste_shortens_interval_and_is_baseline_safe_at_zero() {
-        assert_eq!(swing_time_with_haste(2000, 0), 2000);
-        assert_eq!(swing_time_with_haste(2000, 50), 1333);
-        assert_eq!(swing_time_with_haste(2000, 100), 1000);
-        assert!(swing_time_with_haste(2600, 30) < 2600);
-        assert_eq!(swing_time_with_haste(2000, -10), 2222);
-        assert!(swing_time_with_haste(2000, -50) > 2000);
-        assert_eq!(swing_time_with_haste(2000, -100), 200_000);
-        assert_eq!(swing_time_with_haste(2000, -150), 200_000);
+        assert_eq!(swing_time_with_auras(2000, &[]), 2000);
+        assert_eq!(swing_time_with_auras(2000, &[0]), 2000);
+        assert_eq!(swing_time_with_auras(2000, &[50]), 1333);
+        assert_eq!(swing_time_with_auras(2000, &[100]), 1000);
+        assert_eq!(swing_time_with_auras(3700, &[30]), 2846);
+        assert_eq!(swing_time_with_auras(2000, &[30]), 1538);
+    }
+
+    // vmangos Unit::ApplyAttackTimePercentMod: a slow of N percent multiplies by 1 + N / 100.
+    #[test]
+    fn swing_time_slow_stretches_interval_by_its_size() {
+        assert_eq!(swing_time_with_auras(2000, &[-10]), 2200);
+        assert_eq!(swing_time_with_auras(2000, &[-50]), 3000);
+        assert_eq!(swing_time_with_auras(2000, &[-100]), 4000);
+    }
+
+    #[test]
+    fn stacked_swing_speed_auras_fold_one_after_another() {
+        assert_eq!(swing_time_with_auras(2600, &[20, 30]), 1666);
+        assert_eq!(swing_time_with_auras(2600, &[30, 20]), 1666);
+        assert_eq!(swing_time_with_auras(2000, &[30, -10]), 1692);
     }
 
     #[test]

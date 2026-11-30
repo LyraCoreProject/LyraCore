@@ -137,6 +137,8 @@ fn populated_old_module_upgrades_without_clearing() {
         "reserve_max_power",
         "sheet_ap_multiplier",
         "sheet_ranged_ap_multiplier",
+        "swing_time_ms",
+        "off_hand_swing_time_ms",
     ] {
         assert!(!entity_before.contains_key(column));
         assert_eq!(entity_after.remove(column).as_deref(), Some("0"));
