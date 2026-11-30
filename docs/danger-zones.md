@@ -743,19 +743,18 @@ damage that heals nothing, as before.
 ### Honor migration
 
 `game_character_honor` and `game_honor_damage` are new private Character-owned tables, and
-`game_honor_roll_schedule` is a new private one-shot schedule. `game_creature_template` gains the
+`game_honor_roll_schedule` is a new private interval schedule. `game_creature_template` gains the
 END-appended columns `civilian` and `racial_leader`, default false, and `BuyRefusal` gains
 `HonorRank`. SpacetimeDB 2.14 disconnects every client when a publish adds a column, so this
 publish ends every World Session; publish with gameplay closed. Then call
-`debug_repair_after_publish`, which arms the honor roll for the next UTC midnight; without it no
-day or week ever rolls.
+`debug_repair_after_publish`, which arms the honor roll; without it no day or week ever rolls.
 
 Reimport the `creatures` family: until then no template is a civilian or a racial leader, so no
 kill is a Dishonorable Kill and a leader's death pays no honor. Honorless Target needs Spell 2479
 from the `spell` family, which an imported Realm already holds; without the Spell a teleport logs
 the refusal and casts nothing. Every Character starts with no honor, so an item or a vendor sale that
-asks for an Honor Rank stays refused until a Character earns one. The first weekly pass runs at the
-first UTC midnight on or after a Wednesday.
+asks for an Honor Rank stays refused until a Character earns one. The first weekly pass runs within
+a minute after the first 00:00 UTC that begins a Wednesday.
 
 The combo point VALUES update now carries the highest Honor Rank in byte 3 of `PLAYER_FIELD_BYTES`.
 The creature query answers with the template's `civilian` and `racial_leader`. Package Deltas may
@@ -766,7 +765,8 @@ Profile now approves `creature_template.civilian` and `racial_leader`.
 
 A Character Transfer carries `game_character_honor`. A blob from a Shard before the publish has
 none, and the Character arrives without honor, so update both Shards before you move a Character.
-On a split Realm each Shard runs its own weekly pass; see [Honor](schema.md#honor-modulesrchonor).
+A Shard of a split Realm closes each week but awards and decays no rank points; see
+[Honor](schema.md#honor-modulesrchonor).
 
 ### Hunter pet Aura migration
 

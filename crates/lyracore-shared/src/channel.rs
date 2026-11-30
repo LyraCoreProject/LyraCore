@@ -142,7 +142,7 @@ impl BuiltinChannel {
         flags
     }
 
-    // vmangos lets honor rank byte 15 and above speak in WorldDefense; here no Character may.
+    // vmangos lets Honor Rank 15 and above speak in WorldDefense; here no Character may.
     pub fn players_may_speak(self) -> bool {
         self.id != WORLD_DEFENSE_ID
     }

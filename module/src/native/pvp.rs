@@ -35,11 +35,19 @@ fn inspect_honor(ctx: &ReducerContext, inspector: crate::WorldEntity, target_gui
     super::send_raw_to_character(ctx, inspector_guid, opcode, body);
 }
 
-/// The owner's Honor tab fields; PLAYER_FIELD_BYTES also holds the combo points, so they go along.
-pub(crate) fn honor_changed(ctx: &ReducerContext, guid: u64, honor: &codec::HonorView) {
+/// Sends a Character with a World Session its Honor tab; `honor` is not read without one.
+pub(crate) fn honor_changed(
+    ctx: &ReducerContext,
+    guid: u64,
+    honor: impl FnOnce() -> codec::HonorView,
+) {
+    let Some(owner) = super::world_session(ctx, guid) else {
+        return;
+    };
+    // PLAYER_FIELD_BYTES holds the combo points beside the highest rank, so they go along.
     let combo_points = crate::combo::held_points(ctx, guid).min(crate::combo::MAX_COMBO) as u8;
-    let (opcode, body) = codec::build_honor_values(guid, honor, combo_points);
-    super::send_raw_to_character(ctx, guid, opcode, body);
+    let (opcode, body) = codec::build_honor_values(guid, &honor(), combo_points);
+    super::send_raw(ctx, owner.connection_id, opcode, body, false);
 }
 
 /// SMSG_PVP_CREDIT: the combat log line of one kill's honor.

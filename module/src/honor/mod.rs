@@ -8,9 +8,10 @@ use std::collections::BTreeMap;
 
 use lyracore_protocol::codec::HonorView;
 use lyracore_shared::faction;
-use spacetimedb::{table, ReducerContext, ScheduleAt, SpacetimeType, Table, Timestamp};
+use spacetimedb::{table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration};
 
 use crate::{game_aura, game_faction_template, game_world_entity, CreatureTemplate, WorldEntity};
+use standing::Standings;
 
 const DAY_SECS: u64 = 86_400;
 // vmangos `Unit::Update` forgets the damage a unit took once 60 s pass without more.
@@ -23,8 +24,10 @@ const RACIAL_LEADER_CREDIT_RANK: u8 = 19;
 // vmangos `Player::GetReputationPriceDiscount`: the capital and Alterac Valley factions.
 const RANK_DISCOUNT_FACTIONS: [u32; 10] = [72, 47, 54, 69, 730, 68, 76, 81, 530, 729];
 const RANK_DISCOUNT_VISUAL_RANK: u8 = 3;
-// Rank points decay to 0 well inside a year of idle weeks.
+// The most missed weeks one close decays.
 const MAX_IDLE_WEEKS: u32 = 52;
+// vmangos `HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute.
+const ROLL_INTERVAL_MICROS: i64 = 60_000_000;
 
 /// One Character's honor; `day` and `week_start_day` date the counters beside them.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,7 +36,7 @@ pub struct CharacterHonor {
     #[primary_key]
     pub character_guid: u64,
     pub rank_points: f32,
-    /// The honor rank byte of the highest rank held: 0, or 5 to 18.
+    /// The highest Honor Rank held: 0, or 5 to 18.
     pub highest_rank: u8,
     /// The place in last week's standings; 0 for none.
     pub standing: u32,
@@ -78,13 +81,14 @@ pub struct DamageShare {
     pub damage: u32,
 }
 
-/// The one-shot that fires [`roll_honor`] at the next UTC midnight.
+/// The interval that fires [`roll_honor`]; `rolled_day` is the last day it rolled.
 #[table(accessor = game_honor_roll_schedule, scheduled(roll_honor))]
 pub struct HonorRollSchedule {
     #[primary_key]
     #[auto_inc]
     pub scheduled_id: u64,
     pub scheduled_at: ScheduleAt,
+    pub rolled_day: u32,
 }
 
 crate::outside_table_catalog!(
@@ -178,7 +182,7 @@ impl CharacterHonor {
             .iter_mut()
             .find(|victim| victim.victim_guid == victim_guid)
         {
-            Some(victim) => victim.kills += 1,
+            Some(victim) => victim.kills = victim.kills.saturating_add(1),
             None => self.today_victims.push(VictimKills {
                 victim_guid,
                 kills: 1,
@@ -187,38 +191,45 @@ impl CharacterHonor {
     }
 
     fn add_honorable_kill(&mut self, honor: u32) {
-        self.today_honorable_kills += 1;
+        self.today_honorable_kills = self.today_honorable_kills.saturating_add(1);
         self.today_honor = self.today_honor.saturating_add(honor);
-        self.week_honorable_kills += 1;
+        self.week_honorable_kills = self.week_honorable_kills.saturating_add(1);
         self.week_honor = self.week_honor.saturating_add(honor);
     }
 
     /// vmangos `HonorMgr::Add`: the cost leaves the rank points at once and stops at 0.
     fn add_dishonorable_kill(&mut self, cost: f32) {
         self.rank_points = (self.rank_points - cost).max(0.0);
-        self.today_dishonorable_kills += 1;
-        self.week_dishonorable_kills += 1;
+        self.today_dishonorable_kills = self.today_dishonorable_kills.saturating_add(1);
+        self.week_dishonorable_kills = self.week_dishonorable_kills.saturating_add(1);
     }
 
-    /// vmangos `FlushRankPoints`: the open week becomes last week; each missed week decays once.
-    fn close_week(&mut self, outcome: standing::Outcome, start_day: u32) {
+    /// vmangos `FlushRankPoints`: the open week becomes last week; a ranked missed week decays.
+    fn close_week(&mut self, outcome: standing::Outcome, start_day: u32, standings: Standings) {
         let missed_weeks = (start_day.saturating_sub(self.week_start_day) / 7).saturating_sub(1);
         self.highest_rank = rank::highest(self.highest_rank, rank::rank_of(outcome.rank_points));
         self.rank_points = outcome.rank_points;
         self.standing = outcome.standing;
-        self.stored_honorable_kills += self.week_honorable_kills;
-        self.stored_dishonorable_kills += self.week_dishonorable_kills;
+        self.stored_honorable_kills = self
+            .stored_honorable_kills
+            .saturating_add(self.week_honorable_kills);
+        self.stored_dishonorable_kills = self
+            .stored_dishonorable_kills
+            .saturating_add(self.week_dishonorable_kills);
         self.last_week_honorable_kills = self.week_honorable_kills;
         self.last_week_honor = self.week_honor;
         self.week_honorable_kills = 0;
         self.week_dishonorable_kills = 0;
         self.week_honor = 0;
-        for _ in 0..missed_weeks.min(MAX_IDLE_WEEKS) {
-            let idle = standing::idle(self.rank_points);
-            self.rank_points = idle.rank_points;
-            self.standing = idle.standing;
+        if missed_weeks > 0 {
+            self.standing = 0;
             self.last_week_honorable_kills = 0;
             self.last_week_honor = 0;
+        }
+        if standings == Standings::Ranked {
+            for _ in 0..missed_weeks.min(MAX_IDLE_WEEKS) {
+                self.rank_points = standing::idle(self.rank_points).rank_points;
+            }
         }
         self.week_start_day = start_day;
     }
@@ -235,9 +246,12 @@ impl CharacterHonor {
             last_week_honorable_kills: self.last_week_honorable_kills,
             last_week_honor: self.last_week_honor,
             last_week_standing: self.standing,
-            lifetime_honorable_kills: self.stored_honorable_kills + self.week_honorable_kills,
-            lifetime_dishonorable_kills: self.stored_dishonorable_kills
-                + self.week_dishonorable_kills,
+            lifetime_honorable_kills: self
+                .stored_honorable_kills
+                .saturating_add(self.week_honorable_kills),
+            lifetime_dishonorable_kills: self
+                .stored_dishonorable_kills
+                .saturating_add(self.week_dishonorable_kills),
             highest_rank: self.highest_rank,
             rank_progress: rank::progress_bar(self.rank_points),
         }
@@ -256,8 +270,8 @@ fn read(ctx: &ReducerContext, character_guid: u64) -> CharacterHonor {
         )
 }
 
-/// Saves `row` with the highest rank it reaches, as vmangos `HonorMgr::Update`, and shows it.
-fn commit(ctx: &ReducerContext, mut row: CharacterHonor) {
+/// Saves `row` with the highest rank it reaches and puts its rank on the entity for viewers.
+fn save(ctx: &ReducerContext, row: &mut CharacterHonor) {
     row.highest_rank = rank::highest(row.highest_rank, row.rank());
     let honors = ctx.db.game_character_honor();
     if honors.character_guid().find(row.character_guid).is_some() {
@@ -265,16 +279,6 @@ fn commit(ctx: &ReducerContext, mut row: CharacterHonor) {
     } else {
         honors.insert(row.clone());
     }
-    show(ctx, &row);
-}
-
-/// PLAYER_BYTES_3 with `rank` in byte 3; viewers read a Character's rank title from it.
-fn with_rank(player_bytes_3: u32, rank: u8) -> u32 {
-    (player_bytes_3 & 0x00FF_FFFF) | u32::from(rank) << 24
-}
-
-/// Shows `row`: the rank byte to every viewer through the entity, the Honor tab to the owner.
-fn show(ctx: &ReducerContext, row: &CharacterHonor) {
     if let Some(mut character) = ctx.db.game_world_entity().guid().find(row.character_guid) {
         let shown = with_rank(character.player_bytes_3, row.rank());
         if character.player_bytes_3 != shown {
@@ -282,10 +286,20 @@ fn show(ctx: &ReducerContext, row: &CharacterHonor) {
             character.update(ctx);
         }
     }
-    crate::native::pvp::honor_changed(ctx, row.character_guid, &row.view());
 }
 
-/// The honor rank byte a Character holds now; a vendor's rank requirement reads it.
+/// Saves `row` and sends its owner the Honor tab.
+fn commit(ctx: &ReducerContext, mut row: CharacterHonor) {
+    save(ctx, &mut row);
+    crate::native::pvp::honor_changed(ctx, row.character_guid, || row.view());
+}
+
+/// PLAYER_BYTES_3 with `rank` in byte 3; viewers read a Character's Honor Rank from it.
+fn with_rank(player_bytes_3: u32, rank: u8) -> u32 {
+    (player_bytes_3 & 0x00FF_FFFF) | u32::from(rank) << 24
+}
+
+/// The Honor Rank a Character holds now; a vendor's rank requirement reads it.
 pub(crate) fn current_rank(ctx: &ReducerContext, character_guid: u64) -> u8 {
     ctx.db
         .game_character_honor()
@@ -294,7 +308,7 @@ pub(crate) fn current_rank(ctx: &ReducerContext, character_guid: u64) -> u8 {
         .map_or(0, |row| row.rank())
 }
 
-/// The highest honor rank byte a Character has held; an item's rank requirement reads it.
+/// The highest Honor Rank a Character has held; an item's rank requirement reads it.
 pub(crate) fn highest_rank(ctx: &ReducerContext, character_guid: u64) -> u8 {
     ctx.db
         .game_character_honor()
@@ -552,51 +566,80 @@ fn award_dishonorable_kill(
     commit(ctx, row);
 }
 
-/// Arms the roll for the next UTC midnight unless one is armed; returns the rows it inserted.
+/// Arms the roll unless it is armed; returns the rows it inserted.
 pub(crate) fn arm_roll(ctx: &ReducerContext) -> u64 {
     let schedule = ctx.db.game_honor_roll_schedule();
     if schedule.count() > 0 {
         return 0;
     }
-    let midnight_micros = (u64::from(today(ctx)) + 1) * DAY_SECS * 1_000_000;
-    let due = Timestamp::from_micros_since_unix_epoch(midnight_micros.min(i64::MAX as u64) as i64);
     schedule.insert(HonorRollSchedule {
         scheduled_id: 0,
-        scheduled_at: crate::time::schedule_time(ctx, due),
+        scheduled_at: roll_interval(ctx),
+        rolled_day: 0,
     });
     1
 }
 
-/// Closes each ended Honor Week and shows the new day; docs/schema.md "Honor" gives the pass.
+fn roll_interval(ctx: &ReducerContext) -> ScheduleAt {
+    crate::time::schedule_interval(ctx, TimeDuration::from_micros(ROLL_INTERVAL_MICROS))
+}
+
+/// Rolls the day once the UTC day has changed; docs/schema.md "Honor" gives the pass.
 #[spacetimedb::reducer]
 pub fn roll_honor(ctx: &ReducerContext, due: HonorRollSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    ctx.db
-        .game_honor_roll_schedule()
-        .scheduled_id()
-        .delete(due.scheduled_id);
+    let schedule = ctx.db.game_honor_roll_schedule();
     let day = today(ctx);
+    let Some(armed) = schedule
+        .scheduled_id()
+        .find(due.scheduled_id)
+        .filter(|armed| armed.rolled_day != day)
+    else {
+        return;
+    };
     let start_day = week_start(day);
-    let ended: Vec<CharacterHonor> = ctx
+    let ended = ctx
         .db
         .game_character_honor()
         .iter()
         .filter(|row| row.week_start_day < start_day)
         .collect();
-    close_weeks(ctx, ended, start_day);
+    roll(ctx, ended, day);
+    // The last write: docs/danger-zones.md "Taxi route clock migration" says why a trap needs it.
+    schedule.scheduled_id().update(HonorRollSchedule {
+        scheduled_at: roll_interval(ctx),
+        rolled_day: day,
+        ..armed
+    });
+}
+
+/// Closes the Honor Week of `ended`, then sends each World Session its Honor tab for `day`.
+fn roll(ctx: &ReducerContext, ended: Vec<CharacterHonor>, day: u32) {
+    close_weeks(ctx, ended, day);
+    let honors = ctx.db.game_character_honor();
     for character_guid in crate::native::world_session_characters(ctx) {
-        let honors = ctx.db.game_character_honor();
         if let Some(row) = honors.character_guid().find(character_guid) {
-            show(ctx, &row.on(day));
+            let row = row.on(day);
+            crate::native::pvp::honor_changed(ctx, character_guid, || row.view());
         }
     }
-    arm_roll(ctx);
+}
+
+/// A Shard with a role holds part of a split Realm, so its weekly pass withholds standings.
+fn standings(ctx: &ReducerContext) -> Standings {
+    if crate::peer::role(ctx).is_some() {
+        Standings::Withheld
+    } else {
+        Standings::Ranked
+    }
 }
 
 /// The weekly pass over `rows`; a row whose Character is not resident here waits for the next.
-fn close_weeks(ctx: &ReducerContext, rows: Vec<CharacterHonor>, start_day: u32) {
+fn close_weeks(ctx: &ReducerContext, rows: Vec<CharacterHonor>, day: u32) {
+    let standings = standings(ctx);
+    let start_day = week_start(day);
     let contenders: Vec<standing::Contender> = rows
         .iter()
         .filter_map(|row| {
@@ -611,11 +654,12 @@ fn close_weeks(ctx: &ReducerContext, rows: Vec<CharacterHonor>, start_day: u32) 
             })
         })
         .collect();
-    let outcomes = standing::settle(&contenders);
-    for mut row in rows {
+    let outcomes = standing::settle(&contenders, standings);
+    for row in rows {
         if let Some(outcome) = outcomes.get(&row.character_guid) {
-            row.close_week(*outcome, start_day);
-            commit(ctx, row);
+            let mut row = row.on(day);
+            row.close_week(*outcome, start_day, standings);
+            save(ctx, &mut row);
         }
     }
 }
@@ -652,7 +696,7 @@ pub(crate) fn debug_roll_day(ctx: &ReducerContext) {
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn debug_roll_week(ctx: &ReducerContext) {
     let rows = ctx.db.game_character_honor().iter().collect();
-    close_weeks(ctx, rows, week_start(today(ctx)));
+    roll(ctx, rows, today(ctx));
 }
 
 #[cfg(test)]
@@ -737,7 +781,7 @@ mod tests {
             standing: 4,
             rank_points: 5200.0,
         };
-        row.close_week(outcome, WEDNESDAY + 7);
+        row.close_week(outcome, WEDNESDAY + 7, Standings::Ranked);
         assert_eq!((row.rank_points, row.standing), (5200.0, 4));
         assert_eq!(row.highest_rank, 7);
         assert_eq!(
@@ -770,12 +814,43 @@ mod tests {
             rank_points: 10_000.0,
         };
         // Three weeks ended: the kills count for the first, the next two only decay.
-        row.close_week(outcome, WEDNESDAY + 21);
+        row.close_week(outcome, WEDNESDAY + 21, Standings::Ranked);
         // 10000 - 2000 / 2 = 9000, then 9000 - 1800 / 2 = 8100.
         assert_eq!((row.rank_points, row.standing), (8100.0, 0));
         assert_eq!(row.highest_rank, 8);
         assert_eq!((row.last_week_honorable_kills, row.last_week_honor), (0, 0));
         assert_eq!(row.stored_honorable_kills, 20);
+    }
+
+    #[test]
+    fn a_withheld_week_rolls_the_counters_and_leaves_rank_points_alone() {
+        let mut row = row();
+        row.rank_points = 10_000.0;
+        row.highest_rank = 8;
+        row.standing = 3;
+        row.week_honorable_kills = 20;
+        row.week_dishonorable_kills = 1;
+        row.week_honor = 3000;
+        let contender = standing::Contender {
+            character_guid: row.character_guid,
+            team: 469,
+            level: 60,
+            honorable_kills: row.week_honorable_kills,
+            honor: row.week_honor,
+            rank_points: row.rank_points,
+        };
+        let outcome = standing::settle(&[contender], Standings::Withheld)[&row.character_guid];
+        // Three weeks ended on a Shard of a split Realm: none of them pays or decays.
+        row.close_week(outcome, WEDNESDAY + 21, Standings::Withheld);
+        assert_eq!((row.rank_points, row.standing), (10_000.0, 0));
+        assert_eq!(row.highest_rank, 8);
+        assert_eq!(
+            (row.stored_honorable_kills, row.stored_dishonorable_kills),
+            (20, 1)
+        );
+        assert_eq!((row.last_week_honorable_kills, row.last_week_honor), (0, 0));
+        assert_eq!((row.week_honorable_kills, row.week_honor), (0, 0));
+        assert_eq!(row.week_start_day, WEDNESDAY + 21);
     }
 
     #[test]

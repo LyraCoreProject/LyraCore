@@ -384,8 +384,12 @@ impl From<BuyRefusal> for String {
     }
 }
 
-/// vmangos `Player::GetReputationPriceDiscount`: the reputation and honor rank discounts add up.
-fn vendor_discount_pct(ctx: &ReducerContext, character_guid: u64, faction_template: u32) -> u32 {
+/// vmangos `Player::GetReputationPriceDiscount`: the reputation and Honor Rank discounts add up.
+pub(crate) fn vendor_discount_pct(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    faction_template: u32,
+) -> u32 {
     crate::reputation::vendor_discount_pct(ctx, character_guid, faction_template)
         + crate::honor::vendor_discount_pct(ctx, character_guid, faction_template)
 }

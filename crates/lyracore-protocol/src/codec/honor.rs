@@ -17,7 +17,7 @@ pub struct HonorView {
     pub last_week_standing: u32,
     pub lifetime_honorable_kills: u32,
     pub lifetime_dishonorable_kills: u32,
-    /// The honor rank byte: 0 for none, 5 to 18 for the fourteen ranks.
+    /// The highest Honor Rank held: 0 for none, 5 to 18 for the fourteen ranks.
     pub highest_rank: u8,
     /// How far the rank points reach into the current rank, 0 to 255.
     pub rank_progress: u8,
@@ -29,7 +29,7 @@ impl HonorView {
     }
 }
 
-/// PLAYER_FIELD_BYTES is one word: byte 1 the combo points, byte 3 the highest honor rank.
+/// PLAYER_FIELD_BYTES is one word: byte 1 the combo points, byte 3 the highest Honor Rank.
 pub(super) fn set_player_field_bytes(
     fields: &mut UpdateMaskValues,
     combo_points: u8,

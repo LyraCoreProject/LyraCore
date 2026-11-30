@@ -12,6 +12,13 @@ const BRACKET_SHARES: [f32; 14] = [
     0.003,
 ];
 
+/// Whether a weekly pass ranks: a Shard of a split Realm holds part of each team and withholds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Standings {
+    Ranked,
+    Withheld,
+}
+
 /// One Character's week, as the weekly pass reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Contender {
@@ -139,8 +146,20 @@ pub(crate) fn idle(rank_points: f32) -> Outcome {
     }
 }
 
-/// vmangos `HonorMaintenancer::DoMaintenance` for one week; equal honor stands in guid order.
-pub(crate) fn settle(contenders: &[Contender]) -> BTreeMap<u64, Outcome> {
+/// vmangos `DoMaintenance` for one week; guid order breaks ties and a withheld pass ranks nobody.
+pub(crate) fn settle(contenders: &[Contender], standings: Standings) -> BTreeMap<u64, Outcome> {
+    if standings == Standings::Withheld {
+        return contenders
+            .iter()
+            .map(|contender| {
+                let unranked = Outcome {
+                    standing: 0,
+                    rank_points: contender.rank_points,
+                };
+                (contender.character_guid, unranked)
+            })
+            .collect();
+    }
     let mut outcomes = BTreeMap::new();
     let mut teams: BTreeMap<u32, Vec<&Contender>> = BTreeMap::new();
     for contender in contenders {
@@ -181,6 +200,10 @@ mod tests {
     const ALLIANCE: u32 = 469;
     const HORDE: u32 = 67;
 
+    fn ranked(contenders: &[Contender]) -> BTreeMap<u64, Outcome> {
+        settle(contenders, Standings::Ranked)
+    }
+
     fn contender(character_guid: u64, team: u32, honorable_kills: u32, honor: u32) -> Contender {
         Contender {
             character_guid,
@@ -195,7 +218,7 @@ mod tests {
     #[test]
     fn a_lone_contender_takes_the_fourth_bracket() {
         // A pool of one fills brackets 1 to 3 and tops out in bracket 4, worth 3000 rank points.
-        let outcomes = settle(&[contender(1, ALLIANCE, 15, 900)]);
+        let outcomes = ranked(&[contender(1, ALLIANCE, 15, 900)]);
         assert_eq!(
             outcomes[&1],
             Outcome {
@@ -208,7 +231,7 @@ mod tests {
     #[test]
     fn a_pool_of_two_ranks_by_honor_and_interpolates_inside_a_bracket() {
         // Edges: 200 at bracket 1, 700 at 2 to 5, the top at 6 (5000); 400 is 200 of 500 into 2.
-        let outcomes = settle(&[
+        let outcomes = ranked(&[
             contender(1, ALLIANCE, 20, 400),
             contender(2, ALLIANCE, 20, 1000),
         ]);
@@ -230,7 +253,7 @@ mod tests {
 
     #[test]
     fn each_team_has_its_own_standings() {
-        let outcomes = settle(&[
+        let outcomes = ranked(&[
             contender(1, ALLIANCE, 15, 900),
             contender(2, HORDE, 15, 100),
         ]);
@@ -244,7 +267,7 @@ mod tests {
             rank_points: 10_000.0,
             ..contender(1, ALLIANCE, 14, 5000)
         };
-        let outcomes = settle(&[idle_week, contender(2, ALLIANCE, 15, 100)]);
+        let outcomes = ranked(&[idle_week, contender(2, ALLIANCE, 15, 100)]);
         assert_eq!(
             outcomes[&1],
             Outcome {
@@ -256,8 +279,31 @@ mod tests {
     }
 
     #[test]
+    fn a_withheld_pass_gives_no_standing_and_changes_no_rank_points() {
+        let ranked_before = Contender {
+            rank_points: 10_000.0,
+            ..contender(1, ALLIANCE, 20, 1000)
+        };
+        let idle_week = Contender {
+            rank_points: 4000.0,
+            ..contender(2, ALLIANCE, 0, 0)
+        };
+        let outcomes = settle(
+            &[ranked_before, idle_week, contender(3, HORDE, 15, 900)],
+            Standings::Withheld,
+        );
+        let unranked = |rank_points| Outcome {
+            standing: 0,
+            rank_points,
+        };
+        assert_eq!(outcomes[&1], unranked(10_000.0));
+        assert_eq!(outcomes[&2], unranked(4000.0));
+        assert_eq!(outcomes[&3], unranked(0.0));
+    }
+
+    #[test]
     fn equal_honor_stands_in_guid_order() {
-        let outcomes = settle(&[
+        let outcomes = ranked(&[
             contender(9, ALLIANCE, 15, 500),
             contender(3, ALLIANCE, 15, 500),
         ]);
@@ -288,7 +334,7 @@ mod tests {
             ..contender(1, ALLIANCE, 15, 900)
         };
         // 6000 + 3000 earned - 1200 decay = 7800, above the 6500 a level 20 Character may hold.
-        assert_eq!(settle(&[low_level])[&1].rank_points, 6500.0);
+        assert_eq!(ranked(&[low_level])[&1].rank_points, 6500.0);
     }
 
     #[test]

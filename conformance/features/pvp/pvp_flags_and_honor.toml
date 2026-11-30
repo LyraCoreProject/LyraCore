@@ -276,6 +276,16 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/honor/mod.rs"
+function = "a_withheld_week_rolls_the_counters_and_leaves_rank_points_alone"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "a_withheld_pass_gives_no_standing_and_changes_no_rank_points"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
 function = "the_rank_byte_rides_in_byte_3_of_player_bytes_3"
 rung = "unit"
 
@@ -319,8 +329,8 @@ status = "unverified"
 
 [[deliberate_deviations]]
 id = "honor_rolls_at_midnight_without_a_restart"
-result = "The day and the Honor Week roll at 00:00 UTC while Characters play: a Character in the world sees yesterday's line, its new standing and its new Honor Rank at once. The Reference Server closes a week at its first start after the week ends, restarting 15 minutes after midnight with every Player logged out, and refreshes a Player's Honor tab for a new day at its next save or kill."
-reason = "A Module has no start to hang the weekly pass on. A scheduled reducer rolls every Character on the Shard at the boundary, and the same pass shows the new day."
+result = "The day and the Honor Week roll within a minute after 00:00 UTC while Characters play: a Character in the world sees yesterday's line, its new standing and its new Honor Rank at once. The Reference Server closes a week at its first start after the week ends, restarting 15 minutes after midnight with every Player logged out, and refreshes a Player's Honor tab for a new day at its next save or kill."
+reason = "A Module has no start to hang the weekly pass on. A scheduled reducer looks at the day every minute, rolls every Character on the Shard once the day has changed, and shows the new day in the same pass."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/HonorMgr.cpp"
 
 [[deliberate_deviations]]
@@ -336,10 +346,10 @@ reason = "FlushRankPoints adds the week's Dishonorable Kills to honor_stored_dk 
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/HonorMgr.cpp"
 
 [[known_gaps]]
-description = "On a split Realm each Shard runs the weekly honor pass over the Characters resident on it, so a team's standings and bracket sizes count one Shard's Characters, and a Character in a dungeon on an Instance Shard stands only among the Characters there. vmangos ranks every Character of a team in one pool."
+description = "On a split Realm no Character earns or loses rank points in the weekly pass. A Shard with a Shard role holds only part of each team, so its pass moves the week to last week and the kills into the lifetime counts, but gives standing 0 and neither awards nor decays rank points; the Honor Rank changes only through Dishonorable Kills. A Character in a Transfer at the roll is closed by the destination's next nightly roll. vmangos ranks every Character of a team in one pool."
 path = "module/src/honor/mod.rs"
-symbol = "close_weeks"
-evidence = "At d9173eca, HonorMgr.cpp HonorMaintenancer::LoadWeeklyScores reads every row of character_honor_cp and characters. roll_honor reads game_character_honor on its own Shard; no Peer Call carries a week's scores to the Realm Shard or the standings back. week_start_day keeps a Character that crosses Shards from being closed twice."
+symbol = "standings"
+evidence = "At d9173eca, HonorMgr.cpp HonorMaintenancer::LoadWeeklyScores reads every row of character_honor_cp and characters. honor/mod.rs standings withholds the pass when peer::role names a role, because per-Shard standings pay inflated rank points: a pool of one earns 3000 for any 15 kills. No Peer Call carries a week's scores to the Realm Shard or the standings back."
 
 [[known_gaps]]
 description = "A teleport that stays on one map casts no Honorless Target, so a hearthstone, a summon, a graveyard return, an AreaTrigger or a GM teleport on the same map leaves the Character worth honor at once. vmangos casts it after every Player::TeleportTo without TELE_TO_NOT_LEAVE_COMBAT that lands in a PvP-enforced area."
@@ -372,10 +382,10 @@ symbol = "debit_first_leg"
 evidence = "At d9173eca, Player.cpp Player::ActivateTaxiPathTo multiplies the fare by GetReputationPriceDiscount(npc, true). taxi.rs charges the path fare with no reputation or rank discount."
 
 [[known_gaps]]
-description = "Nobody may speak in the WorldDefense channel, and a channel message names its speaker with rank 0. vmangos lets a Character with honor rank byte 15 or above speak there and sends each speaker's rank."
+description = "Nobody may speak in the WorldDefense channel, and a channel message names its speaker with rank 0. vmangos lets a Character with Honor Rank 15 or above speak there and sends each speaker's rank."
 path = "crates/lyracore-shared/src/channel.rs"
 symbol = "players_may_speak"
-evidence = "At d9173eca, Channel.cpp Channel::Say refuses WorldDefense below honor rank 15 and passes the rank to BuildChatPacket. crates/lyracore-protocol/src/codec/social.rs build_realm_chat_line writes player_rank 0."
+evidence = "At d9173eca, Channel.cpp Channel::Say refuses WorldDefense below Honor Rank 15 and passes the rank to BuildChatPacket. crates/lyracore-protocol/src/codec/social.rs build_realm_chat_line writes player_rank 0."
 
 [[known_gaps]]
 description = "The Character list does not mark a Character that has held an Honor Rank."

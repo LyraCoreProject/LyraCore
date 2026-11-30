@@ -930,7 +930,7 @@ pub fn debug_log_vendor_discount(
     player_guid: u64,
     faction_template_id: u32,
 ) -> Result<(), String> {
-    let pct = crate::reputation::vendor_discount_pct(ctx, player_guid, faction_template_id);
+    let pct = crate::items::vendor_discount_pct(ctx, player_guid, faction_template_id);
     log::info!("debug_log_vendor_discount: player {player_guid} faction_template {faction_template_id} → {pct}% off");
     Ok(())
 }

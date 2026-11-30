@@ -790,26 +790,39 @@ A `civilian` template that is grey to the killer is a Dishonorable Kill: it take
 week. A `racial_leader` template is an honorable kill worth 488. `SMSG_PVP_CREDIT` carries each
 kill's honor, negative for a Dishonorable Kill.
 
-`game_honor_roll_schedule` fires `roll_honor` at each UTC midnight. It closes the Honor Week of
-every row whose `week_start_day` lies before the current week's Wednesday, as
-`HonorMaintenancer::DoMaintenance` does at the first start after the week ends. Characters with at
-least 15 honorable kills in the week stand by week honor, one pool per team. The standings give
-each place its rank point earning, a fifth of the old rank points decays, a net loss is halved and
-capped at 2500, and the Character's level caps the result. A Character below 15 kills only decays.
-A row that missed several weeks decays once for each. The roll then shows every Character in the
-world its Honor tab for the new day; vmangos shows it at the Player's next save.
+`game_honor_roll_schedule` is one interval row that fires `roll_honor` every minute, as vmangos
+`HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute. A firing returns at once
+unless the UTC day differs from the row's `rolled_day`. Then it rolls and writes the new day to the
+row as its last write. The row is an interval and not a one-shot that re-arms itself: SpacetimeDB
+2.14 deletes a fired one-shot row even when the reducer traps
+([Taxi route clock migration](danger-zones.md#taxi-route-clock-migration)), which would end every
+later roll. A trapped roll leaves `rolled_day` as it was and runs again a minute later. A row armed
+anew has `rolled_day` 0, so its first firing rolls.
 
-Each Shard runs the roll over the Characters resident on it, so on a split Realm a team's
-standings count only that Shard's Characters. `week_start_day` keeps a Character that crosses
-Shards around the roll from being closed twice, and a row that arrives unclosed joins the
-destination's next pass. A Character in a Transfer at the roll waits for the next pass.
+A roll closes the Honor Week of every row whose `week_start_day` lies before the current week's
+Wednesday, as `HonorMaintenancer::DoMaintenance` does at the first start after the week ends. The
+open week becomes last week and its kills join the lifetime counts. On a Realm of one Shard,
+Characters with at least 15 honorable kills in the week stand by week honor, one pool per team. The
+standings give each place its rank point earning, a fifth of the old rank points decays, a net loss
+is halved and capped at 2500, and the Character's level caps the result. A Character below 15 kills
+only decays, and a row that missed several weeks decays once for each. The roll then sends every
+Character with a World Session its Honor tab for the new day; vmangos shows it at the Player's next
+save.
+
+A Shard with a Shard role is part of a split Realm and holds only some of each team's Characters.
+Standings among them would pay too much: a pool of one earns 3000 rank points for any 15 kills, and
+the highest rank is permanent and opens rank gear. So such a Shard closes the day and the week as
+above but gives standing 0 and neither awards nor decays rank points, until a pass over the whole
+Realm exists. A Dishonorable Kill still costs rank points at once. `week_start_day` keeps a
+Character that crosses Shards around the roll from being closed twice. A Character in a Transfer at
+the roll is skipped, and the destination's next nightly roll closes it.
 `game_character_honor` crosses with its Character; `game_honor_damage` does not.
 
-LyraCore leaves vmangos in two results, both recorded as Deliberate Deviations in
-`conformance/features/pvp/pvp_flags_and_honor.toml`. A week without activity shows an empty last
-week, where vmangos leaves the kills and honor of an older week in place. A Dishonorable Kill on
-the last day of a week counts once in the lifetime total, where vmangos counts it twice until the
-next pass.
+LyraCore leaves vmangos in three results, recorded as Deliberate Deviations in
+`conformance/features/pvp/pvp_flags_and_honor.toml`. The roll runs within a minute after 00:00 UTC
+with Characters in the world, not at a restart. A week without activity shows an empty last week,
+where vmangos leaves the kills and honor of an older week in place. A Dishonorable Kill on the last
+day of a week counts once in the lifetime total, where vmangos counts it twice until the next pass.
 
 `debug_set_honor` sets a Character's rank points and open week. `debug_roll_honor_day` ages every
 row by one day and `debug_roll_honor_week` closes every row's week at once.
@@ -1725,13 +1738,13 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_native_logon_reaper` | `native_reap_logon_addresses` | 60 s, armed by a logon connection | `native/logon.rs` |
 | `game_instance_reaper_schedule` | `reap_instances` | 60 s | `instance.rs` |
 | `game_event_schedule` | `tick_game_events` | 60 s | `game_events.rs` |
+| `game_honor_roll_schedule` | `roll_honor` | 60 s; rolls once the UTC day has changed | `honor/mod.rs` |
 | `game_session_reaper_schedule` | `reap_sessions` | 5 min, armed by `establish_session` | `auth.rs` |
 | `game_weather_schedule` | `tick_weather` | 10 min | `weather.rs` |
 | `game_pending_cast` | `fire_pending_cast` | one-shot at cast completion | `spell/tables.rs` |
 | `game_pending_spell_impact` | `fire_spell_impact` | one-shot at projectile landing | `spell/tables.rs` |
 | `game_ranged_impact_schedule` | `ranged_impact` | one-shot at shot landing | `combat/engage.rs` |
 | `game_pvp_flag_timer` | `expire_pvp_flag` | one-shot 5 min after a Character's PvP Flag was last refreshed; a held flag re-arms it | `pvp.rs` |
-| `game_honor_roll_schedule` | `roll_honor` | one-shot at the next UTC midnight; it re-arms itself | `honor/mod.rs` |
 | `game_auction_expiry` | `expire_auction` | one-shot at listing expiry | `auction.rs` |
 | `game_instance_removal` | `expire_instance_removal` | one-shot 60 s after an Instance Removal starts | `instance.rs` |
 | `game_mail_timer` | `fire_mail_timer` | one-shot at a Mail's delivery, then at its expiry | `mail_timer.rs` |

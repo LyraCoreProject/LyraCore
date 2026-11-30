@@ -32,6 +32,12 @@ symbol = "WorldSession::HandleTrainerListOpcode"
 status = "unverified"
 
 [[known_gaps]]
+description = "A trainer charges every Character the full cost: neither the reputation discount nor the Honor Rank discount reaches the trainer list or a purchase. vmangos takes 10 percent off from Honored with the trainer's faction and 10 percent more from visual rank 3 at a capital or Alterac Valley faction."
+path = "module/src/trainer.rs"
+symbol = "apply_trainer_buy"
+evidence = "At d9173eca, NPCHandler.cpp WorldSession::SendTrainerList (line 196) and HandleTrainerBuySpellOpcode (line 309) multiply spellCost by Player::GetReputationPriceDiscount. trainer.rs apply_trainer_buy checks and debits offered.cost, and native/trainer.rs lists row.cost."
+
+[[known_gaps]]
 description = "An offer with a skill line, such as a profession or weapon rank, reads no game_spell_chain row: its list entry sends no required spells and its buy skips the req_spell check. vmangos reads the chain node of the trigger spell for every offer. Widening it needs the buy's spell_id and the list's resolve_learn_target to name the same spell first."
 path = "module/src/trainer.rs"
 symbol = "assess"

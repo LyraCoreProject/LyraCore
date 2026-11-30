@@ -171,7 +171,6 @@ fn a_victim_with_honorless_target_is_no_honorable_kill() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_teleport_to_another_map_into_an_enemy_capital_casts_honorless_target() {
     let (shard, account) = realm("honor-teleport");
-    shard.clear_schedule("game_creature_move_schedule");
     let raider = character(&shard, &account, "Raider", ORC);
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = 1, x = 300.0, y = 300.0, z = 30.0 WHERE guid = {raider}"
@@ -470,7 +469,10 @@ fn realm(name: &str) -> (Standalone, String) {
     );
     let account =
         shard.query_rows("SELECT id FROM game_account WHERE username = 'HONOR'")[0]["id"].clone();
-    // The seeded wolf beside the human start would add its damage to a victim's history.
+    // With no roll armed and the virtual clock stopped, only the debug rolls move a day or a week.
+    shard.clear_schedule("game_honor_roll_schedule");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    // No creature acts on the stopped clock; the seeded wolf goes so that a test's own is unique.
     for table in ["game_creature_spawn", "game_world_entity"] {
         shard.assert_sql(&format!(
             "DELETE FROM {table} WHERE entry = {TEST_WOLF_ENTRY}"
@@ -762,7 +764,7 @@ fn count(row: &BTreeMap<String, String>, column: &str) -> u32 {
     number(row, column)
 }
 
-/// The honor rank byte viewers read: byte 3 of PLAYER_BYTES_3.
+/// The Honor Rank viewers read: byte 3 of PLAYER_BYTES_3.
 fn rank_byte(shard: &Standalone, guid: u64) -> u32 {
     let bytes: u32 = number(
         &shard.query_rows(&format!(

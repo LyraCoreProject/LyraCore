@@ -99,7 +99,7 @@ pub mod idx {
     pub const PLAYER_BYTES: u16 = 193;
     /// Byte 0 is facial hair; byte 3 is rest state, 1 rested or 2 normal.
     pub const PLAYER_BYTES_2: u16 = 194;
-    /// Bit 0 is gender, bits 1 to 15 the drunk value and byte 3 the honor rank.
+    /// Bit 0 is gender, bits 1 to 15 the drunk value and byte 3 the Honor Rank.
     pub const PLAYER_BYTES_3: u16 = 195;
     pub const PLAYER_DUEL_TEAM: u16 = 196;
     pub const PLAYER_QUEST_LOG_1_1: u16 = 198;
@@ -136,7 +136,7 @@ pub mod idx {
     pub const PLAYER_FIELD_MOD_DAMAGE_DONE_POS: u16 = 1201;
     pub const PLAYER_FIELD_MOD_DAMAGE_DONE_NEG: u16 = 1208;
     pub const PLAYER_FIELD_MOD_DAMAGE_DONE_PCT: u16 = 1215;
-    /// Bytes 0 to 3: flags, the combo points, action bars and the highest honor rank.
+    /// Bytes 0 to 3: flags, the combo points, action bars and the highest Honor Rank.
     pub const PLAYER_FIELD_BYTES: u16 = 1222;
     pub const PLAYER_AMMO_ID: u16 = 1223;
     pub const PLAYER_SELF_RES_SPELL: u16 = 1224;
@@ -155,7 +155,7 @@ pub mod idx {
     pub const PLAYER_FIELD_LAST_WEEK_CONTRIBUTION: u16 = 1258;
     /// The Character's standing in last week's honor, not a rank.
     pub const PLAYER_FIELD_LAST_WEEK_RANK: u16 = 1259;
-    /// Byte 0 is the honor rank progress bar.
+    /// Byte 0 is the Honor Rank progress bar.
     pub const PLAYER_FIELD_BYTES2: u16 = 1260;
     pub const PLAYER_FIELD_WATCHED_FACTION_INDEX: u16 = 1261;
 

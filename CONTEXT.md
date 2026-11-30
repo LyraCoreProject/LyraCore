@@ -19,7 +19,7 @@ entry in both files.
 
 **C** [Call for Assistance](#creature-ai) · [Call for Help](#creature-ai) · [Cancellation](#auctions) · [Carrier](#procs) · [Cast Handle](#procs) · [Cast Miss](#procs) · [Cast Request](#procs) · [Chance on Hit](#procs) · [Channel Membership](#chat) · [Channel Notice](#chat) · [Character](CORE_TERMS.md#character) · [Character directory](#realm-topology) · [Character Migration](#accounts-characters-and-sessions) · [Character Name Reservation](#realm-topology) · [Character Relocation](#bots) · [Chat Channel](#chat) · [Chat Flood Limiter](#chat) · [Chat Kind](#chat) · [Claim](#packages) · [Claim Conflict](#packages) · [Client Artifact](#client-content) · [Coalescible Motion](#requests-and-delivery) · [Combat Profile](#forms) · [Command Receipt](#retired-terms) · [Compatibility Manifest](#realm-topology) · [Conformance Audit](#conformance) · [Content Identity](#packages) · [Counterparty](#procs) · [Creature-AI Family](#creature-ai) · [Current Pet](#pets)
 
-**D** [Data Gap](#conformance) · [Data-dependent field](#conformance) · [Datascript](#packages) · [Deliberate Deviation](#conformance) · [Delivery Delay](#mail) · [Development reload](CORE_TERMS.md#development-reload) · [Dismount](#mounts) · [Disposable Host](#working-method) · [Distraction](#creature-ai) · [Dormant Character](#accounts-characters-and-sessions) · [Drunk Value](#accounts-characters-and-sessions) · [Duel](#pvp) · [Durable Read](CORE_TERMS.md#durable-read) · [Durable Request](CORE_TERMS.md#durable-request) · [DynamicObject](#requests-and-delivery)
+**D** [Data Gap](#conformance) · [Data-dependent field](#conformance) · [Datascript](#packages) · [Deliberate Deviation](#conformance) · [Delivery Delay](#mail) · [Development reload](CORE_TERMS.md#development-reload) · [Dishonorable Kill](#pvp) · [Dismount](#mounts) · [Disposable Host](#working-method) · [Distraction](#creature-ai) · [Dormant Character](#accounts-characters-and-sessions) · [Drunk Value](#accounts-characters-and-sessions) · [Duel](#pvp) · [Durable Read](CORE_TERMS.md#durable-read) · [Durable Request](CORE_TERMS.md#durable-request) · [DynamicObject](#requests-and-delivery)
 
 **E** [Effect Kind](#requests-and-delivery) · [Encounter Binding](#realm-topology) · [Encounter Signal](#realm-topology) · [Engagement](#creature-ai) · [Entity Handle](#runtime-scripts) · [Equivalence Rule](#conformance) · [Escrow](#retired-terms) · [Event Binding](#packages) · [Evidence document](CORE_TERMS.md#evidence-document) · [Extra Attack](#procs)
 
@@ -1610,6 +1610,11 @@ Static geometry retains its separate active-generation rule.
 
 ### PvP
 
+**Dishonorable Kill**:
+The kill of a civilian creature that is grey to its killer. It takes rank points from each Character
+with kill credit at once and counts in that Character's Honor tab.
+_Avoid_: DK, civilian kill
+
 **Duel**:
 A fight that one Character challenges another of its own team to, beside a flag GameObject. A started
 Duel lets the two harm each other, and nobody else may help either of them.
@@ -1621,8 +1626,8 @@ A Character holds the rank of its rank points now and keeps the highest rank it 
 _Avoid_: PvP rank, title
 
 **Honor Week**:
-The seven days from Wednesday 00:00 UTC whose kills and honor one weekly pass turns into standings
-and rank points.
+The seven days from Wednesday 00:00 UTC whose kills and honor one weekly pass closes. On a Realm of
+one Shard the pass turns them into standings and rank points.
 _Avoid_: maintenance week
 
 **PvP Flag**:
