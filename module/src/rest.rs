@@ -22,25 +22,28 @@ pub(crate) fn set_rest_state_byte(mover: &mut WorldEntity, rest_state: u8) {
 }
 
 /// vmangos `Player::UpdateZone`: a tavern rests, and so does a capital that does not enforce PvP.
+/// A taxi flyer enters no tavern. vmangos also keeps a tavern rest through a flight; this does not.
 fn in_rest_area(
     ctx: &ReducerContext,
     mover: &WorldEntity,
     zone: Option<&GameArea>,
     pvp_enforced: bool,
 ) -> bool {
-    if ctx.db.game_tavern_area_trigger().iter().any(|tavern| {
-        ctx.db
-            .game_area_trigger()
-            .id()
-            .find(tavern.trigger_id)
-            .is_some_and(|trigger| {
-                trigger.map_id == mover.map_id
-                    && crate::areatrigger::AreaTriggerVolume::of(&trigger).contains(
-                        [trigger.x, trigger.y, trigger.z],
-                        [mover.x, mover.y, mover.z],
-                    )
-            })
-    }) {
+    if !mover.is_flying()
+        && ctx.db.game_tavern_area_trigger().iter().any(|tavern| {
+            ctx.db
+                .game_area_trigger()
+                .id()
+                .find(tavern.trigger_id)
+                .is_some_and(|trigger| {
+                    trigger.map_id == mover.map_id
+                        && crate::areatrigger::AreaTriggerVolume::of(&trigger).contains(
+                            [trigger.x, trigger.y, trigger.z],
+                            [mover.x, mover.y, mover.z],
+                        )
+                })
+        })
+    {
         return true;
     }
     zone.is_some_and(|zone| zone.flags & crate::pvp::AREA_FLAG_CAPITAL != 0) && !pvp_enforced
