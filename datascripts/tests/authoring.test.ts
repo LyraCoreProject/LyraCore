@@ -174,7 +174,8 @@ test("an insert that does not carry the whole row is refused, and names what is 
   }
 
   expect(refusal?.kind).toBe("IncompleteInsert");
-  expect(refusal?.message).toContain("proc_charges");
+  expect(refusal?.message).toContain("is_negative");
+  expect(refusal?.message).not.toContain("proc_charges");
   expect(refusal?.message).toContain("name");
 });
 

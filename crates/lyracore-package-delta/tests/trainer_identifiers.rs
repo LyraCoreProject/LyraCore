@@ -125,8 +125,7 @@ fn an_incomplete_trainer_spell_insert_is_refused() {
     match PackageDelta::parse(&json).expect_err("the insert must be refused") {
         DeltaError::IncompleteInsert { table, missing } => {
             assert_eq!(table, Table::TrainerSpell);
-            assert_eq!(missing.len(), 5);
-            assert!(missing.contains(&"trainer_entry".to_owned()));
+            assert_eq!(missing, ["trainer_entry", "spell_id", "required_level"]);
             assert!(!missing.contains(&"cost".to_owned()));
         }
         other => panic!("expected an incomplete insert, got {other}"),

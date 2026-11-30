@@ -249,7 +249,7 @@ fn an_insert_that_does_not_carry_the_whole_row_is_refused() {
     match refuse(&json) {
         DeltaError::IncompleteInsert { table, missing } => {
             assert_eq!(table, Table::Spell);
-            assert_eq!(missing.len(), 23);
+            assert_eq!(missing.len(), 16, "{missing:?}");
             assert!(missing.contains(&"name".to_owned()));
             assert!(!missing.contains(&"cooldown_ms".to_owned()));
         }

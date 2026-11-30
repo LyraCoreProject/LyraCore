@@ -50,12 +50,42 @@ names the spell and the effect index; the packed durable key
 Unknown versions, tables, columns, type tags and malformed keys fail at `PackageDelta::parse`,
 before an applier sees the artifact. So does row deletion: uninstalling a Package replays the
 affected families without its claims, and there is no pre-image a delete could be undone from.
-An `update` names only the columns it changes; an `insert` carries the whole row. An insert may
-omit a column appended after Package Deltas began naming its table; `Table::column_has_default`
-lists them, and the row takes that column's migration default. The four loot tables' `min_count`
-is one: an omitted or zero `min_count` keeps the stack fixed at `count`, and a nonzero one drops a
-stack from `min_count` through `count`. An apply refuses a loot row whose final `min_count`, after
-its claims meet the stored row, is above its `count`.
+An `update` names only the columns it changes. An `insert` names every claimable column that has
+no `#[default]` on the Module's row struct, and may omit any column that has one; the row then
+takes that declared default. `Table::column_has_default` says which columns those are. The four
+loot tables' `min_count` is one: an omitted or zero `min_count` keeps the stack fixed at `count`,
+and a nonzero one drops a stack from `min_count` through `count`. An apply refuses a loot row whose
+final `min_count`, after its claims meet the stored row, is above its `count`.
+
+# Claimable columns
+
+`Table::columns` lists the columns a Package may claim, in stored order. They are generated: the
+Module test `world_rows::catalogue::the_claim_column_catalogue_matches_the_reflected_rows` reads
+each claimable table's row as SpacetimeDB reflects it (the Row Loader,
+[ADR 0011](adr/0011-load-world-data-through-one-row-loader.md)) and writes
+`crates/lyracore-package-delta/src/claim_columns.rs` and `datascripts/lib/claim-columns.json`. It
+fails when either checked-in file differs from the Module and rewrites both when
+`LYRACORE_BLESS=1` is set; nobody edits them. A new column on a claimable table becomes claimable,
+with its declared default, once the files are blessed.
+
+Every column of the row is claimable except its key columns (the primary key and
+`Table::is_key_column`) and the columns `Table::unclaimable_columns` names. A claimable column
+must have one of the format's eight value types (`u8`, `u16`, `u32`, `u64`, `i32`, `f32`, `bool`,
+`string`); the test refuses any other type until the table excludes the column. The exclusions,
+and why:
+
+- `game_spell.max_duration_ms` and `game_spell_effect.points_per_combo`: the combo-point scaling
+  of finishers is kept out of the Package API, and the Datascript field types leave both out.
+- `game_creature_spawn.respawn_at`, `despawn_at` and `life_seq`: a spawn's lifetime belongs to the
+  running Shard. `instance_id` and `source_guid` mark the copy of a spawn an Instance makes.
+- `game_gameobject.created_at`, `respawn_at_micros` and `despawned`: the running state of a
+  placed object. `instance_id` marks an Instance's copy. `grid_x`, `grid_y` and `cell` derive from
+  the coordinates in the same write.
+
+Some claimable columns carry a meaning their name does not: a profession's `game_trainer_spell`
+`spell_id` is a synthetic marker, not a `game_spell` reference; race 0 and class 0 in
+`game_createinfo_spell` and `game_createinfo_action` are wildcards; and `action_type` selects
+whether a `game_createinfo_action` `action` names a spell, an item or a macro.
 
 # What it traces
 

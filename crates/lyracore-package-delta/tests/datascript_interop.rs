@@ -78,37 +78,30 @@ fn every_inserted_row_carries_every_column_of_its_table() {
 
 #[test]
 fn the_datascript_column_catalogue_names_the_same_columns_as_this_crate() {
-    let source = authoring_library("schema.ts");
+    let catalogue: serde_json::Value =
+        serde_json::from_str(&authoring_library("claim-columns.json"))
+            .expect("the generated catalogue is JSON");
 
-    for (marker, table) in [
-        ("export const SPELL_COLUMNS", Table::Spell),
-        ("export const SPELL_EFFECT_COLUMNS", Table::SpellEffect),
-    ] {
-        let named = durable_columns(&source, marker);
-        assert!(
-            !named.is_empty(),
-            "the scanner found no columns after `{marker}`; it has stopped watching anything"
-        );
-        let expected: Vec<&str> = table.columns().iter().map(|c| c.name).collect();
+    for &table in Table::ALL {
+        let named: Vec<(&str, &str, bool)> = catalogue["tables"][table.as_str()]["columns"]
+            .as_array()
+            .unwrap_or_else(|| panic!("`{table}` is missing from claim-columns.json"))
+            .iter()
+            .map(|column| {
+                (
+                    column["column"].as_str().expect("a column name"),
+                    column["type"].as_str().expect("a column type"),
+                    column.get("defaultValue").is_some(),
+                )
+            })
+            .collect();
+        let expected: Vec<(&str, &str, bool)> = table
+            .columns()
+            .iter()
+            .map(|column| (column.name, column.ty.as_str(), column.has_default))
+            .collect();
         assert_eq!(named, expected, "`{table}` catalogues disagree");
     }
-}
-
-fn durable_columns(source: &str, marker: &str) -> Vec<String> {
-    let start = source
-        .find(marker)
-        .unwrap_or_else(|| panic!("`{marker}` is gone from the authoring library's catalogue"));
-    let body = &source[start..];
-    let body = &body[..body
-        .find("\n};")
-        .expect("the catalogue is a closed object literal")];
-
-    body.match_indices("column: \"")
-        .map(|(at, tag)| {
-            let rest = &body[at + tag.len()..];
-            rest[..rest.find('"').expect("a closed string")].to_owned()
-        })
-        .collect()
 }
 
 #[test]
@@ -200,7 +193,8 @@ fn an_insert_that_does_not_carry_the_whole_row_is_refused_by_the_parser_too() {
         DeltaError::IncompleteInsert { table, missing } => {
             assert_eq!(table, Table::Spell);
             assert!(missing.contains(&"name".to_owned()), "{missing:?}");
-            assert!(missing.contains(&"proc_charges".to_owned()), "{missing:?}");
+            assert!(missing.contains(&"is_negative".to_owned()), "{missing:?}");
+            assert!(!missing.contains(&"proc_charges".to_owned()), "{missing:?}");
         }
         other => panic!("expected an incomplete insert, got {other:?}"),
     }
