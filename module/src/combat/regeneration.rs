@@ -2,7 +2,7 @@ use lyracore_shared::{packing::power_type::MANA, spell::taxonomy::*};
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::modifiers::stacked_amount;
-use crate::{game_spell, game_world_entity, WorldEntity};
+use crate::{game_creature_template, game_spell, game_world_entity, WorldEntity};
 
 #[table(
     accessor = game_character_regeneration,
@@ -248,13 +248,35 @@ fn mana_below_max(e: &WorldEntity) -> bool {
 }
 
 fn mana_per_second(class: u8, spirit: u32) -> f32 {
+    mana_per_spirit(class, spirit) / 2.0
+}
+
+// vmangos `Unit::GetRegenMPPerSpirit`.
+fn mana_per_spirit(class: u8, spirit: u32) -> f32 {
     let spirit = spirit as f32;
     match class {
-        2 | 3 | 9 | 11 => (spirit / 5.0 + 15.0) / 2.0,
-        5 | 8 => (spirit / 4.0 + 12.5) / 2.0,
-        7 => (spirit / 5.0 + 17.0) / 2.0,
+        2 | 3 | 9 | 11 => spirit / 5.0 + 15.0,
+        5 | 8 => spirit / 4.0 + 12.5,
+        7 => spirit / 5.0 + 17.0,
         _ => 0.0,
     }
+}
+
+/// vmangos `Creature::UpdateManaRegen`: the mana a creature in combat gains each regeneration, from
+/// its template's unit class and its level's spirit and intellect.
+pub(crate) fn creature_mana_per_regeneration(ctx: &ReducerContext, e: &WorldEntity) -> f32 {
+    let template = ctx.db.game_creature_template().entry().find(e.entry);
+    let unit_class = template.as_ref().map_or(0, |template| template.unit_class);
+    let base = template
+        .and_then(|template| crate::creatures::catalogue::level_stats(ctx, &template, e.level));
+    let (intellect, spirit) = base.map_or((0, 0), |stats| (stats.intellect, stats.spirit));
+    let spirit = crate::modifiers::stat_from_base(ctx, e.guid, spirit, STAT_SPI);
+    let intellect = crate::modifiers::stat_from_base(ctx, e.guid, intellect, STAT_INT).max(1);
+    let bonuses = Bonuses::read(ctx, e);
+    (mana_per_spirit(unit_class, spirit) * bonuses.spirit_mana_rate
+        + bonuses.mana_per_five / 5.0
+        + 0.6 * (intellect as f32).sqrt() / 5.0)
+        * 5.0
 }
 
 fn health_per_tick(e: &WorldEntity, class: u8, in_combat: bool, bonuses: &Bonuses) -> f32 {

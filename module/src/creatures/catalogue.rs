@@ -21,6 +21,12 @@ pub struct CreatureLevelStats {
     pub damage_min: u32,
     pub damage_max: u32,
     pub armor: u32,
+    #[default(0u32)]
+    pub mana: u32,
+    #[default(0u32)]
+    pub intellect: u32,
+    #[default(0u32)]
+    pub spirit: u32,
 }
 
 #[table(accessor = game_creature_display, public, index(accessor = by_entry, btree(columns = [entry])), index(accessor = by_display, btree(columns = [display_id])))]
@@ -98,6 +104,8 @@ pub(crate) fn level_stats(
                 && base.damage_min == template.damage_min
                 && base.damage_max == template.damage_max
                 && base.armor == template.armor
+                && base.mana == template.mana
+                && last.mana == template.max_level_mana
             {
                 return table.id().find(key(level));
             }
@@ -110,6 +118,9 @@ pub(crate) fn level_stats(
         template.max_level_health,
         level.saturating_sub(template.level),
     );
+    let imported = (level <= 255)
+        .then(|| table.id().find(key(level)))
+        .flatten();
     Some(CreatureLevelStats {
         id: key(level),
         entry: template.entry,
@@ -118,6 +129,9 @@ pub(crate) fn level_stats(
         damage_min: template.damage_min,
         damage_max: template.damage_max,
         armor: template.armor,
+        mana: super::template_mana(template, level),
+        intellect: imported.as_ref().map_or(0, |stats| stats.intellect),
+        spirit: imported.as_ref().map_or(0, |stats| stats.spirit),
     })
 }
 

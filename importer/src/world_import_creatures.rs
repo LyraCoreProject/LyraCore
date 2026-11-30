@@ -9,33 +9,64 @@ fn finding(findings: &mut Findings, code: &'static str, key: impl ToString) {
     findings.entry(code).or_default().insert(key.to_string());
 }
 
-fn derived_stats(template: &Row, base: &Row) -> Result<(u32, u32, u32, u32)> {
-    scaled_stats(
-        template,
-        base.number("health")?,
-        base.number("melee_damage")?,
-        base.number("armor")?,
-    )
+/// One `creature_classlevelstats` row: the base stats of a unit class at one level.
+struct ClassLevelStats {
+    health: f32,
+    melee_damage: f32,
+    armor: f32,
+    mana: f32,
+    intellect: f32,
+    spirit: f32,
 }
 
-fn scaled_stats(
-    template: &Row,
-    health: f32,
-    damage: f32,
-    armor: f32,
-) -> Result<(u32, u32, u32, u32)> {
+impl ClassLevelStats {
+    // vmangos `LoadCreatureClassLevelStats` raises an intellect or spirit below 1 to 1.
+    fn read(base: &Row) -> Result<Self> {
+        Ok(Self {
+            health: base.number("health")?,
+            melee_damage: base.number("melee_damage")?,
+            armor: base.number("armor")?,
+            mana: base.number("mana")?,
+            intellect: base.number::<f32>("intellect")?.max(1.0),
+            spirit: base.number::<f32>("spirit")?.max(1.0),
+        })
+    }
+}
+
+/// A template's stats at one level, as `game_creature_level_stats` holds them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LevelStats {
+    health: u32,
+    damage_min: u32,
+    damage_max: u32,
+    armor: u32,
+    mana: u32,
+    intellect: u32,
+    spirit: u32,
+}
+
+fn derived_stats(template: &Row, base: &Row) -> Result<LevelStats> {
+    scaled_stats(template, &ClassLevelStats::read(base)?)
+}
+
+fn scaled_stats(template: &Row, base: &ClassLevelStats) -> Result<LevelStats> {
     let health_multiplier: f32 = template.number("health_multiplier")?;
     let damage_multiplier: f32 = template.number("damage_multiplier")?;
     let armor_multiplier: f32 = template.number("armor_multiplier")?;
+    let mana_multiplier: f32 = template.number("mana_multiplier")?;
     let variance: f32 = template.number("damage_variance")?;
     anyhow::ensure!(
         [
-            health,
-            damage,
-            armor,
+            base.health,
+            base.melee_damage,
+            base.armor,
+            base.mana,
+            base.intellect,
+            base.spirit,
             health_multiplier,
             damage_multiplier,
             armor_multiplier,
+            mana_multiplier,
             variance
         ]
         .iter()
@@ -44,23 +75,29 @@ fn scaled_stats(
         "creature_template {}: invalid stat multiplier",
         template.number::<u32>("entry")?
     );
-    let average = damage * damage_multiplier;
+    let average = base.melee_damage * damage_multiplier;
     let result = [
-        health * health_multiplier,
+        base.health * health_multiplier,
         average * (1.0 - variance),
         average * (1.0 + variance),
-        armor * armor_multiplier,
+        base.armor * armor_multiplier,
+        base.mana * mana_multiplier,
+        base.intellect,
+        base.spirit,
     ];
     anyhow::ensure!(
         result.iter().all(|n| n.is_finite() && *n < u32::MAX as f32),
         "creature stats exceed u32"
     );
-    Ok((
-        result[0].round().max(1.0) as u32,
-        result[1].round() as u32,
-        result[2].round() as u32,
-        result[3] as u32,
-    ))
+    Ok(LevelStats {
+        health: result[0].round().max(1.0) as u32,
+        damage_min: result[1].round() as u32,
+        damage_max: result[2].round() as u32,
+        armor: result[3] as u32,
+        mana: result[4].round() as u32,
+        intellect: result[5] as u32,
+        spirit: result[6] as u32,
+    })
 }
 
 fn extrapolated_stat(start: f32, end: f32, level: u32, last_level: u32, armor: bool) -> f32 {
@@ -235,6 +272,58 @@ fn equipment_rows(entry: u64, choices: &[EquipmentChoice]) -> Result<Vec<String>
         .collect()
 }
 
+/// The template's stats at each level of `levels`, from its class-level stats and multipliers; a
+/// level above the class's last one extrapolates from level one, as vmangos does.
+fn level_stats(
+    row: &Row,
+    base: &BTreeMap<(u32, u32), &Row>,
+    entry: u64,
+    class: u32,
+    levels: std::ops::RangeInclusive<u32>,
+) -> Result<Vec<LevelStats>> {
+    levels
+        .map(|level| {
+            if let Some(base) = base.get(&(class, level)) {
+                return derived_stats(row, base);
+            }
+            let (last_level, last) = base
+                .iter()
+                .filter(|((c, _), _)| *c == class)
+                .map(|((_, level), row)| (*level, *row))
+                .next_back()
+                .context("missing creature class stats")?;
+            anyhow::ensure!(
+                level > last_level && last_level > 1,
+                "creature {entry}: missing class {class}, level {level} stats"
+            );
+            let first = base
+                .get(&(class, 1))
+                .context("missing level-one creature stats")?;
+            let (first, last) = (ClassLevelStats::read(first)?, ClassLevelStats::read(last)?);
+            // vmangos interpolates in float and stores integral stats truncated.
+            let extrapolate = |stat: fn(&ClassLevelStats) -> f32, integral: bool, armor: bool| {
+                let value = extrapolated_stat(stat(&first), stat(&last), level, last_level, armor);
+                if integral {
+                    value.trunc()
+                } else {
+                    value
+                }
+            };
+            scaled_stats(
+                row,
+                &ClassLevelStats {
+                    health: extrapolate(|s| s.health, true, false),
+                    melee_damage: extrapolate(|s| s.melee_damage, false, false),
+                    armor: extrapolate(|s| s.armor, true, true),
+                    mana: extrapolate(|s| s.mana, true, false),
+                    intellect: extrapolate(|s| s.intellect, true, false),
+                    spirit: extrapolate(|s| s.spirit, true, false),
+                },
+            )
+        })
+        .collect()
+}
+
 fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findings) -> Result<()> {
     let extra = row.number::<u32>("flags_extra")?;
     if !row
@@ -300,6 +389,8 @@ fn templates(
             continue;
         }
         let class = row.number::<u32>("unit_class")?;
+        let unit_class = u8::try_from(class)
+            .with_context(|| format!("creature {entry}: invalid unit class {class}"))?;
         let min = row.number::<u32>("level_min")?;
         let max = row.number::<u32>("level_max")?;
         if min == 0 {
@@ -314,51 +405,32 @@ fn templates(
             min <= max && max <= 255,
             "creature {entry}: invalid level range"
         );
-        let stats = (min..=max)
-            .map(|level| {
-                if let Some(base) = base.get(&(class, level)) {
-                    return derived_stats(row, base);
-                }
-                let (last_level, last) = base
-                    .iter()
-                    .filter(|((c, _), _)| *c == class)
-                    .map(|((_, level), row)| (*level, *row))
-                    .next_back()
-                    .context("missing creature class stats")?;
-                anyhow::ensure!(
-                    level > last_level && last_level > 1,
-                    "creature {entry}: missing class {class}, level {level} stats"
-                );
-                let first = base
-                    .get(&(class, 1))
-                    .context("missing level-one creature stats")?;
-                let extrapolate = |column: &str, integral: bool| -> Result<f32> {
-                    let value = extrapolated_stat(
-                        first.number(column)?,
-                        last.number(column)?,
-                        level,
-                        last_level,
-                        column == "armor",
-                    );
-                    Ok(if integral { value.trunc() } else { value })
-                };
-                scaled_stats(
-                    row,
-                    extrapolate("health", true)?,
-                    extrapolate("melee_damage", false)?,
-                    extrapolate("armor", true)?,
-                )
-            })
-            .collect::<Result<Vec<_>>>()?;
-        for (offset, &(health, low, high, armor)) in stats.iter().enumerate() {
+        let stats = level_stats(row, &base, entry, class, min..=max)?;
+        for (offset, level_stats) in stats.iter().enumerate() {
             let level = min + offset as u32;
             let id = (entry << 8) | u64::from(level);
+            let LevelStats {
+                health,
+                damage_min,
+                damage_max,
+                armor,
+                mana,
+                intellect,
+                spirit,
+            } = level_stats;
             levels.push(format!(
-                "({id},{entry},{level},{health},{low},{high},{armor})"
+                "({id},{entry},{level},{health},{damage_min},{damage_max},{armor},{mana},{intellect},{spirit})"
             ));
         }
-        let (health, low, high, armor) = stats[0];
-        let max_health = stats.last().unwrap().0;
+        let first = stats[0];
+        let (health, low, high, armor) = (
+            first.health,
+            first.damage_min,
+            first.damage_max,
+            first.armor,
+        );
+        let last = stats.last().unwrap();
+        let (max_health, max_level_mana) = (last.health, last.mana);
         let restored = immunities.get(&entry).copied().unwrap_or(0);
         let (unit, kind) = flags(row, restored)?;
         let extra = row.number::<u32>("flags_extra")?;
@@ -449,14 +521,14 @@ fn templates(
             finding(findings, "creatures.negative-call-for-help-range", entry);
             call_for_help_range = 5.0;
         }
-        templates.push(format!("({entry},{},{},{display},{min},{health},{},{},{unit},{},{},{kind},{},{scale},{},{},{},{max},{max_health},0,{low},{high},{armor},{},{},{},{},{},{call_for_help_range},{})",
-            sql_text(row.text("name")?), sql_text(row.optional_text("subname")?.unwrap_or_default()), fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6], fields[7], fields[8], fields[9], fields[10], fields[11], fields[12], fields[13]));
+        templates.push(format!("({entry},{},{},{display},{min},{health},{},{},{unit},{},{},{kind},{},{scale},{},{},{},{max},{max_health},0,{low},{high},{armor},{},{},{},{},{},{call_for_help_range},{},{},{max_level_mana},{unit_class})",
+            sql_text(row.text("name")?), sql_text(row.optional_text("subname")?.unwrap_or_default()), fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6], fields[7], fields[8], fields[9], fields[10], fields[11], fields[12], fields[13], first.mana));
         template_findings(row, entry, restored, findings)?;
     }
     for (table, key, columns, rows) in [
-        ("game_creature_template", "entry", "entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask", templates),
+        ("game_creature_template", "entry", "entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class", templates),
         ("game_creature_defense", "entry", "entry,no_parry,no_block,no_defense", defenses),
-        ("game_creature_level_stats", "id", "id,entry,level,health,damage_min,damage_max,armor", levels),
+        ("game_creature_level_stats", "id", "id,entry,level,health,damage_min,damage_max,armor,mana,intellect,spirit", levels),
         ("game_creature_display", "id", "id,entry,display_id,scale,weight,gender,bounding_radius", displays),
         ("game_creature_equipment", "id", "id,entry,weight,main_hand,off_hand,ranged", equipment),
         ("game_display_combat_reach", "display_id", "display_id,combat_reach,display_scale", display_reaches(&models, &scales)),
@@ -766,7 +838,7 @@ mod tests {
 
     fn template_source() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
-        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id";
+        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id";
         let columns = fields
             .split_whitespace()
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
@@ -777,8 +849,8 @@ mod tests {
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
             CREATE TABLE creature_display_info_addon (display_id INTEGER, build INTEGER, gender INTEGER, display_id_other_gender INTEGER, bounding_radius REAL DEFAULT 0.389, combat_reach REAL DEFAULT 1.5, PRIMARY KEY(display_id,build));
-            CREATE TABLE creature_classlevelstats (class INTEGER, level INTEGER, health REAL, melee_damage REAL, armor REAL);
-            INSERT INTO creature_classlevelstats VALUES (1,10,100,20,50);
+            CREATE TABLE creature_classlevelstats (class INTEGER, level INTEGER, health REAL, melee_damage REAL, armor REAL, mana INTEGER DEFAULT 0, intellect INTEGER DEFAULT 1, spirit INTEGER DEFAULT 1);
+            INSERT INTO creature_classlevelstats (class,level,health,melee_damage,armor) VALUES (1,10,100,20,50);
             CREATE TABLE creature_equip_template (entry INTEGER, probability INTEGER DEFAULT 1, item1 INTEGER DEFAULT 0, item2 INTEGER DEFAULT 0, item3 INTEGER DEFAULT 0, patch_min INTEGER DEFAULT 0, patch_max INTEGER DEFAULT 10, PRIMARY KEY (entry,item1,item2,item3));
             CREATE TABLE item_template (entry INTEGER, patch INTEGER DEFAULT 0, inventory_type INTEGER, PRIMARY KEY (entry,patch));")).unwrap();
         WorldSource::fixture(connection)
@@ -1012,7 +1084,7 @@ mod tests {
             .unwrap();
         assert!(
             insert.contains(",mechanic_immune_mask,call_for_help_range,school_immune_mask) VALUES")
-                && insert.ends_with(",0,12.5,0)"),
+                && insert.ends_with(",0,12.5,0,0,0,1)"),
             "{insert}"
         );
     }
@@ -1040,7 +1112,7 @@ mod tests {
             .iter()
             .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
             .unwrap();
-        assert!(insert.ends_with(",0,0,5,0)"), "{insert}");
+        assert!(insert.ends_with(",0,0,5,0,0,0,1)"), "{insert}");
         assert_eq!(
             findings.get("creatures.negative-call-for-help-range"),
             Some(&BTreeSet::from(["5090042".to_string()]))
@@ -1055,6 +1127,9 @@ mod tests {
                 ("health", "101"),
                 ("melee_damage", "12.5"),
                 ("armor", "101"),
+                ("mana", "101"),
+                ("intellect", "40"),
+                ("spirit", "35"),
             ],
         );
         let template = numbers(
@@ -1064,15 +1139,75 @@ mod tests {
                 ("health_multiplier", "1.5"),
                 ("damage_multiplier", "2"),
                 ("armor_multiplier", "0.5"),
+                ("mana_multiplier", "1.5"),
                 ("damage_variance", "0.2"),
             ],
         );
-        assert_eq!(derived_stats(&template, &base).unwrap(), (152, 20, 30, 50));
+        assert_eq!(
+            derived_stats(&template, &base).unwrap(),
+            LevelStats {
+                health: 152,
+                damage_min: 20,
+                damage_max: 30,
+                armor: 50,
+                mana: 152,
+                intellect: 40,
+                spirit: 35,
+            }
+        );
         let zero = numbers(
             "creature_classlevelstats",
-            &[("health", "0"), ("melee_damage", "0"), ("armor", "0")],
+            &[
+                ("health", "0"),
+                ("melee_damage", "0"),
+                ("armor", "0"),
+                ("mana", "0"),
+                ("intellect", "0"),
+                ("spirit", "0"),
+            ],
         );
-        assert_eq!(derived_stats(&template, &zero).unwrap().0, 1);
+        let zero = derived_stats(&template, &zero).unwrap();
+        assert_eq!(
+            (zero.health, zero.mana, zero.intellect, zero.spirit),
+            (1, 0, 1, 1)
+        );
+    }
+
+    #[test]
+    fn a_caster_template_reaches_the_template_and_level_stats_with_its_mana() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "UPDATE creature_template SET unit_class = 8, level_max = 11, mana_multiplier = 2;
+                INSERT INTO creature_classlevelstats VALUES (8,10,90,15,40,300,70,60),(8,11,99,16,44,330,74,63);",
+            )
+            .unwrap();
+        let mut statements = Vec::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut statements,
+            &mut Findings::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let insert = |table: &str| {
+            statements
+                .iter()
+                .find(|sql| sql.starts_with(&format!("INSERT INTO {table} ")))
+                .unwrap()
+                .clone()
+        };
+        let template = insert("game_creature_template");
+        assert!(template.ends_with(",600,660,8)"), "{template}");
+        let levels = insert("game_creature_level_stats");
+        assert!(
+            levels.contains(",600,70,60)") && levels.contains(",660,74,63)"),
+            "{levels}"
+        );
     }
 
     #[test]
@@ -1129,9 +1264,12 @@ mod tests {
                 ("health", "101"),
                 ("melee_damage", "12.5"),
                 ("armor", "101"),
+                ("mana", "0"),
+                ("intellect", "1"),
+                ("spirit", "1"),
             ],
         );
-        for variance in ["-1", "1.1", "NaN"] {
+        for (variance, mana_multiplier) in [("-1", "1"), ("1.1", "1"), ("NaN", "1"), ("0", "-1")] {
             let template = numbers(
                 "creature_template",
                 &[
@@ -1139,6 +1277,7 @@ mod tests {
                     ("health_multiplier", "1"),
                     ("damage_multiplier", "1"),
                     ("armor_multiplier", "1"),
+                    ("mana_multiplier", mana_multiplier),
                     ("damage_variance", variance),
                 ],
             );

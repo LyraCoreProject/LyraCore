@@ -121,6 +121,10 @@ as `ChooseCreatureId` does in [Creature.cpp at 4641790](https://github.com/vmang
 A zero `id` skips the spawn and records `creatures.spawn-entry-zero`.
 
 Creature health is rounded after the class-level health and template multiplier are multiplied.
+Mana is the class-level mana times `mana_multiplier`, rounded, and the level row keeps the
+class-level intellect and spirit, raised to at least 1 as `LoadCreatureClassLevelStats` does. The
+template keeps its first and last level's mana in `mana` and `max_level_mana`, and its source
+`unit_class`.
 Melee damage uses class-level damage, its multiplier and variance; armor uses class-level armor
 and its multiplier. The importer stores every level in the template's range in
 `game_creature_level_stats`. The Module uses those final values without its classic rank scaling.

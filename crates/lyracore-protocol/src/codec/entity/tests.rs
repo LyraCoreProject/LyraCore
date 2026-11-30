@@ -296,6 +296,29 @@ fn creature_create_carries_its_virtual_items() {
     assert_eq!(create.field(37), None, "the empty main hand is left out");
 }
 
+// Build 5875: UNIT_FIELD_POWER1 23, UNIT_FIELD_MAXPOWER1 29.
+#[test]
+fn creature_create_carries_its_mana_and_leaves_out_an_empty_pool() {
+    let caster = |power, max_power| EntityView {
+        guid: lyracore_shared::guid::creature(474, 1),
+        type_mask: lyracore_shared::constants::type_mask::CREATURE,
+        entry: 474,
+        scale_x: 1.0,
+        health: 100,
+        max_health: 100,
+        power,
+        max_power,
+        level: 10,
+        run_speed_mult_bp: 10_000,
+        unit_bytes_0: 0x0101,
+        ..Default::default()
+    };
+    let create = peer_sent(&caster(250, 300), &[]);
+    assert_eq!((create.field(23), create.field(29)), (Some(250), Some(300)));
+    let without_mana = peer_sent(&caster(0, 0), &[]);
+    assert_eq!((without_mana.field(23), without_mana.field(29)), (None, None));
+}
+
 #[test]
 fn creature_create_carries_npc_flags() {
     let vendor = EntityView {

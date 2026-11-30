@@ -72,6 +72,15 @@ pub struct CreatureTemplate {
     // vmangos `school_immune_mask`: bit `school` per spell school.
     #[default(0u32)]
     pub school_immune_mask: u32,
+
+    #[default(0u32)]
+    pub mana: u32,
+    #[default(0u32)]
+    pub max_level_mana: u32,
+
+    // vmangos `unit_class`: 1 warrior, 2 paladin, 4 rogue or 8 mage.
+    #[default(0u8)]
+    pub unit_class: u8,
 }
 
 impl CreatureTemplate {
@@ -339,6 +348,18 @@ pub(crate) fn rolled_creature_stats(
     (level, health)
 }
 
+/// The template's mana at `level`, from `mana` at its level to `max_level_mana` at its max level.
+pub(crate) fn template_mana(tmpl: &CreatureTemplate, level: u32) -> u32 {
+    rolled_creature_stats(
+        tmpl.level,
+        tmpl.max_level,
+        tmpl.mana,
+        tmpl.max_level_mana,
+        level.saturating_sub(tmpl.level),
+    )
+    .1
+}
+
 fn rank_hp_multiplier_permille(rank: u8) -> u32 {
     match rank {
         0 => 1000,
@@ -413,6 +434,8 @@ pub(crate) fn build_creature_entity(
         entity.health = stats.health;
         entity.max_health = stats.health;
         entity.armor = stats.armor;
+        entity.power = stats.mana;
+        entity.max_power = stats.mana;
     }
     let (display_id, scale) = super::catalogue::display(ctx, tmpl, ctx.random());
     entity.display_id = display_id;
@@ -435,12 +458,15 @@ pub(crate) fn build_creature_from_template(
         rand,
     );
     let health = scale_health_for_rank(rolled_health, tmpl.rank);
+    let mana = template_mana(tmpl, level);
     WorldEntity {
         type_mask: constants::type_mask::CREATURE,
         entry: spawn.entry,
         scale_x: tmpl.scale,
         health,
         max_health: health,
+        power: mana,
+        max_power: mana,
         level,
         faction_template: tmpl.faction_template,
         unit_bytes_0: 0x0101,

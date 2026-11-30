@@ -84,7 +84,8 @@ facts and deletion tombstones independently of delivery order. `game_character_p
 row layouts are unchanged. Populate profiles on an existing Realm before opening gameplay; see
 [contacts across World Shards](architecture.md#contacts-across-world-shards).
 
-`game_creature_level_stats` holds final health, damage and armor by template and level.
+`game_creature_level_stats` holds final health, damage, armor and mana by template and level, and
+the intellect and spirit that set a creature's mana regeneration in combat.
 `game_creature_display` holds weighted display choices by template. Both are new tables, so an
 existing Realm migrates without changing stored template rows. A template stat change takes
 precedence over level rows when its endpoint values no longer match the imported endpoints.
@@ -521,9 +522,8 @@ shows a pool of another power type, `reserve_power_type`, `reserve_power` and `r
 hold the unit's own pool, the Reserve Pool; `reserve_power_type` 255 means the unit holds none.
 `world::power_pool` keeps the pair consistent. A change to either pool, or to the power type, goes
 out in one partial VALUES mask to the owner and peers, as vmangos marks every `UNIT_FIELD_POWERn`
-and `MAXPOWERn` public. A creature is the exception: its CREATE writes no power fields and its
-current power is never sent, so only a later change to its max power reaches a viewer
-(`character_visibility.toml` records the gap). A Character's CREATE carries both pools. Logout
+and `MAXPOWERn` public. A Character's CREATE carries both pools; a creature's CREATE carries the
+non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. Logout
 saves the own pool to `game_character.power`; a Form's pool is not saved and starts empty when
 world entry shows it again. A pool that appears sends its current value, so the client
 never keeps the full energy that Character CREATE writes. A spell cost, an energize and an
@@ -2130,6 +2130,14 @@ regeneration by 1.5; polymorph uses 10% maximum health per tick before HP5.
 and next tick deadline. Full pools do not accumulate credit before a new deficit.
 It starts empty, travels with the Character across Transfer, and resets on a fresh login.
 Character deletion removes the row.
+A creature regenerates mana as vmangos `Creature::RegenerateMana` does, on each 5 s step of the
+world clock that falls in its regeneration pass. Out of combat, a creature that no Character owns
+regains a third of its max mana. In combat, or when a Character owns it, it regains its
+`Creature::UpdateManaRegen` rate: its template's `unit_class` spirit rate, scaled by aura 110, plus
+MP5 over five and `0.6 * sqrt(intellect) / 5`, all times five, with the fraction rounded up by
+chance. Paying mana stops that rate for five seconds, as the Character five-second rule does.
+Spirit and intellect come from the creature's level row, with their Auras.
+
 Regeneration range-scans the `by_next_tick` index for due deadlines and reads indexed Auras;
 it adds no whole-table scan. A due row whose Character has nothing to regenerate, or is not in the
 world, parks its deadline above every real time with its grid phase, and a new deficit or world

@@ -786,6 +786,26 @@ function = "a_creature_pays_a_health_cost_from_health"
 rung = "durable_module"
 
 [[tests]]
+path = "module/src/combat/tables.rs"
+function = "a_resting_creature_regains_a_third_of_its_max_mana_on_each_five_second_step"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/tables.rs"
+function = "a_resting_creature_regains_mana_within_five_seconds_of_paying_it"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/tables.rs"
+function = "a_fighting_creature_regains_its_rate_after_the_five_second_rule"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_mana.rs"
+function = "a_resting_creature_regains_a_third_of_its_max_mana_each_regeneration"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/spell_cost_pools.rs"
 function = "a_creature_is_refused_a_health_cost_at_or_below_the_health_it_takes"
 rung = "durable_module"
@@ -890,12 +910,6 @@ description = "A creature without mana holds no rage or energy pool outside a Fo
 path = "module/src/creatures/spawn.rs"
 symbol = "build_creature_from_template"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
-
-[[known_gaps]]
-description = "A creature that paid a mana cost gets its mana back by the Character spirit formula, and gets none for five seconds after the cost even out of combat. vmangos gives a creature out of combat that no player owns a third of its max mana each regeneration, and one in combat or owned by a player a rate from its spirit and intellect that the five-second rule stops."
-path = "module/src/combat/tables.rs"
-symbol = "regen_entity_power"
-evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::RegenerateMana adds maxValue / 3 outside combat for a creature without a player owner and m_manaRegen otherwise unless IsUnderLastManaUseEffect; StatSystem.cpp Creature::UpdateManaRegen adds 0.6 * sqrt(intellect) / 5 to the spirit rate. regen_power_with_flat applies mana_regen_per_tick and stops it while mana_regen_paused_until_ms holds. No imported creature holds mana yet."
 
 [[known_gaps]]
 description = "A SPELL_EFFECT_PERSISTENT_AREA_AURA (27) that carries no periodic damage imports as an Aura on each enemy inside the radius when the cast lands, so a unit that walks in does not get it and one that walks out keeps it. This covers Hurricane's attack speed slow (Aura 138), the snare of Frost Trap Aura, Chill, Toxin and creature Blizzard 26607 (Aura 33), Manastorm's mana drain (Aura 64), the periodic triggers of Frost Trap Aura, Air Bubbles and Summoning Portal (Aura 23), Flare (Aura 41) and the dummy visuals (Aura 4). A spell whose effects 27 carry no periodic damage, such as Frost Trap Aura, Flare or a dummy visual, also draws no DynamicObject."

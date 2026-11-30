@@ -850,23 +850,25 @@ impl RegenSink for CtxWorld<'_> {
             .guid()
             .find(u.guid)
             .map_or(u.power, |e| {
-                if e.is_player() && e.power_type() == lyracore_shared::packing::power_type::MANA {
+                if e.power_type() != lyracore_shared::packing::power_type::MANA {
+                    let regen_rate =
+                        crate::modifiers::power_regen_rate(self.ctx, e.guid, e.power_type());
+                    return crate::combat::regen_entity_power(&e, u.in_combat, regen_rate);
+                }
+                if e.is_player() {
                     return e.power;
                 }
-                let mana_per_five = crate::items::equipped_stat_bonus(
-                    self.ctx,
-                    e.guid,
-                    crate::items::EquipStat::ManaPerFive,
-                );
-                let regen_rate =
-                    crate::modifiers::power_regen_rate(self.ctx, e.guid, e.power_type());
-                crate::combat::regen_entity_power(
-                    &e,
-                    u.in_combat,
-                    self.regen_window,
-                    mana_per_five,
-                    regen_rate,
-                )
+                let regen = if u.in_combat || e.has_character_owner() {
+                    crate::combat::CreatureManaRegen::Fighting {
+                        per_regeneration: crate::combat::creature_mana_per_regeneration(
+                            self.ctx, &e,
+                        ),
+                        roll: self.ctx.random(),
+                    }
+                } else {
+                    crate::combat::CreatureManaRegen::Resting
+                };
+                crate::combat::regen_creature_mana(&e, regen, self.regen_window)
             })
     }
     fn restore(&mut self, guid: u64, health: Option<u32>, power: Option<u32>) {

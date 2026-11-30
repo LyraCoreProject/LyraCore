@@ -13513,12 +13513,6 @@ symbol = "plan"
 evidence = "importer/scripts/creature-behavior-ledger.py; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70; previous imported EventAI compared with vmangos production import plans."
 
 [[known_gaps]]
-description = "Creature source mana pools and multipliers are absent; imported creatures spawn with zero current and maximum mana."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "conformance/vmangos-port-census/creatures.md: creature resource import."
-
-[[known_gaps]]
 description = "Alternate-gender creature model choice is absent."
 path = "importer/src/world_import_creatures.rs"
 symbol = "templates"
@@ -13584,6 +13578,26 @@ rung = "codec"
 path = "crates/lyracore-protocol/src/codec/values/tests.rs"
 function = "creature_virtual_items_write_displays_and_item_info_without_object_type"
 rung = "codec"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_caster_template_reaches_the_template_and_level_stats_with_its_mana"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "class_level_stats_apply_multipliers_variance_and_source_rounding"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/presentation.rs"
+function = "template_update_keeps_the_share_of_mana_and_fills_a_creature_without_mana"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_mana.rs"
+function = "a_spawned_caster_creature_shows_its_mana_in_its_create"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/game_events.rs"

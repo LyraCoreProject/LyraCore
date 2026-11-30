@@ -340,6 +340,26 @@ path = "module/src/combat/reach.rs"
 function = "a_character_in_a_form_reaches_by_the_form_scale_over_the_form_models_scale"
 rung = "unit"
 
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "creature_create_carries_its_mana_and_leaves_out_an_empty_pool"
+rung = "codec"
+
+[[tests]]
+path = "module/src/native/visibility.rs"
+function = "a_creature_whose_mana_changes_sends_its_current_mana"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_mana.rs"
+function = "a_spawned_caster_creature_shows_its_mana_in_its_create"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_mana.rs"
+function = "a_viewer_sees_a_caster_creatures_mana_fall_when_it_casts"
+rung = "durable_module"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/CharacterHandler.cpp"
@@ -419,12 +439,6 @@ description = "A Form's own pool does not survive relog: a druid who logs out in
 path = "module/src/character.rs"
 symbol = "persist_entity"
 evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::SaveToDB writes power1 to power5 and Player::LoadFromDB restores each with SetPower after the Auras load; game_character keeps one power column, which holds the own pool."
-
-[[known_gaps]]
-description = "A creature's CREATE writes no power fields, and its current power never reaches a viewer; only a later change to its max power is sent, in VALUES. vmangos marks every UNIT_FIELD_POWERn and MAXPOWERn public, so a viewer sees a creature's mana and max mana from CREATE, then sees its mana fall and regenerate."
-path = "module/src/native/visibility.rs"
-symbol = "power_values"
-evidence = "Source reading, not measured. At d9173eca, UpdateFields_1_12_1.cpp gives UNIT_FIELD_POWER1 to POWER5 UF_FLAG_PUBLIC, and Creature.cpp Creature::RegenerateMana adds to the creature's mana with ModifyPower."
 
 [[known_gaps]]
 description = "A reserved rage or energy pool neither decays nor regenerates; only reserved mana regenerates. No 1.12 Form reserves rage or energy, so this shows only with a Package Form on a warrior or rogue."

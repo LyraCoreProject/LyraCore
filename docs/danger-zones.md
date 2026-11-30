@@ -527,6 +527,22 @@ one that omits it keeps the default. The Operator Content API does not carry it,
 template has range 5.0 and an update keeps the template's range. Direct SQL INSERTs may omit it;
 shared import SQL defaults fill older inserts.
 
+### Creature mana migration
+
+`game_creature_template` gains the END-appended columns `mana`, `max_level_mana` and `unit_class`,
+and `game_creature_level_stats` gains `mana`, `intellect` and `spirit`, all with default 0. Until a
+reimport of the `creatures` family every creature keeps zero mana, as before. After it, a creature
+spawns or respawns with its level's mana; a creature already in the world keeps zero mana until it
+respawns or takes another template, and the reimport respawns every creature. A creature's CREATE
+now carries its non-zero `UNIT_FIELD_POWERn` and `MAXPOWERn` words, and a change to its current
+power reaches viewers in a values update. A live creature reads its template and level row on each
+regeneration in combat and keeps no copy, so it needs no repair or `debug_repair_after_publish`
+step. Package Deltas may claim the template columns; one that omits them keeps the defaults. The
+Operator Content API does not carry them, so a created template has no mana and an update keeps the
+template's own. Direct SQL INSERTs may omit them; shared import SQL defaults fill older inserts.
+The Source Profile now approves `creature_template.mana_multiplier` and the
+`creature_classlevelstats` columns `mana`, `intellect` and `spirit`.
+
 ### Creature school immunity migration
 
 `game_creature_template` gains the END-appended column `school_immune_mask` with default 0, which

@@ -43,6 +43,9 @@ macro_rules! creature_fields {
                     mechanic_immune_mask: kept.mechanic_immune_mask,
                     call_for_help_range: kept.call_for_help_range,
                     school_immune_mask: kept.school_immune_mask,
+                    mana: kept.mana,
+                    max_level_mana: kept.max_level_mana,
+                    unit_class: kept.unit_class,
                     $($field: self.$field,)*
                 }
             }
