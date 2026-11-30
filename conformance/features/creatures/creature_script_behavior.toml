@@ -9,7 +9,25 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "flags_and_target_types_choose_who_acts_and_on_whom", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_target_the_relay_cannot_resolve_refuses_the_script", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_script_runs_only_when_every_script_it_starts_runs", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_table_without_a_dispatcher_keeps_its_scripts_out_of_the_catalogue", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_summon_keeps_its_despawn_rule_its_limit_its_script_and_its_attack", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_move_keeps_its_travel_time_gait_route_and_facing", rung = "unit" },
+    { path = "importer/src/world_import_source_tests.rs", function = "a_creature_ai_import_brings_the_quests_and_gossip_families", rung = "unit" },
+    { path = "module/src/creatures/eventai/mobility.rs", function = "a_summon_that_waits_for_its_despawn_keeps_its_corpse_for_the_corpse_time", rung = "unit" },
+    { path = "module/src/creatures/eventai/mobility.rs", function = "a_summon_that_ends_at_death_leaves_no_corpse", rung = "unit" },
+    { path = "module/src/creatures/eventai/mobility.rs", function = "a_timed_summon_goes_at_its_time_alive_or_dead", rung = "unit" },
+    { path = "module/src/creatures/eventai/mobility.rs", function = "combat_holds_a_summon_as_its_rule_says", rung = "unit" },
+    { path = "module/src/creatures/leg.rs", function = "a_scripted_moves_travel_time_covers_the_straight_distance_and_a_route_takes_longer", rung = "unit" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_script_summon_that_dies_keeps_its_corpse_and_a_timed_one_goes_at_its_time", rung = "durable_module" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "no_command_may_follow_the_despawn_of_the_source", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "a_summons_script_is_a_graph_dependency", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "a_summon_limit_without_a_distance_searches_from_the_summon_point", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "the_nearest_candidate_comes_first_and_the_lower_guid_wins_a_tie", rung = "unit" },
+]
 
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
@@ -56,10 +74,58 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.flee-fixed-duration; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "eventai.script full-world 48, alliance-single 25: source script dispatch is absent"
+description = "eventai.script full-world at most 48, alliance-single at most 25: an EventAI rule is dropped when a generic script it starts is refused. Of the 159 generic scripts EventAI starts the compiler now keeps 74, where it kept 50."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.script; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest eventai.script confirms it. conformance/vmangos-port-census/creature-ai.md holds the 48 and 25 before the change; the rules dropped for another reason first are not modelled."
+
+[[known_gaps]]
+description = "event_scripts (119 scripts), creature_movement_scripts (729) and gameobject_scripts (77) compile into no Relay Definition, because nothing starts them: a spell's SEND_EVENT effect, a GameObject's use and a creature waypoint have no script dispatcher."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "roles"
+evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot; the creature-ai Compatibility Manifest lists each script as no-dispatcher."
+
+[[known_gaps]]
+description = "A quest, gossip or generic script is refused whole for a command the compiler does not translate. In the scripts quests and gossip name these are, by rows: respawn GameObject (9, 122), scripted map events (61 to 66 and 69, 47), start waypoints (60, 38), summon GameObject (76, 33), GameObject animation (89, 24), movement type (20, 21), meeting stone queue (36, 19), set equipment keeping a slot (19, 12), field set (2, 10), create item (17, 9) and 24 rarer commands; also a Character or GameObject acting, target types other than 0, 10, 11, 13 and 14, a search from the Character, flag 16 and any command condition that is not always true."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot over the scripts quest_template, gossip_menu_option and gossip_menu name; docs/data-ingestion.md#script-tables lists what is translated."
+
+[[known_gaps]]
+description = "Respawn GameObject (command 9) cannot be translated while a summoned GameObject spawn, one with a negative spawn time, is imported as always present: there is nothing hidden to reveal for the command's seconds."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "Compatibility Manifest gameobjects.summoned-spawn; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ScriptCommands.cpp Map::ScriptCommand_RespawnGameObject."
+
+[[known_gaps]]
+description = "A script emote that names a state emote plays once through SMSG_EMOTE and sets no UNIT_NPC_EMOTESTATE, because creatures have no emote state field. 26 of the 413 kept quest and gossip scripts play one, 57 times in all: emotes 26 (27 times, it ends a state), 233 (11), 69 (8), 133 (4), 64 (3), 333 (2), 10 and 28. Emote 0, which clears the state, refuses its script."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the emote types come from the 1.12.1 client's Emotes.dbc. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Unit.cpp Unit::HandleEmote sets the emote state for an Emotes.dbc EmoteType other than 0; the Module holds no emote state."
+
+[[known_gaps]]
+description = "A script MOVE_TO differs from vmangos in four ways; the kept quest and gossip scripts hold 98 move rows in 30 scripts. MOVE_PATHFINDING (58 rows, 19 scripts) follows a Route Path only when navigation finds one that arrives at the point within 112 yd, and otherwise the move is one straight leg; vmangos builds its own path and stops where an incomplete one ends. So the move always ends at the point, which is what MOVE_FORCE_DESTINATION (47 rows, 15 scripts) asks and more than the 11 pathfinding rows without it ask. SF_MOVETO_FORCED (47 rows, 15 scripts) changes nothing: the Module moves a living creature whether or not it is rooted or stunned, where vmangos moves such a creature only with the flag. SF_MOVETO_POINT_MOVEGEN (10 rows, 4 scripts) changes nothing: every scripted leg holds against the creature's idle movement until it lands, and none reports arrival at a point, so a nonzero point id refuses its script (none in a script that otherwise imports). MOVE_STRAIGHT_PATH refuses its script too (3 rows in the seven tables, none in a script that otherwise imports). The final facing is stored when the leg starts."
+path = "module/src/creatures/leg.rs"
+symbol = "ScriptedMove"
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next creature-ai Compatibility Manifest confirms the refusals. The Route Path branch has no test with navigation data. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ScriptCommands.cpp Map::ScriptCommand_MoveTo and Unit.cpp Unit::MonsterMoveWithSpeed."
+
+[[known_gaps]]
+description = "A script summon of TempSummonType 5 to 8 or 11, which has no time or kills the summon at its end, refuses its script: 84 of the 399 summon rows in the generic, quest and gossip script tables (types 5, 7 and 8), and accepting types 5 and 7 would keep one more quest script. For the timed types 1 to 4, 9 and 10 the summon follows its TemporarySummon::Update rule, with three differences. A corpse vmangos leaves to decay stays the Module's 60 s corpse time whatever the creature's rank. A corpse that waits on a Loot Roll or a withheld item stays past the summon's time. A lifetime check runs every 500 ms, so a summon leaves up to that long after its rule says. A summon limit counts a dead creature only while its corpse lies."
+path = "module/src/creatures/eventai/mobility.rs"
+symbol = "SummonDespawn"
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 TemporarySummon.cpp TemporarySummon::Update, ObjectDefines.h TempSummonType and ScriptCommands.cpp Map::ScriptCommand_SummonCreature."
+
+[[known_gaps]]
+description = "Once a script's source creature has no corpse left, every command that names it fails, where vmangos keeps the creature in the map and still runs TALK, a summon or a quest credit from it. A Relay Run also ends when its source starts a new life, where vmangos continues the script on the respawned creature. So the despawn of the source must be the last command of a script to run, or the script is refused."
+path = "module/src/creatures/eventai/relay.rs"
+symbol = "advance_run"
+evidence = "Source reading, not measured. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map.cpp Map::FindScriptInitialTargets resolves a guid still in the map, and Creature::ForcedDespawn keeps the object."
+
+[[known_gaps]]
+description = "A script's nearest-creature and nearest-GameObject targets measure between centres within the radius. vmangos FindNearestCreature and FindNearestGameObject use IsWithinDistInMap, which subtracts both bounding radii."
+path = "module/src/creatures/eventai/relay.rs"
+symbol = "nearby_creatures"
+evidence = "Source reading, not measured. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ScriptMgr.cpp GetTargetByType."
 
 [[known_gaps]]
 description = "eventai.start-script-source-target-swap full-world 2, alliance-single 0: source and target swap in start scripts is absent"
@@ -68,7 +134,7 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.start-script-source-target-swap; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "eventai.summon-corpse-lifetime: summon corpse lifetime is absent"
+description = "eventai.summon-corpse-lifetime full-world 84, alliance-single 17: a summon an EventAI rule makes itself names no TempSummonType and takes type 2's rule, so it leaves at death and keeps no corpse. The summon expiry holds the rule of each timed type, which a quest, gossip or generic script's summon names; the EventAI summon instruction and its summon location carry none."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.summon-corpse-lifetime; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."

@@ -75,6 +75,7 @@ pub(crate) use presentation::{
 
 pub(crate) use relay::{
     cancel_relay_runs_for_instance, cancel_relay_runs_for_new_life, cancel_relay_runs_for_source,
+    start_script,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use relay::{
@@ -83,7 +84,8 @@ pub(crate) use relay::{
 
 #[cfg(feature = "debug_reducers")]
 pub(crate) use relay::{
-    replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_single_relay_for_debug,
+    replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_scripts_for_debug,
+    replace_single_relay_for_debug,
 };
 
 use spacetimedb::ReducerContext;

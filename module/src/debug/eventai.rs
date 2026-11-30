@@ -224,6 +224,12 @@ pub fn debug_stage_script_failure_policies(ctx: &ReducerContext) -> Result<(), S
 }
 
 #[reducer]
+pub fn debug_load_scripts(ctx: &ReducerContext, scripts: String) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::creatures::replace_scripts_for_debug(ctx, &scripts)
+}
+
+#[reducer]
 pub fn debug_script_speech_override(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let version =

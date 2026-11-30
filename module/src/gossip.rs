@@ -1,4 +1,5 @@
 use lyracore_shared::constants::{gossip_option, npc_flags, MIN_TALENT_LEVEL};
+use lyracore_shared::eventai::{gossip_script_scope, ScriptTable};
 use lyracore_shared::gossip::{self, CharacterFacts, Condition, ConditionKind, QuestState};
 use spacetimedb::{table, ReducerContext};
 
@@ -121,6 +122,48 @@ pub struct GossipCondition {
     pub value3: u32,
     pub value4: u32,
     pub flags: u8,
+}
+
+/// The script the import kept for a gossip option or greeting; `scope` is a `gossip_script_scope`.
+#[table(
+    accessor = game_gossip_script,
+    index(accessor = by_owner, btree(columns = [scope, owner]))
+)]
+pub struct GossipScript {
+    #[primary_key]
+    pub id: u32,
+    pub scope: u8,
+    pub owner: u32,
+    // The greeting that starts the script; 0 on an option's row.
+    pub text_id: u32,
+    pub script_id: u32,
+}
+
+crate::outside_table_catalog!(game_gossip_script);
+
+/// The creature is source and the Character target, as vmangos `Player::OnGossipSelect` has them.
+fn start_script(
+    ctx: &ReducerContext,
+    (scope, owner, text_id): (u8, u32, u32),
+    npc_guid: u64,
+    character_guid: u64,
+) {
+    let Some(script) = ctx
+        .db
+        .game_gossip_script()
+        .by_owner()
+        .filter((scope, owner))
+        .find(|script| script.text_id == text_id)
+    else {
+        return;
+    };
+    crate::creatures::start_script(
+        ctx,
+        ScriptTable::Gossip,
+        script.script_id,
+        npc_guid,
+        character_guid,
+    );
 }
 
 /// The caller supplies trusted menu ids; 0 denotes the creature entry menu.
@@ -309,24 +352,34 @@ fn winning_greeting(
     .map_or(fallback, |(_, text_id, _)| text_id)
 }
 
-pub(crate) fn entry_greeting(
+/// The greeting `npc` opens its entry menu with for `actor`; starts that greeting's script.
+pub(crate) fn open_entry_greeting(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
-    entry: u32,
+    npc: &crate::WorldEntity,
     fallback: u32,
 ) -> u32 {
-    let rows = ctx.db.game_gossip_greeting().by_entry().filter(&entry);
-    winning_greeting(
+    let rows = ctx.db.game_gossip_greeting().by_entry().filter(&npc.entry);
+    let text_id = winning_greeting(
         ctx,
         actor,
         fallback,
         rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
-    )
+    );
+    start_script(
+        ctx,
+        (gossip_script_scope::ENTRY_GREETING, npc.entry, text_id),
+        npc.guid,
+        actor.guid,
+    );
+    text_id
 }
 
-pub(crate) fn menu_greeting(
+/// The greeting `npc` opens `menu` with for `actor`; starts that greeting's script.
+pub(crate) fn open_menu_greeting(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
+    npc: &crate::WorldEntity,
     menu: &GossipMenuProfile,
 ) -> u32 {
     let rows = ctx
@@ -334,12 +387,19 @@ pub(crate) fn menu_greeting(
         .game_gossip_menu_profile_greeting()
         .by_menu()
         .filter(&menu.menu_id);
-    winning_greeting(
+    let text_id = winning_greeting(
         ctx,
         actor,
         menu.text_id,
         rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
-    )
+    );
+    start_script(
+        ctx,
+        (gossip_script_scope::PROFILE_GREETING, menu.menu_id, text_id),
+        npc.guid,
+        actor.guid,
+    );
+    text_id
 }
 
 fn synthesized_service_matches(
@@ -463,5 +523,14 @@ pub(crate) fn apply_gossip_select(
             option_row_id: selection.row_id,
         },
     );
+    // u32::MAX denotes a synthesized service line, which has no source option.
+    if selection.row_id != u32::MAX {
+        let scope = if selection.menu_id == 0 {
+            gossip_script_scope::ENTRY_OPTION
+        } else {
+            gossip_script_scope::PROFILE_OPTION
+        };
+        start_script(ctx, (scope, selection.row_id, 0), npc_guid, character_guid);
+    }
     Ok(target_menu)
 }

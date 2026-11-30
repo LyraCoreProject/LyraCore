@@ -2,6 +2,7 @@ use super::{encode_definition, pack_definition_batches, EventAiPlan};
 use crate::dump::{sql_text, TableRows};
 use crate::world_source::Row;
 use anyhow::{ensure, Context, Result};
+use lyracore_shared::eventai::ScriptTable;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[path = "eventai_vmangos_scripts.rs"]
@@ -59,7 +60,21 @@ pub(crate) struct Source {
     predicates: BTreeMap<u32, Option<String>>,
     quests: BTreeSet<u32>,
     spells: BTreeSet<u32>,
+    factions: BTreeSet<u32>,
     guardian_entries: BTreeMap<u32, u32>,
+    world: ScriptWorld,
+}
+
+/// What the scoped import holds for a script to start from or name. The default holds nothing.
+#[derive(Default)]
+pub(crate) struct ScriptWorld {
+    /// The quest and gossip scripts an imported row starts with a creature as its source.
+    pub(crate) roots: BTreeSet<(ScriptTable, u32)>,
+    /// Each imported creature spawn's source guid and the entry its Shard guid packs.
+    pub(crate) creature_spawns: BTreeMap<u32, u32>,
+    /// The source guids of the imported GameObject spawns that keep their own Shard guid.
+    pub(crate) gameobject_spawns: BTreeSet<u32>,
+    pub(crate) gameobject_templates: BTreeSet<u32>,
 }
 
 struct Broadcast {
@@ -363,8 +378,9 @@ impl Source {
                 })
                 .collect::<Result<_>>()?,
             scripts: commands(source, "creature_ai_scripts")?,
-            delayed: delayed::TABLES
+            delayed: ScriptTable::ALL
                 .into_iter()
+                .map(|table| table.source_table())
                 .map(|table| Ok((table, commands(source, table)?)))
                 .collect::<Result<_>>()?,
             broadcasts,
@@ -375,8 +391,18 @@ impl Source {
                 .map(|r| r.number("entry"))
                 .collect::<Result<_>>()?,
             spells,
+            factions: source
+                .columns("faction_template", &["id"])?
+                .iter()
+                .map(|row| row.number("id"))
+                .collect::<Result<_>>()?,
             guardian_entries,
+            world: ScriptWorld::default(),
         })
+    }
+
+    pub(crate) fn set_script_world(&mut self, world: ScriptWorld) {
+        self.world = world;
     }
 
     pub(crate) fn assemble(
@@ -392,8 +418,24 @@ impl Source {
         let mut limitations = Findings::new();
         let mut emitted = 0;
         let mut excluded = 0;
-        let scripts = delayed::Scripts::compile(self);
+        let scripts = delayed::Scripts::compile(self, entries);
         let mut used_relays = BTreeSet::new();
+        for (table, id) in &self.world.roots {
+            if scripts.refusal(*table, *id).is_none() {
+                let relay_id = table.relay_id(*id).expect("an accepted script has an id");
+                let closure = scripts
+                    .closure(&[relay_id])
+                    .expect("an accepted script has a closure");
+                for quest in closure
+                    .iter()
+                    .flat_map(|relay| &scripts.definitions[relay].quests)
+                {
+                    plan.script_credit.insert((*table, *id, *quest));
+                }
+                used_relays.extend(closure);
+                plan.scripts.insert((*table, *id));
+            }
+        }
         let mut used_commands = BTreeSet::new();
         for event in &self.events {
             if !entries.contains(&u64::from(event.entry))
@@ -480,7 +522,7 @@ impl Source {
     }
 
     fn spawn_immunity_clears(&self, templates: &HashSet<u64>) -> BTreeMap<u64, u32> {
-        let scripts = delayed::Scripts::compile(self);
+        let scripts = delayed::Scripts::compile(self, templates);
         let mut cleared = BTreeMap::new();
         for event in &self.events {
             if event.kind != 11
@@ -1115,6 +1157,8 @@ mod tests {
             predicates: BTreeMap::from([(0, Some("always".into()))]),
             quests: BTreeSet::from([41]),
             spells: BTreeSet::from([42]),
+            factions: BTreeSet::new(),
+            world: ScriptWorld::default(),
         }
     }
 
@@ -1220,7 +1264,7 @@ mod tests {
             .compile_event(
                 &event,
                 &HashSet::from([100]),
-                &delayed::Scripts::compile(&source),
+                &delayed::Scripts::compile(&source, &HashSet::from([100])),
             )
             .unwrap();
         assert_eq!(

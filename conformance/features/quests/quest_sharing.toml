@@ -15,6 +15,7 @@ tests = [
     { path = "module/tests/quest_share.rs", function = "a_party_member_takes_only_the_quest_shared_with_them", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_refused_accept_ends_the_share", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_quest_without_the_shareable_flag_cannot_be_pushed", rung = "durable_module" },
+    { path = "module/tests/quest_share.rs", function = "a_quest_its_acceptance_script_credits_cannot_be_shared", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_decline_or_the_sharer_leaving_the_group_ends_the_share", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_package_quest_is_shared_only_when_its_package_marks_it_shareable", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_package_replays_its_quest_flags_after_the_importer_refills_the_flags_table", rung = "durable_module" },
@@ -50,6 +51,12 @@ id = "unshareable_push_refused"
 result = "A push of a quest without QUEST_FLAGS_SHARABLE is refused and nobody hears anything. The Reference Server tells the sharer SHARING_QUEST for every member and shows each eligible member the quest details; the later accept then fails CanShareQuest."
 reason = "The stock client disables the share button for such a quest, and refusing the push keeps a Quest Share that no accept can use out of the receiver's way."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp"
+
+[[deliberate_deviations]]
+id = "share_starts_no_acceptance_script"
+result = "A Quest Share starts no acceptance script, and a quest whose event credit comes from the script its giver starts at acceptance cannot be shared: the push is refused like one of a quest without QUEST_FLAGS_SHARABLE. The Reference Server starts the script with the sharing Character as its source, so the Character speaks the quest giver's lines."
+reason = "The script's commands need the quest giver as their source, so LyraCore starts it only when a creature gives the quest. A receiver of such a quest would hold a quest it cannot complete, so the share is refused. At the pin this is quest 975, Cache of Mau'ari; the other five quests an acceptance script credits lack the shareable flag."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
 [[deliberate_deviations]]
 id = "push_other_map_too_far"

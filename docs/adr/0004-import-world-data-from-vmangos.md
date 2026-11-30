@@ -55,7 +55,8 @@ source behavior appears in the Compatibility Manifest and the unsupported behavi
 A source event flag adds a quest requirement only when the scoped import emits working EventAI or
 script credit. Otherwise normal objectives retain their completion path. Previously script-gated
 quests 2460 and 2608 retain their gates; their unavailable scenes remain explicit gaps. Generic
-script lists reached from accepted EventAI run, but standalone quest, gossip, event, movement and
+script lists reached from accepted EventAI run, and so do the quest and gossip scripts a creature
+starts ([script tables](../data-ingestion.md#script-tables)). Standalone event, movement and
 GameObject script dispatch remains unsupported.
 
 ## Consequences

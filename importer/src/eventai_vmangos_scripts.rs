@@ -1,15 +1,71 @@
 use super::{census, joined, Command, Source};
-use std::collections::{BTreeMap, BTreeSet};
+use lyracore_shared::eventai::ScriptTable;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-pub(super) const TABLES: [&str; 7] = [
-    "generic_scripts",
-    "quest_start_scripts",
-    "quest_end_scripts",
-    "gossip_scripts",
-    "event_scripts",
-    "creature_movement_scripts",
-    "gameobject_scripts",
-];
+/// What a script command's source or target is known to be when the script is compiled.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Kind {
+    Creature,
+    Character,
+    /// A generic script's target: whatever its caller passed, which can be nothing.
+    Unit,
+    GameObject,
+}
+
+impl Kind {
+    fn is_unit(self) -> bool {
+        self != Self::GameObject
+    }
+}
+
+/// One side of a command after vmangos `Map::FindScriptFinalTargets`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Party {
+    /// The creature the script started from.
+    Source,
+    /// Who the script started for.
+    Target(Kind),
+    Found {
+        subject: String,
+        kind: Kind,
+    },
+}
+
+impl Party {
+    fn kind(&self) -> Kind {
+        match self {
+            Self::Source => Kind::Creature,
+            Self::Target(kind) | Self::Found { kind, .. } => *kind,
+        }
+    }
+
+    fn acts(&self) -> String {
+        match self {
+            Self::Source => "source".into(),
+            Self::Target(_) => "selected".into(),
+            Self::Found { subject, .. } => subject.clone(),
+        }
+    }
+
+    fn is_acted_on(&self) -> String {
+        match self {
+            Self::Target(_) => "optional-selected".into(),
+            other => other.acts(),
+        }
+    }
+}
+
+/// The source and target a table's scripts start with, for the tables the Module dispatches.
+fn roles(table: ScriptTable) -> Option<(Party, Party)> {
+    let target = match table {
+        ScriptTable::Generic => Kind::Unit,
+        ScriptTable::QuestStart | ScriptTable::QuestEnd | ScriptTable::Gossip => Kind::Character,
+        ScriptTable::Event | ScriptTable::CreatureMovement | ScriptTable::GameObject => {
+            return None
+        }
+    };
+    Some((Party::Source, Party::Target(target)))
+}
 
 #[derive(Default)]
 pub(super) struct Script {
@@ -31,25 +87,33 @@ impl Script {
     }
 }
 
+/// Every script of every table, keyed by its Relay Definition id.
 pub(super) struct Scripts {
     pub(super) definitions: BTreeMap<u32, Script>,
     findings: BTreeMap<u32, String>,
 }
 
 impl Scripts {
-    pub(super) fn compile(source: &Source) -> Self {
+    /// `imported` holds the creature templates the import stores.
+    pub(super) fn compile(source: &Source, imported: &HashSet<u64>) -> Self {
         let mut scripts = Self {
             definitions: BTreeMap::new(),
             findings: BTreeMap::new(),
         };
-        if let Some(rows) = source.delayed.get("generic_scripts") {
+        for table in ScriptTable::ALL {
+            let Some(rows) = source.delayed.get(table.source_table()) else {
+                continue;
+            };
             for (id, commands) in rows {
-                match compile_script(source, *id, commands) {
+                let Some(relay_id) = table.relay_id(*id) else {
+                    continue;
+                };
+                match compile_script(source, imported, table, *id, commands) {
                     Ok(script) => {
-                        scripts.definitions.insert(*id, script);
+                        scripts.definitions.insert(relay_id, script);
                     }
                     Err(reason) => {
-                        scripts.findings.insert(*id, reason);
+                        scripts.findings.insert(relay_id, reason);
                     }
                 }
             }
@@ -102,26 +166,38 @@ impl Scripts {
         Ok(())
     }
 
+    /// Why the script of `table` with `id` cannot run whole, with every script it starts.
+    pub(super) fn refusal(&self, table: ScriptTable, id: u32) -> Option<String> {
+        match table.relay_id(id) {
+            Some(relay_id) => self.closure(&[relay_id]).err(),
+            None => Some("script-id".into()),
+        }
+    }
+
     pub(super) fn manifest(
         &self,
         tables: &BTreeMap<&str, BTreeMap<u32, Vec<Command>>>,
         used: &BTreeSet<u32>,
     ) -> serde_json::Value {
-        let tables = tables.iter().map(|(name, groups)| {
-            let findings = groups.keys().filter(|id| *name != "generic_scripts" || !used.contains(id)).map(|id| {
-                let reason = if *name == "generic_scripts" {
-                    self.closure(&[*id]).err().unwrap_or_else(|| "no-translated-event-starts-script".into())
-                } else { "no-classic-import-dispatcher".into() };
+        let tables = ScriptTable::ALL.into_iter().filter_map(|table| {
+            let name = table.source_table();
+            let groups = tables.get(name)?;
+            let findings = groups.keys().filter(|id| !table.relay_id(**id).is_some_and(|relay| used.contains(&relay))).map(|id| {
+                let reason = if roles(table).is_none() {
+                    "no-dispatcher".into()
+                } else {
+                    self.refusal(table, *id).unwrap_or_else(|| if table == ScriptTable::Generic { "no-translated-event-starts-script" } else { "no-imported-row-starts-script" }.into())
+                };
                 serde_json::json!({"id":id,"reason":reason})
             }).collect::<Vec<_>>();
-            ((*name).to_owned(), serde_json::json!({
-                "key": if *name == "gameobject_scripts" { "gameobject-guid" } else { "id" },
+            Some((name.to_owned(), serde_json::json!({
+                "key": if table == ScriptTable::GameObject { "gameobject-guid" } else { "id" },
                 "rows":groups.values().map(Vec::len).sum::<usize>(), "subjects":groups.len(),
                 "commands":census(groups.values().flatten().map(|c| c.kind)),
                 "targets":census(groups.values().flatten().map(|c| c.target)),
                 "flags":census(groups.values().flatten().map(|c| c.flags)),
                 "unsupported":findings
-            }))
+            })))
         }).collect::<BTreeMap<_, _>>();
         serde_json::json!(tables)
     }
@@ -143,19 +219,114 @@ pub(super) fn choices(command: &Command) -> Result<Vec<u32>, String> {
     Ok(choices)
 }
 
-fn compile_script(source: &Source, id: u32, commands: &[Command]) -> Result<Script, String> {
+// vmangos eDataFlags: swap initial targets, swap final targets, target self, abort on failure.
+const SWAP_INITIAL: u32 = 1;
+const SWAP_FINAL: u32 = 2;
+const TARGET_SELF: u32 = 4;
+const ABORT_ON_FAILURE: u32 = 8;
+
+/// vmangos `Map::FindScriptFinalTargets`, with each `target_type` the Relay can resolve.
+fn parties(
+    source: &Source,
+    imported: &HashSet<u64>,
+    (mut actor, mut target): (Party, Party),
+    command: &Command,
+) -> Result<(Party, Party), String> {
+    if command.flags & !(SWAP_INITIAL | SWAP_FINAL | TARGET_SELF | ABORT_ON_FAILURE) != 0 {
+        return Err("command-flags".into());
+    }
+    if command.flags & SWAP_INITIAL != 0 {
+        std::mem::swap(&mut actor, &mut target);
+    }
+    let [first, second] = command.target_params;
+    // The Relay searches around the creature the script started from.
+    let searches_from_source = || {
+        (actor == Party::Source)
+            .then_some(())
+            .ok_or_else(|| format!("target:{}:search-from-target", command.target))
+    };
+    let unused = |parameter: u32| {
+        (parameter == 0)
+            .then_some(())
+            .ok_or_else(|| format!("target:{}:parameters", command.target))
+    };
+    match command.target {
+        0 => {
+            if command.target_params != [0, 0] {
+                return Err("target:0".into());
+            }
+        }
+        10 => {
+            searches_from_source()?;
+            if !imported.contains(&u64::from(first)) {
+                return Err(format!("target:10:template:{first}"));
+            }
+            target = Party::Found {
+                subject: format!("nearby-creature:{first}:{second}"),
+                kind: Kind::Creature,
+            };
+        }
+        11 => {
+            unused(second)?;
+            let entry = source
+                .world
+                .creature_spawns
+                .get(&first)
+                .ok_or_else(|| format!("target:11:spawn:{first}"))?;
+            target = Party::Found {
+                subject: format!(
+                    "creature-guid:{}",
+                    crate::world_import::world_guid(u64::from(*entry), u64::from(first))
+                ),
+                kind: Kind::Creature,
+            };
+        }
+        13 => {
+            searches_from_source()?;
+            if !source.world.gameobject_templates.contains(&first) {
+                return Err(format!("target:13:template:{first}"));
+            }
+            target = Party::Found {
+                subject: format!("nearby-gameobject:{first}:{second}"),
+                kind: Kind::GameObject,
+            };
+        }
+        14 => {
+            unused(second)?;
+            if !source.world.gameobject_spawns.contains(&first) {
+                return Err(format!("target:14:spawn:{first}"));
+            }
+            target = Party::Found {
+                subject: format!("gameobject-guid:{}", crate::world_import::go_guid(first)),
+                kind: Kind::GameObject,
+            };
+        }
+        other => return Err(format!("target:{other}")),
+    }
+    if command.flags & SWAP_FINAL != 0 {
+        std::mem::swap(&mut actor, &mut target);
+    }
+    if command.flags & TARGET_SELF != 0 {
+        target = actor.clone();
+    }
+    Ok((actor, target))
+}
+
+fn compile_script(
+    source: &Source,
+    imported: &HashSet<u64>,
+    table: ScriptTable,
+    id: u32,
+    commands: &[Command],
+) -> Result<Script, String> {
     if id == 0 || super::super::fixture_id(id) {
         return Err("script-id".into());
     }
+    let roles = roles(table).ok_or("no-dispatcher")?;
     let mut script = Script::default();
     let mut policy = None;
     for (order, command) in commands.iter().enumerate() {
-        if command.flags & !(4 | 8) != 0 {
-            return Err("command-flags-or-swap".into());
-        }
-        if command.target != 0 || command.target_params != [0, 0] {
-            return Err(format!("target:{}", command.target));
-        }
+        let (actor, target) = parties(source, imported, roles.clone(), command)?;
         if source
             .predicates
             .get(&command.condition)
@@ -165,7 +336,7 @@ fn compile_script(source: &Source, id: u32, commands: &[Command]) -> Result<Scri
             return Err(format!("condition:{}", command.condition));
         }
         let offset = command.delay.checked_mul(1000).ok_or("delay-overflow")?;
-        let aborts = command.flags & 8 != 0;
+        let aborts = command.flags & ABORT_ON_FAILURE != 0;
         let header = |step_order| format!("{offset},{},{step_order}", command.priority);
         if policy != Some(aborts) {
             script.steps.push(format!(
@@ -176,108 +347,331 @@ fn compile_script(source: &Source, id: u32, commands: &[Command]) -> Result<Scri
             script.scheduled += usize::from(offset != 0);
             policy = Some(aborts);
         }
-        let target = if command.flags & 4 != 0 {
-            "source"
-        } else {
-            "optional-selected"
+        let compiling = Compiling {
+            source,
+            imported,
+            command,
+            actor: &actor,
+            target: &target,
         };
-        let instruction = instruction(source, command, &mut script)?;
-        if command.kind == 18 && order + 1 != commands.len() {
-            return Err("source-despawn-before-later-commands".into());
+        let instruction = compiling.instruction(&mut script)?;
+        if command.kind == 18 && actor == Party::Source {
+            source_stays_for(command, &commands[order + 1..])?;
         }
         script.steps.push(format!(
-            "{},source>{target},{instruction}",
-            header(order * 2 + 1)
+            "{},{}>{},{instruction}",
+            header(order * 2 + 1),
+            actor.acts(),
+            target.is_acted_on(),
         ));
         script.scheduled += usize::from(offset != 0);
     }
     Ok(script)
 }
 
-fn instruction(source: &Source, c: &Command, script: &mut Script) -> Result<String, String> {
-    let [a, b, d, e] = c.longs;
-    let no_extra = d == 0 && e == 0;
-    match c.kind {
-        0 if matches!(a, 0..=4 | 6 | 7) => {
-            let ids = c
-                .ints
-                .iter()
-                .copied()
-                .take_while(|id| *id != 0)
-                .map(u32::try_from)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| "broadcast-id")?;
-            if ids.is_empty()
-                || ids
-                    .iter()
-                    .any(|id| !source.broadcasts.get(id).is_some_and(|text| text.supported))
-            {
-                return Err("broadcast-dependency".into());
-            }
-            script.texts.extend(&ids);
-            Ok(if a == 0 {
-                format!("talk:{}", joined(&ids))
-            } else {
-                let chat = match a {
-                    3 => lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_EMOTE,
-                    4 => lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER,
-                    other => other as u8,
-                };
-                format!("talk-as:{chat}:{}", joined(&ids))
-            })
+/// A despawned source can run no later command, so none may come after the despawn.
+fn source_stays_for(despawn: &Command, later: &[Command]) -> Result<(), String> {
+    let delay_ms = despawn.longs[0];
+    let gone_at = u64::from(despawn.delay) * 1000 + u64::from(delay_ms);
+    let outlived = if delay_ms == 0 {
+        !later.is_empty()
+    } else {
+        later
+            .iter()
+            .any(|command| u64::from(command.delay) * 1000 > gone_at)
+    };
+    if outlived {
+        return Err("source-despawn-before-later-commands".into());
+    }
+    Ok(())
+}
+
+struct Compiling<'a> {
+    source: &'a Source,
+    imported: &'a HashSet<u64>,
+    command: &'a Command,
+    actor: &'a Party,
+    target: &'a Party,
+}
+
+impl Compiling<'_> {
+    fn refused(&self, why: &str) -> String {
+        format!("command:{}:{why}", self.command.kind)
+    }
+
+    fn creature_acts(&self) -> Result<(), String> {
+        if self.actor.kind() == Kind::Creature {
+            Ok(())
+        } else {
+            Err(self.refused("source-kind"))
         }
-        1 if a != 0 && b == 0 && no_extra && c.ints[0] == 0 => Ok(format!("emote:{a}")),
-        4 if matches!(a, 46 | 147) && matches!(d, 1 | 2) => Ok(format!(
-            "modify-{}-flags:{b}:{}",
-            if a == 46 { "unit" } else { "npc" },
-            if d == 1 { "add" } else { "remove" }
-        )),
-        7 if d <= 1 && e == 0 && source.quests.contains(&a) => {
-            script.quests.insert(a);
-            Ok(format!("creature-control:script-quest-event:{a}:{b}:{d}"))
+    }
+
+    fn unit_target(&self) -> Result<(), String> {
+        if self.target.kind().is_unit() {
+            Ok(())
+        } else {
+            Err(self.refused("target-kind"))
         }
-        8 if b == 0 && no_extra => Ok(format!("creature-control:kill-credit:{a}")),
-        14 if b == 0 && source.spells.contains(&a) => {
-            Ok(format!("creature-control:remove-aura:{a}"))
+    }
+
+    fn imported_template(&self, entry: u32) -> Result<(), String> {
+        if entry != 0
+            && !super::super::fixture_id(entry)
+            && self.imported.contains(&u64::from(entry))
+        {
+            Ok(())
+        } else {
+            Err(self.refused("template"))
         }
-        15 if no_extra && b & !(1 | 2 | 32 | 256) == 0 && source.spells.contains(&a) => {
-            Ok(format!(
-                "cast-options:{a}:{}:{}:{}:{}",
-                u8::from(b & 2 != 0),
-                u8::from(b & 1 != 0),
-                u8::from(b & 32 != 0),
-                u8::from(b & 256 != 0)
-            ))
-        }
-        18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
-        21 if a <= 1 => Ok(format!("set-active:{a}")),
-        22 if a != 0 && b == 0 && no_extra => Ok(format!("set-faction:{a}:permanent")),
-        25 if a <= 1 => Ok(format!("set-run:{a}")),
-        26 => Ok("attack-start".into()),
-        28 if a <= 8 => Ok(format!("set-stand-state:{a}")),
-        42 if a <= 1 => Ok(format!("creature-control:melee:{a}")),
-        43 if a <= 1 => Ok(format!("creature-control:combat-movement:{a}")),
-        44 if a < 32 && b <= 2 => Ok(match b {
-            0 => format!("creature-control:phase:{a}"),
-            1 => format!("creature-control:phase-inc:{a}"),
-            _ => format!("creature-control:phase-inc:-{a}"),
-        }),
-        59 if a <= 2 => Ok(format!(
-            "creature-control:react-state:{}",
-            ["passive", "defensive", "aggressive"][a as usize]
-        )),
-        39 => {
-            let choices = choices(c)?;
-            script.dependencies.extend(
-                choices
+    }
+
+    fn instruction(&self, script: &mut Script) -> Result<String, String> {
+        let c = self.command;
+        let source = self.source;
+        let [a, b, d, e] = c.longs;
+        let no_extra = d == 0 && e == 0;
+        let instruction = match c.kind {
+            0 if matches!(a, 0..=4 | 6 | 7) => {
+                self.unit_target()?;
+                let ids = c
+                    .ints
                     .iter()
                     .copied()
-                    .filter(|id| *id != 0)
-                    .collect::<BTreeSet<_>>(),
-            );
-            Ok(format!("start-choices:{}", joined(&choices)))
+                    .take_while(|id| *id != 0)
+                    .map(u32::try_from)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| "broadcast-id")?;
+                if ids.is_empty()
+                    || ids
+                        .iter()
+                        .any(|id| !source.broadcasts.get(id).is_some_and(|text| text.supported))
+                {
+                    return Err("broadcast-dependency".into());
+                }
+                script.texts.extend(&ids);
+                Ok(if a == 0 {
+                    format!("talk:{}", joined(&ids))
+                } else {
+                    let chat = match a {
+                        3 => lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_EMOTE,
+                        4 => lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER,
+                        other => other as u8,
+                    };
+                    format!("talk-as:{chat}:{}", joined(&ids))
+                })
+            }
+            1 if a != 0 && c.ints[0] == 0 => {
+                let count = 1 + c.longs[1..].iter().take_while(|id| **id != 0).count();
+                Ok(format!("emote:{}", joined(&c.longs[..count])))
+            }
+            3 => self.move_to(),
+            4 if d <= 2 => {
+                let (field, named) = match a {
+                    46 => ("unit", 0x300),
+                    147 => ("npc", 0x3),
+                    _ => return Err(self.refused("field")),
+                };
+                if b == 0 || b & !named != 0 {
+                    return Err(self.refused("flags"));
+                }
+                Ok(format!(
+                    "modify-{field}-flags:{b}:{}",
+                    ["toggle", "add", "remove"][d as usize]
+                ))
+            }
+            7 if d <= 1 && e == 0 && source.quests.contains(&a) => {
+                self.unit_target()?;
+                script.quests.insert(a);
+                Ok(format!("creature-control:script-quest-event:{a}:{b}:{d}"))
+            }
+            8 if b == 0 && no_extra => {
+                self.unit_target()?;
+                Ok(format!("creature-control:kill-credit:{a}"))
+            }
+            10 => self.summon(script),
+            14 if b == 0 && source.spells.contains(&a) => {
+                Ok(format!("creature-control:remove-aura:{a}"))
+            }
+            15 if no_extra && b & !(1 | 2 | 32 | 256) == 0 && source.spells.contains(&a) => {
+                self.unit_target()?;
+                Ok(format!(
+                    "cast-options:{a}:{}:{}:{}:{}",
+                    u8::from(b & 2 != 0),
+                    u8::from(b & 1 != 0),
+                    u8::from(b & 32 != 0),
+                    u8::from(b & 256 != 0)
+                ))
+            }
+            18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
+            21 if a <= 1 => Ok(format!("set-active:{a}")),
+            // vmangos TemporaryFactionFlags: 1 restores at respawn, 2 when combat stops.
+            22 if a != 0 && b <= 3 && no_extra => {
+                if !source.factions.contains(&a) {
+                    return Err(self.refused("faction-template"));
+                }
+                Ok(format!(
+                    "set-faction:{a}:{}",
+                    if b & 2 == 0 {
+                        "permanent"
+                    } else {
+                        "combat-stop-or-respawn"
+                    }
+                ))
+            }
+            25 if a <= 1 => Ok(format!("set-run:{a}")),
+            26 => {
+                self.unit_target()?;
+                Ok("attack-start".into())
+            }
+            27 => {
+                self.imported_template(a)?;
+                Ok(format!("update-creature-template:{a}"))
+            }
+            28 if a <= 8 => Ok(format!("set-stand-state:{a}")),
+            // vmangos eTerminateScriptOptions: 0 ends the script when no such creature is near.
+            31 if a != 0 && d <= 1 && *self.actor == Party::Source => {
+                self.imported_template(a)?;
+                Ok(format!(
+                    "terminate-if-{}:nearby-creature:{a}:{b}",
+                    if d == 0 { "missing" } else { "present" }
+                ))
+            }
+            35 if a == 0 => Ok("turn-to-target".into()),
+            35 if a == 1 => Ok(format!("face-orientation:{}", c.position[3])),
+            42 if a <= 1 => Ok(format!("creature-control:melee:{a}")),
+            43 if a <= 1 => Ok(format!("creature-control:combat-movement:{a}")),
+            44 if a < 32 && b <= 2 => Ok(match b {
+                0 => format!("creature-control:phase:{a}"),
+                1 => format!("creature-control:phase-inc:{a}"),
+                _ => format!("creature-control:phase-inc:-{a}"),
+            }),
+            59 if a <= 2 => Ok(format!(
+                "creature-control:react-state:{}",
+                ["passive", "defensive", "aggressive"][a as usize]
+            )),
+            39 => {
+                let choices = choices(c)?;
+                script.dependencies.extend(
+                    choices
+                        .iter()
+                        .copied()
+                        .filter(|id| *id != 0)
+                        .collect::<BTreeSet<_>>(),
+                );
+                Ok(format!("start-choices:{}", joined(&choices)))
+            }
+            _ => Err(self.refused("parameters")),
+        }?;
+        // TERMINATE_SCRIPT only searches; every other translated command needs a creature to act.
+        if c.kind != 31 {
+            self.creature_acts()?;
         }
-        _ => Err(format!("command:{}:parameters", c.kind)),
+        Ok(instruction)
+    }
+
+    /// vmangos `Map::ScriptCommand_MoveTo`; docs/data-ingestion.md#script-tables has what is kept.
+    fn move_to(&self) -> Result<String, String> {
+        const PATHFINDING: u32 = 0x1;
+        const WALK: u32 = 0x2;
+        const RUN: u32 = 0x4;
+        const FORCE_DESTINATION: u32 = 0x40;
+        let c = self.command;
+        let [coordinates, travel_ms, options, flags] = c.longs;
+        let [point_id, unused @ ..] = c.ints;
+        if coordinates != 0 {
+            return Err(self.refused("coordinates-type"));
+        }
+        if options & !(PATHFINDING | WALK | RUN | FORCE_DESTINATION) != 0 {
+            return Err(self.refused("movement-options"));
+        }
+        // The Module reports no arrival at a point, so a move that names one is refused.
+        if point_id != 0 {
+            return Err(self.refused("point-id"));
+        }
+        // SF_MOVETO_FORCED and SF_MOVETO_POINT_MOVEGEN.
+        if flags & !3 != 0 || unused != [0; 3] {
+            return Err(self.refused("parameters"));
+        }
+        let movement = if options & RUN != 0 {
+            "run"
+        } else if options & WALK != 0 {
+            "walk"
+        } else {
+            "inherit"
+        };
+        let [x, y, z, o] = c.position;
+        let facing = if o > 0.0 {
+            o.to_string()
+        } else {
+            "none".into()
+        };
+        let route = if options & PATHFINDING != 0 {
+            "path"
+        } else {
+            "straight"
+        };
+        Ok(format!(
+            "move:{movement}:{x}:{y}:{z}:{facing}:{travel_ms}:{route}"
+        ))
+    }
+
+    /// vmangos `Map::ScriptCommand_SummonCreature`.
+    fn summon(&self, script: &mut Script) -> Result<String, String> {
+        const SET_RUN: i32 = 0x1;
+        const ACTIVE: i32 = 0x2;
+        const UNIQUE: i32 = 0x4;
+        const UNIQUE_TEMP: i32 = 0x8;
+        let c = self.command;
+        let [entry, despawn_ms, unique_limit, unique_distance] = c.longs;
+        let [flags, script_id, attack_target, despawn_type] = c.ints;
+        self.imported_template(entry)?;
+        if flags & !(SET_RUN | ACTIVE | UNIQUE | UNIQUE_TEMP) != 0 {
+            return Err(self.refused("flags"));
+        }
+        // The timed TempSummonTypes; the Module has the rule of each.
+        let despawn = match despawn_type {
+            1 => "timed-or-dead",
+            2 => "timed-or-corpse",
+            3 => "timed",
+            4 => "timed-out-of-combat",
+            9 => "timed-combat-or-dead",
+            10 => "timed-combat-or-corpse",
+            _ => return Err(self.refused("despawn-type")),
+        };
+        let attacks = match attack_target {
+            -1 => false,
+            0 => {
+                self.unit_target()?;
+                true
+            }
+            _ => return Err(self.refused("attack-target")),
+        };
+        let [x, y, z, o] = c.position;
+        if [x, y, z] == [0.0; 3] {
+            return Err(self.refused("position"));
+        }
+        let limit = if flags & (UNIQUE | UNIQUE_TEMP) == 0 {
+            0
+        } else {
+            unique_limit.max(1)
+        };
+        let script_id = u32::try_from(script_id).map_err(|_| self.refused("script"))?;
+        if script_id != 0 {
+            if super::super::fixture_id(script_id) {
+                return Err(self.refused("script"));
+            }
+            script.dependencies.push(script_id);
+        }
+        Ok(format!(
+            "summon:{entry}:{despawn_ms}:{}:{}:{x}:{y}:{z}:{o}:{despawn}:{limit}:{unique_distance}:{}:{}:{script_id}:{}",
+            u8::from(flags & ACTIVE != 0),
+            u8::from(flags & SET_RUN != 0),
+            u8::from(flags & UNIQUE == 0),
+            // vmangos IsRespawnableTempSummonType: these count the dead too.
+            u8::from(matches!(despawn_type, 3 | 4)),
+            u8::from(attacks),
+        ))
     }
 }
 
@@ -285,25 +679,443 @@ fn instruction(source: &Source, c: &Command, script: &mut Script) -> Result<Stri
 mod tests {
     use super::*;
     use crate::eventai::vmangos::tests::{event, source, step};
-    use std::collections::HashSet;
 
-    #[test]
-    fn examination_speech_and_credit_preserve_chat_type_and_delay() {
-        let mut source = source();
+    fn spoken(source: &mut Source, id: u32) {
         source.broadcasts.insert(
-            55,
+            id,
             super::super::Broadcast {
                 encoded: String::new(),
                 mode: "say",
                 supported: true,
             },
         );
+    }
+
+    fn start_from(source: &mut Source, table: ScriptTable, id: u32, commands: Vec<Command>) {
+        source
+            .delayed
+            .entry(table.source_table())
+            .or_default()
+            .insert(id, commands);
+        source.world.roots.insert((table, id));
+    }
+
+    fn steps_of(row: &str) -> &str {
+        row.rsplit('@').next().unwrap()
+    }
+
+    fn compiled(source: &Source, commands: &[Command]) -> Result<Vec<String>, String> {
+        compile_script(
+            source,
+            &HashSet::from([100, 101]),
+            ScriptTable::QuestEnd,
+            5,
+            commands,
+        )
+        .map(|script| {
+            script
+                .steps
+                .into_iter()
+                .filter(|step| !step.contains("failure-policy"))
+                .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_quest_start_script_keeps_its_commands_in_order_with_their_delays() {
+        let mut source = source();
+        spoken(&mut source, 55);
+        let mut say = step(0, [0; 4]);
+        say.ints[0] = 55;
+        let mut wave = step(1, [3, 0, 0, 0]);
+        wave.delay = 2;
+        let mut credit = step(7, [41, 0, 0, 0]);
+        credit.delay = 5;
+        start_from(
+            &mut source,
+            ScriptTable::QuestStart,
+            77,
+            vec![say, wave, credit],
+        );
+        let (plan, _) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
+        assert_eq!(
+            plan.scripts,
+            BTreeSet::from([(ScriptTable::QuestStart, 77)])
+        );
+        let row = &plan.relay_definition_rows[0];
+        let relay_id = ScriptTable::QuestStart.relay_id(77).unwrap();
+        assert!(row.starts_with(&format!("{relay_id}@")), "{row}");
+        assert_eq!(
+            steps_of(row),
+            "0,0,0,source>source,failure-policy:continue\
+             ~0,0,1,source>optional-selected,talk:55\
+             ~2000,0,3,source>optional-selected,emote:3\
+             ~5000,0,5,source>optional-selected,creature-control:script-quest-event:41:0:0"
+        );
+        assert_eq!(plan.quest_event_entries, BTreeSet::from([41]));
+        assert_eq!(plan.broadcast_rows.len(), 1);
+    }
+
+    #[test]
+    fn a_command_the_module_cannot_run_refuses_the_whole_script() {
+        let mut source = source();
+        start_from(
+            &mut source,
+            ScriptTable::QuestEnd,
+            9,
+            vec![step(28, [8, 0, 0, 0]), step(17, [5, 1, 0, 0])],
+        );
+        let (plan, manifest) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
+        assert!(plan.relay_definition_rows.is_empty());
+        assert!(plan.scripts.is_empty());
+        let relay_id = ScriptTable::QuestEnd.relay_id(9).unwrap();
+        assert_eq!(
+            manifest["scripts"]["quest_end_scripts"]["unsupported"][0],
+            serde_json::json!({
+                "id": 9,
+                "reason": format!("script:{relay_id}:command:17:parameters"),
+            })
+        );
+    }
+
+    #[test]
+    fn a_script_runs_only_when_every_script_it_starts_runs() {
+        let mut source = source();
+        let mut start = step(39, [20, 0, 0, 0]);
+        start.ints[0] = 100;
+        start_from(&mut source, ScriptTable::Gossip, 30, vec![start]);
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(20, vec![step(17, [5, 1, 0, 0])])]),
+        );
+        let (plan, _) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
+        assert!(plan.scripts.is_empty());
+        assert!(plan.relay_definition_rows.is_empty());
+
+        source
+            .delayed
+            .get_mut("generic_scripts")
+            .unwrap()
+            .insert(20, vec![step(28, [3, 0, 0, 0])]);
+        let (plan, _) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
+        assert_eq!(plan.scripts, BTreeSet::from([(ScriptTable::Gossip, 30)]));
+        let ids = plan
+            .relay_definition_rows
+            .iter()
+            .map(|row| row.split('@').next().unwrap().parse::<u32>().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, [20, ScriptTable::Gossip.relay_id(30).unwrap()]);
+    }
+
+    #[test]
+    fn a_table_without_a_dispatcher_keeps_its_scripts_out_of_the_catalogue() {
+        let mut source = source();
+        start_from(
+            &mut source,
+            ScriptTable::Event,
+            7,
+            vec![step(28, [3, 0, 0, 0])],
+        );
+        let (plan, manifest) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
+        assert!(plan.scripts.is_empty());
+        assert!(plan.relay_definition_rows.is_empty());
+        assert_eq!(
+            manifest["scripts"]["event_scripts"]["unsupported"][0]["reason"],
+            "no-dispatcher"
+        );
+    }
+
+    fn aimed(kind: u32, longs: [u32; 4], target: (u32, [u32; 2]), flags: u32) -> Command {
+        Command {
+            target: target.0,
+            target_params: target.1,
+            flags,
+            ..step(kind, longs)
+        }
+    }
+
+    fn placed() -> Source {
+        let mut source = source();
+        source.world.creature_spawns.insert(900, 100);
+        source.world.gameobject_spawns.insert(700);
+        source.world.gameobject_templates.insert(180);
+        source
+    }
+
+    // vmangos Map::FindScriptFinalTargets: swap, find the target, swap again, then target self.
+    #[test]
+    fn flags_and_target_types_choose_who_acts_and_on_whom() {
+        let source = placed();
+        let creature = crate::world_import::world_guid(100, 900);
+        let gameobject = crate::world_import::go_guid(700);
+        let sit = [8, 0, 0, 0];
+        for (command, expected) in [
+            (
+                aimed(28, sit, (0, [0, 0]), 0),
+                "source>optional-selected,set-stand-state:8".to_owned(),
+            ),
+            (
+                aimed(28, sit, (10, [100, 30]), 0),
+                "source>nearby-creature:100:30,set-stand-state:8".to_owned(),
+            ),
+            (
+                aimed(28, sit, (10, [100, 30]), 2),
+                "nearby-creature:100:30>source,set-stand-state:8".to_owned(),
+            ),
+            (
+                aimed(28, sit, (11, [900, 0]), 2 | 4),
+                format!("creature-guid:{creature}>creature-guid:{creature},set-stand-state:8"),
+            ),
+            (
+                aimed(35, [0; 4], (13, [180, 15]), 0),
+                "source>nearby-gameobject:180:15,turn-to-target".to_owned(),
+            ),
+            (
+                aimed(35, [0; 4], (14, [700, 0]), 0),
+                format!("source>gameobject-guid:{gameobject},turn-to-target"),
+            ),
+            (
+                aimed(15, [42, 0, 0, 0], (0, [0, 0]), 4),
+                "source>source,cast-options:42:0:0:0:0".to_owned(),
+            ),
+            (
+                aimed(26, [0; 4], (0, [0, 0]), 1 | 2),
+                "source>optional-selected,attack-start".to_owned(),
+            ),
+            (
+                aimed(26, [0; 4], (11, [900, 0]), 1 | 2),
+                format!("creature-guid:{creature}>optional-selected,attack-start"),
+            ),
+        ] {
+            assert_eq!(compiled(&source, &[command]).unwrap(), [expected]);
+        }
+    }
+
+    #[test]
+    fn a_target_the_relay_cannot_resolve_refuses_the_script() {
+        let source = placed();
+        let sit = [8, 0, 0, 0];
+        let mut say = aimed(0, [0; 4], (13, [180, 15]), 0);
+        say.ints[0] = 55;
+        let mut speaker = placed();
+        spoken(&mut speaker, 55);
+        assert_eq!(
+            compiled(&speaker, &[say]).unwrap_err(),
+            "command:0:target-kind"
+        );
+        for (command, reason) in [
+            (
+                aimed(28, sit, (10, [100, 30]), 1),
+                "target:10:search-from-target",
+            ),
+            (aimed(28, sit, (10, [555, 30]), 0), "target:10:template:555"),
+            (aimed(28, sit, (11, [901, 0]), 0), "target:11:spawn:901"),
+            (aimed(28, sit, (13, [181, 15]), 0), "target:13:template:181"),
+            (aimed(28, sit, (14, [701, 0]), 0), "target:14:spawn:701"),
+            (aimed(28, sit, (28, [100, 30]), 0), "target:28"),
+            (aimed(28, sit, (0, [0, 0]), 1), "command:28:source-kind"),
+            (aimed(28, sit, (0, [0, 0]), 16), "command-flags"),
+            (
+                aimed(26, [0; 4], (14, [700, 0]), 0),
+                "command:26:target-kind",
+            ),
+        ] {
+            assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
+        }
+    }
+
+    #[test]
+    fn a_summon_keeps_its_despawn_rule_its_limit_its_script_and_its_attack() {
+        let mut source = source();
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(20, vec![step(28, [3, 0, 0, 0])])]),
+        );
+        // SF_SUMMONCREATURE_SET_RUN and UNIQUE_TEMP, script 20, attack the target, timed or dead.
+        let mut summon = step(10, [101, 60_000, 2, 50]);
+        summon.ints = [1 | 8, 20, 0, 1];
+        summon.position = [1.5, 2.0, 3.0, 4.0];
+        let script = compile_script(
+            &source,
+            &HashSet::from([100, 101]),
+            ScriptTable::QuestEnd,
+            5,
+            std::slice::from_ref(&summon),
+        )
+        .unwrap();
+        assert_eq!(
+            script.steps[1],
+            "0,0,1,source>optional-selected,summon:101:60000:0:1:1.5:2:3:4:timed-or-dead:2:50:1:0:20:1"
+        );
+        assert_eq!(script.dependencies, [20]);
+
+        let with_ints = |ints| Command {
+            ints,
+            ..summon.clone()
+        };
+        assert_eq!(
+            compiled(&source, &[with_ints([0, 0, -1, 3])]).unwrap(),
+            ["source>optional-selected,summon:101:60000:0:0:1.5:2:3:4:timed:0:50:1:1:0:0"]
+        );
+        for (despawn_type, rule) in [
+            (2, "timed-or-corpse"),
+            (4, "timed-out-of-combat"),
+            (9, "timed-combat-or-dead"),
+            (10, "timed-combat-or-corpse"),
+        ] {
+            let steps = compiled(&source, &[with_ints([0, 0, -1, despawn_type])]).unwrap();
+            assert!(steps[0].contains(&format!(":4:{rule}:0:50:")), "{steps:?}");
+        }
+        for (command, reason) in [
+            (
+                Command {
+                    longs: [102, 60_000, 2, 50],
+                    ..summon.clone()
+                },
+                "command:10:template",
+            ),
+            (with_ints([0x10, 20, 0, 1]), "command:10:flags"),
+            (with_ints([1 | 8, 20, 1, 1]), "command:10:attack-target"),
+            (with_ints([1 | 8, 20, 0, 7]), "command:10:despawn-type"),
+            (with_ints([1 | 8, 20, 0, 8]), "command:10:despawn-type"),
+            (
+                Command {
+                    position: [0.0; 4],
+                    ..summon.clone()
+                },
+                "command:10:position",
+            ),
+        ] {
+            assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
+        }
+    }
+
+    // MoveOptions: 0x1 pathfinding, 0x2 walk, 0x4 run, 0x8 fly, 0x40 force destination, 0x100 line.
+    #[test]
+    fn a_move_keeps_its_travel_time_gait_route_and_facing() {
+        let source = source();
+        let moved = |longs: [u32; 4], orientation: f32| {
+            let mut command = step(3, longs);
+            command.position = [10.5, -20.25, 3.0, orientation];
+            compiled(&source, &[command])
+        };
+        for (longs, orientation, expected) in [
+            (
+                [0, 1800, 0x45, 2],
+                0.0,
+                "move:run:10.5:-20.25:3:none:1800:path",
+            ),
+            (
+                [0, 0, 0x2, 0],
+                1.5,
+                "move:walk:10.5:-20.25:3:1.5:0:straight",
+            ),
+            (
+                [0, 0, 0, 1],
+                0.0,
+                "move:inherit:10.5:-20.25:3:none:0:straight",
+            ),
+        ] {
+            assert_eq!(
+                moved(longs, orientation).unwrap(),
+                [format!("source>optional-selected,{expected}")]
+            );
+        }
+        assert_eq!(
+            moved([2, 0, 0, 0], 0.0).unwrap_err(),
+            "command:3:coordinates-type"
+        );
+        for options in [0x8, 0x101] {
+            assert_eq!(
+                moved([0, 0, options, 0], 0.0).unwrap_err(),
+                "command:3:movement-options"
+            );
+        }
+        let mut to_a_point = step(3, [0, 0, 0x1, 2]);
+        to_a_point.position = [10.5, -20.25, 3.0, 0.0];
+        to_a_point.ints = [7, 0, 0, 0];
+        assert_eq!(
+            compiled(&source, &[to_a_point]).unwrap_err(),
+            "command:3:point-id"
+        );
+    }
+
+    #[test]
+    fn no_command_may_follow_the_despawn_of_the_source() {
+        let source = source();
+        let despawn = |delay_ms| step(18, [delay_ms, 0, 0, 0]);
+        let stand_at = |delay_secs| {
+            let mut command = step(28, [0; 4]);
+            command.delay = delay_secs;
+            command
+        };
+        let refused = "source-despawn-before-later-commands";
+        assert_eq!(
+            compiled(&source, &[despawn(0), stand_at(0)]).unwrap_err(),
+            refused
+        );
+        assert_eq!(
+            compiled(&source, &[stand_at(0), despawn(0)]).unwrap()[1],
+            "source>optional-selected,despawn-source:0"
+        );
+        assert!(compiled(&source, &[despawn(3000), stand_at(3)]).is_ok());
+        assert_eq!(
+            compiled(&source, &[despawn(3000), stand_at(4)]).unwrap_err(),
+            refused
+        );
+        let other = aimed(18, [0; 4], (10, [100, 20]), 2);
+        assert!(compiled(&source, &[other, stand_at(0)]).is_ok());
+    }
+
+    // vmangos TemporaryFactionFlags and SCRIPT_COMMAND_MODIFY_FLAGS options.
+    #[test]
+    fn a_faction_or_flag_the_module_does_not_name_refuses_the_script() {
+        let mut source = source();
+        source.factions.insert(35);
+        for (command, expected) in [
+            (step(22, [35, 1, 0, 0]), "set-faction:35:permanent"),
+            (
+                step(22, [35, 3, 0, 0]),
+                "set-faction:35:combat-stop-or-respawn",
+            ),
+            (step(4, [147, 3, 0, 0]), "modify-npc-flags:3:toggle"),
+            (step(4, [46, 256, 2, 0]), "modify-unit-flags:256:remove"),
+        ] {
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("source>optional-selected,{expected}")]
+            );
+        }
+        for (command, reason) in [
+            (step(22, [36, 0, 0, 0]), "command:22:faction-template"),
+            (step(22, [35, 4, 0, 0]), "command:22:parameters"),
+            (step(4, [147, 16, 1, 0]), "command:4:flags"),
+            (step(4, [46, 2, 1, 0]), "command:4:flags"),
+            (step(4, [9, 16, 1, 0]), "command:4:field"),
+            (step(1, [0; 4]), "command:1:parameters"),
+        ] {
+            assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
+        }
+    }
+
+    #[test]
+    fn examination_speech_and_credit_preserve_chat_type_and_delay() {
+        let mut source = source();
+        spoken(&mut source, 55);
         let mut speech = step(0, [2, 0, 0, 0]);
         speech.ints[0] = 55;
         speech.delay = 1;
         let mut credit = step(7, [41, 20, 1, 0]);
         credit.delay = 33;
-        let script = compile_script(&source, 2608, &[speech, credit]).unwrap();
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::Generic,
+            2608,
+            &[speech, credit],
+        )
+        .unwrap();
         let encoded = script.encode(2608);
         assert!(encoded.contains("1000,0,1,source>optional-selected,talk-as:2:55"));
         assert!(encoded.contains(
@@ -384,7 +1196,7 @@ mod tests {
                 (21, vec![step(28, [3, 0, 0, 0]); 1500]),
             ]),
         );
-        let scripts = Scripts::compile(&source);
+        let scripts = Scripts::compile(&source, &HashSet::new());
         assert!(scripts.closure(&[21]).is_ok());
         assert!(scripts.closure(&[20]).unwrap_err().ends_with("work-budget"));
     }
