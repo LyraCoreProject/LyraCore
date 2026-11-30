@@ -10,14 +10,53 @@ use std::rc::Rc;
 use spacetimedb::sats::algebraic_value::de::ValueDeserializer;
 use spacetimedb::sats::algebraic_value::ser::value_serialize;
 use spacetimedb::sats::{
-    AlgebraicType, AlgebraicValue, ArrayValue, ProductType, ProductValue, SumValue, Typespace,
+    bsatn, AlgebraicType, AlgebraicValue, ArrayValue, ProductType, ProductValue, SumValue,
+    Typespace,
 };
 use spacetimedb::spacetimedb_lib::db::raw_def::v9::RawModuleDefV9Builder;
 use spacetimedb::table::TableInternal;
-use spacetimedb::{DeserializeOwned, Serialize, SpacetimeType};
+use spacetimedb::{reducer, DeserializeOwned, ReducerContext, Serialize, SpacetimeType};
 
+use crate::helpers::require_operator;
+
+mod base_import;
 #[cfg(test)]
 mod catalogue;
+
+/// How one `load_rows` batch meets the rows its Import Family already stored in the table.
+#[derive(SpacetimeType, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadMode {
+    /// Deletes the stored rows the family owns in the table, then inserts the batch.
+    Clear,
+    /// Inserts the batch; a stored row with the same key refuses it.
+    Insert,
+}
+
+/// The base import's write path: one batch of `table` for the Import Family `family`, as the
+/// BSATN of `Vec<Row>`, in one transaction. ADR 0011 §3 holds the Gates.
+#[reducer]
+pub fn load_rows(
+    ctx: &ReducerContext,
+    family: String,
+    table: String,
+    mode: LoadMode,
+    rows: Vec<u8>,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    base_import::load(ctx, &family, &table, mode, &rows)
+}
+
+/// Decodes the BSATN of `Vec<R>` and refuses bytes left after the last row, which
+/// `bsatn::from_slice` would ignore.
+fn decode_rows<R: DeserializeOwned>(bytes: &[u8]) -> Result<Vec<R>, String> {
+    let mut reader = bytes;
+    let rows =
+        bsatn::from_reader(&mut reader).map_err(|e| format!("the rows do not decode: {e}"))?;
+    if !reader.is_empty() {
+        return Err(format!("{} bytes follow the last row", reader.len()));
+    }
+    Ok(rows)
+}
 
 /// A world-data row type, which the Row Loader writes by the column names its table reflects.
 /// `module/build.rs` implements it for every claimable table.

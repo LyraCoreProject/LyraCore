@@ -1,10 +1,12 @@
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
+
+use crate::load::{hex_text, Batch, Mode, Published, TableLoad, LOAD_ROWS};
 
 /// The target Shard. The first request resolves the node and the Operator's token and reads the
 /// published Module definition once for the Shard and all its clones; see
@@ -14,7 +16,7 @@ pub(crate) struct Shard {
     pub(crate) server: String,
     pub(crate) db: String,
     node: Arc<OnceLock<Node>>,
-    columns: Arc<OnceLock<BTreeMap<String, Vec<String>>>>,
+    published: Arc<OnceLock<Published>>,
 }
 
 struct Node {
@@ -35,7 +37,7 @@ impl Shard {
             server,
             db,
             node: Arc::default(),
-            columns: Arc::default(),
+            published: Arc::default(),
         })
     }
 
@@ -74,9 +76,91 @@ impl Shard {
         .with_context(|| format!("stamp_import_meta({family})"))
     }
 
+    /// Encodes every load against the published Module and sends each table an empty `insert`,
+    /// which commits nothing, so a Module that cannot take a load refuses the run before its
+    /// first write.
+    pub(crate) fn prepare_loads(&self, loads: &[TableLoad]) -> Result<Vec<Batch>> {
+        if loads.is_empty() {
+            return Ok(Vec::new());
+        }
+        let published = self.published()?;
+        published.require_load_rows()?;
+        let mut tables = std::collections::BTreeSet::new();
+        let mut batches = Vec::new();
+        for load in loads {
+            if !tables.insert((load.family, load.table)) {
+                bail!(
+                    "the plan loads {} for the {} family twice; each load clears the other",
+                    load.table,
+                    load.family
+                );
+            }
+            batches.extend(published.batches(load, LOAD_BATCH_BYTES)?);
+        }
+        for (family, table) in tables {
+            self.call_reducer_args(
+                LOAD_ROWS.0,
+                &[
+                    json!(family),
+                    json!(table),
+                    Mode::Insert.json(),
+                    json!(hex_text(&0u32.to_le_bytes())),
+                ],
+            )
+            .with_context(|| format!("the Shard's Module cannot load {table} for the {family} family: publish the Module from this importer's checkout, then import"))?;
+        }
+        Ok(batches)
+    }
+
+    /// Sends each batch as one `load_rows` transaction, in order.
+    pub(crate) fn load(&self, batches: &[Batch]) -> Result<()> {
+        let mut at = 0;
+        while at < batches.len() {
+            let table = &batches[at];
+            let started = Instant::now();
+            let end = at
+                + batches[at..]
+                    .iter()
+                    .take_while(|batch| batch.family == table.family && batch.table == table.table)
+                    .count();
+            let (mut rows, mut bytes) = (0, 0);
+            for (index, batch) in batches[at..end].iter().enumerate() {
+                self.call_reducer_args(
+                    LOAD_ROWS.0,
+                    &[
+                        json!(batch.family),
+                        json!(batch.table),
+                        batch.mode.json(),
+                        json!(hex_text(&batch.rows)),
+                    ],
+                )
+                .with_context(|| {
+                    format!(
+                        "{} {} batch {} of {}",
+                        batch.family,
+                        batch.table,
+                        index + 1,
+                        end - at
+                    )
+                })?;
+                rows += batch.row_count;
+                bytes += batch.rows.len();
+            }
+            eprintln!(
+                "{} {}: {rows} rows in {} load_rows calls, {bytes} BSATN bytes, {:.2}s",
+                table.family,
+                table.table,
+                end - at,
+                started.elapsed().as_secs_f64()
+            );
+            at = end;
+        }
+        Ok(())
+    }
+
     // Each SQL statement commits separately; a failed sequence requires an idempotent rerun.
     pub(crate) fn run_sql_statements(&self, stmts: &[String], label: &str) -> Result<()> {
-        let stmts = in_published_order(stmts, self.published_columns()?)
+        let stmts = in_published_order(stmts, self.published()?)
             .with_context(|| format!("{label}: no import statements applied"))?;
         for (n, s) in stmts.iter().enumerate() {
             eprintln!(
@@ -108,9 +192,9 @@ impl Shard {
         )
     }
 
-    fn published_columns(&self) -> Result<&BTreeMap<String, Vec<String>>> {
-        if let Some(columns) = self.columns.get() {
-            return Ok(columns);
+    fn published(&self) -> Result<&Published> {
+        if let Some(published) = self.published.get() {
+            return Ok(published);
         }
         let definition = self
             .send(
@@ -120,10 +204,10 @@ impl Shard {
                 &[],
             )
             .context("read the Module definition")?;
-        let columns = table_columns(
+        let published = Published::read(
             &serde_json::from_str(&definition).context("parse the Module definition")?,
         )?;
-        Ok(self.columns.get_or_init(|| columns))
+        Ok(self.published.get_or_init(|| published))
     }
 
     fn request(
@@ -133,7 +217,7 @@ impl Shard {
         content_type: Option<&str>,
         body: &[u8],
     ) -> Result<String> {
-        self.published_columns()?;
+        self.published()?;
         self.send(method, path, content_type, body)
     }
 
@@ -259,54 +343,19 @@ fn cli_config_path() -> Result<PathBuf> {
 // axum's default request body limit, which the node keeps on its call and SQL routes.
 const NODE_BODY_LIMIT: usize = 2 * 1024 * 1024;
 
-fn in_published_order(
-    stmts: &[String],
-    columns: &BTreeMap<String, Vec<String>>,
-) -> Result<Vec<String>> {
+// The call route takes JSON only, so a batch travels as hex at twice its size; 4 KiB is left
+// for the other arguments.
+pub(crate) const LOAD_BATCH_BYTES: usize = (NODE_BODY_LIMIT - 4096) / 2;
+
+fn in_published_order(stmts: &[String], published: &Published) -> Result<Vec<String>> {
     stmts
         .iter()
         .map(|sql| {
-            lyracore_shared::import_sql::in_table_order(sql, |table| columns.get(table).cloned())
-                .map_err(anyhow::Error::msg)
-        })
-        .collect()
-}
-
-// `/schema?version=10` returns a V10 Module definition: sections keyed by kind.
-fn table_columns(definition: &Value) -> Result<BTreeMap<String, Vec<String>>> {
-    let section = |kind: &str| {
-        definition["sections"]
-            .as_array()
-            .and_then(|sections| sections.iter().find_map(|section| section.get(kind)))
-            .with_context(|| format!("the Module definition has no {kind} section"))
-    };
-    let types = section("Typespace")?["types"]
-        .as_array()
-        .context("the Module definition has no types")?;
-    section("Tables")?
-        .as_array()
-        .context("the Module definition tables are not a list")?
-        .iter()
-        .map(|table| {
-            let name = table["source_name"]
-                .as_str()
-                .context("a table has no name")?;
-            let row = table["product_type_ref"]
-                .as_u64()
-                .and_then(|at| types.get(usize::try_from(at).ok()?))
-                .with_context(|| format!("{name} has no row type"))?;
-            let columns = row["Product"]["elements"]
-                .as_array()
-                .with_context(|| format!("{name} rows are not a product"))?
-                .iter()
-                .map(|element| {
-                    element["name"]["some"]
-                        .as_str()
-                        .map(str::to_owned)
-                        .with_context(|| format!("{name} has an unnamed column"))
-                })
-                .collect::<Result<_>>()?;
-            Ok((name.to_owned(), columns))
+            lyracore_shared::import_sql::in_table_order(sql, |table| {
+                let columns = published.tables.get(table)?;
+                Some(columns.iter().map(|column| column.name.clone()).collect())
+            })
+            .map_err(anyhow::Error::msg)
         })
         .collect()
 }
@@ -314,6 +363,7 @@ fn table_columns(definition: &Value) -> Result<BTreeMap<String, Vec<String>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::load::Row;
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::mpsc;
@@ -328,8 +378,18 @@ mod tests {
                     column("base_standing"),
                     column("base_race_mask_1"),
                 ]}},
+                {"Sum": {"variants": [
+                    {"name": {"some": "clear"}, "algebraic_type": {"Product": {"elements": []}}},
+                    {"name": {"some": "insert"}, "algebraic_type": {"Product": {"elements": []}}},
+                ]}},
             ]}},
             {"Tables": [{"source_name": "game_faction", "product_type_ref": 1}]},
+            {"Reducers": [{"source_name": "load_rows", "params": {"elements": [
+                column("family"),
+                column("table"),
+                {"name": {"some": "mode"}, "algebraic_type": {"Ref": 2}},
+                column("rows"),
+            ]}}]},
         ]})
     }
 
@@ -540,35 +600,108 @@ mod tests {
 
     #[test]
     fn one_malformed_insert_refuses_the_whole_batch() {
-        let columns = BTreeMap::from([(
-            "game_area".to_owned(),
-            vec!["id".to_owned(), "name".to_owned()],
-        )]);
+        let published = Published::read(&definition()).unwrap();
         let result = in_published_order(
             &[
-                "DELETE FROM game_area".into(),
-                "INSERT INTO game_area (id,name) VALUES (1,'a',3)".into(),
+                "DELETE FROM game_faction".into(),
+                "INSERT INTO game_faction (faction_id,base_standing) VALUES (1,2,3)".into(),
             ],
-            &columns,
+            &published,
         );
         assert_eq!(
             result.unwrap_err().to_string(),
-            "game_area: 3 values for 2 columns"
+            "game_faction: 3 values for 2 columns"
         );
     }
 
     #[test]
-    fn table_columns_keep_the_published_row_order() {
-        assert_eq!(
-            table_columns(&definition()).unwrap(),
-            BTreeMap::from([(
-                "game_faction".to_owned(),
-                vec![
-                    "faction_id".to_owned(),
-                    "base_standing".to_owned(),
-                    "base_race_mask_1".to_owned(),
-                ],
-            )])
+    fn published_columns_keep_the_row_order() {
+        let published = Published::read(&definition()).unwrap();
+        let names: Vec<&str> = published.tables["game_faction"]
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect();
+        assert_eq!(names, ["faction_id", "base_standing", "base_race_mask_1"]);
+    }
+
+    fn faction_load() -> TableLoad {
+        TableLoad {
+            family: "dbc",
+            table: "game_faction",
+            rows: vec![Row::new()
+                .with("base_race_mask_1", 2u32)
+                .with("faction_id", 1u32)
+                .with("base_standing", 5u32)],
+        }
+    }
+
+    #[test]
+    fn a_load_probes_each_table_then_sends_each_batch_as_hex_bsatn_to_load_rows() {
+        let (shard, requests) = node(vec![
+            (200, definition().to_string()),
+            (200, String::new()),
+            (200, String::new()),
+        ]);
+        let batches = shard.prepare_loads(&[faction_load()]).unwrap();
+        shard.load(&batches).unwrap();
+        assert!(requests
+            .recv()
+            .unwrap()
+            .starts_with("GET /v1/database/realm/schema?version=10 HTTP/1.1\r\n"));
+        assert!(requests
+            .recv()
+            .unwrap()
+            .ends_with("\r\n\r\n[\"dbc\",\"game_faction\",{\"insert\":[]},\"00000000\"]"));
+        let request = requests.recv().unwrap();
+        assert!(request.starts_with("POST /v1/database/realm/call/load_rows HTTP/1.1\r\n"));
+        assert!(request.ends_with(
+            "\r\n\r\n[\"dbc\",\"game_faction\",{\"clear\":[]},\"01000000010000000500000002000000\"]"
+        ));
+    }
+
+    #[test]
+    fn a_module_without_load_rows_refuses_the_import_before_any_write() {
+        let mut older = definition();
+        older["sections"][2] = json!({"Reducers": []});
+        let (shard, requests) = node(vec![(200, older.to_string())]);
+        let error = shard.prepare_loads(&[faction_load()]).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .starts_with("the Shard's Module has no load_rows("),
+            "{error}"
         );
+        assert_eq!(requests.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_table_the_module_cannot_load_refuses_the_import_before_any_write() {
+        let (shard, requests) = node(vec![
+            (200, definition().to_string()),
+            (
+                530,
+                "`game_faction` is not a table the `dbc` Import Family loads".into(),
+            ),
+        ]);
+        let error = shard.prepare_loads(&[faction_load()]).unwrap_err();
+        assert!(
+            format!("{error:#}")
+                .starts_with("the Shard's Module cannot load game_faction for the dbc family"),
+            "{error:#}"
+        );
+        assert_eq!(requests.try_iter().count(), 2);
+    }
+
+    #[test]
+    fn a_plan_that_loads_one_table_twice_for_one_family_is_refused() {
+        let (shard, requests) = node(vec![(200, definition().to_string())]);
+        let error = shard
+            .prepare_loads(&[faction_load(), faction_load()])
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "the plan loads game_faction for the dbc family twice; each load clears the other"
+        );
+        assert_eq!(requests.try_iter().count(), 1);
     }
 }

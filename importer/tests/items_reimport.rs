@@ -6,6 +6,7 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 const OPERATOR_ITEM: u32 = 5_200_500;
+const PACKAGE_ITEM: u32 = 7_000_000;
 
 fn source(path: &Path) {
     let profile: Value =
@@ -302,10 +303,8 @@ fn snapshot(shard: &Standalone) -> Vec<Vec<std::collections::BTreeMap<String, St
     .to_vec()
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn populated_items_reimport_refuses_package_replay_that_removes_an_owned_template() {
-    let (shard, path, _, second) = populated("items-reimport-packages");
+/// Applies a Package Delta that inserts item 7000000, a copy of the Operator item.
+fn apply_package_item(shard: &Standalone) -> Value {
     let row = shard
         .query_rows(&format!(
             "SELECT * FROM game_item_template WHERE entry = {OPERATOR_ITEM}"
@@ -332,6 +331,37 @@ fn populated_items_reimport_refuses_package_replay_that_removes_an_owned_templat
         "apply_package_deltas",
         &[r#""items""#, &json!(artifact.to_string()).to_string()],
     );
+    artifact
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_items_reimport_without_package_replay_keeps_rows_that_name_package_or_operator_templates() {
+    let (shard, path, _, _) = populated("items-reimport-package-rows");
+    apply_package_item(&shard);
+    shard.assert_sql("INSERT INTO game_creature_loot (id,creature_entry,item_entry,chance_bp,count,group_id,quest_only,min_count) VALUES (21,620,7000000,10000,1,0,false,0)");
+    for (id, creature, item) in [(31, 620, PACKAGE_ITEM), (32, OPERATOR_ITEM, 1000)] {
+        shard.assert_sql(&format!("INSERT INTO game_npc_vendor (id,creature_entry,item_entry,slot,max_count,restock_seconds,stock_flags) VALUES ({id},{creature},{item},5,0,0,0)"));
+    }
+    let kept = [
+        format!("SELECT * FROM game_item_template WHERE entry >= {OPERATOR_ITEM}"),
+        format!("SELECT * FROM game_creature_loot WHERE item_entry >= {OPERATOR_ITEM}"),
+        format!("SELECT * FROM game_npc_vendor WHERE item_entry >= {OPERATOR_ITEM} OR creature_entry >= {OPERATOR_ITEM}"),
+    ];
+    let before = kept.each_ref().map(|query| shard.query_rows(query));
+    assert_eq!(before.each_ref().map(Vec::len), [2, 2, 3]);
+
+    let output = import(&shard, &path);
+
+    assert!(output.status.success(), "{}", output_text(&output));
+    assert_eq!(kept.each_ref().map(|query| shard.query_rows(query)), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn populated_items_reimport_refuses_package_replay_that_removes_an_owned_template() {
+    let (shard, path, _, second) = populated("items-reimport-packages");
+    let artifact = apply_package_item(&shard);
     shard.assert_call("debug_grant_item", &[&second, "7000000", "1"]);
     let packages = path.with_file_name("packages");
     std::fs::create_dir(&packages).unwrap();

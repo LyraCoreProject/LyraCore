@@ -393,6 +393,30 @@ It refuses `https://`: reach a remote node through an SSH tunnel to its loopback
 reads the published Module definition before its first write, and any reply other than 2xx fails
 the run.
 
+The items family writes its rows through the Module's `load_rows` reducer. The other families
+still write SQL until the rest of step 5 of
+[ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
+column of a row and encodes it as BSATN against the published definition. A column it leaves out
+takes its published default. Before its first write the importer encodes every batch and sends
+each table an empty `insert`, which commits nothing. It refuses a Module without this importer's
+`load_rows` or `LoadMode`, a table the Module does not load for the family, a column the published
+table lacks and an omitted column without a default: publish the Module from the importer's
+checkout, then rerun. A batch holds at most 1,046,528 bytes of rows, because the call route takes
+JSON only and the rows travel as hex under the node's 2 MiB body limit.
+
+Each batch is one transaction. A table's first batch deletes the rows its Import Family owns there,
+then inserts. The Module holds those bounds and refuses a batch row outside them. An items reimport
+keeps item templates from the Operator Template Range up, which includes Package items, and the
+loot and vendor rows that name such a creature or item. It replaces every other item template,
+creature loot row and vendor offer, and it clears the stock of every vendor, an Operator NPC's
+included. A Package `update` claim on a base item template is lost until Package replay, which runs
+as the last stage of the import when `--packages` is given. A failure after a table's first batch
+leaves it partly loaded; rerunning the same import clears it again and repairs it.
+
+Run a base import with play stopped. One batch holds the Shard while it runs: clearing and
+reloading 1.25 M creature loot rows takes about 2.5 s in its first batch, as the SQL `DELETE` did
+before.
+
 The script reads the profile's primary map with `--print-primary-map`. Without a profile on map 0,
 it reads the default slice, forced creatures and Deadmines map from `--print-legacy-defaults`.
 Before and after the import, the script compares the database's spatial maps with the maps that
@@ -476,11 +500,11 @@ After import, `import-world.sh` verifies that native definition subjects are wel
 The Compatibility Manifest remains the authority for source values and dependency paths. Real-client
 Verification should cover one source-backed rule and one creature with no native definition.
 
-The SQL apply path checks every generated INSERT's column and value counts after adding shared
-migration defaults, before its first write. A malformed plan therefore cannot clear spell effects
-and then fail on an INSERT arity error. SQL statements still commit separately. Runtime constraints
-or a transport failure can leave a partial import; stop play and rerun the same import before
-calling publish repair and resuming play.
+The SQL apply path of the families not yet on `load_rows` checks every generated INSERT's column
+and value counts after adding shared migration defaults, before its first write. A malformed plan
+therefore cannot clear spell effects and then fail on an INSERT arity error. SQL statements still
+commit separately. Runtime constraints or a transport failure can leave a partial import; stop play
+and rerun the same import before calling publish repair and resuming play.
 
 ## Client catalogues and Transports
 
