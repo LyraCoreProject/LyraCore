@@ -265,6 +265,8 @@ Two shapes recur:
   Relay's animation opcode. The Module inserts them inside the transaction that caused them. The
   `*_live` tables are SpacetimeDB event tables and keep no rows; other event tables are reaped
   about one second later by their owning module's `sweep_expired`, which `gc.rs` runs. See [Native Relay events](./danger-zones.md#native-relay-events).
+  Nothing writes `game_breath_relay_event` or `game_addon_message`, whose Relays go straight to the
+  native sender, or `game_rest_state_event`. The reaper empties rows left from an earlier release.
 
 ## 3. Tables with rules the struct cannot show
 
