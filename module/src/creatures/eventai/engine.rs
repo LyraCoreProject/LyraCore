@@ -29,6 +29,7 @@ pub(crate) trait EventAiWorld {
     fn eventai_rule_state(&self, creature_guid: u64, rule_id: u64) -> Option<RuleState>;
     fn eventai_unit(&self, guid: u64) -> Option<EventAiUnit>;
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64>;
+    /// The living units in the cells around `center`; callers check the distance.
     fn eventai_units_near(&self, center: &EventAiUnit, radius_yd: f32) -> Vec<EventAiUnit>;
     /// Threat on the creature in `threat::rank` order.
     fn eventai_threat(&self, creature_guid: u64) -> Vec<(u64, i64)>;
@@ -989,13 +990,14 @@ impl<'a> DatabaseWorld<'a> {
     }
 }
 
-pub(super) fn unit_of(entity: &WorldEntity) -> EventAiUnit {
+pub(super) fn unit_of(ctx: &ReducerContext, entity: &WorldEntity) -> EventAiUnit {
+    let at = crate::world::position(ctx, entity);
     EventAiUnit {
         guid: entity.guid,
         entry: entity.entry,
-        x: entity.x,
-        y: entity.y,
-        z: entity.z,
+        x: at.x,
+        y: at.y,
+        z: at.z,
         map_id: entity.map_id,
         instance_id: entity.instance_id,
         zone_id: entity.zone_id,
@@ -1008,7 +1010,7 @@ pub(super) fn unit_of(entity: &WorldEntity) -> EventAiUnit {
         faction_template: entity.faction_template,
         dead: entity.dead,
         is_player: entity.is_player(),
-        orientation: entity.orientation,
+        orientation: at.orientation,
         owner_guid: entity.owner_guid,
     }
 }
@@ -1111,7 +1113,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .game_world_entity()
             .guid()
             .find(guid)
-            .map(|entity| unit_of(&entity))
+            .map(|entity| unit_of(self.ctx, &entity))
     }
 
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64> {
@@ -1133,7 +1135,8 @@ impl EventAiWorld for DatabaseWorld<'_> {
             radius_yd,
         )
         .iter()
-        .map(unit_of)
+        .filter(|unit| !unit.dead)
+        .map(|unit| unit_of(self.ctx, unit))
         .collect()
     }
 
@@ -1762,7 +1765,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
                     && target.instance_id == creature.instance_id
                     && crate::combat::may_harm(self.ctx, &creature, target)
             })
-            .map(|target| unit_of(&target))
+            .map(|target| unit_of(self.ctx, &target))
             .collect()
     }
 

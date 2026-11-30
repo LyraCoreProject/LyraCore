@@ -5,7 +5,7 @@ use lyracore_shared::movement_path::{
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::aoi::game_aoi_viewer;
-use crate::world::MoveClock;
+use crate::world::{MoveClock, Position};
 use crate::{game_character, game_world_entity, WorldEntity};
 
 pub(crate) mod catalogue;
@@ -276,7 +276,11 @@ fn squared_distance(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
     dx * dx + dy * dy + dz * dz
 }
 
-fn flight_master_gate(player: &WorldEntity, npc: &WorldEntity) -> Result<(), TaxiGateDenied> {
+fn flight_master_gate(
+    player: &WorldEntity,
+    npc: &WorldEntity,
+    distance_sq: f32,
+) -> Result<(), TaxiGateDenied> {
     if npc.dead || npc.health == 0 {
         return Err(TaxiGateDenied::FlightMasterDead);
     }
@@ -292,7 +296,7 @@ fn flight_master_gate(player: &WorldEntity, npc: &WorldEntity) -> Result<(), Tax
     if npc.map_id != player.map_id || npc.instance_id != player.instance_id {
         return Err(TaxiGateDenied::DifferentPartition);
     }
-    if crate::helpers::dist_sq(player, npc) > crate::npc_interaction::INTERACTION_RANGE_SQ {
+    if distance_sq > crate::npc_interaction::INTERACTION_RANGE_SQ {
         return Err(TaxiGateDenied::OutOfRange);
     }
     Ok(())
@@ -302,6 +306,7 @@ fn flight_master_gate(player: &WorldEntity, npc: &WorldEntity) -> Result<(), Tax
 /// taxi network and has a mount for the Character's team, however far; a tie goes to the lower id.
 fn nearest_taxi_node(
     npc: &WorldEntity,
+    npc_at: Position,
     race: u8,
     nodes: impl Iterator<Item = GameTaxiNode>,
 ) -> Option<GameTaxiNode> {
@@ -311,7 +316,7 @@ fn nearest_taxi_node(
         })
         .map(|node| {
             (
-                squared_distance((npc.x, npc.y, npc.z), (node.x, node.y, node.z)),
+                squared_distance(npc_at.point(), (node.x, node.y, node.z)),
                 node,
             )
         })
@@ -339,7 +344,7 @@ fn interacting_flight_master(
         .guid()
         .find(npc_guid)
         .ok_or(TaxiGateDenied::FlightMasterMissing)?;
-    flight_master_gate(&player, &npc)?;
+    flight_master_gate(&player, &npc, crate::world::distance_sq(ctx, &player, &npc))?;
     if crate::reputation::npc_refuses_service(ctx, &npc, &player) {
         return Err(TaxiGateDenied::Hostile);
     }
@@ -352,7 +357,8 @@ fn resolve_flight_master(
     npc_guid: u64,
 ) -> Result<(WorldEntity, GameTaxiNode), TaxiGateDenied> {
     let (player, npc) = interacting_flight_master(ctx, character_guid, npc_guid)?;
-    let source = nearest_taxi_node(&npc, player.race(), ctx.db.game_taxi_node().iter())
+    let npc_at = crate::world::position(ctx, &npc);
+    let source = nearest_taxi_node(&npc, npc_at, player.race(), ctx.db.game_taxi_node().iter())
         .ok_or(TaxiGateDenied::NoSourceNode)?;
     Ok((player, source))
 }
@@ -369,13 +375,17 @@ fn has_active_flight(ctx: &ReducerContext, character_guid: u64) -> bool {
 /// `(2 * INTERACTION_DISTANCE)^3`, and `INTERACTION_DISTANCE` is 5 yards.
 const SOURCE_NODE_REACH_SQ: f32 = 1000.0;
 
-fn source_node_in_reach(player: &WorldEntity, source: &GameTaxiNode) -> Result<(), TaxiGateDenied> {
+fn source_node_in_reach(
+    player: &WorldEntity,
+    player_at: Position,
+    source: &GameTaxiNode,
+) -> Result<(), TaxiGateDenied> {
     let position = (source.x, source.y, source.z);
     if position == (0.0, 0.0, 0.0) {
         return Err(TaxiGateDenied::NodeWithoutPosition);
     }
     if source.map_id != player.map_id
-        || squared_distance((player.x, player.y, player.z), position) > SOURCE_NODE_REACH_SQ
+        || squared_distance(player_at.point(), position) > SOURCE_NODE_REACH_SQ
     {
         return Err(TaxiGateDenied::SourceTooFar);
     }
@@ -538,7 +548,8 @@ pub(crate) fn learn_nearest_node(
     let Some(player) = crate::helpers::acting_entity_by_guid(ctx, character_guid) else {
         return false;
     };
-    nearest_taxi_node(npc, player.race(), ctx.db.game_taxi_node().iter())
+    let npc_at = crate::world::position(ctx, npc);
+    nearest_taxi_node(npc, npc_at, player.race(), ctx.db.game_taxi_node().iter())
         .is_some_and(|node| discover(ctx, character_guid, node.id))
 }
 
@@ -636,6 +647,10 @@ fn flight_route(flight: &ActiveTaxiFlight, route: RoutePoints) -> RoutePoints {
     }
 }
 
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a taxi flight reads and writes its flyer's stored position"
+)]
 fn resume_node(points: &[GameTaxiPathNode], character: &WorldEntity) -> u32 {
     // The Reference uses a strict bracket and falls back to DBC node 0.
     points
@@ -1023,6 +1038,10 @@ fn keep_only_current_leg(
     Some(())
 }
 
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a taxi flight reads and writes its flyer's stored position"
+)]
 pub(crate) fn resume_flight(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
     let Some(mut flight) = ctx
         .db
@@ -1158,7 +1177,7 @@ fn project_flight_end(
         player
             .place(landing.x, landing.y, landing.z, MoveClock::Unchanged)
             .unexplored();
-        player.orientation = landing.orientation;
+        player.turn(landing.orientation);
         if let Some(zone_id) = zone_id {
             player.zone_id = zone_id;
         }
@@ -1168,6 +1187,10 @@ fn project_flight_end(
 
 /// Ends an active flight at `plan.landing`, or where the flyer is when there is none, and
 /// removes the flight's spline and schedule either way.
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a taxi flight reads and writes its flyer's stored position"
+)]
 fn finish_flight(ctx: &ReducerContext, mut player: WorldEntity, plan: FlightEndPlan) {
     let character_guid = player.guid;
     if ctx
@@ -1409,8 +1432,14 @@ fn status_node(
                 && crate::helpers::in_same_partition(npc, player.map_id, player.instance_id)
         })
         .ok_or(TaxiGateDenied::FlightMasterMissing)?;
-    nearest_taxi_node(&creature, player.race(), ctx.db.game_taxi_node().iter())
-        .ok_or(TaxiGateDenied::NoSourceNode)
+    let creature_at = crate::world::position(ctx, &creature);
+    nearest_taxi_node(
+        &creature,
+        creature_at,
+        player.race(),
+        ctx.db.game_taxi_node().iter(),
+    )
+    .ok_or(TaxiGateDenied::NoSourceNode)
 }
 
 pub(crate) fn taxi_node_status(
@@ -1575,6 +1604,10 @@ pub fn gw_activate_taxi(
 }
 
 /// A taxi request along `client_nodes`, as vmangos `Player::ActivateTaxiPathTo` takes it.
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a taxi flight reads and writes its flyer's stored position"
+)]
 pub(crate) fn activate_route(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -1606,7 +1639,7 @@ pub(crate) fn activate_route(
             })
             .collect::<Result<Vec<_>, _>>()?;
         player_state.validate_can_mount()?;
-        source_node_in_reach(&player, &nodes[0])?;
+        source_node_in_reach(&player, crate::world::position(ctx, &player), &nodes[0])?;
         let legs = route_legs(ctx, &nodes)?;
         let (source, destination) = (&nodes[0], &nodes[nodes.len() - 1]);
         let mount_display_id = faction_mount_display(player.race(), source);
@@ -1661,6 +1694,10 @@ pub(crate) fn activate_route(
     ))
 }
 
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a taxi flight reads and writes its flyer's stored position"
+)]
 pub(crate) fn arm_taxi_flight(ctx: &ReducerContext, character_guid: u64) {
     let Some(mut flight) = ctx
         .db
@@ -1729,6 +1766,10 @@ pub fn advance_taxi_flight(ctx: &ReducerContext, schedule: TaxiFlightSchedule) {
     taxi_pass(ctx, schedule);
 }
 
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a taxi flight reads and writes its flyer's stored position"
+)]
 fn taxi_pass(ctx: &ReducerContext, schedule: TaxiFlightSchedule) {
     let character_guid = schedule.scheduled_id;
     let Some(mut flight) = ctx
@@ -1849,6 +1890,10 @@ mod tests {
         player
     }
 
+    fn stored_distance_sq(player: &WorldEntity, npc: &WorldEntity) -> f32 {
+        crate::world::Position::stored(player).dist_sq(&crate::world::Position::stored(npc))
+    }
+
     fn flight_master_and_player(npc_x: f32) -> (WorldEntity, WorldEntity) {
         let player = crate::helpers::tests::entity(1, 0, 0, 32, 32);
         let mut npc = crate::helpers::tests::entity(2, 0, 0, 32, 32);
@@ -1938,10 +1983,13 @@ mod tests {
     #[test]
     fn a_flight_master_is_in_range_up_to_exactly_ten_yards() {
         let (player, npc) = flight_master_and_player(10.0);
-        assert_eq!(flight_master_gate(&player, &npc), Ok(()));
+        assert_eq!(
+            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
+            Ok(())
+        );
         let (player, npc) = flight_master_and_player(10.01);
         assert_eq!(
-            flight_master_gate(&player, &npc),
+            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
             Err(TaxiGateDenied::OutOfRange)
         );
     }
@@ -1951,7 +1999,7 @@ mod tests {
         let (player, mut npc) = flight_master_and_player(1.0);
         npc.unit_flags = 0x0200_0000;
         assert_eq!(
-            flight_master_gate(&player, &npc),
+            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
             Err(TaxiGateDenied::NotInteractable)
         );
     }
@@ -1961,7 +2009,7 @@ mod tests {
         let (player, mut npc) = flight_master_and_player(1.0);
         npc.unit_flags = lyracore_shared::constants::unit_flags::IN_COMBAT;
         assert_eq!(
-            flight_master_gate(&player, &npc),
+            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
             Err(TaxiGateDenied::FlightMasterInCombat)
         );
     }
@@ -1974,17 +2022,20 @@ mod tests {
             y: 1.0,
             ..node(1, 1, map_id)
         };
-        assert_eq!(source_node_in_reach(&player, &at(30.0, 0)), Ok(()));
         assert_eq!(
-            source_node_in_reach(&player, &at(32.0, 0)),
+            source_node_in_reach(&player, Position::stored(&player), &at(30.0, 0)),
+            Ok(())
+        );
+        assert_eq!(
+            source_node_in_reach(&player, Position::stored(&player), &at(32.0, 0)),
             Err(TaxiGateDenied::SourceTooFar)
         );
         assert_eq!(
-            source_node_in_reach(&player, &at(1.0, 1)),
+            source_node_in_reach(&player, Position::stored(&player), &at(1.0, 1)),
             Err(TaxiGateDenied::SourceTooFar)
         );
         assert_eq!(
-            source_node_in_reach(&player, &node(1, 1, 0)),
+            source_node_in_reach(&player, Position::stored(&player), &node(1, 1, 0)),
             Err(TaxiGateDenied::NodeWithoutPosition)
         );
     }
@@ -2046,7 +2097,8 @@ mod tests {
             ..node(id, id, map_id)
         };
         let nearest = |nodes: Vec<GameTaxiNode>| {
-            nearest_taxi_node(&npc, 1, nodes.into_iter()).map(|node| node.id)
+            nearest_taxi_node(&npc, Position::stored(&npc), 1, nodes.into_iter())
+                .map(|node| node.id)
         };
         assert_eq!(nearest(vec![at(1, 5000.0, 0)]), Some(1));
         assert_eq!(nearest(vec![at(1, 2.0, 1)]), None);
@@ -2067,7 +2119,8 @@ mod tests {
                 x: 50.0,
                 ..node(2, 2, 0)
             };
-            nearest_taxi_node(&npc, race, [near, far].into_iter()).map(|node| node.id)
+            nearest_taxi_node(&npc, Position::stored(&npc), race, [near, far].into_iter())
+                .map(|node| node.id)
         };
         assert_eq!(pick(1, |_| {}), Some(1));
         assert_eq!(pick(1, |node| node.in_taxi_network = false), Some(2));

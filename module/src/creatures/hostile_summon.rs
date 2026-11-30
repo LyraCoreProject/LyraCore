@@ -25,8 +25,8 @@ pub(crate) fn check_hostile_summon(
         return Err(format!("summon template {} is missing", effect.p0).into());
     }
     let radius = spell.range_yd.min(100) as f32;
-    let (gx0, gx1, gy0, gy1) =
-        lyracore_shared::spatial::covering_cell_box(caster.x, caster.y, radius);
+    let at = crate::world::position(ctx, caster);
+    let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(at.x, at.y, radius);
     let mut nearest: Option<(f32, GameObject)> = None;
     for gx in gx0..=gx1 {
         for gy in gy0..=gy1 {
@@ -48,9 +48,8 @@ pub(crate) fn check_hostile_summon(
                 if template.type_id != 8 || template.data0 != effect.p1 as u32 {
                     continue;
                 }
-                let distance_sq = (focus.x - caster.x).powi(2)
-                    + (focus.y - caster.y).powi(2)
-                    + (focus.z - caster.z).powi(2);
+                let distance_sq =
+                    (focus.x - at.x).powi(2) + (focus.y - at.y).powi(2) + (focus.z - at.z).powi(2);
                 let allowed = radius.min(template.data1 as f32);
                 if distance_sq <= allowed * allowed
                     && nearest.as_ref().is_none_or(|(distance, previous)| {

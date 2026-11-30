@@ -114,8 +114,9 @@ pub(crate) fn mount_cast_allowed_here(
 }
 
 fn is_submerged_here(ctx: &ReducerContext, entity: &WorldEntity) -> bool {
-    let level = crate::terrain::liquid_level_at(ctx, entity.map_id, entity.x, entity.y);
-    crate::terrain::is_submerged(entity.z, level, entity.movement_flags)
+    let at = crate::world::position(ctx, entity);
+    let level = crate::terrain::liquid_level_at(ctx, entity.map_id, at.x, at.y);
+    crate::terrain::is_submerged(at.z, level, entity.movement_flags)
 }
 
 pub(crate) fn check_mount_cast(
@@ -142,7 +143,8 @@ pub(crate) fn check_mount_cast(
             "you cannot mount in deep water",
         ));
     }
-    if !mount_cast_allowed_here(ctx, caster.map_id, caster.x, caster.y, caster.z) {
+    let at = crate::world::position(ctx, caster);
+    if !mount_cast_allowed_here(ctx, caster.map_id, at.x, at.y, at.z) {
         return Err(CastGateRefusal::other(
             CastRefusalReason::MountIndoors,
             "you cannot mount indoors",

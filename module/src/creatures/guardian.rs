@@ -66,19 +66,20 @@ pub(crate) fn summon(
     }
     let summons = points.max(1) as usize;
     let level_roll = ctx.random();
+    let at = crate::world::position(ctx, &caster);
     for index in 0..summons {
         super::eventai::place_guardian(
             ctx,
             &caster,
             effect.p0 as u32,
             super::SummonLocation {
-                x: caster.x,
-                y: caster.y,
-                z: caster.z,
+                x: at.x,
+                y: at.y,
+                z: at.z,
                 orientation: if index == 0 {
-                    -caster.orientation
+                    -at.orientation
                 } else {
-                    caster.orientation
+                    at.orientation
                 },
                 lifetime_ms: spell.duration_ms,
             },

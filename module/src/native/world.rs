@@ -696,10 +696,11 @@ fn movement_receipt(
     let entity = crate::helpers::live_entity(ctx, guid)?;
     if entity.dead && entity.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         let mut info = movement.info().clone();
-        info.position.x = entity.x;
-        info.position.y = entity.y;
-        info.position.z = entity.z;
-        info.orientation = entity.orientation;
+        let stored = crate::world::Position::stored(&entity);
+        info.position.x = stored.x;
+        info.position.y = stored.y;
+        info.position.z = stored.z;
+        info.orientation = stored.orientation;
         let bytes = codec::movement_info_to_bytes(&info).map_err(|error| error.to_string())?;
         if let Some((opcode, body)) = codec::build_movement_relay_raw(opcode, guid, &bytes) {
             super::visibility::broadcast(ctx, guid, opcode, body, true);

@@ -215,7 +215,8 @@ pub(crate) fn enter_sessionless_areatrigger(
             "AreaTrigger is on another map",
         ));
     }
-    if !route.contains(entity.x, entity.y, entity.z) {
+    let at = crate::world::position(ctx, &entity);
+    if !route.contains(at.x, at.y, at.z) {
         return Err(ActionRefusal::new(
             ActionRefusalKind::OutOfRange,
             "Character is outside the AreaTrigger",
@@ -285,7 +286,10 @@ pub(crate) fn request_enter_areatrigger(
     if actor.map_id != trigger.map_id
         || !AreaTriggerVolume::of(&trigger).contains_client_position(
             [trigger.x, trigger.y, trigger.z],
-            [actor.x, actor.y, actor.z],
+            {
+                let at = crate::world::position(ctx, &actor);
+                [at.x, at.y, at.z]
+            },
         )
     {
         return Err("Character is outside the AreaTrigger".into());

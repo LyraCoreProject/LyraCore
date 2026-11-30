@@ -41,7 +41,7 @@ pub(crate) fn distract(
             creature.map_id,
             creature.instance_id,
             dest,
-            (creature.x, creature.y, creature.z),
+            crate::world::position(ctx, &creature).point(),
         )
     {
         return;
@@ -90,7 +90,7 @@ pub(crate) fn expired_facing(ctx: &ReducerContext, guid: u64) -> Option<f32> {
                 .game_world_entity()
                 .guid()
                 .find(guid)
-                .map(|creature| creature.orientation)
+                .map(|creature| crate::world::position(ctx, &creature).orientation)
         })
 }
 

@@ -205,12 +205,13 @@ pub(crate) fn nearby(
     if !alive(&actor) {
         return Err(refuse(NpcGate::CharacterDead));
     }
+    let at = crate::world::position(ctx, &actor);
     crate::helpers::entities_near(
         ctx,
         actor.map_id,
         actor.instance_id,
-        actor.x,
-        actor.y,
+        at.x,
+        at.y,
         INTERACTION_RANGE_SQ.sqrt(),
     )
     .into_iter()
@@ -243,7 +244,7 @@ fn refusal(
     if !crate::helpers::in_same_partition(npc, actor.map_id, actor.instance_id) {
         return Some(NpcGate::OtherMap);
     }
-    if crate::helpers::dist_sq(actor, npc) > INTERACTION_RANGE_SQ {
+    if crate::world::distance_sq(ctx, actor, npc) > INTERACTION_RANGE_SQ {
         return Some(NpcGate::OutOfRange);
     }
     if crate::reputation::npc_refuses_service(ctx, npc, actor) {

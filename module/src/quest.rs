@@ -762,7 +762,8 @@ fn validate_giver(
                 "quest giver on another map",
             ));
         }
-        let (dx, dy, dz) = (go.x - player.x, go.y - player.y, go.z - player.z);
+        let at = crate::world::position(ctx, player);
+        let (dx, dy, dz) = (go.x - at.x, go.y - at.y, go.z - at.z);
         if dx * dx + dy * dy + dz * dz > crate::npc_interaction::INTERACTION_RANGE_SQ {
             return Err(ActionRefusal::new(
                 ActionRefusalKind::OutOfRange,
@@ -1654,9 +1655,7 @@ fn apply_script_event(
         let in_range = request.distance_yd == 0
             || source.as_ref().is_none_or(|source| {
                 crate::helpers::in_same_partition(&recipient, source.map_id, source.instance_id)
-                    && (recipient.x - source.x).powi(2)
-                        + (recipient.y - source.y).powi(2)
-                        + (recipient.z - source.z).powi(2)
+                    && crate::world::distance_sq(ctx, &recipient, source)
                         < (request.distance_yd as f32
                             + script_credit_radius(ctx, source)
                             + script_credit_radius(ctx, &recipient))

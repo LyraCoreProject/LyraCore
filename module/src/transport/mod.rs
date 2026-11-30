@@ -416,7 +416,8 @@ fn within_reach(
 ) -> bool {
     pose(ctx, transport, crate::time::now_ms(ctx)).is_some_and(|pose| {
         let [x, y, _, _] = pose.carry(offset);
-        (x - mover.x).hypot(y - mover.y) <= BOARDING_REACH_YD
+        let at = crate::world::position(ctx, mover);
+        (x - at.x).hypot(y - at.y) <= BOARDING_REACH_YD
     })
 }
 
@@ -524,7 +525,7 @@ fn offset(passenger: &TransportPassenger) -> [f32; 4] {
 }
 
 fn carry(ctx: &ReducerContext, mut entity: WorldEntity, [x, y, z, orientation]: [f32; 4]) {
-    entity.orientation = orientation;
+    entity.turn(orientation);
     entity
         .place(x, y, z, MoveClock::Unchanged)
         .explore(ctx, &mut entity);

@@ -59,6 +59,7 @@ pub fn debug_compute_swing(ctx: &ReducerContext, attacker_guid: u64, target_guid
         &target,
         crate::combat::AttackType::Melee,
         None,
+        crate::combat::target_faces(ctx, &attacker, &target),
     );
     let crit_bp = table.crit;
     let attacker_weapon_skill = crate::skill::effective_weapon_skill(ctx, &attacker);

@@ -84,14 +84,15 @@ pub(crate) fn begin(ctx: &ReducerContext, guid: u64, cross_map: bool) -> Option<
     player.teleport_origin = cross_map
         .then(|| ctx.db.game_world_entity().guid().find(guid))
         .flatten()
-        .map(|entity| NativeTeleportOrigin {
+        .map(|entity| (crate::world::Position::stored(&entity), entity))
+        .map(|(at, entity)| NativeTeleportOrigin {
             map_id: entity.map_id,
             instance_id: entity.instance_id,
             zone_id: entity.zone_id,
-            x: entity.x,
-            y: entity.y,
-            z: entity.z,
-            orientation: entity.orientation,
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            orientation: at.orientation,
         });
     player.teleport_counter = player.teleport_counter.wrapping_add(1);
     player.teleport_started_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
@@ -224,13 +225,15 @@ fn finish_near(
         .guid()
         .find(player.character_guid)
         .ok_or("teleport mover is missing")?;
+    // The teleport wrote its destination as the stored position.
+    let landed = crate::world::Position::stored(&entity);
     let destination = codec::build_teleport_ack(
         entity.guid,
         counter,
-        entity.x,
-        entity.y,
-        entity.z,
-        entity.orientation,
+        landed.x,
+        landed.y,
+        landed.z,
+        landed.orientation,
     );
     let mut packet = lyracore_protocol::world::encode(&ServerOpcodeMessage::MSG_MOVE_TELEPORT_ACK(
         Box::new(destination),

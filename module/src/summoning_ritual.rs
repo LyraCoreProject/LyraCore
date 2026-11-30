@@ -169,14 +169,15 @@ pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry
         rituals.id().delete(ritual.id);
         return;
     };
+    let at = crate::world::position(ctx, &caster);
     let portal = GameObject {
         guid: go_guid,
         template_entry: entry,
         map_id: caster.map_id,
-        x: caster.x,
-        y: caster.y,
-        z: caster.z,
-        orientation: caster.orientation,
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        orientation: at.orientation,
         state: PORTAL_READY,
         created_at: crate::time::now(ctx),
         respawn_at_micros: 0,
@@ -540,8 +541,9 @@ pub(crate) fn summon_to_caster(ctx: &ReducerContext, caster_guid: u64, target_gu
         log::info!("summon of {target_guid} by {caster_guid} refused: {reason:?}");
         return;
     }
-    let beside = landing_beside(caster.x, caster.y, caster.orientation);
-    let landing = on_floor(ctx, beside, caster.map_id, caster.instance_id, caster.z);
+    let at = crate::world::position(ctx, &caster);
+    let beside = landing_beside(at.x, at.y, at.orientation);
+    let landing = on_floor(ctx, beside, caster.map_id, caster.instance_id, at.z);
     offer(ctx, &caster, target_guid, landing);
 }
 
@@ -593,7 +595,12 @@ pub(crate) fn accept(
         target_guid,
         offer.map_id,
         offer.instance_id,
-        [offer.x, offer.y, offer.z, target.orientation],
+        [
+            offer.x,
+            offer.y,
+            offer.z,
+            crate::world::position(ctx, &target).orientation,
+        ],
     )
     .map_err(String::from)
 }

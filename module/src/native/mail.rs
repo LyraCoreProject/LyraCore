@@ -163,6 +163,7 @@ fn at_mailbox(
     actor: &crate::WorldEntity,
     mailbox_guid: u64,
 ) -> Result<(), Refusal> {
+    let at = crate::world::position(ctx, actor);
     let in_range = ctx
         .db
         .game_gameobject()
@@ -177,9 +178,9 @@ fn at_mailbox(
                     .entry()
                     .find(mailbox.template_entry)
                     .is_some_and(|template| template.type_id == rules::MAILBOX_GO_TYPE)
-                && (mailbox.x - actor.x).powi(2)
-                    + (mailbox.y - actor.y).powi(2)
-                    + (mailbox.z - actor.z).powi(2)
+                && (mailbox.x - at.x).powi(2)
+                    + (mailbox.y - at.y).powi(2)
+                    + (mailbox.z - at.z).powi(2)
                     <= crate::npc_interaction::INTERACTION_RANGE_SQ
         });
     if in_range {

@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_fields,
+    reason = "the leg writer starts each leg from its mover's stored position"
+)]
+
 use spacetimedb::ReducerContext;
 
 use super::tick::{game_creature_spline, CreaturePath, CreaturePathPoint};

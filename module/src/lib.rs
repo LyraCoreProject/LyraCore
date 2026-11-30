@@ -1,3 +1,11 @@
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_fields,
+        reason = "tests stage and assert stored positions"
+    )
+)]
+
 #[macro_export]
 macro_rules! character_owned {
     (delete, fn $name:ident($ctx:ident, $guid:ident) $body:block) => {

@@ -262,9 +262,10 @@ pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
         if e.is_player() {
             continue;
         }
+        let at = crate::world::position(ctx, &e);
         row.pursuit_ends_ms = crate::combat::pursuit_deadline_ms(now_ms);
-        row.leash_x = e.x;
-        row.leash_y = e.y;
+        row.leash_x = at.x;
+        row.leash_y = at.y;
         crate::MeleeAttack::update(ctx, row);
     }
 }
@@ -876,18 +877,18 @@ fn face_requested_melee_target(ctx: &ReducerContext, attacker_guid: u64, target_
     let Some(target) = entities.guid().find(target_guid) else {
         return;
     };
-    let (dx, dy) = (target.x - attacker.x, target.y - attacker.y);
-    let in_reach = super::reach::in_melee_reach(
-        &super::reach::MeleeBody::of(ctx, &attacker),
-        &super::reach::MeleeBody::of(ctx, &target),
-    );
+    let now_micros = crate::time::now_micros(ctx);
+    let retained = ctx.db.game_creature_spline().guid().find(attacker_guid);
+    let attacker_at = crate::world::position_on_leg(&attacker, retained.as_ref(), now_micros);
+    let attacker_body = super::reach::MeleeBody::on_leg(ctx, &attacker, retained.clone());
+    let target = super::reach::placed(ctx, &target);
+    let (target_body, target_at) = (target.body, target.at);
+    let (dx, dy) = (target_at.x - attacker_at.x, target_at.y - attacker_at.y);
+    let in_reach = super::reach::in_melee_reach(&attacker_body, &target_body);
     if !in_reach || (dx.abs() <= f32::EPSILON && dy.abs() <= f32::EPSILON) {
         return;
     }
 
-    let splines = ctx.db.game_creature_spline();
-    let retained = splines.guid().find(attacker_guid);
-    let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64;
     if retained.as_ref().is_some_and(|spline| {
         !spline.facing
             && spline.dur_ms > 0
@@ -901,15 +902,15 @@ fn face_requested_melee_target(ctx: &ReducerContext, attacker_guid: u64, target_
 
     let orientation = dy.atan2(dx);
     if crate::geometry::is_facing(
-        attacker.x,
-        attacker.y,
-        attacker.orientation,
-        target.x,
-        target.y,
+        attacker_at.x,
+        attacker_at.y,
+        attacker_at.orientation,
+        target_at.x,
+        target_at.y,
     ) {
         return;
     }
-    attacker.orientation = orientation;
+    attacker.turn(orientation);
     let mut attacker = attacker.update(ctx);
     crate::creatures::leg::face(ctx, &mut attacker, orientation);
 }
@@ -1034,12 +1035,9 @@ pub(crate) fn apply_start_ranged_attack(
         })?,
     };
     {
-        let (dx, dy, dz) = (
-            target.x - attacker.x,
-            target.y - attacker.y,
-            target.z - attacker.z,
-        );
-        let dist_sq = dx * dx + dy * dy + dz * dz;
+        let attacker_at = crate::world::position(ctx, &attacker);
+        let target_at = crate::world::position(ctx, &target);
+        let dist_sq = attacker_at.dist_sq(&target_at);
         if dist_sq > RANGED_RANGE_SQ {
             return Err(CastGateRefusal::other(
                 Reason::OutOfRange,
@@ -1053,11 +1051,11 @@ pub(crate) fn apply_start_ranged_attack(
             ));
         }
         if !crate::geometry::is_facing(
-            attacker.x,
-            attacker.y,
-            attacker.orientation,
-            target.x,
-            target.y,
+            attacker_at.x,
+            attacker_at.y,
+            attacker_at.orientation,
+            target_at.x,
+            target_at.y,
         ) {
             return Err(CastGateRefusal::other(
                 Reason::NotInFront,
@@ -1068,8 +1066,8 @@ pub(crate) fn apply_start_ranged_attack(
             ctx,
             attacker.map_id,
             attacker.instance_id,
-            (attacker.x, attacker.y, attacker.z),
-            (target.x, target.y, target.z),
+            attacker_at.point(),
+            target_at.point(),
         ) {
             return Err(CastGateRefusal::other(
                 Reason::NoLineOfSight,

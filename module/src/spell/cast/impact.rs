@@ -2,7 +2,7 @@ use spacetimedb::{ReducerContext, Table, TimeDuration};
 
 use super::resolve::{engage_refusing_unit, CastRequest, LoadedSpell, UnitLogs};
 use super::targeting::{apply_effect, roll_spell_damage, SpellDamageRoll};
-use crate::geometry::{distance_3d, projectile_travel_ms};
+use crate::geometry::projectile_travel_ms;
 use crate::spell::{
     CAST_MISS_EVADE, E_DAMAGE, E_FINISHER_DAMAGE, E_HEAL, E_HEAL_MAX_HEALTH, E_JUDGEMENT,
     E_WEAPON_STRIKE, KIND_AURA_BIT,
@@ -99,7 +99,7 @@ impl<'a> SpellFlights<'a> {
         if !crate::helpers::in_same_partition(&target, caster.map_id, caster.instance_id) {
             return None;
         }
-        let distance = distance_3d(caster.x, caster.y, caster.z, target.x, target.y, target.z);
+        let distance = crate::world::distance_sq(ctx, &caster, &target).sqrt();
         let travel_ms = projectile_travel_ms(distance, hdr.speed_yps);
         if travel_ms == 0 {
             return None;

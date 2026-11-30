@@ -1405,7 +1405,8 @@ fn reachable_go(
     if player.instance_id != go.instance_id {
         return Err(ReachRefusal::OtherInstance);
     }
-    let (dx, dy, dz) = (go.x - player.x, go.y - player.y, go.z - player.z);
+    let at = crate::world::position(ctx, &player);
+    let (dx, dy, dz) = (go.x - at.x, go.y - at.y, go.z - at.z);
     if dx * dx + dy * dy + dz * dz > crate::npc_interaction::INTERACTION_RANGE_SQ {
         return Err(ReachRefusal::OutOfRange);
     }

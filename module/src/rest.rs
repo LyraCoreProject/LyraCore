@@ -39,7 +39,10 @@ fn in_rest_area(
                     trigger.map_id == mover.map_id
                         && crate::areatrigger::AreaTriggerVolume::of(&trigger).contains(
                             [trigger.x, trigger.y, trigger.z],
-                            [mover.x, mover.y, mover.z],
+                            {
+                                let at = crate::world::position(ctx, mover);
+                                [at.x, at.y, at.z]
+                            },
                         )
                 })
         })
@@ -114,6 +117,10 @@ pub(crate) fn materialize_on_logout(c: &mut crate::character::Character, now_mic
 
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a debug reducer stands the unit at a point"
+)]
 pub fn debug_check_rest_at(
     ctx: &ReducerContext,
     guid: u64,

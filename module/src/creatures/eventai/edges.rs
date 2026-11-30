@@ -240,7 +240,8 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> bool
     let Some(home) = ctx.db.game_creature_spawn().guid().find(creature_guid) else {
         return false;
     };
-    let (dx, dy) = (home.x - creature.x, home.y - creature.y);
+    let at = crate::world::position(ctx, &creature);
+    let (dx, dy) = (home.x - at.x, home.y - at.y);
     // vmangos HomeMovementGenerator arrives next update; within the leash this arrives at once.
     if dx * dx + dy * dy <= crate::creatures::ai::RETURN_LEASH_SQ {
         return true;
@@ -337,22 +338,20 @@ pub(crate) fn send_relay_ai_event(
     } else {
         let radius = radius_yd as f32;
         let radius_sq = radius * radius;
+        let source_at = crate::world::position(ctx, &source);
         let mut guids = crate::helpers::entities_near(
             ctx,
             source.map_id,
             source.instance_id,
-            source.x,
-            source.y,
+            source_at.x,
+            source_at.y,
             radius,
         )
         .into_iter()
         .filter(|candidate| {
             runs_eventai(ctx, candidate)
                 && !candidate.dead
-                && (candidate.x - source.x).powi(2)
-                    + (candidate.y - source.y).powi(2)
-                    + (candidate.z - source.z).powi(2)
-                    <= radius_sq
+                && crate::world::position(ctx, candidate).dist_sq(&source_at) <= radius_sq
         })
         .map(|candidate| candidate.guid)
         .collect::<Vec<_>>();

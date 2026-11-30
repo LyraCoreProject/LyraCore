@@ -26,6 +26,7 @@ pub(crate) use lifecycle::{
     // AOI subscriptions require three equality columns in SpacetimeDB 2.14.0.
     index(accessor = by_cell, btree(columns = [map_id, instance_id, cell]))
 )]
+#[derive(Clone)]
 pub struct CreatureSpline {
     #[primary_key]
     pub guid: u64,
@@ -255,10 +256,12 @@ pub(crate) fn active_cell_creatures(
             awake.insert(e.guid);
         }
     }
+    // Cells wake by stored position, as AOI grants them.
     let cells = active_cells(
         players
             .into_iter()
-            .map(|p| (p.map_id, p.instance_id, p.x, p.y)),
+            .map(|p| (p.map_id, p.instance_id, crate::world::Position::stored(&p)))
+            .map(|(map_id, instance_id, at)| (map_id, instance_id, at.x, at.y)),
         radius,
     );
     for cell in cells {
@@ -352,6 +355,10 @@ pub struct CreaturePathPoint {
     pub z: f32,
 }
 
+#[expect(
+    clippy::disallowed_fields,
+    reason = "the advance pass compares the stored rows it writes"
+)]
 pub(crate) fn advance_needs_persist(
     stored: &WorldEntity,
     advanced: &WorldEntity,

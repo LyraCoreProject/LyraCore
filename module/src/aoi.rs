@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_fields, reason = "AOI grants from the stored cell")]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use lyracore_shared::constants::{npc_flags::SPIRITHEALER, player_flags::GHOST};

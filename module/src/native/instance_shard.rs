@@ -335,7 +335,7 @@ pub fn idc_world_instance_entry(
         if actor.map_id != trigger.map_id
             || !crate::areatrigger::AreaTriggerVolume::of(&trigger).contains_client_position(
                 [trigger.x, trigger.y, trigger.z],
-                [actor.x, actor.y, actor.z],
+                crate::world::position(ctx, &actor).point().into(),
             )
         {
             return Err("Character left the Instance entrance".into());
@@ -541,7 +541,7 @@ fn finish_native(
     if actor.map_id != trigger.map_id
         || !crate::areatrigger::AreaTriggerVolume::of(&trigger).contains_client_position(
             [trigger.x, trigger.y, trigger.z],
-            [actor.x, actor.y, actor.z],
+            crate::world::position(ctx, &actor).point().into(),
         )
     {
         return;

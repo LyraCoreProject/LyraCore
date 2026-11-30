@@ -81,6 +81,10 @@ pub(crate) fn check_area_exploration(
 
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a debug reducer stands the unit at a point"
+)]
 pub fn debug_explore_at(
     ctx: &ReducerContext,
     guid: u64,

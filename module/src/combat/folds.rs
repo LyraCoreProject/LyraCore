@@ -710,13 +710,14 @@ pub(crate) fn roll_swing(
     attacker: &WorldEntity,
     target: &WorldEntity,
     strike: Option<QueuedStrike>,
+    target_faces_attacker: bool,
 ) -> (u32, AttackOutcome, u32) {
     let range = crate::creatures::scale_hunter_pet_swing(
         ctx,
         attacker.guid,
         swing_range_ctx(ctx, attacker),
     );
-    roll_swing_with_range(ctx, attacker, target, range, strike)
+    roll_swing_with_range(ctx, attacker, target, range, strike, target_faces_attacker)
 }
 
 pub(crate) fn roll_swing_with_range(
@@ -725,6 +726,7 @@ pub(crate) fn roll_swing_with_range(
     target: &WorldEntity,
     range: (u32, u32),
     strike: Option<QueuedStrike>,
+    target_faces_attacker: bool,
 ) -> (u32, AttackOutcome, u32) {
     // vmangos RollMeleeOutcomeAgainst and SpellHitResult answer evade before any other outcome.
     if crate::creatures::eventai::movement::returning_home(ctx, target.guid) {
@@ -740,6 +742,7 @@ pub(crate) fn roll_swing_with_range(
         target,
         AttackType::Melee,
         strike.map(|strike| strike.spell),
+        target_faces_attacker,
     );
     let stream = crate::conformance_rolls::RollStream::Swing(attacker.guid);
     let rolls = SwingRolls {
@@ -901,6 +904,7 @@ pub(crate) fn block_cast_spell(
         target,
         attack_type,
         Some(DeliveredSpell::cast(spell)),
+        super::attack_table::target_faces(ctx, attacker, target),
     );
     let stream = crate::conformance_rolls::RollStream::Caster(attacker.guid);
     if !rolls_spell_block(ctx, stream, spell.spell_id, table.partial_block) {
@@ -961,7 +965,14 @@ pub(crate) fn roll_ranged_swing(
     if crate::spell::immune_to_school(ctx, target, spell_school_mask | (1 << school)) {
         return RangedRoll::avoided(AttackOutcome::Immune);
     }
-    let (outcome, table) = roll_attack(ctx, attacker, target, AttackType::Ranged, None);
+    let (outcome, table) = roll_attack(
+        ctx,
+        attacker,
+        target,
+        AttackType::Ranged,
+        None,
+        super::attack_table::target_faces(ctx, attacker, target),
+    );
     let weapon = crate::conformance_rolls::draw(
         ctx,
         crate::conformance_rolls::RollStream::Swing(attacker.guid),

@@ -555,7 +555,7 @@ fn place_owned_summon(
     guardian_seed: Option<u32>,
 ) -> Result<u64, String> {
     let summoner_guid = caster.guid;
-    let summoner = super::engine::unit_of(caster);
+    let summoner = super::engine::unit_of(ctx, caster);
     if ctx
         .db
         .game_creature_template()
@@ -656,10 +656,7 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
             .is_none_or(|owner| {
                 owner.map_id != creature.map_id
                     || owner.instance_id != creature.instance_id
-                    || (owner.x - creature.x).powi(2)
-                        + (owner.y - creature.y).powi(2)
-                        + (owner.z - creature.z).powi(2)
-                        > 120.0 * 120.0
+                    || crate::world::distance_sq(ctx, &owner, &creature) > 120.0 * 120.0
             })
     {
         despawn_temporary_summon(ctx, expiry.creature_guid);
@@ -709,11 +706,12 @@ pub(crate) fn verify_summon_expiry_boundaries_for_debug(
     caster: &crate::WorldEntity,
     entry: u32,
 ) -> Result<(), String> {
+    let at = crate::world::position(ctx, caster);
     let location = |lifetime_ms| SummonLocation {
-        x: caster.x + 2.0,
-        y: caster.y,
-        z: caster.z,
-        orientation: caster.orientation,
+        x: at.x + 2.0,
+        y: at.y,
+        z: at.z,
+        orientation: at.orientation,
         lifetime_ms,
     };
 
@@ -728,7 +726,7 @@ pub(crate) fn verify_summon_expiry_boundaries_for_debug(
 
     let replacement_sequence = claim_summon_sequence(ctx, 60_000);
     let replacement_location = location(60_000);
-    let summoner = super::engine::unit_of(caster);
+    let summoner = super::engine::unit_of(ctx, caster);
     place_summon(
         ctx,
         replacement_sequence,

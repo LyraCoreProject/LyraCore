@@ -202,13 +202,9 @@ mod fixture {
         giver.npc_flags |= lyracore_shared::constants::npc_flags::QUESTGIVER;
         giver.map_id = character.map_id;
         giver.instance_id = character.instance_id;
+        let at = crate::world::position(ctx, &character);
         giver
-            .place(
-                character.x + 1.0,
-                character.y,
-                character.z,
-                crate::world::MoveClock::Unchanged,
-            )
+            .place(at.x + 1.0, at.y, at.z, crate::world::MoveClock::Unchanged)
             .unexplored();
         giver.insert(ctx);
 

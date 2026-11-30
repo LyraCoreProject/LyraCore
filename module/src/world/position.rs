@@ -1,0 +1,105 @@
+use spacetimedb::ReducerContext;
+
+use super::WorldEntity;
+use crate::creatures::tick::{game_creature_spline, CreatureSpline};
+
+/// Where a unit is: a point and a heading in radians.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Position {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub orientation: f32,
+}
+
+impl Position {
+    /// The unit's stored position, which is where it is when it is not on a leg.
+    pub(crate) fn stored(unit: &WorldEntity) -> Self {
+        Self {
+            x: unit.x,
+            y: unit.y,
+            z: unit.z,
+            orientation: unit.orientation,
+        }
+    }
+
+    pub(crate) fn point(&self) -> (f32, f32, f32) {
+        (self.x, self.y, self.z)
+    }
+
+    /// The `[x, y, z, orientation]` a teleport or a spawn takes.
+    pub(crate) fn pose(&self) -> [f32; 4] {
+        [self.x, self.y, self.z, self.orientation]
+    }
+
+    pub(crate) fn dist_sq(&self, other: &Position) -> f32 {
+        let (dx, dy, dz) = (other.x - self.x, other.y - self.y, other.z - self.z);
+        dx * dx + dy * dy + dz * dz
+    }
+
+    pub(crate) fn dist_2d_sq(&self, other: &Position) -> f32 {
+        let (dx, dy) = (other.x - self.x, other.y - self.y);
+        dx * dx + dy * dy
+    }
+}
+
+/// Where `unit` is at the transaction's time: its Leg Position on a leg, else its stored position.
+/// One primary-key seek on `game_creature_spline`.
+pub(crate) fn position(ctx: &ReducerContext, unit: &WorldEntity) -> Position {
+    let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+    position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx))
+}
+
+/// The squared 3D distance between where `a` and `b` are: two seeks.
+pub(crate) fn distance_sq(ctx: &ReducerContext, a: &WorldEntity, b: &WorldEntity) -> f32 {
+    position(ctx, a).dist_sq(&position(ctx, b))
+}
+
+/// Whether `unit`'s leg row still moves it at `now_micros`; a landed leg does not.
+pub(crate) fn leg_in_flight(
+    unit: &WorldEntity,
+    leg: Option<&CreatureSpline>,
+    now_micros: u64,
+) -> bool {
+    moving_leg(unit, leg).is_some_and(|leg| {
+        leg.start_micros
+            .saturating_add(u64::from(leg.dur_ms) * 1000)
+            > now_micros
+    })
+}
+
+// A zero-length leg (a halt, a park or a facing) stands at the stored position, and a leg in
+// another partition is stale.
+fn moving_leg<'a>(
+    unit: &WorldEntity,
+    leg: Option<&'a CreatureSpline>,
+) -> Option<&'a CreatureSpline> {
+    leg.filter(|leg| {
+        leg.dur_ms > 0
+            && !leg.facing
+            && leg.map_id == unit.map_id
+            && leg.instance_id == unit.instance_id
+    })
+}
+
+/// `unit`'s position at `now_micros` when the caller already read its leg row.
+pub(crate) fn position_on_leg(
+    unit: &WorldEntity,
+    leg: Option<&CreatureSpline>,
+    now_micros: u64,
+) -> Position {
+    let stored = Position::stored(unit);
+    let Some(leg) = moving_leg(unit, leg) else {
+        return stored;
+    };
+    let (at, heading) = crate::creatures::cycle::leg_position(leg, now_micros);
+    if !(at.x.is_finite() && at.y.is_finite() && at.z.is_finite()) {
+        return stored;
+    }
+    Position {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        orientation: heading.unwrap_or(unit.orientation),
+    }
+}

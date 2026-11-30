@@ -175,14 +175,16 @@ pub(crate) fn spread(ctx: &ReducerContext) {
 
 struct Area {
     caster: WorldEntity,
+    caster_at: crate::world::Position,
     reach: Reach,
     radius_yd: f32,
 }
 
 impl Area {
-    fn within(&self, unit: &WorldEntity) -> bool {
+    fn within(&self, ctx: &ReducerContext, unit: &WorldEntity) -> bool {
         crate::helpers::in_same_partition(unit, self.caster.map_id, self.caster.instance_id)
-            && crate::helpers::dist_sq(&self.caster, unit) <= self.radius_yd * self.radius_yd
+            && crate::world::position(ctx, unit).dist_sq(&self.caster_at)
+                <= self.radius_yd * self.radius_yd
     }
 
     fn friendly_to(&self, ctx: &ReducerContext, unit: &WorldEntity) -> bool {
@@ -206,6 +208,7 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura) {
         return;
     };
     let area = Area {
+        caster_at: crate::world::position(ctx, &caster),
         caster,
         reach,
         radius_yd: effect.radius_yd,
@@ -288,7 +291,7 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
                 .collect(),
         },
     };
-    units.retain(|unit| !unit.dead && area.within(unit));
+    units.retain(|unit| !unit.dead && area.within(ctx, unit));
     units
 }
 
@@ -320,7 +323,7 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
     let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return false;
     };
-    if !area.within(&target) || !area.friendly_to(ctx, &target) {
+    if !area.within(ctx, &target) || !area.friendly_to(ctx, &target) {
         return false;
     }
     let caster = &area.caster;

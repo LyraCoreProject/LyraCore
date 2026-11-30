@@ -1791,7 +1791,7 @@ fn apply_leaf_for_pair(
                 .find(guid)
                 .ok_or_else(|| format!("relay dynamic mover {guid} is missing"))?;
             let (x, y, z) = dynamic_destination(
-                (source.x, source.y, source.z),
+                crate::world::position(ctx, &source).point(),
                 (target_x, target_y, target_z),
                 dynamic.minimum_distance_yd,
                 dynamic.maximum_distance_yd,
@@ -1960,12 +1960,13 @@ fn check_arrival(
     source: &crate::WorldEntity,
     spline: Option<&crate::CreatureSpline>,
     arrival: &RelayArrival,
+    now_micros: u64,
 ) -> ArrivalCheck {
     if source.dead || (source.map_id, source.instance_id) != (arrival.map_id, arrival.instance_id) {
         return ArrivalCheck::Stale;
     }
     arrival_motion(
-        (source.x, source.y, source.z),
+        crate::world::position_on_leg(source, spline, now_micros).point(),
         spline.map(|spline| spline.spline_id),
         arrival,
     )
@@ -2009,7 +2010,12 @@ pub(crate) fn run_relay_arrival(ctx: &ReducerContext, arrival: RelayArrival) {
         .game_creature_spline()
         .guid()
         .find(arrival.source_guid);
-    match check_arrival(&source, spline.as_ref(), &arrival) {
+    match check_arrival(
+        &source,
+        spline.as_ref(),
+        &arrival,
+        crate::time::now_micros(ctx),
+    ) {
         ArrivalCheck::Stale => {
             reap_unused_definitions(ctx);
             return;
@@ -2180,8 +2186,8 @@ fn live_participant_in_run(ctx: &ReducerContext, run: &RelayRun, guid: u64) -> R
     }
 }
 
-fn search_center(ctx: &ReducerContext, run: &RelayRun) -> Result<crate::WorldEntity, String> {
-    live_unit_in_run(ctx, run, run.source_guid)
+fn search_center(ctx: &ReducerContext, run: &RelayRun) -> Result<crate::world::Position, String> {
+    live_unit_in_run(ctx, run, run.source_guid).map(|source| crate::world::position(ctx, &source))
 }
 
 fn nearby_creatures(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby) -> Vec<u64> {
@@ -2196,10 +2202,7 @@ fn nearby_creatures(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby) -
             .filter(|candidate| {
                 candidate.entry == nearby.entry
                     && !candidate.dead
-                    && distance_sq(
-                        (center.x, center.y, center.z),
-                        (candidate.x, candidate.y, candidate.z),
-                    ) <= radius_sq
+                    && crate::world::position(ctx, candidate).dist_sq(&center) <= radius_sq
             })
             .map(|candidate| candidate.guid)
             .collect::<Vec<_>>();
@@ -2249,7 +2252,7 @@ fn distance_sq(first: (f32, f32, f32), second: (f32, f32, f32)) -> f32 {
 
 fn participant_position(ctx: &ReducerContext, guid: u64) -> Result<(f32, f32, f32), String> {
     if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
-        return Ok((entity.x, entity.y, entity.z));
+        return Ok(crate::world::position(ctx, &entity).point());
     }
     ctx.db
         .game_gameobject()

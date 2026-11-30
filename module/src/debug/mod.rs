@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_fields,
+    reason = "debug reducers report and stage stored rows"
+)]
+
 mod audit;
 mod auth;
 mod encounter;
