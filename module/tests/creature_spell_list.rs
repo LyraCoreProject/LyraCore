@@ -79,11 +79,13 @@ fn give_wolves_the_list(shard: &Standalone, slots: &[Slot]) {
 
 /// An instant spell that leaves a ten-minute Aura on `effect_target`.
 fn aura_spell(shard: &Standalone, spell_id: u32, effect_target: u8, range_yd: u32) {
+    // An Aura displaces every Aura of another spell with its name, so each spell has its own.
+    let name = format!("Spell list fixture {spell_id}");
     shard.insert_row(
         "game_spell",
         &[
             ("spell_id", &spell_id),
-            ("name", &"Spell list fixture"),
+            ("name", &name),
             ("duration_ms", &600_000),
             ("gcd_ms", &0),
             ("range_yd", &range_yd),

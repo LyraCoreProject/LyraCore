@@ -128,8 +128,9 @@ milliseconds, and script id. The import follows
 a probability of 0 or above 100 loads as 100, and a slot with a spell the World Source lacks,
 with reversed delays or with select flags vmangos does not know is skipped. A list no selected
 template names is not imported. A slot whose target type the Module does not resolve is imported
-and never casts; the Compatibility Manifest lists it as `creatures.spell-slot-target`. No Relay
-Definition carries `creature_spells_scripts`, so a slot with a script casts without it and is
+and never casts; the Compatibility Manifest lists it as `creatures.spell-slot-target`.
+`creature_spells_scripts` is none of the [script tables](#script-tables) the Relay compiler
+numbers, so no Relay Definition carries it: a slot with a script casts without it and is
 listed as `creatures.spell-slot-script`. The family clears `game_creature_cast` and
 `game_creature_spell` and writes no row to either: a row in one of them is an authored Flat Cast,
 which outranks the entry's Spell List. The Source Profile approves the slot columns, the nine cast
@@ -413,12 +414,11 @@ reads the published Module definition before its first write, and any reply othe
 the run.
 
 The items family writes its rows through the Module's `load_rows` reducer, and so do the
-`game_quest_script` table of the quests family, the `game_gossip_script` table of the gossip
-family and the Spell List tables of the casts family. The other tables still take SQL until the
-rest of step 5 of
-[ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
-column of a row and encodes it as BSATN against the published definition. A column it leaves out
-takes its published default. Before its first write the importer encodes every batch and sends
+`game_quest_script` table of the quests family, the `game_gossip_script` table of the gossip family
+and the Spell List tables of the casts family. The other tables still take SQL until the rest of
+step 5 of [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names
+each column of a row and encodes it as BSATN against the published definition. A column it leaves
+out takes its published default. Before its first write the importer encodes every batch and sends
 each table an empty `insert`, which commits nothing. It refuses a Module without this importer's
 `load_rows` or `LoadMode`, a table the Module does not load for the family, a column the published
 table lacks and an omitted column without a default: publish the Module from the importer's
