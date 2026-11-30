@@ -25,13 +25,13 @@ entry in both files.
 
 **F** [Fake](CORE_TERMS.md#fake) · [Feature Ledger](#conformance) · [Fee Hold](#retired-terms) · [Fixed Rout](#creature-ai) · [Fixture Verb](#conformance) · [Fixture-Reserved Identifier](#packages) · [Flat Cast](#creature-ai) · [Follow-up Cast](#procs) · [Forced Death](#creature-ai) · [Form](#forms) · [Form Projection](#forms) · [Form Set](#forms) · [Fuel Budget](#runtime-scripts)
 
-**G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
+**G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
 
 **H** [Handoff](#requests-and-delivery) · [Headless Client](CORE_TERMS.md#headless-client) · [Hold](#retired-terms) · [Host Operation](#runtime-scripts)
 
 **I** [Idle Bot](#bots) · [Import Family](#packages) · [Instance Lease](#groups) · [Instance Placement](#realm-topology) · [Instance Shard](#realm-topology) · [Instance Pool](#retired-terms) · [Instance Removal](#groups) · [Instance Vmap Slice](#realm-topology) · [Invocation](#runtime-scripts) · [Item Exchange](#procs) · [Item Spell Charges](#random-properties) · [Item Text](#mail)
 
-**L** [Land Mount](#mounts) · [Lethal Damage Floor](#creature-ai) · [Letter Copy](#mail) · [Listing](#auctions) · [Login Queue](#accounts-characters-and-sessions) · [Logon Limiter](#accounts-characters-and-sessions) · [Loot Release](#loot) · [Loot Roll](#loot) · [Loot Roll Promotion](#retired-terms) · [Loot Roll Promotion Receipt](#retired-terms) · [Loot Source](#loot) · [Loot Tag](#loot) · [Loot Window](#loot) · [Low-Priority Source](#creature-ai)
+**L** [Land Mount](#mounts) · [Leg Position](#creature-ai) · [Lethal Damage Floor](#creature-ai) · [Letter Copy](#mail) · [Listing](#auctions) · [Login Queue](#accounts-characters-and-sessions) · [Logon Limiter](#accounts-characters-and-sessions) · [Loot Release](#loot) · [Loot Roll](#loot) · [Loot Roll Promotion](#retired-terms) · [Loot Roll Promotion Receipt](#retired-terms) · [Loot Source](#loot) · [Loot Tag](#loot) · [Loot Window](#loot) · [Low-Priority Source](#creature-ai)
 
 **M** [Mail](#mail) · [Mail Arrival](#mail) · [Mail Expiry](#mail) · [Mail Limit](#mail) · [Mail Sender](#mail) · [Mail Template](#mail) · [Mail Timer](#mail) · [Meeting Stone](#meeting-stones) · [Meeting Stone Queue](#meeting-stones) · [Melee Reach](#procs) · [Member Stats](#groups) · [Migration Source](#accounts-characters-and-sessions) · [Module](CORE_TERMS.md#module) · [Motion Permit](#requests-and-delivery) · [Mount Projection](#mounts) · [Movement Intent](#creature-ai)
 
@@ -39,13 +39,13 @@ entry in both files.
 
 **O** [Officer Note](#guilds) · [Official Package Collection](#packages) · [Official Package Source](#packages) · [Open Role](#meeting-stones) · [Operator](CORE_TERMS.md#operator) · [Operator Content API](#requests-and-delivery) · [Operator Spawn Range](#requests-and-delivery) · [Operator Spell Range](#requests-and-delivery) · [Operator Template Range](#requests-and-delivery) · [Owner Token](#requests-and-delivery)
 
-**P** [Package](CORE_TERMS.md#package) · [Package API](CORE_TERMS.md#package-api) · [Package Cast Range](#packages) · [Package Config](#packages) · [Package Creature Range](#packages) · [Package Delta](#packages) · [Package Event](#runtime-scripts) · [Package EventAI Range](#packages) · [Package Fixture](#packages) · [Package Form Range](#packages) · [Package Gameobject Range](#packages) · [Package Globals Range](#packages) · [Package Gossip Range](#packages) · [Package Identifier Range](#packages) · [Package Import](#packages) · [Package Inventory](#packages) · [Package Item Range](#packages) · [Package Loot Range](#packages) · [Package Quest Range](#packages) · [Package Script Range](#packages) · [Package Source](#packages) · [Package Spell](#packages) · [Package Spell Metadata Range](#packages) · [Package Spell Range](#packages) · [Package Teardown](#packages) · [Package Trainer Range](#packages) · [Package-owned Account](#accounts-characters-and-sessions) · [Party](#groups) · [Party Partition](#groups) · [Passenger](#transports) · [Path Progress](#transports) · [Patrol Pause](#creature-ai) · [Peer Shard](#realm-topology) · [Petition](#guilds) · [Petitioner](#guilds) · [Pre-auth I/O Deadline](#accounts-characters-and-sessions) · [Proc](#procs) · [Proficiency](#requests-and-delivery) · [Property Pool](#random-properties) · [Protocol Family](CORE_TERMS.md#protocol-family) · [Prototype](#working-method) · [Provenance Stamp](#packages) · [Public Note](#guilds) · [PvP Flag](#pvp)
+**P** [Package](CORE_TERMS.md#package) · [Package API](CORE_TERMS.md#package-api) · [Package Cast Range](#packages) · [Package Config](#packages) · [Package Creature Range](#packages) · [Package Delta](#packages) · [Package Event](#runtime-scripts) · [Package EventAI Range](#packages) · [Package Fixture](#packages) · [Package Form Range](#packages) · [Package Gameobject Range](#packages) · [Package Globals Range](#packages) · [Package Gossip Range](#packages) · [Package Identifier Range](#packages) · [Package Import](#packages) · [Package Inventory](#packages) · [Package Item Range](#packages) · [Package Loot Range](#packages) · [Package Quest Range](#packages) · [Package Script Range](#packages) · [Package Source](#packages) · [Package Spell](#packages) · [Package Spell Metadata Range](#packages) · [Package Spell Range](#packages) · [Package Teardown](#packages) · [Package Trainer Range](#packages) · [Package-owned Account](#accounts-characters-and-sessions) · [Party](#groups) · [Party Partition](#groups) · [Passenger](#transports) · [Path Progress](#transports) · [Patrol Pause](#creature-ai) · [Peer Call](#realm-topology) · [Peer Report](#realm-topology) · [Peer Shard](#realm-topology) · [Petition](#guilds) · [Petitioner](#guilds) · [Pre-auth I/O Deadline](#accounts-characters-and-sessions) · [Proc](#procs) · [Proficiency](#requests-and-delivery) · [Property Pool](#random-properties) · [Protocol Family](CORE_TERMS.md#protocol-family) · [Prototype](#working-method) · [Provenance Stamp](#packages) · [Public Note](#guilds) · [PvP Flag](#pvp)
 
 **Q** [Quest Share](#groups)
 
-**R** [Raid](#groups) · [Raid Quest](#groups) · [Raid Slot](#groups) · [Random Property](#random-properties) · [Ranged Posture](#creature-ai) · [Rank Rights](#guilds) · [Ready Check](#groups) · [Realm](CORE_TERMS.md#realm) · [Realm Chat Line](#chat) · [Realm Clock](#world-clock-and-weather) · [Realm Shard](#realm-topology) · [Realm-core](#retired-terms) · [Recorded Revision](#packages) · [Reference Datascript](#packages) · [Reference Package](#packages) · [Reference Server](#conformance) · [Refusal](CORE_TERMS.md#refusal) · [Relay](CORE_TERMS.md#relay) · [Relay Arrival](#realm-topology) · [Relay Definition](#realm-topology) · [Relay Run](#realm-topology) · [Reserve Pool](#forms) · [Returned Mail](#mail) · [Review lane](CORE_TERMS.md#review-lane) · [Reward Letter](#mail) · [Ritual Participant](#summoning) · [Roll Conformance](#conformance) · [Rollback](#requests-and-delivery) · [Roster Revision](#groups) · [Roster Revision Relay](#retired-terms) · [Route Path](#procs) · [Route Step](#procs) · [Rule State](#creature-ai) · [Runtime Script](CORE_TERMS.md#runtime-script) · [Runtime Script Host](#runtime-scripts) · [Runtime Script Toolchain](#packages)
+**R** [Raid](#groups) · [Raid Quest](#groups) · [Raid Slot](#groups) · [Random Property](#random-properties) · [Ranged Posture](#creature-ai) · [Rank Rights](#guilds) · [Ready Check](#groups) · [Realm](CORE_TERMS.md#realm) · [Realm Chat Line](#chat) · [Realm Clock](#world-clock-and-weather) · [Realm Shard](#realm-topology) · [Realm-core](#retired-terms) · [Recorded Revision](#packages) · [Reference Datascript](#packages) · [Reference Package](#packages) · [Reference Server](#conformance) · [Refusal](CORE_TERMS.md#refusal) · [Relay](CORE_TERMS.md#relay) · [Relay Arrival](#realm-topology) · [Relay Definition](#realm-topology) · [Relay Run](#realm-topology) · [Reserve Pool](#forms) · [Returned Mail](#mail) · [Review lane](CORE_TERMS.md#review-lane) · [Reward Letter](#mail) · [Ritual Participant](#summoning) · [Roll Conformance](#conformance) · [Rollback](#requests-and-delivery) · [Roster Revision](#groups) · [Roster Revision Relay](#retired-terms) · [Route Path](#procs) · [Route Step](#procs) · [Row Loader](#realm-topology) · [Rule State](#creature-ai) · [Runtime Script](CORE_TERMS.md#runtime-script) · [Runtime Script Host](#runtime-scripts) · [Runtime Script Toolchain](#packages)
 
-**S** [Script Answer](#runtime-scripts) · [Script Artifact](#packages) · [Script Diagnostic](#runtime-scripts) · [Script Directive](#packages) · [Script Identity](#packages) · [Seam](CORE_TERMS.md#seam) · [Seeker](#meeting-stones) · [Self-Resurrection Option](#death-and-resurrection) · [Service Reconciliation](#realm-topology) · [Session](CORE_TERMS.md#session) · [Session Expiry](#accounts-characters-and-sessions) · [SessionActor](#accounts-characters-and-sessions) · [Sessionless Action Consent](#bots) · [Settlement](#auctions) · [Shard](CORE_TERMS.md#shard) · [Signature](#guilds) · [Soulstone](#death-and-resurrection) · [Source Profile](#realm-topology) · [Spatial Claim](#packages) · [Speaker Facts](#chat) · [Spec](#working-method) · [Speech](#chat) · [Spell Cast Event Kind](#procs) · [Staged Effect](#runtime-scripts) · [Standalone Supervisor](#realm-topology) · [Stat Kind](#random-properties) · [Stone Add](#meeting-stones) · [Store](CORE_TERMS.md#store) · [Subgroup](#groups) · [Suffix](#random-properties) · [Summon Offer](#summoning) · [Summoning Ritual](#summoning) · [Swing Error](#procs)
+**S** [Script Answer](#runtime-scripts) · [Script Artifact](#packages) · [Script Diagnostic](#runtime-scripts) · [Script Directive](#packages) · [Script Identity](#packages) · [Seam](CORE_TERMS.md#seam) · [Seeker](#meeting-stones) · [Self-Resurrection Option](#death-and-resurrection) · [Service Reconciliation](#realm-topology) · [Session](CORE_TERMS.md#session) · [Session Expiry](#accounts-characters-and-sessions) · [SessionActor](#accounts-characters-and-sessions) · [Sessionless Action Consent](#bots) · [Settlement](#auctions) · [Shard](CORE_TERMS.md#shard) · [Signature](#guilds) · [Soulstone](#death-and-resurrection) · [Source Profile](#realm-topology) · [Spatial Claim](#packages) · [Speaker Facts](#chat) · [Spec](#working-method) · [Speech](#chat) · [Spell Cast Event Kind](#procs) · [Staged Effect](#runtime-scripts) · [Standalone Supervisor](#realm-topology) · [Stat Kind](#random-properties) · [Stat Projection](#procs) · [Stone Add](#meeting-stones) · [Store](CORE_TERMS.md#store) · [Subgroup](#groups) · [Suffix](#random-properties) · [Summon Offer](#summoning) · [Summoning Ritual](#summoning) · [Swing Check](#procs) · [Swing Error](#procs)
 
 **T** [Tabard Designer](#guilds) · [Target Icon](#groups) · [Task](#conformance) · [Temporary Enchantment](#random-properties) · [Tier 1 baseline](#conformance) · [Trade Commit](#trading) · [Trade Session](#trading) · [Transfer](#realm-topology) · [Transfer Intent](#retired-terms) · [Transport](#transports) · [Transport Loss](CORE_TERMS.md#transport-loss) · [Trigger Child Cast](#procs) · [Trigger Depth](#procs) · [Triggered Cast](#procs) · [Trust Review](#packages)
 
@@ -98,6 +98,19 @@ The Realm Shard's durable claim on a case-insensitive Character name. It begins 
 reaches a World Shard, survives a missing reply or closed World Session, and binds to the created
 guid. A confirmed creation failure or Character deletion releases it.
 
+**Peer Call**:
+A message one Shard sends a Peer Shard in `game_peer_call`. Its kind names the feature that
+applies it on the receiver and what the sender does when the call is refused or undelivered.
+Decided in [ADR 0010](docs/adr/0010-peer-call-channel.md).
+_Avoid_: IDC message, envelope, stream (SpacetimeDB's word for one outbox table and target)
+
+**Peer Report**:
+The latest value of each changed key, such as a Group, a guild or a Character's facts, that one
+Shard sends a Peer Shard in `game_peer_report`. At most one is in flight to each Peer Shard; keys
+that change meanwhile go in the next one. Decided in
+[ADR 0010](docs/adr/0010-peer-call-channel.md).
+_Avoid_: snapshot retry, projection retry
+
 **Peer Shard**:
 Another Shard of the same Realm, listed in `game_peer_shard`. Only a Peer Shard may call this
 Shard's `idc_` reducers. The Operator lists each pair of Shards on each other; a hello between
@@ -130,6 +143,20 @@ The authoritative union of Bounded Map Slices, Instance Vmap Slices, whole maps,
 creature dependencies owned by one World Import Profile. Accepted EventAI summons force their
 summoned templates into the scope, to a fixpoint. It decides spatial import membership for
 World Source, terrain, navigation, and vmap modes.
+
+**Row Loader**:
+Decided in [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md). The one Module
+path that writes world-data rows for a base import, a Package Delta apply and an Operator Content
+API edit. It writes full rows or sets named columns on a stored row, using the row type as
+SpacetimeDB reflects it. Each caller keeps its own reducer and Gates.
+_Avoid_: bulk loader, SQL loader, import reducer (for the shared path)
+
+**Geometry Generation**:
+One complete set of terrain, navigation or vmap rows for one map. It is staged beside the active
+set, checked, and made active in one transaction, so a failed import leaves the old set in use.
+Vmap uses them today; [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md) moves
+terrain and navigation onto them.
+_Avoid_: version, snapshot, epoch
 
 **Source Profile**:
 A named input contract for a World Source. It defines the columns, types and behavior values an
@@ -784,10 +811,25 @@ attacks a moving unit other than a Character reaches at least 9 yd. Swings, the 
 110% threat margin share it. See `module/src/combat/reach.rs`.
 _Avoid_: melee range, attack distance
 
+**Stat Projection**:
+A unit's modifier totals that combat reads, such as its effective stats, attack power, crit, hit,
+damage range, defense and per-school bonuses. One builder re-derives them from the unit's Auras,
+equipped Items, level, talents, skills and Form when one of these changes. Modifiers that depend on
+the cast spell, the target or the swing stay folded when they are read. Decided in
+[ADR 0012](docs/adr/0012-narrow-unit-rows.md). Never a second state machine.
+
 **Swing Error**:
 Why a player's due melee swing could not land: the target is out of reach or behind the player.
 Stored on the engagement row and reported to the player once per change.
 _Avoid_: swing failure, attack error
+
+**Swing Check**:
+The Realm Clock time stored on a melee or Auto Shot attack at which the melee tick next resolves
+it: the earliest time a hand or a held Extra Attack is due, at most 5 s ahead. A due hand that
+cannot swing keeps its check in the past and retries on each tick. A change of target, swing clock
+or weapon, a granted Extra Attack and a Character with an Auto Shot who starts moving bring it
+forward to the next tick. A check more than 5 s ahead predates a Realm Clock step back and is due.
+_Avoid_: swing timer, next swing time
 
 **Item Exchange**:
 A complete plan of carried-item consumption and item grants. Capacity, uniqueness, Random Property,
@@ -908,6 +950,12 @@ operation.
 **Movement Intent**:
 Durable authored movement selected by EventAI. The creature behavior cycle consumes it, and the
 creature-leg writer remains the only position writer.
+
+**Leg Position**:
+Where a unit on a creature leg is at a given time: the point and heading that its
+`game_creature_spline` row gives at that time. Its stored position is the leg's start, written again
+when the leg crosses a cell, lands, halts or is replaced. Decided in
+[ADR 0012](docs/adr/0012-narrow-unit-rows.md).
 
 **Patrol Pause**:
 The durable pause on an active patrol. It keeps the current waypoint cursor so resuming continues

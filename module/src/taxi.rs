@@ -4,6 +4,7 @@ use lyracore_shared::movement_path::{
 };
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
+use crate::aoi::game_aoi_viewer;
 use crate::world::MoveClock;
 use crate::{game_character, game_world_entity, WorldEntity};
 
@@ -32,7 +33,7 @@ pub struct CharacterTaxiNode {
     pub node_id: u32,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 #[table(accessor = game_active_taxi_flight)]
 pub struct ActiveTaxiFlight {
     #[primary_key]
@@ -560,7 +561,9 @@ fn route_is_supported(
 }
 
 const TAXI_SPEED_YARDS_PER_SECOND: f32 = 32.0;
-pub(crate) const TAXI_TICK_MICROS: i64 = 100_000;
+const TAXI_TICK_MICROS: i64 = 100_000;
+/// vmangos `ZONE_UPDATE_INTERVAL` is 1 s: ten ticks.
+const ZONE_CHECK_TICKS: i64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct RoutePosition {
@@ -695,11 +698,65 @@ fn route_timestamps_micros(points: &[GameTaxiPathNode]) -> Option<Vec<i64>> {
     })
 }
 
-fn route_duration_micros(points: &[GameTaxiPathNode]) -> Option<i64> {
-    route_timestamps_micros(points).and_then(|times| times.last().copied())
+/// A route as flown, with the vmangos timestamp of each point.
+struct FlownRoute {
+    route: RoutePoints,
+    times: Vec<i64>,
 }
 
-fn route_position(points: &[GameTaxiPathNode], elapsed_micros: i64) -> Option<RoutePosition> {
+impl FlownRoute {
+    fn new(route: RoutePoints) -> Self {
+        let times = route_timestamps_micros(&route.points).unwrap_or_default();
+        Self { route, times }
+    }
+
+    fn points(&self) -> &[GameTaxiPathNode] {
+        &self.route.points
+    }
+
+    fn duration_micros(&self) -> i64 {
+        self.times.last().copied().unwrap_or_default()
+    }
+
+    fn position(&self, elapsed_micros: i64) -> Option<RoutePosition> {
+        position_on(self.points(), &self.times, elapsed_micros)
+    }
+
+    /// The first tick after `elapsed_micros` that lands, enters a route point after
+    /// `point_index`, leaves `cell`, or takes an AOI viewer in `viewer_cell` past its hysteresis;
+    /// without one, the zone check's tick.
+    fn next_due_micros(
+        &self,
+        elapsed_micros: i64,
+        point_index: usize,
+        cell: i64,
+        viewer_cell: Option<i64>,
+    ) -> i64 {
+        use lyracore_shared::spatial::{cell_id_at, near_cell, AOI_HYSTERESIS_YD};
+
+        let first = (elapsed_micros.max(0) / TAXI_TICK_MICROS + 1) * TAXI_TICK_MICROS;
+        let zone_check = first + (ZONE_CHECK_TICKS - 1) * TAXI_TICK_MICROS;
+        (0..ZONE_CHECK_TICKS)
+            .map(|tick| first + tick * TAXI_TICK_MICROS)
+            .find(|&tick| {
+                self.position(tick).is_none_or(|next| {
+                    next.complete
+                        || next.point_index != point_index
+                        || cell_id_at(next.x, next.y) != cell
+                        || viewer_cell.is_some_and(|viewer| {
+                            !near_cell(viewer, next.x, next.y, AOI_HYSTERESIS_YD)
+                        })
+                })
+            })
+            .unwrap_or(zone_check)
+    }
+}
+
+fn position_on(
+    points: &[GameTaxiPathNode],
+    times: &[i64],
+    elapsed_micros: i64,
+) -> Option<RoutePosition> {
     if let [point] = points {
         return Some(RoutePosition {
             point_index: 0,
@@ -710,7 +767,6 @@ fn route_position(points: &[GameTaxiPathNode], elapsed_micros: i64) -> Option<Ro
             complete: true,
         });
     }
-    let times = route_timestamps_micros(points)?;
     let total = *times.last()?;
     let elapsed = elapsed_micros.max(0);
     if elapsed >= total {
@@ -843,17 +899,20 @@ pub(crate) fn current_create_spline(
     if flight.started_micros == 0 {
         return None;
     }
-    let points = flight_route(&flight, joined_route(ctx, &leg_paths(ctx, &flight))?).points;
+    let route = FlownRoute::new(flight_route(
+        &flight,
+        joined_route(ctx, &leg_paths(ctx, &flight))?,
+    ));
     let elapsed = crate::time::now(ctx)
         .to_micros_since_unix_epoch()
         .saturating_sub(flight.started_micros)
         .max(0);
-    let position = route_position(&points, elapsed)?;
+    let position = route.position(elapsed)?;
     if position.complete {
         return None;
     }
-    let duration_ms =
-        (route_duration_micros(&points)? / 1_000).clamp(1, i64::from(u32::MAX)) as u32;
+    let points = route.points();
+    let duration_ms = (route.duration_micros() / 1_000).clamp(1, i64::from(u32::MAX)) as u32;
     let coords = |point: &GameTaxiPathNode| [point.x, point.y, point.z];
     let [x, y, z] = extrapolated_start(coords(&points[0]), coords(&points[1]));
     let mut nodes = Vec::with_capacity(points.len() + 2);
@@ -878,16 +937,17 @@ pub(crate) fn current_create_spline(
 fn remaining_spline(
     flight: &ActiveTaxiFlight,
     player: &WorldEntity,
-    points: &[GameTaxiPathNode],
+    route: &FlownRoute,
     position: RoutePosition,
     elapsed_micros: i64,
 ) -> TaxiPassengerSpline {
+    let points = route.points();
     let mut remaining = Vec::with_capacity((points.len() - position.point_index) * 3);
     for point in points.iter().skip(position.point_index + 1) {
         remaining.extend_from_slice(&[point.x, point.y, point.z]);
     }
-    let duration_micros = route_duration_micros(points)
-        .unwrap_or_default()
+    let duration_micros = route
+        .duration_micros()
         .saturating_sub(elapsed_micros.max(0));
     TaxiPassengerSpline {
         character_guid: flight.character_guid,
@@ -989,8 +1049,8 @@ pub(crate) fn resume_flight(ctx: &ReducerContext, character_guid: u64) -> Result
     flight.origin_recorded = true;
     flight.current_node_index = 0;
     flight.started_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
-    let points = flight_route(&flight, route.route).points;
-    let Some(position) = route_position(&points, 0) else {
+    let route = FlownRoute::new(flight_route(&flight, route.route));
+    let Some(position) = route.position(0) else {
         clear_flight(ctx, character);
         return Ok(());
     };
@@ -998,40 +1058,68 @@ pub(crate) fn resume_flight(ctx: &ReducerContext, character_guid: u64) -> Result
     let Some(mut character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return Ok(());
     };
-    let spline = remaining_spline(&flight, &character, &points, position, 0);
-    let mount_display_id = flight.mount_display_id;
+    let spline = remaining_spline(&flight, &character, &route, position, 0);
+    let (mount_display_id, started_micros) = (flight.mount_display_id, flight.started_micros);
     ctx.db
         .game_active_taxi_flight()
         .character_guid()
         .update(flight);
     crate::native::taxi::resumed(ctx, &spline)?;
     character.board_flight(mount_display_id);
-    character.movement_flags = if points.len() > 1 {
+    character.movement_flags = if route.points().len() > 1 {
         movement_flags::FORWARD
     } else {
         0
     };
-    character.update(ctx);
+    let character = character.update(ctx);
     crate::native::motion_permit::refresh_character(ctx, character_guid);
     write_passenger_spline(ctx, spline);
-    if ctx
-        .db
-        .game_taxi_flight_schedule()
-        .scheduled_id()
-        .find(character_guid)
-        .is_none()
-    {
-        ctx.db
-            .game_taxi_flight_schedule()
-            .insert(TaxiFlightSchedule {
-                scheduled_id: character_guid,
-                scheduled_at: crate::time::schedule_interval(
-                    ctx,
-                    TimeDuration::from_micros(TAXI_TICK_MICROS),
-                ),
-            });
-    }
+    arm_route_clock(
+        ctx,
+        started_micros,
+        &route,
+        0,
+        position.point_index,
+        &character,
+    );
     Ok(())
+}
+
+/// Arms the route clock at the next tick a reader needs; a caller arms it as its last write.
+/// docs/danger-zones.md#taxi-route-clock-migration says why it is an interval row.
+fn arm_route_clock(
+    ctx: &ReducerContext,
+    started_micros: i64,
+    route: &FlownRoute,
+    elapsed_micros: i64,
+    point_index: usize,
+    flyer: &WorldEntity,
+) {
+    let viewer_cell = ctx
+        .db
+        .game_aoi_viewer()
+        .guid()
+        .find(flyer.guid)
+        .map(|viewer| viewer.cell);
+    let due = started_micros.saturating_add(route.next_due_micros(
+        elapsed_micros,
+        point_index,
+        flyer.cell,
+        viewer_cell,
+    ));
+    let wait = due
+        .saturating_sub(crate::time::now(ctx).to_micros_since_unix_epoch())
+        .max(1);
+    let row = TaxiFlightSchedule {
+        scheduled_id: flyer.guid,
+        scheduled_at: crate::time::schedule_interval(ctx, TimeDuration::from_micros(wait)),
+    };
+    let schedules = ctx.db.game_taxi_flight_schedule();
+    if schedules.scheduled_id().find(row.scheduled_id).is_some() {
+        schedules.scheduled_id().update(row);
+    } else {
+        schedules.insert(row);
+    }
 }
 
 fn write_passenger_spline(ctx: &ReducerContext, row: TaxiPassengerSpline) {
@@ -1095,7 +1183,6 @@ fn finish_flight(ctx: &ReducerContext, mut player: WorldEntity, plan: FlightEndP
         }
         player.update(ctx);
         if let Some(landing) = plan.landing {
-            crate::motion::drop_pending(ctx, character_guid);
             if let Some(mut character) = crate::helpers::character_by_guid(ctx, character_guid) {
                 character.map_id = landing.map_id;
                 character.x = landing.x;
@@ -1593,7 +1680,7 @@ pub(crate) fn arm_taxi_flight(ctx: &ReducerContext, character_guid: u64) {
         clear_flight(ctx, player);
         return;
     };
-    let points = flight_route(&flight, route.route).points;
+    let route = FlownRoute::new(flight_route(&flight, route.route));
     crate::combat::disengage(ctx, character_guid);
     let Some(mut player) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
@@ -1601,7 +1688,7 @@ pub(crate) fn arm_taxi_flight(ctx: &ReducerContext, character_guid: u64) {
     flight.started_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
     player.board_flight(flight.mount_display_id);
     player.movement_flags = movement_flags::FORWARD;
-    let Some(start) = route_position(&points, 0) else {
+    let Some(start) = route.position(0) else {
         clear_flight(ctx, player);
         return;
     };
@@ -1611,23 +1698,16 @@ pub(crate) fn arm_taxi_flight(ctx: &ReducerContext, character_guid: u64) {
         z: player.z,
         ..start
     };
-    let spline = remaining_spline(&flight, &player, &points, start, 0);
+    let spline = remaining_spline(&flight, &player, &route, start, 0);
+    let started_micros = flight.started_micros;
     ctx.db
         .game_active_taxi_flight()
         .character_guid()
         .update(flight);
-    player.update(ctx);
+    let player = player.update(ctx);
     crate::native::taxi::spline_changed(ctx, &spline);
     write_passenger_spline(ctx, spline);
-    ctx.db
-        .game_taxi_flight_schedule()
-        .insert(TaxiFlightSchedule {
-            scheduled_id: character_guid,
-            scheduled_at: crate::time::schedule_interval(
-                ctx,
-                TimeDuration::from_micros(TAXI_TICK_MICROS),
-            ),
-        });
+    arm_route_clock(ctx, started_micros, &route, 0, start.point_index, &player);
 }
 
 #[spacetimedb::reducer]
@@ -1675,19 +1755,19 @@ fn taxi_pass(ctx: &ReducerContext, schedule: TaxiFlightSchedule) {
         clear_flight(ctx, player);
         return;
     };
-    let flown = flight_route(&flight, route.route);
+    let flown = FlownRoute::new(flight_route(&flight, route.route));
     let elapsed = crate::time::now(ctx)
         .to_micros_since_unix_epoch()
         .saturating_sub(flight.started_micros);
-    let Some(position) = route_position(&flown.points, elapsed) else {
+    let Some(position) = flown.position(elapsed) else {
         clear_flight(ctx, player);
         return;
     };
-    let leg = flown.leg_at(position.point_index);
+    let leg = flown.route.leg_at(position.point_index);
+    let unchanged = flight.clone();
     pay_entered_legs(ctx, &route.legs, &mut flight, &mut player, leg);
-    let points = flown.points;
     if position.complete {
-        let orientation = if points.len() == 1 {
+        let orientation = if flown.points().len() == 1 {
             player.orientation
         } else {
             position.orientation
@@ -1712,15 +1792,26 @@ fn taxi_pass(ctx: &ReducerContext, schedule: TaxiFlightSchedule) {
     let crossed_point = flight.current_node_index != position.point_index as u32;
     flight.current_node_index = position.point_index as u32;
     let spline = (crossed_point || previous_cell != (grid_x, grid_y))
-        .then(|| remaining_spline(&flight, &player, &points, position, elapsed));
+        .then(|| remaining_spline(&flight, &player, &flown, position, elapsed));
     if let Some(spline) = spline {
         write_passenger_spline(ctx, spline);
     }
-    player.update(ctx);
-    ctx.db
-        .game_active_taxi_flight()
-        .character_guid()
-        .update(flight);
+    let player = player.update(ctx);
+    let started_micros = flight.started_micros;
+    if flight != unchanged {
+        ctx.db
+            .game_active_taxi_flight()
+            .character_guid()
+            .update(flight);
+    }
+    arm_route_clock(
+        ctx,
+        started_micros,
+        &flown,
+        elapsed,
+        position.point_index,
+        &player,
+    );
 }
 
 #[spacetimedb::reducer]
@@ -1746,6 +1837,7 @@ pub fn gw_ack_taxi_reply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lyracore_shared::spatial::cell_id_at;
 
     fn flying_player() -> WorldEntity {
         let mut player = crate::helpers::tests::entity(7, 0, 0, 32, 32);
@@ -1780,6 +1872,13 @@ mod tests {
             own_mount_alliance: true,
             in_taxi_network: true,
         }
+    }
+
+    fn flown(points: Vec<GameTaxiPathNode>) -> FlownRoute {
+        FlownRoute::new(RoutePoints {
+            points,
+            leg_ends: Vec::new(),
+        })
     }
 
     fn point(id: u32, path_id: u32, node_index: u32, map_id: u32) -> GameTaxiPathNode {
@@ -2189,26 +2288,30 @@ mod tests {
 
     #[test]
     fn authoritative_route_clock_covers_start_progress_and_exact_landing() {
-        let points = vec![point(1, 99, 0, 0), point(2, 99, 1, 0), point(3, 99, 2, 0)];
-        let first_leg = route_timestamps_micros(&points).unwrap()[1];
-        let total = route_duration_micros(&points).unwrap();
+        let route = flown(vec![
+            point(1, 99, 0, 0),
+            point(2, 99, 1, 0),
+            point(3, 99, 2, 0),
+        ]);
+        let first_leg = route.times[1];
+        let total = route.duration_micros();
         assert_eq!(total, 63_000);
 
-        let start = route_position(&points, 0).unwrap();
+        let start = route.position(0).unwrap();
         assert_eq!(
             (start.point_index, start.x, start.complete),
             (0, 0.0, false)
         );
 
-        let middle = route_position(&points, first_leg / 2).unwrap();
+        let middle = route.position(first_leg / 2).unwrap();
         assert_eq!(middle.point_index, 0);
         assert!((middle.x - 0.5).abs() < 0.01);
         assert!(!middle.complete);
 
-        let landing = route_position(&points, total).unwrap();
+        let landing = route.position(total).unwrap();
         assert_eq!((landing.x, landing.y, landing.z), (2.0, 0.0, 0.0));
         assert!(landing.complete);
-        assert_eq!(route_position(&points, total + 10_000_000), Some(landing));
+        assert_eq!(route.position(total + 10_000_000), Some(landing));
 
         let mut destination = node(20, 256, 0);
         (destination.x, destination.y, destination.z) = (-9443.5, 58.25, 56.75);
@@ -2245,6 +2348,84 @@ mod tests {
         assert_eq!(
             route_timestamps_micros(&points),
             Some(vec![0, 874_000, 2_016_000, 3_173_000])
+        );
+    }
+
+    /// Evenly spaced points 320 yd apart fly each inner segment straight in 10.001 s.
+    fn straight_route() -> FlownRoute {
+        flown(
+            [20.0, 340.0, 660.0, 980.0]
+                .into_iter()
+                .enumerate()
+                .map(|(index, x)| GameTaxiPathNode {
+                    x,
+                    ..point(index as u32 + 1, 99, index as u32, 0)
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_flight_with_nothing_due_fires_for_the_zone_check_a_second_later() {
+        let cell = cell_id_at(20.0, 0.0);
+        assert_eq!(
+            straight_route().next_due_micros(0, 0, cell, Some(cell)),
+            1_000_000
+        );
+    }
+
+    #[test]
+    fn the_route_clock_fires_on_the_first_tick_in_a_new_cell_and_past_the_viewer_margin() {
+        let route = straight_route();
+        let (first_cell, next_cell) = (cell_id_at(20.0, 0.0), cell_id_at(70.0, 0.0));
+        // The cell edge at x = 66.67 comes at 1.459 s; the viewer's 10 yd margin at 1.771 s.
+        assert_eq!(
+            route.next_due_micros(1_000_000, 0, first_cell, Some(first_cell)),
+            1_500_000
+        );
+        assert_eq!(
+            route.next_due_micros(1_500_000, 0, next_cell, Some(first_cell)),
+            1_800_000
+        );
+        assert_eq!(
+            route.next_due_micros(1_500_000, 0, next_cell, None),
+            2_500_000
+        );
+    }
+
+    #[test]
+    fn the_route_clock_fires_on_the_first_tick_past_a_route_point_and_at_landing() {
+        let cell = cell_id_at(330.0, 0.0);
+        assert_eq!(
+            straight_route().next_due_micros(9_500_000, 0, cell, Some(cell)),
+            10_100_000
+        );
+        let short = flown(vec![
+            point(1, 99, 0, 0),
+            point(2, 99, 1, 0),
+            point(3, 99, 2, 0),
+        ]);
+        assert_eq!(
+            short.next_due_micros(0, 0, cell_id_at(0.0, 0.0), None),
+            100_000
+        );
+    }
+
+    #[test]
+    fn a_late_firing_keeps_the_tick_grid() {
+        let short = flown(vec![
+            point(1, 99, 0, 0),
+            point(2, 99, 1, 0),
+            point(3, 99, 2, 0),
+        ]);
+        assert_eq!(
+            short.next_due_micros(1_250_000, 2, cell_id_at(2.0, 0.0), None),
+            1_300_000
+        );
+        let next_cell = cell_id_at(70.0, 0.0);
+        assert_eq!(
+            straight_route().next_due_micros(1_550_000, 0, next_cell, None),
+            2_500_000
         );
     }
 
@@ -2293,11 +2474,11 @@ mod tests {
 
     #[test]
     fn route_time_is_monotonic_and_does_not_accumulate_tick_deltas() {
-        let points = vec![point(1, 99, 0, 0), point(2, 99, 1, 0)];
-        let total = route_duration_micros(&points).unwrap();
+        let route = flown(vec![point(1, 99, 0, 0), point(2, 99, 1, 0)]);
+        let total = route.duration_micros();
         let samples: Vec<f32> = [0, total / 4, total / 2, total * 3 / 4, total]
             .into_iter()
-            .map(|elapsed| route_position(&points, elapsed).unwrap().x)
+            .map(|elapsed| route.position(elapsed).unwrap().x)
             .collect();
         assert!(samples.windows(2).all(|pair| pair[0] <= pair[1]));
         assert_eq!(samples.last().copied(), Some(1.0));

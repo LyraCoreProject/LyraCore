@@ -4,7 +4,7 @@ use std::io::Cursor;
 use std::time::Duration;
 
 use serde_json::json;
-use support::{module_bytes, poll_until, ReducerConnection, Standalone};
+use support::{database_identity, module_bytes, poll_until, ReducerConnection, Standalone};
 use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
 
 // SHA-1 for CONFORMANCE, client seed 0, server seed 42 and key [0x5a; 40].
@@ -13,22 +13,6 @@ const PROOF: [u8; 20] = [
 ];
 const CMSG_AUTH_SESSION_OPCODE: u32 = 0x1ed;
 const AWAY_CONNECTION: u128 = 5;
-
-fn database_identity(shard: &Standalone, database: &str) -> String {
-    let decimal = &shard.query_database_rows(database, "SELECT database_identity FROM st_module")
-        [0]["database_identity"];
-    let mut limbs = [0u64; 4];
-    for digit in decimal.bytes() {
-        let mut carry = u128::from(digit - b'0');
-        for limb in limbs.iter_mut().rev() {
-            let wide = u128::from(*limb) * 10 + carry;
-            *limb = wide as u64;
-            carry = wide >> 64;
-        }
-    }
-    let hex: String = limbs.iter().map(|limb| format!("{limb:016x}")).collect();
-    format!(r#"{{"__identity__":"0x{hex}"}}"#)
-}
 
 /// A Realm Shard and a World Shard that does not yet list the Realm Shard, so it refuses every
 /// call from it.

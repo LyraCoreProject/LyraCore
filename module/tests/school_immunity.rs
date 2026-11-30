@@ -396,7 +396,7 @@ fn a_wand_shot_on_a_creature_whose_template_is_immune_to_the_wands_school_deals_
     set_template_school_immunity(&standalone, SHADOW);
     standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
     standalone.assert_sql(&format!(
-        "UPDATE game_melee_attack SET ranged_spell_id = {SHOOT} WHERE attacker_guid = {PLAYER}"
+        "UPDATE game_melee_attack SET ranged_spell_id = {SHOOT}, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
     ));
     let wolf_row = standalone.query_rows(&format!(
         "SELECT x, y FROM game_world_entity WHERE guid = {wolf}"
@@ -613,7 +613,7 @@ fn set_template_school_immunity(standalone: &Standalone, mask: u32) {
 fn swing(standalone: &Standalone) {
     standalone
         .assert_sql("UPDATE game_conformance_swing_random SET state = 1 WHERE character_guid = 1");
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
 }
 

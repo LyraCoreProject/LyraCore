@@ -1,5 +1,6 @@
-use super::values;
-use wow_world_messages::vanilla::{SMSG_PET_NAME_QUERY_RESPONSE, SMSG_UPDATE_OBJECT};
+use super::update_mask::{idx, UpdateMaskValues};
+use super::values::build_values_update_raw;
+use wow_world_messages::vanilla::SMSG_PET_NAME_QUERY_RESPONSE;
 
 const MAX_HAPPINESS: u32 = 1_000_000;
 
@@ -26,24 +27,29 @@ pub struct PetNameView {
 }
 
 /// Loyalty uses UNIT_FIELD_BYTES_1 byte 1; happiness uses the hidden POWER5 pair.
-pub fn build_hunter_pet_values(pet: &HunterPetProtocolView) -> SMSG_UPDATE_OBJECT {
-    values::unit_values(pet.live_pet_guid, |unit| {
-        unit.set_unit_level(pet.level as i32);
-        unit.set_unit_power5(pet.happiness as i32);
-        unit.set_unit_maxpower5(MAX_HAPPINESS as i32);
-        unit.set_unit_bytes_1(0, pet.loyalty_level, 0, 0);
-        unit.set_unit_petnumber(pet.pet_id as u32 as i32);
-        unit.set_unit_pet_name_timestamp(pet.name_timestamp as i32);
-        unit.set_unit_petexperience(pet.pet_xp as i32);
-        unit.set_unit_petnextlevelexp(pet.next_level_xp as i32);
-    })
+pub fn build_hunter_pet_values(pet: &HunterPetProtocolView) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::UNIT_LEVEL, pet.level)
+        .set_u32(idx::UNIT_POWER1 + 4, pet.happiness)
+        .set_u32(idx::UNIT_MAXPOWER1 + 4, MAX_HAPPINESS)
+        .set_u32(idx::UNIT_BYTES_1, u32::from(pet.loyalty_level) << 8)
+        .set_u32(idx::UNIT_PETEXPERIENCE, pet.pet_xp)
+        .set_u32(idx::UNIT_PETNEXTLEVELEXP, pet.next_level_xp);
+    set_pet_identity(&mut fields, pet);
+    build_values_update_raw(pet.live_pet_guid, &fields)
 }
 
-pub fn build_hunter_pet_identity_values(pet: &HunterPetProtocolView) -> SMSG_UPDATE_OBJECT {
-    values::unit_values(pet.live_pet_guid, |unit| {
-        unit.set_unit_petnumber(pet.pet_id as u32 as i32);
-        unit.set_unit_pet_name_timestamp(pet.name_timestamp as i32);
-    })
+pub fn build_hunter_pet_identity_values(pet: &HunterPetProtocolView) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    set_pet_identity(&mut fields, pet);
+    build_values_update_raw(pet.live_pet_guid, &fields)
+}
+
+fn set_pet_identity(fields: &mut UpdateMaskValues, pet: &HunterPetProtocolView) {
+    fields
+        .set_u32(idx::UNIT_PETNUMBER, pet.pet_id as u32)
+        .set_u32(idx::UNIT_PET_NAME_TIMESTAMP, pet.name_timestamp);
 }
 
 pub fn build_pet_name_query_response(pet: &PetNameView) -> SMSG_PET_NAME_QUERY_RESPONSE {
@@ -57,7 +63,8 @@ pub fn build_pet_name_query_response(pet: &PetNameView) -> SMSG_PET_NAME_QUERY_R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wow_world_messages::vanilla::{Object, ServerMessage, UpdateMask};
+    use crate::codec::test_fixtures::sent_raw;
+    use wow_world_messages::vanilla::ServerMessage;
 
     fn hunter_pet() -> HunterPetProtocolView {
         HunterPetProtocolView {
@@ -77,27 +84,22 @@ mod tests {
 
     #[test]
     fn hunter_identity_uses_the_vanilla_pet_descriptor_slots() {
-        let msg = build_hunter_pet_values(&hunter_pet());
-        let Object::Values {
-            mask1: UpdateMask::Unit(unit),
-            ..
-        } = &msg.objects[0]
-        else {
-            panic!("expected unit VALUES");
-        };
-        assert_eq!(unit.unit_level(), Some(8));
-        assert_eq!(unit.unit_power5(), Some(166_500));
-        assert_eq!(unit.unit_maxpower5(), Some(1_000_000));
-        assert_eq!(unit.unit_bytes_1(), Some((0, 2, 0, 0)));
-        assert_eq!(unit.unit_petnumber(), Some(0x1234));
-        assert_eq!(
-            unit.unit_pet_name_timestamp(),
-            Some(1_700_000_000u32 as i32)
-        );
-        assert_eq!(unit.unit_petexperience(), Some(321));
-        assert_eq!(unit.unit_petnextlevelexp(), Some(4_500));
-        let mut bytes = Vec::new();
-        msg.write_unencrypted_server(&mut bytes).unwrap();
+        let values = build_hunter_pet_values(&hunter_pet());
+        let update = sent_raw(&values);
+        // Build 5875: LEVEL 34, POWER5 27, MAXPOWER5 33, BYTES_1 138, PETNUMBER 139 to 142.
+        for (index, value) in [
+            (34, 8),
+            (27, 166_500),
+            (33, 1_000_000),
+            (138, 0x0000_0200),
+            (139, 0x1234),
+            (140, 1_700_000_000),
+            (141, 321),
+            (142, 4_500),
+        ] {
+            assert_eq!(update.field(index), Some(value), "field {index}");
+        }
+        let bytes = values.1;
         let mut tail = vec![
             5, 0x00, 0x00, 0x00, 0x08, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x7c, 0x00, 0x00,
@@ -119,9 +121,7 @@ mod tests {
 
     #[test]
     fn public_pet_identity_has_only_number_and_name_timestamp() {
-        let msg = build_hunter_pet_identity_values(&hunter_pet());
-        let mut bytes = Vec::new();
-        msg.write_unencrypted_server(&mut bytes).unwrap();
+        let (_, bytes) = build_hunter_pet_identity_values(&hunter_pet());
         let mut tail = vec![
             5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x18, 0, 0,
         ];

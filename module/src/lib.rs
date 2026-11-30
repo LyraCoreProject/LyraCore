@@ -249,6 +249,8 @@ mod skilldata;
 mod spell;
 mod stats;
 mod summoning_ritual;
+#[cfg(feature = "table_removal_fixture")]
+mod table_removal_fixture;
 mod tables;
 mod talent;
 mod taxi;

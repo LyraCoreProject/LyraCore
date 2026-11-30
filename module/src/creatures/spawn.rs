@@ -478,6 +478,8 @@ pub(crate) fn build_creature_from_template(
         native_display_id: tmpl.display_id,
         unit_flags: tmpl.unit_flags,
         base_attack_time_ms: tmpl.base_attack_time_ms,
+        swing_time_ms: tmpl.base_attack_time_ms,
+        off_hand_swing_time_ms: tmpl.base_attack_time_ms,
         npc_flags: tmpl.npc_flags,
         armor: tmpl.armor,
         ..WorldEntity::blank(

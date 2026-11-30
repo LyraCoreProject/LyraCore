@@ -4,10 +4,7 @@ use crate::group::game_group_member;
 use crate::native::{self, game_native_player};
 use crate::skill::game_player_skill;
 use crate::{game_corpse, game_dynamic_object, game_gameobject, game_world_entity};
-use lyracore_protocol::{
-    codec,
-    messages::vanilla::{opcodes::ServerOpcodeMessage, SMSG_UPDATE_OBJECT},
-};
+use lyracore_protocol::codec::{self, update_mask::idx};
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
 
 #[table(accessor = game_native_conformance_projection, event)]
@@ -42,19 +39,13 @@ pub(super) fn close(ctx: &ReducerContext, connection_id: ConnectionId) {
         .delete(connection_id);
 }
 
-fn encode(message: SMSG_UPDATE_OBJECT) -> Result<Vec<u8>, String> {
-    lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(message)))
-        .map(|packet| packet.body)
-        .map_err(|error| error.to_string())
-}
-
 fn encoded(
     ctx: &ReducerContext,
     connection_id: ConnectionId,
     guid: u64,
     full: bool,
     source: &impl std::fmt::Debug,
-    build: impl FnOnce() -> Result<(SMSG_UPDATE_OBJECT, Option<Vec<u8>>), String>,
+    build: impl FnOnce() -> Result<(codec::ObjectCreate, Option<Vec<u8>>), String>,
 ) -> Result<(String, String), String> {
     // Derived Debug covers added inputs; float bit patterns also distinguish NaN payloads.
     let source = format!("{source:?}");
@@ -68,8 +59,8 @@ fn encoded(
     {
         return Ok((String::new(), String::new()));
     }
-    let (message, extra) = build()?;
-    let body_hex = hex(&encode(message)?);
+    let (create, extra) = build()?;
+    let body_hex = hex(&create.packet().body);
     let extra_hex = extra.map_or_else(String::new, |body| hex(&body));
     cache.key().delete(&key);
     cache.insert(NativeConformanceCache {
@@ -120,8 +111,10 @@ fn item_projection(
                         .iter()
                         .find(|(index, _)| *index == position)
                         .map_or(0, |(_, guid)| *guid);
-                    // Build 5875 Container links begin at field 50.
-                    mask.set_u64(50 + u16::from(position) * 2, item_guid);
+                    mask.set_u64(
+                        idx::CONTAINER_FIELD_SLOT_1 + u16::from(position) * 2,
+                        item_guid,
+                    );
                 }
                 let (_, slots) = codec::build_values_update_raw(view.guid, &mask);
                 Some(slots)
@@ -190,7 +183,7 @@ fn entity_projection(
     };
     if viewer != guid {
         view.dynamic_flags = native::loot::dynamic_flags(ctx, &entity, viewer);
-        (view.health, view.max_health) = native::health::visible_health(ctx, &entity, viewer);
+        (view.health, view.max_health) = native::health::VisibleHealth::of(ctx, &entity).to(viewer);
     }
     // These properties compare update fields, not CREATE movement blocks.
     view.x = 0.0;
@@ -202,6 +195,7 @@ fn entity_projection(
     view.run_speed_mult_bp = 10_000;
     let stats = (viewer == guid).then(|| native::view::sheet_stats(&entity));
     let damage_bonuses = (viewer == guid).then(|| crate::spell::bonuses::damage_fields(ctx, guid));
+    let defence = (viewer == guid).then(|| native::view::defence(ctx, &entity));
     let power_costs = (viewer == guid).then(|| crate::spell::power_cost_fields(ctx, guid));
     let (body, extra) = encoded(
         ctx,
@@ -218,48 +212,46 @@ fn entity_projection(
             &stats,
             &damage_bonuses,
             &power_costs,
+            &defence,
             stats.as_ref().map(|stats| stats.crit_pct.to_bits()),
         ),
         || {
-            let mut message = if viewer == guid {
-                codec::build_self_create_object(&view, &items, &skills, &quests)
-            } else {
-                codec::build_create_object(&view, codec::CreateKind::Peer, &items, &[])
+            let mut create = match &defence {
+                Some(defence) => {
+                    codec::build_self_create_object(&view, defence, &items, &skills, &quests)
+                }
+                None => codec::build_peer_create_object(&view, &items),
             }
             .map_err(|error| error.to_string())?;
             if let Some(values) = &damage_bonuses {
-                codec::set_create_damage_bonuses(&mut message, values)
-                    .map_err(|error| error.to_string())?;
+                codec::set_create_damage_bonuses(&mut create, values);
             }
             if let Some(values) = &power_costs {
-                codec::set_create_power_costs(&mut message, values)
-                    .map_err(|error| error.to_string())?;
+                codec::set_create_power_costs(&mut create, values);
             }
-            let extra = stats
-                .as_ref()
-                .map(|stats| {
-                    let mut extra = encode(codec::build_sheet_stats_values(guid, stats))?;
-                    let mut mask = codec::update_mask::UpdateMaskValues::new();
-                    for index in 0..12u16 {
-                        let (item, price, timestamp) = buyback
-                            .iter()
-                            .find(|(_, slot, _, _)| u16::from(*slot) == 69 + index)
-                            .map_or((0, 0, 0), |(item, _, price, timestamp)| {
-                                (item.guid, *price, *timestamp)
-                            });
-                        // Build 5875 buyback links begin at 624, prices at 1226 and timestamps at 1238.
-                        mask.set_u64(624 + index * 2, item);
-                        mask.set_u32(1226 + index, price);
-                        mask.set_u32(1238 + index, timestamp);
-                    }
-                    let (_, buyback_fields) = codec::build_values_update_raw(guid, &mask);
-                    // UPDATE_OBJECT has a four-byte block count and one-byte transport flag.
-                    extra[..4].copy_from_slice(&2u32.to_le_bytes());
-                    extra.extend_from_slice(&buyback_fields[5..]);
-                    Ok::<_, String>(extra)
-                })
-                .transpose()?;
-            Ok((message, extra))
+            let extra = stats.as_ref().map(|stats| {
+                let mut sheet = codec::update_mask::UpdateMaskValues::new();
+                codec::set_sheet_stats(&mut sheet, stats);
+                let mut buyback_fields = codec::update_mask::UpdateMaskValues::new();
+                for index in 0..12u16 {
+                    let (item, price, timestamp) = buyback
+                        .iter()
+                        .find(|(_, slot, _, _)| u16::from(*slot) == 69 + index)
+                        .map_or((0, 0, 0), |(item, _, price, timestamp)| {
+                            (item.guid, *price, *timestamp)
+                        });
+                    buyback_fields
+                        .set_u64(idx::PLAYER_FIELD_VENDORBUYBACK_SLOT_1 + index * 2, item)
+                        .set_u32(idx::PLAYER_FIELD_BUYBACK_PRICE_1 + index, price)
+                        .set_u32(idx::PLAYER_FIELD_BUYBACK_TIMESTAMP_1 + index, timestamp);
+                }
+                codec::UpdateObject::new()
+                    .values(guid, &sheet)
+                    .values(guid, &buyback_fields)
+                    .packet()
+                    .body
+            });
+            Ok((create, extra))
         },
     )?;
     Ok((
@@ -383,10 +375,7 @@ pub fn debug_native_project(
                             spacetimedb::sats::bsatn::to_vec(&corpse).map_err(|e| e.to_string())?;
                         let (body, extra) =
                             encoded(ctx, connection_id, guid, full, &source, || {
-                                Ok((
-                                    native::death::create(&corpse).map_err(|e| e.to_string())?,
-                                    None,
-                                ))
+                                Ok((native::death::create(&corpse), None))
                             })?;
                         (body, extra, 7, corpse.owner_guid)
                     }
@@ -417,7 +406,7 @@ pub fn debug_native_project(
                     (body, extra, 6, object.caster_guid)
                 }
                 crate::aoi::TRANSPORT => (
-                    hex(&encode(native::transport::create(ctx, guid)?)?),
+                    hex(&native::transport::create(ctx, guid)?.packet().body),
                     String::new(),
                     5,
                     0,

@@ -59,10 +59,10 @@ pub(crate) use folds::{
     arm_react, attack_power_modifiers, attack_time, base_melee_attack_power, block_cast_spell,
     deal_blocked_spell_damage, effective_crit_bp, effective_ranged_crit_bp, effective_swing_time,
     equipped_offhand_weapon_damage, equipped_ranged_weapon, find_ammo, melee_attack_power,
-    melee_attack_power_multiplier, off_hand_attack_time, ranged_attack_power_multiplier,
-    ranged_projectile, ranged_values, react_window_active, roll_money, roll_ranged_swing,
-    roll_swing, roll_swing_with_range, seal_holy_on_swing, spend_ranged_ammo, swing_range_ctx,
-    weapon_strike_spell_damage, ReactKind, WeaponStrike,
+    melee_attack_power_multiplier, ranged_attack_power_multiplier, ranged_projectile,
+    ranged_values, react_window_active, roll_money, roll_ranged_swing, roll_swing,
+    roll_swing_with_range, seal_holy_on_swing, spend_ranged_ammo, swing_range_ctx,
+    visible_swing_times, weapon_strike_spell_damage, ReactKind, WeaponStrike,
 };
 
 pub(crate) use energy::regenerate_energy;
@@ -71,14 +71,15 @@ pub(crate) use wear::wear_for_environmental_damage;
 #[cfg(feature = "debug_reducers")]
 pub(crate) use swing::offhand_swing_range;
 pub(crate) use swing::{
-    drop_extra_attacks, grant_extra_attacks, has_extra_attacks, launch_ranged_strike,
+    character_moved, drop_extra_attacks, grant_extra_attacks, has_extra_attacks,
+    launch_ranged_strike,
 };
 pub use swing::{ranged_impact, tick_melee};
 pub(crate) use tables::{
     apply_offhand_penalty, armor_mitigated, armor_mitigation_pct, base_melee_attack_power_for,
     is_rage_user, is_translating, is_wand_user, natural_swing_range_ap, player_swing_range_ap,
     rage_from_damage, ranged_sheet_values, regen_entity_health, regen_entity_health_in_combat,
-    regen_entity_power, scale_swing_for_rank, swing_time_with_haste, total_attack_power,
+    regen_entity_power, scale_swing_for_rank, swing_time_with_auras, total_attack_power,
     weapon_swing_range_ap, RegenWindow, CLASS_DRUID, CREATURE_MELEE_MAX, CREATURE_MELEE_MIN,
     CRIT_MULT, CRUSH_DAMAGE_PCT, GLANCING_DAMAGE_PCT, MELEE_RANGE_SQ, RANGED_INITIAL_SHOT_MS,
     RANGED_RANGE_SQ,

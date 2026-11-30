@@ -212,6 +212,12 @@ report includes Host and driver CPU, sampled RSS, latencies, closed connections 
 positions. This fixture has no imported world or
 Package AI, so it does not establish populated-world capacity.
 
+For what units cost a Shard, run
+`python3 native-host/unit_bench.py --host <binary> --label <commit>`. It writes
+`native-host/results/unit-cost/<date>-<commit>.json`. Compare two results from one machine with
+`--compare a.json b.json`. [ADR 0012](./adr/0012-narrow-unit-rows.md) §2 states its phases and
+what each value means.
+
 The independent Benilla codec checks and opcode inventory are described in
 [`benilla-compatibility.md`](./benilla-compatibility.md).
 
@@ -359,6 +365,7 @@ presentation or world capacity.
 | Crash recovery | Add `recovery` | Restart with durable Character and inventory state, connection cleanup and fresh AOI |
 | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
 | Movement load | `python3 native-host/load.py --host <binary> --clients 1000 --seconds 30 --group-size 16` | Throughput, latency and final observer positions for the stated fixture |
+| Unit cost | `python3 native-host/unit_bench.py --host <binary> --label <commit>` | Reducer time, rows and index entries written, commit log growth and Host CPU per phase ([ADR 0012](./adr/0012-narrow-unit-rows.md) §2); `--compare a.json b.json` prints two results |
 | Real client | WoW build 5875 | Presentation and client interaction |
 
 The native checks create temporary keys, ports and data directories. The crash check kills its own
@@ -367,9 +374,9 @@ keep committed position and inventory, and permit world entry with the saved Ses
 
 The load check reads Linux `/proc` for Host CPU and sampled RSS. It uses the full Module with seed
 fixtures, pre-established world-session keys and synthetic Characters, and it imports no world and
-runs no Package AI. Heartbeats can coalesce before the 50 ms movement publication tick, so the
-final stop check verifies that every expected observer receives the final position. Driver CPU and
-loop delay are reported so a saturated driver is not mistaken for the Host's limit. A movement
+runs no Package AI. The Host can skip a queued heartbeat for a slow reader or a distant observer, so
+the final stop check verifies that every expected observer receives the final position. Driver CPU
+and loop delay are reported so a saturated driver is not mistaken for the Host's limit. A movement
 throughput result is not a concurrent-Character capacity claim.
 [`full-module-1000.json`](../native-host/results/full-module-1000.json) is a recorded run with the
 Module and Host binary hashes.

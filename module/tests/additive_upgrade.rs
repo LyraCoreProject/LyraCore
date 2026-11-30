@@ -109,8 +109,21 @@ fn populated_old_module_upgrades_without_clearing() {
     let legacy_emotes = shard.query_rows("SELECT * FROM game_emote_event WHERE sender_guid = 1");
     assert!(legacy_emotes.is_empty(), "main emits only live emotes");
     let old_schema = shard.describe();
+    let motion_schedule = "SELECT * FROM game_motion_publish_schedule";
+    assert_eq!(
+        shard.query_rows(motion_schedule).len(),
+        1,
+        "the baseline arms the motion tick"
+    );
 
     shard.publish_module_bytes(current);
+
+    assert!(
+        poll_until(POLL_TIMEOUT, || shard
+            .query_rows(motion_schedule)
+            .is_empty()),
+        "the retired motion tick deletes its schedule row the first time it fires"
+    );
 
     assert_eq!(upgraded_character(&shard), character_before);
     let mut entity_after = entity(&shard);
@@ -124,6 +137,8 @@ fn populated_old_module_upgrades_without_clearing() {
         "reserve_max_power",
         "sheet_ap_multiplier",
         "sheet_ranged_ap_multiplier",
+        "swing_time_ms",
+        "off_hand_swing_time_ms",
     ] {
         assert!(!entity_before.contains_key(column));
         assert_eq!(entity_after.remove(column).as_deref(), Some("0"));

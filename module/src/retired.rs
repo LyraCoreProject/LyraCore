@@ -1,4 +1,4 @@
-// Tables nothing writes; removing one aborts publish (docs/danger-zones.md).
+// Nothing writes these tables; see docs/danger-zones.md#removing-a-table.
 use spacetimedb::{table, Identity, Timestamp};
 
 /// What a new row writes to a retired `owner_identity` column; docs/schema.md says why it stays.

@@ -40,6 +40,8 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
      Both sides' unit tests pin these layouts, and `game_native_motion_permit`, to the rows in
      `native-host/src/delivery_rows.rs`. Publish a Module with `game_native_motion_permit` before
      you start a Host that subscribes to it; that Host's output subscription fails without it.
+   - Removing a table takes two releases: one empties it, the next deletes its declaration. See
+     [Removing a table](#removing-a-table).
    - `./lyracore dev watch` permits only an unchanged Module definition. Its development Host
      compares all reducer arguments and private table layouts before it replaces the Module.
      SpacetimeDB's normal migration check does not compare reducer arguments. Use a planned
@@ -53,9 +55,10 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
    `debug_backfill_cell_ids` as the Operator before you open the native listeners.
    When you END-append a defaulted column that something indexes or filters on, ask what the
    default means as a value. The migration will apply cleanly and still be wrong.
-3. **The 5875 partial-VALUES crash.** Any partial `UNIT_FIELD_*` update must go through the
-   `dirty_reset` path so it never carries `OBJECT_FIELD_TYPE`. Sending TYPE again crashes the
-   client (null+0x110). Copy `build_health_values` or `build_resistance_values` in
+3. **The 5875 partial-VALUES crash.** A partial `UNIT_FIELD_*` update must not carry
+   `OBJECT_FIELD_TYPE`. Sending TYPE again crashes the client (null+0x110). `UpdateObject::values`
+   in `crates/lyracore-protocol/src/codec/update_object.rs` checks this only in debug builds. Copy
+   `build_health_values` or `build_player_resistance_values` in
    `crates/lyracore-protocol/src/codec/values.rs`; each has a wire-pinning test.
 4. **`SMSG_SET_FACTION_STANDING` sends the reputation index** (`Faction.dbc` `ReputationListID`),
    not the `faction_id`. The id indexes past the client's 64-slot array and crashes the client
@@ -80,6 +83,11 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
    `WHITELIST` that only shrinks; a new scan fails `cargo test -p lyracore-module --lib`. Raise a
    budget only for a realm-wide or partition-managing read, with a one-line reason. A budget
    larger than the real count fails its own test.
+8. **Never `.iter()` or `.count()` `game_character_quest` at runtime.** It holds every
+   Character's rewarded history, so a whole-table scan costs the age of the Realm. Read one
+   Character's log through `by_character_active`. `partition_discipline_tripwire` enforces this
+   too; only startup, Operator and repair code may scan the table, each with its own
+   `CHARACTER_QUEST_WHITELIST` budget.
 
 ### Changing the World Source
 
@@ -96,12 +104,14 @@ auto-migrating publish, so this reducer arms the interval schedules `init` arms
 (`arm_interval_schedules` in `module/src/seed.rs`). It deletes and re-creates the instance reaper,
 the Gateway lease reaper, the weather schedule, the Game Event pass, the Meeting Stone reminder and
 the catch-all creature tick, which discards a cadence set with `debug_rearm_creature_tick`. It creates the event reaper,
-melee, pet care, aura, breath, duel, ground area and motion publish schedules only when missing, and
+melee, pet care, aura, breath, duel and ground area schedules only when missing, and
 a Transport crossing for each Transport without one. It also sheds the Auras of each unit that
 is neither a Character nor in the world, re-freezes Proc profiles, restores
 missing Auction expiries, re-tags legacy auction mail as Auction Mail before the Mail Timer pass
 (so a legacy "Auction won" is deleted, not returned), arms a Mail Timer for each Mail that has
-none, moves each legacy Character GM level onto its Account, stamps the current time as the
+none, moves each legacy Character GM level onto its Account, empties the tables nothing writes
+(see [Removing a table](#removing-a-table)) and the retired motion tables (see
+[Retired motion tables](schema.md#retired-motion-tables)), stamps the current time as the
 respawn time of each opened or despawned world chest that has none and a template `respawn_secs`
 above 0, and re-seeds the curated content and fixtures `init` seeds. That chest step reaches only a
 Package or curated chest whose template already has a respawn time. An imported chest has none until
@@ -123,6 +133,55 @@ The first run on a Shard with Mail from before the Mail Timer applies the vanill
 (3 days with a cash on delivery price) to that Mail. Every Mail already past its life returns to
 its sender or is deleted with its copper, at 100 Mail a second. That is a maintainer decision, not
 a fault.
+
+### Removing a table
+
+SpacetimeDB 2.14 drops a table that the new Module no longer declares only when the table is empty.
+The update checks each removed table inside its transaction. If one holds a row, the publish aborts
+with "Cannot remove table `…`: table contains data", and the data and the running Module stay as
+they were. A scheduled table is removed the same way, with its schedule. A table that stays cannot
+lose its `outbox(...)` attribute; that needs a manual migration, which SpacetimeDB does not run.
+
+Dropping a table puts a disconnect of every client in the plan, so the plan is client-breaking.
+`policy=Compatible` refuses it; `./lyracore dev watch` sends that policy, and the Native Host's
+development reload refuses any definition change. `./lyracore publish` runs `spacetime publish
+--yes`, which acknowledges the plan with its token and `policy=BreakClients`, so it accepts the
+drop. `module/tests/table_removal.rs` publishes each case.
+
+Each World Session holds its own client connection to the Module (`native-host/src/mod.rs`), so the
+disconnect ends every World Session on the Shard: the Module's `client_disconnected` reducer closes
+it. This comes from reading the code; no test drives it yet.
+
+Remove a table in two releases:
+
+1. Release N stops every write to the table and adds it to `empty_retired_tables` in
+   `module/src/operations.rs`. If the table has a `character_owned!(delete, …)` sweep, release N
+   also adds it to `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK` in `module/src/transfer/transport.rs`; see
+   Character Transfer below. Publish release N to every Shard and call `debug_repair_after_publish`
+   on each. The repair deletes any rows the table still holds. `./lyracore publish` does not call
+   it; `lyracore packages apply`, `lyracore import` and `lyracore dev up` do.
+2. Release N+1 deletes the declaration. Publish it as a planned update with gameplay closed.
+
+A Shard that skipped release N, or that gained a row after its repair, makes release N+1 abort
+without touching data. Publish release N there or call the repair again, then retry.
+
+Also check these before release N+1:
+
+- **Character Transfer.** `module/build.rs` builds the Transfer manifest from the
+  `character_owned!(delete, …)` sweeps, and each blob carries an entry for every manifest table even
+  when it has no rows. Release N accepts a blob from release N+1 that lacks the table, because the
+  table is in `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. Release N+1 must accept a blob from release N
+  that still names the table, and refuse one that carries rows for it: it lists the table in
+  `TRANSFER_TABLES_DROPPED`, which the first such release adds. A Shard still on the release before
+  N refuses a blob from release N+1, which is one more reason release N must reach every Shard
+  before release N+1 reaches any. Delete a `TRANSFER_TABLES_DROPPED` entry once every Shard runs
+  release N+1 and no Escrow from release N remains.
+- **A split Realm.** Shards are published one by one, so Shards on N and N+1 exchange Transfers and
+  IDC calls for a while. Both rules above must hold in both directions.
+- **A Transfer in flight.** `begin_transfer` stores the blob before the publish and the import can
+  run after it, on either release.
+- **Upgrade tests.** A test that publishes an old Wasm, writes rows, and then publishes the current
+  Module skips release N. It must empty the dropped tables first, as the repair would.
 
 ### Vendor stock migration
 
@@ -185,6 +244,16 @@ which spend that mana and absorb no more than the unit's mana pays. Reimport the
 straight after the publish, then call `debug_repair_after_publish`. Until the reimport a Mana
 Shield row has mask 0 and no marker, so it absorbs nothing, and a live Mana Shield Aura keeps that
 until the repair copies the new row onto it. Every other absorb row already carries its mask.
+
+### Attack time migration
+
+`game_world_entity` gains `swing_time_ms` and `off_hand_swing_time_ms`, END-appended with default 0.
+They cache UNIT_FIELD_BASEATTACKTIME and its off-hand twin as viewers read them, haste applied, so
+one diff in `native/visibility.rs` sends a VALUES update when either changes. `recompute_sheet`
+writes them for Characters and creatures; the spawn builders and `take_template` set a creature's
+at birth. Publish repair and world entry recompute them for connected Characters; a unit left at 0
+sends one redundant VALUES at its next recompute. They are derived and do not cross Character
+Transfer. No reimport is owed.
 
 ### Base reputation migration
 
@@ -476,10 +545,12 @@ virtual items, so a viewer no longer receives them as a separate values update a
 
 ### Dismiss Pet migration
 
-Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F). Reimport the `spell`
-family straight after the publish. Until then Dismiss Pet (2641) stays a scripted no-op and only the
-pet bar dismisses a pet. `CastRefusalReason` gains `AlreadyHaveSummon` (code 35) and `NoPet`
-(code 36), which the cast result reports as `SPELL_FAILED_ALREADY_HAVE_SUMMON` and
+Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F), and a power drain of
+happiness (effect 8, misc value 4) as `E_DRAIN_HAPPINESS` (code 0x31). Reimport the `spell` family
+straight after the publish. Until then Dismiss Pet (2641) stays a scripted no-op: it drains no
+happiness and dismisses no pet. The pet bar's dismiss no longer dismisses a Hunter pet, so until the
+reimport a Hunter cannot dismiss one. `CastRefusalReason` gains `AlreadyHaveSummon` (code 35) and
+`NoPet` (code 36), which the cast result reports as `SPELL_FAILED_ALREADY_HAVE_SUMMON` and
 `SPELL_FAILED_NO_PET`. No table changes.
 
 ### Drunk value migration
@@ -681,6 +752,31 @@ with the charges it has left. A later word follows in a VALUES update only when 
 spending a charge updates the words it changes. An older client session sees the new words after
 its next login. The importer sets a `required_spell` that names no imported spell to 0, as vmangos
 does.
+
+### Melee swing check migration
+
+`game_melee_attack` gains the END-appended column `swing_check_ms`, default 0, and a
+`by_swing_check` index. It holds the Realm Clock ms from which the melee tick resolves the row,
+and 0 means the next tick. Every live row is therefore resolved on the first tick after the
+publish and restamped with its next due hand, so no repair or reimport is needed. The table is
+public: a client that decodes its rows by position sees one more column.
+
+`game_character_regeneration` gains a `by_next_tick` index, which SpacetimeDB builds in the
+publish. A Character with nothing to regenerate now parks its deadline at `u64::MAX - 2000` plus
+its two-second grid phase. The row layout is unchanged, so Transfer carries it as before. An older
+destination reads a parked deadline as one stamped before a clock step back and resets it to the
+current time.
+
+A test or script that forces a swing with `UPDATE game_melee_attack SET last_swing_ms = 1` must
+also set `swing_check_ms = 0`; otherwise the swing waits for the stored check.
+
+### Leave world migration
+
+`game_pending_spell_impact` gains a `by_caster` index on `caster_guid`. SpacetimeDB builds it in
+the publish; no reimport or repair is needed. From the publish on, a unit that changes map or
+Instance or leaves the world drops its travelling spells and sheds each single-target Aura it cast
+on another unit or another unit cast on it. A single-target Aura left on a unit by an earlier
+departure stays until it expires or is removed.
 
 ### Party area Aura migration
 
@@ -1437,6 +1533,22 @@ the node-status query now share one lookup with no 10-yard limit. A Character wh
 before the change may have learned a node that lookup now skips; no repair is needed, and the
 node stays known. The reimport writes the flag from `spell_template` effect 123 and `TaxiPath`.
 
+### Taxi route clock migration
+
+`game_taxi_flight_schedule` keeps its columns. Each firing now rewrites its row with a new interval,
+the wait to the next due tick, so the 100 ms interval of a flight in the air at the publish changes
+at its next firing. No repair is needed.
+
+The row stays an interval because SpacetimeDB 2.14 deletes a fired one-shot row even when the
+reducer traps, which would leave the flyer hanging in the air until it logs in again. A trapped
+firing rolls back its rewrite, so the interval row keeps its old wait and fires again after it. A
+rewritten row has a new hash, so the scheduler queues only the new wait. A firing rewrites the row
+as its last write: the scheduler takes a rewrite's queue entry before the transaction commits, and a
+trap after the rewrite can leave that stale entry in place of the retry.
+
+A rollback to an older Module keeps each flight's last interval, at most a second. The older route
+clock then advances and lands the flight on that interval, up to a second late.
+
 ### Trainer skill requirement migration
 
 `game_trainer_spell` gains `required_skill` and `required_skill_value`, end-appended with default 0.
@@ -1466,6 +1578,13 @@ publish; no reimport or repair is needed. From the publish on, a Character on a 
 or rewarded, whose `next_quest_id` names another quest can no longer take that other quest, and its
 giver no longer marks it. A giver also shows the blue repeat mark over a repeatable quest the
 Character was rewarded for, unless the quest has flag 0x100.
+
+### Quest deadline index migration
+
+`game_character_quest` gains a `by_active_deadline` index on `rewarded`, `failed` and
+`deadline_micros`. SpacetimeDB builds it in the publish from the rows already stored; no backfill or
+repair is needed. The quest timer pass reads only active rows whose deadline has passed, so a timed
+quest fails at the same tick as before.
 
 ### Quest item bonding migration
 
@@ -1573,8 +1692,8 @@ Combat, spell cast, spell impact, Speech and emote notifications use SpacetimeDB
 adds `_live` to its original table name, such as `game_combat_event_live`. The original
 `game_combat_event`, `game_spell_cast_event`, `game_spell_impact_event`, `game_chat_event` and
 `game_emote_event` stay ordinary tables with their published schemas, and share each row type with
-the event table. The Module writes new notifications only to the event table, and nothing reads
-or reaps the original tables.
+the event table. The Module writes new notifications only to the event table, nothing reads the
+original tables, and the repair after publish empties them.
 
 SpacetimeDB refuses a change to an existing table's event flag. Keep the old declarations and
 their indexes for additive schema compatibility. Do not clear a Shard to make this migration apply.
@@ -1634,12 +1753,34 @@ the second publish, each order leaves one hazard:
   late report can end the owed end and the away record of a World Session that came back to that
   World Shard until it is published.
 
+### World Session proof migration
+
+`game_native_world_connection` gains `proven`, end-appended with default `None`. SpacetimeDB 2.14
+disconnects every client when a publish adds a column, and each World Session is its own client
+connection, so `on_disconnect` closes every World Session and deletes its connection and cipher rows.
+No World Session survives the publish holding `None`. Make this release a planned update with
+gameplay closed; players log in again afterwards and authenticate under the new Gate. No reducer
+argument and no Host layout changes, so the Host and the Module may be published in either order. No
+repair is needed.
+
 ### Movement height check migration
 
 `game_config` gains `movement_height_checks_enabled`, end-appended with default false. The Flight
 and Under-world movement violations stay off until an Operator turns the Gate on after a live
 measurement ([vmap rollout](operations/vmap-rollout.md#movement-height-checks)). No repair is
 needed.
+
+### Superseded vmap generations
+
+Before this change, activating a vmap generation marked the map's previous one discarded and kept
+all its rows, and `discard_vmap_generation` returned early for a discarded generation. A Shard that
+re-imported a map N times holds N superseded generations in full. Publishing this Module removes
+none of them and changes no table. `discard_vmap_generation` now clears a discarded generation in
+calls of about 4 MB each, and the next `--apply` import clears the maps it imports. Publish the
+Module before that import: the importer calls `remove_discarded_vmap_generation`, which an older
+Module lacks ([superseded generations](operations/vmap-rollout.md#superseded-generations)). The
+clear-first `import_vmap_chunks` and `import_vmap_chunks_append` reducers are gone; nothing called
+them.
 
 ## 2. Tooling gotchas
 
@@ -1663,8 +1804,8 @@ needed.
   body](https://github.com/clockworklabs/SpacetimeDB/blob/v2.7.1/crates/cli/src/api.rs#L69-L76).
 - **A bare `spacetime publish` drops the debug tables.** `lyracore publish` builds with
   `--features=debug_reducers`, passes `--yes`, runs preflight first and refuses `-c`. A bare
-  `spacetime publish` omits the feature, so it tries to drop the feature-gated tables and aborts
-  with "Removed table: game_debug_readout".
+  `spacetime publish` omits the feature, so its plan drops the feature-gated tables. Accepting that
+  plan drops the empty ones and aborts if one holds a row (see [Removing a table](#removing-a-table)).
 - **`#[default(0)]` on a u64 breaks only at deploy.** It encodes four bytes where eight are
   expected ("data too short for u64: Expected 8, given 4"), and no unit test sees it. Write
   `#[default(0u64)]`. `./lyracore preflight` checks every `#[default(...)]` encoding offline, with

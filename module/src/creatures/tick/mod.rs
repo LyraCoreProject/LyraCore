@@ -378,8 +378,11 @@ pub(crate) fn movable_creature(
     guid: u64,
     scope: &TickScope,
 ) -> Option<WorldEntity> {
+    if !scope.slice().owns(guid) {
+        return None;
+    }
     let c = ctx.db.game_world_entity().guid().find(guid)?;
-    if c.is_player() || c.dead || !scope.owns(c.guid, c.instance_id) {
+    if c.is_player() || c.dead || !scope.covers(c.instance_id) {
         return None;
     }
     Some(c)

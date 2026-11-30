@@ -5,7 +5,7 @@ use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::character::{persist_entity, RUN_SPEED_BP_1X};
 use crate::game_character;
-use crate::game_ground_area;
+use crate::{game_ground_area, game_pending_spell_impact};
 
 mod character_entity;
 mod placement;
@@ -276,6 +276,12 @@ pub struct WorldEntity {
     pub sheet_ap_multiplier: f32,
     #[default(0.0f32)]
     pub sheet_ranged_ap_multiplier: f32,
+    /// UNIT_FIELD_BASEATTACKTIME as viewers read it, haste applied.
+    #[default(0u32)]
+    pub swing_time_ms: u32,
+    /// The off-hand twin; a creature's off hand swings with its main hand.
+    #[default(0u32)]
+    pub off_hand_swing_time_ms: u32,
 }
 
 impl WorldEntity {
@@ -359,6 +365,8 @@ impl WorldEntity {
             sheet_ranged_crit_bp: 0,
             sheet_ap_multiplier: 0.0,
             sheet_ranged_ap_multiplier: 0.0,
+            swing_time_ms: 0,
+            off_hand_swing_time_ms: 0,
             reserve_power_type: power_pool::NO_RESERVE_POOL,
             reserve_power: 0,
             reserve_max_power: 0,
@@ -414,6 +422,7 @@ impl WorldEntity {
     }
 }
 
+// Retired: nothing writes it; see docs/schema.md#retired-motion-tables.
 #[table(
     accessor = game_entity_motion,
     public,
@@ -578,18 +587,28 @@ fn raid_gate(
     Ok(())
 }
 
-/// Ends the caster's channel, cast and ground areas as it leaves its partition or the world.
-pub(crate) fn end_casts_before_leaving(ctx: &ReducerContext, caster_guid: u64) {
-    crate::spell::break_channel(ctx, caster_guid);
+/// Ends the unit's channel, cast, ground areas, travelling spells and single-target Auras as it
+/// leaves its partition or the world, as vmangos `Unit::CleanupsBeforeDelete` and
+/// `Unit::RemoveFromWorld` do.
+pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
+    crate::spell::break_channel(ctx, unit_guid);
     let areas: Vec<crate::GroundArea> = ctx
         .db
         .game_ground_area()
         .by_caster()
-        .filter(&caster_guid)
+        .filter(&unit_guid)
         .collect();
     for area in &areas {
         crate::spell::cast::end_ground_area(ctx, area);
     }
+    ctx.db
+        .game_pending_spell_impact()
+        .by_caster()
+        .delete(unit_guid);
+    crate::spell::shed_auras(
+        ctx,
+        crate::spell::source_behavior::single_target_auras_across(ctx, unit_guid),
+    );
 }
 
 fn relocate(
@@ -610,7 +629,7 @@ fn relocate(
         .expect("teleport Gate requires a live entity");
     let cross_map = departing.map_id != map_id || destination.is_some();
     if cross_map || departing.instance_id != instance_id {
-        end_casts_before_leaving(ctx, player_guid);
+        end_spells_before_leaving(ctx, player_guid);
     } else {
         crate::spell::break_channel(ctx, player_guid);
     }
@@ -628,8 +647,6 @@ fn relocate(
         crate::summoning_ritual::character_left(ctx, player_guid);
     }
     let teleport_counter = crate::native::teleport::begin(ctx, player_guid, cross_map);
-    // Drop queued pre-teleport motion so the next publish cannot snap peers back.
-    crate::motion::drop_pending(ctx, player_guid);
     crate::transport::leave(ctx, player_guid);
 
     let destination_zone = crate::terrain::zone_id_at(ctx, map_id, x, y);
@@ -642,9 +659,6 @@ fn relocate(
     if cross_map && !sessionless {
         crate::WorldEntity::delete(ctx, player_guid);
     } else {
-        if cross_map {
-            ctx.db.game_entity_motion().guid().delete(player_guid);
-        }
         let Some(mut e) = entities.guid().find(player_guid) else {
             return Ok(());
         };
@@ -713,8 +727,6 @@ fn relocate(
     Ok(())
 }
 
-static MOVEMENT_ENTRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 pub(crate) const PERSIST_MAX_DRIFT_YD: f32 = 4.0;
 
 pub(crate) fn snapshot_needs_persist(
@@ -753,19 +765,13 @@ pub(crate) fn apply_movement_update(
     mut mover: WorldEntity,
     opcode: u16,
     movement: &ClientMovement,
-    relay_body: Option<Vec<u8>>,
+    relay_body: Option<&[u8]>,
 ) -> Result<(), String> {
     let info = movement.info();
     let (x, y, z) = (info.position.x, info.position.y, info.position.z);
     let (o, move_time_ms) = (info.orientation, info.timestamp);
     if crate::taxi::is_in_flight(ctx, mover.guid) {
         return Ok(());
-    }
-    {
-        let n = MOVEMENT_ENTRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        if n.is_multiple_of(2000) {
-            spacetimedb::log::info!("MOVEMENT_ENTRIES total={n}");
-        }
     }
     if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         return Ok(());
@@ -806,7 +812,6 @@ pub(crate) fn apply_movement_update(
     }
     let mover_guid = mover.guid;
     let map_id = mover.map_id;
-    let instance_id = mover.instance_id;
     let mut fall_dmg = 0;
     if opcode as u32 == lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND
         && !mover.dead
@@ -899,16 +904,7 @@ pub(crate) fn apply_movement_update(
     }
 
     if let Some(relay_body) = relay_body {
-        crate::motion::queue_motion(
-            ctx,
-            mover_guid,
-            map_id,
-            instance_id,
-            grid_x,
-            grid_y,
-            opcode,
-            relay_body,
-        );
+        crate::native::visibility::motion(ctx, mover_guid, opcode, relay_body);
     }
 
     Ok(())

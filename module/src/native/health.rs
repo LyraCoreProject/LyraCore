@@ -1,22 +1,38 @@
 use lyracore_protocol::codec;
-use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
 use spacetimedb::{ReducerContext, Table};
 
 use super::game_native_player;
 use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
 use crate::{game_world_entity, WorldEntity};
 
-/// A viewer outside the unit's raid sees health as a percent of a maximum of 100.
-/// This follows vmangos Object::BuildValuesUpdate and Player::CanSeeHealthOf.
-pub(super) fn visible_health(ctx: &ReducerContext, unit: &WorldEntity, viewer: u64) -> (u32, u32) {
-    if health_owner(ctx, unit).is_some_and(|owner| raw_viewers(ctx, owner).contains(&viewer)) {
-        (unit.health, unit.max_health)
-    } else {
-        hidden_health(unit.health, unit.max_health)
+/// A unit's health as each viewer sees it, read once for any number of viewers.
+pub(super) struct VisibleHealth {
+    health: u32,
+    max_health: u32,
+    raw_viewers: Vec<u64>,
+}
+
+impl VisibleHealth {
+    pub(super) fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
+        Self {
+            health: unit.health,
+            max_health: unit.max_health,
+            raw_viewers: health_owner(ctx, unit).map_or_else(Vec::new, |o| raw_viewers(ctx, o)),
+        }
+    }
+
+    /// A viewer outside the unit's raid sees health as a percent of a maximum of 100.
+    /// This follows vmangos Object::BuildValuesUpdate and Player::CanSeeHealthOf.
+    pub(super) fn to(&self, viewer: u64) -> (u32, u32) {
+        if self.raw_viewers.contains(&viewer) {
+            (self.health, self.max_health)
+        } else {
+            hidden_health(self.health, self.max_health)
+        }
     }
 }
 
-/// Sends `unit`'s health and maximum health to each viewer as `visible_health` shows them.
+/// Sends `unit`'s health and maximum health to each viewer as `VisibleHealth::to` shows them.
 pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -25,24 +41,22 @@ pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
     let exclude_connection = owner
         .and_then(|owner| super::world_session(ctx, owner))
         .map(|session| session.connection_id);
-    if let Some(packet) = encode(unit, hidden_health(unit.health, unit.max_health)) {
-        super::visibility::broadcast_aoi(
-            ctx,
-            super::NativeAoi {
-                layer: WORLD_ENTITY,
-                entity_guid: unit.guid,
-                exclude_connection,
-            },
-            packet.opcode,
-            packet.body,
-        );
-    }
+    let (health, max_health) = hidden_health(unit.health, unit.max_health);
+    let (opcode, body) = codec::build_health_values(unit.guid, health, max_health);
+    super::visibility::broadcast_aoi(
+        ctx,
+        super::NativeAoi {
+            layer: WORLD_ENTITY,
+            entity_guid: unit.guid,
+            exclude_connection,
+        },
+        opcode,
+        body,
+    );
     let Some(owner) = owner else {
         return;
     };
-    let Some(raw) = encode(unit, (unit.health, unit.max_health)) else {
-        return;
-    };
+    let (opcode, body) = codec::build_health_values(unit.guid, unit.health, unit.max_health);
     // The raw packet follows the AOI percent, so a group member keeps the raw value.
     for viewer in raw_viewers(ctx, owner) {
         let sees_unit = ctx
@@ -53,7 +67,7 @@ pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
             .next()
             .is_some();
         if sees_unit && !super::is_world_porting(ctx, viewer) {
-            super::send_raw_to_character(ctx, viewer, raw.opcode, raw.body.clone());
+            super::send_raw_to_character(ctx, viewer, opcode, body.clone());
         }
     }
 }
@@ -73,18 +87,6 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
             send(ctx, &pet);
         }
     }
-}
-
-fn encode(
-    unit: &WorldEntity,
-    (health, max_health): (u32, u32),
-) -> Option<lyracore_protocol::world::Packet> {
-    let values = codec::build_health_values(unit.guid, health, max_health);
-    lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(values)))
-        .inspect_err(|error| {
-            spacetimedb::log::error!("native health VALUES failed for {}: {error}", unit.guid);
-        })
-        .ok()
 }
 
 /// The Character that answers for `unit`'s health: the Character itself or a pet's owner.

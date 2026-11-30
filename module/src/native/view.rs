@@ -57,6 +57,7 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
 }
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {
     let character = crate::helpers::character_by_guid(ctx, e.guid);
+    let (main_hand_swing_ms, off_hand_swing_ms) = crate::combat::visible_swing_times(ctx, e);
     let guild = ctx.db.game_guild_member().character_guid().find(e.guid);
     codec::EntityView {
         guid: e.guid,
@@ -95,11 +96,8 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         native_display_id: e.native_display_id,
         unit_flags: e.unit_flags,
         mount_display_id: e.mount_display_id,
-        base_attack_time_ms: crate::combat::effective_swing_time(ctx, e),
-        offhand_attack_time_ms: e.is_player().then(|| {
-            let haste = crate::modifiers::speed_bonus(ctx, e.guid, crate::spell::SPEED_SWING);
-            crate::combat::swing_time_with_haste(crate::combat::off_hand_attack_time(ctx, e), haste)
-        }),
+        base_attack_time_ms: main_hand_swing_ms,
+        offhand_attack_time_ms: e.is_player().then_some(off_hand_swing_ms),
         dynamic_flags: e.dynamic_flags,
         player_bytes: e.player_bytes,
         player_bytes_2: e.player_bytes_2,
@@ -126,10 +124,6 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         sheet_ranged_dmg_min: e.sheet_ranged_dmg_min as f32 + e.sheet_ranged_dmg_min_fraction,
         sheet_ranged_dmg_max: e.sheet_ranged_dmg_max as f32 + e.sheet_ranged_dmg_max_fraction,
         npc_flags: e.npc_flags,
-        effective_armor: crate::modifiers::effective_armor(ctx, e),
-        magic_resistances: std::array::from_fn(|index| {
-            crate::modifiers::effective_resistance(ctx, e, 1 << (index + 1))
-        }),
         owner_guid: e.owner_guid,
         home_map: character.as_ref().map_or(0, |c| c.home_map),
         home_zone: character.as_ref().map_or(0, |c| c.home_zone),
@@ -151,6 +145,16 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         } else {
             super::creature::virtual_items(ctx, e.guid)
         },
+    }
+}
+
+/// The armor and resistances only the owner's CREATE carries; each scans the Character's items.
+pub(super) fn defence(ctx: &ReducerContext, e: &WorldEntity) -> codec::DefenceView {
+    codec::DefenceView {
+        armor: crate::modifiers::effective_armor(ctx, e),
+        magic_resistances: std::array::from_fn(|index| {
+            crate::modifiers::effective_resistance(ctx, e, 1 << (index + 1))
+        }),
     }
 }
 
@@ -218,7 +222,7 @@ pub(super) fn equipment(ctx: &ReducerContext, guid: u64) -> Vec<codec::ItemInsta
         .game_item_instance()
         .by_owner_guid()
         .filter(guid)
-        .filter(|row| codec::visible_item_index(row.slot).is_some())
+        .filter(|row| codec::visible_item_field(row.slot).is_some())
         .map(|row| item(ctx, &row))
         .collect()
 }

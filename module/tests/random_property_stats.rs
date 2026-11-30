@@ -481,7 +481,7 @@ fn weapon_damage_uses_the_selected_main_off_and_ranged_item() {
         .query_rows("SELECT last_offhand_swing_ms FROM game_melee_attack WHERE attacker_guid = 1")
         [0]["last_offhand_swing_ms"]
         .clone();
-    shard.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+    shard.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
     assert!(poll_until(POLL_TIMEOUT, || {
         !support::event_rows(&swings, "game_combat_event_live").is_empty()
     }));

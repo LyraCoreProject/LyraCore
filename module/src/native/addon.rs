@@ -57,7 +57,7 @@ pub(super) fn receive(
 pub(crate) fn appeared(ctx: &ReducerContext, row: &AddonMessage, character_guid: u64) {
     let text = addon::build_bridge_envelope(&row.cmd, &row.payload);
     if text.contains('\0') || text.len() > usize::from(u16::MAX) - 21 {
-        spacetimedb::log::warn!("Addon reply {} does not fit a world frame", row.id);
+        spacetimedb::log::warn!("Addon reply {} does not fit a world frame", row.cmd);
         return;
     }
     if let Some(entity) = ctx

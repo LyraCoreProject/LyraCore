@@ -8,7 +8,7 @@ use crate::{
     game_creature_template, game_melee_attack, game_world_entity, CreatureTemplate, WorldEntity,
 };
 
-use super::hunter_pet::PetPresence;
+use super::hunter_pet::{PetKind, PetPresence};
 use super::spawn::{build_creature_entity, CreatureSpawn};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 
@@ -47,7 +47,7 @@ const REACT_DEFENSIVE: u8 = 1;
 pub(crate) const REACT_AGGRESSIVE: u8 = 2;
 const ACT_COMMAND: u8 = 0x07;
 const ACT_REACTION: u8 = 0x06;
-const PET_AGGRO_SEEK_SQ: f32 = 100.0;
+const PET_AGGRO_SEEK_YD: f32 = 10.0;
 
 pub(crate) fn pet_command_state(ctx: &ReducerContext, owner_guid: u64) -> (u8, u8, u64) {
     ctx.db
@@ -113,11 +113,15 @@ fn nearest_hostile_near(
 ) -> Option<u64> {
     let mut best: Option<(u64, f32)> = None;
     let guardian = super::guardian::is_guardian(ctx, pet.guid);
-    for e in ctx.db.game_world_entity().iter() {
+    for e in crate::helpers::entities_near(
+        ctx,
+        pet.map_id,
+        pet.instance_id,
+        pet.x,
+        pet.y,
+        PET_AGGRO_SEEK_YD,
+    ) {
         if e.guid == pet.guid || (!guardian && (e.owner_guid != 0 || e.is_player())) || e.dead {
-            continue;
-        }
-        if e.map_id != pet.map_id || e.instance_id != pet.instance_id {
             continue;
         }
         if (guardian && !is_valid_pet_target(ctx, owner, pet.guid, e.guid))
@@ -127,7 +131,9 @@ fn nearest_hostile_near(
         }
         let (dx, dy, dz) = (e.x - pet.x, e.y - pet.y, e.z - pet.z);
         let d2 = dx * dx + dy * dy + dz * dz;
-        if d2 <= PET_AGGRO_SEEK_SQ && best.map(|(_, bd)| d2 < bd).unwrap_or(true) {
+        if d2 <= PET_AGGRO_SEEK_YD * PET_AGGRO_SEEK_YD
+            && best.map(|(_, bd)| d2 < bd).unwrap_or(true)
+        {
             best = Some((e.guid, d2));
         }
     }
@@ -140,7 +146,7 @@ pub(crate) fn apply_pet_command(
     data: u32,
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    pet_of(ctx, owner_guid).ok_or_else(|| "no pet".to_string())?;
+    let pet = pet_of(ctx, owner_guid).ok_or_else(|| "no pet".to_string())?;
     let flag = ((data >> 24) & 0xFF) as u8;
     let id = (data & 0x00FF_FFFF) as u8;
     let (cmd, react, cmd_target) = pet_command_state(ctx, owner_guid);
@@ -149,7 +155,11 @@ pub(crate) fn apply_pet_command(
             CMD_STAY => set_pet_command(ctx, owner_guid, CMD_STAY, react, 0),
             CMD_FOLLOW => set_pet_command(ctx, owner_guid, CMD_FOLLOW, react, 0),
             CMD_ATTACK => set_pet_command(ctx, owner_guid, CMD_ATTACK, react, target_guid),
-            CMD_DISMISS => despawn_pets(ctx, owner_guid),
+            CMD_DISMISS => {
+                if super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned {
+                    despawn_pets(ctx, owner_guid);
+                }
+            }
             other => return Err(format!("unknown pet command id {other}").into()),
         },
         ACT_REACTION => {
@@ -172,6 +182,12 @@ pub fn debug_pet_command(
     target_guid: u64,
 ) -> Result<(), String> {
     Ok(apply_pet_command(ctx, owner_guid, data, target_guid)?)
+}
+
+#[cfg(feature = "debug_reducers")]
+#[reducer]
+pub fn debug_dismiss_pet(ctx: &ReducerContext, owner_guid: u64) {
+    dismiss_live_pet(ctx, owner_guid);
 }
 
 pub(crate) fn pet_of(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldEntity> {
@@ -234,7 +250,7 @@ pub(crate) fn despawn_pets(ctx: &ReducerContext, owner_guid: u64) {
     super::hunter_pet::dismiss_hunter_pet(ctx, owner_guid);
 }
 
-/// Dismiss Pet (SPELL_EFFECT_DISMISS_PET): the pet bar's dismiss, for a caster with a live pet.
+/// Dismiss Pet (SPELL_EFFECT_DISMISS_PET): removes the caster's live pet, Hunter or summoned.
 pub(crate) fn dismiss_live_pet(ctx: &ReducerContext, owner_guid: u64) {
     if pet_of(ctx, owner_guid).is_some() {
         despawn_pets(ctx, owner_guid);

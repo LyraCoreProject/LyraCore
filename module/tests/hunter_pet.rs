@@ -63,6 +63,9 @@ fn live_pet(shard: &Standalone) -> Option<Row> {
 fn rewrite_tame(shard: &Standalone, kind: u8, points: i32) {
     use lyracore_shared::spell::taxonomy::T_SELF;
     shard.assert_sql(&format!(
+        "DELETE FROM game_spell_effect WHERE spell_id = {TAME} AND effect_index = 1"
+    ));
+    shard.assert_sql(&format!(
         "UPDATE game_spell SET cast_flags = 0, duration_ms = 0 WHERE spell_id = {TAME}"
     ));
     shard.assert_sql(&format!(
@@ -78,10 +81,37 @@ fn make_tame_call_pet(shard: &Standalone) {
 /// Revive Pet (982) returns the pet with 15 percent of its maximum health.
 const REVIVE_PERCENT: u32 = 15;
 const REVIVE_PET_SPELL: u64 = 982;
+const DISMISS_PET_DRAIN: u32 = 50_000;
 
 /// Dismiss Pet (2641) is SPELL_EFFECT_DISMISS_PET.
 fn make_tame_dismiss_pet(shard: &Standalone) {
     rewrite_tame(shard, lyracore_shared::spell::taxonomy::E_DISMISS_PET, 0);
+}
+
+/// Dismiss Pet (2641) drains 50000 happiness from the caster's pet in effect 0, then dismisses it.
+fn make_tame_dismiss_pet_with_drain(shard: &Standalone) {
+    use lyracore_shared::spell::taxonomy::{E_DISMISS_PET, E_DRAIN_HAPPINESS, T_SELF};
+    aim_tame_at_pet(shard, E_DRAIN_HAPPINESS, DISMISS_PET_DRAIN as i32);
+    let dismiss_effect_id = (TAME.parse::<u64>().unwrap() << 2) | 1;
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &dismiss_effect_id),
+            ("spell_id", &TAME),
+            ("effect_index", &1u8),
+            ("kind", &E_DISMISS_PET),
+            ("target", &T_SELF),
+        ],
+    );
+}
+
+fn pet_happiness(shard: &Standalone) -> u32 {
+    number(
+        &shard
+            .query_rows("SELECT happiness FROM game_hunter_pet WHERE owner_guid = 1")
+            .remove(0),
+        "happiness",
+    )
 }
 
 /// Rewrites the fixture Tame Beast into an instant cast of `kind` aimed at the caster's pet.
@@ -210,12 +240,8 @@ fn tame_and_dismiss_keep_one_durable_identity_and_a_second_tame_is_refused() {
         shard.query_rows("SELECT live_pet_guid FROM game_hunter_pet_protocol WHERE owner_guid = 1");
     assert_eq!(number::<u64>(&protocol[0], "live_pet_guid"), HUNTER_PET);
 
-    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
-    for table in [
-        "game_world_entity",
-        "game_entity_motion",
-        "game_live_pet_kind",
-    ] {
+    shard.assert_call("debug_dismiss_pet", &[HUNTER]);
+    for table in ["game_world_entity", "game_live_pet_kind"] {
         let key = if table == "game_live_pet_kind" {
             "pet_guid"
         } else {
@@ -271,7 +297,7 @@ fn call_pet_builds_the_dismissed_pet_from_its_durable_identity() {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET health = 7 WHERE guid = {HUNTER_PET}"
     ));
-    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    shard.assert_call("debug_dismiss_pet", &[HUNTER]);
     let saved_health = saved_vitals(&shard).0;
     assert!(
         saved_health >= 7,
@@ -327,7 +353,7 @@ fn call_pet_builds_the_dismissed_pet_from_its_durable_identity() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn dismiss_pet_dismisses_the_live_pet_as_the_pet_bar_does_and_call_pet_brings_it_back() {
+fn dismiss_pet_dismisses_the_live_pet_and_call_pet_brings_it_back() {
     let shard = hunter("hunter-pet-dismiss-spell");
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
@@ -376,6 +402,71 @@ fn dismiss_pet_dismisses_the_live_pet_as_the_pet_bar_does_and_call_pet_brings_it
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn dismiss_pet_takes_happiness_before_saving_the_pet_and_call_pet_keeps_the_loss() {
+    let shard = hunter("hunter-pet-dismiss-drain");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+
+    for (before, after) in [(700_000, 650_000), (30_000, 0)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_hunter_pet SET happiness = {before} WHERE owner_guid = 1"
+        ));
+        make_tame_dismiss_pet_with_drain(&shard);
+        cast_at_self(&shard);
+        assert_eq!(presence(&shard), DISMISSED);
+        assert_eq!(
+            pet_happiness(&shard),
+            after,
+            "a dismissed pet from {before}"
+        );
+
+        make_tame_call_pet(&shard);
+        cast_at_self(&shard);
+        assert_eq!(presence(&shard), OUT);
+        assert_eq!(pet_happiness(&shard), after, "Call Pet keeps the loss");
+        let protocol = shard
+            .query_rows("SELECT happiness FROM game_hunter_pet_protocol WHERE owner_guid = 1")
+            .remove(0);
+        assert_eq!(number::<u32>(&protocol, "happiness"), after);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_pet_bar_dismiss_leaves_a_hunter_pet_and_dismisses_a_summoned_pet() {
+    let shard = hunter("hunter-pet-bar-dismiss");
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+
+    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    assert!(
+        live_pet(&shard).is_some(),
+        "the bar does not dismiss a Hunter pet"
+    );
+    assert_eq!(presence(&shard), OUT);
+
+    rewrite_tame(&shard, lyracore_shared::spell::taxonomy::E_SUMMON_PET, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p0 = {BOAR} WHERE spell_id = {TAME}"
+    ));
+    cast_at_self(&shard);
+    let kind = shard.query_rows(&format!(
+        "SELECT hunter_pet_id FROM game_live_pet_kind WHERE pet_guid = {HUNTER_PET}"
+    ));
+    assert_eq!(
+        kind[0]["hunter_pet_id"], "0",
+        "the new pet is a summoned pet"
+    );
+
+    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    assert!(
+        live_pet(&shard).is_none(),
+        "the bar dismisses a summoned pet"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_spell_aimed_at_the_caster_pet_heals_the_pet_and_is_refused_without_a_live_pet() {
     let shard = hunter("hunter-pet-aimed-spell");
     let wild = wild_boar(&shard, HUNTER);
@@ -403,7 +494,7 @@ fn a_spell_aimed_at_the_caster_pet_heals_the_pet_and_is_refused_without_a_live_p
         "the heal passes over the caster: {hunter:?}"
     );
 
-    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    shard.assert_call("debug_dismiss_pet", &[HUNTER]);
     assert_cast_refused(&shard, "the caster has no live pet");
 
     make_tame_call_pet(&shard);
@@ -437,7 +528,7 @@ fn an_out_pet_returns_at_world_entry_and_a_dismissed_pet_stays_away() {
         "a world port keeps the one live pet"
     );
 
-    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    shard.assert_call("debug_dismiss_pet", &[HUNTER]);
     assert_eq!(presence(&shard), DISMISSED);
     relog(&shard);
     assert!(live_pet(&shard).is_none());
@@ -500,7 +591,7 @@ fn revive_pet_returns_only_a_dead_pet_and_it_stays_out_across_login() {
     let relogged = live_pet(&shard).expect("a revived pet is out at login");
     assert_wounded(&relogged, saved_health);
 
-    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    shard.assert_call("debug_dismiss_pet", &[HUNTER]);
     assert_cast_refused(&shard, "pet is not dead");
     assert!(live_pet(&shard).is_none());
     shard.assert_sql("DELETE FROM game_hunter_pet WHERE owner_guid = 1");
@@ -721,7 +812,7 @@ fn call_pet_brings_back_the_pets_buff_with_the_time_it_had_left() {
     let cast_expiry = pet_buff_expiry(&shard).expect("the buff lands on the pet");
 
     advance_seconds(&shard, 10);
-    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    shard.assert_call("debug_dismiss_pet", &[HUNTER]);
     assert_eq!(
         pet_buff_expiry(&shard),
         None,
@@ -768,7 +859,7 @@ fn a_summoned_pet_starts_without_the_auras_of_the_pet_before_it() {
         pet_buff_expiry(&shard).is_some(),
         "the buff lands on the summoned pet"
     );
-    shard.assert_call("debug_pet_command", &[HUNTER, DISMISS, "0"]);
+    shard.assert_call("debug_dismiss_pet", &[HUNTER]);
     cast_until_resolved(&shard, SUMMON_WOLF);
     assert!(live_pet(&shard).is_some(), "the summon brings a new pet");
     assert_eq!(
@@ -912,8 +1003,7 @@ impl NativeHunter {
     }
 
     fn dismiss(&self) {
-        self.shard
-            .assert_call("debug_pet_command", &[&self.owner, DISMISS, "0"]);
+        self.shard.assert_call("debug_dismiss_pet", &[&self.owner]);
     }
 }
 

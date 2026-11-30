@@ -18,11 +18,10 @@ use spacetimedb::{log, reducer, ReducerContext, Table, TimeDuration};
 
 use crate::{
     game_character, game_corpse, game_creature_move_schedule, game_creature_spawn,
-    game_creature_spline, game_creature_template, game_dynamic_object, game_entity_motion,
-    game_gameobject, game_gameobject_pool, game_gameobject_pool_member, game_gameobject_template,
-    game_ground_area, game_item_template, game_melee_attack, game_quest_template, game_spell,
-    game_spell_effect, game_world_entity, CreatureMoveSchedule, CreatureSpawn, GroundArea,
-    ItemInstance,
+    game_creature_spline, game_creature_template, game_dynamic_object, game_gameobject,
+    game_gameobject_pool, game_gameobject_pool_member, game_gameobject_template, game_ground_area,
+    game_item_template, game_melee_attack, game_quest_template, game_spell, game_spell_effect,
+    game_world_entity, CreatureMoveSchedule, CreatureSpawn, GroundArea, ItemInstance,
 };
 
 #[reducer]
@@ -779,6 +778,7 @@ pub fn debug_engage(
         leash_x: 0.0,
         leash_y: 0.0,
         swing_error: 0,
+        swing_check_ms: 0,
     };
     if melee.attacker_guid().find(attacker_guid).is_some() {
         crate::MeleeAttack::update(ctx, row);
@@ -1053,6 +1053,7 @@ fn equip_into(
             },
         );
     }
+    crate::spell::recompute_sheet(ctx, character_guid);
     Ok(())
 }
 
@@ -1364,20 +1365,6 @@ pub fn debug_backfill_cell_ids(ctx: &ReducerContext) -> Result<(), String> {
         }
     }
 
-    let motions = ctx.db.game_entity_motion();
-    let stale: Vec<u64> = motions
-        .iter()
-        .filter(|m| m.cell != spatial::grid_cell_id(m.grid_x, m.grid_y))
-        .map(|m| m.guid)
-        .collect();
-    totals.push(("game_entity_motion", stale.len()));
-    for guid in stale {
-        if let Some(mut m) = motions.guid().find(guid) {
-            m.cell = spatial::grid_cell_id(m.grid_x, m.grid_y);
-            motions.guid().update(m);
-        }
-    }
-
     let splines = ctx.db.game_creature_spline();
     let stale: Vec<u64> = splines
         .iter()
@@ -1559,7 +1546,7 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
     use crate::summoning_ritual::game_summoning_ritual_schedule;
     use crate::{
         game_aura_schedule, game_duel_schedule, game_event_reaper_schedule,
-        game_gateway_lease_reaper_schedule, game_melee_schedule, game_motion_publish_schedule,
+        game_gateway_lease_reaper_schedule, game_melee_schedule,
     };
     fn clear<T: Table>(table: T) {
         let rows: Vec<_> = table.iter().collect();
@@ -1575,7 +1562,6 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
         "game_event_schedule" => clear(ctx.db.game_event_schedule()),
         "game_gateway_lease_reaper_schedule" => clear(ctx.db.game_gateway_lease_reaper_schedule()),
         "game_melee_schedule" => clear(ctx.db.game_melee_schedule()),
-        "game_motion_publish_schedule" => clear(ctx.db.game_motion_publish_schedule()),
         "game_native_transfer_moved_retry" => clear(ctx.db.game_native_transfer_moved_retry()),
         "game_native_transfer_release_retry" => clear(ctx.db.game_native_transfer_release_retry()),
         "game_package_relocation_retry" => clear(ctx.db.game_package_relocation_retry()),

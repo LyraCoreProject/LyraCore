@@ -2438,18 +2438,31 @@ pub(crate) fn cancel_relay_runs_for_source(ctx: &ReducerContext, source_guid: u6
 }
 
 pub(crate) fn reap_unused_definitions(ctx: &ReducerContext) {
-    let mut active_catalogues = ctx
-        .db
-        .game_creature_ai_relay_run()
+    let definitions = ctx.db.game_creature_ai_relay_definition();
+    let mut active_catalogues = std::collections::HashSet::new();
+    let mut unused = definitions
         .iter()
-        .map(|run| run.catalogue_version)
-        .collect::<std::collections::HashSet<_>>();
+        .filter(|definition| !definition_is_retained(definition, &active_catalogues))
+        .collect::<Vec<_>>();
+    if unused.is_empty() {
+        return;
+    }
+    active_catalogues.extend(
+        ctx.db
+            .game_creature_ai_relay_run()
+            .iter()
+            .map(|run| run.catalogue_version),
+    );
     active_catalogues.extend(
         ctx.db
             .game_creature_ai_relay_arrival()
             .iter()
             .map(|arrival| arrival.catalogue_version),
     );
+    unused.retain(|definition| !definition_is_retained(definition, &active_catalogues));
+    if unused.is_empty() {
+        return;
+    }
     for start in ctx
         .db
         .game_creature_ai_definition()
@@ -2463,14 +2476,10 @@ pub(crate) fn reap_unused_definitions(ctx: &ReducerContext) {
     {
         active_catalogues.insert(start.catalogue_version);
     }
-    let definitions = ctx.db.game_creature_ai_relay_definition();
-    for id in definitions
-        .iter()
-        .filter(|definition| !definition_is_retained(definition, &active_catalogues))
-        .map(|definition| definition.id)
-        .collect::<Vec<_>>()
-    {
-        definitions.id().delete(id);
+    for definition in unused {
+        if !definition_is_retained(&definition, &active_catalogues) {
+            definitions.id().delete(definition.id);
+        }
     }
 }
 

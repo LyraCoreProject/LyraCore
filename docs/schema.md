@@ -58,6 +58,13 @@ entry menu. Submenu selections keep this root so a Runtime Script menu replaceme
 the open menu. SpacetimeDB disconnects clients for this schema update; reconnect starts at the
 entry menu. The Host does not decode this table, and its delivery layouts do not change.
 
+`game_native_world_connection.proven` is an end-appended optional record with default `None`: the
+Account name and Session key the connection's world proof covers. World authentication and Handoff
+adoption write it after they verify the proof, and the Gate refuses an authenticated connection
+without one. Adding the column disconnects every client, so the publish ends every World Session;
+see the [World Session proof migration](danger-zones.md#world-session-proof-migration). The Host
+does not decode this table.
+
 `game_native_player.teleport_started_micros` records when a native teleport began. Its typed zero
 default expires a near teleport already pending at migration on the next tick. World ports do not
 use this timeout.
@@ -113,6 +120,9 @@ zero denotes an empty slot. An absent row projects legacy quests in quest-id ord
 mutation saves these positions before changing the log. New quests use the first free slot;
 swaps move positions and abandon leaves a hole. Reconnect and Character Transfer retain the row.
 The public `game_character_quest` layout stays unchanged for Package compatibility.
+Runtime paths that want the quest log read it through `by_character_active`, so they skip the
+rewarded history. The quest timer pass reads `game_character_quest` through its
+`by_active_deadline` index ([migration](danger-zones.md#quest-deadline-index-migration)).
 A row's `rewarded` describes the current attempt. While a Character is on a rewarded repeatable
 quest again, the private `game_character_quest_retake` row keeps its reward record for
 prerequisites ([migration](danger-zones.md#quest-retake-migration)).
@@ -259,8 +269,9 @@ grep -rEc '^#\[(spacetimedb::)?table\(' module/src --include='*.rs' | grep -v ':
 `install_guid_range` in `auth.rs` installs the Shard's guid range. `realm_core.rs` keeps the
 Gateway-era Realm locator, and `gw.rs` the Gateway Verbs that durable tests still call.
 `transfer/mod.rs` keeps the Transfer ledger: native Transfer between World Shards runs through its
-`apply_*` functions. Nothing writes the tables in `retired.rs`; they stay because dropping a table
-is a destructive migration.
+`apply_*` functions. Nothing writes the tables in `retired.rs`. `debug_repair_after_publish` empties
+them, and a later release deletes their declarations; see
+[Removing a table](danger-zones.md#removing-a-table).
 
 Two shapes recur:
 
@@ -271,6 +282,8 @@ Two shapes recur:
   Relay's animation opcode. The Module inserts them inside the transaction that caused them. The
   `*_live` tables are SpacetimeDB event tables and keep no rows; other event tables are reaped
   about one second later by their owning module's `sweep_expired`, which `gc.rs` runs. See [Native Relay events](./danger-zones.md#native-relay-events).
+  Nothing writes `game_breath_relay_event` or `game_addon_message`, whose Relays go straight to the
+  native sender, or `game_rest_state_event`. The reaper empties rows left from an earlier release.
 
 ## 3. Tables with rules the struct cannot show
 
@@ -444,8 +457,14 @@ announces it; the taxi menu opens only on a known node. A status query only read
 `game_active_taxi_flight` has at most one row per Character, because `character_guid` is its
 primary key. A successful activation creates the row in the same transaction that deducts the
 fare, so a duplicate activation sees the row before it can charge again. The Module queues the
-activation reply before it arms the flight schedule. `game_taxi_flight_schedule` drives the 100 ms
-route clock. The public `game_taxi_passenger_spline` row carries the remaining route to the owner
+activation reply before it arms the flight schedule. `game_taxi_flight_schedule` is the route clock:
+one row per flyer, an interval that each firing rewrites with its wait to the next due tick. A
+firing moves the flyer to its place on the route, then waits for the first 100 ms tick that lands,
+enters a route point, moves the flyer to another AOI cell, or takes it past its AOI viewer's
+hysteresis margin. With none of those within a second, it waits a second, for the zone and rest
+check vmangos runs each second. So the stored position trails the flight by at most a second,
+32 yd. A firing that fails leaves the row unchanged, so it fires again after the same wait. The
+public `game_taxi_passenger_spline` row carries the remaining route to the owner
 and AOI observers, and is refreshed when the passenger changes AOI cell or route point. The active
 flight also records its takeoff position, so a new viewer's CREATE carries the original spline path
 with elapsed time even after the passenger has crossed a cell boundary.
@@ -468,7 +487,7 @@ deletes it. It is the visibility source and the descriptor source for `SMSG_UPDA
   equality-indexed columns, `(map_id, instance_id, cell)`.
 
 Never `.iter()` this table or the other spatial tables; see [danger zones](./danger-zones.md) §1.7.
-`game_entity_motion` and `game_creature_spline` carry the same grid and cell keys.
+`game_creature_spline` carries the same grid and cell keys.
 `game_gameobject`'s grid key has three columns, without `instance_id`.
 `game_gameobject.respawn_min_secs` and `respawn_max_secs` END-append a source spawn's respawn range
 (0 and 0: the spawn takes its template's `respawn_secs`). `despawned` END-appends with a false
@@ -552,6 +571,15 @@ and a negative one keeps its times and the cadence of its ticks, so it is gone i
 that no longer decodes after `game_aura` gains a column is dropped with a warning. Stabling a live pet, abandon
 and Character deletion delete its rows, and a Transfer carries them. See the
 [Hunter pet Aura migration](danger-zones.md#hunter-pet-aura-migration).
+
+### Retired motion tables
+
+`game_entity_motion` (`world.rs`), `game_entity_motion_pending` and `game_motion_publish_schedule`
+(`motion.rs`) held the Module's 50 ms movement staging. The Module now relays each movement that
+reaches it through `native_world_receive` (without a Motion Permit, or after a failed Host check) in
+the transaction that applies it, and nothing writes these tables. A schedule row left on a Shard
+fires `publish_motion` once, which deletes it, and `debug_repair_after_publish` empties all three. A
+later release deletes their declarations.
 
 ### Forms (`module/src/form/`)
 
@@ -765,7 +793,7 @@ last member to leave deletes the channel with its password and bans.
 `game_character_contact` (public) holds friend and ignore rows.
 
 `game_channel_member`, `game_channel_event` and `game_whisper_event` in `module/src/retired.rs`
-are retired. They stay because dropping a table is a destructive migration. Nothing writes them.
+are retired. Nothing writes them, and the repair after publish empties them.
 
 ### Buyback (`module/src/items/buyback.rs`)
 
@@ -846,7 +874,9 @@ every item snapshot (mail, trade, auction) keeps it.
 retains refused deliveries and resolves the recipient's current World again on the Realm. Both are
 private and survive Character logout, deletion and Transfer. Resident inboxes use `game_mail`.
 
-`game_mail_escrow` and `game_mail_delivery` hold legacy cross-Shard Mail value. World Session mail
+`game_mail_escrow` and `game_mail_delivery` hold legacy cross-Shard Mail value. Only Character
+Transfer still writes `game_mail_escrow`, carrying the rows a source Shard holds; the repair after
+publish empties `game_mail_delivery`. World Session mail
 uses the forward outbox, and a Reward Letter inserts or forwards its Mail directly
 (`module/src/mail_reward.rs`).
 
@@ -1455,6 +1485,29 @@ maximum duration. A finisher's aura grows from `duration_ms` toward it by a fift
 Physical finisher damage imports as `E_FINISHER_DAMAGE`. Eviscerate, Ferocious Bite, Rupture and Rip also add the 1.12
 attack-power share that vmangos gives them. The Package API does not claim either new column.
 
+### Melee attacks (`module/src/combat/engage.rs`, `module/src/combat/swing.rs`)
+
+`tick_melee` resolves only a `game_melee_attack` row whose Swing Check, `swing_check_ms`, has
+passed. After each pass it stamps the earliest time a hand is due, from the weapon delays and
+haste at that moment, and at most 5 s ahead; a held Extra Attack or a due hand that could not
+swing keeps the row due, so it retries on every tick. A check more than 5 s ahead can only have
+been stamped before the Realm Clock stepped back, so it is due at once. A check that a step back
+leaves less than 5 s ahead still waits for the clock, so such an attack can swing up to 5 s later
+than before, when an attack whose last swing lay ahead of the new clock swung on the next tick.
+
+A haste or Form change that shortens the current swing takes effect when the stored check comes
+round, as a vmangos attack timer keeps the length it was reset to (`SetAttackTime` with
+`resetAttTime` false for a Form). A change that lengthens it still delays the swing, because the
+check tests the hasted interval again. A friendly or unharmable victim ends the attack at that
+check, as vmangos `UpdateMeleeAttackingState` tests the victim only when an attack is ready.
+Disarm leaves the main-hand swing running in LyraCore, where vmangos resets it.
+
+Writers keep the check honest. `MeleeAttack::insert` sets it to 0, and so does a change of target,
+of a swing clock or between melee and Auto Shot through `MeleeAttack::update`. A weapon change,
+including a weapon that breaks, a granted Extra Attack and a Character with an Auto Shot who
+starts moving also bring it forward to the next tick, so a wand stops on the next tick as before.
+A row written past these helpers keeps its stored check.
+
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
 One row per enchantment effect. `kind` is the Stat Kind: an append-only code for the effect's
@@ -1505,6 +1558,15 @@ refuses a client catalogue that collides with either ID. The client receives 774
 as 724, with the same Stat Kind and amount (`lyracore_shared::item_property`); the Module keeps the
 stored ID.
 
+### `game_vmap_generation` (`module/src/vmap.rs`)
+
+One row per vmap generation of a map, with `state` staging 0, verified 1, active 2 or discarded 3.
+Its chunks, receipts, indoor cells, Navigation Coverage rows and coverage manifest carry its id.
+Queries read only the map's active generation. A discarded row means rows of that generation
+remain; `remove_discarded_vmap_generation` and `discard_vmap_generation` delete them in bounded
+batches, and a call that finds no other row left deletes the generation row
+([superseded generations](./operations/vmap-rollout.md#superseded-generations)).
+
 ### `game_vmap_indoor_cell` (`module/src/vmap.rs`)
 
 A private, derived per-cell marker keyed `(generation_id, cell_key)`: this cell of this vmap
@@ -1549,20 +1611,20 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 
 | Scheduled table | Reducer | Cadence | Where |
 |---|---|---|---|
-| `game_motion_publish_schedule` | `publish_motion` | 50 ms (20 Hz) | `motion.rs` |
-| `game_melee_schedule` | `tick_melee` | 100 ms | `combat/engage.rs` |
+| `game_motion_publish_schedule` | `publish_motion` | retired, not armed; a leftover row deletes itself | `motion.rs` |
+| `game_melee_schedule` | `tick_melee` | 100 ms; resolves only attacks whose swing check has passed | `combat/engage.rs` |
 | `game_duel_schedule` | `tick_duels` | 250 ms | `duel.rs` |
-| `game_taxi_flight_schedule` | `advance_taxi_flight` | 100 ms while a passenger is active | `taxi.rs` |
+| `game_taxi_flight_schedule` | `advance_taxi_flight` | per flyer, an interval each firing rewrites to reach the next 100 ms tick that lands, enters a route point or AOI cell, or passes the AOI viewer margin, else 1 s | `taxi.rs` |
 | `game_transport_carry_schedule` | `carry_transport_passengers` | 500 ms per Transport while it has Passengers, armed by boarding | `transport/mod.rs` |
 | `game_transport_crossing` | `cross_transport_map` | one-shot at a route's next map change, armed by `init`, `debug_repair_after_publish` and each firing | `transport/mod.rs` |
-| `game_creature_move_schedule` | `tick_creatures` | 500 ms (proximity aggro every 2nd pass, 1 s; sensing every 8th, about 4 s) | `creatures/tick/mod.rs` |
+| `game_creature_move_schedule` | `tick_creatures` | 125 ms in four guid slices, so each creature runs every 500 ms (proximity aggro every 2nd run, 1 s; sensing every 8th, about 4 s); the Realm-wide passes run with slice 0 | `creatures/tick/mod.rs` |
 | `game_ground_area_schedule` | `tick_ground_areas` | 500 ms | `spell/tables.rs` |
 | `game_native_admission_tick` | `native_admission_tick` | 1 s while the Login Queue holds waiters | `native/admission.rs` |
 | `game_aura_schedule` | `tick_auras` | 1 s | `spell/tables.rs` |
 | `game_breath_schedule` | `tick_breath` | 1 s | `breath.rs` |
 | `game_event_reaper_schedule` | `reap_movement_events` | 1 s (`EVENT_TTL_MICROS`) | `gc.rs` |
 | `game_transfer_reaper_schedule` | `reap_transfers` | 5 s, armed lazily | `transfer/mod.rs` |
-| `game_mail_escrow_reaper_schedule` | `reap_mail_escrows` | not armed; a leftover row deletes itself | `mail_escrow.rs` |
+| `game_mail_escrow_reaper_schedule` | `reap_mail_escrows` | not armed; `debug_repair_after_publish` empties it | `mail_escrow.rs` |
 | `game_meeting_stone_reminder_schedule` | `remind_queued_parties` | 5 s; a queued Party hears `IN_PROGRESS` every 5 min | `meeting_stone/mod.rs` |
 | `game_native_member_stats` | `tick_native_member_stats` | 5 s per grouped native connection | `native/member_stats.rs` |
 | `game_pet_care_schedule` | `tick_pet_care` | 7.5 s | `creatures/pet_care.rs` |
@@ -1600,24 +1662,25 @@ In a conformance build the virtual clock drives every scheduled table that is no
 [After every publish](./danger-zones.md#after-every-publish).
 
 Packages get a periodic hook without a table of their own: `game_tick_pass!` runs at the end of
-every `tick_creatures` pass, after all core passes, and must quantize itself for a slower cadence.
+each catch-all `tick_creatures` firing of slice 0, every 500 ms, after all core passes, and must
+quantize itself for a slower cadence.
 
 ## 6. Descriptor field indices
 
-The UpdateMask encoder needs each client-visible column's `uint32` field index for build 5875.
-The indices are hand-authored constants in `crates/lyracore-protocol/src/codec/update_mask.rs`,
-module `idx`. Each one is the literal `set_int(N, ..)` or `set_bytes(N, ..)` argument from a
-`wow_world_messages` setter, and byte-equivalence tests compare our output with gtker's for every
-index gtker exposes. The few gtker has no reference for, such as `PLAYER_QUEST_LOG_1_1 = 198`,
-carry their derivation in a comment. They agree across mangos-zero, cmangos and vMaNGOS and were
-verified on a live 5875 client.
+Every `SMSG_UPDATE_OBJECT` field needs its `uint32` index for build 5875. The indices, and the
+GUID fields of each object type, are hand-authored constants in
+`crates/lyracore-protocol/src/codec/update_mask.rs`, module `idx`, taken from vmangos
+`UpdateFields_1_12_1.h`. No generated setter takes part.
 
-The encoder is hand-written because gtker 0.3 keeps its mask serializer crate-private and exposes
-only slot 0 of each indexed descriptor array: auras (48 slots), quest-log counters (20 slots × 3)
-and multi-field item descriptors all hit that wall. One shared encoder owns every field index, and
-`crates/lyracore-protocol/src/codec/values.rs` builds the outbound VALUES blocks with it. The two
-rules that crash the client, partial VALUES without `OBJECT_FIELD_TYPE` and the faction-standing
-reputation index, are in [danger zones](./danger-zones.md) §1.
+`crates/lyracore-protocol/src/codec/update_object.rs` writes every CREATE and VALUES block from
+those indices, and `world::encode` refuses an `SMSG_UPDATE_OBJECT`. The generated
+`wow_world_messages` update-mask types expose only slot 0 of each indexed descriptor array, so
+auras (48 slots), quest-log counters (20 slots × 3) and multi-field item descriptors could not go
+through them. `tests/fixtures/update-object-5875.txt` pins the bodies the generated path wrote
+before the writer replaced it; [Benilla compatibility](./benilla-compatibility.md#update-objects)
+says what it covers. The two rules that crash the client, partial VALUES without
+`OBJECT_FIELD_TYPE` and the faction-standing reputation index, are in
+[danger zones](./danger-zones.md) §1.
 
 ## 7. The seeded fixture
 
@@ -1650,6 +1713,12 @@ Damage uses the signed total scaled by `1 + multiplier`, where `sheet_ap_multipl
 `sheet_ranged_ap_multiplier` hold the multiplier the client receives; both CREATE and VALUES
 retain the individual modifier halves. `sheet_ap_base` and `sheet_ranged_ap` store the bits of a
 signed base. Priests, mages and warlocks ignore ranged AP Auras, flat and percent.
+
+`game_world_entity.swing_time_ms` and `off_hand_swing_time_ms` cache the public attack time
+fields with swing speed Auras applied, each Aura's percent folded in turn as vmangos does (a creature's off hand equals its main hand). `recompute_sheet` refreshes
+them after a weapon change, a Form change and any Aura of kind `A_MOD_SPEED` with `SPEED_SWING`;
+the viewer diff in `native/visibility.rs` sends the changed fields in one VALUES update. Melee and
+ranged haste share `SPEED_SWING`, and the private ranged attack time is not sent.
 
 `game_item_aura` retains the exact BSATN source definition for each active derived aura. Repair
 compares it with the current header and effect, so unchanged auras keep their identity and timing.
@@ -1695,7 +1764,13 @@ and healing reductions cannot remove more than half the spell's pre-mitigation a
 Ground damage snapshots outgoing spell power and applies incoming modifiers per target on each tick.
 `game_ground_area.effect_id` END-appends a zero-default source effect key for that coefficient.
 `game_ground_area.by_caster` finds the caster's channelled ground areas when its channel ends, and
-all of its ground areas when it changes map or Instance or leaves the world.
+all of its ground areas when it changes map or Instance or leaves the world. A Character or creature
+that changes map or Instance or leaves the world also loses its travelling spells, through
+`game_pending_spell_impact.by_caster`, and each single-target Aura it cast on another unit or another
+unit cast on it, as vmangos `Unit::CleanupsBeforeDelete` and `Unit::RemoveFromWorld` do. A
+single-target Aura is one whose spell carries the `SINGLE_TARGET_AURA` custom flag. vmangos ends
+the travelling spells of a Character that changes map through `InterruptNonMeleeSpells` in
+`Player::ExecuteTeleportFar`; dropping them also ends any older impact still in flight.
 The native CREATE and aura VALUES send all seven signed positive/negative damage fields and
 float percent multipliers. `game_item_template.damage_school` END-appends the source
 `dmg_type1` index (zero defaults to physical). Wand attacks use that school for spell crit,
@@ -2049,6 +2124,8 @@ regeneration by 1.5; polymorph uses 10% maximum health per tick before HP5.
 and next tick deadline. Full pools do not accumulate credit before a new deficit.
 It starts empty, travels with the Character across Transfer, and resets on a fresh login.
 Character deletion removes the row.
-Regeneration selects Character deficits through the composite type/pending index and reads indexed Auras;
-it adds no whole-table scan. The source mana rates have no dedicated 5875 update fields. Health
+Regeneration range-scans the `by_next_tick` index for due deadlines and reads indexed Auras;
+it adds no whole-table scan. A due row whose Character has nothing to regenerate, or is not in the
+world, parks its deadline above every real time with its grid phase, and a new deficit or world
+entry resumes that grid. The source mana rates have no dedicated 5875 update fields. Health
 and power changes use the ordinary unit field updates.

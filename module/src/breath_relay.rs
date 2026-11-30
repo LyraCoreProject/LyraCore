@@ -30,7 +30,7 @@ crate::character_owned!(delete, fn sweep_delete_game_breath_relay_event(ctx, cha
 
 crate::character_owned!(not_transported, fn sweep_transfer_game_breath_relay_event());
 
-fn insert(
+fn relay(
     ctx: &ReducerContext,
     character_guid: u64,
     kind: u8,
@@ -38,16 +38,18 @@ fn insert(
     duration_ms: u32,
     damage: u32,
 ) {
-    let row = ctx.db.game_breath_relay_event().insert(BreathRelayEvent {
-        id: 0,
-        character_guid,
-        kind,
-        time_remaining_ms,
-        duration_ms,
-        damage,
-        created_at: crate::time::now(ctx),
-    });
-    crate::native::environment::breath_event(ctx, &row);
+    crate::native::environment::breath_event(
+        ctx,
+        &BreathRelayEvent {
+            id: 0,
+            character_guid,
+            kind,
+            time_remaining_ms,
+            duration_ms,
+            damage,
+            created_at: crate::time::now(ctx),
+        },
+    );
 }
 
 pub(crate) fn start(
@@ -56,7 +58,7 @@ pub(crate) fn start(
     time_remaining_ms: u32,
     duration_ms: u32,
 ) {
-    insert(
+    relay(
         ctx,
         character_guid,
         KIND_START,
@@ -67,11 +69,11 @@ pub(crate) fn start(
 }
 
 pub(crate) fn stop(ctx: &ReducerContext, character_guid: u64) {
-    insert(ctx, character_guid, KIND_STOP, 0, 0, 0);
+    relay(ctx, character_guid, KIND_STOP, 0, 0, 0);
 }
 
 pub(crate) fn drowning_damage(ctx: &ReducerContext, character_guid: u64, damage: u32) {
-    insert(ctx, character_guid, KIND_DROWNING_DAMAGE, 0, 0, damage);
+    relay(ctx, character_guid, KIND_DROWNING_DAMAGE, 0, 0, damage);
 }
 
 pub(crate) fn fatigue(
@@ -86,15 +88,15 @@ pub(crate) fn fatigue(
     } else {
         KIND_FATIGUE_RECOVER
     };
-    insert(ctx, character_guid, kind, time_remaining_ms, duration_ms, 0);
+    relay(ctx, character_guid, kind, time_remaining_ms, duration_ms, 0);
 }
 
 pub(crate) fn fatigue_stop(ctx: &ReducerContext, character_guid: u64) {
-    insert(ctx, character_guid, KIND_FATIGUE_STOP, 0, 0, 0);
+    relay(ctx, character_guid, KIND_FATIGUE_STOP, 0, 0, 0);
 }
 
 pub(crate) fn exhaustion_damage(ctx: &ReducerContext, character_guid: u64, damage: u32) {
-    insert(ctx, character_guid, KIND_EXHAUSTION_DAMAGE, 0, 0, damage);
+    relay(ctx, character_guid, KIND_EXHAUSTION_DAMAGE, 0, 0, damage);
 }
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {

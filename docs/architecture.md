@@ -31,14 +31,15 @@ requests whose outcome is unknown.
 
 A World Session with a Motion Permit has its movement relayed by the Host
 ([ADR 0006](./adr/0006-relay-motion-in-the-native-host.md)). The Module holds the permit while the
-Character moves freely on foot and withdraws it in the transaction that roots, kills, seats on a
-taxi or teleports the Character, or that sees a Transport flag. The Host checks that a movement
-message is well formed, on foot and newer than the last one, then sends it straight to the mover's
-AOI Grant holders, sending heartbeats to observers beyond 40 and 80 yards only every second and
-fourth time. It forwards all movement except heartbeats, and one heartbeat sample a second or
-after 4 yards, to `native_world_motion`, which applies it without a Module relay. Without a permit,
-or when a check fails, movement goes to `native_world_receive` as before. The shared opcode lists
-are in `native-host/src/motion_opcodes.rs`.
+Character moves freely on foot and withdraws it in the transaction that roots, stuns, polymorphs,
+kills, seats on a taxi or teleports the Character, or that sees a Transport flag. The Host checks
+that a movement message is well formed, on foot and newer than the last one, then sends it straight
+to the mover's AOI Grant holders, sending heartbeats to observers beyond 40 and 80 yards only every
+second and fourth time. It forwards all movement except heartbeats, and one heartbeat sample a
+second or after 4 yards, to `native_world_motion`, which applies it without a Module relay. Without
+a permit, or when a check fails, movement goes to `native_world_receive`, and the Module relays
+each one in the transaction that applies it. The shared opcode lists are in
+`native-host/src/motion_opcodes.rs`.
 
 Output a connection has not taken yet waits in one queue, and the Host writes all of it at once, in
 64 KiB chunks with a 2-second deadline each. Host relays wake writers every 20 ms. A newer
@@ -83,8 +84,8 @@ A request handler returns a Rollback when the request does not commit. `native_w
 writes a Refusal rollback as a `native_reply:` envelope, a JSON list of Module-encoded packets. The
 list is empty for a silent Refusal. The failed transaction rolls back. The Host parses the list and
 submits its packets to `native_world_reply` on the same connection, which emits the Refusal through
-the ordered output stream. The Host does not classify gameplay errors. A failure rollback returns
-plain text, and the Host closes the connection.
+the ordered output stream. For an empty list it makes no second call. The Host does not classify
+gameplay errors. A failure rollback returns plain text, and the Host closes the connection.
 
 ### Host, listeners and admission
 
@@ -143,6 +144,12 @@ World Session continues past that deadline, and the reaper keeps its Session unt
 closes. Account bans, deleted Sessions and replacement login proofs still revoke established
 connections. On a split Realm, the World Shard that holds an away World Session receives the new
 Session and revokes that World Session on its next request.
+
+The Gate reads the Account and Session rows on every request, so a change made by SQL revokes as
+one made by a reducer does. The Module hashes the world proof only when it authenticates a World
+Session and when a Shard adopts one by Handoff. Both record the Account name and Session key the
+proof covers (`game_native_world_connection.proven`), and every request compares them with the
+current rows instead of hashing again. The Gate refuses an authenticated connection with no record.
 
 The local CLI starts this runtime. It builds the Host, publishes the `lyracore` Shard and
 provisions Accounts through the Module. Native data lives in `.lyracore/native-data`. See

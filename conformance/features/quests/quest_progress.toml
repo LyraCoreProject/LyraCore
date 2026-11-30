@@ -167,3 +167,9 @@ description = "Training the Beast 6086 cannot complete its taming sequence: the 
 path = "module/src/items/ops.rs"
 symbol = "apply_item_use"
 evidence = "conformance/vmangos-port-census/event-credit-m4.md: quest 6086 source sequence."
+
+[[known_gaps]]
+description = "A failed quest that stays in the log, such as a timed quest past its deadline, still takes kill, GameObject and spell-cast objective credit. vmangos credits only a quest that is still incomplete, so a failed quest takes none."
+path = "module/src/quest.rs"
+symbol = "credit_objective"
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::KilledMonsterCredit and Player::CastedCreatureOrGO credit a quest only at QUEST_STATUS_INCOMPLETE, and Player::FailQuest sets QUEST_STATUS_FAILED. LyraCore: credit_objective credits every unrewarded row, failed ones included. Item objectives already skip a failed quest: native::quest::collects and loot::killer_needs_item read active rows only. Found in PR 1443."

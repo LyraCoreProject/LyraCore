@@ -11,7 +11,7 @@ use super::{game_native_player, NativeAoi, Rollback};
 use crate::{
     aoi::{game_aoi_grant, WORLD_ENTITY},
     creatures::PetRenameRefusal,
-    game_creature_cast, game_world_entity,
+    game_creature_cast,
 };
 use crate::{game_hunter_pet_protocol, HunterPetProtocol};
 
@@ -64,7 +64,7 @@ pub(crate) fn pet_refused(ctx: &ReducerContext, owner: u64, refusal: PetSummonRe
     );
 }
 
-fn values(row: &HunterPetProtocol, owner: bool) -> ServerOpcodeMessage {
+fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
     let pet = codec::HunterPetProtocolView {
         pet_id: row.pet_id,
         owner_guid: row.owner_guid,
@@ -78,78 +78,91 @@ fn values(row: &HunterPetProtocol, owner: bool) -> ServerOpcodeMessage {
         happiness: row.happiness,
         loyalty_level: row.loyalty_level,
     };
-    ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(if owner {
+    if owner {
         codec::build_hunter_pet_values(&pet)
     } else {
         codec::build_hunter_pet_identity_values(&pet)
-    }))
+    }
 }
 
-pub(super) fn replay(
-    ctx: &ReducerContext,
-    connection: ConnectionId,
-    viewer: u64,
+/// What a Character's pet sends after its CREATE: its identity to every viewer, and its owner's
+/// fields and spells to its owner.
+pub(super) struct PetReplay {
     guid: u64,
-) -> Result<(), String> {
-    let Some(entity) = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .filter(|entity| entity.owner_guid != 0 && entity.guid == pet_guid_for(entity.owner_guid))
-    else {
-        return Ok(());
-    };
-    let owner = entity.owner_guid == viewer;
-    if let Some(pet) = ctx
+    owner: u64,
+    entry: u32,
+    protocol: Option<HunterPetProtocol>,
+    identity: Option<(u16, Vec<u8>)>,
+}
+
+/// `None` when `entity` is not a Character's pet.
+pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Option<PetReplay> {
+    if entity.owner_guid == 0 || entity.guid != pet_guid_for(entity.owner_guid) {
+        return None;
+    }
+    let protocol = ctx
         .db
         .game_hunter_pet_protocol()
         .by_owner()
         .filter(entity.owner_guid)
-        .find(|pet| pet.live_pet_guid == guid)
-    {
-        super::send(ctx, connection, values(&pet, owner), false)?;
-    }
-    if owner {
-        super::send(
-            ctx,
-            connection,
-            ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(codec::build_owner_summon_values(
-                viewer, guid,
-            ))),
-            false,
-        )?;
+        .find(|pet| pet.live_pet_guid == entity.guid);
+    Some(PetReplay {
+        guid: entity.guid,
+        owner: entity.owner_guid,
+        entry: entity.entry,
+        identity: protocol.as_ref().map(|pet| values(pet, false)),
+        protocol,
+    })
+}
+
+impl PetReplay {
+    pub(super) fn send(
+        &self,
+        ctx: &ReducerContext,
+        connection: ConnectionId,
+        viewer: u64,
+    ) -> Result<(), String> {
+        if viewer != self.owner {
+            if let Some((opcode, body)) = &self.identity {
+                super::send_raw(ctx, connection, *opcode, body.clone(), false);
+            }
+            return Ok(());
+        }
+        if let Some(pet) = &self.protocol {
+            let (opcode, body) = values(pet, true);
+            super::send_raw(ctx, connection, opcode, body, false);
+        }
+        let (opcode, body) = codec::build_owner_summon_values(viewer, self.guid);
+        super::send_raw(ctx, connection, opcode, body, false);
         let spells: Vec<_> = ctx
             .db
             .game_creature_cast()
             .creature_entry()
-            .find(entity.entry)
+            .find(self.entry)
             .into_iter()
             .map(|cast| cast.spell_id)
             .collect();
         super::send(
             ctx,
             connection,
-            ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(guid, &spells))),
+            ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(
+                self.guid, &spells,
+            ))),
             false,
-        )?;
+        )
     }
-    Ok(())
 }
 
 pub(super) fn removed(ctx: &ReducerContext, connection: ConnectionId, viewer: u64, guid: u64) {
     if guid != pet_guid_for(viewer) {
         return;
     }
-    for packet in [
-        ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(codec::build_owner_summon_values(
-            viewer, 0,
-        ))),
-        ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells_clear())),
-    ] {
-        let packet = super::bounded(packet);
-        super::send_raw(ctx, connection, packet.opcode, packet.body, false);
-    }
+    let (opcode, body) = codec::build_owner_summon_values(viewer, 0);
+    super::send_raw(ctx, connection, opcode, body, false);
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(
+        codec::build_pet_spells_clear(),
+    )));
+    super::send_raw(ctx, connection, packet.opcode, packet.body, false);
 }
 
 pub(crate) fn changed(
@@ -169,19 +182,15 @@ pub(crate) fn changed(
             .filter(row.owner_guid)
             .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == row.live_pet_guid)
     {
-        super::send_to_character(
-            ctx,
-            row.owner_guid,
-            values(row, true),
-            super::EncodeFailure::Panic,
-        );
+        let (opcode, body) = values(row, true);
+        super::send_raw_to_character(ctx, row.owner_guid, opcode, body);
     }
     if previous.is_none_or(|old| {
         old.pet_id != row.pet_id
             || old.live_pet_guid != row.live_pet_guid
             || old.name_timestamp != row.name_timestamp
     }) {
-        let packet = super::bounded(values(row, false));
+        let (opcode, body) = values(row, false);
         super::visibility::broadcast_aoi(
             ctx,
             NativeAoi {
@@ -189,8 +198,8 @@ pub(crate) fn changed(
                 entity_guid: row.live_pet_guid,
                 exclude_connection: owner.map(|owner| owner.connection_id),
             },
-            packet.opcode,
-            packet.body,
+            opcode,
+            body,
         );
     }
 }
