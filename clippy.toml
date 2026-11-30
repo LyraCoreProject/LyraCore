@@ -1,1 +1,9 @@
 too-many-lines-threshold = 200
+
+# Before reading a unit's position, read docs/adr/0012-narrow-unit-rows.md (section 4).
+disallowed-fields = [
+    { path = "lyracore_module::world::WorldEntity::x", reason = "a unit on a leg is not at its stored position: read `world::position`, or `Position::stored` where the stored position is meant" },
+    { path = "lyracore_module::world::WorldEntity::y", reason = "a unit on a leg is not at its stored position: read `world::position`, or `Position::stored` where the stored position is meant" },
+    { path = "lyracore_module::world::WorldEntity::z", reason = "a unit on a leg is not at its stored position: read `world::position`, or `Position::stored` where the stored position is meant" },
+    { path = "lyracore_module::world::WorldEntity::orientation", reason = "a unit on a leg is not at its stored position: read `world::position`, or `Position::stored` where the stored position is meant" },
+]

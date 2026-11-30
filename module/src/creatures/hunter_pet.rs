@@ -481,7 +481,7 @@ pub(crate) fn tame_creature(
         &caster,
         &template,
         hunter_pet,
-        [target.x, target.y, target.z, target.orientation],
+        crate::world::position(ctx, &target).pose(),
         None,
     );
     Ok(())
@@ -747,7 +747,7 @@ pub(super) fn materialize_beside(
         );
         return;
     };
-    let at = [owner.x, owner.y, owner.z, owner.orientation];
+    let at = crate::world::position(ctx, owner).pose();
     materialize(ctx, owner, &template, pet, at, revive_percent);
 }
 

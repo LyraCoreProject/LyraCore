@@ -177,7 +177,8 @@ impl RequestParticipant {
 /// dungeons lack it. vmangos allows a position with no area; LyraCore refuses one on an instanced
 /// map, whose terrain may be missing.
 fn may_duel_at(ctx: &ReducerContext, entity: &crate::WorldEntity) -> bool {
-    match crate::terrain::area_at(ctx, entity.map_id, entity.x, entity.y) {
+    let at = crate::world::position(ctx, entity);
+    match crate::terrain::area_at(ctx, entity.map_id, at.x, at.y) {
         Some(area) => area.flags & AREA_FLAG_DUEL != 0,
         None => !lyracore_shared::instance::has_instance_population(entity.map_id),
     }
@@ -404,6 +405,10 @@ pub(crate) fn request_duel(
     }
     let initiator = initiator.expect("request verdict resolved initiator");
     let challenged = challenged.expect("request verdict resolved challenged character");
+    let (initiator_at, challenged_at) = (
+        crate::world::position(ctx, &initiator),
+        crate::world::position(ctx, &challenged),
+    );
     let inserted = ctx.db.game_duel().insert(Duel {
         id: 0,
         flag_guid: 0,
@@ -412,10 +417,10 @@ pub(crate) fn request_duel(
         challenged_guid,
         map_id: initiator.map_id,
         instance_id: initiator.instance_id,
-        flag_x: (initiator.x + challenged.x) * 0.5,
-        flag_y: (initiator.y + challenged.y) * 0.5,
-        flag_z: (initiator.z + challenged.z) * 0.5,
-        flag_orientation: initiator.orientation,
+        flag_x: (initiator_at.x + challenged_at.x) * 0.5,
+        flag_y: (initiator_at.y + challenged_at.y) * 0.5,
+        flag_z: (initiator_at.z + challenged_at.z) * 0.5,
+        flag_orientation: initiator_at.orientation,
         state: state::REQUESTED,
         countdown_deadline_micros: 0,
         initiator_out_of_bounds_deadline_micros: 0,
@@ -488,8 +493,9 @@ fn boundary_transition(outside: bool, deadline_micros: i64, now_micros: i64) -> 
     }
 }
 
-fn outside_duel_boundary(duel: &Duel, entity: &crate::WorldEntity) -> bool {
-    outside_duel_boundary_at(duel, entity.x, entity.y, entity.z)
+fn outside_duel_boundary(ctx: &ReducerContext, duel: &Duel, entity: &crate::WorldEntity) -> bool {
+    let at = crate::world::position(ctx, entity);
+    outside_duel_boundary_at(duel, at.x, at.y, at.z)
 }
 
 fn outside_duel_boundary_at(duel: &Duel, x: f32, y: f32, z: f32) -> bool {
@@ -767,6 +773,7 @@ pub fn tick_duels(ctx: &ReducerContext, _schedule: DuelSchedule) {
 
         let initiator_transition = boundary_transition(
             outside_duel_boundary(
+                ctx,
                 &duel,
                 initiator.as_ref().expect("participant checked above"),
             ),
@@ -780,6 +787,7 @@ pub fn tick_duels(ctx: &ReducerContext, _schedule: DuelSchedule) {
         };
         let challenged_transition = boundary_transition(
             outside_duel_boundary(
+                ctx,
                 &duel,
                 challenged.as_ref().expect("participant checked above"),
             ),

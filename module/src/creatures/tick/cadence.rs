@@ -97,6 +97,7 @@ impl TickSlice {
     }
 }
 
+#[derive(Clone)]
 pub(crate) enum TickScope {
     CatchAll {
         dedicated: std::collections::HashSet<u64>,

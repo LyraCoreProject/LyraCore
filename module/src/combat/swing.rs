@@ -3,8 +3,9 @@ use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration};
 use crate::spell::{SpellCastEventKind, SCHOOL_MASK_PHYSICAL};
 use crate::{game_item_template, game_spell, game_world_entity, SpellCastEvent, WorldEntity};
 
-use super::reach::{in_melee_reach, MeleeBody};
+use super::reach::{body_and_position, in_melee_reach, MeleeBody};
 use super::*;
+use crate::world::Position;
 use crate::{
     game_melee_attack, game_ranged_impact_schedule, CombatEvent, MeleeAttack, MeleeSchedule,
     RangedImpactSchedule,
@@ -45,20 +46,17 @@ fn leash_pass(ctx: &ReducerContext) {
         let Some(target) = entities.guid().find(atk.target_guid) else {
             continue;
         };
-        let (dx, dy, dz) = (
-            target.x - attacker.x,
-            target.y - attacker.y,
-            target.z - attacker.z,
-        );
-        if crate::combat::beyond_combat_backstop(dx * dx + dy * dy + dz * dz) {
+        let attacker_at = crate::world::position(ctx, &attacker);
+        let target_at = crate::world::position(ctx, &target);
+        if crate::combat::beyond_combat_backstop(attacker_at.dist_sq(&target_at)) {
             evaders.push(attacker.guid);
             continue;
         }
         if atk.pursuit_ends_ms == 0 {
-            seeds.push((atk.attacker_guid, attacker.x, attacker.y));
+            seeds.push((atk.attacker_guid, attacker_at.x, attacker_at.y));
             continue;
         }
-        let (rx, ry) = (target.x - atk.leash_x, target.y - atk.leash_y);
+        let (rx, ry) = (target_at.x - atk.leash_x, target_at.y - atk.leash_y);
         if crate::combat::should_evade(now_ms, atk.pursuit_ends_ms, rx * rx + ry * ry) {
             evaders.push(atk.attacker_guid);
         }
@@ -359,13 +357,17 @@ fn resolve_attack(
         }
     }
 
-    let (dx, dy, dz) = (
-        target.x - attacker.x,
-        target.y - attacker.y,
-        target.z - attacker.z,
-    );
-    let dist_sq = dx * dx + dy * dy + dz * dz;
-    if let Some(block) = swing_blocked(ctx, &attacker, &target, ranged.is_some(), dist_sq) {
+    let attacker_placed = body_and_position(ctx, &attacker);
+    let target_placed = body_and_position(ctx, &target);
+    let dist_sq = attacker_placed.1.dist_sq(&target_placed.1);
+    if let Some(block) = swing_blocked(
+        ctx,
+        &attacker,
+        attacker_placed,
+        target_placed,
+        ranged.is_some(),
+        dist_sq,
+    ) {
         if ranged_due {
             crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
             return None;
@@ -610,7 +612,8 @@ fn spend_extra_attacks(
 fn swing_blocked(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
-    target: &WorldEntity,
+    (attacker_body, attacker_at): (MeleeBody, Position),
+    (target_body, target_at): (MeleeBody, Position),
     is_ranged: bool,
     dist_sq: f32,
 ) -> Option<SwingBlock> {
@@ -621,25 +624,25 @@ fn swing_blocked(
         if dist_sq < MELEE_RANGE_SQ {
             return Some(SwingBlock::TooClose);
         }
-    } else if !in_melee_reach(&MeleeBody::of(ctx, attacker), &MeleeBody::of(ctx, target)) {
+    } else if !in_melee_reach(&attacker_body, &target_body) {
         return Some(SwingBlock::OutOfRange);
     }
     if !crate::nav::has_los(
         ctx,
         attacker.map_id,
         attacker.instance_id,
-        (attacker.x, attacker.y, attacker.z),
-        (target.x, target.y, target.z),
+        attacker_at.point(),
+        target_at.point(),
     ) {
         return Some(SwingBlock::NoLineOfSight);
     }
     if attacker.is_player()
         && !crate::geometry::is_facing(
-            attacker.x,
-            attacker.y,
-            attacker.orientation,
-            target.x,
-            target.y,
+            attacker_at.x,
+            attacker_at.y,
+            attacker_at.orientation,
+            target_at.x,
+            target_at.y,
         )
     {
         return Some(SwingBlock::BadFacing);
@@ -1260,15 +1263,10 @@ pub(crate) fn launch_ranged_strike(
         rolled,
         crate::spell::damage_school_mask(spell.school_mask),
     );
-    let (dx, dy, dz) = (
-        target.x - attacker.x,
-        target.y - attacker.y,
-        target.z - attacker.z,
-    );
-    let travel_ms = crate::geometry::projectile_travel_ms(
-        (dx * dx + dy * dy + dz * dz).sqrt(),
-        spell.speed_yps,
-    );
+    let distance = crate::world::position(ctx, attacker)
+        .dist_sq(&crate::world::position(ctx, target))
+        .sqrt();
+    let travel_ms = crate::geometry::projectile_travel_ms(distance, spell.speed_yps);
     schedule_ranged_impact(
         ctx,
         attacker.guid,

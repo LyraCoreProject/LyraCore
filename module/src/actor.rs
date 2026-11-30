@@ -111,6 +111,11 @@ package_only! {
 }
 
 package_only! {
+    pub(crate) use crate::world::position as position;
+    pub(crate) use crate::world::Position as Position;
+}
+
+package_only! {
     pub(crate) use crate::helpers::live_entity as live_entity;
     pub(crate) use crate::helpers::character_by_guid as character_by_guid;
     pub(crate) use crate::helpers::character_by_name as character_by_name;

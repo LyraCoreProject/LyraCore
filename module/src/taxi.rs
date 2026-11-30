@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_fields,
+    reason = "a taxi flight writes and reads its flyer's stored position"
+)]
+
 use lyracore_shared::movement_flags;
 use lyracore_shared::movement_path::{
     catmull_rom, catmull_rom_slopes, catmull_rom_weights, extrapolated_start,
@@ -276,7 +281,11 @@ fn squared_distance(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
     dx * dx + dy * dy + dz * dz
 }
 
-fn flight_master_gate(player: &WorldEntity, npc: &WorldEntity) -> Result<(), TaxiGateDenied> {
+fn flight_master_gate(
+    player: &WorldEntity,
+    npc: &WorldEntity,
+    distance_sq: f32,
+) -> Result<(), TaxiGateDenied> {
     if npc.dead || npc.health == 0 {
         return Err(TaxiGateDenied::FlightMasterDead);
     }
@@ -292,7 +301,7 @@ fn flight_master_gate(player: &WorldEntity, npc: &WorldEntity) -> Result<(), Tax
     if npc.map_id != player.map_id || npc.instance_id != player.instance_id {
         return Err(TaxiGateDenied::DifferentPartition);
     }
-    if crate::helpers::dist_sq(player, npc) > crate::npc_interaction::INTERACTION_RANGE_SQ {
+    if distance_sq > crate::npc_interaction::INTERACTION_RANGE_SQ {
         return Err(TaxiGateDenied::OutOfRange);
     }
     Ok(())
@@ -339,7 +348,7 @@ fn interacting_flight_master(
         .guid()
         .find(npc_guid)
         .ok_or(TaxiGateDenied::FlightMasterMissing)?;
-    flight_master_gate(&player, &npc)?;
+    flight_master_gate(&player, &npc, crate::world::distance_sq(ctx, &player, &npc))?;
     if crate::reputation::npc_refuses_service(ctx, &npc, &player) {
         return Err(TaxiGateDenied::Hostile);
     }
@@ -1849,6 +1858,10 @@ mod tests {
         player
     }
 
+    fn stored_distance_sq(player: &WorldEntity, npc: &WorldEntity) -> f32 {
+        crate::world::Position::stored(player).dist_sq(&crate::world::Position::stored(npc))
+    }
+
     fn flight_master_and_player(npc_x: f32) -> (WorldEntity, WorldEntity) {
         let player = crate::helpers::tests::entity(1, 0, 0, 32, 32);
         let mut npc = crate::helpers::tests::entity(2, 0, 0, 32, 32);
@@ -1938,10 +1951,13 @@ mod tests {
     #[test]
     fn a_flight_master_is_in_range_up_to_exactly_ten_yards() {
         let (player, npc) = flight_master_and_player(10.0);
-        assert_eq!(flight_master_gate(&player, &npc), Ok(()));
+        assert_eq!(
+            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
+            Ok(())
+        );
         let (player, npc) = flight_master_and_player(10.01);
         assert_eq!(
-            flight_master_gate(&player, &npc),
+            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
             Err(TaxiGateDenied::OutOfRange)
         );
     }
@@ -1951,7 +1967,7 @@ mod tests {
         let (player, mut npc) = flight_master_and_player(1.0);
         npc.unit_flags = 0x0200_0000;
         assert_eq!(
-            flight_master_gate(&player, &npc),
+            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
             Err(TaxiGateDenied::NotInteractable)
         );
     }
@@ -1961,7 +1977,7 @@ mod tests {
         let (player, mut npc) = flight_master_and_player(1.0);
         npc.unit_flags = lyracore_shared::constants::unit_flags::IN_COMBAT;
         assert_eq!(
-            flight_master_gate(&player, &npc),
+            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
             Err(TaxiGateDenied::FlightMasterInCombat)
         );
     }

@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_fields,
+    reason = "a Transport carries its passengers' stored positions"
+)]
+
 use lyracore_protocol::messages::vanilla::TransportInfo;
 use lyracore_shared::movement_flags::ON_TRANSPORT;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};

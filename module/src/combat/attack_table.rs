@@ -438,13 +438,19 @@ pub(crate) fn attack_table_for(
         spell,
         attacker_is_creature: !attacker.is_player(),
         attacker_can_glance: character_controls(ctx, attacker) && !character_controls(ctx, target),
-        target_faces_attacker: crate::geometry::is_facing(
-            target.x,
-            target.y,
-            target.orientation,
-            attacker.x,
-            attacker.y,
-        ),
+        target_faces_attacker: {
+            let (target_at, attacker_at) = (
+                crate::world::position(ctx, target),
+                crate::world::position(ctx, attacker),
+            );
+            crate::geometry::is_facing(
+                target_at.x,
+                target_at.y,
+                target_at.orientation,
+                attacker_at.x,
+                attacker_at.y,
+            )
+        },
         target_standing: target.is_standing_up(),
         no_parry: flags.as_ref().is_some_and(|flags| flags.no_parry),
         no_block: flags.as_ref().is_some_and(|flags| flags.no_block),

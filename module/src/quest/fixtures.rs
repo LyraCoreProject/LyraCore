@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_fields, reason = "debug fixtures stage stored rows")]
 use super::*;
 use crate::group::{game_group, game_group_member};
 use crate::reputation::game_player_reputation;

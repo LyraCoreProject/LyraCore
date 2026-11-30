@@ -954,7 +954,8 @@ creature-leg writer remains the only position writer.
 **Leg Position**:
 Where a unit on a creature leg is at a given time: the point and heading that its
 `game_creature_spline` row gives at that time. Its stored position is the leg's start, written again
-when the leg crosses a cell, lands, halts or is replaced. Decided in
+when the leg crosses a cell, lands, halts or is replaced. `world::position` returns it for a unit on
+a leg and the stored position otherwise. Decided in
 [ADR 0012](docs/adr/0012-narrow-unit-rows.md).
 
 **Patrol Pause**:

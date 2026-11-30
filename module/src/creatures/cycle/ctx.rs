@@ -22,7 +22,7 @@ use crate::creatures::pet;
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
 use crate::creatures::TickScope;
 use crate::threat::ThreatEntry;
-use crate::world::MoveClock;
+use crate::world::{MoveClock, Position};
 use crate::{
     game_aura, game_creature_cast, game_creature_spawn, game_creature_spell, game_creature_spline,
     game_creature_template, game_creature_waypoint, game_melee_attack, game_spell, game_threat,
@@ -54,6 +54,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
         profile: tick.now_micros % PROFILE_PERIOD_MICROS < PROFILE_WINDOW_MICROS,
         chase_expansions: std::cell::Cell::new(CHASE_TICK_EXPANSIONS / tick.scope.slice().count),
         combat_rows: CombatRows::default(),
+        legs: RefCell::new(None),
     };
     let outcome = crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| {
@@ -71,6 +72,13 @@ struct CtxWorld<'a> {
     profile: bool,
     chase_expansions: std::cell::Cell<u32>,
     combat_rows: CombatRows,
+    legs: RefCell<Option<LegsInScope>>,
+}
+
+/// The units the advance pass found on a leg, so later passes seek only their legs.
+struct LegsInScope {
+    scope: TickScope,
+    on_leg: HashSet<u64>,
 }
 
 /// This firing's melee and threat rows; each `&mut self` method that may write them calls `forget`.
@@ -101,13 +109,13 @@ impl CombatRows {
     }
 }
 
-fn aggro_target(ctx: &ReducerContext, entity: &WorldEntity) -> AggroTarget {
+fn aggro_target(ctx: &ReducerContext, entity: &WorldEntity, at: Position) -> AggroTarget {
     AggroTarget {
         guid: entity.guid,
         at: Point {
-            x: entity.x,
-            y: entity.y,
-            z: entity.z,
+            x: at.x,
+            y: at.y,
+            z: at.z,
         },
         level: entity.level,
         faction_template: entity.faction_template,
@@ -124,22 +132,25 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
     let Some(character) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    let target = aggro_target(ctx, &character);
+    let at = crate::world::position(ctx, &character);
+    let target = aggro_target(ctx, &character, at);
     if !super::is_aggro_candidate(target.dead, target.godmode, target.taxi_flying) {
         return;
     }
+    // The creatures awake around a Character, as the sweep finds them by stored position.
     let radius = lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS;
+    let stored = Position::stored(&character);
     let active = crate::helpers::entities_near(
         ctx,
         character.map_id,
         character.instance_id,
-        character.x,
-        character.y,
+        stored.x,
+        stored.y,
         radius,
     )
     .into_iter()
     .filter(|entity| !entity.is_player())
-    .filter(|entity| crate::helpers::dist_sq(&character, entity) <= radius * radius)
+    .filter(|entity| Position::stored(entity).dist_sq(&stored) <= radius * radius)
     .map(|entity| entity.guid)
     .collect();
     let mut world = CtxWorld {
@@ -149,6 +160,7 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
         profile: false,
         chase_expansions: std::cell::Cell::new(0),
         combat_rows: CombatRows::default(),
+        legs: RefCell::new(None),
     };
     crate::vmap::with_query_cache(|| {
         super::aggro_with_targets(&mut world, &active, &[target]);
@@ -160,6 +172,39 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
 }
 
 impl CtxWorld<'_> {
+    /// `unit`'s leg row. A leg written after the advance pass's scan starts where its mover is
+    /// stored, so a unit the scan covered and did not find on a leg needs no seek.
+    fn leg_of(&self, unit: &WorldEntity) -> Option<CreatureSpline> {
+        let known_still = self.legs.borrow().as_ref().is_some_and(|legs| {
+            legs.scope.covers(unit.instance_id) && !legs.on_leg.contains(&unit.guid)
+        });
+        if known_still {
+            return None;
+        }
+        self.ctx.db.game_creature_spline().guid().find(unit.guid)
+    }
+
+    fn position_of(&self, unit: &WorldEntity) -> Position {
+        crate::world::position_on_leg(
+            unit,
+            self.leg_of(unit).as_ref(),
+            crate::time::now_micros(self.ctx),
+        )
+    }
+
+    fn point_of(&self, unit: &WorldEntity) -> Point {
+        let at = self.position_of(unit);
+        Point {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+        }
+    }
+
+    fn melee_body(&self, unit: &WorldEntity) -> MeleeBody {
+        MeleeBody::on_leg(self.ctx, unit, self.leg_of(unit))
+    }
+
     // Restoring the stored row in the same transaction leaves no commit-log entry.
     fn settle_advances(self) {
         let entities = self.ctx.db.game_world_entity();
@@ -192,7 +237,7 @@ impl CtxWorld<'_> {
         // Creature legs explore nothing, including those that move a sessionless Character.
         e.place(at.x, at.y, at.z, clock).unexplored();
         if let Some(rad) = orientation {
-            e.orientation = rad;
+            e.turn(rad);
         }
         Some(e.update(self.ctx))
     }
@@ -207,8 +252,16 @@ pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> O
         profile: false,
         chase_expansions: std::cell::Cell::new(0),
         combat_rows: CombatRows::default(),
+        legs: RefCell::new(None),
     };
     super::stop_on_leg(&world, &as_leg(leg, false), now_micros)
+}
+
+/// Where the client draws the mover of `leg` at `now_micros`, and its heading when on a path.
+pub(crate) fn leg_position(leg: &CreatureSpline, now_micros: u64) -> (Point, Option<f32>) {
+    let leg = as_leg(leg.clone(), false);
+    let (at, _) = leg.rendered_at(now_micros);
+    (at, leg.heading_on_path(at, now_micros))
 }
 
 fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
@@ -267,6 +320,10 @@ fn caster_hold_range_yd(ctx: &ReducerContext, entry: u32) -> f32 {
 }
 
 impl MotionSink for CtxWorld<'_> {
+    #[expect(
+        clippy::disallowed_fields,
+        reason = "the advance pass checks the path from where it last stored the mover"
+    )]
     fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point> {
         if leg.waypoints.is_empty() {
             return None;
@@ -323,14 +380,25 @@ impl MotionSink for CtxWorld<'_> {
             TickScope::CatchAll { .. } => Box::new(
                 splines
                     .iter()
-                    .filter(|spline| scope.owns(spline.guid, spline.instance_id)),
+                    .filter(|spline| scope.covers(spline.instance_id)),
             ),
         };
-        rows.map(|s| {
-            let gone = entities.guid().find(s.guid).is_none();
-            as_leg(s, gone)
-        })
-        .collect()
+        let mut on_leg = HashSet::new();
+        let legs = rows
+            .inspect(|s| {
+                on_leg.insert(s.guid);
+            })
+            .filter(|s| scope.owns(s.guid, s.instance_id))
+            .map(|s| {
+                let gone = entities.guid().find(s.guid).is_none();
+                as_leg(s, gone)
+            })
+            .collect();
+        *self.legs.borrow_mut() = Some(LegsInScope {
+            scope: scope.clone(),
+            on_leg,
+        });
+        legs
     }
     fn movement_suppressed(&self, guid: u64) -> bool {
         crate::spell::is_self_movement_suppressed(self.ctx, guid)
@@ -386,11 +454,7 @@ impl IdleSink for CtxWorld<'_> {
                 });
                 IdleCreature {
                     guid: c.guid,
-                    at: Point {
-                        x: c.x,
-                        y: c.y,
-                        z: c.z,
-                    },
+                    at: self.point_of(&c),
                     leg_ends_ms: c.leg_ends_ms,
                     wp_target: c.wp_target,
                     patrols,
@@ -458,11 +522,7 @@ impl IdleSink for CtxWorld<'_> {
             .filter(|target| {
                 target.map_id == creature.map_id && target.instance_id == creature.instance_id
             })
-            .map(|target| Point {
-                x: target.x,
-                y: target.y,
-                z: target.z,
-            })
+            .map(|target| self.point_of(&target))
     }
     fn pending_facing(&self, guid: u64) -> Option<f32> {
         eventai::movement::facing(self.ctx, guid)
@@ -569,14 +629,16 @@ impl IdleSink for CtxWorld<'_> {
         let Some(c) = self.ctx.db.game_world_entity().guid().find(guid) else {
             return Some(to);
         };
+        // The step starts a leg, and a leg starts where its mover is stored.
+        let from = Position::stored(&c);
         let (step, spent) = crate::nav::nav_step_within(
             self.ctx,
             c.map_id,
             c.instance_id,
-            (c.x, c.y),
+            (from.x, from.y),
             to,
             (max_step, stop_dist),
-            c.z,
+            from.z,
             CHASE_SEARCH_EXPANSIONS,
         );
         self.chase_expansions.set(left.saturating_sub(spent));
@@ -589,15 +651,16 @@ impl IdleSink for CtxWorld<'_> {
             .guid()
             .find(guid)
             .map_or(to, |c| {
+                let from = Position::stored(&c);
                 crate::nav::nav_step(
                     self.ctx,
                     c.map_id,
                     c.instance_id,
-                    (c.x, c.y),
+                    (from.x, from.y),
                     to,
                     max_step,
                     stop_dist,
-                    c.z,
+                    from.z,
                 )
             })
     }
@@ -653,7 +716,7 @@ impl EngageSink for CtxWorld<'_> {
             .by_entry()
             .filter(0u32)
             .filter(|e| e.is_player() && scope.covers(e.instance_id))
-            .map(|entity| aggro_target(self.ctx, &entity))
+            .map(|entity| aggro_target(self.ctx, &entity, self.position_of(&entity)))
             .collect()
     }
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor> {
@@ -671,11 +734,7 @@ impl EngageSink for CtxWorld<'_> {
             })
             .map(|c| Sensor {
                 guid: c.guid,
-                at: Point {
-                    x: c.x,
-                    y: c.y,
-                    z: c.z,
-                },
+                at: self.point_of(&c),
                 level: c.level,
                 faction_template: c.faction_template,
                 map_id: c.map_id,
@@ -698,11 +757,12 @@ impl EngageSink for CtxWorld<'_> {
             .guid()
             .find(looker)
             .is_none_or(|c| {
+                let eye = self.point_of(&c);
                 crate::nav::has_los(
                     self.ctx,
                     c.map_id,
                     c.instance_id,
-                    (c.x, c.y, c.z),
+                    (eye.x, eye.y, eye.z),
                     (at.x, at.y, at.z),
                 )
             })
@@ -910,11 +970,10 @@ impl CastSink for CtxWorld<'_> {
                 Some(Caster {
                     guid,
                     victim: row.target_guid,
-                    victim_at: entities.guid().find(row.target_guid).map(|t| Point {
-                        x: t.x,
-                        y: t.y,
-                        z: t.z,
-                    }),
+                    victim_at: entities
+                        .guid()
+                        .find(row.target_guid)
+                        .map(|t| self.point_of(&t)),
                     level: c.level as u8,
                     health: c.health,
                     max_health: c.max_health,
@@ -993,7 +1052,7 @@ impl ThreatSink for CtxWorld<'_> {
                     != crate::creatures::CreatureReactState::Passive)
                     .then(|| Fighter {
                         guid: c.guid,
-                        body: MeleeBody::of(self.ctx, &c),
+                        body: self.melee_body(&c),
                         victim: melee
                             .attacker_guid()
                             .find(guid)
@@ -1024,7 +1083,7 @@ impl ThreatSink for CtxWorld<'_> {
                 let source = entities.guid().find(source_guid)?;
                 Some(super::ThreatSource {
                     guid: source_guid,
-                    body: MeleeBody::of(self.ctx, &source),
+                    body: self.melee_body(&source),
                     threat,
                     standing: crate::threat::source_standing(self.ctx, &creature, &source),
                 })
@@ -1074,38 +1133,40 @@ impl ThreatSink for CtxWorld<'_> {
 impl PursuitSink for CtxWorld<'_> {
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit> {
         let entities = self.ctx.db.game_world_entity();
-        let splines = self.ctx.db.game_creature_spline();
         self.combat_rows
             .melee(self.ctx)
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
                 let victim = entities.guid().find(row.target_guid)?;
+                let now_micros = crate::time::now_micros(self.ctx);
+                let leg = self.leg_of(&c);
+                let victim_leg = self.leg_of(&victim);
+                let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
+                let victim_at =
+                    crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
                 Some(Pursuit {
                     guid: c.guid,
                     victim: row.target_guid,
                     at: Point {
-                        x: c.x,
-                        y: c.y,
-                        z: c.z,
+                        x: at.x,
+                        y: at.y,
+                        z: at.z,
                     },
-                    orientation: c.orientation,
+                    orientation: at.orientation,
                     victim_at: Point {
-                        x: victim.x,
-                        y: victim.y,
-                        z: victim.z,
+                        x: victim_at.x,
+                        y: victim_at.y,
+                        z: victim_at.z,
                     },
-                    victim_orientation: victim.orientation,
-                    victim_movement_flags: translation_flags(
-                        &victim,
-                        splines.guid().find(row.target_guid),
-                    ),
+                    victim_orientation: victim_at.orientation,
+                    victim_movement_flags: translation_flags(&victim, victim_leg),
                     victim_is_character: victim.is_player(),
                     combat_reach: combat_reach(self.ctx, &c),
                     victim_combat_reach: combat_reach(self.ctx, &victim),
                     last_move_ms: c.last_move_ms,
                     routing: tick::creature_is_routing(self.ctx, &c),
-                    leg: splines.guid().find(c.guid).map(|s| as_leg(s, false)),
+                    leg: leg.map(|s| as_leg(s, false)),
                 })
             })
             .collect()
@@ -1143,7 +1204,8 @@ impl PursuitSink for CtxWorld<'_> {
     }
     fn commit_back_off(&mut self, guid: u64, victim: u64, to: (f32, f32), dur_ms: u32) {
         if let Some(e) = self.ctx.db.game_world_entity().guid().find(guid) {
-            let course = leg::Course::on_ground(self.ctx, &e, to, e.z, dur_ms, false)
+            let z_fallback = Position::stored(&e).z;
+            let course = leg::Course::on_ground(self.ctx, &e, to, z_fallback, dur_ms, false)
                 .backing_off_from(victim);
             leg::start(self.ctx, e, course);
         }
@@ -1172,17 +1234,12 @@ impl RoutSink for CtxWorld<'_> {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
                 Some(Router {
                     guid: c.guid,
-                    at: Point {
-                        x: c.x,
-                        y: c.y,
-                        z: c.z,
-                    },
+                    at: self.point_of(&c),
                     victim: row.target_guid,
-                    victim_at: entities.guid().find(row.target_guid).map(|t| Point {
-                        x: t.x,
-                        y: t.y,
-                        z: t.z,
-                    }),
+                    victim_at: entities
+                        .guid()
+                        .find(row.target_guid)
+                        .map(|t| self.point_of(&t)),
                     health: c.health,
                     max_health: c.max_health,
                     eligible: tick::rout_eligible(self.ctx, &c)
@@ -1224,16 +1281,8 @@ impl FearSink for CtxWorld<'_> {
                 });
                 Some(Panicked {
                     guid: c.guid,
-                    at: Point {
-                        x: c.x,
-                        y: c.y,
-                        z: c.z,
-                    },
-                    source_at: at.map(|s| Point {
-                        x: s.x,
-                        y: s.y,
-                        z: s.z,
-                    }),
+                    at: self.point_of(&c),
+                    source_at: at.map(|s| self.point_of(&s)),
                     frozen: crate::spell::is_movement_blocked(self.ctx, c.guid),
                 })
             })
@@ -1251,6 +1300,7 @@ impl PetSink for CtxWorld<'_> {
             .filter(|p| scope.owns(p.guid, p.instance_id))
             .filter(|p| !p.dead || !crate::creatures::guardian::is_guardian(self.ctx, p.guid))
             .map(|p| {
+                let pet_at = self.point_of(&p);
                 let guardian = crate::creatures::guardian::is_guardian(self.ctx, p.guid);
                 let own_victim = guardian
                     .then(|| crate::threat::top_threat_target(self.ctx, p.guid))
@@ -1277,33 +1327,23 @@ impl PetSink for CtxWorld<'_> {
                 };
                 Pet {
                     guid: p.guid,
-                    at: Point {
-                        x: p.x,
-                        y: p.y,
-                        z: p.z,
-                    },
+                    at: pet_at,
                     map_id: p.map_id,
                     instance_id: p.instance_id,
                     owner: entities
                         .guid()
                         .find(p.owner_guid)
                         .filter(|o| !o.dead || (guardian && own_victim.is_some()))
-                        .filter(|o| {
+                        .map(|o| (self.point_of(&o), o))
+                        .filter(|(owner_at, o)| {
                             !guardian
                                 || (o.map_id == p.map_id
                                     && o.instance_id == p.instance_id
-                                    && (o.x - p.x).powi(2)
-                                        + (o.y - p.y).powi(2)
-                                        + (o.z - p.z).powi(2)
-                                        <= 120.0 * 120.0)
+                                    && super::dist_sq(*owner_at, pet_at) <= 120.0 * 120.0)
                         })
-                        .map(|o| PetOwner {
+                        .map(|(owner_at, o)| PetOwner {
                             guid: o.guid,
-                            at: Point {
-                                x: o.x,
-                                y: o.y,
-                                z: o.z,
-                            },
+                            at: owner_at,
                             map_id: o.map_id,
                             instance_id: o.instance_id,
                             combat_target: pet::owner_combat_target(self.ctx, &o),

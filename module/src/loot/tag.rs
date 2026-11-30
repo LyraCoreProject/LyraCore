@@ -159,8 +159,9 @@ pub(crate) fn death_entitlement(
                 return None;
             }
             let character = entities.guid().find(member.character_guid)?;
-            let dx = character.x - x;
-            let dy = character.y - y;
+            let at = crate::world::position(ctx, &character);
+            let dx = at.x - x;
+            let dy = at.y - y;
             (character.is_player()
                 && crate::group::eligible_for_kill_reward(
                     character.dead,
@@ -872,11 +873,12 @@ fn expect_entitlement(
         .guid()
         .find(creature_guid)
         .ok_or_else(|| format!("tagged creature {creature_guid} is missing"))?;
+    let at = crate::world::position(ctx, &creature);
     let entitlement = death_entitlement(
         ctx,
         creature_guid,
-        creature.x,
-        creature.y,
+        at.x,
+        at.y,
         creature.map_id,
         creature.instance_id,
     )
@@ -1153,7 +1155,8 @@ fn move_fixture_entity(ctx: &ReducerContext, guid: u64, x: f32) -> Result<(), St
         .guid()
         .find(guid)
         .ok_or_else(|| format!("Loot Tag fixture entity {guid} is missing"))?;
-    let (y, z) = (entity.y, entity.z);
+    let stored = crate::world::Position::stored(&entity);
+    let (y, z) = (stored.y, stored.z);
     entity
         .place(x, y, z, crate::world::MoveClock::Unchanged)
         .unexplored();

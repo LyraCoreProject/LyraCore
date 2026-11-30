@@ -390,9 +390,10 @@ pub(crate) fn system_message(ctx: &ReducerContext, event: &SystemMessageEvent) {
 
 fn nearby(ctx: &ReducerContext, speaker: &WorldEntity, radius: f32) -> Vec<WorldEntity> {
     // A viewer's cell can lag its position by the AOI hysteresis margin.
+    let speaker_at = crate::world::position(ctx, speaker);
     let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(
-        speaker.x,
-        speaker.y,
+        speaker_at.x,
+        speaker_at.y,
         radius + lyracore_shared::spatial::AOI_HYSTERESIS_YD,
     );
     let mut listeners = Vec::new();
@@ -405,7 +406,7 @@ fn nearby(ctx: &ReducerContext, speaker: &WorldEntity, radius: f32) -> Vec<World
                 cell,
             )) {
                 if let Some(listener) = ctx.db.game_world_entity().guid().find(viewer.guid) {
-                    if in_range(speaker, &listener, radius) {
+                    if in_range(ctx, speaker, speaker_at, &listener, radius) {
                         listeners.push(listener);
                     }
                 }
@@ -415,11 +416,15 @@ fn nearby(ctx: &ReducerContext, speaker: &WorldEntity, radius: f32) -> Vec<World
     listeners
 }
 
-fn in_range(speaker: &WorldEntity, listener: &WorldEntity, radius: f32) -> bool {
-    let dx = speaker.x - listener.x;
-    let dy = speaker.y - listener.y;
+fn in_range(
+    ctx: &ReducerContext,
+    speaker: &WorldEntity,
+    speaker_at: crate::world::Position,
+    listener: &WorldEntity,
+    radius: f32,
+) -> bool {
     crate::helpers::in_same_partition(listener, speaker.map_id, speaker.instance_id)
-        && dx * dx + dy * dy <= radius * radius
+        && crate::world::position(ctx, listener).dist_2d_sq(&speaker_at) <= radius * radius
 }
 
 pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEvent) {
@@ -563,8 +568,9 @@ pub(crate) fn creature_sound(ctx: &ReducerContext, source_guid: u64, sound_id: u
         return;
     };
     let zone = if matches!(source.map_id, 0 | 1) {
-        let Some(zone) = crate::terrain::zone_id_at(ctx, source.map_id, source.x, source.y)
-            .filter(|zone| *zone != 0)
+        let at = crate::world::position(ctx, &source);
+        let Some(zone) =
+            crate::terrain::zone_id_at(ctx, source.map_id, at.x, at.y).filter(|zone| *zone != 0)
         else {
             return;
         };

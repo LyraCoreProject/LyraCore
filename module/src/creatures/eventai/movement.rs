@@ -80,6 +80,7 @@ pub(crate) fn apply(
     let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return false;
     };
+    let at = crate::world::position(ctx, &creature);
     let table = ctx.db.game_creature_ai_movement_intent();
     let mut intent = table
         .creature_guid()
@@ -87,7 +88,7 @@ pub(crate) fn apply(
         .filter(|intent| {
             intent.definition_revision == revision.value && same_subject(intent, &creature)
         })
-        .unwrap_or_else(|| empty_intent(creature_guid, revision, &creature));
+        .unwrap_or_else(|| empty_intent(creature_guid, revision, &creature, at));
 
     match operation {
         MovementOperation::ReplaceIdle(idle) => {
@@ -110,9 +111,9 @@ pub(crate) fn apply(
                     AuthoredIdleMovement::RandomAroundHomePosition
                 }
                 IdleMovementIntent::RandomAroundCurrentPosition(random) => {
-                    intent.anchor_x = creature.x;
-                    intent.anchor_y = creature.y;
-                    intent.anchor_z = creature.z;
+                    intent.anchor_x = at.x;
+                    intent.anchor_y = at.y;
+                    intent.anchor_z = at.z;
                     intent.random_radius_yd = random.radius_yd as f32;
                     AuthoredIdleMovement::RandomAroundCurrentPosition
                 }
@@ -289,7 +290,7 @@ pub(crate) fn apply_relay_orientation(
         .find(creature_guid)
         .filter(|entity| !entity.is_player() && !entity.dead)
         .ok_or_else(|| format!("relay facing subject {creature_guid} is unavailable"))?;
-    creature.orientation = orientation;
+    creature.turn(orientation);
     creature.update(ctx);
     Ok(())
 }
@@ -305,6 +306,7 @@ fn empty_intent(
     creature_guid: u64,
     revision: DefinitionRevision,
     creature: &crate::WorldEntity,
+    at: crate::world::Position,
 ) -> CreatureAiMovementIntent {
     CreatureAiMovementIntent {
         creature_guid,
@@ -314,9 +316,9 @@ fn empty_intent(
         instance_id: creature.instance_id,
         idle: AuthoredIdleMovement::InheritSpawn,
         idle_active: false,
-        anchor_x: creature.x,
-        anchor_y: creature.y,
-        anchor_z: creature.z,
+        anchor_x: at.x,
+        anchor_y: at.y,
+        anchor_z: at.z,
         random_radius_yd: 0.0,
         path_id: 0,
         patrol_paused: false,
@@ -421,8 +423,13 @@ pub(crate) fn facing(ctx: &ReducerContext, creature_guid: u64) -> Option<f32> {
         .game_world_entity()
         .guid()
         .find(intent.facing_target_guid)?;
-    (target.map_id == creature.map_id && target.instance_id == creature.instance_id)
-        .then(|| (target.y - creature.y).atan2(target.x - creature.x))
+    (target.map_id == creature.map_id && target.instance_id == creature.instance_id).then(|| {
+        let (from, to) = (
+            crate::world::position(ctx, &creature),
+            crate::world::position(ctx, &target),
+        );
+        (to.y - from.y).atan2(to.x - from.x)
+    })
 }
 
 pub(crate) fn clear_facing(ctx: &ReducerContext, creature_guid: u64) {

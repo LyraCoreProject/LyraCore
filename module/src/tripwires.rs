@@ -2619,3 +2619,120 @@ mod combat_rows_forget_tripwire {
         );
     }
 }
+
+// Clippy refuses `WorldEntity`'s pose columns; this keeps the ways around it to listed files.
+#[cfg(test)]
+mod stored_position_tripwire {
+    use crate::test_scan::repo_root;
+    use lyracore_test_support::source_scan::code_only;
+
+    const STORED_POSITION_READERS: &[(&str, usize, &str)] = &[
+        ("module/src/aoi.rs", 1, "AOI grants from the stored cell"),
+        ("module/src/character.rs", 1, "a Character's saved position is its stored position"),
+        ("module/src/combat/inactive_grid.rs", 2, "a grid is active by the stored cells AOI grants from"),
+        ("module/src/creatures/assistance.rs", 1, "a flee leg starts where its mover is stored"),
+        ("module/src/creatures/cycle/ctx.rs", 6, "the advance pass and the legs the cycle starts begin at the stored position; creatures wake by stored cells"),
+        ("module/src/creatures/eventai/relay.rs", 1, "a relay arrival is checked against the stored position once its leg is gone"),
+        ("module/src/creatures/leg.rs", 1, "the leg writer starts each leg from its mover's stored position"),
+        ("module/src/creatures/spawn.rs", 1, "a spawn places the row it inserts"),
+        ("module/src/creatures/tick/mod.rs", 2, "cells wake by stored position; the advance pass compares the rows it writes"),
+        ("module/src/debug/mod.rs", 1, "debug reducers report and stage stored rows"),
+        ("module/src/exploration.rs", 1, "a debug reducer stands the unit at a point"),
+        ("module/src/go_collider_fixture.rs", 1, "debug fixtures stage stored rows"),
+        ("module/src/helpers.rs", 2, "the debug `nearest_entity` compares stored rows"),
+        ("module/src/lib.rs", 1, "tests stage and assert stored positions"),
+        ("module/src/loot/tag.rs", 1, "a debug fixture moves its unit along x"),
+        ("module/src/native/taxi.rs", 1, "a taxi correction sends the flyer's stored position"),
+        ("module/src/native/teleport.rs", 2, "a teleport's origin and acknowledgement are the Character's stored position"),
+        ("module/src/native/transport.rs", 1, "a passenger's movement carries its stored position"),
+        ("module/src/native/view.rs", 1, "a CREATE carries the stored position, and the spline Relay then sends the leg"),
+        ("module/src/native/world.rs", 1, "a dead Character's echoed movement holds its stored position"),
+        ("module/src/quest/fixtures.rs", 1, "debug fixtures stage stored rows"),
+        ("module/src/rest.rs", 1, "a debug reducer stands the unit at a point"),
+        ("module/src/spell/cast/targeting.rs", 1, "a charge leg starts where the caster is stored"),
+        ("module/src/taxi.rs", 1, "a taxi flight writes and reads its flyer's stored position"),
+        ("module/src/terrain.rs", 1, "a debug probe reports the stored position"),
+        ("module/src/transport/mod.rs", 1, "a Transport carries its passengers' stored positions"),
+        ("module/src/world.rs", 1, "the world module owns the stored position"),
+        ("module/src/world/position.rs", 1, "`world::position` falls back to the stored position"),
+    ];
+
+    const POSE_COLUMNS: [&str; 4] = ["x", "y", "z", "orientation"];
+
+    fn stored_position_reads(source: &str) -> usize {
+        let code: String = code_only(source)
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        code.matches("Position::stored(").count()
+            + code.matches("expect(clippy::disallowed_fields").count()
+            + code.matches("allow(clippy::disallowed_fields").count()
+    }
+
+    fn module_files() -> Vec<(String, String)> {
+        let root = repo_root();
+        super::character_owned_tripwire::rust_files(&root.join("module/src"))
+            .into_iter()
+            .map(|file| {
+                let rel = file
+                    .strip_prefix(&root)
+                    .unwrap_or(&file)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let source = std::fs::read_to_string(&file)
+                    .unwrap_or_else(|error| panic!("cannot read {rel}: {error}"));
+                (rel, source)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_scan_counts_stored_reads_and_exemptions_but_not_comments_or_tests() {
+        let source = "fn f(unit: &WorldEntity) {\n    \
+                      let at = Position::stored(unit);\n    \
+                      // let at = Position::stored(unit);\n}\n\
+                      #[expect(\n    clippy::disallowed_fields,\n    reason = \"why\"\n)]\n\
+                      fn g() {}\n\
+                      #[cfg(test)]\nmod tests {\n    \
+                      fn h(unit: &WorldEntity) { Position::stored(unit); }\n}\n";
+        assert_eq!(stored_position_reads(source), 2);
+    }
+
+    #[test]
+    fn clippy_refuses_every_stored_pose_column() {
+        let config = std::fs::read_to_string(repo_root().join("clippy.toml"))
+            .expect("the workspace has a clippy.toml");
+        for column in POSE_COLUMNS {
+            let path = format!("\"lyracore_module::world::WorldEntity::{column}\"");
+            assert!(
+                config.contains(&path),
+                "clippy.toml must list {path} under disallowed-fields"
+            );
+        }
+    }
+
+    #[test]
+    fn only_listed_files_read_the_stored_position() {
+        let mut violations = Vec::new();
+        for (rel, source) in module_files() {
+            if rel == "module/src/tripwires.rs" {
+                continue;
+            }
+            let found = stored_position_reads(&source);
+            let allowed = STORED_POSITION_READERS
+                .iter()
+                .find(|(path, _, _)| *path == rel)
+                .map_or(0, |(_, budget, _)| *budget);
+            if found != allowed {
+                violations.push(format!("{rel}: {found} stored reads, budget {allowed}"));
+            }
+        }
+        assert!(
+            violations.is_empty(),
+            "stored-position reads differ from STORED_POSITION_READERS:\n  {}\nRead where a unit is \
+             with `world::position`. A read that means the stored position goes in the list with \
+             its reason.",
+            violations.join("\n  ")
+        );
+    }
+}

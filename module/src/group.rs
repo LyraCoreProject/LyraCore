@@ -540,13 +540,14 @@ pub(crate) fn companion_target_facts(
     {
         return Err(crate::bridge::CommandOutcome::TargetControlled);
     }
+    let at = crate::world::position(ctx, &target);
     Ok(CompanionTargetFacts {
         guid: target.guid,
         map_id: target.map_id,
         instance_id: target.instance_id,
-        x: target.x,
-        y: target.y,
-        z: target.z,
+        x: at.x,
+        y: at.y,
+        z: at.z,
         health: target.health,
         max_health: target.max_health,
     })
@@ -702,12 +703,13 @@ pub(crate) fn party_facts(
                 .game_world_entity()
                 .guid()
                 .find(member.character_guid)
-                .map(|entity| PartyUnitFacts {
+                .map(|entity| (crate::world::position(ctx, &entity), entity))
+                .map(|(at, entity)| PartyUnitFacts {
                     map_id: entity.map_id,
                     instance_id: entity.instance_id,
-                    x: entity.x,
-                    y: entity.y,
-                    z: entity.z,
+                    x: at.x,
+                    y: at.y,
+                    z: at.z,
                     health: entity.health,
                     max_health: entity.max_health,
                     dead: entity.dead,
@@ -830,13 +832,14 @@ pub(crate) fn party_facts(
         }
         let control = pending_control
             .or(crate::spell::control_status(ctx, guid, 64).map_err(|_| unavailable())?);
+        let at = crate::world::position(ctx, &entity);
         enemies.push(PartyEnemyFacts {
             guid,
             map_id: entity.map_id,
             instance_id: entity.instance_id,
-            x: entity.x,
-            y: entity.y,
-            z: entity.z,
+            x: at.x,
+            y: at.y,
+            z: at.z,
             health: entity.health,
             max_health: entity.max_health,
             attacking_party,
@@ -2036,7 +2039,8 @@ pub(crate) fn kill_reward_recipients(
         .into_iter()
         .filter_map(|member| {
             let e = entities.guid().find(member.character_guid)?;
-            let (dx, dy) = (e.x - x, e.y - y);
+            let at = crate::world::position(ctx, &e);
+            let (dx, dy) = (at.x - x, at.y - y);
             eligible_for_kill_reward(
                 e.dead,
                 e.map_id == map_id,

@@ -214,11 +214,8 @@ pub(crate) fn apply_reclaim_corpse(
     if corpse.is_bones {
         return Err("corpse has decayed to bones".into());
     }
-    let (dx, dy, dz) = (
-        corpse.x - player.x,
-        corpse.y - player.y,
-        corpse.z - player.z,
-    );
+    let at = crate::world::position(ctx, &player);
+    let (dx, dy, dz) = (corpse.x - at.x, corpse.y - at.y, corpse.z - at.z);
     if dx * dx + dy * dy + dz * dz > RECLAIM_RADIUS_SQ {
         return Err("too far from corpse".into());
     }

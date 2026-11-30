@@ -2,6 +2,8 @@ use spacetimedb::{table, Identity, ReducerContext, Table, Timestamp};
 
 use lyracore_shared::trade::event_kind;
 
+use crate::world::Position;
+
 use crate::{
     game_character_contact, game_faction_template, game_item_instance, game_item_template,
     game_world_entity, WorldEntity,
@@ -20,6 +22,7 @@ pub(crate) enum PlayerInteractionDenied {
 fn player_interaction_gate(
     actor: &WorldEntity,
     target: Option<&WorldEntity>,
+    position_of: impl Fn(&WorldEntity) -> Position,
 ) -> Result<(), PlayerInteractionDenied> {
     if actor.dead {
         return Err(PlayerInteractionDenied::ActorDead);
@@ -36,7 +39,9 @@ fn player_interaction_gate(
     if !crate::helpers::in_same_partition(target, actor.map_id, actor.instance_id) {
         return Err(PlayerInteractionDenied::DifferentPartition);
     }
-    if crate::helpers::dist_sq(actor, target) > crate::npc_interaction::INTERACTION_RANGE_SQ {
+    if position_of(actor).dist_sq(&position_of(target))
+        > crate::npc_interaction::INTERACTION_RANGE_SQ
+    {
         return Err(PlayerInteractionDenied::OutOfRange);
     }
     Ok(())
@@ -220,7 +225,9 @@ pub(crate) fn apply_initiate_trade(
         .filter(&target_guid)
         .any(|c| c.is_ignore && c.target_guid == actor.guid);
     let verdict = initiate_verdict(
-        player_interaction_gate(&actor, target.as_ref()),
+        player_interaction_gate(&actor, target.as_ref(), |unit| {
+            crate::world::position(ctx, unit)
+        }),
         target_ignores_initiator,
         friendly,
         session_involving(ctx, actor.guid).is_some(),
@@ -770,7 +777,9 @@ fn run_trade_commit(
         session.initiator_guid
     };
     let partner = crate::helpers::acting_entity_by_guid(ctx, partner_guid);
-    if let Err(denied) = player_interaction_gate(acceptor, partner.as_ref()) {
+    if let Err(denied) = player_interaction_gate(acceptor, partner.as_ref(), |unit| {
+        crate::world::position(ctx, unit)
+    }) {
         push_trade_event(ctx, acceptor.guid, gate_refusal_kind(denied), partner_guid);
         let session = reset_accepts(ctx, session);
         touch_session(ctx, session);
@@ -931,9 +940,12 @@ mod tests {
     fn a_living_player_next_to_a_living_player_passes_and_an_absent_partner_is_no_target() {
         let actor = player_at(1, 0.0);
         let partner = player_at(2, 3.0);
-        assert_eq!(player_interaction_gate(&actor, Some(&partner)), Ok(()));
         assert_eq!(
-            player_interaction_gate(&actor, None),
+            player_interaction_gate(&actor, Some(&partner), Position::stored),
+            Ok(())
+        );
+        assert_eq!(
+            player_interaction_gate(&actor, None, Position::stored),
             Err(PlayerInteractionDenied::NoTarget)
         );
     }
@@ -946,47 +958,50 @@ mod tests {
         dead_actor.dead = true;
         let partner = player_at(2, 3.0);
         assert_eq!(
-            player_interaction_gate(&dead_actor, Some(&partner)),
+            player_interaction_gate(&dead_actor, Some(&partner), Position::stored),
             Err(PlayerInteractionDenied::ActorDead)
         );
         assert_eq!(
-            player_interaction_gate(&dead_actor, None),
+            player_interaction_gate(&dead_actor, None, Position::stored),
             Err(PlayerInteractionDenied::ActorDead)
         );
 
         let mut creature = player_at(2, 3.0);
         creature.type_mask = 0;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&creature)),
+            player_interaction_gate(&actor, Some(&creature), Position::stored),
             Err(PlayerInteractionDenied::TargetNotPlayer)
         );
 
         let mut dead_partner = player_at(2, 3.0);
         dead_partner.dead = true;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&dead_partner)),
+            player_interaction_gate(&actor, Some(&dead_partner), Position::stored),
             Err(PlayerInteractionDenied::TargetDead)
         );
 
         let mut other_map = player_at(2, 3.0);
         other_map.map_id = 1;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&other_map)),
+            player_interaction_gate(&actor, Some(&other_map), Position::stored),
             Err(PlayerInteractionDenied::DifferentPartition)
         );
         let mut other_instance = player_at(2, 3.0);
         other_instance.instance_id = 7;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&other_instance)),
+            player_interaction_gate(&actor, Some(&other_instance), Position::stored),
             Err(PlayerInteractionDenied::DifferentPartition)
         );
 
         let at_boundary = player_at(2, crate::npc_interaction::INTERACTION_RANGE_SQ.sqrt());
-        assert_eq!(player_interaction_gate(&actor, Some(&at_boundary)), Ok(()));
+        assert_eq!(
+            player_interaction_gate(&actor, Some(&at_boundary), Position::stored),
+            Ok(())
+        );
         let mut past_boundary = player_at(2, crate::npc_interaction::INTERACTION_RANGE_SQ.sqrt());
         past_boundary.z = 1.0;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&past_boundary)),
+            player_interaction_gate(&actor, Some(&past_boundary), Position::stored),
             Err(PlayerInteractionDenied::OutOfRange)
         );
     }

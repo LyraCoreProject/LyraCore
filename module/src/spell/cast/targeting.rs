@@ -9,6 +9,7 @@ use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::game_item_instance;
+use crate::world::Position;
 use crate::{game_character, game_creature_template, game_world_entity, WorldEntity};
 
 use crate::spell::tables::{
@@ -280,13 +281,8 @@ pub(crate) fn select_targets(
                 let Some(anchor) = entities.guid().find(anchor_guid) else {
                     return vec![one];
                 };
-                (
-                    anchor.map_id,
-                    anchor.instance_id,
-                    anchor.x,
-                    anchor.y,
-                    anchor.z,
-                )
+                let at = crate::world::position(ctx, &anchor);
+                (anchor.map_id, anchor.instance_id, at.x, at.y, at.z)
             };
             let radius = if e.target == T_CHAIN_ENEMY {
                 enemy_chain_reach(e, hdr)
@@ -301,7 +297,8 @@ pub(crate) fn select_targets(
                     .into_iter()
                     .filter(|c| !c.dead)
                     .filter(|c| {
-                        let (dx, dy, dz) = (c.x - ax, c.y - ay, c.z - az);
+                        let at = crate::world::position(ctx, c);
+                        let (dx, dy, dz) = (at.x - ax, at.y - ay, at.z - az);
                         let d2 = dx * dx + dy * dy + dz * dz;
                         if d2 > r2 {
                             return false;
@@ -508,7 +505,7 @@ fn party_area_targets(
             } else {
                 !unit.dead
                     && crate::helpers::in_same_partition(&unit, center.map_id, center.instance_id)
-                    && crate::helpers::dist_sq(center, &unit) <= radius * radius
+                    && crate::world::distance_sq(ctx, center, &unit) <= radius * radius
             };
             if reached {
                 hits.push(unit.guid);
@@ -536,7 +533,7 @@ fn group_class_targets(
             !member.dead
                 && member.class() == selected.class()
                 && crate::helpers::in_same_partition(member, selected.map_id, selected.instance_id)
-                && crate::helpers::dist_sq(selected, member) <= radius * radius
+                && crate::world::distance_sq(ctx, selected, member) <= radius * radius
                 && crate::combat::relation(ctx, caster, member) != crate::combat::Relation::Hostile
         })
         .map(|member| member.guid)
@@ -566,24 +563,25 @@ fn friendly_chain_targets(
     let reach = selected_unit_radius(e, hdr) + count as f32 * CHAIN_JUMP_YD;
     let link = |unit: &WorldEntity| ChainUnit {
         guid: unit.guid,
-        at: (unit.x, unit.y, unit.z),
+        at: crate::world::position(ctx, unit).point(),
         group: character_group(ctx, unit),
         missing_health: i64::from(unit.max_health.saturating_sub(unit.health)),
         player: unit.is_player(),
     };
+    let caster_at = crate::world::position(ctx, caster);
     let injured: Vec<ChainUnit> = crate::helpers::area_candidates(
         ctx,
         caster.map_id,
         caster.instance_id,
-        caster.x,
-        caster.y,
+        caster_at.x,
+        caster_at.y,
         reach,
     )
     .into_iter()
     .filter(|c| {
         !c.dead
             && c.health < c.max_health
-            && crate::helpers::dist_sq(caster, c) <= reach * reach
+            && crate::world::position(ctx, c).dist_sq(&caster_at) <= reach * reach
             && (c.guid == caster.guid
                 || (crate::combat::may_help(ctx, caster, c)
                     && crate::combat::area_may_help(ctx, caster, c)))
@@ -618,7 +616,7 @@ fn enemy_chain_targets(
 ) -> Vec<u64> {
     let link = |unit: &WorldEntity| ChainUnit {
         player: unit.is_player(),
-        ..ChainUnit::at(unit.guid, (unit.x, unit.y, unit.z))
+        ..ChainUnit::at(unit.guid, crate::world::position(ctx, unit).point())
     };
     let checks_los = hdr.attributes_ex_2 & SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT == 0;
     let only_players = hdr.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0;
@@ -2287,29 +2285,31 @@ pub(crate) fn blink_forward(ctx: &ReducerContext, caster_guid: u64, dist_yd: f32
     let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
         return;
     };
-    let (fx, fy) = blink_dest(caster.x, caster.y, caster.orientation, dist_yd);
-    let a = [caster.x, caster.y, caster.z];
-    let b = [fx, fy, caster.z];
+    // The teleport halts any leg, so the blink starts where the caster is.
+    let from = crate::world::position(ctx, &caster);
+    let (fx, fy) = blink_dest(from.x, from.y, from.orientation, dist_yd);
+    let a = [from.x, from.y, from.z];
+    let b = [fx, fy, from.z];
     let mut yd = match crate::vmap::collision_ray(ctx, caster.map_id, caster.instance_id, a, b) {
         Some(hit) => {
-            let dx = hit[0] - caster.x;
-            let dy = hit[1] - caster.y;
+            let dx = hit[0] - from.x;
+            let dy = hit[1] - from.y;
             (dx * dx + dy * dy).sqrt() - BLINK_CLEARANCE_YD
         }
         None => dist_yd,
     };
     while yd > 0.0 {
-        let (nx, ny) = blink_dest(caster.x, caster.y, caster.orientation, yd);
+        let (nx, ny) = blink_dest(from.x, from.y, from.orientation, yd);
         if crate::vmap::vmap_enabled(ctx, caster.map_id)
             || crate::nav::has_los(
                 ctx,
                 caster.map_id,
                 caster.instance_id,
-                (caster.x, caster.y, caster.z),
-                (nx, ny, caster.z),
+                from.point(),
+                (nx, ny, from.z),
             )
         {
-            let pose = [nx, ny, caster.z, caster.orientation];
+            let pose = [nx, ny, from.z, from.orientation];
             let (map_id, instance_id) = (caster.map_id, caster.instance_id);
             if let Err(refusal) =
                 crate::world::teleport(ctx, caster_guid, map_id, instance_id, pose)
@@ -2362,13 +2362,8 @@ fn create_ground_area(
             let Some(anchor) = entities.guid().find(anchor_guid) else {
                 return;
             };
-            (
-                anchor.map_id,
-                anchor.instance_id,
-                anchor.x,
-                anchor.y,
-                anchor.z,
-            )
+            let at = crate::world::position(ctx, &anchor);
+            (anchor.map_id, anchor.instance_id, at.x, at.y, at.z)
         }
     };
     let now = crate::time::now(ctx);
@@ -2463,30 +2458,33 @@ fn charge_to_target(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
     ) else {
         return;
     };
-    let (sx, sy) = charge_stop(caster.x, caster.y, target.x, target.y, 3.0);
-    let (nx, ny) = charge_clamp(ctx, caster.map_id, caster.x, caster.y, sx, sy);
-    let facing = (target.y - caster.y).atan2(target.x - caster.x);
-    let (ddx, ddy) = (nx - caster.x, ny - caster.y);
+    // The charge leg starts where the caster is stored, and ends where the target is.
+    let from = Position::stored(&caster);
+    let to = crate::world::position(ctx, &target);
+    let (sx, sy) = charge_stop(from.x, from.y, to.x, to.y, 3.0);
+    let (nx, ny) = charge_clamp(ctx, caster.map_id, from.x, from.y, sx, sy);
+    let facing = (to.y - from.y).atan2(to.x - from.x);
+    let (ddx, ddy) = (nx - from.x, ny - from.y);
     let dist = (ddx * ddx + ddy * ddy).sqrt();
     if dist < 0.5 {
         if let Some(mut c) = entities.guid().find(caster_guid) {
-            c.orientation = facing;
+            c.turn(facing);
             c.update(ctx);
         }
         return;
     }
-    let nz = crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, nx, ny, target.z);
+    let nz = crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, nx, ny, to.z);
     let duration_ms = ((dist / lyracore_shared::constants::speeds::CHARGE) * 1000.0) as u32;
     let course = crate::creatures::leg::Course::straight((nx, ny, nz), duration_ms, true);
     let mut c = caster;
     if !crate::creatures::leg::begin(ctx, &mut c, course) {
         return;
     }
-    // The spline animates the client; combat needs the authoritative landing position immediately.
+    // The caster is stored at its landing; until the leg ends, `world::position` follows the leg.
     let now_ms = crate::time::now_ms_u32(ctx);
     let clock = crate::world::MoveClock::realm(ctx, &c, now_ms);
     c.place(nx, ny, nz, clock).unexplored();
-    c.orientation = facing;
+    c.turn(facing);
     c.update(ctx);
 }
 

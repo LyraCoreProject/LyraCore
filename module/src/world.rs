@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_fields,
+    reason = "the world module owns the stored position: placement and movement updates"
+)]
+
 use lyracore_protocol::codec::ClientMovement;
 use lyracore_shared::constants::sheath_state;
 use lyracore_shared::movement_flags;
@@ -10,12 +15,14 @@ use crate::{game_ground_area, game_pending_spell_impact};
 mod character_entity;
 mod placement;
 mod plausibility;
+mod position;
 pub(crate) mod power_pool;
 mod simulation;
 
 pub(crate) use character_entity::build_player_entity;
 pub(crate) use placement::MoveClock;
 pub(crate) use plausibility::{score_and_log_movement, MovementDelta};
+pub(crate) use position::{distance_sq, position, position_on_leg, Position};
 pub(crate) use simulation::backfill_simulation;
 
 #[table(accessor = game_world_state_name)]

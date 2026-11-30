@@ -2085,7 +2085,8 @@ impl GateCheck<'_> {
             CastGate::Facing => self.check_facing(),
             CastGate::GroundPointRange if aims_at_ground_point => {
                 let (x, y, z) = ground_point(request.dest)?;
-                let dist = distance_3d(caster.x, caster.y, caster.z, x, y, z);
+                let at = crate::world::position(ctx, caster);
+                let dist = distance_3d(at.x, at.y, at.z, x, y, z);
                 check_cast_range("ground point", dist, hdr.range_yd, self.range_leeway_yd())
             }
             CastGate::GroundPointRange => Ok(()),
@@ -2137,7 +2138,7 @@ impl GateCheck<'_> {
             .flatten();
         match pet.as_ref().or(self.target) {
             Some(target) if range_yd > 0 => {
-                let dist = distance_3d(caster.x, caster.y, caster.z, target.x, target.y, target.z);
+                let dist = crate::world::distance_sq(self.ctx, caster, target).sqrt();
                 check_cast_range("target", dist, range_yd, self.range_leeway_yd())
             }
             _ => Ok(()),
@@ -2205,7 +2206,7 @@ impl GateCheck<'_> {
                         target,
                         &self.spell.effects,
                     ))
-                    && !is_facing(caster.x, caster.y, caster.orientation, target.x, target.y) =>
+                    && !self.faces(target) =>
             {
                 Err(CastGateRefusal::other(
                     CastRefusalReason::NotInFront,
@@ -2216,14 +2217,34 @@ impl GateCheck<'_> {
         }
     }
 
+    fn faces(&self, target: &WorldEntity) -> bool {
+        let caster_at = crate::world::position(self.ctx, self.caster);
+        let target_at = crate::world::position(self.ctx, target);
+        is_facing(
+            caster_at.x,
+            caster_at.y,
+            caster_at.orientation,
+            target_at.x,
+            target_at.y,
+        )
+    }
+
     fn check_behind(&self) -> Result<(), CastGateRefusal> {
         let (caster, hdr, request) = (self.caster, &self.spell.header, self.request);
         let (spell_id, target_guid) = (request.spell_id, request.target_guid);
         if target_guid == caster.guid {
             return Ok(());
         }
+        let caster_at = crate::world::position(self.ctx, caster);
         let behind = |target: &WorldEntity| {
-            is_behind(caster.x, caster.y, target.x, target.y, target.orientation)
+            let target_at = crate::world::position(self.ctx, target);
+            is_behind(
+                caster_at.x,
+                caster_at.y,
+                target_at.x,
+                target_at.y,
+                target_at.orientation,
+            )
         };
         if let Some(target) = self.target {
             if hdr.custom_flags & custom::BEHIND_TARGET != 0 && !behind(target) {
@@ -2720,8 +2741,8 @@ fn check_targeted_los(
         ctx,
         caster.map_id,
         caster.instance_id,
-        (caster.x, caster.y, caster.z),
-        (target.x, target.y, target.z),
+        crate::world::position(ctx, caster).point(),
+        crate::world::position(ctx, &target).point(),
     ) {
         return Err(CastGateRefusal::new(
             CastRefusalKind::NoLineOfSight,
@@ -2766,7 +2787,7 @@ fn check_ground_point_los(
     dest: Option<(f32, f32, f32)>,
 ) -> Result<(), CastGateRefusal> {
     let point = ground_point(dest)?;
-    let caster_at = (caster.x, caster.y, caster.z);
+    let caster_at = crate::world::position(ctx, caster).point();
     if !crate::nav::has_los(ctx, caster.map_id, caster.instance_id, caster_at, point) {
         return Err(CastGateRefusal::new(
             CastRefusalKind::NoLineOfSight,

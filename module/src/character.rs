@@ -409,10 +409,11 @@ pub(crate) fn set_home(ctx: &ReducerContext, guid: u64) {
     };
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(guid) {
+        let at = crate::world::position(ctx, &e);
         c.home_map = e.map_id;
-        c.home_x = e.x;
-        c.home_y = e.y;
-        c.home_z = e.z;
+        c.home_x = at.x;
+        c.home_y = at.y;
+        c.home_z = at.z;
         c.home_zone = c.zone_id;
         chars.guid().update(c);
     }
@@ -660,7 +661,8 @@ pub(crate) fn apply_player_login(
     if let Some(mut entity) = ctx.db.game_world_entity().guid().find(character_guid) {
         let previous_bytes = entity.player_bytes_2;
         crate::rest::set_rest_state_byte(&mut entity, rest_state);
-        let resolved_area = crate::terrain::area_at(ctx, entity.map_id, entity.x, entity.y);
+        let at = crate::world::position(ctx, &entity);
+        let resolved_area = crate::terrain::area_at(ctx, entity.map_id, at.x, at.y);
         let resolved_zone = resolved_area.as_ref().map(crate::terrain::zone_of);
         let previous_zone = entity.zone_id;
         let was_resting = entity.resting;
@@ -753,6 +755,10 @@ fn accrue_played_on_persist(now_micros: i64, session_start_micros: u64, pool: u3
     pool.saturating_add(elapsed_secs as u32)
 }
 
+#[expect(
+    clippy::disallowed_fields,
+    reason = "a Character's saved position is its stored position"
+)]
 pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool) {
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(entity.guid) {

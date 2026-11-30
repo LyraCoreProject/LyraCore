@@ -120,13 +120,9 @@ pub(crate) fn tick_fatigue(ctx: &ReducerContext) {
 fn exhaust(ctx: &ReducerContext, entity: WorldEntity, ticks: u32) -> bool {
     let guid = entity.guid;
     if entity.dead {
-        let graveyard = crate::graveyard::resolve_graveyard(
-            ctx,
-            entity.map_id,
-            entity.x,
-            entity.y,
-            entity.race(),
-        );
+        let at = crate::world::position(ctx, &entity);
+        let graveyard =
+            crate::graveyard::resolve_graveyard(ctx, entity.map_id, at.x, at.y, entity.race());
         let pose = [graveyard.x, graveyard.y, graveyard.z, graveyard.o];
         if let Err(refusal) = crate::world::teleport(ctx, guid, graveyard.map, 0, pose) {
             spacetimedb::log::warn!("fatigue: ghost {guid} graveyard return refused: {refusal}");
