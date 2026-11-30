@@ -156,9 +156,7 @@ fn wolf_swing_at_the_sitting_player(standalone: &Standalone, wolf: u64) -> Row {
         if let Some(swing) = wolf_swing(&events, wolf) {
             return swing;
         }
-        standalone.assert_sql(&format!(
-            "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {wolf}"
-        ));
+        standalone.force_melee_swing(wolf);
         standalone.assert_call("debug_advance_roll_batch", &["4"]);
         fence_subscription(standalone, &events);
     }

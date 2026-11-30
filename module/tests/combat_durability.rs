@@ -116,7 +116,7 @@ fn a_missed_swing_never_wears_even_when_the_roll_would_pick_the_weapon() {
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET level = {OUT_OF_REACH_LEVEL} WHERE guid = {wolf}"
     ));
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
+    standalone.force_melee_swing(1);
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
     fence_subscription(&standalone, &events);
 
@@ -182,7 +182,7 @@ fn a_killing_blow_wears_nothing() {
     let events = subscribe_with_fence(&standalone, &["SELECT * FROM game_combat_event_live"]);
     standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
 
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
+    standalone.force_melee_swing(1);
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
     fence_subscription(&standalone, &events);
 
@@ -271,9 +271,7 @@ fn a_duel_ending_hit_wears_like_any_other_damaging_hit() {
     standalone.assert_call("debug_engage", &[&PLAYER.to_string(), &rival.to_string()]);
     assert!(
         poll_until(POLL_TIMEOUT, || {
-            standalone.assert_sql(&format!(
-                "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
-            ));
+            standalone.force_melee_swing(PLAYER);
             events
                 .deletes("game_duel")
                 .iter()

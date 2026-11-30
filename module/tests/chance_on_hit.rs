@@ -85,8 +85,7 @@ fn only_a_white_swing_that_connects_casts_the_chance_on_hit_spell() {
     standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
 
     for count in 1..=AVOIDED_SWINGS {
-        standalone
-            .assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
+        standalone.force_melee_swing(1);
         standalone.assert_call("debug_advance_roll_batch", &["4"]);
         fence_subscription(&standalone, &events);
         let outcomes = event_rows(&events, "game_combat_event_live");
@@ -102,7 +101,7 @@ fn only_a_white_swing_that_connects_casts_the_chance_on_hit_spell() {
     set_level(&standalone, wolf, 1);
     standalone
         .assert_sql("UPDATE game_conformance_swing_random SET state = 1 WHERE character_guid = 1");
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
+    standalone.force_melee_swing(1);
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
     fence_subscription(&standalone, &events);
     let outcomes = event_rows(&events, "game_combat_event_live");
@@ -204,8 +203,7 @@ fn an_extra_attack_chance_on_hit_swings_twice_and_grants_no_more() {
             "no swing connected in {ATTEMPTS} attempts"
         );
         normal_swings += 1;
-        standalone
-            .assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
+        standalone.force_melee_swing(1);
         assert!(
             poll_until(POLL_TIMEOUT, || swings(&events) >= normal_swings),
             "the forced swing never fired"
@@ -327,8 +325,7 @@ fn an_aura_ppm_proc_scales_with_the_main_hand_weapons_delay() {
         assert!(attempts < ATTEMPTS * 2, "too few swings connected");
         attempts += 1;
         let before = swings(&events);
-        standalone
-            .assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
+        standalone.force_melee_swing(1);
         assert!(
             poll_until(POLL_TIMEOUT, || swings(&events) > before),
             "the forced swing never fired"

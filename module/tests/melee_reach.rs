@@ -134,13 +134,6 @@ impl Swing {
             &[&PLAYER.to_string(), &self.wolf.to_string()],
         );
     }
-
-    /// Stamping the swing clock at 1 makes the next swing tick due at once.
-    fn make_swing_due(&self) {
-        self.shard.assert_sql(&format!(
-            "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
-        ));
-    }
 }
 
 #[test]
@@ -157,7 +150,7 @@ fn a_swing_reaches_a_large_creature_from_beyond_five_yards() {
     );
 
     swing.give_wolf_combat_reach(5.0);
-    swing.make_swing_due();
+    swing.shard.force_melee_swing(PLAYER);
     assert!(
         poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty()),
         "1.5 + 5 + 4/3 yd reaches a wolf 7 yd away"
@@ -178,7 +171,7 @@ fn a_normal_pair_reaches_five_yards() {
     );
 
     swing.place_wolf(4.8);
-    swing.make_swing_due();
+    swing.shard.force_melee_swing(PLAYER);
     assert!(
         poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty()),
         "4.8 yd is inside the 5 yd floor"

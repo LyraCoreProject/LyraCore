@@ -10,13 +10,15 @@ use crate::{game_melee_attack, CombatEvent, MeleeAttack};
 
 pub(super) fn attack(ctx: &ReducerContext, guid: u64, target: u64) -> Result<(), Rollback> {
     super::actor(ctx, guid)?;
-    let current = ctx.db.game_melee_attack().attacker_guid().find(guid);
-    let already_armed = current
-        .as_ref()
-        .is_some_and(|row| row.target_guid == target && row.ranged_spell_id == 0);
-    crate::combat::start_melee_attack(ctx, guid, target)
-        .map_err(|refusal| attack_rollback(refusal, guid, target, current.is_some()))?;
-    if already_armed {
+    let has_victim = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(guid)
+        .is_some();
+    let start = crate::combat::start_melee_attack(ctx, guid, target)
+        .map_err(|refusal| attack_rollback(refusal, guid, target, has_victim))?;
+    if start == crate::combat::AttackStart::AlreadyArmed {
         emit(
             ctx,
             guid,

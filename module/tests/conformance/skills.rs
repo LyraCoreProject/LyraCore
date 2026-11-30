@@ -307,6 +307,22 @@ fn swing_hit_info(
         .collect();
     request(connection, 0x142, vec![]);
     assert_eq!(hits.len(), 1, "expected one native white swing: {hits:?}");
+    // The stop keeps the swing's timer, as vmangos does; wait it out so the next attack swings.
+    shard.assert_call(
+        "debug_compute_swing",
+        &[&guid.to_string(), &target.to_string()],
+    );
+    let attack_time_ms: u32 = shard
+        .query_rows("SELECT attack_time_ms FROM game_debug_readout WHERE key = 'swing'")[0]
+        ["attack_time_ms"]
+        .parse()
+        .unwrap();
+    connection
+        .call(
+            "debug_advance_roll_batch",
+            serde_json::json!([attack_time_ms.div_ceil(50)]),
+        )
+        .unwrap();
     hits[0]
 }
 

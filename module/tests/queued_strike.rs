@@ -813,7 +813,7 @@ fn running_out_of_ammo_keeps_a_queued_raptor_strike() {
     ));
     let events =
         standalone.subscribe(&["SELECT * FROM game_spell_cast_event_live WHERE caster_guid = 1"]);
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
+    standalone.force_melee_swing(1);
 
     assert!(
         poll_until(POLL_TIMEOUT, || standalone
@@ -1125,7 +1125,7 @@ fn swing(standalone: &Standalone) -> (Vec<SqlRow>, SqlRow) {
         "SELECT * FROM game_combat_event_live WHERE attacker_guid = 1",
         "SELECT * FROM game_spell_cast_event_live WHERE caster_guid = 1",
     ]);
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
+    standalone.force_melee_swing(1);
     assert!(
         poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty()),
         "the swing never fired"

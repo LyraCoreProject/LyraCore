@@ -174,9 +174,7 @@ fn a_swing_the_flagged_target_absorbs_still_flags_the_attacker() {
     shard.assert_call("debug_engage", &[&warrior.to_string(), &rival.to_string()]);
     assert!(
         poll_until(POLL_TIMEOUT, || {
-            shard.assert_sql(&format!(
-                "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {warrior}"
-            ));
+            shard.force_melee_swing(warrior);
             flags(&shard, warrior).0 & unit_flags::PVP != 0
         }),
         "vmangos UpdateMeleeAttackingState flags the attacker at the swing"

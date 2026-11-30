@@ -474,6 +474,17 @@ impl Standalone {
         self.assert_call("debug_clear_schedule", &[&format!("\"{table}\"")]);
     }
 
+    /// Makes the attacker's main hand due on the next melee tick, past a Character's Swing Clock.
+    pub fn force_melee_swing(&self, attacker_guid: u64) {
+        self.assert_sql(&format!(
+            "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 \
+             WHERE attacker_guid = {attacker_guid}"
+        ));
+        self.assert_sql(&format!(
+            "DELETE FROM game_swing_clock WHERE character_guid = {attacker_guid}"
+        ));
+    }
+
     pub fn assert_sql(&self, query: &str) {
         self.assert_sql_database(&self.database, query);
     }
