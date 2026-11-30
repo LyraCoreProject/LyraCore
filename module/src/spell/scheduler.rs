@@ -1,4 +1,3 @@
-use lyracore_shared::spell::taxonomy::A_DAMAGE_SHIELD;
 use spacetimedb::{log, reducer, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::world::power_pool::request_resurrected_power;
@@ -199,23 +198,50 @@ pub(crate) fn do_cancel_aura(
     Ok(())
 }
 
-/// vmangos `ShouldEnterCombat` for a DOT tick: channelled, not on the caster, not a damage shield.
-fn channelled_tick_enters_combat(ctx: &ReducerContext, aura: &Aura, spell: &crate::Spell) -> bool {
-    spell.channelled()
-        && aura.caster_guid != aura.target_guid
-        && !ctx
-            .db
-            .game_spell_effect()
-            .by_spell()
-            .filter(&spell.spell_id)
-            .any(|effect| effect.kind == A_DAMAGE_SHIELD)
+/// The targets a tick pass hit, each with the one Spell that dealt all its ticks, or zero when
+/// several did. A tick spares its own Aura only for a target no other Spell ticked; the
+/// `cast_and_interrupt` Ledger gap "Two damage-breakable Auras" gives vmangos's per-tick order.
+struct TickedSpells(std::collections::HashMap<u64, u32>);
+
+impl TickedSpells {
+    fn new() -> Self {
+        Self(std::collections::HashMap::new())
+    }
+
+    fn note(&mut self, target_guid: u64, spell_id: u32) {
+        self.0
+            .entry(target_guid)
+            .and_modify(|spared| {
+                if *spared != spell_id {
+                    *spared = 0;
+                }
+            })
+            .or_insert(spell_id);
+    }
+
+    /// Folds absorbed ticks into the damaged targets and returns the targets that only absorbed.
+    fn merge_absorbed(&mut self, absorbed: Self) -> Self {
+        let mut absorbed_only = Self::new();
+        for (target_guid, spell_id) in absorbed.0 {
+            if self.0.contains_key(&target_guid) {
+                self.note(target_guid, spell_id);
+            } else {
+                absorbed_only.0.insert(target_guid, spell_id);
+            }
+        }
+        absorbed_only
+    }
+
+    fn into_targets(self) -> impl Iterator<Item = (u64, u32)> {
+        self.0.into_iter()
+    }
 }
 
-fn engage_for_channelled_tick(ctx: &ReducerContext, caster: &WorldEntity, target: &WorldEntity) {
-    crate::pvp::harmed(ctx, caster, target);
-    crate::combat::engage_passive_creature(ctx, target.guid, caster.guid);
-    crate::combat::enter_combat(ctx, caster.guid);
-    crate::combat::enter_combat(ctx, target.guid);
+fn tick_hit(spell_id: u32) -> crate::combat::Hit {
+    crate::combat::Hit {
+        periodic: true,
+        ..crate::combat::Hit::spell(crate::combat::HitSource::Spell, spell_id, false)
+    }
 }
 
 /// Whether the unit a channel Aura aims at, other than its caster, is dead or gone.
@@ -259,8 +285,8 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
     let mut pending_power: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
     let mut pending_reserve_power: std::collections::HashMap<u64, u32> =
         std::collections::HashMap::new();
-    let mut dot_damaged: std::collections::HashSet<u64> = std::collections::HashSet::new();
-    let mut dot_absorbed: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    let mut dot_damaged = TickedSpells::new();
+    let mut dot_absorbed = TickedSpells::new();
     let mut dying: std::collections::HashMap<u64, PeriodicDeath> = std::collections::HashMap::new();
     let mut finishing_duels: std::collections::HashSet<u64> = std::collections::HashSet::new();
     let mut duel_losers: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -326,9 +352,12 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
                     .copied()
                     .unwrap_or(target.health);
                 let school = spell.as_ref().map_or(0, |s| s.school_mask);
-                let enters_combat = spell
-                    .as_ref()
-                    .is_some_and(|spell| channelled_tick_enters_combat(ctx, a, spell));
+                let enters_combat = crate::combat::spell_hit_enters_combat(
+                    ctx,
+                    a.caster_guid,
+                    a.target_guid,
+                    tick_hit(a.spell_id),
+                );
                 let points = spell
                     .zip(ctx.db.game_spell_effect().id().find(a.effect_id))
                     .map_or(a.amount, |(hdr, effect)| {
@@ -370,7 +399,8 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
                 let absorbed = incoming - left;
                 let amount = if target.godmode { 0 } else { left };
                 if enters_combat {
-                    engage_for_channelled_tick(ctx, &caster, &target);
+                    crate::pvp::harmed(ctx, &caster, &target);
+                    crate::combat::engage_hit_units(ctx, caster.guid, target.guid);
                 }
                 let tick_kind = if draining {
                     SpellCastEventKind::LeechLog
@@ -394,7 +424,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
                     },
                 );
                 if amount > 0 {
-                    dot_damaged.insert(a.target_guid);
+                    dot_damaged.note(a.target_guid, a.spell_id);
                     if !target.is_player() && caster.is_player() {
                         crate::threat::add_threat(
                             ctx,
@@ -404,7 +434,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
                         );
                     }
                 } else if absorbed > 0 && !target.godmode {
-                    dot_absorbed.insert(a.target_guid);
+                    dot_absorbed.note(a.target_guid, a.spell_id);
                 }
                 let result = crate::combat::damage_result(cur, amount, duel_finish, || {
                     crate::combat::lethal_floor_protects(ctx, a.target_guid)
@@ -675,11 +705,12 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
     shed_auras(ctx, expired);
 
     // Break auras after cadence advancement to avoid advancing or deleting them twice.
-    for &target_guid in dot_absorbed.difference(&dot_damaged) {
-        break_auras_on_absorbed_hit(ctx, target_guid, 0, true);
+    let absorbed_only = dot_damaged.merge_absorbed(dot_absorbed);
+    for (target_guid, spared_spell) in absorbed_only.into_targets() {
+        break_auras_on_absorbed_hit(ctx, target_guid, 0, true, spared_spell);
     }
-    for target_guid in dot_damaged {
-        break_auras_on_damage(ctx, target_guid, 0, true);
+    for (target_guid, spared_spell) in dot_damaged.into_targets() {
+        break_auras_on_damage(ctx, target_guid, 0, true, spared_spell);
     }
     area_aura::spread(ctx);
 }
@@ -784,6 +815,9 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
             .zip(ctx.db.game_spell_effect().id().find(a.effect_id));
         for target in targets {
             let t = target.guid;
+            if crate::combat::ground_area_enters_combat(ctx, a.caster_guid, t, a.spell_id) {
+                crate::combat::engage_hit_units(ctx, a.caster_guid, t);
+            }
             let immune = source.as_ref().map_or_else(
                 || crate::spell::immune_to_school(ctx, &target, a.school_mask),
                 |(header, _)| {

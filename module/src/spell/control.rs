@@ -249,12 +249,19 @@ pub(crate) fn breaks_on_shapeshift(aura_interrupt: u16) -> bool {
     aura_interrupt & BREAK_ON_SHAPESHIFT != 0
 }
 
-/// Auras applied in this Durable Request survive its interruption effects.
-fn break_flagged_auras(ctx: &ReducerContext, target_guid: u64, breaks: fn(&crate::Spell) -> bool) {
+/// Auras applied in this Durable Request survive its interruption effects, and so do Auras of
+/// `except_spell`; vmangos spares the damaging Spell's own Aura. Zero spares no Spell.
+fn break_flagged_auras(
+    ctx: &ReducerContext,
+    target_guid: u64,
+    except_spell: u32,
+    breaks: fn(&crate::Spell) -> bool,
+) {
     let spells = ctx.db.game_spell();
     let to_break: Vec<_> = auras_on(ctx, target_guid)
         .filter(|a| {
-            a.applied_at != crate::time::now(ctx)
+            a.spell_id != except_spell
+                && a.applied_at != crate::time::now(ctx)
                 && spells
                     .spell_id()
                     .find(a.spell_id)
@@ -265,21 +272,28 @@ fn break_flagged_auras(ctx: &ReducerContext, target_guid: u64, breaks: fn(&crate
 }
 
 pub(crate) fn break_auras_on_move(ctx: &ReducerContext, mover_guid: u64) {
-    break_flagged_auras(ctx, mover_guid, |spell| {
+    break_flagged_auras(ctx, mover_guid, 0, |spell| {
         breaks_on_move(spell.aura_interrupt)
     });
 }
 
-// attacker_guid is zero for direct spells and periodic damage.
+/// `damaging_spell` is the Spell whose own Auras the hit spares, zero for none; `attacker_guid`
+/// is zero for direct spells and periodic damage.
 pub(crate) fn break_auras_on_damage(
     ctx: &ReducerContext,
     target_guid: u64,
     attacker_guid: u64,
     periodic: bool,
+    damaging_spell: u32,
 ) {
-    react_to_damage(ctx, target_guid, attacker_guid, periodic, |spell| {
-        breaks_on_damage(spell.aura_interrupt)
-    });
+    react_to_damage(
+        ctx,
+        target_guid,
+        attacker_guid,
+        periodic,
+        damaging_spell,
+        |spell| breaks_on_damage(spell.aura_interrupt),
+    );
 }
 
 /// For a hit absorbed whole; vmangos checkProcFlags keeps an Aura whose spell has proc flags.
@@ -288,10 +302,16 @@ pub(crate) fn break_auras_on_absorbed_hit(
     target_guid: u64,
     attacker_guid: u64,
     periodic: bool,
+    damaging_spell: u32,
 ) {
-    react_to_damage(ctx, target_guid, attacker_guid, periodic, |spell| {
-        breaks_on_damage(spell.aura_interrupt) && spell.proc_flags == 0
-    });
+    react_to_damage(
+        ctx,
+        target_guid,
+        attacker_guid,
+        periodic,
+        damaging_spell,
+        |spell| breaks_on_damage(spell.aura_interrupt) && spell.proc_flags == 0,
+    );
 }
 
 fn react_to_damage(
@@ -299,6 +319,7 @@ fn react_to_damage(
     target_guid: u64,
     attacker_guid: u64,
     periodic: bool,
+    damaging_spell: u32,
     breaks: fn(&crate::Spell) -> bool,
 ) {
     // Hooks must observe damage before its crowd-control break effects.
@@ -311,7 +332,7 @@ fn react_to_damage(
         },
     );
     crate::world::stand_up_on_damage(ctx, target_guid);
-    break_flagged_auras(ctx, target_guid, breaks);
+    break_flagged_auras(ctx, target_guid, damaging_spell, breaks);
     super::break_stealth(ctx, target_guid);
 }
 
