@@ -317,6 +317,10 @@ itself when a Character queues.
   home when it logs in, as vmangos sends it to its homebind. A teleport to those maps is refused
   to a Character with no place in a battleground there; the Operator's `debug_teleport` still
   reaches them.
+- A pet follows its owner through every teleport to another map or Instance, not only out of a
+  battleground. It was dismissed when the client took longer to load than the wait for the next
+  pet pass, at most four seconds. A pet told to stay now crosses with its owner too. See
+  [Battlegrounds](instance-lifecycle.md#battlegrounds).
 
 A Realm with a Realm Shard keeps every old answer on every Shard, after the import too; see
 [Battlegrounds](instance-lifecycle.md#battlegrounds).

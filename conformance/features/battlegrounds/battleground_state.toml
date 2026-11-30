@@ -79,6 +79,16 @@ function = "a_gate_opens_only_when_its_battleground_opens_it"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_pet_leaves_the_battleground_with_its_owner_when_the_match_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_pet_told_to_stay_still_crosses_to_the_instance_its_owner_went_to"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/world_import_battlegrounds.rs"
 function = "a_buff_is_a_trap_with_a_spell_no_radius_and_a_three_second_cooldown"
 rung = "unit"
@@ -114,10 +124,10 @@ symbol = "resurrect_waiting"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectSpiritHeal"
 
 [[known_gaps]]
-description = "A pet that still stands in a battleground when its Instance is removed is despawned with it. The Instance goes within a second of the last Character leaving, and a pet follows its owner only once the owner stands in the world again, so this takes the pet of each Character that leaves last. A Hunter's pet comes back at its owner's next world entry as it was last saved; a Warlock must summon its demon again. vmangos stows the pet at the teleport and brings it back on arrival."
+description = "A pet is not unsummoned when its owner leaves a battleground and summoned again on arrival, as vmangos does. It waits where it stands, and the creature cycle places it beside its owner at the first pet pass after the owner is in the world again, up to four seconds after the arrival. The battleground's Instance stays until no living pet of a Character stands in it. Two cases still lose the pet. If the owner's client never finishes the world port and its World Session stays open, the Instance reaper removes the empty Instance after 30 minutes and the pet with it. If the owner returns to a map that another Shard hosts, the pet is despawned at the Character Transfer; a Hunter's pet comes back at the world entry there, and a summoned pet does not."
 path = "module/src/battleground/battle.rs"
-symbol = "destroy"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::TeleportTo, Player::UnsummonPetTemporaryIfAny; module/src/instance.rs teardown_instance_inner despawns every unit that is not a Character; module/src/creatures/cycle/mod.rs follow restages a pet only beside an owner in the world"
+symbol = "holds_a_pet"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::TeleportTo, Player::UnsummonPetTemporaryIfAny; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleMoveWorldportAckOpcode; module/src/creatures/cycle/ctx.rs pets leaves alone a pet whose owner is between maps; module/src/creatures/cycle/mod.rs follow restages it; module/src/character.rs finish_logout despawns it at a Transfer"
 
 [[known_gaps]]
 description = "A ghost can reclaim its corpse during the preparation, and reclaiming in a battleground revives at half health; vmangos refuses outside a battle in progress and revives at full health."

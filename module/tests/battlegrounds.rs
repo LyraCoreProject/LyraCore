@@ -2,9 +2,10 @@ mod support;
 
 use lyracore_package_delta::{packed_gameobject_spawn_guid, packed_spell_effect_id};
 use lyracore_shared::constants::unit_flags;
+use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_FLAG, A_IMMUNITY, A_MOUNTED, E_DAMAGE, E_SUMMON_PLAYER, P_DISPLAY_ID, P_SCHOOL_MASK, T_SELF,
-    T_TARGET_ALLY, T_TARGET_ENEMY,
+    A_FLAG, A_IMMUNITY, A_MOUNTED, E_DAMAGE, E_SUMMON_PET, E_SUMMON_PLAYER, P_DISPLAY_ID, P_ENTRY,
+    P_SCHOOL_MASK, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
@@ -42,6 +43,8 @@ const DOOR_EVENT: u8 = 254;
 const WARSONG_GULCH_ZONE: u32 = 3277;
 const UNPLACED_TRIGGER: u32 = 5_489_010;
 const SMITE_FIXTURE: u32 = 5_489_004;
+const PET_FIXTURE: u32 = 5_489_005;
+const PET_ENTRY: u32 = 5_489_030;
 const ALLIANCE_FACTION: u32 = 5_489_020;
 const HORDE_FACTION: u32 = 5_489_021;
 // vmangos `BG_WSG_FlagCapturedHonor` and `BG_WSG_WinMatchHonor` in the level 60 bracket.
@@ -252,7 +255,7 @@ fn place(shard: &Standalone, guid: u64) -> (u32, u64, [f32; 3]) {
     ));
     let row = rows
         .first()
-        .unwrap_or_else(|| panic!("Character {guid} has no entity in the world"));
+        .unwrap_or_else(|| panic!("{guid} has no entity in the world"));
     (
         number(row, "map_id"),
         number(row, "instance_id"),
@@ -1141,5 +1144,130 @@ fn a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_make
         String::from_utf8_lossy(&refused.stderr).contains("Deserter")
             || String::from_utf8_lossy(&refused.stdout).contains("Deserter"),
         "a Deserter cannot queue"
+    );
+}
+
+/// A creature template and the spell that summons it as its caster's pet.
+fn pet_summon(shard: &Standalone) {
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &PET_ENTRY),
+            ("name", &"Battleground pet fixture"),
+            ("display_id", &1),
+            ("level", &1),
+            ("health", &100),
+            ("faction_template", &35),
+            ("creature_type", &1),
+            ("scale", &1.0),
+            ("base_attack_time_ms", &2000),
+        ],
+    );
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &PET_FIXTURE),
+            ("name", &"Summon pet fixture"),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(PET_FIXTURE, 0)),
+            ("spell_id", &PET_FIXTURE),
+            ("effect_index", &0),
+            ("kind", &E_SUMMON_PET),
+            ("target", &T_SELF),
+            ("p_0", &PET_ENTRY),
+            ("p_0_kind", &P_ENTRY),
+        ],
+    );
+}
+
+fn pet_of(owner: u64) -> u64 {
+    guid::compose(guid::UNIT, owner)
+}
+
+fn assert_pet_beside(shard: &Standalone, owner: u64) {
+    let (owner_at, pet_at) = (place(shard, owner), place(shard, pet_of(owner)));
+    assert_eq!(
+        (pet_at.0, pet_at.1),
+        (owner_at.0, 0),
+        "the pet of {owner} left the battleground for its owner's map"
+    );
+    let apart = owner_at
+        .2
+        .iter()
+        .zip(pet_at.2)
+        .map(|(owner, pet)| (owner - pet).powi(2))
+        .sum::<f32>()
+        .sqrt();
+    assert!(apart <= 5.0, "the pet of {owner} stands {apart} yd from it");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_leaves_the_battleground_with_its_owner_when_the_match_ends() {
+    let shard = warsong("battleground-pet-return", 1);
+    pet_summon(&shard);
+    let (mut connection, guid) = world_session(&shard);
+    // A new Character is level 1, so its opponent queues in the same bracket.
+    fill_at_level(&shard, 0, 1, 1);
+    connection
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
+        )
+        .unwrap();
+    connection
+        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+    for owner in [guid, FILLED] {
+        let caster = owner.to_string();
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[&caster, &PET_FIXTURE.to_string(), &caster],
+        );
+        assert_eq!(
+            place(&shard, pet_of(owner)).1,
+            instance_id,
+            "the pet of {owner} stands inside"
+        );
+    }
+
+    shard.assert_call("debug_end_battleground", &[&instance_id.to_string(), "1"]);
+    // Two minutes to leave, then the creature cycle's pet pass, which runs every four seconds.
+    advance(&shard, 126);
+    assert!(player(&shard, guid).is_none() && player(&shard, FILLED).is_none());
+    assert_pet_beside(&shard, FILLED);
+    assert_eq!(
+        place(&shard, pet_of(guid)).1,
+        instance_id,
+        "a pet waits inside while its owner is between maps"
+    );
+    assert_eq!(
+        battlegrounds(&shard).len(),
+        1,
+        "the battleground outlives the pet that waits in it"
+    );
+
+    connection
+        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+    advance(&shard, 6);
+    assert_pet_beside(&shard, guid);
+    assert_eq!(
+        battlegrounds(&shard),
+        [],
+        "the battleground goes once no pet stands in it"
     );
 }

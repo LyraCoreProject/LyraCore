@@ -135,7 +135,8 @@ A battleground is an Instance of its map with no Instance Lease. The queue creat
 `game_battleground` keeps its state under the Instance id. Creation binds the Instance copies of
 the map's Battleground Event spawns, and the rules hide what the battle starts without. A Shard
 that hosts no Instance populations starts no battleground. The tick tears the Instance down once
-nobody is inside and nobody holds an invitation; the Instance reaper does not wait for it.
+nobody is inside, nobody holds an invitation and no living pet of a Character stands in it; the
+Instance reaper does not wait for it.
 
 Only a Character with a place in a battleground enters its Instance. `teleport` and
 `teleport_gate` refuse a battleground map to any other Character before a packet goes out, as
@@ -163,6 +164,13 @@ has a GM level. Each queue place stores where the Character stood when it joined
 graveyard outside, and the Character returns there, or to its home when that place refuses it.
 `world::relocate` reports the teleport, so no caller needs its own check. A Character whose World
 Session ends keeps its queue places for 60 s.
+
+A pet leaves with its owner by the creature cycle, as it leaves any map or Instance. The pet pass
+runs every four seconds. It leaves alone a pet whose owner is between maps, and places a pet
+beside an owner that stands in another partition, a pet told to stay included. Until then the pet
+stands where it was, so the battleground keeps its Instance for it. A World Session that ends
+despawns the pet, in the world or between maps. The `battleground_state` Feature Ledger entry
+lists what still loses a pet.
 
 A side's Battleground Raid is a roster the battleground keeps in `game_battleground_player` and
 shows the client as its raid with `SMSG_GROUP_LIST`. The last arrival that leads its own Group

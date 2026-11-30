@@ -273,6 +273,19 @@ pub(super) fn create(
     Ok(battleground)
 }
 
+/// Whether a living pet still stands in the Instance, waiting to be brought to its owner.
+fn holds_a_pet(ctx: &ReducerContext, battleground: &Battleground) -> bool {
+    ctx.db
+        .game_world_entity()
+        .by_map()
+        .filter(battleground.map_id)
+        .any(|entity| {
+            entity.instance_id == battleground.instance_id
+                && !entity.dead
+                && crate::creatures::pet_power::is_character_pet(&entity)
+        })
+}
+
 fn destroy(ctx: &ReducerContext, battleground: &Battleground) {
     if let Some(rules) = rules::of(battleground.kind) {
         rules.destroyed(ctx, battleground);
@@ -1229,7 +1242,7 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
     let instance_id = battleground.instance_id;
     let inside = players(ctx, instance_id);
     if inside.is_empty() {
-        if queue::invited(ctx, &battleground) == [0, 0] {
+        if queue::invited(ctx, &battleground) == [0, 0] && !holds_a_pet(ctx, &battleground) {
             destroy(ctx, &battleground);
         }
         return;
