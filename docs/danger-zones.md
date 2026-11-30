@@ -1664,6 +1664,16 @@ the second publish, each order leaves one hazard:
   late report can end the owed end and the away record of a World Session that came back to that
   World Shard until it is published.
 
+### World Session proof migration
+
+`game_native_world_connection` gains `proven`, end-appended with default `None`. SpacetimeDB 2.14
+disconnects every client when a publish adds a column, and each World Session is its own client
+connection, so `on_disconnect` closes every World Session and deletes its connection and cipher rows.
+No World Session survives the publish holding `None`. Make this release a planned update with
+gameplay closed; players log in again afterwards and authenticate under the new Gate. No reducer
+argument and no Host layout changes, so the Host and the Module may be published in either order. No
+repair is needed.
+
 ### Movement height check migration
 
 `game_config` gains `movement_height_checks_enabled`, end-appended with default false. The Flight
