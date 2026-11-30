@@ -2,8 +2,11 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
-use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_CHANNELED, T_SELF};
+use lyracore_shared::spell::taxonomy::{
+    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_TRIGGER, CAST_FLAG_CHANNELED, T_SELF,
+};
 use serde_json::json;
 use support::{actor, number, NativePacket, ReducerConnection, Standalone, WorldSessionObserver};
 
@@ -18,17 +21,25 @@ const FORWARD: &str = "[1,0,0,0]";
 const TICKS_PER_SECOND: u32 = 20;
 const PACKET_WAIT: Duration = Duration::from_secs(10);
 
+/// Where the channel's one Aura points: at its caster, or at a wolf from an Aura on its caster.
+#[derive(Clone, Copy)]
+enum Aim {
+    Caster,
+    Wolf,
+}
+
 struct Staged {
     shard: Standalone,
+    /// The unit the channel aims at.
+    target: u64,
     /// The World Session of `CHARACTER`, the caster.
     caster: ReducerConnection,
     /// The World Session of a second Character a yard from the caster.
     bystander: ReducerConnection,
 }
 
-/// `CHARACTER` channels `CHANNEL` on itself, watched by a second Character in its own World
-/// Session.
-fn stage(name: &str) -> Staged {
+/// `CHARACTER` channels `CHANNEL` at `aim`, watched by a second Character in its own World Session.
+fn stage(name: &str, aim: Aim) -> Staged {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
@@ -37,6 +48,7 @@ fn stage(name: &str) -> Staged {
     shard.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
     shard.clear_schedule("game_creature_move_schedule");
     shard.clear_schedule("game_event_reaper_schedule");
+    shard.clear_schedule("game_melee_schedule");
     let mut caster = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     caster.call("native_world_open", json!([42])).unwrap();
     caster
@@ -53,16 +65,22 @@ fn stage(name: &str) -> Staged {
             ("cast_flags", &CAST_FLAG_CHANNELED),
             ("is_negative", &false),
             ("gcd_ms", &0),
+            ("range_yd", &30),
         ],
     );
+    let (kind, target) = match aim {
+        Aim::Caster => (A_MOD_HEALTH_REGEN_PCT, CHARACTER),
+        Aim::Wolf => (A_PERIODIC_TRIGGER, spawn_wolf(&shard)),
+    };
     shard.insert_row(
         "game_spell_effect",
         &[
             ("id", &packed_spell_effect_id(CHANNEL, 0)),
             ("spell_id", &CHANNEL),
             ("effect_index", &0),
-            ("kind", &A_MOD_HEALTH_REGEN_PCT),
+            ("kind", &kind),
             ("target", &T_SELF),
+            ("period_ms", &1_000),
         ],
     );
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
@@ -71,12 +89,13 @@ fn stage(name: &str) -> Staged {
         &[
             &CHARACTER.to_string(),
             &CHANNEL.to_string(),
-            &CHARACTER.to_string(),
+            &target.to_string(),
         ],
     );
     assert!(channelling(&shard), "the channel must start");
     Staged {
         shard,
+        target,
         caster,
         bystander,
     }
@@ -104,6 +123,25 @@ fn enter_beside_caster(shard: &Standalone) -> ReducerConnection {
     wire.call("debug_native_enter_world", json!([bystander]))
         .unwrap();
     wire
+}
+
+fn spawn_wolf(shard: &Standalone) -> u64 {
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&CHARACTER.to_string(), &TEST_WOLF_ENTRY.to_string(), "5.0"],
+    );
+    let wolf: u64 = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .filter_map(|row| row["guid"].parse().ok())
+        .max()
+        .expect("the spawned wolf must exist");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = false WHERE guid = {wolf}"
+    ));
+    wolf
 }
 
 fn caster_position(shard: &Standalone) -> (u32, f32, f32, f32) {
@@ -165,7 +203,7 @@ fn has_opcode(packets: &[NativePacket], opcode: u16) -> bool {
     packets.iter().any(|packet| packet.opcode == Some(opcode))
 }
 
-/// The packets the caster's World Session receives that open or close a channel's bar or fail it.
+/// The packets the caster's World Session receives that close a channel's bar or fail it.
 fn caster_channel_packets(staged: &mut Staged) -> Vec<(Option<u16>, Vec<u8>)> {
     let connection = staged.caster.connection_id();
     let packets = packets_until(&mut staged.caster, |packets| {
@@ -224,7 +262,7 @@ fn assert_cancelled(staged: &mut Staged) {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_caster_who_moves_ends_its_channel_and_a_character_beside_it_sees_it_fail() {
-    let mut staged = stage("cancelled-channel-caster-moves");
+    let mut staged = stage("cancelled-channel-caster-moves", Aim::Caster);
 
     step_forward(&staged.shard);
 
@@ -235,7 +273,7 @@ fn a_caster_who_moves_ends_its_channel_and_a_character_beside_it_sees_it_fail() 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn cancelling_a_channels_last_aura_ends_the_channel_and_a_character_beside_it_sees_it_fail() {
-    let mut staged = stage("cancelled-channel-aura-cancelled");
+    let mut staged = stage("cancelled-channel-aura-cancelled", Aim::Caster);
 
     staged
         .shard
@@ -251,7 +289,7 @@ fn cancelling_a_channels_last_aura_ends_the_channel_and_a_character_beside_it_se
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_channel_that_runs_its_full_duration_sends_no_failure() {
-    let mut staged = stage("cancelled-channel-completes");
+    let mut staged = stage("cancelled-channel-completes", Aim::Caster);
 
     staged.shard.assert_call(
         "debug_advance_roll_batch",
@@ -259,5 +297,26 @@ fn a_channel_that_runs_its_full_duration_sends_no_failure() {
     );
 
     assert!(!channelling(&staged.shard), "the channel must run out");
+    assert_eq!(caster_channel_packets(&mut staged), [channel_bar_closed()]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_channel_ends_with_no_failure_when_the_unit_it_aims_at_dies() {
+    let mut staged = stage("cancelled-channel-target-dies", Aim::Wolf);
+
+    staged.shard.assert_call(
+        "debug_kill_creature",
+        &[&CHARACTER.to_string(), &staged.target.to_string()],
+    );
+    staged.shard.assert_call(
+        "debug_advance_roll_batch",
+        &[&(TICKS_PER_SECOND + 2).to_string()],
+    );
+
+    assert!(
+        !channelling(&staged.shard),
+        "the channel must end with its target"
+    );
     assert_eq!(caster_channel_packets(&mut staged), [channel_bar_closed()]);
 }

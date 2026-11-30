@@ -805,8 +805,7 @@ pub(crate) fn break_channel(ctx: &ReducerContext, caster_guid: u64) -> bool {
     broke_channel || broke_cast || left_ritual
 }
 
-/// Ends the caster's channel of one spell early, leaving any cast in progress; returns whether it
-/// had one.
+/// Cancels the caster's channel of one spell, leaving any cast; returns whether it had one.
 pub(super) fn end_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) -> bool {
     end_channel_reporting(ctx, caster_guid, spell_id, None)
 }
@@ -818,6 +817,17 @@ pub(super) fn end_channel_reporting(
     spell_id: u32,
     result: Option<CastRefusalReason>,
 ) -> bool {
+    let ended = close_channel(ctx, caster_guid, spell_id);
+    let left_ritual = crate::summoning_ritual::channel_spell(ctx, caster_guid) == Some(spell_id)
+        && crate::summoning_ritual::leave(ctx, caster_guid);
+    if ended && !left_ritual {
+        channel_cancelled(ctx, caster_guid, spell_id, result);
+    }
+    ended || left_ritual
+}
+
+/// Ends the caster's channel of one spell with no failure; returns whether it had one.
+pub(super) fn close_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) -> bool {
     let auras: Vec<Aura> = channel_auras(ctx, caster_guid)
         .filter(|aura| aura.spell_id == spell_id)
         .collect();
@@ -833,19 +843,13 @@ pub(super) fn end_channel_reporting(
     for area in &areas {
         super::cast::end_ground_area(ctx, area);
     }
-    let left_ritual = crate::summoning_ritual::channel_spell(ctx, caster_guid) == Some(spell_id)
-        && crate::summoning_ritual::leave(ctx, caster_guid);
-    if ended && !left_ritual {
-        channel_cancelled(ctx, caster_guid, spell_id, result);
-    }
     if ended {
-        log::info!("channel ended: caster {caster_guid}'s spell {spell_id} channel cancelled");
+        log::info!("channel ended: caster {caster_guid}'s spell {spell_id} channel closed");
     }
-    ended || left_ritual
+    ended
 }
 
-/// vmangos `Spell::cancel` for a channel: after its MSG_CHANNEL_UPDATE 0, the caster and the units
-/// nearby get SMSG_SPELL_FAILED_OTHER; `result` adds the caster's failed cast result.
+/// vmangos `SendInterrupted` after MSG_CHANNEL_UPDATE 0; `result` adds the caster's cast result.
 pub(crate) fn channel_cancelled(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -862,8 +866,7 @@ pub(crate) fn channel_cancelled(
     );
 }
 
-/// vmangos `Unit::RemoveSpellAuraHolder`: a single-target channel ends when it loses an Aura, and
-/// one whose last Aura goes before that Aura's expiry was cancelled.
+/// vmangos `RemoveSpellAuraHolder`: cancels a single-target channel that lost an Aura early.
 pub(super) fn end_channel_that_lost_an_aura(
     ctx: &ReducerContext,
     caster_guid: u64,

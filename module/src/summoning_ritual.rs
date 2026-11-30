@@ -333,7 +333,7 @@ pub(crate) fn channel_spell(ctx: &ReducerContext, character_guid: u64) -> Option
         .filter(|&spell_id| spell_id != 0)
 }
 
-/// Ends the Character's ritual channel, as vmangos `RemoveUniqueUse`; returns whether it had one.
+/// vmangos `RemoveUniqueUse` after the `Spell::cancel` failure; returns whether it had a channel.
 pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64) -> bool {
     let participants = ctx.db.game_summoning_ritual_participant();
     let Some(row) = participants.character_guid().find(character_guid) else {
