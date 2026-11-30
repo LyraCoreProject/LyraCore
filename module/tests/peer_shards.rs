@@ -631,6 +631,83 @@ fn the_operator_abandons_a_waiting_call_unless_its_kind_resends_until_it_lands()
     stays_idle(&shard, &first, "the abandoned request was resent");
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused() {
+    let (shard, first, second) = mutual_peer_shards("peer-call-abandon-import");
+    for (reducer, args) in [
+        ("install_guid_range", vec!["0"]),
+        ("debug_seed_scenario_fixtures", vec![]),
+        (
+            "debug_create_package_character",
+            vec![r#""fixture.relocation""#, r#""Mover""#, "1", "1"],
+        ),
+    ] {
+        shard.assert_call_database(&first, reducer, &args);
+    }
+    let guid = shard.query_database_rows(
+        &first,
+        "SELECT guid FROM game_character WHERE name = 'Mover'",
+    )[0]["guid"]
+        .clone();
+    shard.assert_call_database(&first, "debug_spawn_player_entity", &[&guid]);
+    let realm = format!(r#"{{"__identity__":"0x{}"}}"#, "11".repeat(32));
+    shard.assert_call_database(&first, "operator_add_peer_shard", &[&realm, r#""realm""#]);
+    shard.assert_call_database(
+        &first,
+        "operator_set_shard_role",
+        &[&format!(r#"{{"some":{{"world":{realm}}}}}"#)],
+    );
+    start_outage(&shard, &second);
+
+    shard.assert_call_database(
+        &first,
+        "debug_begin_package_relocation",
+        &[&identity(&shard, &second), &guid],
+    );
+    let entity = format!("SELECT guid FROM game_world_entity WHERE guid = {guid}");
+    assert!(
+        shard.query_database_rows(&first, &entity).is_empty(),
+        "the Transfer did not freeze the Character"
+    );
+    assert!(
+        poll_until(Duration::from_secs(20), || retry_ids(&shard, &first).len()
+            == 1),
+        "the undelivered import was not scheduled to resend"
+    );
+    let import = retry_ids(&shard, &first).remove(0);
+    shard.assert_call_database(&first, "operator_abandon_peer_call", &[&import]);
+
+    let result = shard.query_database_rows(&first, "SELECT result FROM game_package_relocation")[0]
+        ["result"]
+        .clone();
+    assert!(
+        result.contains("refused") && result.contains("never ran the import"),
+        "the abandoned relocation should settle as refused: {result}"
+    );
+    assert_eq!(
+        shard.query_database_rows(&first, &entity).len(),
+        1,
+        "the Character is not live again on its source"
+    );
+    assert_eq!(
+        count(&shard, &first, "game_transfer_out"),
+        0,
+        "the Escrow stayed"
+    );
+    // Calls to the unreachable Realm Shard never return, so only relocation calls must be gone.
+    let relocation_calls = || {
+        count(&shard, &first, "game_peer_call_retry")
+            + shard
+                .query_database_rows(&first, "SELECT id FROM game_peer_call WHERE kind = 3")
+                .len()
+    };
+    for _ in 0..12 {
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(relocation_calls(), 0, "the abandoned import was resent");
+    }
+}
+
 // Kind 2 carries a Package guild message. This one clears guid 9's invitation at `revision`:
 // variant 1 (Invitation), guid and revision as u64 LE, then variant 1 (`none`) of the Option.
 fn cleared_invitation(revision: u64) -> Vec<u8> {

@@ -127,8 +127,7 @@ def check(host):
         host.rows('SELECT guid FROM game_character', world)
     settled(east, crossing, 1)
     take(east, crossing)
-    # East answers the import as Undelivered, as an older Module would; west keeps Alpha frozen
-    # and resends it until east runs Peer Calls again.
+    # The outage stands in for an east Shard on an older Module.
     host.call('debug_set_peer_call_outage', [True], database=east)
     returning = request(west, alpha, backward)
     host.wait_until(lambda: host.rows('SELECT id FROM game_peer_call_retry', west),

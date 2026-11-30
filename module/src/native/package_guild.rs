@@ -56,6 +56,20 @@ pub(super) enum Message {
 
 impl peer_call::Call for Message {
     const KIND: peer_call::CallKind = peer_call::CallKind::PackageGuild;
+
+    fn subject(&self) -> String {
+        match self {
+            Self::Request(request) => {
+                format!(
+                    "guild request for Character {}",
+                    request.facts.character.guid
+                )
+            }
+            Self::Invitation(invitation) => {
+                format!("guild invitation for Character {}", invitation.guid)
+            }
+        }
+    }
 }
 
 #[table(accessor = game_package_guild_delivery, outbox(remote::idc_package_guild))]

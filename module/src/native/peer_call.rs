@@ -6,6 +6,9 @@ use spacetimedb::{
 use super::{package_creation, package_guild, package_relocation};
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
+#[cfg(feature = "package_test_fixture")]
+mod fixture;
+
 /// What a Peer Call carries. A kind number is never reused: a changed payload layout takes a new
 /// kind, and the old kind stays until its rows drain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +35,9 @@ impl CallKind {
 /// A payload type that travels as one Peer Call kind.
 pub(super) trait Call: SpacetimeType + Serialize + for<'de> Deserialize<'de> {
     const KIND: CallKind;
+
+    /// What the Operator reads in the log to find the call's request or Character.
+    fn subject(&self) -> String;
 }
 
 /// What became of a Peer Call, as its kind's `answered` sees it.
@@ -125,8 +131,8 @@ pub fn idc_peer_call(
 ) -> Result<(), String> {
     // The sender's resend count; the receiver applies every attempt alike.
     let _ = attempt;
-    #[cfg(feature = "debug_reducers")]
-    if crate::debug::peer_call::outage(ctx) {
+    #[cfg(feature = "package_test_fixture")]
+    if fixture::outage(ctx) {
         return Err("this Shard runs no Peer Calls during a debug outage".into());
     }
     apply(ctx, kind, &payload)
@@ -165,15 +171,33 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
     answer
 }
 
+fn subject(call: &PeerCall) -> String {
+    let subject = match CallKind::of(call.kind) {
+        Some(CallKind::PackageCreation) => {
+            decode::<package_creation::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::PackageGuild) => {
+            decode::<package_guild::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::PackageRelocation) => {
+            decode::<package_relocation::Message>(&call.payload).map(|message| message.subject())
+        }
+        None => Err(String::new()),
+    };
+    subject.unwrap_or_else(|_| "unreadable".into())
+}
+
 fn settle(ctx: &ReducerContext, call: PeerCall, outcome: Outcome) {
     let (target, kind) = (call.database.0, call.kind);
     match &outcome {
-        Outcome::Refused(reason) => {
-            spacetimedb::log::warn!("Peer Call kind {kind} to {target} refused: {reason}");
-        }
-        Outcome::Undelivered(error) => {
-            spacetimedb::log::warn!("Peer Call kind {kind} to {target} undelivered: {error}");
-        }
+        Outcome::Refused(reason) => spacetimedb::log::warn!(
+            "Peer Call kind {kind} ({}) to {target} refused: {reason}",
+            subject(&call)
+        ),
+        Outcome::Undelivered(error) => spacetimedb::log::warn!(
+            "Peer Call kind {kind} ({}) to {target} undelivered: {error}",
+            subject(&call)
+        ),
         Outcome::Accepted | Outcome::Abandoned => {}
     }
     if answered(ctx, &call, outcome) == Answer::Resend {
@@ -202,8 +226,9 @@ fn resend(ctx: &ReducerContext, call: PeerCall) {
     if !is_peer(ctx, call.database.0) && answered(ctx, &call, Outcome::Abandoned) == Answer::Settled
     {
         spacetimedb::log::warn!(
-            "Peer Call kind {} to {} dropped: not a Peer Shard",
+            "Peer Call kind {} ({}) to {} dropped: not a Peer Shard",
             call.kind,
+            subject(&call),
             call.database.0
         );
         return;
@@ -240,8 +265,9 @@ pub fn operator_abandon_peer_call(ctx: &ReducerContext, retry_id: u64) -> Result
         ));
     }
     spacetimedb::log::warn!(
-        "Operator abandoned Peer Call kind {} to {}",
+        "Operator abandoned Peer Call kind {} ({}) to {}",
         retry.call.kind,
+        subject(&retry.call),
         retry.call.database.0
     );
     Ok(())
@@ -290,121 +316,6 @@ pub(super) fn unsettled<C: Call>(ctx: &ReducerContext) -> Vec<(Identity, C)> {
         .collect()
 }
 
-/// Queues a call of any kind number with raw payload bytes, which a test makes undeliverable.
-#[cfg(feature = "debug_reducers")]
-#[reducer]
-pub fn debug_queue_peer_call(
-    ctx: &ReducerContext,
-    target: Identity,
-    kind: u16,
-    payload: Vec<u8>,
-) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    ctx.db.game_peer_call().insert(PeerCall {
-        id: 0,
-        database: remote::Identity(target),
-        kind,
-        payload,
-        attempt: 0,
-    });
-    Ok(())
-}
-
-/// Queues `payload` in `kind`'s own outbox from before the channel, or in its own retry table when
-/// `retry`, as a Shard did before publish A.
-#[cfg(feature = "debug_reducers")]
-#[reducer]
-pub fn debug_queue_peer_call_before_channel(
-    ctx: &ReducerContext,
-    target: Identity,
-    kind: u16,
-    payload: Vec<u8>,
-    retry: bool,
-) -> Result<(), String> {
-    use package_creation::{
-        game_package_creation_delivery, game_package_creation_retry, PackageCreationDelivery,
-        PackageCreationRetry,
-    };
-    use package_guild::{
-        game_package_guild_delivery, game_package_guild_retry, PackageGuildDelivery,
-        PackageGuildRetry,
-    };
-    use package_relocation::{
-        game_package_relocation_delivery, game_package_relocation_retry, RelocationDelivery,
-        RelocationRetry,
-    };
-
-    crate::helpers::require_operator(ctx)?;
-    let (database, message, scheduled_at) =
-        (remote::Identity(target), payload, ctx.timestamp.into());
-    match (CallKind::of(kind).ok_or("unknown Peer Call kind")?, retry) {
-        (CallKind::PackageCreation, false) => {
-            let call = PackageCreationDelivery {
-                id: 0,
-                database,
-                message,
-            };
-            ctx.db.game_package_creation_delivery().insert(call);
-        }
-        (CallKind::PackageCreation, true) => {
-            let call = PackageCreationDelivery {
-                id: 0,
-                database,
-                message,
-            };
-            let retry = PackageCreationRetry {
-                id: 0,
-                scheduled_at,
-                call,
-            };
-            ctx.db.game_package_creation_retry().insert(retry);
-        }
-        (CallKind::PackageGuild, false) => {
-            let call = PackageGuildDelivery {
-                id: 0,
-                database,
-                message,
-            };
-            ctx.db.game_package_guild_delivery().insert(call);
-        }
-        (CallKind::PackageGuild, true) => {
-            let call = PackageGuildDelivery {
-                id: 0,
-                database,
-                message,
-            };
-            let retry = PackageGuildRetry {
-                id: 0,
-                scheduled_at,
-                call,
-            };
-            ctx.db.game_package_guild_retry().insert(retry);
-        }
-        (CallKind::PackageRelocation, false) => {
-            let call = RelocationDelivery {
-                id: 0,
-                database,
-                message,
-            };
-            ctx.db.game_package_relocation_delivery().insert(call);
-        }
-        (CallKind::PackageRelocation, true) => {
-            let call = RelocationDelivery {
-                id: 0,
-                database,
-                message,
-            };
-            let retry = RelocationRetry {
-                id: 0,
-                scheduled_at,
-                call,
-            };
-            ctx.db.game_package_relocation_retry().insert(retry);
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use spacetimedb::sats::{typespace::TypespaceBuilder, AlgebraicType};
@@ -424,20 +335,24 @@ mod tests {
         }
     }
 
+    fn named(name: Option<impl std::fmt::Display>, ty: &AlgebraicType) -> String {
+        let name = name.map(|name| name.to_string()).unwrap_or_default();
+        format!("{name}:{}", shape(ty))
+    }
+
     fn shape(ty: &AlgebraicType) -> String {
-        let list = |types: Vec<&AlgebraicType>| types.into_iter().map(shape).collect::<Vec<_>>();
         match ty {
             AlgebraicType::Product(product) => {
-                format!(
-                    "({})",
-                    list(product.elements.iter().map(|e| &e.algebraic_type).collect()).join(",")
-                )
+                let elements: Vec<_> = (product.elements.iter())
+                    .map(|element| named(element.name(), &element.algebraic_type))
+                    .collect();
+                format!("({})", elements.join(","))
             }
             AlgebraicType::Sum(sum) => {
-                format!(
-                    "<{}>",
-                    list(sum.variants.iter().map(|v| &v.algebraic_type).collect()).join("|")
-                )
+                let variants: Vec<_> = (sum.variants.iter())
+                    .map(|variant| named(variant.name(), &variant.algebraic_type))
+                    .collect();
+                format!("<{}>", variants.join("|"))
             }
             AlgebraicType::Array(array) => format!("[{}]", shape(&array.elem_ty)),
             primitive => format!("{primitive:?}"),
@@ -454,24 +369,24 @@ mod tests {
             (
                 CallKind::PackageCreation,
                 layout::<package_creation::Message>(),
-                "<(U64,String,String,U8,U8)|((U64,String,String,U8,U8),[U8])|((U64,String,String,U8,U8),(U64,U64,(U256),U64,String,U8,U8,U8,Bool))|(U64,<()|U64|String>)>",
+                "<Request:(id:U64,package:String,name:String,race:U8,class:U8)|Grant:(request:(id:U64,package:String,name:String,race:U8,class:U8),account:[U8])|Created:(request:(id:U64,package:String,name:String,race:U8,class:U8),profile:(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool))|Complete:(id:U64,result:<Pending:()|Created:U64|Refused:String>)>",
             ),
             (
                 CallKind::PackageGuild,
                 layout::<package_guild::Message>(),
-                "<(((U64,U64,U128,(U256),String,U8,U8,U8,(U256),Bool,<(U32,U32,U32,U32,U32,U32,U32,F32,F32,Bool,U32,[(U8,U32)],<(U64,String,U32,U32,U32,U32,U32,U32,[(U8,U32)])|()>)|()>,U64),[U64],U8,U32,I64),(U64,(U256),U64,Bool),<<U64|(U32,U64,I64)|(U32,U64,I64)|()>|()>)|(U64,U64,<(U32,U64,I64)|()>)>",
+                "<Request:(facts:(character:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),ignores:[U64],level:U8,zone:U32,logout_micros:I64),authority:(guid:U64,world:(__identity__:U256),revision:U64,active:Bool),action:<some:<Invite:U64|Accept:(guild_id:U32,inviter_guid:U64,created_micros:I64)|Decline:(guild_id:U32,inviter_guid:U64,created_micros:I64)|Leave:()>|none:()>)|Invitation:(guid:U64,revision:U64,invitation:<some:(guild_id:U32,inviter_guid:U64,created_micros:I64)|none:()>)>",
             ),
             (
                 CallKind::PackageRelocation,
                 layout::<package_relocation::Message>(),
-                "<((U64,U64,U64,String,(U256),(U256),U64),[U8],[U8])|(U64,U64,U64,String,(U256),(U256),U64)|(U64,U64,U64,String,(U256),(U256),U64)>",
+                "<Import:(crossing:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),account:[U8],blob:[U8])|Moved:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)|Release:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)>",
             ),
         ] {
             assert_eq!(
                 layout, pinned,
                 "the payload layout of Peer Call kind {kind:?} changed. A variant appended to its \
-                 message enum is safe: pin the new layout. Any other change needs a new kind \
-                 number (ADR 0010 decision 4)."
+                 message enum, or a pure rename, is harmless on the wire: pin the new layout. Any \
+                 other change needs a new kind number (ADR 0010 decision 4)."
             );
         }
     }
@@ -481,8 +396,8 @@ mod tests {
         use spacetimedb::rt::FnInfo;
         let _: fn(&ReducerContext, u16, Vec<u8>, u32) -> Result<(), String> = idc_peer_call;
         assert_eq!(
-            <idc_peer_call as FnInfo>::ARG_NAMES,
-            [Some("ctx"), Some("kind"), Some("payload"), Some("attempt")],
+            <idc_peer_call as FnInfo>::ARG_NAMES[1..],
+            [Some("kind"), Some("payload"), Some("attempt")],
             "every Shard calls idc_peer_call by its signature hash, which covers parameter names, \
              types and return types: a change breaks each call between Module versions"
         );

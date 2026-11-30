@@ -80,6 +80,18 @@ pub(super) enum Message {
 
 impl peer_call::Call for Message {
     const KIND: peer_call::CallKind = peer_call::CallKind::PackageRelocation;
+
+    fn subject(&self) -> String {
+        let (step, crossing) = match self {
+            Self::Import(import) => ("Import", &import.crossing),
+            Self::Moved(crossing) => ("Moved", crossing),
+            Self::Release(crossing) => ("Release", crossing),
+        };
+        format!(
+            "{step} of Package relocation {} of Character {}",
+            crossing.id, crossing.guid
+        )
+    }
 }
 
 #[table(accessor = game_package_relocation_delivery, outbox(remote::idc_package_relocation))]
@@ -523,7 +535,8 @@ pub fn idc_package_relocation(ctx: &ReducerContext, message: Vec<u8>) -> Result<
 }
 
 // An Import that never committed on its target may abort; Moved and Release follow a committed
-// Import, so they resend until they land. An inconsistent Escrow is logged and left as it is.
+// Import, so they resend until they land. A rule that cannot complete logs an error and keeps the
+// Escrow and the Pending request for the Operator.
 pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome) -> Answer {
     match (message, outcome) {
         (_, Outcome::Undelivered(_))
@@ -559,6 +572,15 @@ pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome)
 }
 
 fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) {
+    use crate::game_character;
+    if ctx.db.game_character().guid().find(crossing.guid).is_none() {
+        spacetimedb::log::error!(
+            "Package relocation {} keeps its Escrow: its Character {} is missing",
+            crossing.id,
+            crossing.guid
+        );
+        return;
+    }
     if let Err(error) = transfer::apply_abort(&mut CtxShard { ctx }, crossing.id) {
         spacetimedb::log::error!(
             "Package relocation {} keeps its Escrow: {error}",
@@ -568,7 +590,7 @@ fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) {
     }
     if crate::actor::restore_sessionless_body(ctx, crossing.guid).is_none() {
         spacetimedb::log::error!(
-            "Package relocation {} was refused, but its Character {} is missing",
+            "Package relocation {} was refused, but its Character {} has no body",
             crossing.id,
             crossing.guid
         );
@@ -723,4 +745,41 @@ pub fn debug_take_package_relocation(
     let result = crate::package::take_relocation_result(ctx, &package, id)?;
     spacetimedb::log::info!("Package relocation {id}: {result:?}");
     Ok(())
+}
+
+/// Starts a relocation of `guid` toward `target` without its AreaTrigger, consent or map Gates.
+#[cfg(feature = "package_test_fixture")]
+#[reducer]
+pub fn debug_begin_package_relocation(
+    ctx: &ReducerContext,
+    target: Identity,
+    guid: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let character =
+        crate::helpers::character_by_guid(ctx, guid).ok_or("Character is unavailable")?;
+    let owner = ctx
+        .db
+        .game_package_account()
+        .account_id()
+        .find(character.account_id)
+        .ok_or("Character is not owned by a Package")?;
+    let id = *crate::auth::reserve_guids(ctx, 1, u64::MAX)?.start();
+    let request = ctx.db.game_package_relocation().insert(PackageRelocation {
+        id,
+        package_name: owner.package_name,
+        guid,
+        trigger: 0,
+        authority: 0,
+        destination: Destination {
+            map_id: 1,
+            instance_id: 0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            o: 0.0,
+        },
+        result: Relocation::Pending,
+    });
+    begin(ctx, request, target, 0)
 }

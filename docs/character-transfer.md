@@ -180,13 +180,21 @@ its receiver panics on that payload. An Import waiting so keeps its Character fr
 removing the target, and a creation Request holds one of its Package's 64 request slots and refuses
 Package Teardown. `operator_abandon_peer_call(retry_id)` gives such a call up.
 
-1. On the sending Shard, find the call: `SELECT id, call FROM game_peer_call_retry`. The log names
-   each failed send as "Peer Call kind N to X undelivered".
+1. On the sending Shard, find the call: `SELECT id, call FROM game_peer_call_retry`. The payload
+   is raw bytes; the log names each failed send with its request or relocation id and Character,
+   for example "Peer Call kind 3 (Import of Package relocation 41 of Character 9) to X undelivered".
 2. Fix the target if you can. A call that then lands needs nothing more.
-3. Otherwise call `operator_abandon_peer_call` with the row's `id`. It applies the kind's rule for a
-   call whose target left the Peer Shards ([Peer Calls](architecture.md#peer-calls)) and deletes
-   the row in one transaction: an Import aborts and restores the source body, and a creation Request
-   or Grant settles `Refused`.
+3. Before abandoning an Import, check that the target holds no `game_package_arrival` or
+   `game_transfer_in` row for that relocation id. Such a row means an earlier send committed there,
+   and aborting would leave the Character on both Shards.
+4. Call `operator_abandon_peer_call` with the row's `id`. It applies the kind's rule for an abandoned
+   call ([Peer Calls](architecture.md#peer-calls)) and deletes the row in one transaction:
+   - An Import aborts, restores the source body and settles `Refused`. If the source no longer
+     holds the Character row, it keeps the Escrow and the request `Pending` and logs an error.
+   - A creation Request or Grant settles `Refused`, and the Grant releases its name on the Realm.
+   - A creation Created settles `Created` on the World, but the Realm has no directory entry for the
+     Character; run `operator_report_character_profiles` on the World once the Realm can run calls.
+   - A guild Invitation is dropped; the next invitation change sends the Character's state again.
 
 Only a row of `game_peer_call_retry` qualifies. Its last send failed, so its target committed
 nothing of it. A call in `game_peer_call` may be running on its target, so it cannot be abandoned;

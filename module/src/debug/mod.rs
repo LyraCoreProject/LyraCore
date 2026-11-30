@@ -8,7 +8,6 @@ mod instance;
 mod mail;
 mod meeting_stone;
 mod package_config;
-pub(crate) mod peer_call;
 pub(crate) mod readout;
 mod runtime_script;
 mod taxi;

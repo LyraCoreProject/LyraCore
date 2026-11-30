@@ -72,6 +72,16 @@ pub(super) enum Message {
 
 impl peer_call::Call for Message {
     const KIND: peer_call::CallKind = peer_call::CallKind::PackageCreation;
+
+    fn subject(&self) -> String {
+        let (step, id) = match self {
+            Self::Request(request) => ("Request", request.id),
+            Self::Grant(grant) => ("Grant", grant.request.id),
+            Self::Created(created) => ("Created", created.request.id),
+            Self::Complete(completion) => ("Complete", completion.id),
+        };
+        format!("{step} of Package Character request {id}")
+    }
 }
 
 #[table(accessor = game_package_creation_delivery, outbox(remote::idc_package_creation))]
@@ -483,7 +493,8 @@ pub fn package_creation_answered(
     peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }
 
-// The Character already exists here, so Created settles when the Realm accepts or is removed.
+// The Character already exists here, so Created settles when the Realm accepts, is removed or the
+// call is abandoned.
 fn settle_created(ctx: &ReducerContext, created: &Created) {
     let result = CharacterCreation::Created(created.profile.guid);
     if let Err(error) = finish(ctx, created.request.id, result) {
