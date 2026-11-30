@@ -600,15 +600,6 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_quest(ctx, ch
     by = by_character,
     remint = id,
 });
-crate::character_owned!(restamp, fn sweep_restamp_game_character_quest(ctx, character_guid, identity) {
-    let quests = ctx.db.game_character_quest();
-    for mut r in quests.by_character().filter(&character_guid).collect::<Vec<_>>() {
-        if r.owner_identity != identity {
-            r.owner_identity = identity;
-            r.update(ctx);
-        }
-    }
-});
 
 crate::character_owned!(delete, fn sweep_delete_game_character_quest_event_credit(ctx, character_guid) {
     let credits = ctx.db.game_character_quest_event_credit();
@@ -1168,7 +1159,6 @@ pub(crate) fn accept_offered_quest(
     apply_accept_effects(
         ctx,
         player_guid,
-        player.owner_identity,
         quest_entry,
         &tmpl,
         existing,
@@ -1181,7 +1171,6 @@ pub(crate) fn accept_offered_quest(
 fn apply_accept_effects(
     ctx: &ReducerContext,
     character_guid: u64,
-    owner_identity: Identity,
     quest_entry: u32,
     tmpl: &QuestTemplate,
     existing: Option<CharacterQuest>,
@@ -1230,7 +1219,7 @@ fn apply_accept_effects(
                 CharacterQuest {
                     id: 0,
                     character_guid,
-                    owner_identity,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     quest_entry,
                     counts,
                     rewarded: false,
@@ -1265,23 +1254,12 @@ pub(crate) fn grant_quest_unchecked(
     if character_quest_row(ctx, character_guid, quest_entry).is_some() {
         return Err("already on or completed that quest".to_string());
     }
-    let owner_identity = ctx
-        .db
+    ctx.db
         .game_world_entity()
         .guid()
         .find(character_guid)
-        .map(|e| e.owner_identity)
         .ok_or_else(|| format!("character {character_guid} not in world"))?;
-    apply_accept_effects(
-        ctx,
-        character_guid,
-        owner_identity,
-        quest_entry,
-        &tmpl,
-        None,
-        0,
-    )
-    .map_err(Into::into)
+    apply_accept_effects(ctx, character_guid, quest_entry, &tmpl, None, 0).map_err(Into::into)
 }
 
 fn pick_choice_reward(
@@ -1402,7 +1380,7 @@ pub(crate) fn request_turn_in_quest(
             player_guid,
             crate::xp::XpEvent {
                 id: 0,
-                recipient_identity: player.owner_identity,
+                recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 killed_guid: 0,
                 total_exp: xp,
                 created_at: crate::time::now(ctx),

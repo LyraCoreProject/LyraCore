@@ -73,15 +73,6 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_talent(ctx, c
     by = by_character,
     remint = id,
 });
-crate::character_owned!(restamp, fn sweep_restamp_game_character_talent(ctx, character_guid, identity) {
-    let talents = ctx.db.game_character_talent();
-    for mut r in talents.by_character().filter(&character_guid).collect::<Vec<_>>() {
-        if r.owner_identity != identity {
-            r.owner_identity = identity;
-            talents.id().update(r);
-        }
-    }
-});
 
 pub(crate) fn talent_points_available(level: u32, spent: u32) -> u32 {
     lyracore_shared::talent::points_available(level, spent)
@@ -247,7 +238,6 @@ fn admitted_talent_rank_with_points(
 pub(crate) fn do_learn_talent(
     ctx: &ReducerContext,
     guid: u64,
-    owner: Identity,
     talent_id: u32,
 ) -> Result<u8, crate::Refusal> {
     let talent = ctx
@@ -278,13 +268,13 @@ pub(crate) fn do_learn_talent(
         talents.insert(CharacterTalent {
             id: 0,
             character_guid: guid,
-            owner_identity: owner,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             talent_id,
             rank: next,
         });
     }
 
-    apply_talent_rank(ctx, &talent, guid, owner, next, entity.level as u8);
+    apply_talent_rank(ctx, &talent, guid, next, entity.level as u8);
     crate::native::book::talent_points(ctx, guid, entity.level);
     Ok(next)
 }
@@ -295,16 +285,14 @@ pub(crate) fn reconcile_profile_talent(
     guid: u64,
     talent_id: u32,
 ) -> Result<bool, crate::actor::ActionRefusal> {
-    let owner = crate::helpers::live_entity(ctx, guid)
-        .map_err(|_| {
-            crate::actor::ActionRefusal::new(
-                crate::actor::ActionRefusalKind::MissingActor,
-                format!("no live entity for guid {guid} (must be in world to learn)"),
-            )
-        })?
-        .owner_identity;
+    crate::helpers::live_entity(ctx, guid).map_err(|_| {
+        crate::actor::ActionRefusal::new(
+            crate::actor::ActionRefusalKind::MissingActor,
+            format!("no live entity for guid {guid} (must be in world to learn)"),
+        )
+    })?;
     let before = learned_rank(ctx, guid, talent_id);
-    let after = do_learn_talent(ctx, guid, owner, talent_id).map_err(|detail| {
+    let after = do_learn_talent(ctx, guid, talent_id).map_err(|detail| {
         crate::actor::ActionRefusal::new(crate::actor::ActionRefusalKind::Other, detail)
     })?;
     Ok(after != before)
@@ -424,18 +412,11 @@ fn pick_rank_spell(rank: u8, r1: u32, r2: u32, r3: u32, r4: u32, r5: u32) -> u32
     lyracore_shared::talent::rank_spell(rank, [r1, r2, r3, r4, r5])
 }
 
-fn apply_talent_rank(
-    ctx: &ReducerContext,
-    talent: &Talent,
-    guid: u64,
-    owner: Identity,
-    rank: u8,
-    level: u8,
-) {
+fn apply_talent_rank(ctx: &ReducerContext, talent: &Talent, guid: u64, rank: u8, level: u8) {
     let rank_spell = talent_rank_spell(talent, rank);
     if rank_spell != 0 {
         if let Some(spell) = ctx.db.game_spell().spell_id().find(rank_spell) {
-            crate::spell::learn_spell(ctx, guid, owner, rank_spell);
+            crate::spell::learn_spell(ctx, guid, rank_spell);
             let stack = if talent.tab_id != 0 { 1 } else { rank };
             if crate::form::binds_to_forms(ctx, &spell) {
                 crate::form::project_form(ctx, guid);
@@ -459,11 +440,11 @@ fn apply_talent_rank(
         }
     }
     if talent.grant_spell_id != 0 && rank == 1 {
-        crate::spell::learn_spell(ctx, guid, owner, talent.grant_spell_id);
+        crate::spell::learn_spell(ctx, guid, talent.grant_spell_id);
     }
 }
 
-pub(crate) fn apply_learned_talents(ctx: &ReducerContext, guid: u64, owner: Identity, level: u32) {
+pub(crate) fn apply_learned_talents(ctx: &ReducerContext, guid: u64, level: u32) {
     let talents = ctx.db.game_talent();
     let learned: Vec<(u32, u8)> = ctx
         .db
@@ -478,7 +459,7 @@ pub(crate) fn apply_learned_talents(ctx: &ReducerContext, guid: u64, owner: Iden
             spacetimedb::log::warn!("apply_learned_talents: character {guid} knows talent {talent_id} rank {rank} but no such talent exists (replaced by an import?) — skipping; respec clears it");
             continue;
         };
-        apply_talent_rank(ctx, &def, guid, owner, rank, level as u8);
+        apply_talent_rank(ctx, &def, guid, rank, level as u8);
     }
 }
 

@@ -228,11 +228,3 @@ crate::character_owned!(transfer, fn sweep_transfer_game_buyback_state(ctx, char
     table = game_buyback_state,
     primary_key = character_guid,
 });
-crate::character_owned!(restamp, fn sweep_restamp_game_buyback_item(ctx, character_guid, identity) {
-    for mut row in entries(ctx, character_guid) {
-        if row.item.owner_identity != identity {
-            row.item.owner_identity = identity;
-            ctx.db.game_buyback_item().item_guid().update(row);
-        }
-    }
-});

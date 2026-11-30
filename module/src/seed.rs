@@ -15,7 +15,7 @@ use lyracore_package_delta::{
 };
 use lyracore_package_delta::{DBC_FAMILY, GLOBALS_FAMILY, ITEM_FAMILY, SPELL_FAMILY};
 use lyracore_shared::constants;
-use spacetimedb::{reducer, Identity, ReducerContext, Table, TimeDuration};
+use spacetimedb::{reducer, ReducerContext, Table, TimeDuration};
 
 use crate::{
     game_account, game_aura_schedule, game_breath_schedule, game_character, game_creature_loot,
@@ -48,12 +48,11 @@ fn grant_tester_kit(ctx: &ReducerContext) {
     crate::spell::spellbook::grant_createinfo_spells(
         ctx,
         1,
-        Identity::ZERO,
         hw::RACE,
         hw::CLASS,
         crate::skill::SkillStart::Starting,
     );
-    crate::action_bar::grant_createinfo_actions(ctx, 1, Identity::ZERO, hw::RACE, hw::CLASS);
+    crate::action_bar::grant_createinfo_actions(ctx, 1, hw::RACE, hw::CLASS);
 }
 
 struct CuratedSeed {
@@ -227,7 +226,7 @@ fn seed_production_core(ctx: &ReducerContext) {
     ctx.db.game_character().insert(Character {
         guid: 1,
         account_id: account.id,
-        owner_identity: Identity::ZERO,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         name: "Tester".to_string(),
         race: hw::RACE,
         class: hw::CLASS,

@@ -500,7 +500,7 @@ impl CastReagents {
         if self.items.is_empty() {
             return Ok(());
         }
-        let mut plan = crate::items::ItemStoragePlan::read(ctx, caster.guid, caster.owner_identity);
+        let mut plan = crate::items::ItemStoragePlan::read(ctx, caster.guid);
         self.take_from(ctx, &mut plan)
             .map_err(|refusal| self.missing(spell_id, refusal))
     }
@@ -572,7 +572,7 @@ fn take_reagents(
     if !crafts && reagents.items.is_empty() {
         return Ok(None);
     }
-    let mut plan = crate::items::ItemStoragePlan::read(ctx, caster.guid, caster.owner_identity);
+    let mut plan = crate::items::ItemStoragePlan::read(ctx, caster.guid);
     let used_up_item = used_up_item.filter(|_| crafts);
     if let Some(item_guid) = used_up_item {
         plan.use_up_one(item_guid).map_err(String::from)?;
@@ -2945,8 +2945,7 @@ fn product_storage(
         .entry()
         .find(effect.p0.max(0) as u32)
         .ok_or(lyracore_shared::item::ItemRefusal::ItemNotFound)?;
-    crate::items::ItemStoragePlan::read(ctx, caster.guid, caster.owner_identity)
-        .can_store_new(ctx, &product, fewest)
+    crate::items::ItemStoragePlan::read(ctx, caster.guid).can_store_new(ctx, &product, fewest)
 }
 
 // vmangos Spell::CheckCast refuses a temporary enchantment without an item it may enchant.

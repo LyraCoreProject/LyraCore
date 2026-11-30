@@ -11,7 +11,7 @@ as one more Package module.
 
 `character_owned!` markers generate `character_sweeps.rs`:
 
-- `CHARACTER_OWNED_DELETE_SWEEPS` and `CHARACTER_OWNED_RESTAMP_SWEEPS` contain sweep functions.
+- `CHARACTER_OWNED_DELETE_SWEEPS` contains the delete sweeps.
 - `CHARACTER_OWNED_TABLES` names the tables in the Character transport manifest.
 - `CHARACTER_OWNED_TRANSFERS` pairs each table name with its row mover.
 - `CHARACTER_OWNED_TRANSFER_NAMES` exposes those names without function pointers for native tests.

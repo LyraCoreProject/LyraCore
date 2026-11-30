@@ -468,7 +468,7 @@ pub(crate) fn reconcile_profile_spell(
         }
     }
 
-    crate::spell::learn_spell_with_dependents(ctx, guid, actor.owner_identity, spell_id);
+    crate::spell::learn_spell_with_dependents(ctx, guid, spell_id);
     Ok(true)
 }
 
@@ -590,22 +590,18 @@ pub(crate) fn apply_trainer_buy(
         ));
     }
     caster.money = caster.money.saturating_sub(offered.cost);
-    let owner = caster.owner_identity;
     caster.update(ctx);
     match grant {
         BuyGrant::Profession(line, cap) => {
-            crate::skill::learn_profession(ctx, caster_guid, owner, line, cap as u16);
+            crate::skill::learn_profession(ctx, caster_guid, line, cap as u16);
             crate::spell::learn_spell_with_dependents(
                 ctx,
                 caster_guid,
-                owner,
                 resolve_learn_target(ctx, spell_id),
             );
         }
-        BuyGrant::Riding(tier) => crate::skill::learn_riding(ctx, caster_guid, owner, tier as u16),
-        BuyGrant::Spell(id) => {
-            crate::spell::learn_spell_with_dependents(ctx, caster_guid, owner, id)
-        }
+        BuyGrant::Riding(tier) => crate::skill::learn_riding(ctx, caster_guid, tier as u16),
+        BuyGrant::Spell(id) => crate::spell::learn_spell_with_dependents(ctx, caster_guid, id),
     }
     Ok(())
 }

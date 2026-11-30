@@ -189,7 +189,6 @@ pub fn debug_stage_choice_reward_fixture(
     player.xp = 0;
     player.next_level_xp = crate::xp::xp_to_next_level(1);
     player.money = 0;
-    let owner_identity = player.owner_identity;
     player.update(ctx);
     crate::items::grant_item(ctx, CHOICE_FIXTURE_PLAYER, CHOICE_FIXTURE_OBJECTIVE_ITEM, 8)?;
     if fill_inventory {
@@ -200,7 +199,7 @@ pub fn debug_stage_choice_reward_fixture(
         CharacterQuest {
             id: 0,
             character_guid: CHOICE_FIXTURE_PLAYER,
-            owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             quest_entry: CHOICE_FIXTURE_QUEST,
             counts: vec![0],
             rewarded: false,
@@ -442,7 +441,6 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
         )
         .unexplored();
     player.dead = false;
-    let fixture_owner = player.owner_identity;
     player.update(ctx);
 
     let mut member = entities
@@ -496,7 +494,7 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
             id,
             group_id: EVENTAI_CREDIT_FIXTURE_GROUP,
             character_guid,
-            owner_identity: fixture_owner,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             raid_slot: 0,
         });
     }
@@ -645,7 +643,7 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
             CharacterQuest {
                 id,
                 character_guid,
-                owner_identity: fixture_owner,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 quest_entry,
                 counts: vec![0],
                 rewarded: false,
@@ -821,7 +819,7 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
         id: 509_296_011,
         group_id: EVENTAI_CREDIT_FIXTURE_GROUP,
         character_guid: EVENTAI_CREDIT_FIXTURE_MEMBER,
-        owner_identity: fixture_owner,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         raid_slot: 0,
     });
     for (distance_yd, group, selected_x, selected_z) in [
@@ -873,7 +871,7 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
                 CharacterQuest {
                     id: 509_297_100 + index as u64,
                     character_guid: guid,
-                    owner_identity: fixture_owner,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     quest_entry: EVENTAI_CREDIT_FIXTURE_EVENT_QUEST,
                     counts: vec![1],
                     rewarded: false,
@@ -933,7 +931,7 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
             CharacterQuest {
                 id: 509_297_120 + index as u64,
                 character_guid: EVENTAI_CREDIT_FIXTURE_PLAYER,
-                owner_identity: fixture_owner,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 quest_entry,
                 counts: vec![0],
                 rewarded: false,
@@ -1054,7 +1052,6 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
         .guid()
         .find(RQC_PLAYER)
         .ok_or_else(|| "raid quest credit fixture player is not live".to_string())?;
-    let fixture_owner = player.owner_identity;
     for &guid in fixture_characters.iter().filter(|&&g| g != RQC_PLAYER) {
         let mut clone = entities
             .guid()
@@ -1082,7 +1079,7 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
             id: 509_297_200 + offset as u64,
             group_id: RQC_RAID_GROUP,
             character_guid,
-            owner_identity: fixture_owner,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             raid_slot,
         });
     }
@@ -1099,7 +1096,7 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
         id: 509_297_220,
         group_id: RQC_PARTY_GROUP,
         character_guid: RQC_PARTY_KILLER,
-        owner_identity: fixture_owner,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         raid_slot: 0,
     });
     if !crate::group::in_raid(ctx, RQC_PLAYER) {
@@ -1256,7 +1253,7 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
             CharacterQuest {
                 id,
                 character_guid,
-                owner_identity: fixture_owner,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 quest_entry,
                 counts: vec![0, 0, 0, 0],
                 rewarded: false,

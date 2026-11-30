@@ -440,15 +440,6 @@ crate::character_owned!(transfer, fn sweep_transfer_game_item_instance(ctx, char
     by = by_owner_guid,
     keep_key,
 });
-crate::character_owned!(restamp, fn sweep_restamp_game_item_instance(ctx, character_guid, identity) {
-    let items = ctx.db.game_item_instance();
-    for mut r in items.by_owner_guid().filter(&character_guid).collect::<Vec<_>>() {
-        if r.owner_identity != identity {
-            r.owner_identity = identity;
-            r.update(ctx);
-        }
-    }
-});
 
 pub(crate) fn item_in_slot(
     ctx: &ReducerContext,

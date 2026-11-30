@@ -116,7 +116,7 @@ impl From<LegacyItemInstance> for ItemInstance {
         Self {
             guid: row.guid,
             entry: row.entry,
-            owner_identity: row.owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: row.owner_guid,
             slot: row.slot,
             stack_count: row.stack_count,
@@ -150,7 +150,7 @@ impl From<RandomPropertyItemInstance> for ItemInstance {
         Self {
             guid: row.guid,
             entry: row.entry,
-            owner_identity: row.owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: row.owner_guid,
             slot: row.slot,
             stack_count: row.stack_count,

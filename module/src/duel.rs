@@ -61,11 +61,7 @@ pub struct Duel {
     pub created_at_micros: i64,
 }
 
-#[table(
-    accessor = game_duel_event,
-    public,
-    index(accessor = by_recipient, btree(columns = [recipient_identity]))
-)]
+#[table(accessor = game_duel_event, public)]
 pub struct DuelEvent {
     #[primary_key]
     #[auto_inc]
@@ -353,11 +349,9 @@ fn push_event(
     winner_guid: u64,
     loser_guid: u64,
 ) {
-    let bound = crate::helpers::character_by_guid(ctx, recipient_guid)
-        .map(|character| character.owner_identity);
     let event = DuelEvent {
         id: 0,
-        recipient_identity: crate::helpers::event_recipient_identity(bound),
+        recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         recipient_guid,
         kind,
         completion_kind,

@@ -270,7 +270,7 @@ pub(crate) fn apply_buyback_item(
             item_guid: row.item_guid,
         });
     }
-    let mut plan = super::ItemStoragePlan::read(ctx, player_guid, player.owner_identity);
+    let mut plan = super::ItemStoragePlan::read(ctx, player_guid);
     let retained =
         plan.restore(ctx, &template, &row.item)
             .map_err(|cause| BuybackRefusal::Storage {
@@ -457,7 +457,7 @@ pub(crate) fn apply_buy_item_to(
             need: cost,
         });
     }
-    let mut plan = super::ItemStoragePlan::read(ctx, character_guid, character.owner_identity);
+    let mut plan = super::ItemStoragePlan::read(ctx, character_guid);
     let last_slot = if let Some((bag, slot)) = destination {
         Some(plan.purchase(ctx, &tmpl, total_count, bag, slot)?)
     } else {

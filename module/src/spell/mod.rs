@@ -150,7 +150,4 @@ pub(crate) use tables::{
     sweep_transfer_game_spell_cd,
 };
 
-pub(crate) use spellbook::{
-    sweep_delete_game_player_spell, sweep_restamp_game_player_spell,
-    sweep_transfer_game_player_spell,
-};
+pub(crate) use spellbook::{sweep_delete_game_player_spell, sweep_transfer_game_player_spell};

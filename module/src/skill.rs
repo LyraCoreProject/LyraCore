@@ -263,15 +263,6 @@ crate::character_owned!(transfer, fn sweep_transfer_game_player_skill(ctx, chara
     by = by_character,
     remint = id,
 });
-crate::character_owned!(restamp, fn sweep_restamp_game_player_skill(ctx, character_guid, identity) {
-    let skills = ctx.db.game_player_skill();
-    for mut r in skills.by_character().filter(&character_guid).collect::<Vec<_>>() {
-        if r.owner_identity != identity {
-            r.owner_identity = identity;
-            r.update(ctx);
-        }
-    }
-});
 
 fn equipped_weapon_skill_line(ctx: &ReducerContext, guid: u64) -> u32 {
     equipped_weapon_skill_line_at(ctx, guid, starter_item::MAINHAND_SLOT)
@@ -489,7 +480,7 @@ pub(crate) fn is_riding_skill_line(line: u32) -> bool {
     line == skill_line::RIDING
 }
 
-pub(crate) fn learn_riding(ctx: &ReducerContext, guid: u64, owner: Identity, rank: u16) {
+pub(crate) fn learn_riding(ctx: &ReducerContext, guid: u64, rank: u16) {
     let skills = ctx.db.game_player_skill();
     if let Some(mut row) = skills
         .by_character()
@@ -508,7 +499,7 @@ pub(crate) fn learn_riding(ctx: &ReducerContext, guid: u64, owner: Identity, ran
             PlayerSkill {
                 id: 0,
                 character_guid: guid,
-                owner_identity: owner,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 skill_line: skill_line::RIDING,
                 current: rank,
                 max_rank: rank,
@@ -565,7 +556,6 @@ fn grants_combat_skill(ability: &SkillAbility, entity: &WorldEntity) -> bool {
 pub(crate) fn grant_combat_skill_on_learn(
     ctx: &ReducerContext,
     guid: u64,
-    owner: Identity,
     spell_id: u32,
     start: SkillStart,
 ) {
@@ -592,7 +582,7 @@ pub(crate) fn grant_combat_skill_on_learn(
                 PlayerSkill {
                     id: 0,
                     character_guid: guid,
-                    owner_identity: owner,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     skill_line: line,
                     current: start.value(ctx, &entity, line, cap),
                     max_rank: cap,
@@ -726,7 +716,7 @@ pub(crate) fn reconcile_profile_skill(
             PlayerSkill {
                 id: 0,
                 character_guid: guid,
-                owner_identity: actor.owner_identity,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 skill_line: line,
                 current: cap,
                 max_rank: cap,
@@ -755,26 +745,14 @@ pub(crate) fn gain_profession_skill(
         let Some(new_current) = raise_skill(ctx, guid, line) else {
             return;
         };
-        let Some(owner) = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(guid)
-            .map(|e| e.owner_identity)
-        else {
+        if ctx.db.game_world_entity().guid().find(guid).is_none() {
             return;
-        };
-        grant_autolearn_abilities(ctx, guid, owner, line, new_current);
+        }
+        grant_autolearn_abilities(ctx, guid, line, new_current);
     }
 }
 
-pub(crate) fn learn_profession(
-    ctx: &ReducerContext,
-    guid: u64,
-    owner: Identity,
-    skill_line: u32,
-    cap: u16,
-) {
+pub(crate) fn learn_profession(ctx: &ReducerContext, guid: u64, skill_line: u32, cap: u16) {
     let skills = ctx.db.game_player_skill();
     if let Some(mut row) = skills
         .by_character()
@@ -792,7 +770,7 @@ pub(crate) fn learn_profession(
             PlayerSkill {
                 id: 0,
                 character_guid: guid,
-                owner_identity: owner,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 skill_line,
                 current: 1,
                 max_rank: cap,
@@ -805,13 +783,12 @@ pub(crate) fn learn_profession(
         .find(|s| s.skill_line == skill_line)
         .map(|s| s.current as u32)
         .unwrap_or(1);
-    grant_autolearn_abilities(ctx, guid, owner, skill_line, current);
+    grant_autolearn_abilities(ctx, guid, skill_line, current);
 }
 
 pub(crate) fn grant_autolearn_abilities(
     ctx: &ReducerContext,
     guid: u64,
-    owner: Identity,
     skill_line: u32,
     current: u32,
 ) {
@@ -824,18 +801,13 @@ pub(crate) fn grant_autolearn_abilities(
         .map(|a| a.spell_id)
         .collect();
     for spell_id in spells {
-        crate::spell::learn_spell(ctx, guid, owner, spell_id);
+        crate::spell::learn_spell(ctx, guid, spell_id);
     }
 }
 
 pub(crate) const PICK_LOCK_SPELL_ID: u32 = 1804;
 
-pub(crate) fn grant_lockpicking_on_learn(
-    ctx: &ReducerContext,
-    guid: u64,
-    owner: Identity,
-    spell_id: u32,
-) {
+pub(crate) fn grant_lockpicking_on_learn(ctx: &ReducerContext, guid: u64, spell_id: u32) {
     if spell_id != PICK_LOCK_SPELL_ID {
         return;
     }
@@ -860,7 +832,7 @@ pub(crate) fn grant_lockpicking_on_learn(
         PlayerSkill {
             id: 0,
             character_guid: guid,
-            owner_identity: owner,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             skill_line: skill_line::LOCKPICKING,
             current: 1,
             max_rank: cap,
@@ -876,14 +848,8 @@ pub fn debug_learn_profession(
     skill_line: u32,
     cap: u32,
 ) -> Result<(), String> {
-    let entity = crate::helpers::live_entity(ctx, character_guid)?;
-    learn_profession(
-        ctx,
-        character_guid,
-        entity.owner_identity,
-        skill_line,
-        cap as u16,
-    );
+    let _ = crate::helpers::live_entity(ctx, character_guid)?;
+    learn_profession(ctx, character_guid, skill_line, cap as u16);
     spacetimedb::log::info!(
         "debug_learn_profession: guid={character_guid} learned profession skill_line={skill_line} (cap {cap})"
     );
@@ -981,9 +947,9 @@ pub fn debug_learn_riding(
     character_guid: u64,
     rank: u32,
 ) -> Result<(), String> {
-    let entity = crate::helpers::live_entity(ctx, character_guid)?;
+    let _ = crate::helpers::live_entity(ctx, character_guid)?;
     let rank = u16::try_from(rank).unwrap_or(u16::MAX);
-    learn_riding(ctx, character_guid, entity.owner_identity, rank);
+    learn_riding(ctx, character_guid, rank);
     spacetimedb::log::info!("debug_learn_riding: guid={character_guid} riding -> {rank}");
     Ok(())
 }
@@ -1053,7 +1019,6 @@ pub(crate) fn class_weapon_skill_lines(class: u8) -> &'static [u32] {
 pub(crate) fn ensure_player_skills(
     ctx: &ReducerContext,
     guid: u64,
-    owner: Identity,
     level: u32,
     class: u8,
     start: SkillStart,
@@ -1105,7 +1070,7 @@ pub(crate) fn ensure_player_skills(
                 PlayerSkill {
                     id: 0,
                     character_guid: guid,
-                    owner_identity: owner,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     skill_line: line,
                     current: start.value(ctx, &entity, line, cap),
                     max_rank: cap,
@@ -1144,7 +1109,7 @@ pub fn debug_set_skill(
             PlayerSkill {
                 id: 0,
                 character_guid,
-                owner_identity: entity.owner_identity,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 skill_line,
                 current,
                 max_rank,
@@ -1166,7 +1131,6 @@ pub fn debug_reseed_skills(ctx: &ReducerContext, character_guid: u64) -> Result<
     ensure_player_skills(
         ctx,
         ch.guid,
-        ctx.sender(),
         ch.level as u32,
         ch.class,
         SkillStart::at_login(ch.first_login),

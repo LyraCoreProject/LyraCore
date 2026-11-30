@@ -2,7 +2,7 @@ use lyracore_protocol::codec::addon;
 use spacetimedb::{ReducerContext, SpacetimeType};
 
 use super::{game_native_world_connection, NativeWorldConnection, Rollback};
-use crate::{bridge::AddonMessage, game_world_entity};
+use crate::game_world_entity;
 
 #[derive(SpacetimeType, Clone)]
 pub struct AddonLimit {
@@ -54,17 +54,17 @@ pub(super) fn receive(
     Ok(())
 }
 
-pub(crate) fn appeared(ctx: &ReducerContext, row: &AddonMessage) {
-    let text = addon::build_bridge_envelope(&row.cmd, &row.payload);
+pub(crate) fn appeared(ctx: &ReducerContext, character_guid: u64, cmd: &str, payload: &str) {
+    let text = addon::build_bridge_envelope(cmd, payload);
     if text.contains('\0') || text.len() > usize::from(u16::MAX) - 21 {
-        spacetimedb::log::warn!("Addon reply {} does not fit a world frame", row.cmd);
+        spacetimedb::log::warn!("Addon reply {cmd} does not fit a world frame");
         return;
     }
-    for entity in ctx
+    if let Some(entity) = ctx
         .db
         .game_world_entity()
-        .by_owner()
-        .filter(row.recipient_identity)
+        .guid()
+        .find(character_guid)
         .filter(|entity| entity.is_player())
     {
         let (opcode, body) = addon::build_addon_smsg_raw(entity.guid, &text);

@@ -67,8 +67,8 @@ pub(super) fn receive(
 ) -> Result<(), Unhandled> {
     let handled: Result<(), Rollback> = match message {
         ClientOpcodeMessage::CMSG_LEARN_TALENT(c) => {
-            let actor = super::actor(ctx, guid)?;
-            crate::talent::do_learn_talent(ctx, guid, actor.owner_identity, c.talent.as_int())?;
+            let _ = super::actor(ctx, guid)?;
+            crate::talent::do_learn_talent(ctx, guid, c.talent.as_int())?;
             Ok(())
         }
         ClientOpcodeMessage::CMSG_UNLEARN_SKILL(c) => {

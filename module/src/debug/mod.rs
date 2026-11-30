@@ -253,7 +253,7 @@ pub fn debug_spawn_player_entity(ctx: &ReducerContext, character_guid: u64) -> R
     let character = crate::helpers::require_character(ctx, character_guid)
         .map_err(|_| format!("no such character: {character_guid}"))?;
 
-    let mut entity = crate::world::build_player_entity(ctx, &character, character.owner_identity);
+    let mut entity = crate::world::build_player_entity(ctx, &character);
     crate::pvp::enter_world(ctx, &character, &mut entity, false);
     let (level, max_health) = (entity.level, entity.max_health);
     entity.insert(ctx);
@@ -1013,7 +1013,7 @@ fn equip_into(
     item_entry: u32,
     slot: u8,
 ) -> Result<(), String> {
-    let e = crate::helpers::live_entity(ctx, character_guid)?;
+    let _ = crate::helpers::live_entity(ctx, character_guid)?;
     let tmpl = ctx.db.game_item_template().entry().find(item_entry);
     let random_property_id = tmpl
         .as_ref()
@@ -1040,7 +1040,7 @@ fn equip_into(
             ItemInstance {
                 guid,
                 entry: item_entry,
-                owner_identity: e.owner_identity,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 owner_guid: character_guid,
                 slot,
                 stack_count: 1,
@@ -1318,8 +1318,8 @@ pub fn debug_learn_spell(
     character_guid: u64,
     spell_id: u32,
 ) -> Result<(), String> {
-    let e = crate::helpers::live_entity(ctx, character_guid)?;
-    crate::spell::learn_spell(ctx, character_guid, e.owner_identity, spell_id);
+    let _ = crate::helpers::live_entity(ctx, character_guid)?;
+    crate::spell::learn_spell(ctx, character_guid, spell_id);
     Ok(())
 }
 
@@ -1463,11 +1463,8 @@ pub fn debug_learn_talent(
     character_guid: u64,
     talent_id: u32,
 ) -> Result<(), String> {
-    let e = crate::helpers::live_entity(ctx, character_guid)?;
-    Ok(
-        crate::talent::do_learn_talent(ctx, character_guid, e.owner_identity, talent_id)
-            .map(|_| ())?,
-    )
+    let _ = crate::helpers::live_entity(ctx, character_guid)?;
+    Ok(crate::talent::do_learn_talent(ctx, character_guid, talent_id).map(|_| ())?)
 }
 
 #[reducer]
@@ -1657,15 +1654,9 @@ pub fn debug_cast_spell(
 #[reducer]
 pub fn debug_sweep_slice_lens(_ctx: &ReducerContext) -> Result<(), String> {
     let delete_len = crate::CHARACTER_OWNED_DELETE_SWEEPS.len();
-    let restamp_len = crate::CHARACTER_OWNED_RESTAMP_SWEEPS.len();
-    log::info!(
-        "debug_sweep_slice_lens: CHARACTER_OWNED_DELETE_SWEEPS={delete_len} CHARACTER_OWNED_RESTAMP_SWEEPS={restamp_len}"
-    );
+    log::info!("debug_sweep_slice_lens: CHARACTER_OWNED_DELETE_SWEEPS={delete_len}");
     if delete_len == 0 {
         return Err("CHARACTER_OWNED_DELETE_SWEEPS is empty — the build.rs marker scan found nothing (registry mechanism broken)".to_string());
-    }
-    if restamp_len == 0 {
-        return Err("CHARACTER_OWNED_RESTAMP_SWEEPS is empty — the build.rs marker scan found nothing (registry mechanism broken)".to_string());
     }
     Ok(())
 }

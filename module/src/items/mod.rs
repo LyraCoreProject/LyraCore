@@ -27,8 +27,8 @@ pub(crate) use buyback::{
     begin_session as begin_buyback_session, clear as clear_buyback,
     discard_legacy as discard_legacy_buyback, entries as buyback_entries, game_buyback_item,
     game_buyback_state, sweep_delete_game_buyback_item, sweep_delete_game_buyback_state,
-    sweep_restamp_game_buyback_item, sweep_transfer_game_buyback_item,
-    sweep_transfer_game_buyback_state, BuybackItem, BuybackState, BUYBACK_START,
+    sweep_transfer_game_buyback_item, sweep_transfer_game_buyback_state, BuybackItem, BuybackState,
+    BUYBACK_START,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use economy::apply_repair_item;
@@ -80,8 +80,7 @@ pub(crate) use temporary_enchantment::{
 
 pub(crate) use tables::{
     sweep_delete_game_character_buyback, sweep_delete_game_item_instance,
-    sweep_restamp_game_item_instance, sweep_transfer_game_character_buyback,
-    sweep_transfer_game_item_instance,
+    sweep_transfer_game_character_buyback, sweep_transfer_game_item_instance,
 };
 
 pub(crate) use rules::{bonding, equip_slot, invtype};

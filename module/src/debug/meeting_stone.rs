@@ -185,15 +185,11 @@ pub fn debug_stage_meeting_stone_group(
                 .ok_or("the raid has no free Subgroup")?,
         };
         slots.push(slot);
-        let owner_identity = crate::helpers::character_by_guid(ctx, guid)
-            .map_or(spacetimedb::Identity::ZERO, |character| {
-                character.owner_identity
-            });
         ctx.db.game_group_member().insert(GroupMember {
             id: 0,
             group_id: group.group_id,
             character_guid: guid,
-            owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             raid_slot: slot.wire(),
         });
     }

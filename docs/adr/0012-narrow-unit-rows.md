@@ -27,7 +27,7 @@ refuses any other write (`module/src/tripwires.rs:936`).
 | Combat and work sets | 9 | 43 | `unit_flags`, `target_guid`, `combat_until_ms`, `next_swing_spell`, `overpower_until_ms`, `revenge_until_ms`, `regeneration_pending`, `combat_active`, `simulation_indexed` | `combat::enter_combat` at most every 3 s per unit, `arm_react` on a dodge or a block, selection, queued strikes. `stamp_simulation` stamps the last three on every write | The sweep and regeneration work sets, visibility |
 | Sheet | 20 | 80 | `sheet_*` | `spell::recompute_sheet` (`spell/effects.rs:125`), Characters only, on an Aura projection change and 16 other call sites (equipment, level, talent, skill, Form) | `native/view.rs:340` only. `sheet_ap_mods` has no reader |
 | Presentation | 8 | 32 | `display_id`, `native_display_id`, `mount_display_id`, `run_speed_mult_bp`, `unit_bytes_1`, `unit_bytes_2`, `dynamic_flags`, `scale_x` | Mount and Form Projections, stand state, sheath, loot flags: rare | Visibility, CREATE |
-| Identity and template | 19 | 110 | `guid`, `owner_identity`, `account_id`, `owner_guid`, `type_mask`, `entry`, `level`, `faction_template`, `unit_bytes_0`, `npc_flags`, `base_attack_time_ms`, `armor`, `strength`, `agility`, `stamina`, `intellect`, `spirit`, `godmode`, `stance` (retired) | Spawn, world entry, level-up, template edits, charm: rare | Nearly every reader |
+| Identity and template | 19 | 110 | `guid`, `owner_identity` (retired), `account_id`, `owner_guid`, `type_mask`, `entry`, `level`, `faction_template`, `unit_bytes_0`, `npc_flags`, `base_attack_time_ms`, `armor`, `strength`, `agility`, `stamina`, `intellect`, `spirit`, `godmode`, `stance` (retired) | Spawn, world entry, level-up, template edits, charm: rare | Nearly every reader |
 | Character only | 10 | 38 | `player_bytes`, `player_bytes_2`, `player_bytes_3`, `player_flags`, `xp`, `next_level_xp`, `money`, `resting`, `bank_bag_slots`, `death_expire_micros` | XP, money, rest, away and PvP flags, ghost | The private VALUES Relay |
 | Creature only | 4 | 14 | `leg_ends_ms`, `wp_target`, `pickpocketed`, `skinned` | Leg start, waypoints, pickpocket, skinning | The creature cycle |
 
@@ -45,7 +45,7 @@ and 11 secondary indexes. One committed update changes 24 index entries.
 | `by_map` | `helpers::area_candidates` past 100 cells, debug `nearest_entity` | Yes, when they read the `(map_id, instance_id)` prefix of `by_cell` |
 | `by_grid` | `helpers::entities_near`, `creatures/tick/mod.rs:265` | Yes: `cell` is `grid_cell_id(grid_x, grid_y)`, so `by_cell` has the same key |
 | `by_cell` | `aoi.rs:291`, Grant subjects | No. Its comment names a subscription that nothing makes |
-| `by_owner` | `helpers::entity_by_owner` (6 callers), `native/addon.rs` | No |
+| `by_owner` | One caller of `helpers::entity_by_owner` and `native/addon.rs` | Removed with the `owner_identity` retirement |
 | `by_entry` | Template edits, EventAI, and the sweep, which lists Characters as entry 0 | No |
 | `by_owner_guid` | Pets, guardians, PvP, the health Relay | No |
 | `by_regeneration_pending` | `combat/energy.rs:62`, creature recovery | Moves with the vitals (§3) |
@@ -130,7 +130,7 @@ The tables afterwards:
 
 | Table | Key | Columns | Bytes | Indexes | Hook |
 | --- | --- | --- | ---: | --- | --- |
-| `game_world_entity` | `guid` | Identity, presentation, combat flags, Character and creature columns, `dead`, `zone_id` | 407 | Primary key, `by_owner`, `by_entry`, `by_owner_guid`, `by_combat_active`, `by_simulation_indexed` | `visibility::entity_changed` for its own columns. AOI refreshes on an `npc_flags` change |
+| `game_world_entity` | `guid` | Identity, presentation, combat flags, Character and creature columns, `dead`, `zone_id` | 407 | Primary key, `by_entry`, `by_owner_guid`, `by_combat_active`, `by_simulation_indexed` | `visibility::entity_changed` for its own columns. AOI refreshes on an `npc_flags` change |
 | `game_unit_pose` | `guid` | `map_id`, `instance_id`, `cell`, `x`, `y`, `z`, `orientation`, `movement_flags`, `last_move_ms` | 52 | Primary key, `by_cell (map_id, instance_id, cell)` | `aoi::entity_changed`, cut to the pose: viewer cell and subject cell |
 | `game_unit_vitals` | `guid` | `health`, `max_health`, `power`, `max_power`, `reserve_power_type`, `reserve_power`, `reserve_max_power`, `regeneration_pending`, `is_character` | 35 | Primary key, `by_regeneration (regeneration_pending, is_character)` | The health and power parts of `visibility::entity_changed`, and Character regeneration activation |
 
@@ -140,12 +140,11 @@ unit's identity. The vitals writer stamps `regeneration_pending` from the vitals
 the Native Host subscribes to none of them, and the Operator reads private tables.
 
 SpacetimeDB 2.14 refuses to remove a column (`RemoveColumn` in `spacetimedb-schema`
-`auto_migrate.rs`). A moved column stays in `game_world_entity` with its last value. Its Rust
-accessor takes a `retired_` name, which 2.14 plans as `ChangeColumnAccessorName` without a
-disconnect. A reader that still names `x` or `health` then fails to compile instead of reading a
-frozen value. The step must first check that the 2.14 table macro lets a field keep its stored
-name under a new accessor. If it does not, the columns keep their names and an Architecture Test
-refuses reads of them.
+`auto_migrate.rs`). Its Rust table macro names a column after its field
+(`spacetimedb-bindings-macro` 2.14.0 `sats.rs:63`), and the explicit names it emits cover only
+tables and indexes (`table.rs:1642`). A `retired_` field rename therefore plans as a removed column,
+and 2.14 refuses it. A moved column keeps its name and its last value in `game_world_entity`, and an
+Architecture Test refuses reads of it, as `retired_owner_identity_tripwire` does.
 
 ## 4. Position from the leg
 

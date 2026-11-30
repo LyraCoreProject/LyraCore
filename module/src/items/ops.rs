@@ -1,5 +1,5 @@
 use crate::actor::ActionRefusal;
-use spacetimedb::{Identity, ReducerContext};
+use spacetimedb::ReducerContext;
 
 use lyracore_package_delta::packed_race_class_id;
 use lyracore_shared::constants::starter_item;
@@ -23,11 +23,7 @@ use super::tables::{
     game_item_instance, game_item_template, item_in_slot, ItemInstance, ItemTemplate,
 };
 
-pub(crate) fn grant_starter_item(
-    ctx: &ReducerContext,
-    owner_guid: u64,
-    owner_identity: Identity,
-) -> Result<(), String> {
+pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Result<(), String> {
     let instances = ctx.db.game_item_instance();
     if instances
         .by_owner_guid()
@@ -49,7 +45,7 @@ pub(crate) fn grant_starter_item(
             ItemInstance {
                 guid: next_item_guid(ctx)?,
                 entry: tmpl.entry,
-                owner_identity,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 owner_guid,
                 slot,
                 stack_count: stack.min(tmpl.max_stack.max(1)),
@@ -139,7 +135,7 @@ pub(crate) fn request_grant_item(
     count: u32,
     property: Option<u32>,
 ) -> Result<(), ActionRefusal> {
-    let player = crate::helpers::live_entity(ctx, player_guid).map_err(|_| {
+    let _ = crate::helpers::live_entity(ctx, player_guid).map_err(|_| {
         ActionRefusal::new(
             crate::actor::ActionRefusalKind::MissingActor,
             "player not in world",
@@ -156,15 +152,7 @@ pub(crate) fn request_grant_item(
                 format!("no such item {item_entry}"),
             )
         })?;
-    store_item_typed(
-        ctx,
-        player_guid,
-        player.owner_identity,
-        &tmpl,
-        count.max(1),
-        false,
-        property,
-    )
+    store_item_typed(ctx, player_guid, &tmpl, count.max(1), false, property)
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]
@@ -209,7 +197,6 @@ fn profile_item_target_admitted(target_count: u32) -> Result<(), ActionRefusal> 
 fn store_item_typed(
     ctx: &ReducerContext,
     player_guid: u64,
-    owner_identity: spacetimedb::Identity,
     tmpl: &ItemTemplate,
     count: u32,
     force_soulbound: bool,
@@ -218,7 +205,7 @@ fn store_item_typed(
     if count == 0 {
         return Ok(());
     }
-    let mut plan = super::exchange::ItemStoragePlan::read(ctx, player_guid, owner_identity);
+    let mut plan = super::exchange::ItemStoragePlan::read(ctx, player_guid);
     plan.grant(ctx, tmpl, count, force_soulbound, preselected_property)?;
     plan.commit(ctx)
 }
@@ -294,7 +281,6 @@ impl From<&ItemInstance> for ItemSnapshot {
 pub(crate) fn store_instance_state(
     ctx: &ReducerContext,
     player_guid: u64,
-    owner_identity: Identity,
     tmpl: &ItemTemplate,
     preallocated_guid: Option<u64>,
     snapshot: &ItemSnapshot,
@@ -309,7 +295,7 @@ pub(crate) fn store_instance_state(
         ItemInstance {
             guid,
             entry: tmpl.entry,
-            owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: player_guid,
             slot,
             // Snapshots can outlive template edits, including a lower stack cap.
@@ -344,7 +330,7 @@ pub(crate) fn grant_letter_item(
     if already_granted {
         return Ok(());
     }
-    let player = crate::helpers::acting_entity_by_guid(ctx, player_guid)
+    let _ = crate::helpers::acting_entity_by_guid(ctx, player_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
     let tmpl = ctx
         .db
@@ -359,7 +345,7 @@ pub(crate) fn grant_letter_item(
         ItemInstance {
             guid,
             entry: tmpl.entry,
-            owner_identity: player.owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: player_guid,
             slot,
             stack_count: 1,

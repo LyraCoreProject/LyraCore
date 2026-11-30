@@ -118,7 +118,7 @@ pub(super) fn account(
     if fixture.account_id != account.id || account.banned {
         return Err("conformance Account is no longer available".into());
     }
-    // World entry needs an owner; this copy never changes the Account's login identity.
+    // World entry refuses an Account with no Identity; this copy leaves the stored Account alone.
     account.identity = Some(fixture.owner_identity);
     Ok(true)
 }

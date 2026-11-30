@@ -68,8 +68,8 @@ pub(crate) fn prepare(
                 payment_gate(&purse, payer, request.npc_guid, Fee::Charter)?;
                 let character = crate::helpers::character_by_guid(ctx, payer)
                     .ok_or(FeeError::Refused(GuildRefusal::NoSuchCharacter))?;
-                let identity = debit(ctx, payer, CHARTER_COST_COPPER)?;
-                let charter = purse.create_charter(payer, identity)?;
+                debit(ctx, payer, CHARTER_COST_COPPER)?;
+                let charter = purse.create_charter(payer)?;
                 Ok((
                     GuildPayment::Charter(GuildCharterTerms {
                         charter_item_guid: charter,
@@ -201,8 +201,8 @@ pub(crate) fn purchase(
                 };
                 charter_gate(&ledger, payer_guid, &charter).map_err(FeeError::Refused)?;
                 payment_gate(&purse, payer_guid, request.npc_guid, Fee::Charter)?;
-                let identity = debit(ctx, payer_guid, CHARTER_COST_COPPER)?;
-                charter.charter_item_guid = purse.create_charter(payer_guid, identity)?;
+                debit(ctx, payer_guid, CHARTER_COST_COPPER)?;
+                charter.charter_item_guid = purse.create_charter(payer_guid)?;
                 ledger
                     .open_petition(payer_guid, &charter)
                     .map_err(FeeError::Refused)?;
@@ -225,16 +225,15 @@ pub fn debug_guild_fee_purchase(
     purchase(ctx, payer_guid, request)
 }
 
-fn debit(ctx: &ReducerContext, guid: u64, copper: u32) -> Result<spacetimedb::Identity, FeeError> {
+fn debit(ctx: &ReducerContext, guid: u64, copper: u32) -> Result<(), FeeError> {
     let mut payer = crate::helpers::acting_entity_by_guid(ctx, guid)
         .ok_or(FeeError::Refused(GuildRefusal::NotEnoughMoney))?;
     payer.money = payer
         .money
         .checked_sub(copper)
         .ok_or(FeeError::Refused(GuildRefusal::NotEnoughMoney))?;
-    let identity = payer.owner_identity;
     payer.update(ctx);
-    Ok(identity)
+    Ok(())
 }
 
 fn charter_fits(max_count: u32, held: usize) -> bool {
@@ -326,11 +325,7 @@ impl CtxPurse<'_> {
         Ok(())
     }
 
-    fn create_charter(
-        &self,
-        payer_guid: u64,
-        owner_identity: spacetimedb::Identity,
-    ) -> Result<u64, FeeError> {
+    fn create_charter(&self, payer_guid: u64) -> Result<u64, FeeError> {
         let template = self
             .ctx
             .db
@@ -343,7 +338,6 @@ impl CtxPurse<'_> {
         crate::items::store_instance_state(
             self.ctx,
             payer_guid,
-            owner_identity,
             &template,
             Some(guid),
             &crate::items::ItemSnapshot {

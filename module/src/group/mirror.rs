@@ -192,14 +192,11 @@ pub fn sync_group_mirror(
     }
     write_mirror_slots(ctx, group_id, &slots);
     for guid in arriving {
-        let owner_identity = crate::helpers::event_recipient_identity(
-            crate::helpers::character_by_guid(ctx, guid).map(|c| c.owner_identity),
-        );
         member_tbl.insert(GroupMember {
             id: 0,
             group_id,
             character_guid: guid,
-            owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             raid_slot: slots.get(&guid).copied().unwrap_or_default().wire(),
         });
     }

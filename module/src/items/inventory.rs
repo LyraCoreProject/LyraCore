@@ -101,7 +101,6 @@ pub(crate) fn apply_item_split(
     let new_guid = next_item_guid(ctx).map_err(|detail| refuse(ItemRefusal::Internal, detail))?;
     inst.stack_count -= count;
     let entry = inst.entry;
-    let owner_identity = inst.owner_identity;
     let durability = inst.durability;
     let random_property_id = inst.random_property_id;
     let soulbound = inst.soulbound;
@@ -112,7 +111,7 @@ pub(crate) fn apply_item_split(
         ItemInstance {
             guid: new_guid,
             entry,
-            owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: player_guid,
             slot: to_slot,
             stack_count: count,
@@ -831,7 +830,7 @@ mod tests {
     };
     use crate::ItemInstance;
     use lyracore_shared::constants::starter_item::BACKPACK_SLOT_0;
-    use spacetimedb::{Identity, Timestamp};
+    use spacetimedb::Timestamp;
 
     #[test]
     fn is_bank_slot_covers_the_24_base_slots_only() {
@@ -901,7 +900,7 @@ mod tests {
         ItemInstance {
             guid,
             entry,
-            owner_identity: Identity::ZERO,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: 1,
             slot,
             stack_count: 1,

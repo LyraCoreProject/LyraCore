@@ -58,7 +58,7 @@ pub(super) fn enter_character(
     teleport_counter: u32,
 ) -> Result<(), String> {
     let account = super::current_account(ctx, &connection, account_id)?;
-    let owner = account
+    account
         .identity
         .ok_or("Account has no authenticated identity")?;
     let character =
@@ -82,7 +82,7 @@ pub(super) fn enter_character(
         super::disconnect(ctx, previous.connection_id);
     }
     super::realm_party::restore(ctx, guid);
-    crate::character::apply_player_login(ctx, &account, guid, owner, entry)?;
+    crate::character::apply_player_login(ctx, &account, guid, entry)?;
     super::instance_shard::arrived(ctx, guid, character.map_id, character.pending_instance_id);
     crate::aoi::enter_viewer(ctx, guid)?;
     crate::creatures::cycle::character_arrived(ctx, guid);

@@ -260,8 +260,8 @@ mod fixture {
         effect.target = 1;
         effect.bonus_coefficient = 0.429;
         effects.insert(effect);
-        let learner = crate::helpers::live_entity(ctx, character_guid)?;
-        crate::spell::learn_spell(ctx, character_guid, learner.owner_identity, 2948);
+        let _ = crate::helpers::live_entity(ctx, character_guid)?;
+        crate::spell::learn_spell(ctx, character_guid, 2948);
         seed_caster_stream(ctx, character_guid, target_guid, seed, stream);
         Ok(())
     }
@@ -568,13 +568,13 @@ mod fixture {
         let entry = template.entry;
         ctx.db.game_item_template().entry().delete(entry);
         ctx.db.game_item_template().insert(template);
-        let owner = crate::helpers::live_entity(ctx, character_guid)?;
+        let _ = crate::helpers::live_entity(ctx, character_guid)?;
         crate::ItemInstance::insert(
             ctx,
             crate::ItemInstance {
                 guid: crate::items::next_item_guid(ctx)?,
                 entry,
-                owner_identity: owner.owner_identity,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 owner_guid: character_guid,
                 slot,
                 stack_count,
@@ -609,8 +609,8 @@ mod fixture {
         for effect in spell_effects {
             effects.insert(effect);
         }
-        let learner = crate::helpers::live_entity(ctx, character_guid)?;
-        crate::spell::learn_spell(ctx, character_guid, learner.owner_identity, spell_id);
+        let _ = crate::helpers::live_entity(ctx, character_guid)?;
+        crate::spell::learn_spell(ctx, character_guid, spell_id);
         crate::skill::debug_set_skill(ctx, character_guid, skill_line, 300)
     }
 
@@ -675,8 +675,8 @@ mod fixture {
         effect.target = crate::spell::T_TARGET_ENEMY;
         effect.bonus_coefficient = 1.0;
         effects.insert(effect);
-        let learner = crate::helpers::live_entity(ctx, character_guid)?;
-        crate::spell::learn_spell(ctx, character_guid, learner.owner_identity, 78);
+        let _ = crate::helpers::live_entity(ctx, character_guid)?;
+        crate::spell::learn_spell(ctx, character_guid, 78);
         crate::debug::debug_set_power(ctx, character_guid, 1_000_000_000)
     }
 
@@ -733,8 +733,8 @@ mod fixture {
         strike.p1 = 1;
         strike.bonus_coefficient = 1.0;
         effects.insert(strike);
-        let learner = crate::helpers::live_entity(ctx, character_guid)?;
-        crate::spell::learn_spell(ctx, character_guid, learner.owner_identity, 12294);
+        let _ = crate::helpers::live_entity(ctx, character_guid)?;
+        crate::spell::learn_spell(ctx, character_guid, 12294);
         crate::debug::debug_set_power(ctx, character_guid, 1_000_000_000)
     }
 

@@ -37,15 +37,6 @@ crate::character_owned!(transfer, fn sweep_transfer_game_player_action(ctx, char
     by = by_character,
     remint = id,
 });
-crate::character_owned!(restamp, fn sweep_restamp_game_player_action(ctx, character_guid, identity) {
-    let actions = ctx.db.game_player_action();
-    for mut r in actions.by_character().filter(&character_guid).collect::<Vec<_>>() {
-        if r.owner_identity != identity {
-            r.owner_identity = identity;
-            actions.id().update(r);
-        }
-    }
-});
 
 pub(crate) fn matching_actions<'a>(
     rows: impl Iterator<Item = &'a CreateinfoAction>,
@@ -59,13 +50,7 @@ pub(crate) fn matching_actions<'a>(
         .collect()
 }
 
-pub(crate) fn grant_createinfo_actions(
-    ctx: &ReducerContext,
-    guid: u64,
-    owner: Identity,
-    race: u8,
-    class: u8,
-) {
+pub(crate) fn grant_createinfo_actions(ctx: &ReducerContext, guid: u64, race: u8, class: u8) {
     let actions = ctx.db.game_player_action();
     let rows: Vec<CreateinfoAction> = ctx.db.game_createinfo_action().iter().collect();
     for (button, action, action_type) in matching_actions(rows.iter(), race, class) {
@@ -79,7 +64,7 @@ pub(crate) fn grant_createinfo_actions(
         actions.insert(PlayerAction {
             id: 0,
             character_guid: guid,
-            owner_identity: owner,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             button,
             action,
             action_type,
@@ -115,7 +100,7 @@ pub(crate) fn apply_set_action_button(
             actions.insert(PlayerAction {
                 id: 0,
                 character_guid: character.guid,
-                owner_identity: character.owner_identity,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 button,
                 action,
                 action_type,

@@ -94,7 +94,7 @@ crate::character_owned!(delete, fn sweep_delete_game_trade_slot(ctx, character_g
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_trade_slot());
 
-#[table(accessor = game_trade_event, public, index(accessor = by_recipient, btree(columns = [recipient_identity])))]
+#[table(accessor = game_trade_event, public)]
 pub struct TradeEvent {
     #[primary_key]
     #[auto_inc]
@@ -118,10 +118,9 @@ fn push_trade_event_payload(
     other_guid: u64,
     payload: String,
 ) {
-    let bound = crate::helpers::character_by_guid(ctx, recipient_guid).map(|c| c.owner_identity);
     let event = ctx.db.game_trade_event().insert(TradeEvent {
         id: 0,
-        recipient_identity: crate::helpers::event_recipient_identity(bound),
+        recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         kind,
         other_guid,
         created_at: crate::time::now(ctx),
@@ -740,7 +739,6 @@ fn deliver_item(
     crate::items::store_instance_state(
         ctx,
         recipient.guid,
-        recipient.owner_identity,
         &tmpl,
         Some(guid),
         &crate::items::ItemSnapshot::from(inst),
@@ -1069,7 +1067,7 @@ mod tests {
         let inst = crate::ItemInstance {
             guid: 0x4000_0001,
             entry: 2589,
-            owner_identity: Identity::ZERO,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: 1,
             slot: 23,
             stack_count: 20,

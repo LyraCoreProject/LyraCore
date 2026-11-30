@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use spacetimedb::{reducer, table, Identity, ReducerContext, SpacetimeType, Table, Timestamp};
+use spacetimedb::{reducer, table, ReducerContext, SpacetimeType, Table, Timestamp};
 
 use crate::auth::next_character_guid;
 use crate::character::{account_has_room, check_new_character, RUN_SPEED_BP_1X};
@@ -241,11 +241,9 @@ pub fn migrate_character(
     }
     let account = migrated_account(ctx, migration.account.clone())?;
     let character_guid = insert_character(ctx, &account, &migration)?;
-    let owner = account.identity.unwrap_or(Identity::ZERO);
     let character = Arrival {
         ctx,
         guid: character_guid,
-        owner,
     };
     character.items(&migration.items)?;
     character.skills(&migration.skills)?;
@@ -403,7 +401,6 @@ pub fn migrate_contacts(
     let owner = migrated_character(ctx, &source, source_guid)?;
     let owner = crate::chat::ContactOwner {
         guid: owner.guid,
-        identity: owner.owner_identity,
         race: owner.race,
     };
     for contact in contacts {
@@ -782,7 +779,7 @@ fn insert_character(
     ctx.db.game_character().insert(Character {
         guid,
         account_id: account.id,
-        owner_identity: account.identity.unwrap_or(Identity::ZERO),
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         name: migration.name.clone(),
         race: migration.race,
         class: migration.class,
@@ -859,7 +856,6 @@ fn require_map(ctx: &ReducerContext, name: &str, map_id: u32) -> Result<(), Stri
 struct Arrival<'a> {
     ctx: &'a ReducerContext,
     guid: u64,
-    owner: Identity,
 }
 
 impl Arrival<'_> {
@@ -913,7 +909,7 @@ impl Arrival<'_> {
         Ok(ItemInstance {
             guid: crate::items::next_item_guid(self.ctx)?,
             entry: item.entry,
-            owner_identity: self.owner,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: self.guid,
             slot,
             stack_count: item.stack_count,
@@ -947,7 +943,7 @@ impl Arrival<'_> {
             if self.ctx.db.game_spell().spell_id().find(spell_id).is_none() {
                 return Err(format!("spell {spell_id} is not imported"));
             }
-            crate::spell::learn_spell(self.ctx, self.guid, self.owner, spell_id);
+            crate::spell::learn_spell(self.ctx, self.guid, spell_id);
         }
         let spent: u32 = learned_talents.values().map(|&rank| u32::from(rank)).sum();
         let earned = crate::talent::talent_points_available(u32::from(level), 0);
@@ -960,7 +956,7 @@ impl Arrival<'_> {
             self.ctx.db.game_character_talent().insert(CharacterTalent {
                 id: 0,
                 character_guid: self.guid,
-                owner_identity: self.owner,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 talent_id,
                 rank,
             });
@@ -989,7 +985,7 @@ impl Arrival<'_> {
                 PlayerSkill {
                     id: 0,
                     character_guid: self.guid,
-                    owner_identity: self.owner,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     skill_line: skill.skill_line,
                     current: skill.current.min(skill.max_rank),
                     max_rank: skill.max_rank,
@@ -1018,7 +1014,7 @@ impl Arrival<'_> {
                 PlayerReputation {
                     id: 0,
                     character_guid: self.guid,
-                    owner_identity: self.owner,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     faction_id: reputation.faction_id,
                     standing: crate::reputation::clamped_standing(
                         crate::reputation::base_standing(self.ctx, self.guid, &faction)
@@ -1044,7 +1040,7 @@ impl Arrival<'_> {
             self.ctx.db.game_player_action().insert(PlayerAction {
                 id: 0,
                 character_guid: self.guid,
-                owner_identity: self.owner,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 button: action.button,
                 action: action.action,
                 action_type: action.action_type,
@@ -1116,7 +1112,7 @@ impl Arrival<'_> {
                 crate::quest::CharacterQuest {
                     id: 0,
                     character_guid: self.guid,
-                    owner_identity: self.owner,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     quest_entry: quest.quest_entry,
                     counts,
                     rewarded,

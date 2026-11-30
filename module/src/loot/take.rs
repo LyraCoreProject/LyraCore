@@ -12,7 +12,7 @@ pub(crate) fn take_item(
     source_guid: u64,
     loot_slot: u8,
 ) -> Result<CorpseLoot, LootRefusal> {
-    let (looter, source) = super::reach(ctx, looter_guid, source_guid)?;
+    let (_, source) = super::reach(ctx, looter_guid, source_guid)?;
     let source_is_corpse = matches!(source, LootSource::Corpse(_));
     let loot = ctx.db.game_corpse_loot();
     let row = loot
@@ -45,7 +45,7 @@ pub(crate) fn take_item(
         })?;
     let count = row.count.max(1);
     // Grant before deleting the loot row; failed storage leaves it available for retry.
-    let mut plan = crate::items::ItemStoragePlan::read(ctx, looter_guid, looter.owner_identity);
+    let mut plan = crate::items::ItemStoragePlan::read(ctx, looter_guid);
     plan.grant(ctx, &tmpl, count, false, Some(row.random_property_id))
         .and_then(|()| plan.commit(ctx))
         .map_err(|cause| {

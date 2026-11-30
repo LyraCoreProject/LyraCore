@@ -33,7 +33,7 @@ pub(super) fn facts(ctx: &ReducerContext, guid: u64, active: bool) -> Option<Par
         race: character.race,
         class: character.class,
         chat_tag: 0,
-        identity: character.owner_identity,
+        identity: crate::tables::RETIRED_OWNER_IDENTITY,
         online: active,
         stats: active
             .then(|| super::member_stats::snapshot(ctx, guid))

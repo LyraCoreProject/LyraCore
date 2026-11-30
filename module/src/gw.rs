@@ -611,10 +611,10 @@ fn enter_world(
         .id()
         .find(account_id)
         .ok_or_else(|| format!("no such account: {account_id}"))?;
-    let owner = account.identity.ok_or_else(|| {
+    account.identity.ok_or_else(|| {
         "account has no bound identity — establish_session must run before login".to_string()
     })?;
-    crate::character::apply_player_login(ctx, &account, character_guid, owner, entry)?;
+    crate::character::apply_player_login(ctx, &account, character_guid, entry)?;
     if entry == crate::character::WorldEntry::Login {
         crate::taxi::resume_flight(ctx, character_guid)?;
     }
@@ -1261,11 +1261,8 @@ pub fn gw_learn_talent(
 ) -> Result<(), String> {
     require_operator(ctx)?;
     let actor_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
-    let learner = actor(ctx, actor_guid)?;
-    Ok(
-        crate::talent::do_learn_talent(ctx, actor_guid, learner.owner_identity, talent_id)
-            .map(|_| ())?,
-    )
+    let _ = actor(ctx, actor_guid)?;
+    Ok(crate::talent::do_learn_talent(ctx, actor_guid, talent_id).map(|_| ())?)
 }
 
 #[reducer]

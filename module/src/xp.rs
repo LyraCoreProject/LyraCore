@@ -6,7 +6,7 @@ use crate::WorldEntity;
 
 pub(crate) const LEVEL_CAP: u32 = 60;
 
-#[table(accessor = game_xp_event, public, index(accessor = by_recipient, btree(columns = [recipient_identity])))]
+#[table(accessor = game_xp_event, public)]
 pub struct XpEvent {
     #[primary_key]
     #[auto_inc]
@@ -21,7 +21,7 @@ pub struct XpEvent {
     pub rested_bonus: u32,
 }
 
-#[table(accessor = game_levelup_event, public, index(accessor = by_recipient, btree(columns = [recipient_identity])))]
+#[table(accessor = game_levelup_event, public)]
 pub struct LevelupEvent {
     #[primary_key]
     #[auto_inc]
@@ -418,7 +418,7 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
         attacker_guid,
         XpEvent {
             id: 0,
-            recipient_identity: p.owner_identity,
+            recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             killed_guid,
             total_exp: award,
             created_at: crate::time::now(ctx),
@@ -473,7 +473,7 @@ pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
             p.guid,
             LevelupEvent {
                 id: 0,
-                recipient_identity: p.owner_identity,
+                recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 new_level: p.level,
                 health_gained: gained,
                 created_at: crate::time::now(ctx),
