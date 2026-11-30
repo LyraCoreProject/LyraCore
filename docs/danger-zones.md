@@ -741,6 +741,23 @@ spending a charge updates the words it changes. An older client session sees the
 its next login. The importer sets a `required_spell` that names no imported spell to 0, as vmangos
 does.
 
+### Melee swing check migration
+
+`game_melee_attack` gains the END-appended column `swing_check_ms`, default 0, and a
+`by_swing_check` index. It holds the Realm Clock ms from which the melee tick resolves the row,
+and 0 means the next tick. Every live row is therefore resolved on the first tick after the
+publish and restamped with its next due hand, so no repair or reimport is needed. The table is
+public: a client that decodes its rows by position sees one more column.
+
+`game_character_regeneration` gains a `by_next_tick` index, which SpacetimeDB builds in the
+publish. A Character with nothing to regenerate now parks its deadline at `u64::MAX - 2000` plus
+its two-second grid phase. The row layout is unchanged, so Transfer carries it as before. An older
+destination reads a parked deadline as one stamped before a clock step back and resets it to the
+current time.
+
+A test or script that forces a swing with `UPDATE game_melee_attack SET last_swing_ms = 1` must
+also set `swing_check_ms = 0`; otherwise the swing waits for the stored check.
+
 ### Leave world migration
 
 `game_pending_spell_impact` gains a `by_caster` index on `caster_guid`. SpacetimeDB builds it in

@@ -681,7 +681,7 @@ fn ending_auto_shot_keeps_a_queued_raptor_strike() {
 
     hold_the_swing(&standalone);
     standalone.assert_sql(&format!(
-        "UPDATE game_melee_attack SET ranged_spell_id = {AUTO_SHOT} WHERE attacker_guid = {PLAYER}"
+        "UPDATE game_melee_attack SET ranged_spell_id = {AUTO_SHOT}, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
     ));
     assert!(
         poll_until(POLL_TIMEOUT, || standalone
@@ -730,7 +730,7 @@ fn an_auto_shot_target_dying_interrupts_a_queued_raptor_strike() {
 
     hold_the_swing(&standalone);
     standalone.assert_sql(&format!(
-        "UPDATE game_melee_attack SET ranged_spell_id = {AUTO_SHOT} WHERE attacker_guid = {PLAYER}"
+        "UPDATE game_melee_attack SET ranged_spell_id = {AUTO_SHOT}, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
     ));
     hold_the_swing(&standalone);
     let attack = standalone.query_rows(&format!(
@@ -799,7 +799,7 @@ fn running_out_of_ammo_keeps_a_queued_raptor_strike() {
 
     hold_the_swing(&standalone);
     standalone.assert_sql(&format!(
-        "UPDATE game_melee_attack SET ranged_spell_id = {AUTO_SHOT} WHERE attacker_guid = {PLAYER}"
+        "UPDATE game_melee_attack SET ranged_spell_id = {AUTO_SHOT}, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
     ));
     let wolf_row = standalone.query_rows(&format!(
         "SELECT x, y FROM game_world_entity WHERE guid = {wolf}"
@@ -813,7 +813,7 @@ fn running_out_of_ammo_keeps_a_queued_raptor_strike() {
     ));
     let events =
         standalone.subscribe(&["SELECT * FROM game_spell_cast_event_live WHERE caster_guid = 1"]);
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
 
     assert!(
         poll_until(POLL_TIMEOUT, || standalone
@@ -1125,7 +1125,7 @@ fn swing(standalone: &Standalone) -> (Vec<SqlRow>, SqlRow) {
         "SELECT * FROM game_combat_event_live WHERE attacker_guid = 1",
         "SELECT * FROM game_spell_cast_event_live WHERE caster_guid = 1",
     ]);
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = 1");
+    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
     assert!(
         poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty()),
         "the swing never fired"

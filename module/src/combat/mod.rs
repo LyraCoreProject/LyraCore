@@ -71,7 +71,8 @@ pub(crate) use wear::wear_for_environmental_damage;
 #[cfg(feature = "debug_reducers")]
 pub(crate) use swing::offhand_swing_range;
 pub(crate) use swing::{
-    drop_extra_attacks, grant_extra_attacks, has_extra_attacks, launch_ranged_strike,
+    character_moved, drop_extra_attacks, grant_extra_attacks, has_extra_attacks,
+    launch_ranged_strike,
 };
 pub use swing::{ranged_impact, tick_melee};
 pub(crate) use tables::{
