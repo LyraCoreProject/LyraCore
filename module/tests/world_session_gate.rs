@@ -221,6 +221,26 @@ fn split(name: &str) -> Split {
 }
 
 impl Split {
+    /// Asserts that the World Shard ends the away World Session within the revocation check's
+    /// five-second period, with margin for delivery, after an SQL write on the Realm Shard.
+    fn assert_ended_after(&mut self, sql: &str, revocation: &str) {
+        ping(&mut self.wire).expect("the adopted World Session answers a ping");
+        self.shard.assert_sql(sql);
+        let mut refusal = None;
+        assert!(
+            poll_until(Duration::from_secs(15), || {
+                refusal = ping(&mut self.wire).err();
+                refusal.is_some()
+            }),
+            "{revocation}"
+        );
+        let refusal = refusal.unwrap();
+        assert!(
+            refusal.contains("not open"),
+            "{revocation}: unexpected refusal {refusal}"
+        );
+    }
+
     fn world_session(&self, column: &str) -> String {
         self.shard.query_database_rows(
             &self.world,
@@ -293,5 +313,33 @@ fn a_world_shard_refuses_the_next_request_of_an_away_world_session_whose_session
     assert_refused(
         &mut split.wire,
         "an away World Session kept a replaced Session",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_ends_an_away_world_session_whose_account_the_realm_shard_bans_by_sql() {
+    let mut split = split("world-session-gate-split-sql-ban");
+    let sql = format!(
+        "UPDATE game_account SET banned = true WHERE id = {}",
+        split.account
+    );
+    split.assert_ended_after(
+        &sql,
+        "a World Shard kept an away World Session of a banned Account",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_ends_an_away_world_session_whose_session_the_realm_shard_deletes_by_sql() {
+    let mut split = split("world-session-gate-split-sql-delete");
+    let sql = format!(
+        "DELETE FROM game_session WHERE account_id = {}",
+        split.account
+    );
+    split.assert_ended_after(
+        &sql,
+        "a World Shard kept an away World Session of a deleted Session",
     );
 }

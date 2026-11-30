@@ -69,7 +69,8 @@ Core terms used here: [Native Host](CORE_TERMS.md#native-host),
 A Shard that holds logon, Accounts, Sessions and the Login Queue of its Realm, but no Characters.
 It uses its Character directory to route Character selection to World Shards and hands each
 World Session to its owning World Shard by Handoff to enter the world. It keeps the Session of an
-Account it handed away, so the Session reaper spares it. It owns native Group membership and
+Account it handed away, so the Session reaper spares it, and ends that away World Session when the
+Account is banned or the Session deleted. It owns native Group membership and
 routes Group requests, snapshots and chat across its World Shards.
 _Avoid_: login server, auth database
 
