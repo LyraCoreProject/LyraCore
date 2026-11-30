@@ -212,22 +212,22 @@ rung = "durable_module"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "a_persistent_area_periodic_damage_imports_as_a_ground_area_at_its_destination"
+function = "a_persistent_area_aura_imports_as_its_aura_in_a_ground_area_at_its_destination"
 rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "a_persistent_area_periodic_damage_at_the_caster_imports_as_a_ground_area_on_the_caster"
+function = "a_persistent_area_aura_at_the_caster_imports_as_a_ground_area_on_the_caster"
 rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "a_persistent_area_periodic_damage_that_outlasts_leaving_stays_an_aura_on_each_unit"
+function = "a_persistent_area_aura_that_outlasts_leaving_imports_as_a_ground_area"
 rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "a_persistent_area_aura_without_periodic_damage_keeps_its_aura_kind"
+function = "a_persistent_area_aura_of_any_type_imports_as_a_ground_area"
 rung = "unit"
 
 [[tests]]
@@ -900,6 +900,96 @@ path = "module/tests/spell_cost_pools.rs"
 function = "a_creature_in_a_stance_casts_a_rage_spell_at_0_rage_and_keeps_0_rage"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_unit_that_walks_into_a_ground_area_gets_its_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_unit_that_walks_out_of_a_ground_area_loses_its_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_unit_behind_a_wall_gets_no_aura_from_a_characters_ground_area"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "the_end_of_a_ground_area_removes_its_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_unit_inside_from_cast_to_end_takes_every_tick_of_each_damage_area"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_unit_inside_holds_an_areas_slow_from_cast_to_end"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "an_aura_that_outlasts_leaving_stays_on_a_unit_that_walks_out"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_ground_area_tick_sends_a_periodic_aura_log_from_its_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_game_master_character_gets_no_aura_from_a_ground_area"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_helpful_ground_area_gives_its_aura_to_its_caster_and_no_enemy"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "two_casters_areas_of_different_ranks_both_tick_a_unit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/ground_area.rs"
+function = "an_area_gives_every_aura_kind_but_a_periodic_trigger"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/ground_area.rs"
+function = "an_aura_owes_each_tick_up_to_its_end_and_none_after"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/ground_area.rs"
+function = "a_channelled_slow_owes_no_tick_for_its_range_check_cadence"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/ground_area.rs"
+function = "combat_refreshes_once_in_each_two_seconds_of_passes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/ground_area.rs"
+function = "a_legacy_effect_keeps_its_placement"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_persistent_area_aura_aimed_at_enemies_makes_its_spell_harmful"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "area_immunity_reaches_the_defense_row_and_is_no_finding"
+rung = "unit"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
@@ -966,7 +1056,7 @@ evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::RemoveSpel
 description = "A channel whose only Aura sits on its caster, such as Arcane Missiles, ends with MSG_CHANNEL_UPDATE 0 when the unit it aims at dies. vmangos keeps the channel going while its caster lives."
 path = "module/src/spell/scheduler.rs"
 symbol = "channel_target_gone"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::HasValidUnitPresentInTargetList (lines 1957-1973) counts only APPLY_AURA effects not aimed at TARGET_UNIT_CASTER, so a channel without one needs only a living caster. LyraCore tick_auras closes the channel once channel_target_gone holds."
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::HasValidUnitPresentInTargetList (lines 1957-1973) counts only APPLY_AURA effects not aimed at TARGET_UNIT_CASTER, so a channel without one needs only a living caster. LyraCore tick_due closes the channel once channel_target_gone holds."
 
 [[known_gaps]]
 description = "When a Summoning Ritual ends, each helper still channelling gets MSG_CHANNEL_UPDATE 0 and no SMSG_SPELL_FAILED_OTHER. vmangos cancels a helper's visual channel once its ritual object is gone, which sends the failure."
@@ -981,25 +1071,49 @@ symbol = "build_creature_from_template"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
 
 [[known_gaps]]
-description = "A SPELL_EFFECT_PERSISTENT_AREA_AURA (27) that carries no periodic damage imports as an Aura on each enemy inside the radius when the cast lands, so a unit that walks in does not get it and one that walks out keeps it. This covers Hurricane's attack speed slow (Aura 138), the snare of Frost Trap Aura, Chill, Toxin and creature Blizzard 26607 (Aura 33), Manastorm's mana drain (Aura 64), the periodic triggers of Frost Trap Aura, Air Bubbles and Summoning Portal (Aura 23), Flare (Aura 41) and the dummy visuals (Aura 4). A spell whose effects 27 carry no periodic damage, such as Frost Trap Aura, Flare or a dummy visual, also draws no DynamicObject."
-path = "importer/src/spell.rs"
-symbol = "is_ground_area_damage"
-evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper adds a PersistentAreaAura of the DynamicObject's effect to each unit inside on every update, and SpellAuras.cpp PersistentAreaAura::Update removes it once the unit leaves the radius or the DynamicObject is gone. A ground area carries one damage amount, so it has no place for another Aura."
+description = "A Ground Area's periodic trigger gives no Aura and casts nothing: Aura 23 of Frost Trap Aura (trigger 18350), Air Bubbles (18733) and Summoning Portal (15794, 15792). The area and its DynamicObject are placed. vmangos gives each unit inside a PersistentAreaAura that casts the trigger spell at the unit on every period."
+path = "module/src/spell/ground_area.rs"
+symbol = "gives_aura"
+evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper adds a PersistentAreaAura for any Aura type, and SpellAuras.cpp Aura::PeriodicTick runs TriggerSpell for SPELL_AURA_PERIODIC_TRIGGER_SPELL. The importer writes a periodic trigger outside a channel as E_TRIGGER, and the Module's A_PERIODIC_TRIGGER casts from the Aura's caster as a channel does."
 
 [[known_gaps]]
-description = "Heated Ground (22191 to 22202) aims its SPELL_EFFECT_PERSISTENT_AREA_AURA at TARGET_LOCATION_DATABASE (17), so its ground area lands on its caster. vmangos places it at the spell's spell_target_position row, which the importer does not read. Nothing casts it today."
+description = "Flare (1543) places its Ground Area and gives enemies inside an Aura that does nothing: its Aura 41 (dispel immunity to stealth and invisibility) imports as an inert Aura, so it reveals no unit. Its DynamicObject is sent with DYNAMICOBJECT_BYTES 1 and the effect radius, where vmangos sends bytes 0x10 and twice the radius."
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+symbol = "build_dynamicobject_create_object"
+evidence = "Source reading, not measured. At d9173eca, DynamicObject.cpp DynamicObject::Create sets bytes 0x10 and radius * 2 for spell 1543. importer/src/spell_kind.rs aura_mod_to_kind maps DispelImmunity to an inert kind."
+
+[[known_gaps]]
+description = "Heated Ground (22191 to 22202) aims its SPELL_EFFECT_PERSISTENT_AREA_AURA at TARGET_LOCATION_DATABASE (17), so its Ground Area lands on its caster. vmangos places it at the spell's spell_target_position row, which the importer does not read. Nothing casts it today."
 path = "importer/src/spell.rs"
 symbol = "ground_area_target"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::SetTargetMap sets the destination of TARGET_LOCATION_DATABASE from sSpellMgr.GetSpellTargetPosition, and SpellEffects.cpp Spell::EffectPersistentAA creates the DynamicObject at that destination."
 
 [[known_gaps]]
-description = "A ground area's tick hits a unit behind a wall, a creature with the CREATURE_IMMUNITY_AOE flag and a Game Master Character, and it reads no contested PvP or forced reaction. It deals damage on the area's own period and puts no Aura on the unit, so a unit inside shows no debuff and every unit inside takes its tick at the same moment."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_ground_areas"
-evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper skips a unit outside the DynamicObject's line of sight when a Character placed it, a creature whose IsImmuneToAoe holds and a Game Master; GetReactionTo reads contested PvP and forced ranks. VisitHelper applies a PersistentAreaAura that ticks on the unit's own Aura timer."
+description = "A Ground Area picks its units with no contested PvP and no forced reaction, measures its radius to the unit's centre, and takes no SPELLMOD_RADIUS modifier. Its Aura takes the amount that the cast rolled once, with the caster's bonus at the cast, and shows the area's remaining time. vmangos reads contested PvP and forced ranks in GetReactionTo, adds the unit's bounding radius, applies the caster's radius modifiers, rolls each unit's amount when the unit enters, and gives an Aura of an area that is not channelled the spell's full duration. A Character that hides with GM visibility off is not modelled; godmode stands for the Game Master state."
+path = "module/src/spell/ground_area.rs"
+symbol = "admits"
+evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper calls IsWithinDistInMap, which adds bounding radii in Object.cpp WorldObject::_IsWithinDist, skips a Player with IsGameMaster or VISIBILITY_OFF, and calls IsValidAttackTarget. SpellEffects.cpp Spell::EffectPersistentAA applies SPELLMOD_RADIUS. SpellAuras.cpp Aura::Aura calls CalculateSpellEffectValue for each new PersistentAreaAura, and SpellAuraHolder::SpellAuraHolder takes CalculateDuration."
 
 [[known_gaps]]
-description = "An instant area spell hits a unit behind a wall, a creature with the CREATURE_IMMUNITY_AOE flag and a Game Master Character, and it reads no contested PvP or forced reaction. Its radius does not grow by a creature's combat reach, and a caster-centred area adds no leeway for a moving caster. A cone (targets 24 and 54) and an enemy area around the caster (targets 2 and 36) import as scripted effects, and a script area (targets 7 and 8) ignores spell_script_target: a harmful one hits by the attack-target rule and a helpful one every unit not hostile to the caster, where vmangos hits only the spell's script targets, or every unit when it has none. Target 30 (FRIEND_AOE_AT_SRC_LOC) helps every unit not hostile to the caster where vmangos helps only friendly ones, because the caster of its world buffs cannot be told from the data (Spirit of Zandalar 24425 comes from a gameobject). A friendly area (targets 29 and 31) reads no forced reaction, contested PvP or Game Master state and treats a Character's cross-faction Group member by faction. An enemy chain (T_CHAIN_ENEMY) gathers around its selected unit, where vmangos gathers around the caster for a spell with SPELL_ATTR_EX2_CHAIN_FROM_CASTER, and reads no stealth or invisibility visibility check on a jump candidate. A friendly or party area does not check the unit flags that IsTargetableBy refuses help on."
+description = "Two overlapping Ground Areas of one caster and effect share one Aura on a unit, as in vmangos, but the Aura keeps the first area's end. vmangos raises the holder's duration to the newer DynamicObject's remaining time when that is longer. When the first area ends, the unit gets a new Aura from the second at the next 100 ms pass; vmangos adds it at the second object's next 2 s refresh of that unit."
+path = "module/src/spell/ground_area.rs"
+symbol = "give"
+evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper calls SetAuraDuration(i_dynobject.GetDuration()) on an existing holder of an object that is not channelled, and DynamicObject.cpp DynamicObject::NeedsRefresh lets a unit in m_affected through only after 2000 ms."
+
+[[known_gaps]]
+description = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end. In vmangos the unit's Aura starts at the DynamicObject's first update, one map tick after the object, so the object can be gone before the last tick is due and the unit can take one tick less. The order of unit and DynamicObject updates in one map tick decides it."
+path = "module/src/spell/ground_area.rs"
+symbol = "run_pass"
+evidence = "Source reading, not measured. At d9173eca, DynamicObject.cpp DynamicObject::Update deletes an object that is not channelled once m_aliveDuration is 0, and SpellAuras.cpp PersistentAreaAura::Update removes the Aura without a tick when GetDynObject finds none. A channelled object stays until Spell::update ends the channel, and Spell::update ticks the holders first. The Module keeps the totals of the earlier Ground Area model."
+
+[[known_gaps]]
+description = "A Ground Area's 2 s combat refresh runs for every unit inside on one shared 2 s boundary of the Realm Clock. vmangos counts 2000 ms for each unit from the update that last reached it."
+path = "module/src/spell/ground_area.rs"
+symbol = "crosses_refresh"
+evidence = "Source reading, not measured. At d9173eca, DynamicObject.cpp keeps m_affected per unit, DynamicObject::AddAffected resets a unit's time to 0 and NeedsRefresh lets it through after 2000 ms."
+
+[[known_gaps]]
+description = "An instant area spell hits a unit behind a wall and a Game Master Character, and it reads no contested PvP or forced reaction. Its radius does not grow by a creature's combat reach, and a caster-centred area adds no leeway for a moving caster. A cone (targets 24 and 54) and an enemy area around the caster (targets 2 and 36) import as scripted effects, and a script area (targets 7 and 8) ignores spell_script_target: a harmful one hits by the attack-target rule and a helpful one every unit not hostile to the caster, where vmangos hits only the spell's script targets, or every unit when it has none. Target 30 (FRIEND_AOE_AT_SRC_LOC) helps every unit not hostile to the caster where vmangos helps only friendly ones, because the caster of its world buffs cannot be told from the data (Spirit of Zandalar 24425 comes from a gameobject). A friendly area (targets 29 and 31) reads no forced reaction, contested PvP or Game Master state and treats a Character's cross-faction Group member by faction. An enemy chain (T_CHAIN_ENEMY) gathers around its selected unit, where vmangos gathers around the caster for a spell with SPELL_ATTR_EX2_CHAIN_FROM_CASTER, and reads no stealth or invisibility visibility check on a jump candidate. A friendly or party area does not check the unit flags that IsTargetableBy refuses help on."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "select_targets"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp SpellNotifierCreatureAndPlayer skips a unit out of line of sight unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and adds GetCombatReach to the radius for a unit no Character controls; SetTargetMap adds GetLeewayBonusRadius for targets 15, 20 and 24, fills targets 2 and 6 by chain jumps of at most 10 yd, searched within the radius plus 10 yd per jump for a spell that is not melee, checked for line of sight between jumps unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and for SPELL_ATTR_EX3_ONLY_ON_PLAYER, and targets 7 and 8 from spell_script_target. importer/src/spell.rs resolve_target maps none of 2, 24, 36 and 54."
@@ -1023,16 +1137,16 @@ symbol = "break_auras_on_absorbed_hit"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_DAMAGE_CANCELS, ..., checkProcFlags = true), which skips a spell with procFlags. UnitAuraProcHandler.cpp HandleRemoveByDamageChanceProc (roots, aura 26) rolls amount / (25 * level - 150), so 0% at zero damage, and HandleRemoveFearByDamageChanceProc rolls on originalAmount. The Module runs no proc pass for an absorbed spell hit."
 
 [[known_gaps]]
-description = "A landed hit of a Spell that an Aura's spell trigger effect fired spares only an Aura of the Spell it deals, and a ground area tick spares none. vmangos spares the Aura whose trigger fired the Spell for a landed hit, and the Spell of the ground area for its tick."
+description = "A landed hit of a Spell that an Aura's spell trigger effect fired spares only an Aura of the Spell it deals. vmangos spares the Aura whose trigger fired the Spell."
 path = "module/src/combat/damage.rs"
 symbol = "apply_hit"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage (L897-L905) passes spell->m_triggeredByParentSpellInfo->Id as the except argument of RemoveAurasWithInterruptFlags for a landed hit when m_triggeredBySpellInfo->HasAuraWithSpellTriggerEffect (SPELL_AURA_PROC_TRIGGER_SPELL), and spellProto->Id for any other landed hit including a DOT tick. A hit absorbed whole always spares its own spellProto->Id (L741). apply_hit passes the hit's own Spell id for both, which Hit::periodic leaves at 0."
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage (L897-L905) passes spell->m_triggeredByParentSpellInfo->Id as the except argument of RemoveAurasWithInterruptFlags for a landed hit when m_triggeredBySpellInfo->HasAuraWithSpellTriggerEffect (SPELL_AURA_PROC_TRIGGER_SPELL), and spellProto->Id for any other landed hit including a DOT tick. A hit absorbed whole always spares its own spellProto->Id (L741). apply_hit passes the hit's own Spell id for both."
 
 [[known_gaps]]
 description = "Two damage-breakable Auras that both tick damage on one unit break each other when their ticks fall in one pass, so neither Aura survives and both Spells deal their tick. vmangos updates a unit's Auras in spell id order and breaks per tick, sparing that tick's own Spell, so the Aura of the lower spell id ticks first, survives, and removes the other before it ticks."
 path = "module/src/spell/scheduler.rs"
-symbol = "tick_auras"
-evidence = "Source reading, not measured. At d9173eca, Unit.h L310 declares SpellAuraHolderMap as a multimap keyed by spell id, Unit.cpp Unit::Update (L2688-L2698) updates the holders in that order, and Unit::DealDamage passes the ticking Spell's id as the except argument of RemoveAurasWithInterruptFlags. tick_auras batches a pass's tick damage per target, and spares a Spell's Aura only when no other Spell ticked that target."
+symbol = "tick_due"
+evidence = "Source reading, not measured. At d9173eca, Unit.h L310 declares SpellAuraHolderMap as a multimap keyed by spell id, Unit.cpp Unit::Update (L2688-L2698) updates the holders in that order, and Unit::DealDamage passes the ticking Spell's id as the except argument of RemoveAurasWithInterruptFlags. tick_due batches a pass's tick damage per target, and spares a Spell's Aura only when no other Spell ticked that target."
 
 [[known_gaps]]
 description = "A Subgroup spell (target 37) always reaches its caster when the caster is in the selected Character's Subgroup, and measures the selected Character's pet from that Character when there is no Group. vmangos measures the caster from the selected Character and that pet from the caster. Any owned selected unit, a totem or a guardian too, stands for its owner; vmangos does that only for a pet."

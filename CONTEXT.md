@@ -25,7 +25,7 @@ entry in both files.
 
 **F** [Fake](CORE_TERMS.md#fake) · [Feature Ledger](#conformance) · [Fee Hold](#retired-terms) · [Fixed Rout](#creature-ai) · [Fixture Verb](#conformance) · [Fixture-Reserved Identifier](#packages) · [Flat Cast](#creature-ai) · [Follow-up Cast](#procs) · [Forced Death](#creature-ai) · [Form](#forms) · [Form Projection](#forms) · [Form Set](#forms) · [Fuel Budget](#runtime-scripts)
 
-**G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
+**G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Ground Area](#area-auras) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
 
 **H** [Handoff](#requests-and-delivery) · [Headless Client](CORE_TERMS.md#headless-client) · [Hold](#retired-terms) · [Honor Rank](#pvp) · [Honor Week](#pvp) · [Host Operation](#runtime-scripts)
 
@@ -262,10 +262,8 @@ it applies an aura. Imported and authored table rows keep their byte encoding; u
 remain possible and consumers handle them explicitly.
 
 **DynamicObject**:
-The client object that draws a ground spell effect. It has its own GUID, map, Instance and AOI Grant.
-The ground area's timer removes the DynamicObject when the effect expires. A channelled ground
-area and its DynamicObject also end when the caster's channel ends. Every ground area ends when its
-caster changes map or Instance, is handed to another World Shard or leaves the world.
+The client object that draws a [Ground Area](#area-auras). It has its own GUID, map, Instance and
+AOI Grant, and it goes with its Ground Area.
 
 **Operator Content API**:
 The `operator_*` reducers that edit creature and gameobject spawns, item and creature templates,
@@ -690,6 +688,14 @@ A party or pet Aura that spreads from its caster. The caster's own Aura is the s
 reaches holds a copy with the caster's guid, until it leaves the radius or the Subgroup or the source
 ends. [Area Auras](docs/schema.md#area-auras) gives the rule.
 _Avoid_: group buff, aura totem
+
+**Ground Area**:
+A place on the ground that a spell effect holds for the spell's duration, drawn by a DynamicObject.
+It gives the effect's Aura to each unit inside that its target rules admit, and takes the Aura back
+when the unit leaves or the area ends. A channelled Ground Area ends with its caster's channel, and
+every Ground Area ends when its caster changes map or Instance, is handed to another World Shard or
+leaves the world. [Ground Areas](docs/schema.md#ground-areas) gives the rule.
+_Avoid_: ground effect, AoE zone
 
 ### Procs
 

@@ -1211,6 +1211,61 @@ current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
 
 Any Aura's same-name removal of another rank keeps a passive Aura of another spell chain, such as a
 racial resistance beside a totem's resistance copy (vmangos `RemoveNoStackAurasDueToAuraHolder`).
+It also keeps another caster's rank when the incoming spell has a periodic damage Aura, so two
+casters' ranks of one damage-over-time spell tick side by side.
+
+### Ground Areas
+
+A source effect 27 (`SPELL_EFFECT_PERSISTENT_AREA_AURA`) imports as its Aura effect with the target
+`T_GROUND_AREA` (15) or `T_GROUND_AREA_AT_CASTER` (16). When the cast lands, each such effect places
+one Ground Area: a `game_ground_area` row and its DynamicObject, as vmangos
+`Spell::EffectPersistentAA` creates one object for each effect. A ground point wins; else a
+`T_GROUND_AREA` area goes on the cast's target and a `T_GROUND_AREA_AT_CASTER` area on the caster.
+The area lasts the spell's duration; a spell with no duration, or a permanent one, places none.
+`amount` holds the Aura's amount with the caster's bonus as the cast took it. `school_mask`,
+`period_ms` and `next_tick_micros` are unread.
+
+`module/src/spell/ground_area.rs` holds the rules, which follow vmangos `DynamicObject::Update`,
+`DynamicObjectUpdater::VisitHelper` and `PersistentAreaAura::Update`. The private
+`game_ground_area_aura` table maps each Aura an area gave to that area. The pass runs every 100 ms
+while an area exists, the interval of the vmangos map update, and the cast runs it once for the
+area it places:
+
+- The area gives its Aura to each living unit inside its radius that the target rules admit and
+  that holds no Aura of this effect from this caster. Two areas of one caster and effect share
+  that Aura, and it goes with the area that gave it. The radius is measured between the area's
+  centre and the unit's centre.
+- Target rules: a harmful area, one whose spell is negative, reaches the units `area_may_harm`
+  admits. A helpful area reaches the units `area_may_help` admits, which include its caster. No
+  area reaches a creature that is immune to area spells (a totem, or
+  `game_creature_defense.immune_to_area`) or that returns home, and none reaches a Character in
+  godmode other than the caster's own Character. A Character's area reaches only a unit in line
+  of sight of the area's centre; a creature's area ignores line of sight.
+- A harmful area enters combat with a unit when it gives the Aura, and again every 2 s while the
+  unit stays, unless the spell has `SPELL_ATTR_EX_NO_THREAT`, `THREAT_ONLY_ON_MISS`,
+  `SPELL_ATTR_EX2_NO_INITIAL_THREAT` or `NOT_AN_ACTION`. A unit that is immune to the spell's
+  school or mechanic enters combat the same way and gets no Aura.
+- A unit outside the radius loses the Aura at the next pass. The Aura also goes when the area
+  ends: at its expiry, when its caster's channel ends, or when its caster changes map or Instance
+  or leaves the world.
+- The Aura ticks as any Aura does, with the caster's guid, so its SMSG_PERIODICAURALOG, threat,
+  combat entry and damage-break rules are those of a periodic Aura. The Ground Area pass ticks
+  and ends the Auras that areas hold, and `tick_auras` skips them. An Aura of an area that is not
+  channelled ticks one period after the unit gets it. A channelled area's Aura ticks in step with
+  the channel, so its last tick falls on the channel's end. An area past its expiry ends only
+  when no Aura it holds owes a tick, so a unit inside from cast to end takes every tick.
+- A spell with `SPELL_ATTR_EX3_NO_AVOIDANCE` (Explosive Trap Effect) gives its Aura only as the
+  area lands. That Aura stays on a unit that leaves, and when the area ends early it runs out as
+  any Aura does.
+- An area does not give its Aura while that would remove an Aura another area gave: the same
+  effect from a caster it cannot coexist with, or another rank of the spell. Periodic damage of
+  different ranks from two casters coexists on a unit, for a Ground Area and for any other Aura,
+  as vmangos `RemoveNoStackAurasDueToAuraHolder` allows.
+- An effect whose kind is not an Aura, or is a periodic trigger, places the area and its
+  DynamicObject and gives nothing. An area with radius 0 gives nothing, as in vmangos.
+
+A Character Transfer leaves an area's Aura behind, and the pass sheds it. An area, its caster and
+the units inside are on the Shard that holds the map, so a split Realm needs no Peer Call.
 
 ### GameObject pools
 
@@ -1393,13 +1448,14 @@ bits, as vmangos `Unit::DealDamage` and `Spell::EffectInterruptCast` do:
   hit does, but never shorten a channel.
 - A direct hit on a Character from another unit shortens its channel when `channel_interrupt_flags`
   holds 0x4000: by 1000 ms, then 200 ms less for each later hit, down to 200 ms. The channel's
-  Auras and ground areas end that much sooner, their next tick moves so the last one falls on the
-  new end, and the channel ends when no time remains. Without 0x4000, a hit on any unit cancels its
+  Auras and Ground Areas end that much sooner, each Aura's next tick moves so the last one falls on
+  the new end, and the channel ends when no time remains. Without 0x4000, a hit on any unit cancels its
   channel when the flags hold 0x02.
 - An interrupt effect stops only a spell whose `prevention_type` is 1 (silence): a cast whose
   `interrupt_flags` holds 0x02, or a channel whose `channel_interrupt_flags` holds 0x04.
 
-Periodic damage, including a ground-area tick, neither pushes back nor shortens anything.
+Periodic damage, including the tick of a Ground Area's Aura, neither pushes back nor shortens
+anything.
 
 The defaults, 2, 4 and 1, keep the behaviour from before the columns existed: damage pushes back a
 cast and leaves a channel running, and an interrupt effect stops every cast and channel. A row
@@ -1423,7 +1479,7 @@ always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` 
 effect picks its units once, when the cast lands and before any effect runs; it later reaches only
 those units, so a picked unit that dies is not replaced and a unit that walks in is not added. One
 draw per cast ranks the units, so effects that select the same units keep the same ones. A chain
-effect stops at its jump count instead. A ground area tick has no cap, as vmangos
+effect stops at its jump count instead. A Ground Area has no cap, as vmangos
 `DynamicObject::Update` has none.
 
 The effect targets that select units in an area:
@@ -1837,7 +1893,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_transport_carry_schedule` | `carry_transport_passengers` | 500 ms per Transport while it has Passengers, armed by boarding | `transport/mod.rs` |
 | `game_transport_crossing` | `cross_transport_map` | one-shot at a route's next map change, armed by `init`, `debug_repair_after_publish` and each firing | `transport/mod.rs` |
 | `game_creature_move_schedule` | `tick_creatures` | 125 ms in four guid slices, so each creature runs every 500 ms (proximity aggro every 2nd run, 1 s; sensing every 8th, about 4 s); the Realm-wide passes run with slice 0 | `creatures/tick/mod.rs` |
-| `game_ground_area_schedule` | `tick_ground_areas` | 500 ms | `spell/tables.rs` |
+| `game_ground_area_schedule` | `tick_ground_areas` | 100 ms while a Ground Area exists; the pass removes the row when none is left and the next cast arms it | `spell/tables.rs` |
 | `game_native_admission_tick` | `native_admission_tick` | 1 s while the Login Queue holds waiters | `native/admission.rs` |
 | `game_aura_schedule` | `tick_auras` | 1 s | `spell/tables.rs` |
 | `game_breath_schedule` | `tick_breath` | 1 s | `breath.rs` |
@@ -1982,10 +2038,11 @@ base and 0.10 one-hand / 0.125 two-hand coefficient; the judgement Dummy remains
 Physical flat damage enters each weapon slot once;
 weapon-restricted magic bonuses do not become general spell power. Flat incoming magic damage
 and healing reductions cannot remove more than half the spell's pre-mitigation amount.
-Ground damage snapshots outgoing spell power and applies incoming modifiers per target on each tick.
-`game_ground_area.effect_id` END-appends a zero-default source effect key for that coefficient.
-`game_ground_area.by_caster` finds the caster's channelled ground areas when its channel ends, and
-all of its ground areas when it changes map or Instance or leaves the world. A Character or creature
+A [Ground Area](#ground-areas) takes the caster's outgoing spell power at the cast, and each tick
+of its Aura applies the unit's incoming modifiers. `game_ground_area.effect_id` names the effect
+whose Aura the area gives. `game_ground_area.by_caster` finds the caster's channelled Ground Areas
+when its channel ends, and all of its Ground Areas when it changes map or Instance or leaves the
+world. A Character or creature
 that changes map or Instance or leaves the world also loses its travelling spells, through
 `game_pending_spell_impact.by_caster`, and each single-target Aura it cast on another unit or another
 unit cast on it, as vmangos `Unit::CleanupsBeforeDelete` and `Unit::RemoveFromWorld` do. A
@@ -2118,7 +2175,7 @@ spell miss Immune. A Spell takes the test with its school before its hit roll, a
 its target, creature or Character, into combat. Only a harmful Spell on another unit meets the
 template mask and damage immunity. A school immunity refuses a helpful Spell only when its source is
 harmful or carries bit 0x100, and the cast refuses such a Spell before it charges its cost. A
-periodic damage tick and a ground area tick take the test on every tick. A Spell with
+periodic damage tick takes the test on every tick, and a Ground Area gives an immune unit no Aura. A Spell with
 `SPELL_ATTR_NO_IMMUNITIES` or the ignore-restrictions attribute skips the test, and one with
 `SPELL_ATTR_EX2_NO_SCHOOL_IMMUNITIES` skips school immunity Auras. Shield damage still lands when
 the reflected swing ended a Duel.
@@ -2204,7 +2261,7 @@ Aura first, then Mana Shields, as vmangos
 orders them. A Mana Shield costs its `p1` multiple, after the target's `SPELLMOD_OP_MULTIPLE_VALUE`
 modifiers, in mana per point absorbed. It absorbs no more than the unit's mana pays, a multiple of 0
 makes it free, and its Aura ends when its pool reaches 0. Weapon damage is physical. A Spell's
-damage, and a ground area's tick, carries the Spell's school.
+damage, and the tick of a Ground Area's Aura, carries the Spell's school.
 
 ### Mechanic numbering
 
