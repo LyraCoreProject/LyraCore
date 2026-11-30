@@ -132,7 +132,7 @@ summoned templates into the scope, to a fixpoint. It decides spatial import memb
 World Source, terrain, navigation, and vmap modes.
 
 **Row Loader**:
-Proposed in [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md). The one Module
+Decided in [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md). The one Module
 path that writes world-data rows for a base import, a Package Delta apply and an Operator Content
 API edit. It writes full rows or sets named columns on a stored row, using the row type as
 SpacetimeDB reflects it. Each caller keeps its own reducer and Gates.
@@ -141,8 +141,8 @@ _Avoid_: bulk loader, SQL loader, import reducer (for the shared path)
 **Geometry Generation**:
 One complete set of terrain, navigation or vmap rows for one map. It is staged beside the active
 set, checked, and made active in one transaction, so a failed import leaves the old set in use.
-Vmap uses them today; [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md) proposes
-them for terrain and navigation.
+Vmap uses them today; [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md) moves
+terrain and navigation onto them.
 _Avoid_: version, snapshot, epoch
 
 **Source Profile**:

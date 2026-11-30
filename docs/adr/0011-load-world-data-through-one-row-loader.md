@@ -2,10 +2,11 @@
 
 ## Status
 
-Proposed, 2026-11-29. Every count and line below was checked against `main` at `66def171d`. The
-review that prompted this ADR used `0bad76bbd`; none of the files cited here changed between them.
-Each section ends with the decision it asks for, so the maintainer can accept, amend or reject it
-on its own. [Decisions](#decisions) lists them.
+Accepted, 2026-11-30: the maintainer accepted decisions 1 to 6, 8 and 9 as written. Decision 7 and
+its step 9 are not decided, and no other step depends on them. Every count and line below was
+checked against `main` at `66def171d`. The review that prompted this ADR used `0bad76bbd`; none of
+the files cited here changed between them. Each section ends with its decision, and
+[Decisions](#decisions) lists them.
 
 ## Context
 
