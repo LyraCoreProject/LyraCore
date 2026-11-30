@@ -185,6 +185,41 @@ pub mod cast_condition {
     pub const SELF_MISSING_AURA: u8 = 3;
 }
 
+/// The Spell List a creature template casts from: vmangos `creature_template.spell_list_id`.
+#[table(accessor = game_creature_spell_list, public)]
+pub struct CreatureSpellList {
+    #[primary_key]
+    pub creature_entry: u32,
+    pub list_id: u32,
+}
+
+/// One Spell List slot, 1 to 8; `lyracore_shared::creature_spell_list` reads its target and flags.
+#[table(
+    accessor = game_creature_spell_list_slot,
+    public,
+    index(accessor = by_list, btree(columns = [list_id]))
+)]
+#[derive(Clone)]
+pub struct CreatureSpellListSlot {
+    // `list_id * 8 + slot - 1`, as the importer writes it.
+    #[primary_key]
+    pub id: u64,
+    pub list_id: u32,
+    pub slot: u8,
+    pub spell_id: u32,
+    pub probability: u8,
+    pub cast_target: u8,
+    pub target_param_1: u32,
+    pub target_param_2: u32,
+    pub cast_flags: u16,
+    pub initial_min_ms: u32,
+    pub initial_max_ms: u32,
+    pub repeat_min_ms: u32,
+    pub repeat_max_ms: u32,
+    // vmangos `creature_spells_scripts` id; nothing runs it (docs/schema.md#creature-spell-lists).
+    pub script_id: u32,
+}
+
 #[table(accessor = game_creature_waypoint, public, index(accessor = by_creature, btree(columns = [creature_guid])))]
 pub struct CreatureWaypoint {
     #[primary_key]

@@ -176,7 +176,6 @@ struct Scenario {
     unflagged: RefCell<Vec<u64>>,
     combat_regen: RefCell<HashSet<u64>>,
     rotations: RefCell<HashMap<u64, Vec<SpellOption>>>,
-    creature_spell_lists: RefCell<HashMap<u64, Vec<SpellOption>>>,
     lone_spells: RefCell<HashMap<u64, u32>>,
     auras: RefCell<HashSet<(u64, u32)>>,
     casting: RefCell<HashSet<u64>>,
@@ -669,25 +668,6 @@ impl Scenario {
             authored: lines.len() as u64,
         });
         drop(rotations);
-        self
-    }
-
-    fn creature_spell_list_line(
-        self,
-        guid: u64,
-        spell_id: u32,
-        when: CastWhen,
-        priority: u8,
-    ) -> Self {
-        let mut lists = self.creature_spell_lists.borrow_mut();
-        let lines = lists.entry(guid).or_default();
-        lines.push(SpellOption {
-            spell_id,
-            when,
-            priority,
-            authored: lines.len() as u64,
-        });
-        drop(lists);
         self
     }
 
@@ -2877,13 +2857,6 @@ impl CastSink for Scenario {
             .cloned()
             .unwrap_or_default()
     }
-    fn creature_spell_list_of(&self, guid: u64) -> Vec<SpellOption> {
-        self.creature_spell_lists
-            .borrow()
-            .get(&guid)
-            .cloned()
-            .unwrap_or_default()
-    }
     fn lone_spell(&self, guid: u64) -> Option<u32> {
         if self.authored_combat(guid).casting {
             return None;
@@ -2903,6 +2876,49 @@ impl CastSink for Scenario {
         self.auras.borrow_mut().insert((target, spell_id));
         true
     }
+}
+
+// No scenario creature has a Spell List; `cycle/spell_list.rs` tests the pass with its own fake.
+impl SpellListSink for Scenario {
+    fn due_list_casters(&self, _scope: &TickScope, _now_ms: u64) -> Vec<ListCaster> {
+        Vec::new()
+    }
+    fn list_caster_is_casting(&self, _guid: u64) -> bool {
+        false
+    }
+    fn list_threat(&self, _caster: u64, _spell_id: u32) -> Vec<ListUnit> {
+        Vec::new()
+    }
+    fn list_units_near(&self, _caster: &ListCaster, _radius_yd: u32) -> Vec<ListUnit> {
+        Vec::new()
+    }
+    fn list_line_of_sight(&self, _caster: u64, _target: u64) -> bool {
+        false
+    }
+    fn list_unit_has_aura(&self, _guid: u64, _spell_id: u32) -> bool {
+        false
+    }
+    fn list_owner(&self, _guid: u64) -> Option<u64> {
+        None
+    }
+    fn list_spell_range_yd(&self, _spell_id: u32) -> u32 {
+        0
+    }
+    fn list_roll(&self) -> u32 {
+        0
+    }
+    fn check_list_cast(
+        &self,
+        _caster: &ListCaster,
+        _slot: &ListSlot,
+        _target: u64,
+    ) -> ListCastCheck {
+        ListCastCheck::Refused
+    }
+    fn start_list_cast(&mut self, _caster: &ListCaster, _slot: &ListSlot, _target: u64) -> bool {
+        false
+    }
+    fn store_list_timers(&mut self, _caster: &ListCaster, _timers: ListTimers) {}
 }
 
 impl ThreatSink for Scenario {
@@ -6384,6 +6400,7 @@ fn discovery_stays_on_the_narrow_candidate_universes() {
                 ("eventai", 0),
                 ("cast", 1),
                 ("threat_retarget", 1),
+                ("spell_list", 0),
                 ("call_for_help", 0),
                 ("chase", 1),
                 ("combat_enter", 1),
