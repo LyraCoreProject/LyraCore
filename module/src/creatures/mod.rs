@@ -68,7 +68,9 @@ pub(crate) use pet::{
 
 pub use pet_care::CARE_INTERVAL_MICROS;
 
-pub(crate) use pet_care::{apply_item_target_spell, on_pet_death, scale_hunter_pet_swing};
+pub(crate) use pet_care::{
+    apply_item_target_spell, drain_pet_happiness, on_pet_death, scale_hunter_pet_swing,
+};
 
 pub use pet_progression::PetHappinessState;
 pub(crate) use pet_progression::{

@@ -7,8 +7,6 @@ use support::{number, poll_until, ReducerConnection, Standalone, POLL_TIMEOUT};
 
 const BOAR: u32 = 51008;
 const TAME: &str = "50300";
-/// CMSG_PET_ACTION data 0x07000003: a command action carrying COMMAND_DISMISS.
-const DISMISS: &str = "117440515";
 const MSG_LIST_STABLED_PETS: u32 = 0x026F;
 const CMSG_STABLE_PET: u32 = 0x0270;
 const CMSG_UNSTABLE_PET: u32 = 0x0271;
@@ -374,10 +372,9 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
         [ERR_STABLE],
         "a pet is out"
     );
-    stable.shard.assert_call(
-        "debug_pet_command",
-        &[&stable.hunter.to_string(), DISMISS, "0"],
-    );
+    stable
+        .shard
+        .assert_call("debug_dismiss_pet", &[&stable.hunter.to_string()]);
     stable.shard.assert_sql(&format!(
         "UPDATE game_hunter_pet SET presence = {DEAD} WHERE owner_guid = {} AND stable_slot = 1",
         stable.hunter
