@@ -78,7 +78,8 @@ pub fn build_pet_spells(view: &PetSpellsView) -> SMSG_PET_SPELLS {
             react: PetReactState::try_from(view.react).unwrap_or(PetReactState::Defensive),
             command: PetCommandState::try_from(view.command).unwrap_or(PetCommandState::Follow),
             unknown: 0,
-            pet_enabled: PetEnabled::Enabled,
+            // vmangos sends 0 for an enabled bar and 8 for a disabled one; gtker swaps the names.
+            pet_enabled: PetEnabled::Disabled,
             action_bars: view.buttons,
             spells: view.spells.clone(),
             cooldowns: view

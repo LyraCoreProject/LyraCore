@@ -443,13 +443,14 @@ fn ready(ctx: &ReducerContext, pet: &WorldEntity, spell: &Spell) -> bool {
     crate::items::equip::spell_ready(ctx, pet.guid, spell.spell_id, spell.category)
 }
 
-fn facing(ctx: &ReducerContext, pet: &WorldEntity, target: &WorldEntity) -> Option<f32> {
+/// Where `target` stands, when the pet does not face it.
+fn turn_point(ctx: &ReducerContext, pet: &WorldEntity, target: &WorldEntity) -> Option<(f32, f32)> {
     let (at, target_at) = (
         crate::world::position(ctx, pet),
         crate::world::position(ctx, target),
     );
     (!crate::geometry::is_facing(at.x, at.y, at.orientation, target_at.x, target_at.y))
-        .then(|| (target_at.y - at.y).atan2(target_at.x - at.x))
+        .then_some((target_at.x, target_at.y))
 }
 
 /// Turns the pet toward `target` when it is not facing it; returns the pet as it now stands.
@@ -457,10 +458,9 @@ fn face(ctx: &ReducerContext, mut pet: WorldEntity, target: &WorldEntity) -> Wor
     if target.guid == pet.guid || crate::spell::is_action_blocked(ctx, pet.guid) {
         return pet;
     }
-    match facing(ctx, &pet, target) {
-        Some(orientation) => {
-            super::leg::stop(ctx, &mut pet);
-            super::leg::face(ctx, &mut pet, orientation);
+    match turn_point(ctx, &pet, target) {
+        Some(point) => {
+            super::leg::stop_facing(ctx, &mut pet, point);
             pet.update(ctx)
         }
         None => pet,
