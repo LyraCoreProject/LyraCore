@@ -178,6 +178,8 @@ pub(crate) struct Hit {
     pub secondary_target: bool,
     /// The victim was a Character that did not stand when the hit struck.
     pub seated_victim: bool,
+    /// The proc pass raised the cast that deals the hit, vmangos `Spell::IsTriggeredByProc`.
+    pub raised_by_proc: bool,
 }
 
 impl Hit {
@@ -190,6 +192,7 @@ impl Hit {
             periodic: false,
             secondary_target: false,
             seated_victim: false,
+            raised_by_proc: false,
         }
     }
 
@@ -202,6 +205,7 @@ impl Hit {
             periodic: false,
             secondary_target: false,
             seated_victim: false,
+            raised_by_proc: false,
         }
     }
 
@@ -219,6 +223,7 @@ impl Hit {
             periodic: false,
             secondary_target: false,
             seated_victim: false,
+            raised_by_proc: false,
         }
     }
 
@@ -226,6 +231,13 @@ impl Hit {
         Self {
             periodic: true,
             ..Self::triggered()
+        }
+    }
+
+    pub(crate) fn raised_by_proc(self) -> Self {
+        Self {
+            raised_by_proc: true,
+            ..self
         }
     }
 
@@ -709,17 +721,14 @@ pub(crate) fn deal_damage(
 
 /// vmangos `Unit::DealDamage` ShouldEnterCombat: any spell hit, whatever its damage, enters combat
 /// unless it hits the unit itself, comes from a proc or a damage shield, or is a periodic hit of a
-/// Spell that is not channelled. A Triggered hit stands for a proc: the Module does not tell a proc
-/// from another triggered Spell.
+/// Spell that is not channelled.
 pub(crate) fn spell_hit_enters_combat(
     ctx: &ReducerContext,
     attacker_guid: u64,
     target_guid: u64,
     hit: Hit,
 ) -> bool {
-    if attacker_guid == target_guid
-        || matches!(hit.source, HitSource::Triggered | HitSource::DamageShield)
-    {
+    if attacker_guid == target_guid || hit.raised_by_proc || hit.source == HitSource::DamageShield {
         return false;
     }
     if ctx

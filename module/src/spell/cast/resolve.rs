@@ -305,6 +305,21 @@ impl CastOrigin {
         }
     }
 
+    /// vmangos `Spell::IsTriggeredByProc`: an Aura with proc flags fired a spell that is not
+    /// marked NOT_A_PROC.
+    fn raised_by_proc(self, ctx: &ReducerContext, hdr: &Spell) -> bool {
+        let Self::AuraTriggered { source_spell } = self else {
+            return false;
+        };
+        hdr.attributes_ex_3 & crate::spell::tables::SPELL_ATTR_EX3_NOT_A_PROC == 0
+            && ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(source_spell)
+                .is_some_and(|source| source.proc_flags != 0)
+    }
+
     fn allows_dead_self(self) -> bool {
         matches!(self, Self::DeadCreatureCallbackTriggered)
     }
@@ -1562,7 +1577,10 @@ fn cast_triggered_with_origin(
     origin: CastOrigin,
 ) -> Result<(), CastGateRefusal> {
     let caster_guid = request.caster_guid;
-    let _link = TriggerLink::enter(ctx.timestamp, request.spell_id)?;
+    let link = TriggerLink::enter(ctx.timestamp, request.spell_id)?;
+    if origin.raised_by_proc(ctx, &spell.header) {
+        link.mark_raised_by_proc();
+    }
     let caster = ctx
         .db
         .game_world_entity()

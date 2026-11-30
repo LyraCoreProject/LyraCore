@@ -9,6 +9,8 @@ pub(super) const NESTED_RESOLUTION_BUDGET: u32 = 1024;
 struct ResolvingSpells {
     reducer: Option<Timestamp>,
     spell_ids: Vec<u32>,
+    /// Parallel to `spell_ids`: the spell's cast was raised by a proc.
+    raised_by_proc: Vec<bool>,
     nested_resolutions: u32,
     depth_warned: bool,
     budget_warned: bool,
@@ -75,7 +77,29 @@ impl TriggerLink {
                 resolving.nested_resolutions += 1;
             }
             resolving.spell_ids.push(spell_id);
+            resolving.raised_by_proc.push(false);
             Ok(Self)
+        })
+    }
+
+    /// Marks this link's cast as raised by a proc.
+    pub(super) fn mark_raised_by_proc(&self) {
+        RESOLVING.with_borrow_mut(|resolving| {
+            if let Some(raised) = resolving.raised_by_proc.last_mut() {
+                *raised = true;
+            }
+        });
+    }
+
+    /// Whether the innermost cast resolving in this reducer was raised by a proc.
+    pub(super) fn innermost_raised_by_proc(reducer: Timestamp) -> bool {
+        RESOLVING.with_borrow_mut(|resolving| {
+            resolving
+                .in_reducer(reducer)
+                .raised_by_proc
+                .last()
+                .copied()
+                .unwrap_or(false)
         })
     }
 
@@ -89,6 +113,7 @@ impl Drop for TriggerLink {
     fn drop(&mut self) {
         RESOLVING.with_borrow_mut(|resolving| {
             resolving.spell_ids.pop();
+            resolving.raised_by_proc.pop();
             if resolving.spell_ids.is_empty() {
                 resolving.depth_warned = false;
             }

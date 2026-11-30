@@ -4,9 +4,9 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, A_CONTROL, A_MOD_RESISTANCE, A_PERIODIC_DAMAGE, CAST_FLAG_CHANNELED,
-    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_INTERRUPT, E_PERSISTENT_AREA, M_ROOT, P_MECHANIC,
-    P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
+    A_ABSORB, A_CONTROL, A_MOD_RESISTANCE, A_PERIODIC_DAMAGE, A_PERIODIC_TRIGGER,
+    CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_INTERRUPT, E_PERSISTENT_AREA,
+    M_ROOT, P_MECHANIC, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
 use spacetimedb::Timestamp;
 use support::{
@@ -344,6 +344,7 @@ const OWN_AURA_STRIKE: u32 = 5_124_301;
 const BITE_TREATED_AS_PERIODIC: u32 = 5_124_302;
 const PLAIN_AREA: u32 = 5_124_303;
 const RESISTED_BITE: u32 = 5_124_304;
+const BOLT_CHANNEL: u32 = 5_124_305;
 // vmangos SPELL_ATTR_EX3_TREAT_AS_PERIODIC, kept in `attributes_ex_3`.
 const SPELL_ATTR_EX3_TREAT_AS_PERIODIC: u32 = 0x0200_0000;
 
@@ -520,6 +521,43 @@ fn a_ground_area_tick_of_a_channelled_spell_puts_both_units_in_combat() {
     tick_ground_areas(&shard);
 
     assert!(health(&shard, wolf) < 100_000, "the area must tick");
+    assert!(in_combat(&shard, CHARACTER));
+    assert!(in_combat(&shard, wolf));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_bolt_that_a_channels_periodic_trigger_casts_puts_both_units_in_combat() {
+    let (shard, wolf) = stage("periodic-trigger-bolt-combat");
+    insert_drain_life_channel(
+        &shard,
+        BOLT_CHANNEL,
+        CHANNEL_DURATION_MS,
+        &[
+            ("kind", &A_PERIODIC_TRIGGER),
+            ("target", &T_TARGET_ENEMY),
+            ("period_ms", &PERIOD_MS),
+            ("trigger_spell", &BITE),
+        ],
+    );
+    cast_until(&shard, CHARACTER, BOLT_CHANNEL, wolf, || {
+        !auras_of(&shard, BOLT_CHANNEL).is_empty()
+    });
+    assert!(
+        !auras_of(&shard, BOLT_CHANNEL).is_empty(),
+        "the channel must start"
+    );
+    leave_combat(&shard, CHARACTER);
+    leave_combat(&shard, wolf);
+
+    for _ in 0..4 {
+        tick_ground_areas(&shard);
+        if health(&shard, wolf) < 100_000 {
+            break;
+        }
+    }
+
+    assert!(health(&shard, wolf) < 100_000, "a bolt must land");
     assert!(in_combat(&shard, CHARACTER));
     assert!(in_combat(&shard, wolf));
 }

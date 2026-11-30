@@ -1504,12 +1504,13 @@ fn apply_aura_effect(
 }
 
 fn hit_of(
+    ctx: &ReducerContext,
     hdr: &Spell,
     triggered: bool,
     source: crate::combat::HitSource,
     crit: bool,
 ) -> crate::combat::Hit {
-    crate::combat::Hit::spell(
+    let hit = crate::combat::Hit::spell(
         if triggered {
             crate::combat::HitSource::Triggered
         } else {
@@ -1517,7 +1518,12 @@ fn hit_of(
         },
         hdr.spell_id,
         crit,
-    )
+    );
+    if triggered && super::depth::TriggerLink::innermost_raised_by_proc(ctx.timestamp) {
+        hit.raised_by_proc()
+    } else {
+        hit
+    }
 }
 
 fn direct_spell_crit_chance(
@@ -1663,6 +1669,7 @@ fn apply_damage_effect(
                     roll.blocked,
                     crate::spell::damage_school_mask(hdr.school_mask),
                     hit_of(
+                        ctx,
                         hdr,
                         triggered,
                         if e.kind == E_FINISHER_DAMAGE {
@@ -1733,6 +1740,7 @@ fn apply_damage_effect(
                 blocked,
                 crate::spell::damage_school_mask(hdr.school_mask),
                 hit_of(
+                    ctx,
                     hdr,
                     triggered,
                     crate::combat::HitSource::MeleeSpell,
@@ -1758,7 +1766,7 @@ fn apply_damage_effect(
                     target_guid,
                     bonuses::round_damage(ctx, target_guid, seal),
                     crate::spell::damage_school_mask(hdr.school_mask),
-                    hit_of(hdr, triggered, crate::combat::HitSource::Spell, false),
+                    hit_of(ctx, hdr, triggered, crate::combat::HitSource::Spell, false),
                 );
                 remove_seal_auras(ctx, caster_guid);
                 EffectHit::dmg(dealt, absorbed)
@@ -1847,7 +1855,7 @@ fn apply_restore_effect(
                 target_guid,
                 bonuses::round_damage(ctx, target_guid, damage),
                 crate::spell::damage_school_mask(hdr.school_mask),
-                hit_of(hdr, triggered, crate::combat::HitSource::Spell, false),
+                hit_of(ctx, hdr, triggered, crate::combat::HitSource::Spell, false),
             );
             EffectHit::dmg(dealt, absorbed)
         }
