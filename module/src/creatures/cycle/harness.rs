@@ -1548,7 +1548,9 @@ impl EventAiWorld for Scenario {
         guids
             .into_iter()
             .filter_map(|guid| self.eventai_unit(guid))
-            .filter(|unit| unit.map_id == center.map_id && unit.instance_id == center.instance_id)
+            .filter(|unit| {
+                !unit.dead && unit.map_id == center.map_id && unit.instance_id == center.instance_id
+            })
             .collect()
     }
 
@@ -2648,7 +2650,7 @@ impl EngageSink for Scenario {
     fn hostile(&self, faction_template: u32, other: u32) -> bool {
         self.at_war.borrow().contains(&(faction_template, other))
     }
-    fn line_of_sight(&self, looker: u64, at: Point) -> bool {
+    fn line_of_sight(&self, looker: u64, _eye: Option<Point>, at: Point) -> bool {
         let seen = self
             .creatures
             .borrow()
@@ -3774,12 +3776,16 @@ fn a_stop_after_a_segment_end_holds_the_rendered_point_facing_the_next_segment()
 }
 
 #[test]
-fn a_stop_after_the_route_path_ends_holds_its_destination() {
+fn a_stop_after_the_route_path_ends_holds_its_destination_facing_along_its_last_segment() {
     let w = wolf_on_a_route_path(p(10.0, 7.5, 10.0));
     let leg = w.legs.borrow()[0].clone();
     let stop = stop_on_leg(&w, &leg, 4_200_000).expect("a finite stop");
     assert_near(stop.at, p(10.0, 10.0, 10.0));
-    assert_eq!(stop.heading, None, "a landed path names no next waypoint");
+    assert_eq!(
+        stop.heading,
+        Some(std::f32::consts::FRAC_PI_2),
+        "the client ends facing along the last segment, +y"
+    );
 }
 
 #[test]

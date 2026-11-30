@@ -54,26 +54,30 @@ fn called_neighbours(
     radius: f32,
     kin: Kin,
 ) -> Vec<WorldEntity> {
+    let caller_at = crate::world::position(ctx, caller);
     crate::helpers::entities_near(
         ctx,
         caller.map_id,
         caller.instance_id,
-        caller.x,
-        caller.y,
+        caller_at.x,
+        caller_at.y,
         radius,
     )
     .into_iter()
-    .filter(|n| crate::helpers::dist_sq(caller, n) <= radius * radius)
-    .filter(|n| can_be_called(ctx, n, caller, victim, kin))
-    .filter(|n| {
+    .filter(|n| called_by_row(n, caller, victim))
+    .map(|n| (crate::world::position(ctx, &n), n))
+    .filter(|(at, _)| at.dist_sq(&caller_at) <= radius * radius)
+    .filter(|(_, n)| called_by_state(ctx, n, caller, victim, kin))
+    .filter(|(at, _)| {
         crate::nav::has_los(
             ctx,
             caller.map_id,
             caller.instance_id,
-            (caller.x, caller.y, caller.z),
-            (n.x, n.y, n.z),
+            caller_at.point(),
+            at.point(),
         )
     })
+    .map(|(_, n)| n)
     .collect()
 }
 
@@ -186,21 +190,36 @@ fn can_be_called(
     victim: &WorldEntity,
     kin: Kin,
 ) -> bool {
+    called_by_row(neighbour, caller, victim) && called_by_state(ctx, neighbour, caller, victim, kin)
+}
+
+/// The checks `can_be_called` answers from the two rows alone.
+fn called_by_row(neighbour: &WorldEntity, caller: &WorldEntity, victim: &WorldEntity) -> bool {
     use lyracore_shared::constants::unit_flags;
 
     neighbour.guid != caller.guid
         && !neighbour.is_player()
         && !neighbour.dead
         && neighbour.owner_guid == 0
-        && (neighbour.faction_template == caller.faction_template
-            || (kin == Kin::Friendly
-                && crate::faction::is_friendly(
-                    ctx,
-                    neighbour.faction_template,
-                    caller.faction_template,
-                )))
         && neighbour.unit_flags & (unit_flags::IN_COMBAT | unit_flags::NOT_SELECTABLE) == 0
         && !victim.dead
+}
+
+/// The checks `can_be_called` answers from other tables.
+fn called_by_state(
+    ctx: &ReducerContext,
+    neighbour: &WorldEntity,
+    caller: &WorldEntity,
+    victim: &WorldEntity,
+    kin: Kin,
+) -> bool {
+    (neighbour.faction_template == caller.faction_template
+        || (kin == Kin::Friendly
+            && crate::faction::is_friendly(
+                ctx,
+                neighbour.faction_template,
+                caller.faction_template,
+            )))
         && ctx
             .db
             .game_faction_template()
@@ -238,12 +257,15 @@ fn flees_from(
             .find(neighbour.faction_template)
             .is_some_and(|template| template.flees_from_call_for_help())
         && !crate::spell::is_rooted(ctx, neighbour.guid)
-        && crate::helpers::dist_sq(neighbour, victim) < FLEE_DISTANCE_YD * FLEE_DISTANCE_YD
+        && crate::world::distance_sq(ctx, neighbour, victim) < FLEE_DISTANCE_YD * FLEE_DISTANCE_YD
 }
 
 /// vmangos `MoveDistance`: to the point 10 yd from `threat` on the mover's side.
 fn move_away_from(ctx: &ReducerContext, mover: WorldEntity, threat: &WorldEntity) {
-    let (dx, dy) = (mover.x - threat.x, mover.y - threat.y);
+    let threat = crate::world::position(ctx, threat);
+    // The leg starts where the mover is stored.
+    let from = crate::world::Position::stored(&mover);
+    let (dx, dy) = (from.x - threat.x, from.y - threat.y);
     let len = (dx * dx + dy * dy).sqrt();
     let (ux, uy) = if len > 0.0 {
         (dx / len, dy / len)
@@ -254,13 +276,13 @@ fn move_away_from(ctx: &ReducerContext, mover: WorldEntity, threat: &WorldEntity
         threat.x + ux * FLEE_DISTANCE_YD,
         threat.y + uy * FLEE_DISTANCE_YD,
     );
-    let z = crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, x, y, mover.z);
-    if z > mover.z + MOVE_AWAY_CLIMB_YD
+    let z = crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, x, y, from.z);
+    if z > from.z + MOVE_AWAY_CLIMB_YD
         || !crate::nav::has_los(
             ctx,
             mover.map_id,
             mover.instance_id,
-            (threat.x, threat.y, threat.z),
+            threat.point(),
             (x, y, z),
         )
     {
@@ -275,13 +297,13 @@ fn move_away_from(ctx: &ReducerContext, mover: WorldEntity, threat: &WorldEntity
         ctx,
         mover.map_id,
         mover.instance_id,
-        (mover.x, mover.y),
+        (from.x, from.y),
         (x, y),
         FLEE_DISTANCE_YD,
         0.0,
-        mover.z,
+        from.z,
     );
-    let Some((x, y, duration_ms)) = super::ai::leg_toward((mover.x, mover.y), step, run) else {
+    let Some((x, y, duration_ms)) = super::ai::leg_toward((from.x, from.y), step, run) else {
         return;
     };
     let course = super::leg::Course::on_ground(ctx, &mover, (x, y), z, duration_ms, true)

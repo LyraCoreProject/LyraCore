@@ -80,11 +80,6 @@ pub(crate) fn gate_in_transit<T>(candidate: Option<T>, in_transit: bool) -> Opti
     }
 }
 
-pub(crate) fn dist_sq(a: &WorldEntity, b: &WorldEntity) -> f32 {
-    let (dx, dy, dz) = (b.x - a.x, b.y - a.y, b.z - a.z);
-    dx * dx + dy * dy + dz * dz
-}
-
 pub(crate) fn entities_near(
     ctx: &ReducerContext,
     map_id: u32,
@@ -153,7 +148,8 @@ pub(crate) fn nearest_entity(
         if !in_same_partition(&e, origin.map_id, origin.instance_id) || !pred(&e) {
             continue;
         }
-        let d = (e.x - origin.x).powi(2) + (e.y - origin.y).powi(2);
+        let d =
+            crate::world::Position::stored(&e).dist_2d_sq(&crate::world::Position::stored(origin));
         if best.as_ref().is_none_or(|(_, bd)| d < *bd) {
             best = Some((e, d));
         }

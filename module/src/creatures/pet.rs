@@ -113,12 +113,13 @@ fn nearest_hostile_near(
 ) -> Option<u64> {
     let mut best: Option<(u64, f32)> = None;
     let guardian = super::guardian::is_guardian(ctx, pet.guid);
+    let pet_at = crate::world::position(ctx, pet);
     for e in crate::helpers::entities_near(
         ctx,
         pet.map_id,
         pet.instance_id,
-        pet.x,
-        pet.y,
+        pet_at.x,
+        pet_at.y,
         PET_AGGRO_SEEK_YD,
     ) {
         if e.guid == pet.guid || (!guardian && (e.owner_guid != 0 || e.is_player())) || e.dead {
@@ -129,8 +130,7 @@ fn nearest_hostile_near(
         {
             continue;
         }
-        let (dx, dy, dz) = (e.x - pet.x, e.y - pet.y, e.z - pet.z);
-        let d2 = dx * dx + dy * dy + dz * dz;
+        let d2 = crate::world::position(ctx, &e).dist_sq(&pet_at);
         if d2 <= PET_AGGRO_SEEK_YD * PET_AGGRO_SEEK_YD
             && best.map(|(_, bd)| d2 < bd).unwrap_or(true)
         {
@@ -221,8 +221,8 @@ pub(crate) fn check_caster_pet(
                 ctx,
                 caster.map_id,
                 caster.instance_id,
-                (pet.x, pet.y, pet.z),
-                (caster.x, caster.y, caster.z),
+                crate::world::position(ctx, pet).point(),
+                crate::world::position(ctx, caster).point(),
             );
         return if sees_caster {
             Ok(())
@@ -304,7 +304,7 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
     despawn_pets(ctx, caster_guid);
     match ctx.db.game_creature_template().entry().find(entry) {
         Some(tmpl) => {
-            let at = [caster.x, caster.y, caster.z, caster.orientation];
+            let at = crate::world::position(ctx, &caster).pose();
             let pet = build_pet_entity(ctx, &caster, &tmpl, at);
             let pet_guid = pet.guid;
             super::spawn::insert_creature_entity(ctx, pet);

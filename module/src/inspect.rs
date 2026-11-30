@@ -31,7 +31,7 @@ pub(crate) fn apply_inspect(
 ) -> Result<(), crate::Refusal> {
     let target = crate::helpers::live_entity(ctx, target_guid)
         .map_err(|_| "no such inspect target".to_string())?;
-    let dist_sq = crate::helpers::dist_sq(&inspector, &target);
+    let dist_sq = crate::world::distance_sq(ctx, &inspector, &target);
     let friendly = ctx.db.game_faction_template().count() == 0
         || crate::faction::is_friendly(ctx, inspector.faction_template, target.faction_template);
     Ok(can_inspect(

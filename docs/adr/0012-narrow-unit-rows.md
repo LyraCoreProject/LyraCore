@@ -41,7 +41,7 @@ and 11 secondary indexes. One committed update changes 24 index entries.
 
 | Index | Readers | Can go |
 | --- | --- | --- |
-| `by_cell_entry` | None | Yes, with no other change |
+| `by_cell_entry` | None in `module/src`. The playerbots Package reads it (`quest_loop.rs` `search_entities`) | Yes, with a paired Packages change |
 | `by_map` | `helpers::area_candidates` past 100 cells, debug `nearest_entity` | Yes, when they read the `(map_id, instance_id)` prefix of `by_cell` |
 | `by_grid` | `helpers::entities_near`, `creatures/tick/mod.rs:265` | Yes: `cell` is `grid_cell_id(grid_x, grid_y)`, so `by_cell` has the same key |
 | `by_cell` | `aoi.rs:291`, Grant subjects | No. Its comment names a subscription that nothing makes |
@@ -54,7 +54,8 @@ and 11 secondary indexes. One committed update changes 24 index entries.
 | `by_simulation_indexed` | `world::backfill_simulation`, which each creature tick runs first. 84 durable-test SQL edits set the flag false so that the backfill stamps the work-set flags again | No, unless those tests change |
 
 **Decision 1.** Drop `by_cell_entry`, `by_map` and `by_grid`. Their readers use `by_cell`. A
-committed update then changes 18 index entries instead of 24.
+committed update then changes 18 index entries instead of 24. Dropping `by_cell_entry` needs a
+same-named `LyraCoreProject/packages` branch that moves playerbots off it.
 
 ## 2. Measure first
 
@@ -148,14 +149,16 @@ Architecture Test refuses reads of it, as `retired_owner_identity_tripwire` does
 
 ## 4. Position from the leg
 
-A creature on a leg is already described by its `game_creature_spline` row, and clients
-interpolate it. Today the creature tick steps `x`, `y` and `z` every 500 ms, then writes the stored
-row back when the step was not worth keeping (`CtxWorld::settle_advances`,
-`creatures/cycle/ctx.rs:128`). The 2.14 datastore treats the restore as an undelete, so no commit
-log entry remains. The two writes and their four hook runs still happen in the transaction.
+A unit on a leg is already described by its `game_creature_spline` row, and clients interpolate it.
+Legs move creatures, Package Characters (bots) and a Character during a Charge. Today the creature
+tick steps `x`, `y` and `z` every 500 ms, then writes the stored row back when the step was not
+worth keeping (`CtxWorld::settle_advances`, `creatures/cycle/ctx.rs:128`). The 2.14 datastore treats
+the restore as an undelete, so no commit log entry remains. The two writes and their four hook runs
+still happen in the transaction.
 
-**Decision 4.** Read a creature's position as its Leg Position. The stored pose holds the leg's
-start. It is written again only when the leg crosses a cell, lands, halts or is replaced.
+**Decision 4.** Read a unit's position as its Leg Position. The stored pose holds the leg's
+start. It is written again only when the leg crosses a cell, lands, halts or is replaced. A Charge
+is the exception today: it stores the landing as it starts the leg.
 
 - `world::position(ctx, &unit)` returns the point and heading that the unit's spline gives at the
   transaction's timestamp, and otherwise the stored pose. It costs one primary-key seek on the
@@ -178,6 +181,25 @@ start. It is written again only when the leg crosses a cell, lands, halts or is 
   callers land before the writes stop (§10 steps 3 and 4).
 - Open question: `path_obstruction` checks the passed segments every firing. With due legs it runs
   only at a due event, so a closed door would stop a creature only there.
+
+For step 4, from the review of step 3:
+
+- The creature cycle seeks a unit's leg only when the advance pass's `legs_in_flight` scan found it
+  on one (`LegsInScope`, `creatures/cycle/ctx.rs`). Due legs remove that scan, so the cycle needs
+  another way to know which units are on a leg.
+- In playerbots `goals.rs`, `walk_toward` reads the bot's stored position 12 times to plan and time
+  its leg. Once `leg::begin` starts a leg where the client draws the mover, those reads go wrong,
+  and its `arrived` flag is wrong either way.
+- `persist_entity` saves a Character's stored position. Say whether a bot's legs keep their writes,
+  or a bot logs out at its leg's start.
+- `leg::face` writes its facing spline at the stored position, and a Charge stores the landing at
+  once. Both break "the stored pose holds the leg's start".
+- A Character's leg that has landed, while its row remains, overrides the position its client
+  reports until the advance pass drops the row.
+- Area candidates come from the stored cell. That stays exact only if a cell crossing still writes
+  the stored position when it is due.
+- Charge fidelity is a separate change: the vmangos swing delay, arming the attack at landing for
+  the selected target, and swing timers that survive a re-arm of the same target.
 
 ## 5. Modifiers folded on write
 
@@ -349,7 +371,7 @@ The review that prompted this record made these claims at `0bad76bbd`.
 | --- | --- |
 | 91 columns, about 407 bytes, 11 secondary indexes | Confirmed |
 | `by_map` is a prefix of `by_grid` | Confirmed. Also, `by_grid` and `by_cell` have the same key |
-| `by_cell_entry` has no reader | Confirmed |
+| `by_cell_entry` has no reader | Corrected. None in `module/src`; the playerbots Package reads it in `quest_loop.rs` `search_entities` |
 | The `by_cell` comment names a subscription the Host no longer makes | Confirmed. `docs/schema.md` names SpacetimeDB 2.7.1 for it. `by_cell` still serves `aoi.rs:291` |
 | About 70 `guid().update` sites | Corrected. All writes go through `WorldEntity::update`. A grep finds 230 `.update(ctx)` calls across nine row types and cannot separate them |
 | 526 access sites | Confirmed: 534 lines name `game_world_entity()` in `module/src` |

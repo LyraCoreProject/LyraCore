@@ -867,9 +867,10 @@ pub(crate) fn reach(
                 "Loot Source is not a creature corpse",
             ));
         }
+        let at = crate::world::position(ctx, &corpse);
         (
             (corpse.map_id, corpse.instance_id),
-            [corpse.x, corpse.y, corpse.z],
+            [at.x, at.y, at.z],
             LootSource::Corpse(Box::new(corpse)),
         )
     } else if let Some(go) = ctx
@@ -893,7 +894,12 @@ pub(crate) fn reach(
             "Loot Source is on another map or instance",
         ));
     }
-    let [dx, dy, dz] = [at[0] - looter.x, at[1] - looter.y, at[2] - looter.z];
+    let looter_at = crate::world::position(ctx, &looter);
+    let [dx, dy, dz] = [
+        at[0] - looter_at.x,
+        at[1] - looter_at.y,
+        at[2] - looter_at.z,
+    ];
     if dx * dx + dy * dy + dz * dz > crate::npc_interaction::INTERACTION_RANGE_SQ {
         return Err(refuse(
             LootRefusal::OutOfRange,
@@ -1015,6 +1021,7 @@ fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> 
         return Vec::new();
     };
     let entities = ctx.db.game_world_entity();
+    let looter_at = crate::world::position(ctx, looter);
     crate::group::members_of(ctx, member.group_id)
         .into_iter()
         .filter(|member| {
@@ -1022,9 +1029,9 @@ fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> 
                 .guid()
                 .find(member.character_guid)
                 .is_some_and(|e| {
-                    let [dx, dy, dz] = [e.x - looter.x, e.y - looter.y, e.z - looter.z];
                     (e.map_id, e.instance_id) == (looter.map_id, looter.instance_id)
-                        && dx * dx + dy * dy + dz * dz <= crate::group::GROUP_XP_RANGE_SQ
+                        && crate::world::position(ctx, &e).dist_sq(&looter_at)
+                            <= crate::group::GROUP_XP_RANGE_SQ
                 })
         })
         .map(|member| member.character_guid)

@@ -229,7 +229,7 @@ mod fixture {
         target.level = target_level;
         target.health = 1_000_000_000;
         target.max_health = 1_000_000_000;
-        target.orientation = std::f32::consts::PI;
+        target.turn(std::f32::consts::PI);
         target.update(ctx);
         hold_passive(ctx, target_guid);
 
@@ -787,7 +787,7 @@ mod fixture {
         target.level = target_level;
         target.health = 1_000_000_000;
         target.max_health = 1_000_000_000;
-        target.orientation = std::f32::consts::PI;
+        target.turn(std::f32::consts::PI);
         target.update(ctx);
         crate::skill::debug_set_skill(ctx, character_guid, 162, 300)?;
         crate::skill::debug_set_skill(ctx, character_guid, 95, 300)?;

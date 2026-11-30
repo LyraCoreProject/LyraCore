@@ -2,10 +2,13 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
 use lyracore_shared::spell::taxonomy::{
     CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, T_AREA_ALLY, T_AREA_ENEMY, T_PARTY_AREA,
 };
-use support::{event_rows, fence_subscription, number, subscribe_with_fence, Field, Standalone};
+use support::{
+    event_rows, fence_subscription, leg, number, subscribe_with_fence, Field, Standalone,
+};
 
 const CHARACTER: u64 = 1;
 const WOLF_HEALTH: u32 = 100_000;
@@ -215,6 +218,69 @@ fn a_friendly_area_spell_heals_a_friendly_unit_and_spares_a_neutral_one() {
         WOLF_HEALTH / 2,
         "vmangos SPELL_TARGETS_FRIENDLY"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_instant_area_spell_hits_a_walking_creature_where_its_leg_has_taken_it() {
+    let (shard, near) = stage("instant-area-leg-position");
+    let far = spawn_wolf(&shard, 2.0);
+    let caster = shard
+        .query_rows(&format!(
+            "SELECT x, y, z FROM game_world_entity WHERE guid = {CHARACTER}"
+        ))
+        .remove(0);
+    let (x, y, z): (f32, f32, f32) = (
+        number(&caster, "x"),
+        number(&caster, "y"),
+        number(&caster, "z"),
+    );
+    // Toward the centre of the caster's cell, so both stored positions stay in its cell.
+    let (grid_x, _) = grid_cell(x, y);
+    let toward_centre = (MAP_COORD_MAX - (grid_x as f32 + 0.5) * GRID_CELL_SIZE - x).signum();
+    let along = |yards: f32| x + toward_centre * yards;
+    stand(&shard, near, along(1.0), y, z);
+    stand(&shard, far, along(12.0), y, z);
+    // Halfway along each leg: the near wolf has walked 14 yd out, the far one back to the caster.
+    walk_halfway(&shard, near, (along(29.0), y, z));
+    walk_halfway(&shard, far, (along(-12.0), y, z));
+
+    cast(&shard, AREA_BURST);
+
+    assert_eq!(
+        health(&shard, near),
+        WOLF_HEALTH,
+        "stored 1 yd from the caster, its leg has taken it 15 yd away, outside the 10 yd area"
+    );
+    assert!(
+        health(&shard, far) < WOLF_HEALTH,
+        "stored 12 yd from the caster, outside the area, its leg has brought it to the caster"
+    );
+}
+
+fn stand(shard: &Standalone, guid: u64, x: f32, y: f32, z: f32) {
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {x}, y = {y}, z = {z} WHERE guid = {guid}"
+    ));
+}
+
+/// Sends the wolf on a 100 s leg to the given point that started 50 s ago, so it is halfway there.
+fn walk_halfway(shard: &Standalone, guid: u64, (x, y, z): (f32, f32, f32)) {
+    shard.assert_call(
+        "debug_encounter_move",
+        &[
+            &guid.to_string(),
+            &x.to_string(),
+            &y.to_string(),
+            &z.to_string(),
+            "false",
+        ],
+    );
+    let started: u64 = number(&leg(shard, &guid.to_string()), "start_micros");
+    let started = started - 50_000_000;
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spline SET start_micros = {started}, dur_ms = 100000 WHERE guid = {guid}"
+    ));
 }
 
 fn stage(name: &str) -> (Standalone, u64) {
