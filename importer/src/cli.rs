@@ -393,10 +393,10 @@ where
     S: Into<String>,
 {
     let mut flags = Flags::scan(args)?;
-    let shard = Shard {
-        db: flags.value("--db").unwrap_or_else(|| "lyracore".into()),
-        server: flags.value("--server").unwrap_or_else(|| "local".into()),
-    };
+    let shard = Shard::new(
+        flags.value("--server").unwrap_or_else(|| "local".into()),
+        flags.value("--db").unwrap_or_else(|| "lyracore".into()),
+    )?;
     let modes: Vec<&str> = MODES
         .iter()
         .copied()
