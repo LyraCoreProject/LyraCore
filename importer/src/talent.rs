@@ -6,38 +6,28 @@ use wow_dbc::vanilla_tables::talent::Talent as DbcTalent;
 use wow_dbc::vanilla_tables::talent_tab::TalentTab as DbcTalentTab;
 use wow_dbc::DbcTable;
 
-use crate::dbc::{open_chain, read_table};
-use crate::dump::{push_insert, sql_text};
+use crate::dbc::{catalogue, open_chain, read_table};
+use crate::load::{Row, TableLoad};
 use crate::shard::Shard;
 
-fn map_talent_tabs(tabs: &DbcTalentTab) -> (Vec<String>, usize) {
-    let rows: Vec<String> = tabs
+fn map_talent_tabs(tabs: &DbcTalentTab) -> TableLoad {
+    let rows: Vec<Row> = tabs
         .rows()
         .iter()
         .map(|r| {
-            format!(
-                "({},{},{},{},{})",
-                r.id.id,
-                sql_text(&r.name.en_gb),
-                r.class_mask.id,
-                r.race_mask.id,
-                r.order_index,
-            )
+            Row::new()
+                .with("tab_id", r.id.id)
+                .with("name", r.name.en_gb.as_str())
+                .with("class_mask", r.class_mask.id)
+                .with("race_mask", r.race_mask.id)
+                .with("order_index", r.order_index)
         })
         .collect();
-    let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_talent_tab WHERE tab_id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_talent_tab",
-        "tab_id,name,class_mask,race_mask,order_index",
-        &rows,
-    );
-    (stmts, n)
+    catalogue("game_talent_tab", rows)
 }
 
-fn map_talents(talents: &DbcTalent, order_map: &HashMap<u32, u8>) -> (Vec<String>, usize) {
-    let rows: Vec<String> = talents
+fn map_talents(talents: &DbcTalent, order_map: &HashMap<u32, u8>) -> TableLoad {
+    let rows: Vec<Row> = talents
         .rows()
         .iter()
         .map(|r| {
@@ -47,38 +37,27 @@ fn map_talents(talents: &DbcTalent, order_map: &HashMap<u32, u8>) -> (Vec<String
             // The DBC has nine rank slots, but vanilla talents and durable rows use at most five.
             let max_rank = (r.spell_rank.iter().filter(|&&s| s != 0).count() as u8).min(5);
             let required_talent_rank = r.prereq_ranks[0].max(0) as u8;
-            format!(
-                "({},{},{},{},{},{},{},{},{},0,{},{},{},{},{},{},{})",
-                r.id.id,
-                sql_text(&format!("Talent {}", r.id.id)),
-                tree_id,
-                tier,
-                column,
-                max_rank,
-                r.spell_rank[0],
-                r.prereq_talents[0],
-                tier * 5,
-                r.tab.id,
-                r.spell_rank[1],
-                r.spell_rank[2],
-                r.spell_rank[3],
-                r.spell_rank[4],
-                required_talent_rank,
-                r.required_spell.id,
-            )
+            Row::new()
+                .with("talent_id", r.id.id)
+                .with("name", format!("Talent {}", r.id.id))
+                .with("tree_id", tree_id)
+                .with("tier", tier)
+                .with("column", column)
+                .with("max_rank", max_rank)
+                .with("spell_id", r.spell_rank[0])
+                .with("required_talent_id", r.prereq_talents[0])
+                .with("required_points_in_tree", tier * 5)
+                .with("grant_spell_id", 0)
+                .with("tab_id", r.tab.id)
+                .with("rank_spell_2", r.spell_rank[1])
+                .with("rank_spell_3", r.spell_rank[2])
+                .with("rank_spell_4", r.spell_rank[3])
+                .with("rank_spell_5", r.spell_rank[4])
+                .with("required_talent_rank", required_talent_rank)
+                .with("required_spell_id", r.required_spell.id)
         })
         .collect();
-    let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_talent WHERE talent_id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_talent",
-        "talent_id,name,tree_id,tier,column,max_rank,spell_id,required_talent_id,\
-         required_points_in_tree,grant_spell_id,tab_id,rank_spell_2,rank_spell_3,rank_spell_4,\
-         rank_spell_5,required_talent_rank,required_spell_id",
-        &rows,
-    );
-    (stmts, n)
+    catalogue("game_talent", rows)
 }
 
 #[derive(Default)]
@@ -124,43 +103,25 @@ pub fn run_talents(data_dir: &str, apply: bool, shard: &Shard) -> Result<()> {
         .collect();
     let classes: HashSet<u32> = tabs.rows().iter().map(|r| r.class_mask.id).collect();
 
-    let (tab_stmts, tab_count) = map_talent_tabs(&tabs);
-    let (talent_stmts, talent_count) = map_talents(&talents, &order_map);
+    let loads = [map_talent_tabs(&tabs), map_talents(&talents, &order_map)];
     let cov = Coverage {
-        tabs: tab_count,
-        talents: talent_count,
+        tabs: loads[0].rows.len(),
+        talents: loads[1].rows.len(),
         classes: classes.len(),
     };
 
-    let mut stmts = tab_stmts;
-    stmts.extend(talent_stmts);
-
     if apply {
-        shard.run_sql_statements(&stmts, "talents")?;
+        let batches = shard.prepare_loads(&loads)?;
+        shard.load(&batches)?;
         eprintln!(
             "talents: loaded {} tabs + {} talents into game_talent_tab/game_talent.",
             cov.tabs, cov.talents
         );
     } else {
         println!(
-            "-- DRY RUN: {} SQL statements (clear+reload game_talent_tab + game_talent), write NOTHING.",
-            stmts.len()
+            "-- DRY RUN: {} talent tabs and {} talents (clear+reload game_talent_tab + game_talent), write NOTHING.",
+            cov.tabs, cov.talents
         );
-        for s in stmts.iter().take(2) {
-            println!("{s};");
-        }
-        for s in stmts.iter().skip(2) {
-            if s.starts_with("INSERT INTO game_talent_tab ") {
-                println!("{}… ;", &s[..s.len().min(120)]);
-                break;
-            }
-        }
-        for s in stmts.iter().skip(2) {
-            if s.starts_with("INSERT INTO game_talent ") {
-                println!("{}… ;", &s[..s.len().min(120)]);
-                break;
-            }
-        }
         eprintln!("talents: dry-run — re-run with --apply to load.");
     }
 
@@ -233,16 +194,16 @@ mod tests {
                 tab_row(163, "O'Ryan's Tab", 1, 0, 2),
             ],
         };
-        let (stmts, n) = map_talent_tabs(&tabs);
-        assert_eq!(n, 3);
-        assert_eq!(stmts[0], "DELETE FROM game_talent_tab WHERE tab_id >= 0");
-        let insert = stmts
-            .iter()
-            .find(|s| s.starts_with("INSERT INTO game_talent_tab"))
-            .unwrap();
-        assert!(insert.contains("(161,'Arms',1,0,0)"), "{insert}");
-        assert!(insert.contains("(162,'Fury',1,0,1)"), "{insert}");
-        assert!(insert.contains("(163,'O''Ryan''s Tab',1,0,2)"), "{insert}");
+        let load = map_talent_tabs(&tabs);
+        assert_eq!((load.family, load.table), ("dbc", "game_talent_tab"));
+        assert_eq!(
+            load.text(),
+            [
+                "tab_id=161,name='Arms',class_mask=1,race_mask=0,order_index=0",
+                "tab_id=162,name='Fury',class_mask=1,race_mask=0,order_index=1",
+                "tab_id=163,name='O''Ryan''s Tab',class_mask=1,race_mask=0,order_index=2",
+            ]
+        );
     }
 
     #[test]
@@ -260,16 +221,11 @@ mod tests {
                 0,
             )],
         };
-        let (stmts, n) = map_talents(&talents, &order_map);
-        assert_eq!(n, 1);
-        assert_eq!(stmts[0], "DELETE FROM game_talent WHERE talent_id >= 0");
-        let insert = stmts
-            .iter()
-            .find(|s| s.starts_with("INSERT INTO game_talent "))
-            .unwrap();
-        assert!(
-            insert.contains("(100,'Talent 100',0,1,0,2,5001,99,5,0,161,5002,0,0,0,2,0)"),
-            "{insert}"
+        let load = map_talents(&talents, &order_map);
+        assert_eq!((load.family, load.table), ("dbc", "game_talent"));
+        assert_eq!(
+            load.text(),
+            ["talent_id=100,name='Talent 100',tree_id=0,tier=1,column=0,max_rank=2,spell_id=5001,required_talent_id=99,required_points_in_tree=5,grant_spell_id=0,tab_id=161,rank_spell_2=5002,rank_spell_3=0,rank_spell_4=0,rank_spell_5=0,required_talent_rank=2,required_spell_id=0"]
         );
     }
 
@@ -288,14 +244,9 @@ mod tests {
                 0,
             )],
         };
-        let (stmts, _n) = map_talents(&talents, &order_map);
-        let insert = stmts
-            .iter()
-            .find(|s| s.starts_with("INSERT INTO game_talent "))
-            .unwrap();
-        assert!(
-            insert.contains("(1,'Talent 1',0,0,0,1,42,0,0,0,999,0,0,0,0,0,0)"),
-            "{insert}"
+        assert_eq!(
+            map_talents(&talents, &order_map).text(),
+            ["talent_id=1,name='Talent 1',tree_id=0,tier=0,column=0,max_rank=1,spell_id=42,required_talent_id=0,required_points_in_tree=0,grant_spell_id=0,tab_id=999,rank_spell_2=0,rank_spell_3=0,rank_spell_4=0,rank_spell_5=0,required_talent_rank=0,required_spell_id=0"]
         );
     }
 }

@@ -18,13 +18,13 @@ fn imported_spell_fixture(ids: &[u32], melee: bool) -> crate::standalone_support
     for sql in plan.stmts {
         shard.assert_sql(&sql);
     }
-    for sql in crate::dbc::replacement_plan(&source, &dbc).unwrap().stmts {
-        if sql.starts_with("DELETE FROM game_faction_template ")
-            || sql.starts_with("INSERT INTO game_faction_template ")
-        {
-            shard.assert_sql(&sql);
-        }
-    }
+    let factions: Vec<TableLoad> = crate::dbc::replacement_plan(&source, &dbc)
+        .unwrap()
+        .loads
+        .into_iter()
+        .filter(|load| load.table == "game_faction_template")
+        .collect();
+    crate::load::load_into(&shard, &factions);
     shard.clear_schedule("game_creature_move_schedule");
     if !melee {
         shard.clear_schedule("game_melee_schedule");

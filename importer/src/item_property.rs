@@ -1,5 +1,5 @@
 use crate::dbc;
-use crate::dump::{field, parse_table, push_insert, sql_text};
+use crate::dump::{field, parse_table};
 use crate::load::{Row, TableLoad};
 use crate::spell_dbc::{read_spells, Spell};
 use anyhow::{bail, Context, Result};
@@ -112,18 +112,19 @@ fn spell_effects(slot: u8, spell: &Spell) -> Result<Vec<Effect>> {
     Ok(mapped)
 }
 
-pub(crate) fn catalogue_sql(chain: &mut PatchChain) -> Result<(Vec<String>, BTreeSet<u32>, u64)> {
+/// The `dbc` family's Random Property and enchantment catalogue, and its Random Property ids.
+pub(crate) fn catalogue(chain: &mut PatchChain) -> Result<([TableLoad; 2], BTreeSet<u32>)> {
     let properties: ItemRandomProperties = dbc::read_table(chain)?;
     let enchantments: SpellItemEnchantment = dbc::read_table(chain)?;
     let spells = read_spells(&chain.read_file("DBFilesClient\\Spell.dbc")?)?;
-    catalogue_rows_sql(&properties, &enchantments, &spells)
+    catalogue_rows(&properties, &enchantments, &spells)
 }
 
-fn catalogue_rows_sql(
+fn catalogue_rows(
     properties: &ItemRandomProperties,
     enchantments: &SpellItemEnchantment,
     spells: &[Spell],
-) -> Result<(Vec<String>, BTreeSet<u32>, u64)> {
+) -> Result<([TableLoad; 2], BTreeSet<u32>)> {
     for (name, count) in [
         ("ItemRandomProperties.dbc", properties.rows().len()),
         ("SpellItemEnchantment.dbc", enchantments.rows().len()),
@@ -162,16 +163,13 @@ fn catalogue_rows_sql(
             }
         }
         let [first, second, third, _, _] = property.spell_item_enchantment;
-        if property_rows
-            .insert(
-                id,
-                format!(
-                    "({id},{first},{second},{third},{})",
-                    sql_text(&property.suffix.en_gb)
-                ),
-            )
-            .is_some()
-        {
+        let row = Row::new()
+            .with("property_id", id)
+            .with("enchant_id_1", first)
+            .with("enchant_id_2", second)
+            .with("enchant_id_3", third)
+            .with("suffix", property.suffix.en_gb.as_str());
+        if property_rows.insert(id, row).is_some() {
             bail!("duplicate Random Property {id}");
         }
     }
@@ -246,39 +244,31 @@ fn catalogue_rows_sql(
         )?;
     }
     eprintln!("Random Properties: {} properties, {} normalized enchantment effects, including two authored compatibility entries", property_rows.len(), enchant_rows.len());
-    let row_count = (property_rows.len() + enchant_rows.len()) as u64;
     let ids = property_rows.keys().copied().collect();
-    let mut sql = vec![
-        "DELETE FROM game_item_random_property WHERE property_id > 0".into(),
-        "DELETE FROM game_item_enchantment WHERE id > 0".into(),
+    let loads = [
+        dbc::catalogue(
+            "game_item_random_property",
+            property_rows.into_values().collect(),
+        ),
+        dbc::catalogue(
+            "game_item_enchantment",
+            enchant_rows.into_values().collect(),
+        ),
     ];
-    push_insert(
-        &mut sql,
-        "game_item_random_property",
-        "property_id,enchant_id_1,enchant_id_2,enchant_id_3,suffix",
-        &property_rows.into_values().collect::<Vec<_>>(),
-    );
-    push_insert(
-        &mut sql,
-        "game_item_enchantment",
-        "id,enchant_id,effect_index,kind,amount,spell_id,school_mask",
-        &enchant_rows.into_values().collect::<Vec<_>>(),
-    );
-    Ok((sql, ids, row_count))
+    Ok((loads, ids))
 }
 
-fn insert_effect(rows: &mut BTreeMap<u64, String>, enchant_id: u32, effect: Effect) -> Result<()> {
+fn insert_effect(rows: &mut BTreeMap<u64, Row>, enchant_id: u32, effect: Effect) -> Result<()> {
     let id = (u64::from(enchant_id) << 8) | u64::from(effect.index);
-    if rows
-        .insert(
-            id,
-            format!(
-                "({id},{enchant_id},{},{},{},{},{})",
-                effect.index, effect.kind, effect.amount, effect.spell_id, effect.school_mask
-            ),
-        )
-        .is_some()
-    {
+    let row = Row::new()
+        .with("id", id)
+        .with("enchant_id", enchant_id)
+        .with("effect_index", effect.index)
+        .with("kind", effect.kind)
+        .with("amount", effect.amount)
+        .with("spell_id", effect.spell_id)
+        .with("school_mask", effect.school_mask);
+    if rows.insert(id, row).is_some() {
         bail!("duplicate enchantment effect {id}");
     }
     Ok(())
@@ -347,11 +337,11 @@ fn property_weights(
     Ok((rows, pools))
 }
 
-/// The Random Property catalogue statements, the Property Pool weights and their row count.
-pub(crate) fn dump_sql(
+/// The items family's Property Pool weights, checked against the client's Random Properties.
+pub(crate) fn pool_weights(
     dump: &(impl crate::dump::TableRows + ?Sized),
     dbc_dir: Option<&str>,
-) -> Result<(Vec<String>, Option<TableLoad>, u64)> {
+) -> Result<Option<TableLoad>> {
     let raw = parse_table(dump, "item_enchantment_template")?;
     let property_column = "random_property";
     let required: BTreeSet<u32> = dump
@@ -363,13 +353,13 @@ pub(crate) fn dump_sql(
         .filter(|id| *id != 0)
         .collect();
     if raw.is_empty() && required.is_empty() {
-        return Ok((Vec::new(), None, 0));
+        return Ok(None);
     }
     let dir = dbc_dir.context(
         "Random Properties require --dbc to check pool and enchantment references before apply",
     )?;
     let mut chain = dbc::open_chain(std::path::Path::new(dir))?;
-    let (sql, properties, catalogue_row_count) = catalogue_sql(&mut chain)?;
+    let (_, properties) = catalogue(&mut chain)?;
     let (rows, pools) = property_weights(&raw, &properties)?;
     if let Some(pool) = required.difference(&pools).next() {
         bail!("item template references missing Property Pool {pool}");
@@ -379,13 +369,11 @@ pub(crate) fn dump_sql(
         rows.len(),
         pools.len()
     );
-    let row_count = catalogue_row_count + rows.len() as u64;
-    let weights = TableLoad {
-        family: lyracore_package_delta::ITEM_FAMILY,
-        table: "game_item_property_weight",
-        rows: rows.into_values().collect(),
-    };
-    Ok((sql, Some(weights), row_count))
+    Ok(Some(TableLoad::new(
+        lyracore_package_delta::ITEM_FAMILY,
+        "game_item_property_weight",
+        rows.into_values().collect(),
+    )))
 }
 
 #[cfg(test)]
@@ -543,32 +531,28 @@ mod tests {
     #[test]
     fn catalogue_keeps_all_effect_slots_unknowns_and_compatibility_amounts() {
         let (properties, enchantments, spells) = catalogues();
-        let (sql, ids, row_count) =
-            catalogue_rows_sql(&properties, &enchantments, &spells).unwrap();
-        let sql = sql.join("\n");
+        let ([properties, enchantments], ids) =
+            catalogue_rows(&properties, &enchantments, &spells).unwrap();
         assert_eq!(ids, BTreeSet::from([509_0001]));
         assert_eq!(
-            row_count, 6,
-            "one property, three effects, two compatibility effects"
+            (properties.family, properties.table, enchantments.table),
+            ("dbc", "game_item_random_property", "game_item_enchantment")
         );
+        assert_eq!(
+            properties.text(),
+            ["property_id=5090001,enchant_id_1=5090002,enchant_id_2=0,enchant_id_3=0,suffix='of the Fixture'"]
+        );
+        let effects = enchantments.text();
         for row in [
-            "(5090001,5090002,0,0,'of the Fixture')",
-            "(1303040512,5090002,0,3,7,0,0)",
-            "(1303040576,5090002,64,1,9,0,0)",
-            "(1303040640,5090002,128,0,11,0,0)",
-            "(1982720,7745,0,1,3,0,0)",
-            "(1983488,7748,0,3,3,0,0)",
+            "id=1303040512,enchant_id=5090002,effect_index=0,kind=3,amount=7,spell_id=0,school_mask=0",
+            "id=1303040576,enchant_id=5090002,effect_index=64,kind=1,amount=9,spell_id=0,school_mask=0",
+            "id=1303040640,enchant_id=5090002,effect_index=128,kind=0,amount=11,spell_id=0,school_mask=0",
+            "id=1982720,enchant_id=7745,effect_index=0,kind=1,amount=3,spell_id=0,school_mask=0",
+            "id=1983488,enchant_id=7748,effect_index=0,kind=3,amount=3,spell_id=0,school_mask=0",
         ] {
-            assert!(sql.contains(row), "missing {row}: {sql}");
+            assert!(effects.iter().any(|effect| effect == row), "missing {row}: {effects:?}");
         }
-    }
-
-    #[test]
-    fn catalogue_row_count_does_not_parse_punctuation_in_suffixes() {
-        let (mut properties, enchantments, spells) = catalogues();
-        properties.rows[0].suffix.en_gb = "of the 'Fixture'),(another);".to_owned();
-        let (_, _, row_count) = catalogue_rows_sql(&properties, &enchantments, &spells).unwrap();
-        assert_eq!(row_count, 6);
+        assert_eq!(effects.len(), 5, "three effects, two compatibility effects");
     }
 
     #[test]
@@ -576,10 +560,14 @@ mod tests {
         let (properties, mut enchantments, spells) = catalogues();
         enchantments.rows[0].enchantment_type = [1, 3, 0];
         enchantments.rows[0].effect_arg = [509_0098, 509_0099, 0];
-        let (sql, _, _) = catalogue_rows_sql(&properties, &enchantments, &spells).unwrap();
-        let sql = sql.join("\n");
-        assert!(sql.contains("(1303040512,5090002,0,26,7,5090098,0)"));
-        assert!(sql.contains("(1303040576,5090002,64,0,9,5090099,0)"));
+        let ([_, enchantments], _) = catalogue_rows(&properties, &enchantments, &spells).unwrap();
+        let effects = enchantments.text();
+        for row in [
+            "id=1303040512,enchant_id=5090002,effect_index=0,kind=26,amount=7,spell_id=5090098,school_mask=0",
+            "id=1303040576,enchant_id=5090002,effect_index=64,kind=0,amount=9,spell_id=5090099,school_mask=0",
+        ] {
+            assert!(effects.iter().any(|effect| effect == row), "missing {row}: {effects:?}");
+        }
     }
 
     #[test]
@@ -596,7 +584,7 @@ mod tests {
                 _ => spells.clear(),
             }
             assert_eq!(
-                catalogue_rows_sql(&properties, &enchantments, &spells)
+                catalogue_rows(&properties, &enchantments, &spells)
                     .unwrap_err()
                     .to_string(),
                 format!("{name} contains no rows; item catalogues were not changed")
@@ -605,14 +593,14 @@ mod tests {
         let (mut properties, mut enchantments, spells) = catalogues();
         properties.rows[0].spell_item_enchantment[1] = 509_0099;
         assert_eq!(
-            catalogue_rows_sql(&properties, &enchantments, &spells)
+            catalogue_rows(&properties, &enchantments, &spells)
                 .unwrap_err()
                 .to_string(),
             "Random Property 5090001 references missing enchantment 5090099"
         );
         properties.rows[0].spell_item_enchantment[1] = 0;
         enchantments.rows[0].id.id = 7745;
-        assert!(catalogue_rows_sql(&properties, &enchantments, &spells)
+        assert!(catalogue_rows(&properties, &enchantments, &spells)
             .unwrap_err()
             .to_string()
             .contains("collides"));

@@ -27,7 +27,7 @@ use wow_dbc::{DbcTable, Indexable};
 use wow_mpq::PatchChain;
 use wow_world_base::vanilla::LockType;
 
-use crate::dump::{push_insert, sql_text};
+use crate::load::{Row, TableLoad};
 use crate::shard::Shard;
 
 pub(crate) fn open_chain(data_dir: &Path) -> Result<PatchChain> {
@@ -120,26 +120,27 @@ pub(crate) fn run_from_dump(
     apply: bool,
     shard: &Shard,
 ) -> Result<()> {
-    let statements = catalogue_statements(data_dir, mount_dump)?;
+    let loads = catalogue_loads(data_dir, mount_dump)?;
     if apply {
-        shard.run_sql_statements(&statements, "dbc")?;
-        eprintln!(
-            "dbc: loaded client catalogues ({} SQL statements)",
-            statements.len()
-        );
+        let batches = shard.prepare_loads(&loads)?;
+        shard.load(&batches)?;
+        eprintln!("dbc: loaded client catalogues ({} tables)", loads.len());
     } else {
-        println!("-- DBC catalogue: {} SQL statements", statements.len());
-        for statement in &statements {
-            println!("{statement};");
+        for load in &loads {
+            println!("-- DBC catalogue: {} {} rows", load.table, load.rows.len());
         }
     }
     Ok(())
 }
 
-pub(crate) fn catalogue_statements(
+pub(crate) fn catalogue(table: &'static str, rows: Vec<Row>) -> TableLoad {
+    TableLoad::new(lyracore_package_delta::DBC_FAMILY, table, rows)
+}
+
+pub(crate) fn catalogue_loads(
     data_dir: &str,
     mount_dump: &(impl crate::dump::TableRows + ?Sized),
-) -> Result<Vec<String>> {
+) -> Result<Vec<TableLoad>> {
     let dir = Path::new(data_dir);
     let mut chain = open_chain(dir)?;
     eprintln!("dbc: opened MPQ chain from {}", dir.display());
@@ -169,9 +170,11 @@ pub(crate) fn catalogue_statements(
 
     eprintln!("dbc: toolchain OK — read + parsed real client DBCs, wrote no .dbc to the tree.");
 
-    let (faction_stmts, fn_count) = source::faction_template(mount_dump)?;
-    let (gf_stmts, gf_count) = source::faction(mount_dump)?;
-    let map_stmts = crate::map_catalogue::statements(mount_dump, &read_table(&mut chain)?)?.0;
+    let factions = source::faction_template(mount_dump)?;
+    let fn_count = factions.rows.len();
+    let gf = source::faction(mount_dump)?;
+    let gf_count = gf.rows.len();
+    let maps = crate::map_catalogue::catalogue(mount_dump, &read_table(&mut chain)?)?;
     let auction_houses: DbcAuctionHouse = read_table(&mut chain)?;
     let (auction_house_stmts, auction_house_count) = auction_house_sql(&auction_houses)?;
     let mail_templates: DbcMailTemplate = read_table(&mut chain)?;
@@ -179,12 +182,15 @@ pub(crate) fn catalogue_statements(
     let (cbi_stmts, cbi_count) = char_base_info_sql(&mut chain)?;
     let (race_stmts, race_count) = race_info_sql(&races);
     let (si_stmts, si_count) = start_item_sql(&mut chain)?;
-    let (property_stmts, _, _) = crate::item_property::catalogue_sql(&mut chain)?;
-    let (durability_stmts, durability_cost_count, durability_quality_count) =
-        crate::durability::catalogue_sql(&mut chain)?;
+    let (properties, _) = crate::item_property::catalogue(&mut chain)?;
+    let durability = crate::durability::catalogue(&mut chain)?;
+    let (durability_cost_count, durability_quality_count) =
+        (durability[0].rows.len(), durability[1].rows.len());
 
-    let (area_stmts, area_count) = source::area(mount_dump)?;
-    let (trigger_stmts, trigger_count) = source::area_trigger(mount_dump)?;
+    let area_stmts = source::area(mount_dump)?;
+    let area_count = area_stmts.rows.len();
+    let trigger_stmts = source::area_trigger(mount_dump)?;
+    let trigger_count = trigger_stmts.rows.len();
     let safe_locs: DbcWorldSafeLocs = read_table(&mut chain)?;
     let (graveyard_stmts, graveyard_count) = graveyard_sql(&safe_locs);
 
@@ -202,11 +208,11 @@ pub(crate) fn catalogue_statements(
     let taxi_nodes: DbcTaxiNodes = source::taxi_nodes(mount_dump)?;
     let taxi_paths: DbcTaxiPath = read_table(&mut chain)?;
     let taxi_path_nodes: DbcTaxiPathNode = read_table(&mut chain)?;
-    let TaxiCatalogueSql {
-        statements: taxi_stmts,
+    let TaxiCatalogue {
+        loads: taxi_stmts,
         counts: taxi_counts,
         warnings: taxi_warnings,
-    } = taxi_catalogue_sql(
+    } = taxi_catalogue(
         &taxi_nodes,
         &taxi_paths,
         &taxi_path_nodes,
@@ -216,7 +222,12 @@ pub(crate) fn catalogue_statements(
     for warning in taxi_warnings {
         eprintln!("{warning}");
     }
-    let transports = crate::transport::catalogue_sql(&taxi_paths, &taxi_path_nodes, mount_dump)?;
+    let transports = crate::transport::catalogue(
+        lyracore_package_delta::DBC_FAMILY,
+        &taxi_paths,
+        &taxi_path_nodes,
+        mount_dump,
+    )?;
     for warning in &transports.warnings {
         eprintln!("{warning}");
     }
@@ -233,7 +244,9 @@ pub(crate) fn catalogue_statements(
             .into_iter()
             .filter(|method| *method == AUTOLEARN_ACQUIRE_METHOD)
             .count();
-        (source::skill_ability(mount_dump)?, count)
+        let abilities = source::skill_ability(mount_dump)?;
+        let n = abilities.rows.len();
+        ((abilities, n), count)
     };
     let (sav_stmts, sav_count) = skill_availability_sql(&skill_availability);
 
@@ -265,13 +278,16 @@ pub(crate) fn catalogue_statements(
         "TaxiNodes/TaxiPath/TaxiPathNode: {} nodes, {} directed paths, {} ordered points",
         taxi_counts.nodes, taxi_counts.paths, taxi_counts.path_nodes
     );
-    println!("Transports: {} single-map routes", transports.count);
-    Ok([
-        map_stmts,
-        property_stmts,
-        durability_stmts,
-        faction_stmts,
-        gf_stmts,
+    println!(
+        "Transports: {} single-map routes",
+        transports.load.rows.len()
+    );
+    let mut loads = vec![maps];
+    loads.extend(properties);
+    loads.extend(durability);
+    loads.extend([
+        factions,
+        gf,
         auction_house_stmts,
         mail_template_stmts,
         cbi_stmts,
@@ -285,15 +301,13 @@ pub(crate) fn catalogue_statements(
         graveyard_stmts,
         family_stmts,
         lock_stmts,
-        taxi_stmts,
-        transports.statements,
-    ]
-    .into_iter()
-    .flatten()
-    .collect())
+    ]);
+    loads.extend(taxi_stmts);
+    loads.push(transports.load);
+    Ok(loads)
 }
 
-fn auction_house_sql(table: &DbcAuctionHouse) -> Result<(Vec<String>, usize)> {
+fn auction_house_sql(table: &DbcAuctionHouse) -> Result<(TableLoad, usize)> {
     if table.rows().is_empty() {
         bail!("AuctionHouse.dbc contains no rows");
     }
@@ -332,30 +346,22 @@ fn auction_house_sql(table: &DbcAuctionHouse) -> Result<(Vec<String>, usize)> {
         }
         rows.push((
             id,
-            format!(
-                "({id},{},{},{},{})",
-                row.faction.id,
-                row.deposit_rate,
-                row.consignment_rate,
-                sql_text(&row.name.en_gb)
-            ),
+            Row::new()
+                .with("id", id)
+                .with("faction", row.faction.id)
+                .with("deposit_rate", row.deposit_rate)
+                .with("consignment_rate", row.consignment_rate)
+                .with("name", row.name.en_gb.as_str()),
         ));
     }
     rows.sort_unstable_by_key(|(id, _)| *id);
 
     let count = rows.len();
-    let rows: Vec<String> = rows.into_iter().map(|(_, sql)| sql).collect();
-    let mut stmts = vec!["DELETE FROM game_auction_house WHERE id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_auction_house",
-        "id,faction,deposit_rate,consignment_rate,name",
-        &rows,
-    );
-    Ok((stmts, count))
+    let rows = rows.into_iter().map(|(_, row)| row).collect();
+    Ok((catalogue("game_auction_house", rows), count))
 }
 
-fn mail_template_sql(table: &DbcMailTemplate) -> Result<(Vec<String>, usize)> {
+fn mail_template_sql(table: &DbcMailTemplate) -> Result<(TableLoad, usize)> {
     if table.rows().is_empty() {
         bail!("MailTemplate.dbc contains no rows");
     }
@@ -370,40 +376,37 @@ fn mail_template_sql(table: &DbcMailTemplate) -> Result<(Vec<String>, usize)> {
         if !seen_ids.insert(id) {
             bail!("MailTemplate.dbc contains duplicate template id {id}");
         }
-        rows.push((id, format!("({id},{})", sql_text(&row.body.en_gb))));
+        rows.push((
+            id,
+            Row::new()
+                .with("id", id)
+                .with("body", row.body.en_gb.as_str()),
+        ));
     }
     rows.sort_unstable_by_key(|(id, _)| *id);
 
     let count = rows.len();
-    let rows: Vec<String> = rows.into_iter().map(|(_, sql)| sql).collect();
-    let mut stmts = vec!["DELETE FROM game_mail_template WHERE id >= 0".to_string()];
-    push_insert(&mut stmts, "game_mail_template", "id,body", &rows);
-    Ok((stmts, count))
+    let rows = rows.into_iter().map(|(_, row)| row).collect();
+    Ok((catalogue("game_mail_template", rows), count))
 }
 
-fn char_base_info_sql(chain: &mut PatchChain) -> Result<(Vec<String>, usize)> {
+fn char_base_info_sql(chain: &mut PatchChain) -> Result<(TableLoad, usize)> {
     let cbi: DbcCharBaseInfo = read_table(chain)?;
-    let rows: Vec<String> = cbi
+    let rows: Vec<Row> = cbi
         .rows()
         .iter()
         .map(|r| {
-            format!(
-                "({},{},{})",
-                packed_race_class_id(r.race.id as u8, r.class.id as u8),
-                r.race.id,
-                r.class.id
-            )
+            Row::new()
+                .with(
+                    "race_class",
+                    packed_race_class_id(r.race.id as u8, r.class.id as u8),
+                )
+                .with("race", r.race.id)
+                .with("class", r.class.id)
         })
         .collect();
     let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_char_base_info WHERE race_class >= 0".to_string()];
-    if !rows.is_empty() {
-        stmts.push(format!(
-            "INSERT INTO game_char_base_info (race_class,race,class) VALUES {}",
-            rows.join(",")
-        ));
-    }
-    Ok((stmts, n))
+    Ok((catalogue("game_char_base_info", rows), n))
 }
 
 pub(crate) fn outfit_item_set(
@@ -426,10 +429,10 @@ pub(crate) fn outfit_item_set(
     Ok(seen)
 }
 
-fn start_item_sql(chain: &mut PatchChain) -> Result<(Vec<String>, usize)> {
+fn start_item_sql(chain: &mut PatchChain) -> Result<(TableLoad, usize)> {
     let outfits: DbcCharStartOutfit = read_table(chain)?;
     let mut seen: std::collections::HashSet<(u64, i32)> = std::collections::HashSet::new();
-    let mut rows: Vec<String> = Vec::new();
+    let mut rows: Vec<Row> = Vec::new();
     let mut id: u64 = 1;
     for o in outfits.rows().iter() {
         let (race, class) = (o.race.id, o.class.id);
@@ -439,125 +442,94 @@ fn start_item_sql(chain: &mut PatchChain) -> Result<(Vec<String>, usize)> {
         let race_class = packed_race_class_id(race as u8, class as u8);
         for &item in o.item_id.iter() {
             if item > 0 && seen.insert((race_class, item)) {
-                rows.push(format!("({id},{race_class},{item},1)"));
+                rows.push(start_item(id, race_class, item, 1));
                 id += 1;
             }
         }
     }
     let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_start_item WHERE id >= 0 AND id < 1000000".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_start_item",
-        "id,race_class,item_entry,count",
-        &rows,
-    );
-    Ok((stmts, n))
+    Ok((catalogue("game_start_item", rows), n))
+}
+
+pub(crate) fn start_item(id: u64, race_class: u64, item_entry: i32, count: u32) -> Row {
+    Row::new()
+        .with("id", id)
+        .with("race_class", race_class)
+        .with("item_entry", item_entry)
+        .with("count", count)
 }
 
 const AUTOLEARN_ACQUIRE_METHOD: i32 = 1;
 
-fn skill_line_sql(table: &DbcSkillLine) -> (Vec<String>, usize) {
-    let rows: Vec<String> = table
+fn skill_line_sql(table: &DbcSkillLine) -> (TableLoad, usize) {
+    let rows: Vec<Row> = table
         .rows()
         .iter()
         .map(|r| {
-            format!(
-                "({},{},{})",
-                r.id.id,
-                r.category.id,
-                sql_text(&r.display_name.en_gb)
-            )
+            Row::new()
+                .with("skill_line", r.id.id)
+                .with("category", r.category.id)
+                .with("name", r.display_name.en_gb.as_str())
         })
         .collect();
     let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_skill_line WHERE skill_line >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_skill_line",
-        "skill_line,category,name",
-        &rows,
-    );
-    (stmts, n)
+    (catalogue("game_skill_line", rows), n)
 }
 
-fn skill_availability_sql(table: &DbcSkillRaceClassInfo) -> (Vec<String>, usize) {
-    let rows: Vec<String> = table
+fn skill_availability_sql(table: &DbcSkillRaceClassInfo) -> (TableLoad, usize) {
+    let rows: Vec<Row> = table
         .rows()
         .iter()
         .enumerate()
         .map(|(i, r)| {
-            format!(
-                "({},{},{},{},{},{})",
-                i as u64 + 1,
-                r.skill_line.id,
-                r.race_mask.id,
-                r.class_mask.id,
-                r.flags,
-                r.min_level,
-            )
+            Row::new()
+                .with("id", i as u64 + 1)
+                .with("skill_line", r.skill_line.id)
+                .with("race_mask", r.race_mask.id)
+                .with("class_mask", r.class_mask.id)
+                .with("flags", r.flags)
+                .with("min_level", r.min_level)
         })
         .collect();
     let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_skill_availability WHERE id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_skill_availability",
-        "id,skill_line,race_mask,class_mask,flags,min_level",
-        &rows,
-    );
-    (stmts, n)
+    (catalogue("game_skill_availability", rows), n)
 }
 
-fn race_info_sql(races: &ChrRaces) -> (Vec<String>, usize) {
-    let rows: Vec<String> = races
+fn race_info_sql(races: &ChrRaces) -> (TableLoad, usize) {
+    let rows: Vec<Row> = races
         .rows()
         .iter()
         .filter(|r| r.id.id != 0)
         .map(|r| {
-            format!(
-                "({},{},{},{})",
-                r.id.id, r.male_display.id, r.female_display.id, r.faction.id
-            )
+            Row::new()
+                .with("race", r.id.id)
+                .with("male_display", r.male_display.id)
+                .with("female_display", r.female_display.id)
+                .with("faction_template", r.faction.id)
         })
         .collect();
     let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_race_info WHERE race >= 0".to_string()];
-    if !rows.is_empty() {
-        stmts.push(format!(
-            "INSERT INTO game_race_info (race,male_display,female_display,faction_template) VALUES {}",
-            rows.join(",")
-        ));
-    }
-    (stmts, n)
+    (catalogue("game_race_info", rows), n)
 }
 
-fn graveyard_sql(table: &DbcWorldSafeLocs) -> (Vec<String>, usize) {
-    let rows: Vec<String> = table
+fn graveyard_sql(table: &DbcWorldSafeLocs) -> (TableLoad, usize) {
+    let rows: Vec<Row> = table
         .rows()
         .iter()
         .map(|r| {
-            format!(
+            Row::new()
+                .with("id", r.id.id)
+                .with("map_id", r.map.id)
+                .with("x", r.location_x)
+                .with("y", r.location_y)
+                .with("z", r.location_z)
                 // WorldSafeLocs.dbc has no orientation.
-                "({},{},{},{},{},0,{})",
-                r.id.id,
-                r.map.id,
-                r.location_x,
-                r.location_y,
-                r.location_z,
-                sql_text(&r.area_name.en_gb),
-            )
+                .with("o", 0)
+                .with("name", r.area_name.en_gb.as_str())
         })
         .collect();
     let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_graveyard WHERE id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_graveyard",
-        "id,map_id,x,y,z,o,name",
-        &rows,
-    );
-    (stmts, n)
+    (catalogue("game_graveyard", rows), n)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -567,9 +539,9 @@ struct TaxiCounts {
     path_nodes: usize,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct TaxiCatalogueSql {
-    statements: Vec<String>,
+#[derive(Debug, PartialEq)]
+struct TaxiCatalogue {
+    loads: Vec<TableLoad>,
     counts: TaxiCounts,
     warnings: Vec<String>,
 }
@@ -646,13 +618,13 @@ fn taxi_network_nodes(paths: &DbcTaxiPath, spell_paths: &HashSet<u32>) -> HashMa
 }
 
 #[allow(clippy::too_many_lines)]
-fn taxi_catalogue_sql(
+fn taxi_catalogue(
     nodes: &DbcTaxiNodes,
     paths: &DbcTaxiPath,
     path_nodes: &DbcTaxiPathNode,
     mount_dump: &(impl crate::dump::TableRows + ?Sized),
     display_ids: &HashSet<u32>,
-) -> Result<TaxiCatalogueSql> {
+) -> Result<TaxiCatalogue> {
     use lyracore_shared::constants::taxi_fixture as fixture;
     use lyracore_shared::constants::taxi_protocol;
 
@@ -711,21 +683,19 @@ fn taxi_catalogue_sql(
         });
         node_rows.push((
             id,
-            format!(
-                "({},{},{},{},{},{},{},{},{},{},{},{})",
-                id,
-                id,
-                row.map.id,
-                row.location_x,
-                row.location_y,
-                row.location_z,
-                sql_text(&row.name.en_gb),
-                displays[0],
-                displays[1],
-                entries[0] != 0,
-                entries[1] != 0,
-                network.get(&id).copied().unwrap_or(true),
-            ),
+            Row::new()
+                .with("id", id)
+                .with("client_node_id", id)
+                .with("map_id", row.map.id)
+                .with("x", row.location_x)
+                .with("y", row.location_y)
+                .with("z", row.location_z)
+                .with("name", row.name.en_gb.as_str())
+                .with("mount_display_horde", displays[0])
+                .with("mount_display_alliance", displays[1])
+                .with("own_mount_horde", entries[0] != 0)
+                .with("own_mount_alliance", entries[1] != 0)
+                .with("in_taxi_network", network.get(&id).copied().unwrap_or(true)),
         ));
     }
     for client_node_id in [
@@ -771,7 +741,7 @@ fn taxi_catalogue_sql(
         }
         let fare = u32::try_from(row.cost)
             .with_context(|| format!("TaxiPath.dbc path {id} has negative fare {}", row.cost))?;
-        path_rows.push((id, format!("({id},{source},{destination},{fare})")));
+        path_rows.push((id, taxi_path(id, source, destination, fare)));
     }
     if path_nodes.rows().is_empty() {
         bail!("taxi DBC catalogue is incomplete: TaxiPathNode=0 rows");
@@ -829,10 +799,16 @@ fn taxi_catalogue_sql(
         paths_with_points.insert(path_id);
         point_rows.push((
             (path_id, node_index, id),
-            format!(
-                "({id},{path_id},{node_index},{},{},{},{},{},{})",
-                row.map.id, row.location_x, row.location_y, row.location_z, row.flags, delay_ms,
-            ),
+            Row::new()
+                .with("id", id)
+                .with("path_id", path_id)
+                .with("node_index", node_index)
+                .with("map_id", row.map.id)
+                .with("x", row.location_x)
+                .with("y", row.location_y)
+                .with("z", row.location_z)
+                .with("flags", row.flags)
+                .with("delay_ms", delay_ms),
         ));
     }
     let mut empty_paths: Vec<u32> = path_ids
@@ -852,39 +828,40 @@ fn taxi_catalogue_sql(
     node_rows.extend([
         (
             fixture::SOURCE_NODE_STORAGE_ID,
-            format!(
-                "({},{},{},{},{},{},{},{},{},true,true,true)",
-                fixture::SOURCE_NODE_STORAGE_ID,
-                fixture::SOURCE_CLIENT_NODE_ID,
-                fixture::MAP_ID,
-                fixture::SOURCE_X,
-                fixture::SOURCE_Y,
-                fixture::SOURCE_Z,
-                sql_text(fixture::SOURCE_NAME),
-                fixture::MOUNT_DISPLAY_HORDE,
-                fixture::MOUNT_DISPLAY_ALLIANCE,
-            ),
+            Row::new()
+                .with("id", fixture::SOURCE_NODE_STORAGE_ID)
+                .with("client_node_id", fixture::SOURCE_CLIENT_NODE_ID)
+                .with("map_id", fixture::MAP_ID)
+                .with("x", fixture::SOURCE_X)
+                .with("y", fixture::SOURCE_Y)
+                .with("z", fixture::SOURCE_Z)
+                .with("name", fixture::SOURCE_NAME)
+                .with("mount_display_horde", fixture::MOUNT_DISPLAY_HORDE)
+                .with("mount_display_alliance", fixture::MOUNT_DISPLAY_ALLIANCE)
+                .with("own_mount_horde", true)
+                .with("own_mount_alliance", true)
+                .with("in_taxi_network", true),
         ),
         (
             fixture::DESTINATION_NODE_STORAGE_ID,
-            format!(
-                "({},{},{},{},{},{},{},{},{},true,true,true)",
-                fixture::DESTINATION_NODE_STORAGE_ID,
-                fixture::DESTINATION_CLIENT_NODE_ID,
-                fixture::MAP_ID,
-                fixture::DESTINATION_X,
-                fixture::DESTINATION_Y,
-                fixture::DESTINATION_Z,
-                sql_text(fixture::DESTINATION_NAME),
-                fixture::MOUNT_DISPLAY_HORDE,
-                fixture::MOUNT_DISPLAY_ALLIANCE,
-            ),
+            Row::new()
+                .with("id", fixture::DESTINATION_NODE_STORAGE_ID)
+                .with("client_node_id", fixture::DESTINATION_CLIENT_NODE_ID)
+                .with("map_id", fixture::MAP_ID)
+                .with("x", fixture::DESTINATION_X)
+                .with("y", fixture::DESTINATION_Y)
+                .with("z", fixture::DESTINATION_Z)
+                .with("name", fixture::DESTINATION_NAME)
+                .with("mount_display_horde", fixture::MOUNT_DISPLAY_HORDE)
+                .with("mount_display_alliance", fixture::MOUNT_DISPLAY_ALLIANCE)
+                .with("own_mount_horde", true)
+                .with("own_mount_alliance", true)
+                .with("in_taxi_network", true),
         ),
     ]);
     path_rows.push((
         fixture::PATH_ID,
-        format!(
-            "({},{},{},{})",
+        taxi_path(
             fixture::PATH_ID,
             fixture::SOURCE_NODE_STORAGE_ID,
             fixture::DESTINATION_NODE_STORAGE_ID,
@@ -916,44 +893,36 @@ fn taxi_catalogue_sql(
     ] {
         point_rows.push((
             (fixture::PATH_ID, node_index, id),
-            format!(
-                "({id},{},{node_index},{},{x},{y},{z},0,0)",
-                fixture::PATH_ID,
-                fixture::MAP_ID,
-            ),
+            Row::new()
+                .with("id", id)
+                .with("path_id", fixture::PATH_ID)
+                .with("node_index", node_index)
+                .with("map_id", fixture::MAP_ID)
+                .with("x", x)
+                .with("y", y)
+                .with("z", z)
+                .with("flags", 0)
+                .with("delay_ms", 0),
         ));
     }
 
     node_rows.sort_by_key(|(id, _)| *id);
     path_rows.sort_by_key(|(id, _)| *id);
     point_rows.sort_by_key(|(key, _)| *key);
-    let node_rows: Vec<String> = node_rows.into_iter().map(|(_, sql)| sql).collect();
-    let path_rows: Vec<String> = path_rows.into_iter().map(|(_, sql)| sql).collect();
-    let point_rows: Vec<String> = point_rows.into_iter().map(|(_, sql)| sql).collect();
-
-    let mut stmts = vec![
-        "DELETE FROM game_taxi_path_node WHERE id >= 0".to_string(),
-        "DELETE FROM game_taxi_path WHERE id >= 0".to_string(),
-        "DELETE FROM game_taxi_node WHERE id >= 0".to_string(),
+    let loads = vec![
+        catalogue(
+            "game_taxi_node",
+            node_rows.into_iter().map(|(_, row)| row).collect(),
+        ),
+        catalogue(
+            "game_taxi_path",
+            path_rows.into_iter().map(|(_, row)| row).collect(),
+        ),
+        catalogue(
+            "game_taxi_path_node",
+            point_rows.into_iter().map(|(_, row)| row).collect(),
+        ),
     ];
-    push_insert(
-        &mut stmts,
-        "game_taxi_node",
-        "id,client_node_id,map_id,x,y,z,name,mount_display_horde,mount_display_alliance,own_mount_horde,own_mount_alliance,in_taxi_network",
-        &node_rows,
-    );
-    push_insert(
-        &mut stmts,
-        "game_taxi_path",
-        "id,source_node_id,destination_node_id,fare",
-        &path_rows,
-    );
-    push_insert(
-        &mut stmts,
-        "game_taxi_path_node",
-        "id,path_id,node_index,map_id,x,y,z,flags,delay_ms",
-        &point_rows,
-    );
     dangling_points.sort_unstable();
     warnings.sort_unstable();
     warnings.extend(dangling_points.into_iter().map(|(id, path_id)| {
@@ -962,37 +931,36 @@ fn taxi_catalogue_sql(
     warnings.extend(empty_paths.into_iter().map(|path_id| {
         format!("dbc: WARN TaxiPath.dbc path {path_id} has no TaxiPathNode.dbc points; omitted")
     }));
-    Ok(TaxiCatalogueSql {
-        statements: stmts,
+    Ok(TaxiCatalogue {
+        loads,
         counts,
         warnings,
     })
 }
 
-fn creature_family_sql(table: &DbcCreatureFamily) -> (Vec<String>, usize) {
-    let rows: Vec<String> = table
+fn taxi_path(id: u32, source_node_id: u32, destination_node_id: u32, fare: u32) -> Row {
+    Row::new()
+        .with("id", id)
+        .with("source_node_id", source_node_id)
+        .with("destination_node_id", destination_node_id)
+        .with("fare", fare)
+}
+
+fn creature_family_sql(table: &DbcCreatureFamily) -> (TableLoad, usize) {
+    let rows: Vec<Row> = table
         .rows()
         .iter()
         .map(|r| {
-            format!(
-                "({},{},{},{},{})",
-                r.id.id,
-                sql_text(&r.name.en_gb),
-                r.pet_food_mask,
-                r.pet_talent_type,
-                r.category,
-            )
+            Row::new()
+                .with("family_id", r.id.id)
+                .with("name", r.name.en_gb.as_str())
+                .with("pet_food_mask", r.pet_food_mask)
+                .with("pet_talent_type", r.pet_talent_type)
+                .with("category", r.category)
         })
         .collect();
     let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_creature_family WHERE family_id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_creature_family",
-        "family_id,name,pet_food_mask,pet_talent_type,category",
-        &rows,
-    );
-    (stmts, n)
+    (catalogue("game_creature_family", rows), n)
 }
 
 // LockType.dbc ids require conversion to SkillLine ids.
@@ -1006,8 +974,8 @@ fn locktype_skill_line(locktype_id: u32) -> Option<u32> {
 }
 
 // The eight Lock.dbc indices are alternative ways to open one lock.
-fn lock_sql(table: &DbcLock) -> (Vec<String>, usize, std::collections::BTreeSet<u32>) {
-    let mut rows: Vec<String> = Vec::new();
+fn lock_sql(table: &DbcLock) -> (TableLoad, usize, std::collections::BTreeSet<u32>) {
+    let mut rows: Vec<Row> = Vec::new();
     let mut row_id: u64 = 1;
     let mut unmapped_locktype_ids: std::collections::BTreeSet<u32> =
         std::collections::BTreeSet::new();
@@ -1028,22 +996,20 @@ fn lock_sql(table: &DbcLock) -> (Vec<String>, usize, std::collections::BTreeSet<
                 }
             };
             let required_skill = r.required_skill[i].max(0) as u32;
-            rows.push(format!(
-                "({row_id},{},{i},{kind},{property},{required_skill})",
-                r.id.id
-            ));
+            rows.push(
+                Row::new()
+                    .with("id", row_id)
+                    .with("lock_id", r.id.id)
+                    .with("index", i)
+                    .with("kind", kind)
+                    .with("property", property)
+                    .with("required_skill", required_skill),
+            );
             row_id += 1;
         }
     }
     let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_lock WHERE id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_lock",
-        "id,lock_id,index,kind,property,required_skill",
-        &rows,
-    );
-    (stmts, n, unmapped_locktype_ids)
+    (catalogue("game_lock", rows), n, unmapped_locktype_ids)
 }
 
 pub fn load_display_scales(data_dir: &str) -> Result<HashMap<u32, f32>> {
@@ -1170,10 +1136,13 @@ mod tests {
 
         let (first, count) = auction_house_sql(&table).unwrap();
         assert_eq!(count, 2);
-        assert_eq!(first[0], "DELETE FROM game_auction_house WHERE id >= 0");
+        assert_eq!((first.family, first.table), ("dbc", "game_auction_house"));
         assert_eq!(
-            first[1],
-            "INSERT INTO game_auction_house (id,faction,deposit_rate,consignment_rate,name) VALUES (1,12,5,5,'Stormwind Auction House'),(7,120,25,15,'Booty Bay''s Auction House')"
+            first.text(),
+            [
+            "id=1,faction=12,deposit_rate=5,consignment_rate=5,name='Stormwind Auction House'",
+            "id=7,faction=120,deposit_rate=25,consignment_rate=15,name='Booty Bay''s Auction House'",
+        ]
         );
 
         let reversed = DbcAuctionHouse {
@@ -1239,10 +1208,13 @@ mod tests {
 
         let (first, count) = mail_template_sql(&table).unwrap();
         assert_eq!(count, 2);
-        assert_eq!(first[0], "DELETE FROM game_mail_template WHERE id >= 0");
+        assert_eq!((first.family, first.table), ("dbc", "game_mail_template"));
         assert_eq!(
-            first[1],
-            "INSERT INTO game_mail_template (id,body) VALUES (1,'$B$BEnjoy.'),(99,'Here''s your reward, $N.')"
+            first.text(),
+            [
+                "id=1,body='$B$BEnjoy.'",
+                "id=99,body='Here''s your reward, $N.'",
+            ]
         );
 
         let reversed = DbcMailTemplate {
@@ -1356,12 +1328,24 @@ mod tests {
         ))
     }
 
+    /// The rows of `table` among `loads`, one `column=value,...` line each.
+    fn rows_of(loads: &[TableLoad], table: &str) -> Vec<String> {
+        loads
+            .iter()
+            .find(|load| load.table == table)
+            .unwrap_or_else(|| panic!("no {table} load"))
+            .text()
+    }
+
+    const SOURCE_NODE: &str =
+        "id=10,client_node_id=10,map_id=0,x=10,y=2,z=3,name='O''Ryan''s Source'";
+
     fn catalogue_with_mounts(
         nodes: &DbcTaxiNodes,
         paths: &DbcTaxiPath,
         points: &DbcTaxiPathNode,
-    ) -> Result<TaxiCatalogueSql> {
-        super::taxi_catalogue_sql(
+    ) -> Result<TaxiCatalogue> {
+        super::taxi_catalogue(
             nodes,
             paths,
             points,
@@ -1404,14 +1388,11 @@ mod tests {
             nodes.rows[1].mount_creature_display_info = entries;
             let catalogue = catalogue_with_mounts(&nodes, &paths, &points).unwrap();
             let expected = format!(
-                "(10,10,0,10,2,3,'O''Ryan''s Source',{},{},{},{},true)",
+                "{SOURCE_NODE},mount_display_horde={},mount_display_alliance={},own_mount_horde={},own_mount_alliance={},in_taxi_network=true",
                 expected[0], expected[1], own[0], own[1]
             );
             assert!(
-                catalogue
-                    .statements
-                    .iter()
-                    .any(|sql| sql.contains(&expected)),
+                rows_of(&catalogue.loads, "game_taxi_node").contains(&expected),
                 "{entries:?}"
             );
             assert_eq!(catalogue.warnings.len(), warning_count);
@@ -1441,7 +1422,7 @@ mod tests {
             "(1100,295,0,0,0),(1101,1147,0,0,0)",
             ",(2,5875,123,0,0,71,0,0),(3,5875,0,0,123,0,0,72),(4,5875,5,0,0,73,0,0)",
         );
-        let catalogue = super::taxi_catalogue_sql(
+        let catalogue = super::taxi_catalogue(
             &nodes,
             &paths,
             &points,
@@ -1449,16 +1430,16 @@ mod tests {
             &HashSet::from([295, 1147]),
         )
         .unwrap();
-        let node_insert = catalogue
-            .statements
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_taxi_node "))
-            .unwrap();
+        let rows = rows_of(&catalogue.loads, "game_taxi_node");
         for (node, in_network) in [(10, true), (20, true), (30, false), (40, true), (50, true)] {
-            let tail = &node_insert[node_insert.find(&format!("({node},{node},0,")).unwrap()..];
-            let row = &tail[..tail.find(')').unwrap()];
+            let row = rows
+                .iter()
+                .find(|row| row.starts_with(&format!("id={node},client_node_id={node},map_id=0,")))
+                .unwrap();
             assert!(
-                row.ends_with(&format!(",true,true,{in_network}")),
+                row.ends_with(&format!(
+                    ",own_mount_horde=true,own_mount_alliance=true,in_taxi_network={in_network}"
+                )),
                 "node {node}: {row}"
             );
         }
@@ -1467,7 +1448,7 @@ mod tests {
     #[test]
     fn taxi_mounts_use_the_first_nonzero_template_model() {
         let (nodes, paths, points) = synthetic_taxi_catalogue();
-        let catalogue = super::taxi_catalogue_sql(
+        let catalogue = super::taxi_catalogue(
             &nodes,
             &paths,
             &points,
@@ -1475,15 +1456,15 @@ mod tests {
             &HashSet::from([295, 1147]),
         )
         .unwrap();
-        assert!(catalogue.statements.iter().any(
-            |sql| sql.contains("(10,10,0,10,2,3,'O''Ryan''s Source',295,1147,true,true,true)")
-        ));
+        assert!(rows_of(&catalogue.loads, "game_taxi_node").contains(&format!(
+            "{SOURCE_NODE},mount_display_horde=295,mount_display_alliance=1147,own_mount_horde=true,own_mount_alliance=true,in_taxi_network=true"
+        )));
     }
 
     #[test]
     fn taxi_mounts_without_a_client_display_stay_unavailable() {
         let (nodes, paths, points) = synthetic_taxi_catalogue();
-        let catalogue = super::taxi_catalogue_sql(
+        let catalogue = super::taxi_catalogue(
             &nodes,
             &paths,
             &points,
@@ -1491,10 +1472,9 @@ mod tests {
             &HashSet::from([295, 1147]),
         )
         .unwrap();
-        assert!(catalogue
-            .statements
-            .iter()
-            .any(|sql| sql.contains("(10,10,0,10,2,3,'O''Ryan''s Source',0,0,true,true,true)")));
+        assert!(rows_of(&catalogue.loads, "game_taxi_node").contains(&format!(
+            "{SOURCE_NODE},mount_display_horde=0,mount_display_alliance=0,own_mount_horde=true,own_mount_alliance=true,in_taxi_network=true"
+        )));
         assert!(catalogue
             .warnings
             .iter()
@@ -1506,10 +1486,10 @@ mod tests {
     }
 
     #[test]
-    fn taxi_catalogue_sql_preserves_direction_fare_mounts_and_point_order() {
+    fn taxi_catalogue_preserves_direction_fare_mounts_and_point_order() {
         let (nodes, paths, points) = synthetic_taxi_catalogue();
-        let TaxiCatalogueSql {
-            statements: stmts,
+        let TaxiCatalogue {
+            loads,
             counts,
             warnings,
         } = catalogue_with_mounts(&nodes, &paths, &points).unwrap();
@@ -1523,56 +1503,51 @@ mod tests {
             }
         );
         assert_eq!(
-            &stmts[..3],
+            loads
+                .iter()
+                .map(|load| (load.family, load.table))
+                .collect::<Vec<_>>(),
             [
-                "DELETE FROM game_taxi_path_node WHERE id >= 0",
-                "DELETE FROM game_taxi_path WHERE id >= 0",
-                "DELETE FROM game_taxi_node WHERE id >= 0",
-            ],
-            "stale geometry is removed before its parent routes and nodes"
+                ("dbc", "game_taxi_node"),
+                ("dbc", "game_taxi_path"),
+                ("dbc", "game_taxi_path_node"),
+            ]
         );
 
-        let node_insert = stmts
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_taxi_node "))
-            .unwrap();
+        let node_rows = rows_of(&loads, "game_taxi_node");
         assert!(
-            node_insert.contains("(10,10,0,10,2,3,'O''Ryan''s Source',295,1147,true,true,true)"),
-            "Horde/Alliance creature entries must resolve to displays: {node_insert}"
+            node_rows.contains(&format!("{SOURCE_NODE},mount_display_horde=295,mount_display_alliance=1147,own_mount_horde=true,own_mount_alliance=true,in_taxi_network=true")),
+            "Horde/Alliance creature entries must resolve to displays: {node_rows:?}"
         );
 
-        let path_insert = stmts
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_taxi_path "))
-            .unwrap();
-        assert!(path_insert.contains("(70,10,20,125)"), "{path_insert}");
+        let path_rows = rows_of(&loads, "game_taxi_path");
         assert!(
-            !path_insert.contains("(70,20,10,125)"),
-            "a directed path must not grow an inferred reverse: {path_insert}"
+            path_rows.contains(&"id=70,source_node_id=10,destination_node_id=20,fare=125".into()),
+            "{path_rows:?}"
+        );
+        assert!(
+            !path_rows.contains(&"id=70,source_node_id=20,destination_node_id=10,fare=125".into()),
+            "a directed path must not grow an inferred reverse: {path_rows:?}"
         );
 
-        let point_insert = stmts
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_taxi_path_node "))
-            .unwrap();
-        let p0 = point_insert.find("(701,70,0,0,10,5,6,1,0)").unwrap();
-        let p1 = point_insert.find("(702,70,1,0,20,5,6,2,450000)").unwrap();
-        let p2 = point_insert
-            .find("(703,70,2,0,30,5,6,-2147483648,900000)")
-            .unwrap();
+        let point_rows = rows_of(&loads, "game_taxi_path_node");
+        let at = |row: &str| point_rows.iter().position(|point| point == row).unwrap();
+        let p0 = at("id=701,path_id=70,node_index=0,map_id=0,x=10,y=5,z=6,flags=1,delay_ms=0");
+        let p1 = at("id=702,path_id=70,node_index=1,map_id=0,x=20,y=5,z=6,flags=2,delay_ms=450000");
+        let p2 = at("id=703,path_id=70,node_index=2,map_id=0,x=30,y=5,z=6,flags=-2147483648,delay_ms=900000");
         assert!(
             p0 < p1 && p1 < p2,
-            "path points are not ordered: {point_insert}"
+            "path points are not ordered: {point_rows:?}"
         );
     }
 
     #[test]
-    fn taxi_catalogue_sql_keeps_valid_geometry_when_a_point_references_an_absent_path() {
+    fn taxi_catalogue_keeps_valid_geometry_when_a_point_references_an_absent_path() {
         let (nodes, paths, mut points) = synthetic_taxi_catalogue();
         points.rows.push(taxi_point_row(5221, 248, 0, 40.0, 0, 0));
 
-        let TaxiCatalogueSql {
-            statements: stmts,
+        let TaxiCatalogue {
+            loads,
             counts,
             warnings,
         } = catalogue_with_mounts(&nodes, &paths, &points).unwrap();
@@ -1582,26 +1557,23 @@ mod tests {
             warnings,
             ["dbc: WARN TaxiPathNode.dbc point 5221 references missing path 248; omitted"]
         );
-        let path_insert = stmts
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_taxi_path "))
-            .unwrap();
-        assert!(path_insert.contains("(70,10,20,125)"), "{path_insert}");
-        let point_insert = stmts
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_taxi_path_node "))
-            .unwrap();
-        assert!(point_insert.contains("(701,70,0,"), "{point_insert}");
-        assert!(!point_insert.contains("(5221,248,0,"), "{point_insert}");
+        assert!(rows_of(&loads, "game_taxi_path")
+            .contains(&"id=70,source_node_id=10,destination_node_id=20,fare=125".into()));
+        let points = rows_of(&loads, "game_taxi_path_node").join("\n");
+        assert!(
+            points.contains("id=701,path_id=70,node_index=0,"),
+            "{points}"
+        );
+        assert!(!points.contains("id=5221,"), "{points}");
     }
 
     #[test]
-    fn taxi_catalogue_sql_keeps_valid_geometry_when_a_path_has_no_points() {
+    fn taxi_catalogue_keeps_valid_geometry_when_a_path_has_no_points() {
         let (nodes, mut paths, points) = synthetic_taxi_catalogue();
         paths.rows.push(taxi_path_row(472, 20, 10, 50));
 
-        let TaxiCatalogueSql {
-            statements: stmts,
+        let TaxiCatalogue {
+            loads,
             counts,
             warnings,
         } = catalogue_with_mounts(&nodes, &paths, &points).unwrap();
@@ -1618,31 +1590,28 @@ mod tests {
             warnings,
             ["dbc: WARN TaxiPath.dbc path 472 has no TaxiPathNode.dbc points; omitted"]
         );
-        let path_insert = stmts
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_taxi_path "))
-            .unwrap();
-        assert!(path_insert.contains("(70,10,20,125)"), "{path_insert}");
-        assert!(!path_insert.contains("(472,20,10,50)"), "{path_insert}");
+        let paths = rows_of(&loads, "game_taxi_path").join("\n");
+        assert!(
+            paths.contains("id=70,source_node_id=10,destination_node_id=20,fare=125"),
+            "{paths}"
+        );
+        assert!(!paths.contains("id=472,"), "{paths}");
 
-        let point_insert = stmts
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_taxi_path_node "))
-            .unwrap();
-        let p0 = point_insert.find("(701,70,0,").unwrap();
-        let p1 = point_insert.find("(702,70,1,").unwrap();
-        let p2 = point_insert.find("(703,70,2,").unwrap();
-        assert!(p0 < p1 && p1 < p2, "{point_insert}");
+        let points = rows_of(&loads, "game_taxi_path_node").join("\n");
+        let p0 = points.find("id=701,path_id=70,node_index=0,").unwrap();
+        let p1 = points.find("id=702,path_id=70,node_index=1,").unwrap();
+        let p2 = points.find("id=703,path_id=70,node_index=2,").unwrap();
+        assert!(p0 < p1 && p1 < p2, "{points}");
     }
 
     #[test]
-    fn taxi_catalogue_sql_is_deterministic_and_restores_the_reserved_fixture() {
+    fn taxi_catalogue_is_deterministic_and_restores_the_reserved_fixture() {
         use lyracore_shared::constants::taxi_fixture as fixture;
 
         let (nodes, paths, points) = synthetic_taxi_catalogue();
         let first = catalogue_with_mounts(&nodes, &paths, &points)
             .unwrap()
-            .statements;
+            .loads;
 
         let mut nodes_reversed = nodes.clone();
         nodes_reversed.rows.reverse();
@@ -1650,13 +1619,17 @@ mod tests {
         points_reversed.rows.reverse();
         let second = catalogue_with_mounts(&nodes_reversed, &paths, &points_reversed)
             .unwrap()
-            .statements;
+            .loads;
         assert_eq!(
             first, second,
             "DBC record order must not change emitted SQL"
         );
 
-        let all = first.join("\n");
+        let all = first
+            .iter()
+            .flat_map(TableLoad::text)
+            .collect::<Vec<_>>()
+            .join("\n");
         for id in [
             fixture::SOURCE_NODE_STORAGE_ID,
             fixture::DESTINATION_NODE_STORAGE_ID,
@@ -1680,11 +1653,11 @@ mod tests {
         );
         assert!(
             all.contains(&format!(
-                "({},{},0,",
+                "id={},client_node_id={},map_id=0,",
                 fixture::SOURCE_NODE_STORAGE_ID,
                 fixture::SOURCE_CLIENT_NODE_ID
             )) && all.contains(&format!(
-                "({},{},0,",
+                "id={},client_node_id={},map_id=0,",
                 fixture::DESTINATION_NODE_STORAGE_ID,
                 fixture::DESTINATION_CLIENT_NODE_ID
             )),
@@ -1807,23 +1780,16 @@ mod tests {
                 world_safe_locs_row(80, 0, -10650.0, 1180.0, 34.0, "Sentinel Hill"),
             ],
         };
-        let (stmts, n) = graveyard_sql(&table);
+        let (load, n) = graveyard_sql(&table);
         assert_eq!(n, 2);
-        assert_eq!(stmts[0], "DELETE FROM game_graveyard WHERE id >= 0");
-        let insert = stmts
-            .iter()
-            .find(|s| s.starts_with("INSERT INTO game_graveyard "))
-            .unwrap();
-        let expected0 = format!(
-            "({},{},{},{},{},0,{})",
-            105, 0, -8935.33f32, -188.646f32, 80.4165f32, "'Northshire Abbey'"
+        assert_eq!((load.family, load.table), ("dbc", "game_graveyard"));
+        assert_eq!(
+            load.text(),
+            [
+                "id=105,map_id=0,x=-8935.33,y=-188.646,z=80.4165,o=0,name='Northshire Abbey'",
+                "id=80,map_id=0,x=-10650,y=1180,z=34,o=0,name='Sentinel Hill'",
+            ]
         );
-        assert!(insert.contains(&expected0), "{insert}");
-        let expected1 = format!(
-            "({},{},{},{},{},0,{})",
-            80, 0, -10650.0f32, 1180.0f32, 34.0f32, "'Sentinel Hill'"
-        );
-        assert!(insert.contains(&expected1), "{insert}");
     }
 
     fn creature_family_row(
@@ -1858,18 +1824,16 @@ mod tests {
                 creature_family_row(3, "O'Ryan's Beast", 6, -1, 8),
             ],
         };
-        let (stmts, n) = creature_family_sql(&table);
+        let (load, n) = creature_family_sql(&table);
         assert_eq!(n, 2);
+        assert_eq!((load.family, load.table), ("dbc", "game_creature_family"));
         assert_eq!(
-            stmts[0],
-            "DELETE FROM game_creature_family WHERE family_id >= 0"
+            load.text(),
+            [
+                "family_id=1,name='Wolf',pet_food_mask=1,pet_talent_type=0,category=8",
+                "family_id=3,name='O''Ryan''s Beast',pet_food_mask=6,pet_talent_type=-1,category=8",
+            ]
         );
-        let insert = stmts
-            .iter()
-            .find(|s| s.starts_with("INSERT INTO game_creature_family "))
-            .unwrap();
-        assert!(insert.contains("(1,'Wolf',1,0,8)"), "{insert}");
-        assert!(insert.contains("(3,'O''Ryan''s Beast',6,-1,8)"), "{insert}");
         let tameable = table
             .rows()
             .iter()
@@ -1914,17 +1878,18 @@ mod tests {
                 lock_row(3, &[(LockType::LocktypeReference, 999, 50)]),
             ],
         };
-        let (stmts, n, unmapped) = lock_sql(&table);
+        let (load, n, unmapped) = lock_sql(&table);
         assert_eq!(n, 4);
-        assert_eq!(stmts[0], "DELETE FROM game_lock WHERE id >= 0");
-        let insert = stmts
-            .iter()
-            .find(|s| s.starts_with("INSERT INTO game_lock "))
-            .unwrap();
-        assert!(insert.contains("(1,1,0,1,12345,0)"), "{insert}");
-        assert!(insert.contains("(2,2,0,2,633,100)"), "{insert}");
-        assert!(insert.contains("(3,2,1,2,186,1)"), "{insert}");
-        assert!(insert.contains("(4,3,0,2,0,50)"), "{insert}");
+        assert_eq!((load.family, load.table), ("dbc", "game_lock"));
+        assert_eq!(
+            load.text(),
+            [
+                "id=1,lock_id=1,index=0,kind=1,property=12345,required_skill=0",
+                "id=2,lock_id=2,index=0,kind=2,property=633,required_skill=100",
+                "id=3,lock_id=2,index=1,kind=2,property=186,required_skill=1",
+                "id=4,lock_id=3,index=0,kind=2,property=0,required_skill=50",
+            ]
+        );
         assert_eq!(
             unmapped,
             std::collections::BTreeSet::from([999u32]),
@@ -1995,19 +1960,17 @@ mod tests {
                 skill_line_row(999, 0, "O'Ryan's Line"),
             ],
         };
-        let (stmts, n) = skill_line_sql(&table);
+        let (load, n) = skill_line_sql(&table);
         assert_eq!(n, 3);
+        assert_eq!((load.family, load.table), ("dbc", "game_skill_line"));
         assert_eq!(
-            stmts[0],
-            "DELETE FROM game_skill_line WHERE skill_line >= 0"
+            load.text(),
+            [
+                "skill_line=185,category=11,name='Cooking'",
+                "skill_line=44,category=7,name='Axes'",
+                "skill_line=999,category=0,name='O''Ryan''s Line'",
+            ]
         );
-        let insert = stmts
-            .iter()
-            .find(|s| s.starts_with("INSERT INTO game_skill_line "))
-            .unwrap();
-        assert!(insert.contains("(185,11,'Cooking')"), "{insert}");
-        assert!(insert.contains("(44,7,'Axes')"), "{insert}");
-        assert!(insert.contains("(999,0,'O''Ryan''s Line')"), "{insert}");
     }
 
     #[test]
@@ -2018,20 +1981,18 @@ mod tests {
                 skill_availability_row(2, 44, 1, 1, 0, 1, 0),
             ],
         };
-        let (stmts, n) = skill_availability_sql(&table);
+        let (load, n) = skill_availability_sql(&table);
         assert_eq!(n, 2);
         assert_eq!(
-            stmts[0],
-            "DELETE FROM game_skill_availability WHERE id >= 0"
+            (load.family, load.table),
+            ("dbc", "game_skill_availability")
         );
-        let insert = stmts
-            .iter()
-            .find(|s| s.starts_with("INSERT INTO game_skill_availability "))
-            .unwrap();
-        assert!(
-            insert.contains("(1,185,4294967295,4294967295,0,1)"),
-            "{insert}"
+        assert_eq!(
+            load.text(),
+            [
+            "id=1,skill_line=185,race_mask=4294967295,class_mask=4294967295,flags=0,min_level=1",
+            "id=2,skill_line=44,race_mask=1,class_mask=1,flags=0,min_level=1",
+        ]
         );
-        assert!(insert.contains("(2,44,1,1,0,1)"), "{insert}");
     }
 }

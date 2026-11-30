@@ -74,6 +74,17 @@ impl From<String> for Value {
     }
 }
 
+#[cfg(test)]
+fn value_text(value: &Value) -> String {
+    match value {
+        Value::Int(n) => n.to_string(),
+        Value::Float(x) if f64::from(*x as f32) == *x => (*x as f32).to_string(),
+        Value::Float(x) => x.to_string(),
+        Value::Text(text) => format!("'{}'", text.replace('\'', "''")),
+        Value::Bool(b) => b.to_string(),
+    }
+}
+
 /// One row named by column. A column it leaves out takes its published default.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Row(Vec<(&'static str, Value)>);
@@ -87,6 +98,15 @@ impl Row {
     pub(crate) fn with(mut self, column: &'static str, value: impl Into<Value>) -> Self {
         self.0.push((column, value.into()));
         self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> String {
+        self.0
+            .iter()
+            .map(|(column, value)| format!("{column}={}", value_text(value)))
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     #[cfg(test)]
@@ -104,6 +124,48 @@ pub(crate) struct TableLoad {
     pub(crate) family: &'static str,
     pub(crate) table: &'static str,
     pub(crate) rows: Vec<Row>,
+}
+
+/// The rows a plan loads, for its Import Family stamp.
+pub(crate) fn row_count(loads: &[TableLoad]) -> u64 {
+    loads.iter().map(|load| load.rows.len() as u64).sum()
+}
+
+impl TableLoad {
+    pub(crate) fn new(family: &'static str, table: &'static str, rows: Vec<Row>) -> Self {
+        Self {
+            family,
+            table,
+            rows,
+        }
+    }
+
+    /// Each row as `column=value,...` in naming order, text quoted as SQL quotes it.
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> Vec<String> {
+        self.rows.iter().map(Row::text).collect()
+    }
+
+    /// One SQL `INSERT` per row, for a Module test that takes fixture rows as SQL.
+    #[cfg(test)]
+    pub(crate) fn insert_sql(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .map(|row| {
+                let (columns, values): (Vec<_>, Vec<_>) = row
+                    .0
+                    .iter()
+                    .map(|(column, value)| (*column, value_text(value)))
+                    .unzip();
+                format!(
+                    "INSERT INTO {} ({}) VALUES ({})",
+                    self.table,
+                    columns.join(","),
+                    values.join(",")
+                )
+            })
+            .collect()
+    }
 }
 
 /// The arguments of one `load_rows` call.

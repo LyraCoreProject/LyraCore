@@ -393,8 +393,9 @@ It refuses `https://`: reach a remote node through an SSH tunnel to its loopback
 reads the published Module definition before its first write, and any reply other than 2xx fails
 the run.
 
-The items family writes its rows through the Module's `load_rows` reducer. The other families
-still write SQL until the rest of step 5 of
+The `items`, `dbc` and `globals` families, the `--talents` pass and the `gameobjects` family's
+transports write their rows through the Module's `load_rows` reducer. The other families still
+write SQL until the rest of step 5 of
 [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
 column of a row and encodes it as BSATN against the published definition. A column it leaves out
 takes its published default. Before its first write the importer encodes every batch and sends
@@ -405,13 +406,21 @@ checkout, then rerun. A batch holds at most 1,046,528 bytes of rows, because the
 JSON only and the rows travel as hex under the node's 2 MiB body limit.
 
 Each batch is one transaction. A table's first batch deletes the rows its Import Family owns there,
-then inserts. The Module holds those bounds and refuses a batch row outside them. An items reimport
-keeps item templates from the Operator Template Range up, which includes Package items, and the
-loot and vendor rows that name such a creature or item. It replaces every other item template,
-creature loot row and vendor offer, and it clears the stock of every vendor, an Operator NPC's
-included. A Package `update` claim on a base item template is lost until Package replay, which runs
-as the last stage of the import when `--packages` is given. A failure after a table's first batch
-leaves it partly loaded; rerunning the same import clears it again and repairs it.
+then inserts. The Module holds those bounds and refuses a batch row outside them. Package replay
+runs as the last stage of the import when `--packages` is given. A failure after a table's first
+batch leaves it partly loaded; rerunning the same import clears it again and repairs it. What a
+reimport of each family on `load_rows` does to the rows it does not import:
+
+| Family | Keeps | Replaces | Clears | Lost until Package replay |
+| --- | --- | --- | --- | --- |
+| `items` | Item templates from the Operator Template Range up, Package items included; loot and vendor rows that name such a creature or item | Every other item template, creature loot row, vendor offer and Property Pool weight | The stock of every vendor, an Operator NPC's included | Package `update` claims on base item templates |
+| `dbc`, `--talents` | `game_start_item` rows from id 1,000,000 up, which `globals` owns | Every row of its client catalogues, including the Random Property and enchantment catalogue and transports | – | – (no Package claims these tables) |
+| `globals` | `game_start_item` rows below id 1,000,000, which `dbc` owns | Every row of its tables | – | Package rows and claims: the Package Globals range is cleared with the rest |
+| `gameobjects` (transports) | – | Every transport, which `dbc` also loads from the same inputs | – | – |
+
+No Operator Content API writes a `dbc` or `globals` table, so no Operator rows live there. The
+`dbc` family owns the Random Property and enchantment catalogue; the `items` family checks its
+Property Pool weights against the client's catalogue and loads only the weights.
 
 Run a base import with play stopped. One batch holds the Shard while it runs: clearing and
 reloading 1.25 M creature loot rows takes about 2.5 s in its first batch, as the SQL `DELETE` did

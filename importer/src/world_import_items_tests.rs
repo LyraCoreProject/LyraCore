@@ -546,10 +546,15 @@ fn starting_stacks_keep_their_createinfo_amount() {
     .unwrap();
     let race_class = packed_race_class_id(1, 4);
     let outfit = HashSet::from([(race_class, 2947), (race_class, 2092)]);
-    let sql = createinfo_item_sql(&source, &outfit).unwrap().join(";");
-    assert!(sql.contains(&format!(",{race_class},2947,100)")), "{sql}");
-    assert!(sql.contains(&format!(",{race_class},2070,4)")), "{sql}");
-    assert!(!sql.contains(",2092,"), "{sql}");
+    let load = createinfo_items(&source, &outfit).unwrap();
+    assert_eq!((load.family, load.table), ("globals", "game_start_item"));
+    assert_eq!(
+        load.text(),
+        [
+            format!("id=1000000,race_class={race_class},item_entry=2947,count=100"),
+            format!("id=1000001,race_class={race_class},item_entry=2070,count=4"),
+        ]
+    );
 }
 
 #[test]

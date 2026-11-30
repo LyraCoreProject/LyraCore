@@ -2151,34 +2151,24 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("skill-spell-plan-{}.json", std::process::id()));
         let mut statements = plan.stmts;
-        statements.extend(
-            crate::world_import::globals_statements(
-                &source,
-                Some(&std::env::var("LYRACORE_TEST_DBC").unwrap()),
-            )
+        let client = std::env::var("LYRACORE_TEST_DBC").unwrap();
+        let globals = crate::world_import::globals_loads(&source, Some(&client)).unwrap();
+        let dbc = crate::dbc::replacement_plan(&source, &client)
             .unwrap()
-            .into_iter()
-            .filter(|sql| {
-                sql.contains("game_createinfo_spell")
-                    || sql.contains("game_level_stats")
-                    || sql.contains("game_crit_per_agility")
-            }),
-        );
-        statements.extend(
-            crate::dbc::replacement_plan(&source, &std::env::var("LYRACORE_TEST_DBC").unwrap())
-                .unwrap()
-                .stmts
-                .into_iter()
-                .filter(|sql| {
-                    sql.contains("game_createinfo_spell") || sql.contains("game_skill_ability")
-                }),
-        );
-        statements.extend(
-            crate::dbc::catalogue_statements(&std::env::var("LYRACORE_TEST_DBC").unwrap(), &source)
-                .unwrap()
-                .into_iter()
-                .filter(|sql| sql.contains("game_skill_availability")),
-        );
+            .loads;
+        let catalogue = crate::dbc::catalogue_loads(&client, &source).unwrap();
+        for load in globals.iter().chain(&dbc).chain(&catalogue) {
+            if matches!(
+                load.table,
+                "game_createinfo_spell"
+                    | "game_level_stats"
+                    | "game_crit_per_agility"
+                    | "game_skill_ability"
+                    | "game_skill_availability"
+            ) {
+                statements.extend(load.insert_sql());
+            }
+        }
         std::fs::write(&path, serde_json::to_vec(&statements).unwrap()).unwrap();
         let output = std::process::Command::new("cargo")
             .current_dir(lyracore_test_support::core_root())
