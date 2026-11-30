@@ -3,7 +3,7 @@ use lyracore_protocol::{
     messages::vanilla::{opcodes::ServerOpcodeMessage, Vector3d},
     world::Packet,
 };
-use spacetimedb::{ConnectionId, ReducerContext, Table};
+use spacetimedb::{ReducerContext, Table};
 
 use super::game_native_player;
 use crate::{
@@ -145,18 +145,15 @@ pub(crate) fn spline_changed(ctx: &ReducerContext, row: &CreatureSpline) {
     }
 }
 
-pub(super) fn replay(ctx: &ReducerContext, connection: ConnectionId, guid: u64) {
+/// The rest of the spline a creature is on, which a viewer receives after its CREATE.
+pub(super) fn spline(ctx: &ReducerContext, guid: u64) -> Option<Packet> {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64;
-    if let Some(packet) = ctx
-        .db
+    ctx.db
         .game_creature_spline()
         .guid()
         .find(guid)
         .filter(|row| current(ctx, row))
         .and_then(|row| packet(&row, Some(now)))
-    {
-        super::send_raw(ctx, connection, packet.opcode, packet.body, false);
-    }
 }
 
 fn equipment_is_current(ctx: &ReducerContext, row: &crate::EncounterEquip) -> bool {
