@@ -481,6 +481,14 @@ equipment as it enters the world; the reimport despawns every creature and the r
 each back armed. Nothing arms a living creature in place. A creature's CREATE now carries its
 virtual items, so a viewer no longer receives them as a separate values update after the CREATE.
 
+### Dismiss Pet happiness drain migration
+
+Spell effect 8 (power drain) of happiness now imports as `E_DRAIN_HAPPINESS` (code 0x31), which
+takes its points from a Hunter pet's happiness. Reimport the `spell` family straight after the
+publish. Until then Dismiss Pet (2641) drains nothing and Call Pet returns the pet with the
+happiness it had. The pet bar's dismiss no longer dismisses a Hunter pet; only the Dismiss Pet
+spell does. No table changes.
+
 ### Dismiss Pet migration
 
 Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F). Reimport the `spell`

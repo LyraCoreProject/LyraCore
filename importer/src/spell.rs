@@ -32,8 +32,8 @@ use crate::spell_snapshot::{
     TrainerRow,
 };
 use lyracore_importer::spell_kind::{
-    aura_mod_to_kind, correct_script_effect_kind, dismount_effect_kind, equip_aura_supported,
-    instant_effect_to_kind, resistance_layer,
+    aura_mod_to_kind, correct_script_effect_kind, equip_aura_supported, instant_effect_to_kind,
+    misc_effect_kind, resistance_layer,
 };
 use lyracore_importer::spell_overrides::{self, NamedSpell};
 use std::path::Path;
@@ -56,13 +56,13 @@ use lyracore_shared::spell::taxonomy::{
     COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_CRIT, COMBAT_DODGE, COMBAT_HIT,
     COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT, COMBAT_THREAT,
     E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_BLINK, E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE,
-    E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT, E_DUEL, E_ENCHANT_ITEM_TEMPORARY,
-    E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE,
-    E_INTERRUPT, E_JUDGEMENT, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA,
-    E_PICKPOCKET, E_POWER_BURN, E_RECALL_HOME, E_REDUCE_THREAT, E_RESURRECT, E_REVIVE_PET,
-    E_SCRIPTED, E_SELF_RESURRECT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
-    E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_TRIGGER,
-    E_WEAPON_STRIKE, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
+    E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DUEL,
+    E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
+    E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_LEARN_SPELL, E_NEXT_SWING,
+    E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_POWER_BURN, E_RECALL_HOME, E_REDUCE_THREAT,
+    E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SET_STANCE, E_SUMMON_GUARDIANS,
+    E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT,
+    E_TRIGGER, E_WEAPON_STRIKE, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
     P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
     P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
     P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_MOUNTED, SPEED_MOVE,
@@ -1461,7 +1461,7 @@ fn resolve_effect_kind(
         _ => p0,
     };
 
-    let kind = dismount_effect_kind(effect_id, s.effect_misc_value[i]).unwrap_or(kind);
+    let kind = misc_effect_kind(effect_id, s.effect_misc_value[i]).unwrap_or(kind);
 
     let (p0, p0_kind) = proc_damage_school_p0(kind, p0, p0_kind, school_mask);
 
@@ -1826,6 +1826,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_LEARN_SPELL => "E_LEARN_SPELL",
         E_REVIVE_PET => "E_REVIVE_PET",
         E_DISMISS_PET => "E_DISMISS_PET",
+        E_DRAIN_HAPPINESS => "E_DRAIN_HAPPINESS",
         E_CAST_FRIEND_OR_FOE => "E_CAST_FRIEND_OR_FOE",
         E_SUMMON_HOSTILE => "E_SUMMON_HOSTILE",
         E_DISTRACT => "E_DISTRACT",
@@ -5381,11 +5382,18 @@ mod tests {
     }
 
     #[test]
+    fn a_power_drain_imports_only_when_it_drains_happiness() {
+        assert_eq!(misc_effect_kind(8, 4), Some(E_DRAIN_HAPPINESS));
+        assert_eq!(misc_effect_kind(8, 0), None);
+        assert_eq!(instant_effect_to_kind(8), E_SCRIPTED);
+    }
+
+    #[test]
     fn dispel_mechanic_reclassifies_the_mount_parameter_only() {
-        assert_eq!(dismount_effect_kind(108, 21), Some(E_DISMOUNT));
-        assert_eq!(dismount_effect_kind(108, 1), None);
-        assert_eq!(dismount_effect_kind(108, 0), None);
-        assert_eq!(dismount_effect_kind(2, 21), None);
+        assert_eq!(misc_effect_kind(108, 21), Some(E_DISMOUNT));
+        assert_eq!(misc_effect_kind(108, 1), None);
+        assert_eq!(misc_effect_kind(108, 0), None);
+        assert_eq!(misc_effect_kind(2, 21), None);
         assert_eq!(instant_effect_to_kind(108), E_SCRIPTED);
     }
 

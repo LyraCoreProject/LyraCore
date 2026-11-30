@@ -1,3 +1,4 @@
+use lyracore_shared::packing::power_type;
 use lyracore_shared::spell::taxonomy::*;
 use wow_world_base::vanilla::AuraMod;
 
@@ -216,11 +217,11 @@ pub fn equip_aura_supported(aura: u32, misc: u32, equipment: [u32; 3]) -> bool {
     }
 }
 
-pub fn dismount_effect_kind(effect_id: i32, misc: u32) -> Option<u8> {
-    if effect_id == 108 && misc == 21 {
-        Some(E_DISMOUNT)
-    } else {
-        None
+pub fn misc_effect_kind(effect_id: i32, misc: u32) -> Option<u8> {
+    match (effect_id, misc) {
+        (108, 21) => Some(E_DISMOUNT),
+        (8, m) if m == u32::from(power_type::HAPPINESS) => Some(E_DRAIN_HAPPINESS),
+        _ => None,
     }
 }
 
@@ -244,7 +245,7 @@ pub fn supported_effect(name: &str, slot: &EffectSlot) -> bool {
     };
     let kind = correct_script_effect_kind(name, kind, aura);
     !matches!(
-        dismount_effect_kind(slot.effect, slot.misc as u32).unwrap_or(kind),
+        misc_effect_kind(slot.effect, slot.misc as u32).unwrap_or(kind),
         E_SCRIPTED | A_INERT
     )
 }
@@ -268,6 +269,7 @@ mod tests {
         assert!(supported_effect("Other", &slot(17, 0, 0, 0)));
         assert!(supported_effect("Other", &slot(5, 0, 9, 0)));
         assert!(supported_effect("Other", &slot(108, 0, 0, 21)));
+        assert!(supported_effect("Other", &slot(8, 0, 0, 4)));
         assert!(supported_effect("Stealth", &slot(6, 16, 0, 0)));
         assert!(supported_effect("Other", &slot(6, 143, 0, 126)));
         assert!(supported_effect("Other", &slot(6, 182, 0, 1)));
@@ -276,5 +278,6 @@ mod tests {
         assert!(!supported_effect("Stealth", &slot(3, 0, 0, 0)));
         assert!(!supported_effect("Other", &slot(6, 999, 0, 0)));
         assert!(!supported_effect("Other", &slot(108, 0, 0, 1)));
+        assert!(!supported_effect("Other", &slot(8, 0, 0, 0)));
     }
 }

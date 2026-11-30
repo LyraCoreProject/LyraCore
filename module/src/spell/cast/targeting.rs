@@ -2,7 +2,7 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_REVIVE_PET, SPELL_FAMILY_POTION,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, SPELL_FAMILY_POTION,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -1342,6 +1342,7 @@ pub(crate) fn apply_effect(
         | EffectKind::Energize
         | EffectKind::ConvertResource
         | EffectKind::PowerBurn
+        | EffectKind::DrainHappiness
         | EffectKind::AddCombo => {
             apply_restore_effect(ctx, e, hdr, caster_guid, target_guid, points, triggered)
         }
@@ -1851,12 +1852,34 @@ fn apply_restore_effect(
             );
             EffectHit::dmg(dealt, absorbed)
         }
+        E_DRAIN_HAPPINESS => {
+            drain_happiness(ctx, hdr, e, caster_guid, target_guid, points);
+            EffectHit::none()
+        }
         E_ADD_COMBO => {
             crate::combo::add_combo_point(ctx, caster_guid, target_guid);
             EffectHit::none()
         }
         _ => EffectHit::none(),
     }
+}
+
+/// vmangos `Spell::EffectPowerDrain` for happiness: the amount takes the spell damage bonuses.
+fn drain_happiness(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    e: &SpellEffect,
+    caster_guid: u64,
+    target_guid: u64,
+    points: i32,
+) {
+    if points < 0 {
+        return;
+    }
+    let amount = bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, points as f32, false);
+    let amount = bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, amount, 1);
+    let amount = bonuses::round_damage(ctx, target_guid, amount);
+    crate::creatures::drain_pet_happiness(ctx, target_guid, amount);
 }
 
 fn apply_threat_effect(
