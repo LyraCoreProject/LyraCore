@@ -974,7 +974,6 @@ mod partition_discipline_tripwire {
         ("module/src/instance.rs", 7, "instance population spawn/teardown + the reaper's occupied-instance census — classifying every partition at once is the job"),
         ("module/src/operator_content.rs", 2, "Operator Spawn Range high-water marks over spawn and gameobject rows when allocating a spawn identifier, not live-world reads"),
         ("module/src/encounter.rs", 2, "guid high-water marks over spawn/gameobject TEMPLATE rows when allocating a wave guid, not live-world reads"),
-        ("module/src/creatures/pet.rs", 1, "`nearest_hostile_near` scans the map for one pet's target; pets are rare (one per online warlock)"),
         ("packages/deadmines/src/choreography.rs", 1, "single instance-scoped boss-liveness check inside one encounter"),
     ];
 
@@ -2510,6 +2509,116 @@ mod fixture_row_discipline {
             violations.is_empty(),
             "write fixture rows with Standalone::insert_row, not raw SQL:\n{}",
             violations.join("\n")
+        );
+    }
+}
+
+#[cfg(test)]
+mod combat_rows_forget_tripwire {
+    use crate::test_scan::repo_root;
+    use lyracore_test_support::source_scan::code_only;
+
+    const CTX_WORLD: &str = "module/src/creatures/cycle/ctx.rs";
+
+    /// The `CtxWorld` methods that cannot write melee or threat rows, so they keep `CombatRows`.
+    const KEEP_COMBAT_ROWS: &[&str] = &[
+        "aim_at_waypoint",
+        "commit_back_off",
+        "commit_leg",
+        "commit_position",
+        "drop_leg",
+        "face",
+        "halt",
+        "restage",
+        "restore",
+        "teleport",
+    ];
+
+    /// Each `&mut self` method, with whether its body calls `combat_rows.forget()`.
+    fn mut_self_methods(source: &str) -> Vec<(String, bool)> {
+        let code = code_only(source);
+        let mut methods = Vec::new();
+        for (at, _) in code.match_indices("fn ") {
+            let rest = &code[at + 3..];
+            let Some(open_paren) = rest.find('(') else {
+                continue;
+            };
+            let name = rest[..open_paren].trim();
+            let params = rest[open_paren + 1..].trim_start();
+            if !params.starts_with("&mut self") || name.contains(char::is_whitespace) {
+                continue;
+            }
+            let Some(open_brace) = rest.find('{') else {
+                continue;
+            };
+            if rest[..open_brace].contains(';') {
+                continue;
+            }
+            let mut depth = 0usize;
+            let mut close = rest.len();
+            for (offset, character) in rest[open_brace..].char_indices() {
+                match character {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            close = open_brace + offset;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let forgets = rest[open_brace..close].contains("combat_rows.forget()");
+            methods.push((name.to_string(), forgets));
+        }
+        methods
+    }
+
+    fn violations(source: &str) -> Vec<String> {
+        mut_self_methods(source)
+            .into_iter()
+            .filter(|(name, forgets)| !forgets && !KEEP_COMBAT_ROWS.contains(&name.as_str()))
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    #[test]
+    fn the_scan_flags_a_mut_method_that_neither_forgets_nor_keeps_the_rows() {
+        let source = "impl S for CtxWorld<'_> {\n    \
+                      fn retarget(&mut self, guid: u64) {\n        \
+                      // self.combat_rows.forget();\n        write(guid);\n    }\n    \
+                      fn evade(&mut self, guid: u64) {\n        \
+                      self.combat_rows.forget();\n        if guid > 0 { evade(guid); }\n    }\n    \
+                      fn face(&mut self, guid: u64) { turn(guid); }\n    \
+                      fn casting(&self, guid: u64) -> bool { false }\n}\n\
+                      #[cfg(test)]\nmod tests {\n    \
+                      fn helper(&mut self) { write(0); }\n}\n";
+        assert_eq!(violations(source), vec!["retarget".to_string()]);
+    }
+
+    #[test]
+    fn every_ctx_world_mut_method_forgets_the_combat_rows_or_cannot_write_them() {
+        let source = std::fs::read_to_string(repo_root().join(CTX_WORLD))
+            .unwrap_or_else(|e| panic!("cannot read {CTX_WORLD}: {e}"));
+        let methods = mut_self_methods(&source);
+        assert!(
+            violations(&source).is_empty(),
+            "{CTX_WORLD}: these `&mut self` methods must call `self.combat_rows.forget()` or join \
+             KEEP_COMBAT_ROWS: {:?}",
+            violations(&source)
+        );
+        let stale: Vec<_> = KEEP_COMBAT_ROWS
+            .iter()
+            .filter(|kept| {
+                !methods
+                    .iter()
+                    .any(|(name, forgets)| name == *kept && !forgets)
+            })
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "KEEP_COMBAT_ROWS names methods that are gone or now forget: {stale:?}"
         );
     }
 }

@@ -1550,7 +1550,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_taxi_flight_schedule` | `advance_taxi_flight` | 100 ms while a passenger is active | `taxi.rs` |
 | `game_transport_carry_schedule` | `carry_transport_passengers` | 500 ms per Transport while it has Passengers, armed by boarding | `transport/mod.rs` |
 | `game_transport_crossing` | `cross_transport_map` | one-shot at a route's next map change, armed by `init`, `debug_repair_after_publish` and each firing | `transport/mod.rs` |
-| `game_creature_move_schedule` | `tick_creatures` | 500 ms (proximity aggro every 2nd pass, 1 s; sensing every 8th, about 4 s) | `creatures/tick/mod.rs` |
+| `game_creature_move_schedule` | `tick_creatures` | 125 ms in four guid slices, so each creature runs every 500 ms (proximity aggro every 2nd run, 1 s; sensing every 8th, about 4 s); the Realm-wide passes run with slice 0 | `creatures/tick/mod.rs` |
 | `game_ground_area_schedule` | `tick_ground_areas` | 500 ms | `spell/tables.rs` |
 | `game_native_admission_tick` | `native_admission_tick` | 1 s while the Login Queue holds waiters | `native/admission.rs` |
 | `game_aura_schedule` | `tick_auras` | 1 s | `spell/tables.rs` |
@@ -1595,7 +1595,8 @@ In a conformance build the virtual clock drives every scheduled table that is no
 [After every publish](./danger-zones.md#after-every-publish).
 
 Packages get a periodic hook without a table of their own: `game_tick_pass!` runs at the end of
-every `tick_creatures` pass, after all core passes, and must quantize itself for a slower cadence.
+each catch-all `tick_creatures` firing of slice 0, every 500 ms, after all core passes, and must
+quantize itself for a slower cadence.
 
 ## 6. Descriptor field indices
 

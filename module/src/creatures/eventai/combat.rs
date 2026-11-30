@@ -1,5 +1,7 @@
+use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use spacetimedb::ReducerContext;
 
@@ -14,50 +16,66 @@ use crate::creatures::ai::{rout_close_ms, rout_window_open};
 use crate::creatures::TickScope;
 use crate::{game_creature_ai_definition, game_creature_spawn, game_world_entity};
 
+#[derive(Clone, Copy)]
+pub(super) struct CycleContexts {
+    actor: CycleActor,
+    spawner_guid: Option<u64>,
+    now_ms: u64,
+}
+
+impl CycleContexts {
+    pub(super) fn creature_guid(&self) -> u64 {
+        self.actor.creature_guid
+    }
+
+    pub(super) fn for_kind(&self, kind: EventKind) -> Option<EventContext> {
+        CYCLE_KINDS.contains(&kind).then(|| EventContext {
+            current_target_guid: self.actor.current_target_guid,
+            spawner_guid: self.spawner_guid,
+            engaged: self.actor.engaged,
+            ..EventContext::empty(kind, self.actor.creature_guid, self.now_ms)
+        })
+    }
+}
+
 pub(super) fn cycle_contexts<W: EventAiWorld>(
     world: &W,
     scope: &TickScope,
     active: &HashSet<u64>,
-) -> Vec<EventContext> {
-    contexts_for_actors(world, world.eventai_cycle_actors(scope, active))
-}
-
-fn contexts_for_actors<W: EventAiWorld>(world: &W, actors: Vec<CycleActor>) -> Vec<EventContext> {
-    const KINDS: [EventKind; 19] = [
-        EventKind::TimedInCombat,
-        EventKind::TimedOutOfCombat,
-        EventKind::CreatureHp,
-        EventKind::CreaturePower,
-        EventKind::TargetRange,
-        EventKind::OutOfCombatSight,
-        EventKind::TargetHp,
-        EventKind::TargetCasting,
-        EventKind::FriendlyHpDeficit,
-        EventKind::FriendlyCrowdControlled,
-        EventKind::FriendlyMissingAura,
-        EventKind::TargetPower,
-        EventKind::CreatureAura,
-        EventKind::TargetAura,
-        EventKind::CreatureMissingAura,
-        EventKind::TargetMissingAura,
-        EventKind::TimedGeneric,
-        EventKind::SelectAttackingTarget,
-        EventKind::FacingTarget,
-    ];
+) -> Vec<CycleContexts> {
+    let actors = world.eventai_cycle_actors(scope, active);
     let now_ms = world.eventai_now_ms();
     actors
         .into_iter()
-        .flat_map(|actor| {
-            let spawner_guid = world.eventai_spawner_guid(actor.creature_guid);
-            KINDS.into_iter().map(move |kind| EventContext {
-                current_target_guid: actor.current_target_guid,
-                spawner_guid,
-                engaged: actor.engaged,
-                ..EventContext::empty(kind, actor.creature_guid, now_ms)
-            })
+        .map(|actor| CycleContexts {
+            actor,
+            spawner_guid: world.eventai_spawner_guid(actor.creature_guid),
+            now_ms,
         })
         .collect()
 }
+
+const CYCLE_KINDS: [EventKind; 19] = [
+    EventKind::TimedInCombat,
+    EventKind::TimedOutOfCombat,
+    EventKind::CreatureHp,
+    EventKind::CreaturePower,
+    EventKind::TargetRange,
+    EventKind::OutOfCombatSight,
+    EventKind::TargetHp,
+    EventKind::TargetCasting,
+    EventKind::FriendlyHpDeficit,
+    EventKind::FriendlyCrowdControlled,
+    EventKind::FriendlyMissingAura,
+    EventKind::TargetPower,
+    EventKind::CreatureAura,
+    EventKind::TargetAura,
+    EventKind::CreatureMissingAura,
+    EventKind::TargetMissingAura,
+    EventKind::TimedGeneric,
+    EventKind::SelectAttackingTarget,
+    EventKind::FacingTarget,
+];
 
 #[allow(clippy::too_many_lines)]
 pub(crate) fn condition<W: EventAiWorld>(
@@ -567,29 +585,34 @@ pub(crate) struct AuthoredCombat {
     pub flee: bool,
 }
 
-pub(crate) fn authored_combat(ctx: &ReducerContext, creature_guid: u64) -> AuthoredCombat {
-    let mut authored = AuthoredCombat::default();
-    let definition = definition_for(ctx, creature_guid);
-    for rule in definition.rules {
-        if !rule.event.runs_while_engaged() {
-            continue;
+impl AuthoredCombat {
+    pub(crate) fn of(definition: &EventAiDefinition) -> Self {
+        let mut authored = AuthoredCombat::default();
+        for rule in &definition.rules {
+            if !rule.event.runs_while_engaged() {
+                continue;
+            }
+            for instruction in &rule.instructions {
+                authored.casting |= matches!(instruction, CreatureInstruction::Cast(_));
+                authored.main_spell_posture |= matches!(
+                    instruction,
+                    CreatureInstruction::Cast(CastInstruction {
+                        main_spell: true,
+                        ..
+                    })
+                );
+                authored.flee |= matches!(
+                    instruction,
+                    CreatureInstruction::FleeForAssist | CreatureInstruction::FleeWithText(_)
+                );
+            }
         }
-        for instruction in rule.instructions {
-            authored.casting |= matches!(instruction, CreatureInstruction::Cast(_));
-            authored.main_spell_posture |= matches!(
-                instruction,
-                CreatureInstruction::Cast(CastInstruction {
-                    main_spell: true,
-                    ..
-                })
-            );
-            authored.flee |= matches!(
-                instruction,
-                CreatureInstruction::FleeForAssist | CreatureInstruction::FleeWithText(_)
-            );
-        }
+        authored
     }
-    authored
+}
+
+pub(crate) fn authored_combat(ctx: &ReducerContext, creature_guid: u64) -> AuthoredCombat {
+    composed_definition(ctx, creature_guid).authored
 }
 
 pub(crate) fn current_definition_revision(
@@ -599,41 +622,123 @@ pub(crate) fn current_definition_revision(
     definition_for(ctx, creature_guid).revision
 }
 
-pub(super) fn definition_for(ctx: &ReducerContext, creature_guid: u64) -> EventAiDefinition {
+pub(super) fn definition_for(ctx: &ReducerContext, creature_guid: u64) -> Rc<EventAiDefinition> {
+    composed_definition(ctx, creature_guid).definition
+}
+
+#[derive(Clone)]
+struct ComposedDefinition {
+    definition: Rc<EventAiDefinition>,
+    authored: AuthoredCombat,
+}
+
+impl ComposedDefinition {
+    fn of(definition: EventAiDefinition) -> Self {
+        Self {
+            authored: AuthoredCombat::of(&definition),
+            definition: Rc::new(definition),
+        }
+    }
+}
+
+#[derive(Default)]
+struct DefinitionCache {
+    entries: HashMap<u32, Option<EventAiDefinition>>,
+    // A creature's spawn source guid, the other input to its definition, is fixed for its life.
+    creatures: HashMap<(u64, u32), ComposedDefinition>,
+}
+
+thread_local! {
+    static DEFINITION_CACHE: RefCell<Option<DefinitionCache>> = const { RefCell::new(None) };
+}
+
+/// Decodes each definition at most once while `body` runs; `body` must not write a definition.
+pub(crate) fn with_definition_cache<T>(body: impl FnOnce() -> T) -> T {
+    struct RestoreCache(Option<DefinitionCache>);
+    impl Drop for RestoreCache {
+        fn drop(&mut self) {
+            DEFINITION_CACHE.with(|cache| *cache.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = RestoreCache(
+        DEFINITION_CACHE.with(|cache| cache.replace(Some(DefinitionCache::default()))),
+    );
+    body()
+}
+
+fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefinition {
     let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
-        return EventAiDefinition::empty(creature_guid);
+        return ComposedDefinition::of(EventAiDefinition::empty(creature_guid));
     };
     if !super::runs_eventai(ctx, &creature) {
-        return EventAiDefinition::empty(creature_guid);
+        return ComposedDefinition::of(EventAiDefinition::empty(creature_guid));
     }
+    DEFINITION_CACHE.with(|cache| match cache.borrow_mut().as_mut() {
+        Some(cache) => {
+            let key = (creature.guid, creature.entry);
+            if let Some(composed) = cache.creatures.get(&key) {
+                return composed.clone();
+            }
+            let entries = &mut cache.entries;
+            let composed = ComposedDefinition::of(compose_definition(ctx, &creature, |entry| {
+                entries
+                    .entry(entry)
+                    .or_insert_with(|| entry_definition(ctx, entry))
+                    .clone()
+            }));
+            cache.creatures.insert(key, composed.clone());
+            composed
+        }
+        None => ComposedDefinition::of(compose_definition(ctx, &creature, |entry| {
+            entry_definition(ctx, entry)
+        })),
+    })
+}
+
+fn entry_definition(ctx: &ReducerContext, entry: u32) -> Option<EventAiDefinition> {
+    ctx.db
+        .game_creature_ai_definition()
+        .by_entry()
+        .filter(&entry)
+        .min_by_key(|row| row.id)
+        .map(|row| restore_definition(ctx, EventAiSubject::Entry(row.creature_entry), row))
+}
+
+fn restore_definition(
+    ctx: &ReducerContext,
+    subject: EventAiSubject,
+    row: super::tables::CreatureAiDefinition,
+) -> EventAiDefinition {
+    EventAiDefinition {
+        subject,
+        revision: DefinitionRevision {
+            value: row.definition_revision,
+        },
+        rules: row
+            .rules
+            .into_iter()
+            .filter_map(|rule| rule.restore(ctx, row.definition_revision))
+            .collect(),
+    }
+}
+
+fn compose_definition(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+    entry_definition: impl FnOnce(u32) -> Option<EventAiDefinition>,
+) -> EventAiDefinition {
     let definitions = ctx.db.game_creature_ai_definition();
     let mut rows = Vec::with_capacity(2);
-    if let Some(row) = definitions
-        .by_entry()
-        .filter(&creature.entry)
-        .min_by_key(|row| row.id)
-    {
-        rows.push(EventAiDefinition {
-            subject: EventAiSubject::Entry(row.creature_entry),
-            revision: DefinitionRevision {
-                value: row.definition_revision,
-            },
-            rules: row
-                .rules
-                .into_iter()
-                .filter_map(|rule| rule.restore(ctx, row.definition_revision))
-                .collect(),
-        });
-    }
+    rows.extend(entry_definition(creature.entry));
     let source_guid = ctx
         .db
         .game_creature_spawn()
         .guid()
-        .find(creature_guid)
+        .find(creature.guid)
         .map_or(0, |spawn| spawn.source_guid);
     let guid_definition = definitions
         .by_guid()
-        .filter(&creature_guid)
+        .filter(&creature.guid)
         .min_by_key(|row| row.id)
         .or_else(|| {
             (source_guid != 0)
@@ -646,19 +751,13 @@ pub(super) fn definition_for(ctx: &ReducerContext, creature_guid: u64) -> EventA
                 .flatten()
         });
     if let Some(row) = guid_definition {
-        rows.push(EventAiDefinition {
-            subject: EventAiSubject::Guid(row.creature_guid),
-            revision: DefinitionRevision {
-                value: row.definition_revision,
-            },
-            rules: row
-                .rules
-                .into_iter()
-                .filter_map(|rule| rule.restore(ctx, row.definition_revision))
-                .collect(),
-        });
+        rows.push(restore_definition(
+            ctx,
+            EventAiSubject::Guid(row.creature_guid),
+            row,
+        ));
     }
-    EventAiDefinition::compose(creature_guid, rows)
+    EventAiDefinition::compose(creature.guid, rows)
 }
 
 fn in_inclusive_pct(value: u32, max: u32, min_pct: u32, max_pct: u32) -> bool {

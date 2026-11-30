@@ -356,28 +356,31 @@ fn path_exists(ctx: &ReducerContext, creature_guid: u64, path_id: u32) -> bool {
 
 pub(crate) fn intent(ctx: &ReducerContext, creature_guid: u64) -> Option<CreatureAiMovementIntent> {
     let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
-    if !super::runs_eventai(ctx, &creature) {
+    intent_of(ctx, &creature)
+}
+
+pub(crate) fn intent_of(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+) -> Option<CreatureAiMovementIntent> {
+    if !super::runs_eventai(ctx, creature) {
         return None;
     }
     ctx.db
         .game_creature_ai_movement_intent()
         .creature_guid()
-        .find(creature_guid)
-        .filter(|intent| same_subject(intent, &creature))
+        .find(creature.guid)
+        .filter(|intent| same_subject(intent, creature))
 }
 
 pub(crate) fn explicit_route(
     ctx: &ReducerContext,
-    creature_guid: u64,
-    path_id: u32,
+    intent: &CreatureAiMovementIntent,
 ) -> Vec<CreatureAiMovementPathWaypoint> {
-    let Some(intent) = intent(ctx, creature_guid).filter(|intent| intent.path_id == path_id) else {
-        return Vec::new();
-    };
     ctx.db
         .game_creature_ai_movement_path_waypoint()
         .by_subject()
-        .filter((intent.creature_entry, intent.map_id, path_id))
+        .filter((intent.creature_entry, intent.map_id, intent.path_id))
         .collect()
 }
 
@@ -387,24 +390,24 @@ fn same_subject(intent: &CreatureAiMovementIntent, creature: &crate::WorldEntity
         && intent.instance_id == creature.instance_id
 }
 
-pub(crate) fn follow_target(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
-    let intent = intent(ctx, creature_guid)?;
+pub(crate) fn follow_target(ctx: &ReducerContext, creature: &crate::WorldEntity) -> Option<u64> {
+    let intent = intent_of(ctx, creature)?;
     if !intent.follow_movement_active || !intent.follow_movement_enabled {
         return None;
     }
     ctx.db
         .game_creature_ai_summon_origin()
         .creature_guid()
-        .find(creature_guid)
+        .find(creature.guid)
         .map(|origin| origin.summoner_guid)
 }
 
 pub(crate) fn facing(ctx: &ReducerContext, creature_guid: u64) -> Option<f32> {
-    let intent = intent(ctx, creature_guid)?;
+    let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
+    let intent = intent_of(ctx, &creature)?;
     if !intent.facing_pending {
         return None;
     }
-    let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
     if intent.facing_reset {
         return ctx
             .db
