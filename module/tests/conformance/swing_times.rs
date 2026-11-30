@@ -126,10 +126,13 @@ fn a_weapon_swap_sends_the_new_attack_times_to_viewers() {
 fn a_haste_aura_changes_the_attack_times_viewers_see_and_its_end_restores_them() {
     let (shard, subject, mut own) = stage("swing-time-haste");
     let subject_arg = subject.to_string();
-    shard.assert_call(
-        "debug_equip_weapon",
-        &[&subject_arg, &FIXTURE_BLADE.to_string()],
-    );
+    let armed = swing_fields_after(&mut own, subject, || {
+        shard.assert_call(
+            "debug_equip_weapon",
+            &[&subject_arg, &FIXTURE_BLADE.to_string()],
+        );
+    });
+    assert_eq!(armed, BTreeMap::from([(BASE_ATTACK_TIME, BLADE_DELAY_MS)]));
     swing_spell(&shard, HASTE, 30);
 
     // vmangos Unit::ApplyAttackTimePercentMod divides the field by 1.30: 3700 -> 2846, 2000 -> 1538.
