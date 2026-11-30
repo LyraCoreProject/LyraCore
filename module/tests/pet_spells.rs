@@ -528,8 +528,8 @@ fn bar_buttons_swap_and_the_bar_outlives_a_dismissal() {
     let swapped = listed(&hunter.bar(), "buttons");
     assert_eq!((swapped[3], swapped[4]), (before[4], before[3]));
 
-    // A lone change that would take the attack button off the bar, and a position past the bar.
-    hunter.set_actions(&[(0, before[3])]);
+    // A lone change that carries a command button, and a position past the bar.
+    hunter.set_actions(&[(4, before[0])]);
     hunter.set_actions(&[(10, before[3])]);
     assert_eq!(listed(&hunter.bar(), "buttons"), swapped);
 

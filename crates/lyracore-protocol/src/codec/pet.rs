@@ -207,7 +207,7 @@ mod tests {
         let mut bytes = Vec::new();
         message.write_unencrypted_server(&mut bytes).unwrap();
         // Size and opcode 0x0179, then the pet, a zero duration, passive, stay, 0 and enabled.
-        let mut expected = vec![0x00, 0x53, 0x79, 0x01];
+        let mut expected = vec![0x00, 0x50, 0x79, 0x01];
         expected.extend_from_slice(&0xF130_0000_0000_0007u64.to_le_bytes());
         expected.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
         for button in [

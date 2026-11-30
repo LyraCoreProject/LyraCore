@@ -1,7 +1,7 @@
 schema_version = 1
 id = "unavailable_pet_controls"
 system = "pets"
-scope = "A Character edits the action bar of its own pet with CMSG_PET_SET_ACTION: one button change, or two that swap. A position past the ten buttons, a lone change that would take a command or reaction button off the bar, and a command or reaction that is not the one now at the other position leave the bar unchanged. A button for a spell the pet does not know is skipped. A spell button's state sets the spell's autocast on or off; removing the button keeps it. The server sends no reply. The bar and the known spells are kept with the pet: a Hunter pet's across dismissal, Call Pet, stabling, logout and a Transfer, and a summoned pet's for its owner and creature entry across summons. Abandoning a Hunter pet, and replacing it with a summon, deletes its bar. SMSG_PET_SPELLS shows the pet's react and command state, its ten buttons, its known spells and its running cooldowns after the pet's CREATE and again after a build changes them."
+scope = "A Character edits the action bar of its own pet with CMSG_PET_SET_ACTION: one button change, or two that swap. A position past the ten buttons, a lone change that carries a command or reaction button, and a command or reaction that is not the one now at the other position leave the bar unchanged. A button for a spell the pet does not know is skipped. A spell button's state sets the spell's autocast on or off; removing the button keeps it. The server sends no reply. The bar and the known spells are kept with the pet: a Hunter pet's across dismissal, Call Pet, stabling, logout and a Transfer, and a summoned pet's for its owner and creature entry across summons. Abandoning a Hunter pet, and replacing it with a summon, deletes its bar. SMSG_PET_SPELLS shows the pet's react and command state, its ten buttons, its known spells and its running cooldowns after the pet's CREATE and again after a build changes them."
 requests = ["0x0174"]
 replies = ["0x0179"]
 dependencies = []
@@ -24,6 +24,12 @@ path = "module/src/creatures/pet_spell.rs"
 symbol = "pet_built"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::CleanupActionBar"
 
+[[known_gaps]]
+description = "A Hunter pet that arrives by Character Migration takes a new bar with its entry's create spells. The bar vmangos or cmangos saved in character_pet.action_bar_data and the spells in pet_spell are not carried."
+path = "module/src/character_migration.rs"
+symbol = "hunter_pet"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::LoadPetFromDB and Pet::_LoadSpells; MigratedHunterPet carries no bar and no spell."
+
 [[tests]]
 path = "module/tests/pet_spells.rs"
 function = "bar_buttons_swap_and_the_bar_outlives_a_dismissal"
@@ -41,7 +47,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/pet_spell.rs"
-function = "a_command_button_swaps_with_a_spell_button_but_cannot_be_removed_or_invented"
+function = "a_command_button_swaps_with_a_spell_button_but_cannot_be_set_alone_or_invented"
 rung = "unit"
 
 [[tests]]

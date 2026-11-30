@@ -238,7 +238,7 @@ impl Bar {
             .iter()
             .any(|&(_, data)| is_command_or_reaction(data));
         if moves_command {
-            // A command or reaction button can only swap places, never leave the bar.
+            // vmangos refuses a lone change that carries a command or reaction button.
             let &[(first_at, first), (second_at, second)] = changes else {
                 return false;
             };
@@ -919,14 +919,11 @@ mod tests {
     }
 
     #[test]
-    fn a_command_button_swaps_with_a_spell_button_but_cannot_be_removed_or_invented() {
+    fn a_command_button_swaps_with_a_spell_button_but_cannot_be_set_alone_or_invented() {
         let mut bar = bar_with(&[BITE_1]);
         let (attack, bite) = (bar.buttons[0], bar.buttons[3]);
         let before = bar.clone();
-        assert!(
-            !bar.set_actions(&[(0, bite)]),
-            "one change removes a command"
-        );
+        assert!(!bar.set_actions(&[(4, attack)]), "a lone command change");
         assert!(
             !bar.set_actions(&[(0, bite), (3, button(1, ACT_COMMAND))]),
             "the command moved is not the one at the other position"
