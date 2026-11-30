@@ -141,9 +141,14 @@ The update checks each removed table inside its transaction. If one holds a row,
 with "Cannot remove table `…`: table contains data", and the data and the running Module stay as
 they were. A scheduled table is removed the same way, with its schedule. A table that stays cannot
 lose its `outbox(...)` attribute; that needs a manual migration, which SpacetimeDB does not run.
-An outbox table is empty once the host has delivered its rows, because delivery deletes each row.
-Its drop leaves the table's `st_outbound_stream` rows. A stream whose messages are all acknowledged
-is not resumed when the host starts, so these rows do nothing.
+
+Drop an outbox table only when each of its delivery streams has every message acknowledged. The
+host deletes an outbox row when its result commits, unless the Module changed the row meanwhile.
+The drop keeps the table's `st_outbound_stream` rows. When the host starts, it resumes each stream
+with an unacknowledged message, fails to read the dropped table, and stops delivery for every outbox
+of the Shard. To check, read the table's `table_id` from `st_table`, then each `st_outbound_stream`
+row with that `outbox_table_id`: `ack_prefix` must equal `next_seq` minus 1. A table with no stream
+row never sent a message.
 
 Dropping a table puts a disconnect of every client in the plan, so the plan is client-breaking.
 `policy=Compatible` refuses it; `./lyracore dev watch` sends that policy, and the Native Host's
@@ -154,9 +159,12 @@ drop. `module/tests/table_removal.rs` publishes each case.
 Each World Session holds its own client connection to the Module (`native-host/src/mod.rs`), so the
 disconnect ends every World Session on the Shard: the Module's `client_disconnected` reducer closes
 it. A manual run on the pinned Native Host showed it: the World Session closed, and a new one
-connected after the publish. No committed test drives it yet.
+connected after the publish.
 
-Remove a table in two releases:
+Remove a table in two releases. One release is enough only when no Module that a Shard may still
+run writes the table, so that it is already empty on every Shard. [Dead peer outbox
+removal](#dead-peer-outbox-removal) is such a case. Count the table's rows on every Shard before
+that publish.
 
 1. Release N stops every write to the table and adds it to `empty_retired_tables` in
    `module/src/operations.rs`. If the table has a `character_owned!(delete, …)` sweep, release N
@@ -546,6 +554,25 @@ world of the pinned World Source. The Source Profile now also approves `creature
 equipment as it enters the world; the reimport despawns every creature and the respawn pass brings
 each back armed. Nothing arms a living creature in place. A creature's CREATE now carries its
 virtual items, so a viewer no longer receives them as a separate values update after the CREATE.
+
+### Dead peer outbox removal
+
+The `game_character_directory_update` and `game_selection_reply` outboxes are removed, with their
+`idc_character_directory` and `idc_selection_reply` reducers. No release since 2026-11-02 writes
+either table, and the host deletes an outbox row when it delivers it, so both are already empty on
+every Shard. One release is therefore enough, not the two in [Removing a table](#removing-a-table).
+
+Before the publish, run on each Shard:
+
+```sql
+SELECT COUNT(*) FROM game_character_directory_update;
+SELECT COUNT(*) FROM game_selection_reply;
+```
+
+Both must return 0. A Shard where either holds a row refuses the publish and keeps its data. On a
+Shard that once ran a split Realm, also check each table's delivery streams as [Removing a
+table](#removing-a-table) says. Publish as a planned update with gameplay closed: the plan is
+client-breaking, so it disconnects every client and ends every World Session. No repair is needed.
 
 ### Dismiss Pet migration
 

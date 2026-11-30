@@ -31,10 +31,13 @@ pub struct NativeAway {
     #[primary_key]
     pub account_id: u64,
     pub connection_id: ConnectionId,
+    #[default(None::<Identity>)]
     pub world: Option<Identity>,
+    #[default(0u64)]
     pub character_guid: u64,
     /// This Realm Shard's stamp for the arrival of the World Session on `world`, unique per
     /// arrival; 0 for a record from before arrivals were stamped.
+    #[default(0u64)]
     pub arrival: u64,
 }
 
@@ -93,6 +96,7 @@ pub struct SelectionRequest {
     pub account: Vec<u8>,
     pub opcode: u32,
     pub body: Vec<u8>,
+    #[default(0u64)]
     pub selection_id: u64,
 }
 

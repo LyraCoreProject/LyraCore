@@ -60,8 +60,10 @@ pub struct WorldSessionOwedEnd {
     pub account_id: u64,
     pub world: Identity,
     /// The arrival on `world` this end is for, as `game_native_away.arrival` records it.
+    #[default(0u64)]
     pub arrival: u64,
     /// The `game_world_session_end` id of the send to `world` whose answer counts; 0 for none.
+    #[default(0u64)]
     pub sent: u64,
 }
 crate::virtual_clock_exempt!(game_world_session_owed_end);

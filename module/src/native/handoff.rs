@@ -24,10 +24,15 @@ pub struct NativeHandoff {
     pub client_seed: u32,
     pub client_proof: Vec<u8>,
     /// The Character the World Session enters on arrival; without one it arrives at selection.
+    #[default(None::<u64>)]
     pub character_guid: Option<u64>,
+    #[default(false)]
     pub world_port: bool,
+    #[default(0u32)]
     pub teleport_counter: u32,
+    #[default(0u64)]
     pub transfer_id: u64,
+    #[default(None::<Identity>)]
     pub transfer_source: Option<Identity>,
 }
 
