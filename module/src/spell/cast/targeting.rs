@@ -2,8 +2,7 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    places_ground_area, E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET,
-    SPELL_FAMILY_POTION,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, SPELL_FAMILY_POTION,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -246,7 +245,7 @@ pub(crate) fn select_targets(
     hdr: &Spell,
 ) -> Vec<u64> {
     // A Ground Area reaches its units through its own pass: see `spell::ground_area`.
-    if places_ground_area(e.target) {
+    if crate::spell::ground_area::places_area(e) {
         return Vec::new();
     }
     let one = if explicit == 0 { caster_guid } else { explicit };
@@ -996,6 +995,8 @@ pub(crate) fn displaces_other_rank(
     if aura.spell_id == hdr.spell_id || hdr.name.is_empty() {
         return false;
     }
+    let same_chain =
+        crate::spell::first_rank(ctx, aura.spell_id) == crate::spell::first_rank(ctx, hdr.spell_id);
     let same_name = ctx
         .db
         .game_spell()
@@ -1004,17 +1005,25 @@ pub(crate) fn displaces_other_rank(
         .is_some_and(|other| {
             other.name == hdr.name
                 && (other.attributes & (SPELL_ATTR_PASSIVE | SPELL_ATTR_DO_NOT_DISPLAY) == 0
-                    || crate::spell::first_rank(ctx, aura.spell_id)
-                        == crate::spell::first_rank(ctx, hdr.spell_id))
+                    || same_chain)
         });
     same_name
-        && !(aura.caster_guid != caster_guid
-            && ctx
-                .db
+        && !keeps_other_casters_rank(aura.caster_guid != caster_guid, same_chain, || {
+            ctx.db
                 .game_spell_effect()
                 .by_spell()
                 .filter(&hdr.spell_id)
-                .any(|effect| effect.kind == A_PERIODIC_DAMAGE))
+                .any(|effect| effect.kind == A_PERIODIC_DAMAGE)
+        })
+}
+
+/// vmangos keeps another caster's rank of one chain when the incoming spell has periodic damage.
+fn keeps_other_casters_rank(
+    other_caster: bool,
+    same_chain: bool,
+    has_periodic_damage: impl FnOnce() -> bool,
+) -> bool {
+    other_caster && same_chain && has_periodic_damage()
 }
 
 /// Puts or refreshes one Aura; false when stacking or a full slot bar refuses it.
@@ -1373,7 +1382,7 @@ pub(crate) fn apply_effect(
         EffectKind::Charge | EffectKind::Blink | EffectKind::RecallHome | EffectKind::Dismount => {
             apply_reposition_effect(ctx, e, caster_guid, target_guid)
         }
-        // Reserved; the publish repair rewrites stored rows into Ground Area Aura effects.
+        // A row from before the publish repair, which `spell::ground_area` reads as its Aura.
         EffectKind::PersistentArea => EffectHit::none(),
         EffectKind::CreateItem | EffectKind::Pickpocket => {
             apply_inventory_effect(ctx, e, caster_guid, target_guid, points)
@@ -2734,6 +2743,16 @@ mod effect_handler_tests {
     fn an_area_within_its_cap_keeps_every_unit_in_order() {
         let hits = vec![9, 3, 5];
         assert_eq!(super::keep_affected_targets(hits.clone(), 3, 5, 1), hits);
+    }
+
+    #[test]
+    fn two_casters_ranks_of_one_periodic_damage_chain_coexist_and_unrelated_spells_do_not() {
+        // Two Warlocks' Corruption ranks.
+        assert!(super::keeps_other_casters_rank(true, true, || true));
+        // "Poison" of two chains, one caster's own other rank, and a chain with no periodic damage.
+        assert!(!super::keeps_other_casters_rank(true, false, || true));
+        assert!(!super::keeps_other_casters_rank(false, true, || true));
+        assert!(!super::keeps_other_casters_rank(true, true, || false));
     }
 
     #[test]

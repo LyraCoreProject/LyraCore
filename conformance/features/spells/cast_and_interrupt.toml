@@ -12,6 +12,7 @@ deliberate_deviations = [
   { id = "an_area_aura_copy_never_ends_the_channel", result = "A channelled party or pet area Aura, such as every Tranquility rank, runs on when a copy it gave another unit goes, as when the unit leaves its range or its group, dies, or holds a stronger copy. Only the loss of the caster's own Aura or of a direct Aura ends the channel.", reason = "vmangos AreaAura::Update (SpellAuras.cpp 864-887) removes a copy by range or group, every holder of a channelled spell is channelled (SpellAuras.cpp 6670), and Unit::RemoveSpellAuraHolder interrupts a channel of no area-target spell when any holder goes, so one party member who walks away ends the Druid's Tranquility for the whole party. That makes no sense for a party heal.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L3858-L3869" },
   { id = "channel_target_pays_the_per_second_cost", result = "A channelled spell with SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS (0x800), such as every Health Funnel rank, pays its manaPerSecond cost once a second while its Aura stays on its channel target, whatever any unit targets. vmangos pays for a holder only when the holder unit's UNIT_FIELD_TARGET is the caster, so a Warlock who targets the pet, with the pet on its enemy, pays nothing per second.", reason = "The vmangos comment says the check is there to avoid a double cost for Health Funnel, and comparing the target of the holder unit leaves the cost unpaid in the usual case. One payment for the channel target keeps the single cost without the target condition.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp#L7313-L7314" },
   { id = "a_cancelled_channel_fails_once", result = "A cancelled channel sends one SMSG_SPELL_FAILED_OTHER after its MSG_CHANNEL_UPDATE 0. vmangos sends two for a single-target channel whose Aura is on a living unit, such as Drain Life or Evocation, and one for an area channel.", reason = "Spell::cancel removes the channel's Auras first, and Unit::RemoveSpellAuraHolder interrupts the still-current channel, so a nested cancel sends the failure before the outer cancel sends it again. The difference is on the wire: the vmangos client gets a second packet that repeats the first.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L3544-L3559" },
+  { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
 
@@ -990,6 +991,26 @@ path = "importer/src/world_import_creatures.rs"
 function = "area_immunity_reaches_the_defense_row_and_is_no_finding"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "one_casters_overlapping_areas_keep_the_higher_rank_on_a_unit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "two_casters_ranks_of_one_periodic_damage_chain_coexist_and_unrelated_spells_do_not"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/ground_area.rs"
+function = "a_late_pass_that_skips_the_two_second_boundary_still_refreshes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/ground_area.rs"
+function = "a_row_from_before_the_repair_places_a_periodic_damage_area"
+rung = "unit"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
@@ -1099,12 +1120,6 @@ description = "Two overlapping Ground Areas of one caster and effect share one A
 path = "module/src/spell/ground_area.rs"
 symbol = "give"
 evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper calls SetAuraDuration(i_dynobject.GetDuration()) on an existing holder of an object that is not channelled, and DynamicObject.cpp DynamicObject::NeedsRefresh lets a unit in m_affected through only after 2000 ms."
-
-[[known_gaps]]
-description = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end. In vmangos the unit's Aura starts at the DynamicObject's first update, one map tick after the object, so the object can be gone before the last tick is due and the unit can take one tick less. The order of unit and DynamicObject updates in one map tick decides it."
-path = "module/src/spell/ground_area.rs"
-symbol = "run_pass"
-evidence = "Source reading, not measured. At d9173eca, DynamicObject.cpp DynamicObject::Update deletes an object that is not channelled once m_aliveDuration is 0, and SpellAuras.cpp PersistentAreaAura::Update removes the Aura without a tick when GetDynObject finds none. A channelled object stays until Spell::update ends the channel, and Spell::update ticks the holders first. The Module keeps the totals of the earlier Ground Area model."
 
 [[known_gaps]]
 description = "A Ground Area's 2 s combat refresh runs for every unit inside on one shared 2 s boundary of the Realm Clock. vmangos counts 2000 ms for each unit from the update that last reached it."

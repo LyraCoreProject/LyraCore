@@ -1211,8 +1211,9 @@ current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
 
 Any Aura's same-name removal of another rank keeps a passive Aura of another spell chain, such as a
 racial resistance beside a totem's resistance copy (vmangos `RemoveNoStackAurasDueToAuraHolder`).
-It also keeps another caster's rank when the incoming spell has a periodic damage Aura, so two
-casters' ranks of one damage-over-time spell tick side by side.
+It also keeps another caster's rank of the same spell chain when the incoming spell has a periodic
+damage Aura, so two casters' ranks of one damage-over-time spell tick side by side. An unrelated
+spell of the same name, such as a "Poison" of another chain, still removes the older Aura.
 
 ### Ground Areas
 
@@ -1223,18 +1224,24 @@ one Ground Area: a `game_ground_area` row and its DynamicObject, as vmangos
 `T_GROUND_AREA` area goes on the cast's target and a `T_GROUND_AREA_AT_CASTER` area on the caster.
 The area lasts the spell's duration; a spell with no duration, or a permanent one, places none.
 `amount` holds the Aura's amount with the caster's bonus as the cast took it. `school_mask`,
-`period_ms` and `next_tick_micros` are unread.
+`period_ms` and `next_tick_micros` are unread. A row of the kind `E_PERSISTENT_AREA`, from before
+the publish repair rewrites it, is read as the periodic damage Aura it stands for, with the target
+`T_GROUND_AREA_AT_CASTER` for `T_SELF` and `T_GROUND_AREA` for any other.
 
 `module/src/spell/ground_area.rs` holds the rules, which follow vmangos `DynamicObject::Update`,
-`DynamicObjectUpdater::VisitHelper` and `PersistentAreaAura::Update`. The private
-`game_ground_area_aura` table maps each Aura an area gave to that area. The pass runs every 100 ms
-while an area exists, the interval of the vmangos map update, and the cast runs it once for the
-area it places:
+`DynamicObjectUpdater::VisitHelper` and `PersistentAreaAura::Update`. Two private tables serve it:
+`game_ground_area_aura` maps each Aura an area gave to that area, and `game_ground_area_pass` holds
+the time of the last pass while an area exists. The pass runs every 100 ms while an area exists, the
+interval of the vmangos map update, and the cast runs it once for the area it places. It runs
+inside the vmap query cache and the nav cell cache, as the melee pass does:
 
 - The area gives its Aura to each living unit inside its radius that the target rules admit and
   that holds no Aura of this effect from this caster. Two areas of one caster and effect share
   that Aura, and it goes with the area that gave it. The radius is measured between the area's
-  centre and the unit's centre.
+  centre and the unit's centre. A harmful area never reaches its own caster.
+- A pass applies the target rules to a unit that lacks the Aura. It visits a unit that holds the
+  Aura again only on the 2 s refresh, the first pass after each 2 s boundary of the Realm Clock,
+  as vmangos `DynamicObject::NeedsRefresh` does for each unit.
 - Target rules: a harmful area, one whose spell is negative, reaches the units `area_may_harm`
   admits. A helpful area reaches the units `area_may_help` admits, which include its caster. No
   area reaches a creature that is immune to area spells (a totem, or
@@ -1253,14 +1260,19 @@ area it places:
   and ends the Auras that areas hold, and `tick_auras` skips them. An Aura of an area that is not
   channelled ticks one period after the unit gets it. A channelled area's Aura ticks in step with
   the channel, so its last tick falls on the channel's end. An area past its expiry ends only
-  when no Aura it holds owes a tick, so a unit inside from cast to end takes every tick.
+  when no Aura it holds owes a tick, so a unit inside from cast to end takes every tick. For an
+  area that is not channelled this is the Deliberate Deviation `a_ground_area_keeps_its_last_tick`
+  in `conformance/features/spells/cast_and_interrupt.toml`: vmangos loses that last tick.
 - A spell with `SPELL_ATTR_EX3_NO_AVOIDANCE` (Explosive Trap Effect) gives its Aura only as the
   area lands. That Aura stays on a unit that leaves, and when the area ends early it runs out as
   any Aura does.
 - An area does not give its Aura while that would remove an Aura another area gave: the same
-  effect from a caster it cannot coexist with, or another rank of the spell. Periodic damage of
-  different ranks from two casters coexists on a unit, for a Ground Area and for any other Aura,
-  as vmangos `RemoveNoStackAurasDueToAuraHolder` allows.
+  effect from a caster it cannot coexist with, or another rank of the spell that is not lower. So
+  the higher rank of two overlapping areas stays on a unit, as in vmangos. Periodic damage of two
+  ranks of one spell chain from two casters coexists on a unit, for a Ground Area and for any
+  other Aura, as vmangos `RemoveNoStackAurasDueToAuraHolder` allows.
+- A spell whose casters share one stacking Aura (`ALLOW_STACK_BETWEEN_CASTER`) gets no stack from
+  a second caster's area. No 1.12 Ground Area spell has that flag.
 - An effect whose kind is not an Aura, or is a periodic trigger, places the area and its
   DynamicObject and gives nothing. An area with radius 0 gives nothing, as in vmangos.
 

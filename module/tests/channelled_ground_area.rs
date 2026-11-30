@@ -884,24 +884,7 @@ fn a_helpful_ground_area_gives_its_aura_to_its_caster_and_no_enemy() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn two_casters_areas_of_different_ranks_both_tick_a_unit() {
     let (shard, wolf) = stage("ground-area-two-ranks");
-    let name = "Ground area rank fixture";
-    for (spell_id, points) in [
-        (RANK_ONE_AREA, TICK_DAMAGE),
-        (RANK_TWO_AREA, 2 * TICK_DAMAGE),
-    ] {
-        insert_spell(
-            &shard,
-            spell_id,
-            &[("duration_ms", &AREA_DURATION_MS), ("name", &name)],
-            &[
-                ("kind", &A_PERIODIC_DAMAGE),
-                ("target", &T_GROUND_AREA_AT_CASTER),
-                ("base_points", &points),
-                ("period_ms", &PERIOD_MS),
-                ("radius_yd", &AREA_RADIUS_YD),
-            ],
-        );
-    }
+    insert_ranked_areas(&shard);
     let ally = spawn_wolf(&shard, 2.0);
     set_faction(&shard, ally, CHARACTER_FACTION);
 
@@ -925,6 +908,23 @@ fn two_casters_areas_of_different_ranks_both_tick_a_unit() {
     shard.assert_call("debug_advance_roll_batch", &[ONE_PERIOD_TICKS]);
 
     assert_eq!(WOLF_HEALTH - health(&shard, wolf), amounts);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn one_casters_overlapping_areas_keep_the_higher_rank_on_a_unit() {
+    let (shard, wolf) = stage("ground-area-own-ranks");
+    insert_ranked_areas(&shard);
+
+    cast_area(&shard, RANK_ONE_AREA);
+    cast_area(&shard, RANK_TWO_AREA);
+    shard.assert_call("debug_advance_roll_batch", &[ONE_PASS_TICKS]);
+
+    assert!(
+        auras(&shard, wolf, RANK_ONE_AREA).is_empty(),
+        "the lower rank's area yields to the higher rank"
+    );
+    assert_eq!(auras(&shard, wolf, RANK_TWO_AREA).len(), 1);
 }
 
 fn stage(name: &str) -> (Standalone, u64) {
@@ -1150,6 +1150,35 @@ fn insert_spell(shard: &Standalone, spell_id: u32, spell: &[Field], effect: &[Fi
     let mut effect_row: Vec<Field> = vec![("id", &effect_id), ("spell_id", &spell_id)];
     effect_row.extend_from_slice(effect);
     shard.insert_row("game_spell_effect", &effect_row);
+}
+
+// Two ranks of one chain, as two Blizzard ranks are: one name, 10 and 20 damage a tick.
+fn insert_ranked_areas(shard: &Standalone) {
+    let name = "Ground area rank fixture";
+    for (spell_id, prev_spell, rank) in [(RANK_ONE_AREA, 0, 1), (RANK_TWO_AREA, RANK_ONE_AREA, 2)] {
+        insert_spell(
+            shard,
+            spell_id,
+            &[("duration_ms", &AREA_DURATION_MS), ("name", &name)],
+            &[
+                ("kind", &A_PERIODIC_DAMAGE),
+                ("target", &T_GROUND_AREA_AT_CASTER),
+                ("base_points", &(rank * TICK_DAMAGE)),
+                ("period_ms", &PERIOD_MS),
+                ("radius_yd", &AREA_RADIUS_YD),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_chain",
+            &[
+                ("spell_id", &spell_id),
+                ("prev_spell", &prev_spell),
+                ("first_spell", &RANK_ONE_AREA),
+                ("rank", &rank),
+                ("req_spell", &0),
+            ],
+        );
+    }
 }
 
 fn insert_effect(shard: &Standalone, spell_id: u32, effect_index: u8, effect: &[Field]) {

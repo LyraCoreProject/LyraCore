@@ -361,7 +361,7 @@ pub fn debug_spawn_ground_area(
     Ok(())
 }
 
-/// Raises a nav wall across the unit's nav cell, `ahead_yd` along x, and turns nav sight on.
+/// Raises a nav wall across the unit's nav cell, `ahead_yd` along x; turns nav on and vmap off.
 #[reducer]
 pub fn debug_raise_wall(ctx: &ReducerContext, unit_guid: u64, ahead_yd: f32) -> Result<(), String> {
     use crate::nav::game_nav_chunk;

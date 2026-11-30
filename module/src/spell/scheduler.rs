@@ -790,7 +790,7 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    ground_area::run_pass(ctx);
+    crate::vmap::with_query_cache(|| crate::nav::with_cell_cache(|| ground_area::run_pass(ctx)));
     if !ground_area::any_placed(ctx) {
         let schedules = ctx.db.game_ground_area_schedule();
         let ids: Vec<u64> = schedules.iter().map(|s| s.scheduled_id).collect();

@@ -752,21 +752,24 @@ table. A publish alone changes nothing a player sees: with no rows every greetin
 unconditional text. Reimport the `gossip` family to populate an existing Realm; a rerun writes the
 same rows.
 
-### Ground area Aura migration
+### Ground Area Aura migration
 
-A plain Module publish adds the private `game_ground_area_aura` table, which starts empty, and
-END-appends `game_creature_defense.immune_to_area`, default false. `game_ground_area` keeps its
-columns; `school_mask`, `period_ms` and `next_tick_micros` are now unread. Publish through a planned
-update; development reload requires an unchanged schema. Then run `debug_repair_after_publish`. It
-arms the Ground Area pass at its new 100 ms interval, and it rewrites each `game_spell_effect` row
-of the kind `E_PERSISTENT_AREA` (0x1B) to the periodic damage Aura `A_PERIODIC_DAMAGE` with a Ground
-Area target: `T_SELF` becomes `T_GROUND_AREA_AT_CASTER` (16) and any other target `T_GROUND_AREA`
-(15). A reimport writes the same rows. [Ground Areas](schema.md#ground-areas) gives the rule.
+A plain Module publish adds the private `game_ground_area_aura` and `game_ground_area_pass` tables,
+which start empty, and END-appends `game_creature_defense.immune_to_area`, default false.
+`game_ground_area` keeps its columns; `school_mask`, `period_ms` and `next_tick_micros` are now
+unread. Publish through a planned update; development reload requires an unchanged schema. Then run
+`debug_repair_after_publish`. It arms the Ground Area pass at its new 100 ms interval, and it
+rewrites each `game_spell_effect` row of the kind `E_PERSISTENT_AREA` (0x1B) to the periodic damage
+Aura `A_PERIODIC_DAMAGE` with a Ground Area target: `T_SELF` becomes `T_GROUND_AREA_AT_CASTER` (16)
+and any other target `T_GROUND_AREA` (15). A reimport writes the same rows.
+[Ground Areas](schema.md#ground-areas) gives the rule.
 
-A Ground Area alive at the publish keeps its row. Until the repair runs, its effect row is not an
-Aura, so the area gives no Aura and deals no damage. From the first pass after the repair it gives
-its Aura, with the stored `amount`, to the units inside, and it ends at its stored expiry. An Aura
-of an area that is not channelled starts its period at that pass, so a unit can lose one tick.
+The Module reads an `E_PERSISTENT_AREA` row as the row the repair writes, so a damaging area works
+between the publish and the repair: a new cast places its area, and a Ground Area alive at the
+publish keeps its row, gives its Aura with the stored `amount` to the units inside at the next pass
+and ends at its stored expiry. An Aura of an area that is not channelled starts its period at that
+pass, so a unit can lose one tick. Until the repair arms the pass again, a pass that was already
+armed keeps its 500 ms interval.
 
 Reimport `spell` from this revision before play resumes. Every source effect 27 then imports as an
 Aura effect with a Ground Area target, and an effect 27 aimed at enemies makes its spell negative.
@@ -783,8 +786,10 @@ These changes apply at publish, without a reimport. The tick of a Ground Area is
 Aura on the unit: the client gets SMSG_PERIODICAURALOG in place of SMSG_SPELLNONMELEEDAMAGELOG and
 shows the debuff, and a unit that is immune gets no Aura and no immune log. Two overlapping areas
 of one caster and spell tick a unit once, not twice. A Character's area passes over a unit out of
-line of sight of its centre, and every area passes over a Character in godmode. Periodic damage of
-different ranks of one spell from two casters now coexists on a unit, for any Aura.
+line of sight of its centre, and every area passes over a Character in godmode. An area whose
+spell has no threat attribute enters combat with a unit when it reaches the unit, not at its first
+tick. Periodic damage of two ranks of one spell chain from two casters now coexists on a unit, for
+any Aura.
 
 ### Group join reset migration
 

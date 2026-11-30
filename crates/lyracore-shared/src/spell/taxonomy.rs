@@ -55,7 +55,7 @@ effect_kinds! {
     E_DISENCHANT => Disenchant = 0x18,
     E_POWER_BURN => PowerBurn = 0x19,
     E_BLINK => Blink = 0x1A,
-    // Reserved: the publish repair rewrites it (docs/danger-zones.md#ground-area-aura-migration).
+    // Legacy: read as a Ground Area Aura until the publish repair rewrites it.
     E_PERSISTENT_AREA => PersistentArea = 0x1B,
     E_FISH => Fish = 0x1C,
     E_OPEN_LOCK => OpenLock = 0x1D,
