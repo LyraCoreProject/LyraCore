@@ -10,7 +10,7 @@ const CHARGE: u32 = 5_140_001;
 const CHARGE_FROM_YD: f32 = 20.0;
 const VIRTUAL_START_MICROS: i64 = 1_800_000_000_000_000;
 const STEP_MICROS: i64 = 50_000;
-// Two melee ticks of 100 ms, so the first swing comes within one tick of the landing.
+// Two 100 ms melee ticks: the first swing comes at the first melee tick after the landing.
 const PROMPT_MS: u32 = 200;
 
 #[test]
