@@ -1681,6 +1681,18 @@ and Under-world movement violations stay off until an Operator turns the Gate on
 measurement ([vmap rollout](operations/vmap-rollout.md#movement-height-checks)). No repair is
 needed.
 
+### Superseded vmap generations
+
+Before this change, activating a vmap generation marked the map's previous one discarded and kept
+all its rows, and `discard_vmap_generation` returned early for a discarded generation. A Shard that
+re-imported a map N times holds N superseded generations in full. Publishing this Module removes
+none of them and changes no table. `discard_vmap_generation` now clears a discarded generation in
+calls of about 4 MB each, and the next `--apply` import clears the maps it imports. Publish the
+Module before that import: the importer calls `remove_discarded_vmap_generation`, which an older
+Module lacks ([superseded generations](operations/vmap-rollout.md#superseded-generations)). The
+clear-first `import_vmap_chunks` and `import_vmap_chunks_append` reducers are gone; nothing called
+them.
+
 ## 2. Tooling gotchas
 
 - **`spacetime sql` (2.5):** no `ORDER BY`, no `IN` or subqueries, no `Timestamp` or `Identity`
