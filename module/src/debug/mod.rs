@@ -1053,6 +1053,7 @@ fn equip_into(
             },
         );
     }
+    crate::spell::recompute_sheet(ctx, character_guid);
     Ok(())
 }
 

@@ -603,6 +603,15 @@ fn power_values(old: &WorldEntity, new: &WorldEntity, is_player: bool) -> Option
         .then(|| codec::build_power_values(new.guid, unit_bytes_0, &pools))
 }
 
+/// The main-hand and off-hand swing times that changed.
+fn swing_time_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> {
+    let main_hand = (old.swing_time_ms != new.swing_time_ms).then_some(new.swing_time_ms);
+    let off_hand = (old.off_hand_swing_time_ms != new.off_hand_swing_time_ms)
+        .then_some(new.off_hand_swing_time_ms);
+    (main_hand.is_some() || off_hand.is_some())
+        .then(|| codec::build_swing_time_values(new.guid, main_hand, off_hand))
+}
+
 /// A creature that takes another template in place sends its entry, scale, level, faction and NPC
 /// flags in one mask.
 fn creature_template_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> {
@@ -681,6 +690,7 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
     out.extend(
         [
             power_values(old, new, is_player),
+            swing_time_values(old, new),
             creature_template_values(old, new),
             player_model_values(old, new),
         ]
@@ -765,6 +775,25 @@ mod tests {
         druid.power = 700;
         druid.max_power = 900;
         druid
+    }
+
+    #[test]
+    fn a_swing_time_change_sends_only_the_hand_that_changed() {
+        let old = druid();
+        let mut new = druid();
+        assert!(swing_time_values(&old, &new).is_none());
+        new.swing_time_ms = 2846;
+        let (_, body) = swing_time_values(&old, &new).expect("a changed main hand is sent");
+        let fields = codec::values_mask::parse_values_updates(&body)
+            .remove(0)
+            .fields;
+        assert_eq!(fields, [(126, 2846)]);
+        new.off_hand_swing_time_ms = 1538;
+        let (_, body) = swing_time_values(&old, &new).expect("both hands are sent");
+        let fields = codec::values_mask::parse_values_updates(&body)
+            .remove(0)
+            .fields;
+        assert_eq!(fields, [(126, 2846), (127, 1538)]);
     }
 
     // Build 5875: POWER1 23, POWER2 24, MAXPOWER1 29, MAXPOWER2 30, UNIT_FIELD_BYTES_0 36.

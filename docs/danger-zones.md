@@ -245,6 +245,16 @@ straight after the publish, then call `debug_repair_after_publish`. Until the re
 Shield row has mask 0 and no marker, so it absorbs nothing, and a live Mana Shield Aura keeps that
 until the repair copies the new row onto it. Every other absorb row already carries its mask.
 
+### Attack time migration
+
+`game_world_entity` gains `swing_time_ms` and `off_hand_swing_time_ms`, END-appended with default 0.
+They cache UNIT_FIELD_BASEATTACKTIME and its off-hand twin as viewers read them, haste applied, so
+one diff in `native/visibility.rs` sends a VALUES update when either changes. `recompute_sheet`
+writes them for Characters and creatures; the spawn builders and `take_template` set a creature's
+at birth. Publish repair and world entry recompute them for connected Characters; a unit left at 0
+sends one redundant VALUES at its next recompute. They are derived and do not cross Character
+Transfer. No reimport is owed.
+
 ### Base reputation migration
 
 `game_faction` gains `base_standing_2` to `base_standing_4`, `base_race_mask_1` to
