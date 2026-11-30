@@ -343,6 +343,10 @@ pub struct GameObjectQuest {
     index(
         accessor = by_character_active,
         btree(columns = [character_guid, rewarded, failed])
+    ),
+    index(
+        accessor = by_active_deadline,
+        btree(columns = [rewarded, failed, deadline_micros])
     )
 )]
 pub struct CharacterQuest {
@@ -492,9 +496,8 @@ pub(crate) fn quest_log_entries(ctx: &ReducerContext, guid: u64) -> Vec<u32> {
     let mut quests: Vec<_> = ctx
         .db
         .game_character_quest()
-        .by_character()
-        .filter(guid)
-        .filter(|quest| !quest.rewarded)
+        .by_character_active()
+        .filter((guid, false))
         .map(|quest| quest.quest_entry)
         .collect();
     quests.sort_unstable();
@@ -533,10 +536,14 @@ pub(crate) fn save_quest_log(ctx: &ReducerContext, guid: u64, entries: Vec<u32>)
         character_guid: guid,
         entries,
     };
-    if table.character_guid().find(guid).is_some() {
-        table.character_guid().update(log);
-    } else {
-        table.insert(log);
+    match table.character_guid().find(guid) {
+        Some(saved) if saved.entries == log.entries => {}
+        Some(_) => {
+            table.character_guid().update(log);
+        }
+        None => {
+            table.insert(log);
+        }
     }
 }
 
@@ -1494,13 +1501,13 @@ fn credit_objective(
             objective_kind::KILL_CREATURE | objective_kind::USE_GAMEOBJECT
         );
     let in_raid = kind_is_raid_gated && crate::group::in_raid(ctx, character_guid);
-    let log = ctx.db.game_character_quest();
-    let active: Vec<CharacterQuest> = log
-        .by_character()
-        .filter(&character_guid)
-        .filter(|q| !q.rewarded)
+    let in_log: Vec<CharacterQuest> = ctx
+        .db
+        .game_character_quest()
+        .by_character_active()
+        .filter((character_guid, false))
         .collect();
-    for mut cq in active {
+    for mut cq in in_log {
         if in_raid && !allowed_in_raid(quest_type_of(ctx, cq.quest_entry)) {
             continue;
         }
@@ -1834,18 +1841,16 @@ pub(crate) fn on_areatrigger_entered(ctx: &ReducerContext, player_guid: u64, tri
     );
 }
 
-fn is_expired(now_micros: i64, quest: &CharacterQuest) -> bool {
-    quest.deadline_micros != 0 && quest.is_active() && now_micros >= quest.deadline_micros
-}
-
 crate::game_tick_pass!(fn quest_timer_pass(ctx) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    let log = ctx.db.game_character_quest();
-    let expired: Vec<CharacterQuest> = log
-.iter()
-.filter(|q| is_expired(now, q))
-.filter(|q| !crate::transfer::is_in_transit(ctx, q.character_guid))
-.collect();
+    // A deadline of 0 means untimed; timed deadlines are positive.
+    let expired: Vec<CharacterQuest> = ctx
+        .db
+        .game_character_quest()
+        .by_active_deadline()
+        .filter((false, false, 1i64..=now))
+        .filter(|q| !crate::transfer::is_in_transit(ctx, q.character_guid))
+        .collect();
     for cq in expired {
         fail_quest(ctx, cq);
     }
@@ -1855,9 +1860,8 @@ crate::game_tick_pass!(fn quest_timer_pass(ctx) {
 fn quest_slots_used(ctx: &ReducerContext, character_guid: u64) -> usize {
     ctx.db
         .game_character_quest()
-        .by_character()
-        .filter(&character_guid)
-        .filter(|q| !q.rewarded)
+        .by_character_active()
+        .filter((character_guid, false))
         .count()
 }
 

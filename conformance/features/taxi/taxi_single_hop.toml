@@ -129,3 +129,9 @@ description = "The b38526fa imported-world audit exposes passenger_update_delive
 path = "module/src/native/world.rs"
 symbol = "enter_character"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/CharacterHandler.cpp"
+
+[[known_gaps]]
+description = "A Character resting in a tavern stops resting soon after taxi takeoff, because each flight pass checks its position against the tavern triggers. vmangos keeps a tavern rest for the whole flight, unless the flight crosses a capital whose city rest replaces it, and checks the tavern again after landing."
+path = "module/src/rest.rs"
+symbol = "check_rest_state"
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::CheckAreaExploreAndOutdoor, the only place a tavern rest ends, returns early while IsTaxiFlying(), and Player::UpdateZone clears only a rest that is not REST_TYPE_IN_TAVERN. LyraCore: taxi.rs taxi_pass calls check_rest_state, whose in_rest_area tests the flyer against every tavern AreaTrigger. The Module keeps no rest type to tell a tavern stay from a city stay. Found in PR 1447."

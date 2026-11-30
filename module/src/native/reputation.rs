@@ -26,14 +26,8 @@ pub(crate) fn changed(
 }
 
 pub(crate) fn watched_faction(ctx: &ReducerContext, guid: u64, index: i32) {
-    super::send_to_character(
-        ctx,
-        guid,
-        ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(codec::build_watched_faction_values(
-            guid, index,
-        ))),
-        super::EncodeFailure::Panic,
-    );
+    let (opcode, body) = codec::build_watched_faction_values(guid, index);
+    super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
 pub(super) fn receive(

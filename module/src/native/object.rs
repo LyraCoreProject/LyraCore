@@ -1,4 +1,4 @@
-use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
+use lyracore_protocol::codec;
 use spacetimedb::{ReducerContext, Table};
 
 use crate::gameobject::{game_gameobject_template, GameObject};
@@ -62,11 +62,9 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
         spacetimedb::log::warn!("GameObject {} has no template", object.guid);
         return;
     };
-    let packet = super::bounded(ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(
-        codec::build_gameobject_values(&view),
-    )));
+    let values = codec::build_gameobject_values(&view);
     let rotation = codec::build_gameobject_rotation_values(&view);
-    for (opcode, body) in [(packet.opcode, packet.body), rotation] {
+    for (opcode, body) in [values, rotation] {
         super::visibility::broadcast_aoi(
             ctx,
             super::NativeAoi {

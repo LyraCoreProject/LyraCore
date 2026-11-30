@@ -202,14 +202,16 @@ pub(crate) fn send(ctx: &ReducerContext, character_guid: u64, cmd: &str, payload
 }
 
 fn send_to_identity(ctx: &ReducerContext, recipient_identity: Identity, cmd: &str, payload: &str) {
-    let row = ctx.db.game_addon_message().insert(AddonMessage {
-        id: 0,
-        recipient_identity,
-        cmd: cmd.to_string(),
-        payload: payload.to_string(),
-        created_at: crate::time::now(ctx),
-    });
-    crate::native::addon::appeared(ctx, &row);
+    crate::native::addon::appeared(
+        ctx,
+        &AddonMessage {
+            id: 0,
+            recipient_identity,
+            cmd: cmd.to_string(),
+            payload: payload.to_string(),
+            created_at: crate::time::now(ctx),
+        },
+    );
 }
 
 #[cfg(not(feature = "debug_reducers"))]

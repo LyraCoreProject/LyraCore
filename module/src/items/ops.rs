@@ -648,6 +648,7 @@ pub(crate) fn resistance_items(
         .game_item_instance()
         .by_owner_guid()
         .filter(owner_guid)
+        .filter(|item| lyracore_shared::item::is_equipment_slot(item.slot))
         .filter_map(|item| {
             let tmpl = ctx.db.game_item_template().entry().find(item.entry)?;
             let property = (item.random_property_id != 0)
@@ -734,6 +735,7 @@ fn equipped_stat_bonus_for_school(
             .game_item_instance()
             .by_owner_guid()
             .filter(&owner_guid)
+            .filter(|item| lyracore_shared::item::is_equipment_slot(item.slot))
             .filter_map(|item| {
                 let tmpl = templates.entry().find(item.entry)?;
                 if !lyracore_shared::item::grants_equipped_stats(

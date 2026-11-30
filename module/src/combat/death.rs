@@ -1,4 +1,4 @@
-use spacetimedb::{ReducerContext, Table, TimeDuration};
+use spacetimedb::{ReducerContext, TimeDuration};
 
 use crate::{
     game_aura, game_creature_spawn, game_creature_template, game_spell, game_threat,
@@ -144,8 +144,8 @@ fn kill_creature_with_attribution(
     let threat_snapshot: Vec<(u64, i64)> = ctx
         .db
         .game_threat()
-        .iter()
-        .filter(|t| t.creature_guid == target_guid)
+        .by_creature()
+        .filter(&target_guid)
         .map(|t| (t.source_guid, t.threat))
         .collect();
     disengage(ctx, target_guid);

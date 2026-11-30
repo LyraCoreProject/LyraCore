@@ -104,6 +104,9 @@ zero denotes an empty slot. An absent row projects legacy quests in quest-id ord
 mutation saves these positions before changing the log. New quests use the first free slot;
 swaps move positions and abandon leaves a hole. Reconnect and Character Transfer retain the row.
 The public `game_character_quest` layout stays unchanged for Package compatibility.
+Runtime paths that want the quest log read it through `by_character_active`, so they skip the
+rewarded history. The quest timer pass reads `game_character_quest` through its
+`by_active_deadline` index ([migration](danger-zones.md#quest-deadline-index-migration)).
 A row's `rewarded` describes the current attempt. While a Character is on a rewarded repeatable
 quest again, the private `game_character_quest_retake` row keeps its reward record for
 prerequisites ([migration](danger-zones.md#quest-retake-migration)).
@@ -262,6 +265,8 @@ Two shapes recur:
   Relay's animation opcode. The Module inserts them inside the transaction that caused them. The
   `*_live` tables are SpacetimeDB event tables and keep no rows; other event tables are reaped
   about one second later by their owning module's `sweep_expired`, which `gc.rs` runs. See [Native Relay events](./danger-zones.md#native-relay-events).
+  Nothing writes `game_breath_relay_event` or `game_addon_message`, whose Relays go straight to the
+  native sender, or `game_rest_state_event`. The reaper empties rows left from an earlier release.
 
 ## 3. Tables with rules the struct cannot show
 
@@ -435,8 +440,14 @@ announces it; the taxi menu opens only on a known node. A status query only read
 `game_active_taxi_flight` has at most one row per Character, because `character_guid` is its
 primary key. A successful activation creates the row in the same transaction that deducts the
 fare, so a duplicate activation sees the row before it can charge again. The Module queues the
-activation reply before it arms the flight schedule. `game_taxi_flight_schedule` drives the 100 ms
-route clock. The public `game_taxi_passenger_spline` row carries the remaining route to the owner
+activation reply before it arms the flight schedule. `game_taxi_flight_schedule` is the route clock:
+one row per flyer, an interval that each firing rewrites with its wait to the next due tick. A
+firing moves the flyer to its place on the route, then waits for the first 100 ms tick that lands,
+enters a route point, moves the flyer to another AOI cell, or takes it past its AOI viewer's
+hysteresis margin. With none of those within a second, it waits a second, for the zone and rest
+check vmangos runs each second. So the stored position trails the flight by at most a second,
+32 yd. A firing that fails leaves the row unchanged, so it fires again after the same wait. The
+public `game_taxi_passenger_spline` row carries the remaining route to the owner
 and AOI observers, and is refreshed when the passenger changes AOI cell or route point. The active
 flight also records its takeoff position, so a new viewer's CREATE carries the original spline path
 with elapsed time even after the passenger has crossed a cell boundary.
@@ -460,7 +471,7 @@ deletes it. It is the visibility source and the descriptor source for `SMSG_UPDA
 - `by_owner` turns the owner lookup in `helpers::entity_by_owner` into an index probe.
 
 Never `.iter()` this table or the other spatial tables; see [danger zones](./danger-zones.md) §1.7.
-`game_entity_motion` and `game_creature_spline` carry the same grid and cell keys.
+`game_creature_spline` carries the same grid and cell keys.
 `game_gameobject`'s grid key has three columns, without `instance_id`.
 `game_gameobject.respawn_min_secs` and `respawn_max_secs` END-append a source spawn's respawn range
 (0 and 0: the spawn takes its template's `respawn_secs`). `despawned` END-appends with a false
@@ -544,6 +555,15 @@ and a negative one keeps its times and the cadence of its ticks, so it is gone i
 that no longer decodes after `game_aura` gains a column is dropped with a warning. Stabling a live pet, abandon
 and Character deletion delete its rows, and a Transfer carries them. See the
 [Hunter pet Aura migration](danger-zones.md#hunter-pet-aura-migration).
+
+### Retired motion tables
+
+`game_entity_motion` (`world.rs`), `game_entity_motion_pending` and `game_motion_publish_schedule`
+(`motion.rs`) held the Module's 50 ms movement staging. The Module now relays each movement that
+reaches it through `native_world_receive` (without a Motion Permit, or after a failed Host check) in
+the transaction that applies it, and nothing writes these tables. A schedule row left on a Shard
+fires `publish_motion` once, which deletes it, and `debug_repair_after_publish` empties all three. A
+later release deletes their declarations.
 
 ### Forms (`module/src/form/`)
 
@@ -1564,13 +1584,13 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 
 | Scheduled table | Reducer | Cadence | Where |
 |---|---|---|---|
-| `game_motion_publish_schedule` | `publish_motion` | 50 ms (20 Hz) | `motion.rs` |
+| `game_motion_publish_schedule` | `publish_motion` | retired, not armed; a leftover row deletes itself | `motion.rs` |
 | `game_melee_schedule` | `tick_melee` | 100 ms; resolves only attacks whose swing check has passed | `combat/engage.rs` |
 | `game_duel_schedule` | `tick_duels` | 250 ms | `duel.rs` |
-| `game_taxi_flight_schedule` | `advance_taxi_flight` | 100 ms while a passenger is active | `taxi.rs` |
+| `game_taxi_flight_schedule` | `advance_taxi_flight` | per flyer, an interval each firing rewrites to reach the next 100 ms tick that lands, enters a route point or AOI cell, or passes the AOI viewer margin, else 1 s | `taxi.rs` |
 | `game_transport_carry_schedule` | `carry_transport_passengers` | 500 ms per Transport while it has Passengers, armed by boarding | `transport/mod.rs` |
 | `game_transport_crossing` | `cross_transport_map` | one-shot at a route's next map change, armed by `init`, `debug_repair_after_publish` and each firing | `transport/mod.rs` |
-| `game_creature_move_schedule` | `tick_creatures` | 500 ms (proximity aggro every 2nd pass, 1 s; sensing every 8th, about 4 s) | `creatures/tick/mod.rs` |
+| `game_creature_move_schedule` | `tick_creatures` | 125 ms in four guid slices, so each creature runs every 500 ms (proximity aggro every 2nd run, 1 s; sensing every 8th, about 4 s); the Realm-wide passes run with slice 0 | `creatures/tick/mod.rs` |
 | `game_ground_area_schedule` | `tick_ground_areas` | 500 ms | `spell/tables.rs` |
 | `game_native_admission_tick` | `native_admission_tick` | 1 s while the Login Queue holds waiters | `native/admission.rs` |
 | `game_aura_schedule` | `tick_auras` | 1 s | `spell/tables.rs` |
@@ -1615,24 +1635,25 @@ In a conformance build the virtual clock drives every scheduled table that is no
 [After every publish](./danger-zones.md#after-every-publish).
 
 Packages get a periodic hook without a table of their own: `game_tick_pass!` runs at the end of
-every `tick_creatures` pass, after all core passes, and must quantize itself for a slower cadence.
+each catch-all `tick_creatures` firing of slice 0, every 500 ms, after all core passes, and must
+quantize itself for a slower cadence.
 
 ## 6. Descriptor field indices
 
-The UpdateMask encoder needs each client-visible column's `uint32` field index for build 5875.
-The indices are hand-authored constants in `crates/lyracore-protocol/src/codec/update_mask.rs`,
-module `idx`. Each one is the literal `set_int(N, ..)` or `set_bytes(N, ..)` argument from a
-`wow_world_messages` setter, and byte-equivalence tests compare our output with gtker's for every
-index gtker exposes. The few gtker has no reference for, such as `PLAYER_QUEST_LOG_1_1 = 198`,
-carry their derivation in a comment. They agree across mangos-zero, cmangos and vMaNGOS and were
-verified on a live 5875 client.
+Every `SMSG_UPDATE_OBJECT` field needs its `uint32` index for build 5875. The indices, and the
+GUID fields of each object type, are hand-authored constants in
+`crates/lyracore-protocol/src/codec/update_mask.rs`, module `idx`, taken from vmangos
+`UpdateFields_1_12_1.h`. No generated setter takes part.
 
-The encoder is hand-written because gtker 0.3 keeps its mask serializer crate-private and exposes
-only slot 0 of each indexed descriptor array: auras (48 slots), quest-log counters (20 slots × 3)
-and multi-field item descriptors all hit that wall. One shared encoder owns every field index, and
-`crates/lyracore-protocol/src/codec/values.rs` builds the outbound VALUES blocks with it. The two
-rules that crash the client, partial VALUES without `OBJECT_FIELD_TYPE` and the faction-standing
-reputation index, are in [danger zones](./danger-zones.md) §1.
+`crates/lyracore-protocol/src/codec/update_object.rs` writes every CREATE and VALUES block from
+those indices, and `world::encode` refuses an `SMSG_UPDATE_OBJECT`. The generated
+`wow_world_messages` update-mask types expose only slot 0 of each indexed descriptor array, so
+auras (48 slots), quest-log counters (20 slots × 3) and multi-field item descriptors could not go
+through them. `tests/fixtures/update-object-5875.txt` pins the bodies the generated path wrote
+before the writer replaced it; [Benilla compatibility](./benilla-compatibility.md#update-objects)
+says what it covers. The two rules that crash the client, partial VALUES without
+`OBJECT_FIELD_TYPE` and the faction-standing reputation index, are in
+[danger zones](./danger-zones.md) §1.
 
 ## 7. The seeded fixture
 

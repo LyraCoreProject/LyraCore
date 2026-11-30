@@ -5,20 +5,54 @@ use crate::codec::gameobject::{
     build_transport_create_object, GameObjectView, TransportView,
 };
 use crate::codec::item::{build_item_create_object, ItemInstanceView};
-use crate::codec::test_fixtures::{proficiency, ranged_sheet_stats, worn_item};
+use crate::codec::test_fixtures::{
+    proficiency, ranged_sheet_stats, sent, sent_raw, worn_item, SentUpdate,
+};
 use crate::codec::update_mask;
 use crate::codec::values::build_sheet_stats_values;
 use lyracore_shared::constants::speeds;
-use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
-use wow_world_messages::vanilla::{
-    ItemSlot, Month, MovementBlock_UpdateFlag_Living, Object, ObjectType, ServerMessage, Skill,
-    SkillInfo, SkillInfoIndex, UpdateMask, Vector3d, VisibleItemIndex, Weekday, SMSG_UPDATE_OBJECT,
-};
-use wow_world_messages::Guid;
+use wow_world_messages::vanilla::{Month, ServerMessage, Vector3d, Weekday};
+
+fn self_sent(
+    entity: &EntityView,
+    inventory: &[ItemInstanceView],
+    skills: &[SkillView],
+) -> SentUpdate {
+    sent(
+        &build_self_create_object(entity, &DefenceView::default(), inventory, skills, &[])
+            .unwrap()
+            .packet(),
+    )
+}
+
+fn peer_sent(entity: &EntityView, equipment: &[ItemInstanceView]) -> SentUpdate {
+    sent(
+        &build_peer_create_object(entity, equipment)
+            .unwrap()
+            .packet(),
+    )
+}
+
+/// What the client holds in a field: an unsent field stays zero.
+fn value(update: &SentUpdate, index: u16) -> u32 {
+    update.field(index).unwrap_or(0)
+}
+
+const VISIBLE_ITEM_ENTRY: u16 = 2;
+const VISIBLE_ITEM_ENCHANTMENT: u16 = 3;
+
+fn visible_item(slot: u16, word: u16) -> u16 {
+    idx::PLAYER_VISIBLE_ITEM_1_CREATOR + slot * idx::VISIBLE_ITEM_WORDS + word
+}
+
+fn inventory_guid(update: &SentUpdate, slot: u16) -> u64 {
+    let field = idx::PLAYER_FIELD_INV_SLOT_HEAD + slot * 2;
+    u64::from(value(update, field)) | u64::from(value(update, field + 1)) << 32
+}
 
 #[test]
 fn a_new_map_object_beside_a_viewer_uses_create_kind_three() {
-    for (name, mut message) in visibility_create_examples()
+    for (name, mut create) in visibility_create_examples()
         .into_iter()
         .filter(|(name, _)| {
             matches!(
@@ -27,40 +61,20 @@ fn a_new_map_object_beside_a_viewer_uses_create_kind_three() {
             )
         })
     {
-        set_create_freshness(&mut message, CreateFreshness::New);
-        assert!(
-            matches!(message.objects[0], Object::CreateObject2 { .. }),
-            "{name}"
-        );
-        assert_eq!(
-            crate::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(message)))
-                .unwrap()
-                .body[5],
-            3,
-            "{name}"
-        );
+        create.set_freshness(CreateFreshness::New);
+        assert_eq!(sent(&create.packet()).update_type, 3, "{name}");
     }
 }
 
 #[test]
 fn a_later_sighting_uses_create_kind_two_for_every_world_type() {
-    for (name, mut message) in visibility_create_examples() {
-        set_create_freshness(&mut message, CreateFreshness::Known);
-        assert!(
-            matches!(message.objects[0], Object::CreateObject { .. }),
-            "{name}"
-        );
-        assert_eq!(
-            crate::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(message)))
-                .unwrap()
-                .body[5],
-            2,
-            "{name}"
-        );
+    for (name, mut create) in visibility_create_examples() {
+        create.set_freshness(CreateFreshness::Known);
+        assert_eq!(sent(&create.packet()).update_type, 2, "{name}");
     }
 }
 
-fn visibility_create_examples() -> Vec<(&'static str, SMSG_UPDATE_OBJECT)> {
+fn visibility_create_examples() -> Vec<(&'static str, ObjectCreate)> {
     let player = warrior_entity();
     let creature = EntityView {
         type_mask: 0,
@@ -69,15 +83,12 @@ fn visibility_create_examples() -> Vec<(&'static str, SMSG_UPDATE_OBJECT)> {
     vec![
         (
             "self",
-            build_create_object(&player, CreateKind::SelfPlayer, &[], &[]).unwrap(),
+            build_self_create_object(&player, &DefenceView::default(), &[], &[], &[]).unwrap(),
         ),
-        (
-            "peer",
-            build_create_object(&player, CreateKind::Peer, &[], &[]).unwrap(),
-        ),
+        ("peer", build_peer_create_object(&player, &[]).unwrap()),
         (
             "creature",
-            build_create_object(&creature, CreateKind::Peer, &[], &[]).unwrap(),
+            build_peer_create_object(&creature, &[]).unwrap(),
         ),
         (
             "item",
@@ -112,10 +123,7 @@ fn visibility_create_examples() -> Vec<(&'static str, SMSG_UPDATE_OBJECT)> {
                 ..Default::default()
             }),
         ),
-        (
-            "corpse",
-            build_corpse_create_object(&CorpseView::default()).unwrap(),
-        ),
+        ("corpse", build_corpse_create_object(&CorpseView::default())),
         (
             "dynamic object",
             build_dynamicobject_create_object(1, 2, 3, 0.0, 0.0, 0.0, 1.0),
@@ -149,15 +157,11 @@ fn warrior_entity() -> EntityView {
 
 #[test]
 fn fresh_character_create_has_no_watched_faction() {
-    let message = build_create_object(&warrior_entity(), CreateKind::SelfPlayer, &[], &[]).unwrap();
-    let Object::CreateObject2 {
-        mask2: UpdateMask::Player(fields),
-        ..
-    } = &message.objects[0]
-    else {
-        panic!("expected Character CREATE");
-    };
-    assert_eq!(fields.player_field_watched_faction_index(), Some(-1));
+    let create = self_sent(&warrior_entity(), &[], &[]);
+    assert_eq!(
+        create.field(idx::PLAYER_FIELD_WATCHED_FACTION_INDEX),
+        Some(u32::MAX)
+    );
 }
 
 #[test]
@@ -175,16 +179,8 @@ fn character_create_reports_the_free_primary_profession_slots() {
         (vec![skill(171), skill(185)], 1),
         (vec![skill(171), skill(197), skill(356)], 0),
     ] {
-        let message =
-            build_create_object(&warrior_entity(), CreateKind::SelfPlayer, &[], &learned).unwrap();
-        let Object::CreateObject2 {
-            mask2: UpdateMask::Player(fields),
-            ..
-        } = &message.objects[0]
-        else {
-            panic!("expected Character CREATE");
-        };
-        assert_eq!(fields.player_character_points2(), Some(expected));
+        let create = self_sent(&warrior_entity(), &[], &learned);
+        assert_eq!(value(&create, idx::PLAYER_CHARACTER_POINTS2), expected);
     }
 }
 
@@ -195,24 +191,17 @@ fn character_create_restores_the_private_watched_faction() {
             watched_faction_index: Some(index),
             ..warrior_entity()
         };
-        for (kind, expected) in [
-            (CreateKind::SelfPlayer, Some(index)),
-            (CreateKind::Peer, None),
-        ] {
-            let message = build_create_object(&entity, kind, &[], &[]).unwrap();
-            let (Object::CreateObject2 {
-                mask2: UpdateMask::Player(fields),
-                ..
-            }
-            | Object::CreateObject {
-                mask2: UpdateMask::Player(fields),
-                ..
-            }) = &message.objects[0]
-            else {
-                panic!("expected Character CREATE");
-            };
-            assert_eq!(fields.player_field_watched_faction_index(), expected);
-        }
+        assert_eq!(
+            value(
+                &self_sent(&entity, &[], &[]),
+                idx::PLAYER_FIELD_WATCHED_FACTION_INDEX
+            ),
+            index as u32
+        );
+        assert_eq!(
+            peer_sent(&entity, &[]).field(idx::PLAYER_FIELD_WATCHED_FACTION_INDEX),
+            None
+        );
     }
 }
 
@@ -266,24 +255,11 @@ fn create_object_builds_unit_for_a_creature() {
         native_display_id: 304,
         ..Default::default()
     };
-    let msg = build_create_object(&chicken, CreateKind::Peer, &[], &[]).unwrap();
-    assert_eq!(msg.objects.len(), 1);
-    match &msg.objects[0] {
-        Object::CreateObject {
-            guid3,
-            object_type,
-            mask2,
-            ..
-        } => {
-            assert_eq!(guid3.guid(), chicken.guid);
-            assert_eq!(*object_type, ObjectType::Unit);
-            assert!(
-                matches!(mask2, UpdateMask::Unit(_)),
-                "expected a Unit update mask"
-            );
-        }
-        other => panic!("expected CreateObject, got {other:?}"),
-    }
+    let create = peer_sent(&chicken, &[]);
+    assert_eq!(create.update_type, 2, "CREATE_OBJECT");
+    assert_eq!(create.guid, chicken.guid);
+    assert_eq!(create.object_type, Some(3), "TYPEID_UNIT");
+    assert_eq!(create.field(idx::OBJECT_TYPE), Some(0x09), "OBJECT | UNIT");
 }
 
 #[test]
@@ -309,35 +285,15 @@ fn creature_create_carries_its_virtual_items() {
         virtual_items: [VirtualItemView::default(), VirtualItemView::default(), bow],
         ..Default::default()
     };
-    let msg = build_create_object(&guard, CreateKind::Peer, &[], &[]).unwrap();
-    let Object::CreateObject { guid3, mask2, .. } = msg.objects[0].clone() else {
-        panic!("expected a creature CREATE");
-    };
-    let values = SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: guid3,
-            mask1: mask2,
-        }],
-    };
-    let mut bytes = Vec::new();
-    values.write_unencrypted_server(&mut bytes).unwrap();
-    let updates = crate::codec::values_mask::parse_values_updates(&bytes[4..]);
-    let field = |index: u16| {
-        updates[0]
-            .fields
-            .iter()
-            .find(|(field, _)| *field == index)
-            .map(|(_, value)| *value)
-    };
-    assert_eq!(field(39), Some(8106), "ranged display");
+    let create = peer_sent(&guard, &[]);
+    assert_eq!(create.field(39), Some(8106), "ranged display");
     assert_eq!(
-        field(44),
+        create.field(44),
         Some(u32::from_le_bytes([2, 2, 2, 15])),
         "ranged item info"
     );
-    assert_eq!(field(45), Some(2), "ranged sheath");
-    assert_eq!(field(37), None, "the empty main hand is left out");
+    assert_eq!(create.field(45), Some(2), "ranged sheath");
+    assert_eq!(create.field(37), None, "the empty main hand is left out");
 }
 
 #[test]
@@ -359,61 +315,27 @@ fn creature_create_carries_npc_flags() {
         npc_flags: 0x1 | 0x4,
         ..Default::default()
     };
-    let msg = build_create_object(&vendor, CreateKind::Peer, &[], &[]).unwrap();
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert!(!buf.is_empty());
-    match &msg.objects[0] {
-        Object::CreateObject {
-            mask2: UpdateMask::Unit(u),
-            ..
-        } => {
-            assert_eq!(u.unit_npc_flags(), Some(0x1 | 0x4));
-        }
-        other => panic!("expected a Unit CreateObject, got {other:?}"),
-    }
-    let player = build_create_object(&warrior_entity(), CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &player.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.unit_npc_flags(), None);
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    assert_eq!(
+        peer_sent(&vendor, &[]).field(idx::UNIT_NPC_FLAGS),
+        Some(0x1 | 0x4)
+    );
+    assert_eq!(
+        self_sent(&warrior_entity(), &[], &[]).field(idx::UNIT_NPC_FLAGS),
+        None
+    );
 }
 
 #[test]
 fn create_object_carries_guid_position_speeds() {
     let e = warrior_entity();
-    let msg = build_create_object(&e, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    assert_eq!(msg.objects.len(), 1);
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            guid3,
-            object_type,
-            movement2,
-            ..
-        } => {
-            assert_eq!(guid3.guid(), 1);
-            assert_eq!(*object_type, ObjectType::Player);
-            let living = movement2.update_flag.get_living().expect("living block");
-            let MovementBlock_UpdateFlag_Living::Living {
-                living_position,
-                turn_rate,
-                running_speed,
-                ..
-            } = living
-            else {
-                panic!("expected Living variant");
-            };
-            assert_eq!(living_position.x, e.x);
-            assert_eq!(*turn_rate, speeds::TURN_RATE);
-            assert_eq!(*running_speed, speeds::RUN);
-        }
-        other => panic!("expected Character CREATE, got {other:?}"),
-    }
+    let create = self_sent(&e, &[], &[]);
+    assert_eq!(create.update_type, 3, "CREATE_OBJECT2");
+    assert_eq!(create.guid, 1);
+    assert_eq!(create.object_type, Some(4), "TYPEID_PLAYER");
+    let living = create.living.expect("living block");
+    assert_eq!(living.position[0], e.x);
+    assert_eq!(living.speeds[5], speeds::TURN_RATE);
+    assert_eq!(living.speeds[1], speeds::RUN);
 }
 
 #[test]
@@ -425,24 +347,10 @@ fn peer_create_uses_existing_object_type_and_unit_movement_flags() {
             ..warrior_entity()
         },
     ] {
-        let message = build_create_object(&entity, CreateKind::Peer, &[], &[]).unwrap();
-        let Object::CreateObject { movement2, .. } = &message.objects[0] else {
-            panic!("an existing peer must use CREATE_OBJECT");
-        };
-        let flags = &movement2.update_flag;
-        assert!(flags.get_living().is_some());
-        assert_eq!(flags.get_all().map(|all| all.unknown1), Some(1));
-        assert_eq!(
-            flags.get_living().and_then(|living| match living {
-                MovementBlock_UpdateFlag_Living::Living { turn_rate, .. } => Some(*turn_rate),
-                _ => None,
-            }),
-            Some(3.141_594_f32)
-        );
-        let packet =
-            crate::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(message)))
-                .unwrap();
-        assert_eq!(packet.body[9], 0x70);
+        let create = peer_sent(&entity, &[]);
+        assert_eq!(create.update_type, 2, "an existing peer uses CREATE_OBJECT");
+        assert_eq!(create.update_flags, 0x70, "HAS_POSITION, LIVING and ALL");
+        assert_eq!(create.living.unwrap().speeds[5], 3.141_594_f32);
     }
 }
 
@@ -455,45 +363,26 @@ fn flying_create_carries_full_spline_and_elapsed_time_on_the_wire() {
         (100.0, 200.0, 30.0),
         (200.0, 0.0, 60.0),
         (200.0, 0.0, 60.0),
-    ]
-    .map(|(x, y, z)| Vector3d { x, y, z });
+    ];
     entity.x = 75.0;
     entity.y = 150.0;
     entity.spline = Some(CreateSpline {
-        nodes: nodes.to_vec(),
+        nodes: nodes.map(|(x, y, z)| Vector3d { x, y, z }).to_vec(),
         time_passed_ms: 12_500,
         duration_ms: 60_000,
         id: 42,
     });
 
-    let create = build_create_object(&entity, CreateKind::Peer, &[], &[]).unwrap();
-    let mut wire = Vec::new();
-    create.write_unencrypted_server(&mut wire).unwrap();
-    let ServerOpcodeMessage::SMSG_UPDATE_OBJECT(decoded) =
-        ServerOpcodeMessage::read_unencrypted(&mut wire.as_slice()).unwrap()
-    else {
-        panic!("expected CREATE update");
-    };
-    let Object::CreateObject { movement2, .. } = &decoded.objects[0] else {
-        panic!("expected CREATE_OBJECT");
-    };
-    let MovementBlock_UpdateFlag_Living::Living {
-        living_position,
-        flags,
-        ..
-    } = movement2.update_flag.get_living().unwrap()
-    else {
-        panic!("expected living movement");
-    };
-    let spline = flags.get_spline_enabled().expect("missing CREATE spline");
-    assert_eq!((living_position.x, living_position.y), (75.0, 150.0));
-    assert!(spline.spline_flags.get_flying());
-    assert!(spline.spline_flags.get_run_mode());
-    assert_eq!(spline.time_passed, 12_500);
-    assert_eq!(spline.duration, 60_000);
+    let living = peer_sent(&entity, &[]).living.unwrap();
+    let spline = living.spline.expect("missing CREATE spline");
+    assert_eq!((living.position[0], living.position[1]), (75.0, 150.0));
+    assert_eq!(spline.flags, 0x0000_0300, "FLYING and RUNMODE");
+    assert_eq!(spline.time_passed_ms, 12_500);
+    assert_eq!(spline.duration_ms, 60_000);
     assert_eq!(spline.id, 42);
+    let nodes = nodes.map(|(x, y, z)| [x, y, z]);
     assert_eq!(&spline.nodes[..4], &nodes[..4]);
-    assert_eq!(spline.nodes[4].z, 60.0 + 0.02);
+    assert_eq!(spline.nodes[4][2], 60.0 + 0.02);
     assert_eq!(spline.final_node, nodes[4]);
 }
 
@@ -506,35 +395,19 @@ fn flying_create_offsets_consecutive_identical_controls_but_not_the_destination(
         (1.0, 1.0, 1.0),
         (1.0, 1.0, 1.0),
         (2.0, 2.0, 2.0),
-    ]
-    .map(|(x, y, z)| Vector3d { x, y, z });
+    ];
     entity.spline = Some(CreateSpline {
-        nodes: nodes.to_vec(),
+        nodes: nodes.map(|(x, y, z)| Vector3d { x, y, z }).to_vec(),
         time_passed_ms: 1,
         duration_ms: 100,
         id: 7,
     });
 
-    let create = build_create_object(&entity, CreateKind::Peer, &[], &[]).unwrap();
-    let mut wire = Vec::new();
-    create.write_unencrypted_server(&mut wire).unwrap();
-    let ServerOpcodeMessage::SMSG_UPDATE_OBJECT(decoded) =
-        ServerOpcodeMessage::read_unencrypted(&mut wire.as_slice()).unwrap()
-    else {
-        panic!("expected CREATE update");
-    };
-    let Object::CreateObject { movement2, .. } = &decoded.objects[0] else {
-        panic!("expected CREATE_OBJECT");
-    };
-    let MovementBlock_UpdateFlag_Living::Living { flags, .. } =
-        movement2.update_flag.get_living().unwrap()
-    else {
-        panic!("expected living movement");
-    };
-    let spline = flags.get_spline_enabled().unwrap();
+    let spline = peer_sent(&entity, &[]).living.unwrap().spline.unwrap();
+    let nodes = nodes.map(|(x, y, z)| [x, y, z]);
     assert_eq!(spline.nodes[1], nodes[1]);
-    assert_eq!(spline.nodes[2].z, 1.0 + 0.02);
-    assert_eq!(spline.nodes[3].z, 1.0 + 0.01);
+    assert_eq!(spline.nodes[2][2], 1.0 + 0.02);
+    assert_eq!(spline.nodes[3][2], 1.0 + 0.01);
     assert_eq!(spline.nodes[4], nodes[4]);
     assert_eq!(spline.final_node, nodes[4]);
 }
@@ -544,109 +417,72 @@ fn self_player_create_object_carries_player_controlled_unit_flag_on_the_wire() {
     let mut entity = warrior_entity();
     let player_controlled = lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED;
     entity.unit_flags |= player_controlled;
-
-    let update = build_create_object(&entity, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    let mut bytes = Vec::new();
-    update.write_unencrypted_server(&mut bytes).unwrap();
-
-    match ServerOpcodeMessage::read_unencrypted(&mut bytes.as_slice()).unwrap() {
-        ServerOpcodeMessage::SMSG_UPDATE_OBJECT(update) => match &update.objects[0] {
-            Object::CreateObject2 {
-                mask2: UpdateMask::Player(player),
-                ..
-            } => {
-                let wire_flags = player.unit_flags().expect("UNIT_FIELD_FLAGS is present");
-                assert_ne!(
-                    wire_flags & player_controlled as i32,
-                    0,
-                    "self-player CREATE_OBJECT2 must preserve PLAYER_CONTROLLED"
-                );
-            }
-            other => panic!("expected a Player CreateObject2, got {other:?}"),
-        },
-        other => panic!("expected SMSG_UPDATE_OBJECT, got {other}"),
-    }
+    assert_ne!(
+        value(&self_sent(&entity, &[], &[]), idx::UNIT_FLAGS) & player_controlled,
+        0,
+        "self-player CREATE_OBJECT2 must preserve PLAYER_CONTROLLED"
+    );
 }
 
 #[test]
 fn create_object_uses_entity_run_speed_multiplier() {
     let mut e = warrior_entity();
     e.run_speed_mult_bp = 30_000;
-    let msg = build_create_object(&e, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 { movement2, .. } => {
-            let living = movement2.update_flag.get_living().expect("living block");
-            let MovementBlock_UpdateFlag_Living::Living { running_speed, .. } = living else {
-                panic!("expected Living variant");
-            };
-            assert_eq!(*running_speed, 21.0, "3× the vanilla 7 yd/s run speed");
-        }
-        other => panic!("expected CreateObject2, got {other:?}"),
-    }
-
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert!(
-        !buf.is_empty(),
-        "the multiplier-derived CREATE must serialize to the wire"
+    assert_eq!(
+        self_sent(&e, &[], &[]).living.unwrap().speeds[1],
+        21.0,
+        "3× the vanilla 7 yd/s run speed"
     );
 }
 
 #[test]
 fn self_and_peer_create_carry_the_self_flag_on_only_the_self_side() {
     let e = warrior_entity();
-    let me = build_create_object(&e, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    let peer = build_create_object(&e, CreateKind::Peer, &[], &[]).unwrap();
-    let self_flag = |msg: &SMSG_UPDATE_OBJECT| match &msg.objects[0] {
-        Object::CreateObject2 { movement2, .. } | Object::CreateObject { movement2, .. } => {
-            movement2.update_flag.get_self()
-        }
-        other => panic!("expected CreateObject2, got {other:?}"),
-    };
-    assert!(
-        self_flag(&me),
-        "a SelfPlayer create must carry the movement SELF flag"
+    assert_eq!(
+        self_sent(&e, &[], &[]).update_flags & 0x01,
+        0x01,
+        "a self CREATE must carry the movement SELF flag"
     );
-    assert!(
-        !self_flag(&peer),
-        "a Peer create must NOT carry the SELF flag"
+    assert_eq!(
+        peer_sent(&e, &[]).update_flags & 0x01,
+        0,
+        "a peer CREATE must NOT carry the SELF flag"
     );
-    assert_ne!(me, peer);
 }
 
 #[test]
 fn warrior_create_carries_skills_and_serializes() {
-    let mut entity = warrior_entity();
-    entity.magic_resistances = [1, 2, 3, 4, 5, 6];
-    let msg = build_create_object(&entity, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert!(!buf.is_empty());
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(
-                p.player_skill_info(SkillInfoIndex::Index1),
-                Some(SkillInfo::new(Skill::Fury, 0, 1, 1, 0, 0)),
-                "Fury (256) must anchor the Battle Shout spellbook tab"
-            );
-            let e = warrior_entity();
-            assert_eq!(p.unit_strength(), Some(e.strength as i32));
-            assert_eq!(p.unit_agility(), Some(e.agility as i32));
-            assert_eq!(p.unit_stamina(), Some(e.stamina as i32));
-            assert_eq!(p.unit_intellect(), Some(e.intellect as i32));
-            assert_eq!(p.unit_spirit(), Some(e.spirit as i32));
-            assert_eq!(p.unit_normal_resistance(), Some(e.effective_armor as i32));
-            assert_eq!(p.unit_holy_resistance(), Some(1));
-            assert_eq!(p.unit_fire_resistance(), Some(2));
-            assert_eq!(p.unit_nature_resistance(), Some(3));
-            assert_eq!(p.unit_frost_resistance(), Some(4));
-            assert_eq!(p.unit_shadow_resistance(), Some(5));
-            assert_eq!(p.unit_arcane_resistance(), Some(6));
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
+    let entity = EntityView {
+        strength: 23,
+        agility: 20,
+        stamina: 22,
+        intellect: 19,
+        spirit: 21,
+        ..warrior_entity()
+    };
+    let defence = DefenceView {
+        armor: 75,
+        magic_resistances: [1, 2, 3, 4, 5, 6],
+    };
+    let create = sent(
+        &build_self_create_object(&entity, &defence, &[], &[], &[])
+            .unwrap()
+            .packet(),
+    );
+    let fury = idx::PLAYER_SKILL_INFO_1_1 + 3;
+    assert_eq!(
+        (create.field(fury), create.field(fury + 1)),
+        (Some(256), Some(1 << 16 | 1)),
+        "Fury (256) must anchor the Battle Shout spellbook tab"
+    );
+    for (offset, stat) in (0..).zip([23, 20, 22, 19, 21]) {
+        assert_eq!(create.field(idx::UNIT_STAT0 + offset), Some(stat));
+    }
+    for (offset, resistance) in (0..).zip([75, 1, 2, 3, 4, 5, 6]) {
+        assert_eq!(
+            create.field(idx::UNIT_RESISTANCES + offset),
+            Some(resistance)
+        );
     }
 }
 
@@ -664,92 +500,50 @@ fn destroy_object_carries_guid() {
 #[test]
 fn player_create_seeds_inventory_slot_descriptor() {
     let item_guid = lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, (1 << 8) | 23);
-    let msg = build_create_object(
-        &warrior_entity(),
-        CreateKind::SelfPlayer,
-        &[worn_item(23, item_guid, 25, 0)],
-        &[],
-    )
-    .unwrap();
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert!(!buf.is_empty());
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(
-                p.player_field_inv(ItemSlot::Inventory0),
-                Some(Guid::new(item_guid)),
-                "the item must occupy backpack slot 0"
-            );
-            assert_eq!(
-                p.player_visible_item(VisibleItemIndex::Index15),
-                None,
-                "a backpack item must NOT set any equipment VISIBLE_ITEM"
-            );
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    let create = self_sent(&warrior_entity(), &[worn_item(23, item_guid, 25, 0)], &[]);
+    assert_eq!(
+        inventory_guid(&create, 23),
+        item_guid,
+        "the item must occupy backpack slot 0"
+    );
+    assert!(
+        (0..idx::VISIBLE_ITEM_SLOTS * idx::VISIBLE_ITEM_WORDS)
+            .all(|word| create.field(visible_item(0, word)).is_none()),
+        "a backpack item must NOT set any equipment VISIBLE_ITEM"
+    );
 }
 
 #[test]
 fn skill_block_reads_learned_rows_override_and_append() {
-    let msg = build_create_object(
+    let skill = |line, current| SkillView {
+        line,
+        current,
+        maximum: 75,
+        temporary_bonus: 0,
+        permanent_bonus: 0,
+    };
+    let create = self_sent(
         &warrior_entity(),
-        CreateKind::SelfPlayer,
         &[],
-        &[
-            SkillView {
-                line: 95,
-                current: 37,
-                maximum: 75,
-                temporary_bonus: 0,
-                permanent_bonus: 0,
-            },
-            SkillView {
-                line: 186,
-                current: 12,
-                maximum: 75,
-                temporary_bonus: 0,
-                permanent_bonus: 0,
-            },
-            SkillView {
-                line: 999_999,
-                current: 1,
-                maximum: 1,
-                temporary_bonus: 0,
-                permanent_bonus: 0,
-            },
-        ],
-    )
-    .unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            let infos: Vec<_> = (0..=20u8)
-                .filter_map(|i| SkillInfoIndex::try_from(i).ok())
-                .filter_map(|idx| p.player_skill_info(idx))
-                .collect();
-            let find = |sk: Skill| infos.iter().find(|si| si.skill == sk);
-            let def = find(Skill::Defense).expect("Defense stays in the block");
-            assert_eq!(
-                (def.minimum, def.maximum),
-                (37, 75),
-                "learned row overrides the static Defense 1/5"
-            );
-            let mining = find(Skill::Mining).expect("learned Mining appends");
-            assert_eq!((mining.minimum, mining.maximum), (12, 75));
-            assert!(
-                find(Skill::Cooking).is_none(),
-                "the Cooking fixture is gone unless learned"
-            );
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+        &[skill(95, 37), skill(186, 12), skill(999_999, 1)],
+    );
+    let ranks = |line: u32| {
+        (0..21).find_map(|slot| {
+            let field = idx::PLAYER_SKILL_INFO_1_1 + slot * 3;
+            (create.field(field) == Some(line)).then(|| value(&create, field + 1))
+        })
+    };
+    assert_eq!(
+        ranks(95),
+        Some(75 << 16 | 37),
+        "learned row overrides the static Defense 1/5"
+    );
+    assert_eq!(ranks(186), Some(75 << 16 | 12), "learned Mining appends");
+    assert_eq!(
+        ranks(185),
+        None,
+        "the Cooking fixture is gone unless learned"
+    );
 }
 
 #[test]
@@ -764,91 +558,50 @@ fn skill_values_carry_the_temporary_bonus_low_and_the_permanent_bonus_high() {
             permanent_bonus: 5,
         }],
     );
-    let slot = layout
-        .iter()
-        .position(|info| info.skill == Skill::Swords)
-        .unwrap();
-    let message = crate::codec::values::build_skill_values(0x9, slot as u8, layout[slot]).unwrap();
-    let mut buf = Vec::new();
-    message.write_unencrypted_server(&mut buf).unwrap();
-    let updates = crate::codec::values_mask::parse_values_updates(&buf[4..]);
+    let slot = layout.iter().position(|skill| skill.line == 43).unwrap();
+    let values = crate::codec::values::build_skill_values(0x9, slot as u8, layout[slot]).unwrap();
     // PLAYER_SKILL_INFO_1_1 is field 718; each slot holds line, ranks and bonuses.
     let bonuses = 718 + 3 * slot as u16 + 2;
-    let word = updates[0]
-        .fields
-        .iter()
-        .find(|&&(index, _)| index == bonuses)
-        .map(|&(_, value)| value);
-    assert_eq!(word, Some((5 << 16) | u32::from(-100i16 as u16)));
+    assert_eq!(
+        sent_raw(&values).field(bonuses),
+        Some((5 << 16) | u32::from(-100i16 as u16))
+    );
 }
 
 #[test]
 fn create_object_carries_the_sheath_state_for_player_and_creature() {
     let mut e = warrior_entity();
     e.unit_bytes_2 = 0xAB_CD_EF_01;
-    let msg = build_create_object(&e, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => assert_eq!(
-            p.unit_bytes_2(),
-            Some((0x01, 0xEF, 0xCD, 0xAB)),
-            "player CREATE must carry UNIT_FIELD_BYTES_2 with the sheath state in byte 0"
-        ),
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    assert_eq!(
+        self_sent(&e, &[], &[]).field(idx::UNIT_BYTES_2),
+        Some(0xAB_CD_EF_01),
+        "player CREATE must carry UNIT_FIELD_BYTES_2 with the sheath state in byte 0"
+    );
 
     let mut c = warrior_entity();
     c.type_mask = lyracore_shared::constants::type_mask::CREATURE;
     c.unit_bytes_2 = 1;
-    let msg = build_create_object(&c, CreateKind::Peer, &[], &[]).unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject {
-            mask2: UpdateMask::Unit(u),
-            ..
-        } => assert_eq!(
-            u.unit_bytes_2(),
-            Some((1, 0, 0, 0)),
-            "creature CREATE must carry the sheath state too"
-        ),
-        other => panic!("expected a Unit CreateObject, got {other:?}"),
-    }
+    assert_eq!(
+        peer_sent(&c, &[]).field(idx::UNIT_BYTES_2),
+        Some(1),
+        "creature CREATE must carry the sheath state too"
+    );
 }
 
 #[test]
 fn player_create_equips_mainhand_renders_visible_item() {
     let item_guid = lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, (1 << 8) | 15);
-    let msg = build_create_object(
-        &warrior_entity(),
-        CreateKind::SelfPlayer,
-        &[worn_item(15, item_guid, 25, 0)],
-        &[],
-    )
-    .unwrap();
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert!(!buf.is_empty());
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(
-                p.player_field_inv(ItemSlot::MainHand),
-                Some(Guid::new(item_guid)),
-                "the weapon must occupy the main-hand equipment slot"
-            );
-            let vis = p
-                .player_visible_item(VisibleItemIndex::Index15)
-                .expect("main-hand VISIBLE_ITEM must be set so the model renders the weapon");
-            assert_eq!(
-                vis.item, 25,
-                "VISIBLE_ITEM must carry the item entry (drives the model)"
-            );
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    let create = self_sent(&warrior_entity(), &[worn_item(15, item_guid, 25, 0)], &[]);
+    assert_eq!(
+        inventory_guid(&create, 15),
+        item_guid,
+        "the weapon must occupy the main-hand equipment slot"
+    );
+    assert_eq!(
+        create.field(visible_item(15, VISIBLE_ITEM_ENTRY)),
+        Some(25),
+        "VISIBLE_ITEM must carry the item entry (drives the model)"
+    );
 }
 
 #[test]
@@ -1115,22 +868,14 @@ fn create_object_carries_stored_melee_and_ranged_sheet_projection() {
         sheet_ranged_dmg_max: 18.0,
         ..warrior_entity()
     };
-    let msg = build_create_object(&e, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.unit_attack_power(), Some(50));
-            assert_eq!(p.unit_mindamage(), Some(11.0));
-            assert_eq!(p.unit_maxdamage(), Some(13.0));
-            assert_eq!(p.unit_ranged_attack_power(), Some(30));
-            assert_eq!(p.unit_ranged_attack_power_mods(), Some((0, 0)));
-            assert_eq!(p.unit_minrangeddamage(), Some(14.0));
-            assert_eq!(p.unit_maxrangeddamage(), Some(18.0));
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    let create = self_sent(&e, &[], &[]);
+    assert_eq!(create.field(idx::UNIT_ATTACK_POWER), Some(50));
+    assert_eq!(create.float(idx::UNIT_MINDAMAGE), Some(11.0));
+    assert_eq!(create.float(idx::UNIT_MAXDAMAGE), Some(13.0));
+    assert_eq!(create.field(idx::UNIT_RANGED_ATTACK_POWER), Some(30));
+    assert_eq!(value(&create, idx::UNIT_RANGED_ATTACK_POWER_MODS), 0);
+    assert_eq!(create.float(idx::UNIT_MINRANGEDDAMAGE), Some(14.0));
+    assert_eq!(create.float(idx::UNIT_MAXRANGEDDAMAGE), Some(18.0));
 }
 
 #[test]
@@ -1142,50 +887,37 @@ fn create_object_carries_a_negative_base_and_the_attack_power_multipliers() {
         sheet_ranged_ap_multiplier: 0.25,
         ..warrior_entity()
     };
-    let msg = build_create_object(&e, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.unit_attack_power(), Some(-5));
-            assert_eq!(p.unit_ranged_attack_power(), Some(-9));
-            assert_eq!(p.unit_attack_power_multiplier(), Some(0.1));
-            assert_eq!(p.unit_ranged_attack_power_multiplier(), Some(0.25));
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    let create = self_sent(&e, &[], &[]);
+    assert_eq!(create.field(idx::UNIT_ATTACK_POWER), Some(-5i32 as u32));
+    assert_eq!(
+        create.field(idx::UNIT_RANGED_ATTACK_POWER),
+        Some(-9i32 as u32)
+    );
+    assert_eq!(create.float(idx::UNIT_ATTACK_POWER_MULTIPLIER), Some(0.1));
+    assert_eq!(
+        create.float(idx::UNIT_RANGED_ATTACK_POWER_MULTIPLIER),
+        Some(0.25)
+    );
 }
 
 #[test]
 fn create_object_leaves_a_zero_attack_power_multiplier_unset() {
-    let msg = build_create_object(&warrior_entity(), CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.unit_attack_power_multiplier(), None);
-            assert_eq!(p.unit_ranged_attack_power_multiplier(), None);
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    let create = self_sent(&warrior_entity(), &[], &[]);
+    assert_eq!(create.field(idx::UNIT_ATTACK_POWER_MULTIPLIER), None);
+    assert_eq!(create.field(idx::UNIT_RANGED_ATTACK_POWER_MULTIPLIER), None);
 }
 
 #[test]
 fn create_object_carries_a_zero_stored_sheet_projection() {
-    let msg = build_create_object(&warrior_entity(), CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.unit_attack_power(), Some(0));
-            assert_eq!(p.unit_mindamage(), Some(0.0));
-            assert_eq!(p.unit_maxdamage(), Some(0.0));
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    let create = self_sent(&warrior_entity(), &[], &[]);
+    assert_eq!(value(&create, idx::UNIT_ATTACK_POWER), 0);
+    assert_eq!(value(&create, idx::UNIT_MINDAMAGE), 0.0f32.to_bits());
+    assert_eq!(value(&create, idx::UNIT_MAXDAMAGE), 0.0f32.to_bits());
+    assert_eq!(
+        create.float(idx::PLAYER_FIELD_MOD_DAMAGE_DONE_PCT),
+        Some(1.0),
+        "the paperdoll divides damage by this multiplier"
+    );
 }
 
 #[test]
@@ -1195,18 +927,10 @@ fn create_object_carries_a_flat_wand_projection() {
         sheet_ranged_dmg_max: 12.0,
         ..warrior_entity()
     };
-    let msg = build_create_object(&e, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.unit_ranged_attack_power(), Some(0));
-            assert_eq!(p.unit_minrangeddamage(), Some(8.0));
-            assert_eq!(p.unit_maxrangeddamage(), Some(12.0));
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    let create = self_sent(&e, &[], &[]);
+    assert_eq!(value(&create, idx::UNIT_RANGED_ATTACK_POWER), 0);
+    assert_eq!(create.float(idx::UNIT_MINRANGEDDAMAGE), Some(8.0));
+    assert_eq!(create.float(idx::UNIT_MAXRANGEDDAMAGE), Some(12.0));
 }
 
 #[test]
@@ -1215,54 +939,33 @@ fn active_taxi_mount_is_present_in_the_player_create_mask() {
     entity.mount_display_id = 1147;
     entity.unit_flags |= lyracore_shared::constants::unit_flags::TAXI_FLIGHT;
 
-    let msg = build_create_object(&entity, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(player),
-            ..
-        } => {
-            assert_eq!(player.unit_mountdisplayid(), Some(1147));
-            assert_eq!(player.unit_flags(), Some(entity.unit_flags as i32));
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
-
-    let unmounted =
-        build_create_object(&warrior_entity(), CreateKind::SelfPlayer, &[], &[]).unwrap();
-    match &unmounted.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(player),
-            ..
-        } => assert_eq!(player.unit_mountdisplayid(), None),
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    let create = self_sent(&entity, &[], &[]);
+    assert_eq!(create.field(idx::UNIT_MOUNTDISPLAYID), Some(1147));
+    assert_eq!(create.field(idx::UNIT_FLAGS), Some(entity.unit_flags));
+    assert_eq!(
+        self_sent(&warrior_entity(), &[], &[]).field(idx::UNIT_MOUNTDISPLAYID),
+        None
+    );
 }
 
 #[test]
 fn a_land_mount_display_is_present_in_the_peer_create_mask() {
     let mut entity = warrior_entity();
     entity.mount_display_id = 1147;
-
-    for kind in [CreateKind::Peer, CreateKind::SelfPlayer] {
-        let msg = build_create_object(&entity, kind, &[], &[]).unwrap();
-        match &msg.objects[0] {
-            Object::CreateObject2 {
-                mask2: UpdateMask::Player(player),
-                ..
-            }
-            | Object::CreateObject {
-                mask2: UpdateMask::Player(player),
-                ..
-            } => {
-                assert_eq!(player.unit_mountdisplayid(), Some(1147), "{kind:?}");
-                assert_eq!(
-                    player.unit_flags(),
-                    Some(0),
-                    "a land mount must not set TAXI_FLIGHT ({kind:?})"
-                );
-            }
-            other => panic!("expected a Character CREATE, got {other:?}"),
-        }
+    for (viewer, create) in [
+        ("peer", peer_sent(&entity, &[])),
+        ("self", self_sent(&entity, &[], &[])),
+    ] {
+        assert_eq!(
+            create.field(idx::UNIT_MOUNTDISPLAYID),
+            Some(1147),
+            "{viewer}"
+        );
+        assert_eq!(
+            value(&create, idx::UNIT_FLAGS),
+            0,
+            "a land mount must not set TAXI_FLIGHT ({viewer})"
+        );
     }
 }
 
@@ -1272,33 +975,22 @@ fn visible_item_index_boundary_stops_after_equipment_slot_18() {
         lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, 18),
         lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, 19),
     );
-    let msg = build_create_object(
+    let create = self_sent(
         &warrior_entity(),
-        CreateKind::SelfPlayer,
         &[worn_item(18, g18, 100, 0), worn_item(19, g19, 200, 0)],
         &[],
-    )
-    .unwrap();
-    match &msg.objects[0] {
-        Object::CreateObject2 {
-            mask2: UpdateMask::Player(p),
-            ..
-        } => {
-            let vis18 = p
-                .player_visible_item(VisibleItemIndex::Index18)
-                .expect("slot 18 is equipment");
-            assert_eq!(
-                vis18.item, 100,
-                "slot 18's own entry must be the one rendered, not slot 19's"
-            );
-            assert_eq!(
-                p.player_field_inv(ItemSlot::Bag1),
-                Some(Guid::new(g19)),
-                "slot 19 still gets its inv-slot pointer, just no VISIBLE_ITEM"
-            );
-        }
-        other => panic!("expected a Player CreateObject2, got {other:?}"),
-    }
+    );
+    assert_eq!(
+        create.field(visible_item(18, VISIBLE_ITEM_ENTRY)),
+        Some(100),
+        "slot 18's own entry must be the one rendered, not slot 19's"
+    );
+    assert_eq!(
+        inventory_guid(&create, 19),
+        g19,
+        "slot 19 still gets its inv-slot pointer, just no VISIBLE_ITEM"
+    );
+    assert!(!create.fields.values().any(|&value| value == 200));
 }
 
 #[test]
@@ -1309,25 +1001,20 @@ fn player_create_carries_each_worn_items_permanent_enchant_for_self_and_peer() {
         25,
         724,
     );
-    for kind in [CreateKind::SelfPlayer, CreateKind::Peer] {
-        let msg = build_create_object(&warrior_entity(), kind, std::slice::from_ref(&bracer), &[])
-            .unwrap();
-        match &msg.objects[0] {
-            Object::CreateObject2 {
-                mask2: UpdateMask::Player(p),
-                ..
-            }
-            | Object::CreateObject {
-                mask2: UpdateMask::Player(p),
-                ..
-            } => {
-                let vi = p
-                    .player_visible_item(VisibleItemIndex::Index8)
-                    .expect("wrist VISIBLE_ITEM set");
-                assert_eq!((vi.item, vi.enchants), (25, [724, 0]), "{kind:?}");
-            }
-            other => panic!("expected a Character CREATE, got {other:?}"),
-        }
+    let items = std::slice::from_ref(&bracer);
+    for (viewer, create) in [
+        ("self", self_sent(&warrior_entity(), items, &[])),
+        ("peer", peer_sent(&warrior_entity(), items)),
+    ] {
+        assert_eq!(
+            [
+                create.field(visible_item(8, VISIBLE_ITEM_ENTRY)),
+                create.field(visible_item(8, VISIBLE_ITEM_ENCHANTMENT)),
+                create.field(visible_item(8, VISIBLE_ITEM_ENCHANTMENT + 1)),
+            ],
+            [Some(25), Some(724), None],
+            "{viewer}"
+        );
     }
 }
 
@@ -1492,8 +1179,6 @@ fn self_create_preserves_non_quest_fields_and_movement() {
         temporary_bonus: 0,
         permanent_bonus: 0,
     }];
-    let original =
-        build_create_object(&entity, CreateKind::SelfPlayer, &inventory, &skills).unwrap();
     let quests = [update_mask::QuestLogSlot {
         slot: 19,
         quest_id: 777,
@@ -1501,58 +1186,50 @@ fn self_create_preserves_non_quest_fields_and_movement() {
         state: 0,
         timer: 123456,
     }];
-    let created = build_self_create_object(&entity, &inventory, &skills, &quests).unwrap();
-    let descriptor = |packet: SMSG_UPDATE_OBJECT| {
-        let Object::CreateObject2 {
-            guid3,
-            object_type,
-            movement2,
-            mask2,
-        } = packet.objects[0].clone()
-        else {
-            panic!("expected a Character CREATE");
-        };
-        let values = SMSG_UPDATE_OBJECT {
-            has_transport: 0,
-            objects: vec![Object::Values {
-                guid1: guid3,
-                mask1: mask2,
-            }],
-        };
-        let mut bytes = Vec::new();
-        values.write_unencrypted_server(&mut bytes).unwrap();
-        let mut updates = crate::codec::values_mask::parse_values_updates(&bytes[4..]);
-        updates[0]
-            .fields
-            .retain(|(index, _)| !(198..258).contains(index));
-        (guid3, object_type, movement2, updates)
+    let create = |quests: &[update_mask::QuestLogSlot]| {
+        build_self_create_object(
+            &entity,
+            &DefenceView::default(),
+            &inventory,
+            &skills,
+            quests,
+        )
+        .unwrap()
+        .packet()
     };
-    assert_eq!(descriptor(original), descriptor(created));
+    let (without, with) = (sent(&create(&[])), sent(&create(&quests)));
+    let quest_log =
+        idx::PLAYER_QUEST_LOG_1_1..update_mask::quest_log_field(idx::QUEST_LOG_SLOTS, 0);
+    let outside = |update: &SentUpdate| {
+        update
+            .fields
+            .iter()
+            .filter(|(index, _)| !quest_log.contains(index))
+            .map(|(&index, &value)| (index, value))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(outside(&without), outside(&with));
+    assert_eq!(
+        without.living.as_ref().unwrap().movement_info,
+        with.living.as_ref().unwrap().movement_info
+    );
+    let slot = update_mask::quest_log_field(19, 0);
+    assert_eq!(
+        [with.field(slot), with.field(slot + 1), with.field(slot + 2)],
+        [Some(777), Some(3), Some(123456)]
+    );
 }
 
 #[test]
 fn a_self_create_carries_only_the_nonzero_power_cost_fields() {
     let mut create =
-        build_create_object(&warrior_entity(), CreateKind::SelfPlayer, &[], &[]).unwrap();
+        build_self_create_object(&warrior_entity(), &DefenceView::default(), &[], &[], &[])
+            .unwrap();
     let mut values = crate::codec::values::PowerCostValues::default();
     values.modifier[6] = -500;
     values.multiplier[2] = 1.0;
-    set_create_power_costs(&mut create, &values).unwrap();
-    let mask2 = match create.objects[0].clone() {
-        Object::CreateObject { mask2, .. } | Object::CreateObject2 { mask2, .. } => mask2,
-        _ => panic!("expected a CREATE"),
-    };
-    let packet = SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: Guid::new(1),
-            mask1: mask2,
-        }],
-    };
-    let mut bytes = Vec::new();
-    packet.write_unencrypted_server(&mut bytes).unwrap();
-    let cost_fields: Vec<_> = crate::codec::values_mask::parse_values_updates(&bytes[4..])
-        .remove(0)
+    set_create_power_costs(&mut create, &values);
+    let cost_fields: Vec<_> = sent(&create.packet())
         .fields
         .into_iter()
         .filter(|(index, _)| (173..187).contains(index))
@@ -1564,15 +1241,6 @@ fn a_self_create_carries_only_the_nonzero_power_cost_fields() {
 }
 
 #[test]
-fn self_create_with_no_quests_matches_the_ordinary_create() {
-    let entity = warrior_entity();
-    assert_eq!(
-        build_self_create_object(&entity, &[], &[], &[]).unwrap(),
-        build_create_object(&entity, CreateKind::SelfPlayer, &[], &[]).unwrap(),
-    );
-}
-
-#[test]
 fn spell_9329_and_demoralizing_shout_keep_both_attack_power_halves_in_create_and_values() {
     let modifiers = 16 | (u32::from((-35i16) as u16) << 16);
     let entity = EntityView {
@@ -1580,29 +1248,16 @@ fn spell_9329_and_demoralizing_shout_keep_both_attack_power_halves_in_create_and
         sheet_ranged_ap_modifiers: 16,
         ..warrior_entity()
     };
-    let create = build_create_object(&entity, CreateKind::SelfPlayer, &[], &[]).unwrap();
-    let Object::CreateObject2 {
-        mask2: UpdateMask::Player(player),
-        ..
-    } = &create.objects[0]
-    else {
-        panic!("expected Player CREATE");
-    };
-    assert_eq!(player.unit_attack_power_mods(), Some((16, (-35i16) as u16)));
-    assert_eq!(player.unit_ranged_attack_power_mods(), Some((16, 0)));
     let mut stats = ranged_sheet_stats(0, 0, 0);
     stats.ap_modifiers = modifiers;
     stats.ranged_ap_modifiers = 16;
-    let update = build_sheet_stats_values(1, &stats);
-    let Object::Values {
-        mask1: UpdateMask::Player(player),
-        ..
-    } = &update.objects[0]
-    else {
-        panic!("expected Player VALUES");
-    };
-    assert_eq!(player.unit_attack_power_mods(), Some((16, (-35i16) as u16)));
-    assert_eq!(player.unit_ranged_attack_power_mods(), Some((16, 0)));
+    for update in [
+        self_sent(&entity, &[], &[]),
+        sent_raw(&build_sheet_stats_values(1, &stats)),
+    ] {
+        assert_eq!(update.field(idx::UNIT_ATTACK_POWER_MODS), Some(modifiers));
+        assert_eq!(update.field(idx::UNIT_RANGED_ATTACK_POWER_MODS), Some(16));
+    }
 }
 
 #[test]
@@ -1624,24 +1279,11 @@ fn a_create_carries_the_auras_in_their_client_slots() {
         ],
         ..warrior_entity()
     };
-    for kind in [CreateKind::Peer, CreateKind::SelfPlayer] {
-        let create = build_create_object(&entity, kind, &[], &[]).unwrap();
-        let mask2 = match create.objects[0].clone() {
-            Object::CreateObject { mask2, .. } | Object::CreateObject2 { mask2, .. } => mask2,
-            _ => panic!("expected a CREATE"),
-        };
-        let values = SMSG_UPDATE_OBJECT {
-            has_transport: 0,
-            objects: vec![Object::Values {
-                guid1: Guid::new(entity.guid),
-                mask1: mask2,
-            }],
-        };
-        let mut bytes = Vec::new();
-        values.write_unencrypted_server(&mut bytes).unwrap();
-        let fields = crate::codec::values_mask::parse_values_updates(&bytes[4..])
-            .remove(0)
-            .fields;
+    for (viewer, create) in [
+        ("peer", peer_sent(&entity, &[])),
+        ("self", self_sent(&entity, &[], &[])),
+    ] {
+        let fields = &create.fields;
         // Build 5875 UNIT_FIELD_AURA, AURAFLAGS (4 bits a slot), AURALEVELS and AURAAPPLICATIONS
         // (8 bits a slot).
         for (index, value) in [
@@ -1657,14 +1299,15 @@ fn a_create_carries_the_auras_in_their_client_slots() {
             (105, 60 << 8),
             (117, 4 << 8),
         ] {
-            assert!(
-                fields.contains(&(index, value)),
-                "{kind:?} field {index}: {fields:?}"
+            assert_eq!(
+                fields.get(&index),
+                Some(&value),
+                "{viewer} field {index}: {fields:?}"
             );
         }
         assert!(
-            !fields.iter().any(|&(index, _)| (113..117).contains(&index)),
-            "{kind:?} sends no applications for single applications: {fields:?}"
+            !fields.keys().any(|index| (113..117).contains(index)),
+            "{viewer} sends no applications for single applications: {fields:?}"
         );
     }
 }
@@ -1682,28 +1325,19 @@ fn a_create_carries_the_shown_pool_and_the_reserve_pool_to_owner_and_peers() {
         }),
         ..warrior_entity()
     };
-    for kind in [CreateKind::Peer, CreateKind::SelfPlayer] {
-        let create = build_create_object(&druid_in_bear_form, kind, &[], &[]).unwrap();
-        let (Object::CreateObject {
-            mask2: UpdateMask::Player(fields),
-            ..
-        }
-        | Object::CreateObject2 {
-            mask2: UpdateMask::Player(fields),
-            ..
-        }) = &create.objects[0]
-        else {
-            panic!("expected Character CREATE");
-        };
+    for (viewer, create) in [
+        ("peer", peer_sent(&druid_in_bear_form, &[])),
+        ("self", self_sent(&druid_in_bear_form, &[], &[])),
+    ] {
         assert_eq!(
-            (fields.unit_power2(), fields.unit_maxpower2()),
+            (create.field(24), create.field(30)),
             (Some(20), Some(1000)),
-            "{kind:?} sees rage"
+            "{viewer} sees rage"
         );
         assert_eq!(
-            (fields.unit_power1(), fields.unit_maxpower1()),
+            (create.field(23), create.field(29)),
             (Some(650), Some(900)),
-            "{kind:?} sees the reserved mana"
+            "{viewer} sees the reserved mana"
         );
     }
 }

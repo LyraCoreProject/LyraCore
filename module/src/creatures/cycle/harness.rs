@@ -542,28 +542,7 @@ impl Scenario {
         if self.pet_owners.borrow().contains_key(&creature_guid) {
             return eventai::AuthoredCombat::default();
         }
-        let mut authored = eventai::AuthoredCombat::default();
-        let definition = self.eventai_definition(creature_guid);
-        for rule in definition.rules {
-            if !rule.event.runs_while_engaged() {
-                continue;
-            }
-            for instruction in rule.instructions {
-                authored.casting |= matches!(instruction, CreatureInstruction::Cast(_));
-                authored.main_spell_posture |= matches!(
-                    instruction,
-                    CreatureInstruction::Cast(CastInstruction {
-                        main_spell: true,
-                        ..
-                    })
-                );
-                authored.flee |= matches!(
-                    instruction,
-                    CreatureInstruction::FleeForAssist | CreatureInstruction::FleeWithText(_)
-                );
-            }
-        }
-        authored
+        eventai::AuthoredCombat::of(&self.eventai_definition(creature_guid))
     }
 
     fn tuned_aggro_range(self, guid: u64, yards: u32) -> Self {
@@ -1747,9 +1726,9 @@ impl EventAiWorld for Scenario {
         self.eventai_templates.borrow().contains(&entry)
     }
 
-    fn eventai_definition(&self, creature_guid: u64) -> EventAiDefinition {
+    fn eventai_definition(&self, creature_guid: u64) -> std::rc::Rc<EventAiDefinition> {
         let Some(creature) = self.creatures.borrow().get(&creature_guid).copied() else {
-            return EventAiDefinition::empty(creature_guid);
+            return std::rc::Rc::new(EventAiDefinition::empty(creature_guid));
         };
         let mut definitions: Vec<EventAiDefinition> = self
             .eventai_definitions
@@ -1762,7 +1741,7 @@ impl EventAiWorld for Scenario {
             .cloned()
             .collect();
         definitions.extend(self.legacy_eventai_definitions(creature.entry, creature_guid));
-        EventAiDefinition::compose(creature_guid, definitions)
+        std::rc::Rc::new(EventAiDefinition::compose(creature_guid, definitions))
     }
 
     fn eventai_creature_state(&self, creature_guid: u64) -> CreatureState {

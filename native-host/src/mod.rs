@@ -239,6 +239,9 @@ async fn request(
         matches!(reducer, "native_world_receive" | "native_world_motion"),
         "native rollback reply outside a world request"
     );
+    if packets.is_empty() {
+        return Ok(());
+    }
     call(client, "native_world_reply", &(packets,))
         .await?
         .into_result()

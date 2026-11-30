@@ -976,19 +976,15 @@ fn publish_repair_ends_legacy_world_sessions_before_buyback_resumes() {
         ],
     );
     let synthetic = 0x4090_0000_0000_0000;
-    let create = lyracore_protocol::world::encode(
-        &lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage::SMSG_UPDATE_OBJECT(
-            Box::new(codec::build_item_create_object(&codec::ItemInstanceView {
-                guid: synthetic,
-                entry: FIXTURE_BLADE,
-                owner_guid: guid,
-                slot: 69,
-                stack_count: 1,
-                ..Default::default()
-            })),
-        ),
-    )
-    .unwrap();
+    let create = codec::build_item_create_object(&codec::ItemInstanceView {
+        guid: synthetic,
+        entry: FIXTURE_BLADE,
+        owner_guid: guid,
+        slot: 69,
+        stack_count: 1,
+        ..Default::default()
+    })
+    .packet();
     let mut fields = codec::update_mask::UpdateMaskValues::new();
     fields.set_u64(624, synthetic);
     fields.set_u32(1226, 13);

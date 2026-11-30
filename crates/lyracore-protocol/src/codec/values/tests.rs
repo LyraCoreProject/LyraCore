@@ -1,16 +1,13 @@
 use super::*;
 use crate::codec::item::ItemInstanceView;
-use crate::codec::test_fixtures::{ranged_sheet_stats, worn_item};
-use wow_world_messages::vanilla::{
-    ItemSlot, Object, ServerMessage, Skill, UpdateMask, UpdatePlayer, VisibleItemIndex,
-    SMSG_UPDATE_OBJECT,
-};
-use wow_world_messages::Guid;
+use crate::codec::test_fixtures::{ranged_sheet_stats, sent_raw, worn_item};
+use crate::codec::update_object::SMSG_UPDATE_OBJECT_OPCODE;
+use wow_world_messages::vanilla::ServerMessage;
 
 #[test]
 fn every_values_builder_serializes_without_the_object_type_bit() {
     let g = 0x9u64;
-    let msgs: Vec<(&str, SMSG_UPDATE_OBJECT)> = vec![
+    let msgs: Vec<(&str, (u16, Vec<u8>))> = vec![
         ("health", build_health_values(g, 41, 60)),
         (
             "player_flags",
@@ -34,7 +31,17 @@ fn every_values_builder_serializes_without_the_object_type_bit() {
         ),
         (
             "skill",
-            build_skill_values(g, 3, SkillInfo::new(Skill::Fishing, 0, 100, 150, 0, 0)).unwrap(),
+            build_skill_values(
+                g,
+                3,
+                SkillSlot {
+                    line: 356,
+                    current: 100,
+                    maximum: 150,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
         ),
         ("talent_points", build_talent_points_values(g, 2)),
         (
@@ -67,110 +74,49 @@ fn every_values_builder_serializes_without_the_object_type_bit() {
         ),
     ];
     for (name, m) in msgs {
-        let mut buf = Vec::new();
-        m.write_unencrypted_server(&mut buf).unwrap();
-        let body = &buf[4..];
-        let updates = crate::codec::values_mask::parse_values_updates(body);
-        assert!(
-            !updates.is_empty(),
-            "{name}: no VALUES block decoded — framing drift?"
+        let update = sent_raw(&m);
+        assert_eq!(update.update_type, 0, "{name}: VALUES");
+        assert_eq!(
+            update.field(idx::OBJECT_TYPE),
+            None,
+            "{name}: OBJECT_FIELD_TYPE leaked into a VALUES partial (5875 crash class)"
         );
-        for u in &updates {
-            assert!(
-                !u.fields.iter().any(|&(idx, _)| idx == 2),
-                "{name}: OBJECT_FIELD_TYPE (bit 2) leaked into a VALUES partial — dirty_reset missing (5875 crash class)"
-            );
-            assert!(!u.fields.is_empty(), "{name}: empty VALUES mask");
-        }
+        assert!(!update.fields.is_empty(), "{name}: empty VALUES mask");
     }
 }
 
-/// OBJECT_FIELD_TYPE is field 2: bit 2 of the first mask word in a one-object VALUES body.
-fn values_mask_has_object_type(body: &[u8]) -> bool {
-    assert_eq!(
-        &body[..4],
-        &1u32.to_le_bytes(),
-        "one object; body {body:02x?}"
-    );
-    assert_eq!(body[5], 0, "VALUES update type; body {body:02x?}");
-    let blocks = 7 + body[6].count_ones() as usize;
-    assert!(body[blocks] > 0, "the mask has a block; body {body:02x?}");
-    let first = u32::from_le_bytes(body[blocks + 1..blocks + 5].try_into().unwrap());
-    first & (1 << 2) != 0
-}
-
 fn assert_no_object_type(body: &[u8]) {
-    assert!(
-        !values_mask_has_object_type(body),
+    assert_eq!(
+        sent_raw(&(SMSG_UPDATE_OBJECT_OPCODE, body.to_vec())).field(idx::OBJECT_TYPE),
+        None,
         "OBJECT_FIELD_TYPE must not be re-sent in a partial VALUES update; body {body:02x?}"
     );
 }
 
 #[test]
-fn the_object_type_probe_detects_a_mask_that_keeps_field_2() {
-    let msg = SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: Guid::new(1),
-            mask1: UpdateMask::Player(UpdatePlayer::builder().set_player_xp(450).finalize()),
-        }],
-    };
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert!(values_mask_has_object_type(&buf[4..]));
-}
-
-#[test]
 fn raw_values_body_matches_gtker_envelope() {
-    use super::update_mask::{self, idx, AuraSlot};
-    let (guid, spell_id, level, flags) = (0x42u64, 6673u32, 1u8, 0x09u8);
-
-    let mut player = UpdatePlayer::builder()
-        .set_unit_aura(spell_id as i32)
-        .set_unit_auraflags(flags, 0, 0, 0)
-        .set_unit_auralevels(level, 0, 0, 0)
-        .set_unit_auraapplications(0, 0, 0, 0)
-        .finalize();
-    player.dirty_reset();
-    player.set_unit_aura(spell_id as i32);
-    player.set_unit_auraflags(flags, 0, 0, 0);
-    player.set_unit_auralevels(level, 0, 0, 0);
-    player.set_unit_auraapplications(0, 0, 0, 0);
-    let mut gtker = Vec::new();
-    SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: Guid::new(guid),
-            mask1: UpdateMask::Player(player),
-        }],
-    }
-    .write_unencrypted_server(&mut gtker)
-    .unwrap();
-    let gtker_opcode = u16::from_le_bytes([gtker[2], gtker[3]]);
-    let gtker_body = &gtker[4..];
-
-    let mut mask = update_mask::UpdateMaskValues::new();
+    use crate::codec::update_mask::{self, AuraSlot};
+    let mut mask = UpdateMaskValues::new();
     update_mask::write_auras(
         &mut mask,
         &[AuraSlot {
             slot: 0,
-            spell_id,
-            flags,
-            level,
+            spell_id: 6673,
+            flags: 0x09,
+            level: 1,
             stacks: 1,
             charges: 0,
         }],
     );
     mask.set_u32(idx::UNIT_AURAAPPLICATIONS, 0);
-    let (our_opcode, our_body) = build_values_update_raw(guid, &mask);
-
+    // Captured from gtker's writer: fields 47, 95, 101 and 113 in four mask blocks.
+    let expected = [
+        1, 0, 0, 0, 0, 0, 0x01, 0x42, 4, 0, 0, 0, 0, 0, 0x80, 0, 0, 0, 0, 0, 0x80, 0x20, 0, 0x02,
+        0, 0x11, 0x1A, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+    ];
     assert_eq!(
-        our_opcode, gtker_opcode,
-        "SMSG_UPDATE_OBJECT opcode mismatch"
-    );
-    assert_eq!(
-        our_body, gtker_body,
-        "raw VALUES body must byte-match gtker's envelope+mask\n  ours:  {our_body:?}\n  gtker: {gtker_body:?}"
+        build_values_update_raw(0x42, &mask),
+        (SMSG_UPDATE_OBJECT_OPCODE, expected.to_vec())
     );
 }
 
@@ -208,94 +154,49 @@ fn creature_virtual_items_write_displays_and_item_info_without_object_type() {
 #[test]
 fn health_values_update_pairs_health_and_maximum_without_object_type() {
     let guid = lyracore_shared::guid::creature(620, 1);
-    let msg = build_health_values(guid, 20, 50);
-    match &msg.objects[0] {
-        Object::Values {
-            guid1,
-            mask1: UpdateMask::Unit(unit),
-        } => {
-            assert_eq!(guid1.guid(), guid);
-            assert_eq!(
-                (unit.unit_health(), unit.unit_maxhealth()),
-                (Some(20), Some(50))
-            );
-        }
-        other => panic!("expected Object::Values, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
+    let (_, body) = build_health_values(guid, 20, 50);
+    let update = sent_raw(&(SMSG_UPDATE_OBJECT_OPCODE, body.clone()));
+    assert_eq!(update.guid, guid);
+    assert_eq!(
+        (
+            update.field(idx::UNIT_HEALTH),
+            update.field(idx::UNIT_MAXHEALTH)
+        ),
+        (Some(20), Some(50))
+    );
     assert!(
-        buf.ends_with(&[0x01, 0x00, 0x00, 0x40, 0x10, 20, 0, 0, 0, 50, 0, 0, 0]),
+        body.ends_with(&[0x01, 0x00, 0x00, 0x40, 0x10, 20, 0, 0, 0, 50, 0, 0, 0]),
         "VALUES mask must be health and maximum health (bits 22, 28) with no OBJECT_FIELD_TYPE; tail was {:02x?}",
-        &buf[buf.len().saturating_sub(16)..]
+        &body[body.len().saturating_sub(16)..]
     );
 }
 
 #[test]
 fn dynamic_flags_values_is_unit_only_no_object_type() {
-    let guid = lyracore_shared::guid::creature(620, 1);
-    let msg = build_dynamic_flags_values(guid, 0x20);
-    match &msg.objects[0] {
-        Object::Values { guid1, mask1 } => {
-            assert_eq!(guid1.guid(), guid);
-            assert!(
-                matches!(mask1, UpdateMask::Unit(_)),
-                "expected a Unit values mask"
-            );
-        }
-        other => panic!("expected Object::Values, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    let contains = |needle: &[u8]| buf.windows(needle.len()).any(|w| w == needle);
-    assert!(
-        contains(&[0x20, 0x00, 0x00, 0x00]),
-        "expected dynamic_flags value; buf {:02x?}",
-        buf
-    );
-    assert_no_object_type(&buf[4..]);
+    let update = sent_raw(&build_dynamic_flags_values(
+        lyracore_shared::guid::creature(620, 1),
+        0x20,
+    ));
+    assert_eq!(update.guid, lyracore_shared::guid::creature(620, 1));
+    assert_eq!(update.field(idx::UNIT_DYNAMIC_FLAGS), Some(0x20));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
 }
 
 #[test]
 fn coinage_values_is_player_mask_without_object_type() {
-    let msg = build_coinage_values(1, 0x111);
-    match &msg.objects[0] {
-        Object::Values { guid1, mask1 } => {
-            assert_eq!(guid1.guid(), 1);
-            assert!(
-                matches!(mask1, UpdateMask::Player(_)),
-                "coinage update must be a Player mask"
-            );
-        }
-        other => panic!("expected Object::Values, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    let contains = |needle: &[u8]| buf.windows(needle.len()).any(|w| w == needle);
-    assert!(
-        contains(&[0x11, 0x01, 0x00, 0x00]),
-        "expected coinage value; buf {:02x?}",
-        buf
-    );
-    assert_no_object_type(&buf[4..]);
+    let update = sent_raw(&build_coinage_values(1, 0x111));
+    assert_eq!(update.guid, 1);
+    assert_eq!(update.field(idx::PLAYER_FIELD_COINAGE), Some(0x111));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
 }
 
 #[test]
 fn bank_purchase_values_combine_coinage_and_bank_slots_without_object_type() {
-    let update = build_bank_purchase_values(5, 9_000, 0x0201_0000);
-    let [Object::Values {
-        guid1,
-        mask1: UpdateMask::Player(fields),
-    }] = update.objects.as_slice()
-    else {
-        panic!("expected one Character VALUES update: {update:?}");
-    };
-    assert_eq!(guid1.guid(), 5);
-    assert_eq!(fields.player_field_coinage(), Some(9_000));
-    assert_eq!(fields.player_bytes_2(), Some((0, 0xee, 1, 2)));
-    let mut bytes = Vec::new();
-    update.write_unencrypted_server(&mut bytes).unwrap();
-    assert_no_object_type(&bytes[4..]);
+    let update = sent_raw(&build_bank_purchase_values(5, 9_000, 0x0201_0000));
+    assert_eq!(update.guid, 5);
+    assert_eq!(update.field(idx::PLAYER_FIELD_COINAGE), Some(9_000));
+    assert_eq!(update.field(idx::PLAYER_BYTES_2), Some(0x0201_ee00));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
 }
 
 #[test]
@@ -317,7 +218,7 @@ fn combo_points_values_set_the_combo_target_and_byte_1_of_player_field_bytes() {
 
 #[test]
 fn aura_values_is_player_mask_without_object_type() {
-    use super::update_mask::{self, idx, AuraSlot};
+    use crate::codec::update_mask::{self, AuraSlot};
     let win = |b: &[u8], needle: &[u8]| b.windows(needle.len()).any(|w| w == needle);
 
     let mask = update_mask::full_aura_mask(&[AuraSlot {
@@ -350,37 +251,15 @@ fn aura_values_is_player_mask_without_object_type() {
 
 #[test]
 fn ghost_values_is_player_mask_without_object_type() {
-    let guid = 1;
-    let msg = build_player_flags_values(guid, Some(0x10), Some(0x0100_0000));
-    match &msg.objects[0] {
-        Object::Values { guid1, mask1 } => {
-            assert_eq!(guid1.guid(), guid);
-            assert!(
-                matches!(mask1, UpdateMask::Player(_)),
-                "ghost update must be a Player mask"
-            );
-        }
-        other => panic!("expected Object::Values, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    let contains = |n: &[u8]| buf.windows(n.len()).any(|w| w == n);
-    assert!(
-        contains(&[0x10, 0x00, 0x00, 0x00]),
-        "expected PLAYER_FLAGS_GHOST; buf {:02x?}",
-        buf
-    );
-    assert!(
-        contains(&[0x00, 0x00, 0x00, 0x01]),
-        "expected unit_bytes_1 vis-ghost (byte 3); buf {:02x?}",
-        buf
-    );
-    assert_no_object_type(&buf[4..]);
+    let update = sent_raw(&build_player_flags_values(1, Some(0x10), Some(0x0100_0000)));
+    assert_eq!(update.guid, 1);
+    assert_eq!(update.field(idx::PLAYER_FLAGS), Some(0x10));
+    assert_eq!(update.field(idx::UNIT_BYTES_1), Some(0x0100_0000));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
 }
 
 #[test]
 fn player_flags_values_only_write_changed_fields() {
-    let guid = 0x1234;
     for (flags, bytes, expected) in [
         (Some(0x20), None, vec![(190, 0x20)]),
         (None, Some(0x0100_0000), vec![(138, 0x0100_0000)]),
@@ -390,65 +269,34 @@ fn player_flags_values_only_write_changed_fields() {
             vec![(138, 0x0100_0000), (190, 0x20)],
         ),
     ] {
-        let msg = build_player_flags_values(guid, flags, bytes);
-        let mut packet = Vec::new();
-        msg.write_unencrypted_server(&mut packet).unwrap();
-        let updates = crate::codec::values_mask::parse_values_updates(&packet[4..]);
-        assert_eq!(updates[0].fields, expected);
+        let update = sent_raw(&build_player_flags_values(0x1234, flags, bytes));
+        assert_eq!(update.fields.into_iter().collect::<Vec<_>>(), expected);
     }
 }
 
 #[test]
 fn player_bytes_3_values_carry_gender_and_drunk_value_in_field_195() {
-    let msg = build_player_bytes_3_values(0x1234, 0x0000_3201);
-    let mut packet = Vec::new();
-    msg.write_unencrypted_server(&mut packet).unwrap();
-    let updates = crate::codec::values_mask::parse_values_updates(&packet[4..]);
-    assert_eq!(updates[0].fields, vec![(195, 0x0000_3201)]);
+    let update = sent_raw(&build_player_bytes_3_values(0x1234, 0x0000_3201));
+    assert_eq!(
+        update.fields.into_iter().collect::<Vec<_>>(),
+        [(195, 0x0000_3201)]
+    );
 }
 
 #[test]
 fn level_values_is_player_mask_without_object_type() {
-    let msg = build_level_values(1, 2);
-    match &msg.objects[0] {
-        Object::Values {
-            guid1,
-            mask1: UpdateMask::Player(p),
-        } => {
-            assert_eq!(guid1.guid(), 1);
-            assert_eq!(p.unit_level(), Some(2));
-        }
-        other => panic!("expected a Player Values update, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert_no_object_type(&buf[4..]);
+    let update = sent_raw(&build_level_values(1, 2));
+    assert_eq!(update.guid, 1);
+    assert_eq!(update.field(idx::UNIT_LEVEL), Some(2));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
 }
 
 #[test]
 fn unit_flags_values_is_unit_only_no_object_type() {
-    let guid = 7u64;
-    let flags = 0x0008_0000u32;
-    let msg = build_unit_flags_values(guid, flags);
-    match &msg.objects[0] {
-        Object::Values { guid1, mask1 } => {
-            assert_eq!(guid1.guid(), guid);
-            assert!(
-                matches!(mask1, UpdateMask::Unit(_)),
-                "expected a Unit values mask"
-            );
-        }
-        other => panic!("expected Object::Values, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    let contains = |n: &[u8]| buf.windows(n.len()).any(|w| w == n);
-    assert!(
-        contains(&[0x00, 0x00, 0x08, 0x00]),
-        "expected the unit_flags value; buf {:02x?}",
-        buf
-    );
-    assert_no_object_type(&buf[4..]);
+    let update = sent_raw(&build_unit_flags_values(7, 0x0008_0000));
+    assert_eq!(update.guid, 7);
+    assert_eq!(update.field(idx::UNIT_FLAGS), Some(0x0008_0000));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
 }
 
 #[test]
@@ -488,174 +336,102 @@ fn power_values_carry_the_power_type_and_each_pool_on_its_own_descriptors() {
 
 #[test]
 fn target_values_is_unit_only_no_object_type() {
-    let (guid, target) = (1u64, 555u64);
-    let msg = build_target_values(guid, target);
-    match &msg.objects[0] {
-        Object::Values {
-            guid1,
-            mask1: UpdateMask::Unit(u),
-        } => {
-            assert_eq!(guid1.guid(), guid);
-            assert_eq!(u.unit_target(), Some(Guid::new(target)));
-        }
-        other => panic!("expected a Unit Values update, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert_no_object_type(&buf[4..]);
+    let update = sent_raw(&build_target_values(1, 555));
+    assert_eq!(update.guid, 1);
+    assert_eq!(update.field(idx::UNIT_TARGET), Some(555));
+    assert_eq!(update.field(idx::UNIT_TARGET + 1), Some(0));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
 }
 
 #[test]
 fn player_ammo_id_values_is_player_only_no_object_type() {
-    let msg = build_player_ammo_id_values(1, 2512);
-    match &msg.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.player_ammo_id(), Some(2512));
-        }
-        other => panic!("expected a Player Values update, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert_no_object_type(&buf[4..]);
+    let update = sent_raw(&build_player_ammo_id_values(1, 2512));
+    assert_eq!(update.field(idx::PLAYER_AMMO_ID), Some(2512));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
 }
 
 #[test]
 fn self_res_spell_values_sets_only_field_1224() {
-    let msg = build_self_res_spell_values(1, 3026);
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
+    let (_, body) = build_self_res_spell_values(1, 3026);
     let mut tail = vec![39u8];
     tail.extend(std::iter::repeat_n(0u8, 38 * 4));
     tail.extend([0x00, 0x01, 0x00, 0x00]);
     tail.extend([0xD2, 0x0B, 0x00, 0x00]);
     assert!(
-        buf.ends_with(&tail),
+        body.ends_with(&tail),
         "the VALUES mask must carry field 1224 alone; tail was {:02x?}",
-        &buf[buf.len().saturating_sub(tail.len())..]
+        &body[body.len().saturating_sub(tail.len())..]
     );
 
-    let cleared = build_self_res_spell_values(1, 0);
-    let mut buf = Vec::new();
-    cleared.write_unencrypted_server(&mut buf).unwrap();
+    let (_, cleared) = build_self_res_spell_values(1, 0);
     tail.truncate(tail.len() - 4);
     tail.extend([0x00; 4]);
-    assert!(buf.ends_with(&tail), "spell 0 clears the field");
+    assert!(cleared.ends_with(&tail), "spell 0 clears the field");
 }
 
 #[test]
 fn player_xp_values_carries_xp_and_next_level_no_object_type() {
-    let msg = build_player_xp_values(1, Some(450), Some(1000));
-    match &msg.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.player_xp(), Some(450));
-            assert_eq!(p.player_next_level_xp(), Some(1000));
-        }
-        other => panic!("expected a Player Values update, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert_no_object_type(&buf[4..]);
+    let update = sent_raw(&build_player_xp_values(1, Some(450), Some(1000)));
+    assert_eq!(update.field(idx::PLAYER_XP), Some(450));
+    assert_eq!(update.field(idx::PLAYER_NEXT_LEVEL_XP), Some(1000));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
 }
 
 #[test]
 fn player_xp_values_leaves_an_unchanged_next_level_unset() {
-    let msg = build_player_xp_values(1, Some(110), None);
-    match &msg.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.player_xp(), Some(110));
-            assert_eq!(p.player_next_level_xp(), None);
-        }
-        other => panic!("expected a Player Values update, got {other:?}"),
-    }
+    let update = sent_raw(&build_player_xp_values(1, Some(110), None));
+    assert_eq!(update.field(idx::PLAYER_XP), Some(110));
+    assert_eq!(update.field(idx::PLAYER_NEXT_LEVEL_XP), None);
 }
 
 #[test]
 fn item_values_clamps_zero_stack_count_to_one_and_carries_durability() {
-    let msg = build_item_values(1, 0, 15);
-    match &msg.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Item(it),
-            ..
-        } => {
-            assert_eq!(
-                it.item_stack_count(),
-                Some(1),
-                "a zero stack count must clamp to 1"
-            );
-            assert_eq!(it.item_durability(), Some(15));
-        }
-        other => panic!("expected an Item Values update, got {other:?}"),
-    }
-    let stacked = build_item_values(1, 5, 15);
-    match &stacked.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Item(it),
-            ..
-        } => assert_eq!(it.item_stack_count(), Some(5)),
-        other => panic!("expected an Item Values update, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    assert_no_object_type(&buf[4..]);
+    let update = sent_raw(&build_item_values(1, 0, 15));
+    assert_eq!(
+        update.field(idx::ITEM_STACK_COUNT),
+        Some(1),
+        "a zero stack count must clamp to 1"
+    );
+    assert_eq!(update.field(idx::ITEM_DURABILITY), Some(15));
+    assert_eq!(update.field(idx::OBJECT_TYPE), None);
+    assert_eq!(
+        sent_raw(&build_item_values(1, 5, 15)).field(idx::ITEM_STACK_COUNT),
+        Some(5)
+    );
 }
 
 #[test]
 fn container_slot_values_computes_the_field_index_from_the_bag_slot() {
-    use super::update_mask::{self, idx};
     let (bag_guid, item_guid) = (0x4000_0000_0000_0001u64, 0x4000_0000_0000_0099u64);
-    let (opcode, body) = build_container_slot_values(bag_guid, 2, item_guid);
-    assert_eq!(opcode, 0x00A9, "SMSG_UPDATE_OBJECT opcode");
-
-    let mut want_mask = update_mask::UpdateMaskValues::new();
-    want_mask.set_u64(idx::CONTAINER_FIELD_SLOT_1 + 2 * 2, item_guid);
-    let (_op, want_body) = build_values_update_raw(bag_guid, &want_mask);
+    let update = sent_raw(&build_container_slot_values(bag_guid, 2, item_guid));
     assert_eq!(
-        body, want_body,
+        update.fields.into_iter().collect::<Vec<_>>(),
+        [(54, 0x99), (55, 0x4000_0000)],
         "slot 2 must set field index 54 (CONTAINER_FIELD_SLOT_1 + 2*2)"
     );
-
-    let (_op2, cleared) = build_container_slot_values(bag_guid, 2, 0);
-    let mut clear_mask = update_mask::UpdateMaskValues::new();
-    clear_mask.set_u64(idx::CONTAINER_FIELD_SLOT_1 + 2 * 2, 0);
-    let (_op3, want_cleared) = build_values_update_raw(bag_guid, &clear_mask);
-    assert_eq!(cleared, want_cleared);
+    let cleared = sent_raw(&build_container_slot_values(bag_guid, 2, 0));
+    assert_eq!(
+        cleared.fields.into_iter().collect::<Vec<_>>(),
+        [(54, 0), (55, 0)]
+    );
 }
 
 #[test]
 fn inv_slot_values_sets_the_slot_pointer_or_none_for_an_invalid_slot() {
     let item_guid = lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, (1 << 8) | 23);
-    let msg = build_inv_slot_values(1, 23, item_guid).expect("slot 23 (Inventory0) is valid");
-    match &msg.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(
-                p.player_field_inv(ItemSlot::Inventory0),
-                Some(Guid::new(item_guid))
-            );
-        }
-        other => panic!("expected a Player Values update, got {other:?}"),
-    }
-    let cleared = build_inv_slot_values(1, 23, 0).unwrap();
-    match &cleared.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.player_field_inv(ItemSlot::Inventory0), Some(Guid::new(0)));
-        }
-        other => panic!("expected a Player Values update, got {other:?}"),
-    }
+    // PLAYER_FIELD_INV_SLOT_HEAD 486 plus two words for each slot; slot 23 is the backpack's first.
+    let backpack = 486 + 23 * 2;
+    let update = sent_raw(&build_inv_slot_values(1, 23, item_guid).expect("slot 23 is valid"));
+    assert_eq!(
+        (update.field(backpack), update.field(backpack + 1)),
+        (Some(item_guid as u32), Some((item_guid >> 32) as u32))
+    );
+    let cleared = sent_raw(&build_inv_slot_values(1, 23, 0).unwrap());
+    assert_eq!(
+        (cleared.field(backpack), cleared.field(backpack + 1)),
+        (Some(0), Some(0))
+    );
+    assert!(build_inv_slot_values(1, 113, item_guid).is_none());
     assert!(build_inv_slot_values(1, 255, item_guid).is_none());
 }
 
@@ -670,22 +446,17 @@ fn aura_duration_carries_the_slot_and_remaining_window() {
 }
 
 fn assert_sheet_values_projection(stats: SheetStatsValues, expected: (i32, f32, f32)) {
-    let msg = build_sheet_stats_values(1, &stats);
-    match &msg.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Player(p),
-            ..
-        } => {
-            assert_eq!(p.unit_attack_power(), Some(50));
-            assert_eq!(p.unit_mindamage(), Some(11.0));
-            assert_eq!(p.unit_maxdamage(), Some(13.0));
-            assert_eq!(p.unit_ranged_attack_power(), Some(expected.0));
-            assert_eq!(p.unit_ranged_attack_power_mods(), Some((0, 0)));
-            assert_eq!(p.unit_minrangeddamage(), Some(expected.1));
-            assert_eq!(p.unit_maxrangeddamage(), Some(expected.2));
-        }
-        other => panic!("expected Player Values, got {other:?}"),
-    }
+    let update = sent_raw(&build_sheet_stats_values(1, &stats));
+    assert_eq!(update.field(idx::UNIT_ATTACK_POWER), Some(50));
+    assert_eq!(update.float(idx::UNIT_MINDAMAGE), Some(11.0));
+    assert_eq!(update.float(idx::UNIT_MAXDAMAGE), Some(13.0));
+    assert_eq!(
+        update.field(idx::UNIT_RANGED_ATTACK_POWER),
+        Some(expected.0 as u32)
+    );
+    assert_eq!(update.field(idx::UNIT_RANGED_ATTACK_POWER_MODS), Some(0));
+    assert_eq!(update.float(idx::UNIT_MINRANGEDDAMAGE), Some(expected.1));
+    assert_eq!(update.float(idx::UNIT_MAXRANGEDDAMAGE), Some(expected.2));
 }
 
 #[test]
@@ -699,18 +470,17 @@ fn sheet_values_carry_a_negative_base_and_the_attack_power_multipliers() {
     stats.attack_power = -5;
     stats.ap_multiplier = 0.1;
     stats.ranged_ap_multiplier = 0.25;
-    let msg = build_sheet_stats_values(1, &stats);
-    let Object::Values {
-        mask1: UpdateMask::Player(player),
-        ..
-    } = &msg.objects[0]
-    else {
-        panic!("expected Player Values")
-    };
-    assert_eq!(player.unit_attack_power(), Some(-5));
-    assert_eq!(player.unit_ranged_attack_power(), Some(-9));
-    assert_eq!(player.unit_attack_power_multiplier(), Some(0.1));
-    assert_eq!(player.unit_ranged_attack_power_multiplier(), Some(0.25));
+    let update = sent_raw(&build_sheet_stats_values(1, &stats));
+    assert_eq!(update.field(idx::UNIT_ATTACK_POWER), Some(-5i32 as u32));
+    assert_eq!(
+        update.field(idx::UNIT_RANGED_ATTACK_POWER),
+        Some(-9i32 as u32)
+    );
+    assert_eq!(update.float(idx::UNIT_ATTACK_POWER_MULTIPLIER), Some(0.1));
+    assert_eq!(
+        update.float(idx::UNIT_RANGED_ATTACK_POWER_MULTIPLIER),
+        Some(0.25)
+    );
 }
 
 #[test]
@@ -718,16 +488,9 @@ fn spell_7598_updates_both_melee_and_ranged_crit_fields() {
     let mut stats = ranged_sheet_stats(180, 48, 68);
     stats.crit_pct = 7.0;
     stats.ranged_crit_pct = 7.0;
-    let msg = build_sheet_stats_values(1, &stats);
-    let Object::Values {
-        mask1: UpdateMask::Player(player),
-        ..
-    } = &msg.objects[0]
-    else {
-        panic!("expected Player Values")
-    };
-    assert_eq!(player.player_crit_percentage(), Some(7.0));
-    assert_eq!(player.player_ranged_crit_percentage(), Some(7.0));
+    let update = sent_raw(&build_sheet_stats_values(1, &stats));
+    assert_eq!(update.float(idx::PLAYER_CRIT_PERCENTAGE), Some(7.0));
+    assert_eq!(update.float(idx::PLAYER_RANGED_CRIT_PERCENTAGE), Some(7.0));
 }
 
 #[test]
@@ -738,27 +501,22 @@ fn sheet_values_carry_a_flat_wand_projection() {
 #[test]
 fn mount_display_values_carries_the_display_it_is_given() {
     for display in [1147u32, 0] {
-        let msg = crate::codec::build_mount_display_values(0x1234, display);
-        match &msg.objects[0] {
-            Object::Values {
-                mask1: UpdateMask::Unit(unit),
-                ..
-            } => assert_eq!(unit.unit_mountdisplayid(), Some(display as i32)),
-            other => panic!("expected a Unit Values object, got {other:?}"),
-        }
+        assert_eq!(
+            sent_raw(&build_mount_display_values(0x1234, display)).field(idx::UNIT_MOUNTDISPLAYID),
+            Some(display)
+        );
     }
 }
 
 #[test]
 fn display_values_carries_only_the_current_appearance() {
     for display in [1825u32, 49] {
-        let msg = build_display_values(0x1234, display);
-        let mut bytes = Vec::new();
-        msg.write_unencrypted_server(&mut bytes).unwrap();
-        let updates = crate::codec::values_mask::parse_values_updates(&bytes[4..]);
-        assert_eq!(updates.len(), 1);
-        assert_eq!(updates[0].guid, 0x1234);
-        assert_eq!(updates[0].fields, vec![(131, display)]);
+        let update = sent_raw(&build_display_values(0x1234, display));
+        assert_eq!(update.guid, 0x1234);
+        assert_eq!(
+            update.fields.into_iter().collect::<Vec<_>>(),
+            [(131, display)]
+        );
     }
 }
 
@@ -768,41 +526,23 @@ fn visible_item_values_render_and_clear_equipment_slots_only() {
         random_property_id: 117,
         ..worn_item(15, 1, 25, 0)
     };
-    let msg = build_visible_item_values(1, 15, &sword).expect("slot 15 (mainhand) is equipment");
-    match &msg.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Player(p),
-            ..
-        } => {
-            let vi = p
-                .player_visible_item(VisibleItemIndex::Index15)
-                .expect("visible item set");
-            assert_eq!(vi.random_property_id, 117);
-            assert_eq!(
-                vi.item, 25,
-                "the mainhand VISIBLE_ITEM must carry the equipped entry"
-            );
-        }
-        other => panic!("expected a Player Values update, got {other:?}"),
-    }
-    let cleared = build_visible_item_values(1, 15, &ItemInstanceView::default()).unwrap();
-    match &cleared.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Player(p),
-            ..
-        } => {
-            let vi = p
-                .player_visible_item(VisibleItemIndex::Index15)
-                .expect("cleared but present");
-            assert_eq!(vi.item, 0);
-            assert_eq!(
-                vi.enchants,
-                [0, 0],
-                "an unequip clears the enchant words too"
-            );
-        }
-        other => panic!("expected a Player Values update, got {other:?}"),
-    }
+    // PLAYER_VISIBLE_ITEM_1_CREATOR 258 and twelve words per slot: entry at 2, properties at 10.
+    let mainhand = 258 + 15 * 12;
+    let update = sent_raw(&build_visible_item_values(1, 15, &sword).expect("slot 15 is equipment"));
+    assert_eq!(update.field(mainhand + 10), Some(117));
+    assert_eq!(
+        update.field(mainhand + 2),
+        Some(25),
+        "the mainhand VISIBLE_ITEM must carry the equipped entry"
+    );
+    let cleared =
+        sent_raw(&build_visible_item_values(1, 15, &ItemInstanceView::default()).unwrap());
+    assert_eq!(cleared.field(mainhand + 2), Some(0));
+    assert_eq!(
+        (cleared.field(mainhand + 3), cleared.field(mainhand + 4)),
+        (Some(0), Some(0)),
+        "an unequip clears the enchant words too"
+    );
     assert!(build_visible_item_values(1, 23, &sword).is_none());
     assert!(build_visible_item_values(1, 19, &sword).is_none());
     assert!(build_visible_item_values(1, 120, &sword).is_none());
@@ -811,51 +551,31 @@ fn visible_item_values_render_and_clear_equipment_slots_only() {
 #[test]
 fn visible_item_values_carry_the_permanent_enchant_in_the_first_enchant_word() {
     let bracer = worn_item(8, 1, 25, 823);
-    let msg = build_visible_item_values(1, 8, &bracer).expect("slot 8 (wrist) is equipment");
-    match &msg.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Player(p),
-            ..
-        } => {
-            let vi = p
-                .player_visible_item(VisibleItemIndex::Index8)
-                .expect("visible item set");
-            assert_eq!(vi.item, 25);
-            assert_eq!(
-                vi.enchants,
-                [823, 0],
-                "slot 0 is permanent, slot 1 temporary"
-            );
-        }
-        other => panic!("expected a Player Values update, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    let updates = crate::codec::values_mask::parse_values_updates(&buf[4..]);
-    let fields = &updates[0].fields;
-    assert!(
-        !fields.iter().any(|&(idx, _)| idx == 2),
+    let wrist = 258 + 8 * 12;
+    let update = sent_raw(&build_visible_item_values(1, 8, &bracer).expect("slot 8 is equipment"));
+    assert_eq!(update.field(wrist + 2), Some(25));
+    assert_eq!(
+        (update.field(wrist + 3), update.field(wrist + 4)),
+        (Some(823), Some(0)),
+        "slot 0 is permanent, slot 1 temporary"
+    );
+    assert_eq!(
+        update.field(idx::OBJECT_TYPE),
+        None,
         "OBJECT_FIELD_TYPE must stay off the partial update"
     );
-    assert_eq!(fields.iter().filter(|&&(_, word)| word == 823).count(), 1);
+    assert_eq!(
+        update.fields.values().filter(|&&word| word == 823).count(),
+        1
+    );
 }
 
 #[test]
 fn item_enchantment_values_set_only_the_first_enchantment_word() {
-    let msg = build_item_enchantment_values(0x4000_0000_0000_0007, 823);
-    match &msg.objects[0] {
-        Object::Values {
-            mask1: UpdateMask::Item(item),
-            ..
-        } => assert_eq!(item.item_enchantment(), Some(823)),
-        other => panic!("expected an Item Values update, got {other:?}"),
-    }
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    let updates = crate::codec::values_mask::parse_values_updates(&buf[4..]);
+    let update = sent_raw(&build_item_enchantment_values(0x4000_0000_0000_0007, 823));
     assert_eq!(
-        updates[0].fields,
-        vec![(22, 823)],
+        update.fields.into_iter().collect::<Vec<_>>(),
+        [(22, 823)],
         "only ITEM_FIELD_ENCHANTMENT is written, never OBJECT_FIELD_TYPE"
     );
 }
@@ -864,15 +584,10 @@ fn item_enchantment_values_set_only_the_first_enchantment_word() {
 fn demoralizing_shouts_negative_attack_power_is_signed_on_the_wire() {
     let mut stats = ranged_sheet_stats(0, 0, 0);
     stats.ap_modifiers = u32::from((-35i16) as u16) << 16;
-    let update = build_sheet_stats_values(1, &stats);
-    let Object::Values {
-        mask1: UpdateMask::Player(player),
-        ..
-    } = &update.objects[0]
-    else {
-        panic!("expected Player values");
-    };
-    assert_eq!(player.unit_attack_power_mods(), Some((0, (-35i16) as u16)));
+    assert_eq!(
+        sent_raw(&build_sheet_stats_values(1, &stats)).field(idx::UNIT_ATTACK_POWER_MODS),
+        Some(0xFFDD_0000)
+    );
 }
 
 #[test]
@@ -932,21 +647,8 @@ fn sheet_stat_bonuses_are_floats_in_the_pos_and_neg_stat_fields() {
     let mut stats = ranged_sheet_stats(0, 0, 0);
     stats.agi_bonus = 7;
     stats.spi_bonus = -4;
-    let msg = build_sheet_stats_values(1, &stats);
-    let Object::Values {
-        mask1: UpdateMask::Player(player),
-        ..
-    } = &msg.objects[0]
-    else {
-        panic!("expected Player Values")
-    };
-    assert_eq!(
-        player.player_field_posstat1(),
-        Some(7.0f32.to_bits() as i32)
-    );
-    assert_eq!(
-        player.player_field_negstat4(),
-        Some((-4.0f32).to_bits() as i32)
-    );
-    assert_eq!(player.player_field_negstat1(), Some(0));
+    let update = sent_raw(&build_sheet_stats_values(1, &stats));
+    assert_eq!(update.float(idx::PLAYER_FIELD_POSSTAT0 + 1), Some(7.0));
+    assert_eq!(update.float(idx::PLAYER_FIELD_NEGSTAT0 + 4), Some(-4.0));
+    assert_eq!(update.field(idx::PLAYER_FIELD_NEGSTAT0 + 1), Some(0));
 }

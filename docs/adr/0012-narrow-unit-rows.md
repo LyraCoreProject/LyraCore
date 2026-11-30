@@ -1,0 +1,350 @@
+# 0012. Measure the unit row, write less of it, and fold modifiers on write
+
+Accepted, 2026-11-30. The maintainer accepted every decision as written: decisions 2, 3, 4, 5a
+and 5b are adopted, and decisions 6 and 7 reject the holder table and the dirty-unit set.
+
+A Shard runs its transactions one at a time on one writer
+([ADR 0006](./0006-relay-motion-in-the-native-host.md)). Every unit lives in one
+`game_world_entity` row. A row update logs the old and the new row in full and changes an entry in
+every index of the table. So a creature step, a health change and a movement sample each rewrite 91
+columns and 12 indexes. Combat then derives each modifier again from the unit's Auras and Items on
+every swing. Nothing in the repository measures what this costs.
+
+This record decides a benchmark first, then changes that need no schema migration, then new
+narrow tables. Each numbered section ends in its decision. Counts come from the code at
+`a16683649`. They are counts, not measurements.
+
+## 1. What the row holds today
+
+`WorldEntity` (`module/src/world.rs:95`) has 91 fixed-size columns, 407 bytes of BSATN. Every write
+goes through `WorldEntity::update` (`module/src/world/simulation.rs:71`), and an Architecture Test
+refuses any other write (`module/src/tripwires.rs:936`).
+
+| Group | Cols | Bytes | Columns | Writers and rate | Readers |
+| --- | ---: | ---: | --- | --- | --- |
+| Pose | 12 | 56 | `map_id`, `instance_id`, `x`, `y`, `z`, `orientation`, `grid_x`, `grid_y`, `cell`, `last_move_ms`, `movement_flags`, `zone_id` | `world::apply_movement_update`: a moving Character at most once a second, plus discrete movement. `creatures/cycle/ctx.rs` `place`: a creature in combat every 500 ms; out of combat a step and a restore every 500 ms, kept after 4 yd. Teleport, spawn, taxi | Every range and facing Gate, AOI (`by_cell`), the creature sweep (`by_grid`), area targets |
+| Vitals | 9 | 34 | `health`, `max_health`, `power`, `max_power`, `reserve_power_type`, `reserve_power`, `reserve_max_power`, `dead`, `mana_regen_paused_until_ms` | `combat/damage.rs`: each landed hit (target health, attacker rage). Regeneration ticks, spell costs and energizes, death, Forms | Gates (`dead`), damage, the health and power Relays |
+| Combat and work sets | 9 | 43 | `unit_flags`, `target_guid`, `combat_until_ms`, `next_swing_spell`, `overpower_until_ms`, `revenge_until_ms`, `regeneration_pending`, `combat_active`, `simulation_indexed` | `combat::enter_combat` at most every 3 s per unit, `arm_react` on a dodge or a block, selection, queued strikes. `stamp_simulation` stamps the last three on every write | The sweep and regeneration work sets, visibility |
+| Sheet | 20 | 80 | `sheet_*` | `spell::recompute_sheet` (`spell/effects.rs:125`), Characters only, on an Aura projection change and 16 other call sites (equipment, level, talent, skill, Form) | `native/view.rs:340` only. `sheet_ap_mods` has no reader |
+| Presentation | 8 | 32 | `display_id`, `native_display_id`, `mount_display_id`, `run_speed_mult_bp`, `unit_bytes_1`, `unit_bytes_2`, `dynamic_flags`, `scale_x` | Mount and Form Projections, stand state, sheath, loot flags: rare | Visibility, CREATE |
+| Identity and template | 19 | 110 | `guid`, `owner_identity`, `account_id`, `owner_guid`, `type_mask`, `entry`, `level`, `faction_template`, `unit_bytes_0`, `npc_flags`, `base_attack_time_ms`, `armor`, `strength`, `agility`, `stamina`, `intellect`, `spirit`, `godmode`, `stance` (retired) | Spawn, world entry, level-up, template edits, charm: rare | Nearly every reader |
+| Character only | 10 | 38 | `player_bytes`, `player_bytes_2`, `player_bytes_3`, `player_flags`, `xp`, `next_level_xp`, `money`, `resting`, `bank_bag_slots`, `death_expire_micros` | XP, money, rest, away and PvP flags, ghost | The private VALUES Relay |
+| Creature only | 4 | 14 | `leg_ends_ms`, `wp_target`, `pickpocketed`, `skinned` | Leg start, waypoints, pickpocket, skinning | The creature cycle |
+
+Each `WorldEntity::update` also reads the old row again, stamps the work-set flags, and runs
+`aoi::entity_changed` (`aoi.rs:111`) and `native::visibility::entity_changed`
+(`native/visibility.rs:327`). For a Character the second hook compares the 20 sheet values, XP,
+money and stand state on every write, movement samples included.
+
+SpacetimeDB 2.14 counts index work per row version as the number of indexes, here the primary key
+and 11 secondary indexes. One committed update changes 24 index entries.
+
+| Index | Readers | Can go |
+| --- | --- | --- |
+| `by_cell_entry` | None | Yes, with no other change |
+| `by_map` | `helpers::area_candidates` past 100 cells, debug `nearest_entity` | Yes, when they read the `(map_id, instance_id)` prefix of `by_cell` |
+| `by_grid` | `helpers::entities_near`, `creatures/tick/mod.rs:265` | Yes: `cell` is `grid_cell_id(grid_x, grid_y)`, so `by_cell` has the same key |
+| `by_cell` | `aoi.rs:291`, Grant subjects | No. Its comment names a subscription that nothing makes |
+| `by_owner` | `helpers::entity_by_owner` (6 callers), `native/addon.rs` | No |
+| `by_entry` | Template edits, EventAI, and the sweep, which lists Characters as entry 0 | No |
+| `by_owner_guid` | Pets, guardians, PvP, the health Relay | No |
+| `by_regeneration_pending` | `combat/energy.rs:62`, creature recovery | Moves with the vitals (§3) |
+| `by_regeneration_type` | `combat/regeneration.rs:160`, on every melee tick | Moves with the vitals (§3) |
+| `by_combat_active` | The creature sweep | No |
+| `by_simulation_indexed` | `world::backfill_simulation`, which each creature tick runs first. 84 durable-test SQL edits set the flag false so that the backfill stamps the work-set flags again | No, unless those tests change |
+
+**Decision 1.** Drop `by_cell_entry`, `by_map` and `by_grid`. Their readers use `by_cell`. A
+committed update then changes 18 index entries instead of 24.
+
+## 2. Measure first
+
+What exists:
+
+| Tool | Gives | Misses |
+| --- | --- | --- |
+| `native-host/load.py`, result `native-host/results/full-module-1000.json` | Character movement through the Native Host: delivery latency, Host CPU and memory | Creatures, combat, reducer durations, rows written. The result is from 2026-10-23, before the Host relay of ADR 0006, so it measured a Module path that a permitted mover no longer takes |
+| `module/tests/operator_creature_benchmark.py` | `tick_creatures` duration from `/v1/metrics`, and template-edit cost | Its spawns stand at (10000, 10000), away from Characters, so they sleep |
+| The creature cycle's pass timers (`creatures/cycle/ctx.rs:33`) | A log line per pass for 5 s of each minute | Rows and bytes |
+| The ADR 0006 runs on Argus | Production scale | Not reproducible on a laptop. The raw reports are on Argus only |
+
+SpacetimeDB 2.14 already exposes at `/v1/metrics` the counters a benchmark needs, labelled by
+reducer and table: `spacetime_num_rows_inserted_total`, `spacetime_num_rows_deleted_total`,
+`spacetime_num_index_rows_inserted_total`, `spacetime_num_index_rows_deleted_total`, and per
+database `spacetime_num_rows_scanned_total`, `spacetime_num_index_seeks_total` and
+`spacetime_num_bytes_written_total`.
+
+**Decision 2.** Commit `native-host/unit_bench.py` before any restructuring.
+
+- **Setup.** One Disposable Host (`native-host/host.py`, seeded). M = 40 Characters as Headless
+  Clients in 4 groups 200 yd apart, with godmode on. N = 800 creatures of one benchmark template
+  with 1,000,000 health, 200 per group within 60 yd of its Characters, so in active cells. Half
+  wander and half stand. K = 40 engaged pairs through `debug_engage` both ways. The seeded world has
+  no navigation data, so legs are straight lines.
+- **Phases.** `idle` (nobody moves or fights), `wander`, `combat` (the K pairs swing) and
+  `motion` (the Characters move at 10 Hz as `load.py` does). Each phase runs 10 s to warm up and
+  60 s to measure.
+- **Records, per phase.** The count, mean and p95 bucket bound of
+  `spacetime_reducer_plus_query_duration_sec` for `tick_creatures`, `tick_melee`,
+  `native_world_motion` and `native_world_receive`. Rows and index entries written per firing for
+  each table, from the counters above. Rows scanned and index seeks per second. The growth in
+  bytes per second of the Shard's commit log files. Host CPU. The Module hash, Host commit, CPU
+  model, date and parameters.
+- **Bound.** About 6 minutes with the defaults, and `--quick` runs 15 s phases. It starts one Host
+  and stops `spacetimedb-standalone` on every exit path. All counts are arguments.
+- **Where.** Results go to `native-host/results/unit-cost/<date>-<sha>.json`. Each later step's
+  pull request commits a result from the same machine as its baseline and quotes both. Results from
+  different machines are not compared. A unit test of the metric parsing runs with the other
+  `native-host/test_*.py` tests in CI. The benchmark itself does not run in CI.
+
+## 3. Narrow rows
+
+| Shape | Tables | Write cost | Read cost | Migration |
+| --- | --- | --- | --- | --- |
+| A. Full split | Identity, pose, vitals, combat, sheet, presentation | Smallest per write | A reader that needs a unit reads up to 6 rows. About 530 Module sites and the Packages change | 2.14 cannot remove a column, so 72 columns retire in place |
+| B. One row, hot columns out | `game_world_entity` keeps everything except the pose and the vitals | A pose write logs 104 bytes, a vitals write 70 bytes, against 814 | A reader that needs only a position or only health reads a smaller row. One that needs both reads two | 19 columns retire in place |
+| C. One row, fewer indexes and writes | `game_world_entity` unchanged | 814 bytes, 18 index entries | Unchanged | Index removal only |
+
+**Decision 3.** Shape B, but only after §10 steps 1 to 6, which split nothing. Ship each table
+only when the §2 benchmark, run after step 6, shows its writes among the three largest costs.
+Shape A is rejected: reads outnumber writes, and it multiplies them.
+
+The tables afterwards:
+
+| Table | Key | Columns | Bytes | Indexes | Hook |
+| --- | --- | --- | ---: | --- | --- |
+| `game_world_entity` | `guid` | Identity, presentation, combat flags, Character and creature columns, `dead`, `zone_id` | 407 | Primary key, `by_owner`, `by_entry`, `by_owner_guid`, `by_combat_active`, `by_simulation_indexed` | `visibility::entity_changed` for its own columns. AOI refreshes on an `npc_flags` change |
+| `game_unit_pose` | `guid` | `map_id`, `instance_id`, `cell`, `x`, `y`, `z`, `orientation`, `movement_flags`, `last_move_ms` | 52 | Primary key, `by_cell (map_id, instance_id, cell)` | `aoi::entity_changed`, cut to the pose: viewer cell and subject cell |
+| `game_unit_vitals` | `guid` | `health`, `max_health`, `power`, `max_power`, `reserve_power_type`, `reserve_power`, `reserve_max_power`, `regeneration_pending`, `is_character` | 35 | Primary key, `by_regeneration (regeneration_pending, is_character)` | The health and power parts of `visibility::entity_changed`, and Character regeneration activation |
+
+`dead` stays in the unit row because it changes rarely and nearly every Gate reads it with the
+unit's identity. The vitals writer stamps `regeneration_pending` from the vitals and the unit's
+`dead`. `grid_x` and `grid_y` retire because `cell` carries them. The new tables are private:
+the Native Host subscribes to none of them, and the Operator reads private tables.
+
+SpacetimeDB 2.14 refuses to remove a column (`RemoveColumn` in `spacetimedb-schema`
+`auto_migrate.rs`). A moved column stays in `game_world_entity` with its last value. Its Rust
+accessor takes a `retired_` name, which 2.14 plans as `ChangeColumnAccessorName` without a
+disconnect. A reader that still names `x` or `health` then fails to compile instead of reading a
+frozen value. The step must first check that the 2.14 table macro lets a field keep its stored
+name under a new accessor. If it does not, the columns keep their names and an Architecture Test
+refuses reads of them.
+
+## 4. Position from the leg
+
+A creature on a leg is already described by its `game_creature_spline` row, and clients
+interpolate it. Today the creature tick steps `x`, `y` and `z` every 500 ms, then writes the stored
+row back when the step was not worth keeping (`CtxWorld::settle_advances`,
+`creatures/cycle/ctx.rs:128`). The 2.14 datastore treats the restore as an undelete, so no commit
+log entry remains. The two writes and their four hook runs still happen in the transaction.
+
+**Decision 4.** Read a creature's position as its Leg Position. The stored pose holds the leg's
+start. It is written again only when the leg crosses a cell, lands, halts or is replaced.
+
+- `world::position(ctx, &unit)` returns the point and heading that the unit's spline gives at the
+  transaction's timestamp, and otherwise the stored pose. It costs one primary-key seek on the
+  spline.
+- Callers: combat range, reach and facing (`combat/swing.rs`, `combat/reach.rs`,
+  `combat/attack_table.rs`, `combat::refresh_leash`), cast range and line of sight
+  (`spell/cast/targeting.rs`), area targets after `helpers::area_candidates`, the creature cycle's
+  aggro, assistance and threat, interaction range (gossip, vendor, loot, pickpocket, skinning), and
+  Packages through a new `actor` operation. AOI keeps the stored `cell`, which stays exact because
+  a crossing writes it.
+- The advance pass samples each leg and writes the pose only on a cell change, a landing, or a halt
+  for an obstruction or a movement block. `CtxWorld::advances`, `settle_advances` and
+  `tick::advance_needs_persist` go. `PERSIST_MAX_DRIFT_YD` stays for Characters.
+- A private `game_creature_leg_due` row (guid, due time: the earlier of the arrival and the next
+  cell crossing, indexed by due time) lets the pass seek due legs. Today `legs_in_flight` reads
+  every spline in each of the 4 firings per 500 ms (`creatures/cycle/ctx.rs:281`).
+- This changes behaviour. Out of combat a stored position trails by up to 4 yd today, and in combat
+  by up to one 500 ms step. The accessor is exact at the transaction's time. A reader that keeps
+  reading the stored columns sees the leg start, up to a whole leg behind. So the accessor and its
+  callers land before the writes stop (§10 steps 3 and 4).
+- Open question: `path_obstruction` checks the passed segments every firing. With due legs it runs
+  only at a due event, so a closed door would stop a creature only there.
+
+## 5. Modifiers folded on write
+
+`recompute_sheet` already folds crit, attack power and the damage range at the `AuraProjections`
+seam (`spell/tables.rs:765`), but only for Characters and only for the wire. Combat folds the same
+values again on every swing: `combat_field_bonus`, `effective_stat`, `school_crit` and
+`WeaponDamageTaken::of` each scan the unit's Auras, and `equipped_stat_bonus` walks every Item the
+unit owns, bags and bank included, and finds each Item's template before it checks the slot
+(`items/ops.rs:725`).
+
+**Decision 5a.** Filter by equipped slot before the template lookup, and give `game_item_instance`
+a `by_owner_slot (owner_guid, slot)` index. `item_in_slot` becomes a point seek and the equipped
+walk a range seek over slots 0 to 18. `by_owner_guid` stays, because Packages read it.
+
+**Decision 5b.** Keep a Stat Projection: a private `game_stat_projection` row per unit, Characters
+and creatures, that combat reads instead of scanning Auras and Items.
+
+| Part | Values | Fold it replaces |
+| --- | --- | --- |
+| Stats | Effective strength, agility, stamina, intellect, spirit, and the sheet bonuses | `effective_stat`, `sheet_stat_bonus` |
+| Melee | Attack power base, modifiers and multiplier; damage range and weapon skill per hand; crit; hit; whether an off-hand weapon is held | `base_melee_attack_power`, `combat_field_bonus`, `swing_range_ctx`, `effective_weapon_skill`, `effective_crit_bp`, `equipped_stat_bonus` |
+| Ranged | Attack power, modifiers and multiplier; damage range with fractions; crit; weapon skill; school | `ranged_values`, `effective_ranged_crit_bp`, `ranged_school` |
+| Defense | Dodge, parry and block chance; block value; defense skill; armor; resistances | `defense_chances`, `effective_block_value`, `effective_armor`, `resistance_values` |
+| Schools | Crit, damage done and damage taken, per school | `school_crit`, `damage_fields`, `WeaponDamageTaken::of` |
+| Movement | Run and swim speed, held in place, disarmed | `modifiers::speed`, the `A_DISARM` check |
+
+What stays folded on read:
+
+- Spell modifiers, which `spell_mod` selects by the cast spell's family flags.
+- Anything that depends on the target: its creature type, level, immunity and defense, and facing.
+- Per-swing conditions: a queued strike, an Aura that fits one weapon class when the hand that
+  swings decides it, procs and Extra Attacks.
+- Power regeneration, because `power_regen_rate` skips an Aura that is past expiry before the
+  sweep removes it.
+
+Staleness:
+
+- One builder writes the row. It runs from `AuraProjections::refresh`, which gains a `stats` flag
+  that `AuraProjections::of` sets for each kind the row reads and that replaces `sheet`. It also
+  runs from `items::equip::changed`, which every `ItemInstance` write reaches, and from the 16
+  other `recompute_sheet` call sites and creature spawn. A read that finds no row builds it.
+- An Architecture Test allows the fold functions only in the builder and in the folds that stay
+  on read, so a new reader cannot go around the row.
+- A debug reducer `debug_audit_stat_projection(map_id, instance_id)` compares each row with a fresh
+  build and returns the differences. The durable tests that change stats call it at their end.
+
+The `sheet_*` columns become the Character part of the row and retire as in §3. `native/view.rs`
+reads the row, and the sheet VALUES Relay moves to the builder, so a movement write no longer
+compares sheet values.
+
+## 6. Aura Holder as a table
+
+The Aura Holder exists everywhere except the schema. Each `game_aura` effect row (131 bytes) copies
+the holder's 20 columns and 77 bytes: caster, spell, slot, level, flags, times, stacks, channel
+target, combat entry and the 10 Proc columns. `holder_profile` merges charges and cooldown with
+`max()` (`spell/proc.rs:611`). The Aura Relay runs once per effect row, and each run reads every
+Aura on the unit and broadcasts a full sync (`native/aura.rs:304`).
+
+**Decision 6.** Reject the holder table now, and batch the Relay instead.
+
+- `game_aura` is a promised accessor that Packages read by effect kind, and their tests query its
+  columns by SQL. A holder table either changes what a row means, or retires 20 columns in place.
+- Character Transfer carries `game_aura` rows as BSATN in its hot manifest
+  (`transfer/transport.rs:14`). A new layout needs a row-format suffix, as Item rows have, and every
+  World Shard on the new Module.
+- The interim removes the Relay and projection cost without a schema change. In one scope, such as
+  one cast's effects on one target, one proc pass, one `shed_auras` call or one Aura tick, the Aura
+  writers record each changed unit. At the end of the scope the Relay sends one sync per unit.
+  Projections are batched only where no effect in the scope reads a value that an earlier effect
+  changes. `shed_auras` already batches them.
+- Reopen when the benchmark shows Aura writes among the three largest costs, or when Transfer's
+  Aura rows change for another reason.
+
+## 7. Coalesced writes
+
+**Decision 7.** Reject a dirty-unit set per reducer that is flushed at the end.
+
+- SpacetimeDB 2.14 gives a Module no hook at the end of a reducer. Each of about 440 non-debug
+  reducers would need a wrapper, and a state that one of them does not flush leaks into the next
+  call on the same instance.
+- Code reads its own writes back from the table, and its comments say so: "Ending a cast can
+  rewrite the entity row" (`world.rs` `relocate`), "After the entity write, which the damage and
+  its reactions would otherwise overwrite" and "Dismount after the entity write" (`world.rs`
+  `apply_movement_update`), "Re-read before stamping" (`combat/swing.rs`). A cache would have to
+  sit under all 534 lines that call `game_world_entity()`.
+- Hooks would run at the flush. A grant's CREATE must come before the packets delivered through
+  it ([architecture](../architecture.md#native-host-migration)), so AOI cannot wait for the end.
+- With narrow rows a write costs 70 to 104 bytes, so coalescing gains little. Where one path writes
+  a unit twice, merge the writes in that path, such as the attacker's rage and combat timer in one
+  swing.
+
+## 8. Contracts
+
+| Contract | What it says | Effect |
+| --- | --- | --- |
+| [Package API](../package-api.md) | The `game_world_entity`, `game_aura` and `game_item_instance` accessors keep their names. Row layouts are not promised. Version 5 is an unreleased draft | The Official Packages read about 30 `WorldEntity` columns (`x` 286 times, `health` 82), write it through `WorldEntity::update` in fixtures, and read `game_item_instance().by_owner_guid()`. §3 and §4 need a same-named `LyraCoreProject/packages` branch, which CI pairs (`.github/workflows/rust.yml:68`), and a note in version 5 |
+| [Character Transfer](../character-transfer.md) | The live unit leaves the world before a Transfer. `game_aura` is a hot manifest table | `game_world_entity` and the new tables do not travel. Only a holder table (§6) would touch Transfer |
+| Public tables | `game_world_entity`, `game_aura`, `game_creature_spline` and `game_item_instance` are public | The Native Host subscribes only to `game_native_cipher`, `game_native_packet` and `game_native_motion_permit` (`native-host/src/feed.rs:803`). Durable tests, the native check and conformance support name `game_world_entity` 1,206 times in 177 files, mostly in SQL |
+| [Danger zones](../danger-zones.md) | Additive migrations, defaults that are valid values, repair after every publish | Below |
+
+Migration per kind of step, from the 2.14 auto-migration planner (`spacetimedb-schema`
+`auto_migrate.rs`):
+
+| Step kind | Planner step | Live rows | World Sessions |
+| --- | --- | --- | --- |
+| Code only (§10 steps 1 to 4) | None | Unchanged | Kept. Development reload works |
+| Index added or removed | `AddIndex`, `RemoveIndex` | The publish builds a new index over existing rows | Kept |
+| New table | `AddTable` | Empty until `debug_repair_after_publish` builds the rows. The Operator calls it before the native listeners open, as `debug_backfill_cell_ids` | Kept |
+| Column accessor renamed | `ChangeColumnAccessorName` | Values kept, frozen from then on | Kept |
+| Column END-appended | `AddColumns` | Defaulted | All disconnected. No step here does this |
+| Table removed | `RemoveTable` | Allowed only for an empty table | All disconnected. No step here does this |
+
+## 9. Costs and counts
+
+Counted from the code, not measured. "Unit row" is `game_world_entity`. Bytes are the logged row
+payloads: an update logs the old and the new row. Index entries are changed at commit.
+
+| Case | Count | Today | After step | After |
+| --- | --- | ---: | --- | ---: |
+| Idle creature in an active cell, per 500 ms | Unit-row reads | ≥ 5: 4 by the sweep, one per firing, and ≥ 1 in its own firing | 7 (pose) | 4 pose and ≥ 1 unit row |
+| | Bytes decoded | ≥ 2,035 | 7 | ≥ 615 |
+| | Writes | 0 | | 0 |
+| Walking creature out of combat, straight leg, per 500 ms | Unit-row reads | 10 | 4, 5 | 5 (the sweep's 4 and a gone check), then 4 and 1 at a due event |
+| | Spline reads | 6 | 4, 5 | 4 (the scan), then 1 at a due event |
+| | Writes in the transaction | 2 (step and restore) | 4 | 0.025: one per cell crossing or landing |
+| | Committed writes | 0.25 (one per 4 yd at 2.5 yd/s) | 4 | 0.025 (a 50 yd cell every 20 s) |
+| | Bytes logged | 204 | 4, 7 | 20, then 3 |
+| White hit by a Character warrior on a creature, no Aura breaks | Unit-row reads | ≥ 15 counted | | Unchanged in number, narrower after 7 and 8 |
+| | Aura scans | 35 to 45 by the review, not recounted | 6 | 2 projection reads and the folds that stay on read |
+| | Item walks | About 10 by the review, not recounted | 1, 5, 6 | Each remaining one a seek over ≤ 19 slots, then 0 |
+| | Writes | 2, and 2 more at most every 3 s | 8 | 2 vitals writes, and 2 unit-row writes at most every 3 s |
+| | Bytes logged | 1,628, and 1,628 every 3 s | 8 | 140, and 1,628 every 3 s |
+| | Index entries | 48, and 48 every 3 s | 5, 8 | 36, then 8, and 36 every 3 s |
+| Character movement sample that persists | Unit-row reads | 3 (`native/world.rs:384`, `world/simulation.rs:73`, `native/motion_permit.rs:45`) | 7 | 2 unit rows and 3 pose rows, unless the readers pass rows along |
+| | Writes | 1 | 7 | 1 pose write |
+| | Bytes logged | 814 | 7 | 104 |
+| | Index entries | 24 | 5, 7 | 18, then 4 |
+| | Hooks | AOI, and visibility with 20 sheet compares | 6, 7 | AOI only |
+
+The review counted 13 unit-row reads for an idle creature per 500 ms. The 4 reads by the sweep are
+confirmed: each firing reads every entity in every active cell and only then keeps its quarter.
+The other passes were not recounted. After step 7 the sweep reads pose rows and tells creatures
+from Characters by the guid's high part.
+
+## 10. Steps
+
+Each step is one pull request that merges alone. Steps 1 to 4 change no schema.
+
+| # | Change | Files | Tests | Upgrade |
+| --- | --- | --- | --- | --- |
+| 0 | The §2 benchmark and its baseline | `native-host/unit_bench.py`, `native-host/test_unit_bench.py`, `native-host/results/unit-cost/` | Its unit test in CI | None |
+| 1 | Equipped-slot filter before the template lookup | `module/src/items/ops.rs` | `random_property_stats`, `temporary_enchantment`, `combat_durability`, `weapon_proficiency` | Publish, repair |
+| 2 | Aura Relay batched per unit per scope (§6) | `module/src/native/aura.rs`, `module/src/spell/tables.rs`, `module/src/spell/cast/targeting.rs`, `module/src/spell/proc.rs` | `native_conformance`, `aura_tick`, `aura_charges`, `party_area_auras`, `forms`, `mount`, the native check | Publish, repair |
+| 3 | `world::position` and its callers; the Package `actor` operation (§4) | `module/src/world/`, the §4 callers, `docs/package-api.md` | `melee_reach`, `creature_reaction`, `creature_assistance`, `instant_area_spell_targets`, `white_melee`; paired Packages branch | Publish, repair |
+| 4 | The advance pass stops stepping and restoring | `module/src/creatures/cycle/ctx.rs`, `module/src/creatures/cycle/mod.rs`, `module/src/creatures/tick/mod.rs`, `module/src/creatures/leg.rs` | `creature_advance_persist` rewritten for leg start, crossing and landing; `creature_path_renewal`, `encounter_move`, `creature_death_stop`, `aoi`, the native check | Publish, repair |
+| 5 | Drop three unit-row indexes; add `by_owner_slot`; add `game_creature_leg_due` | `module/src/world.rs`, `module/src/helpers.rs`, `module/src/creatures/tick/mod.rs`, `module/src/items/tables.rs`, `module/src/items/ops.rs`, `docs/schema.md`, `docs/danger-zones.md` | `aoi`, `instant_area_spell_targets`, `selected_unit_spell_targets`, `full_world_population`, `additive_upgrade` | Planned update. A leg with no due row gets one at the next pass |
+| 6 | Stat Projection (§5); `sheet_*` retire | `module/src/modifiers/`, `module/src/spell/tables.rs`, `module/src/spell/effects.rs`, `module/src/items/equip.rs`, `module/src/combat/`, `module/src/native/view.rs`, `module/src/native/visibility.rs`, `module/src/tripwires.rs`, `module/src/world.rs`, `docs/schema.md`, `docs/danger-zones.md` | `white_melee`, `spell_hit_table`, `spell_roll_inputs`, `forms`, `random_property_stats`, `combat_durability`, `native_conformance`, the audit reducer; rerun the white melee Roll Conformance | Planned update. Repair builds the rows before the listeners open |
+| 7 | `game_unit_pose`, if §3's gate passes | `module/src/world.rs`, `module/src/world/`, `module/src/aoi.rs`, every pose reader, durable-test SQL | The durable suite, the native check, `additive_upgrade`, the Package tests | Planned update. Repair builds the rows before the listeners open. Paired Packages branch |
+| 8 | `game_unit_vitals`, if §3's gate passes | `module/src/world.rs`, `module/src/combat/`, `module/src/combat/regeneration.rs`, `module/src/combat/energy.rs`, every vitals reader, durable-test SQL | As step 7, and `character_regeneration`, `energy_regen` | As step 7 |
+
+A separate pull request already makes the melee tick work only when a swing is due. These steps
+leave that design alone.
+
+## Checked claims
+
+The review that prompted this record made these claims at `0bad76bbd`.
+
+| Claim | Result |
+| --- | --- |
+| 91 columns, about 407 bytes, 11 secondary indexes | Confirmed |
+| `by_map` is a prefix of `by_grid` | Confirmed. Also, `by_grid` and `by_cell` have the same key |
+| `by_cell_entry` has no reader | Confirmed |
+| The `by_cell` comment names a subscription the Host no longer makes | Confirmed. `docs/schema.md` names SpacetimeDB 2.7.1 for it. `by_cell` still serves `aoi.rs:291` |
+| About 70 `guid().update` sites | Corrected. All writes go through `WorldEntity::update`. A grep finds 230 `.update(ctx)` calls across nine row types and cannot separate them |
+| 526 access sites | Confirmed: 534 lines name `game_world_entity()` in `module/src` |
+| `WorldEntity::update` reads the old row and runs both hooks on every write | Confirmed |
+| A melee swing writes the attacker and the target two or three times each | Corrected. A landed white hit writes the target once and a rage user once. `enter_combat` adds one write per unit at most every 3 s, and `arm_react` one on a dodge |
+| A movement sample reads the entity three times and writes it | Confirmed. It writes only when the sample persists |
+| `settle_advances` steps and restores, and the restore leaves no log entry | Confirmed in the 2.14 datastore: an update equal to the committed row is an undelete |
+| `legs_in_flight` scans every spline each firing | Confirmed |
+| An idle creature costs about 13 unit-row decodes per 500 ms | Not recounted. The sweep's 4 are confirmed |
+| Behaviour state is spread over many rows | Confirmed by reading. No count made |
+| The folds scan Auras, and `equipped_stat_bonus` walks every owned Item | Confirmed |
+| 35 to 45 Aura scans and about 10 Item walks per white swing | Not recounted |
+| `recompute_sheet` computes crit, attack power and damage range, read only by the wire view | Confirmed. Characters only |
+| Holder state is copied onto each effect row, merged with `max()`, relayed per row | Confirmed |
+| Nothing measures this | Confirmed |
