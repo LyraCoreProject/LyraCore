@@ -101,13 +101,13 @@ guid. A confirmed creation failure or Character deletion releases it.
 **Peer Call**:
 A message one Shard sends a Peer Shard in `game_peer_call`. Its kind names the feature that
 applies it on the receiver and what the sender does when the call is refused or undelivered.
-Proposed in [ADR 0010](docs/adr/0010-peer-call-channel.md).
+Decided in [ADR 0010](docs/adr/0010-peer-call-channel.md).
 _Avoid_: IDC message, envelope, stream (SpacetimeDB's word for one outbox table and target)
 
 **Peer Report**:
 The latest value of each changed key, such as a Group, a guild or a Character's facts, that one
 Shard sends a Peer Shard in `game_peer_report`. At most one is in flight to each Peer Shard; keys
-that change meanwhile go in the next one. Proposed in
+that change meanwhile go in the next one. Decided in
 [ADR 0010](docs/adr/0010-peer-call-channel.md).
 _Avoid_: snapshot retry, projection retry
 

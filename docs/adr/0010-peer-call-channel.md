@@ -1,12 +1,14 @@
 # 0010. Cross-Shard calls share a Peer Call channel
 
-Proposed, 2026-11-29.
+Accepted, 2026-11-30. The maintainer accepted every decision as written: decisions 1 to 9 and 11
+are adopted, and decision 10 rejects a shared payment saga. Decision 11 includes the Operator
+migration reducers, so splitting a populated Realm in place needs its own reviewed migration.
 
 A Realm with a Realm Shard and World Shards calls between Shards through SpacetimeDB outbox tables
 and `idc_` reducers ([architecture](../architecture.md#world-sessions-and-communication)). Each
-feature declares its own outbox, receiver, result reducer and retry table. This proposal moves most
-of them onto two shared tables and deletes the dead ones. Each numbered decision can be accepted,
-amended or rejected on its own; [Steps](#steps) names the decisions each pull request needs.
+feature declares its own outbox, receiver, result reducer and retry table. This record moves most
+of them onto two shared tables and deletes the dead ones. [Steps](#steps) names the decisions each
+pull request needs.
 
 No split Realm is deployed. [Native operations](../native-operations.md) says "A Realm runs one
 Native Host and one Shard", and `deploy/systemd/` holds one unit. Each send path below writes only
