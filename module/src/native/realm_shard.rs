@@ -1103,18 +1103,6 @@ mod tests {
     }
 }
 
-#[table(accessor = game_selection_reply, outbox(remote::idc_selection_reply))]
-pub struct SelectionReply {
-    #[primary_key]
-    #[auto_inc]
-    pub id: u64,
-    #[target]
-    pub database: remote::Identity,
-    pub connection: u128,
-    pub opcode: u16,
-    pub body: Vec<u8>,
-}
-
 crate::outside_table_catalog!(
     game_native_away,
     game_selection_request,
@@ -1124,21 +1112,5 @@ crate::outside_table_catalog!(
     game_return_to_selection,
     game_native_return_pending,
     game_world_session_closed,
-    game_pending_selection,
-    game_selection_reply
+    game_pending_selection
 );
-
-#[reducer]
-pub fn idc_selection_reply(
-    ctx: &ReducerContext,
-    connection: u128,
-    opcode: u16,
-    body: Vec<u8>,
-) -> Result<(), String> {
-    directory::require_world(ctx)?;
-    let connection_id = ConnectionId::from_u128(connection);
-    if at_selection(ctx, connection_id).is_some() {
-        super::send_raw(ctx, connection_id, opcode, body, false);
-    }
-    Ok(())
-}
