@@ -37,3 +37,7 @@ updates.
 
 A SpacetimeDB release that lets one outbox table target several reducers, or that lets a Module
 drop a table, removes the first two reasons.
+
+Note, 2026-11-29: the second reason does not hold on SpacetimeDB 2.14, which drops a table the
+Module no longer declares when the table is empty. See
+[Removing a table](../danger-zones.md#removing-a-table).

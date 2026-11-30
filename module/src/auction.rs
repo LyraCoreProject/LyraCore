@@ -120,7 +120,7 @@ pub struct AuctionNotice {
     pub created_at: Timestamp,
 }
 
-// Retired cross-Shard Hold tables keep their declarations; see docs/danger-zones.md.
+// Character Transfer still carries the retired Hold tables (TRANSFER_TABLES_OLD_BLOBS_MAY_LACK).
 #[table(
     accessor = game_auction_hold,
     index(accessor = by_seller, btree(columns = [seller_guid]))

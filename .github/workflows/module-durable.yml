@@ -86,7 +86,7 @@ jobs:
           gate=()
           for target in "${targets[@]}"; do
             case "$target" in
-              native_debug_gate) gate=(--test "$target") ;;
+              native_debug_gate | table_removal) gate+=(--test "$target") ;;
               *) args+=(--test "$target") ;;
             esac
             if [ "$target" = native_conformance ]; then
@@ -99,7 +99,7 @@ jobs:
           if [ "${#args[@]}" -gt 0 ]; then
             cargo test -p lyracore-module "${args[@]}" -- "${libtest[@]}"
           fi
-          # native_debug_gate replaces the fixture Wasm, so it runs last and no target pays the rebuild.
+          # These targets replace the fixture Wasm, so they run last and no target pays the rebuild.
           if [ "${#gate[@]}" -gt 0 ]; then
             cargo test -p lyracore-module "${gate[@]}" -- "${libtest[@]}"
           fi

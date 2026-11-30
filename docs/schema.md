@@ -260,8 +260,9 @@ grep -rEc '^#\[(spacetimedb::)?table\(' module/src --include='*.rs' | grep -v ':
 `install_guid_range` in `auth.rs` installs the Shard's guid range. `realm_core.rs` keeps the
 Gateway-era Realm locator, and `gw.rs` the Gateway Verbs that durable tests still call.
 `transfer/mod.rs` keeps the Transfer ledger: native Transfer between World Shards runs through its
-`apply_*` functions. Nothing writes the tables in `retired.rs`; they stay because dropping a table
-is a destructive migration.
+`apply_*` functions. Nothing writes the tables in `retired.rs`. `debug_repair_after_publish` empties
+them, and a later release deletes their declarations; see
+[Removing a table](danger-zones.md#removing-a-table).
 
 Two shapes recur:
 
@@ -784,7 +785,7 @@ last member to leave deletes the channel with its password and bans.
 `game_character_contact` (public) holds friend and ignore rows.
 
 `game_channel_member`, `game_channel_event` and `game_whisper_event` in `module/src/retired.rs`
-are retired. They stay because dropping a table is a destructive migration. Nothing writes them.
+are retired. Nothing writes them, and the repair after publish empties them.
 
 ### Buyback (`module/src/items/buyback.rs`)
 
@@ -865,7 +866,9 @@ every item snapshot (mail, trade, auction) keeps it.
 retains refused deliveries and resolves the recipient's current World again on the Realm. Both are
 private and survive Character logout, deletion and Transfer. Resident inboxes use `game_mail`.
 
-`game_mail_escrow` and `game_mail_delivery` hold legacy cross-Shard Mail value. World Session mail
+`game_mail_escrow` and `game_mail_delivery` hold legacy cross-Shard Mail value. Only Character
+Transfer still writes `game_mail_escrow`, carrying the rows a source Shard holds; the repair after
+publish empties `game_mail_delivery`. World Session mail
 uses the forward outbox, and a Reward Letter inserts or forwards its Mail directly
 (`module/src/mail_reward.rs`).
 
@@ -1590,7 +1593,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_breath_schedule` | `tick_breath` | 1 s | `breath.rs` |
 | `game_event_reaper_schedule` | `reap_movement_events` | 1 s (`EVENT_TTL_MICROS`) | `gc.rs` |
 | `game_transfer_reaper_schedule` | `reap_transfers` | 5 s, armed lazily | `transfer/mod.rs` |
-| `game_mail_escrow_reaper_schedule` | `reap_mail_escrows` | not armed; a leftover row deletes itself | `mail_escrow.rs` |
+| `game_mail_escrow_reaper_schedule` | `reap_mail_escrows` | not armed; `debug_repair_after_publish` empties it | `mail_escrow.rs` |
 | `game_meeting_stone_reminder_schedule` | `remind_queued_parties` | 5 s; a queued Party hears `IN_PROGRESS` every 5 min | `meeting_stone/mod.rs` |
 | `game_native_member_stats` | `tick_native_member_stats` | 5 s per grouped native connection | `native/member_stats.rs` |
 | `game_pet_care_schedule` | `tick_pet_care` | 7.5 s | `creatures/pet_care.rs` |

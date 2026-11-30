@@ -1,4 +1,4 @@
-// Tables nothing writes; removing one aborts publish (docs/danger-zones.md).
+// Nothing writes these tables; see docs/danger-zones.md#removing-a-table.
 use spacetimedb::{table, Identity, Timestamp};
 
 #[table(accessor = game_gateway_lease)]

@@ -419,7 +419,7 @@ impl CtxLedger<'_> {
     }
 }
 
-// Retired legacy Fee Hold tables keep their declarations; see docs/danger-zones.md.
+// Character Transfer still carries the retired Fee Hold table (TRANSFER_TABLES_OLD_BLOBS_MAY_LACK).
 #[table(accessor = game_guild_fee_hold)]
 pub struct GuildFeeHold {
     #[primary_key]

@@ -40,6 +40,8 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
      Both sides' unit tests pin these layouts, and `game_native_motion_permit`, to the rows in
      `native-host/src/delivery_rows.rs`. Publish a Module with `game_native_motion_permit` before
      you start a Host that subscribes to it; that Host's output subscription fails without it.
+   - Removing a table takes two releases: one empties it, the next deletes its declaration. See
+     [Removing a table](#removing-a-table).
    - `./lyracore dev watch` permits only an unchanged Module definition. Its development Host
      compares all reducer arguments and private table layouts before it replaces the Module.
      SpacetimeDB's normal migration check does not compare reducer arguments. Use a planned
@@ -107,8 +109,9 @@ a Transport crossing for each Transport without one. It also sheds the Auras of 
 is neither a Character nor in the world, re-freezes Proc profiles, restores
 missing Auction expiries, re-tags legacy auction mail as Auction Mail before the Mail Timer pass
 (so a legacy "Auction won" is deleted, not returned), arms a Mail Timer for each Mail that has
-none, moves each legacy Character GM level onto its Account, empties the retired motion tables
-(see [Retired motion tables](schema.md#retired-motion-tables)), stamps the current time as the
+none, moves each legacy Character GM level onto its Account, empties the tables nothing writes
+(see [Removing a table](#removing-a-table)) and the retired motion tables (see
+[Retired motion tables](schema.md#retired-motion-tables)), stamps the current time as the
 respawn time of each opened or despawned world chest that has none and a template `respawn_secs`
 above 0, and re-seeds the curated content and fixtures `init` seeds. That chest step reaches only a
 Package or curated chest whose template already has a respawn time. An imported chest has none until
@@ -130,6 +133,55 @@ The first run on a Shard with Mail from before the Mail Timer applies the vanill
 (3 days with a cash on delivery price) to that Mail. Every Mail already past its life returns to
 its sender or is deleted with its copper, at 100 Mail a second. That is a maintainer decision, not
 a fault.
+
+### Removing a table
+
+SpacetimeDB 2.14 drops a table that the new Module no longer declares only when the table is empty.
+The update checks each removed table inside its transaction. If one holds a row, the publish aborts
+with "Cannot remove table `…`: table contains data", and the data and the running Module stay as
+they were. A scheduled table is removed the same way, with its schedule. A table that stays cannot
+lose its `outbox(...)` attribute; that needs a manual migration, which SpacetimeDB does not run.
+
+Dropping a table puts a disconnect of every client in the plan, so the plan is client-breaking.
+`policy=Compatible` refuses it; `./lyracore dev watch` sends that policy, and the Native Host's
+development reload refuses any definition change. `./lyracore publish` runs `spacetime publish
+--yes`, which acknowledges the plan with its token and `policy=BreakClients`, so it accepts the
+drop. `module/tests/table_removal.rs` publishes each case.
+
+Each World Session holds its own client connection to the Module (`native-host/src/mod.rs`), so the
+disconnect ends every World Session on the Shard: the Module's `client_disconnected` reducer closes
+it. This comes from reading the code; no test drives it yet.
+
+Remove a table in two releases:
+
+1. Release N stops every write to the table and adds it to `empty_retired_tables` in
+   `module/src/operations.rs`. If the table has a `character_owned!(delete, …)` sweep, release N
+   also adds it to `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK` in `module/src/transfer/transport.rs`; see
+   Character Transfer below. Publish release N to every Shard and call `debug_repair_after_publish`
+   on each. The repair deletes any rows the table still holds. `./lyracore publish` does not call
+   it; `lyracore packages apply`, `lyracore import` and `lyracore dev up` do.
+2. Release N+1 deletes the declaration. Publish it as a planned update with gameplay closed.
+
+A Shard that skipped release N, or that gained a row after its repair, makes release N+1 abort
+without touching data. Publish release N there or call the repair again, then retry.
+
+Also check these before release N+1:
+
+- **Character Transfer.** `module/build.rs` builds the Transfer manifest from the
+  `character_owned!(delete, …)` sweeps, and each blob carries an entry for every manifest table even
+  when it has no rows. Release N accepts a blob from release N+1 that lacks the table, because the
+  table is in `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. Release N+1 must accept a blob from release N
+  that still names the table, and refuse one that carries rows for it: it lists the table in
+  `TRANSFER_TABLES_DROPPED`, which the first such release adds. A Shard still on the release before
+  N refuses a blob from release N+1, which is one more reason release N must reach every Shard
+  before release N+1 reaches any. Delete a `TRANSFER_TABLES_DROPPED` entry once every Shard runs
+  release N+1 and no Escrow from release N remains.
+- **A split Realm.** Shards are published one by one, so Shards on N and N+1 exchange Transfers and
+  IDC calls for a while. Both rules above must hold in both directions.
+- **A Transfer in flight.** `begin_transfer` stores the blob before the publish and the import can
+  run after it, on either release.
+- **Upgrade tests.** A test that publishes an old Wasm, writes rows, and then publishes the current
+  Module skips release N. It must empty the dropped tables first, as the repair would.
 
 ### Vendor stock migration
 
@@ -1611,8 +1663,8 @@ Combat, spell cast, spell impact, Speech and emote notifications use SpacetimeDB
 adds `_live` to its original table name, such as `game_combat_event_live`. The original
 `game_combat_event`, `game_spell_cast_event`, `game_spell_impact_event`, `game_chat_event` and
 `game_emote_event` stay ordinary tables with their published schemas, and share each row type with
-the event table. The Module writes new notifications only to the event table, and nothing reads
-or reaps the original tables.
+the event table. The Module writes new notifications only to the event table, nothing reads the
+original tables, and the repair after publish empties them.
 
 SpacetimeDB refuses a change to an existing table's event flag. Keep the old declarations and
 their indexes for additive schema compatibility. Do not clear a Shard to make this migration apply.
@@ -1723,8 +1775,8 @@ them.
   body](https://github.com/clockworklabs/SpacetimeDB/blob/v2.7.1/crates/cli/src/api.rs#L69-L76).
 - **A bare `spacetime publish` drops the debug tables.** `lyracore publish` builds with
   `--features=debug_reducers`, passes `--yes`, runs preflight first and refuses `-c`. A bare
-  `spacetime publish` omits the feature, so it tries to drop the feature-gated tables and aborts
-  with "Removed table: game_debug_readout".
+  `spacetime publish` omits the feature, so its plan drops the feature-gated tables. Accepting that
+  plan drops the empty ones and aborts if one holds a row (see [Removing a table](#removing-a-table)).
 - **`#[default(0)]` on a u64 breaks only at deploy.** It encodes four bytes where eight are
   expected ("data too short for u64: Expected 8, given 4"), and no unit test sees it. Write
   `#[default(0u64)]`. `./lyracore preflight` checks every `#[default(...)]` encoding offline, with
