@@ -1630,6 +1630,67 @@ when the Character leaves the world: a logout or a dropped connection can come b
 weapon's interval, and an older stamp is simply due. Creatures and pets have no clock row: a pet acts on an Attack or
 Follow order only on a 4 s sense tick, which is longer than a pet's swing.
 
+### Creature spell lists
+
+A Spell List is a vmangos `creature_spells` row. The public `game_creature_spell_list`
+(`module/src/creatures/spawn.rs`) links a creature template to its list, and the public
+`game_creature_spell_list_slot` holds one row per slot, keyed `list_id * 8 + slot - 1`, with the
+slot's probability, target type and two parameters, cast flags, first and repeat delay ranges in
+milliseconds and script id. `lyracore_shared::creature_spell_list` names the flags and reads the
+target. Only the `casts` Import Family writes both tables; Package Deltas and the Operator Content
+API cannot. The private `game_creature_spell_list_state` (`module/src/creatures/spell_list.rs`)
+holds one row per fighting creature: the list it runs, when its next pass is due, when each slot
+may cast next, and whether its main ranged spell holds it.
+
+A creature that no Character owns and whose template has a list casts from it while it has a
+victim. Its Flat Cast and caster hold range are then off; its EventAI rules still run, as vmangos
+`CreatureEventAI::UpdateAI` runs both. A Character's pet runs no list, as vmangos `PetAI` does not,
+and keeps the Flat Cast from `game_creature_cast`.
+
+The pass (`module/src/creatures/cycle/spell_list.rs`) follows vmangos
+`CreatureAI::UpdateSpellsList` and `DoSpellsListCasts`:
+
+- A pass is due every 1,200 ms from the creature's first cycle firing with a victim. The cycle
+  visits a creature every 500 ms, so a pass runs at the first firing on or after its due time and
+  counts as run at the due time; slot timers therefore keep the 1,200 ms rhythm, and a cast starts
+  up to 500 ms after it. A creature a whole interval behind runs its pass at the present time.
+- The first pass rolls each slot's first delay. vmangos gives that pass a full interval of elapsed
+  time, so a slot is ready 1,200 ms before its rolled delay and casts at the first pass from then.
+  After a cast, or a failed chance roll, the slot is ready again after its rolled repeat delay.
+- A pass takes the ready slots in slot order and starts at most one cast. A slot that neither
+  interrupts nor is triggered stays ready while the creature casts or after another slot cast in
+  the pass. A triggered slot casts beside another cast and does not end the pass.
+- A ready slot picks its target, then passes its cast flags and every cast Gate of a creature
+  cast start (range, power, line of sight, silence and other control, global cooldown), then
+  rolls its probability, then casts. A stored probability of 0 or of 100 and above draws no roll.
+- A routing or feared creature leaves its slots and its hold as they are, as vmangos answers
+  `SPELL_FAILED_FLEEING`. A slot with no target or a refused check stays ready for the next pass.
+
+Targets follow vmangos `GetTargetByType` with the caster as the provided target: the caster (0),
+the victim (1), the threat list by rank, chance or distance with the select flags of
+`Creature::MeetsSelectAttackingRequirement` (2 to 7), the owner (8, 9) and friends within the
+slot's radius, else the spell's range, else 30 yards: any (16), injured (17, 18), lacking an Aura
+(19, 20) or controlled (21). A GameObject target (13 to 15, 29) is never a unit, so the slot never
+casts, as in vmangos. The Module resolves no other type and such a slot never casts. The Module
+stores a slot's `script_id` and runs nothing for it: vmangos starts a `creature_spells_scripts`
+script after the cast, and no Relay Definition carries those scripts.
+
+`CF_MAIN_RANGED_SPELL` gives a caster its movement. When the slot's cast starts, the creature
+stops, faces its victim, and neither chases nor swings. When the cast is refused or its roll
+fails, the creature chases and swings again until a later pass casts. A script's own
+combat-movement or melee switch stays in force beside it. A creature with list timers also stands
+and faces its victim while it casts a spell with a cast time or channels, as vmangos
+`ChaseMovementGenerator::Update` stops for `IsNoMovementSpellCasted`. `CF_TARGET_UNREACHABLE`
+casts only while the creature chases a victim outside its Melee Reach that it is rooted away from
+or found no path to within the last interval.
+
+The state row ends with the Engagement (`combat::disengage`), so death, evade and despawn clear
+it and the next Engagement rolls the first delays again, as vmangos `OnCombatStop` resets the
+list. A creature that takes another template in place starts the new template's list with fresh
+delays. Every table here belongs to the Shard that simulates the creature, and a pass reads only
+that Shard's rows, so a split Realm needs nothing more: each World Shard and Instance Shard
+imports the `casts` family as it imports its other world data.
+
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
 One row per enchantment effect. `kind` is the Stat Kind: an append-only code for the effect's

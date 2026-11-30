@@ -557,6 +557,28 @@ Deltas may claim the column; one that omits it keeps the default. The Operator C
 carry it, so a created template has no school immunity and an update keeps the template's mask.
 Direct SQL INSERTs may omit it; shared import SQL defaults fill older inserts.
 
+### Creature spell list migration
+
+The public `game_creature_spell_list` and `game_creature_spell_list_slot` and the private
+`game_creature_spell_list_state` are new and start empty. No stored column and no reducer argument
+changes, and the Native Host decodes none of the three. A publish alone changes nothing a player
+sees: with no list rows every creature keeps its Flat Cast from `game_creature_cast` and
+`game_creature_spell`.
+
+Reimport the `casts` family with the importer of the same checkout to fill the two public tables:
+at the pinned World Source the full world holds 2,634 templates with a list. The reimport clears
+`game_creature_spell` as before and now writes no rotation rows; Package replay restores Package
+rows. From then on a creature with a list casts from it, ignores its `game_creature_cast` and
+`game_creature_spell` rows, and stands at range only while a slot with the main ranged spell flag
+casts ([schema](schema.md#creature-spell-lists)). A fighting creature picks its list up at its
+next cycle firing, so no respawn or `debug_repair_after_publish` step is needed. A Realm that
+publishes without reimporting keeps the rotation rows and their behaviour.
+
+A Package or Operator edit of `game_creature_cast` or `game_creature_spell` for a creature with an
+imported list has no effect while the list exists; a Character's pet is the exception and still
+reads `game_creature_cast`. `import-world.sh` checks `FLOOR_SPELL_LIST_SLOTS` and a Knuckleduster
+Pummel slot in place of the two rotation floors.
+
 ### Creature template equipment migration
 
 The public `game_creature_equipment` table is new and starts empty. The public

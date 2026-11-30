@@ -595,6 +595,11 @@ An authority Refusal has no edit index.
 | `setCreatureSpells` | `creature_entry: u32, spells: Vec<CreatureSpell>` | Replaces the AI spell list. |
 | `setCreatureCast` | `creature_entry: u32, spell_id: Option<u32>` | Sets the fallback cast; `{"some":133}` sets a spell, `null` removes it. |
 
+`setCreatureSpells` and `setCreatureCast` write the creature's Flat Cast, in `game_creature_spell`
+and `game_creature_cast`. A creature whose template has an imported
+[Spell List](schema.md#creature-spell-lists) casts from that list and ignores both, and no edit
+here changes a Spell List. A template in the Operator Template Range has none.
+
 The JSON variant names use camelCase; payload fields use snake_case. Send the array as the
 reducer's sole argument. All fields are required, including zero values. The examples below are
 complete JSON payloads. Use a faction template, items and spells present in the target Realm.

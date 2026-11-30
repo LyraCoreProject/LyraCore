@@ -120,6 +120,21 @@ Spawn choices use the consecutive nonzero slots in `id` through `id5`, stopping 
 as `ChooseCreatureId` does in [Creature.cpp at 4641790](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Objects/Creature.cpp#L63-L76).
 A zero `id` skips the spawn and records `creatures.spawn-entry-zero`.
 
+The `casts` family imports each selected template's Spell List. `game_creature_spell_list` links
+the template to its `creature_spells` row, and `game_creature_spell_list_slot` holds every slot
+with its probability, target type and parameters, cast flags, first and repeat delays in
+milliseconds, and script id. The import follows
+[`ObjectMgr::LoadCreatureSpells`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ObjectMgr.cpp#L1950):
+a probability of 0 or above 100 loads as 100, and a slot with a spell the World Source lacks,
+with reversed delays or with select flags vmangos does not know is skipped. A list no selected
+template names is not imported. A slot whose target type the Module does not resolve is imported
+and never casts; the Compatibility Manifest lists it as `creatures.spell-slot-target`. No Relay
+Definition carries `creature_spells_scripts`, so a slot with a script casts without it and is
+listed as `creatures.spell-slot-script`. The family still writes each list's first spell to
+`game_creature_cast`, which a Character pet's action bar and cast read, and it clears
+`game_creature_spell` without writing rotation rows. The Source Profile approves the slot columns,
+the nine cast flag bits and the target types at the pin.
+
 Creature health is rounded after the class-level health and template multiplier are multiplied.
 Mana is the class-level mana times `mana_multiplier`, rounded, and the level row keeps the
 class-level intellect and spirit. As `LoadCreatureClassLevelStats` does, a negative class-level
@@ -398,8 +413,9 @@ reads the published Module definition before its first write, and any reply othe
 the run.
 
 The items family writes its rows through the Module's `load_rows` reducer, and so do the
-`game_quest_script` table of the quests family and the `game_gossip_script` table of the gossip
-family. The other tables still take SQL until the rest of step 5 of
+`game_quest_script` table of the quests family, the `game_gossip_script` table of the gossip
+family and the Spell List tables of the casts family. The other tables still take SQL until the
+rest of step 5 of
 [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
 column of a row and encodes it as BSATN against the published definition. A column it leaves out
 takes its published default. Before its first write the importer encodes every batch and sends
@@ -416,9 +432,10 @@ loot and vendor rows that name such a creature or item. It replaces every other 
 creature loot row and vendor offer, and it clears the stock of every vendor, an Operator NPC's
 included. A Package `update` claim on a base item template is lost until Package replay, which runs
 as the last stage of the import when `--packages` is given. A quests or gossip reimport replaces
-every `game_quest_script` or `game_gossip_script` row; no Package writes either table. A failure
-after a table's first batch leaves it partly loaded; rerunning the same import clears it again and
-repairs it.
+every `game_quest_script` or `game_gossip_script` row, and a casts reimport every
+`game_creature_spell_list` and `game_creature_spell_list_slot` row; no Package writes any of the
+four. A failure after a table's first batch leaves it partly loaded; rerunning the same import
+clears it again and repairs it.
 
 Run a base import with play stopped. One batch holds the Shard while it runs: clearing and
 reloading 1.25 M creature loot rows takes about 2.5 s in its first batch, as the SQL `DELETE` did

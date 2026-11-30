@@ -770,7 +770,10 @@ identifier must fit 24 bits.
   space, so they cannot collide.
 - **Casts.** The loot shape: the owning creature is never Package-invented. `game_creature_cast` has
   no band. Its key names a creature template, which no Package may invent, so every insert on it is
-  refused.
+  refused. Both tables hold a creature's Flat Cast. A creature whose template has an imported
+  [Spell List](schema.md#creature-spell-lists) casts from that list and ignores them, so a cast
+  claim changes a creature without a list, and the first spell a Character's pet of that template
+  shows and casts. No Package can claim a Spell List.
 - **Trainers.** The loot shape. The curated trainer overrides at 5,200,000
   (`CURATED_TRAINER_ID_BASE`) are a reserved band this range clears, not a Package range.
 - **Gossip.** One band covers `game_npc_text`, `game_npc_text_slot`, `game_gossip_option`,
