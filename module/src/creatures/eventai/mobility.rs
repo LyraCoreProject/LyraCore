@@ -503,6 +503,14 @@ pub(super) fn engage_summon(ctx: &ReducerContext, creature_guid: u64, target_gui
     crate::combat::arm_creature_engagement(ctx, creature_guid, target_guid, true);
 }
 
+pub(super) fn is_temporary_summon(ctx: &ReducerContext, creature_guid: u64) -> bool {
+    ctx.db
+        .game_creature_ai_summon_origin()
+        .creature_guid()
+        .find(creature_guid)
+        .is_some()
+}
+
 pub(super) fn place_relay_summon(
     ctx: &ReducerContext,
     summoner_guid: u64,

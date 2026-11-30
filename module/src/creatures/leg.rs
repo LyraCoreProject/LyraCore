@@ -151,6 +151,17 @@ pub(crate) fn move_to_point(
     z: f32,
     run: bool,
 ) -> Result<(), String> {
+    move_to_point_in(ctx, creature_guid, (x, y, z), run, 0)
+}
+
+/// As `move_to_point`; a `travel_ms` above 0 is how long the leg takes, whatever its length.
+pub(crate) fn move_to_point_in(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    (x, y, z): (f32, f32, f32),
+    run: bool,
+    travel_ms: u32,
+) -> Result<(), String> {
     use lyracore_shared::constants::speeds;
     let Some(mut mover) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return Err(format!("no live entity {creature_guid}"));
@@ -174,7 +185,11 @@ pub(crate) fn move_to_point(
         mover.update(ctx);
         return Ok(());
     }
-    let duration_ms = ((dist / speed) * 1000.0) as u32;
+    let duration_ms = if travel_ms == 0 {
+        ((dist / speed) * 1000.0) as u32
+    } else {
+        travel_ms
+    };
     start(ctx, mover, Course::straight((x, y, z), duration_ms, run));
     Ok(())
 }

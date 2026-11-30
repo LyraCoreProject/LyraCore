@@ -109,6 +109,26 @@ pub struct RelaySpawnCreature {
     pub active: bool,
     pub run_by_default: bool,
 }
+impl RelaySpawnCreature {
+    fn parse(fields: &[&str]) -> Result<Self, String> {
+        let [entry, ms, active, run, x, y, z, o] = fields else {
+            return Err(format!(
+                "relay summon needs an entry, a lifetime, two switches and a position: {}",
+                fields.join(":")
+            ));
+        };
+        Ok(Self {
+            entry: parse_u32(entry)?,
+            despawn_ms: parse_u32(ms)?,
+            active: parse_bool(active)?,
+            run_by_default: parse_bool(run)?,
+            x: parse_f32(x)?,
+            y: parse_f32(y)?,
+            z: parse_f32(z)?,
+            orientation: parse_f32(o)?,
+        })
+    }
+}
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
 pub struct RelayActivateObject;
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -241,6 +261,87 @@ pub struct RelayChoices {
     pub relay_ids: Vec<u32>,
 }
 
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub struct RelayMove {
+    pub movement: RelayForcedMovement,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub facing: Option<f32>,
+    // 0 moves at the mover's own speed.
+    pub travel_ms: u32,
+}
+
+/// vmangos SF_SUMMONCREATURE_UNIQUE and UNIQUE_TEMP: the summon is refused at `count` creatures.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RelaySummonLimit {
+    pub count: u32,
+    // 0 searches twice the summoner's distance to the summon point plus 50 yd.
+    pub distance_yd: u32,
+    pub temporary_only: bool,
+    pub count_dead: bool,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub struct RelaySummon {
+    pub spawn: RelaySpawnCreature,
+    pub limit: Option<RelaySummonLimit>,
+    // The Relay Definition started with the summon as its source; 0 starts none.
+    pub relay_id: u32,
+    pub attack_target: bool,
+}
+
+impl RelayMove {
+    fn parse(fields: &[&str]) -> Result<Self, String> {
+        let [movement, x, y, z, facing, travel_ms] = fields else {
+            return Err(format!(
+                "relay move needs a gait, a point, a facing and a travel time: {}",
+                fields.join(":")
+            ));
+        };
+        Ok(Self {
+            movement: parse_forced_movement(movement)?,
+            x: parse_f32(x)?,
+            y: parse_f32(y)?,
+            z: parse_f32(z)?,
+            facing: match *facing {
+                "none" => None,
+                facing => Some(parse_f32(facing)?),
+            },
+            travel_ms: parse_u32(travel_ms)?,
+        })
+    }
+}
+
+impl RelaySummon {
+    fn parse(fields: &[&str]) -> Result<Self, String> {
+        let Some((spawn, [count, distance, temporary, dead, relay, attack])) =
+            fields.split_first_chunk::<8>()
+        else {
+            return Err(format!(
+                "relay summon needs a spawn, a limit, a relay and an attack switch: {}",
+                fields.join(":")
+            ));
+        };
+        let count = parse_u32(count)?;
+        Ok(Self {
+            spawn: RelaySpawnCreature::parse(spawn)?,
+            limit: if count == 0 {
+                None
+            } else {
+                Some(RelaySummonLimit {
+                    count,
+                    distance_yd: parse_u32(distance)?,
+                    temporary_only: parse_bool(temporary)?,
+                    count_dead: parse_bool(dead)?,
+                })
+            },
+            relay_id: parse_u32(relay)?,
+            attack_target: parse_bool(attack)?,
+        })
+    }
+}
+
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
 pub enum RelayInstruction {
     Talk(RelayTalk),
@@ -274,6 +375,10 @@ pub enum RelayInstruction {
     CastWithOptions(super::CastInstruction),
     CreatureControl(super::relay_control::RelayCreatureControl),
     TalkAs(RelayTalkOverride),
+    Move(RelayMove),
+    Summon(RelaySummon),
+    /// vmangos `Unit::SetFacingToObject`: one turn toward the target, which is not followed.
+    TurnToTarget,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -493,6 +598,36 @@ pub(crate) fn stage_script_failure_policies_for_debug(
     Ok(())
 }
 
+/// Replaces the catalogue. A line is `table,script_id;steps`; `table` indexes `ScriptTable::ALL`.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn replace_scripts_for_debug(ctx: &ReducerContext, scripts: &str) -> Result<(), String> {
+    use lyracore_shared::eventai::ScriptTable;
+    let packed = scripts
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let (table, id, steps) = line
+                .split_once(';')
+                .and_then(|(key, steps)| {
+                    let (table, id) = key.split_once(',')?;
+                    Some((table, id, steps))
+                })
+                .ok_or_else(|| format!("script line needs `table,script_id;steps`: {line}"))?;
+            let relay = ScriptTable::ALL
+                .get(parse_u32(table)? as usize)
+                .and_then(|table| table.relay_id(parse_u32(id).ok()?))
+                .ok_or_else(|| format!("script {table},{id} has no Relay Definition id"))?
+                .to_string();
+            let version = encoded_definition_version(&relay, "parallel", "map-or-instance", steps);
+            Ok(format!(
+                "{relay}@{version}@parallel@map-or-instance@{steps}"
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?
+        .join("\n");
+    load_definition_catalogue(ctx, &packed)
+}
+
 fn validate_definition_dependencies(
     ctx: &ReducerContext,
     definitions: &[RelayDefinition],
@@ -525,6 +660,7 @@ fn validate_definition_dependencies(
                     return Err(missing_dependency(definition, step, "spell", cast.spell_id));
                 }
                 RelayInstruction::SpawnCreature(spawn)
+                | RelayInstruction::Summon(RelaySummon { spawn, .. })
                     if ctx
                         .db
                         .game_creature_template()
@@ -785,6 +921,10 @@ fn validate_definition_graph(
                     .then_some(movement.arrival_relay_id)
                     .into_iter()
                     .collect(),
+                RelayInstruction::Summon(summon) => (summon.relay_id != 0)
+                    .then_some(summon.relay_id)
+                    .into_iter()
+                    .collect(),
                 _ => Vec::new(),
             };
             for dependency in dependencies {
@@ -864,14 +1004,10 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
                 step.source_order
             ))
         }
-        RelayInstruction::DespawnSource(delay) | RelayInstruction::DespawnGameObject(delay)
-            if delay.delay_ms != 0 =>
-        {
-            Err(format!(
-                "relay {relay_id} step {} needs an unavailable delayed-despawn authority",
-                step.source_order
-            ))
-        }
+        RelayInstruction::DespawnGameObject(delay) if delay.delay_ms != 0 => Err(format!(
+            "relay {relay_id} step {} needs an unavailable delayed-despawn authority",
+            step.source_order
+        )),
         RelayInstruction::ModifyNpcFlags(change)
             if change.flags == 0 || change.flags & !0x3 != 0 =>
         {
@@ -897,6 +1033,13 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
                 step.source_order
             ))
         }
+        RelayInstruction::Summon(RelaySummon {
+            limit: Some(RelaySummonLimit { count: 0, .. }),
+            ..
+        }) => Err(format!(
+            "relay {relay_id} step {} limits a summon to no creature",
+            step.source_order
+        )),
         _ => Ok(()),
     }
 }
@@ -1039,18 +1182,11 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
                 orientation: parse_f32(orientation)?,
             }),
         )),
-        ["spawn-creature", entry, ms, active, run, x, y, z, o] => {
-            Ok(RelayInstruction::SpawnCreature(RelaySpawnCreature {
-                entry: parse_u32(entry)?,
-                despawn_ms: parse_u32(ms)?,
-                active: parse_bool(active)?,
-                run_by_default: parse_bool(run)?,
-                x: parse_f32(x)?,
-                y: parse_f32(y)?,
-                z: parse_f32(z)?,
-                orientation: parse_f32(o)?,
-            }))
-        }
+        ["spawn-creature", fields @ ..] => Ok(RelayInstruction::SpawnCreature(
+            RelaySpawnCreature::parse(fields)?,
+        )),
+        ["summon", fields @ ..] => Ok(RelayInstruction::Summon(RelaySummon::parse(fields)?)),
+        ["move", fields @ ..] => Ok(RelayInstruction::Move(RelayMove::parse(fields)?)),
         ["activate-object", "use"] => Ok(RelayInstruction::ActivateObject(RelayActivateObject)),
         ["cast-spell", spells, start] => Ok(RelayInstruction::CastSpell(RelayCastSpell {
             spell_ids: spells.split('.').map(parse_u32).collect::<Result<_, _>>()?,
@@ -1124,6 +1260,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             kind: parse_ai_event(kind)?,
             radius_yd: parse_u32(radius)?,
         })),
+        ["turn-to-target"] => Ok(RelayInstruction::TurnToTarget),
         ["set-facing", "target"] => Ok(RelayInstruction::SetFacing(RelayFacing::Target)),
         ["set-facing", "reset"] => Ok(RelayInstruction::SetFacing(RelayFacing::Reset)),
         ["move-dynamic", minimum, maximum, fixed, movement, arrival_relay] => {
@@ -1294,6 +1431,52 @@ pub(crate) fn start_imported_relay(
     )
 }
 
+/// Queues a quest or gossip script from a creature; one without a current definition runs nothing.
+pub(crate) fn start_script(
+    ctx: &ReducerContext,
+    table: lyracore_shared::eventai::ScriptTable,
+    script_id: u32,
+    source_guid: u64,
+    target_guid: u64,
+) {
+    let Some(relay_id) = table.relay_id(script_id) else {
+        return;
+    };
+    let source_is_creature = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(source_guid)
+        .is_some_and(|source| !source.is_player());
+    if !source_is_creature
+        || !ctx
+            .db
+            .game_creature_ai_relay_definition()
+            .by_relay()
+            .filter(&relay_id)
+            .any(|definition| definition.current)
+    {
+        return;
+    }
+    match open_run(
+        ctx,
+        relay_id,
+        source_guid,
+        target_guid,
+        ctx.random(),
+        0,
+        None,
+    ) {
+        // vmangos `Map::ScriptsStart` queues every command for the map's next update.
+        Ok(OpenedRun::New(run_id)) => schedule_run(ctx, run_id, crate::time::now_ms(ctx)),
+        Ok(OpenedRun::Running(_)) => {}
+        Err(error) => spacetimedb::log::error!(
+            "{} script {script_id} from {source_guid} for {target_guid} did not start: {error}",
+            table.source_table()
+        ),
+    }
+}
+
 pub(crate) fn current_catalogue_version(ctx: &ReducerContext) -> Option<u64> {
     let definitions = ctx.db.game_creature_ai_relay_definition();
     let mut versions = definitions
@@ -1327,6 +1510,42 @@ fn start_relay(
     parent_run_id: u64,
     pinned_catalogue_version: Option<u64>,
 ) -> Result<u64, String> {
+    let run_id = match open_run(
+        ctx,
+        relay_id,
+        source_guid,
+        selected_guid,
+        random_state,
+        parent_run_id,
+        pinned_catalogue_version,
+    )? {
+        OpenedRun::New(run_id) => run_id,
+        OpenedRun::Running(run_id) => return Ok(run_id),
+    };
+    if let Err(error) = advance_run(ctx, run_id) {
+        cancel_run_tree(ctx, run_id);
+        reap_unused_definitions(ctx);
+        return Err(error);
+    }
+    Ok(run_id)
+}
+
+enum OpenedRun {
+    New(u64),
+    /// The run an ignore-if-running definition keeps in place of a new one.
+    Running(u64),
+}
+
+/// Inserts a Relay Run at its first step; the caller advances or schedules it.
+fn open_run(
+    ctx: &ReducerContext,
+    relay_id: u32,
+    source_guid: u64,
+    selected_guid: u64,
+    random_state: u64,
+    parent_run_id: u64,
+    pinned_catalogue_version: Option<u64>,
+) -> Result<OpenedRun, String> {
     let definition = ctx
         .db
         .game_creature_ai_relay_definition()
@@ -1350,7 +1569,7 @@ fn start_relay(
         .collect::<Vec<_>>();
     match start_disposition(definition.concurrency, matching) {
         RelayStartDisposition::Start => {}
-        RelayStartDisposition::Existing(run_id) => return Ok(run_id),
+        RelayStartDisposition::Existing(run_id) => return Ok(OpenedRun::Running(run_id)),
         RelayStartDisposition::Replace(run_ids) => {
             for run_id in run_ids {
                 cancel_run_tree(ctx, run_id);
@@ -1377,12 +1596,7 @@ fn start_relay(
         source_life_seq: crate::creatures::current_life_seq(ctx, source_guid),
         failure_policy: None,
     });
-    if let Err(error) = advance_run(ctx, run.id) {
-        cancel_run_tree(ctx, run.id);
-        reap_unused_definitions(ctx);
-        return Err(error);
-    }
-    Ok(run.id)
+    Ok(OpenedRun::New(run.id))
 }
 
 fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
@@ -1616,21 +1830,21 @@ fn apply_leaf_for_pair(
                 super::movement::apply_relay_orientation(ctx, guid, orientation)
             }
         },
-        RelayInstruction::SpawnCreature(spawn) => super::mobility::place_relay_summon(
-            ctx,
-            guid,
-            spawn.entry,
-            super::SummonLocation {
-                x: spawn.x,
-                y: spawn.y,
-                z: spawn.z,
-                orientation: spawn.orientation,
-                lifetime_ms: spawn.despawn_ms,
-            },
-            spawn.active,
-            spawn.run_by_default,
-        )
-        .map(|_| ()),
+        RelayInstruction::Move(movement) => {
+            crate::creatures::leg::move_to_point_in(
+                ctx,
+                guid,
+                (movement.x, movement.y, movement.z),
+                relay_runs(ctx, guid, movement.movement),
+                movement.travel_ms,
+            )?;
+            match movement.facing {
+                Some(facing) => super::movement::apply_relay_orientation(ctx, guid, facing),
+                None => Ok(()),
+            }
+        }
+        RelayInstruction::SpawnCreature(spawn) => place_summon(ctx, guid, spawn).map(|_| ()),
+        RelayInstruction::Summon(summon) => summon_creature(ctx, run, guid, target_guid, summon),
         RelayInstruction::CreatureControl(control) => {
             let source = live_unit_in_run(ctx, run, guid)?;
             if source.is_player() {
@@ -1726,12 +1940,8 @@ fn apply_leaf_for_pair(
             )
             .map(|_| ())
         }
-        RelayInstruction::DespawnSource(_) => {
-            if ctx.db.game_world_entity().guid().find(guid).is_none() {
-                return Err(format!("relay despawn subject {guid} is missing"));
-            }
-            crate::creatures::despawn_creature_entity(ctx, guid);
-            Ok(())
+        RelayInstruction::DespawnSource(delay) => {
+            super::mobility::force_despawn(ctx, guid, delay.delay_ms)
         }
         RelayInstruction::SetMovement(movement) => {
             super::movement::apply_relay_idle(ctx, guid, movement.idle, movement.forced)
@@ -1779,6 +1989,16 @@ fn apply_leaf_for_pair(
                 RelayFacing::Reset => None,
             },
         ),
+        RelayInstruction::TurnToTarget => {
+            let (target_x, target_y, _) = participant_position(ctx, target_guid)?;
+            let source = live_unit_in_run(ctx, run, guid)?;
+            let at = crate::world::position(ctx, &source);
+            super::movement::apply_relay_orientation(
+                ctx,
+                guid,
+                (target_y - at.y).atan2(target_x - at.x),
+            )
+        }
         RelayInstruction::MoveDynamic(dynamic) => {
             if crate::combat::is_engaged(ctx, guid) {
                 return Ok(());
@@ -1881,6 +2101,104 @@ fn apply_leaf_for_pair(
         | RelayInstruction::StartChoices(_) => {
             Err("relay control instruction reached leaf dispatch".to_string())
         }
+    }
+}
+
+fn place_summon(
+    ctx: &ReducerContext,
+    summoner_guid: u64,
+    spawn: &RelaySpawnCreature,
+) -> Result<u64, String> {
+    super::mobility::place_relay_summon(
+        ctx,
+        summoner_guid,
+        spawn.entry,
+        super::SummonLocation {
+            x: spawn.x,
+            y: spawn.y,
+            z: spawn.z,
+            orientation: spawn.orientation,
+            lifetime_ms: spawn.despawn_ms,
+        },
+        spawn.active,
+        spawn.run_by_default,
+    )
+}
+
+/// vmangos `Map::ScriptCommand_SummonCreature`: the limit, then the summon, its attack and script.
+fn summon_creature(
+    ctx: &ReducerContext,
+    run: &mut RelayRun,
+    summoner_guid: u64,
+    target_guid: u64,
+    summon: &RelaySummon,
+) -> Result<(), String> {
+    if let Some(limit) = summon.limit {
+        let summoner = live_unit_in_run(ctx, run, summoner_guid)?;
+        if summon_limit_reached(ctx, &summoner, &summon.spawn, limit) {
+            return Err(format!(
+                "relay summon of {} is at its limit of {}",
+                summon.spawn.entry, limit.count
+            ));
+        }
+    }
+    let guid = place_summon(ctx, summoner_guid, &summon.spawn)?;
+    if summon.attack_target && live_unit_in_run(ctx, run, target_guid).is_ok() {
+        super::mobility::engage_summon(ctx, guid, target_guid);
+    }
+    if summon.relay_id == 0 {
+        return Ok(());
+    }
+    let (child_state, parent_state) = next_random(run.saved_random_state);
+    run.saved_random_state = parent_state;
+    start_relay(
+        ctx,
+        summon.relay_id,
+        guid,
+        target_guid,
+        child_state,
+        run.id,
+        Some(run.catalogue_version),
+    )
+    .map(|_| ())
+}
+
+fn summon_limit_reached(
+    ctx: &ReducerContext,
+    summoner: &crate::WorldEntity,
+    spawn: &RelaySpawnCreature,
+    limit: RelaySummonLimit,
+) -> bool {
+    let center = crate::world::position(ctx, summoner);
+    let radius = summon_limit_radius(
+        limit.distance_yd,
+        distance_sq(center.point(), (spawn.x, spawn.y, spawn.z)).sqrt(),
+    );
+    let found = crate::helpers::entities_near(
+        ctx,
+        summoner.map_id,
+        summoner.instance_id,
+        center.x,
+        center.y,
+        radius,
+    )
+    .into_iter()
+    .filter(|candidate| {
+        !candidate.is_player()
+            && candidate.entry == spawn.entry
+            && (limit.count_dead || !candidate.dead)
+            && crate::world::position(ctx, candidate).dist_sq(&center) <= radius * radius
+            && (!limit.temporary_only || super::mobility::is_temporary_summon(ctx, candidate.guid))
+    })
+    .count();
+    found >= limit.count as usize
+}
+
+fn summon_limit_radius(distance_yd: u32, summoner_to_point_yd: f32) -> f32 {
+    if distance_yd == 0 {
+        (summoner_to_point_yd + 50.0) * 2.0
+    } else {
+        distance_yd as f32
     }
 }
 
@@ -2196,19 +2514,26 @@ fn nearby_creatures(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby) -
     };
     let radius = nearby.radius_yd as f32;
     let radius_sq = radius * radius;
-    let mut candidates =
+    nearest_first(
         crate::helpers::entities_near(ctx, run.map_id, run.instance_id, center.x, center.y, radius)
             .into_iter()
-            .filter(|candidate| {
-                candidate.entry == nearby.entry
-                    && !candidate.dead
-                    && crate::world::position(ctx, candidate).dist_sq(&center) <= radius_sq
+            .filter(|candidate| candidate.entry == nearby.entry && !candidate.dead)
+            .map(|candidate| {
+                (
+                    crate::world::position(ctx, &candidate).dist_sq(&center),
+                    candidate.guid,
+                )
             })
-            .map(|candidate| candidate.guid)
-            .collect::<Vec<_>>();
-    candidates.sort_unstable();
-    candidates.dedup();
-    candidates
+            .filter(|(distance_sq, _)| *distance_sq <= radius_sq)
+            .collect(),
+    )
+}
+
+/// vmangos `FindNearestCreature` and `FindNearestGameObject` take the closest; guid breaks ties.
+fn nearest_first(mut candidates: Vec<(f32, u64)>) -> Vec<u64> {
+    candidates.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    candidates.dedup_by_key(|candidate| candidate.1);
+    candidates.into_iter().map(|(_, guid)| guid).collect()
 }
 
 fn nearby_gameobjects(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby) -> Vec<u64> {
@@ -2228,21 +2553,18 @@ fn nearby_gameobjects(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby)
                 objects
                     .by_cell()
                     .filter((run.map_id, run.instance_id, cell))
-                    .filter(|object| {
-                        !object.despawned
-                            && object.template_entry == nearby.entry
-                            && distance_sq(
-                                (center.x, center.y, center.z),
-                                (object.x, object.y, object.z),
-                            ) <= radius_sq
+                    .filter(|object| !object.despawned && object.template_entry == nearby.entry)
+                    .map(|object| {
+                        (
+                            distance_sq(center.point(), (object.x, object.y, object.z)),
+                            object.guid,
+                        )
                     })
-                    .map(|object| object.guid),
+                    .filter(|(distance_sq, _)| *distance_sq <= radius_sq),
             );
         }
     }
-    candidates.sort_unstable();
-    candidates.dedup();
-    candidates
+    nearest_first(candidates)
 }
 
 fn distance_sq(first: (f32, f32, f32), second: (f32, f32, f32)) -> f32 {
@@ -2833,6 +3155,133 @@ mod tests {
                 value: -2,
             })
         );
+    }
+
+    fn summon(limit: Option<RelaySummonLimit>, relay_id: u32) -> RelayInstruction {
+        RelayInstruction::Summon(RelaySummon {
+            spawn: RelaySpawnCreature {
+                entry: 2044,
+                despawn_ms: 300_000,
+                x: -10953.3,
+                y: 1568.47,
+                z: 46.978,
+                orientation: 3.392,
+                active: false,
+                run_by_default: true,
+            },
+            limit,
+            relay_id,
+            attack_target: true,
+        })
+    }
+
+    #[test]
+    fn script_summons_and_moves_parse_their_wire_shapes() {
+        assert_eq!(
+            parse_instruction("summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:0:0:0:0:0:1")
+                .unwrap(),
+            summon(None, 0)
+        );
+        assert_eq!(
+            parse_instruction(
+                "summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:2:50:1:0:314:1"
+            )
+            .unwrap(),
+            summon(
+                Some(RelaySummonLimit {
+                    count: 2,
+                    distance_yd: 50,
+                    temporary_only: true,
+                    count_dead: false,
+                }),
+                314
+            )
+        );
+        assert_eq!(
+            parse_instruction("move:run:1:2:3:none:1800").unwrap(),
+            RelayInstruction::Move(RelayMove {
+                movement: RelayForcedMovement::Run,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                facing: None,
+                travel_ms: 1800,
+            })
+        );
+        assert_eq!(
+            parse_instruction("move:inherit:1:2:3:4.5:0").unwrap(),
+            RelayInstruction::Move(RelayMove {
+                movement: RelayForcedMovement::Inherit,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                facing: Some(4.5),
+                travel_ms: 0,
+            })
+        );
+        assert_eq!(
+            parse_instruction("turn-to-target").unwrap(),
+            RelayInstruction::TurnToTarget
+        );
+    }
+
+    #[test]
+    fn a_summons_script_is_a_graph_dependency() {
+        let missing = std::collections::BTreeMap::from([(1, vec![step(0, summon(None, 20))])]);
+        assert!(validate_definition_graph(&missing)
+            .unwrap_err()
+            .contains("dependency 20 is missing"));
+        let present = std::collections::BTreeMap::from([
+            (1, vec![step(0, summon(None, 20))]),
+            (20, vec![emote(0)]),
+        ]);
+        assert!(validate_definition_graph(&present).is_ok());
+        let cycle = std::collections::BTreeMap::from([(1, vec![step(0, summon(None, 1))])]);
+        assert!(validate_definition_graph(&cycle)
+            .unwrap_err()
+            .contains("relay cycle: 1 -> 1"));
+    }
+
+    #[test]
+    fn a_summon_limit_needs_a_count_and_a_delayed_despawn_needs_a_creature() {
+        let none = RelaySummonLimit {
+            count: 0,
+            distance_yd: 0,
+            temporary_only: false,
+            count_dead: false,
+        };
+        let graph = std::collections::BTreeMap::from([(1, vec![step(0, summon(Some(none), 0))])]);
+        assert!(validate_definition_graph(&graph)
+            .unwrap_err()
+            .contains("limits a summon to no creature"));
+        let despawn =
+            |instruction| std::collections::BTreeMap::from([(1, vec![step(0, instruction)])]);
+        let delay = RelayDelay { delay_ms: 1000 };
+        assert!(
+            validate_definition_graph(&despawn(RelayInstruction::DespawnSource(delay))).is_ok()
+        );
+        assert!(
+            validate_definition_graph(&despawn(RelayInstruction::DespawnGameObject(delay)))
+                .unwrap_err()
+                .contains("delayed-despawn authority")
+        );
+    }
+
+    // vmangos ScriptCommand_SummonCreature searches `(GetDistance(x, y, z) + 50.0f) * 2`.
+    #[test]
+    fn a_summon_limit_without_a_distance_searches_from_the_summon_point() {
+        assert_eq!(summon_limit_radius(0, 10.0), 120.0);
+        assert_eq!(summon_limit_radius(0, 0.0), 100.0);
+        assert_eq!(summon_limit_radius(300, 10.0), 300.0);
+    }
+
+    #[test]
+    fn the_nearest_candidate_comes_first_and_the_lower_guid_wins_a_tie() {
+        assert_eq!(
+            nearest_first(vec![(9.0, 3), (1.0, 8), (4.0, 5), (1.0, 7)]),
+            vec![7, 8, 5, 3]
+        );
+        assert_eq!(nearest_first(Vec::new()), Vec::<u64>::new());
     }
 
     #[test]

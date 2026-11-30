@@ -32,7 +32,7 @@ pub(crate) use eventai::{
     drop_summon_expiry, eventai_arrived_home, eventai_on_evade, eventai_on_reached_home,
     eventai_on_receive_emote, eventai_on_spell_hit, finish_death_dispatch, melee_enabled,
     place_temporary_summon, react_state, reset_creature_lifecycle, reset_engagement,
-    seed_on_aggro_fixtures, CreatureInstruction, CreatureReactState, SummonLocation,
+    seed_on_aggro_fixtures, start_script, CreatureInstruction, CreatureReactState, SummonLocation,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use eventai::{
@@ -48,8 +48,8 @@ pub(crate) use tick::cadence::{MOVE_TICK_SECS, SENSE_EVERY_N_TICKS};
 #[cfg(feature = "debug_reducers")]
 pub(crate) use eventai::{
     mark_summon_origin_for_debug, remove_guardians, replace_definition_for_debug,
-    replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_single_relay_for_debug,
-    verify_summon_expiry_boundaries_for_debug,
+    replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_scripts_for_debug,
+    replace_single_relay_for_debug, verify_summon_expiry_boundaries_for_debug,
 };
 pub(crate) use hostile_summon::{check_hostile_summon, summon_hostile};
 pub use hunter_pet::PetKind;
