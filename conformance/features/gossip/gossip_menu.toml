@@ -14,6 +14,9 @@ tests = [
     { path = "module/tests/gossip_greeting.rs", function = "a_greeting_with_a_game_event_condition_shows_while_the_event_runs", rung = "durable_module" },
     { path = "module/tests/gossip_greeting.rs", function = "the_satisfied_greeting_with_the_highest_condition_id_wins_and_an_unavailable_one_is_skipped", rung = "durable_module" },
     { path = "module/tests/gossip_greeting.rs", function = "a_replacement_menu_selects_its_greeting_by_condition_too", rung = "durable_module" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_gossip_option_script_runs_when_the_option_is_chosen", rung = "durable_module" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_gossip_menu_script_runs_when_the_menu_opens_with_its_greeting", rung = "durable_module" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "a_kept_script_writes_its_row_and_a_script_that_cannot_start_is_a_finding", rung = "unit" },
 ]
 
 [vmangos]
@@ -49,10 +52,16 @@ symbol = "plan"
 evidence = "Compatibility Manifest gossip.conditional-greeting; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "gossip.menu-script selected 8: Source greeting scripts are not dispatched."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.menu-script; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "gossip.menu-script selected 7 of 8: The import keeps a greeting's script only when a creature opens its menu and every command translates. 4 belong to a menu no creature opens. 3 are refused: a quest credit command (83), a gossip menu change (84) and a command condition."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "compile_script"
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.menu-script confirms it. conformance/vmangos-port-census/gossip.md holds the 8 before the change."
+
+[[known_gaps]]
+description = "A greeting's script starts when the Module picks the greeting, so a gossip hello that only teaches a taxi node and shows no menu still starts it. vmangos returns before Player::GetGossipTextId there."
+path = "module/src/gossip.rs"
+symbol = "open_entry_greeting"
+evidence = "Source reading, not measured; no menu at the pin has both. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::SendPreparedGossip."
 
 [[known_gaps]]
 description = "gossip.option-action selected 14: Unsupported service actions stay unavailable."
@@ -85,10 +94,16 @@ symbol = "plan"
 evidence = "Compatibility Manifest gossip.option-poi; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "gossip.option-script selected 526: Source option scripts are not dispatched."
+description = "gossip.option-script selected 241 of 526: The import keeps an option's script only when a creature opens its menu and every command translates. 155 are options of a menu no creature opens. 86 are refused, most often for the meeting stone queue (command 36, 19 options), a command condition (12), an item for the Character (17, 8), a sound (16, 7), a script event (85, 6) or a scripted map event (61, 6)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "compile_script"
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.option-script confirms it. conformance/vmangos-port-census/gossip.md holds the 526 before the change."
+
+[[known_gaps]]
+description = "A GameObject's gossip menu is not served and a menu only a script gives a creature has no kept scripts, so the 155 scripted options and 4 scripted greetings of such menus never start. vmangos starts a GameObject option's script with the Character as source and the GameObject as target."
 path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.option-script; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "creature_menus"
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.option-script and gossip.menu-script confirms it. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::OnGossipSelect."
 
 [[known_gaps]]
 description = "gossip.profile-npc-flags selected 2548: Profile options cannot carry the source NPC flag mask. Creature entry options apply it during import."

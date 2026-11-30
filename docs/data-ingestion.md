@@ -263,7 +263,11 @@ Each quest keeps its required skill and value and its minimum and maximum reputa
 value.
 
 The Compatibility Manifest also reports unavailable collect objectives, non-goober GameObject
-targets, extra prerequisites, scripts, flags and reputation fields that the Module does not carry.
+targets, extra prerequisites, flags and reputation fields that the Module does not carry. It counts
+each quest whose `StartScript` or `CompleteScript` the import does not keep
+(`quests.start-script`, `quests.complete-script`) and each quest with such a script that a placed
+GameObject gives (`quests.start-script-gameobject-giver`,
+`quests.complete-script-gameobject-giver`); [script tables](#script-tables) has the rules.
 
 `importer/src/source_selection.rs` owns patch 10 and build 5875 selection. Versioned tables keep the
 greatest eligible patch or build per primary key, ordered by numeric key. Ranges include both
@@ -274,12 +278,12 @@ and refuses values outside patches 0 through 10 or comparison codes 0 through 2.
 The gossip reader resolves interleaved NPC text slots through `broadcast_text`, keeping gendered
 strings and probabilities. It imports all source menus as profiles. At the pin, 13 script-command-84 targets exist in that catalogue. The command's meaning is
 specified in [ScriptCommands.h at the pin](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Maps/ScriptCommands.h#L316).
-Accepted EventAI command lists can select these profiles. Standalone gossip script dispatch remains
-unsupported.
+Accepted EventAI command lists can select these profiles. An option's script and a greeting's
+script start as [script tables](#script-tables) describes; `game_gossip_script` names them.
 Creature options use source NPC flag masks and menu-zero fallback, following
 [Player::PrepareGossipMenu at the pin](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Objects/Player.cpp#L11972-L12021).
 Profile options cannot express those masks. Spawn-specific greetings,
-confirmations, POIs, scripts and broadcast metadata are reported in the Compatibility Manifest. Payment and text
+confirmations, POIs, refused scripts and broadcast metadata are reported in the Compatibility Manifest. Payment and text
 input options are unavailable because the Module cannot enforce those gates.
 
 The native gossip handler follows positive submenu targets on gossip actions and evaluates the
@@ -393,8 +397,9 @@ It refuses `https://`: reach a remote node through an SSH tunnel to its loopback
 reads the published Module definition before its first write, and any reply other than 2xx fails
 the run.
 
-The items family writes its rows through the Module's `load_rows` reducer. The other families
-still write SQL until the rest of step 5 of
+The items family writes its rows through the Module's `load_rows` reducer, and so do the
+`game_quest_script` table of the quests family and the `game_gossip_script` table of the gossip
+family. The other tables still take SQL until the rest of step 5 of
 [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
 column of a row and encodes it as BSATN against the published definition. A column it leaves out
 takes its published default. Before its first write the importer encodes every batch and sends
@@ -410,8 +415,10 @@ keeps item templates from the Operator Template Range up, which includes Package
 loot and vendor rows that name such a creature or item. It replaces every other item template,
 creature loot row and vendor offer, and it clears the stock of every vendor, an Operator NPC's
 included. A Package `update` claim on a base item template is lost until Package replay, which runs
-as the last stage of the import when `--packages` is given. A failure after a table's first batch
-leaves it partly loaded; rerunning the same import clears it again and repairs it.
+as the last stage of the import when `--packages` is given. A quests or gossip reimport replaces
+every `game_quest_script` or `game_gossip_script` row; no Package writes either table. A failure
+after a table's first batch leaves it partly loaded; rerunning the same import clears it again and
+repairs it.
 
 Run a base import with play stopped. One batch holds the Shard while it runs: clearing and
 reloading 1.25 M creature loot rows takes about 2.5 s in its first batch, as the SQL `DELETE` did
@@ -749,12 +756,98 @@ script choices. These rules follow `ChooseScriptIdToStart`, `ScriptsProcess` and
 at the pinned vmangos revision linked above.
 
 The vmangos reader follows START_SCRIPT into `generic_scripts` and emits only the dependency
-closure of accepted EventAI rules. A refused child, cycle or work budget drops its calling rule.
+closure of accepted EventAI rules and of the quest and gossip scripts below. A refused child,
+cycle or work budget drops its calling rule or script.
 Delayed creature controls use the same phase, combat, aura and quest-credit operations as EventAI.
 The manifest counts commands in all seven delayed-script tables and names each unsupported script.
 `gameobject_scripts.id` is a spawn guid, as used by `GameObject::Use`, not a template entry.
-There is no general quest-start, quest-end, gossip, event, movement or GameObject script dispatcher.
-Quest-end mail uses quest reward columns; other commands in those tables remain unsupported.
+Quest-end mail uses quest reward columns.
+
+### Script tables
+
+vmangos keeps delayed commands in seven tables: `generic_scripts`, `quest_start_scripts`,
+`quest_end_scripts`, `gossip_scripts`, `event_scripts`, `creature_movement_scripts` and
+`gameobject_scripts`. Each numbers its scripts on its own. One compiler turns every table into
+Relay Definitions. A script's Relay Definition id holds its table's position in that list in the top
+three bits and its own id below them (`ScriptTable::relay_id` in `lyracore-shared`), so a generic
+script keeps its id, which is what START_SCRIPT and a summon's script name. An id above 536,870,911
+has no Relay Definition id; the largest at the pin is 13,491,002.
+
+The Module starts a script in four places, each with a creature as its source and the Character
+as its target, as `Player::AddQuest`, `Player::RewardQuest`, `Player::OnGossipSelect` and
+`Player::GetGossipTextId` do at vmangos
+[`d9173eca`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp):
+
+- a quest's `StartScript` when a Character accepts the quest from a creature;
+- its `CompleteScript` when a creature rewards it, before the reward spell;
+- a gossip option's `action_script_id` when the Character chooses the option;
+- a `gossip_menu` row's `script_id` when a menu opens with that row's greeting.
+
+`event_scripts`, `creature_movement_scripts` and `gameobject_scripts` have no dispatcher, so the
+manifest lists each of their scripts as `no-dispatcher`. A quest a GameObject gives, a shared quest
+and a GameObject's gossip start no script either. vmangos starts none for a quest an item gives.
+
+`game_quest_script` and `game_gossip_script` hold the references. The `quests` and `gossip`
+families write a row only for a script the `creature-ai` catalogue carries, and that catalogue
+carries a quest or gossip script only when a row of this import can start it from a creature: a
+quest a creature placed in the import's scope starts or ends, or an option or greeting of a menu a
+creature opens. Such a menu is an imported creature template's `gossip_menu_id`, menu 0 for default
+options, or a submenu an option of those leads to. So a quest never waits for credit from a script
+that cannot start. The three families share one compile, and each needs a reimport after the other
+changes its part: reimport `creature-ai`, `quests` and `gossip` together.
+
+A script is kept whole or refused whole. A command, target type, flag or condition the compiler
+does not translate refuses its script and every script that starts it, and the manifest names the
+reason. A kept script runs each command at its delay in source order, by delay, priority, then
+row. The request that starts a quest or gossip script only queues it: its first commands run from
+the Relay Run schedule once the request has committed, as vmangos runs them at the map's next
+update. A script an EventAI rule starts still runs its first commands at once. A failed command is
+skipped, or ends the script when it carries abort-on-failure, as
+[`Map::ScriptsProcess`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp#L2641-L2686)
+does.
+
+The compiler follows `Map::FindScriptFinalTargets` for who acts and on whom. It swaps source and
+target for flag 1, finds the target the `target_type` names, swaps again for flag 2 and makes the
+source its own target for flag 4. It translates target types 0 (the target given), 10 (the nearest
+living creature of an entry in a radius), 11 (a creature spawn), 13 (the nearest GameObject of an
+entry) and 14 (a GameObject spawn). A search starts from the creature the script started from, so a
+swapped command that would search from the Character is refused. A spawn must be in the import's
+scope, a creature template must be imported, and a pooled GameObject spawn is refused because its
+Shard guid is its pool point's. Flag 16 (skip missing targets) and every command condition that is
+not always true are refused.
+
+Translated commands, by vmangos number, each with a creature acting: 0 talk, 1 emote, 3 move to
+fixed coordinates, 4 modify flags (the gossip and quest-giver NPC flags, the two immune-to unit
+flags), 7 quest explored, 8 personal kill credit, 10 summon creature, 14 remove aura, 15 cast spell,
+18 despawn, 21 active object, 22 faction, 25 run, 26 attack start, 27 update entry, 28 stand state,
+31 terminate script by a nearby creature, 35 turn to, 39 start script, 42 melee, 43 combat
+movement, 44 phase and 59 react state. A command where a Character or a GameObject would act is
+refused.
+
+Where the Module does less than vmangos, the command still runs and the difference is fixed:
+
+- Move (3) walks one straight leg. `MOVE_PATHFINDING` and `MOVE_FORCE_DESTINATION` change nothing.
+  A travel time is the leg's duration. Fly, cyclic and falling moves are refused.
+- Summon (10) takes the timed `TempSummonType` values 1 to 4, 9 and 10 and gives each the Module's
+  one lifetime rule: the timer holds while the summon fights, and the summon leaves at the first
+  lifetime check after it dies. `SF_SUMMONCREATURE_UNIQUE` and `UNIQUE_TEMP` count creatures of the
+  entry around the summoner, the dead too for types 3 and 4, where the Module sees a dead creature
+  only while its corpse lies. The summon's generic script starts with the summon as source. Null AI
+  and an attack target other than the script's target are refused.
+- Emote (1) plays every emote once through `SMSG_EMOTE`. A state emote does not stay, and emote 0,
+  which clears one, is refused.
+- Faction (22) lasts until the creature's next life for flags 0 and 1, where vmangos keeps a flag-0
+  faction across a respawn, and until combat stops or the next life for flags 2 and 3. A flag that
+  restores on reaching home is refused.
+- Despawn (18) of the script's own source must be its last command to run; a later one refuses the
+  script, because the Module removes the creature where vmangos keeps it unseen.
+- Turn to (35) turns once toward the target or to the given orientation.
+
+A script outlives its source's death: a command the dead creature can still run, such as talk,
+runs, and one that needs a living creature fails. Once the corpse is removed every command that
+names the source fails, where vmangos still runs talk and summons from the unseen creature. A
+Relay Run ends when its source starts a new life; on vmangos the respawned creature continues the
+script. A Character who leaves the map is a missing target, as on vmangos.
 
 Creature speech chooses the text for the current display's gender, using
 `creature_display_info_addon` at the selected build. Female and unspecified genders use nonempty

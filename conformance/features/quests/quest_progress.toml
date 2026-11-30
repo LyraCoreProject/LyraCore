@@ -108,6 +108,36 @@ path = "module/tests/conformance/quest_turn_in.rs"
 function = "the_quest_log_slot_follows_the_money_when_it_crosses_a_quest_cost"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/quest_gossip_scripts.rs"
+function = "a_quest_accept_script_runs_its_commands_in_order_with_their_delays"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/quest_gossip_scripts.rs"
+function = "a_quest_completion_script_runs_when_the_quest_is_rewarded"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/quest_gossip_scripts.rs"
+function = "a_script_the_import_refused_runs_nothing"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/world_import_quests_tests.rs"
+function = "a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "a_quest_start_script_keeps_its_commands_in_order_with_their_delays"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "a_command_the_module_cannot_run_refuses_the_whole_script"
+rung = "unit"
+
 [[known_gaps]]
 description = "quests.breadcrumb full-world 23, alliance-single 9: Breadcrumb prerequisites are not represented."
 path = "importer/src/world_import_quests.rs"
@@ -115,10 +145,10 @@ symbol = "plan"
 evidence = "Compatibility Manifest quests.breadcrumb; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "quests.complete-script full-world 252, alliance-single 96: The Module does not dispatch completion scripts."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest quests.complete-script; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "quests.complete-script full-world 126 of 252, alliance-single not measured: The import keeps a completion script only when a placed creature rewards the quest and every command translates. 23 are rewarded only by a GameObject. 103 are refused, most often for a scripted map event (command 61, 21 scripts), a GameObject respawn (9, 18), a command condition (13), a movement type (20, 10), a kept equipment slot (19, 7) or waypoints (60, 6)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "compile_script"
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.complete-script confirms it. conformance/vmangos-port-census/quests.md holds the 252 before the change."
 
 [[known_gaps]]
 description = "quests.condition full-world 76, alliance-single 35: Quest acceptance has no imported condition reference."
@@ -127,10 +157,10 @@ symbol = "plan"
 evidence = "Compatibility Manifest quests.condition; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "quests.event-credit-without-source full-world 175, alliance-single 53: Grant sources are absent; quest 2608 has a documented accept-only exception."
+description = "quests.event-credit-without-source full-world 141, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists; the count is 142 if an EventAI rule already credited one of the 34."
 path = "importer/src/world_import_quests.rs"
 symbol = "plan"
-evidence = "Compatibility Manifest quests.event-credit-without-source; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
 
 [[known_gaps]]
 description = "quests.flags full-world 3048, alliance-single 1034: Raw QuestFlags and SpecialFlags beyond repeatable/event are not carried."
@@ -145,10 +175,22 @@ symbol = "plan"
 evidence = "Compatibility Manifest quests.reputation-spillover-mask; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "quests.start-script full-world 103, alliance-single 39: The Module does not dispatch acceptance scripts."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest quests.start-script; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "quests.start-script full-world 55 of 103, alliance-single not measured: The import keeps an acceptance script only when a placed creature starts the quest and every command translates. 8 are started only by a GameObject and 2 by no placed creature. 45 are refused, most often for a scripted map event (command 61, 22 scripts), an emote that clears an emote state or is targeted (1, 6), a GameObject respawn (9, 4) or a script with no rows (3)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "compile_script"
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.start-script confirms it. conformance/vmangos-port-census/quests.md holds the 103 before the change."
+
+[[known_gaps]]
+description = "quests.start-script-gameobject-giver full-world 8, quests.complete-script-gameobject-giver full-world 23, alliance-single not measured: A quest a GameObject gives or rewards starts no script, because a Relay Run needs a creature as its source. vmangos starts the script with the GameObject as source."
+path = "module/src/quest.rs"
+symbol = "start_giver_script"
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.start-script-gameobject-giver and quests.complete-script-gameobject-giver confirms it. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::AddQuest and Player::RewardQuest."
+
+[[known_gaps]]
+description = "A shared quest starts no acceptance script. vmangos starts it with the sharing Character as its source."
+path = "module/src/quest.rs"
+symbol = "start_giver_script"
+evidence = "Source reading, not measured. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::AddQuest starts sQuestStartScripts for any WorldObject giver, and WorldSession::HandleQuestgiverAcceptQuestOpcode passes the sharing Player as the giver."
 
 [[known_gaps]]
 description = "quests.start-spell full-world 4, alliance-single 2: Acceptance spell casts are not represented."

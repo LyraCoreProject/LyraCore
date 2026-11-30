@@ -1659,6 +1659,31 @@ profession limit applies at once: it counts the Character's own `game_player_ski
 Character who already holds more than two primary professions keeps them and cannot learn another
 first rank. No repair is needed.
 
+### Quest and gossip script migration
+
+The private `game_quest_script` and `game_gossip_script` tables are new and start empty; the
+importer loads them through `load_rows`. The stored `RelayInstruction` gains `Move`, `Summon` and
+`TurnToTarget` after its existing variants, so stored Relay Definitions keep their discriminants;
+SpacetimeDB classifies the appended variants as a client-breaking change, which a normal publish
+acknowledges without deleting data. No existing table, reducer argument or Package band changes,
+and no Package builds or reads either table.
+
+**A publish alone changes nothing a player sees.** With no rows no quest or gossip script starts.
+From the publish on a Relay Definition's `nearby-creature` and `nearby-gameobject` subjects resolve
+the nearest match, where they took the lowest guid, and `despawn-source` takes a delay; no
+definition the vmangos import wrote before used either.
+
+Reimport `creature-ai`, `quests` and `gossip` in one run with the updated importer, as
+`import-world.sh` does. The three share one compile: `creature-ai` writes the Relay Definitions and
+the quest event requirements, `quests` and `gossip` write the rows that start them. A
+`creature-ai` reimport alone adds an event requirement to each quest a kept script credits while
+no row starts that script yet, so that quest cannot be completed until the other two follow. A
+`quests` or `gossip` reimport alone names scripts the catalogue lacks, and nothing starts. A rerun
+writes the same rows. A Character already on a quest that gains an event requirement gets its
+credit when the script next runs for them. A split Realm reimports the three families on each
+Shard; a Relay Run lives on the Shard of its source creature. See
+[script tables](data-ingestion.md#script-tables).
+
 ### Quest availability migration
 
 The private `game_quest_availability` and `game_quest_prerequisite` tables are new. Reimport the

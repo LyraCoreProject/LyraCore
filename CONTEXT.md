@@ -183,7 +183,8 @@ A named Reset, Begin, Fail, Complete, or encounter-specific notification deliver
 Binding. Source numeric states do not cross this boundary.
 
 **Relay Definition**:
-A typed, versioned sequence of EventAI steps imported as one validated catalogue. This is Module
+A typed, versioned sequence of steps a creature runs, imported as one validated catalogue. An
+EventAI rule starts one, and so does a quest's or a gossip row's source script. This is Module
 gameplay data, not a Relay.
 
 **Relay Run**:

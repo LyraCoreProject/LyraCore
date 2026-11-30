@@ -115,7 +115,9 @@ EventAI keeps the published rule's policy enums fieldless. The new private
 keyed by definition revision and source rule id. Imports replace rules and policies together.
 `game_creature_ai_relay_run.failure_policy` is an end-appended optional enum with a typed `None`
 default, so old relay runs keep their failure behavior. See [command lists](data-ingestion.md#command-lists-in-eventai)
-for execution and failure rules.
+for execution and failure rules. The stored `RelayInstruction` gains `Move`, `Summon` and
+`TurnToTarget` after its existing variants, for the script commands
+[script tables](data-ingestion.md#script-tables) lists.
 
 `game_character_quest_log` is a new private companion table with 20 quest entries per Character;
 zero denotes an empty slot. An absent row projects legacy quests in quest-id order. The next quest
@@ -155,6 +157,17 @@ its `MaxLevel`; absence means neither. Prerequisite rows hold the predecessors v
 a positive `PrevQuestId`: a negative `PrevQuestId` and each quest whose `NextQuestId` names the
 quest, with `must_be_active` for a negative link. `prev_quest_id` keeps the positive `PrevQuestId`,
 so Packages can still set one. Reimport quests to populate an existing Realm.
+
+`game_quest_script` and `game_gossip_script` are new private companion tables for the source
+scripts a creature starts. A quest's row holds its `StartScript` and `CompleteScript`, 0 for none.
+A gossip row holds one script and whose it is: `scope` is a `gossip_script_scope` from
+`lyracore-shared`, which makes `owner` a `game_gossip_option` row, a
+`game_gossip_menu_profile_option` row, a creature entry or a menu id, and `text_id` is the greeting
+that starts a greeting's script. A row exists only for a script whose Relay Definition the
+`creature-ai` catalogue carries, and the Module finds that definition by the script's table and
+id; a row without one starts nothing. The public quest and gossip layouts stay unchanged for
+Packages. [Script tables](data-ingestion.md#script-tables) has the rules and
+[the migration](danger-zones.md#quest-and-gossip-script-migration) the reimport.
 
 `game_quest_template.reward_spell` is the source `RewSpell`, which the quest details, offer-reward and
 quest-query packets show. A turn-in casts `reward_spell_cast`, or `reward_spell` when that is 0, as
