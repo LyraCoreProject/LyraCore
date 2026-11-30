@@ -114,6 +114,12 @@ symbol = "resurrect_waiting"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectSpiritHeal"
 
 [[known_gaps]]
+description = "A pet that still stands in a battleground when its Instance is removed is despawned with it. The Instance goes within a second of the last Character leaving, and a pet follows its owner only once the owner stands in the world again, so this takes the pet of each Character that leaves last. A Hunter's pet comes back at its owner's next world entry as it was last saved; a Warlock must summon its demon again. vmangos stows the pet at the teleport and brings it back on arrival."
+path = "module/src/battleground/battle.rs"
+symbol = "destroy"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::TeleportTo, Player::UnsummonPetTemporaryIfAny; module/src/instance.rs teardown_instance_inner despawns every unit that is not a Character; module/src/creatures/cycle/mod.rs follow restages a pet only beside an owner in the world"
+
+[[known_gaps]]
 description = "A ghost can reclaim its corpse during the preparation, and reclaiming in a battleground revives at half health; vmangos refuses outside a battle in progress and revives at full health."
 path = "module/src/corpse.rs"
 symbol = "apply_reclaim_corpse"
