@@ -175,6 +175,53 @@ fn a_periodic_tick_a_shield_takes_whole_breaks_auras_as_an_absorbed_hit_does() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_periodic_tick_that_lands_breaks_another_spells_aura_but_spares_its_own() {
+    let standalone = stage_shielded_character("periodic-own-aura-landed", 10_000, 0, 30, 2);
+    stage_damage_breakable_auras(&standalone);
+
+    let tick = tick_once(&standalone);
+
+    assert_eq!(number::<u32>(&tick, "damage"), 30);
+    assert_eq!(aura_ids(&standalone, DOT).len(), 1);
+    assert!(aura_ids(&standalone, DAMAGE_BROKEN_ROOT).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_periodic_tick_a_shield_takes_whole_breaks_another_spells_aura_but_spares_its_own() {
+    let standalone = stage_shielded_character("periodic-own-aura-absorbed", 10_000, 100, 30, 2);
+    stage_damage_breakable_auras(&standalone);
+
+    let tick = tick_once(&standalone);
+
+    assert_eq!(number::<u32>(&tick, "absorbed"), 30);
+    assert_eq!(number::<u32>(&tick, "damage"), 0);
+    assert_eq!(aura_ids(&standalone, DOT).len(), 1);
+    assert!(aura_ids(&standalone, DAMAGE_BROKEN_ROOT).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn two_spells_ticking_on_one_unit_break_each_others_auras() {
+    let standalone = stage_shielded_character("periodic-own-aura-pair", 10_000, 0, 30, 2);
+    stage_damage_breakable_auras(&standalone);
+    standalone.assert_sql(&format!(
+        "UPDATE game_aura SET eff_kind = {A_PERIODIC_DAMAGE}, amount = 20 \
+         WHERE spell_id = {DAMAGE_BROKEN_ROOT}"
+    ));
+
+    let tick = tick_auras_due(
+        &standalone,
+        &format!("WHERE spell_id >= {DOT} AND spell_id <= {DAMAGE_BROKEN_ROOT}"),
+    );
+
+    assert_eq!(number::<u32>(&tick, "damage"), 30);
+    assert!(aura_ids(&standalone, DOT).is_empty());
+    assert!(aura_ids(&standalone, DAMAGE_BROKEN_ROOT).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_channelled_periodic_tick_a_shield_takes_whole_puts_both_units_in_combat() {
     let standalone = stage_shielded_character("periodic-channel-absorbed", 10_000, 100, 30, 1);
     stage_dot_spell(&standalone, CAST_FLAG_CHANNELED);
@@ -212,6 +259,30 @@ fn a_periodic_tick_of_a_spell_that_is_not_channelled_puts_neither_unit_in_combat
     assert_eq!(number::<u32>(&tick, "damage"), 30);
     assert!(!in_combat(&standalone, CHARACTER));
     assert!(!in_combat(&standalone, WOLF));
+}
+
+/// Gives the DOT and the root Spell rows of fire damage that no resistance reduces and that
+/// damage breaks.
+fn stage_damage_breakable_auras(standalone: &Standalone) {
+    standalone.insert_rows(
+        "game_spell",
+        &[
+            &[
+                ("spell_id", &DOT),
+                ("name", &"Periodic own Aura fixture"),
+                ("school_mask", &FIRE),
+                ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+                ("aura_interrupt", &BREAKS_ON_DAMAGE),
+            ],
+            &[
+                ("spell_id", &DAMAGE_BROKEN_ROOT),
+                ("name", &"Periodic own Aura fixture root"),
+                ("school_mask", &FIRE),
+                ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+                ("aura_interrupt", &BREAKS_ON_DAMAGE),
+            ],
+        ],
+    );
 }
 
 /// Gives the DOT a Spell row with `cast_flags` and `CHAN_NO_DIST_LIMIT`, and puts both units on map 0

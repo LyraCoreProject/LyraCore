@@ -621,6 +621,41 @@ function = "a_hit_a_shield_absorbs_whole_breaks_an_aura_that_damage_breaks"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_hit_that_lands_leaves_an_aura_of_its_own_spell_that_damage_breaks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_hit_a_shield_absorbs_whole_leaves_an_aura_of_its_own_spell_that_damage_breaks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_spell_hit_a_shield_absorbs_whole_puts_both_units_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "a_spell_dealt_as_periodic_damage_a_shield_absorbs_whole_puts_neither_unit_in_combat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_tick.rs"
+function = "a_periodic_tick_that_lands_breaks_another_spells_aura_but_spares_its_own"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_tick.rs"
+function = "a_periodic_tick_a_shield_takes_whole_breaks_another_spells_aura_but_spares_its_own"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_tick.rs"
+function = "two_spells_ticking_on_one_unit_break_each_others_auras"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/movement_interrupts.rs"
 function = "a_damaging_fall_breaks_an_aura_that_damage_breaks"
 rung = "durable_module"
@@ -940,16 +975,16 @@ symbol = "break_auras_on_absorbed_hit"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_DAMAGE_CANCELS, ..., checkProcFlags = true), which skips a spell with procFlags. UnitAuraProcHandler.cpp HandleRemoveByDamageChanceProc (roots, aura 26) rolls amount / (25 * level - 150), so 0% at zero damage, and HandleRemoveFearByDamageChanceProc rolls on originalAmount. The Module runs no proc pass for an absorbed spell hit."
 
 [[known_gaps]]
-description = "Damage breaks a damage-breakable Aura of the same spell that deals it. vmangos exempts the damaging spell's own Aura, landed or absorbed."
-path = "module/src/spell/control.rs"
-symbol = "break_flagged_auras"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage passes spellProto->Id as the except argument of RemoveAurasWithInterruptFlags in both the absorbed and the landed branch."
+description = "A hit from a Spell that a proc fired spares an Aura of the Spell it deals, and a ground area tick spares none. vmangos spares the Aura of the Spell that the proc came from, and the Spell of the ground area for its tick."
+path = "module/src/combat/damage.rs"
+symbol = "apply_hit"
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage passes spell->m_triggeredByParentSpellInfo->Id as the except argument of RemoveAurasWithInterruptFlags for a hit of a Spell that an Aura's spell trigger effect fired, and spellProto->Id for any other hit including a DOT tick. apply_hit passes the hit's own Spell id, which Hit::periodic leaves at 0."
 
 [[known_gaps]]
-description = "A spell hit that a shield absorbs whole puts neither the attacker nor the target into combat. vmangos does for a hit that is not from the unit itself, a proc, a damage shield or a DOT that is not channelled."
+description = "A hit that a shield absorbs whole puts neither unit in combat when a triggered Spell that no proc fired deals it, and when a ground area tick of a channelled Spell deals it. vmangos does for both."
 path = "module/src/combat/damage.rs"
-symbol = "deal_damage"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage calls SetInCombatWithAggressor and SetInCombatWithVictim in the absorbed branch when ShouldEnterCombat holds. The Module's deal_damage calls enter_combat only for damage that lands."
+symbol = "absorbed_hit_enters_combat"
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage ShouldEnterCombat refuses only a hit on the unit itself, a Spell with SPELL_ATTR_EX3_NOT_A_PROC unset that an Aura with proc flags fired (Spell::IsTriggeredByProc), a damage shield and a DOT that is not channelled. absorbed_hit_enters_combat refuses every HitSource::Triggered hit, and Hit::periodic carries no Spell id to read the channel from."
 
 [[known_gaps]]
 description = "A Subgroup spell (target 37) always reaches its caster when the caster is in the selected Character's Subgroup, and measures the selected Character's pet from that Character when there is no Group. vmangos measures the caster from the selected Character and that pet from the caster. Any owned selected unit, a totem or a guardian too, stands for its owner; vmangos does that only for a pet."

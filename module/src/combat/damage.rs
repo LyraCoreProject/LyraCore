@@ -427,6 +427,7 @@ pub(crate) fn apply_hit(
                 target_guid,
                 if weapon { attacker_guid } else { 0 },
                 periodic,
+                hit.spell_id,
             );
             if !periodic {
                 crate::spell::interrupt_on_absorbed_hit(ctx, target_guid);
@@ -476,7 +477,7 @@ pub(crate) fn apply_hit(
         target.update(ctx);
         // vmangos `Unit::DealDamage` breaks the loser's Auras and pushes back its cast and channel
         // before the Duel ends.
-        crate::spell::break_auras_on_damage(ctx, target_guid, 0, periodic);
+        crate::spell::break_auras_on_damage(ctx, target_guid, 0, periodic, hit.spell_id);
         if !periodic {
             crate::spell::pushback_on_damage(ctx, target_guid, attacker_guid);
         }
@@ -551,6 +552,7 @@ pub(crate) fn apply_hit(
         target_guid,
         if weapon { attacker_guid } else { 0 },
         periodic,
+        hit.spell_id,
     );
     // vmangos `Unit::DealDamage` neither delays nor cancels a cast or channel for DOT damage.
     if !periodic {
@@ -695,6 +697,12 @@ pub(crate) fn deal_damage(
     );
     if resolved.amount() == 0 && !resolved.damage.lethal_prevented {
         if resolved.absorbed() > 0 {
+            if absorbed_hit_enters_combat(ctx, attacker_guid, target_guid, hit) {
+                refresh_leash(ctx, attacker_guid, target_guid);
+                engage_passive_creature(ctx, target_guid, attacker_guid);
+                enter_combat(ctx, attacker_guid);
+                enter_combat(ctx, target_guid);
+            }
             resolved.land(ctx, attacker_guid, target_guid, hit);
         }
         return (0, resolved.absorbed());
@@ -703,6 +711,28 @@ pub(crate) fn deal_damage(
     enter_combat(ctx, attacker_guid);
     resolved.land(ctx, attacker_guid, target_guid, hit);
     (resolved.amount(), resolved.absorbed())
+}
+
+/// vmangos `Unit::DealDamage` ShouldEnterCombat, which a hit absorbed whole reaches as well. A
+/// Triggered hit stands for a proc: the Module does not tell a proc from another triggered Spell.
+fn absorbed_hit_enters_combat(
+    ctx: &ReducerContext,
+    attacker_guid: u64,
+    target_guid: u64,
+    hit: Hit,
+) -> bool {
+    if attacker_guid == target_guid
+        || matches!(hit.source, HitSource::Triggered | HitSource::DamageShield)
+    {
+        return false;
+    }
+    !is_periodic(ctx, hit)
+        || ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(hit.spell_id)
+            .is_some_and(|spell| spell.channelled())
 }
 
 /// What environmental damage did to a Character.
@@ -753,7 +783,7 @@ pub(crate) fn deal_environmental_damage(
     };
     let lost = before - victim.health;
     victim.update(ctx);
-    crate::spell::break_auras_on_damage(ctx, victim_guid, 0, false);
+    crate::spell::break_auras_on_damage(ctx, victim_guid, 0, false, 0);
     crate::spell::pushback_on_damage(ctx, victim_guid, victim_guid);
     if let Some(finish) = finish {
         crate::duel::end_duel_fight(

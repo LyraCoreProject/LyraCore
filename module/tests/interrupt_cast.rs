@@ -2,6 +2,7 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_CONTROL, A_PERIODIC_DAMAGE, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES,
     E_DAMAGE, E_INTERRUPT, E_PERSISTENT_AREA, M_ROOT, P_MECHANIC, P_SCHOOL_MASK, T_SELF,
@@ -337,6 +338,131 @@ fn a_hit_a_shield_absorbs_whole_leaves_a_root_whose_spell_has_proc_flags() {
 
     assert!(shield_left(&shard) < raised, "a bite must land");
     assert_eq!(roots(&shard, PROC_ROOT).len(), 1);
+}
+
+const OWN_AURA_STRIKE: u32 = 5_124_301;
+const BITE_TREATED_AS_PERIODIC: u32 = 5_124_302;
+// vmangos SPELL_ATTR_EX3_TREAT_AS_PERIODIC, kept in `attributes_ex_3`.
+const SPELL_ATTR_EX3_TREAT_AS_PERIODIC: u32 = 0x0200_0000;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spell_hit_a_shield_absorbs_whole_puts_both_units_in_combat() {
+    let (shard, wolf) = stage("absorbed-hit-enters-combat");
+    let raised = raise_shield(&shard);
+    assert!(!in_combat(&shard, CHARACTER) && !in_combat(&shard, wolf));
+
+    bite_until(&shard, wolf, || shield_left(&shard) < raised);
+
+    assert!(shield_left(&shard) < raised, "a bite must land");
+    assert_eq!(health(&shard, CHARACTER), CHARACTER_HEALTH);
+    assert!(in_combat(&shard, CHARACTER));
+    assert!(in_combat(&shard, wolf));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spell_dealt_as_periodic_damage_a_shield_absorbs_whole_puts_neither_unit_in_combat() {
+    let (shard, wolf) = stage("absorbed-periodic-hit-no-combat");
+    insert_spell(
+        &shard,
+        BITE_TREATED_AS_PERIODIC,
+        &[("attributes_ex_3", &SPELL_ATTR_EX3_TREAT_AS_PERIODIC)],
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &10),
+        ],
+    );
+    let raised = raise_shield(&shard);
+
+    cast_until(&shard, wolf, BITE_TREATED_AS_PERIODIC, CHARACTER, || {
+        shield_left(&shard) < raised
+    });
+
+    assert!(shield_left(&shard) < raised, "a bite must land");
+    assert!(!in_combat(&shard, CHARACTER));
+    assert!(!in_combat(&shard, wolf));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_hit_that_lands_leaves_an_aura_of_its_own_spell_that_damage_breaks() {
+    let (shard, wolf) = stage("landed-hit-spares-own-aura");
+    insert_own_aura_strike(&shard);
+    root_character(&shard, wolf, OWN_AURA_STRIKE);
+    let first = roots(&shard, OWN_AURA_STRIKE);
+    let hurt = health(&shard, CHARACTER);
+
+    cast_until(&shard, wolf, OWN_AURA_STRIKE, CHARACTER, || {
+        health(&shard, CHARACTER) < hurt
+    });
+
+    assert!(
+        health(&shard, CHARACTER) < hurt,
+        "the second strike must land"
+    );
+    assert_eq!(roots(&shard, OWN_AURA_STRIKE), first);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_hit_a_shield_absorbs_whole_leaves_an_aura_of_its_own_spell_that_damage_breaks() {
+    let (shard, wolf) = stage("absorbed-hit-spares-own-aura");
+    insert_own_aura_strike(&shard);
+    raise_shield(&shard);
+    root_character(&shard, wolf, OWN_AURA_STRIKE);
+    let first = roots(&shard, OWN_AURA_STRIKE);
+    let absorbed_so_far = shield_left(&shard);
+
+    cast_until(&shard, wolf, OWN_AURA_STRIKE, CHARACTER, || {
+        shield_left(&shard) < absorbed_so_far
+    });
+
+    assert!(
+        shield_left(&shard) < absorbed_so_far,
+        "the second strike must land"
+    );
+    assert_eq!(roots(&shard, OWN_AURA_STRIKE), first);
+}
+
+// A strike that deals damage and roots its target with an Aura that damage breaks.
+fn insert_own_aura_strike(shard: &Standalone) {
+    insert_spell(
+        shard,
+        OWN_AURA_STRIKE,
+        &[
+            ("duration_ms", &CHANNEL_DURATION_MS),
+            ("aura_interrupt", &BREAKS_ON_DAMAGE),
+        ],
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &10),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(OWN_AURA_STRIKE, 1)),
+            ("spell_id", &OWN_AURA_STRIKE),
+            ("effect_index", &1u8),
+            ("kind", &A_CONTROL),
+            ("target", &T_TARGET_ENEMY),
+            ("p_0", &M_ROOT),
+            ("p_0_kind", &P_MECHANIC),
+        ],
+    );
+}
+
+fn in_combat(shard: &Standalone, guid: u64) -> bool {
+    let flags: u32 = number(
+        &shard.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
+        ))[0],
+        "unit_flags",
+    );
+    flags & IN_COMBAT != 0
 }
 
 fn stage(name: &str) -> (Standalone, u64) {

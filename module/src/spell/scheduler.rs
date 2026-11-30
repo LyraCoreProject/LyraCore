@@ -199,6 +199,27 @@ pub(crate) fn do_cancel_aura(
     Ok(())
 }
 
+/// The targets a tick pass hit, each with the one Spell that dealt all its ticks, or zero when
+/// several did: vmangos spares a tick's own Aura, and another Spell's tick breaks it.
+struct TickedSpells(std::collections::HashMap<u64, u32>);
+
+impl TickedSpells {
+    fn new() -> Self {
+        Self(std::collections::HashMap::new())
+    }
+
+    fn note(&mut self, target_guid: u64, spell_id: u32) {
+        self.0
+            .entry(target_guid)
+            .and_modify(|spared| {
+                if *spared != spell_id {
+                    *spared = 0;
+                }
+            })
+            .or_insert(spell_id);
+    }
+}
+
 /// vmangos `ShouldEnterCombat` for a DOT tick: channelled, not on the caster, not a damage shield.
 fn channelled_tick_enters_combat(ctx: &ReducerContext, aura: &Aura, spell: &crate::Spell) -> bool {
     spell.channelled()
@@ -259,8 +280,8 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
     let mut pending_power: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
     let mut pending_reserve_power: std::collections::HashMap<u64, u32> =
         std::collections::HashMap::new();
-    let mut dot_damaged: std::collections::HashSet<u64> = std::collections::HashSet::new();
-    let mut dot_absorbed: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    let mut dot_damaged = TickedSpells::new();
+    let mut dot_absorbed = TickedSpells::new();
     let mut dying: std::collections::HashMap<u64, PeriodicDeath> = std::collections::HashMap::new();
     let mut finishing_duels: std::collections::HashSet<u64> = std::collections::HashSet::new();
     let mut duel_losers: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -394,7 +415,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
                     },
                 );
                 if amount > 0 {
-                    dot_damaged.insert(a.target_guid);
+                    dot_damaged.note(a.target_guid, a.spell_id);
                     if !target.is_player() && caster.is_player() {
                         crate::threat::add_threat(
                             ctx,
@@ -404,7 +425,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
                         );
                     }
                 } else if absorbed > 0 && !target.godmode {
-                    dot_absorbed.insert(a.target_guid);
+                    dot_absorbed.note(a.target_guid, a.spell_id);
                 }
                 let result = crate::combat::damage_result(cur, amount, duel_finish, || {
                     crate::combat::lethal_floor_protects(ctx, a.target_guid)
@@ -675,11 +696,15 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
     shed_auras(ctx, expired);
 
     // Break auras after cadence advancement to avoid advancing or deleting them twice.
-    for &target_guid in dot_absorbed.difference(&dot_damaged) {
-        break_auras_on_absorbed_hit(ctx, target_guid, 0, true);
+    for (target_guid, spell_id) in dot_absorbed.0 {
+        if dot_damaged.0.contains_key(&target_guid) {
+            dot_damaged.note(target_guid, spell_id);
+        } else {
+            break_auras_on_absorbed_hit(ctx, target_guid, 0, true, spell_id);
+        }
     }
-    for target_guid in dot_damaged {
-        break_auras_on_damage(ctx, target_guid, 0, true);
+    for (target_guid, spared_spell) in dot_damaged.0 {
+        break_auras_on_damage(ctx, target_guid, 0, true, spared_spell);
     }
     area_aura::spread(ctx);
 }
