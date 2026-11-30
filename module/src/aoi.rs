@@ -195,8 +195,12 @@ fn shift_subject(ctx: &ReducerContext, from: i64, entity: &WorldEntity) {
                 .by_cell()
                 .filter((map_id, instance_id, cell))
             {
-                if viewer.sees_entity(entity, stealthed) && find(viewer.guid).is_none() {
-                    grant(ctx, viewer.guid, WORLD_ENTITY, entity.guid, false);
+                if viewer.sees_entity(entity, stealthed)
+                    && find(viewer.guid).is_none()
+                    && !grant(ctx, viewer.guid, WORLD_ENTITY, entity.guid, false)
+                    && !subject_exists(ctx, WORLD_ENTITY, entity.guid)
+                {
+                    return;
                 }
             }
         }
@@ -373,7 +377,11 @@ fn replace_subject(
     }
     crate::native::visibility::with_shared_creates(|| {
         for viewer_guid in wanted {
-            grant(ctx, viewer_guid, layer, entity_guid, newly_added);
+            if !grant(ctx, viewer_guid, layer, entity_guid, newly_added)
+                && !subject_exists(ctx, layer, entity_guid)
+            {
+                break;
+            }
         }
     });
 }
@@ -421,15 +429,32 @@ fn remove_viewer_grants(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-/// Grants `viewer_guid` the subject and relays its CREATE.
-fn grant(ctx: &ReducerContext, viewer_guid: u64, layer: u8, entity_guid: u64, newly_added: bool) {
+/// Grants `viewer_guid` the subject and relays its CREATE; false when that CREATE failed.
+fn grant(
+    ctx: &ReducerContext,
+    viewer_guid: u64,
+    layer: u8,
+    entity_guid: u64,
+    newly_added: bool,
+) -> bool {
     let grant = ctx.db.game_aoi_grant().insert(AoiGrant {
         id: 0,
         viewer_guid,
         layer,
         entity_guid,
     });
-    crate::native::visibility::grant_added(ctx, &grant, newly_added);
+    crate::native::visibility::grant_added(ctx, &grant, newly_added)
+}
+
+/// A failed CREATE logs its viewer out, and that Logout can remove the subject, such as its pet.
+fn subject_exists(ctx: &ReducerContext, layer: u8, guid: u64) -> bool {
+    match layer {
+        WORLD_ENTITY => ctx.db.game_world_entity().guid().find(guid).is_some(),
+        GAME_OBJECT => ctx.db.game_gameobject().guid().find(guid).is_some(),
+        CORPSE => ctx.db.game_corpse().guid().find(guid).is_some(),
+        DYNAMIC_OBJECT => ctx.db.game_dynamic_object().guid().find(guid).is_some(),
+        _ => crate::transport::find(ctx, guid).is_some(),
+    }
 }
 
 /// Revokes a Grant and relays its DESTROY.

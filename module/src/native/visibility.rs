@@ -319,20 +319,24 @@ fn copy(packet: &Packet) -> Packet {
     }
 }
 
-pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: bool) {
-    if let Some(player) = super::world_session(ctx, grant.viewer_guid) {
-        if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
-            return;
-        }
-        if let Err(error) = create(ctx, player.connection_id, grant, newly_added) {
-            spacetimedb::log::error!(
-                "native CREATE failed for entity {}: {error}",
-                grant.entity_guid
-            );
-            forget_shared_creates();
-            super::disconnect(ctx, player.connection_id);
-        }
+/// False when the CREATE failed and ended the viewer's World Session.
+pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: bool) -> bool {
+    let Some(player) = super::world_session(ctx, grant.viewer_guid) else {
+        return true;
+    };
+    if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
+        return true;
     }
+    let Err(error) = create(ctx, player.connection_id, grant, newly_added) else {
+        return true;
+    };
+    spacetimedb::log::error!(
+        "native CREATE failed for entity {}: {error}",
+        grant.entity_guid
+    );
+    forget_shared_creates();
+    super::disconnect(ctx, player.connection_id);
+    false
 }
 
 pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {

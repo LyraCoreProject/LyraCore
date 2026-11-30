@@ -552,6 +552,31 @@ fn tagged_wolf(scene: &mut Scene) -> u64 {
     wolf
 }
 
+/// The Hunter's tamed pet, by the Hunter.
+fn hunter_pet(scene: &Scene) -> u64 {
+    let hunter = scene.guid("Hunter").to_string();
+    let shard = &scene.shard;
+    shard.assert_call("debug_set_level", &[&hunter, "60"]);
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&hunter, &TEST_TAME_BOAR_ENTRY.to_string(), "5"],
+    );
+    let boar = spawned(shard, TEST_TAME_BOAR_ENTRY);
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &hunter,
+            &TEST_TAME_BEAST_SPELL.to_string(),
+            &boar.to_string(),
+        ],
+    );
+    shard.query_rows(&format!(
+        "SELECT live_pet_guid FROM game_hunter_pet_protocol WHERE owner_guid = {hunter}"
+    ))[0]["live_pet_guid"]
+        .parse()
+        .unwrap()
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_spawned_creature_gives_every_viewer_the_same_new_create() {
@@ -661,27 +686,8 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
 fn the_party_sees_a_pets_real_health_and_its_owner_alone_its_owner_values() {
     let mut scene = Scene::start("fan-out-pet");
     let hunter = scene.guid("Hunter");
-    let hunter_id = hunter.to_string();
+    let pet = hunter_pet(&scene);
     let shard = &scene.shard;
-    shard.assert_call("debug_set_level", &[&hunter_id, "60"]);
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &[&hunter_id, &TEST_TAME_BOAR_ENTRY.to_string(), "5"],
-    );
-    let boar = spawned(shard, TEST_TAME_BOAR_ENTRY);
-    shard.assert_call(
-        "debug_force_cast_at",
-        &[
-            &hunter_id,
-            &TEST_TAME_BEAST_SPELL.to_string(),
-            &boar.to_string(),
-        ],
-    );
-    let pet: u64 = shard.query_rows(&format!(
-        "SELECT live_pet_guid FROM game_hunter_pet_protocol WHERE owner_guid = {hunter}"
-    ))[0]["live_pet_guid"]
-        .parse()
-        .unwrap();
     // At a maximum of 100 the percent a stranger sees equals the health the party sees.
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET max_health = 250 WHERE guid = {pet}"
@@ -889,4 +895,48 @@ fn a_failed_create_ends_its_world_session_and_later_viewers_read_the_subject_aga
             "{name} reads the wolf after the Tagger's Logout ended its attack: {sequence:?}"
         );
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_failed_create_whose_logout_removes_the_subject_ends_the_fan_out() {
+    let mut scene = Scene::start("fan-out-subject-gone");
+    let [hunter, tagger, stranger, witness] = NAMES.map(|name| scene.guid(name));
+    assert!(hunter < tagger && tagger < stranger && stranger < witness);
+    let pet = hunter_pet(&scene);
+    scene.settle();
+
+    // The Hunter's CREATE fails first, and its Logout takes its pet out of the world.
+    let packets = scene.step("debug_regrant_unit", json!([pet, false, hunter, 1]));
+    let gone = |table: &str, guid: u64| {
+        scene
+            .shard
+            .query_rows(&format!("SELECT * FROM {table} WHERE guid = {guid}"))
+            .is_empty()
+    };
+    assert!(gone("game_world_entity", hunter) && gone("game_world_entity", pet));
+    for name in ["Tagger", "Stranger", "Witness"] {
+        let received = scene.received(&packets, name);
+        assert!(
+            received.iter().all(|packet| !packet.close_after),
+            "{name} stays connected: {}",
+            describe(&received)
+        );
+        assert!(
+            !gone("game_world_entity", scene.guid(name)),
+            "{name} stays in the world"
+        );
+        assert!(
+            received.iter().all(|packet| !matches!(packet.audience,
+                NativeAudience::Grant(to) if to.entity_guid == pet)),
+            "{name} gains no Grant for the departed pet: {}",
+            describe(&received)
+        );
+    }
+    assert!(scene
+        .shard
+        .query_rows(&format!(
+            "SELECT * FROM game_aoi_grant WHERE entity_guid = {pet}"
+        ))
+        .is_empty());
 }
