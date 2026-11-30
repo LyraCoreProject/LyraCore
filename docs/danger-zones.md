@@ -535,10 +535,12 @@ virtual items, so a viewer no longer receives them as a separate values update a
 
 ### Dismiss Pet migration
 
-Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F). Reimport the `spell`
-family straight after the publish. Until then Dismiss Pet (2641) stays a scripted no-op and only the
-pet bar dismisses a pet. `CastRefusalReason` gains `AlreadyHaveSummon` (code 35) and `NoPet`
-(code 36), which the cast result reports as `SPELL_FAILED_ALREADY_HAVE_SUMMON` and
+Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F), and a power drain of
+happiness (effect 8, misc value 4) as `E_DRAIN_HAPPINESS` (code 0x31). Reimport the `spell` family
+straight after the publish. Until then Dismiss Pet (2641) stays a scripted no-op: it drains no
+happiness and dismisses no pet. The pet bar's dismiss no longer dismisses a Hunter pet, so until the
+reimport a Hunter cannot dismiss one. `CastRefusalReason` gains `AlreadyHaveSummon` (code 35) and
+`NoPet` (code 36), which the cast result reports as `SPELL_FAILED_ALREADY_HAVE_SUMMON` and
 `SPELL_FAILED_NO_PET`. No table changes.
 
 ### Drunk value migration

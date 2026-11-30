@@ -8,7 +8,7 @@ use crate::{
     game_creature_template, game_melee_attack, game_world_entity, CreatureTemplate, WorldEntity,
 };
 
-use super::hunter_pet::PetPresence;
+use super::hunter_pet::{PetKind, PetPresence};
 use super::spawn::{build_creature_entity, CreatureSpawn};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 
@@ -146,7 +146,7 @@ pub(crate) fn apply_pet_command(
     data: u32,
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    pet_of(ctx, owner_guid).ok_or_else(|| "no pet".to_string())?;
+    let pet = pet_of(ctx, owner_guid).ok_or_else(|| "no pet".to_string())?;
     let flag = ((data >> 24) & 0xFF) as u8;
     let id = (data & 0x00FF_FFFF) as u8;
     let (cmd, react, cmd_target) = pet_command_state(ctx, owner_guid);
@@ -155,7 +155,11 @@ pub(crate) fn apply_pet_command(
             CMD_STAY => set_pet_command(ctx, owner_guid, CMD_STAY, react, 0),
             CMD_FOLLOW => set_pet_command(ctx, owner_guid, CMD_FOLLOW, react, 0),
             CMD_ATTACK => set_pet_command(ctx, owner_guid, CMD_ATTACK, react, target_guid),
-            CMD_DISMISS => despawn_pets(ctx, owner_guid),
+            CMD_DISMISS => {
+                if super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned {
+                    despawn_pets(ctx, owner_guid);
+                }
+            }
             other => return Err(format!("unknown pet command id {other}").into()),
         },
         ACT_REACTION => {
@@ -178,6 +182,12 @@ pub fn debug_pet_command(
     target_guid: u64,
 ) -> Result<(), String> {
     Ok(apply_pet_command(ctx, owner_guid, data, target_guid)?)
+}
+
+#[cfg(feature = "debug_reducers")]
+#[reducer]
+pub fn debug_dismiss_pet(ctx: &ReducerContext, owner_guid: u64) {
+    dismiss_live_pet(ctx, owner_guid);
 }
 
 pub(crate) fn pet_of(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldEntity> {
@@ -240,7 +250,7 @@ pub(crate) fn despawn_pets(ctx: &ReducerContext, owner_guid: u64) {
     super::hunter_pet::dismiss_hunter_pet(ctx, owner_guid);
 }
 
-/// Dismiss Pet (SPELL_EFFECT_DISMISS_PET): the pet bar's dismiss, for a caster with a live pet.
+/// Dismiss Pet (SPELL_EFFECT_DISMISS_PET): removes the caster's live pet, Hunter or summoned.
 pub(crate) fn dismiss_live_pet(ctx: &ReducerContext, owner_guid: u64) {
     if pet_of(ctx, owner_guid).is_some() {
         despawn_pets(ctx, owner_guid);
