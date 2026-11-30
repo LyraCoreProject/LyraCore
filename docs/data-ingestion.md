@@ -154,6 +154,15 @@ available source spell as the primary cast and the existing rotation model for t
 spells. Slot probability, timing, target, flags and script detail remain unsupported. Accepted
 EventAI summons and spell references extend the dependency closure.
 
+The `pets` family loads what a Character's pet needs: `game_pet_create_spell` and
+`game_pet_level_stats`. A creature's create spells are its `pet_spell_data` list at the client
+build, through `creature_template.pet_spell_list_id`, else its `petcreateinfo_spell` row at the
+patch, as vmangos `ObjectMgr::LoadPetCreateSpells` chooses. A create row's learn spell
+(effect 36 or 57) is replaced by the spell it teaches, a spell the World Source lacks ends the
+list and is counted as `pets.missing-spell`, and a creature without a first spell gets no row.
+`game_pet_level_stats` takes each `pet_levelstats` row of level 1 to 255: health, mana, armor,
+intellect and spirit. No Package claims either table, so the family has no Package stage.
+
 The items import joins shared vendor offers through `creature_template.vendor_id` and removes
 selected `forbidden_items` from vendor offers and creature loot. The unused `restores_power` flag is false for vmangos; food and drink behavior comes from item
 on-use spells. Property Pool weights preserve four

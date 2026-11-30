@@ -517,6 +517,8 @@ pub(crate) trait PetSink {
     fn stand_down(&mut self, pet: u64);
     fn dismiss(&mut self, pet: u64);
     fn restage(&mut self, pet: u64, at: Point, map_id: u32, instance_id: u64, now_ms: u32);
+    /// Lets a Character's pet cast one of its autocast spells.
+    fn autocast(&mut self, _pet: u64) {}
 }
 
 pub(crate) trait CreatureWorld:
@@ -939,6 +941,9 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
             } => w.restage(guid, at, map_id, instance_id, tick.now_ms),
             PetAction::Follow(leg) => w.commit_leg(guid, leg),
         }
+    }
+    for pet in pets.iter().filter(|pet| !pet.dead && pet.owner.is_some()) {
+        w.autocast(pet.guid);
     }
     visited
 }

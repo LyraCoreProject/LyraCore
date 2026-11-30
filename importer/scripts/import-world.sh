@@ -510,6 +510,8 @@ chk "total game_spell rows (vmangos spell catalogue)" "$FLOOR_SPELL_TOTAL" "$(n 
 chk "spell chain rows (game_spell_chain) [V]"            "$FLOOR_SPELL_CHAIN" "$(n "SELECT spell_id FROM game_spell_chain")"
 chk "spell auto-learn dependents (game_spell_learn) [V]" "$FLOOR_SPELL_LEARN" "$(n "SELECT id FROM game_spell_learn")"
 chk "proc overlay rows (game_spell_proc_event) [V]"      "$FLOOR_SPELL_PROC_EVENT" "$(n "SELECT spell_id FROM game_spell_proc_event")"
+chk "pet create spells (game_pet_create_spell) [V]"      "$FLOOR_PET_CREATE_SPELLS" "$(n "SELECT creature_entry FROM game_pet_create_spell")"
+chk "pet level stats (game_pet_level_stats) [V]"         "$FLOOR_PET_LEVEL_STATS" "$(n "SELECT id FROM game_pet_level_stats")"
 chk "476 Geomancer cast spell present"    "$FLOOR_GEOMANCER_CAST_SPELL" "$(n "SELECT spell_id FROM game_spell WHERE spell_id=20793")"
 chk "474 Rogue Wizard cast spell present" "$FLOOR_ROGUE_WIZARD_CAST_SPELL" "$(n "SELECT spell_id FROM game_spell WHERE spell_id=13322")"
 chk0 "Imp(416) Firebolt cast row"         "$FLOOR_IMP_FIREBOLT_CAST_ROW" "$(n "SELECT spell_id FROM game_creature_cast WHERE creature_entry=416")"

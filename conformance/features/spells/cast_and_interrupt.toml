@@ -872,7 +872,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/tests/creature_mana.rs"
-function = "a_pet_of_a_caster_template_holds_no_mana"
+function = "a_summoned_pet_holds_its_templates_mana_or_the_pet_stats_of_its_owners_level"
 rung = "durable_module"
 
 [[tests]]
@@ -973,12 +973,6 @@ description = "When a Summoning Ritual ends, each helper still channelling gets 
 path = "module/src/summoning_ritual.rs"
 symbol = "end"
 evidence = "Source reading, not measured. At d9173eca, GameObject.cpp marks a helper's spell SetChannelingVisual(true), and Spell::update calls cancel() for a channelling visual whose GameObject target is gone. LyraCore summoning_ritual::end sends only channel_ended to each participant."
-
-[[known_gaps]]
-description = "A pet holds no mana or focus pool, so a Warlock demon or a Hunter pet pays nothing for a spell cost in mana or focus and is never refused for one. vmangos gives a demon mana and a Hunter pet focus, refuses a pet whose pool is short and charges it."
-path = "module/src/creatures/pet.rs"
-symbol = "build_pet_entity"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::CheckPower checks a pet in every power type and Spell::TakePower charges it; Pet.cpp Pet::CreateBaseAtCreature sets a Hunter pet's power type to POWER_FOCUS. build_pet_entity leaves max_power at 0, and WorldEntity::pays_cost_in and refuses_short_cost_in pass a pet that lacks the pool."
 
 [[known_gaps]]
 description = "A creature without mana holds no rage or energy pool outside a Form, so it pays nothing for a rage or energy cost. vmangos gives a rogue-class creature energy and any other one rage, and charges the cost down to 0. Neither vmangos nor the Module refuses such a creature for a rage or energy cost."

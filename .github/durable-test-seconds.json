@@ -98,6 +98,7 @@
     "package_teardown": 3,
     "peer_shards": 4,
     "pending_cast_replacement": 2,
+    "pet_spells": 30,
     "proximity_emotes": 2,
     "quest_choice_reward": 3,
     "quest_failure": 4,

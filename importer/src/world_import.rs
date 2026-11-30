@@ -10,6 +10,8 @@ mod vmangos_creatures;
 mod vmangos_gossip;
 #[path = "world_import_loot.rs"]
 mod vmangos_loot;
+#[path = "world_import_pets.rs"]
+mod vmangos_pets;
 #[path = "world_import_quests.rs"]
 mod vmangos_quests;
 #[path = "world_import_spell_threat.rs"]
@@ -1468,6 +1470,7 @@ pub(crate) const FAMILIES: &[&str] = &[
     "globals",
     "spellmeta",
     game_events::FAMILY,
+    vmangos_pets::FAMILY,
 ];
 
 const SPAWN_BATCH: usize = 250;
@@ -1482,8 +1485,10 @@ pub(crate) fn family_active(args: &WorldImportArgs, name: &str) -> bool {
 fn run_package_stage(args: &WorldImportArgs, family: &str) -> Result<()> {
     let quest_event_reload =
         family == "creature-ai" && args.world_profile.is_some() && family_active(args, "quests");
-    // No Package claims Game Event rows.
-    if (!writes_family(args, family) && !quest_event_reload) || family == game_events::FAMILY {
+    // No Package claims Game Event or pet rows.
+    if (!writes_family(args, family) && !quest_event_reload)
+        || matches!(family, game_events::FAMILY | vmangos_pets::FAMILY)
+    {
         return Ok(());
     }
     match &args.packages {
@@ -2761,6 +2766,7 @@ fn vmangos_family_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
         Some("loot") => vmangos_loot_plan(dump, args),
         Some("gameobjects") => vmangos_gameobjects_plan(dump, args),
         Some(game_events::FAMILY) => game_events::plan(dump, args),
+        Some(vmangos_pets::FAMILY) => vmangos_pets::plan(dump),
         Some("trainers") => trainers::plan(dump, args),
         Some("quests") => vmangos_quests::plan(dump, args),
         Some("gossip") => vmangos_gossip::plan(dump, args),
@@ -2777,7 +2783,7 @@ fn vmangos_family_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
             })
         }
         _ => bail!(
-            "vmangos currently supports --family creatures, casts, creature-ai, dbc, events, globals, items, loot, gameobjects, trainers, quests, gossip, spell or spellmeta"
+            "vmangos currently supports --family creatures, casts, creature-ai, dbc, events, globals, items, loot, gameobjects, pets, trainers, quests, gossip, spell or spellmeta"
         ),
     }
 }

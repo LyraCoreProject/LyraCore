@@ -144,6 +144,7 @@ pub fn build_cast_result_failed(spell_id: u32, reason: u8) -> Vec<u8> {
 pub mod cast_failure {
     pub const AFFECTING_COMBAT: u8 = 0x00;
     pub const ALREADY_HAVE_SUMMON: u8 = 0x05;
+    pub const BAD_IMPLICIT_TARGETS: u8 = 0x09;
     pub const BAD_TARGETS: u8 = 0x0A;
     pub const CASTER_AURASTATE: u8 = 0x12;
     pub const CASTER_DEAD: u8 = 0x13;
@@ -157,6 +158,7 @@ pub mod cast_failure {
     pub const LOW_LEVEL: u8 = 0x2b;
     pub const LINE_OF_SIGHT: u8 = 0x2A;
     pub const NOT_BEHIND: u8 = 0x33;
+    pub const NOT_KNOWN: u8 = 0x38;
     pub const NOT_READY: u8 = 0x3C;
     pub const NOT_SHAPESHIFT: u8 = 0x3D;
     pub const NO_CHARGES_REMAIN: u8 = 0x44;
@@ -169,6 +171,7 @@ pub mod cast_failure {
     pub const ONLY_SHAPESHIFT: u8 = 0x56;
     pub const ONLY_STEALTHED: u8 = 0x57;
     pub const OUT_OF_RANGE: u8 = 0x59;
+    pub const SPELL_IN_PROGRESS: u8 = 0x61;
     pub const STUNNED: u8 = 0x64;
     pub const TARGET_AURASTATE: u8 = 0x67;
     pub const TARGETS_DEAD: u8 = 0x65;

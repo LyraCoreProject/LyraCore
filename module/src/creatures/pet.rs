@@ -9,6 +9,7 @@ use crate::{
 };
 
 use super::hunter_pet::{PetKind, PetPresence};
+use super::pet_spell::{ACT_COMMAND, ACT_REACTION};
 use super::spawn::{build_creature_entity, CreatureSpawn};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 
@@ -43,10 +44,8 @@ pub(crate) const CMD_FOLLOW: u8 = 1;
 pub(crate) const CMD_ATTACK: u8 = 2;
 const CMD_DISMISS: u8 = 3;
 pub(crate) const REACT_PASSIVE: u8 = 0;
-const REACT_DEFENSIVE: u8 = 1;
+pub(crate) const REACT_DEFENSIVE: u8 = 1;
 pub(crate) const REACT_AGGRESSIVE: u8 = 2;
-const ACT_COMMAND: u8 = 0x07;
-const ACT_REACTION: u8 = 0x06;
 const PET_AGGRO_SEEK_YD: f32 = 10.0;
 
 pub(crate) fn pet_command_state(ctx: &ReducerContext, owner_guid: u64) -> (u8, u8, u64) {
@@ -290,11 +289,19 @@ pub(super) fn build_pet_entity(
         instance_id: owner.instance_id,
     };
     let mut pet = build_creature_entity(ctx, &spawn, tmpl, ctx.random(), owner.instance_id);
-    // A pet holds no pool whatever its template's mana; cast_and_interrupt.toml records the gap.
-    (pet.power, pet.max_power) = (0, 0);
     pet.owner_guid = owner.guid;
+    // vmangos `Pet::LoadPetFromDB` and `Unit::SummonPet`: every pet takes its owner's faction.
+    pet.faction_template = owner.faction_template;
     crate::pvp::inherit_flag(owner, &mut pet);
     pet
+}
+
+/// The faction a Character's pet takes from its owner; `None` for any other unit.
+pub(super) fn owner_faction(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u32> {
+    super::pet_power::is_character_pet(unit)
+        .then(|| ctx.db.game_world_entity().guid().find(unit.owner_guid))
+        .flatten()
+        .map(|owner| owner.faction_template)
 }
 
 pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
@@ -307,10 +314,14 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
     match ctx.db.game_creature_template().entry().find(entry) {
         Some(tmpl) => {
             let at = crate::world::position(ctx, &caster).pose();
-            let pet = build_pet_entity(ctx, &caster, &tmpl, at);
+            let mut pet = build_pet_entity(ctx, &caster, &tmpl, at);
+            super::pet_power::take_owner_level(ctx, &mut pet, caster.level);
             let pet_guid = pet.guid;
             super::spawn::insert_creature_entity(ctx, pet);
             super::mark_summoned_pet(ctx, pet_guid);
+            if let Some(pet) = entities.guid().find(pet_guid) {
+                super::pet_spell::pet_built(ctx, &pet);
+            }
         }
         None => spacetimedb::log::info!(
             "E_SUMMON_PET: creature template {entry} not loaded — no pet summoned for {caster_guid}"

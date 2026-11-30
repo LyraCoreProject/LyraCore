@@ -16,6 +16,8 @@ The complete catalogue floors apply to every profile:
 | TAXI_NODES | 1 | 80 | 85 source nodes; exclude the two reserved fixture nodes. |
 | GAMEOBJECT_CHEST_LOOT | 1 | 12,000 | 13,851 expanded rows; chest templates are global. |
 | FISHING_LOOT | 1 | 2,200 | 2,484 rows across all selected fishing zones. |
+| PET_CREATE_SPELLS | none | 330 | 339 pet entries: 332 creature templates whose `pet_spell_list_id` selects one of 315 `pet_spell_data` lists, and 7 `petcreateinfo_spell` rows. The 379 source rows of `pet_spell_data` count every client build. |
+| PET_LEVEL_STATS | none | 470 | 483 `pet_levelstats` rows; without them a demon keeps its template's level. |
 
 The Deadmines checks run only when the profile includes map 36:
 
