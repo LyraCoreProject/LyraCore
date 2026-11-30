@@ -829,10 +829,20 @@ fn a_ground_area_tick_sends_a_periodic_aura_log_from_its_caster() {
         .into_iter()
         .filter(|row| row["spell_id"] == PLAIN_AREA.to_string() && row["kind"] == PERIODIC_LOG)
         .collect();
-    assert_eq!(ticks.len(), 1, "one tick in the first period: {ticks:?}");
-    assert_eq!(number::<u64>(&ticks[0], "caster_guid"), CHARACTER);
-    assert_eq!(number::<u64>(&ticks[0], "target_guid"), wolf);
-    assert_eq!(number::<u32>(&ticks[0], "damage"), amount);
+    // The scenario fixtures stand more creatures inside the area; each unit takes one tick.
+    let units: std::collections::BTreeSet<u64> =
+        ticks.iter().map(|row| number(row, "target_guid")).collect();
+    assert_eq!(
+        units.len(),
+        ticks.len(),
+        "one tick a unit in the first period: {ticks:?}"
+    );
+    let tick = ticks
+        .iter()
+        .find(|row| number::<u64>(row, "target_guid") == wolf)
+        .expect("the wolf must take its tick");
+    assert_eq!(number::<u64>(tick, "caster_guid"), CHARACTER);
+    assert_eq!(number::<u32>(tick, "damage"), amount);
 }
 
 #[test]
