@@ -34,6 +34,9 @@ fn fields(shard: &Standalone) -> Value {
                     "mechanic_immune_mask",
                     "call_for_help_range",
                     "school_immune_mask",
+                    "mana",
+                    "max_level_mana",
+                    "unit_class",
                 ]
                 .contains(&key.as_str())
             })
@@ -258,6 +261,32 @@ fn an_update_keeps_the_template_call_for_help_range() {
     let updated = template(&shard, 620).unwrap();
     assert_eq!(updated["name"], "Loud chicken");
     assert_eq!(number::<f32>(&updated, "call_for_help_range"), 12.5);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_update_keeps_the_template_mana() {
+    let shard = realm("operator-creatures-mana");
+    shard.assert_sql(
+        "UPDATE game_creature_template SET mana = 300, max_level_mana = 330, unit_class = 8 \
+         WHERE entry = 620",
+    );
+    let mut fields = fields(&shard);
+    fields["name"] = json!("Arcane chicken");
+    apply(
+        &shard,
+        json!([{"updateCreature": {"entry": 620, "fields": fields}}]),
+    );
+    let updated = template(&shard, 620).unwrap();
+    assert_eq!(updated["name"], "Arcane chicken");
+    assert_eq!(
+        (
+            number::<u32>(&updated, "mana"),
+            number::<u32>(&updated, "max_level_mana"),
+            number::<u8>(&updated, "unit_class")
+        ),
+        (300, 330, 8)
+    );
 }
 
 #[test]

@@ -620,9 +620,8 @@ enum Update {
 }
 
 /// The power type and every pool, shown or reserved, that changed. A pool that appears sends its
-/// current value, as vmangos `Unit::SetPowerType` sets it, and a pool that ended reads zero; a
-/// creature's current power is never sent.
-fn power_values(old: &WorldEntity, new: &WorldEntity, is_player: bool) -> Option<(u16, Vec<u8>)> {
+/// current value, as vmangos `Unit::SetPowerType` sets it, and a pool that ended reads zero.
+fn power_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> {
     use lyracore_shared::packing::power_type;
     let pools: Vec<_> = (power_type::MANA..=power_type::HAPPINESS)
         .filter_map(|power_type| {
@@ -631,9 +630,8 @@ fn power_values(old: &WorldEntity, new: &WorldEntity, is_player: bool) -> Option
             let max = now.map(|pool| pool.max);
             let fields = codec::PowerFields {
                 power_type,
-                current: (is_player
-                    && (was.is_none() && now.is_some()
-                        || was.map_or(0, |pool| pool.current) != current))
+                current: (was.is_none() && now.is_some()
+                    || was.map_or(0, |pool| pool.current) != current)
                     .then_some(current),
                 max: max.filter(|_| was.map(|pool| pool.max) != max),
             };
@@ -731,7 +729,7 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
     }
     out.extend(
         [
-            power_values(old, new, is_player),
+            power_values(old, new),
             swing_time_values(old, new),
             creature_template_values(old, new),
             player_model_values(old, new),
@@ -802,7 +800,7 @@ mod tests {
     }
 
     fn power_fields(old: &WorldEntity, new: &WorldEntity) -> Vec<(u16, u32)> {
-        let Some((_, body)) = power_values(old, new, new.is_player()) else {
+        let Some((_, body)) = power_values(old, new) else {
             return Vec::new();
         };
         lyracore_protocol::codec::values_mask::parse_values_updates(&body)
@@ -967,6 +965,20 @@ mod tests {
             [(24, 0), (36, left.unit_bytes_0)],
             "rage ends at zero and mana is shown again"
         );
+    }
+
+    #[test]
+    fn a_creature_whose_mana_changes_sends_its_current_mana() {
+        let caster = || WorldEntity {
+            power: 300,
+            max_power: 300,
+            ..crate::helpers::tests::entity(7, 0, 0, 0, 0)
+        };
+        let spent = WorldEntity {
+            power: 250,
+            ..caster()
+        };
+        assert_eq!(power_fields(&caster(), &spent), [(23, 250)]);
     }
 
     #[test]

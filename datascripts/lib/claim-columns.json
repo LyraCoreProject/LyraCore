@@ -502,7 +502,10 @@
         {"column":"trainer_class","defaultValue":0,"type":"u8"},
         {"column":"mechanic_immune_mask","defaultValue":0,"type":"u32"},
         {"column":"call_for_help_range","defaultValue":5.0,"type":"f32"},
-        {"column":"school_immune_mask","defaultValue":0,"type":"u32"}
+        {"column":"school_immune_mask","defaultValue":0,"type":"u32"},
+        {"column":"mana","defaultValue":0,"type":"u32"},
+        {"column":"max_level_mana","defaultValue":0,"type":"u32"},
+        {"column":"unit_class","defaultValue":0,"type":"u8"}
       ]
     },
     "game_creature_spawn": {

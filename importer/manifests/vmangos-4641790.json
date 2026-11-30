@@ -522,7 +522,10 @@
           "armor",
           "class",
           "health",
-          "level"
+          "intellect",
+          "level",
+          "mana",
+          "spirit"
         ],
         "real": [
           "melee_damage"
@@ -901,7 +904,8 @@
           "display_scale2",
           "display_scale3",
           "display_scale4",
-          "health_multiplier"
+          "health_multiplier",
+          "mana_multiplier"
         ],
         "text": [
           "ai_name",

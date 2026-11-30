@@ -413,6 +413,14 @@ fn build_unit_create_object(
         for (index, value) in virtual_item_fields(&entity.virtual_items) {
             fields.set_u32(index, value);
         }
+        let shown = PowerPoolView {
+            power_type: (entity.unit_bytes_0 >> 24) as u8,
+            current: entity.power,
+            max: entity.max_power,
+        };
+        for pool in entity.reserve_pool.iter().chain([&shown]) {
+            set_power_pool(&mut fields, pool);
+        }
         ObjectKind::Unit
     };
     let offhand_attack_time_ms = if is_player {

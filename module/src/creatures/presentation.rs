@@ -403,7 +403,8 @@ pub(crate) fn update_entry(
     Ok(())
 }
 
-/// Gives `entity` `template`'s entry, stats and flags, a new model and the same share of health.
+/// Gives `entity` `template`'s entry, stats and flags, a new model and the same share of health
+/// and mana.
 pub(crate) fn take_template(
     ctx: &ReducerContext,
     entity: &mut crate::WorldEntity,
@@ -440,7 +441,27 @@ pub(crate) fn take_template(
     entity.base_attack_time_ms = template.base_attack_time_ms;
     (entity.swing_time_ms, entity.off_hand_swing_time_ms) =
         crate::combat::visible_swing_times(ctx, entity);
+    let max_mana = stats.as_ref().map_or_else(
+        || crate::creatures::template_mana(template, level),
+        |stats| stats.mana,
+    );
+    let own = entity.own_pool();
+    if own.power_type == lyracore_shared::packing::power_type::MANA {
+        entity.set_own_pool(
+            mana_after_template_update(own.current, own.max, max_mana),
+            max_mana,
+        );
+    }
     entity.armor = stats.map_or(template.armor, |stats| stats.armor);
+}
+
+// vmangos `Creature::UpdateEntry` keeps the share of mana, and fills a creature that held none.
+fn mana_after_template_update(old_mana: u32, old_max_mana: u32, new_max_mana: u32) -> u32 {
+    if old_max_mana == 0 {
+        return new_max_mana;
+    }
+    (u64::from(old_mana) * u64::from(new_max_mana) / u64::from(old_max_mana))
+        .min(u64::from(new_max_mana)) as u32
 }
 
 fn health_after_template_update(old_health: u32, old_max_health: u32, new_max_health: u32) -> u32 {
@@ -655,6 +676,13 @@ mod tests {
         assert_eq!(health_after_template_update(50, 100, 240), 120);
         assert_eq!(health_after_template_update(1, 100, 1), 1);
         assert_eq!(health_after_template_update(100, 0, 240), 240);
+    }
+
+    #[test]
+    fn template_update_keeps_the_share_of_mana_and_fills_a_creature_without_mana() {
+        assert_eq!(mana_after_template_update(150, 300, 600), 300);
+        assert_eq!(mana_after_template_update(0, 300, 600), 0);
+        assert_eq!(mana_after_template_update(0, 0, 600), 600);
     }
 
     #[test]

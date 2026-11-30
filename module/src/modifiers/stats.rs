@@ -30,10 +30,15 @@ pub(crate) fn is_predatory_strikes(spell_id: u32, kind: u8) -> bool {
 
 /// Base value plus flat aura and gear bonuses, scaled by the stat's percent auras.
 pub(crate) fn effective_stat(ctx: &ReducerContext, unit: &WorldEntity, stat: u8) -> u32 {
+    stat_from_base(ctx, unit.guid, base_stat(ctx, unit, stat), stat)
+}
+
+/// `base` plus the unit's flat aura and gear bonuses, scaled by the stat's percent auras.
+pub(crate) fn stat_from_base(ctx: &ReducerContext, unit_guid: u64, base: u32, stat: u8) -> u32 {
     stat_value(
-        base_stat(ctx, unit, stat),
-        crate::items::equipped_stat_bonus(ctx, unit.guid, gear_stat(stat)),
-        aura_amounts(ctx, unit.guid),
+        base,
+        crate::items::equipped_stat_bonus(ctx, unit_guid, gear_stat(stat)),
+        aura_amounts(ctx, unit_guid),
         stat,
     )
 }
