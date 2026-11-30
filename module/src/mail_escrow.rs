@@ -1,6 +1,6 @@
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table};
 
-// Retired Mail Escrow tables keep their declarations; see docs/danger-zones.md.
+// Only Character Transfer still writes Mail Escrow rows; see docs/schema.md.
 #[table(
     accessor = game_mail_escrow,
     index(accessor = by_sender, btree(columns = [sender_guid]))
@@ -83,7 +83,7 @@ crate::character_owned!(delete, fn sweep_delete_game_mail_delivery(ctx, characte
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_mail_delivery());
 
-// Migration cannot remove a schedule, so a leftover row fires once and deletes itself.
+// A leftover row fires once and deletes itself; the repair after publish also empties the table.
 #[reducer]
 pub fn reap_mail_escrows(ctx: &ReducerContext, schedule: MailEscrowReaperSchedule) {
     if !crate::time::scheduler_authorized(ctx) {

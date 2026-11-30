@@ -814,27 +814,35 @@ impl AuraProjections {
 /// that no longer holds the unit, refreshes each touched unit's derived columns once and ends each
 /// single-target channel that lost an Aura other than an area Aura copy.
 pub(crate) fn shed_auras(ctx: &ReducerContext, auras: Vec<Aura>) {
-    shed(ctx, auras, true);
+    shed(ctx, auras, true, true);
 }
 
 /// As `shed_auras`, for a caller that projects the Form itself afterwards.
 pub(crate) fn shed_auras_before_projection(ctx: &ReducerContext, auras: Vec<Aura>) {
-    shed(ctx, auras, false);
+    shed(ctx, auras, false, true);
 }
 
-fn shed(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool) {
-    let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
+/// As `shed_auras`, for the channel-end functions, which end the channel themselves.
+pub(super) fn shed_auras_of_ending_channel(ctx: &ReducerContext, auras: Vec<Aura>) {
+    shed(ctx, auras, true, false);
+}
+
+fn shed(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end_channels: bool) {
+    let now = crate::time::now(ctx);
+    let now_micros = now.to_micros_since_unix_epoch();
     let mut touched = std::collections::BTreeMap::<u64, AuraProjections>::new();
     let mut exited = Vec::new();
-    let mut shed_spells = std::collections::BTreeSet::new();
+    let mut shed_spells = std::collections::BTreeMap::<(u64, u32), bool>::new();
     for aura in auras {
         // Deliberate Deviation `an_area_aura_copy_never_ends_the_channel`.
         let copy = super::area_aura::is_copy(ctx, aura.id);
         let Some(aura) = Aura::delete_row(ctx, aura.id) else {
             continue;
         };
-        if !copy {
-            shed_spells.insert((aura.caster_guid, aura.spell_id));
+        if !copy && end_channels {
+            *shed_spells
+                .entry((aura.caster_guid, aura.spell_id))
+                .or_default() |= aura.expires_at > now;
         }
         if let Some(category) = super::stacking::dr_category_for_effect(
             ctx,
@@ -862,8 +870,8 @@ fn shed(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool) {
         projections.form &= project_form;
         projections.refresh(ctx, unit_guid);
     }
-    for (caster_guid, spell_id) in shed_spells {
-        super::control::end_channel_that_lost_an_aura(ctx, caster_guid, spell_id);
+    for ((caster_guid, spell_id), before_expiry) in shed_spells {
+        super::control::end_channel_that_lost_an_aura(ctx, caster_guid, spell_id, before_expiry);
     }
 }
 
@@ -1406,7 +1414,11 @@ impl PendingCast {
     }
 }
 
-#[table(accessor = game_pending_spell_impact, scheduled(fire_spell_impact))]
+#[table(
+    accessor = game_pending_spell_impact,
+    scheduled(fire_spell_impact),
+    index(accessor = by_caster, btree(columns = [caster_guid]))
+)]
 pub struct PendingSpellImpact {
     #[primary_key]
     #[auto_inc]

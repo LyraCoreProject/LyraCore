@@ -197,6 +197,7 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
             leash_x: 0.0,
             leash_y: 0.0,
             swing_error: 0,
+            swing_check_ms: 0,
         },
     );
     let entities = ctx.db.game_world_entity();
@@ -530,8 +531,8 @@ fn pvp_permits_help(ctx: &ReducerContext, helper: &WorldEntity, target: &WorldEn
 #[table(
     accessor = game_melee_attack,
     public,
-
-    index(accessor = by_target, btree(columns = [target_guid]))
+    index(accessor = by_target, btree(columns = [target_guid])),
+    index(accessor = by_swing_check, btree(columns = [swing_check_ms]))
 )]
 pub struct MeleeAttack {
     #[primary_key]
@@ -553,9 +554,13 @@ pub struct MeleeAttack {
     /// `SWING_ERROR_*`; the Module sends each change only to the attacker.
     #[default(0u8)]
     pub swing_error: u8,
+    /// Realm Clock ms from which the melee tick resolves this row; 0 resolves it on the next tick.
+    #[default(0u64)]
+    pub swing_check_ms: u64,
 }
 
 /// A usable weapon's change in combat restarts its hand's swing; vmangos Player::_ApplyItemBonuses.
+/// Every change brings the swing check forward, since a hand's delay or presence may change.
 pub(crate) fn weapon_changed(ctx: &ReducerContext, character_guid: u64, slot: u8) {
     use crate::items::equip_slot::{MAINHAND, OFFHAND, RANGED};
 
@@ -580,33 +585,62 @@ pub(crate) fn weapon_changed(ctx: &ReducerContext, character_guid: u64, slot: u8
     else {
         return;
     };
-    if !applies {
-        return;
-    }
     let now_ms = crate::time::now_ms_u32(ctx).max(1);
     let ranged = attack.ranged_spell_id != 0;
     match slot {
-        MAINHAND if !ranged => attack.last_swing_ms = now_ms,
-        RANGED if ranged => attack.last_swing_ms = now_ms,
-        OFFHAND if !ranged => attack.last_offhand_swing_ms = now_ms,
-        _ => return,
+        MAINHAND if applies && !ranged => attack.last_swing_ms = now_ms,
+        RANGED if applies && ranged => attack.last_swing_ms = now_ms,
+        OFFHAND if applies && !ranged => attack.last_offhand_swing_ms = now_ms,
+        _ => {}
     }
+    attack.swing_check_ms = 0;
     MeleeAttack::update(ctx, attack);
 }
 
 impl MeleeAttack {
-    pub(crate) fn insert(ctx: &ReducerContext, row: Self) -> Self {
+    pub(crate) fn insert(ctx: &ReducerContext, mut row: Self) -> Self {
+        row.swing_check_ms = 0;
         let row = ctx.db.game_melee_attack().insert(row);
         crate::native::combat::engagement_changed(ctx, None, Some(&row));
         row
     }
 
-    pub(crate) fn update(ctx: &ReducerContext, row: Self) -> Self {
+    /// A new target, swing clock, or switch between melee and Auto Shot brings the check forward.
+    pub(crate) fn update(ctx: &ReducerContext, mut row: Self) -> Self {
         let table = ctx.db.game_melee_attack();
         let old = table.attacker_guid().find(row.attacker_guid);
+        if old
+            .as_ref()
+            .is_some_and(|old| old.swing_inputs_differ(&row))
+        {
+            row.swing_check_ms = 0;
+        }
         let row = table.attacker_guid().update(row);
         crate::native::combat::engagement_changed(ctx, old.as_ref(), Some(&row));
         row
+    }
+
+    fn swing_inputs_differ(&self, other: &Self) -> bool {
+        let inputs = |row: &Self| {
+            (
+                row.target_guid,
+                row.last_swing_ms,
+                row.last_offhand_swing_ms,
+                row.ranged_spell_id,
+            )
+        };
+        inputs(self) != inputs(other)
+    }
+
+    /// Brings the swing check forward to the next tick, for a change the row does not record.
+    pub(crate) fn wake(ctx: &ReducerContext, guid: u64) {
+        let table = ctx.db.game_melee_attack();
+        if let Some(mut row) = table.attacker_guid().find(guid) {
+            if row.swing_check_ms != 0 {
+                row.swing_check_ms = 0;
+                table.attacker_guid().update(row);
+            }
+        }
     }
 
     // Stops the attack; vmangos AttackStop also interrupts the queued strike.
@@ -946,6 +980,7 @@ fn start_attack(
         leash_x: 0.0,
         leash_y: 0.0,
         swing_error: 0,
+        swing_check_ms: 0,
     };
     if melee.attacker_guid().find(attacker.guid).is_some() {
         crate::MeleeAttack::update(ctx, row);
@@ -1071,6 +1106,7 @@ pub(crate) fn apply_start_ranged_attack(
         leash_x: 0.0,
         leash_y: 0.0,
         swing_error: 0,
+        swing_check_ms: 0,
     };
     if melee.attacker_guid().find(attacker.guid).is_some() {
         crate::MeleeAttack::update(ctx, row);
@@ -1082,6 +1118,47 @@ pub(crate) fn apply_start_ranged_attack(
 
 pub(crate) fn stop_attack_for(ctx: &ReducerContext, attacker_guid: u64) {
     crate::MeleeAttack::delete(ctx, attacker_guid);
+}
+
+#[cfg(test)]
+mod swing_input_tests {
+    use super::MeleeAttack;
+
+    fn attack() -> MeleeAttack {
+        MeleeAttack {
+            attacker_guid: 1,
+            target_guid: 2,
+            last_swing_ms: 5_000,
+            ranged_spell_id: 0,
+            last_offhand_swing_ms: 5_500,
+            rout_ends_ms: 0,
+            pursuit_ends_ms: 0,
+            leash_x: 0.0,
+            leash_y: 0.0,
+            swing_error: 0,
+            swing_check_ms: 7_000,
+        }
+    }
+
+    #[test]
+    fn a_target_switch_or_a_switch_to_auto_shot_brings_the_swing_check_forward() {
+        let old = attack();
+        let switched = |change: fn(&mut MeleeAttack)| {
+            let mut new = attack();
+            change(&mut new);
+            old.swing_inputs_differ(&new)
+        };
+        assert!(switched(|atk| atk.target_guid = 3));
+        assert!(switched(|atk| atk.ranged_spell_id = 75));
+        assert!(switched(|atk| atk.last_swing_ms = 6_000));
+        assert!(switched(|atk| atk.last_offhand_swing_ms = 6_000));
+        assert!(!switched(|atk| {
+            atk.pursuit_ends_ms = 20_000;
+            atk.leash_x = 1.0;
+            atk.swing_error = 1;
+            atk.rout_ends_ms = 9_000;
+        }));
+    }
 }
 
 #[cfg(test)]

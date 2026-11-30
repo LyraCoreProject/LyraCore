@@ -16,6 +16,7 @@ crate-type = ["cdylib", "rlib"]
 debug_reducers = []
 package_test_fixture = ["debug_reducers"]
 conformance_test_fixture = ["debug_reducers"]
+table_removal_fixture = []
 
 [dependencies]
 anyhow = "1"

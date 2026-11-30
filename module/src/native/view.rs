@@ -57,6 +57,7 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
 }
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {
     let character = crate::helpers::character_by_guid(ctx, e.guid);
+    let (main_hand_swing_ms, off_hand_swing_ms) = crate::combat::visible_swing_times(ctx, e);
     let guild = ctx.db.game_guild_member().character_guid().find(e.guid);
     codec::EntityView {
         guid: e.guid,
@@ -95,11 +96,8 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         native_display_id: e.native_display_id,
         unit_flags: e.unit_flags,
         mount_display_id: e.mount_display_id,
-        base_attack_time_ms: crate::combat::effective_swing_time(ctx, e),
-        offhand_attack_time_ms: e.is_player().then(|| {
-            let haste = crate::modifiers::speed_bonus(ctx, e.guid, crate::spell::SPEED_SWING);
-            crate::combat::swing_time_with_haste(crate::combat::off_hand_attack_time(ctx, e), haste)
-        }),
+        base_attack_time_ms: main_hand_swing_ms,
+        offhand_attack_time_ms: e.is_player().then_some(off_hand_swing_ms),
         dynamic_flags: e.dynamic_flags,
         player_bytes: e.player_bytes,
         player_bytes_2: e.player_bytes_2,

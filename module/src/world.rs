@@ -5,7 +5,7 @@ use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::character::{persist_entity, RUN_SPEED_BP_1X};
 use crate::game_character;
-use crate::game_ground_area;
+use crate::{game_ground_area, game_pending_spell_impact};
 
 mod character_entity;
 mod placement;
@@ -277,6 +277,12 @@ pub struct WorldEntity {
     pub sheet_ap_multiplier: f32,
     #[default(0.0f32)]
     pub sheet_ranged_ap_multiplier: f32,
+    /// UNIT_FIELD_BASEATTACKTIME as viewers read it, haste applied.
+    #[default(0u32)]
+    pub swing_time_ms: u32,
+    /// The off-hand twin; a creature's off hand swings with its main hand.
+    #[default(0u32)]
+    pub off_hand_swing_time_ms: u32,
 }
 
 impl WorldEntity {
@@ -360,6 +366,8 @@ impl WorldEntity {
             sheet_ranged_crit_bp: 0,
             sheet_ap_multiplier: 0.0,
             sheet_ranged_ap_multiplier: 0.0,
+            swing_time_ms: 0,
+            off_hand_swing_time_ms: 0,
             reserve_power_type: power_pool::NO_RESERVE_POOL,
             reserve_power: 0,
             reserve_max_power: 0,
@@ -580,18 +588,28 @@ fn raid_gate(
     Ok(())
 }
 
-/// Ends the caster's channel, cast and ground areas as it leaves its partition or the world.
-pub(crate) fn end_casts_before_leaving(ctx: &ReducerContext, caster_guid: u64) {
-    crate::spell::break_channel(ctx, caster_guid);
+/// Ends the unit's channel, cast, ground areas, travelling spells and single-target Auras as it
+/// leaves its partition or the world, as vmangos `Unit::CleanupsBeforeDelete` and
+/// `Unit::RemoveFromWorld` do.
+pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
+    crate::spell::break_channel(ctx, unit_guid);
     let areas: Vec<crate::GroundArea> = ctx
         .db
         .game_ground_area()
         .by_caster()
-        .filter(&caster_guid)
+        .filter(&unit_guid)
         .collect();
     for area in &areas {
         crate::spell::cast::end_ground_area(ctx, area);
     }
+    ctx.db
+        .game_pending_spell_impact()
+        .by_caster()
+        .delete(unit_guid);
+    crate::spell::shed_auras(
+        ctx,
+        crate::spell::source_behavior::single_target_auras_across(ctx, unit_guid),
+    );
 }
 
 fn relocate(
@@ -612,7 +630,7 @@ fn relocate(
         .expect("teleport Gate requires a live entity");
     let cross_map = departing.map_id != map_id || destination.is_some();
     if cross_map || departing.instance_id != instance_id {
-        end_casts_before_leaving(ctx, player_guid);
+        end_spells_before_leaving(ctx, player_guid);
     } else {
         crate::spell::break_channel(ctx, player_guid);
     }

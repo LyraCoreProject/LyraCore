@@ -218,6 +218,18 @@ fn engage_for_channelled_tick(ctx: &ReducerContext, caster: &WorldEntity, target
     crate::combat::enter_combat(ctx, target.guid);
 }
 
+/// Whether the unit a channel Aura aims at, other than its caster, is dead or gone.
+fn channel_target_gone(ctx: &ReducerContext, aura: &Aura) -> bool {
+    aura.channel_target != 0
+        && aura.channel_target != aura.caster_guid
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(aura.channel_target)
+            .is_none_or(|unit| unit.dead)
+}
+
 pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timestamp) -> bool {
     expires_at <= now && eff_kind != A_STEALTH
 }
@@ -256,6 +268,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
     // Defer channel effects that may kill targets until folds and cadence updates finish.
     let mut channel_fires: Vec<(u32, u64, u32, u8, u64)> = Vec::new();
     let mut channel_end: Vec<u64> = Vec::new();
+    let mut targets_gone: Vec<(u64, u32)> = Vec::new();
     for a in &due {
         let Some(target) = entities.guid().find(a.target_guid) else {
             continue;
@@ -264,8 +277,12 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
             continue;
         }
         if !crate::spell::source_behavior::channel_target_in_range(ctx, a) {
-            break_channel(ctx, a.caster_guid);
-            channel_end.push(a.id);
+            if channel_target_gone(ctx, a) {
+                targets_gone.push((a.caster_guid, a.spell_id));
+            } else {
+                break_channel(ctx, a.caster_guid);
+                channel_end.push(a.id);
+            }
             continue;
         }
         match a.eff_kind {
@@ -560,7 +577,9 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
                     .find(a.channel_target)
                     .map(|t| !t.dead)
                     .unwrap_or(false);
-                if is_action_blocked(ctx, a.caster_guid) || !target_alive {
+                if !target_alive {
+                    targets_gone.push((a.caster_guid, a.spell_id));
+                } else if is_action_blocked(ctx, a.caster_guid) {
                     channel_end.push(a.id);
                 } else {
                     channel_fires.push((
@@ -614,6 +633,9 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
         .filter_map(|id| auras.id().find(id))
         .collect();
     shed_auras(ctx, ended);
+    for (caster_guid, spell_id) in targets_gone {
+        super::control::close_channel(ctx, caster_guid, spell_id);
+    }
     for (source_spell, caster_guid, trigger_spell, level, channel_target) in channel_fires {
         // A death or a damage-cancelled channel earlier in this pass may have ended the channel.
         if trigger_spell == 0

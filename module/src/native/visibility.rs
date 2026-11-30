@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
+use lyracore_protocol::world::Packet;
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::game_native_player;
@@ -10,51 +11,274 @@ use super::{game_native_packet, NativeAudience, NativePacket};
 use crate::aoi::{AoiGrant, CORPSE, DYNAMIC_OBJECT, GAME_OBJECT, TRANSPORT, WORLD_ENTITY};
 use crate::{game_corpse, game_dynamic_object, game_gameobject, game_world_entity, WorldEntity};
 
-type PeerParts = (
-    codec::EntityView,
-    Vec<codec::ItemInstanceView>,
-    Option<Vec<u8>>,
-);
-
 thread_local! {
-    static PEER_PARTS: RefCell<Option<HashMap<u64, PeerParts>>> = const { RefCell::new(None) };
+    static SHOWN: RefCell<Option<HashMap<(u8, u64), Shown>>> = const { RefCell::new(None) };
 }
 
-/// One subject's Grants fan out inside `fan_out`, so its CREATE parts are read once.
+/// Each subject that fans out inside `fan_out` is read and encoded once for all its viewers.
 pub(crate) fn with_shared_creates<T>(fan_out: impl FnOnce() -> T) -> T {
-    struct Restore(Option<HashMap<u64, PeerParts>>);
+    struct Restore(Option<HashMap<(u8, u64), Shown>>);
     impl Drop for Restore {
         fn drop(&mut self) {
-            PEER_PARTS.with(|parts| *parts.borrow_mut() = self.0.take());
+            SHOWN.with(|shown| *shown.borrow_mut() = self.0.take());
         }
     }
-    let _restore = Restore(PEER_PARTS.with(|parts| parts.replace(Some(HashMap::new()))));
+    let _restore = Restore(SHOWN.with(|shown| shown.replace(Some(HashMap::new()))));
     fan_out()
 }
 
-fn peer_parts(ctx: &ReducerContext, entity: &WorldEntity) -> PeerParts {
-    if let Some(hit) = PEER_PARTS.with(|parts| parts.borrow().as_ref()?.get(&entity.guid).cloned())
-    {
-        return hit;
-    }
-    let mut view = super::view::entity(ctx, entity);
-    super::taxi::create_spline(ctx, entity.guid, &mut view);
-    let items = if entity.is_player() {
-        super::view::equipment(ctx, entity.guid)
-    } else {
-        Vec::new()
-    };
-    let parts = (
-        view,
-        items,
-        super::transport::passenger_movement(ctx, entity),
-    );
-    PEER_PARTS.with(|cache| {
-        if let Some(cache) = cache.borrow_mut().as_mut() {
-            cache.insert(entity.guid, parts.clone());
+/// A failed CREATE ends its viewer's World Session, and that Logout can change any subject.
+fn forget_shared_creates() {
+    SHOWN.with(|shown| {
+        if let Some(shown) = shown.borrow_mut().as_mut() {
+            shown.clear();
         }
     });
-    parts
+}
+
+/// One subject's CREATE and replays as every viewer but itself receives them.
+struct Shown {
+    subject: Subject,
+    creates: Vec<(Variant, Packet)>,
+}
+
+/// The CREATE words a viewer can change; freshness is the same for every viewer of one fan-out.
+#[derive(Clone, Copy, PartialEq)]
+struct Variant {
+    freshness: codec::CreateFreshness,
+    dynamic_flags: u32,
+    health: (u32, u32),
+}
+
+enum Subject {
+    Unit(Box<Unit>),
+    Object {
+        create: codec::ObjectCreate,
+        always_known: bool,
+        follow_up: Option<(u16, Vec<u8>)>,
+    },
+}
+
+struct Unit {
+    entity: WorldEntity,
+    view: codec::EntityView,
+    items: Vec<codec::ItemInstanceView>,
+    passenger_movement: Option<Vec<u8>>,
+    health: super::health::VisibleHealth,
+    pet: Option<super::pet::PetReplay>,
+    attack: Option<super::combat::AttackReplay>,
+    auras: Vec<Packet>,
+    spline: Option<Packet>,
+}
+
+impl Shown {
+    fn read(ctx: &ReducerContext, layer: u8, guid: u64) -> Result<Self, String> {
+        let subject = match layer {
+            WORLD_ENTITY => {
+                let entity = ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .ok_or("AOI Grant refers to missing WorldEntity")?;
+                let mut view = super::view::entity(ctx, &entity);
+                super::taxi::create_spline(ctx, entity.guid, &mut view);
+                let items = if entity.is_player() {
+                    super::view::equipment(ctx, entity.guid)
+                } else {
+                    Vec::new()
+                };
+                Subject::Unit(Box::new(Unit {
+                    view,
+                    items,
+                    passenger_movement: super::transport::passenger_movement(ctx, &entity),
+                    health: super::health::VisibleHealth::of(ctx, &entity),
+                    pet: super::pet::replay_of(ctx, &entity),
+                    attack: super::combat::replay_of(ctx, guid),
+                    auras: super::aura::seen(ctx, guid),
+                    spline: super::creature::spline(ctx, guid),
+                    entity,
+                }))
+            }
+            GAME_OBJECT => {
+                let object = ctx
+                    .db
+                    .game_gameobject()
+                    .guid()
+                    .find(guid)
+                    .ok_or("AOI Grant refers to missing GameObject")?;
+                let view = super::object::view(ctx, &object)?;
+                Subject::Object {
+                    always_known: matches!(
+                        view.type_id,
+                        lyracore_shared::constants::go_type::ELEVATOR
+                            | lyracore_shared::constants::go_type::MO_TRANSPORT
+                    ),
+                    follow_up: Some(codec::build_gameobject_rotation_values(&view)),
+                    create: codec::build_gameobject_create_object(&view),
+                }
+            }
+            CORPSE => {
+                let corpse = ctx
+                    .db
+                    .game_corpse()
+                    .guid()
+                    .find(guid)
+                    .ok_or("AOI Grant refers to missing Corpse")?;
+                Subject::object(super::death::create(&corpse))
+            }
+            DYNAMIC_OBJECT => {
+                let object = ctx
+                    .db
+                    .game_dynamic_object()
+                    .guid()
+                    .find(guid)
+                    .ok_or("AOI Grant refers to missing DynamicObject")?;
+                Subject::object(codec::build_dynamicobject_create_object(
+                    object.guid,
+                    object.caster_guid,
+                    object.spell_id,
+                    object.x,
+                    object.y,
+                    object.z,
+                    object.radius_yd,
+                ))
+            }
+            TRANSPORT => Subject::Object {
+                create: super::transport::create(ctx, guid)?,
+                always_known: true,
+                follow_up: None,
+            },
+            _ => return Err("unknown AOI layer".into()),
+        };
+        Ok(Self {
+            subject,
+            creates: Vec::new(),
+        })
+    }
+
+    fn send(
+        &mut self,
+        ctx: &ReducerContext,
+        connection: ConnectionId,
+        grant: &AoiGrant,
+        newly_added: bool,
+    ) -> Result<(), String> {
+        let viewer = grant.viewer_guid;
+        let fresh = if newly_added {
+            codec::CreateFreshness::New
+        } else {
+            codec::CreateFreshness::Known
+        };
+        let variant = match &self.subject {
+            Subject::Unit(unit) => Variant {
+                freshness: if unit.entity.is_player() {
+                    codec::CreateFreshness::Known
+                } else {
+                    fresh
+                },
+                dynamic_flags: super::loot::dynamic_flags(ctx, &unit.entity, viewer),
+                health: unit.health.to(viewer),
+            },
+            Subject::Object { always_known, .. } => Variant {
+                freshness: if *always_known {
+                    codec::CreateFreshness::Known
+                } else {
+                    fresh
+                },
+                dynamic_flags: 0,
+                health: (0, 0),
+            },
+        };
+        let packet = match self.creates.iter().find(|(seen, _)| *seen == variant) {
+            Some((_, packet)) => copy(packet),
+            None => {
+                let packet = self.subject.create(variant)?;
+                self.creates.push((variant, copy(&packet)));
+                packet
+            }
+        };
+        let packet_id = recipient_packet(ctx, connection, grant, Some(packet), true);
+        #[cfg(feature = "conformance_test_fixture")]
+        {
+            let gameobject_type = if grant.layer == GAME_OBJECT {
+                ctx.db
+                    .game_gameobject()
+                    .guid()
+                    .find(grant.entity_guid)
+                    .and_then(|object| super::object::view(ctx, &object).ok())
+                    .map_or(0, |view| view.type_id)
+            } else {
+                0
+            };
+            super::debug::note_create(
+                ctx,
+                packet_id,
+                grant.entity_guid,
+                viewer,
+                grant.layer,
+                gameobject_type,
+            );
+        }
+        #[cfg(not(feature = "conformance_test_fixture"))]
+        let _ = packet_id;
+        match &self.subject {
+            Subject::Unit(unit) => {
+                if let Some(pet) = &unit.pet {
+                    pet.send(ctx, connection, viewer)?;
+                }
+                if let Some(attack) = &unit.attack {
+                    attack.send(ctx, connection, viewer);
+                }
+                for packet in unit.auras.iter().chain(&unit.spline) {
+                    super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
+                }
+            }
+            Subject::Object { follow_up, .. } => {
+                if let Some((opcode, body)) = follow_up {
+                    super::send_raw(ctx, connection, *opcode, body.clone(), false);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Subject {
+    fn object(create: codec::ObjectCreate) -> Self {
+        Self::Object {
+            create,
+            always_known: false,
+            follow_up: None,
+        }
+    }
+
+    fn create(&mut self, variant: Variant) -> Result<Packet, String> {
+        let mut message = match self {
+            Self::Unit(unit) => {
+                unit.view.dynamic_flags = variant.dynamic_flags;
+                (unit.view.health, unit.view.max_health) = variant.health;
+                let mut message = codec::build_peer_create_object(&unit.view, &unit.items)
+                    .map_err(|error| error.to_string())?;
+                if let Some(movement) = &unit.passenger_movement {
+                    message
+                        .set_passenger_movement(movement)
+                        .map_err(|error| error.to_string())?;
+                }
+                message
+            }
+            Self::Object { create, .. } => create.clone(),
+        };
+        message.set_freshness(variant.freshness);
+        Ok(message.packet())
+    }
+}
+
+fn copy(packet: &Packet) -> Packet {
+    Packet {
+        opcode: packet.opcode,
+        body: packet.body.clone(),
+    }
 }
 
 pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: bool) {
@@ -67,6 +291,7 @@ pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: b
                 "native CREATE failed for entity {}: {error}",
                 grant.entity_guid
             );
+            forget_shared_creates();
             super::disconnect(ctx, player.connection_id);
         }
     }
@@ -107,7 +332,7 @@ fn recipient_packet(
     ctx: &ReducerContext,
     connection: ConnectionId,
     grant: &AoiGrant,
-    packet: Option<lyracore_protocol::world::Packet>,
+    packet: Option<Packet>,
     create: bool,
 ) -> u64 {
     let recipient = super::NativeRecipient {
@@ -139,130 +364,30 @@ pub(super) fn create(
     grant: &AoiGrant,
     newly_added: bool,
 ) -> Result<(), String> {
-    let mut rotation = None;
-    let mut passenger_movement = None;
-    let mut freshness = if newly_added {
-        codec::CreateFreshness::New
-    } else {
-        codec::CreateFreshness::Known
+    if grant.layer == WORLD_ENTITY && grant.viewer_guid == grant.entity_guid {
+        recipient_packet(ctx, connection, grant, None, true);
+        super::aura::replay(ctx, connection, grant.entity_guid);
+        if let Some(packet) = super::creature::spline(ctx, grant.entity_guid) {
+            super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+        }
+        if let Some(entity) = ctx.db.game_world_entity().guid().find(grant.entity_guid) {
+            super::book::talent_points(ctx, entity.guid, entity.level);
+        }
+        return Ok(());
+    }
+    let subject = (grant.layer, grant.entity_guid);
+    let held = SHOWN.with(|shown| shown.borrow_mut().as_mut()?.remove(&subject));
+    let mut shown = match held {
+        Some(shown) => shown,
+        None => Shown::read(ctx, grant.layer, grant.entity_guid)?,
     };
-    let mut message = match grant.layer {
-        WORLD_ENTITY => {
-            if grant.viewer_guid == grant.entity_guid {
-                recipient_packet(ctx, connection, grant, None, true);
-                super::aura::replay(ctx, connection, grant.entity_guid, true);
-                super::creature::replay(ctx, connection, grant.entity_guid);
-                if let Some(entity) = ctx.db.game_world_entity().guid().find(grant.entity_guid) {
-                    super::book::talent_points(ctx, entity.guid, entity.level);
-                }
-                return Ok(());
-            }
-            let entity = ctx
-                .db
-                .game_world_entity()
-                .guid()
-                .find(grant.entity_guid)
-                .ok_or("AOI Grant refers to missing WorldEntity")?;
-            if entity.is_player() {
-                freshness = codec::CreateFreshness::Known;
-            }
-            let (mut view, items, movement) = peer_parts(ctx, &entity);
-            view.dynamic_flags = super::loot::dynamic_flags(ctx, &entity, grant.viewer_guid);
-            (view.health, view.max_health) =
-                super::health::visible_health(ctx, &entity, grant.viewer_guid);
-            passenger_movement = movement;
-            codec::build_peer_create_object(&view, &items).map_err(|error| error.to_string())?
+    let sent = shown.send(ctx, connection, grant, newly_added);
+    SHOWN.with(|cache| {
+        if let Some(cache) = cache.borrow_mut().as_mut() {
+            cache.insert(subject, shown);
         }
-        GAME_OBJECT => {
-            let object = ctx
-                .db
-                .game_gameobject()
-                .guid()
-                .find(grant.entity_guid)
-                .ok_or("AOI Grant refers to missing GameObject")?;
-            let view = super::object::view(ctx, &object)?;
-            if matches!(
-                view.type_id,
-                lyracore_shared::constants::go_type::ELEVATOR
-                    | lyracore_shared::constants::go_type::MO_TRANSPORT
-            ) {
-                freshness = codec::CreateFreshness::Known;
-            }
-            rotation = Some(codec::build_gameobject_rotation_values(&view));
-            codec::build_gameobject_create_object(&view)
-        }
-        CORPSE => {
-            let corpse = ctx
-                .db
-                .game_corpse()
-                .guid()
-                .find(grant.entity_guid)
-                .ok_or("AOI Grant refers to missing Corpse")?;
-            super::death::create(&corpse)
-        }
-        DYNAMIC_OBJECT => {
-            let object = ctx
-                .db
-                .game_dynamic_object()
-                .guid()
-                .find(grant.entity_guid)
-                .ok_or("AOI Grant refers to missing DynamicObject")?;
-            codec::build_dynamicobject_create_object(
-                object.guid,
-                object.caster_guid,
-                object.spell_id,
-                object.x,
-                object.y,
-                object.z,
-                object.radius_yd,
-            )
-        }
-        TRANSPORT => {
-            freshness = codec::CreateFreshness::Known;
-            super::transport::create(ctx, grant.entity_guid)?
-        }
-        _ => return Err("unknown AOI layer".into()),
-    };
-    message.set_freshness(freshness);
-    if let Some(movement) = passenger_movement {
-        message
-            .set_passenger_movement(&movement)
-            .map_err(|error| error.to_string())?;
-    }
-    let packet_id = recipient_packet(ctx, connection, grant, Some(message.packet()), true);
-    #[cfg(feature = "conformance_test_fixture")]
-    {
-        let gameobject_type = if grant.layer == GAME_OBJECT {
-            ctx.db
-                .game_gameobject()
-                .guid()
-                .find(grant.entity_guid)
-                .and_then(|object| super::object::view(ctx, &object).ok())
-                .map_or(0, |view| view.type_id)
-        } else {
-            0
-        };
-        super::debug::note_create(
-            ctx,
-            packet_id,
-            grant.entity_guid,
-            grant.viewer_guid,
-            grant.layer,
-            gameobject_type,
-        );
-    }
-    #[cfg(not(feature = "conformance_test_fixture"))]
-    let _ = packet_id;
-    if let Some((opcode, body)) = rotation {
-        super::send_raw(ctx, connection, opcode, body, false);
-    }
-    if grant.layer == WORLD_ENTITY {
-        super::pet::replay(ctx, connection, grant.viewer_guid, grant.entity_guid)?;
-        super::combat::replay(ctx, connection, grant.entity_guid, grant.viewer_guid)?;
-        super::aura::replay(ctx, connection, grant.entity_guid, false);
-        super::creature::replay(ctx, connection, grant.entity_guid);
-    }
-    Ok(())
+    });
+    sent
 }
 
 pub(super) fn broadcast(
@@ -478,6 +603,15 @@ fn power_values(old: &WorldEntity, new: &WorldEntity, is_player: bool) -> Option
         .then(|| codec::build_power_values(new.guid, unit_bytes_0, &pools))
 }
 
+/// The main-hand and off-hand swing times that changed.
+fn swing_time_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> {
+    let main_hand = (old.swing_time_ms != new.swing_time_ms).then_some(new.swing_time_ms);
+    let off_hand = (old.off_hand_swing_time_ms != new.off_hand_swing_time_ms)
+        .then_some(new.off_hand_swing_time_ms);
+    (main_hand.is_some() || off_hand.is_some())
+        .then(|| codec::build_swing_time_values(new.guid, main_hand, off_hand))
+}
+
 /// A creature that takes another template in place sends its entry, scale, level, faction and NPC
 /// flags in one mask.
 fn creature_template_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> {
@@ -556,6 +690,7 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
     out.extend(
         [
             power_values(old, new, is_player),
+            swing_time_values(old, new),
             creature_template_values(old, new),
             player_model_values(old, new),
         ]
@@ -640,6 +775,25 @@ mod tests {
         druid.power = 700;
         druid.max_power = 900;
         druid
+    }
+
+    #[test]
+    fn a_swing_time_change_sends_only_the_hand_that_changed() {
+        let old = druid();
+        let mut new = druid();
+        assert!(swing_time_values(&old, &new).is_none());
+        new.swing_time_ms = 2846;
+        let (_, body) = swing_time_values(&old, &new).expect("a changed main hand is sent");
+        let fields = codec::values_mask::parse_values_updates(&body)
+            .remove(0)
+            .fields;
+        assert_eq!(fields, [(126, 2846)]);
+        new.off_hand_swing_time_ms = 1538;
+        let (_, body) = swing_time_values(&old, &new).expect("both hands are sent");
+        let fields = codec::values_mask::parse_values_updates(&body)
+            .remove(0)
+            .fields;
+        assert_eq!(fields, [(126, 2846), (127, 1538)]);
     }
 
     // Build 5875: POWER1 23, POWER2 24, MAXPOWER1 29, MAXPOWER2 30, UNIT_FIELD_BYTES_0 36.

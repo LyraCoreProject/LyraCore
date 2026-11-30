@@ -51,11 +51,11 @@ pub(crate) use cast::{
 pub(crate) use control::cc_blocks;
 pub(crate) use control::{
     aura_survives_death, break_auras_on_absorbed_hit, break_auras_on_damage, break_auras_on_move,
-    break_channel, buff_status, cancel_cast_attempt, control_status, effect_is_harmful,
-    expire_cast_attempt, fear_source, has_aura, interrupt_cast, interrupt_cast_and_lock,
-    interrupt_on_absorbed_hit, is_action_blocked, is_disarmed, is_immune_to_effect,
-    is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting, is_rooted,
-    is_self_movement_suppressed, is_stunned, pushback_on_damage, refuses_helpful_spell,
+    break_channel, buff_status, cancel_cast_attempt, channel_cancelled, control_status,
+    effect_is_harmful, expire_cast_attempt, fear_source, has_aura, interrupt_cast,
+    interrupt_cast_and_lock, interrupt_on_absorbed_hit, is_action_blocked, is_disarmed,
+    is_immune_to_effect, is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting,
+    is_rooted, is_self_movement_suppressed, is_stunned, pushback_on_damage, refuses_helpful_spell,
     remove_auras_on_death, spell_control, spell_is_harmful,
 };
 pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift};
@@ -132,10 +132,10 @@ pub(crate) use lyracore_shared::spell::taxonomy::{
     E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_TRIGGER, E_WEAPON_STRIKE,
     HUMANOID_TYPE, KIND_AURA_BIT, M_FEAR, M_POLY, M_ROOT, M_STUN, P_DISPLAY_ID, P_ENTRY,
     P_GAMEOBJECT_ENTRY, P_MECHANIC, P_PCT_MAX_POWER, P_POWER_TYPE, P_SPEED_KIND, RESIST_ARMOR,
-    SPEED_MOUNTED, SPEED_MOVE, SPEED_SWING, SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_DAMAGE,
-    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, STAT_AGI, STAT_STR, T_AREA_ALLY, T_AREA_ENEMY,
-    T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_PARTY_AREA, T_RAID_AREA,
-    T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    SPEED_MOUNTED, SPEED_MOVE, SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_DAMAGE, SPELL_ATTR_PASSIVE,
+    SPELL_ATTR_USES_RANGED_SLOT, STAT_AGI, STAT_STR, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE,
+    T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_PARTY_AREA, T_RAID_AREA, T_SELF, T_TARGET_ALLY,
+    T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 #[cfg(test)]
 pub(crate) use lyracore_shared::spell::taxonomy::{A_MOD_STAT, T_SCRIPTED};

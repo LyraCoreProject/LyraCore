@@ -1543,7 +1543,7 @@ def check_duels(host):
     first.send(0x141, struct.pack('<Q', second_guid))
     knocked_out, deadline = [], time.monotonic() + 10
     while time.monotonic() < deadline:
-        host.sql(f'UPDATE game_melee_attack SET last_swing_ms = 1 WHERE attacker_guid = {first_guid}')
+        host.sql(f'UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {first_guid}')
         knocked_out.extend(first.collect())
         if (0x16a, b'\x01') in knocked_out:
             break
@@ -2301,6 +2301,10 @@ def check_pets(host):
     assert not any(opcode == 0x179 for opcode, _ in replayed)
     assert all(field not in values(replayed, pet) for field in (27, 33, 141, 142))
     owner.send(0x175, struct.pack('<QIQ', pet, 0x07000003, 0))
+    time.sleep(0.5)
+    assert pet not in destroys(owner.collect()) and pet not in destroys(observer.collect())
+    assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {pet}')
+    host.call('debug_dismiss_pet', [owner_guid])
     dismissed, observed = owner.collect(), observer.collect()
     assert pet in destroys(dismissed) and pet in destroys(observed)
     assert (0x179, bytes(8)) in dismissed
@@ -2942,7 +2946,7 @@ def check_member_stats(host):
     complete = full(peer_guid)
     assert complete[11] == pet_guid and complete[12] == 'Nativepet' and complete[19][0] == 789
     changed_until(lambda fields: fields.get(11) == pet_guid)
-    host.call('debug_pet_command', [peer_guid, 0x07000003, 0])
+    host.call('debug_dismiss_pet', [peer_guid])
     removed = changed_until(lambda fields: fields.get(11) == 0)
     assert any(fields.get(12) == '' and fields.get(19) == {0: 0} for fields in removed), removed
     host.sql(f'UPDATE game_world_entity SET unit_bytes_0 = {unit_bytes} WHERE guid = {peer_guid}')

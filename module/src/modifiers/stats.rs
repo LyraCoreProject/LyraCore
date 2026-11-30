@@ -134,6 +134,7 @@ pub(crate) fn moves_sheet(spell_id: u32, kind: u8, parameter: i32) -> bool {
             && SHEET_COMBAT_FIELDS
                 .into_iter()
                 .any(|field| parameter == i32::from(field)))
+        || super::moves_swing_speed(kind, parameter)
         || matches!(
             kind,
             A_DISARM | A_MOD_DAMAGE_DONE_FLAT | A_MOD_DAMAGE_DONE_PCT
