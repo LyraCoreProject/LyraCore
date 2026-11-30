@@ -5,8 +5,8 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
     A_MOD_RESISTANCE, A_MOD_SPEED, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT,
-    CAST_FLAG_IGNORE_RESISTANCES, E_PERSISTENT_AREA, E_SUMMON_PET, P_ENTRY, P_SCHOOL_MASK,
-    P_SPEED_KIND, SPEED_MOVE, T_SELF, T_TARGET_ENEMY,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_PERSISTENT_AREA, E_SUMMON_PET, P_ENTRY,
+    P_SCHOOL_MASK, P_SPEED_KIND, SPEED_MOVE, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_shared::spell_custom::SINGLE_TARGET_AURA;
 use support::{number, Field, Standalone};
@@ -18,6 +18,9 @@ const SUMMON_PET: u32 = 5_143_501;
 const SINGLE_TARGET_SLOW: u32 = 5_143_502;
 const PLAIN_CURSE: u32 = 5_143_503;
 const PLAIN_AREA: u32 = 5_143_504;
+const TRAVELLING_BOLT: u32 = 5_143_505;
+const BOLT_SPEED_YPS: f32 = 28.0;
+const OTHER_MAP: &str = "1";
 const CHARACTER_FACTION: u32 = 9_501;
 const WOLF_FACTION: u32 = 9_502;
 const WOLF_HEALTH: u32 = 100_000;
@@ -28,6 +31,8 @@ const PERIOD_MS: u32 = 1_000;
 const TICK_DAMAGE: i32 = 10;
 // 61 ticks of 50 ms pass three area periods.
 const THREE_PERIOD_TICKS: &str = "61";
+// 20 ticks of 50 ms pass a bolt's flight of at most 535 ms within 15 yards.
+const FLIGHT_TICKS: &str = "20";
 // CMSG_PET_ACTION data 0x07000003: a command action carrying COMMAND_DISMISS.
 const DISMISS: &str = "117440515";
 
@@ -66,6 +71,80 @@ fn a_character_that_logs_out_frees_the_unit_its_single_target_aura_holds() {
     shard.assert_call("debug_logout_character", &[&CHARACTER.to_string()]);
 
     assert_eq!(held_spells(&shard, wolf, CHARACTER), [PLAIN_CURSE]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_logs_out_loses_the_single_target_aura_another_unit_cast_on_it() {
+    let (shard, wolf) = stage("leave-world-held-single-target-logout");
+    cast(&shard, wolf, SINGLE_TARGET_SLOW, CHARACTER);
+    cast(&shard, wolf, PLAIN_CURSE, CHARACTER);
+    assert_eq!(
+        held_spells(&shard, CHARACTER, wolf),
+        [SINGLE_TARGET_SLOW, PLAIN_CURSE]
+    );
+
+    shard.assert_call("debug_logout_character", &[&CHARACTER.to_string()]);
+
+    assert_eq!(held_spells(&shard, CHARACTER, wolf), [PLAIN_CURSE]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_changes_map_loses_the_single_target_aura_another_unit_cast_on_it() {
+    let (shard, wolf) = stage("leave-world-held-single-target-map-change");
+    cast(&shard, wolf, SINGLE_TARGET_SLOW, CHARACTER);
+    cast(&shard, wolf, PLAIN_CURSE, CHARACTER);
+    assert_eq!(
+        held_spells(&shard, CHARACTER, wolf),
+        [SINGLE_TARGET_SLOW, PLAIN_CURSE]
+    );
+
+    let row = shard
+        .query_rows(&format!(
+            "SELECT x, y, z FROM game_world_entity WHERE guid = {CHARACTER}"
+        ))
+        .remove(0);
+    shard.assert_call(
+        "debug_teleport",
+        &[
+            &CHARACTER.to_string(),
+            OTHER_MAP,
+            &row["x"],
+            &row["y"],
+            &row["z"],
+            "0",
+        ],
+    );
+
+    assert_eq!(
+        held_spells(&shard, CHARACTER, wolf),
+        [PLAIN_CURSE],
+        "vmangos ExecuteTeleportFar removes the Character from its map through Unit::RemoveFromWorld"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dismissed_pets_travelling_spell_does_not_land() {
+    let (shard, wolf) = stage("leave-world-pet-travelling-spell");
+    summon_pet(&shard);
+    cast(&shard, PET, TRAVELLING_BOLT, wolf);
+    assert_eq!(
+        pending_impacts(&shard, PET),
+        1,
+        "the bolt must be in flight"
+    );
+
+    shard.assert_call("debug_pet_command", &[&CHARACTER.to_string(), DISMISS, "0"]);
+    shard.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+
+    assert_eq!(pending_impacts(&shard, PET), 0);
+    assert_eq!(
+        health(&shard, wolf),
+        WOLF_HEALTH,
+        "vmangos kills the caster's spell events with the caster, so nothing lands"
+    );
 }
 
 #[test]
@@ -158,6 +237,16 @@ fn stage(name: &str) -> (Standalone, u64) {
             ("base_points", &TICK_DAMAGE),
             ("period_ms", &PERIOD_MS),
             ("radius_yd", &AREA_RADIUS_YD),
+        ],
+    );
+    insert_spell(
+        &shard,
+        TRAVELLING_BOLT,
+        &[("speed_yps", &BOLT_SPEED_YPS)],
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &59),
         ],
     );
     (shard, wolf)
@@ -269,6 +358,14 @@ fn held_spells(shard: &Standalone, unit: u64, caster: u64) -> Vec<u32> {
     spells.sort_unstable();
     spells.dedup();
     spells
+}
+
+fn pending_impacts(shard: &Standalone, caster: u64) -> usize {
+    shard
+        .query_rows(&format!(
+            "SELECT scheduled_id FROM game_pending_spell_impact WHERE caster_guid = {caster}"
+        ))
+        .len()
 }
 
 fn ground_areas(shard: &Standalone, caster: u64) -> usize {

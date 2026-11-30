@@ -1690,8 +1690,10 @@ Ground damage snapshots outgoing spell power and applies incoming modifiers per 
 all of its ground areas when it changes map or Instance or leaves the world. A Character or creature
 that changes map or Instance or leaves the world also loses its travelling spells, through
 `game_pending_spell_impact.by_caster`, and each single-target Aura it cast on another unit or another
-unit cast on it, as vmangos `Unit::RemoveFromWorld` does. A single-target Aura is one whose spell
-carries the `SINGLE_TARGET_AURA` custom flag.
+unit cast on it, as vmangos `Unit::CleanupsBeforeDelete` and `Unit::RemoveFromWorld` do. A
+single-target Aura is one whose spell carries the `SINGLE_TARGET_AURA` custom flag. vmangos ends
+the travelling spells of a Character that changes map through `InterruptNonMeleeSpells` in
+`Player::ExecuteTeleportFar`; dropping them also ends any older impact still in flight.
 The native CREATE and aura VALUES send all seven signed positive/negative damage fields and
 float percent multipliers. `game_item_template.damage_school` END-appends the source
 `dmg_type1` index (zero defaults to physical). Wand attacks use that school for spell crit,

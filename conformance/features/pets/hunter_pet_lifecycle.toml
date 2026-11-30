@@ -213,3 +213,8 @@ rung = "durable_module"
 path = "module/tests/leave_world.rs"
 function = "a_pet_that_leaves_ends_its_ground_area"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/leave_world.rs"
+function = "a_dismissed_pets_travelling_spell_does_not_land"
+rung = "durable_module"
