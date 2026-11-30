@@ -412,7 +412,7 @@ fn createinfo_items(
     let mut race_class_pairs: Vec<(u32, u32)> = Vec::new();
     let mut seen_extra: std::collections::HashSet<(u64, i32)> = std::collections::HashSet::new();
     let mut deduped = 0usize;
-    let mut id = lyracore_shared::race_class::CREATEINFO_START_ITEM_ID_FLOOR;
+    let mut id = lyracore_package_delta::ids::CREATEINFO_START_ITEM_ID_FLOOR;
     let mut rows: Vec<Row> = Vec::new();
     for r in parse_table(dump, "playercreateinfo_item")?.iter() {
         let race = r.number::<u32>(pci::RACE)?;
@@ -2815,6 +2815,51 @@ fn item_replacement_rows<T: serde::de::DeserializeOwned>(
     Ok(results.remove(0).rows)
 }
 
+/// Refuses Property Pool weights that name a Random Property neither this plan's `dbc` catalogue
+/// nor the Shard's stored catalogue holds; only the `dbc` family loads that catalogue.
+fn require_weighted_properties(
+    loads: &[TableLoad],
+    stored: impl FnOnce() -> Result<std::collections::BTreeSet<u32>>,
+) -> Result<()> {
+    let property_ids = |family: &str, table: &str, column: &str| {
+        loads
+            .iter()
+            .filter(|load| load.family == family && load.table == table)
+            .flat_map(|load| &load.rows)
+            .filter_map(|row| match row.get(column) {
+                Some(Value::Int(id)) => u32::try_from(*id).ok(),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeSet<u32>>()
+    };
+    let weighted = property_ids(
+        lyracore_package_delta::ITEM_FAMILY,
+        "game_item_property_weight",
+        "property_id",
+    );
+    if weighted.is_empty() {
+        return Ok(());
+    }
+    let available = if loads
+        .iter()
+        .any(|load| load.table == "game_item_random_property")
+    {
+        property_ids(
+            lyracore_package_delta::DBC_FAMILY,
+            "game_item_random_property",
+            "property_id",
+        )
+    } else {
+        stored()?
+    };
+    let missing: Vec<u32> = weighted.difference(&available).copied().collect();
+    ensure!(
+        missing.is_empty(),
+        "Property Pool weights name Random Properties the Shard does not hold ({missing:?}): run the standalone DBC pass (--dbc <client> --taxi-mounts <dump>) or a full import with the same client first"
+    );
+    Ok(())
+}
+
 /// Requires a cold import; see docs/danger-zones.md#vendor-stock-migration.
 fn preflight_item_replacement(args: &WorldImportArgs, items: &ItemReplacement) -> Result<()> {
     let shard = &args.shard;
@@ -2939,6 +2984,15 @@ pub(crate) fn emit_plan(
     if let Some(items) = &plan.item_replacement {
         preflight_item_replacement(args, items)?;
     }
+    require_weighted_properties(&plan.loads, || {
+        Ok(item_replacement_rows::<[u32; 1]>(
+            &args.shard,
+            "SELECT property_id FROM game_item_random_property",
+        )?
+        .into_iter()
+        .map(|[id]| id)
+        .collect())
+    })?;
     let loads = args.shard.prepare_loads(&plan.loads)?;
     args.shard.run_sql_statements(&plan.stmts, "creatures")?;
     args.shard.load(&loads)?;
@@ -2975,7 +3029,7 @@ mod loot_tests;
 
 #[cfg(test)]
 #[path = "world_import_items_tests.rs"]
-mod items_tests;
+pub(crate) mod items_tests;
 
 struct GameobjectTemplateRows {
     templates: Vec<String>,
@@ -2986,7 +3040,7 @@ struct GameobjectTemplateRows {
 
 #[cfg(test)]
 #[path = "world_import_source_tests.rs"]
-mod source_tests;
+pub(crate) mod source_tests;
 
 #[cfg(test)]
 #[path = "spell_power_tests.rs"]

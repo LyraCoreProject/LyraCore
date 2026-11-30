@@ -175,41 +175,40 @@ pub(crate) fn catalogue_loads(
     let gf = source::faction(mount_dump)?;
     let gf_count = gf.rows.len();
     let maps = crate::map_catalogue::catalogue(mount_dump, &read_table(&mut chain)?)?;
-    let auction_houses: DbcAuctionHouse = read_table(&mut chain)?;
-    let (auction_house_stmts, auction_house_count) = auction_house_sql(&auction_houses)?;
-    let mail_templates: DbcMailTemplate = read_table(&mut chain)?;
-    let (mail_template_stmts, mail_template_count) = mail_template_sql(&mail_templates)?;
-    let (cbi_stmts, cbi_count) = char_base_info_sql(&mut chain)?;
-    let (race_stmts, race_count) = race_info_sql(&races);
-    let (si_stmts, si_count) = start_item_sql(&mut chain)?;
+    let (auction_house_load, auction_house_count) =
+        auction_houses(&read_table::<DbcAuctionHouse>(&mut chain)?)?;
+    let (mail_template_load, mail_template_count) =
+        mail_templates(&read_table::<DbcMailTemplate>(&mut chain)?)?;
+    let (char_base_load, cbi_count) = char_base_info(&read_table(&mut chain)?);
+    let (race_load, race_count) = race_info(&races);
+    let (start_item_load, si_count) = start_items(&read_table(&mut chain)?);
     let (properties, _) = crate::item_property::catalogue(&mut chain)?;
     let durability = crate::durability::catalogue(&mut chain)?;
     let (durability_cost_count, durability_quality_count) =
         (durability[0].rows.len(), durability[1].rows.len());
 
-    let area_stmts = source::area(mount_dump)?;
-    let area_count = area_stmts.rows.len();
-    let trigger_stmts = source::area_trigger(mount_dump)?;
-    let trigger_count = trigger_stmts.rows.len();
+    let areas = source::area(mount_dump)?;
+    let area_count = areas.rows.len();
+    let triggers = source::area_trigger(mount_dump)?;
+    let trigger_count = triggers.rows.len();
     let safe_locs: DbcWorldSafeLocs = read_table(&mut chain)?;
-    let (graveyard_stmts, graveyard_count) = graveyard_sql(&safe_locs);
+    let (graveyard_load, graveyard_count) = graveyards(&safe_locs);
 
-    let creature_families: DbcCreatureFamily = read_table(&mut chain)?;
-    let (family_stmts, family_count) = creature_family_sql(&creature_families);
-    let tameable_family_count = creature_families
+    let families: DbcCreatureFamily = read_table(&mut chain)?;
+    let (family_load, family_count) = creature_families(&families);
+    let tameable_family_count = families
         .rows()
         .iter()
         .filter(|r| r.pet_talent_type != -1)
         .count();
 
-    let locks: DbcLock = read_table(&mut chain)?;
-    let (lock_stmts, lock_count, lock_unmapped) = lock_sql(&locks);
+    let (lock_load, lock_count, lock_unmapped) = locks(&read_table::<DbcLock>(&mut chain)?);
 
     let taxi_nodes: DbcTaxiNodes = source::taxi_nodes(mount_dump)?;
     let taxi_paths: DbcTaxiPath = read_table(&mut chain)?;
     let taxi_path_nodes: DbcTaxiPathNode = read_table(&mut chain)?;
     let TaxiCatalogue {
-        loads: taxi_stmts,
+        loads: taxi,
         counts: taxi_counts,
         warnings: taxi_warnings,
     } = taxi_catalogue(
@@ -232,10 +231,10 @@ pub(crate) fn catalogue_loads(
         eprintln!("{warning}");
     }
 
-    let skill_lines: DbcSkillLine = read_table(&mut chain)?;
-    let skill_availability: DbcSkillRaceClassInfo = read_table(&mut chain)?;
-    let (sl_stmts, sl_count) = skill_line_sql(&skill_lines);
-    let ((sa_stmts, sa_count), autolearn_count) = {
+    let line_table: DbcSkillLine = read_table(&mut chain)?;
+    let availability_table: DbcSkillRaceClassInfo = read_table(&mut chain)?;
+    let (skill_line_load, sl_count) = skill_lines(&line_table);
+    let ((ability_load, sa_count), autolearn_count) = {
         let count = mount_dump
             .rows("skill_line_ability")?
             .iter()
@@ -248,7 +247,7 @@ pub(crate) fn catalogue_loads(
         let n = abilities.rows.len();
         ((abilities, n), count)
     };
-    let (sav_stmts, sav_count) = skill_availability_sql(&skill_availability);
+    let (availability_load, sav_count) = skill_availability(&availability_table);
 
     println!("FactionTemplate: {fn_count} templates; Faction: {gf_count} factions");
     println!("CharBaseInfo: {cbi_count} combinations; ChrRaces: {race_count} races; CharStartOutfit: {si_count} items");
@@ -288,26 +287,26 @@ pub(crate) fn catalogue_loads(
     loads.extend([
         factions,
         gf,
-        auction_house_stmts,
-        mail_template_stmts,
-        cbi_stmts,
-        race_stmts,
-        si_stmts,
-        sl_stmts,
-        sa_stmts,
-        sav_stmts,
-        area_stmts,
-        trigger_stmts,
-        graveyard_stmts,
-        family_stmts,
-        lock_stmts,
+        auction_house_load,
+        mail_template_load,
+        char_base_load,
+        race_load,
+        start_item_load,
+        skill_line_load,
+        ability_load,
+        availability_load,
+        areas,
+        triggers,
+        graveyard_load,
+        family_load,
+        lock_load,
     ]);
-    loads.extend(taxi_stmts);
+    loads.extend(taxi);
     loads.push(transports.load);
     Ok(loads)
 }
 
-fn auction_house_sql(table: &DbcAuctionHouse) -> Result<(TableLoad, usize)> {
+fn auction_houses(table: &DbcAuctionHouse) -> Result<(TableLoad, usize)> {
     if table.rows().is_empty() {
         bail!("AuctionHouse.dbc contains no rows");
     }
@@ -361,7 +360,7 @@ fn auction_house_sql(table: &DbcAuctionHouse) -> Result<(TableLoad, usize)> {
     Ok((catalogue("game_auction_house", rows), count))
 }
 
-fn mail_template_sql(table: &DbcMailTemplate) -> Result<(TableLoad, usize)> {
+fn mail_templates(table: &DbcMailTemplate) -> Result<(TableLoad, usize)> {
     if table.rows().is_empty() {
         bail!("MailTemplate.dbc contains no rows");
     }
@@ -390,8 +389,7 @@ fn mail_template_sql(table: &DbcMailTemplate) -> Result<(TableLoad, usize)> {
     Ok((catalogue("game_mail_template", rows), count))
 }
 
-fn char_base_info_sql(chain: &mut PatchChain) -> Result<(TableLoad, usize)> {
-    let cbi: DbcCharBaseInfo = read_table(chain)?;
+fn char_base_info(cbi: &DbcCharBaseInfo) -> (TableLoad, usize) {
     let rows: Vec<Row> = cbi
         .rows()
         .iter()
@@ -406,7 +404,7 @@ fn char_base_info_sql(chain: &mut PatchChain) -> Result<(TableLoad, usize)> {
         })
         .collect();
     let n = rows.len();
-    Ok((catalogue("game_char_base_info", rows), n))
+    (catalogue("game_char_base_info", rows), n)
 }
 
 pub(crate) fn outfit_item_set(
@@ -429,8 +427,7 @@ pub(crate) fn outfit_item_set(
     Ok(seen)
 }
 
-fn start_item_sql(chain: &mut PatchChain) -> Result<(TableLoad, usize)> {
-    let outfits: DbcCharStartOutfit = read_table(chain)?;
+fn start_items(outfits: &DbcCharStartOutfit) -> (TableLoad, usize) {
     let mut seen: std::collections::HashSet<(u64, i32)> = std::collections::HashSet::new();
     let mut rows: Vec<Row> = Vec::new();
     let mut id: u64 = 1;
@@ -448,7 +445,7 @@ fn start_item_sql(chain: &mut PatchChain) -> Result<(TableLoad, usize)> {
         }
     }
     let n = rows.len();
-    Ok((catalogue("game_start_item", rows), n))
+    (catalogue("game_start_item", rows), n)
 }
 
 pub(crate) fn start_item(id: u64, race_class: u64, item_entry: i32, count: u32) -> Row {
@@ -461,7 +458,7 @@ pub(crate) fn start_item(id: u64, race_class: u64, item_entry: i32, count: u32) 
 
 const AUTOLEARN_ACQUIRE_METHOD: i32 = 1;
 
-fn skill_line_sql(table: &DbcSkillLine) -> (TableLoad, usize) {
+fn skill_lines(table: &DbcSkillLine) -> (TableLoad, usize) {
     let rows: Vec<Row> = table
         .rows()
         .iter()
@@ -476,7 +473,7 @@ fn skill_line_sql(table: &DbcSkillLine) -> (TableLoad, usize) {
     (catalogue("game_skill_line", rows), n)
 }
 
-fn skill_availability_sql(table: &DbcSkillRaceClassInfo) -> (TableLoad, usize) {
+fn skill_availability(table: &DbcSkillRaceClassInfo) -> (TableLoad, usize) {
     let rows: Vec<Row> = table
         .rows()
         .iter()
@@ -495,7 +492,7 @@ fn skill_availability_sql(table: &DbcSkillRaceClassInfo) -> (TableLoad, usize) {
     (catalogue("game_skill_availability", rows), n)
 }
 
-fn race_info_sql(races: &ChrRaces) -> (TableLoad, usize) {
+fn race_info(races: &ChrRaces) -> (TableLoad, usize) {
     let rows: Vec<Row> = races
         .rows()
         .iter()
@@ -512,7 +509,7 @@ fn race_info_sql(races: &ChrRaces) -> (TableLoad, usize) {
     (catalogue("game_race_info", rows), n)
 }
 
-fn graveyard_sql(table: &DbcWorldSafeLocs) -> (TableLoad, usize) {
+fn graveyards(table: &DbcWorldSafeLocs) -> (TableLoad, usize) {
     let rows: Vec<Row> = table
         .rows()
         .iter()
@@ -946,7 +943,7 @@ fn taxi_path(id: u32, source_node_id: u32, destination_node_id: u32, fare: u32) 
         .with("fare", fare)
 }
 
-fn creature_family_sql(table: &DbcCreatureFamily) -> (TableLoad, usize) {
+fn creature_families(table: &DbcCreatureFamily) -> (TableLoad, usize) {
     let rows: Vec<Row> = table
         .rows()
         .iter()
@@ -974,7 +971,7 @@ fn locktype_skill_line(locktype_id: u32) -> Option<u32> {
 }
 
 // The eight Lock.dbc indices are alternative ways to open one lock.
-fn lock_sql(table: &DbcLock) -> (TableLoad, usize, std::collections::BTreeSet<u32>) {
+fn locks(table: &DbcLock) -> (TableLoad, usize, std::collections::BTreeSet<u32>) {
     let mut rows: Vec<Row> = Vec::new();
     let mut row_id: u64 = 1;
     let mut unmapped_locktype_ids: std::collections::BTreeSet<u32> =
@@ -1023,7 +1020,7 @@ pub fn load_display_scales(data_dir: &str) -> Result<HashMap<u32, f32>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     use wow_dbc::vanilla_tables::auction_house::{AuctionHouseKey, AuctionHouseRow};
@@ -1134,7 +1131,7 @@ mod tests {
             ],
         };
 
-        let (first, count) = auction_house_sql(&table).unwrap();
+        let (first, count) = auction_houses(&table).unwrap();
         assert_eq!(count, 2);
         assert_eq!((first.family, first.table), ("dbc", "game_auction_house"));
         assert_eq!(
@@ -1148,7 +1145,7 @@ mod tests {
         let reversed = DbcAuctionHouse {
             rows: table.rows.into_iter().rev().collect(),
         };
-        assert_eq!(auction_house_sql(&reversed).unwrap().0, first);
+        assert_eq!(auction_houses(&reversed).unwrap().0, first);
 
         for (rows, reason) in [
             (
@@ -1179,7 +1176,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                auction_house_sql(&DbcAuctionHouse { rows })
+                auction_houses(&DbcAuctionHouse { rows })
                     .unwrap_err()
                     .to_string(),
                 reason
@@ -1206,7 +1203,7 @@ mod tests {
             ],
         };
 
-        let (first, count) = mail_template_sql(&table).unwrap();
+        let (first, count) = mail_templates(&table).unwrap();
         assert_eq!(count, 2);
         assert_eq!((first.family, first.table), ("dbc", "game_mail_template"));
         assert_eq!(
@@ -1220,7 +1217,7 @@ mod tests {
         let reversed = DbcMailTemplate {
             rows: table.rows.into_iter().rev().collect(),
         };
-        assert_eq!(mail_template_sql(&reversed).unwrap().0, first);
+        assert_eq!(mail_templates(&reversed).unwrap().0, first);
 
         for (rows, reason) in [
             (vec![], "MailTemplate.dbc contains no rows"),
@@ -1237,7 +1234,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                mail_template_sql(&DbcMailTemplate { rows })
+                mail_templates(&DbcMailTemplate { rows })
                     .unwrap_err()
                     .to_string(),
                 reason
@@ -1328,7 +1325,6 @@ mod tests {
         ))
     }
 
-    /// The rows of `table` among `loads`, one `column=value,...` line each.
     fn rows_of(loads: &[TableLoad], table: &str) -> Vec<String> {
         loads
             .iter()
@@ -1666,7 +1662,7 @@ mod tests {
     }
 
     #[test]
-    fn taxi_catalogue_rejects_dangling_path_endpoints_before_emitting_clear_sql() {
+    fn taxi_catalogue_rejects_dangling_path_endpoints_before_any_load() {
         let (nodes, _, _) = synthetic_taxi_catalogue();
         let bad_path = DbcTaxiPath {
             rows: vec![taxi_path_row(70, 10, 999, 125)],
@@ -1679,7 +1675,7 @@ mod tests {
     }
 
     #[test]
-    fn taxi_catalogue_rejects_an_empty_file_before_emitting_clear_sql() {
+    fn taxi_catalogue_rejects_an_empty_file_before_any_load() {
         let (nodes, paths, _) = synthetic_taxi_catalogue();
         let err = catalogue_with_mounts(&nodes, &paths, &DbcTaxiPathNode { rows: vec![] })
             .unwrap_err()
@@ -1780,7 +1776,7 @@ mod tests {
                 world_safe_locs_row(80, 0, -10650.0, 1180.0, 34.0, "Sentinel Hill"),
             ],
         };
-        let (load, n) = graveyard_sql(&table);
+        let (load, n) = graveyards(&table);
         assert_eq!(n, 2);
         assert_eq!((load.family, load.table), ("dbc", "game_graveyard"));
         assert_eq!(
@@ -1824,7 +1820,7 @@ mod tests {
                 creature_family_row(3, "O'Ryan's Beast", 6, -1, 8),
             ],
         };
-        let (load, n) = creature_family_sql(&table);
+        let (load, n) = creature_families(&table);
         assert_eq!(n, 2);
         assert_eq!((load.family, load.table), ("dbc", "game_creature_family"));
         assert_eq!(
@@ -1878,7 +1874,7 @@ mod tests {
                 lock_row(3, &[(LockType::LocktypeReference, 999, 50)]),
             ],
         };
-        let (load, n, unmapped) = lock_sql(&table);
+        let (load, n, unmapped) = locks(&table);
         assert_eq!(n, 4);
         assert_eq!((load.family, load.table), ("dbc", "game_lock"));
         assert_eq!(
@@ -1902,7 +1898,7 @@ mod tests {
         let table = DbcLock {
             rows: vec![lock_row(9, &[])],
         };
-        let (_, n, unmapped) = lock_sql(&table);
+        let (_, n, unmapped) = locks(&table);
         assert_eq!(n, 0);
         assert!(unmapped.is_empty());
     }
@@ -1960,7 +1956,7 @@ mod tests {
                 skill_line_row(999, 0, "O'Ryan's Line"),
             ],
         };
-        let (load, n) = skill_line_sql(&table);
+        let (load, n) = skill_lines(&table);
         assert_eq!(n, 3);
         assert_eq!((load.family, load.table), ("dbc", "game_skill_line"));
         assert_eq!(
@@ -1981,7 +1977,7 @@ mod tests {
                 skill_availability_row(2, 44, 1, 1, 0, 1, 0),
             ],
         };
-        let (load, n) = skill_availability_sql(&table);
+        let (load, n) = skill_availability(&table);
         assert_eq!(n, 2);
         assert_eq!(
             (load.family, load.table),
@@ -1994,5 +1990,170 @@ mod tests {
             "id=2,skill_line=44,race_mask=1,class_mask=1,flags=0,min_level=1",
         ]
         );
+    }
+
+    fn race_row(
+        id: u32,
+        male: u32,
+        female: u32,
+        faction: u32,
+    ) -> wow_dbc::vanilla_tables::chr_races::ChrRacesRow {
+        use wow_dbc::vanilla_tables::{
+            cinematic_sequences::CinematicSequencesKey, creature_type::CreatureTypeKey,
+            faction_template::FactionTemplateKey, sound_entries::SoundEntriesKey, spell::SpellKey,
+        };
+        wow_dbc::vanilla_tables::chr_races::ChrRacesRow {
+            id: SkillChrRacesKey::new(id),
+            flags: wow_world_base::vanilla::CharacterRaceFlags::new(0),
+            faction: FactionTemplateKey::new(faction),
+            exploration_sound: SoundEntriesKey::new(0),
+            male_display: CreatureDisplayInfoKey::new(male),
+            female_display: CreatureDisplayInfoKey::new(female),
+            client_prefix: String::new(),
+            speed_modifier: 1.0,
+            base_lang: wow_world_base::vanilla::Language::Common,
+            creature_type: CreatureTypeKey::new(7),
+            login_effect: SpellKey::new(0),
+            unknown1: 0,
+            res_sickness_spell: SpellKey::new(0),
+            splash_sound_entry: SoundEntriesKey::new(0),
+            unknown2: 0,
+            client_file_path: String::new(),
+            cinematic_sequence: CinematicSequencesKey::new(0),
+            name: LocalizedString::default(),
+            facial_hair_customisation: Default::default(),
+            hair_customisation: String::new(),
+        }
+    }
+
+    fn races() -> ChrRaces {
+        ChrRaces {
+            rows: vec![race_row(0, 1, 2, 3), race_row(2, 51, 52, 2)],
+        }
+    }
+
+    fn char_bases() -> DbcCharBaseInfo {
+        DbcCharBaseInfo {
+            rows: vec![wow_dbc::vanilla_tables::char_base_info::CharBaseInfoRow {
+                race: SkillChrRacesKey::new(2),
+                class: ChrClassesKey::new(3),
+            }],
+        }
+    }
+
+    fn outfits() -> DbcCharStartOutfit {
+        let outfit = |id, race, items: [i32; 3]| {
+            let mut item_id = [0; 12];
+            item_id[..3].copy_from_slice(&items);
+            wow_dbc::vanilla_tables::char_start_outfit::CharStartOutfitRow {
+                id: wow_dbc::vanilla_tables::char_start_outfit::CharStartOutfitKey::new(id),
+                race: SkillChrRacesKey::new(race),
+                class: ChrClassesKey::new(1),
+                gender: wow_world_base::vanilla::Gender::Male,
+                outfit_id: 0,
+                item_id,
+                display_id: [0; 12],
+                inv_slot_id: [0; 12],
+            }
+        };
+        DbcCharStartOutfit {
+            rows: vec![
+                outfit(1, 1, [25, 39, 0]),
+                outfit(2, 1, [25, 40, -1]),
+                outfit(3, 0, [99, 0, 0]),
+            ],
+        }
+    }
+
+    #[test]
+    fn char_base_info_packs_each_race_and_class() {
+        let (load, n) = char_base_info(&char_bases());
+
+        assert_eq!(n, 1);
+        assert_eq!((load.family, load.table), ("dbc", "game_char_base_info"));
+        assert_eq!(load.text(), ["race_class=515,race=2,class=3"]);
+    }
+
+    #[test]
+    fn race_info_keeps_displays_and_faction_and_skips_race_zero() {
+        let (load, n) = race_info(&races());
+
+        assert_eq!(n, 1);
+        assert_eq!((load.family, load.table), ("dbc", "game_race_info"));
+        assert_eq!(
+            load.text(),
+            ["race=2,male_display=51,female_display=52,faction_template=2"]
+        );
+    }
+
+    #[test]
+    fn start_items_number_each_outfit_item_once_from_one_below_the_createinfo_floor() {
+        let (load, n) = start_items(&outfits());
+
+        assert_eq!(n, 3);
+        assert_eq!((load.family, load.table), ("dbc", "game_start_item"));
+        assert_eq!(
+            load.text(),
+            [
+                "id=1,race_class=257,item_entry=25,count=1",
+                "id=2,race_class=257,item_entry=39,count=1",
+                "id=3,race_class=257,item_entry=40,count=1",
+            ]
+        );
+    }
+
+    /// One load of every table the client catalogue builds, each with rows.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        let (nodes, paths, points) = synthetic_taxi_catalogue();
+        let mut loads = vec![
+            auction_houses(&DbcAuctionHouse {
+                rows: vec![auction_house_row(
+                    7,
+                    120,
+                    25,
+                    15,
+                    "Booty Bay's Auction House",
+                )],
+            })
+            .unwrap()
+            .0,
+            mail_templates(&DbcMailTemplate {
+                rows: vec![mail_template_row(1, "Enjoy.")],
+            })
+            .unwrap()
+            .0,
+            char_base_info(&char_bases()).0,
+            race_info(&races()).0,
+            start_items(&outfits()).0,
+            skill_lines(&DbcSkillLine {
+                rows: vec![skill_line_row(185, 11, "Cooking")],
+            })
+            .0,
+            skill_availability(&DbcSkillRaceClassInfo {
+                rows: vec![skill_availability_row(1, 185, 0xFFFF_FFFF, 1, 0, 1, 10)],
+            })
+            .0,
+            graveyards(&DbcWorldSafeLocs {
+                rows: vec![world_safe_locs_row(
+                    105, 0, -8935.33, -188.646, 80.4165, "Abbey",
+                )],
+            })
+            .0,
+            creature_families(&DbcCreatureFamily {
+                rows: vec![creature_family_row(1, "Wolf", 1, 0, 8)],
+            })
+            .0,
+            locks(&DbcLock {
+                rows: vec![lock_row(1, &[(LockType::ItemRequired, 12345, 0)])],
+            })
+            .0,
+        ];
+        loads.extend(
+            catalogue_with_mounts(&nodes, &paths, &points)
+                .unwrap()
+                .loads,
+        );
+        loads.extend(source::tests::sample_loads());
+        loads
     }
 }

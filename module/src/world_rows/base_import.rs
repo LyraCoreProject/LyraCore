@@ -1,8 +1,8 @@
 use std::fmt::Display;
 
+use lyracore_package_delta::ids::CREATEINFO_START_ITEM_ID_FLOOR;
 use lyracore_package_delta::ids::OPERATOR_TEMPLATE_ID_FLOOR;
 use lyracore_package_delta::{DBC_FAMILY, GAMEOBJECT_FAMILY, GLOBALS_FAMILY, ITEM_FAMILY};
-use lyracore_shared::race_class::CREATEINFO_START_ITEM_ID_FLOOR;
 use spacetimedb::table::TableInternal;
 use spacetimedb::{DeserializeOwned, Local, ReducerContext, Table};
 

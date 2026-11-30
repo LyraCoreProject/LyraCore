@@ -171,3 +171,113 @@ fn crit_catalogue_interpolates_missing_levels_and_refuses_invalid_rates() {
         .unwrap();
     assert!(build_crit_per_agility(&source).is_err());
 }
+
+fn globals_source() -> WorldSource {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE player_classlevelstats (class INTEGER, level INTEGER, basehp INTEGER, basemana INTEGER);
+             INSERT INTO player_classlevelstats VALUES (1,2,60,0);
+             CREATE TABLE player_levelstats (race INTEGER, class INTEGER, level INTEGER, str INTEGER, agi INTEGER, sta INTEGER, inte INTEGER, spi INTEGER);
+             INSERT INTO player_levelstats VALUES (2,1,3,24,20,23,21,22);
+             CREATE TABLE player_crit_per_agility (class INTEGER, level INTEGER, rate REAL);
+             INSERT INTO player_crit_per_agility VALUES (1,1,4.5),(1,60,20);
+             CREATE TABLE playercreateinfo (race INTEGER, class INTEGER, map INTEGER, zone INTEGER, position_x REAL, position_y REAL, position_z REAL, orientation REAL);
+             INSERT INTO playercreateinfo VALUES (2,1,1,14,-618.5,-4251.75,38.5,0.25);
+             CREATE TABLE game_graveyard_zone (id INTEGER, ghost_zone INTEGER, faction INTEGER, patch_min INTEGER, patch_max INTEGER, PRIMARY KEY (id, ghost_zone, patch_min));
+             INSERT INTO game_graveyard_zone VALUES (105,12,469,0,10);
+             CREATE TABLE playercreateinfo_spell (race INTEGER, class INTEGER, spell INTEGER, build_min INTEGER, build_max INTEGER);
+             INSERT INTO playercreateinfo_spell VALUES (2,1,20572,0,5875);
+             CREATE TABLE playercreateinfo_action (race INTEGER, class INTEGER, button INTEGER, action INTEGER, type INTEGER);
+             INSERT INTO playercreateinfo_action VALUES (2,1,0,6603,0);
+             CREATE TABLE playercreateinfo_item (race INTEGER, class INTEGER, itemid INTEGER, amount INTEGER);
+             INSERT INTO playercreateinfo_item VALUES (2,1,117,4);
+             CREATE TABLE areatrigger_teleport (id INTEGER, patch INTEGER, name TEXT, required_condition INTEGER, target_map INTEGER, target_position_x REAL, target_position_y REAL, target_position_z REAL, target_orientation REAL, PRIMARY KEY (id, patch));
+             INSERT INTO areatrigger_teleport VALUES (45,0,' Scarlet Monastery ',0,1,3.5,-4.25,5.75,1.5);
+             CREATE TABLE areatrigger_tavern (id INTEGER, patch_min INTEGER, PRIMARY KEY (id, patch_min));
+             INSERT INTO areatrigger_tavern VALUES (71,0);",
+        )
+        .unwrap();
+    WorldSource::fixture(connection)
+}
+
+fn one_row(load: &TableLoad, table: &str) -> String {
+    assert_eq!((load.family, load.table), ("globals", table));
+    let [row] = load.text().try_into().unwrap();
+    row
+}
+
+#[test]
+fn class_level_stats_key_each_class_and_level() {
+    let [stats, _] = build_stats(&globals_source()).unwrap();
+    assert_eq!(
+        one_row(&stats, "game_class_level_stats"),
+        "class_level=258,class=1,level=2,base_health=60,base_mana=0"
+    );
+}
+
+#[test]
+fn level_stats_key_each_race_class_and_level() {
+    let [_, stats] = build_stats(&globals_source()).unwrap();
+    assert_eq!(
+        one_row(&stats, "game_level_stats"),
+        "race_class_level=131331,race=2,class=1,level=3,strength=24,agility=20,stamina=23,intellect=21,spirit=22"
+    );
+}
+
+#[test]
+fn start_positions_keep_map_zone_and_facing() {
+    assert_eq!(
+        one_row(&build_start_position(&globals_source()).unwrap(), "game_start_position"),
+        "race_class=513,race=2,class=1,map_id=1,zone_id=14,x=-618.5,y=-4251.75,z=38.5,orientation=0.25,display_id=0"
+    );
+}
+
+#[test]
+fn graveyard_zones_number_rows_from_one() {
+    assert_eq!(
+        one_row(
+            &build_graveyard_zone(&globals_source()).unwrap(),
+            "game_graveyard_zone"
+        ),
+        "row_id=1,safe_loc_id=105,zone_id=12,faction=469"
+    );
+}
+
+#[test]
+fn createinfo_spells_number_rows_from_one() {
+    assert_eq!(
+        one_row(
+            &build_createinfo_spell(&globals_source()).unwrap(),
+            "game_createinfo_spell"
+        ),
+        "id=1,race=2,class=1,spell_id=20572"
+    );
+}
+
+#[test]
+fn createinfo_actions_number_rows_from_one() {
+    assert_eq!(
+        one_row(
+            &build_createinfo_action(&globals_source()).unwrap(),
+            "game_createinfo_action"
+        ),
+        "row_id=1,race=2,class=1,button=0,action=6603,action_type=0"
+    );
+}
+
+#[test]
+fn areatrigger_teleports_trim_the_name_and_keep_the_target() {
+    assert_eq!(
+        one_row(
+            &build_areatrigger_teleport(&globals_source()).unwrap(),
+            "game_areatrigger_teleport"
+        ),
+        "trigger_id=45,target_map=1,x=3.5,y=-4.25,z=5.75,o=1.5,name='Scarlet Monastery'"
+    );
+}
+
+/// One load of every table the `globals` family builds, each with rows.
+pub(crate) fn sample_loads() -> Vec<TableLoad> {
+    globals_loads(&globals_source(), None).unwrap()
+}

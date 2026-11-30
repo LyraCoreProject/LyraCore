@@ -130,7 +130,7 @@ pub fn run_talents(data_dir: &str, apply: bool, shard: &Shard) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use wow_dbc::vanilla_tables::chr_classes::ChrClassesKey;
     use wow_dbc::vanilla_tables::chr_races::ChrRacesKey;
@@ -248,5 +248,29 @@ mod tests {
             map_talents(&talents, &order_map).text(),
             ["talent_id=1,name='Talent 1',tree_id=0,tier=0,column=0,max_rank=1,spell_id=42,required_talent_id=0,required_points_in_tree=0,grant_spell_id=0,tab_id=999,rank_spell_2=0,rank_spell_3=0,rank_spell_4=0,rank_spell_5=0,required_talent_rank=0,required_spell_id=0"]
         );
+    }
+
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        let order_map = HashMap::from([(161u32, 0u8)]);
+        vec![
+            map_talent_tabs(&DbcTalentTab {
+                rows: vec![tab_row(161, "Arms", 1, 0, 0)],
+            }),
+            map_talents(
+                &DbcTalent {
+                    rows: vec![talent_row(
+                        100,
+                        161,
+                        1,
+                        0,
+                        [5001, 5002, 0, 0, 0, 0, 0, 0, 0],
+                        [99, 0, 0],
+                        [2, 0, 0],
+                        0,
+                    )],
+                },
+                &order_map,
+            ),
+        ]
     }
 }

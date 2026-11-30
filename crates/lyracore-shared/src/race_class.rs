@@ -12,10 +12,6 @@ pub fn mask_admits(mask: u32, id: u8, zero: ZeroMask) -> bool {
     (1..=32).contains(&id) && mask & (1u32 << (id - 1)) != 0
 }
 
-/// `game_start_item` ids below this hold the `dbc` family's CharStartOutfit items; the `globals`
-/// family's playercreateinfo extras start here.
-pub const CREATEINFO_START_ITEM_ID_FLOOR: u64 = 1_000_000;
-
 #[cfg(test)]
 mod tests {
     use super::*;

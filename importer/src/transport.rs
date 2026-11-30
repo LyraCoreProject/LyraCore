@@ -112,7 +112,7 @@ pub(crate) fn catalogue(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use wow_dbc::vanilla_tables::map::MapKey;
     use wow_dbc::vanilla_tables::taxi_nodes::TaxiNodesKey;
@@ -300,5 +300,23 @@ mod tests {
             .warnings
             .iter()
             .any(|warning| warning.contains("path 293 has no imported route")));
+    }
+
+    /// The transport load each family builds, from the same inputs.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        ["dbc", "gameobjects"]
+            .map(|family| {
+                let mut nodes = points(293, &[1, 1, 1, 1]);
+                nodes.extend(points(292, &[0, 0, 1, 1]));
+                catalogue(
+                    family,
+                    &paths(&[292, 293]),
+                    &TaxiPathNode { rows: nodes },
+                    &transport_source(),
+                )
+                .unwrap()
+                .load
+            })
+            .to_vec()
     }
 }

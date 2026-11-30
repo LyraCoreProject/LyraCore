@@ -411,12 +411,14 @@ runs as the last stage of the import when `--packages` is given. A failure after
 batch leaves it partly loaded; rerunning the same import clears it again and repairs it. What a
 reimport of each family on `load_rows` does to the rows it does not import:
 
-| Family | Keeps | Replaces | Clears | Lost until Package replay |
+| Pass | Keeps | Replaces | Clears | Lost until Package replay |
 | --- | --- | --- | --- | --- |
-| `items` | Item templates from the Operator Template Range up, Package items included; loot and vendor rows that name such a creature or item | Every other item template, creature loot row, vendor offer and Property Pool weight | The stock of every vendor, an Operator NPC's included | Package `update` claims on base item templates |
-| `dbc`, `--talents` | `game_start_item` rows from id 1,000,000 up, which `globals` owns | Every row of its client catalogues, including the Random Property and enchantment catalogue and transports | – | – (no Package claims these tables) |
-| `globals` | `game_start_item` rows below id 1,000,000, which `dbc` owns | Every row of its tables | – | Package rows and claims: the Package Globals range is cleared with the rest |
-| `gameobjects` (transports) | – | Every transport, which `dbc` also loads from the same inputs | – | – |
+| `items` | Item templates from the Operator Template Range up, Package items included; loot and vendor rows that name such a creature or item | Every other item template, creature loot row, vendor offer and Property Pool weight | The stock of every vendor, an Operator NPC's included; seeded item templates and loot below the Operator Template Range | Package `update` claims on base item templates |
+| Standalone DBC pass (`--dbc --taxi-mounts`) or the `dbc` part of a full import | `game_start_item` rows from id 1,000,000 up, which `globals` owns | Every row of the client catalogues: maps, factions, areas and area triggers, skills, auction houses, mail templates, race and class info, start items, graveyards, creature families, locks, durability, taxi nodes, paths and points, transports, and the Random Property and enchantment catalogue | The seed and fixture rows the Module writes into those tables (`seed.rs`, `seed/fixtures.rs`, `seed_compatibility_enchantments`); the pass writes the reserved taxi fixture and the compatibility enchantments again | – (no Package claims these tables) |
+| `--family dbc` | Every other client catalogue | `game_faction`, `game_faction_template`, `game_area`, `game_area_trigger`, `game_skill_ability`, `game_map` and `game_taxi_node` | The seed and fixture rows in those seven tables, the reserved taxi nodes included, which this pass writes again | – |
+| `--talents` | – | `game_talent_tab` and `game_talent` | The talents `seed_talents` writes | – |
+| `globals` | `game_start_item` rows below id 1,000,000, which `dbc` owns | Every row of its tables | The seed and fixture rows in them, such as the seeded start position, crit rate, graveyard zone and createinfo spell | Package rows and claims: the Package Globals range is cleared with the rest |
+| `gameobjects`, with `--dbc` only | – | Every transport, which the DBC pass also loads from the same inputs | – | – |
 
 No Operator Content API writes a `dbc` or `globals` table, so no Operator rows live there. The
 `dbc` family owns the Random Property and enchantment catalogue; the `items` family checks its
@@ -518,13 +520,15 @@ and rerun the same import before calling publish repair and resuming play.
 ## Client catalogues and Transports
 
 The standalone DBC pass combines vmangos taxi nodes with client TaxiPath and TaxiPathNode through
-the in-memory MPQ patch chain. It validates every endpoint/path reference and every `(path, node_index)`
-ordinal, client id against the vanilla 1..=256 mask range, reserved wire-id collisions, and negative
-delays before issuing SQL. Apply is a recoverable clear-and-reload: points are cleared before paths
-and nodes, then imported rows and the reserved fixture are inserted deterministically. A database
-failure during those statements can leave a partial family, but `import-world.sh` stops on that
-failure and the next run clears the family again before rebuilding it. No DBC bytes or generated
-catalogue artifact is written into the repository.
+the in-memory MPQ patch chain. It validates every endpoint/path reference and every
+`(path, node_index)` ordinal, client id against the vanilla 1..=256 mask range, reserved wire-id
+collisions, and negative delays before its first `load_rows` call. Apply is a recoverable
+clear-and-reload: `game_taxi_node`, `game_taxi_path` and `game_taxi_path_node` each clear and
+reload in their own transaction, in that order, with the imported rows and the reserved fixture.
+Between those transactions a reader sees new nodes with the old paths, then new paths with the old
+points, so stop flights while the pass runs. A failure after the first of them leaves a partial
+family, but `import-world.sh` stops on that failure and the next run clears each table again before
+rebuilding it. No DBC bytes or generated catalogue artifact is written into the repository.
 
 TaxiNodes mount fields name creature-template entries, despite the `wow_dbc` field name
 `mount_creature_display_info`. The standalone DBC pass requires `--taxi-mounts <sqlite> --source-sha <actual commit>`
@@ -538,7 +542,7 @@ whether or not a display resolves, because the node-status query skips a node wi
 Character's own team mount. A missing template, a template with no model, or a selected model
 absent from `CreatureDisplayInfo` produces display zero and a warning. The Module then refuses that faction's flight before charging the fare.
 An explicit missing entry does not fall back to the other faction. Invalid source fields fail
-before any DBC catalogue SQL runs.
+before the pass loads any DBC catalogue table.
 
 `in_taxi_network` follows vmangos `sTaxiNodesMask` (`DBCStores.cpp:366-405`). The importer reads
 the `spell_template` rows' `SPELL_EFFECT_SEND_TAXI` (123) misc values as spell path ids, and a node

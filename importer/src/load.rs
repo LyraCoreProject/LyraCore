@@ -109,7 +109,6 @@ impl Row {
             .join(",")
     }
 
-    #[cfg(test)]
     pub(crate) fn get(&self, column: &str) -> Option<&Value> {
         self.0
             .iter()
@@ -745,5 +744,79 @@ mod tests {
     fn hex_text_is_lowercase_and_reads_back() {
         assert_eq!(hex_text(&[0, 0xab, 0x7f]), "00ab7f");
         assert_eq!(hex_bytes("00ab7f"), Some(vec![0, 0xab, 0x7f]));
+    }
+
+    /// Every (Import Family, table) the Module's `load_rows` takes.
+    const LOADED: [(&str, &str); 41] = [
+        ("dbc", "game_area"),
+        ("dbc", "game_area_trigger"),
+        ("dbc", "game_auction_house"),
+        ("dbc", "game_char_base_info"),
+        ("dbc", "game_creature_family"),
+        ("dbc", "game_durability_cost"),
+        ("dbc", "game_durability_quality"),
+        ("dbc", "game_faction"),
+        ("dbc", "game_faction_template"),
+        ("dbc", "game_graveyard"),
+        ("dbc", "game_item_enchantment"),
+        ("dbc", "game_item_random_property"),
+        ("dbc", "game_lock"),
+        ("dbc", "game_mail_template"),
+        ("dbc", "game_map"),
+        ("dbc", "game_race_info"),
+        ("dbc", "game_skill_ability"),
+        ("dbc", "game_skill_availability"),
+        ("dbc", "game_skill_line"),
+        ("dbc", "game_start_item"),
+        ("dbc", "game_talent"),
+        ("dbc", "game_talent_tab"),
+        ("dbc", "game_taxi_node"),
+        ("dbc", "game_taxi_path"),
+        ("dbc", "game_taxi_path_node"),
+        ("dbc", "game_transport"),
+        ("gameobjects", "game_transport"),
+        ("globals", "game_areatrigger_teleport"),
+        ("globals", "game_class_level_stats"),
+        ("globals", "game_createinfo_action"),
+        ("globals", "game_createinfo_spell"),
+        ("globals", "game_crit_per_agility"),
+        ("globals", "game_graveyard_zone"),
+        ("globals", "game_level_stats"),
+        ("globals", "game_start_item"),
+        ("globals", "game_start_position"),
+        ("globals", "game_tavern_area_trigger"),
+        ("items", "game_creature_loot"),
+        ("items", "game_item_property_weight"),
+        ("items", "game_item_template"),
+        ("items", "game_npc_vendor"),
+    ];
+
+    #[test]
+    #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+    fn a_built_row_of_every_load_rows_table_encodes_against_the_published_module_and_loads() {
+        let mut loads = crate::dbc::tests::sample_loads();
+        loads.extend(crate::map_catalogue::tests::sample_loads());
+        loads.extend(crate::durability::tests::sample_loads());
+        loads.extend(crate::item_property::tests::sample_loads());
+        loads.extend(crate::talent::tests::sample_loads());
+        loads.extend(crate::transport::tests::sample_loads());
+        loads.extend(crate::world_import::source_tests::sample_loads());
+        loads.extend(crate::world_import::items_tests::sample_loads());
+        let tables: std::collections::BTreeSet<_> =
+            loads.iter().map(|load| (load.family, load.table)).collect();
+        assert_eq!(tables, LOADED.into_iter().collect());
+        for load in &loads {
+            assert!(
+                !load.rows.is_empty(),
+                "{} {} has no sample row",
+                load.family,
+                load.table
+            );
+        }
+        let mut node = lyracore_test_support::Standalone::start("load-rows-every-table");
+        node.publish_module();
+        node.assert_call("claim_operator", &[]);
+
+        load_into(&node, &loads);
     }
 }

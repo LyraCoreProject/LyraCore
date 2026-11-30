@@ -62,7 +62,7 @@ pub(crate) fn catalogue(source: &(impl TableRows + ?Sized), maps: &Map) -> Resul
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::world_source::WorldSource;
     use wow_dbc::vanilla_tables::map::{MapKey, MapRow};
@@ -154,5 +154,9 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, count);
+    }
+
+    pub(crate) fn sample_loads() -> Vec<crate::load::TableLoad> {
+        vec![catalogue(&source(), &maps()).unwrap()]
     }
 }

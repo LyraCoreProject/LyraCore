@@ -377,7 +377,7 @@ pub(crate) fn pool_weights(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::load::Value;
 
@@ -676,5 +676,42 @@ mod tests {
                 (7748, 724, kind::STAMINA, 3)
             ]
         );
+    }
+
+    /// The `dbc` family's catalogue and the `items` family's weights, built by their builders.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        use crate::dump::TableRows;
+        use crate::world_source::{sqlite_fixture, FixtureTable};
+        use rusqlite::types::Value::{Integer as N, Real as F};
+        let (properties, enchantments, spells) = catalogues();
+        let (catalogue, ids) = catalogue_rows(&properties, &enchantments, &spells).unwrap();
+        let source = sqlite_fixture(&[FixtureTable {
+            name: "item_enchantment_template",
+            columns: &[
+                ("chance", "REAL"),
+                ("entry", "INTEGER"),
+                ("ench", "INTEGER"),
+                ("patch_min", "INTEGER"),
+                ("patch_max", "INTEGER"),
+            ],
+            key: &["entry", "ench", "patch_min", "patch_max"],
+            rows: &[&[
+                ("entry", N(1)),
+                ("ench", N(509_0001)),
+                ("chance", F(12.5)),
+                ("patch_min", N(0)),
+                ("patch_max", N(10)),
+            ]],
+        }])
+        .unwrap();
+        let (weights, _) =
+            property_weights(&source.rows("item_enchantment_template").unwrap(), &ids).unwrap();
+        let mut loads = Vec::from(catalogue);
+        loads.push(TableLoad::new(
+            lyracore_package_delta::ITEM_FAMILY,
+            "game_item_property_weight",
+            weights.into_values().collect(),
+        ));
+        loads
     }
 }

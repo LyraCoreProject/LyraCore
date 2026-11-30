@@ -282,7 +282,7 @@ pub(crate) fn world_plan(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::world_source::WorldSource;
 
@@ -366,5 +366,17 @@ mod tests {
             .execute("ALTER TABLE area_template DROP COLUMN name", [])
             .unwrap();
         assert!(area(&source).unwrap_err().to_string().contains("name"));
+    }
+
+    /// One load of each table the `--family dbc` pass builds from the source, the map aside.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        let source = fixture();
+        vec![
+            faction(&source).unwrap(),
+            faction_template(&source).unwrap(),
+            area(&source).unwrap(),
+            area_trigger(&source).unwrap(),
+            skill_ability(&source).unwrap(),
+        ]
     }
 }

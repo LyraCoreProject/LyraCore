@@ -9,15 +9,16 @@ use wow_dbc::DbcTable;
 use wow_mpq::PatchChain;
 
 pub(crate) fn catalogue(chain: &mut PatchChain) -> Result<[TableLoad; 2]> {
-    let costs: DurabilityCosts = dbc::read_table(chain)?;
-    let qualities: DurabilityQuality = dbc::read_table(chain)?;
-    Ok([cost_sql(&costs)?, quality_sql(&qualities)?])
+    Ok([
+        costs(&dbc::read_table::<DurabilityCosts>(chain)?)?,
+        qualities(&dbc::read_table::<DurabilityQuality>(chain)?)?,
+    ])
 }
 
 // Each item level owns 32 ids; DurabilityCosts.dbc has 29 columns.
 const COLUMNS_PER_LEVEL: u32 = 32;
 
-fn cost_sql(table: &DurabilityCosts) -> Result<TableLoad> {
+fn costs(table: &DurabilityCosts) -> Result<TableLoad> {
     if table.rows().is_empty() {
         bail!("DurabilityCosts.dbc contains no rows");
     }
@@ -55,7 +56,7 @@ fn cost_sql(table: &DurabilityCosts) -> Result<TableLoad> {
     ))
 }
 
-fn quality_sql(table: &DurabilityQuality) -> Result<TableLoad> {
+fn qualities(table: &DurabilityQuality) -> Result<TableLoad> {
     if table.rows().is_empty() {
         bail!("DurabilityQuality.dbc contains no rows");
     }
@@ -82,8 +83,8 @@ fn quality_sql(table: &DurabilityQuality) -> Result<TableLoad> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{cost_sql, quality_sql};
+pub(crate) mod tests {
+    use super::{costs, qualities};
     use wow_dbc::vanilla_tables::durability_costs::{
         DurabilityCosts, DurabilityCostsKey, DurabilityCostsRow,
     };
@@ -112,7 +113,7 @@ mod tests {
 
     #[test]
     fn cost_rows_number_weapon_subclasses_then_armor_subclasses_and_keep_zeros() {
-        let load = cost_sql(&DurabilityCosts {
+        let load = costs(&DurabilityCosts {
             rows: vec![cost_row(2, 7, 11)],
         })
         .unwrap();
@@ -127,11 +128,11 @@ mod tests {
 
     #[test]
     fn cost_rows_come_out_in_item_level_order_and_reject_bad_tables() {
-        let ascending = cost_sql(&DurabilityCosts {
+        let ascending = costs(&DurabilityCosts {
             rows: vec![cost_row(1, 1, 1), cost_row(9, 1, 1)],
         })
         .unwrap();
-        let descending = cost_sql(&DurabilityCosts {
+        let descending = costs(&DurabilityCosts {
             rows: vec![cost_row(9, 1, 1), cost_row(1, 1, 1)],
         })
         .unwrap();
@@ -148,7 +149,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                cost_sql(&DurabilityCosts { rows }).unwrap_err().to_string(),
+                costs(&DurabilityCosts { rows }).unwrap_err().to_string(),
                 reason
             );
         }
@@ -156,7 +157,7 @@ mod tests {
 
     #[test]
     fn quality_rows_write_float_literals_in_id_order_and_reject_bad_tables() {
-        let load = quality_sql(&DurabilityQuality {
+        let load = qualities(&DurabilityQuality {
             rows: vec![quality_row(4, 1.0), quality_row(2, 0.5)],
         })
         .unwrap();
@@ -173,11 +174,24 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                quality_sql(&DurabilityQuality { rows })
+                qualities(&DurabilityQuality { rows })
                     .unwrap_err()
                     .to_string(),
                 reason
             );
         }
+    }
+
+    pub(crate) fn sample_loads() -> Vec<crate::load::TableLoad> {
+        vec![
+            costs(&DurabilityCosts {
+                rows: vec![cost_row(2, 7, 11)],
+            })
+            .unwrap(),
+            qualities(&DurabilityQuality {
+                rows: vec![quality_row(2, 0.5)],
+            })
+            .unwrap(),
+        ]
     }
 }
