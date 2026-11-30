@@ -520,9 +520,13 @@ that World configuration. A report made during Character Transfer does not estab
 Package Character creation, Package guild requests and invitations, and Package relocation travel
 as Peer Calls ([ADR 0010](adr/0010-peer-call-channel.md)). `native::peer_call` owns their one
 outbox, `game_peer_call`. Its receiver, `idc_peer_call(kind, payload, attempt)`, decodes the payload
-as that kind's own type and runs the kind's Gates. The receiver's signature never changes: a changed
-payload layout takes a new kind number, and a kind number is never reused. A payload with bytes left
-over does not decode. `attempt` counts earlier failed sends; the receiver ignores it.
+as that kind's own type and runs the kind's Gates. `attempt` counts earlier failed sends; the
+receiver ignores it. The receiver's signature never changes: SpacetimeDB 2.14.0 calls it by a hash
+of its parameter names, types and return types, so any change breaks every call between Module
+versions. A kind number is never reused. A variant appended to a kind's message enum needs no new
+number: an older receiver cannot decode it, so the call is Undelivered and resends until that
+Shard is published. Any other change to a kind's layout needs a new number. A payload with bytes
+left over does not decode.
 
 The sender reads each result as one of three outcomes. Accepted is success. Refused is an error that
 the receiver starts with `peer_refusal:`, including a caller that is not a Peer Shard. The rest is
@@ -530,13 +534,16 @@ the Gate's reason, which may be a `native_reply:` envelope. Undelivered is any o
 unknown kind or undecodable payload, a receiver without `idc_peer_call`, a signature mismatch, a
 panic or an exhausted budget. The receiver then committed nothing. SpacetimeDB 2.14.0 reports a
 panic as "The instance encountered a fatal error." and an exhausted budget as "Module energy budget
-exhausted.", and neither can start with the prefix.
+exhausted.", and neither can start with the prefix. A lost delivery never reaches the Module; the
+host resends the same message.
 
 A call to resend waits in `game_peer_call_retry`, 1 s after its first failure and twice as long
-after each later one, up to 30 s. A resend goes to the back of the lane. When one falls due after
-the Operator removed its target from the Peer Shards, its kind decides what happens:
+after each later one, up to 30 s. A resend goes to the back of the lane. A call is abandoned when a
+resend falls due after the Operator removed its target from the Peer Shards, or when the Operator
+abandons it ([Abandoning a Peer Call](character-transfer.md#abandoning-a-peer-call)). Each kind
+decides what happens:
 
-| Call | Refused | Undelivered | Due after its target left the Peer Shards |
+| Call | Refused | Undelivered | Abandoned |
 | --- | --- | --- | --- |
 | Package creation Request | Settles `Refused` | Resends | Settles `Refused` |
 | Package creation Grant | Releases the name and sends a refused Complete | Resends | As refused |
@@ -546,6 +553,14 @@ the Operator removed its target from the Peer Shards, its kind decides what happ
 | Package guild Invitation | Resends | Resends | Drops; the next change sends it again |
 | Package relocation Import | Aborts, restores the source body, settles `Refused` | Resends | As refused |
 | Package relocation Moved and Release | Resend | Resend | Resend |
+
+The result reducer and the retry reducer never fail, because the host deletes a call whose result
+reducer fails, and the scheduler deletes a retry row whose reducer fails. A result that cannot
+apply any more is logged as an error and settles instead: a request that has already settled keeps
+its result, an Escrow that a committed import holds is never aborted, and a stored call this
+Module cannot decode resends while Undelivered and otherwise settles with no effect. A refused
+Grant reads only the Account id, the first field of the Account's BSATN, so an Account from
+another Module version still releases its name.
 
 An outbox table is one ordered lane to each target, with one message in flight. These kinds share
 the lane, so each call waits for the round trips of the calls queued ahead of it. No World Session

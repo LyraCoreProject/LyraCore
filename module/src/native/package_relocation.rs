@@ -523,28 +523,30 @@ pub fn idc_package_relocation(ctx: &ReducerContext, message: Vec<u8>) -> Result<
 }
 
 // An Import that never committed on its target may abort; Moved and Release follow a committed
-// Import, so they resend until they land.
-pub(super) fn answered(
-    ctx: &ReducerContext,
-    message: Message,
-    outcome: Outcome,
-) -> Result<Answer, String> {
+// Import, so they resend until they land. An inconsistent Escrow is logged and left as it is.
+pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome) -> Answer {
     match (message, outcome) {
         (_, Outcome::Undelivered(_))
-        | (Message::Moved(_) | Message::Release(_), Outcome::Refused(_) | Outcome::TargetRemoved) => {
-            return Ok(Answer::Resend)
+        | (Message::Moved(_) | Message::Release(_), Outcome::Refused(_) | Outcome::Abandoned) => {
+            return Answer::Resend
         }
         (Message::Import(import), Outcome::Refused(reason)) => {
-            refuse_import(ctx, &import.crossing, reason)?;
+            refuse_import(ctx, &import.crossing, reason);
         }
-        (Message::Import(import), Outcome::TargetRemoved) => {
-            let reason = "the destination is no longer a Peer Shard".to_string();
-            refuse_import(ctx, &import.crossing, reason)?;
+        (Message::Import(import), Outcome::Abandoned) => {
+            let reason = "the destination never ran the import".to_string();
+            refuse_import(ctx, &import.crossing, reason);
         }
         (Message::Import(import), Outcome::Accepted) => {
-            transfer::apply_confirm(&mut CtxShard { ctx }, import.crossing.id)?;
-            transfer::apply_finish_step(&mut CtxShard { ctx }, import.crossing.id)?;
-            send(ctx, import.crossing.realm, Message::Moved(import.crossing));
+            let id = import.crossing.id;
+            match transfer::apply_confirm(&mut CtxShard { ctx }, id)
+                .and_then(|()| transfer::apply_finish_step(&mut CtxShard { ctx }, id))
+            {
+                Ok(()) => send(ctx, import.crossing.realm, Message::Moved(import.crossing)),
+                Err(error) => spacetimedb::log::error!(
+                    "Package relocation {id} was imported but its source cannot confirm: {error}"
+                ),
+            }
         }
         (Message::Moved(crossing), Outcome::Accepted) => {
             send(ctx, crossing.target, Message::Release(crossing));
@@ -553,15 +555,25 @@ pub(super) fn answered(
             finish(ctx, crossing.id, Relocation::Arrived(crossing.target));
         }
     }
-    Ok(Answer::Settled)
+    Answer::Settled
 }
 
-fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) -> Result<(), String> {
-    transfer::apply_abort(&mut CtxShard { ctx }, crossing.id)?;
-    crate::actor::restore_sessionless_body(ctx, crossing.guid)
-        .ok_or("refused Package Character is missing")?;
+fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) {
+    if let Err(error) = transfer::apply_abort(&mut CtxShard { ctx }, crossing.id) {
+        spacetimedb::log::error!(
+            "Package relocation {} keeps its Escrow: {error}",
+            crossing.id
+        );
+        return;
+    }
+    if crate::actor::restore_sessionless_body(ctx, crossing.guid).is_none() {
+        spacetimedb::log::error!(
+            "Package relocation {} was refused, but its Character {} is missing",
+            crossing.id,
+            crossing.guid
+        );
+    }
     finish(ctx, crossing.id, Relocation::Refused(reason));
-    Ok(())
 }
 
 #[reducer(on_result(game_package_relocation_delivery))]
@@ -569,19 +581,15 @@ pub fn package_relocation_answered(
     ctx: &ReducerContext,
     call: RelocationDelivery,
     result: Result<(), String>,
-) -> Result<(), String> {
-    peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result)
+) {
+    peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }
 
 #[reducer]
-pub fn retry_package_relocation(
-    ctx: &ReducerContext,
-    retry: RelocationRetry,
-) -> Result<(), String> {
-    if !crate::time::scheduler_authorized(ctx) {
-        return Ok(());
+pub fn retry_package_relocation(ctx: &ReducerContext, retry: RelocationRetry) {
+    if crate::time::scheduler_authorized(ctx) {
+        peer_call::resend_before_channel::<Message>(ctx, retry.call.database.0, retry.call.message);
     }
-    peer_call::resend_before_channel::<Message>(ctx, retry.call.database.0, retry.call.message)
 }
 
 /// Counts the Package relocation messages that address `shard` or name it as the destination World

@@ -437,12 +437,16 @@ fn a_package_relocation_arriving_from_a_peer_shard_blocks_removing_it() {
 // Publishes two Shards that list each other, so each runs what the other sends.
 fn mutual_peer_shards(name: &str) -> (Standalone, String, String) {
     let (shard, first, second) = shard_listing_a_refusing_peer(name);
-    shard.assert_call_database(
-        &second,
-        "operator_add_peer_shard",
-        &[&identity(&shard, &first), r#""first""#],
-    );
+    list_first_on_second(&shard, &first, &second);
     (shard, first, second)
+}
+
+fn list_first_on_second(shard: &Standalone, first: &str, second: &str) {
+    shard.assert_call_database(
+        second,
+        "operator_add_peer_shard",
+        &[&identity(shard, first), r#""first""#],
+    );
 }
 
 fn idle_calls(shard: &Standalone, database: &str) -> bool {
@@ -450,23 +454,65 @@ fn idle_calls(shard: &Standalone, database: &str) -> bool {
         && count(shard, database, "game_peer_call") == 0
 }
 
+fn stays_idle(shard: &Standalone, database: &str, failure: &str) {
+    for _ in 0..12 {
+        std::thread::sleep(Duration::from_millis(250));
+        assert!(idle_calls(shard, database), "{failure}");
+    }
+}
+
+// The second Shard answers every Peer Call as Undelivered, as a Shard on an older Module does.
+fn start_outage(shard: &Standalone, second: &str) {
+    shard.assert_call_database(second, "debug_set_peer_call_outage", &["true"]);
+}
+
+fn creation_result(shard: &Standalone, database: &str) -> String {
+    shard.query_database_rows(
+        database,
+        "SELECT result FROM game_package_character_request",
+    )[0]["result"]
+        .clone()
+}
+
+fn settles_refused(shard: &Standalone, database: &str, reason: &str) {
+    assert!(
+        poll_until(Duration::from_secs(30), || creation_result(shard, database)
+            != "(pending = ())"),
+        "the Package Character request never settled"
+    );
+    let result = creation_result(shard, database);
+    assert!(
+        result.contains("refused") && result.contains(reason) && !result.contains("peer_refusal"),
+        "the request should settle as refused because {reason}: {result}"
+    );
+}
+
+fn retry_ids(shard: &Standalone, database: &str) -> Vec<String> {
+    shard
+        .query_database_rows(database, "SELECT id FROM game_peer_call_retry")
+        .into_iter()
+        .map(|row| row["id"].clone())
+        .collect()
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_undelivered_peer_call_resends_with_backoff_until_its_target_leaves_the_peer_shards() {
+fn an_undelivered_request_resends_with_backoff_and_is_refused_once_its_target_leaves() {
     let (shard, first, second) = mutual_peer_shards("peer-call-backoff");
+    start_outage(&shard, &second);
     shard.assert_call_database(
         &first,
-        "debug_queue_peer_call",
-        &[&identity(&shard, &second), &u16::MAX.to_string(), "[]"],
+        "debug_queue_package_creation_request",
+        &[&identity(&shard, &second)],
     );
 
     // Each failed send queues one retry row; record when each one first appears.
     let mut retries: Vec<(String, Instant)> = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(30);
     while retries.len() < 4 && Instant::now() < deadline {
-        for row in shard.query_database_rows(&first, "SELECT id FROM game_peer_call_retry") {
-            if !retries.iter().any(|(id, _)| *id == row["id"]) {
-                retries.push((row["id"].clone(), Instant::now()));
+        for id in retry_ids(&shard, &first) {
+            if !retries.iter().any(|(seen, _)| *seen == id) {
+                retries.push((id, Instant::now()));
             }
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -474,7 +520,7 @@ fn an_undelivered_peer_call_resends_with_backoff_until_its_target_leaves_the_pee
     assert_eq!(
         retries.len(),
         4,
-        "the undelivered call was not resent three times"
+        "the undelivered request was not resent three times"
     );
     // The resends wait 1, 2 and 4 seconds; a fixed one-second wait would return within about 1 s.
     let third_wait = retries[3].1 - retries[2].1;
@@ -482,113 +528,234 @@ fn an_undelivered_peer_call_resends_with_backoff_until_its_target_leaves_the_pee
         third_wait >= Duration::from_secs(3),
         "the third resend waited only {third_wait:?}"
     );
+    assert_eq!(creation_result(&shard, &first), "(pending = ())");
 
     shard.assert_call_database(
         &first,
         "operator_remove_peer_shard",
         &[&identity(&shard, &second)],
     );
+    settles_refused(&shard, &first, "never ran the request");
     assert!(
-        poll_until(Duration::from_secs(20), || idle_calls(&shard, &first)),
-        "the call kept resending to a Shard that is no longer a Peer Shard"
+        idle_calls(&shard, &first),
+        "the abandoned request kept a call"
     );
-    for _ in 0..12 {
-        std::thread::sleep(Duration::from_millis(250));
-        assert!(
-            idle_calls(&shard, &first),
-            "the dropped call was queued again"
-        );
-    }
+    stays_idle(&shard, &first, "the abandoned request was queued again");
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_refused_peer_call_settles_through_its_kind_without_resending() {
     let (shard, first, second) = mutual_peer_shards("peer-call-refusal");
-    // The second Shard holds no Realm role, so its Package creation Gate refuses the request.
+    // As the first Shard's Realm Shard, the second runs the request until its name Gate refuses:
+    // the first Shard never reported its Character names.
+    shard.assert_call_database(
+        &second,
+        "operator_set_shard_role",
+        &[&format!(
+            r#"{{"some":{{"realm":{}}}}}"#,
+            identity(&shard, &first)
+        )],
+    );
     shard.assert_call_database(
         &first,
         "debug_queue_package_creation_request",
         &[&identity(&shard, &second)],
     );
-    let result = || {
-        shard.query_database_rows(&first, "SELECT result FROM game_package_character_request")[0]
-            ["result"]
-            .clone()
-    };
-    assert!(
-        poll_until(Duration::from_secs(20), || result() != "(pending = ())"),
-        "the refused request never settled"
+    settles_refused(&shard, &first, "names have not been reported");
+    assert_eq!(
+        count(&shard, &second, "game_package_account"),
+        0,
+        "the refused request kept the Package Account it created"
     );
-    let refused = result();
-    assert!(
-        refused.contains("refused") && refused.contains("caller is not a Peer Shard"),
-        "the request should settle as refused with the Gate's reason: {refused}"
-    );
-    assert!(
-        !refused.contains("peer_refusal"),
-        "the reason kept the channel's prefix: {refused}"
-    );
-    for _ in 0..12 {
-        std::thread::sleep(Duration::from_millis(250));
-        assert!(idle_calls(&shard, &first), "the refused call was resent");
-    }
-}
-
-// Kind 2 carries a Package guild message. This one clears guid 9's invitation at revision 5:
-// variant 1 (Invitation), guid and revision as u64 LE, then variant 1 (`none`) of the Option.
-fn cleared_invitation() -> Vec<u8> {
-    let mut payload = vec![1];
-    payload.extend(9u64.to_le_bytes());
-    payload.extend(5u64.to_le_bytes());
-    payload.push(1);
-    payload
+    stays_idle(&shard, &first, "the refused call was resent");
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_peer_call_its_target_cannot_decode_commits_nothing_there_and_resends() {
-    let (shard, first, second) = mutual_peer_shards("peer-call-undecodable");
+fn the_operator_abandons_a_waiting_call_unless_its_kind_resends_until_it_lands() {
+    let (shard, first, second) = mutual_peer_shards("peer-call-abandon");
+    start_outage(&shard, &second);
+    let abandon = |id: &str| shard.call_database(&first, "operator_abandon_peer_call", &[id]);
+
     shard.assert_call_database(
-        &second,
+        &first,
+        "debug_queue_package_relocation_release",
+        &[&identity(&shard, &second), &identity(&shard, &second)],
+    );
+    assert!(
+        poll_until(Duration::from_secs(20), || retry_ids(&shard, &first).len()
+            == 1),
+        "the undelivered release was not scheduled to resend"
+    );
+    let release = retry_ids(&shard, &first).remove(0);
+    let output = abandon(&release);
+    assert!(
+        !output.status.success() && text(&output).contains("resends until it lands"),
+        "abandoning a relocation release should refuse: {}",
+        text(&output)
+    );
+    // A send in flight when the retry is cleared queues a new retry, so clear until none is.
+    assert!(
+        poll_until(Duration::from_secs(20), || {
+            shard.assert_call_database(
+                &first,
+                "debug_clear_schedule",
+                &[r#""game_peer_call_retry""#],
+            );
+            idle_calls(&shard, &first)
+        }),
+        "the release kept resending after its retry was cleared"
+    );
+
+    shard.assert_call_database(
+        &first,
+        "debug_queue_package_creation_request",
+        &[&identity(&shard, &second)],
+    );
+    assert!(
+        poll_until(Duration::from_secs(20), || retry_ids(&shard, &first).len()
+            == 1),
+        "the undelivered request was not scheduled to resend"
+    );
+    let request = retry_ids(&shard, &first).remove(0);
+    assert!(
+        abandon(&request).status.success(),
+        "the waiting request was not abandoned"
+    );
+    settles_refused(&shard, &first, "never ran the request");
+    assert!(
+        !abandon(&request).status.success(),
+        "abandoning a call that no longer waits should refuse"
+    );
+    stays_idle(&shard, &first, "the abandoned request was resent");
+}
+
+// Kind 2 carries a Package guild message. This one clears guid 9's invitation at `revision`:
+// variant 1 (Invitation), guid and revision as u64 LE, then variant 1 (`none`) of the Option.
+fn cleared_invitation(revision: u64) -> Vec<u8> {
+    let mut payload = vec![1];
+    payload.extend(9u64.to_le_bytes());
+    payload.extend(revision.to_le_bytes());
+    payload.push(1);
+    payload
+}
+
+fn invitation_revision(shard: &Standalone, database: &str) -> Option<String> {
+    shard
+        .query_database_rows(
+            database,
+            "SELECT revision FROM game_package_guild_invitation",
+        )
+        .first()
+        .map(|row| row["revision"].clone())
+}
+
+fn make_second_a_world_of_first(shard: &Standalone, first: &str, second: &str) {
+    shard.assert_call_database(
+        second,
         "operator_set_shard_role",
         &[&format!(
             r#"{{"some":{{"world":{}}}}}"#,
-            identity(&shard, &first)
+            identity(shard, first)
         )],
     );
-    let send = |payload: Vec<u8>| {
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_peer_call_its_target_cannot_decode_or_name_is_undelivered_and_resends() {
+    let (shard, first, second) = mutual_peer_shards("peer-call-undecodable");
+    make_second_a_world_of_first(&shard, &first, &second);
+    let send = |kind: u16, payload: Vec<u8>| {
         shard.assert_call_database(
             &first,
             "debug_queue_peer_call",
-            &[&identity(&shard, &second), "2", &format!("{payload:?}")],
+            &[
+                &identity(&shard, &second),
+                &kind.to_string(),
+                &format!("{payload:?}"),
+            ],
         );
     };
 
-    let mut longer = cleared_invitation();
+    send(u16::MAX, Vec::new());
+    let mut longer = cleared_invitation(5);
     longer.push(0);
-    send(longer);
+    send(2, longer);
     assert!(
-        poll_until(Duration::from_secs(20), || count(
-            &shard,
-            &first,
-            "game_peer_call_retry"
-        ) >= 1),
-        "the undecodable call was not scheduled to resend"
+        poll_until(Duration::from_secs(20), || retry_ids(&shard, &first).len()
+            == 2),
+        "the unknown kind and the undecodable payload were not both scheduled to resend"
     );
     assert_eq!(
-        count(&shard, &second, "game_package_guild_invitation"),
-        0,
-        "the target committed an invitation it could not decode"
+        invitation_revision(&shard, &second),
+        None,
+        "the target applied an invitation it could not decode"
     );
 
-    send(cleared_invitation());
+    send(2, cleared_invitation(5));
     assert!(
-        poll_until(Duration::from_secs(20), || count(
-            &shard,
-            &second,
-            "game_package_guild_invitation"
-        ) == 1),
+        poll_until(Duration::from_secs(20), || invitation_revision(
+            &shard, &second
+        )
+        .as_deref()
+            == Some("5")),
         "the same invitation without the extra byte did not commit"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn rows_queued_before_the_channel_settle_and_resend_through_it() {
+    let (shard, first, second) = shard_listing_a_refusing_peer("peer-call-before-channel");
+    let queue = |revision: u64, retry: bool| {
+        shard.assert_call_database(
+            &first,
+            "debug_queue_peer_call_before_channel",
+            &[
+                &identity(&shard, &second),
+                "2",
+                &format!("{:?}", cleared_invitation(revision)),
+                &retry.to_string(),
+            ],
+        );
+    };
+
+    // The second Shard's kept receiver refuses an outbox row from before the channel.
+    queue(5, false);
+    assert!(
+        poll_until(Duration::from_secs(20), || {
+            count(&shard, &first, "game_package_guild_delivery") == 0
+                && retry_ids(&shard, &first).len() == 1
+        }),
+        "the refused invitation did not move to the channel's retry table"
+    );
+    assert_eq!(count(&shard, &first, "game_package_guild_retry"), 0);
+
+    list_first_on_second(&shard, &first, &second);
+    make_second_a_world_of_first(&shard, &first, &second);
+    assert!(
+        poll_until(Duration::from_secs(30), || invitation_revision(
+            &shard, &second
+        )
+        .as_deref()
+            == Some("5")),
+        "the invitation's resend through the channel did not land"
+    );
+
+    queue(7, true);
+    assert!(
+        poll_until(Duration::from_secs(20), || invitation_revision(
+            &shard, &second
+        )
+        .as_deref()
+            == Some("7")),
+        "a retry row from before the channel did not resend through it"
+    );
+    assert_eq!(count(&shard, &first, "game_package_guild_retry"), 0);
+    assert!(
+        poll_until(Duration::from_secs(20), || idle_calls(&shard, &first)),
+        "a delivered invitation left a call behind"
     );
 }

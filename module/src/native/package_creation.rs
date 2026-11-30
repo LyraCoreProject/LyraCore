@@ -398,34 +398,35 @@ pub fn idc_package_creation(ctx: &ReducerContext, message: Vec<u8>) -> Result<()
     )
 }
 
+// A result that cannot apply any more, such as a request that has already settled, is logged.
 pub(super) fn answered(
     ctx: &ReducerContext,
     target: Identity,
     message: Message,
     outcome: Outcome,
-) -> Result<Answer, String> {
-    let answer = match (message, outcome) {
+) -> Answer {
+    match (message, outcome) {
         (_, Outcome::Undelivered(_)) => Answer::Resend,
-        (Message::Created(created), Outcome::Accepted | Outcome::TargetRemoved) => {
+        (Message::Created(created), Outcome::Accepted | Outcome::Abandoned) => {
             settle_created(ctx, &created);
             Answer::Settled
         }
         (Message::Request(request), Outcome::Refused(reason)) => {
-            finish(ctx, request.id, CharacterCreation::Refused(reason))?;
+            refuse_request(ctx, request.id, reason);
             Answer::Settled
         }
-        (Message::Request(request), Outcome::TargetRemoved) => {
-            let reason = "the Realm Shard is no longer a Peer Shard".to_string();
-            finish(ctx, request.id, CharacterCreation::Refused(reason))?;
+        (Message::Request(request), Outcome::Abandoned) => {
+            let reason = "the Realm Shard never ran the request".to_string();
+            refuse_request(ctx, request.id, reason);
             Answer::Settled
         }
         (Message::Grant(grant), Outcome::Refused(reason)) => {
-            refuse_grant(ctx, target, grant, reason)?;
+            refuse_grant(ctx, target, grant, reason);
             Answer::Settled
         }
-        (Message::Grant(grant), Outcome::TargetRemoved) => {
-            let reason = "the World Shard is no longer a Peer Shard".to_string();
-            refuse_grant(ctx, target, grant, reason)?;
+        (Message::Grant(grant), Outcome::Abandoned) => {
+            let reason = "the World Shard never ran the grant".to_string();
+            refuse_grant(ctx, target, grant, reason);
             Answer::Settled
         }
         (Message::Created(_) | Message::Complete(_), Outcome::Refused(_)) => Answer::Resend,
@@ -435,21 +436,34 @@ pub(super) fn answered(
                 result: CharacterCreation::Refused(_),
                 ..
             }),
-            Outcome::TargetRemoved,
+            Outcome::Abandoned,
         ) => Answer::Resend,
-        (_, Outcome::Accepted) | (Message::Complete(_), Outcome::TargetRemoved) => Answer::Settled,
-    };
-    Ok(answer)
+        (_, Outcome::Accepted) | (Message::Complete(_), Outcome::Abandoned) => Answer::Settled,
+    }
 }
 
+fn refuse_request(ctx: &ReducerContext, id: u64, reason: String) {
+    if let Err(error) = finish(ctx, id, CharacterCreation::Refused(reason)) {
+        spacetimedb::log::error!("Package Character request {id} not refused: {error}");
+    }
+}
+
+// `Account.id` leads the Account's BSATN, so an Account from another Module version still names it.
 fn refuse_grant(
     ctx: &ReducerContext,
     world: Identity,
     Grant { request, account }: Grant,
     reason: String,
-) -> Result<(), String> {
-    let account: Account = bsatn::from_slice(&account).map_err(|error| error.to_string())?;
-    character_names::release_package(ctx, &request.name, account.id, world);
+) {
+    match bsatn::from_slice::<u64>(&account) {
+        Ok(account_id) => {
+            character_names::release_package(ctx, &request.name, account_id, world);
+        }
+        Err(error) => spacetimedb::log::error!(
+            "Package Character name {} stays reserved: its Account does not decode: {error}",
+            request.name
+        ),
+    }
     send(
         ctx,
         world,
@@ -458,7 +472,6 @@ fn refuse_grant(
             result: CharacterCreation::Refused(reason),
         }),
     );
-    Ok(())
 }
 
 #[reducer(on_result(game_package_creation_delivery))]
@@ -466,8 +479,8 @@ pub fn package_creation_answered(
     ctx: &ReducerContext,
     call: PackageCreationDelivery,
     result: Result<(), String>,
-) -> Result<(), String> {
-    peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result)
+) {
+    peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }
 
 // The Character already exists here, so Created settles when the Realm accepts or is removed.
@@ -482,14 +495,10 @@ fn settle_created(ctx: &ReducerContext, created: &Created) {
 }
 
 #[reducer]
-pub fn retry_package_creation(
-    ctx: &ReducerContext,
-    retry: PackageCreationRetry,
-) -> Result<(), String> {
-    if !crate::time::scheduler_authorized(ctx) {
-        return Ok(());
+pub fn retry_package_creation(ctx: &ReducerContext, retry: PackageCreationRetry) {
+    if crate::time::scheduler_authorized(ctx) {
+        peer_call::resend_before_channel::<Message>(ctx, retry.call.database.0, retry.call.message);
     }
-    peer_call::resend_before_channel::<Message>(ctx, retry.call.database.0, retry.call.message)
 }
 
 #[cfg(feature = "debug_reducers")]

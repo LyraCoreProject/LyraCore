@@ -329,11 +329,9 @@ pub(super) fn answered(
     target: Identity,
     message: Message,
     outcome: Outcome,
-) -> Result<Answer, String> {
-    let answer = match (message, outcome) {
-        (_, Outcome::Accepted) | (Message::Invitation(_), Outcome::TargetRemoved) => {
-            Answer::Settled
-        }
+) -> Answer {
+    match (message, outcome) {
+        (_, Outcome::Accepted) | (Message::Invitation(_), Outcome::Abandoned) => Answer::Settled,
         (Message::Invitation(_), Outcome::Refused(_) | Outcome::Undelivered(_)) => Answer::Resend,
         (Message::Request(request), _) => {
             spacetimedb::log::warn!(
@@ -342,8 +340,7 @@ pub(super) fn answered(
             );
             Answer::Settled
         }
-    };
-    Ok(answer)
+    }
 }
 
 #[reducer(on_result(game_package_guild_delivery))]
@@ -351,16 +348,15 @@ pub fn package_guild_answered(
     ctx: &ReducerContext,
     call: PackageGuildDelivery,
     result: Result<(), String>,
-) -> Result<(), String> {
-    peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result)
+) {
+    peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }
 
 #[reducer]
-pub fn retry_package_guild(ctx: &ReducerContext, retry: PackageGuildRetry) -> Result<(), String> {
-    if !crate::time::scheduler_authorized(ctx) {
-        return Ok(());
+pub fn retry_package_guild(ctx: &ReducerContext, retry: PackageGuildRetry) {
+    if crate::time::scheduler_authorized(ctx) {
+        peer_call::resend_before_channel::<Message>(ctx, retry.call.database.0, retry.call.message);
     }
-    peer_call::resend_before_channel::<Message>(ctx, retry.call.database.0, retry.call.message)
 }
 
 /// Queues an invitation that clears `guid`'s invitation on `target`, which a test makes refuse it.

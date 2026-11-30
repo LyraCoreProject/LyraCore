@@ -209,7 +209,10 @@ retain at most 64 requests on a Shard, including unread results.
 A restart or delayed reply does not release the name or discard pending work. A confirmed creation
 Refusal releases the name. A refused result retries while its target is a Peer Shard. A refused
 Grant retries its Refusal to the World until the World accepts it. A refused Request settles as
-`Refused` at once. When the Operator removes the Realm from a World's Peer Shards after that World
+`Refused` at once. A Request or Grant that its target cannot run, for example while that Shard still
+runs an older Module, leaves the request `Pending` and resends until it runs. If it never can, the
+Operator [abandons it](character-transfer.md#abandoning-a-peer-call), and the request settles
+`Refused`. When the Operator removes the Realm from a World's Peer Shards after that World
 applied its Grant, the World settles the request as `Created`, because the Character exists there.
 The Realm then has no directory entry for the Character. Its guid-0 name reservation still counts
 toward the ten-Character limit and refuses Realm Teardown. After the Operator adds the Peer Shard
@@ -243,7 +246,11 @@ Character has moved; keep the polling state outside the Character-owned Transfer
 Dungeon entry uses Realm Instance allocation and the Group snapshot. Core checks consent, authority
 and the entrance again when admission returns. A refused or expired admission leaves the Character
 on its source. Once Transfer freezes the Character, later consent changes do not cancel the move.
-Import refusal restores the source body. After import succeeds, directory and release failures retry
+Import refusal restores the source body. An import that its target cannot run, for example while
+that Shard still runs an older Module, leaves the request `Pending` and the Character frozen on its
+source, and resends until it runs. If it never can, the Operator [abandons
+it](character-transfer.md#abandoning-a-peer-call), which restores the source body and settles the
+request `Refused`. After import succeeds, directory and release failures retry
 with the target fenced. `Arrived` means the body is available on its destination; it does not promise
 that all asynchronous social projections have arrived. No World Session or client Handoff is created.
 

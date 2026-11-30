@@ -123,8 +123,10 @@ Only its successful reply records `Arrived` on the source.
 
 The three steps are [Peer Calls](architecture.md#peer-calls) of one kind. An undelivered import,
 such as one sent to a Shard that still runs a Module without `idc_peer_call`, committed nothing on
-its target; the source keeps the Character frozen and resends it while the target is a Peer Shard.
-Only a resend that falls due after the target left the Peer Shards aborts it as refused.
+its target. The source keeps the Character frozen and resends the import until it lands, and the
+pending import refuses removing the target from the source's Peer Shards. An import whose target
+will never run it is aborted only by the Operator ([Abandoning a Peer
+Call](#abandoning-a-peer-call)).
 
 Committed import cannot be cancelled. Directory and release refusals retain retries; timeout and
 Host restart do not release the target fence or recreate the source. No Session copy, WorldPort
@@ -155,7 +157,8 @@ The reducer counts these rows on the Shard where it runs:
   release, and this Shard would refuse it once the Shard is removed.
 - Package relocation arrivals: `game_package_arrival` rows whose `source` is the Shard.
 
-Messages start only on World Shards, so the Realm Shard has no message rows to count. Yet the Realm
+Transfer and relocation messages start only on World Shards, so the Realm Shard has none to
+count. Yet the Realm
 Shard checks `is_peer` for the World Shard when a directory move arrives (`idc_native_transfer_moved`,
 which the relocation `Moved` message also calls), and it refuses the move of a Transfer whose
 target it no longer lists. Remove a World Shard from every other World Shard first and from the
@@ -169,6 +172,27 @@ admission still waits on the Realm Instance allocator. Escrow rows (`game_transf
 target Shard, so they are not counted; each unfinished Transfer step has a message row that is.
 Check that the target holds no unreleased arrival (`game_package_arrival`, `game_transfer_in`)
 before removing it from its last listing.
+
+## Abandoning a Peer Call
+
+A Peer Call can wait forever: its target answers every send as Undelivered, for example because
+its receiver panics on that payload. An Import waiting so keeps its Character frozen and refuses
+removing the target, and a creation Request holds one of its Package's 64 request slots and refuses
+Package Teardown. `operator_abandon_peer_call(retry_id)` gives such a call up.
+
+1. On the sending Shard, find the call: `SELECT id, call FROM game_peer_call_retry`. The log names
+   each failed send as "Peer Call kind N to X undelivered".
+2. Fix the target if you can. A call that then lands needs nothing more.
+3. Otherwise call `operator_abandon_peer_call` with the row's `id`. It applies the kind's rule for a
+   call whose target left the Peer Shards ([Peer Calls](architecture.md#peer-calls)) and deletes
+   the row in one transaction: an Import aborts and restores the source body, and a creation Request
+   or Grant settles `Refused`.
+
+Only a row of `game_peer_call_retry` qualifies. Its last send failed, so its target committed
+nothing of it. A call in `game_peer_call` may be running on its target, so it cannot be abandoned;
+wait for it to fail and appear in the retry table. A relocation Moved or Release, and a refused
+creation Complete, refuse abandonment: they follow a step that committed, so they resend until
+they land.
 
 ## Manifest discipline
 
