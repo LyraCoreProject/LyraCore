@@ -126,15 +126,23 @@ All tables are private.
 `module/src/battleground/` runs battlegrounds as vmangos does at d9173eca. `queue.rs` is the
 Battleground Queue, `battle.rs` one battleground from its creation to its last Character's return,
 and `rules.rs` the interface a battleground type implements. `warsong.rs` is the only type so far.
-A new type implements `Rules` and gains an arm in `rules::of`; the queue and the lifecycle need no
-change. [Battlegrounds](schema.md#battlegrounds) describes the tables.
+A new type implements `Rules` and gains an arm in `rules::of`. Arathi Basin and Alterac Valley
+also need changes to the queue and the lifecycle, which the `battleground_entry` Feature Ledger
+entry lists. [Battlegrounds](schema.md#battlegrounds) describes the tables.
 
 A battleground is an Instance of its map with no Instance Lease. The queue creates it through
 `create_instance` when both sides of one level bracket hold the type's minimum, and
 `game_battleground` keeps its state under the Instance id. Creation binds the Instance copies of
-the map's Battleground Event spawns, and the rules hide what the battle starts without. The tick
-tears the Instance down once nobody is inside and nobody holds an invitation; the Instance reaper
-does not wait for it.
+the map's Battleground Event spawns, and the rules hide what the battle starts without. A Shard
+that hosts no Instance populations starts no battleground. The tick tears the Instance down once
+nobody is inside and nobody holds an invitation; the Instance reaper does not wait for it.
+
+Only a Character with a place in a battleground enters its Instance. `teleport` and
+`teleport_gate` refuse a battleground map to any other Character before a packet goes out, as
+vmangos `Player::TeleportTo` does, and a Character inside a battleground cannot summon. The
+Operator's `debug_teleport` passes the Gate, and a Character it left on the map moves within that
+partition. While it is inside, a Character holds the PvP Flag on any Realm type. A door or button
+that a Battleground Event shows and hides opens only when the battleground opens it.
 
 One scheduled table, `game_battleground_tick`, drives every deadline once a second. It exists only
 while a queue entry or a battleground does.
@@ -150,13 +158,15 @@ while a queue entry or a battleground does.
 
 A Character leaves its battleground when it asks to, when it teleports to another map or Instance
 by any means, when its World Session ends, and when it is deleted. Leaving a battleground that has
-not ended applies Deserter, except for a GM and for a Character the battleground removes. Each
-queue place stores where the Character stood when it joined, or a dungeon's graveyard outside, and
-the Character returns there. `world::relocate` reports the teleport, so no caller needs its own
-check. A Character whose World Session ends keeps its queue places for 60 s.
+not ended applies Deserter, except for a Character the battleground removes and one whose Account
+has a GM level. Each queue place stores where the Character stood when it joined, or a dungeon's
+graveyard outside, and the Character returns there, or to its home when that place refuses it.
+`world::relocate` reports the teleport, so no caller needs its own check. A Character whose World
+Session ends keeps its queue places for 60 s.
 
 A side's Battleground Raid is a roster the battleground keeps in `game_battleground_player` and
-shows the client as its raid with `SMSG_GROUP_LIST`. The Character's own Group is untouched: its
+shows the client as its raid with `SMSG_GROUP_LIST`. The last arrival that leads its own Group
+leads the raid, else the first arrival. The Character's own Group is untouched: its
 roster packets wait until the Character leaves, and `/p` and `/raid` still reach it, as in
 vmangos. Member Stats and `/bg` go to the side. Group rules that read `game_group` still see the
 own Group inside a battleground; the `battleground_entry` Feature Ledger entry lists what that

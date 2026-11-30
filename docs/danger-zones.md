@@ -304,26 +304,43 @@ Host delivery layout changes, so no Package builds a changed row and connected W
 connected through the publish. `debug_repair_after_publish` has nothing to arm: the tick arms
 itself when a Character queues.
 
-**A publish alone changes one thing a player sees.** A Character stored on map 30, 489 or 529 that
-no battleground admits enters the world at its home, as vmangos sends it to its homebind. Until
-then only a GM teleport could store a Character there. Every battleground request answers as
-before, because `game_battleground_template` is empty: empty lists, queue slots, scoreboards and
-positions, and "Battlegrounds are not available on this realm." for a battlemaster, a join and a
-spirit guide.
+**A publish alone changes this for players**, on a Realm of one Shard:
 
-Publish the Module before you import: the `battlegrounds` Import Family loads through the Row
-Loader, which refuses a Module without its tables. Then import `--family battlegrounds` with the
-updated importer, or run the full `import-world.sh`, with play stopped as for any base import. No
-other reimport is owed on a Realm whose `creatures`, `gameobjects` and `dbc` families came from the
-same World Source and a World Import Scope that holds map 489: the family names the flags, gates,
-buffs and spirit guides by the guids those families already wrote, and the start positions and
-graveyards by their `game_graveyard` ids. On a narrower scope the family imports the template
-without its spawns and reports each as `battleground_event_spawn_absent`; a battleground there has
-no flags, so widen the scope and reimport `creatures` and `gameobjects` first. The import needs no
-Shard clear and no repair, and Warsong Gulch is playable from the next queue join.
+- A battlemaster, `CMSG_BATTLEFIELD_LIST`, `CMSG_BATTLEMASTER_JOIN` and `CMSG_BATTLEFIELD_PORT`
+  answer as before, with the empty list or "Battlegrounds are not available on this realm.",
+  because `game_battleground_template` is empty.
+- `CMSG_BATTLEFIELD_STATUS`, `CMSG_LEAVE_BATTLEFIELD`, `MSG_PVP_LOG_DATA`,
+  `MSG_BATTLEGROUND_PLAYER_POSITIONS`, the two spirit guide requests and `CMSG_BATTLEFIELD_JOIN`
+  now send nothing to a Character that is in no queue and no battleground. They sent empty answers
+  before. vmangos is silent there too.
+- A Character stored on map 30, 489 or 529 that no battleground admits enters the world at its
+  home when it logs in, as vmangos sends it to its homebind. A teleport to those maps is refused
+  to a Character with no place in a battleground there; the Operator's `debug_teleport` still
+  reaches them.
 
-A Realm with a Realm Shard keeps the unavailable answers on every Shard after the import; see
+A Realm with a Realm Shard keeps every old answer on every Shard, after the import too; see
 [Battlegrounds](instance-lifecycle.md#battlegrounds).
+
+Then, with play stopped as for any base import and with the updated importer:
+
+1. Publish the Module first: the `battlegrounds` Import Family loads through the Row Loader, which
+   refuses a Module without its tables.
+2. Reimport `spell` with `--dbc`. `game_spell.aura_interrupt` gains four bits, see
+   [Aura interrupt bits](schema.md#aura-interrupt-bits). Until then no spell carries them: a flag
+   carrier keeps its flag when it mounts, stealths or gains a school immunity, and the 51 other
+   spells that carry one of the bits keep their Auras through those events, as before this
+   change.
+3. Import `--family battlegrounds`, or run the full `import-world.sh`, which does both. No other
+   reimport is owed on a Realm whose `creatures`, `gameobjects` and `dbc` families came from the
+   same World Source and a World Import Scope that holds map 489: the family names the flags,
+   gates, buffs and spirit guides by the guids those families already wrote, and the start
+   positions and graveyards by their `game_graveyard` ids. On a narrower scope the family imports
+   the template without its spawns and reports each as `battleground_event_spawn_absent`; a
+   battleground there has no flags, so widen the scope and reimport `creatures` and `gameobjects`
+   first.
+
+The imports need no Shard clear and no repair, and Warsong Gulch is playable from the next queue
+join.
 
 ### Buyback migration
 

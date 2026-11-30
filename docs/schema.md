@@ -1448,7 +1448,8 @@ The `battlegrounds` Import Family owns five of them and loads them through the R
 - `game_battleground_spawn`: one authored spawn that a Battleground Event shows and hides. `spawn`
   is the instance-zero identity the `creatures` or `gameobjects` family gave the spawn, and
   `is_gameobject` says which family. Event 253 holds the ghost gates and 254 the doors on every
-  map; the other numbers belong to the map's rules.
+  map, and 255 marks a buff, which no Battleground Event shows or hides; the other numbers belong
+  to the map's rules. A buff's spell and reach come from its `game_gameobject_trap` row.
 - `game_battleground_entrance`: an AreaTrigger outside a battleground that offers its queue.
   `team` is faction 469 or 67, and the exit pose is where a Character that queued there returns.
 - `game_battleground_text`: the `broadcast_text` lines the rules send, by their source ids.
@@ -1472,8 +1473,7 @@ The other tables are runtime state and belong to the Shard:
   Character has at most one row. `entered` is false until its client has loaded the map; only
   entered rows count as members of the side's Battleground Raid. A row and a
   `game_battleground_queue_player` row never share a `queue_slot` for one Character.
-- `game_battleground_object` names the Instance copy of each `game_battleground_spawn` row. Event
-  255 marks a buff, which no Battleground Event shows or hides.
+- `game_battleground_object` names the Instance copy of each `game_battleground_spawn` row.
 - `game_warsong_flag` is one flag of a Warsong Gulch battleground, keyed by
   `instance_id * 2 + side`. Exactly one of these holds: the flag stands at its base, `carrier`
   names a Character, `dropped` names its GameObject on the ground, or `due_micros` says when a
@@ -1497,6 +1497,31 @@ category 133 cooldown. Cancelling a timed cast clears only its category.
 public and transient: a row lingers after `ready_at` and is overwritten by the next cooldown in its
 category. It replaces `game_spell_cooldown`, which kept one row per caster and is retired. Packages
 claim `gcd_category`; a Package Delta without it gives a new spell category 0.
+
+### Aura interrupt bits
+
+`game_spell.aura_interrupt` keeps the vmangos `AuraInterruptFlags` the Module acts on, renumbered.
+A spell's Auras end on a unit when the event of one of its bits happens to that unit. An Aura
+applied in the same Durable Request survives.
+
+| Bit | vmangos flag | The Aura ends when |
+|---|---|---|
+| 0 | `DAMAGE_CANCELS` 0x2 | the unit takes damage |
+| 1 | `MOVING_CANCELS` 0x8 | the unit moves |
+| 2 | `SHAPESHIFTING_CANCELS` 0x8000 | the unit enters a Form |
+| 3 | `MOUNT_CANCELS` 0x20000 | an `A_MOUNTED` Aura lands on the unit |
+| 4 | `LEAVE_WORLD_CANCELS` 0x80000 | the unit leaves its map or Instance, or the world |
+| 5 | `STEALTH_INVIS_CANCELS` 0x100000 | an `A_STEALTH` Aura lands on the unit |
+| 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character |
+
+The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, gains Divine
+Shield or Ice Block, or leaves the map loses the flag Aura, and the flag drops because its Aura
+left. Bits 3 to 6 exist only after a `spell` reimport; see
+[Battleground migration](danger-zones.md#battleground-migration).
+
+vmangos also fires these flags where the Module has no single place for the event: a taxi
+take-off for bit 3, an invisibility Aura and Feign Death for bit 5, and an unattackable Aura for
+bit 6. The `battleground_state` Feature Ledger entry records them with the spells they affect.
 
 ### Interrupt flags
 

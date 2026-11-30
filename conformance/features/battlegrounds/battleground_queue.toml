@@ -45,7 +45,7 @@ rung = "unit"
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/battleground.rs"
-function = "an_invitation_carries_one_time_and_the_other_states_two"
+function = "only_the_queued_and_inside_states_carry_a_second_time"
 rung = "codec"
 
 [[tests]]

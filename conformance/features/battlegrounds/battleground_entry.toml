@@ -48,6 +48,21 @@ path = "module/tests/battlegrounds.rs"
 function = "a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_makes_a_deserter"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "only_a_character_with_a_place_enters_a_battleground_map_and_an_operator_may_put_one_there"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_character_inside_a_battleground_cannot_summon"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_battleground_enforces_pvp_on_a_normal_realm"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "On a Realm with a Realm Shard every battleground request answers as before battlegrounds existed: an empty list, empty queue slots and the 'Battlegrounds are not available on this realm.' line, and a battleground entrance does nothing. The Battleground Queue and the battleground live on one Shard, and nothing shares them between World Shards."
 path = "module/src/battleground/mod.rs"
@@ -55,7 +70,7 @@ symbol = "offered"
 evidence = "module/src/native/battleground.rs unoffered; docs/instance-lifecycle.md#battlegrounds"
 
 [[known_gaps]]
-description = "Arathi Basin and Alterac Valley have no rules. Their battlemasters and join requests answer 'Battlegrounds are not available on this realm.', their lists are empty and their entrances do nothing."
+description = "Arathi Basin and Alterac Valley have no rules. Their battlemasters and join requests answer 'Battlegrounds are not available on this realm.', their lists are empty and their entrances do nothing. A rules module is not all they need. The scoreboard has two battleground columns where Alterac Valley has seven. A rules module names a graveyard by side, not by where the Character died. A battleground whose side stays below the minimum ends after five minutes, which vmangos does not do in Alterac Valley. A Character inside a battleground cannot accept an invitation to another one, where vmangos lets it change battleground without Deserter. vmangos refuses a Group join for Alterac Valley."
 path = "module/src/battleground/rules.rs"
 symbol = "of"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAV.cpp"
@@ -91,6 +106,18 @@ symbol = "member_refusal"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp Group::CanJoinBattleGroundQueue; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/World.cpp"
 
 [[known_gaps]]
+description = "The Module has no GM mode. A battleground treats a Character whose Account has a GM level above 0 as vmangos treats a Character in GM mode: it gets no Deserter and cannot use a flag. A GM out of GM mode gets Deserter in vmangos."
+path = "module/src/battleground/battle.rs"
+symbol = "is_game_master"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::LeaveBattleground"
+
+[[known_gaps]]
+description = "An entrance queues a Character within 50 yards of that battleground's entrance AreaTrigger for its side. vmangos checks 50 yards from the exit position of the last entrance AreaTrigger the Character walked into, whatever battleground it then names."
+path = "module/src/battleground/queue.rs"
+symbol = "entrance_exit"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/BattleGroundHandler.cpp WorldSession::RequestBgJoinQueue"
+
+[[known_gaps]]
 description = "A Character that goes AFK inside a battleground stays in it; vmangos removes it."
 path = "module/src/away.rs"
 symbol = "apply_set_away"
@@ -103,10 +130,10 @@ symbol = "debug_fill_battleground_queue"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::ToggleTesting"
 
 [[known_gaps]]
-description = "CMSG_BATTLEFIELD_JOIN is read as vmangos reads it, one map id, and up to five more bytes are ignored. Build 5875 queues through CMSG_BATTLEMASTER_JOIN; check whether the client still sends this request and with what body."
+description = "CMSG_BATTLEFIELD_JOIN, a 4-byte map id, queues nobody and has no answer, as in vmangos on build 5875: the request names no battlemaster, so RequestBgJoinQueue fails its battlemaster check. An entrance queues through CMSG_BATTLEMASTER_JOIN with the Character's own guid. Check whether the 5875 client ever sends CMSG_BATTLEFIELD_JOIN."
 path = "module/src/native/battleground.rs"
 symbol = "join_raw"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Packets/Battleground.cpp"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/BattleGroundHandler.cpp WorldSession::RequestBgJoinQueue"
 needs_real_client = true
 
 [[known_gaps]]

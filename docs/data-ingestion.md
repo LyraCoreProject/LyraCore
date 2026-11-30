@@ -494,7 +494,7 @@ the Row Loader; [Battlegrounds](schema.md#battlegrounds) describes them.
 |---|---|---|
 | `battleground_template` at the Source Profile's patch, `world_safe_locs_facing` | `game_battleground_template` | A type id other than 1, 2 or 3 is the finding `battleground_template_unknown_type`. `player_loot_id` is not imported. |
 | `battlemaster_entry` | `game_battlemaster` | |
-| `creature_battleground`, `gameobject_battleground`, `battleground_events` | `game_battleground_spawn` | See below. |
+| `creature_battleground`, `gameobject_battleground`, `battleground_events`, `gameobject_template` | `game_battleground_spawn` | See below. |
 | `areatrigger_bg_entrance` | `game_battleground_entrance` | |
 | `broadcast_text` | `game_battleground_text` | Only the ids in `lyracore_shared::battleground::warsong::text`; a missing one is `battleground_text_missing`. |
 
@@ -504,6 +504,10 @@ importer keeps a link as vmangos `LoadBattleEventIndexes` does: both events set,
 otherwise). It writes the identity the `creatures` or `gameobjects` family gives that spawn in the
 same World Import Scope, so the family needs no order among them. A link whose spawn the scope
 leaves out is `battleground_event_spawn_absent`.
+
+A buff has no link row. The importer writes one row with event 255 for each kept GameObject spawn
+on a battleground map whose template is a trap with a spell, radius 0 and cooldown 3, which is
+how vmangos `GameObject::Update` tells a buff from the other traps there.
 
 The family replaces all five tables on each import and stamps `battlegrounds` in
 `game_import_meta`. No Package claims its rows, so it has no Package stage. Start positions and
