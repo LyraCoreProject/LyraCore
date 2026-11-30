@@ -10,25 +10,29 @@ const CHARGE: u32 = 5_140_001;
 const CHARGE_FROM_YD: f32 = 20.0;
 const VIRTUAL_START_MICROS: i64 = 1_800_000_000_000_000;
 const STEP_MICROS: i64 = 50_000;
-// vmangos DEFAULT_WORLD_OBJECT_SIZE, the bounding radius of a Character at scale 1.
-const CHARACTER_BOUNDING_RADIUS_YD: f32 = 0.389;
+// Two melee ticks of 100 ms, so the first swing comes within one tick of the landing.
+const PROMPT_MS: u32 = 200;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_charge_from_range_swings_after_the_vmangos_delay_and_reports_no_swing_error() {
+fn a_charging_character_reports_no_swing_error_and_swings_once_it_lands() {
     let (shard, wolf) = stage("charge-first-swing");
-    let gap = CHARGE_FROM_YD - CHARACTER_BOUNDING_RADIUS_YD - wolf_bounding_radius(&shard, wolf);
-    // vmangos Spell::OnSpellLaunch: 200 ms and 40 ms a yard between the two bounding radii.
-    let delay_ms = (200.0 + 40.0 * gap) as u32;
-    // The melee row keeps Realm Clock milliseconds as a wrapping u32.
-    let launched_ms = (VIRTUAL_START_MICROS / 1_000) as u32;
-
+    // The attack is armed before the Charge, as a client that sent CMSG_ATTACKSWING arms it.
+    shard.assert_call("debug_engage", &[&PLAYER.to_string(), &wolf.to_string()]);
     shard.assert_call(
         "debug_force_cast_at",
         &[&PLAYER.to_string(), &CHARGE.to_string(), &wolf.to_string()],
     );
-    let seeded = attack(&shard).expect("a Charge arms its melee attack");
-    let seeded_swing: u32 = number(&seeded, "last_swing_ms");
+    let leg = shard
+        .query_rows(&format!(
+            "SELECT start_micros, dur_ms FROM game_creature_spline WHERE guid = {PLAYER}"
+        ))
+        .pop()
+        .expect("the Charge moves the Character on a leg");
+    let started: u64 = number(&leg, "start_micros");
+    let duration_ms: u32 = number(&leg, "dur_ms");
+    // The melee row keeps Realm Clock milliseconds as a wrapping u32.
+    let landed_ms = ((started / 1_000) as u32).wrapping_add(duration_ms);
 
     let mut swung_ms = None;
     for _ in 0..60 {
@@ -37,19 +41,20 @@ fn a_charge_from_range_swings_after_the_vmangos_delay_and_reports_no_swing_error
         assert_eq!(
             number::<u8>(&row, "swing_error"),
             0,
-            "a Character in flight reports no swing error"
+            "a charging Character records no swing error, so the client is sent none"
         );
         let last_swing: u32 = number(&row, "last_swing_ms");
-        if last_swing != seeded_swing {
+        if last_swing != 0 {
             swung_ms = Some(last_swing);
             break;
         }
     }
     let swung_ms = swung_ms.expect("the Character swings once it has landed");
-    let waited_ms = swung_ms.wrapping_sub(launched_ms);
+    let after_landing_ms = swung_ms.wrapping_sub(landed_ms);
     assert!(
-        (delay_ms..delay_ms + 150).contains(&waited_ms),
-        "the first swing comes {waited_ms} ms after the Charge; vmangos delays it {delay_ms} ms"
+        after_landing_ms < PROMPT_MS,
+        "the first swing comes {after_landing_ms} ms after the {duration_ms} ms leg lands; a swing \
+         before the landing wraps to a huge value"
     );
 }
 
@@ -114,28 +119,9 @@ fn stage(name: &str) -> (Standalone, u64) {
         "debug_start_virtual_clock",
         &[&VIRTUAL_START_MICROS.to_string()],
     );
-    // The wolf stands, so the Charge lands where it aimed.
+    // The wolf stands, and the Charge leg's row stays after it lands.
     shard.clear_schedule("game_creature_move_schedule");
     (shard, wolf)
-}
-
-fn wolf_bounding_radius(shard: &Standalone, wolf: u64) -> f32 {
-    let entity = shard
-        .query_rows(&format!(
-            "SELECT display_id, scale_x FROM game_world_entity WHERE guid = {wolf}"
-        ))
-        .remove(0);
-    let display_id: u32 = number(&entity, "display_id");
-    let scale: f32 = number(&entity, "scale_x");
-    shard
-        .query_rows(&format!(
-            "SELECT bounding_radius FROM game_creature_display WHERE display_id = {display_id}"
-        ))
-        .first()
-        .map_or(CHARACTER_BOUNDING_RADIUS_YD, |row| {
-            number::<f32>(row, "bounding_radius")
-        })
-        * scale
 }
 
 fn attack(shard: &Standalone) -> Option<Row> {

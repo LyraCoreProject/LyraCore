@@ -64,9 +64,10 @@ fn called_neighbours(
         radius,
     )
     .into_iter()
-    .filter(|n| can_be_called(ctx, n, caller, victim, kin))
+    .filter(|n| called_by_row(n, caller, victim))
     .map(|n| (crate::world::position(ctx, &n), n))
     .filter(|(at, _)| at.dist_sq(&caller_at) <= radius * radius)
+    .filter(|(_, n)| called_by_state(ctx, n, caller, victim, kin))
     .filter(|(at, _)| {
         crate::nav::has_los(
             ctx,
@@ -189,21 +190,36 @@ fn can_be_called(
     victim: &WorldEntity,
     kin: Kin,
 ) -> bool {
+    called_by_row(neighbour, caller, victim) && called_by_state(ctx, neighbour, caller, victim, kin)
+}
+
+/// The checks `can_be_called` answers from the two rows alone.
+fn called_by_row(neighbour: &WorldEntity, caller: &WorldEntity, victim: &WorldEntity) -> bool {
     use lyracore_shared::constants::unit_flags;
 
     neighbour.guid != caller.guid
         && !neighbour.is_player()
         && !neighbour.dead
         && neighbour.owner_guid == 0
-        && (neighbour.faction_template == caller.faction_template
-            || (kin == Kin::Friendly
-                && crate::faction::is_friendly(
-                    ctx,
-                    neighbour.faction_template,
-                    caller.faction_template,
-                )))
         && neighbour.unit_flags & (unit_flags::IN_COMBAT | unit_flags::NOT_SELECTABLE) == 0
         && !victim.dead
+}
+
+/// The checks `can_be_called` answers from other tables.
+fn called_by_state(
+    ctx: &ReducerContext,
+    neighbour: &WorldEntity,
+    caller: &WorldEntity,
+    victim: &WorldEntity,
+    kin: Kin,
+) -> bool {
+    (neighbour.faction_template == caller.faction_template
+        || (kin == Kin::Friendly
+            && crate::faction::is_friendly(
+                ctx,
+                neighbour.faction_template,
+                caller.faction_template,
+            )))
         && ctx
             .db
             .game_faction_template()

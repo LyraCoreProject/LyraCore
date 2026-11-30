@@ -149,11 +149,12 @@ Architecture Test refuses reads of it, as `retired_owner_identity_tripwire` does
 
 ## 4. Position from the leg
 
-A unit on a leg is already described by its `game_creature_spline` row, and clients interpolate
-it. Legs move creatures, Package Characters (bots) and a Character during a Charge. Today the creature tick steps `x`, `y` and `z` every 500 ms, then writes the stored
-row back when the step was not worth keeping (`CtxWorld::settle_advances`,
-`creatures/cycle/ctx.rs:128`). The 2.14 datastore treats the restore as an undelete, so no commit
-log entry remains. The two writes and their four hook runs still happen in the transaction.
+A unit on a leg is already described by its `game_creature_spline` row, and clients interpolate it.
+Legs move creatures, Package Characters (bots) and a Character during a Charge. Today the creature
+tick steps `x`, `y` and `z` every 500 ms, then writes the stored row back when the step was not
+worth keeping (`CtxWorld::settle_advances`, `creatures/cycle/ctx.rs:128`). The 2.14 datastore treats
+the restore as an undelete, so no commit log entry remains. The two writes and their four hook runs
+still happen in the transaction.
 
 **Decision 4.** Read a unit's position as its Leg Position. The stored pose holds the leg's
 start. It is written again only when the leg crosses a cell, lands, halts or is replaced. A Charge
@@ -197,6 +198,8 @@ For step 4, from the review of step 3:
   reports until the advance pass drops the row.
 - Area candidates come from the stored cell. That stays exact only if a cell crossing still writes
   the stored position when it is due.
+- Charge fidelity is a separate change: the vmangos swing delay, arming the attack at landing for
+  the selected target, and swing timers that survive a re-arm of the same target.
 
 ## 5. Modifiers folded on write
 

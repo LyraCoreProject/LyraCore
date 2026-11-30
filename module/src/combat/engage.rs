@@ -881,7 +881,8 @@ fn face_requested_melee_target(ctx: &ReducerContext, attacker_guid: u64, target_
     let retained = ctx.db.game_creature_spline().guid().find(attacker_guid);
     let attacker_at = crate::world::position_on_leg(&attacker, retained.as_ref(), now_micros);
     let attacker_body = super::reach::MeleeBody::on_leg(ctx, &attacker, retained.clone());
-    let (target_body, target_at) = super::reach::body_and_position(ctx, &target);
+    let target = super::reach::placed(ctx, &target);
+    let (target_body, target_at) = (target.body, target.at);
     let (dx, dy) = (target_at.x - attacker_at.x, target_at.y - attacker_at.y);
     let in_reach = super::reach::in_melee_reach(&attacker_body, &target_body);
     if !in_reach || (dx.abs() <= f32::EPSILON && dy.abs() <= f32::EPSILON) {

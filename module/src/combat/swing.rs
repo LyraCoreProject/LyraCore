@@ -3,7 +3,7 @@ use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration};
 use crate::spell::{SpellCastEventKind, SCHOOL_MASK_PHYSICAL};
 use crate::{game_item_template, game_spell, game_world_entity, SpellCastEvent, WorldEntity};
 
-use super::reach::{body_and_position, in_melee_reach, MeleeBody};
+use super::reach::{in_melee_reach, placed, MeleeBody, Placed};
 use super::*;
 use crate::world::Position;
 use crate::{
@@ -366,15 +366,19 @@ fn resolve_attack(
         }
     }
 
-    let attacker_placed = body_and_position(ctx, &attacker);
-    let target_placed = body_and_position(ctx, &target);
-    let dist_sq = attacker_placed.1.dist_sq(&target_placed.1);
-    let target_faces_attacker = super::attack_table::faces(target_placed.1, attacker_placed.1);
+    let attacker_placed = placed(ctx, &attacker);
+    // A Character a leg moves, such as a Charge, neither swings nor reports until it lands.
+    if ranged.is_none() && attacker.is_player() && attacker_placed.in_flight {
+        return Some(attacker);
+    }
+    let target_placed = placed(ctx, &target);
+    let dist_sq = attacker_placed.at.dist_sq(&target_placed.at);
+    let target_faces_attacker = super::attack_table::faces(target_placed.at, attacker_placed.at);
     if let Some(block) = swing_blocked(
         ctx,
         &attacker,
-        attacker_placed,
-        target_placed,
+        &attacker_placed,
+        &target_placed,
         ranged.is_some(),
         dist_sq,
     ) {
@@ -382,11 +386,7 @@ fn resolve_attack(
             crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
             return None;
         }
-        // A Character on a leg in flight, such as a Charge, reports nothing until it lands.
-        if ranged.is_none()
-            && attacker.is_player()
-            && !crate::world::on_leg_in_flight(ctx, attacker.guid)
-        {
+        if ranged.is_none() && attacker.is_player() {
             record_swing_error(ctx, &atk, &attacker, block.swing_error(), now_ms);
         }
         return Some(attacker);
@@ -483,45 +483,6 @@ fn schedule_swing_check(
     }
     atk.swing_check_ms = realm_ms.saturating_add(u64::from(wait_ms));
     crate::MeleeAttack::update(ctx, atk);
-}
-
-/// vmangos `Spell::OnSpellLaunch` adds `delay_ms` to both attack timers when a Charge launches.
-pub(crate) fn delay_swings(ctx: &ReducerContext, attacker: &WorldEntity, delay_ms: u32) {
-    let melee = ctx.db.game_melee_attack();
-    let Some(mut atk) = melee.attacker_guid().find(attacker.guid) else {
-        return;
-    };
-    let realm_ms = crate::time::now_ms(ctx);
-    let now_ms = realm_ms as u32;
-    let mut wait_ms = delayed_swing(
-        now_ms,
-        &mut atk.last_swing_ms,
-        effective_swing_time(ctx, attacker),
-        delay_ms,
-    );
-    if let Some((_, _, off_hand_ms)) = equipped_offhand_weapon_damage(ctx, attacker.guid) {
-        wait_ms = wait_ms.min(delayed_swing(
-            now_ms,
-            &mut atk.last_offhand_swing_ms,
-            off_hand_ms,
-            delay_ms,
-        ));
-    }
-    atk.swing_check_ms = realm_ms.saturating_add(u64::from(wait_ms));
-    crate::MeleeAttack::update(ctx, atk);
-}
-
-/// Moves a hand's last swing so it is due `delay_ms` later than now; returns its new wait.
-// A hand can wait at most one interval, so a delay past the interval leaves it due after one.
-fn delayed_swing(now_ms: u32, last_ms: &mut u32, interval_ms: u32, delay_ms: u32) -> u32 {
-    let wait_ms = swing_wait_ms(now_ms, *last_ms, interval_ms)
-        .saturating_add(delay_ms)
-        .min(interval_ms);
-    *last_ms = now_ms
-        .wrapping_add(wait_ms)
-        .wrapping_sub(interval_ms)
-        .max(1);
-    wait_ms
 }
 
 /// What an attack's next swing check waits on, read when the check is stamped.
@@ -680,8 +641,8 @@ fn spend_extra_attacks(
 fn swing_blocked(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
-    (attacker_body, attacker_at): (MeleeBody, Position),
-    (target_body, target_at): (MeleeBody, Position),
+    attacker_placed: &Placed,
+    target_placed: &Placed,
     is_ranged: bool,
     dist_sq: f32,
 ) -> Option<SwingBlock> {
@@ -692,25 +653,25 @@ fn swing_blocked(
         if dist_sq < MELEE_RANGE_SQ {
             return Some(SwingBlock::TooClose);
         }
-    } else if !in_melee_reach(&attacker_body, &target_body) {
+    } else if !in_melee_reach(&attacker_placed.body, &target_placed.body) {
         return Some(SwingBlock::OutOfRange);
     }
     if !crate::nav::has_los(
         ctx,
         attacker.map_id,
         attacker.instance_id,
-        attacker_at.point(),
-        target_at.point(),
+        attacker_placed.at.point(),
+        target_placed.at.point(),
     ) {
         return Some(SwingBlock::NoLineOfSight);
     }
     if attacker.is_player()
         && !crate::geometry::is_facing(
-            attacker_at.x,
-            attacker_at.y,
-            attacker_at.orientation,
-            target_at.x,
-            target_at.y,
+            attacker_placed.at.x,
+            attacker_placed.at.y,
+            attacker_placed.at.orientation,
+            target_placed.at.x,
+            target_placed.at.y,
         )
     {
         return Some(SwingBlock::BadFacing);

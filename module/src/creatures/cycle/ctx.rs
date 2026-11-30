@@ -172,9 +172,7 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
 }
 
 impl CtxWorld<'_> {
-    /// `unit`'s leg row, or `None` without a seek for a unit the advance pass's scan covered and
-    /// did not find on a leg. A leg written after the scan starts where its mover is stored, except
-    /// a Charge, which stores its landing at once: such a unit reads at its landing here.
+    /// `unit`'s leg row; `None`, unsought, for a unit the advance pass's scan found on no leg.
     fn leg_of(&self, unit: &WorldEntity) -> Option<CreatureSpline> {
         let known_still = self.legs.borrow().as_ref().is_some_and(|legs| {
             legs.scope.covers(unit.instance_id) && !legs.on_leg.contains(&unit.guid)
@@ -413,7 +411,7 @@ impl MotionSink for CtxWorld<'_> {
             .guid()
             .find(guid)
             .and_then(|s| {
-                as_leg(s, false).heading_on_path(
+                as_leg(s, false).drawn_heading_on_path(
                     at,
                     crate::time::now(self.ctx).to_micros_since_unix_epoch() as u64,
                 )

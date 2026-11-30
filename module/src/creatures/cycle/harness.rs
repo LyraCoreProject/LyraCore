@@ -3776,12 +3776,16 @@ fn a_stop_after_a_segment_end_holds_the_rendered_point_facing_the_next_segment()
 }
 
 #[test]
-fn a_stop_after_the_route_path_ends_holds_its_destination() {
+fn a_stop_after_the_route_path_ends_holds_its_destination_facing_along_its_last_segment() {
     let w = wolf_on_a_route_path(p(10.0, 7.5, 10.0));
     let leg = w.legs.borrow()[0].clone();
     let stop = stop_on_leg(&w, &leg, 4_200_000).expect("a finite stop");
     assert_near(stop.at, p(10.0, 10.0, 10.0));
-    assert_eq!(stop.heading, None, "a landed path names no next waypoint");
+    assert_eq!(
+        stop.heading,
+        Some(std::f32::consts::FRAC_PI_2),
+        "the client ends facing along the last segment, +y"
+    );
 }
 
 #[test]

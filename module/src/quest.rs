@@ -1657,8 +1657,8 @@ fn apply_script_event(
                 crate::helpers::in_same_partition(&recipient, source.map_id, source.instance_id)
                     && crate::world::distance_sq(ctx, &recipient, source)
                         < (request.distance_yd as f32
-                            + crate::creatures::catalogue::bounding_radius(ctx, source)
-                            + crate::creatures::catalogue::bounding_radius(ctx, &recipient))
+                            + script_credit_radius(ctx, source)
+                            + script_credit_radius(ctx, &recipient))
                         .powi(2)
             });
         if in_range {
@@ -1682,6 +1682,20 @@ fn apply_script_event(
         }
     }
     QuestCreditOutcome::Applied
+}
+
+fn script_credit_radius(ctx: &ReducerContext, entity: &crate::WorldEntity) -> f32 {
+    use crate::creatures::catalogue::game_creature_display;
+    if entity.is_player() {
+        return 0.389 * entity.scale_x;
+    }
+    ctx.db
+        .game_creature_display()
+        .by_display()
+        .filter(entity.display_id)
+        .next()
+        .map_or(0.389, |display| display.bounding_radius)
+        * entity.scale_x
 }
 
 fn eventai_credit_recipients(

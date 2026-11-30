@@ -115,7 +115,7 @@ pub(crate) fn stop_on_leg(w: &impl MotionSink, leg: &LegInFlight, now_micros: u6
     }
     finite_point(at.x, at.y, at.z).then(|| Stop {
         at,
-        heading: leg.heading_on_path(at, now_micros),
+        heading: leg.drawn_heading_on_path(at, now_micros),
     })
 }
 

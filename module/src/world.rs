@@ -22,7 +22,7 @@ mod simulation;
 pub(crate) use character_entity::build_player_entity;
 pub(crate) use placement::MoveClock;
 pub(crate) use plausibility::{score_and_log_movement, MovementDelta};
-pub(crate) use position::{distance_sq, on_leg_in_flight, position, position_on_leg, Position};
+pub(crate) use position::{distance_sq, leg_in_flight, position, position_on_leg, Position};
 pub(crate) use simulation::backfill_simulation;
 
 #[table(accessor = game_world_state_name)]

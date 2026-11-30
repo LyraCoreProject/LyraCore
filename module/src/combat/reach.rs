@@ -62,11 +62,21 @@ impl MeleeBody {
     }
 }
 
-/// The unit's Melee Reach body and its position, read with one seek on its leg.
-pub(crate) fn body_and_position(ctx: &ReducerContext, unit: &WorldEntity) -> (MeleeBody, Position) {
+/// A unit's Melee Reach body, its position, and whether a leg is moving it, from one seek.
+pub(crate) struct Placed {
+    pub body: MeleeBody,
+    pub at: Position,
+    pub in_flight: bool,
+}
+
+pub(crate) fn placed(ctx: &ReducerContext, unit: &WorldEntity) -> Placed {
     let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
-    let at = crate::world::position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx));
-    (MeleeBody::on_leg(ctx, unit, leg), at)
+    let now_micros = crate::time::now_micros(ctx);
+    Placed {
+        at: crate::world::position_on_leg(unit, leg.as_ref(), now_micros),
+        in_flight: crate::world::leg_in_flight(unit, leg.as_ref(), now_micros),
+        body: MeleeBody::on_leg(ctx, unit, leg),
+    }
 }
 
 /// vmangos `WorldObject::IsMovingButNotWalking`: a moving flag, and neither walk mode nor backward.
