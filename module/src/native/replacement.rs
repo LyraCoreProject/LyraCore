@@ -208,7 +208,8 @@ pub(crate) fn arm_revocation_check(ctx: &ReducerContext) -> u64 {
     1
 }
 
-/// Why the Gate on this Shard would refuse a World Session of the Account, or None.
+/// Why the check ends a World Session of the Account: its Account is gone or banned, or its
+/// Session is gone. It does not see a changed Session key, identity or Account name.
 fn revocation(ctx: &ReducerContext, account_id: u64) -> Option<&'static str> {
     match ctx.db.game_account().id().find(account_id) {
         None => Some("its Account no longer exists"),
@@ -227,7 +228,8 @@ fn revocation(ctx: &ReducerContext, account_id: u64) -> Option<&'static str> {
     }
 }
 
-/// Owes the end of each away World Session that the Gate on this Shard would refuse.
+/// Owes the end of each away World Session whose Account is gone or banned or whose Session is
+/// gone. One on a World Shard that is no longer a Peer Shard is given up, as a newer ticket does.
 #[reducer]
 pub fn check_away_revocations(
     ctx: &ReducerContext,
@@ -242,10 +244,15 @@ pub fn check_away_revocations(
         return Ok(());
     }
     for away in aways {
-        let (Some(revocation), Some(world)) = (
-            revocation(ctx, away.account_id),
-            away.world.or_else(|| world_shard(ctx)),
-        ) else {
+        let Some(revocation) = revocation(ctx, away.account_id) else {
+            continue;
+        };
+        let Replacement::Wait(world) =
+            replacement(away.world.or_else(|| world_shard(ctx)), |world| {
+                is_peer(ctx, world)
+            })
+        else {
+            give_up(ctx, &away);
             continue;
         };
         if owe(
