@@ -16,6 +16,8 @@ mod leash;
 pub(crate) mod queued_strike;
 pub(crate) mod reach;
 pub(crate) mod swing;
+mod swing_clock;
+pub(crate) use swing_clock::{sweep_delete_game_swing_clock, sweep_transfer_game_swing_clock};
 mod tables;
 mod wear;
 

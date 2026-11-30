@@ -1513,6 +1513,21 @@ including a weapon that breaks, a granted Extra Attack and a Character with an A
 starts moving also bring it forward to the next tick, so a wand stops on the next tick as before.
 A row written past these helpers keeps its stored check.
 
+A Character's hand, Auto Shot included, may swing once its interval has passed since the later of
+the row's stamp and its Swing Clock in the private `game_swing_clock`
+(`module/src/combat/swing_clock.rs`). The row's melee stamps stay 0 until its attack first swings,
+because retaliation and combat entry read two 0 stamps as an attack that has not fired.
+`MeleeAttack::update` and `MeleeAttack::delete` keep the old stamps in `game_swing_clock` when a
+Character's attack ends or changes target, or switches between melee and Auto Shot. A new attack
+or target restarts the off hand there, and a usable weapon change in combat restarts its hand
+there. An Auto Shot start stamps the row so that the first shot waits out the running or kept
+ranged interval, and at least the 500 ms wind-up. The clock stores Realm Clock ms, so it does not
+wrap; a stamp ahead of the clock predates a clock step back, is due, and is cleared at the next
+write. A request at an attacker's current melee victim leaves the row as it is. The clock row stays
+when the Character leaves the world: a logout or a dropped connection can come back inside a slow
+weapon's interval, and an older stamp is simply due. Creatures and pets have no clock row: a pet acts on an Attack or
+Follow order only on a 4 s sense tick, which is longer than a pet's swing.
+
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
 One row per enchantment effect. `kind` is the Stat Kind: an append-only code for the effect's

@@ -227,9 +227,7 @@ fn a_duel_ending_swing_is_no_killing_blow_and_wins_the_duel() {
     // A swing may miss or be avoided, so keep making the next one due.
     assert!(
         poll_until(POLL_TIMEOUT, || {
-            standalone.assert_sql(&format!(
-                "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
-            ));
+            standalone.force_melee_swing(PLAYER);
             events
                 .deletes("game_duel")
                 .iter()

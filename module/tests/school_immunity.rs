@@ -613,7 +613,7 @@ fn set_template_school_immunity(standalone: &Standalone, mask: u32) {
 fn swing(standalone: &Standalone) {
     standalone
         .assert_sql("UPDATE game_conformance_swing_random SET state = 1 WHERE character_guid = 1");
-    standalone.assert_sql("UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = 1");
+    standalone.force_melee_swing(1);
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
 }
 
