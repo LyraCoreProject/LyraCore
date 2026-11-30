@@ -13,11 +13,14 @@ use super::realm_shard::{self, game_native_away, NativeAway};
 use super::{game_native_world_connection, NativeActive, NativeWorldState};
 use crate::peer::{is_peer, realm_shard as realm, require_sender, world_shard};
 use crate::remote_bindings::peer as remote;
+use crate::{game_account, game_session};
 
 /// How long a newer ticket waits for the away World Session to end: two resends of a refused end.
 const END_MICROS: i64 = 90_000_000;
 /// An owed end goes out again after this, as a refused Transfer release does.
 const RESEND_MICROS: i64 = 30_000_000;
+/// How often the revocation check reads the Account and Session of each away World Session.
+const REVOCATION_CHECK_MICROS: i64 = 5_000_000;
 
 #[table(accessor = game_world_session_end, outbox(remote::idc_end_world_session))]
 pub struct WorldSessionEnd {
@@ -68,10 +71,21 @@ pub struct WorldSessionOwedEnd {
 }
 crate::virtual_clock_exempt!(game_world_session_owed_end);
 
+/// The revocation check of away World Sessions; it runs only while a World Session is away. See
+/// docs/architecture.md#host-listeners-and-admission for the revocations it ends and its bound.
+#[table(accessor = game_away_revocation_check, scheduled(check_away_revocations))]
+pub struct AwayRevocationCheck {
+    #[primary_key]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+}
+crate::virtual_clock_exempt!(game_away_revocation_check);
+
 crate::outside_table_catalog!(
     game_world_session_end,
     game_world_session_end_retry,
-    game_world_session_owed_end
+    game_world_session_owed_end,
+    game_away_revocation_check
 );
 
 #[derive(Debug, PartialEq, Eq)]
@@ -146,15 +160,21 @@ pub(super) fn end_away(ctx: &ReducerContext, world: Identity, away: &NativeAway)
 
 /// Owes `world` the end of `connection` at `arrival` unless it is already owed there, and sends it
 /// unless an earlier send to `world` still waits for its answer. An end owed elsewhere follows the
-/// World Session to `world`.
-fn owe(ctx: &ReducerContext, world: Identity, connection: u128, account_id: u64, arrival: u64) {
+/// World Session to `world`. False when the end was already owed there.
+fn owe(
+    ctx: &ReducerContext,
+    world: Identity,
+    connection: u128,
+    account_id: u64,
+    arrival: u64,
+) -> bool {
     let owed = ctx.db.game_world_session_owed_end();
     if owed
         .connection()
         .find(connection)
         .is_some_and(|end| end.world == world && end.arrival == arrival)
     {
-        return;
+        return false;
     }
     owed.connection().delete(connection);
     let sent = if waiting(ctx, connection, world) {
@@ -171,6 +191,84 @@ fn owe(ctx: &ReducerContext, world: Identity, connection: u128, account_id: u64,
         arrival,
         sent,
     });
+    true
+}
+
+/// Starts the revocation check unless it runs already or no World Session is away. Returns 1 when
+/// it starts the check.
+pub(crate) fn arm_revocation_check(ctx: &ReducerContext) -> u64 {
+    let checks = ctx.db.game_away_revocation_check();
+    if checks.id().find(0).is_some() || ctx.db.game_native_away().iter().next().is_none() {
+        return 0;
+    }
+    checks.insert(AwayRevocationCheck {
+        id: 0,
+        scheduled_at: ScheduleAt::Interval(TimeDuration::from_micros(REVOCATION_CHECK_MICROS)),
+    });
+    1
+}
+
+/// Why the check ends a World Session of the Account: its Account is gone or banned, or its
+/// Session is gone. It does not see a changed Session key, identity or Account name.
+fn revocation(ctx: &ReducerContext, account_id: u64) -> Option<&'static str> {
+    match ctx.db.game_account().id().find(account_id) {
+        None => Some("its Account no longer exists"),
+        Some(account) if account.banned => Some("its Account is banned"),
+        Some(_)
+            if ctx
+                .db
+                .game_session()
+                .account_id()
+                .find(account_id)
+                .is_none() =>
+        {
+            Some("its Session no longer exists")
+        }
+        Some(_) => None,
+    }
+}
+
+/// Owes the end of each away World Session whose Account is gone or banned or whose Session is
+/// gone. One on a World Shard that is no longer a Peer Shard is given up, as a newer ticket does.
+#[reducer]
+pub fn check_away_revocations(
+    ctx: &ReducerContext,
+    check: AwayRevocationCheck,
+) -> Result<(), String> {
+    if ctx.sender() != ctx.database_identity() {
+        return Err("scheduler only".into());
+    }
+    let aways: Vec<NativeAway> = ctx.db.game_native_away().iter().collect();
+    if aways.is_empty() {
+        ctx.db.game_away_revocation_check().id().delete(check.id);
+        return Ok(());
+    }
+    for away in aways {
+        let Some(revocation) = revocation(ctx, away.account_id) else {
+            continue;
+        };
+        let Replacement::Wait(world) =
+            replacement(away.world.or_else(|| world_shard(ctx)), |world| {
+                is_peer(ctx, world)
+            })
+        else {
+            give_up(ctx, &away);
+            continue;
+        };
+        if owe(
+            ctx,
+            world,
+            away.connection_id.to_u128(),
+            away.account_id,
+            away.arrival,
+        ) {
+            spacetimedb::log::info!(
+                "the away World Session of Account {} ends: {revocation}",
+                away.account_id
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Whether a send of the end of `connection` to `world` still waits for its answer.

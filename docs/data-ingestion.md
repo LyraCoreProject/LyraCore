@@ -357,7 +357,7 @@ spatial scopes.
 For a complete source import, supply the dump and client data together:
 
 ```sh
-cargo run -p lyracore-importer -- \
+cargo run --release -p lyracore-importer -- \
   --dump "$DUMP" --source-sha "$SOURCE_SHA" --dbc /path/to/client/Data \
   --world-profile full-world
 ```
@@ -377,6 +377,16 @@ WORLD_PROFILE=full-world DBC=/path/to/client/Data \
   DB=local-full-world SPACETIME_SERVER=http://127.0.0.1:3000 \
   bash importer/scripts/import-world.sh
 ```
+
+The importer reaches the node over plain HTTP as the Operator and does not run the `spacetime` CLI.
+`--server` takes an `http://<host>:<port>` URL or a server nickname saved in the SpacetimeDB CLI
+configuration; it defaults to `local`. The importer reads the nickname and the Operator's
+`spacetimedb_token` from the CLI configuration at `LYRACORE_SPACETIME_CONFIG_PATH`, or else
+`$XDG_CONFIG_HOME/spacetime/cli.toml` (`~/.config/spacetime/cli.toml`). It refuses a configuration
+without `spacetimedb_token`; point `LYRACORE_SPACETIME_CONFIG_PATH` at the Operator's configuration.
+It refuses `https://`: reach a remote node through an SSH tunnel to its loopback listener. Each run
+reads the published Module definition before its first write, and any reply other than 2xx fails
+the run.
 
 The script reads the profile's primary map with `--print-primary-map`. Without a profile on map 0,
 it reads the default slice, forced creatures and Deadmines map from `--print-legacy-defaults`.
@@ -418,7 +428,7 @@ is `vmangos-4641790`; its column and value contracts apply to every family. Run 
 `--apply`:
 
 ```sh
-./target/debug/lyracore-importer \
+./target/release/lyracore-importer \
   --dump "$DUMP" --source-sha "$SOURCE_SHA" --family creature-ai
 ```
 
@@ -511,7 +521,7 @@ the binary alone does not repair stored displays. With flights stopped, an Opera
 them on the Shard with explicit targets:
 
 ```bash
-cargo run -p lyracore-importer -- --server "$SPACETIME_SERVER" --db "$DB" \
+cargo run --release -p lyracore-importer -- --server "$SPACETIME_SERVER" --db "$DB" \
   --dbc "$DBC" --taxi-mounts "$DUMP" --source-sha "$SOURCE_SHA"
 # Review the dry run, then repeat with --apply during the import maintenance window.
 ```

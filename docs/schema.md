@@ -292,10 +292,9 @@ from the source World Shard's reducer timestamp; a source cannot replace a diffe
 `game_pending_selection` holds one request per connection with its deadline and expected World
 Shards. It is removed on completion, failure or connection close. The same row holds a Character
 login until its Handoff, and the 30-second deadline of a Handoff row that waits for adoption.
-`game_selection_result` carries correlated replies and directory changes. The previous
-`game_selection_reply` layout remains for additive migration. `game_selection_request.selection_id`
-and `game_native_away.world` are typed, END-appended defaults; a legacy away row uses the default
-World Shard.
+`game_selection_result` carries correlated replies and directory changes.
+`game_selection_request.selection_id` and `game_native_away.world` are typed, END-appended defaults;
+a legacy away row uses the default World Shard.
 
 `game_world_session_end` is a new private Realm outbox to `idc_end_world_session` on a World Shard.
 `game_world_session_end_retry` is a private scheduled Realm table with at most one row per Account.
@@ -305,6 +304,11 @@ at most one row per connection. It holds an end the Realm Shard owes a World Sha
 30 seconds to send it again when the earlier send has its answer. All start empty. See
 [the admission rules](architecture.md#host-listeners-and-admission) and
 [the deploy order](danger-zones.md#world-session-end-migration).
+
+`game_away_revocation_check` is a private scheduled Realm table with at most one row. It runs every
+5 seconds while `game_native_away` has a row and owes the end of each away World Session whose
+Account is banned or gone or whose Session is gone. See
+[the revocation rules](architecture.md#host-listeners-and-admission).
 
 `game_native_away.arrival` and `game_world_session_owed_end.arrival` and `.sent` are END-appended
 with default 0. `arrival` stamps each arrival of a World Session on a World Shard, and `sent` is the
@@ -1618,6 +1622,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_transfer_reaper_schedule` | `reap_transfers` | 5 s, armed lazily | `transfer/mod.rs` |
 | `game_mail_escrow_reaper_schedule` | `reap_mail_escrows` | not armed; `debug_repair_after_publish` empties it | `mail_escrow.rs` |
 | `game_meeting_stone_reminder_schedule` | `remind_queued_parties` | 5 s; a queued Party hears `IN_PROGRESS` every 5 min | `meeting_stone/mod.rs` |
+| `game_away_revocation_check` | `check_away_revocations` | 5 s while a World Session is away, armed by world entry and `debug_repair_after_publish` | `native/replacement.rs` |
 | `game_native_member_stats` | `tick_native_member_stats` | 5 s per grouped native connection | `native/member_stats.rs` |
 | `game_pet_care_schedule` | `tick_pet_care` | 7.5 s | `creatures/pet_care.rs` |
 | `game_gateway_lease_reaper_schedule` | `reap_gateway_leases` | 15 s; closes expired Account Claims | `gw.rs` |
@@ -1640,8 +1645,8 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_creature_ai_relay_arrival` | `resume_relay_arrival` | one-shot on movement completion | `creatures/eventai/relay.rs` |
 
 `init` inserts the interval rows (`arm_interval_schedules` in `module/src/seed.rs`). The transfer,
-mail-escrow, session and native logon reapers, the native admission and member-stat ticks and the
-Transport carry schedules are armed by their own entry points, lazily and idempotently. Scheduled
+mail-escrow, session and native logon reapers, the native admission and member-stat ticks, the
+away revocation check and the Transport carry schedules are armed by their own entry points, lazily and idempotently. Scheduled
 reducers check `ctx.sender() == ctx.database_identity()`, so nothing outside can drive them.
 
 In a conformance build the virtual clock drives every scheduled table that is not marked
