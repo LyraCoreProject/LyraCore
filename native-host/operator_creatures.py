@@ -10,7 +10,7 @@ def check_operator_creatures(host):
     assert selection.read()[0] == 0x1ee
     template = host.sql('SELECT * FROM game_creature_template WHERE entry = 620')[0]
     fields = dict(zip([column['name']['some'] for column in template['schema']['elements']], template['rows'][0]))
-    for kept in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask'):
+    for kept in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask', 'mana', 'max_level_mana', 'unit_class'):
         del fields[kept]
     host.restore('game_faction_template', 'id = 50909')
     if not host.rows('SELECT id FROM game_faction_template WHERE id = 50909'):

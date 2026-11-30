@@ -606,7 +606,8 @@ complete JSON payloads. Use a faction template, items and spells present in the 
 `unit_class`. A created template has no mechanic or school immunity, a call for help range of 5
 yards, no mana and unit class 0, and an update keeps the template's own. A template copied from an
 imported boss, such as Meld's new creature from a base, can therefore be stunned, feared and
-polymorphed.
+polymorphed. A client that builds `CreatureFields` from a `game_creature_template` row leaves those
+columns out.
 
 | Type | Fields |
 | --- | --- |
