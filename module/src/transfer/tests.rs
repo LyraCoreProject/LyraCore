@@ -1307,7 +1307,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         arms,
     )
     .expect("the filled payload imports");
-    assert_eq!(applied.get(), 25);
+    assert_eq!(applied.get(), 26);
 }
 
 #[test]

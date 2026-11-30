@@ -32,7 +32,14 @@ const ACT_PASSIVE: u32 = 0x01;
 const ACT_DISABLED: u32 = 0x81;
 const ACT_ENABLED: u32 = 0xC1;
 const ACT_COMMAND: u32 = 0x07;
+const ACT_REACTION: u32 = 0x06;
+const COMMAND_STAY: u32 = 0;
+const COMMAND_FOLLOW: u32 = 1;
 const COMMAND_ATTACK: u32 = 2;
+const REACT_PASSIVE: u32 = 0;
+const REACT_DEFENSIVE: u32 = 1;
+const REACT_AGGRESSIVE: u32 = 2;
+const EMPTY: u32 = button(0, ACT_DISABLED);
 const SPELL_FAILED_BAD_IMPLICIT_TARGETS: u8 = 0x09;
 const SPELL_FAILED_NOT_KNOWN: u8 = 0x38;
 const SPELL_FAILED_NOT_READY: u8 = 0x3C;
@@ -300,13 +307,26 @@ impl Owner {
     }
 }
 
-/// The decimal value of each button or known spell the SQL row lists, in order.
-fn listed(row: &Row, column: &str) -> Vec<u32> {
-    row[column]
-        .split(|c: char| !c.is_ascii_digit())
-        .filter(|value| !value.is_empty())
-        .map(|value| value.parse().unwrap())
-        .collect()
+/// An array column as `query_rows` writes it: its elements run together with nothing between.
+fn column(values: &[u32]) -> String {
+    values.iter().map(u32::to_string).collect()
+}
+
+/// The ten buttons of a bar with `spells` on its four spell buttons.
+fn bar_with(spells: [u32; 4]) -> String {
+    let [first, second, third, fourth] = spells;
+    column(&[
+        button(COMMAND_ATTACK, ACT_COMMAND),
+        button(COMMAND_FOLLOW, ACT_COMMAND),
+        button(COMMAND_STAY, ACT_COMMAND),
+        first,
+        second,
+        third,
+        fourth,
+        button(REACT_AGGRESSIVE, ACT_REACTION),
+        button(REACT_DEFENSIVE, ACT_REACTION),
+        button(REACT_PASSIVE, ACT_REACTION),
+    ])
 }
 
 #[test]
@@ -327,23 +347,13 @@ fn a_tamed_pet_shows_a_full_focus_pool_and_its_create_spells_on_a_new_bar() {
         "vmangos Pet::CreateBaseAtCreature gives a Hunter pet a focus pool"
     );
     let bar = hunter.bar();
+    let (bite, howl) = (button(BITE, ACT_DISABLED), button(HOWL, ACT_DISABLED));
     assert_eq!(
-        listed(&bar, "spells"),
-        [button(BITE, ACT_DISABLED), button(HOWL, ACT_DISABLED)],
+        bar["spells"],
+        column(&[bite, howl]),
         "vmangos Pet::AddSpell leaves autocast off"
     );
-    let buttons = listed(&bar, "buttons");
-    assert_eq!(buttons.len(), 10);
-    assert_eq!(buttons[0], button(COMMAND_ATTACK, ACT_COMMAND));
-    assert_eq!(
-        buttons[3..7],
-        [
-            button(BITE, ACT_DISABLED),
-            button(HOWL, ACT_DISABLED),
-            button(0, ACT_DISABLED),
-            button(0, ACT_DISABLED)
-        ]
-    );
+    assert_eq!(bar["buttons"], bar_with([bite, howl, EMPTY, EMPTY]));
 }
 
 #[test]
@@ -440,17 +450,16 @@ fn autocast_is_stored_on_the_spell_and_its_button_and_only_for_a_known_spell() {
 
     hunter.set_autocast(BITE, true);
     let bar = hunter.bar();
-    assert_eq!(listed(&bar, "spells")[0], button(BITE, ACT_ENABLED));
-    assert_eq!(listed(&bar, "buttons")[3], button(BITE, ACT_ENABLED));
+    let (on, off) = (button(BITE, ACT_ENABLED), button(BITE, ACT_DISABLED));
+    let howl = button(HOWL, ACT_DISABLED);
+    assert_eq!(bar["spells"], column(&[on, howl]));
+    assert_eq!(bar["buttons"], bar_with([on, howl, EMPTY, EMPTY]));
 
     hunter.set_autocast(BITE, false);
     hunter.set_autocast(UNKNOWN, true);
     let bar = hunter.bar();
-    assert_eq!(
-        listed(&bar, "spells"),
-        [button(BITE, ACT_DISABLED), button(HOWL, ACT_DISABLED)]
-    );
-    assert_eq!(listed(&bar, "buttons")[3], button(BITE, ACT_DISABLED));
+    assert_eq!(bar["spells"], column(&[off, howl]));
+    assert_eq!(bar["buttons"], bar_with([off, howl, EMPTY, EMPTY]));
 }
 
 #[test]
@@ -522,23 +531,27 @@ fn spent_focus_returns_25_on_each_4_second_step() {
 fn bar_buttons_swap_and_the_bar_outlives_a_dismissal() {
     let mut hunter = owner("pet-spells-set-action");
     hunter.tame();
-    let before = listed(&hunter.bar(), "buttons");
+    let (bite, howl) = (button(BITE, ACT_DISABLED), button(HOWL, ACT_DISABLED));
+    assert_eq!(
+        hunter.bar()["buttons"],
+        bar_with([bite, howl, EMPTY, EMPTY])
+    );
 
-    hunter.set_actions(&[(3, before[4]), (4, before[3])]);
-    let swapped = listed(&hunter.bar(), "buttons");
-    assert_eq!((swapped[3], swapped[4]), (before[4], before[3]));
+    hunter.set_actions(&[(3, howl), (4, bite)]);
+    let swapped = bar_with([howl, bite, EMPTY, EMPTY]);
+    assert_eq!(hunter.bar()["buttons"], swapped);
 
     // A lone change that carries a command button, and a position past the bar.
-    hunter.set_actions(&[(4, before[0])]);
-    hunter.set_actions(&[(10, before[3])]);
-    assert_eq!(listed(&hunter.bar(), "buttons"), swapped);
+    hunter.set_actions(&[(4, button(COMMAND_ATTACK, ACT_COMMAND))]);
+    hunter.set_actions(&[(10, bite)]);
+    assert_eq!(hunter.bar()["buttons"], swapped);
 
     hunter
         .shard
         .assert_call("debug_dismiss_pet", &[&hunter.guid.to_string()]);
     assert!(hunter.pet_rows("guid").is_empty());
     assert_eq!(
-        listed(&hunter.bar(), "buttons"),
+        hunter.bar()["buttons"],
         swapped,
         "vmangos saves the bar with the pet in character_pet.action_bar_data"
     );
@@ -559,7 +572,7 @@ fn bar_buttons_swap_and_the_bar_outlives_a_dismissal() {
         .shard
         .assert_call("debug_force_cast_at", &[&me, TAME, &me]);
     assert_eq!(hunter.pet_rows("guid").len(), 1, "Call Pet builds the pet");
-    assert_eq!(listed(&hunter.bar(), "buttons"), swapped);
+    assert_eq!(hunter.bar()["buttons"], swapped);
     assert_eq!(hunter.focus(), MAX_FOCUS);
 }
 
@@ -610,8 +623,8 @@ fn stop_attack_drops_the_victim_and_cancel_aura_removes_a_buff_the_owner_may_can
         .send(CMSG_PET_UNLEARN, body)
         .expect("a pet with nothing to unlearn gets no answer");
     assert_eq!(
-        listed(&hunter.bar(), "spells"),
-        [button(BITE, ACT_DISABLED), button(HOWL, ACT_DISABLED)]
+        hunter.bar()["spells"],
+        column(&[button(BITE, ACT_DISABLED), button(HOWL, ACT_DISABLED)])
     );
 }
 
@@ -627,12 +640,7 @@ fn a_passive_create_spell_is_applied_to_the_pet_and_kept_off_the_bar() {
 
     assert!(hunter.pet_holds(HOWL), "vmangos Pet::AddSpell casts it");
     let bar = hunter.bar();
-    assert_eq!(
-        listed(&bar, "spells"),
-        [button(BITE, ACT_DISABLED), button(HOWL, ACT_PASSIVE)]
-    );
-    assert_eq!(
-        listed(&bar, "buttons")[3..5],
-        [button(BITE, ACT_DISABLED), button(0, ACT_DISABLED)]
-    );
+    let bite = button(BITE, ACT_DISABLED);
+    assert_eq!(bar["spells"], column(&[bite, button(HOWL, ACT_PASSIVE)]));
+    assert_eq!(bar["buttons"], bar_with([bite, EMPTY, EMPTY, EMPTY]));
 }
