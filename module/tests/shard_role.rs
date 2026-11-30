@@ -23,17 +23,29 @@ fn a_shard_holding_guilds_petitions_or_listings_refuses_a_world_role() {
         );
     };
 
-    shard.assert_sql(
-        "INSERT INTO game_guild (guild_id,name_key,name,leader_guid,team,motd,info,emblem_style,\
-         emblem_color,border_style,border_color,background_color,created_micros) \
-         VALUES (33,'local guild','Local Guild',7,469,'','',0,0,0,0,0,0)",
+    shard.insert_row(
+        "game_guild",
+        &[
+            ("guild_id", &33),
+            ("name_key", &"local guild"),
+            ("name", &"Local Guild"),
+            ("leader_guid", &7),
+            ("team", &469),
+        ],
     );
     refuses("a guild");
     shard.assert_sql("DELETE FROM game_guild WHERE guild_id = 33");
 
-    shard.assert_sql(
-        "INSERT INTO game_guild_petition (petition_id,charter_item_guid,owner_guid,owner_name,\
-         team,name,created_micros) VALUES (70,71,7,'Owner',469,'Local Petition',0)",
+    shard.insert_row(
+        "game_guild_petition",
+        &[
+            ("petition_id", &70),
+            ("charter_item_guid", &71),
+            ("owner_guid", &7),
+            ("owner_name", &"Owner"),
+            ("team", &469),
+            ("name", &"Local Petition"),
+        ],
     );
     refuses("a guild petition");
     shard.assert_sql("DELETE FROM game_guild_petition WHERE petition_id = 70");
