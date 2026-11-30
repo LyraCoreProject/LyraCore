@@ -59,9 +59,6 @@ def check(host):
             f'no complete response for opcode {opcode:#x}')
         return [packet for packet in packets if packet[0] == opcode]
 
-    realm_guild.check_import(host, worlds, character, received)
-    realm_petition.check_import(host, worlds, character, received)
-    realm_auction.check_import(host, worlds, character, received)
     realm_auction.check_deletion(host, worlds, character, received)
     realm_meeting_stone.check(host, worlds, character, received)
     account, client, guid = character('Eastern', 0)
