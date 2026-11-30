@@ -1,4 +1,5 @@
 use crate::actor::{ActionRefusal, ActionRefusalKind};
+use lyracore_shared::eventai::ScriptTable;
 use lyracore_shared::quest::AcceptanceRefusal;
 use std::collections::BTreeSet;
 
@@ -247,6 +248,15 @@ pub struct QuestPrerequisite {
     pub must_be_active: bool,
 }
 
+/// The scripts the import kept for a quest; docs/data-ingestion.md#script-tables has the rules.
+#[table(accessor = game_quest_script)]
+pub struct QuestScript {
+    #[primary_key]
+    pub quest_entry: u32,
+    pub start_script: u32,
+    pub complete_script: u32,
+}
+
 #[table(accessor = game_quest_text, public)]
 pub struct QuestText {
     #[primary_key]
@@ -401,6 +411,7 @@ crate::outside_table_catalog!(
     game_quest_emote,
     game_quest_availability,
     game_quest_prerequisite,
+    game_quest_script,
     game_character_quest_log,
     game_character_quest_retake
 );
@@ -1166,7 +1177,38 @@ pub(crate) fn accept_offered_quest(
         deadline_micros,
     )?;
     share::settle_on_accept(ctx, player_guid);
+    start_giver_script(
+        ctx,
+        &giver,
+        giver_guid,
+        player_guid,
+        quest_entry,
+        ScriptTable::QuestStart,
+    );
     Ok(())
+}
+
+/// A creature giver is the script's source and the Character its target, as vmangos `AddQuest` has.
+fn start_giver_script(
+    ctx: &ReducerContext,
+    giver: &GiverKind,
+    giver_guid: u64,
+    character_guid: u64,
+    quest_entry: u32,
+    table: ScriptTable,
+) {
+    if !matches!(giver, GiverKind::Creature(_)) {
+        return;
+    }
+    let Some(scripts) = ctx.db.game_quest_script().quest_entry().find(quest_entry) else {
+        return;
+    };
+    let script_id = if table == ScriptTable::QuestStart {
+        scripts.start_script
+    } else {
+        scripts.complete_script
+    };
+    crate::creatures::start_script(ctx, table, script_id, giver_guid, character_guid);
 }
 
 fn apply_accept_effects(
@@ -1403,6 +1445,14 @@ pub(crate) fn request_turn_in_quest(
             character_guid: player_guid,
             quest_entry,
         },
+    );
+    start_giver_script(
+        ctx,
+        &giver,
+        giver_guid,
+        player_guid,
+        quest_entry,
+        ScriptTable::QuestEnd,
     );
     cast_reward_spell(ctx, &tmpl, player_guid, giver_guid, &giver);
     Ok(())
