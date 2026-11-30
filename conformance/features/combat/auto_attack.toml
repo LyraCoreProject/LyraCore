@@ -63,3 +63,9 @@ description = "Other white melee contexts retain the legacy Character dodge form
 path = "module/src/combat/attack_table.rs"
 symbol = "attack_table_for"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp"
+
+[[known_gaps]]
+description = "Disarm does not restart a Character's swing timer. vmangos restarts the main-hand swing when a Disarm Aura lands on a Character and the swing of each hand that holds a weapon when the last one ends."
+path = "module/src/combat/engage.rs"
+symbol = "weapon_changed"
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandleAuraModDisarm calls SetAttackTime(BASE_ATTACK, BASE_ATTACK_TIME) on apply and Player::SetRegularAttackTime() on removal; both reset the attack timer by default (Unit.h SetAttackTime resetAttTime = true). LyraCore: only an equipment change restarts a swing, through weapon_changed; no Disarm Aura apply or removal writes last_swing_ms. Found in PR 1442."
