@@ -534,6 +534,17 @@ tame takes its `pet_id` from the GUID Range; the client sees the low 32 bits as 
 bought, by `character_guid`; no row means none. It is private and Character-owned, and a Transfer
 carries it. See the [Hunter pet stable migration](danger-zones.md#hunter-pet-stable-migration).
 
+A pet's Auras go when it leaves the world. `game_hunter_pet_aura`
+(`module/src/creatures/hunter_pet_aura.rs`) keeps the Auras of a Hunter pet that left, one row per
+Aura, by `pet_id` and `owner_guid`, as vmangos `Pet::_SaveAuras` chooses them: no passive,
+channelled, stealth or pet area Aura, no area Aura copy, no single-target Aura another unit cast,
+and no Aura from an item. `aura` holds the BSATN `Aura` row and `saved_at` when the pet left. The
+next build of the pet restores and deletes them: a positive Aura's times move on by the time away,
+and a negative one keeps its times and the cadence of its ticks, so it is gone if it ran out. A row
+that no longer decodes after `game_aura` gains a column is dropped with a warning. Stabling a live pet, abandon
+and Character deletion delete its rows, and a Transfer carries them. See the
+[Hunter pet Aura migration](danger-zones.md#hunter-pet-aura-migration).
+
 ### Forms (`module/src/form/`)
 
 A Form is data composed from building blocks the Module defines in Rust. `game_form` holds one row
@@ -1033,7 +1044,9 @@ current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
   Deleting the source deletes its copies at once, and the pass removes a copy whose source is gone.
   A copy that finds the unit's Aura slots full is dropped without a cast failure.
 - A source whose caster has left the world stops being a source and its copies go. Any unit's world
-  entry, and a refresh of the Aura, records it again, so a resummoned pet's Blood Pact spreads. A Character Transfer moves the sources and leaves the copies behind.
+  entry, and a refresh of the Aura, records it again, so a Character's own Aura spreads again after
+  login. A pet leaves the world without its Auras. A Character Transfer moves the sources and leaves
+  the copies behind.
 - A totem's own party Aura holds no amount, as vmangos gives it `SPELL_AURA_NONE`; its copies take
   the effect's base points.
 

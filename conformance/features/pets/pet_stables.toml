@@ -1,7 +1,7 @@
 schema_version = 1
 id = "pet_stables"
 system = "pets"
-scope = "A hunter can list, store, retrieve and swap pets at a stable master; a revival request produces no response or state change."
+scope = "A hunter can list, store, retrieve and swap pets at a stable master; a revival request produces no response or state change. A live pet put in a stable slot loses its Auras, as vmangos removes them before it saves the pet."
 requests = ["0x026F", "0x0270", "0x0271", "0x0272", "0x0274", "0x0275"]
 replies = []
 dependencies = []
