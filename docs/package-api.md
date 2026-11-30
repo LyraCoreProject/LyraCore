@@ -1,7 +1,9 @@
 # Package API, version 5
 
-Version 5 is an unreleased draft for the vmangos World Source switch. No collection tag
-has been created for it.
+Version 5 is a draft for the vmangos World Source switch. Packages CI moves its collection tag,
+`api-v5`, to each `main` commit that passes the compatibility checks. A breaking change within
+version 5 lands as a LyraCore change and then a paired collection change. Until the collection
+change merges, `lyracore packages add` installs a collection that does not compile against Core.
 
 Version 5 also retires the `owner_identity` column (see [schema conventions](schema.md#1-conventions)).
 `character_owned!` has no `restamp` form. `package::character::build_player_entity` and

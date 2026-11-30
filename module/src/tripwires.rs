@@ -2623,42 +2623,54 @@ mod combat_rows_forget_tripwire {
 mod retired_owner_identity_tripwire {
     use lyracore_test_support::source_scan::code_only;
 
+    /// `owner_identity` and the columns that copied it; docs/schema.md#1-conventions lists them.
+    const RETIRED_FIELDS: &[&str] = &[
+        "owner_identity",
+        "recipient_identity",
+        "reply_identity",
+        "target_identity",
+    ];
+    const RETIRED_VALUE: &str = "crate::tables::RETIRED_OWNER_IDENTITY";
+
     const WHITELIST: &[(&str, usize, &str)] = &[
         ("module/src/native/debug.rs", 2, "the conformance connection's owner_identity is the fixture Account's login identity, not the retired column"),
         ("module/src/transfer/legacy_item_rows.rs", 2, "the legacy Escrow row shapes declare the column so persisted bytes still decode"),
+        ("module/src/retired.rs", 1, "the retired game_whisper_event keeps its by_recipient index on recipient_identity"),
     ];
 
     fn is_exempt(rel: &str) -> bool {
         rel == "module/src/tripwires.rs" || rel.ends_with("_tests.rs") || rel.ends_with("/tests.rs")
     }
 
+    fn is_allowed(code: &str, start: usize, field: &str) -> bool {
+        let line_start = code[..start].rfind('\n').map_or(0, |i| i + 1);
+        let declared_public = code[line_start..start].trim() == "pub";
+        let Some(value) = code[start + field.len()..].trim_start().strip_prefix(':') else {
+            return false;
+        };
+        let value = value.trim_start();
+        let value = value[..value.find([',', '\n', '}']).unwrap_or(value.len())].trim();
+        let declares = value == "Identity" || value == "spacetimedb::Identity";
+        value == RETIRED_VALUE || declared_public && declares
+    }
+
     fn uses(content: &str) -> Vec<usize> {
         let code = code_only(content);
-        let field = "owner_identity";
-        code.match_indices(field)
-            .filter(|&(start, _)| {
-                let before = code[..start].chars().next_back();
-                let after = code[start + field.len()..].chars().next();
-                let is_word =
-                    |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
-                !is_word(before) && !is_word(after)
+        let is_word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+        let mut lines: Vec<usize> = RETIRED_FIELDS
+            .iter()
+            .flat_map(|field| {
+                code.match_indices(field)
+                    .filter(|&(start, _)| {
+                        !is_word(code[..start].chars().next_back())
+                            && !is_word(code[start + field.len()..].chars().next())
+                            && !is_allowed(&code, start, field)
+                    })
+                    .map(|(start, _)| crate::test_scan::line_of(&code, start))
             })
-            .filter(|&(start, _)| {
-                let line_start = code[..start].rfind('\n').map_or(0, |i| i + 1);
-                let declared_public = code[line_start..start].trim() == "pub";
-                let rest = code[start + field.len()..].trim_start();
-                let Some(value) = rest.strip_prefix(':') else {
-                    return true;
-                };
-                let value = value.trim_start();
-                let value = &value[..value.find([',', '\n', '}']).unwrap_or(value.len())];
-                let value = value.trim();
-                let declares = value == "Identity" || value == "spacetimedb::Identity";
-                let writes_retired = value.rsplit("::").next() == Some("RETIRED_OWNER_IDENTITY");
-                !(writes_retired || declared_public && declares)
-            })
-            .map(|(start, _)| crate::test_scan::line_of(&code, start))
-            .collect()
+            .collect();
+        lines.sort_unstable();
+        lines
     }
 
     #[test]
@@ -2670,6 +2682,17 @@ mod retired_owner_identity_tripwire {
                       // row.owner_identity\n}\nfn g(owner_identity: Identity) {}\n\
                       #[cfg(test)]\nmod tests {\n    fn h(row: Row) { let _ = row.owner_identity; }\n}\n";
         assert_eq!(uses(source), vec![5, 7, 8, 11]);
+    }
+
+    #[test]
+    fn the_scan_covers_the_copy_columns_and_refuses_a_local_constant() {
+        let source = "const RETIRED_OWNER_IDENTITY: Identity = Identity::ZERO;\n\
+                      fn f(event: Event) {\n    \
+                      Event { recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY };\n    \
+                      Event { recipient_identity: RETIRED_OWNER_IDENTITY };\n    \
+                      let a = event.reply_identity;\n    let b = event.target_identity;\n\
+                      }\n#[table(accessor = t, index(accessor = r, btree(columns = [recipient_identity])))]\n";
+        assert_eq!(uses(source), vec![4, 5, 6, 8]);
     }
 
     #[test]
@@ -2694,14 +2717,14 @@ mod retired_owner_identity_tripwire {
                 .map_or(0, |(_, count, _)| *count);
             if found.len() != allowed {
                 violations.push(format!(
-                    "{rel}: {} use(s) of owner_identity (allowed {allowed}) at line(s) {found:?}",
+                    "{rel}: {} use(s) of a retired Identity column (allowed {allowed}) at line(s) {found:?}",
                     found.len()
                 ));
             }
         }
         assert!(
             violations.is_empty(),
-            "owner_identity is a retired column (docs/schema.md): write crate::tables::RETIRED_OWNER_IDENTITY and read nothing from it:\n  {}",
+            "{RETIRED_FIELDS:?} are retired columns (docs/schema.md#1-conventions): write {RETIRED_VALUE} and read nothing from them:\n  {}",
             violations.join("\n  ")
         );
     }

@@ -290,7 +290,7 @@ impl TameEligibility {
             ));
         }
         if !self.caster_owned {
-            return Err("the Hunter has no matching durable owner"
+            return Err("the Hunter has no Character row on this Shard"
                 .to_string()
                 .into());
         }

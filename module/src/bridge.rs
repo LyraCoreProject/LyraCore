@@ -198,17 +198,7 @@ pub(crate) fn send(ctx: &ReducerContext, character_guid: u64, cmd: &str, payload
     if crate::helpers::character_by_guid(ctx, character_guid).is_none() {
         return;
     }
-    crate::native::addon::appeared(
-        ctx,
-        &AddonMessage {
-            id: 0,
-            recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-            cmd: cmd.to_string(),
-            payload: payload.to_string(),
-            created_at: crate::time::now(ctx),
-        },
-        character_guid,
-    );
+    crate::native::addon::appeared(ctx, character_guid, cmd, payload);
 }
 
 #[cfg(not(feature = "debug_reducers"))]

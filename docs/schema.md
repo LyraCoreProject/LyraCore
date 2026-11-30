@@ -45,13 +45,14 @@ taxi resumption keeps the combat flag until the 1,200 ms check, including when t
   auto-inc ordering.
 - **Retired columns.** SpacetimeDB 2.14 cannot remove a column, and its table macro names the
   stored column after the Rust field, so a retired column keeps its field name. Every
-  `owner_identity` column is retired: it was the Gateway-era Identity a client used to find its own
-  rows. New rows write `crate::tables::RETIRED_OWNER_IDENTITY` (`Identity::ZERO`), nothing reads
-  it, and `retired_owner_identity_tripwire` in `module/src/tripwires.rs` refuses a read. The
-  columns that copied it are retired the same way: the event tables' `recipient_identity`,
-  `game_resurrect_request.target_identity`, `game_party_character.identity`,
-  `game_party_command_intent.reply_identity` and `game_addon_message.recipient_identity`. Rows
-  written before the retirement keep their old value.
+  `owner_identity` column is retired. Before the Native Host, it held the Identity with which a
+  client found its own rows. New rows write `crate::tables::RETIRED_OWNER_IDENTITY`
+  (`Identity::ZERO`) and nothing reads it. The columns that copied it are retired the same way:
+  every `recipient_identity` (the event tables and `game_addon_message`),
+  `game_resurrect_request.target_identity` and `game_party_command_intent.reply_identity`.
+  `retired_owner_identity_tripwire` in `module/src/tripwires.rs` refuses any other use of these
+  field names. `game_party_character.identity` is retired by convention only, because its name is
+  too generic to scan. Rows written before the retirement keep their old value.
 
 `game_native_player.gossip_root_menu_id` is an end-appended column with default 0, the creature
 entry menu. Submenu selections keep this root so a Runtime Script menu replacement invalidates
