@@ -11,7 +11,7 @@ use spacetimedb::{
 };
 
 use super::{
-    directory, game_native_player,
+    directory,
     realm_party::{self, PartyCharacter},
     realm_shard::NativeAway,
     Rollback,
@@ -138,37 +138,6 @@ pub(super) fn presence(ctx: &ReducerContext, character: PartyCharacter) {
                 facts: encode(&facts),
             });
     }
-}
-
-#[reducer]
-pub fn operator_report_guild_characters(ctx: &ReducerContext) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    if realm_shard(ctx).is_none() || ctx.db.game_native_player().iter().next().is_some() {
-        return Err("guild roster backfill requires a World Shard with gameplay closed".into());
-    }
-    for member in ctx.db.game_guild_member().iter() {
-        let Some(character) = crate::helpers::character_by_guid(ctx, member.character_guid) else {
-            continue;
-        };
-        presence(
-            ctx,
-            PartyCharacter {
-                guid: character.guid,
-                account_id: character.account_id,
-                connection: 0,
-                world: ctx.database_identity(),
-                name: character.name,
-                race: character.race,
-                class: character.class,
-                chat_tag: 0,
-                identity: crate::tables::RETIRED_OWNER_IDENTITY,
-                online: false,
-                stats: None,
-                revision: directory::revision(ctx),
-            },
-        );
-    }
-    Ok(())
 }
 
 pub(super) fn queue(
@@ -360,7 +329,7 @@ pub(super) fn submit(
     if has_local_guilds(ctx) {
         return Err(Rollback::reply(
             unavailable(),
-            "local guild state requires migration",
+            "this World Shard holds guilds from before its Shard role",
         ));
     }
     let character = realm_party::facts(ctx, guid, true).ok_or("Character is not in world")?;
@@ -628,9 +597,8 @@ fn project(ctx: &ReducerContext, snapshot: Snapshot, revision: u64) -> Result<()
             .guild_id()
             .find(snapshot.guild_id)
             .is_some()
-        && !same_import(&self::snapshot(ctx, snapshot.guild_id), &snapshot)
     {
-        return Err("projection conflicts with unmigrated local guild state".into());
+        return Err("projection conflicts with a guild from before the Shard role".into());
     }
     ctx.db.game_guild().guild_id().delete(snapshot.guild_id);
     if let Some(guild) = snapshot.guild {
@@ -846,135 +814,6 @@ pub fn retry_guild_projection(ctx: &ReducerContext, retry: GuildProjectionRetry)
     }
 }
 
-#[derive(SpacetimeType)]
-pub struct Import {
-    pub guild: Guild,
-    pub ranks: Vec<GuildRank>,
-    pub members: Vec<GuildMember>,
-    pub invites: Vec<crate::guild::membership::GuildInvite>,
-}
-
-#[reducer]
-pub fn operator_import_guild(ctx: &ReducerContext, state: Import) -> Result<(), String> {
-    use super::{directory::game_character_profile, realm_shard::game_native_away};
-    use crate::guild::membership::game_guild_invite;
-    crate::helpers::require_operator(ctx)?;
-    if world_shard(ctx).is_none()
-        || ctx
-            .db
-            .game_native_away()
-            .iter()
-            .any(|away| away.character_guid != 0)
-    {
-        return Err("guild import requires a Realm Shard with gameplay closed".into());
-    }
-    use lyracore_shared::guild::{
-        fits_length, validate_guild_name, MAX_INFO, MAX_MOTD, MAX_NOTE, MAX_RANK_NAME,
-    };
-    if validate_guild_name(&state.guild.name).is_err()
-        || !fits_length(&state.guild.motd, MAX_MOTD)
-        || !fits_length(&state.guild.info, MAX_INFO)
-        || state
-            .ranks
-            .iter()
-            .any(|rank| !fits_length(&rank.name, MAX_RANK_NAME))
-        || state.members.iter().any(|member| {
-            !fits_length(&member.public_note, MAX_NOTE)
-                || !fits_length(&member.officer_note, MAX_NOTE)
-        })
-    {
-        return Err("guild text is outside protocol limits".into());
-    }
-    let id = state.guild.guild_id;
-    if id == 0
-        || state.guild.name_key != lyracore_shared::guild::name_key(&state.guild.name)
-        || ctx.db.game_guild().guild_id().find(id).is_some()
-        || ctx
-            .db
-            .game_guild()
-            .name_key()
-            .find(state.guild.name_key.clone())
-            .is_some()
-    {
-        return Err("guild id or name conflicts with Realm state".into());
-    }
-    let ranks: BTreeSet<_> = state.ranks.iter().map(|rank| rank.rank_id).collect();
-    if ranks.len() != state.ranks.len()
-        || !(lyracore_shared::guild::MIN_RANKS..=lyracore_shared::guild::MAX_RANKS)
-            .contains(&ranks.len())
-        || ranks.iter().copied().ne(0..ranks.len() as u32)
-        || state.ranks.iter().any(|rank| rank.guild_id != id)
-    {
-        return Err("guild ranks are inconsistent".into());
-    }
-    let members: BTreeSet<_> = state
-        .members
-        .iter()
-        .map(|member| member.character_guid)
-        .collect();
-    if members.len() != state.members.len()
-        || !state
-            .members
-            .iter()
-            .any(|member| member.character_guid == state.guild.leader_guid && member.rank_id == 0)
-    {
-        return Err("guild membership or leader is inconsistent".into());
-    }
-    for member in &state.members {
-        let profile = ctx
-            .db
-            .game_character_profile()
-            .guid()
-            .find(member.character_guid)
-            .ok_or("guild member needs a Character profile")?;
-        if member.guild_id != id
-            || !ranks.contains(&member.rank_id)
-            || profile.deleted
-            || profile.account_id != member.realm_account_id
-            || profile.name != member.name
-            || team_for_race(profile.race) != state.guild.team
-            || (member.rank_id == 0 && member.character_guid != state.guild.leader_guid)
-            || guild::member(ctx, member.character_guid).is_some()
-        {
-            return Err("guild member conflicts with Realm state".into());
-        }
-    }
-    let targets: BTreeSet<_> = state
-        .invites
-        .iter()
-        .map(|invite| invite.target_guid)
-        .collect();
-    if targets.len() != state.invites.len()
-        || state.invites.iter().any(|invite| {
-            invite.guild_id != id
-                || !members.contains(&invite.inviter_guid)
-                || members.contains(&invite.target_guid)
-                || guild::member(ctx, invite.target_guid).is_some()
-                || ctx
-                    .db
-                    .game_guild_invite()
-                    .target_guid()
-                    .find(invite.target_guid)
-                    .is_some()
-        })
-    {
-        return Err("guild invitations conflict with Realm state".into());
-    }
-    guild::IdSequence::Guild.observe(ctx, id);
-    ctx.db.game_guild().insert(state.guild);
-    for rank in state.ranks {
-        ctx.db.game_guild_rank().insert(GuildRank { id: 0, ..rank });
-    }
-    for member in state.members {
-        member.insert(ctx);
-    }
-    for invite in state.invites {
-        invite.insert(ctx);
-    }
-    publish(ctx, BTreeSet::from([id]));
-    Ok(())
-}
-
 #[reducer]
 pub fn operator_report_realm_guilds(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
@@ -999,7 +838,7 @@ pub fn operator_report_realm_guilds(ctx: &ReducerContext) -> Result<(), String> 
     Ok(())
 }
 
-pub(super) fn has_local_guilds(ctx: &ReducerContext) -> bool {
+pub(crate) fn has_local_guilds(ctx: &ReducerContext) -> bool {
     ctx.db.game_guild().iter().any(|guild| {
         ctx.db
             .game_guild_projection()
@@ -1007,30 +846,6 @@ pub(super) fn has_local_guilds(ctx: &ReducerContext) -> bool {
             .find(guild.guild_id)
             .is_none()
     })
-}
-
-fn same_import(left: &Snapshot, right: &Snapshot) -> bool {
-    let ranks = |state: &Snapshot| {
-        let mut ranks: Vec<_> = state
-            .ranks
-            .iter()
-            .map(|rank| (rank.rank_id, rank.name.clone(), rank.rights))
-            .collect();
-        ranks.sort();
-        ranks
-    };
-    let members = |state: &Snapshot| {
-        let mut members: Vec<_> = state
-            .members
-            .iter()
-            .map(|member| (member.character_guid, encode(member)))
-            .collect();
-        members.sort();
-        members
-    };
-    encode(&left.guild) == encode(&right.guild)
-        && ranks(left) == ranks(right)
-        && members(left) == members(right)
 }
 
 fn gm_refusal(cause: impl Into<String>) -> Rollback {
@@ -1050,7 +865,9 @@ pub(super) fn dot_command(
 ) -> Result<(), Rollback> {
     let realm = realm_shard(ctx).ok_or("World Shard has no Realm Shard")?;
     if has_local_guilds(ctx) {
-        return Err(gm_refusal("local guild state requires migration"));
+        return Err(gm_refusal(
+            "this World Shard holds guilds from before its Shard role",
+        ));
     }
     let (leader, name) = super::guild::parse_create(text)
         .ok_or_else(|| gm_refusal("usage: .guild create [<leader>] \"<name>\""))?;
