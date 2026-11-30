@@ -97,13 +97,6 @@ pub(crate) fn check_rest_state(
         set_rest_state_byte(mover, c.rest_state);
         chars.guid().update(c);
     }
-
-    ctx.db.game_rest_state_event().insert(RestStateEvent {
-        id: 0,
-        character_guid: mover.guid,
-        player_bytes_2: mover.player_bytes_2,
-        created_at: crate::time::now(ctx),
-    });
 }
 
 pub(crate) fn materialize_on_logout(c: &mut crate::character::Character, now_micros: i64) {

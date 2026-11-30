@@ -1,8 +1,14 @@
 mod support;
 
+use std::time::{Duration, Instant};
+
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_protocol::codec;
+use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
 use lyracore_shared::constants::player_flags;
 use lyracore_shared::terrain::cell_index;
+use lyracore_test_support::{NativePacket, ReducerConnection};
+use serde_json::json;
 use support::{actor, number, poll_until, Standalone, POLL_TIMEOUT};
 
 const PLAYER: &str = "1";
@@ -17,9 +23,10 @@ const FROST_NOVA: u32 = 5_116_202;
 // AURA_INTERRUPT_DAMAGE_CANCELS, kept in `aura_interrupt` bit 0.
 const BREAKS_ON_DAMAGE: u16 = 0x1;
 
-const FATIGUE_DRAIN: u8 = 3;
-const FATIGUE_STOP: u8 = 5;
-const EXHAUSTION_DAMAGE: u8 = 6;
+const FULL_FATIGUE_MS: u32 = 60_000;
+// SMSG_ENVIRONMENTAL_DAMAGE_LOG: guid u64, then the damage type u8, then the damage.
+const DAMAGE_LOG_TYPE_END: usize = 9;
+const PACKET_WAIT: Duration = Duration::from_secs(10);
 
 fn fixture(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
@@ -27,8 +34,6 @@ fn fixture(name: &str) -> Standalone {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
-    // The reaper would delete the relay events under test.
-    shard.clear_schedule("game_event_reaper_schedule");
     let heights = vec!["-50"; 145].join(":");
     let packed = [(DEEP_WATER, u64::MAX), (SAFE_WATER, 0)]
         .iter()
@@ -65,12 +70,42 @@ fn fatigue_rows(shard: &Standalone) -> Vec<support::Row> {
     ))
 }
 
-fn relayed(shard: &Standalone, kind: u8) -> bool {
-    !shard
-        .query_rows(&format!(
-            "SELECT id FROM game_breath_relay_event WHERE character_guid = {PLAYER} AND kind = {kind}"
-        ))
-        .is_empty()
+fn enter_world(shard: &Standalone) -> ReducerConnection {
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call(
+        "debug_native_enter_world",
+        json!([PLAYER.parse::<u64>().unwrap()]),
+    )
+    .unwrap();
+    wire.drain_packets();
+    wire
+}
+
+fn encoded(message: ServerOpcodeMessage) -> lyracore_protocol::world::Packet {
+    lyracore_protocol::world::encode(&message).unwrap()
+}
+
+fn receives(wire: &mut ReducerConnection, expected: impl Fn(&NativePacket) -> bool) -> bool {
+    let deadline = Instant::now() + PACKET_WAIT;
+    while Instant::now() < deadline {
+        if wire
+            .wait_for_packets(Duration::from_secs(1))
+            .unwrap()
+            .iter()
+            .any(&expected)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn receives_exactly(wire: &mut ReducerConnection, message: ServerOpcodeMessage) -> bool {
+    let packet = encoded(message);
+    receives(wire, |received| {
+        received.opcode == Some(packet.opcode) && received.body == packet.body
+    })
 }
 
 fn exhaust_now(shard: &Standalone) {
@@ -91,6 +126,7 @@ fn entity(shard: &Standalone) -> support::Row {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn deep_water_exhausts_a_motionless_character_and_safe_water_recovers_it() {
     let shard = fixture("fatigue-exhaustion");
+    let mut wire = enter_world(&shard);
     move_to(&shard, SAFE_WATER, 1000);
     assert!(
         fatigue_rows(&shard).is_empty(),
@@ -99,7 +135,13 @@ fn deep_water_exhausts_a_motionless_character_and_safe_water_recovers_it() {
 
     move_to(&shard, DEEP_WATER, 2000);
     assert_eq!(fatigue_rows(&shard)[0]["in_deep_water"], "true");
-    assert!(relayed(&shard, FATIGUE_DRAIN));
+    assert!(
+        receives_exactly(
+            &mut wire,
+            codec::build_fatigue_timer_start(true, FULL_FATIGUE_MS, FULL_FATIGUE_MS)
+        ),
+        "deep water starts the draining fatigue timer"
+    );
 
     let max_health: u32 = number(&entity(&shard), "max_health");
     exhaust_now(&shard);
@@ -108,14 +150,28 @@ fn deep_water_exhausts_a_motionless_character_and_safe_water_recovers_it() {
             < max_health),
         "the tick exhausts the Character without movement"
     );
-    assert!(relayed(&shard, EXHAUSTION_DAMAGE));
+    let exhaustion = encoded(codec::build_exhaustion_damage_log(
+        PLAYER.parse().unwrap(),
+        0,
+    ));
+    assert!(
+        receives(&mut wire, |received| {
+            received.opcode == Some(exhaustion.opcode)
+                && received.body.get(..DAMAGE_LOG_TYPE_END)
+                    == exhaustion.body.get(..DAMAGE_LOG_TYPE_END)
+        }),
+        "the Character's client logs the exhaustion damage"
+    );
 
     move_to(&shard, SAFE_WATER, 3000);
     assert!(
         poll_until(POLL_TIMEOUT, || fatigue_rows(&shard).is_empty()),
         "safe water recovers the timer"
     );
-    assert!(relayed(&shard, FATIGUE_STOP));
+    assert!(
+        receives_exactly(&mut wire, codec::build_fatigue_timer_stop()),
+        "recovery stops the fatigue timer"
+    );
     assert_eq!(entity(&shard)["dead"], "false");
 }
 
