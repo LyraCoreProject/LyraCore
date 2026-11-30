@@ -73,9 +73,9 @@ files.
 | `gateway/src/world/{whisper,presence}.rs` | `module/src/native/chat.rs` and `social.rs` |
 | Opcode routing in `gateway/src/world/routing.rs`, `family.rs` | `receive` in `module/src/native/world.rs` |
 | `gateway/src/logon/*`, World Session and Login Queue code | `module/src/native/logon.rs`, `admission.rs`, `mod.rs` |
-| Movement handler, `coalesce.rs`, `stdb/movement_batch.rs` | `native/world.rs` calls `crate::world::apply_movement_update`; batching is in `module/src/motion.rs` |
+| Movement handler, `coalesce.rs`, `stdb/movement_batch.rs` | `native/world.rs` calls `crate::world::apply_movement_update`; the Host's output queue supersedes queued Coalescible Motion (`native-host/src/feed.rs`) |
 | `gateway/src/stdb/{store,reads}/*`, `relays.rs`, `subscriptions.rs` | Gone. Read tables through `ctx.db` |
-| `gateway/src/codec/*/subscriptions.rs`, Relay fanout | The Module code that writes the Relay row calls `crate::native::<relay>` |
+| `gateway/src/codec/*/subscriptions.rs`, Relay fanout | The Module code that raises the Relay calls `crate::native::<relay>` |
 | `gateway/src/stdb/aoi.rs`, `world_view/*` | `module/src/aoi.rs` and `module/src/native/visibility.rs` |
 | `gateway/src/{main,accept,config,read_deadline,fd_limit}.rs`, `gateway/src/world/{transport,egress}.rs` | The Host extension in `native-host/src/` |
 | Other `gateway/src/stdb/*` read and call wrappers | Gone. Read tables through `ctx.db` and call core functions directly |
@@ -118,8 +118,9 @@ to its reply packets with an exhaustive `match`, as `native/social.rs` does. Onl
 Do not send a packet with `send` and then return `Err`, because the rollback deletes the packet.
 
 **Relay.** The Gateway subscribed to a Relay table and encoded each new row. Now the Module code that
-inserts the row also calls the native Relay function. `module/src/breath_relay.rs` inserts the row,
-then calls `crate::native::environment::breath_event`. Put a new Relay function in its family's
+raises the Relay calls the native Relay function in the same transaction. `module/src/breath_relay.rs`
+passes the value to `crate::native::environment::breath_event` and writes no row. Write a Relay
+row only when something reads it after the transaction. Put a new Relay function in its family's
 file under `module/src/native/` and call it by that path. The function selects the recipient and builds the packet with the protocol crate. For one
 Character, use `send_to_character` or `send_raw_to_character` in `native/mod.rs`. For nearby
 observers, use `visibility::broadcast`.

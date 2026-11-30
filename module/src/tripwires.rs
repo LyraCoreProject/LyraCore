@@ -264,8 +264,8 @@ pub(crate) mod character_owned_tripwire {
             "retired Gateway Session table that nothing writes",
         ),
         (
-            &["game_entity_motion_pending"],
-            "short-lived motion staging row drained by the next publish tick",
+            &["game_entity_motion", "game_entity_motion_pending"],
+            "retired motion tables that nothing writes",
         ),
         (
             &["game_movement_violation"],
@@ -280,7 +280,7 @@ pub(crate) mod character_owned_tripwire {
             "the Character's corpse is deleted directly through its deterministic corpse guid",
         ),
         (
-            &["game_entity_motion", "game_world_entity"],
+            &["game_world_entity"],
             "live unit state removed directly when the unit leaves the world",
         ),
         (
@@ -974,7 +974,6 @@ mod partition_discipline_tripwire {
         ("module/src/instance.rs", 7, "instance population spawn/teardown + the reaper's occupied-instance census — classifying every partition at once is the job"),
         ("module/src/operator_content.rs", 2, "Operator Spawn Range high-water marks over spawn and gameobject rows when allocating a spawn identifier, not live-world reads"),
         ("module/src/encounter.rs", 2, "guid high-water marks over spawn/gameobject TEMPLATE rows when allocating a wave guid, not live-world reads"),
-        ("module/src/creatures/pet.rs", 1, "`nearest_hostile_near` scans the map for one pet's target; pets are rare (one per online warlock)"),
         ("packages/deadmines/src/choreography.rs", 1, "single instance-scoped boss-liveness check inside one encounter"),
     ];
 
@@ -987,8 +986,73 @@ mod partition_discipline_tripwire {
         tail.starts_with(".iter()") || tail.starts_with(".count()")
     }
 
+    const CHARACTER_QUEST_ACCESSORS: &[&str] = &["game_character_quest"];
+
+    // A Character's quest rows hold its whole rewarded history; runtime paths read one Character.
+    const CHARACTER_QUEST_WHITELIST: &[(&str, usize, &str)] = &[];
+
     fn raw_scans(content: &str) -> Vec<(usize, &'static str)> {
         crate::test_scan::raw_table_reads(content, SPATIAL_ACCESSORS, opens_whole_table_read)
+    }
+
+    fn raw_character_quest_scans(content: &str) -> Vec<(usize, &'static str)> {
+        crate::test_scan::raw_table_reads(
+            content,
+            CHARACTER_QUEST_ACCESSORS,
+            opens_whole_table_read,
+        )
+    }
+
+    fn over_budget(
+        scans: fn(&str) -> Vec<(usize, &'static str)>,
+        whitelist: &[(&str, usize, &str)],
+    ) -> Vec<String> {
+        let root = repo_root();
+        let mut violations = Vec::new();
+        for file in super::character_owned_tripwire::scanned_files() {
+            if file.file_name().and_then(|n| n.to_str()) == Some("tripwires.rs") {
+                continue;
+            }
+            let rel = file
+                .strip_prefix(&root)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let content =
+                std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
+            let found = scans(&content);
+            let allowed = whitelist
+                .iter()
+                .find(|(p, _, _)| *p == rel)
+                .map(|(_, n, _)| *n)
+                .unwrap_or(0);
+            if found.len() > allowed {
+                for (line, accessor) in found {
+                    violations.push(format!("{rel}:{line} scans {accessor} (budget {allowed})"));
+                }
+            }
+        }
+        violations
+    }
+
+    fn stale_budgets(
+        scans: fn(&str) -> Vec<(usize, &'static str)>,
+        whitelist: &[(&str, usize, &str)],
+    ) -> Vec<String> {
+        let root = repo_root();
+        let mut stale = Vec::new();
+        for (rel, allowed, _) in whitelist {
+            if !crate::test_scan::is_installed(rel) {
+                continue;
+            }
+            let actual = std::fs::read_to_string(root.join(rel))
+                .map(|c| scans(&c).len())
+                .unwrap_or(0);
+            if actual < *allowed {
+                stale.push(format!("{rel}: budget {allowed}, actual {actual}"));
+            }
+        }
+        stale
     }
 
     #[test]
@@ -1004,33 +1068,21 @@ mod partition_discipline_tripwire {
     }
 
     #[test]
-    fn no_unwhitelisted_raw_spatial_scans() {
-        let root = repo_root();
-        let mut violations = Vec::new();
-        for file in super::character_owned_tripwire::scanned_files() {
-            if file.file_name().and_then(|n| n.to_str()) == Some("tripwires.rs") {
-                continue;
-            }
-            let rel = file
-                .strip_prefix(&root)
-                .unwrap_or(&file)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let content =
-                std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
-            let found = raw_scans(&content);
-            let allowed = WHITELIST
-                .iter()
-                .find(|(p, _, _)| *p == rel)
-                .map(|(_, n, _)| *n)
-                .unwrap_or(0);
-            if found.len() > allowed {
-                for (line, accessor) in found {
-                    violations.push(format!("{rel}:{line} scans {accessor} (budget {allowed})"));
-                }
-            }
-        }
+    fn the_character_quest_scan_counts_whole_table_reads_but_not_per_character_reads() {
+        let src = "fn f(ctx: &ReducerContext) {\n    \
+                   let log = ctx.db.game_character_quest();\n    \
+                   let expired: Vec<_> = log\n.iter()\n.collect();\n    \
+                   let mine = log.by_character().filter(guid).count();\n    \
+                   ctx.db.game_character_quest_log().iter();\n}\n";
+        assert_eq!(
+            raw_character_quest_scans(src),
+            vec![(3, "game_character_quest")]
+        );
+    }
 
+    #[test]
+    fn no_unwhitelisted_raw_spatial_scans() {
+        let violations = over_budget(raw_scans, WHITELIST);
         assert!(
             violations.is_empty(),
             "whole-table scan(s) of a spatial table over budget:\n  {}\nUse `helpers::entities_near` or `helpers::in_same_partition`, or raise the file's `WHITELIST` budget with a reason ({} scan(s) across {} file(s) today).",
@@ -1041,20 +1093,24 @@ mod partition_discipline_tripwire {
     }
 
     #[test]
+    fn no_unwhitelisted_raw_character_quest_scans() {
+        let violations = over_budget(raw_character_quest_scans, CHARACTER_QUEST_WHITELIST);
+        assert!(
+            violations.is_empty(),
+            "whole-table scan(s) of game_character_quest over budget:\n  {}\nRead one Character's rows through `by_character_active` or `by_character`, or add a startup, Operator or repair site with its reason to `CHARACTER_QUEST_WHITELIST`.",
+            violations.join("\n  "),
+        );
+    }
+
+    #[test]
     fn whitelist_has_no_stale_entries() {
-        let root = repo_root();
-        let mut stale = Vec::new();
-        for (rel, allowed, _) in WHITELIST {
-            if !crate::test_scan::is_installed(rel) {
-                continue;
-            }
-            let actual = std::fs::read_to_string(root.join(rel))
-                .map(|c| raw_scans(&c).len())
-                .unwrap_or(0);
-            if actual < *allowed {
-                stale.push(format!("{rel}: budget {allowed}, actual {actual}"));
-            }
-        }
+        let stale: Vec<_> = stale_budgets(raw_scans, WHITELIST)
+            .into_iter()
+            .chain(stale_budgets(
+                raw_character_quest_scans,
+                CHARACTER_QUEST_WHITELIST,
+            ))
+            .collect();
         assert!(
             stale.is_empty(),
             "WHITELIST budget(s) larger than the scans that actually exist — lower them:\n  {}",
@@ -2072,19 +2128,8 @@ mod creature_teardown_architecture_test {
             &[("module/src/encounter.rs", "forget_equipment")],
         ),
         (
-            "game_entity_motion",
-            &[("module/src/world/simulation.rs", "delete")],
-        ),
-        (
             "game_world_entity",
             &[("module/src/world/simulation.rs", "delete")],
-        ),
-        (
-            "game_entity_motion_pending",
-            &[
-                ("module/src/world/simulation.rs", "delete"),
-                ("module/src/motion.rs", "drop_pending"),
-            ],
         ),
         (
             "game_melee_attack",
@@ -2453,6 +2498,116 @@ mod fixture_row_discipline {
             violations.is_empty(),
             "write fixture rows with Standalone::insert_row, not raw SQL:\n{}",
             violations.join("\n")
+        );
+    }
+}
+
+#[cfg(test)]
+mod combat_rows_forget_tripwire {
+    use crate::test_scan::repo_root;
+    use lyracore_test_support::source_scan::code_only;
+
+    const CTX_WORLD: &str = "module/src/creatures/cycle/ctx.rs";
+
+    /// The `CtxWorld` methods that cannot write melee or threat rows, so they keep `CombatRows`.
+    const KEEP_COMBAT_ROWS: &[&str] = &[
+        "aim_at_waypoint",
+        "commit_back_off",
+        "commit_leg",
+        "commit_position",
+        "drop_leg",
+        "face",
+        "halt",
+        "restage",
+        "restore",
+        "teleport",
+    ];
+
+    /// Each `&mut self` method, with whether its body calls `combat_rows.forget()`.
+    fn mut_self_methods(source: &str) -> Vec<(String, bool)> {
+        let code = code_only(source);
+        let mut methods = Vec::new();
+        for (at, _) in code.match_indices("fn ") {
+            let rest = &code[at + 3..];
+            let Some(open_paren) = rest.find('(') else {
+                continue;
+            };
+            let name = rest[..open_paren].trim();
+            let params = rest[open_paren + 1..].trim_start();
+            if !params.starts_with("&mut self") || name.contains(char::is_whitespace) {
+                continue;
+            }
+            let Some(open_brace) = rest.find('{') else {
+                continue;
+            };
+            if rest[..open_brace].contains(';') {
+                continue;
+            }
+            let mut depth = 0usize;
+            let mut close = rest.len();
+            for (offset, character) in rest[open_brace..].char_indices() {
+                match character {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            close = open_brace + offset;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let forgets = rest[open_brace..close].contains("combat_rows.forget()");
+            methods.push((name.to_string(), forgets));
+        }
+        methods
+    }
+
+    fn violations(source: &str) -> Vec<String> {
+        mut_self_methods(source)
+            .into_iter()
+            .filter(|(name, forgets)| !forgets && !KEEP_COMBAT_ROWS.contains(&name.as_str()))
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    #[test]
+    fn the_scan_flags_a_mut_method_that_neither_forgets_nor_keeps_the_rows() {
+        let source = "impl S for CtxWorld<'_> {\n    \
+                      fn retarget(&mut self, guid: u64) {\n        \
+                      // self.combat_rows.forget();\n        write(guid);\n    }\n    \
+                      fn evade(&mut self, guid: u64) {\n        \
+                      self.combat_rows.forget();\n        if guid > 0 { evade(guid); }\n    }\n    \
+                      fn face(&mut self, guid: u64) { turn(guid); }\n    \
+                      fn casting(&self, guid: u64) -> bool { false }\n}\n\
+                      #[cfg(test)]\nmod tests {\n    \
+                      fn helper(&mut self) { write(0); }\n}\n";
+        assert_eq!(violations(source), vec!["retarget".to_string()]);
+    }
+
+    #[test]
+    fn every_ctx_world_mut_method_forgets_the_combat_rows_or_cannot_write_them() {
+        let source = std::fs::read_to_string(repo_root().join(CTX_WORLD))
+            .unwrap_or_else(|e| panic!("cannot read {CTX_WORLD}: {e}"));
+        let methods = mut_self_methods(&source);
+        assert!(
+            violations(&source).is_empty(),
+            "{CTX_WORLD}: these `&mut self` methods must call `self.combat_rows.forget()` or join \
+             KEEP_COMBAT_ROWS: {:?}",
+            violations(&source)
+        );
+        let stale: Vec<_> = KEEP_COMBAT_ROWS
+            .iter()
+            .filter(|kept| {
+                !methods
+                    .iter()
+                    .any(|(name, forgets)| name == *kept && !forgets)
+            })
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "KEEP_COMBAT_ROWS names methods that are gone or now forget: {stale:?}"
         );
     }
 }

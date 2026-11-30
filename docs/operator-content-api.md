@@ -804,8 +804,9 @@ both runs, the 2,000 case's maximum used 32.2% of the 500 ms creature interval, 
 headroom. The interval is over three times that observed peak. Even the initial 4,000 case used
 45.3%. The cap is a count limit, not an elapsed-time deadline.
 The code and danger-zone guidance define no general reducer-duration target. The 256-per-tick
-respawn limit bounds reconstruction work after a world import and remains unchanged. Movement
-publication runs every 50 ms and melee every 100 ms, so an edit can delay those shorter schedules.
+respawn limit bounds reconstruction work after a world import and remains unchanged. Melee runs
+every 100 ms, so an edit can delay that shorter schedule, and movement that reaches the Module waits
+behind it.
 This measurement does not promise uninterrupted movement during an Operator edit.
 
 Edit and empty-batch times come directly from the HTTP `spacetime-execution-duration-micros`

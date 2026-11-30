@@ -18,6 +18,7 @@ use crate::{game_auction, game_auction_expiry, game_aura, game_spell, AuctionExp
 pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::items::discard_legacy_buyback(ctx);
+    let retired_motion_rows = crate::motion::empty_retired_tables(ctx);
     let stealth_remnants = crate::spell::shed_stealth_remnants(ctx);
     let absent_unit_auras = crate::spell::shed_absent_unit_auras(ctx);
     crate::spell::repair_cast_auras(ctx);
@@ -66,7 +67,8 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
         + proc_profiles
         + opened_chests
         + area_aura_sources
-        + retired_rows;
+        + retired_rows
+        + retired_motion_rows;
     crate::import_meta::stamp(ctx, "debug_repair_after_publish", "", "", repaired);
     log::info!(
         "debug_repair_after_publish: {stealth_remnants} Stealth remnant Aura(s), \
@@ -75,7 +77,8 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
          target(s), {weather_climate} weather row(s), {schedules} schedule(s), {auction_mail} \
          Auction mail, {auction_expiries} Auction expiry(ies), {mail_timers} Mail Timer(s), \
          {proc_profiles} Proc profile(s), {opened_chests} opened chest(s), \
-         {area_aura_sources} area Aura source(s), {retired_rows} retired row(s)"
+         {area_aura_sources} area Aura source(s), {retired_rows} retired row(s), \
+         {retired_motion_rows} retired motion row(s)"
     );
     Ok(())
 }

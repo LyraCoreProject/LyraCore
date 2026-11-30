@@ -2,7 +2,7 @@ use lyracore_protocol::{
     codec,
     messages::vanilla::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-        SMSG_SPIRIT_HEALER_CONFIRM, SMSG_UPDATE_OBJECT,
+        SMSG_SPIRIT_HEALER_CONFIRM,
     },
 };
 use lyracore_shared::constants::player_flags::{HIDE_CLOAK, HIDE_HELM};
@@ -86,7 +86,7 @@ pub(super) fn confirm_spirit_healer(
     )
 }
 
-pub(super) fn create(corpse: &Corpse) -> anyhow::Result<SMSG_UPDATE_OBJECT> {
+pub(super) fn create(corpse: &Corpse) -> codec::ObjectCreate {
     codec::build_corpse_create_object(&codec::CorpseView {
         guid: corpse.guid,
         owner_guid: corpse.owner_guid,
@@ -136,14 +136,8 @@ pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8) {
 }
 
 pub(crate) fn self_resurrection_changed(ctx: &ReducerContext, guid: u64, spell_id: u32) {
-    super::send_to_character(
-        ctx,
-        guid,
-        ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(codec::build_self_res_spell_values(
-            guid, spell_id,
-        ))),
-        super::EncodeFailure::Disconnect,
-    );
+    let (opcode, body) = codec::build_self_res_spell_values(guid, spell_id);
+    super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
 pub(super) fn replay(ctx: &ReducerContext, guid: u64) {

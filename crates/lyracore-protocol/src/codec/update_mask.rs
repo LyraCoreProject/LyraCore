@@ -1,4 +1,4 @@
-//! gtker exposes only slot 0 of descriptor arrays and rejects type-less VALUES when reading.
+//! Build 5875 update field indices, from vmangos `UpdateFields_1_12_1.h`.
 
 use std::collections::BTreeMap;
 
@@ -9,6 +9,30 @@ pub mod idx {
     pub const OBJECT_ENTRY: u16 = 3;
     pub const OBJECT_SCALE_X: u16 = 4;
 
+    pub const ITEM_OWNER: u16 = 6;
+    pub const ITEM_CONTAINED: u16 = 8;
+    pub const ITEM_GIFTCREATOR: u16 = 12;
+    pub const ITEM_STACK_COUNT: u16 = 14;
+    /// Five words, one per item spell slot.
+    pub const ITEM_SPELL_CHARGES: u16 = 16;
+    pub const ITEM_FLAGS: u16 = 21;
+    /// Seven enchantment slots of id, duration and charges words.
+    pub const ITEM_ENCHANTMENT: u16 = 22;
+    pub const ITEM_RANDOM_PROPERTIES_ID: u16 = 44;
+    pub const ITEM_TEXT_ID: u16 = 45;
+    pub const ITEM_DURABILITY: u16 = 46;
+    pub const ITEM_MAXDURABILITY: u16 = 47;
+
+    pub const CONTAINER_NUM_SLOTS: u16 = 48;
+    /// 36 item GUIDs.
+    pub const CONTAINER_FIELD_SLOT_1: u16 = 50;
+    pub const CONTAINER_SLOTS: u16 = 36;
+
+    pub const UNIT_CHARM: u16 = 6;
+    pub const UNIT_SUMMON: u16 = 8;
+    pub const UNIT_SUMMONEDBY: u16 = 12;
+    pub const UNIT_CREATEDBY: u16 = 14;
+    pub const UNIT_TARGET: u16 = 16;
     pub const UNIT_HEALTH: u16 = 22;
     pub const UNIT_POWER1: u16 = 23;
     pub const UNIT_MAXHEALTH: u16 = 28;
@@ -31,36 +55,238 @@ pub mod idx {
     pub const UNIT_AURAAPPLICATIONS: u16 = 113;
     pub const AURA_SLOTS: u16 = 48;
 
+    /// Main hand, then off hand, in milliseconds.
+    pub const UNIT_BASEATTACKTIME: u16 = 126;
+    pub const UNIT_OFFHANDATTACKTIME: u16 = 127;
     pub const UNIT_DISPLAYID: u16 = 131;
     pub const UNIT_NATIVEDISPLAYID: u16 = 132;
+    pub const UNIT_MOUNTDISPLAYID: u16 = 133;
+    pub const UNIT_MINDAMAGE: u16 = 134;
+    pub const UNIT_MAXDAMAGE: u16 = 135;
     /// Byte 3 carries the ghost visibility flag.
     pub const UNIT_BYTES_1: u16 = 138;
+    pub const UNIT_PETNUMBER: u16 = 139;
+    pub const UNIT_PET_NAME_TIMESTAMP: u16 = 140;
+    pub const UNIT_PETEXPERIENCE: u16 = 141;
+    pub const UNIT_PETNEXTLEVELEXP: u16 = 142;
+    pub const UNIT_DYNAMIC_FLAGS: u16 = 143;
+    pub const UNIT_MOD_CAST_SPEED: u16 = 145;
     pub const UNIT_NPC_FLAGS: u16 = 147;
-    /// Byte 0 is sheath state; gtker mislabels the setter's parameters as PLAYER_BYTES_2.
-    pub const UNIT_BYTES_2: u16 = 164;
+    /// Strength, agility, stamina, intellect and spirit.
     pub const UNIT_STAT0: u16 = 150;
-
-    pub const CONTAINER_FIELD_SLOT_1: u16 = 50;
+    /// Seven schools; school 0 is armor.
+    pub const UNIT_RESISTANCES: u16 = 155;
+    /// Byte 0 is sheath state.
+    pub const UNIT_BYTES_2: u16 = 164;
+    pub const UNIT_ATTACK_POWER: u16 = 165;
+    /// Positive i16 in the low half, negative i16 in the high half.
+    pub const UNIT_ATTACK_POWER_MODS: u16 = 166;
+    pub const UNIT_ATTACK_POWER_MULTIPLIER: u16 = 167;
+    pub const UNIT_RANGED_ATTACK_POWER: u16 = 168;
+    pub const UNIT_RANGED_ATTACK_POWER_MODS: u16 = 169;
+    pub const UNIT_RANGED_ATTACK_POWER_MULTIPLIER: u16 = 170;
+    pub const UNIT_MINRANGEDDAMAGE: u16 = 171;
+    pub const UNIT_MAXRANGEDDAMAGE: u16 = 172;
+    /// Seven schools each.
+    pub const UNIT_POWER_COST_MODIFIER: u16 = 173;
+    pub const UNIT_POWER_COST_MULTIPLIER: u16 = 180;
 
     pub const PLAYER_DUEL_ARBITER: u16 = 188;
     pub const PLAYER_FLAGS: u16 = 190;
     pub const PLAYER_GUILDID: u16 = 191;
     pub const PLAYER_GUILDRANK: u16 = 192;
+    /// Skin, face, hair style and hair colour.
+    pub const PLAYER_BYTES: u16 = 193;
     /// Byte 0 is facial hair; byte 3 is rest state, 1 rested or 2 normal.
     pub const PLAYER_BYTES_2: u16 = 194;
+    pub const PLAYER_BYTES_3: u16 = 195;
     pub const PLAYER_DUEL_TEAM: u16 = 196;
-    // Build 5875: UNIT_END 188 + 0x0A; gtker exposes no quest-log setter.
     pub const PLAYER_QUEST_LOG_1_1: u16 = 198;
     pub const QUEST_LOG_SLOTS: u16 = 20;
+    /// Twelve words per equipment slot: creator GUID, entry, then enchantments from word 3.
+    pub const PLAYER_VISIBLE_ITEM_1_CREATOR: u16 = 258;
+    pub const VISIBLE_ITEM_WORDS: u16 = 12;
+    pub const VISIBLE_ITEM_SLOTS: u16 = 19;
+    /// One item GUID per inventory slot, 0 to 112.
+    pub const PLAYER_FIELD_INV_SLOT_HEAD: u16 = 486;
+    pub const INVENTORY_SLOTS: u16 = 113;
+    pub const PLAYER_FIELD_VENDORBUYBACK_SLOT_1: u16 = 624;
+    pub const PLAYER_FARSIGHT: u16 = 712;
     pub const PLAYER_FIELD_COMBO_TARGET: u16 = 714;
     pub const PLAYER_XP: u16 = 716;
+    pub const PLAYER_NEXT_LEVEL_XP: u16 = 717;
+    /// Three words per skill slot: line, current and maximum, then the bonuses.
+    pub const PLAYER_SKILL_INFO_1_1: u16 = 718;
+    pub const SKILL_SLOTS: u16 = 128;
+    pub const PLAYER_CHARACTER_POINTS1: u16 = 1102;
+    pub const PLAYER_CHARACTER_POINTS2: u16 = 1103;
+    pub const PLAYER_CRIT_PERCENTAGE: u16 = 1109;
+    pub const PLAYER_RANGED_CRIT_PERCENTAGE: u16 = 1110;
     pub const PLAYER_EXPLORED_ZONES_1: u16 = 1111;
     pub const EXPLORED_ZONES_WORDS: u16 = 64;
     pub const PLAYER_FIELD_COINAGE: u16 = 1176;
+    /// Five stats each, written as floats.
+    pub const PLAYER_FIELD_POSSTAT0: u16 = 1177;
+    pub const PLAYER_FIELD_NEGSTAT0: u16 = 1182;
+    /// Seven float schools each.
+    pub const PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE: u16 = 1187;
+    pub const PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE: u16 = 1194;
+    /// Seven schools each; the percentage is a float.
+    pub const PLAYER_FIELD_MOD_DAMAGE_DONE_POS: u16 = 1201;
+    pub const PLAYER_FIELD_MOD_DAMAGE_DONE_NEG: u16 = 1208;
+    pub const PLAYER_FIELD_MOD_DAMAGE_DONE_PCT: u16 = 1215;
     /// Byte 1 is the combo point count; bytes 0, 2 and 3 hold flags, action bars and honor rank.
     pub const PLAYER_FIELD_BYTES: u16 = 1222;
+    pub const PLAYER_AMMO_ID: u16 = 1223;
+    pub const PLAYER_SELF_RES_SPELL: u16 = 1224;
+    /// Twelve buyback slots each.
+    pub const PLAYER_FIELD_BUYBACK_PRICE_1: u16 = 1226;
+    pub const PLAYER_FIELD_BUYBACK_TIMESTAMP_1: u16 = 1238;
+    pub const PLAYER_FIELD_WATCHED_FACTION_INDEX: u16 = 1261;
 
+    pub const GAMEOBJECT_CREATED_BY: u16 = 6;
+    pub const GAMEOBJECT_DISPLAYID: u16 = 8;
+    pub const GAMEOBJECT_FLAGS: u16 = 9;
+    /// A four-float quaternion.
     pub const GAMEOBJECT_ROTATION: u16 = 10;
+    pub const GAMEOBJECT_STATE: u16 = 14;
+    pub const GAMEOBJECT_POS_X: u16 = 15;
+    pub const GAMEOBJECT_POS_Y: u16 = 16;
+    pub const GAMEOBJECT_POS_Z: u16 = 17;
+    pub const GAMEOBJECT_FACING: u16 = 18;
+    pub const GAMEOBJECT_DYN_FLAGS: u16 = 19;
+    pub const GAMEOBJECT_FACTION: u16 = 20;
+    pub const GAMEOBJECT_TYPE_ID: u16 = 21;
+    pub const GAMEOBJECT_ANIMPROGRESS: u16 = 24;
+
+    pub const DYNAMICOBJECT_CASTER: u16 = 6;
+    pub const DYNAMICOBJECT_BYTES: u16 = 8;
+    pub const DYNAMICOBJECT_SPELLID: u16 = 9;
+    pub const DYNAMICOBJECT_RADIUS: u16 = 10;
+    pub const DYNAMICOBJECT_POS_X: u16 = 11;
+    pub const DYNAMICOBJECT_POS_Y: u16 = 12;
+    pub const DYNAMICOBJECT_POS_Z: u16 = 13;
+    pub const DYNAMICOBJECT_FACING: u16 = 14;
+
+    pub const CORPSE_OWNER: u16 = 6;
+    pub const CORPSE_FACING: u16 = 8;
+    pub const CORPSE_POS_X: u16 = 9;
+    pub const CORPSE_POS_Y: u16 = 10;
+    pub const CORPSE_POS_Z: u16 = 11;
+    pub const CORPSE_DISPLAY_ID: u16 = 12;
+    /// One word per equipment slot.
+    pub const CORPSE_ITEM: u16 = 13;
+    pub const CORPSE_BYTES_1: u16 = 32;
+    pub const CORPSE_BYTES_2: u16 = 33;
+    pub const CORPSE_GUILD: u16 = 34;
+    pub const CORPSE_FLAGS: u16 = 35;
+}
+
+/// A run of GUID fields: `count` GUIDs from `first`, each `stride` words after the last.
+#[derive(Clone, Copy)]
+struct GuidRun {
+    first: u16,
+    count: u16,
+    stride: u16,
+}
+
+const fn guids(first: u16, count: u16) -> GuidRun {
+    GuidRun {
+        first,
+        count,
+        stride: 2,
+    }
+}
+
+const ITEM_GUIDS: &[GuidRun] = &[guids(idx::OBJECT_GUID, 1), guids(idx::ITEM_OWNER, 4)];
+const CONTAINER_GUIDS: &[GuidRun] = &[
+    guids(idx::OBJECT_GUID, 1),
+    guids(idx::ITEM_OWNER, 4),
+    guids(idx::CONTAINER_FIELD_SLOT_1, idx::CONTAINER_SLOTS),
+];
+const UNIT_GUIDS: &[GuidRun] = &[guids(idx::OBJECT_GUID, 1), guids(idx::UNIT_CHARM, 8)];
+const PLAYER_GUIDS: &[GuidRun] = &[
+    guids(idx::OBJECT_GUID, 1),
+    guids(idx::UNIT_CHARM, 8),
+    guids(idx::PLAYER_DUEL_ARBITER, 1),
+    GuidRun {
+        first: idx::PLAYER_VISIBLE_ITEM_1_CREATOR,
+        count: idx::VISIBLE_ITEM_SLOTS,
+        stride: idx::VISIBLE_ITEM_WORDS,
+    },
+    guids(idx::PLAYER_FIELD_INV_SLOT_HEAD, idx::INVENTORY_SLOTS),
+    guids(idx::PLAYER_FARSIGHT, 1),
+    guids(idx::PLAYER_FIELD_COMBO_TARGET, 1),
+];
+const GAMEOBJECT_GUIDS: &[GuidRun] = &[
+    guids(idx::OBJECT_GUID, 1),
+    guids(idx::GAMEOBJECT_CREATED_BY, 1),
+];
+const DYNAMICOBJECT_GUIDS: &[GuidRun] = &[
+    guids(idx::OBJECT_GUID, 1),
+    guids(idx::DYNAMICOBJECT_CASTER, 1),
+];
+const CORPSE_GUIDS: &[GuidRun] = &[guids(idx::OBJECT_GUID, 1), guids(idx::CORPSE_OWNER, 1)];
+
+/// The object type of a descriptor, which decides its field layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectKind {
+    Item,
+    Container,
+    Unit,
+    Player,
+    GameObject,
+    DynamicObject,
+    Corpse,
+}
+
+impl ObjectKind {
+    /// The CREATE block's object type byte.
+    pub(crate) const fn type_id(self) -> u8 {
+        match self {
+            Self::Item => 1,
+            Self::Container => 2,
+            Self::Unit => 3,
+            Self::Player => 4,
+            Self::GameObject => 5,
+            Self::DynamicObject => 6,
+            Self::Corpse => 7,
+        }
+    }
+
+    /// The OBJECT_FIELD_TYPE value: OBJECT 0x01 and the type bits of every layout it extends.
+    pub(crate) const fn type_mask(self) -> u32 {
+        match self {
+            Self::Item => 0x01 | 0x02,
+            Self::Container => 0x01 | 0x02 | 0x04,
+            Self::Unit => 0x01 | 0x08,
+            Self::Player => 0x01 | 0x08 | 0x10,
+            Self::GameObject => 0x01 | 0x20,
+            Self::DynamicObject => 0x01 | 0x40,
+            Self::Corpse => 0x01 | 0x80,
+        }
+    }
+
+    fn guid_runs(self) -> &'static [GuidRun] {
+        match self {
+            Self::Item => ITEM_GUIDS,
+            Self::Container => CONTAINER_GUIDS,
+            Self::Unit => UNIT_GUIDS,
+            Self::Player => PLAYER_GUIDS,
+            Self::GameObject => GAMEOBJECT_GUIDS,
+            Self::DynamicObject => DYNAMICOBJECT_GUIDS,
+            Self::Corpse => CORPSE_GUIDS,
+        }
+    }
+
+    /// The other half of the GUID field that `index` belongs to, if it belongs to one.
+    pub(crate) fn guid_partner(self, index: u16) -> Option<u16> {
+        self.guid_runs().iter().find_map(|run| {
+            let offset = index.checked_sub(run.first)?;
+            let (guid, word) = (offset / run.stride, offset % run.stride);
+            (guid < run.count && word < 2).then(|| if word == 0 { index + 1 } else { index - 1 })
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -103,32 +329,36 @@ impl UpdateMaskValues {
         self.fields.get(&index).copied()
     }
 
-    pub fn block_count(&self) -> usize {
-        match self.fields.keys().next_back() {
-            Some(&max) => max as usize / 32 + 1,
-            None => 0,
-        }
+    /// The fields in ascending index order, the order a mask writes their values.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (u16, u32)> + Clone + '_ {
+        self.fields.iter().map(|(&index, &value)| (index, value))
     }
 
-    pub fn write_to(&self, out: &mut Vec<u8>) {
-        let blocks = self.block_count();
-        out.push(blocks as u8);
-        let mut mask = vec![0u32; blocks];
-        for &index in self.fields.keys() {
-            mask[index as usize / 32] |= 1 << (index % 32);
-        }
-        for word in &mask {
-            out.extend_from_slice(&word.to_le_bytes());
-        }
-        for value in self.fields.values() {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+    pub fn is_empty(&self) -> bool {
+        self.fields.is_empty()
     }
+}
 
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        self.write_to(&mut out);
-        out
+/// Writes the block count, the bit mask and the values of `fields`, which ascend by index.
+pub(crate) fn write_mask(
+    out: &mut Vec<u8>,
+    fields: impl DoubleEndedIterator<Item = (u16, u32)> + Clone,
+) {
+    let blocks = fields
+        .clone()
+        .next_back()
+        .map_or(0, |(last, _)| usize::from(last) / 32 + 1);
+    debug_assert!(
+        blocks <= usize::from(u8::MAX),
+        "update field outside the descriptor"
+    );
+    out.push(blocks as u8);
+    let mask = out.len();
+    out.resize(mask + blocks * 4, 0);
+    for (index, value) in fields {
+        let word = mask + usize::from(index / 32) * 4;
+        out[word + usize::from(index % 32 / 8)] |= 1 << (index % 8);
+        out.extend_from_slice(&value.to_le_bytes());
     }
 }
 
@@ -234,6 +464,12 @@ pub fn full_quest_log_mask(slots: &[QuestLogSlot]) -> UpdateMaskValues {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mask_bytes(fields: &UpdateMaskValues) -> Vec<u8> {
+        let mut out = Vec::new();
+        write_mask(&mut out, fields.iter());
+        out
+    }
     use wow_world_messages::vanilla::ServerMessage;
 
     #[test]
@@ -247,7 +483,7 @@ mod tests {
         m.set_u32(idx::OBJECT_TYPE, 25);
         m.set_u32(idx::UNIT_HEALTH, 100);
         m.set_bytes(idx::UNIT_BYTES_0, 1, 1, 1, 1);
-        assert_eq!(m.to_bytes().as_slice(), expected);
+        assert_eq!(mask_bytes(&m).as_slice(), expected);
     }
 
     #[test]
@@ -268,7 +504,7 @@ mod tests {
         m.set_bytes(idx::UNIT_BYTES_0, 1, 1, 1, 1);
         m.set_u32(idx::UNIT_DISPLAYID, 50);
         m.set_u32(idx::UNIT_NATIVEDISPLAYID, 50);
-        assert_eq!(m.to_bytes().as_slice(), expected);
+        assert_eq!(mask_bytes(&m).as_slice(), expected);
     }
 
     #[test]
@@ -312,7 +548,7 @@ mod tests {
             }],
         );
         ours.set_u32(idx::UNIT_AURAAPPLICATIONS, 0);
-        let ours = ours.to_bytes();
+        let ours = mask_bytes(&ours);
 
         assert!(
             packet.ends_with(&ours),
@@ -348,7 +584,7 @@ mod tests {
         assert_eq!(m.get(idx::UNIT_AURA + 1), Some(1459));
         assert_eq!(m.get(idx::UNIT_AURAFLAGS), Some(0x19));
         assert_eq!(m.get(idx::UNIT_AURALEVELS), Some(0x0201));
-        assert!(!m.to_bytes().is_empty());
+        assert!(!mask_bytes(&m).is_empty());
     }
 
     fn applications(stacks: u8, charges: u8, slot: u8) -> Option<u32> {
@@ -413,7 +649,7 @@ mod tests {
 
     #[test]
     fn empty_mask_is_one_zero_byte() {
-        assert_eq!(UpdateMaskValues::new().to_bytes(), vec![0u8]);
+        assert_eq!(mask_bytes(&UpdateMaskValues::new()), vec![0u8]);
     }
 
     #[test]
@@ -455,7 +691,7 @@ mod tests {
         assert_eq!(m.get(quest_log_field(2, 1)), Some(10 | (1 << 24)));
         assert_eq!(m.get(quest_log_field(0, 0)), Some(0));
         assert_eq!(m.get(quest_log_field(19, 2)), Some(0));
-        assert!(!m.to_bytes().is_empty());
+        assert!(!mask_bytes(&m).is_empty());
     }
 
     #[test]
@@ -467,7 +703,7 @@ mod tests {
             assert_eq!(m.get(quest_log_field(s, 2)), Some(0));
         }
         assert_eq!(m.get(idx::OBJECT_TYPE), None);
-        let bytes = m.to_bytes();
+        let bytes = mask_bytes(&m);
         let mut expected = Vec::new();
         expected.push(9u8);
         for w in [0u32, 0, 0, 0, 0, 0, 0xFFFF_FFC0, 0xFFFF_FFFF, 0x0000_0003] {

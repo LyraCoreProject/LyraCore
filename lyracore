@@ -26,7 +26,7 @@ fi
 # Publishing requires unique table field names after snake_case normalization.
 case ${1-} in
     preflight | publish)
-        cargo test --quiet -p lyracore-module module_tables_have_unique_published_column_names \
+        cargo test --quiet -p lyracore-module --lib module_tables_have_unique_published_column_names \
             || fail "table field names collide after snake_case normalization"
         ;;
 esac

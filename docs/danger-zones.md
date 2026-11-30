@@ -55,9 +55,10 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
    `debug_backfill_cell_ids` as the Operator before you open the native listeners.
    When you END-append a defaulted column that something indexes or filters on, ask what the
    default means as a value. The migration will apply cleanly and still be wrong.
-3. **The 5875 partial-VALUES crash.** Any partial `UNIT_FIELD_*` update must go through the
-   `dirty_reset` path so it never carries `OBJECT_FIELD_TYPE`. Sending TYPE again crashes the
-   client (null+0x110). Copy `build_health_values` or `build_resistance_values` in
+3. **The 5875 partial-VALUES crash.** A partial `UNIT_FIELD_*` update must not carry
+   `OBJECT_FIELD_TYPE`. Sending TYPE again crashes the client (null+0x110). `UpdateObject::values`
+   in `crates/lyracore-protocol/src/codec/update_object.rs` checks this only in debug builds. Copy
+   `build_health_values` or `build_player_resistance_values` in
    `crates/lyracore-protocol/src/codec/values.rs`; each has a wire-pinning test.
 4. **`SMSG_SET_FACTION_STANDING` sends the reputation index** (`Faction.dbc` `ReputationListID`),
    not the `faction_id`. The id indexes past the client's 64-slot array and crashes the client
@@ -82,6 +83,11 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
    `WHITELIST` that only shrinks; a new scan fails `cargo test -p lyracore-module --lib`. Raise a
    budget only for a realm-wide or partition-managing read, with a one-line reason. A budget
    larger than the real count fails its own test.
+8. **Never `.iter()` or `.count()` `game_character_quest` at runtime.** It holds every
+   Character's rewarded history, so a whole-table scan costs the age of the Realm. Read one
+   Character's log through `by_character_active`. `partition_discipline_tripwire` enforces this
+   too; only startup, Operator and repair code may scan the table, each with its own
+   `CHARACTER_QUEST_WHITELIST` budget.
 
 ### Changing the World Source
 
@@ -98,13 +104,14 @@ auto-migrating publish, so this reducer arms the interval schedules `init` arms
 (`arm_interval_schedules` in `module/src/seed.rs`). It deletes and re-creates the instance reaper,
 the Gateway lease reaper, the weather schedule, the Game Event pass, the Meeting Stone reminder and
 the catch-all creature tick, which discards a cadence set with `debug_rearm_creature_tick`. It creates the event reaper,
-melee, pet care, aura, breath, duel, ground area and motion publish schedules only when missing, and
+melee, pet care, aura, breath, duel and ground area schedules only when missing, and
 a Transport crossing for each Transport without one. It also sheds the Auras of each unit that
 is neither a Character nor in the world, re-freezes Proc profiles, restores
 missing Auction expiries, re-tags legacy auction mail as Auction Mail before the Mail Timer pass
 (so a legacy "Auction won" is deleted, not returned), arms a Mail Timer for each Mail that has
 none, moves each legacy Character GM level onto its Account, empties the tables nothing writes
-(see [Removing a table](#removing-a-table)), stamps the current time as the
+(see [Removing a table](#removing-a-table)) and the retired motion tables (see
+[Retired motion tables](schema.md#retired-motion-tables)), stamps the current time as the
 respawn time of each opened or despawned world chest that has none and a template `respawn_secs`
 above 0, and re-seeds the curated content and fixtures `init` seeds. That chest step reaches only a
 Package or curated chest whose template already has a respawn time. An imported chest has none until
@@ -1489,6 +1496,22 @@ the node-status query now share one lookup with no 10-yard limit. A Character wh
 before the change may have learned a node that lookup now skips; no repair is needed, and the
 node stays known. The reimport writes the flag from `spell_template` effect 123 and `TaxiPath`.
 
+### Taxi route clock migration
+
+`game_taxi_flight_schedule` keeps its columns. Each firing now rewrites its row with a new interval,
+the wait to the next due tick, so the 100 ms interval of a flight in the air at the publish changes
+at its next firing. No repair is needed.
+
+The row stays an interval because SpacetimeDB 2.14 deletes a fired one-shot row even when the
+reducer traps, which would leave the flyer hanging in the air until it logs in again. A trapped
+firing rolls back its rewrite, so the interval row keeps its old wait and fires again after it. A
+rewritten row has a new hash, so the scheduler queues only the new wait. A firing rewrites the row
+as its last write: the scheduler takes a rewrite's queue entry before the transaction commits, and a
+trap after the rewrite can leave that stale entry in place of the retry.
+
+A rollback to an older Module keeps each flight's last interval, at most a second. The older route
+clock then advances and lands the flight on that interval, up to a second late.
+
 ### Trainer skill requirement migration
 
 `game_trainer_spell` gains `required_skill` and `required_skill_value`, end-appended with default 0.
@@ -1518,6 +1541,13 @@ publish; no reimport or repair is needed. From the publish on, a Character on a 
 or rewarded, whose `next_quest_id` names another quest can no longer take that other quest, and its
 giver no longer marks it. A giver also shows the blue repeat mark over a repeatable quest the
 Character was rewarded for, unless the quest has flag 0x100.
+
+### Quest deadline index migration
+
+`game_character_quest` gains a `by_active_deadline` index on `rewarded`, `failed` and
+`deadline_micros`. SpacetimeDB builds it in the publish from the rows already stored; no backfill or
+repair is needed. The quest timer pass reads only active rows whose deadline has passed, so a timed
+quest fails at the same tick as before.
 
 ### Quest item bonding migration
 
