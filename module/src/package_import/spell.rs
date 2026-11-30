@@ -8,16 +8,14 @@ use lyracore_shared::form::PowerOnEntry;
 use lyracore_shared::spell::taxonomy::{A_FORM_ENTRY_CHANCE, A_SHAPESHIFT, SPELL_ATTR_PASSIVE};
 
 use crate::form::tables::FormSpell;
-use crate::form::{game_form, game_form_spell, Form};
+use crate::form::{game_form, game_form_spell};
 use crate::spell::tables::{game_spell_form, SpellForm};
+use crate::world_rows::defaulted;
 use crate::{
     game_spell, game_spell_effect, game_spell_follow_up, Spell, SpellEffect, SpellFollowUp,
 };
 
-use super::{
-    as_bool, as_f32, as_i32, as_str, as_u16, as_u32, as_u64, as_u8, check_insert_is_whole,
-    missing_reference, no_such_column, ClaimOps,
-};
+use super::{insert_claimed, missing_reference, updated, ClaimOps};
 
 pub(super) const OPS: ClaimOps = ClaimOps {
     name: SPELL_FAMILY,
@@ -359,159 +357,74 @@ fn clear_package_range(ctx: &ReducerContext) {
 }
 
 fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
+    let id = row.row_id();
     match (row.table(), row.operation()) {
         (ClaimTable::Spell, Operation::Insert) => {
-            let spell = ctx
-                .db
-                .game_spell()
-                .try_insert(built_spell(row)?)
-                .map_err(|e| format!("`game_spell` row {} did not insert: {e}", row.key()))?;
+            let spell_id = row.key().spell_id();
+            let spell = insert_claimed(&ctx.db.game_spell(), row, &defaulted(spell_id))?;
             write_form_set(ctx, &spell);
         }
         (ClaimTable::Spell, Operation::Update) => {
             let spells = ctx.db.game_spell();
-            let mut spell = spells
-                .spell_id()
-                .find(row.key().spell_id())
-                .ok_or_else(|| format!("`game_spell` row {} vanished mid-apply", row.key()))?;
-            for (field, claimed) in row.fields() {
-                apply_spell_field(&mut spell, field, &claimed.value)?;
-            }
-            let spell = spells.spell_id().update(spell);
+            let stored = spells.spell_id().find(row.key().spell_id());
+            let spell = spells.spell_id().update(updated(row, stored)?);
             write_form_set(ctx, &spell);
         }
         (ClaimTable::SpellEffect, Operation::Insert) => {
-            ctx.db
-                .game_spell_effect()
-                .try_insert(built_spell_effect(row)?)
-                .map_err(|e| {
-                    format!("`game_spell_effect` row {} did not insert: {e}", row.key())
-                })?;
+            insert_claimed(&ctx.db.game_spell_effect(), row, &effect_at(row))?;
         }
         (ClaimTable::SpellEffect, Operation::Update) => {
             let effects = ctx.db.game_spell_effect();
-            let mut effect = effects.id().find(row.row_id()).ok_or_else(|| {
-                format!("`game_spell_effect` row {} vanished mid-apply", row.key())
-            })?;
-            for (field, claimed) in row.fields() {
-                apply_effect_field(&mut effect, field, &claimed.value)?;
-            }
-            effects.id().update(effect);
+            effects.id().update(updated(row, effects.id().find(id))?);
         }
         (ClaimTable::Form, Operation::Insert) => {
-            check_insert_is_whole(row)?;
-            let mut form = blank_form(row.key().form_id());
-            for (field, claimed) in row.fields() {
-                apply_form_field(&mut form, field, &claimed.value)?;
-            }
-            ctx.db
-                .game_form()
-                .try_insert(form)
-                .map_err(|e| format!("`game_form` row {} did not insert: {e}", row.key()))?;
+            insert_claimed(&ctx.db.game_form(), row, &defaulted(row.key().form_id()))?;
         }
         (ClaimTable::Form, Operation::Update) => {
             let forms = ctx.db.game_form();
-            let mut form = forms
-                .form_id()
-                .find(row.key().form_id())
-                .ok_or_else(|| format!("`game_form` row {} vanished mid-apply", row.key()))?;
-            for (field, claimed) in row.fields() {
-                apply_form_field(&mut form, field, &claimed.value)?;
-            }
-            forms.form_id().update(form);
+            let stored = forms.form_id().find(row.key().form_id());
+            forms.form_id().update(updated(row, stored)?);
         }
         (ClaimTable::FormSpell, Operation::Insert) => {
-            check_insert_is_whole(row)?;
             let PrimaryKey::FormSpell { form_id, spell_id } = row.key() else {
                 unreachable!("a `game_form_spell` row carries a `game_form_spell` key")
             };
-            let mut passive = FormSpell {
-                id: row.row_id(),
+            let passive = FormSpell {
                 form_id,
                 spell_id,
-                required_spell: 0,
-                amount_spell: 0,
+                ..defaulted(id)
             };
-            for (field, claimed) in row.fields() {
-                apply_form_spell_field(&mut passive, field, &claimed.value)?;
-            }
-            ctx.db
-                .game_form_spell()
-                .try_insert(passive)
-                .map_err(|e| format!("`game_form_spell` row {} did not insert: {e}", row.key()))?;
+            insert_claimed(&ctx.db.game_form_spell(), row, &passive)?;
         }
         (ClaimTable::FormSpell, Operation::Update) => {
             let passives = ctx.db.game_form_spell();
-            let mut passive = passives
-                .id()
-                .find(row.row_id())
-                .ok_or_else(|| format!("`game_form_spell` row {} vanished mid-apply", row.key()))?;
-            for (field, claimed) in row.fields() {
-                apply_form_spell_field(&mut passive, field, &claimed.value)?;
-            }
-            passives.id().update(passive);
+            passives.id().update(updated(row, passives.id().find(id))?);
         }
         (ClaimTable::SpellForm, Operation::Insert) => {
-            check_insert_is_whole(row)?;
             let PrimaryKey::SpellForm { spell_id, form_id } = row.key() else {
                 unreachable!("a `game_spell_form` row carries a `game_spell_form` key")
             };
-            let mut form_set = SpellForm {
-                id: row.row_id(),
+            let form_set = SpellForm {
                 spell_id,
                 form_id,
-                excluded: false,
+                ..defaulted(id)
             };
-            for (field, claimed) in row.fields() {
-                apply_spell_form_field(&mut form_set, field, &claimed.value)?;
-            }
-            ctx.db
-                .game_spell_form()
-                .try_insert(form_set)
-                .map_err(|e| format!("`game_spell_form` row {} did not insert: {e}", row.key()))?;
+            insert_claimed(&ctx.db.game_spell_form(), row, &form_set)?;
         }
         (ClaimTable::SpellFollowUp, Operation::Insert) => {
-            check_insert_is_whole(row)?;
-            let mut follow_up = blank_spell_follow_up(row.key().spell_id());
-            for (field, claimed) in row.fields() {
-                apply_spell_follow_up_field(&mut follow_up, field, &claimed.value)?;
-            }
-            ctx.db
-                .game_spell_follow_up()
-                .try_insert(follow_up)
-                .map_err(|e| {
-                    format!(
-                        "`game_spell_follow_up` row {} did not insert: {e}",
-                        row.key()
-                    )
-                })?;
+            let spell_id = row.key().spell_id();
+            insert_claimed(&ctx.db.game_spell_follow_up(), row, &defaulted(spell_id))?;
         }
         (ClaimTable::SpellFollowUp, Operation::Update) => {
             let follow_ups = ctx.db.game_spell_follow_up();
-            let mut follow_up = follow_ups
-                .spell_id()
-                .find(row.key().spell_id())
-                .ok_or_else(|| {
-                    format!(
-                        "`game_spell_follow_up` row {} vanished mid-apply",
-                        row.key()
-                    )
-                })?;
-            for (field, claimed) in row.fields() {
-                apply_spell_follow_up_field(&mut follow_up, field, &claimed.value)?;
-            }
-            follow_ups.spell_id().update(follow_up);
+            let stored = follow_ups.spell_id().find(row.key().spell_id());
+            follow_ups.spell_id().update(updated(row, stored)?);
         }
         (ClaimTable::SpellForm, Operation::Update) => {
             let form_sets = ctx.db.game_spell_form();
-            let mut form_set = form_sets
+            form_sets
                 .id()
-                .find(row.row_id())
-                .ok_or_else(|| format!("`game_spell_form` row {} vanished mid-apply", row.key()))?;
-            for (field, claimed) in row.fields() {
-                apply_spell_form_field(&mut form_set, field, &claimed.value)?;
-            }
-            form_sets.id().update(form_set);
+                .update(updated(row, form_sets.id().find(id))?);
         }
         (other, _) => unreachable!(
             "`check_claims_belong_to` refuses a non-spell row before the spell family's dispatch \
@@ -526,229 +439,31 @@ fn is_package_follow_up(row: &SpellFollowUp) -> bool {
     is_package_spell_id(row.spell_id) || is_package_spell_id(row.follow_up_spell_id)
 }
 
-fn blank_spell_follow_up(spell_id: u32) -> SpellFollowUp {
-    SpellFollowUp {
-        spell_id,
-        follow_up_spell_id: 0,
-    }
-}
-
-fn apply_spell_follow_up_field(
-    follow_up: &mut SpellFollowUp,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "follow_up_spell_id" => follow_up.follow_up_spell_id = as_u32(field, value)?,
-        other => return Err(no_such_column("game_spell_follow_up", other)),
-    }
-    Ok(())
-}
-
 fn write_form_set(ctx: &ReducerContext, spell: &Spell) {
     crate::spell::write_dbc_form_set(ctx, spell.spell_id, spell.form_mask, spell.form_exclude);
 }
 
-fn blank_spell(spell_id: u32) -> Spell {
-    Spell {
-        gcd_ms: 0,
-        gcd_category: 0,
-        ..Spell::blank(spell_id, "")
-    }
-}
-
-fn apply_spell_field(spell: &mut Spell, field: &str, value: &FieldValue) -> Result<(), String> {
-    match field {
-        "name" => spell.name = as_str(field, value)?,
-        "power_type" => spell.power_type = as_u8(field, value)?,
-        "cost" => spell.cost = as_u32(field, value)?,
-        "cast_time_ms" => spell.cast_time_ms = as_u32(field, value)?,
-        "gcd_ms" => spell.gcd_ms = as_u32(field, value)?,
-        "cooldown_ms" => spell.cooldown_ms = as_u32(field, value)?,
-        "range_yd" => spell.range_yd = as_u32(field, value)?,
-        "duration_ms" => spell.duration_ms = as_u32(field, value)?,
-        "school_mask" => spell.school_mask = as_u8(field, value)?,
-        "dispel_type" => spell.dispel_type = as_u8(field, value)?,
-        "mechanic" => spell.mechanic = as_u8(field, value)?,
-        "max_stacks" => spell.max_stacks = as_u8(field, value)?,
-        "aura_interrupt" => spell.aura_interrupt = as_u16(field, value)?,
-        "attributes" => spell.attributes = as_u32(field, value)?,
-        "spell_level" => spell.spell_level = as_u8(field, value)?,
-        "max_level" => spell.max_level = as_u8(field, value)?,
-        "is_negative" => spell.is_negative = as_bool(field, value)?,
-        "cast_flags" => spell.cast_flags = as_u32(field, value)?,
-        "stances" => spell.stances = as_u8(field, value)?,
-        "family_name" => spell.family_name = as_u8(field, value)?,
-        "family_flags" => spell.family_flags = as_u64(field, value)?,
-        "proc_flags" => spell.proc_flags = as_u32(field, value)?,
-        "proc_chance" => spell.proc_chance = as_u8(field, value)?,
-        "single_target_key" => spell.single_target_key = as_u64(field, value)?,
-        "form_mask" => spell.form_mask = as_u32(field, value)?,
-        "form_exclude" => spell.form_exclude = as_u32(field, value)?,
-        "attributes_ex_2" => spell.attributes_ex_2 = as_u32(field, value)?,
-        "visual_id" => spell.visual_id = as_u32(field, value)?,
-        "duration_index" => spell.duration_index = as_u32(field, value)?,
-        "category" => spell.category = as_u32(field, value)?,
-        "category_cooldown_ms" => spell.category_cooldown_ms = as_u32(field, value)?,
-        "equipped_item_class" => spell.equipped_item_class = as_i32(field, value)?,
-        "equipped_item_subclass_mask" => spell.equipped_item_subclass_mask = as_u32(field, value)?,
-        "equipped_item_inventory_mask" => {
-            spell.equipped_item_inventory_mask = as_u32(field, value)?
-        }
-        "attributes_ex_3" => spell.attributes_ex_3 = as_u32(field, value)?,
-        "attributes_ex_4" => spell.attributes_ex_4 = as_u32(field, value)?,
-        "damage_class" => spell.damage_class = as_u8(field, value)?,
-        "gcd_category" => spell.gcd_category = as_u32(field, value)?,
-        "interrupt_flags" => spell.interrupt_flags = as_u32(field, value)?,
-        "channel_interrupt_flags" => spell.channel_interrupt_flags = as_u32(field, value)?,
-        "prevention_type" => spell.prevention_type = as_u8(field, value)?,
-        "max_affected_targets" => spell.max_affected_targets = as_u32(field, value)?,
-        "speed_yps" => spell.speed_yps = as_f32(field, value)?,
-        "attributes_ex" => spell.attributes_ex = as_u32(field, value)?,
-        "cost_per_second" => spell.cost_per_second = as_u32(field, value)?,
-
-        "custom_flags" => spell.custom_flags = as_u32(field, value)?,
-        "min_target_level" => spell.min_target_level = as_u32(field, value)?,
-        "proc_charges" => spell.proc_charges = as_u8(field, value)?,
-        other => return Err(format!("`game_spell` has no claimable column `{other}`")),
-    }
-    Ok(())
-}
-
-fn apply_effect_field(
-    effect: &mut SpellEffect,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "kind" => effect.kind = as_u8(field, value)?,
-        "base_points" => effect.base_points = as_i32(field, value)?,
-        "die_sides" => effect.die_sides = as_i32(field, value)?,
-        "per_level" => effect.per_level = as_f32(field, value)?,
-        "period_ms" => effect.period_ms = as_u32(field, value)?,
-        "target" => effect.target = as_u8(field, value)?,
-        "radius_yd" => effect.radius_yd = as_f32(field, value)?,
-        "chain_targets" => effect.chain_targets = as_u8(field, value)?,
-        "trigger_spell" => effect.trigger_spell = as_u32(field, value)?,
-        "effect_mechanic" => effect.effect_mechanic = as_u8(field, value)?,
-        "p0" => effect.p0 = as_i32(field, value)?,
-        "p0_kind" => effect.p0_kind = as_u8(field, value)?,
-        "p1" => effect.p1 = as_i32(field, value)?,
-        "script_id" => effect.script_id = as_u32(field, value)?,
-        "bonus_coefficient" => effect.bonus_coefficient = as_f32(field, value)?,
-        "equip_supported" => effect.equip_supported = as_bool(field, value)?,
-        "enters_combat" => effect.enters_combat = as_bool(field, value)?,
-        other => {
-            return Err(format!(
-                "`game_spell_effect` has no claimable column `{other}`"
-            ))
-        }
-    }
-    Ok(())
-}
-
-fn blank_form(form_id: u32) -> Form {
-    Form {
-        form_id,
-        name: String::new(),
-        spell_id: 0,
-        acts_as_shapeshifted: false,
-        power_type: 0,
-        power_on_entry: 0,
-        default_for_class: 0,
-        client_form: 0,
-        natural_attack_ms: 0,
-        attack_power_from_agility: false,
-        clears_snares: false,
-        entry_chance_spell: 0,
-        blocks_mounting: false,
-        alliance_display_id: 0,
-        horde_display_id: 0,
-        display_scale: 1.0,
-    }
-}
-
-fn apply_form_field(form: &mut Form, field: &str, value: &FieldValue) -> Result<(), String> {
-    match field {
-        "name" => form.name = as_str(field, value)?,
-        "spell_id" => form.spell_id = as_u32(field, value)?,
-        "acts_as_shapeshifted" => form.acts_as_shapeshifted = as_bool(field, value)?,
-        "power_type" => form.power_type = as_u8(field, value)?,
-        "power_on_entry" => form.power_on_entry = as_u8(field, value)?,
-        "default_for_class" => form.default_for_class = as_u8(field, value)?,
-        "client_form" => form.client_form = as_u8(field, value)?,
-        "natural_attack_ms" => form.natural_attack_ms = as_u32(field, value)?,
-        "attack_power_from_agility" => form.attack_power_from_agility = as_bool(field, value)?,
-        "clears_snares" => form.clears_snares = as_bool(field, value)?,
-        "entry_chance_spell" => form.entry_chance_spell = as_u32(field, value)?,
-        "blocks_mounting" => form.blocks_mounting = as_bool(field, value)?,
-        "alliance_display_id" => form.alliance_display_id = as_u32(field, value)?,
-        "horde_display_id" => form.horde_display_id = as_u32(field, value)?,
-        "display_scale" => form.display_scale = as_f32(field, value)?,
-        other => return Err(no_such_column("game_form", other)),
-    }
-    Ok(())
-}
-
-fn apply_form_spell_field(
-    passive: &mut FormSpell,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "required_spell" => passive.required_spell = as_u32(field, value)?,
-        "amount_spell" => passive.amount_spell = as_u32(field, value)?,
-        other => return Err(no_such_column("game_form_spell", other)),
-    }
-    Ok(())
-}
-
-fn apply_spell_form_field(
-    form_set: &mut SpellForm,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "excluded" => form_set.excluded = as_bool(field, value)?,
-        other => return Err(no_such_column("game_spell_form", other)),
-    }
-    Ok(())
-}
-
-fn built_spell(row: &TracedRow) -> Result<Spell, String> {
-    check_insert_is_whole(row)?;
-    let mut spell = blank_spell(row.key().spell_id());
-    for (field, claimed) in row.fields() {
-        apply_spell_field(&mut spell, field, &claimed.value)?;
-    }
-    Ok(spell)
-}
-
-fn built_spell_effect(row: &TracedRow) -> Result<SpellEffect, String> {
-    check_insert_is_whole(row)?;
+fn effect_at(row: &TracedRow) -> SpellEffect {
     let PrimaryKey::SpellEffect {
         spell_id,
         effect_index,
     } = row.key()
     else {
-        return Err(format!(
-            "`game_spell_effect` row {} has no effect index",
-            row.key()
-        ));
+        unreachable!("a `game_spell_effect` row carries a `game_spell_effect` key")
     };
-    let mut effect = SpellEffect::blank(spell_id, effect_index);
-    for (field, claimed) in row.fields() {
-        apply_effect_field(&mut effect, field, &claimed.value)?;
+    SpellEffect {
+        spell_id,
+        effect_index,
+        ..defaulted(row.row_id())
     }
-    Ok(effect)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::claimed;
     use super::super::fixtures::{
-        artifact, assert_each_column_sets_its_own_field, effect_claim, follow_up_claim, form_claim,
-        form_spell_claim, plan, spell_claim, PACKAGE_FORM, PACKAGE_SPELL, REAL_FORM, REAL_SPELL,
-        WHOLE_EFFECT_ROW, WHOLE_SPELL_ROW,
+        artifact, effect_claim, follow_up_claim, form_claim, form_spell_claim, plan, spell_claim,
+        PACKAGE_FORM, PACKAGE_SPELL, REAL_FORM, REAL_SPELL, WHOLE_EFFECT_ROW,
     };
     use super::*;
 
@@ -773,15 +488,6 @@ mod tests {
     }
 
     #[test]
-    fn every_claimable_form_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::Form,
-            || blank_form(PACKAGE_FORM),
-            apply_form_field,
-        );
-    }
-
-    #[test]
     fn a_follow_up_row_is_a_package_row_exactly_when_it_names_a_package_spell() {
         let plan = plan(&[artifact(
             "example.bubble",
@@ -800,44 +506,6 @@ mod tests {
             spell_id: REAL_SPELL,
             follow_up_spell_id: 25771,
         }));
-    }
-
-    #[test]
-    fn every_claimable_follow_up_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::SpellFollowUp,
-            || blank_spell_follow_up(PACKAGE_SPELL),
-            apply_spell_follow_up_field,
-        );
-    }
-
-    #[test]
-    fn every_claimable_form_passive_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::FormSpell,
-            || FormSpell {
-                id: lyracore_package_delta::packed_form_spell_id(PACKAGE_FORM, REAL_SPELL),
-                form_id: PACKAGE_FORM,
-                spell_id: REAL_SPELL,
-                required_spell: 0,
-                amount_spell: 0,
-            },
-            apply_form_spell_field,
-        );
-    }
-
-    #[test]
-    fn every_claimable_form_set_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::SpellForm,
-            || SpellForm {
-                id: lyracore_package_delta::packed_spell_form_id(REAL_SPELL, PACKAGE_FORM),
-                spell_id: REAL_SPELL,
-                form_id: PACKAGE_FORM,
-                excluded: false,
-            },
-            apply_spell_form_field,
-        );
     }
 
     #[test]
@@ -871,24 +539,6 @@ mod tests {
     }
 
     #[test]
-    fn an_inserted_spell_carries_every_claimed_value_onto_the_row() {
-        let plan = plan(&[artifact(
-            "example.bolt",
-            &spell_claim(PACKAGE_SPELL, "insert", WHOLE_SPELL_ROW),
-        )])
-        .expect("plan builds");
-
-        let spell = built_spell(&plan.rows[0]).expect("row builds");
-
-        assert_eq!(spell.spell_id, PACKAGE_SPELL);
-        assert_eq!(spell.name, "Kindled Bolt");
-        assert_eq!(spell.cooldown_ms, 8000);
-        assert_eq!(spell.aura_interrupt, 3);
-        assert_eq!(spell.family_flags, u64::MAX);
-        assert!(spell.is_negative);
-    }
-
-    #[test]
     fn an_inserted_effect_derives_its_packed_key_from_the_spell_and_the_index() {
         let plan = plan(&[artifact(
             "example.bolt",
@@ -896,7 +546,8 @@ mod tests {
         )])
         .expect("plan builds");
 
-        let effect = built_spell_effect(&plan.rows[0]).expect("row builds");
+        let effect: SpellEffect =
+            claimed(&plan.rows[0], &effect_at(&plan.rows[0])).expect("row builds");
 
         assert_eq!(effect.id, (u64::from(PACKAGE_SPELL) << 2) | 2);
         assert_eq!(effect.spell_id, PACKAGE_SPELL);
@@ -904,33 +555,5 @@ mod tests {
         assert_eq!(effect.base_points, 120);
         assert!((effect.per_level - 1.5).abs() < f32::EPSILON);
         assert_eq!(effect.p0_kind, 255);
-    }
-
-    #[test]
-    fn every_claimable_spell_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::Spell,
-            || blank_spell(PACKAGE_SPELL),
-            apply_spell_field,
-        );
-    }
-
-    #[test]
-    fn every_claimable_effect_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::SpellEffect,
-            || SpellEffect::blank(PACKAGE_SPELL, 0),
-            apply_effect_field,
-        );
-    }
-
-    #[test]
-    fn a_column_claimed_as_the_wrong_type_is_refused_rather_than_narrowed() {
-        let mut spell = blank_spell(PACKAGE_SPELL);
-
-        let refusal = apply_spell_field(&mut spell, "cooldown_ms", &FieldValue::U8(9))
-            .expect_err("the setter refuses");
-
-        assert!(refusal.contains("cooldown_ms"), "{refusal}");
     }
 }

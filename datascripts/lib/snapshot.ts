@@ -8,6 +8,10 @@ import {
 import type { FieldValue } from "./canonical.ts";
 
 const SNAPSHOT_VERSION = 1;
+// The last column of each table the first version-1 snapshots carried. A snapshot written before a
+// later column existed lacks it, and the row takes that column's declared default; a snapshot that
+// lacks an earlier column does not match this build.
+const LAST_ORIGINAL_COLUMN = { spell: "proc_charges", effect: "enters_combat" } as const;
 // The core can use slot 3 for a synthetic effect; Package claims still stop at slot 2.
 const CORE_SYNTHETIC_EFFECT_INDEX = 3;
 
@@ -46,7 +50,10 @@ export class BaseSnapshot {
     const spells = new Map<number, BaseRow>();
     for (const raw of expectArray(record.game_spell, origin, "game_spell")) {
       const spellId = expectNumber(raw, "spell_id", origin);
-      spells.set(spellId, readRow(raw, SPELL_COLUMNS, origin, `spell ${spellId}`));
+      spells.set(
+        spellId,
+        readRow(raw, SPELL_COLUMNS, LAST_ORIGINAL_COLUMN.spell, origin, `spell ${spellId}`),
+      );
     }
 
     const effects = new Map<number, Map<number, BaseRow>>();
@@ -62,7 +69,13 @@ export class BaseSnapshot {
       const slots = effects.get(spellId) ?? new Map<number, BaseRow>();
       slots.set(
         effectIndex,
-        readRow(raw, SPELL_EFFECT_COLUMNS, origin, `spell ${spellId} effect ${effectIndex}`),
+        readRow(
+          raw,
+          SPELL_EFFECT_COLUMNS,
+          LAST_ORIGINAL_COLUMN.effect,
+          origin,
+          `spell ${spellId} effect ${effectIndex}`,
+        ),
       );
       effects.set(spellId, slots);
     }
@@ -118,12 +131,15 @@ function expectNumber(
 function readRow(
   raw: Record<string, unknown>,
   columns: Record<string, Column>,
+  lastOriginalColumn: string,
   origin: string,
   where: string,
 ): BaseRow {
   const row = new Map<string, FieldValue>();
+  let appended = false;
   for (const column of Object.values(columns)) {
-    const value = raw[column.column] ?? column.defaultValue;
+    const value = raw[column.column] ?? (appended ? column.defaultValue : undefined);
+    appended ||= column.column === lastOriginalColumn;
     if (value === undefined) {
       throw new BaseDataError(
         `${origin}: ${where} has no column \`${column.column}\`; the snapshot does not match this build's schema`,

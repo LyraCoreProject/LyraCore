@@ -7,6 +7,8 @@
 #![allow(clippy::cast_possible_truncation)]
 
 mod canonical;
+#[rustfmt::skip]
+mod claim_columns;
 mod delta;
 mod error;
 pub mod fixture_ids;

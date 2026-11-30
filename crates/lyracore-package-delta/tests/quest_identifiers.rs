@@ -118,7 +118,7 @@ fn an_incomplete_quest_insert_is_refused() {
     let mut fields: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(WHOLE_QUEST_ROW).unwrap();
     fields.remove("reward_money");
-    fields.remove("quest_type");
+    fields.remove("reward_xp");
     let json = artifact(
         "example.pkg",
         &quest_claim(
@@ -132,7 +132,7 @@ fn an_incomplete_quest_insert_is_refused() {
         DeltaError::IncompleteInsert { table, mut missing } => {
             assert_eq!(table, Table::Quest);
             missing.sort();
-            assert_eq!(missing, ["quest_type", "reward_money"]);
+            assert_eq!(missing, ["reward_money", "reward_xp"]);
         }
         other => panic!("expected an incomplete insert, got {other}"),
     }

@@ -1186,7 +1186,7 @@ impl Claim {
 
         for (name, value) in &fields {
             let Some(expected) = table.column_type(name) else {
-                return Err(if is_key_column(table, name) {
+                return Err(if table.is_key_column(name) {
                     DeltaError::KeyColumnClaimed {
                         table,
                         field: name.clone(),
@@ -1261,54 +1261,6 @@ impl Claim {
     #[must_use]
     pub const fn fields(&self) -> &BTreeMap<String, FieldValue> {
         &self.fields
-    }
-}
-
-fn is_key_column(table: Table, name: &str) -> bool {
-    match table {
-        Table::Spell | Table::SpellChain | Table::SpellProcEvent | Table::SpellFollowUp => {
-            name == "spell_id"
-        }
-        Table::SpellEffect => matches!(name, "id" | "spell_id" | "effect_index"),
-        Table::Item
-        | Table::Quest
-        | Table::GossipMenu
-        | Table::CreatureTemplate
-        | Table::GameobjectTemplate
-        | Table::GameobjectTrap => name == "entry",
-        Table::QuestText | Table::QuestFlags => name == "quest_entry",
-        Table::QuestObjective | Table::QuestCastObjective => {
-            matches!(name, "id" | "quest_entry" | "obj_index")
-        }
-        Table::QuestRewardItem => matches!(name, "id" | "quest_entry" | "item_entry"),
-        Table::QuestRewardChoice => matches!(name, "id" | "quest_entry" | "choice_index"),
-        Table::PickpocketLoot
-        | Table::GameobjectLoot
-        | Table::SkinningLoot
-        | Table::FishingLoot
-        | Table::CreatureSpell
-        | Table::TrainerSpell
-        | Table::NpcTextSlot
-        | Table::CreateinfoSpell
-        | Table::SpellLearn
-        | Table::CreatureAiBroadcastText
-        | Table::CreatureAiSummon
-        | Table::QuestEventRequirement => name == "id",
-        Table::CreatureCast => name == "creature_entry",
-        Table::GossipMenuProfile => name == "menu_id",
-        Table::GossipMenuProfileOption
-        | Table::GossipOption
-        | Table::GraveyardZone
-        | Table::CreateinfoAction => name == "row_id",
-        Table::NpcText => name == "text_id",
-        Table::ClassLevelStats => name == "class" || name == "level",
-        Table::LevelStats => name == "race" || name == "class" || name == "level",
-        Table::StartPosition => name == "race" || name == "class",
-        Table::AreatriggerTeleport => name == "trigger_id",
-        Table::CreatureSpawn => matches!(name, "guid" | "map_id" | "entry" | "spawn_id"),
-        Table::GameobjectSpawn => matches!(name, "guid" | "map_id" | "spawn_id"),
-        Table::Form => name == "form_id",
-        Table::FormSpell | Table::SpellForm => matches!(name, "id" | "form_id" | "spell_id"),
     }
 }
 

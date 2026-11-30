@@ -174,7 +174,8 @@ test("an insert that does not carry the whole row is refused, and names what is 
   }
 
   expect(refusal?.kind).toBe("IncompleteInsert");
-  expect(refusal?.message).toContain("proc_charges");
+  expect(refusal?.message).toContain("is_negative");
+  expect(refusal?.message).not.toContain("proc_charges");
   expect(refusal?.message).toContain("name");
 });
 
@@ -202,4 +203,27 @@ test("a core synthetic slot does not block unrelated Datascripts or widen Packag
   claims.spell(BOLT).clone(PACKAGE_SPELL);
   expect(claims.claims().length).toBeGreaterThan(1);
   expect(refusalKind(() => claims.spell(coreSpell))).toBe("EffectIndexOutOfRange");
+});
+
+test("a snapshot that lacks a column the first snapshots carried does not match this build", () => {
+  for (const [table, column] of [
+    ["game_spell", "proc_chance"],
+    ["game_spell_effect", "enters_combat"],
+  ] as const) {
+    const input = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8"));
+    delete input[table][0][column];
+    expect(() => BaseSnapshot.parse(JSON.stringify(input), "stale fixture")).toThrow(
+      `has no column \`${column}\``,
+    );
+  }
+});
+
+test("a snapshot written before an appended column existed reads its declared default", () => {
+  const input = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8"));
+  expect(input.game_spell[0].equipped_item_class).toBeUndefined();
+  const snapshot = BaseSnapshot.parse(JSON.stringify(input), "older fixture");
+  expect(snapshot.spell(input.game_spell[0].spell_id).get("equipped_item_class")).toEqual({
+    type: "i32",
+    value: -1,
+  });
 });

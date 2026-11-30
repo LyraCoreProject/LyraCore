@@ -265,6 +265,7 @@ mod transfer;
 mod transport;
 
 mod vmap;
+mod world_rows;
 
 #[cfg(test)]
 mod tripwires;

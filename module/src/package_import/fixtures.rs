@@ -1,13 +1,3 @@
-use std::collections::BTreeMap;
-use std::fmt::Display;
-
-use spacetimedb::sats::algebraic_value::ser::value_serialize;
-use spacetimedb::sats::{AlgebraicType, AlgebraicValue, SpacetimeType};
-use spacetimedb::spacetimedb_lib::db::raw_def::v9::RawModuleDefV9Builder;
-use spacetimedb::Serialize;
-
-use lyracore_package_delta::{Column, FieldType, FieldValue, Table as ClaimTable};
-
 use super::{ApplyPlan, ARTIFACT_SEPARATOR};
 
 pub(super) const HASH_A: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -251,7 +241,6 @@ pub(super) fn pickpocket_loot_claim(id: u64, operation: &str, fields: &str) -> S
 }
 
 pub(super) const PACKAGE_CREATURE_SPELL: u64 = 10_000_001;
-pub(super) const REAL_CREATURE_CAST: u32 = 6;
 pub(super) const REAL_CREATURE_SPELL: u64 = 1;
 
 pub(super) const WHOLE_CREATURE_SPELL_ROW: &str = r#"{
@@ -261,12 +250,6 @@ pub(super) const WHOLE_CREATURE_SPELL_ROW: &str = r#"{
     "condition": { "type": "u8", "value": 0 },
     "condition_value": { "type": "u8", "value": 0 }
 }"#;
-
-pub(super) fn creature_cast_claim(creature_entry: u32, operation: &str, fields: &str) -> String {
-    format!(
-        r#"{{"table":"game_creature_cast","key":{{"creature_entry":{creature_entry}}},"operation":"{operation}","fields":{fields}}}"#
-    )
-}
 
 pub(super) fn creature_spell_claim(id: u64, operation: &str, fields: &str) -> String {
     format!(
@@ -300,27 +283,9 @@ pub(super) const WHOLE_NPC_TEXT_ROW: &str = r#"{
     "text": { "type": "string", "value": "The forge is cold, friend." }
 }"#;
 
-pub(super) const WHOLE_GOSSIP_OPTION_ROW: &str = r#"{
-    "entry": { "type": "u32", "value": 6 },
-    "option_index": { "type": "u32", "value": 0 },
-    "icon": { "type": "u32", "value": 0 },
-    "text": { "type": "string", "value": "Tell me of the forge." },
-    "action": { "type": "u32", "value": 1 },
-    "action_menu_id": { "type": "u32", "value": 0 },
-    "cond_type": { "type": "u32", "value": 0 },
-    "cond_value1": { "type": "u32", "value": 0 },
-    "cond_value2": { "type": "u32", "value": 0 }
-}"#;
-
 pub(super) fn npc_text_claim(text_id: u32, operation: &str, fields: &str) -> String {
     format!(
         r#"{{"table":"game_npc_text","key":{{"text_id":{text_id}}},"operation":"{operation}","fields":{fields}}}"#
-    )
-}
-
-pub(super) fn gossip_option_claim(row_id: u32, operation: &str, fields: &str) -> String {
-    format!(
-        r#"{{"table":"game_gossip_option","key":{{"row_id":{row_id}}},"operation":"{operation}","fields":{fields}}}"#
     )
 }
 
@@ -354,13 +319,6 @@ pub(super) fn class_level_stats_claim(
 pub(super) const PACKAGE_SPELL_LEARN: u64 = 14_000_001;
 
 pub(super) const REAL_SPELL_LEARN: u64 = 1;
-
-pub(super) const WHOLE_SPELL_CHAIN_ROW: &str = r#"{
-    "prev_spell": { "type": "u32", "value": 133 },
-    "first_spell": { "type": "u32", "value": 133 },
-    "rank": { "type": "u8", "value": 2 },
-    "req_spell": { "type": "u32", "value": 0 }
-}"#;
 
 pub(super) const WHOLE_SPELL_LEARN_ROW: &str = r#"{
     "parent_spell": { "type": "u32", "value": 133 },
@@ -438,19 +396,6 @@ pub(super) const PACKAGE_GAMEOBJECT: u32 = 16_000_001;
 
 pub(super) const REAL_GAMEOBJECT_SPAWN: u32 = 7_777;
 
-pub(super) const WHOLE_GAMEOBJECT_TEMPLATE_ROW: &str = r#"{
-    "type_id": { "type": "u8", "value": 3 },
-    "display_id": { "type": "u32", "value": 259 },
-    "name": { "type": "string", "value": "Kindled Cache" },
-    "data0": { "type": "u32", "value": 25 },
-    "data1": { "type": "u32", "value": 0 },
-    "gather_skill_line": { "type": "u32", "value": 0 },
-    "respawn_secs": { "type": "u32", "value": 180 },
-    "gather_gray": { "type": "u32", "value": 0 },
-    "lock_id": { "type": "u32", "value": 0 },
-    "size": { "type": "f32", "value": 1.0 }
-}"#;
-
 pub(super) fn gameobject_template_claim(entry: u32, operation: &str, fields: &str) -> String {
     format!(
         r#"{{"table":"game_gameobject_template","key":{{"entry":{entry}}},"operation":"{operation}","fields":{fields}}}"#
@@ -470,177 +415,12 @@ pub(super) fn gameobject_spawn_claim(
 
 pub(super) const PACKAGE_BROADCAST_TEXT: u32 = 17_000_001;
 
-pub(super) const PACKAGE_SUMMON: u32 = 17_000_002;
-
-pub(super) const PACKAGE_QUEST_EVENT_REQUIREMENT: u64 = 17_000_003;
-
 pub(super) const REAL_BROADCAST_TEXT: u32 = 900;
-
-pub(super) const WHOLE_BROADCAST_TEXT_ROW: &str = r#"{
-    "male_text": { "type": "string", "value": "The forge remembers." },
-    "female_text": { "type": "string", "value": "The forge remembers." },
-    "chat_type": { "type": "u8", "value": 1 },
-    "language_id": { "type": "u8", "value": 0 },
-    "emote_delay_1_ms": { "type": "u32", "value": 0 },
-    "emote_id_1": { "type": "u32", "value": 5 },
-    "emote_delay_2_ms": { "type": "u32", "value": 0 },
-    "emote_id_2": { "type": "u32", "value": 0 },
-    "emote_delay_3_ms": { "type": "u32", "value": 0 },
-    "emote_id_3": { "type": "u32", "value": 0 }
-}"#;
-
-pub(super) const WHOLE_SUMMON_ROW: &str = r#"{
-    "x": { "type": "f32", "value": -8949.95 },
-    "y": { "type": "f32", "value": -132.493 },
-    "z": { "type": "f32", "value": 83.5312 },
-    "orientation": { "type": "f32", "value": 0.0 },
-    "lifetime_ms": { "type": "u32", "value": 30000 }
-}"#;
-
-pub(super) const WHOLE_QUEST_EVENT_REQUIREMENT_ROW: &str = r#"{
-    "quest_entry": { "type": "u32", "value": 8000001 }
-}"#;
 
 pub(super) fn broadcast_text_claim(id: u32, operation: &str, fields: &str) -> String {
     format!(
         r#"{{"table":"game_creature_ai_broadcast_text","key":{{"id":{id}}},"operation":"{operation}","fields":{fields}}}"#
     )
-}
-
-pub(super) fn summon_claim(id: u32, operation: &str, fields: &str) -> String {
-    format!(
-        r#"{{"table":"game_creature_ai_summon","key":{{"id":{id}}},"operation":"{operation}","fields":{fields}}}"#
-    )
-}
-
-pub(super) fn quest_event_requirement_claim(id: u64, operation: &str, fields: &str) -> String {
-    format!(
-        r#"{{"table":"game_quest_event_requirement","key":{{"id":{id}}},"operation":"{operation}","fields":{fields}}}"#
-    )
-}
-
-pub(super) fn some_value(column: Column) -> FieldValue {
-    match column.ty {
-        FieldType::U8 => FieldValue::U8(7),
-        FieldType::U16 => FieldValue::U16(7),
-        FieldType::U32 => FieldValue::U32(7),
-        FieldType::U64 => FieldValue::U64(7),
-        FieldType::I32 => FieldValue::I32(-7),
-        FieldType::F32 => FieldValue::F32(7.5),
-        FieldType::Bool => FieldValue::Bool(true),
-        FieldType::Str => FieldValue::Str("seven".to_owned()),
-    }
-}
-
-fn shown(value: &FieldValue) -> String {
-    match value {
-        FieldValue::U8(n) => n.to_string(),
-        FieldValue::U16(n) => n.to_string(),
-        FieldValue::U32(n) => n.to_string(),
-        FieldValue::U64(n) => n.to_string(),
-        FieldValue::I32(n) => n.to_string(),
-        FieldValue::F32(n) => n.to_string(),
-        FieldValue::Bool(b) => b.to_string(),
-        FieldValue::Str(text) => text.clone(),
-    }
-}
-
-fn plain(value: &AlgebraicValue) -> String {
-    match value {
-        AlgebraicValue::Bool(b) => b.to_string(),
-        AlgebraicValue::U8(n) => n.to_string(),
-        AlgebraicValue::U16(n) => n.to_string(),
-        AlgebraicValue::U32(n) => n.to_string(),
-        AlgebraicValue::U64(n) => n.to_string(),
-        AlgebraicValue::I8(n) => n.to_string(),
-        AlgebraicValue::I16(n) => n.to_string(),
-        AlgebraicValue::I32(n) => n.to_string(),
-        AlgebraicValue::I64(n) => n.to_string(),
-        AlgebraicValue::F32(n) => n.into_inner().to_string(),
-        AlgebraicValue::String(text) => text.to_string(),
-        other => format!("{other:?}"),
-    }
-}
-
-pub(super) fn fields_of<R: SpacetimeType + Serialize + 'static>(
-    row: &R,
-) -> BTreeMap<String, String> {
-    let mut types = RawModuleDefV9Builder::new();
-    let AlgebraicType::Ref(id) = types.add_type::<R>() else {
-        panic!("a table row registers as a named type");
-    };
-    let AlgebraicType::Product(columns) = &types.typespace()[id] else {
-        panic!("a table row is a product type");
-    };
-    let AlgebraicValue::Product(values) = value_serialize(row) else {
-        panic!("a table row serializes to a product value");
-    };
-    columns
-        .elements
-        .iter()
-        .zip(values.elements.iter())
-        .map(|(column, value)| {
-            let name = column.name.as_ref().expect("a named column");
-            (name.to_string(), plain(value))
-        })
-        .collect()
-}
-
-/// A whole insert row giving each claimable column a value no other column shares.
-pub(super) fn distinct_row(table: ClaimTable) -> (String, Vec<(String, String)>) {
-    let (fields, shown): (Vec<_>, Vec<_>) = table
-        .columns()
-        .iter()
-        .zip(1u32..)
-        .map(|(column, n)| {
-            let (ty, json, text) = match column.ty {
-                FieldType::U8 => ("u8", n.to_string(), n.to_string()),
-                FieldType::U16 => ("u16", (1_000 + n).to_string(), (1_000 + n).to_string()),
-                FieldType::U32 => ("u32", (100_000 + n).to_string(), (100_000 + n).to_string()),
-                FieldType::U64 => {
-                    let v = 10_000_000_000 + u64::from(n);
-                    ("u64", format!("\"{v}\""), v.to_string())
-                }
-                FieldType::I32 => ("i32", format!("-{n}"), format!("-{n}")),
-                FieldType::F32 => ("f32", format!("{n}.5"), format!("{n}.5")),
-                FieldType::Bool => ("bool", "true".to_owned(), "true".to_owned()),
-                FieldType::Str => ("string", format!("\"text {n}\""), format!("text {n}")),
-            };
-            (
-                format!(r#""{}":{{"type":"{ty}","value":{json}}}"#, column.name),
-                (column.name.to_owned(), text),
-            )
-        })
-        .unzip();
-    (format!("{{{}}}", fields.join(",")), shown)
-}
-
-/// Applies each claimable column alone to `blank` and requires that only its own field changed.
-pub(super) fn assert_each_column_sets_its_own_field<R, E>(
-    table: ClaimTable,
-    blank: impl Fn() -> R,
-    apply: impl Fn(&mut R, &str, &FieldValue) -> Result<(), E>,
-) where
-    R: SpacetimeType + Serialize + 'static,
-    E: Display,
-{
-    let before = fields_of(&blank());
-    for column in table.columns() {
-        let value = some_value(*column);
-        let mut row = blank();
-        apply(&mut row, column.name, &value)
-            .unwrap_or_else(|e| panic!("`{table}` column `{}`: {e}", column.name));
-        let changed: Vec<(String, String)> = fields_of(&row)
-            .into_iter()
-            .filter(|(name, value)| before.get(name) != Some(value))
-            .collect();
-        assert_eq!(
-            changed,
-            [(column.name.to_owned(), shown(&value))],
-            "`{table}` column `{}` must set its own field",
-            column.name
-        );
-    }
 }
 
 pub(super) fn plan(artifacts: &[String]) -> Result<ApplyPlan, String> {

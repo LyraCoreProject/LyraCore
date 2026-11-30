@@ -265,29 +265,3 @@ fn a_spawn_may_not_claim_its_own_key_columns() {
         );
     }
 }
-
-#[test]
-fn a_spawn_may_not_claim_the_shards_live_state() {
-    for column in ["respawn_at", "despawn_at", "life_seq"] {
-        let fields = format!(r#"{{"{column}":{{"type":"u32","value":1}}}}"#);
-        let refusal = PackageDelta::parse(&artifact(
-            "example.pkg",
-            &creature_spawn_claim(
-                REAL_MAP,
-                REAL_CREATURE,
-                REAL_CREATURE_SPAWN,
-                "update",
-                &fields,
-            ),
-        ))
-        .expect_err("the claim must be refused");
-
-        assert_eq!(
-            refusal,
-            DeltaError::UnknownField {
-                table: Table::CreatureSpawn,
-                field: column.to_owned()
-            }
-        );
-    }
-}

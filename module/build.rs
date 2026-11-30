@@ -135,6 +135,19 @@ fn main() {
         "table_catalog.rs",
         &table_catalog_source(&catalog),
     );
+    let world_tables: Vec<&str> = lyracore_package_delta::Table::ALL
+        .iter()
+        .map(|table| table.as_str())
+        .collect();
+    let tables: Vec<CatalogRow> = files
+        .iter()
+        .flat_map(|file| all_table_rows(&src_dir, file))
+        .collect();
+    write_out(
+        &out_dir,
+        "world_rows.rs",
+        &world_rows_source(&tables, &world_tables),
+    );
 
     registries.delete.sort();
     let mut out = String::new();
@@ -620,6 +633,11 @@ fn scheduled_item(item: &str) -> Option<String> {
 }
 
 fn primary_key_field(after_attribute: &str) -> Option<String> {
+    primary_key(after_attribute).map(|(field, _)| field)
+}
+
+/// The `#[primary_key]` field's name and type, from the first struct body after the attribute.
+fn primary_key(after_attribute: &str) -> Option<(String, String)> {
     let body_start = after_attribute.find('{')?;
     let body_end = after_attribute[body_start..].find('}')? + body_start;
     let body = &after_attribute[body_start..body_end];
@@ -634,10 +652,9 @@ fn primary_key_field(after_attribute: &str) -> Option<String> {
         }
     }
     let field = leading_ident(rest)?;
-    rest[field.len()..]
-        .trim_start()
-        .starts_with(':')
-        .then(|| field.to_string())
+    let key_type = rest[field.len()..].trim_start().strip_prefix(':')?;
+    let key_type = key_type[..key_type.find(',').unwrap_or(key_type.len())].trim();
+    Some((field.to_string(), key_type.to_string()))
 }
 
 fn reducer_names(content: &str) -> Vec<String> {
@@ -702,6 +719,7 @@ struct CatalogRow {
     cfgs: Vec<String>,
     accessors: Vec<String>,
     row: String,
+    key_type: Option<String>,
 }
 
 struct DeclaredRow {
@@ -709,6 +727,7 @@ struct DeclaredRow {
     row: String,
     public: bool,
     cfgs: Vec<String>,
+    key_type: Option<String>,
 }
 
 /// One row per struct, merging stacked `#[table]`s; `code` is `raw` without comments and strings.
@@ -740,6 +759,7 @@ fn declared_rows(raw: &str, code: &str) -> Vec<DeclaredRow> {
         let (attributes_end, visibility) = split_visibility(&code[..struct_at]);
         let public = visibility == "pub";
         let cfgs = cfg_attributes(raw, code, attributes_end.len());
+        let key_type = primary_key(&code[struct_at..]).map(|(_, key_type)| key_type);
         rows.push((
             struct_at,
             DeclaredRow {
@@ -747,6 +767,7 @@ fn declared_rows(raw: &str, code: &str) -> Vec<DeclaredRow> {
                 row,
                 public,
                 cfgs,
+                key_type,
             },
         ));
     }
@@ -917,39 +938,66 @@ fn catalog_rows(src_root: &Path, file: &Path) -> Vec<CatalogRow> {
     let code = strip_comments_and_strings(&raw);
     let declared = declared_rows(&raw, &code);
     let uncatalogued = uncatalogued_accessors(&code, &declared, file);
-    if declared.is_empty() {
-        return Vec::new();
-    }
-    let module = module_path(src_root, file);
-    let module_cfgs = module_cfgs(src_root, file, &raw);
-    declared
+    declared_tables(src_root, file, &raw, declared)
         .into_iter()
-        .filter_map(|row| {
-            let accessors: Vec<String> = row
-                .accessors
-                .into_iter()
-                .filter(|accessor| !uncatalogued.contains(accessor))
-                .collect();
-            if accessors.is_empty() {
+        .filter_map(|(mut row, public)| {
+            row.accessors
+                .retain(|accessor| !uncatalogued.contains(accessor));
+            if row.accessors.is_empty() {
                 return None;
             }
-            if !row.public {
+            if !public {
                 panic!(
                     "build.rs: table `{}` in {} has a row type that is not `pub`; make `{}` pub \
                      or name the table in `crate::outside_table_catalog!`",
-                    accessors[0],
+                    row.accessors[0],
                     file.display(),
                     row.row
                 );
             }
+            Some(row)
+        })
+        .collect()
+}
+
+/// Every `#[table]` row in `file`, catalogued or not, as the Row Loader's dispatch names them.
+fn all_table_rows(src_root: &Path, file: &Path) -> Vec<CatalogRow> {
+    let raw = fs::read_to_string(file)
+        .unwrap_or_else(|e| panic!("build.rs: cannot read {}: {e}", file.display()));
+    let code = strip_comments_and_strings(&raw);
+    let declared = declared_rows(&raw, &code);
+    declared_tables(src_root, file, &raw, declared)
+        .into_iter()
+        .map(|(row, _)| row)
+        .collect()
+}
+
+fn declared_tables(
+    src_root: &Path,
+    file: &Path,
+    raw: &str,
+    declared: Vec<DeclaredRow>,
+) -> Vec<(CatalogRow, bool)> {
+    if declared.is_empty() {
+        return Vec::new();
+    }
+    let module = module_path(src_root, file);
+    let module_cfgs = module_cfgs(src_root, file, raw);
+    declared
+        .into_iter()
+        .map(|row| {
             let mut cfgs = module_cfgs.clone();
             cfgs.extend(row.cfgs);
-            Some(CatalogRow {
-                module: module.clone(),
-                cfgs,
-                accessors,
-                row: row.row,
-            })
+            (
+                CatalogRow {
+                    module: module.clone(),
+                    cfgs,
+                    accessors: row.accessors,
+                    row: row.row,
+                    key_type: row.key_type,
+                },
+                row.public,
+            )
         })
         .collect()
 }
@@ -973,6 +1021,41 @@ fn table_catalog_source(rows: &[CatalogRow]) -> String {
         ));
     }
     out
+}
+
+/// Generates the Row Loader's dispatch, which `module/src/world_rows.rs` includes: a `WorldRow`
+/// impl per claimable world-data table, and the table name to row type match its tests read.
+fn world_rows_source(tables: &[CatalogRow], world_tables: &[&str]) -> String {
+    let mut impls = String::new();
+    let mut arms = String::new();
+    for &table in world_tables {
+        let row = tables
+            .iter()
+            .find(|row| row.accessors.iter().any(|accessor| accessor == table))
+            .unwrap_or_else(|| {
+                panic!("build.rs: no `#[table]` under src/ declares the world-data table `{table}`")
+            });
+        let key_type = row.key_type.as_deref().unwrap_or_else(|| {
+            panic!("build.rs: world-data table `{table}` has no `#[primary_key]` to key its rows")
+        });
+        let cfgs: String = row.cfgs.iter().map(|cfg| format!("{cfg}\n")).collect();
+        impls.push_str(&format!(
+            "{cfgs}impl crate::world_rows::WorldRow for {module}::{row_type} {{\n    \
+             type Table = {module}::{table}__TableHandle;\n    type Key = {key_type};\n}}\n",
+            module = row.module,
+            row_type = row.row,
+        ));
+        arms.push_str(&format!(
+            "{cfgs}        \"{table}\" => Some(crate::world_rows::shape::<{}::{}>()),\n",
+            row.module, row.row
+        ));
+    }
+    format!(
+        "// GENERATED by module/build.rs from the `#[table]` declarations of the claimable world-data \
+         tables. DO NOT EDIT.\n{impls}#[cfg(test)]\npub(crate) fn shape_of(table: &str) -> \
+         Option<std::rc::Rc<crate::world_rows::RowShape>> {{\n    match table {{\n{arms}        \
+         _ => None,\n    }}\n}}\n"
+    )
 }
 
 fn accessor_item(item: &str) -> Option<String> {
@@ -1662,6 +1745,7 @@ mod build_script_tests {
                 cfgs: vec!["#[cfg(feature = \"debug_reducers\")]".to_string()],
                 accessors: vec!["game_probe".to_string()],
                 row: "Probe".to_string(),
+                key_type: None,
             }])
             .lines()
             .skip(1)
@@ -1697,6 +1781,45 @@ mod build_script_tests {
             }
         }
         assert!(uncovered.is_empty(), "{uncovered:#?}");
+    }
+
+    #[test]
+    fn the_row_loader_dispatch_names_each_world_table_by_its_handle_and_key_type() {
+        let raw = "#[table(accessor = game_demo)]\npub struct Demo {\n    #[primary_key]\n    \
+                   pub entry: u32,\n    pub name: String,\n}\n";
+        let code = strip_comments_and_strings(raw);
+        let rows: Vec<CatalogRow> = declared_rows(raw, &code)
+            .into_iter()
+            .map(|row| CatalogRow {
+                module: "crate::demo".to_string(),
+                cfgs: row.cfgs,
+                accessors: row.accessors,
+                row: row.row,
+                key_type: row.key_type,
+            })
+            .collect();
+
+        let source = world_rows_source(&rows, &["game_demo"]);
+
+        assert!(
+            source.contains(
+                "impl crate::world_rows::WorldRow for crate::demo::Demo {\n    \
+                 type Table = crate::demo::game_demo__TableHandle;\n    type Key = u32;\n}"
+            ),
+            "{source}"
+        );
+        assert!(
+            source.contains(
+                "\"game_demo\" => Some(crate::world_rows::shape::<crate::demo::Demo>()),"
+            ),
+            "{source}"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "declares the world-data table `game_missing`")]
+    fn a_world_data_table_no_struct_declares_fails_the_build() {
+        world_rows_source(&[], &["game_missing"]);
     }
 
     #[test]

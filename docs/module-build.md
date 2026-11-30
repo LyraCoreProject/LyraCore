@@ -58,6 +58,24 @@ Package API promises, so a table Packages must not rely on opts out with
 `crate::outside_table_catalog!(table_accessor, ..);` in its declaring file. A marker that names no
 table declared in that file fails the build.
 
+The Row Loader's dispatch is generated as `world_rows.rs`, which `module/src/world_rows.rs`
+includes. For each claimable table that `lyracore_package_delta::Table::ALL` names (a build
+dependency), it implements `WorldRow` for the declared row type: `Table` is the table handle
+`#[table]` generates, `<accessor>__TableHandle` in the declaring module, and `Key` is the type of the
+`#[primary_key]` field. Tables outside the table catalog count too: `game_quest_flags` is
+dispatched, although the Package API does not expose its table. Under `cfg(test)` it also emits
+`shape_of`, the table name to row type match the claim column catalogue test walks
+([Package Delta format](package-delta-format.md#claimable-columns)). A claimable table that no
+`#[table]` declares, or one without a `#[primary_key]`, fails the build.
+
+To add a claimable table, add its `Table` variant and its arms in
+`crates/lyracore-package-delta/src/schema.rs` (`ALL`, `as_str`, `parse`, `family`,
+`is_key_column`, and `unclaimable_columns` when it excludes a column), its key in `delta.rs`, and
+its applier in `module/src/package_import/`. `claim_columns::columns` is an exhaustive match in a
+generated file, so the crate does not compile until you add `Table::<Variant> => &[],` to
+`claim_columns.rs` by hand. Then run the catalogue test with `LYRACORE_BLESS=1`, which writes the
+table's real columns into both generated files.
+
 `datascripts/runtime-scripts/events.json` supplies the event catalogue. The build uses it to
 emit `hook_dispatch.rs`, including payload aliases, each `fire_*` function and the Runtime Script
 payload fields. `module/src/hooks.rs` includes it, so callers keep the same dispatch paths.

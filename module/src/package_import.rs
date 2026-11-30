@@ -14,7 +14,7 @@ mod spell;
 mod spellmeta;
 mod trainers;
 
-use spacetimedb::{reducer, table, ReducerContext, Table, Timestamp};
+use spacetimedb::{reducer, table, AlgebraicValue, ReducerContext, Table, Timestamp};
 
 use lyracore_package_delta::{
     trace, ClaimCounts, FieldValue, Operation, PackageDelta, TracedRow, SCRIPT_FAMILY,
@@ -22,6 +22,7 @@ use lyracore_package_delta::{
 
 use crate::helpers::require_operator;
 use crate::import_meta::game_import_meta;
+use crate::world_rows::{self, WorldRow};
 
 // Canonical artifacts escape control characters, so this byte cannot occur inside one.
 const ARTIFACT_SEPARATOR: char = '\n';
@@ -316,59 +317,46 @@ fn check_insert_is_whole(row: &TracedRow) -> Result<(), String> {
     }
 }
 
-fn as_u8(field: &str, value: &FieldValue) -> Result<u8, String> {
-    match value {
-        FieldValue::U8(n) => Ok(*n),
-        other => Err(wrong_type(field, other)),
-    }
+/// `base` with each column `row` claims set through the Row Loader.
+fn claimed<R: WorldRow>(row: &TracedRow, base: &R) -> Result<R, String> {
+    world_rows::set_columns(
+        base,
+        row.fields()
+            .iter()
+            .map(|(column, claimed)| (column.as_str(), column_value(&claimed.value))),
+    )
+    .map_err(|refusal| refusal.to_string())
 }
 
-fn as_u16(field: &str, value: &FieldValue) -> Result<u16, String> {
-    match value {
-        FieldValue::U16(n) => Ok(*n),
-        other => Err(wrong_type(field, other)),
-    }
+/// Inserts `base` with the columns `row` claims; refuses an insert missing a required column.
+fn insert_claimed<T>(table: &T, row: &TracedRow, base: &T::Row) -> Result<T::Row, String>
+where
+    T: Table,
+    T::Row: WorldRow,
+{
+    check_insert_is_whole(row)?;
+    table
+        .try_insert(claimed(row, base)?)
+        .map_err(|e| format!("`{}` row {} did not insert: {e}", row.table(), row.key()))
 }
 
-fn as_u32(field: &str, value: &FieldValue) -> Result<u32, String> {
-    match value {
-        FieldValue::U32(n) => Ok(*n),
-        other => Err(wrong_type(field, other)),
-    }
+/// The stored row with the columns `row` claims; refuses a row that vanished mid-apply.
+fn updated<R: WorldRow>(row: &TracedRow, stored: Option<R>) -> Result<R, String> {
+    let stored =
+        stored.ok_or_else(|| format!("`{}` row {} vanished mid-apply", row.table(), row.key()))?;
+    claimed(row, &stored)
 }
 
-fn as_u64(field: &str, value: &FieldValue) -> Result<u64, String> {
+fn column_value(value: &FieldValue) -> AlgebraicValue {
     match value {
-        FieldValue::U64(n) => Ok(*n),
-        other => Err(wrong_type(field, other)),
-    }
-}
-
-fn as_i32(field: &str, value: &FieldValue) -> Result<i32, String> {
-    match value {
-        FieldValue::I32(n) => Ok(*n),
-        other => Err(wrong_type(field, other)),
-    }
-}
-
-fn as_f32(field: &str, value: &FieldValue) -> Result<f32, String> {
-    match value {
-        FieldValue::F32(n) => Ok(*n),
-        other => Err(wrong_type(field, other)),
-    }
-}
-
-fn as_bool(field: &str, value: &FieldValue) -> Result<bool, String> {
-    match value {
-        FieldValue::Bool(b) => Ok(*b),
-        other => Err(wrong_type(field, other)),
-    }
-}
-
-fn as_str(field: &str, value: &FieldValue) -> Result<String, String> {
-    match value {
-        FieldValue::Str(s) => Ok(s.clone()),
-        other => Err(wrong_type(field, other)),
+        FieldValue::U8(n) => AlgebraicValue::U8(*n),
+        FieldValue::U16(n) => AlgebraicValue::U16(*n),
+        FieldValue::U32(n) => AlgebraicValue::U32(*n),
+        FieldValue::U64(n) => AlgebraicValue::U64(*n),
+        FieldValue::I32(n) => AlgebraicValue::I32(*n),
+        FieldValue::F32(n) => AlgebraicValue::F32((*n).into()),
+        FieldValue::Bool(b) => AlgebraicValue::Bool(*b),
+        FieldValue::Str(s) => AlgebraicValue::String(s.as_str().into()),
     }
 }
 
@@ -395,17 +383,6 @@ fn missing_reference(row: &TracedRow, field: &str, value: u32) -> String {
         "`{}` row {} references missing {field} {value}",
         row.table(),
         row.key()
-    )
-}
-
-fn no_such_column(table: &str, column: &str) -> String {
-    format!("`{table}` has no claimable column `{column}`")
-}
-
-fn wrong_type(field: &str, value: &FieldValue) -> String {
-    format!(
-        "column `{field}` was claimed as `{}`, which is not its type",
-        value.field_type()
     )
 }
 

@@ -1,13 +1,12 @@
 use spacetimedb::{ReducerContext, Table};
 
-use lyracore_package_delta::{
-    is_package_trainer_id, FieldValue, Operation, TracedRow, TRAINER_FAMILY,
-};
+use lyracore_package_delta::{is_package_trainer_id, Operation, TracedRow, TRAINER_FAMILY};
 
-use crate::trainer::{game_trainer_spell, TrainerSpell};
+use crate::trainer::game_trainer_spell;
+use crate::world_rows::defaulted;
 use crate::{game_creature_template, game_spell};
 
-use super::{as_u32, as_u8, check_insert_is_whole, missing_reference, ClaimOps};
+use super::{insert_claimed, missing_reference, updated, ClaimOps};
 
 // Profession offerings carry synthetic spell ids, so only class offerings join game_spell.
 pub(super) const OPS: ClaimOps = ClaimOps {
@@ -85,81 +84,26 @@ fn clear_package_range(ctx: &ReducerContext) {
 }
 
 fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
+    let trainers = ctx.db.game_trainer_spell();
     match row.operation() {
         Operation::Insert => {
-            ctx.db
-                .game_trainer_spell()
-                .try_insert(built_trainer_spell(row)?)
-                .map_err(|e| {
-                    format!("`game_trainer_spell` row {} did not insert: {e}", row.key())
-                })?;
+            insert_claimed(&trainers, row, &defaulted(row.row_id()))?;
         }
         Operation::Update => {
-            let rows = ctx.db.game_trainer_spell();
-            let mut trainer = rows.id().find(row.row_id()).ok_or_else(|| {
-                format!("`game_trainer_spell` row {} vanished mid-apply", row.key())
-            })?;
-            for (field, claimed) in row.fields() {
-                apply_trainer_spell_field(&mut trainer, field, &claimed.value)?;
-            }
-            rows.id().update(trainer);
+            trainers
+                .id()
+                .update(updated(row, trainers.id().find(row.row_id()))?);
         }
     }
     Ok(())
-}
-
-fn blank_trainer_spell(id: u64) -> TrainerSpell {
-    TrainerSpell {
-        id,
-        trainer_entry: 0,
-        spell_id: 0,
-        cost: 0,
-        required_level: 0,
-        learn_skill_line: 0,
-        learn_skill_cap: 75,
-        required_skill: 0,
-        required_skill_value: 0,
-    }
-}
-
-fn apply_trainer_spell_field(
-    trainer: &mut TrainerSpell,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "trainer_entry" => trainer.trainer_entry = as_u32(field, value)?,
-        "spell_id" => trainer.spell_id = as_u32(field, value)?,
-        "cost" => trainer.cost = as_u32(field, value)?,
-        "required_level" => trainer.required_level = as_u8(field, value)?,
-        "learn_skill_line" => trainer.learn_skill_line = as_u32(field, value)?,
-        "learn_skill_cap" => trainer.learn_skill_cap = as_u32(field, value)?,
-        other => {
-            return Err(format!(
-                "`game_trainer_spell` has no claimable column `{other}`"
-            ))
-        }
-    }
-    Ok(())
-}
-
-fn built_trainer_spell(row: &TracedRow) -> Result<TrainerSpell, String> {
-    check_insert_is_whole(row)?;
-    let mut trainer = blank_trainer_spell(row.row_id());
-    for (field, claimed) in row.fields() {
-        apply_trainer_spell_field(&mut trainer, field, &claimed.value)?;
-    }
-    Ok(trainer)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::fixtures::{
-        artifact, assert_each_column_sets_its_own_field, plan, trainer_spell_claim,
-        PACKAGE_TRAINER_SPELL, REAL_TRAINER_SPELL, WHOLE_TRAINER_SPELL_ROW,
+        artifact, plan, trainer_spell_claim, PACKAGE_TRAINER_SPELL, REAL_TRAINER_SPELL,
     };
     use super::*;
-    use lyracore_package_delta::Table as ClaimTable;
 
     #[test]
     fn tuning_a_package_trainer_spell_no_enabled_package_inserts_is_refused() {
@@ -189,42 +133,5 @@ mod tests {
         .expect("plan builds");
 
         assert!(!in_package_range(&plan.rows[0]));
-    }
-
-    #[test]
-    fn an_inserted_trainer_spell_row_carries_every_claimed_value_onto_the_row() {
-        let plan = plan(&[artifact(
-            "example.bolt",
-            &trainer_spell_claim(PACKAGE_TRAINER_SPELL, "insert", WHOLE_TRAINER_SPELL_ROW),
-        )])
-        .expect("plan builds");
-
-        let trainer = built_trainer_spell(&plan.rows[0]).expect("row builds");
-
-        assert_eq!(trainer.id, PACKAGE_TRAINER_SPELL);
-        assert_eq!(trainer.trainer_entry, 100);
-        assert_eq!(trainer.spell_id, 133);
-        assert_eq!(trainer.cost, 500);
-        assert_eq!(trainer.learn_skill_line, 0);
-        assert_eq!(trainer.learn_skill_cap, 75);
-    }
-
-    #[test]
-    fn every_claimable_trainer_spell_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::TrainerSpell,
-            || blank_trainer_spell(PACKAGE_TRAINER_SPELL),
-            apply_trainer_spell_field,
-        );
-    }
-
-    #[test]
-    fn a_column_claimed_as_the_wrong_type_is_refused_rather_than_narrowed() {
-        let mut trainer = blank_trainer_spell(PACKAGE_TRAINER_SPELL);
-
-        let refusal = apply_trainer_spell_field(&mut trainer, "cost", &FieldValue::U8(9))
-            .expect_err("the setter refuses");
-
-        assert!(refusal.contains("cost"), "{refusal}");
     }
 }

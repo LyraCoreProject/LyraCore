@@ -92,8 +92,10 @@ The description needs a column's name, type, declared default and order.
 | C. The row struct as SpacetimeDB reflects it | No new parser. Inside the Module, `SpacetimeType` gives names, types and order. `TableInternal::get_default_col_values` gives defaults. Outside it, the published Module definition carries the same facts with `default_values`, and `fixture_rows.rs:32` already reads them | `get_default_col_values` is `#[doc(hidden)]` in SpacetimeDB 2.14 and needs rechecking on every upgrade, like the `canonical` ports today |
 | D. Move row structs into a crate the importer also links | The importer encodes typed rows | `#[table]`, the generated table catalogue and the Package API's `crate::tables` paths all assume the Module crate. Unverified that a table can register from a dependency |
 
-Choose **C**. `build.rs` grows only a generated dispatch: table name to row type, for the
-world-data tables, from the catalogue it already builds. Everything else reads the reflected type:
+Choose **C**. `build.rs` grows only a generated dispatch: table name to row type, for each table
+`lyracore_package_delta::Table::ALL` names, from every `#[table]` declaration, catalogued or not.
+`game_quest_flags` is kept out of the table catalogue with `outside_table_catalog!` and is still
+claimable. Everything else reads the reflected type:
 
 - **Inside the Module**, a partial write serialises the stored row with
   `sats::algebraic_value::ser::value_serialize`, replaces the named elements, and decodes the row
@@ -118,7 +120,7 @@ a short list of the columns a Package may *not* claim on each table, kept beside
 | 370 applier arms in `module/src/package_import/*.rs` | Per-family Gates in `package_import/*.rs`: presence, references, Package range clears |
 | `import_sql_defaults.txt` (after step 8) | The `#[default]` on each struct, the one statement of a default |
 | The hand-written column maps in `schema.ts` (generated instead) | `schema.ts` key names and the camelCase mapping the generated typings need |
-| The bodies of `ItemTemplate::blank`, `Spell::blank`, `SpellEffect::blank` and `CreatureTemplate::blank`; the names stay and call `world_rows::defaulted::<T>(key)` | The `item_fields!` and `creature_fields!` DTOs, unless Decision 7 moves them |
+| The bodies of `ItemTemplate::blank`, `Spell::blank`, `SpellEffect::blank` and `CreatureTemplate::blank`; the names stay and call `world_rows::defaulted::<T>(key)`. Each body shrinks to the fields that differ from the declared default or that `defaulted` cannot know: `name`, `Spell::blank`'s `gcd_ms` 1500 and `gcd_category` 133, and `SpellEffect::blank`'s `spell_id` and `effect_index` | The `item_fields!` and `creature_fields!` DTOs, unless Decision 7 moves them |
 | Base Snapshot structs `SpellHeaderRow` and `SpellEffectRow`, and their `columns()` | The Base Snapshot file format |
 
 **Decision 2:** option C, with option A as the fallback if the spike fails.
@@ -258,7 +260,7 @@ before and after counts on a real import.
 | 1 Release importer | – | – |
 | 2 Vmap fix and clear-first reducers | About 50 lines (`vmap.rs:668`–`720`) | Deletes superseded generation rows |
 | 3 One HTTP connection | `spacetime` invocations in `shard.rs` (239 lines; about 120 change) | An HTTP client, about 100 lines, shared with test support |
-| 4 Reflected rows | 370 applier arms; 371 `column(..)` lines and about 70 of `column_has_default`; 65 `schema.ts` entries; the bodies of four `blank()` constructors (177 names) | `world_rows.rs`, the catalogue test, generated files, exclusion lists: 114 struct columns across the 45 claimable tables are not claimable today, keys included |
+| 4 Reflected rows | 370 applier arms; 371 `column(..)` lines and the 74 lines (59 names) of `column_has_default`; 65 `schema.ts` entries; 174 field names from the bodies of four `blank()` constructors | `world_rows.rs`, the catalogue test, generated files, exclusion lists: 114 struct columns across the 45 claimable tables are not claimable today, keys included |
 | 5 `load_rows` | 87 column lists (743 names) and their positional `format!`s; `push_insert`; spawn and model parsers (114 Module lines) and their packers | `load_rows`, an importer row builder, about 400 lines in all |
 | 6 Spell Base Snapshot | `SpellHeaderRow`, `SpellEffectRow` and `columns()` (138 names) | Snapshot rows from the reflected definition |
 | 7 Geometry Generations | Clear-first terrain and navigation reducers and their parsers (102 Module lines) | Generation tables for terrain and navigation |
@@ -292,7 +294,7 @@ Each step is one pull request that merges on its own. The steps that need no des
    `world_rows::defaulted`, so call sites and Packages do not change. Starts with the WASM spike.
    Tests: `module/tests/package_delta_references.rs`, the Package Delta crate tests, the catalogue
    test, `datascripts` `bun test` and `tsc --noEmit`. Operator: none; Package Deltas replay
-   unchanged.
+   unchanged. Done in [#1470](https://github.com/LyraCoreProject/LyraCore/pull/1470).
 5. **`load_rows` for the base import.** Owns `module/src/world_rows.rs` (the reducer), the importer
    family builders that call `push_insert`, the spawn and model packers and the Module parsers they
    feed, and `docs/data-ingestion.md`. Tests: importer unit tests on encoded rows,

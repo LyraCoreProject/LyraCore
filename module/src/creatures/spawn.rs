@@ -6,9 +6,6 @@ use crate::gossip::{
 };
 use crate::{game_world_entity, WorldEntity};
 
-// vmangos `m_callForHelpDist(5.0f)`; keep it equal to the column's `#[default]`.
-const DEFAULT_CALL_FOR_HELP_RANGE_YD: f32 = 5.0;
-
 #[table(
     accessor = game_creature_template,
     public,
@@ -67,7 +64,8 @@ pub struct CreatureTemplate {
     #[default(0u32)]
     pub mechanic_immune_mask: u32,
 
-    // vmangos `call_for_help_range` in yards; 0 turns calls for assistance and help off.
+    // vmangos `call_for_help_range` in yards, `m_callForHelpDist(5.0f)` unless set; 0 turns calls
+    // for assistance and help off.
     #[default(5.0)]
     pub call_for_help_range: f32,
 
@@ -79,36 +77,8 @@ pub struct CreatureTemplate {
 impl CreatureTemplate {
     pub(crate) fn blank(entry: u32, name: &str) -> Self {
         Self {
-            entry,
             name: name.to_string(),
-            subname: String::new(),
-            display_id: 0,
-            level: 0,
-            health: 0,
-            faction_template: 0,
-            npc_flags: 0,
-            unit_flags: 0,
-            creature_type: 0,
-            creature_family: 0,
-            type_flags: 0,
-            rank: 0,
-            scale: 0.0,
-            base_attack_time_ms: 0,
-            money_min: 0,
-            money_max: 0,
-            max_level: 0,
-            max_level_health: 0,
-            aggro_range: 0,
-            damage_min: 0,
-            damage_max: 0,
-            armor: 0,
-            pickpocket_loot_id: 0,
-            skin_loot_id: 0,
-            trainer_type: 0,
-            trainer_class: 0,
-            mechanic_immune_mask: 0,
-            call_for_help_range: DEFAULT_CALL_FOR_HELP_RANGE_YD,
-            school_immune_mask: 0,
+            ..crate::world_rows::defaulted(entry)
         }
     }
 }

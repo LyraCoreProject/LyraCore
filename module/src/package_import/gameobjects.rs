@@ -5,12 +5,10 @@ use lyracore_package_delta::{
     GAMEOBJECT_FAMILY,
 };
 
-use crate::{
-    game_gameobject, game_gameobject_template, game_gameobject_trap, GameObject,
-    GameObjectTemplate, GameObjectTrap,
-};
+use crate::world_rows::defaulted;
+use crate::{game_gameobject, game_gameobject_template, game_gameobject_trap, GameObject};
 
-use super::{as_f32, as_str, as_u32, as_u8, check_insert_is_whole, no_such_column, ClaimOps};
+use super::{check_insert_is_whole, claimed, insert_claimed, updated, ClaimOps};
 
 pub(super) const OPS: ClaimOps = ClaimOps {
     name: GAMEOBJECT_FAMILY,
@@ -180,65 +178,34 @@ fn is_package_spawn_guid(guid: u64) -> bool {
 fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
     match (row.table(), row.operation()) {
         (ClaimTable::GameobjectTemplate, Operation::Insert) => {
-            check_insert_is_whole(row)?;
-            let mut template = blank_template(row.row_id() as u32);
-            apply_fields(row, |field, value| {
-                apply_template_field(&mut template, field, value)
-            })?;
-            ctx.db
-                .game_gameobject_template()
-                .try_insert(template)
-                .map_err(|e| insert_failed(row, &e))?;
+            let entry = row.row_id() as u32;
+            insert_claimed(&ctx.db.game_gameobject_template(), row, &defaulted(entry))?;
         }
         (ClaimTable::GameobjectTemplate, Operation::Update) => {
             let templates = ctx.db.game_gameobject_template();
-            let mut template = templates
-                .entry()
-                .find(row.row_id() as u32)
-                .ok_or_else(|| gone(row))?;
-            apply_fields(row, |field, value| {
-                apply_template_field(&mut template, field, value)
-            })?;
-            templates.entry().update(template);
+            let stored = templates.entry().find(row.row_id() as u32);
+            templates.entry().update(updated(row, stored)?);
         }
         (ClaimTable::GameobjectTrap, Operation::Insert) => {
-            check_insert_is_whole(row)?;
-            let mut trap = blank_trap(row.row_id() as u32);
-            apply_fields(row, |field, value| {
-                apply_trap_field(&mut trap, field, value)
-            })?;
-            ctx.db
-                .game_gameobject_trap()
-                .try_insert(trap)
-                .map_err(|e| insert_failed(row, &e))?;
+            let entry = row.row_id() as u32;
+            insert_claimed(&ctx.db.game_gameobject_trap(), row, &defaulted(entry))?;
         }
         (ClaimTable::GameobjectTrap, Operation::Update) => {
             let traps = ctx.db.game_gameobject_trap();
-            let mut trap = traps
-                .entry()
-                .find(row.row_id() as u32)
-                .ok_or_else(|| gone(row))?;
-            apply_fields(row, |field, value| {
-                apply_trap_field(&mut trap, field, value)
-            })?;
-            traps.entry().update(trap);
+            let stored = traps.entry().find(row.row_id() as u32);
+            traps.entry().update(updated(row, stored)?);
         }
         (ClaimTable::GameobjectSpawn, Operation::Insert) => {
             check_insert_is_whole(row)?;
-            let mut spawn = blank_spawn(ctx, row.key());
-            apply_fields(row, |field, value| {
-                apply_spawn_field(&mut spawn, field, value)
-            })?;
+            let mut spawn = claimed(row, &spawn_at(ctx, row.key()))?;
             spawn.despawned |= !crate::game_events::spawn_shows(ctx, spawn.guid);
-            spawn.try_insert(ctx).map_err(|e| insert_failed(row, &e))?;
+            spawn
+                .try_insert(ctx)
+                .map_err(|e| format!("`{}` row {} did not insert: {e}", row.table(), row.key()))?;
         }
         (ClaimTable::GameobjectSpawn, Operation::Update) => {
-            let spawns = ctx.db.game_gameobject();
-            let mut spawn = spawns.guid().find(row.row_id()).ok_or_else(|| gone(row))?;
-            apply_fields(row, |field, value| {
-                apply_spawn_field(&mut spawn, field, value)
-            })?;
-            spawn.update(ctx);
+            let stored = ctx.db.game_gameobject().guid().find(row.row_id());
+            updated(row, stored)?.update(ctx);
         }
         (other, _) => unreachable!(
             "`check_claims_belong_to` refuses a non-gameobjects row before the gameobjects \
@@ -248,85 +215,8 @@ fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
     Ok(())
 }
 
-fn insert_failed(row: &TracedRow, e: &dyn std::fmt::Display) -> String {
-    format!("`{}` row {} did not insert: {e}", row.table(), row.key())
-}
-
-fn gone(row: &TracedRow) -> String {
-    format!("`{}` row {} vanished mid-apply", row.table(), row.key())
-}
-
-fn apply_fields(
-    row: &TracedRow,
-    mut set: impl FnMut(&str, &FieldValue) -> Result<(), String>,
-) -> Result<(), String> {
-    for (field, claimed) in row.fields() {
-        set(field, &claimed.value)?;
-    }
-    Ok(())
-}
-
-fn blank_template(entry: u32) -> GameObjectTemplate {
-    GameObjectTemplate {
-        entry,
-        type_id: 0,
-        display_id: 0,
-        name: String::new(),
-        data0: 0,
-        data1: 0,
-        gather_skill_line: 0,
-        respawn_secs: 0,
-        gather_gray: 0,
-        lock_id: 0,
-        size: 0.0,
-        money_min: 0,
-        money_max: 0,
-    }
-}
-
-fn apply_template_field(
-    template: &mut GameObjectTemplate,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "type_id" => template.type_id = as_u8(field, value)?,
-        "display_id" => template.display_id = as_u32(field, value)?,
-        "name" => template.name = as_str(field, value)?,
-        "data0" => template.data0 = as_u32(field, value)?,
-        "data1" => template.data1 = as_u32(field, value)?,
-        "gather_skill_line" => template.gather_skill_line = as_u32(field, value)?,
-        "respawn_secs" => template.respawn_secs = as_u32(field, value)?,
-        "gather_gray" => template.gather_gray = as_u32(field, value)?,
-        "lock_id" => template.lock_id = as_u32(field, value)?,
-        "size" => template.size = as_f32(field, value)?,
-        other => return Err(no_such_column("game_gameobject_template", other)),
-    }
-    Ok(())
-}
-
-fn blank_trap(entry: u32) -> GameObjectTrap {
-    GameObjectTrap {
-        entry,
-        spell_id: 0,
-        cooldown_secs: 0,
-    }
-}
-
-fn apply_trap_field(
-    trap: &mut GameObjectTrap,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "spell_id" => trap.spell_id = as_u32(field, value)?,
-        "cooldown_secs" => trap.cooldown_secs = as_u32(field, value)?,
-        other => return Err(no_such_column("game_gameobject_trap", other)),
-    }
-    Ok(())
-}
-
-fn blank_spawn(ctx: &ReducerContext, key: PrimaryKey) -> GameObject {
+/// A new object on its key's map, created now.
+fn spawn_at(ctx: &ReducerContext, key: PrimaryKey) -> GameObject {
     let map_id = match key {
         PrimaryKey::GameobjectSpawn { map_id, .. } => map_id,
         other => {
@@ -334,60 +224,19 @@ fn blank_spawn(ctx: &ReducerContext, key: PrimaryKey) -> GameObject {
         }
     };
     GameObject {
-        guid: key.row_id(),
-        template_entry: 0,
         map_id,
-        x: 0.0,
-        y: 0.0,
-        z: 0.0,
-        orientation: 0.0,
-        state: 0,
         created_at: crate::time::now(ctx),
-        respawn_at_micros: 0,
-        instance_id: 0,
-        grid_x: 0,
-        grid_y: 0,
-        cell: 0,
-        rotation_0: 0.0,
-        rotation_1: 0.0,
-        rotation_2: 0.0,
-        rotation_3: 0.0,
-        respawn_min_secs: 0,
-        respawn_max_secs: 0,
-        despawned: false,
+        ..defaulted(key.row_id())
     }
-}
-
-fn apply_spawn_field(
-    spawn: &mut GameObject,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "template_entry" => spawn.template_entry = as_u32(field, value)?,
-        "x" => spawn.x = as_f32(field, value)?,
-        "y" => spawn.y = as_f32(field, value)?,
-        "z" => spawn.z = as_f32(field, value)?,
-        "orientation" => spawn.orientation = as_f32(field, value)?,
-        "state" => spawn.state = as_u8(field, value)?,
-        "rotation_0" => spawn.rotation_0 = as_f32(field, value)?,
-        "rotation_1" => spawn.rotation_1 = as_f32(field, value)?,
-        "rotation_2" => spawn.rotation_2 = as_f32(field, value)?,
-        "rotation_3" => spawn.rotation_3 = as_f32(field, value)?,
-        other => return Err(no_such_column("game_gameobject", other)),
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::fixtures::{
-        artifact, assert_each_column_sets_its_own_field, gameobject_spawn_claim,
-        gameobject_template_claim, plan, PACKAGE_GAMEOBJECT, REAL_GAMEOBJECT_SPAWN, REAL_MAP,
-        WHOLE_GAMEOBJECT_TEMPLATE_ROW,
+        artifact, gameobject_spawn_claim, gameobject_template_claim, plan, PACKAGE_GAMEOBJECT,
+        REAL_GAMEOBJECT_SPAWN,
     };
     use super::*;
-    use lyracore_package_delta::Table as ClaimTable;
 
     const A_NAME: &str = r#"{"name":{"type":"string","value":"Kindled Cache"}}"#;
     const A_POSITION: &str = r#"{"x":{"type":"f32","value":1.5}}"#;
@@ -428,75 +277,11 @@ mod tests {
     }
 
     #[test]
-    fn an_inserted_template_carries_every_claimed_value_onto_the_row() {
-        let plan = plan(&[artifact(
-            "example.bolt",
-            &gameobject_template_claim(PACKAGE_GAMEOBJECT, "insert", WHOLE_GAMEOBJECT_TEMPLATE_ROW),
-        )])
-        .expect("plan builds");
-
-        let mut template = blank_template(PACKAGE_GAMEOBJECT);
-        apply_fields(&plan.rows[0], |field, value| {
-            apply_template_field(&mut template, field, value)
-        })
-        .expect("row builds");
-
-        assert_eq!(template.name, "Kindled Cache");
-        assert_eq!(template.type_id, 3);
-        assert_eq!(template.data0, 25);
-    }
-
-    #[test]
-    fn every_claimable_gameobject_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::GameobjectTemplate,
-            || blank_template(PACKAGE_GAMEOBJECT),
-            apply_template_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::GameobjectTrap,
-            || blank_trap(PACKAGE_GAMEOBJECT),
-            apply_trap_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::GameobjectSpawn,
-            blank_spawn_for_test,
-            apply_spawn_field,
-        );
-    }
-
-    #[test]
     fn a_package_spawn_guid_is_recognised_by_its_spawn_identifier() {
         let package = lyracore_package_delta::packed_gameobject_spawn_guid(PACKAGE_GAMEOBJECT);
         let imported = lyracore_package_delta::packed_gameobject_spawn_guid(REAL_GAMEOBJECT_SPAWN);
 
         assert!(is_package_spawn_guid(package));
         assert!(!is_package_spawn_guid(imported));
-    }
-
-    fn blank_spawn_for_test() -> GameObject {
-        GameObject {
-            guid: lyracore_package_delta::packed_gameobject_spawn_guid(PACKAGE_GAMEOBJECT),
-            template_entry: 0,
-            map_id: REAL_MAP,
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-            orientation: 0.0,
-            state: 0,
-            created_at: spacetimedb::Timestamp::UNIX_EPOCH,
-            respawn_at_micros: 0,
-            instance_id: 0,
-            grid_x: 0,
-            grid_y: 0,
-            cell: 0,
-            rotation_0: 0.0,
-            rotation_1: 0.0,
-            rotation_2: 0.0,
-            rotation_3: 0.0,
-            respawn_min_secs: 0,
-            respawn_max_secs: 0,
-            despawned: false,
-        }
     }
 }
