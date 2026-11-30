@@ -56,15 +56,11 @@ pub(crate) fn talent_points(ctx: &ReducerContext, guid: u64, level: u32) {
         .by_character()
         .filter(guid)
         .fold(0u32, |total, row| total.saturating_add(u32::from(row.rank)));
-    super::send_to_character(
-        ctx,
+    let (opcode, body) = codec::build_talent_points_values(
         guid,
-        ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(codec::build_talent_points_values(
-            guid,
-            crate::talent::talent_points_available(level, spent),
-        ))),
-        super::EncodeFailure::Panic,
+        crate::talent::talent_points_available(level, spent),
     );
+    super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
 pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32) {
@@ -182,30 +178,21 @@ pub(crate) fn skill_changed(
     for slot in 0..before.len().max(after.len()).min(128) {
         if before.get(slot) != after.get(slot) {
             let skill = after.get(slot).copied().unwrap_or_default();
-            if let Some(values) = codec::build_skill_values(row.character_guid, slot as u8, skill) {
-                super::send_to_character(
-                    ctx,
-                    row.character_guid,
-                    ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(values)),
-                    super::EncodeFailure::Panic,
-                );
+            if let Some((opcode, body)) =
+                codec::build_skill_values(row.character_guid, slot as u8, skill)
+            {
+                super::send_raw_to_character(ctx, row.character_guid, opcode, body);
             }
         }
     }
     if previous.is_none() != current.is_none()
         && lyracore_shared::trainer::is_primary_profession_line(row.skill_line)
     {
-        super::send_to_character(
-            ctx,
+        let (opcode, body) = codec::build_free_primary_professions_values(
             row.character_guid,
-            ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(
-                codec::build_free_primary_professions_values(
-                    row.character_guid,
-                    free_primary_professions,
-                ),
-            )),
-            super::EncodeFailure::Panic,
+            free_primary_professions,
         );
+        super::send_raw_to_character(ctx, row.character_guid, opcode, body);
     }
 }
 
@@ -224,16 +211,12 @@ pub(crate) fn skill_bonus_changed(ctx: &ReducerContext, skill: &PlayerSkill) {
     let Some((slot, info)) = slots
         .into_iter()
         .enumerate()
-        .find(|(_, info)| u32::from(info.skill.as_int()) == skill.skill_line)
+        .find(|(_, info)| u32::from(info.line) == skill.skill_line)
     else {
         return;
     };
-    if let Some(values) = codec::build_skill_values(skill.character_guid, slot as u8, info) {
-        super::send_to_character(
-            ctx,
-            skill.character_guid,
-            ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(values)),
-            super::EncodeFailure::Panic,
-        );
+    if let Some((opcode, body)) = codec::build_skill_values(skill.character_guid, slot as u8, info)
+    {
+        super::send_raw_to_character(ctx, skill.character_guid, opcode, body);
     }
 }

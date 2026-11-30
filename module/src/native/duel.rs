@@ -94,9 +94,8 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent) 
                 rotation_3: 0.0,
                 size: 1.0,
             };
-            send(ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(
-                codec::build_gameobject_create_object(&flag),
-            )));
+            let create = codec::build_gameobject_create_object(&flag).packet();
+            super::send_raw(ctx, connection, create.opcode, create.body, false);
             let (opcode, body) = codec::build_gameobject_rotation_values(&flag);
             super::send_raw(ctx, connection, opcode, body, false);
             values(row.initiator_guid, Some(row.flag_guid), None);

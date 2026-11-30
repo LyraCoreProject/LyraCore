@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use lyracore_package_delta::fixture_ids::FIXTURE_JERKY;
 use lyracore_package_delta::packed_spell_effect_id;
-use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
 use lyracore_shared::spell::taxonomy::{E_INEBRIATE, T_SCRIPTED, T_SELF};
 use lyracore_test_support::NativePacket;
 use serde_json::json;
@@ -39,12 +38,7 @@ fn a_drink_makes_the_character_drunk_and_player_bytes_3_carries_it() {
         DRUNK,
         "gender 0 and drunk value 12800; the untargeted effect adds nothing"
     );
-    let expected =
-        lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(
-            lyracore_protocol::codec::build_player_bytes_3_values(PLAYER, DRUNK),
-        )))
-        .unwrap()
-        .body;
+    let (_, expected) = lyracore_protocol::codec::build_player_bytes_3_values(PLAYER, DRUNK);
     let carries_drunk_value = |packet: &NativePacket| {
         packet.opcode == Some(SMSG_UPDATE_OBJECT) && packet.body == expected
     };

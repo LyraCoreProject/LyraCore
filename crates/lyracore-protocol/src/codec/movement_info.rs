@@ -208,34 +208,6 @@ pub fn passenger_movement_bytes(
     body
 }
 
-pub fn create_with_movement(
-    create: &wow_world_messages::vanilla::SMSG_UPDATE_OBJECT,
-    movement: &[u8],
-) -> Result<Vec<u8>> {
-    use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
-    bytes_to_movement_info(movement)?;
-    let mut body = crate::world::encode(&ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(
-        create.clone(),
-    )))?
-    .body;
-    ensure!(
-        body.len() >= 9 && body[..4] == 1u32.to_le_bytes() && matches!(body[5], 2 | 3),
-        "expected one CREATE object"
-    );
-    let living = 9 + body[6].count_ones() as usize;
-    ensure!(
-        body.len() >= living + 28 && body[living - 1] & 0x20 != 0,
-        "expected a living CREATE"
-    );
-    let flags = u32::from_le_bytes(body[living..living + 4].try_into()?);
-    ensure!(
-        flags & !SIMPLE_MOVE_MASK == 0,
-        "initial CREATE already has conditional movement"
-    );
-    body.splice(living..living + 28, movement.iter().copied());
-    Ok(body)
-}
-
 /// Vanilla acknowledgements: full mover guid, counter, pose, then `trailing` fixed bytes.
 fn acknowledgement(body: &[u8], trailing: usize) -> Result<(Guid, u32, MovementInfo, [u8; 4])> {
     ensure!(

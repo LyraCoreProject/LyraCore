@@ -79,14 +79,8 @@ pub(super) fn replay_buyback(
 ) -> Result<(), String> {
     for row in buyback(ctx, guid) {
         let view = buyback_item(ctx, &row);
-        super::send(
-            ctx,
-            connection,
-            ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(codec::build_item_create_object(
-                &view,
-            ))),
-            false,
-        )?;
+        let packet = codec::build_item_create_object(&view).packet();
+        super::send_raw(ctx, connection, packet.opcode, packet.body, false);
         if let Some((opcode, body)) = codec::build_item_followup_values(&view) {
             super::send_raw(ctx, connection, opcode, body, false);
         }
@@ -123,12 +117,15 @@ pub(super) fn buyback_values(
     price: u32,
     timestamp: u32,
 ) {
+    use codec::update_mask::idx;
     let index = u16::from(slot - crate::items::BUYBACK_START);
     let mut mask = codec::update_mask::UpdateMaskValues::new();
-    // Build 5875: buyback links at 624, prices at 1226 and timestamps at 1238.
-    mask.set_u64(624 + index * 2, item_guid);
-    mask.set_u32(1226 + index, price);
-    mask.set_u32(1238 + index, timestamp);
+    mask.set_u64(
+        idx::PLAYER_FIELD_VENDORBUYBACK_SLOT_1 + index * 2,
+        item_guid,
+    )
+    .set_u32(idx::PLAYER_FIELD_BUYBACK_PRICE_1 + index, price)
+    .set_u32(idx::PLAYER_FIELD_BUYBACK_TIMESTAMP_1 + index, timestamp);
     let (opcode, body) = codec::build_values_update_raw(character_guid, &mask);
     super::send_raw_to_character(ctx, character_guid, opcode, body);
 }

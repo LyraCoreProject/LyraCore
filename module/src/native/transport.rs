@@ -1,10 +1,9 @@
 use lyracore_protocol::codec;
-use lyracore_protocol::messages::vanilla::SMSG_UPDATE_OBJECT;
 use spacetimedb::ReducerContext;
 
 use crate::WorldEntity;
 
-pub(super) fn create(ctx: &ReducerContext, guid: u64) -> Result<SMSG_UPDATE_OBJECT, String> {
+pub(super) fn create(ctx: &ReducerContext, guid: u64) -> Result<codec::ObjectCreate, String> {
     let transport =
         crate::transport::find(ctx, guid).ok_or("AOI Grant refers to missing Transport")?;
     let now_ms = crate::time::now_ms(ctx);

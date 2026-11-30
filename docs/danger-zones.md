@@ -53,9 +53,10 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
    `debug_backfill_cell_ids` as the Operator before you open the native listeners.
    When you END-append a defaulted column that something indexes or filters on, ask what the
    default means as a value. The migration will apply cleanly and still be wrong.
-3. **The 5875 partial-VALUES crash.** Any partial `UNIT_FIELD_*` update must go through the
-   `dirty_reset` path so it never carries `OBJECT_FIELD_TYPE`. Sending TYPE again crashes the
-   client (null+0x110). Copy `build_health_values` or `build_resistance_values` in
+3. **The 5875 partial-VALUES crash.** A partial `UNIT_FIELD_*` update must not carry
+   `OBJECT_FIELD_TYPE`. Sending TYPE again crashes the client (null+0x110). `UpdateObject::values`
+   in `crates/lyracore-protocol/src/codec/update_object.rs` checks this only in debug builds. Copy
+   `build_health_values` or `build_player_resistance_values` in
    `crates/lyracore-protocol/src/codec/values.rs`; each has a wire-pinning test.
 4. **`SMSG_SET_FACTION_STANDING` sends the reputation index** (`Faction.dbc` `ReputationListID`),
    not the `faction_id`. The id indexes past the client's 64-slot array and crashes the client

@@ -25,8 +25,12 @@ pub fn loaded_ammo<T>(
         .map(|(_, item)| item)
 }
 
+pub const fn is_equipment_slot(slot: u8) -> bool {
+    slot <= 18
+}
+
 pub const fn grants_equipped_stats(slot: u8, max_durability: u32, durability: u32) -> bool {
-    slot <= 18 && !(max_durability > 0 && durability == 0)
+    is_equipment_slot(slot) && !(max_durability > 0 && durability == 0)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

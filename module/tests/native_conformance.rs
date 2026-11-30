@@ -534,12 +534,7 @@ fn a_later_transaction_delivers_packets_without_another_client_request() {
     let mut connection = enter(&shard, guid);
     assert!(!connection.drain_packets().is_empty());
     shard.assert_call("debug_set_money", &[&guid.to_string(), "12345"]);
-    let expected = lyracore_protocol::world::encode(
-        &lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage::SMSG_UPDATE_OBJECT(
-            Box::new(lyracore_protocol::codec::build_coinage_values(guid, 12345)),
-        ),
-    )
-    .unwrap();
+    let (_, expected) = lyracore_protocol::codec::build_coinage_values(guid, 12345);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut rows = Vec::new();
     while std::time::Instant::now() < deadline {
@@ -547,7 +542,7 @@ fn a_later_transaction_delivers_packets_without_another_client_request() {
         if rows.iter().any(|packet| {
             matches!(packet.audience, NativeAudience::Connection(_))
                 && packet.opcode == Some(169)
-                && packet.body == expected.body
+                && packet.body == expected
         }) {
             return;
         }

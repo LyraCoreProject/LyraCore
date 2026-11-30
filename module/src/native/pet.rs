@@ -64,7 +64,7 @@ pub(crate) fn pet_refused(ctx: &ReducerContext, owner: u64, refusal: PetSummonRe
     );
 }
 
-fn values(row: &HunterPetProtocol, owner: bool) -> ServerOpcodeMessage {
+fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
     let pet = codec::HunterPetProtocolView {
         pet_id: row.pet_id,
         owner_guid: row.owner_guid,
@@ -78,11 +78,11 @@ fn values(row: &HunterPetProtocol, owner: bool) -> ServerOpcodeMessage {
         happiness: row.happiness,
         loyalty_level: row.loyalty_level,
     };
-    ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(if owner {
+    if owner {
         codec::build_hunter_pet_values(&pet)
     } else {
         codec::build_hunter_pet_identity_values(&pet)
-    }))
+    }
 }
 
 pub(super) fn replay(
@@ -108,17 +108,12 @@ pub(super) fn replay(
         .filter(entity.owner_guid)
         .find(|pet| pet.live_pet_guid == guid)
     {
-        super::send(ctx, connection, values(&pet, owner), false)?;
+        let (opcode, body) = values(&pet, owner);
+        super::send_raw(ctx, connection, opcode, body, false);
     }
     if owner {
-        super::send(
-            ctx,
-            connection,
-            ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(codec::build_owner_summon_values(
-                viewer, guid,
-            ))),
-            false,
-        )?;
+        let (opcode, body) = codec::build_owner_summon_values(viewer, guid);
+        super::send_raw(ctx, connection, opcode, body, false);
         let spells: Vec<_> = ctx
             .db
             .game_creature_cast()
@@ -141,15 +136,12 @@ pub(super) fn removed(ctx: &ReducerContext, connection: ConnectionId, viewer: u6
     if guid != pet_guid_for(viewer) {
         return;
     }
-    for packet in [
-        ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(codec::build_owner_summon_values(
-            viewer, 0,
-        ))),
-        ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells_clear())),
-    ] {
-        let packet = super::bounded(packet);
-        super::send_raw(ctx, connection, packet.opcode, packet.body, false);
-    }
+    let (opcode, body) = codec::build_owner_summon_values(viewer, 0);
+    super::send_raw(ctx, connection, opcode, body, false);
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(
+        codec::build_pet_spells_clear(),
+    )));
+    super::send_raw(ctx, connection, packet.opcode, packet.body, false);
 }
 
 pub(crate) fn changed(
@@ -169,19 +161,15 @@ pub(crate) fn changed(
             .filter(row.owner_guid)
             .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == row.live_pet_guid)
     {
-        super::send_to_character(
-            ctx,
-            row.owner_guid,
-            values(row, true),
-            super::EncodeFailure::Panic,
-        );
+        let (opcode, body) = values(row, true);
+        super::send_raw_to_character(ctx, row.owner_guid, opcode, body);
     }
     if previous.is_none_or(|old| {
         old.pet_id != row.pet_id
             || old.live_pet_guid != row.live_pet_guid
             || old.name_timestamp != row.name_timestamp
     }) {
-        let packet = super::bounded(values(row, false));
+        let (opcode, body) = values(row, false);
         super::visibility::broadcast_aoi(
             ctx,
             NativeAoi {
@@ -189,8 +177,8 @@ pub(crate) fn changed(
                 entity_guid: row.live_pet_guid,
                 exclude_connection: owner.map(|owner| owner.connection_id),
             },
-            packet.opcode,
-            packet.body,
+            opcode,
+            body,
         );
     }
 }

@@ -136,31 +136,34 @@ pub(super) fn enter_character(
         super::send(ctx, connection.connection_id, message, false)?;
     }
     for item in &items {
-        super::send(
+        let packet = codec::build_item_create_object(item).packet();
+        super::send_raw(
             ctx,
             connection.connection_id,
-            ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(codec::build_item_create_object(
-                item,
-            ))),
+            packet.opcode,
+            packet.body,
             false,
-        )?;
+        );
     }
     let quests = super::view::quests(ctx, guid);
-    let mut self_create = codec::build_self_create_object(&entity, &items, &skills, &quests)
-        .map_err(|error| error.to_string())?;
-    codec::set_create_sheet_stats(&mut self_create, guid, &super::view::sheet_stats(&live))
-        .map_err(|error| error.to_string())?;
+    let mut self_create = codec::build_self_create_object(
+        &entity,
+        &super::view::defence(ctx, &live),
+        &items,
+        &skills,
+        &quests,
+    )
+    .map_err(|error| error.to_string())?;
+    codec::set_create_sheet_stats(&mut self_create, &super::view::sheet_stats(&live));
     codec::set_create_damage_bonuses(
         &mut self_create,
         &crate::spell::bonuses::damage_fields(ctx, guid),
-    )
-    .map_err(|error| error.to_string())?;
+    );
     codec::set_create_power_costs(
         &mut self_create,
         &crate::spell::power_cost_fields(ctx, guid),
-    )
-    .map_err(|error| error.to_string())?;
-    codec::set_create_freshness(&mut self_create, codec::CreateFreshness::Known);
+    );
+    self_create.set_freshness(codec::CreateFreshness::Known);
     let mut grants: Vec<_> = ctx.db.game_aoi_grant().by_viewer().filter(guid).collect();
     grants.sort_by_key(|grant| grant.layer != crate::aoi::TRANSPORT);
     // A Passenger's self CREATE names its Transport, so the client must already have it.
@@ -171,26 +174,20 @@ pub(super) fn enter_character(
             .position(|grant| grant.layer == crate::aoi::TRANSPORT && grant.entity_guid == carrier)
     });
     let movement = carrier.and_then(|_| super::transport::passenger_movement(ctx, &live));
-    match (carrier, movement) {
-        (Some(index), Some(movement)) => {
-            super::visibility::create(ctx, connection.connection_id, &grants.remove(index), false)?;
-            let body = codec::create_with_movement(&self_create, &movement)
-                .map_err(|error| error.to_string())?;
-            super::send_raw(
-                ctx,
-                connection.connection_id,
-                codec::SMSG_UPDATE_OBJECT_OPCODE,
-                body,
-                false,
-            );
-        }
-        _ => super::send(
-            ctx,
-            connection.connection_id,
-            ServerOpcodeMessage::SMSG_UPDATE_OBJECT(Box::new(self_create)),
-            false,
-        )?,
+    if let (Some(index), Some(movement)) = (carrier, movement) {
+        super::visibility::create(ctx, connection.connection_id, &grants.remove(index), false)?;
+        self_create
+            .set_passenger_movement(&movement)
+            .map_err(|error| error.to_string())?;
     }
+    let packet = self_create.packet();
+    super::send_raw(
+        ctx,
+        connection.connection_id,
+        packet.opcode,
+        packet.body,
+        false,
+    );
     super::environment::enter_zone(ctx, connection.connection_id, entity.map_id, entity.zone_id);
     replay_item_details(ctx, connection.connection_id, &items)?;
     ctx.db

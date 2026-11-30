@@ -1,11 +1,7 @@
+use super::update_mask::{idx, ObjectKind, UpdateMaskValues};
+use super::update_object::{CreateFreshness, CreateMovement, ObjectCreate};
 use anyhow::{anyhow, Result};
-use lyracore_shared::packing::unpack4;
-use wow_world_messages::vanilla::{
-    MSG_CORPSE_QUERY_Server, Map, MovementBlock, MovementBlock_UpdateFlag,
-    MovementBlock_UpdateFlag_All, MovementBlock_UpdateFlag_Living, Object, ObjectType,
-    UpdateCorpse, UpdateMask, Vector3d, SMSG_UPDATE_OBJECT,
-};
-use wow_world_messages::Guid;
+use wow_world_messages::vanilla::{MSG_CORPSE_QUERY_Server, Map, Vector3d};
 
 #[derive(Clone, Debug, Default)]
 pub struct CorpseView {
@@ -26,11 +22,10 @@ pub struct CorpseView {
     pub worn_items: Vec<u32>,
 }
 
-const CORPSE_FIELD_ITEM: u16 = 13;
-const CORPSE_FLAG_BONES: i32 = 0x01;
-const CORPSE_FLAG_UNK2: i32 = 0x04;
-const CORPSE_FLAG_HIDE_HELM: i32 = 0x08;
-const CORPSE_FLAG_HIDE_CLOAK: i32 = 0x10;
+const CORPSE_FLAG_BONES: u32 = 0x01;
+const CORPSE_FLAG_UNK2: u32 = 0x04;
+const CORPSE_FLAG_HIDE_HELM: u32 = 0x08;
+const CORPSE_FLAG_HIDE_CLOAK: u32 = 0x10;
 const EQUIPMENT_SLOTS: usize = 19;
 
 pub fn build_corpse_query_response(
@@ -49,9 +44,7 @@ pub fn build_corpse_query_response(
     }
 }
 
-pub fn build_corpse_create_object(corpse: &CorpseView) -> Result<SMSG_UPDATE_OBJECT> {
-    let (b1a, b1b, b1c, b1d) = unpack4(corpse.bytes_1);
-    let (b2a, b2b, b2c, b2d) = unpack4(corpse.bytes_2);
+pub fn build_corpse_create_object(corpse: &CorpseView) -> ObjectCreate {
     // A zero display id makes build 5875 dereference a null corpse model.
     let display_id = if corpse.display_id == 0 {
         49
@@ -68,53 +61,37 @@ pub fn build_corpse_create_object(corpse: &CorpseView) -> Result<SMSG_UPDATE_OBJ
     if corpse.hide_cloak {
         flags |= CORPSE_FLAG_HIDE_CLOAK;
     }
-    let mut builder = UpdateCorpse::builder()
-        .set_object_guid(Guid::new(corpse.guid))
-        .set_object_scale_x(1.0)
-        .set_corpse_owner(Guid::new(corpse.owner_guid))
-        .set_corpse_display_id(display_id as i32)
-        .set_corpse_pos_x(corpse.x)
-        .set_corpse_pos_y(corpse.y)
-        .set_corpse_pos_z(corpse.z)
-        .set_corpse_facing(corpse.orientation)
-        .set_corpse_bytes_1(b1a, b1b, b1c, b1d)
-        .set_corpse_bytes_2(b2a, b2b, b2c, b2d)
-        .set_corpse_flags(flags);
-    // vmangos `Object::_SetCreateBits` writes only the non-zero fields into a CREATE.
-    if corpse.guild_id != 0 {
-        builder = builder.set_corpse_guild(corpse.guild_id as i32);
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_f32(idx::OBJECT_SCALE_X, 1.0)
+        .set_u64(idx::CORPSE_OWNER, corpse.owner_guid)
+        .set_u32(idx::CORPSE_DISPLAY_ID, display_id)
+        .set_f32(idx::CORPSE_POS_X, corpse.x)
+        .set_f32(idx::CORPSE_POS_Y, corpse.y)
+        .set_f32(idx::CORPSE_POS_Z, corpse.z)
+        .set_f32(idx::CORPSE_FACING, corpse.orientation)
+        .set_u32(idx::CORPSE_BYTES_1, corpse.bytes_1)
+        .set_u32(idx::CORPSE_BYTES_2, corpse.bytes_2)
+        .set_u32(idx::CORPSE_FLAGS, flags)
+        .set_u32(idx::CORPSE_GUILD, corpse.guild_id);
+    for (offset, &item) in (0..).zip(corpse.worn_items.iter().take(EQUIPMENT_SLOTS)) {
+        fields.set_u32(idx::CORPSE_ITEM + offset, item);
     }
-    let mask = builder.finalize();
-    let update_flag = MovementBlock_UpdateFlag::empty()
-        .set_all(MovementBlock_UpdateFlag_All { unknown1: 1 })
-        .set_living(MovementBlock_UpdateFlag_Living::HasPosition {
-            orientation: corpse.orientation,
+    ObjectCreate::new(
+        corpse.guid,
+        ObjectKind::Corpse,
+        CreateFreshness::New,
+        CreateMovement::Position {
             position: Vector3d {
                 x: corpse.x,
                 y: corpse.y,
                 z: corpse.z,
             },
-        });
-    let mut create = SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::CreateObject2 {
-            guid3: Guid::new(corpse.guid),
-            object_type: ObjectType::Corpse,
-            movement2: MovementBlock { update_flag },
-            mask2: UpdateMask::Corpse(mask),
-        }],
-    };
-    if corpse.worn_items.iter().any(|&item| item != 0) {
-        // gtker exposes only slot 0 of CORPSE_FIELD_ITEM.
-        super::entity::add_create_fields(&mut create, |mask| {
-            for (slot, &item) in corpse.worn_items.iter().take(EQUIPMENT_SLOTS).enumerate() {
-                if item != 0 {
-                    mask.set_u32(CORPSE_FIELD_ITEM + slot as u16, item);
-                }
-            }
-        })?;
-    }
-    Ok(create)
+            orientation: corpse.orientation,
+            transport_progress_ms: None,
+        },
+        fields,
+    )
 }
 
 // Build 5875 has separate sickness and reclaim-delay bytes after the sized caster name.
@@ -135,9 +112,11 @@ pub fn build_corpse_reclaim_delay_raw(delay: std::time::Duration) -> (u16, Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wow_world_messages::vanilla::{
-        MSG_CORPSE_QUERY_Server, Object, ObjectType, ServerMessage, UpdateMask,
-    };
+    use crate::codec::test_fixtures::{sent, SentUpdate};
+
+    fn created(corpse: &CorpseView) -> SentUpdate {
+        sent(&build_corpse_create_object(corpse).packet())
+    }
 
     #[test]
     fn reclaim_delay_is_milliseconds() {
@@ -149,7 +128,8 @@ mod tests {
 
     #[test]
     fn corpse_create_is_a_corpse_object_with_race_in_bytes1() {
-        let corpse = CorpseView {
+        let bytes_1 = (1u32 << 8) | (1u32 << 16) | (5u32 << 24);
+        let create = created(&CorpseView {
             guid: lyracore_shared::guid::compose(lyracore_shared::guid::CORPSE, 1),
             owner_guid: 1,
             x: -8949.0,
@@ -157,33 +137,22 @@ mod tests {
             z: 83.0,
             orientation: 0.0,
             display_id: 49,
-            bytes_1: (1u32 << 8) | (1u32 << 16) | (5u32 << 24),
+            bytes_1,
             bytes_2: 0,
             is_bones: false,
             ..Default::default()
-        };
-        let msg = build_corpse_create_object(&corpse).unwrap();
-        match &msg.objects[0] {
-            Object::CreateObject2 {
-                object_type, mask2, ..
-            } => {
-                assert!(
-                    matches!(object_type, ObjectType::Corpse),
-                    "must be a CORPSE object"
-                );
-                assert!(
-                    matches!(mask2, UpdateMask::Corpse(_)),
-                    "must carry an UpdateCorpse mask"
-                );
-            }
-            other => panic!("expected Object::CreateObject2, got {other:?}"),
-        }
-        let mut buf = Vec::new();
-        msg.write_unencrypted_server(&mut buf).unwrap();
-        assert!(
-            buf.windows(4).any(|w| w == [0x00, 0x01, 0x01, 0x05]),
-            "corpse BYTES_1 must carry race in byte 1 (not the player_bytes layout); buf {:02x?}",
-            buf
+        });
+        assert_eq!(create.update_type, 3, "CREATE_OBJECT2");
+        assert_eq!(create.object_type, Some(7), "must be a CORPSE object");
+        assert_eq!(
+            create.field(idx::OBJECT_TYPE),
+            Some(0x81),
+            "OBJECT | CORPSE"
+        );
+        assert_eq!(
+            create.field(idx::CORPSE_BYTES_1),
+            Some(bytes_1),
+            "corpse BYTES_1 must carry race in byte 1 (not the player_bytes layout)"
         );
     }
 
@@ -196,52 +165,20 @@ mod tests {
             is_bones: false,
             ..Default::default()
         };
-        let msg = build_corpse_create_object(&live).unwrap();
-        match &msg.objects[0] {
-            Object::CreateObject2 {
-                mask2: UpdateMask::Corpse(m),
-                ..
-            } => {
-                assert_eq!(
-                    m.corpse_flags(),
-                    Some(0x04),
-                    "a live body must carry CORPSE_FLAG_UNK2 (0x04)"
-                );
-            }
-            other => panic!("expected a Corpse CreateObject2, got {other:?}"),
-        }
-
+        assert_eq!(
+            created(&live).field(idx::CORPSE_FLAGS),
+            Some(0x04),
+            "a live body must carry CORPSE_FLAG_UNK2 (0x04)"
+        );
         let bones = CorpseView {
             is_bones: true,
             ..live
         };
-        let msg2 = build_corpse_create_object(&bones).unwrap();
-        match &msg2.objects[0] {
-            Object::CreateObject2 {
-                mask2: UpdateMask::Corpse(m),
-                ..
-            } => {
-                assert_eq!(
-                    m.corpse_flags(),
-                    Some(0x05),
-                    "vmangos Map::RemoveCorpses gives bones CORPSE_FLAG_UNK2 | CORPSE_FLAG_BONES"
-                );
-            }
-            other => panic!("expected a Corpse CreateObject2, got {other:?}"),
-        }
-    }
-
-    fn created_mask(corpse: &CorpseView) -> (UpdateCorpse, Vec<u8>) {
-        let msg = build_corpse_create_object(corpse).unwrap();
-        let mut buf = Vec::new();
-        msg.write_unencrypted_server(&mut buf).unwrap();
-        match msg.objects.into_iter().next() {
-            Some(Object::CreateObject2 {
-                mask2: UpdateMask::Corpse(mask),
-                ..
-            }) => (mask, buf),
-            other => panic!("expected a Corpse CreateObject2, got {other:?}"),
-        }
+        assert_eq!(
+            created(&bones).field(idx::CORPSE_FLAGS),
+            Some(0x05),
+            "vmangos Map::RemoveCorpses gives bones CORPSE_FLAG_UNK2 | CORPSE_FLAG_BONES"
+        );
     }
 
     #[test]
@@ -249,7 +186,7 @@ mod tests {
         let mut worn_items = vec![0; 19];
         worn_items[0] = 1_234 | (1 << 24);
         worn_items[18] = 0x0A0B_0C0D;
-        let (mask, buf) = created_mask(&CorpseView {
+        let create = created(&CorpseView {
             guid: 1,
             owner_guid: 1,
             display_id: 49,
@@ -259,31 +196,32 @@ mod tests {
             worn_items,
             ..Default::default()
         });
-        assert_eq!(mask.corpse_guild(), Some(7));
+        assert_eq!(create.field(idx::CORPSE_GUILD), Some(7));
         assert_eq!(
-            mask.corpse_flags(),
+            create.field(idx::CORPSE_FLAGS),
             Some(0x04 | 0x08 | 0x10),
             "CORPSE_FLAG_UNK2 | CORPSE_FLAG_HIDE_HELM | CORPSE_FLAG_HIDE_CLOAK"
         );
-        assert_eq!(mask.corpse_item(), Some(1_234 | (1 << 24)));
-        assert!(
-            buf.windows(4).any(|w| w == 0x0A0B_0C0D_u32.to_le_bytes()),
-            "CORPSE_FIELD_ITEM + 18 must reach the CREATE; buf {buf:02x?}"
+        assert_eq!(create.field(idx::CORPSE_ITEM), Some(1_234 | (1 << 24)));
+        assert_eq!(
+            create.field(idx::CORPSE_ITEM + 18),
+            Some(0x0A0B_0C0D),
+            "CORPSE_FIELD_ITEM + 18 must reach the CREATE"
         );
     }
 
     #[test]
     fn corpse_create_leaves_guild_and_items_out_when_empty() {
-        let (mask, _) = created_mask(&CorpseView {
+        let create = created(&CorpseView {
             guid: 1,
             owner_guid: 1,
             display_id: 49,
             worn_items: vec![0; 19],
             ..Default::default()
         });
-        assert_eq!(mask.corpse_guild(), None);
-        assert_eq!(mask.corpse_item(), None);
-        assert_eq!(mask.corpse_flags(), Some(0x04));
+        assert_eq!(create.field(idx::CORPSE_GUILD), None);
+        assert!((0..19).all(|slot| create.field(idx::CORPSE_ITEM + slot).is_none()));
+        assert_eq!(create.field(idx::CORPSE_FLAGS), Some(0x04));
     }
 
     #[test]
@@ -321,33 +259,15 @@ mod tests {
             display_id: 0,
             ..Default::default()
         };
-        let msg = build_corpse_create_object(&corpse).unwrap();
-        match &msg.objects[0] {
-            Object::CreateObject2 {
-                mask2: UpdateMask::Corpse(m),
-                ..
-            } => {
-                assert_eq!(
-                    m.corpse_display_id(),
-                    Some(49),
-                    "display_id 0 must fall back to 49"
-                );
-            }
-            other => panic!("expected a Corpse CreateObject2, got {other:?}"),
-        }
+        assert_eq!(
+            created(&corpse).field(idx::CORPSE_DISPLAY_ID),
+            Some(49),
+            "display_id 0 must fall back to 49"
+        );
         let real = CorpseView {
             display_id: 304,
             ..corpse
         };
-        let msg2 = build_corpse_create_object(&real).unwrap();
-        match &msg2.objects[0] {
-            Object::CreateObject2 {
-                mask2: UpdateMask::Corpse(m),
-                ..
-            } => {
-                assert_eq!(m.corpse_display_id(), Some(304));
-            }
-            other => panic!("expected a Corpse CreateObject2, got {other:?}"),
-        }
+        assert_eq!(created(&real).field(idx::CORPSE_DISPLAY_ID), Some(304));
     }
 }

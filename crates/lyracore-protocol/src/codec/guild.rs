@@ -256,10 +256,11 @@ pub fn build_petition_sign_results(
 mod tests {
     use super::*;
     use crate::codec::char::{build_char_enum, CharacterView};
-    use crate::codec::entity::{build_create_object, CreateKind, EntityView};
+    use crate::codec::entity::{build_self_create_object, DefenceView, EntityView};
+    use crate::codec::test_fixtures::{sent, SentUpdate};
+    use crate::codec::update_mask::idx;
     use crate::codec::values::build_guild_values;
     use wow_world_messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage};
-    use wow_world_messages::vanilla::{Object, UpdateMask};
 
     fn guild() -> GuildView {
         GuildView {
@@ -379,7 +380,7 @@ mod tests {
         assert_eq!(promotion, expected);
     }
 
-    fn self_create(guild_id: u32, guild_rank: u32) -> wow_world_messages::vanilla::UpdatePlayer {
+    fn self_create(guild_id: u32, guild_rank: u32) -> SentUpdate {
         let entity = EntityView {
             guid: 1,
             type_mask: lyracore_shared::constants::type_mask::PLAYER_BIT,
@@ -388,29 +389,25 @@ mod tests {
             guild_rank,
             ..EntityView::default()
         };
-        let create = build_create_object(&entity, CreateKind::SelfPlayer, &[], &[]).unwrap();
-        let [Object::CreateObject2 {
-            mask2: UpdateMask::Player(player),
-            ..
-        }] = create.objects.as_slice()
-        else {
-            panic!("the self CREATE must carry a player mask");
-        };
-        player.clone()
+        sent(
+            &build_self_create_object(&entity, &DefenceView::default(), &[], &[], &[])
+                .unwrap()
+                .packet(),
+        )
     }
 
     #[test]
     fn the_self_create_carries_the_guild_projection() {
-        let player = self_create(7, 3);
-        assert_eq!(player.player_guildid(), Some(7));
-        assert_eq!(player.player_guildrank(), Some(3));
+        let create = self_create(7, 3);
+        assert_eq!(create.field(idx::PLAYER_GUILDID), Some(7));
+        assert_eq!(create.field(idx::PLAYER_GUILDRANK), Some(3));
     }
 
     #[test]
-    fn the_self_create_writes_an_explicit_zero_outside_any_guild() {
-        let player = self_create(0, 0);
-        assert_eq!(player.player_guildid(), Some(0));
-        assert_eq!(player.player_guildrank(), Some(0));
+    fn the_self_create_leaves_both_guild_fields_zero_outside_any_guild() {
+        let create = self_create(0, 0);
+        assert_eq!(create.field(idx::PLAYER_GUILDID), None);
+        assert_eq!(create.field(idx::PLAYER_GUILDRANK), None);
     }
 
     #[test]

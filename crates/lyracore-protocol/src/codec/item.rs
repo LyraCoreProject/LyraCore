@@ -1,4 +1,5 @@
-use super::update_mask;
+use super::update_mask::{idx, ObjectKind, UpdateMaskValues};
+use super::update_object::{CreateFreshness, CreateMovement, ObjectCreate};
 use super::values::build_values_update_raw;
 use lyracore_shared::item::{ItemRefusal, Proficiency};
 use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
@@ -6,12 +7,10 @@ pub use wow_world_messages::vanilla::SellItemResult;
 use wow_world_messages::vanilla::{
     AllowedClass, AllowedRace, BagFamily, Bonding, BuyBankSlotResult, BuyResult, Faction, Gold,
     InventoryType, ItemClass, ItemClassAndSubClass, ItemDamageType, ItemFlag, ItemQuality,
-    ItemSpells, ItemStat, ItemStatType, Level, MovementBlock, MovementBlock_UpdateFlag,
-    MovementBlock_UpdateFlag_All, Object, ObjectType, SMSG_ITEM_QUERY_SINGLE_RESPONSE_found,
-    SheatheType, Skill, SpellSchool, SpellTriggerType, UpdateContainer, UpdateItem, UpdateMask,
-    SMSG_BUY_BANK_SLOT_RESULT, SMSG_BUY_FAILED, SMSG_INVENTORY_CHANGE_FAILURE,
-    SMSG_ITEM_ENCHANT_TIME_UPDATE, SMSG_ITEM_NAME_QUERY_RESPONSE, SMSG_ITEM_QUERY_SINGLE_RESPONSE,
-    SMSG_SELL_ITEM, SMSG_SET_PROFICIENCY, SMSG_SHOW_BANK, SMSG_UPDATE_OBJECT,
+    ItemSpells, ItemStat, ItemStatType, Level, SMSG_ITEM_QUERY_SINGLE_RESPONSE_found, SheatheType,
+    Skill, SpellSchool, SpellTriggerType, SMSG_BUY_BANK_SLOT_RESULT, SMSG_BUY_FAILED,
+    SMSG_INVENTORY_CHANGE_FAILURE, SMSG_ITEM_ENCHANT_TIME_UPDATE, SMSG_ITEM_NAME_QUERY_RESPONSE,
+    SMSG_ITEM_QUERY_SINGLE_RESPONSE, SMSG_SELL_ITEM, SMSG_SET_PROFICIENCY, SMSG_SHOW_BANK,
 };
 use wow_world_messages::Guid;
 
@@ -120,26 +119,24 @@ pub struct TemporaryEnchantmentView {
     pub charges: u32,
 }
 
-pub const ITEM_FIELD_SPELL_CHARGES: u16 = 16;
-pub const ITEM_FIELD_ENCHANTMENT: u16 = 22;
 // vmangos TEMP_ENCHANTMENT_SLOT; each slot holds id, duration and charges words.
 pub const TEMPORARY_ENCHANTMENT_SLOT: u16 = 1;
-const TEMPORARY_ENCHANTMENT_FIELD: u16 = ITEM_FIELD_ENCHANTMENT + TEMPORARY_ENCHANTMENT_SLOT * 3;
+const TEMPORARY_ENCHANTMENT_FIELD: u16 = idx::ITEM_ENCHANTMENT + TEMPORARY_ENCHANTMENT_SLOT * 3;
 
 pub fn build_charter_petition_values(charter_item_guid: u64, petition_id: u32) -> (u16, Vec<u8>) {
-    let mut mask = update_mask::UpdateMaskValues::new();
-    mask.set_u32(ITEM_FIELD_ENCHANTMENT, petition_id);
+    let mut mask = UpdateMaskValues::new();
+    mask.set_u32(idx::ITEM_ENCHANTMENT, petition_id);
     build_values_update_raw(charter_item_guid, &mask)
 }
 
 const RANDOM_PROPERTY_ENCHANT_ID_FIELDS: [u16; 3] = [
-    ITEM_FIELD_ENCHANTMENT + 3 * 3,
-    ITEM_FIELD_ENCHANTMENT + 4 * 3,
-    ITEM_FIELD_ENCHANTMENT + 5 * 3,
+    idx::ITEM_ENCHANTMENT + 3 * 3,
+    idx::ITEM_ENCHANTMENT + 4 * 3,
+    idx::ITEM_ENCHANTMENT + 5 * 3,
 ];
 
-/// The typed CREATE reaches only the first spell charges word and enchantment slot 0; the rest
-/// follow in VALUES.
+/// The later spell charges words and the temporary and random property enchantments, which follow
+/// the CREATE in VALUES.
 pub fn build_item_followup_values(inst: &ItemInstanceView) -> Option<(u16, Vec<u8>)> {
     let later_charges = &inst.spell_charges[1..];
     if later_charges == [0; 4]
@@ -148,8 +145,8 @@ pub fn build_item_followup_values(inst: &ItemInstanceView) -> Option<(u16, Vec<u
     {
         return None;
     }
-    let mut mask = update_mask::UpdateMaskValues::new();
-    for (field, charge) in (ITEM_FIELD_SPELL_CHARGES + 1..)
+    let mut mask = UpdateMaskValues::new();
+    for (field, charge) in (idx::ITEM_SPELL_CHARGES + 1..)
         .zip(later_charges)
         .filter(|&(_, &charge)| charge != 0)
     {
@@ -173,8 +170,8 @@ pub fn build_spell_charge_values(
     item_guid: u64,
     changed: [Option<i32>; 5],
 ) -> Option<(u16, Vec<u8>)> {
-    let mut mask = update_mask::UpdateMaskValues::new();
-    for (field, charge) in (ITEM_FIELD_SPELL_CHARGES..).zip(changed) {
+    let mut mask = UpdateMaskValues::new();
+    for (field, charge) in (idx::ITEM_SPELL_CHARGES..).zip(changed) {
         if let Some(charge) = charge {
             mask.set_u32(field, charge as u32);
         }
@@ -190,15 +187,12 @@ pub fn build_temporary_enchantment_values(
     item_guid: u64,
     temporary: TemporaryEnchantmentView,
 ) -> (u16, Vec<u8>) {
-    let mut mask = update_mask::UpdateMaskValues::new();
+    let mut mask = UpdateMaskValues::new();
     set_temporary_enchantment(&mut mask, temporary);
     build_values_update_raw(item_guid, &mask)
 }
 
-fn set_temporary_enchantment(
-    mask: &mut update_mask::UpdateMaskValues,
-    temporary: TemporaryEnchantmentView,
-) {
+fn set_temporary_enchantment(mask: &mut UpdateMaskValues, temporary: TemporaryEnchantmentView) {
     mask.set_u32(TEMPORARY_ENCHANTMENT_FIELD, temporary.enchantment);
     mask.set_u32(TEMPORARY_ENCHANTMENT_FIELD + 1, temporary.duration_ms);
     mask.set_u32(TEMPORARY_ENCHANTMENT_FIELD + 2, temporary.charges);
@@ -533,76 +527,37 @@ pub fn build_buy_bank_slot_result(result: BuyBankSlotResult) -> SMSG_BUY_BANK_SL
     SMSG_BUY_BANK_SLOT_RESULT { result }
 }
 
-pub fn build_item_create_object(inst: &ItemInstanceView) -> SMSG_UPDATE_OBJECT {
-    let owner = Guid::new(inst.owner_guid);
-    let contained = Guid::new(inst.contained_guid.unwrap_or(inst.owner_guid));
-    let update_flag =
-        MovementBlock_UpdateFlag::empty().set_all(MovementBlock_UpdateFlag_All { unknown1: 1 });
-    let guid3 = Guid::new(inst.guid);
-    if inst.container_slots > 0 {
-        let mut container = UpdateContainer::builder()
-            .set_object_guid(guid3)
-            .set_object_entry(inst.entry as i32)
-            .set_object_scale_x(1.0)
-            .set_item_random_properties_id(inst.random_property_id as i32)
-            .set_item_owner(owner)
-            .set_item_contained(contained)
-            .set_item_flags(i32::from(inst.soulbound))
-            .set_item_stack_count(inst.stack_count.max(1) as i32)
-            .set_item_durability(inst.durability as i32)
-            .set_item_maxdurability(inst.max_durability as i32)
-            .set_container_num_slots(inst.container_slots as i32)
-            .finalize();
-        if inst.spell_charges[0] != 0 {
-            container.set_item_spell_charges(inst.spell_charges[0]);
-        }
-        if inst.item_text_id != 0 {
-            container.set_item_item_text_id(inst.item_text_id as i32);
-        }
-        if inst.enchantment != 0 {
-            container.set_item_enchantment(inst.enchantment as i32);
-        }
-        SMSG_UPDATE_OBJECT {
-            has_transport: 0,
-            objects: vec![Object::CreateObject {
-                guid3,
-                object_type: ObjectType::Container,
-                movement2: MovementBlock { update_flag },
-                mask2: UpdateMask::Container(container),
-            }],
-        }
+pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::OBJECT_ENTRY, inst.entry)
+        .set_f32(idx::OBJECT_SCALE_X, 1.0)
+        .set_u32(idx::ITEM_RANDOM_PROPERTIES_ID, inst.random_property_id)
+        .set_u64(idx::ITEM_OWNER, inst.owner_guid)
+        .set_u64(
+            idx::ITEM_CONTAINED,
+            inst.contained_guid.unwrap_or(inst.owner_guid),
+        )
+        .set_u32(idx::ITEM_FLAGS, u32::from(inst.soulbound))
+        .set_u32(idx::ITEM_STACK_COUNT, inst.stack_count.max(1))
+        .set_u32(idx::ITEM_DURABILITY, inst.durability)
+        .set_u32(idx::ITEM_MAXDURABILITY, inst.max_durability)
+        .set_u32(idx::ITEM_SPELL_CHARGES, inst.spell_charges[0] as u32)
+        .set_u32(idx::ITEM_TEXT_ID, inst.item_text_id)
+        .set_u32(idx::ITEM_ENCHANTMENT, inst.enchantment);
+    let kind = if inst.container_slots > 0 {
+        fields.set_u32(idx::CONTAINER_NUM_SLOTS, u32::from(inst.container_slots));
+        ObjectKind::Container
     } else {
-        let mut item = UpdateItem::builder()
-            .set_object_guid(guid3)
-            .set_object_entry(inst.entry as i32)
-            .set_object_scale_x(1.0)
-            .set_item_random_properties_id(inst.random_property_id as i32)
-            .set_item_owner(owner)
-            .set_item_contained(contained)
-            .set_item_flags(i32::from(inst.soulbound))
-            .set_item_stack_count(inst.stack_count.max(1) as i32)
-            .set_item_durability(inst.durability as i32)
-            .set_item_maxdurability(inst.max_durability as i32)
-            .finalize();
-        if inst.spell_charges[0] != 0 {
-            item.set_item_spell_charges(inst.spell_charges[0]);
-        }
-        if inst.item_text_id != 0 {
-            item.set_item_item_text_id(inst.item_text_id as i32);
-        }
-        if inst.enchantment != 0 {
-            item.set_item_enchantment(inst.enchantment as i32);
-        }
-        SMSG_UPDATE_OBJECT {
-            has_transport: 0,
-            objects: vec![Object::CreateObject {
-                guid3,
-                object_type: ObjectType::Item,
-                movement2: MovementBlock { update_flag },
-                mask2: UpdateMask::Item(item),
-            }],
-        }
-    }
+        ObjectKind::Item
+    };
+    ObjectCreate::new(
+        inst.guid,
+        kind,
+        CreateFreshness::Known,
+        CreateMovement::None,
+        fields,
+    )
 }
 
 use wow_world_messages::vanilla::{

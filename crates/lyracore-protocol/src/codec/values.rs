@@ -1,51 +1,30 @@
-//! Finalize, dirty_reset, then reset changed fields to exclude OBJECT_FIELD_TYPE from VALUES.
-
+use super::entity::SkillSlot;
 use super::item::ItemInstanceView;
-use super::update_mask;
-use lyracore_shared::packing::unpack4;
-use wow_world_messages::vanilla::{
-    ItemSlot, Object, SkillInfo, SkillInfoIndex, UpdateItem, UpdateMask, UpdatePlayer, UpdateUnit,
-    SMSG_UPDATE_AURA_DURATION, SMSG_UPDATE_OBJECT,
-};
-use wow_world_messages::Guid;
+use super::update_mask::{idx, UpdateMaskValues};
+use super::update_object::UpdateObject;
+use wow_world_messages::vanilla::SMSG_UPDATE_AURA_DURATION;
 
-pub(super) fn unit_values(guid: u64, apply: impl FnOnce(&mut UpdateUnit)) -> SMSG_UPDATE_OBJECT {
-    let mut unit = UpdateUnit::builder().finalize();
-    unit.dirty_reset();
-    apply(&mut unit);
-    SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: Guid::new(guid),
-            mask1: UpdateMask::Unit(unit),
-        }],
-    }
+fn values(guid: u64, set: impl FnOnce(&mut UpdateMaskValues)) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    set(&mut fields);
+    build_values_update_raw(guid, &fields)
 }
 
-fn player_values(guid: u64, apply: impl FnOnce(&mut UpdatePlayer)) -> SMSG_UPDATE_OBJECT {
-    let mut player = UpdatePlayer::builder().finalize();
-    player.dirty_reset();
-    apply(&mut player);
-    SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: Guid::new(guid),
-            mask1: UpdateMask::Player(player),
-        }],
-    }
-}
-
-pub fn build_watched_faction_values(guid: u64, reputation_index: i32) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |player| {
-        player.set_player_field_watched_faction_index(reputation_index);
+pub fn build_watched_faction_values(guid: u64, reputation_index: i32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(
+            idx::PLAYER_FIELD_WATCHED_FACTION_INDEX,
+            reputation_index as u32,
+        );
     })
 }
 
 /// vmangos Unit::SetHealth and SetMaxHealth always send both fields together.
-pub fn build_health_values(guid: u64, health: u32, max_health: u32) -> SMSG_UPDATE_OBJECT {
-    unit_values(guid, |unit| {
-        unit.set_unit_health(health as i32);
-        unit.set_unit_maxhealth(max_health as i32);
+pub fn build_health_values(guid: u64, health: u32, max_health: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields
+            .set_u32(idx::UNIT_HEALTH, health)
+            .set_u32(idx::UNIT_MAXHEALTH, max_health);
     })
 }
 
@@ -53,71 +32,56 @@ pub fn build_player_flags_values(
     guid: u64,
     player_flags: Option<u32>,
     unit_bytes_1: Option<u32>,
-) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |player| {
+) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
         if let Some(flags) = player_flags {
-            player.set_player_flags(flags as i32);
+            fields.set_u32(idx::PLAYER_FLAGS, flags);
         }
         if let Some(bytes) = unit_bytes_1 {
-            let (b1a, b1b, b1c, b1d) = unpack4(bytes);
-            player.set_unit_bytes_1(b1a, b1b, b1c, b1d);
+            fields.set_u32(idx::UNIT_BYTES_1, bytes);
         }
     })
 }
 
-pub fn build_bank_bag_slots_values(guid: u64, player_bytes_2: u32) -> SMSG_UPDATE_OBJECT {
-    let (a, b, c, d) = unpack4(super::entity::client_player_bytes_2(player_bytes_2));
-    player_values(guid, |player| {
-        player.set_player_bytes_2(a, b, c, d);
+pub fn build_bank_bag_slots_values(guid: u64, player_bytes_2: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(
+            idx::PLAYER_BYTES_2,
+            super::entity::client_player_bytes_2(player_bytes_2),
+        );
     })
 }
 
 /// PLAYER_BYTES_3: bit 0 is gender and bits 1 to 15 the drunk value the client draws its tier from.
-pub fn build_player_bytes_3_values(guid: u64, player_bytes_3: u32) -> SMSG_UPDATE_OBJECT {
-    let (a, b, c, d) = unpack4(player_bytes_3);
-    player_values(guid, |player| {
-        player.set_player_bytes_3(a, b, c, d);
+pub fn build_player_bytes_3_values(guid: u64, player_bytes_3: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::PLAYER_BYTES_3, player_bytes_3);
     })
 }
 
-pub const SMSG_UPDATE_OBJECT_OPCODE: u16 = 0x00A9;
-
-pub fn build_values_update_raw(guid: u64, mask: &update_mask::UpdateMaskValues) -> (u16, Vec<u8>) {
-    // OBJECT_FIELD_TYPE in partial VALUES can strip PLAYER and crash build 5875 at null+0x110.
-    debug_assert!(
-        mask.get(update_mask::idx::OBJECT_TYPE).is_none(),
-        "raw VALUES update must NOT set OBJECT_FIELD_TYPE (5875 null+0x110 crash trap)"
-    );
-    let mut body = Vec::new();
-    body.extend_from_slice(&1u32.to_le_bytes());
-    body.push(0u8);
-    body.push(0u8);
-    write_packed_guid_u64(&mut body, guid);
-    mask.write_to(&mut body);
-    (SMSG_UPDATE_OBJECT_OPCODE, body)
+pub fn build_values_update_raw(guid: u64, mask: &UpdateMaskValues) -> (u16, Vec<u8>) {
+    let packet = UpdateObject::new().values(guid, mask).packet();
+    (packet.opcode, packet.body)
 }
 
 pub fn build_guild_values(guid: u64, guild_id: u32, rank_id: u32) -> (u16, Vec<u8>) {
-    let mut mask = update_mask::UpdateMaskValues::new();
-    mask.set_u32(update_mask::idx::PLAYER_GUILDID, guild_id);
-    mask.set_u32(update_mask::idx::PLAYER_GUILDRANK, rank_id);
+    let mut mask = UpdateMaskValues::new();
+    mask.set_u32(idx::PLAYER_GUILDID, guild_id);
+    mask.set_u32(idx::PLAYER_GUILDRANK, rank_id);
     build_values_update_raw(guid, &mask)
 }
 
 pub fn build_explored_zones_values(guid: u64, word_idx: u16, word_value: u32) -> (u16, Vec<u8>) {
-    let mut mask = update_mask::UpdateMaskValues::new();
-    mask.set_u32(
-        update_mask::idx::PLAYER_EXPLORED_ZONES_1 + word_idx,
-        word_value,
-    );
+    let mut mask = UpdateMaskValues::new();
+    mask.set_u32(idx::PLAYER_EXPLORED_ZONES_1 + word_idx, word_value);
     build_values_update_raw(guid, &mask)
 }
 
 /// Replaces all of PLAYER_FIELD_BYTES; the Module never sets its bytes 0, 2 and 3.
 pub fn build_combo_points_values(guid: u64, target_guid: u64, points: u8) -> (u16, Vec<u8>) {
-    let mut mask = update_mask::UpdateMaskValues::new();
-    mask.set_u64(update_mask::idx::PLAYER_FIELD_COMBO_TARGET, target_guid);
-    mask.set_bytes(update_mask::idx::PLAYER_FIELD_BYTES, 0, points, 0, 0);
+    let mut mask = UpdateMaskValues::new();
+    mask.set_u64(idx::PLAYER_FIELD_COMBO_TARGET, target_guid);
+    mask.set_bytes(idx::PLAYER_FIELD_BYTES, 0, points, 0, 0);
     build_values_update_raw(guid, &mask)
 }
 
@@ -135,15 +99,15 @@ pub fn write_packed_guid_u64(out: &mut Vec<u8>, guid: u64) {
     out.extend_from_slice(&data);
 }
 
-pub fn build_dynamic_flags_values(guid: u64, dynamic_flags: u32) -> SMSG_UPDATE_OBJECT {
-    unit_values(guid, |unit| {
-        unit.set_unit_dynamic_flags(dynamic_flags as i32);
+pub fn build_dynamic_flags_values(guid: u64, dynamic_flags: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::UNIT_DYNAMIC_FLAGS, dynamic_flags);
     })
 }
 
-pub fn build_unit_flags_values(guid: u64, unit_flags: u32) -> SMSG_UPDATE_OBJECT {
-    unit_values(guid, |unit| {
-        unit.set_unit_flags(unit_flags as i32);
+pub fn build_unit_flags_values(guid: u64, unit_flags: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::UNIT_FLAGS, unit_flags);
     })
 }
 
@@ -151,29 +115,29 @@ pub fn build_taxi_presentation_values(
     guid: u64,
     mount_display_id: u32,
     unit_flags: u32,
-) -> SMSG_UPDATE_OBJECT {
-    unit_values(guid, |unit| {
-        unit.set_unit_mountdisplayid(mount_display_id as i32);
-        unit.set_unit_flags(unit_flags as i32);
+) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields
+            .set_u32(idx::UNIT_MOUNTDISPLAYID, mount_display_id)
+            .set_u32(idx::UNIT_FLAGS, unit_flags);
     })
 }
 
-pub fn build_mount_display_values(guid: u64, mount_display_id: u32) -> SMSG_UPDATE_OBJECT {
-    unit_values(guid, |unit| {
-        unit.set_unit_mountdisplayid(mount_display_id as i32);
+pub fn build_mount_display_values(guid: u64, mount_display_id: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::UNIT_MOUNTDISPLAYID, mount_display_id);
     })
 }
 
-pub fn build_display_values(guid: u64, display_id: u32) -> SMSG_UPDATE_OBJECT {
-    unit_values(guid, |unit| {
-        unit.set_unit_displayid(display_id as i32);
+pub fn build_display_values(guid: u64, display_id: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::UNIT_DISPLAYID, display_id);
     })
 }
 
-pub fn build_sheath_values(guid: u64, unit_bytes_2: u32) -> SMSG_UPDATE_OBJECT {
-    let (b2a, b2b, b2c, b2d) = unpack4(unit_bytes_2);
-    unit_values(guid, |unit| {
-        unit.set_unit_bytes_2(b2a, b2b, b2c, b2d);
+pub fn build_sheath_values(guid: u64, unit_bytes_2: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::UNIT_BYTES_2, unit_bytes_2);
     })
 }
 
@@ -193,25 +157,25 @@ pub fn build_power_values(
     unit_bytes_0: Option<u32>,
     pools: &[PowerFields],
 ) -> (u16, Vec<u8>) {
-    let mut mask = update_mask::UpdateMaskValues::new();
+    let mut mask = UpdateMaskValues::new();
     if let Some(bytes) = unit_bytes_0 {
-        mask.set_u32(update_mask::idx::UNIT_BYTES_0, bytes);
+        mask.set_u32(idx::UNIT_BYTES_0, bytes);
     }
     for pool in pools.iter().filter(|pool| pool.power_type < 5) {
         let offset = u16::from(pool.power_type);
         if let Some(current) = pool.current {
-            mask.set_u32(update_mask::idx::UNIT_POWER1 + offset, current);
+            mask.set_u32(idx::UNIT_POWER1 + offset, current);
         }
         if let Some(max) = pool.max {
-            mask.set_u32(update_mask::idx::UNIT_MAXPOWER1 + offset, max);
+            mask.set_u32(idx::UNIT_MAXPOWER1 + offset, max);
         }
     }
     build_values_update_raw(guid, &mask)
 }
 
-pub fn build_target_values(guid: u64, target: u64) -> SMSG_UPDATE_OBJECT {
-    unit_values(guid, |unit| {
-        unit.set_unit_target(Guid::new(target));
+pub fn build_target_values(guid: u64, target: u64) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u64(idx::UNIT_TARGET, target);
     })
 }
 
@@ -243,8 +207,8 @@ impl VirtualItemView {
 }
 
 pub fn virtual_item_fields(items: &[VirtualItemView; 3]) -> [(u16, u32); 9] {
-    let display = update_mask::idx::UNIT_VIRTUAL_ITEM_SLOT_DISPLAY;
-    let info = update_mask::idx::UNIT_VIRTUAL_ITEM_INFO;
+    let display = idx::UNIT_VIRTUAL_ITEM_SLOT_DISPLAY;
+    let info = idx::UNIT_VIRTUAL_ITEM_INFO;
     let mut fields = [(0, 0); 9];
     for (slot, item) in (0u16..).zip(items) {
         let [first, second] = item.info();
@@ -256,7 +220,7 @@ pub fn virtual_item_fields(items: &[VirtualItemView; 3]) -> [(u16, u32); 9] {
 }
 
 pub fn build_virtual_item_values(guid: u64, items: &[VirtualItemView; 3]) -> (u16, Vec<u8>) {
-    let mut mask = update_mask::UpdateMaskValues::new();
+    let mut mask = UpdateMaskValues::new();
     for (index, value) in virtual_item_fields(items) {
         mask.set_u32(index, value);
     }
@@ -271,20 +235,21 @@ pub struct ResistanceValues {
     pub malus: [f32; 7],
 }
 
-// RESISTANCES 155; the float RESISTANCEBUFFMODSPOSITIVE 1187 and NEGATIVE 1194; school 0 is armor.
-fn resistance_mask(values: &ResistanceValues) -> update_mask::UpdateMaskValues {
-    let mut mask = update_mask::UpdateMaskValues::new();
-    for school in 0..7usize {
-        let field = school as u16;
-        mask.set_u32(155 + field, values.total[school]);
-        mask.set_f32(1187 + field, values.buff[school]);
-        mask.set_f32(1194 + field, values.malus[school]);
-    }
-    mask
-}
-
-pub fn build_player_resistance_values(guid: u64, values: &ResistanceValues) -> (u16, Vec<u8>) {
-    build_values_update_raw(guid, &resistance_mask(values))
+pub fn build_player_resistance_values(guid: u64, resistances: &ResistanceValues) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        for (school, offset) in (0..7).zip(0u16..) {
+            fields
+                .set_u32(idx::UNIT_RESISTANCES + offset, resistances.total[school])
+                .set_f32(
+                    idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE + offset,
+                    resistances.buff[school],
+                )
+                .set_f32(
+                    idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE + offset,
+                    resistances.malus[school],
+                );
+        }
+    })
 }
 
 #[derive(Debug, PartialEq)]
@@ -314,99 +279,101 @@ pub struct SheetStatsValues {
     pub ranged_crit_pct: f32,
 }
 
-// vmangos writes the PLAYER_FIELD_POSSTAT and NEGSTAT fields as floats through gtker's i32 setters.
-fn float_bits(value: i32) -> i32 {
-    (value as f32).to_bits() as i32
+/// PLAYER_FIELD_POSSTAT and NEGSTAT hold floats; vmangos writes the bonus as one.
+pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
+    let stats = [s.strength, s.agility, s.stamina, s.intellect, s.spirit];
+    let bonuses = [
+        s.str_bonus,
+        s.agi_bonus,
+        s.sta_bonus,
+        s.int_bonus,
+        s.spi_bonus,
+    ];
+    for ((stat, bonus), offset) in stats.into_iter().zip(bonuses).zip(0u16..) {
+        fields
+            .set_u32(idx::UNIT_STAT0 + offset, stat)
+            .set_f32(idx::PLAYER_FIELD_POSSTAT0 + offset, bonus.max(0) as f32)
+            .set_f32(idx::PLAYER_FIELD_NEGSTAT0 + offset, bonus.min(0) as f32);
+    }
+    fields
+        .set_u32(idx::UNIT_ATTACK_POWER, s.attack_power as u32)
+        .set_u32(idx::UNIT_ATTACK_POWER_MODS, s.ap_modifiers)
+        .set_f32(idx::UNIT_ATTACK_POWER_MULTIPLIER, s.ap_multiplier)
+        .set_f32(idx::UNIT_MINDAMAGE, s.dmg_min as f32)
+        .set_f32(idx::UNIT_MAXDAMAGE, s.dmg_max as f32)
+        .set_u32(idx::UNIT_RANGED_ATTACK_POWER, s.ranged_attack_power as u32)
+        .set_f32(
+            idx::UNIT_RANGED_ATTACK_POWER_MULTIPLIER,
+            s.ranged_ap_multiplier,
+        )
+        .set_u32(idx::UNIT_RANGED_ATTACK_POWER_MODS, s.ranged_ap_modifiers)
+        .set_f32(idx::UNIT_MINRANGEDDAMAGE, s.ranged_dmg_min)
+        .set_f32(idx::UNIT_MAXRANGEDDAMAGE, s.ranged_dmg_max)
+        .set_f32(idx::PLAYER_CRIT_PERCENTAGE, s.crit_pct)
+        .set_f32(idx::PLAYER_RANGED_CRIT_PERCENTAGE, s.ranged_crit_pct);
 }
 
-pub fn build_sheet_stats_values(guid: u64, s: &SheetStatsValues) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |p| {
-        p.set_unit_strength(s.strength as i32);
-        p.set_unit_agility(s.agility as i32);
-        p.set_unit_stamina(s.stamina as i32);
-        p.set_unit_intellect(s.intellect as i32);
-        p.set_unit_spirit(s.spirit as i32);
-        p.set_player_field_posstat0(float_bits(s.str_bonus.max(0)));
-        p.set_player_field_posstat1(float_bits(s.agi_bonus.max(0)));
-        p.set_player_field_posstat2(float_bits(s.sta_bonus.max(0)));
-        p.set_player_field_posstat3(float_bits(s.int_bonus.max(0)));
-        p.set_player_field_posstat4(float_bits(s.spi_bonus.max(0)));
-        p.set_player_field_negstat0(float_bits(s.str_bonus.min(0)));
-        p.set_player_field_negstat1(float_bits(s.agi_bonus.min(0)));
-        p.set_player_field_negstat2(float_bits(s.sta_bonus.min(0)));
-        p.set_player_field_negstat3(float_bits(s.int_bonus.min(0)));
-        p.set_player_field_negstat4(float_bits(s.spi_bonus.min(0)));
-        p.set_unit_attack_power(s.attack_power);
-        // gtker writes its first short argument into the high half.
-        p.set_unit_attack_power_mods((s.ap_modifiers >> 16) as u16, s.ap_modifiers as u16);
-        p.set_unit_attack_power_multiplier(s.ap_multiplier);
-        p.set_unit_mindamage(s.dmg_min as f32);
-        p.set_unit_maxdamage(s.dmg_max as f32);
-        p.set_unit_ranged_attack_power(s.ranged_attack_power);
-        p.set_unit_ranged_attack_power_multiplier(s.ranged_ap_multiplier);
-        p.set_unit_ranged_attack_power_mods(
-            (s.ranged_ap_modifiers >> 16) as u16,
-            s.ranged_ap_modifiers as u16,
+pub fn build_sheet_stats_values(guid: u64, stats: &SheetStatsValues) -> (u16, Vec<u8>) {
+    values(guid, |fields| set_sheet_stats(fields, stats))
+}
+
+pub fn build_coinage_values(guid: u64, money: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::PLAYER_FIELD_COINAGE, money);
+    })
+}
+
+pub fn build_bank_purchase_values(guid: u64, money: u32, player_bytes_2: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::PLAYER_FIELD_COINAGE, money).set_u32(
+            idx::PLAYER_BYTES_2,
+            super::entity::client_player_bytes_2(player_bytes_2),
         );
-        p.set_unit_minrangeddamage(s.ranged_dmg_min);
-        p.set_unit_maxrangeddamage(s.ranged_dmg_max);
-        p.set_player_crit_percentage(s.crit_pct);
-        p.set_player_ranged_crit_percentage(s.ranged_crit_pct);
     })
 }
 
-pub fn build_coinage_values(guid: u64, money: u32) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |player| {
-        player.set_player_field_coinage(money as i32);
+pub fn build_player_ammo_id_values(guid: u64, ammo_entry: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::PLAYER_AMMO_ID, ammo_entry);
     })
 }
 
-pub fn build_bank_purchase_values(
-    guid: u64,
-    money: u32,
-    player_bytes_2: u32,
-) -> SMSG_UPDATE_OBJECT {
-    let (a, b, c, d) = unpack4(super::entity::client_player_bytes_2(player_bytes_2));
-    player_values(guid, |fields| {
-        fields.set_player_field_coinage(money as i32);
-        fields.set_player_bytes_2(a, b, c, d);
+pub fn build_self_res_spell_values(guid: u64, spell_id: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::PLAYER_SELF_RES_SPELL, spell_id);
     })
 }
 
-pub fn build_player_ammo_id_values(guid: u64, ammo_entry: u32) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |player| {
-        player.set_player_ammo_id(ammo_entry as i32);
+pub fn build_owner_summon_values(owner_guid: u64, pet_guid: u64) -> (u16, Vec<u8>) {
+    values(owner_guid, |fields| {
+        fields.set_u64(idx::UNIT_SUMMON, pet_guid);
     })
 }
 
-pub fn build_self_res_spell_values(guid: u64, spell_id: u32) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |player| {
-        player.set_player_self_res_spell(spell_id as i32);
-    })
-}
-
-pub fn build_owner_summon_values(owner_guid: u64, pet_guid: u64) -> SMSG_UPDATE_OBJECT {
-    player_values(owner_guid, |player| {
-        player.set_unit_summon(Guid::new(pet_guid));
-    })
-}
-
-pub fn build_skill_values(guid: u64, slot: u8, skill: SkillInfo) -> Option<SMSG_UPDATE_OBJECT> {
-    let idx = SkillInfoIndex::try_from(slot).ok()?;
-    Some(player_values(guid, |player| {
-        player.set_player_skill_info(skill, idx);
+/// `None` for a slot beyond the Character's 128 skill slots.
+pub fn build_skill_values(guid: u64, slot: u8, skill: SkillSlot) -> Option<(u16, Vec<u8>)> {
+    let field = skill_field(slot)?;
+    Some(values(guid, |fields| {
+        for (offset, word) in (0..).zip(skill.words()) {
+            fields.set_u32(field + offset, word);
+        }
     }))
 }
 
-pub fn build_talent_points_values(guid: u64, points: u32) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |player| {
-        player.set_player_character_points1(points as i32);
+pub(super) fn skill_field(slot: u8) -> Option<u16> {
+    let slot = u16::from(slot);
+    (slot < idx::SKILL_SLOTS).then_some(idx::PLAYER_SKILL_INFO_1_1 + slot * 3)
+}
+
+pub fn build_talent_points_values(guid: u64, points: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::PLAYER_CHARACTER_POINTS1, points);
     })
 }
 
-pub fn build_free_primary_professions_values(guid: u64, free: u32) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |player| {
-        player.set_player_character_points2(free as i32);
+pub fn build_free_primary_professions_values(guid: u64, free: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::PLAYER_CHARACTER_POINTS2, free);
     })
 }
 
@@ -414,13 +381,13 @@ pub fn build_player_xp_values(
     guid: u64,
     xp: Option<u32>,
     next_level_xp: Option<u32>,
-) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |player| {
+) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
         if let Some(xp) = xp {
-            player.set_player_xp(xp as i32);
+            fields.set_u32(idx::PLAYER_XP, xp);
         }
         if let Some(next_level_xp) = next_level_xp {
-            player.set_player_next_level_xp(next_level_xp as i32);
+            fields.set_u32(idx::PLAYER_NEXT_LEVEL_XP, next_level_xp);
         }
     })
 }
@@ -432,53 +399,60 @@ pub fn build_aura_duration(slot: u8, duration_ms: u32) -> SMSG_UPDATE_AURA_DURAT
     }
 }
 
-pub fn build_inv_slot_values(
-    player_guid: u64,
-    slot: u8,
-    item_guid: u64,
-) -> Option<SMSG_UPDATE_OBJECT> {
-    let s = ItemSlot::try_from(slot).ok()?;
-    Some(player_values(player_guid, |player| {
-        player.set_player_field_inv(s, Guid::new(item_guid));
+/// `None` for a slot beyond the 113 inventory slots.
+pub fn build_inv_slot_values(player_guid: u64, slot: u8, item_guid: u64) -> Option<(u16, Vec<u8>)> {
+    let field = inventory_field(slot)?;
+    Some(values(player_guid, |fields| {
+        fields.set_u64(field, item_guid);
     }))
 }
 
+pub(super) fn inventory_field(slot: u8) -> Option<u16> {
+    let slot = u16::from(slot);
+    (slot < idx::INVENTORY_SLOTS).then_some(idx::PLAYER_FIELD_INV_SLOT_HEAD + slot * 2)
+}
+
+/// `None` for a slot outside the 19 equipment slots.
 pub fn build_visible_item_values(
     player_guid: u64,
     slot: u8,
     item: &ItemInstanceView,
-) -> Option<SMSG_UPDATE_OBJECT> {
-    let vi_index = super::entity::visible_item_index(slot)?;
-    Some(player_values(player_guid, |player| {
-        player.set_player_visible_item(super::entity::visible_item_of(item), vi_index);
+) -> Option<(u16, Vec<u8>)> {
+    let field = visible_item_field(slot)?;
+    Some(values(player_guid, |fields| {
+        set_visible_item(fields, field, item);
     }))
 }
 
-pub fn build_item_values(guid: u64, stack_count: u32, durability: u32) -> SMSG_UPDATE_OBJECT {
-    let mut item = UpdateItem::builder().finalize();
-    item.dirty_reset();
-    item.set_item_stack_count(stack_count.max(1) as i32);
-    item.set_item_durability(durability as i32);
-    SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: Guid::new(guid),
-            mask1: UpdateMask::Item(item),
-        }],
-    }
+pub fn visible_item_field(slot: u8) -> Option<u16> {
+    let slot = u16::from(slot);
+    (slot < idx::VISIBLE_ITEM_SLOTS)
+        .then_some(idx::PLAYER_VISIBLE_ITEM_1_CREATOR + slot * idx::VISIBLE_ITEM_WORDS)
 }
 
-pub fn build_item_enchantment_values(guid: u64, client_enchant_id: u32) -> SMSG_UPDATE_OBJECT {
-    let mut item = UpdateItem::builder().finalize();
-    item.dirty_reset();
-    item.set_item_enchantment(client_enchant_id as i32);
-    SMSG_UPDATE_OBJECT {
-        has_transport: 0,
-        objects: vec![Object::Values {
-            guid1: Guid::new(guid),
-            mask1: UpdateMask::Item(item),
-        }],
-    }
+/// Writes a slot's creator, entry, permanent and temporary enchantment, property and pad words.
+pub(super) fn set_visible_item(fields: &mut UpdateMaskValues, field: u16, item: &ItemInstanceView) {
+    fields
+        .set_u64(field, 0)
+        .set_u32(field + 2, item.entry)
+        .set_u32(field + 3, item.enchantment)
+        .set_u32(field + 4, 0)
+        .set_u32(field + 10, item.random_property_id)
+        .set_u32(field + 11, 0);
+}
+
+pub fn build_item_values(guid: u64, stack_count: u32, durability: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields
+            .set_u32(idx::ITEM_STACK_COUNT, stack_count.max(1))
+            .set_u32(idx::ITEM_DURABILITY, durability);
+    })
+}
+
+pub fn build_item_enchantment_values(guid: u64, client_enchant_id: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::ITEM_ENCHANTMENT, client_enchant_id);
+    })
 }
 
 pub fn build_container_slot_values(
@@ -486,15 +460,15 @@ pub fn build_container_slot_values(
     slot_in_bag: u8,
     item_guid: u64,
 ) -> (u16, Vec<u8>) {
-    let mut mask = update_mask::UpdateMaskValues::new();
-    let field = update_mask::idx::CONTAINER_FIELD_SLOT_1 + u16::from(slot_in_bag) * 2;
+    let mut mask = UpdateMaskValues::new();
+    let field = idx::CONTAINER_FIELD_SLOT_1 + u16::from(slot_in_bag) * 2;
     mask.set_u64(field, item_guid);
     build_values_update_raw(bag_guid, &mask)
 }
 
-pub fn build_level_values(guid: u64, level: u32) -> SMSG_UPDATE_OBJECT {
-    player_values(guid, |player| {
-        player.set_unit_level(level as i32);
+pub fn build_level_values(guid: u64, level: u32) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u32(idx::UNIT_LEVEL, level);
     })
 }
 
@@ -515,18 +489,26 @@ impl Default for DamageBonusValues {
     }
 }
 
-pub fn damage_bonus_mask(values: &DamageBonusValues) -> update_mask::UpdateMaskValues {
-    let mut mask = update_mask::UpdateMaskValues::new();
-    for school in 0..7u16 {
-        mask.set_u32(1201 + school, values.positive[school as usize] as u32);
-        mask.set_u32(1208 + school, values.negative[school as usize] as u32);
-        mask.set_f32(1215 + school, values.percent[school as usize]);
+pub(super) fn set_damage_bonuses(fields: &mut UpdateMaskValues, bonuses: &DamageBonusValues) {
+    for (school, offset) in (0..7).zip(0u16..) {
+        fields
+            .set_u32(
+                idx::PLAYER_FIELD_MOD_DAMAGE_DONE_POS + offset,
+                bonuses.positive[school] as u32,
+            )
+            .set_u32(
+                idx::PLAYER_FIELD_MOD_DAMAGE_DONE_NEG + offset,
+                bonuses.negative[school] as u32,
+            )
+            .set_f32(
+                idx::PLAYER_FIELD_MOD_DAMAGE_DONE_PCT + offset,
+                bonuses.percent[school],
+            );
     }
-    mask
 }
 
-pub fn build_damage_bonus_values(guid: u64, values: &DamageBonusValues) -> (u16, Vec<u8>) {
-    build_values_update_raw(guid, &damage_bonus_mask(values))
+pub fn build_damage_bonus_values(guid: u64, bonuses: &DamageBonusValues) -> (u16, Vec<u8>) {
+    values(guid, |fields| set_damage_bonuses(fields, bonuses))
 }
 
 /// The power cost fields by school; the client multiplies a cost by 1 + `multiplier`.
@@ -536,17 +518,22 @@ pub struct PowerCostValues {
     pub multiplier: [f32; 7],
 }
 
-pub fn power_cost_mask(values: &PowerCostValues) -> update_mask::UpdateMaskValues {
-    let mut mask = update_mask::UpdateMaskValues::new();
-    for school in 0..7u16 {
-        mask.set_u32(173 + school, values.modifier[school as usize] as u32);
-        mask.set_f32(180 + school, values.multiplier[school as usize]);
+pub(super) fn set_power_costs(fields: &mut UpdateMaskValues, costs: &PowerCostValues) {
+    for (school, offset) in (0..7).zip(0u16..) {
+        fields
+            .set_u32(
+                idx::UNIT_POWER_COST_MODIFIER + offset,
+                costs.modifier[school] as u32,
+            )
+            .set_f32(
+                idx::UNIT_POWER_COST_MULTIPLIER + offset,
+                costs.multiplier[school],
+            );
     }
-    mask
 }
 
-pub fn build_power_cost_values(guid: u64, values: &PowerCostValues) -> (u16, Vec<u8>) {
-    build_values_update_raw(guid, &power_cost_mask(values))
+pub fn build_power_cost_values(guid: u64, costs: &PowerCostValues) -> (u16, Vec<u8>) {
+    values(guid, |fields| set_power_costs(fields, costs))
 }
 
 #[cfg(test)]
