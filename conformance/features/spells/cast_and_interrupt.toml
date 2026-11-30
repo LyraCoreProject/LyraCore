@@ -150,6 +150,11 @@ function = "a_logout_ends_the_casters_ground_areas"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/leave_world.rs"
+function = "a_character_that_logs_out_frees_the_unit_its_single_target_aura_holds"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/channelled_ground_area.rs"
 function = "a_logout_ends_the_casters_cast_in_progress"
 rung = "durable_module"
