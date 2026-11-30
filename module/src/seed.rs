@@ -1419,10 +1419,10 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
             scheduled_at: every(crate::duel::DUEL_TICK_MICROS),
         }
     });
-    armed += arm(ctx.db.game_ground_area_schedule(), Ensure, || {
+    armed += arm(ctx.db.game_ground_area_schedule(), Rearm, || {
         GroundAreaSchedule {
             scheduled_id: 0,
-            scheduled_at: every(500_000),
+            scheduled_at: every(crate::spell::ground_area::PASS_MICROS),
         }
     });
     armed += arm(ctx.db.game_gateway_lease_reaper_schedule(), Rearm, || {

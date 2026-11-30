@@ -597,7 +597,7 @@ fn raid_gate(
     Ok(())
 }
 
-/// Ends the unit's channel, cast, ground areas, travelling spells and single-target Auras as it
+/// Ends the unit's channel, cast, Ground Areas, travelling spells and single-target Auras as it
 /// leaves its partition or the world, as vmangos `Unit::CleanupsBeforeDelete` and
 /// `Unit::RemoveFromWorld` do.
 pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
@@ -609,7 +609,7 @@ pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
         .filter(&unit_guid)
         .collect();
     for area in &areas {
-        crate::spell::cast::end_ground_area(ctx, area);
+        crate::spell::ground_area::end(ctx, area);
     }
     ctx.db
         .game_pending_spell_impact()

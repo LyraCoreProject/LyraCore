@@ -213,6 +213,8 @@ fn binary_damage_skips_the_innate_partial_resistance_roll() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_partial_resist_that_removes_a_small_area_tick_still_reports_its_log() {
+    use lyracore_shared::spell::taxonomy::{A_PERIODIC_DAMAGE, T_GROUND_AREA_AT_CASTER};
+
     let (shard, target) = stage("resisted-area-log");
     shard.insert_rows(
         "game_faction_template",
@@ -238,7 +240,11 @@ fn a_partial_resist_that_removes_a_small_area_tick_still_reports_its_log() {
         "UPDATE game_world_entity SET faction_template = 5090301 WHERE guid = {target}"
     ));
     shard.assert_sql("UPDATE game_spell SET duration_ms = 2000 WHERE spell_id = 133");
-    shard.assert_sql("UPDATE game_spell_effect SET base_points = 1, period_ms = 500, radius_yd = 20.0 WHERE spell_id = 133");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {A_PERIODIC_DAMAGE}, \
+         target = {T_GROUND_AREA_AT_CASTER}, base_points = 1, period_ms = 500, radius_yd = 20.0 \
+         WHERE spell_id = 133"
+    ));
     shard.insert_row(
         "game_conformance_spell_random",
         &[
