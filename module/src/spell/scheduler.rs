@@ -796,7 +796,8 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
                 .filter(|c| !c.dead && c.guid != a.caster_guid)
                 .filter(|c| !crate::creatures::eventai::movement::returning_home(ctx, c.guid))
                 .filter_map(|c| {
-                    let (dx, dy, dz) = (c.x - a.x, c.y - a.y, c.z - a.z);
+                    let at = crate::world::position(ctx, &c);
+                    let (dx, dy, dz) = (at.x - a.x, at.y - a.y, at.z - a.z);
                     if dx * dx + dy * dy + dz * dz > r2 {
                         return None;
                     }

@@ -297,9 +297,10 @@ pub(crate) fn apply_gm_command(
             caller.update(ctx);
         }
         GmCommand::Gps => {
+            let at = crate::world::position(ctx, &caller);
             return Err(format!(
                 "Position: map {} | x {:.2} y {:.2} z {:.2} | o {:.3}",
-                caller.map_id, caller.x, caller.y, caller.z, caller.orientation
+                caller.map_id, at.x, at.y, at.z, at.orientation
             ));
         }
         GmCommand::AddItem(entry, count) => {

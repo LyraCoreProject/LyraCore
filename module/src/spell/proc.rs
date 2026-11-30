@@ -735,13 +735,17 @@ fn retaliation_proc(ctx: &ReducerContext, row: &Aura, attacker_guid: u64) -> Aur
     ) else {
         return AuraProc::Failed;
     };
+    let (warrior_at, attacker_at) = (
+        crate::world::position(ctx, &warrior),
+        crate::world::position(ctx, &attacker),
+    );
     if attacker.dead
         || !crate::geometry::is_facing(
-            warrior.x,
-            warrior.y,
-            warrior.orientation,
-            attacker.x,
-            attacker.y,
+            warrior_at.x,
+            warrior_at.y,
+            warrior_at.orientation,
+            attacker_at.x,
+            attacker_at.y,
         )
         || super::control::cannot_react(ctx, warrior.guid)
         || ctx

@@ -8,6 +8,11 @@ pub(crate) fn now(ctx: &ReducerContext) -> Timestamp {
     ctx.timestamp
 }
 
+/// Realm Clock microseconds since the Unix epoch; a pre-epoch clock reads as 0.
+pub(crate) fn now_micros(ctx: &ReducerContext) -> u64 {
+    now(ctx).to_micros_since_unix_epoch().max(0) as u64
+}
+
 /// Realm Clock milliseconds since the Unix epoch; a pre-epoch clock reads as 0.
 pub(crate) fn now_ms(ctx: &ReducerContext) -> u64 {
     now(ctx).to_micros_since_unix_epoch().max(0) as u64 / 1_000

@@ -110,13 +110,15 @@ pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
     let Some(counter) = super::teleport::begin(ctx, character_guid, false) else {
         return;
     };
+    // The taxi flight keeps the flyer's stored position.
+    let stored = crate::world::Position::stored(&entity);
     let correction = codec::build_teleport_ack(
         character_guid,
         counter,
-        entity.x,
-        entity.y,
-        entity.z,
-        entity.orientation,
+        stored.x,
+        stored.y,
+        stored.z,
+        stored.orientation,
     );
     if let Err(error) = super::send(
         ctx,

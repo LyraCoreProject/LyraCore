@@ -36,7 +36,9 @@ pub(crate) fn spirit_healer_gate(
     if !crate::helpers::in_same_partition(&healer, ghost.map_id, ghost.instance_id) {
         return Err("Spirit Healer on another map".into());
     }
-    if crate::helpers::dist_sq(&ghost, &healer) > crate::npc_interaction::INTERACTION_RANGE_SQ {
+    if crate::world::distance_sq(ctx, &ghost, &healer)
+        > crate::npc_interaction::INTERACTION_RANGE_SQ
+    {
         return Err("Spirit Healer out of range".into());
     }
     Ok((ghost, healer))
@@ -106,14 +108,15 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
     let (guild_id, hide_equipment_flags, worn_items) = crate::corpse::corpse_dress(ctx, &player);
     let corpse_guid = crate::corpse::corpse_guid_for(player.guid);
     crate::Corpse::delete(ctx, corpse_guid);
+    let died_at = crate::world::position(ctx, &player);
     crate::Corpse {
         guid: corpse_guid,
         owner_guid: player.guid,
         map_id: player.map_id,
-        x: player.x,
-        y: player.y,
-        z: player.z,
-        orientation: player.orientation,
+        x: died_at.x,
+        y: died_at.y,
+        z: died_at.z,
+        orientation: died_at.orientation,
         display_id: player.native_display_id,
         bytes_1: corpse_bytes_1,
         bytes_2: corpse_bytes_2,
@@ -134,7 +137,7 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
     player.death_expire_micros = new_expire;
     let player_guid = player.guid;
     let (death_x, death_y, death_map_id, death_race) =
-        (player.x, player.y, player.map_id, player.race());
+        (died_at.x, died_at.y, player.map_id, player.race());
     player.update(ctx);
     restore(ctx, player_guid);
 

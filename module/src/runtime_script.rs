@@ -840,6 +840,7 @@ impl EntityView {
                 .find(entity.entry)
                 .map(|template| template.name)
         };
+        let at = crate::world::position(ctx, &entity);
         Some(Self {
             guid,
             name: name.unwrap_or_default(),
@@ -848,9 +849,9 @@ impl EntityView {
             health: entity.health,
             max_health: entity.max_health,
             map_id: entity.map_id,
-            x: entity.x,
-            y: entity.y,
-            z: entity.z,
+            x: at.x,
+            y: at.y,
+            z: at.z,
         })
     }
 }

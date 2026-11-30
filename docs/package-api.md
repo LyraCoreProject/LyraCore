@@ -17,6 +17,10 @@ its numeric key still exists. Recheck the entry, map and position, then rebuild 
 and its evidence against the new Import Revision. Package and Operator
 identifier ranges keep their values.
 
+Version 5 also adds `actor::position` (Action observations). A unit on a leg will stop writing its
+stored position as it moves ([ADR 0012](adr/0012-narrow-unit-rows.md) §4), so a Package that asks
+where a unit is reads `actor::position` instead of `WorldEntity`'s `x`, `y`, `z` and `orientation`.
+
 The Package API is the part of the Module a Package may name. A Package compiles into the Module
 wasm and can reach any `crate::` path the compiler resolves. This document says which of those paths
 core will keep working, and `cargo test -p lyracore-module --test package_api_lint` reports paths
@@ -447,6 +451,14 @@ re-arm behavior.
 have no waiting, cancellation, or expiry phase. Attack requests also return `ActionRefusal`.
 Its `kind` identifies actionable Gates and `detail` preserves the client message. `Other` is an
 opaque refusal; Package policy must not classify its text.
+
+`actor::position(ctx, &unit)` returns where a unit is at the transaction's time as an
+`actor::Position` with `x`, `y`, `z` and `orientation`. `point()` gives `(x, y, z)`, and
+`dist_sq(&other)` and `dist_2d_sq(&other)` give squared distances in yards. A unit on a leg, a creature or a Package
+Character, is at its Leg Position: the point the client draws on that leg. Any other unit is at its
+stored position. Use it wherever a Package means where a unit is: range, facing, a movement goal or
+progress along a leg. The stored columns of a unit on a leg hold where the unit was last written,
+and after ADR 0012 step 4 that is the leg's start. It costs one primary-key seek.
 
 `actor::movement::route_step` accepts the same arguments as `nav_step` and returns a `RouteStep`. Its `status`
 is `Complete`, `Partial`, `Blocked`, or `Direct` when navigation is disabled. Complete and Partial
