@@ -1,9 +1,12 @@
 use spacetimedb::{
     reducer, sats::bsatn, table, Identity, ReducerContext, ScheduleAt, SpacetimeType, Table,
-    TimeDuration,
 };
 
-use super::{character_names, directory, realm_shard};
+use super::{
+    character_names, directory,
+    peer_call::{self, Answer, Outcome},
+    realm_shard,
+};
 use crate::{
     auth::{game_account, Account},
     character::Appearance,
@@ -33,7 +36,7 @@ pub struct PackageCharacterRequest {
 }
 
 #[derive(SpacetimeType, Clone)]
-struct Request {
+pub(super) struct Request {
     id: u64,
     package: String,
     name: String,
@@ -42,29 +45,43 @@ struct Request {
 }
 
 #[derive(SpacetimeType)]
-struct Grant {
+pub(super) struct Grant {
     request: Request,
     account: Vec<u8>,
 }
 
 #[derive(SpacetimeType)]
-struct Created {
+pub(super) struct Created {
     request: Request,
     profile: directory::CharacterProfile,
 }
 
 #[derive(SpacetimeType)]
-struct Completion {
+pub(super) struct Completion {
     id: u64,
     result: CharacterCreation,
 }
 
 #[derive(SpacetimeType)]
-enum Message {
+pub(super) enum Message {
     Request(Request),
     Grant(Grant),
     Created(Created),
     Complete(Completion),
+}
+
+impl peer_call::Call for Message {
+    const KIND: peer_call::CallKind = peer_call::CallKind::PackageCreation;
+
+    fn subject(&self) -> String {
+        let (step, id) = match self {
+            Self::Request(request) => ("Request", request.id),
+            Self::Grant(grant) => ("Grant", grant.request.id),
+            Self::Created(created) => ("Created", created.request.id),
+            Self::Complete(completion) => ("Complete", completion.id),
+        };
+        format!("{step} of Package Character request {id}")
+    }
 }
 
 #[table(accessor = game_package_creation_delivery, outbox(remote::idc_package_creation))]
@@ -98,13 +115,7 @@ fn encode<T: spacetimedb::Serialize>(value: &T) -> Vec<u8> {
 }
 
 fn send(ctx: &ReducerContext, database: Identity, message: Message) {
-    ctx.db
-        .game_package_creation_delivery()
-        .insert(PackageCreationDelivery {
-            id: 0,
-            database: remote::Identity(database),
-            message: encode(&message),
-        });
+    peer_call::send(ctx, database, &message);
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]
@@ -281,12 +292,7 @@ fn finish(ctx: &ReducerContext, id: u64, result: CharacterCreation) -> Result<()
     Ok(())
 }
 
-#[reducer]
-pub fn idc_package_creation(ctx: &ReducerContext, message: Vec<u8>) -> Result<(), String> {
-    if !crate::peer::is_peer(ctx, ctx.sender()) {
-        return Err("caller is not a Peer Shard".into());
-    }
-    let message: Message = bsatn::from_slice(&message).map_err(|error| error.to_string())?;
+pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     match message {
         Message::Request(request) => {
             directory::require_world(ctx)?;
@@ -391,59 +397,104 @@ pub fn idc_package_creation(ctx: &ReducerContext, message: Vec<u8>) -> Result<()
     Ok(())
 }
 
+#[reducer]
+pub fn idc_package_creation(ctx: &ReducerContext, message: Vec<u8>) -> Result<(), String> {
+    if !crate::peer::is_peer(ctx, ctx.sender()) {
+        return Err("caller is not a Peer Shard".into());
+    }
+    apply(
+        ctx,
+        bsatn::from_slice(&message).map_err(|error| error.to_string())?,
+    )
+}
+
+// A result that cannot apply any more, such as a request that has already settled, is logged.
+pub(super) fn answered(
+    ctx: &ReducerContext,
+    target: Identity,
+    message: Message,
+    outcome: Outcome,
+) -> Answer {
+    match (message, outcome) {
+        (_, Outcome::Undelivered(_)) => Answer::Resend,
+        (Message::Created(created), Outcome::Accepted | Outcome::Abandoned) => {
+            settle_created(ctx, &created);
+            Answer::Settled
+        }
+        (Message::Request(request), Outcome::Refused(reason)) => {
+            refuse_request(ctx, request.id, reason);
+            Answer::Settled
+        }
+        (Message::Request(request), Outcome::Abandoned) => {
+            let reason = "the Realm Shard never ran the request".to_string();
+            refuse_request(ctx, request.id, reason);
+            Answer::Settled
+        }
+        (Message::Grant(grant), Outcome::Refused(reason)) => {
+            refuse_grant(ctx, target, grant, reason);
+            Answer::Settled
+        }
+        (Message::Grant(grant), Outcome::Abandoned) => {
+            let reason = "the World Shard never ran the grant".to_string();
+            refuse_grant(ctx, target, grant, reason);
+            Answer::Settled
+        }
+        (Message::Created(_) | Message::Complete(_), Outcome::Refused(_)) => Answer::Resend,
+        // A refused Complete is the only message that settles the World after a refused Grant.
+        (
+            Message::Complete(Completion {
+                result: CharacterCreation::Refused(_),
+                ..
+            }),
+            Outcome::Abandoned,
+        ) => Answer::Resend,
+        (_, Outcome::Accepted) | (Message::Complete(_), Outcome::Abandoned) => Answer::Settled,
+    }
+}
+
+fn refuse_request(ctx: &ReducerContext, id: u64, reason: String) {
+    if let Err(error) = finish(ctx, id, CharacterCreation::Refused(reason)) {
+        spacetimedb::log::error!("Package Character request {id} not refused: {error}");
+    }
+}
+
+// `Account.id` leads the Account's BSATN, so an Account from another Module version still names it.
+fn refuse_grant(
+    ctx: &ReducerContext,
+    world: Identity,
+    Grant { request, account }: Grant,
+    reason: String,
+) {
+    match bsatn::from_slice::<u64>(&account) {
+        Ok(account_id) => {
+            character_names::release_package(ctx, &request.name, account_id, world);
+        }
+        Err(error) => spacetimedb::log::error!(
+            "Package Character name {} stays reserved: its Account does not decode: {error}",
+            request.name
+        ),
+    }
+    send(
+        ctx,
+        world,
+        Message::Complete(Completion {
+            id: request.id,
+            result: CharacterCreation::Refused(reason),
+        }),
+    );
+}
+
 #[reducer(on_result(game_package_creation_delivery))]
 pub fn package_creation_answered(
     ctx: &ReducerContext,
     call: PackageCreationDelivery,
     result: Result<(), String>,
 ) {
-    let message: Message =
-        bsatn::from_slice(&call.message).expect("stored Package creation message decodes");
-    let error = match result {
-        Ok(()) => {
-            if let Message::Created(created) = message {
-                settle_created(ctx, &created);
-            }
-            return;
-        }
-        Err(error) => error,
-    };
-    // IDC reports a durable receiver refusal here; Transport Loss keeps the call pending.
-    match message {
-        Message::Request(request) => {
-            finish(ctx, request.id, CharacterCreation::Refused(error))
-                .expect("pending request can be refused");
-        }
-        Message::Grant(Grant { request, account }) => {
-            let account: Account =
-                bsatn::from_slice(&account).expect("stored Package Account decodes");
-            character_names::release_package(ctx, &request.name, account.id, call.database.0);
-            send(
-                ctx,
-                call.database.0,
-                Message::Complete(Completion {
-                    id: request.id,
-                    result: CharacterCreation::Refused(error),
-                }),
-            );
-        }
-        Message::Created(_) | Message::Complete(_) => {
-            spacetimedb::log::warn!(
-                "Package creation result to {} waits: {error}",
-                call.database.0
-            );
-            ctx.db
-                .game_package_creation_retry()
-                .insert(PackageCreationRetry {
-                    id: 0,
-                    scheduled_at: (ctx.timestamp + TimeDuration::from_micros(1_000_000)).into(),
-                    call,
-                });
-        }
-    }
+    peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }
 
-// The Character already exists here, so Created settles when the Realm accepts or is removed.
+// The Character already exists here, so Created settles when the Realm accepts, is removed or the
+// call is abandoned.
 fn settle_created(ctx: &ReducerContext, created: &Created) {
     let result = CharacterCreation::Created(created.profile.guid);
     if let Err(error) = finish(ctx, created.request.id, result) {
@@ -454,51 +505,15 @@ fn settle_created(ctx: &ReducerContext, created: &Created) {
     }
 }
 
-// A refused Complete is the only message that settles the World after a refused Grant.
-fn drops_without_peer(message: &Message) -> bool {
-    !matches!(
-        message,
-        Message::Complete(Completion {
-            result: CharacterCreation::Refused(_),
-            ..
-        })
-    )
-}
-
 #[reducer]
 pub fn retry_package_creation(ctx: &ReducerContext, retry: PackageCreationRetry) {
-    if !crate::time::scheduler_authorized(ctx) {
-        return;
+    if crate::time::scheduler_authorized(ctx) {
+        peer_call::resend_before_channel::<Message>(ctx, retry.call.database.0, retry.call.message);
     }
-    let message: Message =
-        bsatn::from_slice(&retry.call.message).expect("stored Package creation message decodes");
-    if drops_without_peer(&message) && !crate::peer::is_peer(ctx, retry.call.database.0) {
-        spacetimedb::log::warn!(
-            "Package creation result retry to {} dropped: not a Peer Shard",
-            retry.call.database.0
-        );
-        if let Message::Created(created) = message {
-            settle_created(ctx, &created);
-        }
-        return;
-    }
-    ctx.db
-        .game_package_creation_delivery()
-        .insert(PackageCreationDelivery {
-            id: 0,
-            ..retry.call
-        });
 }
 
-/// Queues a creation result for a new Pending request to `target`, which a test makes refuse it.
 #[cfg(feature = "debug_reducers")]
-#[reducer]
-pub fn debug_queue_package_creation_result(
-    ctx: &ReducerContext,
-    target: Identity,
-    guid: u64,
-) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
+fn fixture_request(ctx: &ReducerContext) -> Request {
     let (package, name, race, class) = ("fixture.creation".to_string(), "Retry".to_string(), 1, 1);
     let row = ctx
         .db
@@ -511,31 +526,50 @@ pub fn debug_queue_package_creation_result(
             class,
             result: CharacterCreation::Pending,
         });
+    Request {
+        id: row.id,
+        package,
+        name,
+        race,
+        class,
+    }
+}
+
+/// Queues a creation result for a new Pending request to `target`, which a test makes refuse it.
+#[cfg(feature = "debug_reducers")]
+#[reducer]
+pub fn debug_queue_package_creation_result(
+    ctx: &ReducerContext,
+    target: Identity,
+    guid: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let request = fixture_request(ctx);
     let profile = directory::CharacterProfile {
         guid,
         account_id: 0,
         world: ctx.database_identity(),
         revision: directory::revision(ctx),
-        name: name.clone(),
-        race,
-        class,
+        name: request.name.clone(),
+        race: request.race,
+        class: request.class,
         gender: 0,
         deleted: false,
     };
-    send(
-        ctx,
-        target,
-        Message::Created(Created {
-            request: Request {
-                id: row.id,
-                package,
-                name,
-                race,
-                class,
-            },
-            profile,
-        }),
-    );
+    send(ctx, target, Message::Created(Created { request, profile }));
+    Ok(())
+}
+
+/// Queues a new Pending request to `target` as if `target` were its Realm Shard.
+#[cfg(feature = "debug_reducers")]
+#[reducer]
+pub fn debug_queue_package_creation_request(
+    ctx: &ReducerContext,
+    target: Identity,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let request = fixture_request(ctx);
+    send(ctx, target, Message::Request(request));
     Ok(())
 }
 
@@ -563,43 +597,4 @@ pub fn debug_take_package_character_result(
     let result = crate::package::take_character_result(ctx, &package, request_id)?;
     spacetimedb::log::info!("Package Character request {request_id}: {result:?}");
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn complete(result: CharacterCreation) -> Message {
-        Message::Complete(Completion { id: 1, result })
-    }
-
-    #[test]
-    fn only_a_refused_completion_keeps_retrying_toward_a_removed_shard() {
-        let request = Request {
-            id: 1,
-            package: "fixture".into(),
-            name: "Retry".into(),
-            race: 1,
-            class: 1,
-        };
-        let created = Message::Created(Created {
-            request,
-            profile: directory::CharacterProfile {
-                guid: 9,
-                account_id: 2,
-                world: Identity::ZERO,
-                revision: 1,
-                name: "Retry".into(),
-                race: 1,
-                class: 1,
-                gender: 0,
-                deleted: false,
-            },
-        });
-        assert!(drops_without_peer(&created));
-        assert!(drops_without_peer(&complete(CharacterCreation::Created(9))));
-        assert!(!drops_without_peer(&complete(CharacterCreation::Refused(
-            "Package is stopped on the World Shard".into()
-        ))));
-    }
 }

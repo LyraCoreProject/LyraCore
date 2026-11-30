@@ -148,10 +148,17 @@ pub struct PeerCall {
     pub database: remote::Identity,
     pub kind: u16,
     pub payload: Vec<u8>,
+    /// Earlier failed sends of this call; it sets the next resend's wait.
+    pub attempt: u32,
 }
 
 #[reducer]
-pub fn idc_peer_call(ctx: &ReducerContext, kind: u16, payload: Vec<u8>) -> Result<(), String>;
+pub fn idc_peer_call(
+    ctx: &ReducerContext,
+    kind: u16,
+    payload: Vec<u8>,
+    attempt: u32,
+) -> Result<(), String>;
 
 #[reducer(on_result(game_peer_call))]
 pub fn peer_call_answered(ctx: &ReducerContext, call: PeerCall, result: Result<(), String>);
@@ -163,9 +170,14 @@ pub struct PeerCallRetry {
     pub id: u64,
     pub scheduled_at: ScheduleAt,
     pub call: PeerCall,
-    pub attempts: u32,
 }
 ```
+
+Amended in step 1 ([#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471)): the resend
+count is `PeerCall.attempt`, not a field of `PeerCallRetry`. A retry row is deleted when it fires,
+and `on_result` receives only the outbox row, so only the call can carry the count across a resend.
+Every column of an outbox row except its key and target is an argument of the receiver, so the
+receiver takes `attempt` and ignores it.
 
 `native/peer_call.rs` owns `enum CallKind` and two exhaustive matches. One turns a kind into the
 feature's `apply`; the other turns a kind and its outcome into the feature's response. A feature
@@ -209,6 +221,19 @@ would then fail as a signature mismatch. Bytes keep the signature fixed. A kind'
 takes a new kind number, and the old kind's arm stays until its rows drain. That replaces the
 fallback decode at `directory.rs:461-468`, which [step 3](#steps) removes with the bare-list senders.
 
+Amended in step 1:
+
+- In 2.14.0 the signature hash covers parameter names and order, their types, and both return
+  types (`spacetimedb-schema-2.14.0/src/def.rs:2486-2494`). `kind`, `payload`, `attempt` and
+  `Result<(), String>` are therefore frozen; even renaming a parameter breaks every call between
+  Module versions. A unit test in `peer_call.rs` pins the parameter names and types.
+- When a kind needs a new number: appending a variant to its message enum needs none, because an
+  older receiver returns a decode error, so the call is Undelivered and resends until that Shard is
+  published. Changing the fields of an existing variant, or of any type nested in it, needs a new
+  number. A unit test pins each kind's payload layout.
+- The payload decodes strictly. `bsatn::from_slice` ignores trailing bytes, so a longer layout under
+  an old kind would otherwise decode silently on an older Module.
+
 ### 5. Accepted, Refused, Undelivered
 
 The receiver's dispatcher returns a feature Gate's error as `peer_refusal:` followed by the reason.
@@ -227,6 +252,20 @@ classifies each result:
   For the Package creation Request and Grant and the Package relocation Import, this changes
   behaviour: an older peer no longer records a permanent `Refused` for a Package.
 
+Amended in step 1:
+
+- A caller that is not a Peer Shard is Refused, not Undelivered: the target ran the dispatcher and
+  decided. This keeps today's result for a target that does not list the caller.
+- The Package guild Request is dropped when Undelivered, as a refused one is. It is a guild
+  command, and a resend could overtake the Character's later command.
+- The result and retry reducers never fail on stored data. The host deletes a call whose
+  `on_result` fails (`idc_actor.rs:793-806`), and the scheduler deletes a one-shot row whose reducer
+  fails (`scheduler.rs:770-777`), so a failure there loses the call. Each such path logs an error
+  and settles by a safe rule ([Peer Calls](../architecture.md#peer-calls)).
+- `operator_abandon_peer_call` gives up a call in `game_peer_call_retry` that will never land, by
+  the kind's target-removed rule ([Abandoning a Peer
+  Call](../character-transfer.md#abandoning-a-peer-call)).
+
 A lost delivery never reaches the Module, because the host resends it.
 `operator_remove_peer_shard` counts channel and retry rows by kind, as it counts Transfer and
 Package relocation rows today (`peer.rs:80-148`).
@@ -237,7 +276,7 @@ For a split Realm, each step ships in two publishes.
 
 - Publish A sends only through the channel. It keeps every old outbox, receiver, `on_result` and
   retry reducer, so rows queued before it still deliver and settle.
-- Publish B follows once `SELECT COUNT(*)` returns zero for each old table on every Shard. It drops
+- Publish B follows once `SELECT COUNT(*) AS n FROM <table>` returns zero for each old table on every Shard. It drops
   those tables and reducers. This is a client-breaking publish.
 
 On a Realm without a Shard role the old tables are never written, so A and B are one publish. That
@@ -356,10 +395,13 @@ columns: 102 today, 36 after step 4.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Today | 89 | 35 | 35 | 25 | 14 | 12,635 | 5,331 |
 | Step 0 | 87 | 33 | 33 | 25 | 14 | about -100; about -480 more with the Operator reducers | about -300 |
-| Step 1 | 83 | 31 | 31 | 23 | 12 | -124, +200: about +80 | regenerated |
+| Step 1, after publish B | 83 | 31 | 31 | 23 | 12 | -124, +200: about +80 | regenerated |
 | Step 2 | 70 | 18 | 18 | 13 | 12 | -135 outbox structs and about -130 receiver wrappers: about -250 | regenerated |
 | Step 3 | 66 | 14 | 14 | 11 | 10 | -280, +150: about -130 | regenerated |
 | Step 4 | 61 | 11 | 11 | 8 | 8 | about 800 saga lines become about 550: about -250 | about 1,900 |
+
+Step 1 publish A adds 2 tables, 1 outbox, 1 `idc_` reducer, 1 `on_result` and 1 retry schedule.
+Publish B then removes 6 tables, 3 outboxes, 3 `idc_` reducers, 3 `on_result` and 3 retry schedules.
 
 The hand-written count barely moves: about 650 lines, or about 1,130 with the Operator reducers. The
 case rests on 28 fewer tables, 24 fewer receivers, 17 fewer result reducers and 6 fewer retry
@@ -374,10 +416,23 @@ Each step is one independently mergeable pull request. The `.py` checks run thro
 | Step | Decisions | Owns | Tests | Upgrade |
 | --- | --- | --- | --- | --- |
 | 0. Deletions | 11 | `native/directory.rs`, `native/realm_shard.rs`, `native/instance_shard.rs`, `native/handoff.rs`, `native/replacement.rs`, `native/transfer.rs`, `remote_bindings/`, `docs/schema.md`. With the Operator reducers: `native/realm_guild.rs`, `native/realm_auction.rs`, `native/realm_petition.rs`, `native/realm_mail.rs`, `native/instance_allocation.rs`, the matching `native-host/*.py` and `docs/architecture.md`, `docs/instance-lifecycle.md` | `peer_shards.rs`; `realm_shard`, `handoff`, `character-names`, `instance-shard` in `check.py`. `additive_upgrade.rs` cannot reach these tables: its baseline `859c7257` has none of them. With the Operator reducers: `realm_guild.py`, `realm_auction.py`, `realm_petition.py`, `instance_allocation.py`, `package_deletion.py` | One client-breaking publish with gameplay closed; the dead tables are empty everywhere |
-| 1. Channel and Package kinds | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
+| 1. Channel and Package kinds. Publish A done in [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471); publish B open | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
 | 2. Requests and answers | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`; `realm_guild.py`, `realm_petition.py`, `realm_communication.py`, `realm_auction.py`, `realm_mail.py`, `realm_meeting_stone.py`, `instance_shard.py`, `instance_allocation.py`, `instance_reset.py`, `package_groups.py`, the Group checks in `check.py` | Decision 6. It may split into Realm commands and Instance plus Mail |
 | 3. Peer Reports | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_character_profiles_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
 | 4. One Transfer saga | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs` removal tests; `package_transfer.py`, `package_relocation.py`, the Transfer and teleport checks in `check.py` | Decision 6, with no Transfer in flight: `game_transfer_out` and `game_transfer_in` empty |
+
+### Notes for later steps
+
+Found in step 1; not done there.
+
+- Nested Account bytes decode non-strictly inside the Gate (`realm_shard.rs:72-73`). A newer
+  Module's Account sent to an older one drops its new columns silently, and an older Module's
+  Account sent to a newer one fails the decode, which is a permanent Refused. Decision 5 meant to
+  remove that for an older peer. Give the Account its own layout rule before Accounts change.
+- Guild presence requests (one per `details_changed`) must become Peer Reports before step 2 puts
+  player commands on the call lane, or they delay those commands.
+- A refused Package guild invitation keeps its own retry row, which resends every 30 s with no end,
+  until step 3 makes it a Peer Report.
 
 ## What this does not change
 

@@ -42,6 +42,7 @@ pub(crate) mod package_creation;
 pub(crate) mod package_guild;
 pub(crate) mod package_relocation;
 pub(crate) mod party;
+pub(crate) mod peer_call;
 pub(crate) mod pet;
 pub(crate) mod petition;
 pub(crate) mod progression;
