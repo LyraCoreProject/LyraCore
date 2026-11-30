@@ -1,35 +1,42 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// The target Shard. The first request resolves the node and the Operator's token; see
-/// `docs/data-ingestion.md` for how `--server` and the CLI configuration resolve.
+/// The target Shard. The first request resolves the node and the Operator's token and reads the
+/// published Module definition once for the Shard and all its clones; see
+/// `docs/data-ingestion.md` for how `--server` resolves.
 #[derive(Clone)]
 pub(crate) struct Shard {
     pub(crate) server: String,
     pub(crate) db: String,
-    node: OnceLock<Node>,
-    columns: OnceLock<BTreeMap<String, Vec<String>>>,
+    node: Arc<OnceLock<Node>>,
+    columns: Arc<OnceLock<BTreeMap<String, Vec<String>>>>,
 }
 
-#[derive(Clone)]
 struct Node {
     address: String,
     token: String,
 }
 
 impl Shard {
-    pub(crate) fn new(server: String, db: String) -> Self {
-        Self {
+    pub(crate) fn new(server: String, db: String) -> Result<Self> {
+        if db.is_empty()
+            || !db
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            bail!("--db {db:?} is not a Shard name: use lowercase letters, digits and hyphens");
+        }
+        Ok(Self {
             server,
             db,
-            node: OnceLock::new(),
-            columns: OnceLock::new(),
-        }
+            node: Arc::default(),
+            columns: Arc::default(),
+        })
     }
 
     pub(crate) fn call_reducer(&self, reducer: &str, payload: &str) -> Result<()> {
@@ -106,7 +113,7 @@ impl Shard {
             return Ok(columns);
         }
         let definition = self
-            .request(
+            .send(
                 "GET",
                 &format!("/v1/database/{}/schema?version=10", self.db),
                 None,
@@ -126,6 +133,23 @@ impl Shard {
         content_type: Option<&str>,
         body: &[u8],
     ) -> Result<String> {
+        self.published_columns()?;
+        self.send(method, path, content_type, body)
+    }
+
+    fn send(
+        &self,
+        method: &str,
+        path: &str,
+        content_type: Option<&str>,
+        body: &[u8],
+    ) -> Result<String> {
+        if body.len() > NODE_BODY_LIMIT {
+            bail!(
+                "the request body is {} bytes; the node accepts at most {NODE_BODY_LIMIT}",
+                body.len()
+            );
+        }
         let node = self.node()?;
         let response = lyracore_http::request(
             &node.address,
@@ -136,7 +160,7 @@ impl Shard {
             body,
         )
         .map_err(|error| anyhow!("{} did not answer: {error}", node.address))?;
-        if response.status >= 400 {
+        if !(200..300).contains(&response.status) {
             bail!("HTTP {}: {}", response.status, response.body.trim_end());
         }
         Ok(response.body)
@@ -200,7 +224,10 @@ impl Node {
         let token = config.spacetimedb_token.context(
             "the configuration holds no spacetimedb_token; set LYRACORE_SPACETIME_CONFIG_PATH to the Operator's configuration",
         )?;
-        let address = if host.contains(':') {
+        let has_port = host
+            .rsplit_once(':')
+            .is_some_and(|(_, port)| !port.contains(']'));
+        let address = if has_port {
             host.to_owned()
         } else {
             format!("{host}:80")
@@ -209,13 +236,17 @@ impl Node {
     }
 }
 
-// The SpacetimeDB 2.14 CLI keeps its configuration under the XDG configuration directory.
+// The SpacetimeDB 2.14 CLI keeps its configuration under the XDG configuration directory, and
+// its `xdg` crate ignores a relative XDG_CONFIG_HOME.
 fn cli_config_path() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("LYRACORE_SPACETIME_CONFIG_PATH") {
         return Ok(path.into());
     }
-    let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
-        Some(base) => PathBuf::from(base),
+    let base = match std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|base| base.is_absolute())
+    {
+        Some(base) => base,
         None => PathBuf::from(
             std::env::var_os("HOME")
                 .context("HOME is unset; set LYRACORE_SPACETIME_CONFIG_PATH")?,
@@ -224,6 +255,9 @@ fn cli_config_path() -> Result<PathBuf> {
     };
     Ok(base.join("spacetime/cli.toml"))
 }
+
+// axum's default request body limit, which the node keeps on its call and SQL routes.
+const NODE_BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 fn in_published_order(
     stmts: &[String],
@@ -334,7 +368,7 @@ mod tests {
                 .unwrap();
             }
         });
-        let shard = Shard::new(format!("http://{address}"), "realm".into());
+        let shard = Shard::new(format!("http://{address}"), "realm".into()).unwrap();
         let operator = Node {
             address,
             token: "operator-token".into(),
@@ -354,6 +388,7 @@ mod tests {
             .run_sql_statements(&["DELETE FROM game_faction".into()], "first")
             .unwrap();
         shard
+            .clone()
             .run_sql_statements(
                 &["INSERT INTO game_faction (base_standing,faction_id,base_race_mask_1) VALUES (5,1,2)".into()],
                 "second",
@@ -373,9 +408,13 @@ mod tests {
     }
 
     #[test]
-    fn a_reducer_call_sends_its_arguments_as_one_json_array() {
-        let (shard, requests) = node(vec![(200, String::new())]);
+    fn a_reducer_call_reads_the_definition_first_and_sends_its_arguments_as_one_json_array() {
+        let (shard, requests) = node(vec![(200, definition().to_string()), (200, String::new())]);
         shard.stamp_family("items", "abc", "f00", 7).unwrap();
+        assert!(requests
+            .recv()
+            .unwrap()
+            .starts_with("GET /v1/database/realm/schema?version=10 HTTP/1.1\r\n"));
         let request = requests.recv().unwrap();
         assert!(request.starts_with("POST /v1/database/realm/call/stamp_import_meta HTTP/1.1\r\n"));
         assert!(request.contains("\r\nContent-Type: application/json\r\n"));
@@ -384,7 +423,10 @@ mod tests {
 
     #[test]
     fn a_reducer_error_reaches_the_operator_with_the_node_text() {
-        let (shard, _requests) = node(vec![(530, "caller is not the Operator".into())]);
+        let (shard, _requests) = node(vec![
+            (200, definition().to_string()),
+            (530, "caller is not the Operator".into()),
+        ]);
         let error = shard
             .call_reducer("import_terrain_chunks", "1,2")
             .unwrap_err();
@@ -409,6 +451,43 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_redirect_is_refused() {
+        let (shard, _requests) = node(vec![(200, definition().to_string()), (301, String::new())]);
+        let error = shard.call_reducer("import_nav_chunks", "1").unwrap_err();
+        assert_eq!(format!("{error:#}"), "import_nav_chunks failed: HTTP 301: ");
+    }
+
+    #[test]
+    fn a_service_that_is_not_a_node_is_refused_before_any_reducer_call() {
+        let (shard, requests) = node(vec![(200, "<html>welcome</html>".into())]);
+        let error = shard
+            .call_reducer("import_terrain_chunks", "1")
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("parse the Module definition"),
+            "{error:#}"
+        );
+        assert_eq!(requests.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_body_over_the_node_limit_is_refused_before_sending() {
+        let (shard, requests) = node(vec![(200, definition().to_string())]);
+        let payload = "x".repeat(NODE_BODY_LIMIT);
+        let error = shard
+            .call_reducer("import_go_models", &payload)
+            .unwrap_err();
+        assert!(format!("{error:#}").starts_with("import_go_models failed: the request body is "));
+        assert_eq!(requests.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_shard_name_outside_the_node_name_alphabet_is_refused() {
+        assert!(Shard::new("local".into(), "realm/../x".into()).is_err());
+        assert!(Shard::new("local".into(), "realm-2".into()).is_ok());
+    }
+
     fn config(text: &str) -> CliConfig {
         toml::from_str(text).unwrap()
     }
@@ -430,9 +509,14 @@ mod tests {
 
     #[test]
     fn an_http_url_names_the_node_without_a_saved_server() {
-        let node =
-            Node::resolve("http://10.0.0.5:3000/", config("spacetimedb_token = \"t\"")).unwrap();
-        assert_eq!(node.address, "10.0.0.5:3000");
+        let address = |server| {
+            Node::resolve(server, config("spacetimedb_token = \"t\""))
+                .unwrap()
+                .address
+        };
+        assert_eq!(address("http://10.0.0.5:3000/"), "10.0.0.5:3000");
+        assert_eq!(address("http://[::1]"), "[::1]:80");
+        assert_eq!(address("http://[::1]:3000"), "[::1]:3000");
     }
 
     #[test]

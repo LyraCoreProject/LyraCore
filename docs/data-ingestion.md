@@ -382,8 +382,11 @@ The importer reaches the node over plain HTTP as the Operator and does not run t
 `--server` takes an `http://<host>:<port>` URL or a server nickname saved in the SpacetimeDB CLI
 configuration; it defaults to `local`. The importer reads the nickname and the Operator's
 `spacetimedb_token` from the CLI configuration at `LYRACORE_SPACETIME_CONFIG_PATH`, or else
-`$XDG_CONFIG_HOME/spacetime/cli.toml` (`~/.config/spacetime/cli.toml`). It refuses `https://`: reach
-a remote node through an SSH tunnel to its loopback listener.
+`$XDG_CONFIG_HOME/spacetime/cli.toml` (`~/.config/spacetime/cli.toml`). It refuses a configuration
+without `spacetimedb_token`; point `LYRACORE_SPACETIME_CONFIG_PATH` at the Operator's configuration.
+It refuses `https://`: reach a remote node through an SSH tunnel to its loopback listener. Each run
+reads the published Module definition before its first write, and any reply other than 2xx fails
+the run.
 
 The script reads the profile's primary map with `--print-primary-map`. Without a profile on map 0,
 it reads the default slice, forced creatures and Deadmines map from `--print-legacy-defaults`.

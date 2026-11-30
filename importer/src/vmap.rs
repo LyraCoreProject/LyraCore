@@ -1578,23 +1578,22 @@ fn pending_cells(
         .collect()
 }
 
-fn coverage_batches(cells: &[(u16, u16)]) -> Vec<String> {
+fn coverage_batches(cells: &[(u16, u16)]) -> Vec<Value> {
     let mut batches = Vec::new();
-    let mut cur = String::from("[");
+    let mut cur = Vec::new();
+    let mut cur_bytes = 1;
     for &(x, y) in cells {
-        let entry = format!("{{\"cell_x\":{x},\"cell_y\":{y}}}");
-        if cur.len() > 1 && cur.len() + entry.len() + 1 > BATCH_BYTES {
-            cur.push(']');
-            batches.push(std::mem::replace(&mut cur, String::from("[")));
+        let entry = json!({"cell_x": x, "cell_y": y});
+        let entry_bytes = entry.to_string().len() + 1;
+        if !cur.is_empty() && cur_bytes + entry_bytes > BATCH_BYTES {
+            batches.push(Value::Array(std::mem::take(&mut cur)));
+            cur_bytes = 1;
         }
-        if cur.len() > 1 {
-            cur.push(',');
-        }
-        cur.push_str(&entry);
+        cur.push(entry);
+        cur_bytes += entry_bytes;
     }
-    if cur.len() > 1 {
-        cur.push(']');
-        batches.push(cur);
+    if !cur.is_empty() {
+        batches.push(Value::Array(cur));
     }
     batches
 }
@@ -1627,10 +1626,8 @@ pub(crate) fn run_coverage(generation_id: u64, apply: bool, shard: &Shard) -> Re
         return Ok(());
     }
 
-    for batch in &batches {
-        let cells: Value =
-            serde_json::from_str(batch).context("encode vmap navigation coverage cells")?;
-        shard.call_reducer_args("prepare_vmap_nav_coverage", &[json!(generation_id), cells])?;
+    for batch in batches {
+        shard.call_reducer_args("prepare_vmap_nav_coverage", &[json!(generation_id), batch])?;
     }
     shard.call_reducer_args("finalize_vmap_nav_coverage", &[json!(generation_id)])?;
 
@@ -2222,17 +2219,16 @@ mod tests {
         let batches = coverage_batches(&cells);
         assert!(batches.len() > 1, "fixture must not fit in one batch");
         for b in &batches {
+            let bytes = b.to_string().len();
             assert!(
-                b.len() <= BATCH_BYTES,
-                "batch exceeds the byte cap: {} > {BATCH_BYTES}",
-                b.len()
+                bytes <= BATCH_BYTES,
+                "batch exceeds the byte cap: {bytes} > {BATCH_BYTES}"
             );
         }
         let mut reassembled: Vec<(u16, u16)> = batches
             .iter()
             .flat_map(|b| {
-                let v: Vec<serde_json::Value> = serde_json::from_str(b).unwrap();
-                v.into_iter().map(|c| {
+                b.as_array().unwrap().iter().map(|c| {
                     (
                         c["cell_x"].as_u64().unwrap() as u16,
                         c["cell_y"].as_u64().unwrap() as u16,

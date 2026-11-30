@@ -396,7 +396,7 @@ where
     let shard = Shard::new(
         flags.value("--server").unwrap_or_else(|| "local".into()),
         flags.value("--db").unwrap_or_else(|| "lyracore".into()),
-    );
+    )?;
     let modes: Vec<&str> = MODES
         .iter()
         .copied()
