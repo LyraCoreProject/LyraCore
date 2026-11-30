@@ -1395,12 +1395,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lyracore-http"
+version = "0.1.0"
+
+[[package]]
 name = "lyracore-importer"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "blake3",
  "flate2",
+ "lyracore-http",
  "lyracore-package-delta",
  "lyracore-protocol",
  "lyracore-shared",
@@ -1408,6 +1413,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "toml",
  "wow-adt",
  "wow-m2",
  "wow-mpq",
@@ -1490,6 +1496,7 @@ dependencies = [
 name = "lyracore-test-support"
 version = "0.1.0"
 dependencies = [
+ "lyracore-http",
  "lyracore-shared",
  "rustc_lexer",
  "serde",
