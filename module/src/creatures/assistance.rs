@@ -263,8 +263,8 @@ fn flees_from(
 /// vmangos `MoveDistance`: to the point 10 yd from `threat` on the mover's side.
 fn move_away_from(ctx: &ReducerContext, mover: WorldEntity, threat: &WorldEntity) {
     let threat = crate::world::position(ctx, threat);
-    // The leg starts where the mover is stored.
-    let from = crate::world::Position::stored(&mover);
+    // The leg starts where the client draws the mover.
+    let from = crate::world::position(ctx, &mover);
     let (dx, dy) = (from.x - threat.x, from.y - threat.y);
     let len = (dx * dx + dy * dy).sqrt();
     let (ux, uy) = if len > 0.0 {

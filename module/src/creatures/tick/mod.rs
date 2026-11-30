@@ -355,29 +355,11 @@ pub struct CreaturePathPoint {
     pub z: f32,
 }
 
-#[expect(
-    clippy::disallowed_fields,
-    reason = "the advance pass compares the stored rows it writes"
-)]
-pub(crate) fn advance_needs_persist(
-    stored: &WorldEntity,
-    advanced: &WorldEntity,
-    settled: &WorldEntity,
-    leg: Option<&CreatureSpline>,
-    now_micros: u64,
-) -> bool {
-    let max_drift = crate::world::PERSIST_MAX_DRIFT_YD;
-    let drift_sq = (advanced.x - stored.x).powi(2)
-        + (advanced.y - stored.y).powi(2)
-        + (advanced.z - stored.z).powi(2);
-    let same_leg_in_flight = leg.is_some_and(|leg| leg.start_micros < now_micros);
-    !same_leg_in_flight
-        || settled != advanced
-        || stored.is_player()
-        || stored.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
-        || (stored.grid_x, stored.grid_y) != (advanced.grid_x, advanced.grid_y)
-        || stored.orientation != advanced.orientation
-        || drift_sq > max_drift * max_drift
+/// Whether the advance pass writes a leg's mover at `at`: when the leg lands there, when `at` is in
+/// another cell than the stored one, and on every firing for a Character, whose saves read its
+/// stored position. Otherwise the stored position keeps the leg's start or its last cell crossing.
+pub(crate) fn leg_write_due(mover: &WorldEntity, at: (f32, f32), landed: bool) -> bool {
+    landed || mover.is_player() || spatial::grid_cell(at.0, at.1) != (mover.grid_x, mover.grid_y)
 }
 
 pub(crate) fn movable_creature(
@@ -466,149 +448,54 @@ mod relay_tripwire {
 }
 
 #[cfg(test)]
-mod advance_persist_gate {
-    use super::advance_needs_persist;
-    use crate::CreatureSpline;
+mod leg_write_gate {
+    use super::leg_write_due;
     use crate::WorldEntity;
     use lyracore_shared::constants::{type_mask, unit_flags};
     use lyracore_shared::spatial;
 
-    const NOW_MICROS: u64 = 60_000_000;
-    const NOW_MS: u32 = 60_000;
+    // x = 16.67 is a cell edge.
+    const LEG_START_X: f32 = 1.0;
 
-    fn creature_at(x: f32, moved_ms: u32) -> WorldEntity {
-        let (gx, gy) = spatial::grid_cell(x, 0.0);
-        let mut creature = crate::helpers::tests::entity(7, 0, 0, gx, gy);
-        creature.x = x;
-        creature.last_move_ms = moved_ms;
-        creature
-    }
-
-    fn leg_started_at(start_micros: u64, dur_ms: u32) -> CreatureSpline {
-        CreatureSpline {
-            guid: 7,
-            start_micros,
-            dur_ms,
-            sx: 0.0,
-            sy: 0.0,
-            sz: 0.0,
-            dx: 20.0,
-            dy: 0.0,
-            dz: 0.0,
-            map_id: 0,
-            instance_id: 0,
-            grid_x: 0,
-            grid_y: 0,
-            cell: 0,
-            spline_id: (start_micros / 1000) as u32,
-            run: false,
-            facing: false,
-            facing_angle: 0.0,
-            path: None,
-            back_off_from: 0,
-        }
-    }
-
-    struct Walk {
-        stored: WorldEntity,
-        advanced: WorldEntity,
-        settled: WorldEntity,
-        leg: Option<CreatureSpline>,
-    }
-
-    impl Walk {
-        fn between(from_x: f32, to_x: f32) -> Self {
-            Walk {
-                stored: creature_at(from_x, NOW_MS - 1_000),
-                advanced: creature_at(to_x, NOW_MS),
-                settled: creature_at(to_x, NOW_MS),
-                leg: Some(leg_started_at(NOW_MICROS - 1_000_000, 8_000)),
-            }
-        }
-
-        fn rows(&mut self) -> [&mut WorldEntity; 3] {
-            [&mut self.stored, &mut self.advanced, &mut self.settled]
-        }
-
-        fn persists(&self) -> bool {
-            advance_needs_persist(
-                &self.stored,
-                &self.advanced,
-                &self.settled,
-                self.leg.as_ref(),
-                NOW_MICROS,
-            )
-        }
+    fn creature_stored_at_leg_start() -> WorldEntity {
+        let (gx, gy) = spatial::grid_cell(LEG_START_X, 0.0);
+        crate::helpers::tests::entity(7, 0, 0, gx, gy)
     }
 
     #[test]
-    fn a_walk_within_four_yards_leaves_the_stored_row_behind() {
-        assert!(!Walk::between(1.0, 4.0).persists());
-        assert!(!Walk::between(1.0, 5.0).persists(), "exactly four yards");
+    fn a_walk_within_its_cell_leaves_the_stored_row_at_the_leg_start() {
+        let creature = creature_stored_at_leg_start();
+        assert!(!leg_write_due(&creature, (15.0, 0.0), false));
     }
 
     #[test]
-    fn a_walk_past_four_yards_is_written() {
-        assert!(Walk::between(1.0, 5.5).persists());
+    fn a_creature_in_combat_is_written_only_as_any_other() {
+        let mut creature = creature_stored_at_leg_start();
+        creature.unit_flags = unit_flags::IN_COMBAT;
+        assert!(!leg_write_due(&creature, (15.0, 0.0), false));
     }
 
     #[test]
     fn a_step_into_another_cell_is_written() {
-        let walk = Walk::between(15.0, 18.0);
+        let creature = creature_stored_at_leg_start();
         assert_ne!(
-            walk.stored.grid_x, walk.advanced.grid_x,
-            "x=16.67 is a cell edge"
+            spatial::grid_cell(18.0, 0.0),
+            (creature.grid_x, creature.grid_y)
         );
-        assert!(walk.persists());
+        assert!(leg_write_due(&creature, (18.0, 0.0), false));
     }
 
     #[test]
-    fn arrival_is_written() {
-        let mut walk = Walk::between(1.0, 2.0);
-        walk.leg = None;
-        assert!(walk.persists());
+    fn a_landing_is_written() {
+        let creature = creature_stored_at_leg_start();
+        assert!(leg_write_due(&creature, (2.0, 0.0), true));
     }
 
     #[test]
-    fn a_leg_started_or_halted_this_firing_is_written() {
-        let mut walk = Walk::between(1.0, 2.0);
-        walk.leg = Some(leg_started_at(NOW_MICROS, 3_000));
-        assert!(walk.persists(), "a new leg");
-        walk.leg = Some(leg_started_at(NOW_MICROS, 0));
-        assert!(walk.persists(), "a halt");
-    }
-
-    #[test]
-    fn another_write_to_the_row_this_firing_keeps_the_advance() {
-        let mut walk = Walk::between(1.0, 2.0);
-        walk.settled.wp_target = 3;
-        assert!(walk.persists());
-    }
-
-    #[test]
-    fn a_turn_along_the_path_is_written() {
-        let mut walk = Walk::between(1.0, 2.0);
-        walk.advanced.orientation = 1.5;
-        walk.settled.orientation = 1.5;
-        assert!(walk.persists());
-    }
-
-    #[test]
-    fn a_creature_in_combat_is_written() {
-        let mut walk = Walk::between(1.0, 2.0);
-        for row in walk.rows() {
-            row.unit_flags = unit_flags::IN_COMBAT;
-        }
-        assert!(walk.persists());
-    }
-
-    #[test]
-    fn a_character_on_a_leg_is_written() {
-        let mut walk = Walk::between(1.0, 2.0);
-        for row in walk.rows() {
-            row.type_mask = type_mask::PLAYER_BIT;
-        }
-        assert!(walk.persists());
+    fn a_character_on_a_leg_is_written_every_firing() {
+        let mut character = creature_stored_at_leg_start();
+        character.type_mask = type_mask::PLAYER_BIT;
+        assert!(leg_write_due(&character, (2.0, 0.0), false));
     }
 }
 

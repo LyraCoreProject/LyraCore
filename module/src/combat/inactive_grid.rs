@@ -54,14 +54,13 @@ pub(super) fn evade_inactive_grids(ctx: &ReducerContext) {
             super::swing::evade(ctx, guid);
             continue;
         }
-        // A grid is active by the stored cells that AOI grants from.
-        let stored = crate::world::Position::stored(&c);
+        let at = crate::world::position(ctx, &c);
         grids
             .entry((
                 c.map_id,
                 c.instance_id,
-                coordinate(stored.x, GRID_SIZE, 32),
-                coordinate(stored.y, GRID_SIZE, 32),
+                coordinate(at.x, GRID_SIZE, 32),
+                coordinate(at.y, GRID_SIZE, 32),
             ))
             .or_default()
             .push(guid);
@@ -129,13 +128,14 @@ fn active_objects_near_grid(ctx: &ReducerContext, grid: Grid) -> bool {
                     .creature_guid()
                     .find(e.guid)
                     .is_some_and(|state| state.active_object);
-            let stored = crate::world::Position::stored(&e);
-            let x = coordinate(stored.x, CELL_SIZE, 512);
-            let y = coordinate(stored.y, CELL_SIZE, 512);
-            active
-                && (grid_x * CELLS_PER_GRID - margin
-                    ..=grid_x * CELLS_PER_GRID + CELLS_PER_GRID + margin)
-                    .contains(&x)
+            if !active {
+                return false;
+            }
+            let at = crate::world::position(ctx, &e);
+            let x = coordinate(at.x, CELL_SIZE, 512);
+            let y = coordinate(at.y, CELL_SIZE, 512);
+            (grid_x * CELLS_PER_GRID - margin..=grid_x * CELLS_PER_GRID + CELLS_PER_GRID + margin)
+                .contains(&x)
                 && (grid_y * CELLS_PER_GRID - margin
                     ..=grid_y * CELLS_PER_GRID + CELLS_PER_GRID + margin)
                     .contains(&y)

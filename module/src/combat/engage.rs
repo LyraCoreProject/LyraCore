@@ -905,9 +905,8 @@ fn face_requested_melee_target(ctx: &ReducerContext, attacker_guid: u64, target_
     ) {
         return;
     }
-    attacker.turn(orientation);
-    let mut attacker = attacker.update(ctx);
     crate::creatures::leg::face(ctx, &mut attacker, orientation);
+    attacker.update(ctx);
 }
 
 fn start_attack(

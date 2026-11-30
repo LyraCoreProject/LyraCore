@@ -308,9 +308,9 @@ handler or reset Package state on its own. Encounter handlers must handle added 
 wildcard arm, as with effect kinds.
 
 `move_to_point` sends the creature on one leg from the point the client draws it at. The creature's
-stored position follows the leg and reaches the destination when the leg lands, so a Package that
-needs the arrival schedules it from the leg, as a relay arrival does, and does not read the
-destination from the row at once.
+stored position stays at the leg's start until the leg crosses a cell, and reaches the destination
+when the leg lands, so a Package that needs the arrival schedules it from the leg, as a relay
+arrival does, and does not read the destination from the row at once.
 
 ### Actor verbs and helpers
 
@@ -457,8 +457,9 @@ opaque refusal; Package policy must not classify its text.
 `dist_sq(&other)` and `dist_2d_sq(&other)` give squared distances in yards. A unit on a leg, a creature or a Package
 Character, is at its Leg Position: the point the client draws on that leg. Any other unit is at its
 stored position. Use it wherever a Package means where a unit is: range, facing, a movement goal or
-progress along a leg. The stored columns of a unit on a leg hold where the unit was last written,
-and after ADR 0012 step 4 that is the leg's start. It costs one primary-key seek.
+progress along a leg. The stored columns of a unit on a leg hold where the unit was last written:
+for a creature the leg's start or the last cell it entered, for a Character the previous advance
+firing. It costs one primary-key seek.
 
 `actor::movement::route_step` accepts the same arguments as `nav_step` and returns a `RouteStep`. Its `status`
 is `Complete`, `Partial`, `Blocked`, or `Direct` when navigation is disabled. Complete and Partial

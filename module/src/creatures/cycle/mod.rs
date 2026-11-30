@@ -105,9 +105,13 @@ pub(crate) struct Stop {
     pub heading: Option<f32>,
 }
 
+// The obstruction check looks back two firings, so a late firing still checks every passed segment.
+const OBSTRUCTION_LOOKBACK_FIRINGS: f32 = 2.0;
+
 pub(crate) fn stop_on_leg(w: &impl MotionSink, leg: &LegInFlight, now_micros: u64) -> Option<Stop> {
     let (at, _) = leg.rendered_at(now_micros);
-    if let Some(halted) = w.path_obstruction(leg, now_micros) {
+    let lookback = (OBSTRUCTION_LOOKBACK_FIRINGS * MOVE_TICK_SECS * 1_000_000.0) as u64;
+    if let Some(halted) = w.path_obstruction(leg, now_micros.saturating_sub(lookback), now_micros) {
         return Some(Stop {
             at: halted,
             heading: None,
@@ -135,9 +139,17 @@ pub(crate) struct CycleOutcome {
 
 pub(crate) trait MotionSink {
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight>;
-    fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point>;
+    /// The last clear point when the path `leg` covered from `since_micros` to `now_micros` is
+    /// blocked.
+    fn path_obstruction(
+        &self,
+        leg: &LegInFlight,
+        since_micros: u64,
+        now_micros: u64,
+    ) -> Option<Point>;
     fn movement_suppressed(&self, guid: u64) -> bool;
-    fn commit_position(&mut self, guid: u64, at: Point, moved_ms: u32);
+    /// `leg` has carried its mover to `at`, where it ends when `landed`.
+    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32);
     fn halt(&mut self, leg: &LegInFlight, at: Point);
     fn drop_leg(&mut self, guid: u64);
 }
@@ -668,6 +680,8 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
 }
 
 fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
+    let lookback = (OBSTRUCTION_LOOKBACK_FIRINGS * tick.tick_secs * 1_000_000.0) as u64;
+    let since_micros = tick.now_micros.saturating_sub(lookback);
     let mut visited = 0usize;
     for leg in w.legs_in_flight(&tick.scope) {
         if leg.mover_gone {
@@ -680,7 +694,7 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
             continue;
         }
         let (at, arrived) = leg.rendered_at(tick.now_micros);
-        if let Some(stopped) = w.path_obstruction(&leg, tick.now_micros) {
+        if let Some(stopped) = w.path_obstruction(&leg, since_micros, tick.now_micros) {
             w.halt(&leg, stopped);
             continue;
         }
@@ -696,7 +710,7 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
             w.halt(&leg, at);
             continue;
         }
-        w.commit_position(leg.guid, at, tick.now_ms);
+        w.follow_leg(&leg, at, arrived, tick.now_ms);
         if arrived {
             w.drop_leg(leg.guid);
         }

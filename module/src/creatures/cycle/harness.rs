@@ -1057,7 +1057,12 @@ impl Scenario {
 }
 
 impl MotionSink for Scenario {
-    fn path_obstruction(&self, leg: &LegInFlight, _now_micros: u64) -> Option<Point> {
+    fn path_obstruction(
+        &self,
+        leg: &LegInFlight,
+        _since_micros: u64,
+        _now_micros: u64,
+    ) -> Option<Point> {
         self.obstructed_paths
             .borrow()
             .contains(&leg.guid)
@@ -1077,8 +1082,8 @@ impl MotionSink for Scenario {
                 .movement_intent(guid)
                 .is_some_and(|intent| intent.immobilized)
     }
-    fn commit_position(&mut self, guid: u64, at: Point, moved_ms: u32) {
-        self.place(guid, at, Some(moved_ms), None);
+    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, _landed: bool, moved_ms: u32) {
+        self.place(leg.guid, at, Some(moved_ms), None);
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
         let Some(c) = self.place(leg.guid, at, None, None) else {

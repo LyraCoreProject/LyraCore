@@ -22,7 +22,9 @@ mod simulation;
 pub(crate) use character_entity::build_player_entity;
 pub(crate) use placement::MoveClock;
 pub(crate) use plausibility::{score_and_log_movement, MovementDelta};
-pub(crate) use position::{distance_sq, leg_in_flight, position, position_on_leg, Position};
+pub(crate) use position::{
+    distance_sq, leg_in_flight, moving_leg, position, position_on_leg, Position,
+};
 pub(crate) use simulation::backfill_simulation;
 
 #[table(accessor = game_world_state_name)]
@@ -912,6 +914,8 @@ pub(crate) fn apply_movement_update(
     if moved && boarding == crate::transport::Boarding::Ashore {
         score_and_log_movement(ctx, &mover, &delta);
     }
+    // After the score, which forgives the report that ends a server leg.
+    crate::creatures::leg::drop_finished(ctx, &mover);
 
     if let Some(relay_body) = relay_body {
         crate::native::visibility::motion(ctx, mover_guid, opcode, relay_body);

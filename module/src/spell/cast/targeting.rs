@@ -9,7 +9,6 @@ use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::game_item_instance;
-use crate::world::Position;
 use crate::{game_character, game_creature_template, game_world_entity, WorldEntity};
 
 use crate::spell::tables::{
@@ -2467,8 +2466,8 @@ fn charge_to_target(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
     ) else {
         return;
     };
-    // The charge leg starts where the caster is stored and stops 3 yd short of the target.
-    let from = Position::stored(&caster);
+    // The charge leg starts where the client draws the caster and stops 3 yd short of the target.
+    let from = crate::world::position(ctx, &caster);
     let to = crate::world::position(ctx, &target);
     let (sx, sy) = charge_stop(from.x, from.y, to.x, to.y, 3.0);
     let (nx, ny) = charge_clamp(ctx, caster.map_id, from.x, from.y, sx, sy);
@@ -2489,10 +2488,6 @@ fn charge_to_target(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
     if !crate::creatures::leg::begin(ctx, &mut c, course) {
         return;
     }
-    // The caster is stored at its landing; until the leg ends, `world::position` follows the leg.
-    let now_ms = crate::time::now_ms_u32(ctx);
-    let clock = crate::world::MoveClock::realm(ctx, &c, now_ms);
-    c.place(nx, ny, nz, clock).unexplored();
     c.turn(facing);
     c.update(ctx);
 }
