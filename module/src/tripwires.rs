@@ -2116,6 +2116,14 @@ mod creature_teardown_architecture_test {
     const CLEARED: &[(&str, &[(&str, &str)])] = &[
         ("game_creature_spline", &[]),
         (
+            "game_ground_area",
+            &[("module/src/world.rs", "end_spells_before_leaving")],
+        ),
+        (
+            "game_pending_spell_impact",
+            &[("module/src/world.rs", "end_spells_before_leaving")],
+        ),
+        (
             "game_aura",
             &[
                 ("module/src/spell/tables.rs", "shed_auras"),

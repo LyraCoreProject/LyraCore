@@ -335,18 +335,12 @@ pub(super) fn leave(
 pub(super) fn receive(
     ctx: &ReducerContext,
     mut connection: NativeWorldConnection,
-    guid: u64,
+    player: NativePlayer,
     relay: super::MotionRelay,
     opcode: u32,
     body: &[u8],
 ) -> Result<(), Rollback> {
-    let player = ctx
-        .db
-        .game_native_player()
-        .connection_id()
-        .find(connection.connection_id)
-        .filter(|player| player.character_guid == guid)
-        .ok_or("native World Session is no longer current")?;
+    let guid = player.character_guid;
     let player = super::teleport::expire(ctx, player)?;
     if matches!(
         opcode,

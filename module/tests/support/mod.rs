@@ -10,6 +10,23 @@ use serde_json::json;
 
 pub const LEG_YD: f32 = 20.0;
 
+/// The SATS JSON identity of `database`; `st_module` stores it as a u256 that SQL prints in decimal.
+pub fn database_identity(shard: &Standalone, database: &str) -> String {
+    let decimal = &shard.query_database_rows(database, "SELECT database_identity FROM st_module")
+        [0]["database_identity"];
+    let mut limbs = [0u64; 4];
+    for digit in decimal.bytes() {
+        let mut carry = u128::from(digit - b'0');
+        for limb in limbs.iter_mut().rev() {
+            let wide = u128::from(*limb) * 10 + carry;
+            *limb = wide as u64;
+            carry = wide >> 64;
+        }
+    }
+    let hex: String = limbs.iter().map(|limb| format!("{limb:016x}")).collect();
+    format!(r#"{{"__identity__":"0x{hex}"}}"#)
+}
+
 pub type Row = BTreeMap<String, String>;
 
 const SUBSCRIPTION_MARKER: u64 = 509_9999;

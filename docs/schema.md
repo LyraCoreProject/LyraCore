@@ -49,6 +49,13 @@ entry menu. Submenu selections keep this root so a Runtime Script menu replaceme
 the open menu. SpacetimeDB disconnects clients for this schema update; reconnect starts at the
 entry menu. The Host does not decode this table, and its delivery layouts do not change.
 
+`game_native_world_connection.proven` is an end-appended optional record with default `None`: the
+Account name and Session key the connection's world proof covers. World authentication and Handoff
+adoption write it after they verify the proof, and the Gate refuses an authenticated connection
+without one. Adding the column disconnects every client, so the publish ends every World Session;
+see the [World Session proof migration](danger-zones.md#world-session-proof-migration). The Host
+does not decode this table.
+
 `game_native_player.teleport_started_micros` records when a native teleport began. Its typed zero
 default expires a near teleport already pending at migration on the next tick. World ports do not
 use this timeout.
@@ -1540,6 +1547,15 @@ refuses a client catalogue that collides with either ID. The client receives 774
 as 724, with the same Stat Kind and amount (`lyracore_shared::item_property`); the Module keeps the
 stored ID.
 
+### `game_vmap_generation` (`module/src/vmap.rs`)
+
+One row per vmap generation of a map, with `state` staging 0, verified 1, active 2 or discarded 3.
+Its chunks, receipts, indoor cells, Navigation Coverage rows and coverage manifest carry its id.
+Queries read only the map's active generation. A discarded row means rows of that generation
+remain; `remove_discarded_vmap_generation` and `discard_vmap_generation` delete them in bounded
+batches, and a call that finds no other row left deletes the generation row
+([superseded generations](./operations/vmap-rollout.md#superseded-generations)).
+
 ### `game_vmap_indoor_cell` (`module/src/vmap.rs`)
 
 A private, derived per-cell marker keyed `(generation_id, cell_key)`: this cell of this vmap
@@ -1731,7 +1747,13 @@ and healing reductions cannot remove more than half the spell's pre-mitigation a
 Ground damage snapshots outgoing spell power and applies incoming modifiers per target on each tick.
 `game_ground_area.effect_id` END-appends a zero-default source effect key for that coefficient.
 `game_ground_area.by_caster` finds the caster's channelled ground areas when its channel ends, and
-all of its ground areas when it changes map or Instance or leaves the world.
+all of its ground areas when it changes map or Instance or leaves the world. A Character or creature
+that changes map or Instance or leaves the world also loses its travelling spells, through
+`game_pending_spell_impact.by_caster`, and each single-target Aura it cast on another unit or another
+unit cast on it, as vmangos `Unit::CleanupsBeforeDelete` and `Unit::RemoveFromWorld` do. A
+single-target Aura is one whose spell carries the `SINGLE_TARGET_AURA` custom flag. vmangos ends
+the travelling spells of a Character that changes map through `InterruptNonMeleeSpells` in
+`Player::ExecuteTeleportFar`; dropping them also ends any older impact still in flight.
 The native CREATE and aura VALUES send all seven signed positive/negative damage fields and
 float percent multipliers. `game_item_template.damage_school` END-appends the source
 `dmg_type1` index (zero defaults to physical). Wand attacks use that school for spell crit,

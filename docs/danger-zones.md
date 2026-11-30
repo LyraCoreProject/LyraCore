@@ -706,6 +706,14 @@ current time.
 A test or script that forces a swing with `UPDATE game_melee_attack SET last_swing_ms = 1` must
 also set `swing_check_ms = 0`; otherwise the swing waits for the stored check.
 
+### Leave world migration
+
+`game_pending_spell_impact` gains a `by_caster` index on `caster_guid`. SpacetimeDB builds it in
+the publish; no reimport or repair is needed. From the publish on, a unit that changes map or
+Instance or leaves the world drops its travelling spells and sheds each single-target Aura it cast
+on another unit or another unit cast on it. A single-target Aura left on a unit by an earlier
+departure stays until it expires or is removed.
+
 ### Party area Aura migration
 
 A plain Module publish adds the private `game_area_aura_source` and `game_area_aura_copy` tables,
@@ -1681,12 +1689,34 @@ the second publish, each order leaves one hazard:
   late report can end the owed end and the away record of a World Session that came back to that
   World Shard until it is published.
 
+### World Session proof migration
+
+`game_native_world_connection` gains `proven`, end-appended with default `None`. SpacetimeDB 2.14
+disconnects every client when a publish adds a column, and each World Session is its own client
+connection, so `on_disconnect` closes every World Session and deletes its connection and cipher rows.
+No World Session survives the publish holding `None`. Make this release a planned update with
+gameplay closed; players log in again afterwards and authenticate under the new Gate. No reducer
+argument and no Host layout changes, so the Host and the Module may be published in either order. No
+repair is needed.
+
 ### Movement height check migration
 
 `game_config` gains `movement_height_checks_enabled`, end-appended with default false. The Flight
 and Under-world movement violations stay off until an Operator turns the Gate on after a live
 measurement ([vmap rollout](operations/vmap-rollout.md#movement-height-checks)). No repair is
 needed.
+
+### Superseded vmap generations
+
+Before this change, activating a vmap generation marked the map's previous one discarded and kept
+all its rows, and `discard_vmap_generation` returned early for a discarded generation. A Shard that
+re-imported a map N times holds N superseded generations in full. Publishing this Module removes
+none of them and changes no table. `discard_vmap_generation` now clears a discarded generation in
+calls of about 4 MB each, and the next `--apply` import clears the maps it imports. Publish the
+Module before that import: the importer calls `remove_discarded_vmap_generation`, which an older
+Module lacks ([superseded generations](operations/vmap-rollout.md#superseded-generations)). The
+clear-first `import_vmap_chunks` and `import_vmap_chunks_append` reducers are gone; nothing called
+them.
 
 ## 2. Tooling gotchas
 

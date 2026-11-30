@@ -210,6 +210,161 @@ pub struct NativeWorldConnection {
     pub group_broadcasts: Option<party::BroadcastCooldowns>,
     #[default(None::<addon::AddonLimit>)]
     pub addon_limit: Option<addon::AddonLimit>,
+    /// What the world proof covers, recorded when authentication or adoption verifies it.
+    #[default(None::<proof::ProvenSession>)]
+    pub proven: Option<proof::ProvenSession>,
+}
+
+mod proof {
+    use spacetimedb::SpacetimeType;
+
+    /// The Account name and Session key a World Session's world proof covers. Only `verify`
+    /// creates one.
+    #[derive(SpacetimeType, Clone)]
+    pub struct ProvenSession {
+        username: String,
+        session_key: Vec<u8>,
+    }
+
+    impl ProvenSession {
+        pub(super) fn verify(
+            username: &str,
+            session_key: &[u8],
+            server_seed: u32,
+            client_seed: u32,
+            client_proof: &[u8],
+        ) -> Option<Self> {
+            let key = session_key.try_into().ok()?;
+            let proof = client_proof.try_into().ok()?;
+            lyracore_protocol::world::matches_world_proof(
+                username,
+                key,
+                server_seed,
+                client_seed,
+                proof,
+            )
+            .then(|| Self {
+                username: username.to_owned(),
+                session_key: session_key.to_vec(),
+            })
+        }
+    }
+
+    /// Whether a World Session that recorded `proven` may still act with this Account and
+    /// Session. Equal values stand in for hashing the proof again.
+    pub(super) fn holds(
+        account: &crate::Account,
+        session: &crate::auth::Session,
+        proven: Option<&ProvenSession>,
+    ) -> bool {
+        !account.banned
+            && session.identity.is_some()
+            && session.identity == account.identity
+            && proven.is_some_and(|proven| {
+                proven.username == account.username && proven.session_key == session.session_key
+            })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use spacetimedb::{Identity, Timestamp};
+
+        use super::{holds, ProvenSession};
+        use crate::auth::Session;
+        use crate::Account;
+
+        // SHA-1 for CONFORMANCE, client seed 0, server seed 42 and key [0x5a; 40].
+        const PROOF: [u8; 20] = [
+            0, 219, 190, 39, 108, 63, 12, 6, 223, 186, 9, 97, 43, 173, 114, 133, 133, 42, 164, 178,
+        ];
+
+        fn proven() -> ProvenSession {
+            ProvenSession::verify("CONFORMANCE", &[0x5a; 40], 42, 0, &PROOF)
+                .expect("the worked proof verifies")
+        }
+
+        fn account() -> Account {
+            Account {
+                id: 7,
+                username: "CONFORMANCE".into(),
+                salt: vec![0; 32],
+                verifier: vec![0; 32],
+                identity: Some(Identity::from_byte_array([1; 32])),
+                banned: false,
+                alpha_test_tools: false,
+                gm_level: 0,
+            }
+        }
+
+        fn session() -> Session {
+            Session {
+                account_id: 7,
+                session_key: vec![0x5a; 40],
+                identity: Some(Identity::from_byte_array([1; 32])),
+                created_at: Timestamp::UNIX_EPOCH,
+                expires_at: Timestamp::UNIX_EPOCH,
+            }
+        }
+
+        #[test]
+        fn a_proof_verifies_only_for_its_account_name_and_session_key() {
+            assert!(ProvenSession::verify("CONFORMANCE", &[0x5b; 40], 42, 0, &PROOF).is_none());
+            assert!(ProvenSession::verify("OTHER", &[0x5a; 40], 42, 0, &PROOF).is_none());
+            assert!(ProvenSession::verify("CONFORMANCE", &[0x5a; 39], 42, 0, &PROOF).is_none());
+        }
+
+        #[test]
+        fn an_expired_session_still_holds_the_proof_it_covers() {
+            assert!(holds(&account(), &session(), Some(&proven())));
+        }
+
+        #[test]
+        fn a_world_session_without_a_recorded_proof_does_not_hold() {
+            assert!(!holds(&account(), &session(), None));
+        }
+
+        #[test]
+        fn a_ban_ends_the_hold() {
+            let banned = Account {
+                banned: true,
+                ..account()
+            };
+            assert!(!holds(&banned, &session(), Some(&proven())));
+        }
+
+        #[test]
+        fn a_session_without_an_identity_or_with_another_identity_does_not_hold() {
+            let unbound = Session {
+                identity: None,
+                ..session()
+            };
+            let other = Session {
+                identity: Some(Identity::from_byte_array([2; 32])),
+                ..session()
+            };
+            let unbound_account = Account {
+                identity: None,
+                ..account()
+            };
+            assert!(!holds(&account(), &unbound, Some(&proven())));
+            assert!(!holds(&unbound_account, &unbound, Some(&proven())));
+            assert!(!holds(&account(), &other, Some(&proven())));
+        }
+
+        #[test]
+        fn another_session_key_or_account_name_does_not_hold() {
+            let replaced = Session {
+                session_key: vec![0x5b; 40],
+                ..session()
+            };
+            let renamed = Account {
+                username: "OTHER".into(),
+                ..account()
+            };
+            assert!(!holds(&account(), &replaced, Some(&proven())));
+            assert!(!holds(&renamed, &session(), Some(&proven())));
+        }
+    }
 }
 
 #[table(accessor = game_native_player,
@@ -515,6 +670,7 @@ pub fn native_world_open(ctx: &ReducerContext, server_seed: u32) -> Result<(), S
         who_until_micros: 0,
         group_broadcasts: None,
         addon_limit: None,
+        proven: None,
     });
     send(
         ctx,
@@ -569,14 +725,14 @@ fn receive(
     if let Some(account_id) = connection.state.account_id() {
         current_account(ctx, &connection, account_id)?;
     }
-    if transfer::pending(ctx, connection_id)
-        || (realm_shard::returning(ctx, connection_id) && opcode != codec::CMSG_PING_OPCODE)
-    {
-        return Ok(());
-    }
     match connection.state {
         NativeWorldState::AwaitingProof => Ok(authenticate(ctx, connection, opcode, &body)?),
         NativeWorldState::CharacterSelection { account_id } => {
+            if transfer::pending(ctx, connection_id)
+                || (realm_shard::returning(ctx, connection_id) && opcode != codec::CMSG_PING_OPCODE)
+            {
+                return Ok(());
+            }
             select(ctx, connection, account_id, opcode, body)
         }
         NativeWorldState::Queued { .. } => {
@@ -599,10 +755,21 @@ fn receive(
             }
         }
         NativeWorldState::InWorld(NativeActive { character_guid, .. }) => {
+            // A Transfer leaves the world before it marks the connection pending.
+            let player = ctx
+                .db
+                .game_native_player()
+                .connection_id()
+                .find(connection_id)
+                .filter(|player| player.character_guid == character_guid);
+            if player.is_none() && transfer::pending(ctx, connection_id) {
+                return Ok(());
+            }
             if unavailable::intercept(ctx, connection_id, opcode, &body)? {
                 return Ok(());
             }
-            world::receive(ctx, connection, character_guid, relay, opcode, &body)
+            let player = player.ok_or("native World Session is no longer current")?;
+            world::receive(ctx, connection, player, relay, opcode, &body)
         }
     }
 }
@@ -733,30 +900,26 @@ fn authenticate(
             SMSG_AUTH_RESPONSE::AuthFailed,
         );
     };
-    let Ok(key) = session.session_key.as_slice().try_into() else {
+    let proven = (session.expires_at > crate::time::now(ctx)
+        && session.identity.is_some()
+        && session.identity == account.identity)
+        .then(|| {
+            proof::ProvenSession::verify(
+                &account.username,
+                &session.session_key,
+                connection.server_seed,
+                claim.client_seed,
+                &claim.client_proof,
+            )
+        })
+        .flatten();
+    let Some(proven) = proven else {
         return auth_failure(
             ctx,
             connection.connection_id,
             SMSG_AUTH_RESPONSE::AuthFailed,
         );
     };
-    if session.expires_at <= crate::time::now(ctx)
-        || session.identity.is_none()
-        || session.identity != account.identity
-        || !lyracore_protocol::world::matches_world_proof(
-            &account.username,
-            key,
-            connection.server_seed,
-            claim.client_seed,
-            &claim.client_proof,
-        )
-    {
-        return auth_failure(
-            ctx,
-            connection.connection_id,
-            SMSG_AUTH_RESPONSE::AuthFailed,
-        );
-    }
     ctx.db.game_native_cipher().insert(NativeCipher {
         connection_id: connection.connection_id,
         username: account.username,
@@ -772,6 +935,7 @@ fn authenticate(
             state: NativeWorldState::Queued {
                 account_id: account.id,
             },
+            proven: Some(proven),
             ..connection
         });
     admission::request(ctx, connection_id, account.id)?;
@@ -802,6 +966,8 @@ fn auth_failure(
     )
 }
 
+/// The Account of an authenticated World Session, while the Account is not banned and its Session
+/// still holds the world proof. See docs/architecture.md#host-listeners-and-admission.
 fn current_account(
     ctx: &ReducerContext,
     connection: &NativeWorldConnection,
@@ -827,33 +993,7 @@ fn current_account(
         .account_id()
         .find(account_id)
         .ok_or("Session no longer exists")?;
-    let cipher = ctx
-        .db
-        .game_native_cipher()
-        .connection_id()
-        .find(connection.connection_id)
-        .ok_or("world proof is missing")?;
-    let key = session
-        .session_key
-        .as_slice()
-        .try_into()
-        .map_err(|_| "invalid Session key")?;
-    let proof = cipher
-        .client_proof
-        .as_slice()
-        .try_into()
-        .map_err(|_| "invalid world proof")?;
-    if account.banned
-        || session.identity.is_none()
-        || session.identity != account.identity
-        || !lyracore_protocol::world::matches_world_proof(
-            &account.username,
-            key,
-            connection.server_seed,
-            cipher.client_seed,
-            proof,
-        )
-    {
+    if !proof::holds(&account, &session, connection.proven.as_ref()) {
         return Err("authenticated Session is no longer current".into());
     }
     Ok(account)
