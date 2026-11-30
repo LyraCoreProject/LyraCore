@@ -539,6 +539,7 @@ pub(crate) fn apply_player_login(
         character = chars.guid().find(character_guid).unwrap_or(character);
     }
 
+    crate::battleground::restore_at_login(ctx, &mut character);
     restore_reaped_instance(ctx, &mut character);
     if !crate::native::directory::owns_map(ctx, character.map_id) {
         return Err("World Shard does not own the Character map".into());
@@ -802,6 +803,13 @@ pub(crate) fn remove_live_character(
     entity: WorldEntity,
     departure: CharacterDeparture,
 ) {
+    if departure == CharacterDeparture::Logout {
+        crate::battleground::logged_out(ctx, entity.guid);
+    }
+    // A battleground sends its leaver to where it queued, and it rests there without an entity.
+    let Some(entity) = ctx.db.game_world_entity().guid().find(entity.guid) else {
+        return remove_loading_character(ctx, entity.guid, departure);
+    };
     // Fire logout hooks before deletion while handlers can still read the live entity.
     crate::hooks::fire_on_logout(
         ctx,
@@ -831,6 +839,9 @@ pub(crate) fn remove_loading_character(
     guid: u64,
     departure: CharacterDeparture,
 ) {
+    if departure == CharacterDeparture::Logout {
+        crate::battleground::logged_out(ctx, guid);
+    }
     crate::hooks::fire_on_logout(
         ctx,
         &crate::hooks::LogoutPayload {

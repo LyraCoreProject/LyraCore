@@ -55,6 +55,17 @@ pub(super) fn receive(
             let Some((actor, speaker)) = admit(ctx, connection, guid, &message)? else {
                 return Ok(());
             };
+            if let Some(as_leader) = super::battleground::chat_kind(&chat.chat_type) {
+                super::battleground::team_chat(
+                    ctx,
+                    guid,
+                    as_leader,
+                    chat.language.as_int(),
+                    &chat.message,
+                    speaker.chat_tag,
+                );
+                return Ok(());
+            }
             let Some(kind) = kind(&chat.chat_type) else {
                 return Ok(());
             };

@@ -652,6 +652,7 @@ fn relocate(
         .is_some_and(|character| !character.online);
     let changes_partition = e.map_id != map_id || e.instance_id != instance_id;
     if changes_partition {
+        crate::battleground::teleporting(ctx, player_guid, map_id, instance_id);
         crate::duel::flee_by_teleport(ctx, player_guid);
         crate::trade::cancel_trade_for(ctx, player_guid);
         crate::summoning_ritual::character_left(ctx, player_guid);
@@ -911,6 +912,9 @@ pub(crate) fn apply_movement_update(
 
     if moved && boarding == crate::transport::Boarding::Ashore {
         score_and_log_movement(ctx, &mover, &delta);
+    }
+    if moved {
+        crate::battleground::moved(ctx, &mover);
     }
 
     if let Some(relay_body) = relay_body {

@@ -1551,6 +1551,9 @@ fn use_resolved_gameobject(
             go.update(ctx);
         }
         go_type::SUMMONING_RITUAL => crate::summoning_ritual::assist(ctx, caster_guid, go)?,
+        go_type::FLAG_STAND | go_type::FLAG_DROP => {
+            crate::battleground::object_used(ctx, caster_guid, &go);
+        }
         _ => {}
     }
     crate::hooks::fire_on_go_used(
