@@ -3,18 +3,28 @@ use crate::world_source::{sqlite_fixture, FixtureTable, WorldSource};
 use lyracore_shared::gossip::ConditionKind;
 use rusqlite::types::Value::{self, Integer as N, Text};
 
-fn greeting(entry: i64, text: i64, condition: i64) -> [(&'static str, Value); 4] {
+/// The script ids a fixture gives its rows, each keyed by the row's two key columns.
+type Scripts<'a> = &'a [([i64; 2], i64)];
+
+fn script_of(scripts: Scripts<'_>, key: [i64; 2]) -> i64 {
+    scripts
+        .iter()
+        .find(|(row, _)| *row == key)
+        .map_or(0, |(_, script)| *script)
+}
+
+fn greeting(entry: i64, text: i64, condition: i64, script: i64) -> [(&'static str, Value); 4] {
     [
         ("entry", N(entry)),
         ("text_id", N(text)),
         ("condition_id", N(condition)),
-        ("script_id", N(0)),
+        ("script_id", N(script)),
     ]
 }
 
 fn option(
     columns: &[(&'static str, &str)],
-    [menu, id, action, reference, condition, flags, money]: [i64; 7],
+    [menu, id, action, reference, condition, flags, money, script]: [i64; 8],
 ) -> Vec<(&'static str, Value)> {
     let mut row = columns
         .iter()
@@ -28,6 +38,7 @@ fn option(
         ("condition_id", condition),
         ("npc_option_npcflag", flags),
         ("box_money", money),
+        ("action_script_id", script),
     ] {
         row.iter_mut()
             .find(|(column, _)| *column == name)
@@ -85,6 +96,10 @@ fn broadcast_row() -> Vec<(&'static str, Value)> {
 }
 
 fn source() -> WorldSource {
+    source_with_scripts(&[], &[])
+}
+
+fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_>) -> WorldSource {
     let broadcast = broadcast_row();
     let mut npc_names = vec!["ID".to_string()];
     for index in 0..8 {
@@ -149,9 +164,18 @@ fn source() -> WorldSource {
     option_columns.extend([("option_text", "TEXT"), ("box_text", "TEXT")]);
     option_columns.reverse();
     let option = |menu, id, action, reference, condition, flags, money| {
+        let script = script_of(option_scripts, [menu, id]);
         option(
             &option_columns,
-            [menu, id, action, reference, condition, flags, money],
+            [menu, id, action, reference, condition, flags, money, script],
+        )
+    };
+    let greeting = |entry, text, condition| {
+        greeting(
+            entry,
+            text,
+            condition,
+            script_of(greeting_scripts, [entry, text]),
         )
     };
     let condition_columns = [
@@ -374,16 +398,10 @@ fn a_kept_script_writes_its_row_and_a_script_that_cannot_start_is_a_finding() {
         "--world-profile",
         "full-world",
     ]);
-    let source = source();
-    source
-        .fixture_connection()
-        .execute_batch(
-            "UPDATE gossip_menu_option SET action_script_id = 40 WHERE menu_id = 900 AND id = 2;
-             UPDATE gossip_menu_option SET action_script_id = 41 WHERE menu_id = 900 AND id = 9;
-             UPDATE gossip_menu SET script_id = 42 WHERE entry = 900 AND text_id = 69;
-             UPDATE gossip_menu SET script_id = 43 WHERE entry = 899;",
-        )
-        .unwrap();
+    let source = source_with_scripts(
+        &[([900, 2], 40), ([900, 9], 41)],
+        &[([900, 69], 42), ([899, 73], 43)],
+    );
     let entries = std::collections::HashSet::from([100, 101]);
     assert_eq!(
         script_roots(&source, &entries).unwrap(),
