@@ -557,6 +557,34 @@ Deltas may claim the column; one that omits it keeps the default. The Operator C
 carry it, so a created template has no school immunity and an update keeps the template's mask.
 Direct SQL INSERTs may omit it; shared import SQL defaults fill older inserts.
 
+### Creature spell list migration
+
+The public `game_creature_spell_list` and `game_creature_spell_list_slot` and the private
+`game_creature_spell_list_state` are new and start empty. No stored column and no reducer argument
+changes, and the Native Host decodes none of the three. Adding a table disconnects no client. A
+publish alone changes nothing a player sees: with no list rows every creature keeps its Flat Cast
+from `game_creature_cast` and `game_creature_spell`.
+
+Reimport the `casts` family with the importer of the same checkout to fill the two public tables:
+at the pinned World Source the full world holds 2,634 templates with a list. The reimport clears
+`game_creature_cast` and `game_creature_spell`, as it did before, and now writes no row to
+either; Package replay restores Package rows. From then on a creature whose entry has no row in
+either table casts from its list and stands at range only while a slot with the main ranged spell
+flag casts ([schema](schema.md#creature-spell-lists)). A creature whose entry has a row in either
+table keeps its Flat Cast and runs no list, so an authored cast outranks the imported list. A
+fighting creature picks its list up at its next cycle firing, so no respawn or
+`debug_repair_after_publish` step is needed. A Realm that publishes without reimporting keeps the
+old rows and their behaviour.
+
+Two things read the first-spell rows the reimport no longer writes. A Character's pet takes its
+action bar spell and its cast from its template's `game_creature_cast` row, so after the reimport
+a pet whose template had a list shows and casts no template spell. Merge the pet spell casting
+change before a `casts` reimport: it gives a pet its own tables. A Package `update` of a
+`game_creature_cast` row needs the base row, and no list template keeps one; a Package gives such
+a creature a Flat Cast with `game_creature_spell` rows. `import-world.sh` checks
+`FLOOR_SPELL_LIST_TEMPLATES`, `FLOOR_SPELL_LIST_SLOTS` and the Imp, Defias Pillager, Kobold
+Geomancer and Defias Knuckleduster slots in place of the cast-row and rotation floors.
+
 ### Creature template equipment migration
 
 The public `game_creature_equipment` table is new and starts empty. The public

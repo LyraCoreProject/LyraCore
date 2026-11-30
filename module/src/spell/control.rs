@@ -161,6 +161,37 @@ pub(crate) fn is_non_melee_spell_casting(ctx: &ReducerContext, unit_guid: u64) -
         || channelled_areas(ctx, unit_guid).next().is_some()
 }
 
+/// vmangos `SpellCaster::IsNoMovementSpellCasted`: a cast or channel that moving would interrupt.
+pub(crate) fn is_casting_a_spell_movement_ends(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    let spell = |spell_id: u32| ctx.db.game_spell().spell_id().find(spell_id);
+    ctx.db
+        .game_pending_cast()
+        .by_caster()
+        .filter(&unit_guid)
+        .any(|cast| spell(cast.spell_id).is_some_and(|spell| spell.cast_ends_on_movement()))
+        || channel_auras(ctx, unit_guid)
+            .map(|aura| aura.spell_id)
+            .chain(channelled_areas(ctx, unit_guid).map(|area| area.spell_id))
+            .any(|id| spell(id).is_some_and(|spell| spell.channel_ends_on_movement()))
+}
+
+/// How long the unit's cast in progress lasts in all, or its channel; 0 when it casts nothing.
+pub(crate) fn casting_ms(ctx: &ReducerContext, unit_guid: u64) -> u32 {
+    let cast = ctx.db.game_pending_cast().by_caster().filter(&unit_guid);
+    let channel = || {
+        channel_auras(ctx, unit_guid)
+            .map(|aura| aura.spell_id)
+            .chain(channelled_areas(ctx, unit_guid).map(|area| area.spell_id))
+            .filter_map(|spell_id| ctx.db.game_spell().spell_id().find(spell_id))
+            .map(|spell| spell.duration_ms)
+            .max()
+    };
+    cast.map(|cast| cast.cast_time_ms)
+        .max()
+        .or_else(channel)
+        .unwrap_or(0)
+}
+
 pub(crate) fn is_stunned(ctx: &ReducerContext, unit_guid: u64) -> bool {
     has_control_mechanic(ctx, unit_guid, M_STUN)
 }

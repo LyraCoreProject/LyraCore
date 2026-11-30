@@ -18,6 +18,7 @@ pub(crate) mod pet_spell;
 pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod spawn;
+pub(crate) mod spell_list;
 pub(crate) mod stable;
 
 pub(crate) mod tick;
@@ -32,14 +33,15 @@ pub(crate) use eventai::{
     cancel_relay_runs_for_source, creature_ai_on_aggro, creature_ai_on_creature_death,
     creature_ai_on_creature_spawn, creature_ai_on_unit_death, current_definition_revision,
     drop_summon_expiry, eventai_arrived_home, eventai_on_evade, eventai_on_reached_home,
-    eventai_on_receive_emote, eventai_on_spell_hit, finish_death_dispatch, melee_enabled,
-    place_temporary_summon, react_state, reset_creature_lifecycle, reset_engagement,
-    seed_on_aggro_fixtures, start_script, CreatureInstruction, CreatureReactState, SummonLocation,
+    eventai_on_receive_emote, eventai_on_spell_hit, finish_death_dispatch, place_temporary_summon,
+    react_state, reset_creature_lifecycle, reset_engagement, seed_on_aggro_fixtures, start_script,
+    CreatureInstruction, CreatureReactState, SummonLocation,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use eventai::{
     run_relay_arrival, stage_script_failure_policies_for_debug, start_imported_relay,
 };
+pub(crate) use spell_list::melee_enabled;
 pub(crate) use tick::cadence::{
     sense_period_secs_for_interval, tick_secs_for_interval, TickCadence, TickScope, TickSlice,
     GLOBAL_TICK_INSTANCE, MOVE_TICK_MICROS, SLICED_TICK_MICROS,

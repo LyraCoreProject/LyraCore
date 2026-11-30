@@ -7,7 +7,6 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
 prerequisites = []
 
 [vmangos]
@@ -17,6 +16,12 @@ symbol = "Creature::Update"
 
 [real_client]
 status = "unverified"
+
+[[deliberate_deviations]]
+id = "spell_list_injured_friend"
+result = "A Spell List slot aimed at an injured friend (target types 17 and 18) casts on the friend that lacks the largest share of its health, the lowest guid first among equals. The Reference Server casts on the first qualifying unit in its victim's hostile reference list, which is the qualifying friend that took the victim most recently, whatever health it lacks."
+reason = "vmangos Unit::FindLowestHpFriendlyUnit is documented to return the friend missing the most health and returns `*targets.begin()` of a list it fills in hostile reference order. Unit::AddHatedBy inserts each new reference at the front, so the pick is the newest attacker among the qualifying friends; the Module keeps no such order, and the heal is meant for the most hurt friend. A friend fights the victim when it holds a threat row or a melee row on it: a creature that took its victim by aggro has a melee row and, until the victim hurts it, no threat row, where the Reference Server's AttackStart has already added its hostile reference."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp"
 
 [[known_gaps]]
 description = "creatures.alternate-path full-world 2, alliance-single 2: alternate path selection is absent"
@@ -85,10 +90,82 @@ symbol = "plan"
 evidence = "Compatibility Manifest creatures.spawn-resources; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "creatures.spell-slot-detail full-world 4577, alliance-single 610: cast probabilities, targets, flags and delays are absent"
+description = "creatures.spell-slot-script full-world 12: a Spell List slot's creature_spells_scripts script does not run after its cast. creature_spells_scripts is none of the seven script tables the Relay compiler numbers (ScriptTable), and its ids are their own, so no Relay Definition carries these scripts; the slot still casts."
 path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.spell-slot-detail; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "spell_list_slot"
+evidence = "Compatibility Manifest creatures.spell-slot-script; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_spells scriptId_1 to scriptId_8 (lists 40640, 42750, 44620, 44630, 57640, 61090, 103180, 104400, 118780, 128560, 153230); vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::DoSpellsListCasts starts sCreatureSpellScripts after SPELL_CAST_OK."
+
+[[known_gaps]]
+description = "Package Deltas and the Operator Content API cannot author a Spell List: only the casts Import Family writes game_creature_spell_list and game_creature_spell_list_slot. An Operator or a Package changes what a list creature casts by giving its entry a Flat Cast row, which replaces the whole list for that entry."
+path = "module/src/creatures/spell_list.rs"
+symbol = "list_of"
+evidence = "module/src/world_rows/base_import.rs accepts both tables from the casts family only; crates/lyracore-package-delta/src/schema.rs has no Spell List table; module/src/operator_content/creatures.rs SetCreatureSpells and SetCreatureCast write game_creature_spell and game_creature_cast."
+
+[[known_gaps]]
+description = "A creature's EventAI or Relay cast waits out the spell's own cooldown. The Reference Server reads a spell's cooldown for a player's cast and a pet's cast only, so its creature casts the spell again as soon as its script asks. A Spell List cast is exempt here as it is there."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_spell_ready"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Spell::CheckCast tests IsSpellReady only under m_caster->IsPlayer(), and Spell::CheckPetCast tests it for a pet; module/src/spell/cast/resolve.rs check_spell_ready runs for every caster and paced_by_spell_list exempts a Spell List cast alone."
+
+[[known_gaps]]
+description = "Script command 55 (SCRIPT_COMMAND_CREATURE_SPELLS) is not translated, so no EventAI rule or Relay sets or clears a creature's Spell List: 14 creature_ai_scripts, 2 generic_scripts and 2 quest_start_scripts rows at the pin. A creature keeps its template's list for its whole life, and the 23 lists (49 slots) that no template names are not imported."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 rows with command 55; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map::ScriptCommand_CreatureSpells and CreatureAI::SetSpellsList."
+
+[[known_gaps]]
+description = "creatures.spell-slot-target full-world 0: a Spell List slot aimed at a creature by entry or database guid, an instance-data creature, a scripted map event object or the nearest Character (target types 10 to 12, 22 to 28) picks no target and never casts. No slot uses these types at the pin."
+path = "module/src/creatures/cycle/spell_list.rs"
+symbol = "slot_target"
+evidence = "Compatibility Manifest creatures.spell-slot-target; lyracore_shared::creature_spell_list::SlotTarget::of; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GetTargetByType."
+
+[[known_gaps]]
+description = "Of the checks Creature::TryToCast makes unless a slot carries CF_FORCE_CAST, the Module makes two: the target immune to the spell's school and the caster that already has a living guardian of the summoned entry. Four are absent for every slot: a spell that needs a target power type is cast at a target without it, a charm is cast with one unit on the threat list, a dismount spell is cast at an unmounted target, and a creature moving away from a fight by MoveDistance still casts. A forced slot keeps the routing skip, the feared refusal and the behind-target Gate, as in the Reference Server: its timed-fleeing check stands before the forced block, and Spell::CheckCast refuses a feared caster and a caster not behind its target for every cast."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "unforced_cast_refused"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::TryToCast (TIMED_FLEEING_MOTION_TYPE before the block under `if (!(uiCastFlags & CF_FORCE_CAST))`), Spell::CheckCast and SpellEntry::IsFromBehindOnlySpell, Unit::GetGuardianCountWithEntry; 12 slots carry CF_FORCE_CAST and 49 slots summon a guardian at World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+
+[[known_gaps]]
+description = "A Spell List pass runs at the creature's next cycle firing, so a list cast starts up to 500 ms after the Reference Server's pass. The slot timers, the global cooldown, a school lockout and the end of a cast the list started count from the pass's due time, so a slot the Reference Server refuses for one of them at a pass is refused here. Everything else is read at the firing: an Aura, power, a position or an EventAI cast that changed in those 500 ms. A cast that starts late ends late, so it can still be in progress at a pass the Reference Server's cast had finished by, which costs that pass; a list cast interrupted before its end can hold back the one pass that fell due less than 500 ms before that end. The global cooldown a list cast starts runs from the due time, so an EventAI cast of the same creature finds it over up to 500 ms early."
+path = "module/src/creatures/cycle/spell_list.rs"
+symbol = "pass_time"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::UpdateSpellsList (CREATURE_CASTING_DELAY 1200) runs from every world update; module/src/creatures/tick/cadence.rs MOVE_TICK_MICROS is 500,000; module/src/creatures/cycle/spell_list.rs was_casting; module/src/spell/cast/resolve.rs CastRequest::clock."
+
+[[known_gaps]]
+description = "A chasing creature without a Spell List keeps moving while it casts or channels a spell that moving interrupts, such as an EventAI cast. The Reference Server stops the chase until the cast ends; a creature with a Spell List stops."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "chase"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ChaseMovementGenerator<T>::Update returns early while owner.IsNoMovementSpellCasted(); module/src/creatures/cycle/mod.rs chase stands a creature still only for PursuitSink::stands_still and a back-off."
+
+[[known_gaps]]
+description = "The main ranged spell's hold and a script's combat-movement or melee switch are separate. In the Reference Server they are one flag pair, so a Spell List pass that fails turns chasing and swinging back on for a creature whose script (commands 42 and 43) had turned them off. At the pin no template with a main ranged slot has a script that turns either off. 5 such templates (2318, 3669, 4052, 5916, 7726) start generic script 1, which turns both on, from an EventAI rule that also changes the creature's Spell List with command 55; in the Reference Server that ends the hold until the next cast of the main ranged spell. The same flag holds a sessile creature in place, so the Reference Server starts Stockade Archer (6237), the one sessile template with a main ranged slot, chasing after a failed cast of that slot; the Module does not read the sessile flag (creatures.static-behavior)."
+path = "module/src/creatures/spell_list.rs"
+symbol = "melee_enabled"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::DoSpellsListCasts calls SetCombatMovement(true) and SetMeleeAttack(true) on the members Map::ScriptCommand_SetCombatMovement and ScriptCommand_SetMeleeAttack write, and the CreatureAI constructor clears m_bCombatMovement for CREATURE_STATIC_FLAG_SESSILE; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: 614 templates have a main ranged slot, none of them a creature_ai_scripts or creature_spells_scripts row with command 42 or 43; commands 42 and 43 are also in generic_scripts 1, 4625, 9232, 14508, 14509 and 1450903, which only creature_ai_scripts rows start (command 39), and of the creatures that start them only the five named have a main ranged slot; template 6237 has static_flags1 bit 0x100 and list 62370."
+
+[[known_gaps]]
+description = "When the main ranged spell's hold stops or resumes a creature's swings, the Module sends no SMSG_ATTACKSTOP and no SMSG_ATTACKSTART. The Reference Server sends one each time the hold changes while the creature has a victim."
+path = "module/src/creatures/spell_list.rs"
+symbol = "melee_enabled"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::SetMeleeAttack calls SendMeleeAttackStart or SendMeleeAttackStop; module/src/creatures/spell_list.rs melee_enabled only gates the swing."
+
+[[known_gaps]]
+description = "SELECT_FLAG_PET accepts any creature that has an owner, so a totem or a guardian passes it. The Reference Server accepts a Pet object only. 0 slots carry the flag at the pin."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "list_unit"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::MeetsSelectAttackingRequirement tests pTarget->ToPet(); World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: no creature_spells threat-target slot has bit 0x400 in targetParam1."
+
+[[known_gaps]]
+description = "A Spell List slot aimed at a controlled friend (target type 21) picks a creature that is stunned, confused or fleeing. The Reference Server also picks a charmed or a frozen creature. 1 slot uses the type at the pin."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "list_unit"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 FriendlyCCedInRangeCheck tests IsCharmed, IsFrozen and UNIT_STATE_CAN_NOT_REACT; module/src/spell/control.rs cannot_react covers the last; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_spells castTarget_1 to castTarget_8."
+
+[[known_gaps]]
+description = "A threat-target slot whose spell has a range above 5 yards ignores the range's minimum, and a slot whose spell has no range and no effect radius reaches the caster alone even when an effect triggers a spell with a range. At the pin 1 threat-target slot has such a triggered spell."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "spell_reach"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellEntry::IsTargetInRange; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: of 499 threat-target slots 25 have rangeIndex 1 (16 with an effect radius, 1 with a triggered spell, 8 with neither) and 99 have rangeIndex 2."
 
 [[known_gaps]]
 description = "creatures.static-behavior full-world 8681, alliance-single 1841: source static behavior beyond translated flags is absent"
@@ -13613,4 +13690,164 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/game_events.rs"
 function = "a_creature_takes_its_template_equipment_back_when_its_event_equipment_comes_off"
+rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-shared/src/creature_spell_list.rs"
+function = "a_probability_of_zero_or_above_100_loads_as_100"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/creature_spell_list.rs"
+function = "a_threat_list_target_without_select_flags_excludes_totems"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_spell_list_slot_loads_with_its_target_flags_delays_and_script"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_spell_list_probability_of_zero_or_above_100_loads_as_100"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "slots_vmangos_skips_do_not_load_and_an_unresolved_target_is_a_finding"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_list_template_gets_no_flat_cast_row_and_both_flat_cast_tables_are_cleared"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_first_cast_comes_at_the_first_pass_within_one_interval_of_its_rolled_delay"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_creature_ticked_every_half_second_casts_on_the_rhythm_of_its_due_passes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "one_pass_starts_one_cast_and_the_next_ready_slot_waits_for_the_next_pass"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_slot_stays_ready_while_the_creature_casts_unless_it_interrupts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_second_slot_waits_out_a_global_cooldown_of_1_5_s_until_the_pass_due_at_2_4_s"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_cast_that_ended_after_the_passs_due_time_holds_the_next_slot_back_one_pass"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "an_interrupting_slot_ends_the_cast_in_progress_before_its_gates_and_its_cooldown"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "an_interrupting_slot_that_fails_its_chance_roll_has_ended_the_cast_in_progress"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_friend_missing_an_aura_or_under_control_is_no_character_and_no_characters_pet"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_creature_that_stands_still_turns_to_its_victim_and_throws_no_chase_leg"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_failed_chance_roll_starts_the_repeat_delay_and_a_passed_roll_casts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "a_probability_of_zero_casts_without_a_roll"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "the_main_ranged_spell_holds_the_creature_while_it_casts_and_frees_it_when_it_cannot"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "threat_targets_pick_by_rank_and_skip_units_the_select_flags_exclude"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "an_injured_friend_is_the_one_fighting_the_victim_that_lacks_the_most_health"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_slots_first_cast_comes_between_its_first_delay_less_one_pass_and_its_longest_delay"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_slot_stored_with_probability_zero_casts_on_its_first_pass"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "an_injured_friend_slot_casts_on_the_hurt_ally_and_not_on_the_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_melee_only_slot_waits_for_melee_reach_and_a_not_in_melee_slot_casts_at_range"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_main_ranged_spell_holds_the_creature_until_it_cannot_cast"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_list_creature_stands_still_through_a_cast_that_moving_would_end"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_list_slot_casts_again_after_its_repeat_delay_while_its_spell_is_on_cooldown"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_list_creature_with_an_authored_flat_cast_casts_that_spell_and_not_its_list"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_creature_with_an_eventai_cast_rule_still_casts_its_spell_list"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_creatures_list_timers_end_with_its_engagement"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/load_rows.rs"
+function = "a_casts_clear_reloads_every_spell_list_row"
 rung = "durable_module"

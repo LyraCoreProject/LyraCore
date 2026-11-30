@@ -165,6 +165,7 @@ struct Scenario {
     fights: RefCell<Vec<Engagement>>,
     rout_clock: RefCell<HashMap<u64, u32>>,
     hold_ranges: RefCell<HashMap<u64, f32>>,
+    standing_still: RefCell<HashSet<u64>>,
     player_moved_ms: RefCell<HashMap<u64, u32>>,
     player_move_flags: RefCell<HashMap<u64, u32>>,
     combat_reaches: RefCell<HashMap<u64, f32>>,
@@ -176,7 +177,6 @@ struct Scenario {
     unflagged: RefCell<Vec<u64>>,
     combat_regen: RefCell<HashSet<u64>>,
     rotations: RefCell<HashMap<u64, Vec<SpellOption>>>,
-    creature_spell_lists: RefCell<HashMap<u64, Vec<SpellOption>>>,
     lone_spells: RefCell<HashMap<u64, u32>>,
     auras: RefCell<HashSet<(u64, u32)>>,
     casting: RefCell<HashSet<u64>>,
@@ -659,6 +659,11 @@ impl Scenario {
         self
     }
 
+    fn standing_still(self, guid: u64) -> Self {
+        self.standing_still.borrow_mut().insert(guid);
+        self
+    }
+
     fn rotation_line(self, guid: u64, spell_id: u32, when: CastWhen, priority: u8) -> Self {
         let mut rotations = self.rotations.borrow_mut();
         let lines = rotations.entry(guid).or_default();
@@ -669,25 +674,6 @@ impl Scenario {
             authored: lines.len() as u64,
         });
         drop(rotations);
-        self
-    }
-
-    fn creature_spell_list_line(
-        self,
-        guid: u64,
-        spell_id: u32,
-        when: CastWhen,
-        priority: u8,
-    ) -> Self {
-        let mut lists = self.creature_spell_lists.borrow_mut();
-        let lines = lists.entry(guid).or_default();
-        lines.push(SpellOption {
-            spell_id,
-            when,
-            priority,
-            authored: lines.len() as u64,
-        });
-        drop(lists);
         self
     }
 
@@ -2877,13 +2863,6 @@ impl CastSink for Scenario {
             .cloned()
             .unwrap_or_default()
     }
-    fn creature_spell_list_of(&self, guid: u64) -> Vec<SpellOption> {
-        self.creature_spell_lists
-            .borrow()
-            .get(&guid)
-            .cloned()
-            .unwrap_or_default()
-    }
     fn lone_spell(&self, guid: u64) -> Option<u32> {
         if self.authored_combat(guid).casting {
             return None;
@@ -2903,6 +2882,60 @@ impl CastSink for Scenario {
         self.auras.borrow_mut().insert((target, spell_id));
         true
     }
+}
+
+// No scenario creature has a Spell List; `cycle/spell_list.rs` tests the pass with its own fake.
+impl SpellListSink for Scenario {
+    fn due_list_casters(&self, _scope: &TickScope, _now_ms: u64) -> Vec<ListCaster> {
+        Vec::new()
+    }
+    fn list_caster_is_casting(&self, _guid: u64) -> bool {
+        false
+    }
+    fn list_threat(&self, _caster: u64, _spell_id: u32) -> Vec<ListUnit> {
+        Vec::new()
+    }
+    fn list_units_near(&self, _caster: &ListCaster, _radius_yd: u32) -> Vec<ListUnit> {
+        Vec::new()
+    }
+    fn list_line_of_sight(&self, _caster: u64, _target: u64) -> bool {
+        false
+    }
+    fn list_unit_has_aura(&self, _guid: u64, _spell_id: u32) -> bool {
+        false
+    }
+    fn list_owner(&self, _guid: u64) -> Option<u64> {
+        None
+    }
+    fn list_spell_range_yd(&self, _spell_id: u32) -> u32 {
+        0
+    }
+    fn list_roll(&self) -> u32 {
+        0
+    }
+    fn list_slot_allows(&self, _caster: &ListCaster, _slot: &ListSlot, _target: u64) -> bool {
+        false
+    }
+    fn interrupt_list_caster(&mut self, _guid: u64) {}
+    fn list_gates_pass(
+        &self,
+        _caster: &ListCaster,
+        _slot: &ListSlot,
+        _target: u64,
+        _pass_ms: u64,
+    ) -> bool {
+        false
+    }
+    fn start_list_cast(
+        &mut self,
+        _caster: &ListCaster,
+        _slot: &ListSlot,
+        _target: u64,
+        _pass_ms: u64,
+    ) -> Option<u32> {
+        None
+    }
+    fn store_list_timers(&mut self, _caster: &ListCaster, _timers: ListTimers) {}
 }
 
 impl ThreatSink for Scenario {
@@ -3028,6 +3061,9 @@ impl PursuitSink for Scenario {
             Some(WalkingMode::WalkWhileChasing) => Gait::Walk,
             _ => Gait::Run,
         }
+    }
+    fn stands_still(&self, guid: u64) -> bool {
+        self.standing_still.borrow().contains(&guid)
     }
     fn target_not_reachable(&mut self, guid: u64) {
         let current_target_guid = self
@@ -5039,6 +5075,36 @@ fn a_caster_whose_victim_stops_inside_reach_turns_and_halts_its_leg() {
 }
 
 #[test]
+fn a_creature_that_stands_still_turns_to_its_victim_and_throws_no_chase_leg() {
+    let far_victim = || {
+        wolf_fighting(p(20.0, 0.0, 10.0))
+            .attacking(WOLF, HUNTER)
+            .facing(WOLF, std::f32::consts::PI)
+    };
+    let mut chasing = far_victim();
+    let tick = chasing.tick(false, catch_all());
+    run_cycle(&mut chasing, tick);
+    assert!(
+        chasing.effects().iter().any(|e| e.dur_ms > 0),
+        "without the hold the creature runs at its victim"
+    );
+
+    let mut w = far_victim().standing_still(WOLF);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+
+    let origin = p(0.0, 0.0, 10.0);
+    assert_eq!(
+        w.effects()
+            .iter()
+            .map(|e| (e.start, e.dest, e.dur_ms, e.facing, e.facing_angle))
+            .collect::<Vec<_>>(),
+        [(origin, origin, 0, true, 0.0)]
+    );
+    assert_eq!((w.at(WOLF).at, w.at(WOLF).orientation), (origin, 0.0));
+}
+
+#[test]
 fn a_crowd_controlled_creature_is_not_moved_by_chase() {
     let mut w = wolf_fighting(p(15.0, 0.0, 10.0))
         .attacking(WOLF, HUNTER)
@@ -6384,6 +6450,7 @@ fn discovery_stays_on_the_narrow_candidate_universes() {
                 ("eventai", 0),
                 ("cast", 1),
                 ("threat_retarget", 1),
+                ("spell_list", 0),
                 ("call_for_help", 0),
                 ("chase", 1),
                 ("combat_enter", 1),
