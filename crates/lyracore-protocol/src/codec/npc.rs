@@ -14,6 +14,9 @@ pub struct CreatureView {
     pub creature_family: u8,
     pub type_flags: u32,
     pub rank: u32,
+    /// A kill that yields no experience is a Dishonorable Kill; the client marks the tooltip.
+    pub civilian: bool,
+    pub racial_leader: bool,
 }
 
 pub fn build_creature_query_response(c: &CreatureView) -> SMSG_CREATURE_QUERY_RESPONSE {
@@ -32,8 +35,8 @@ pub fn build_creature_query_response(c: &CreatureView) -> SMSG_CREATURE_QUERY_RE
             unknown0: 0,
             spell_data_id: 0,
             display_id: c.display_id,
-            civilian: 0,
-            racial_leader: 0,
+            civilian: u8::from(c.civilian),
+            racial_leader: u8::from(c.racial_leader),
         }),
     }
 }
@@ -487,6 +490,8 @@ mod tests {
             creature_family: 0,
             type_flags: 0x8,
             rank: 0,
+            civilian: true,
+            racial_leader: false,
         };
         let msg = build_creature_query_response(&c);
         assert_eq!(msg.creature_entry, 6741);
@@ -497,6 +502,7 @@ mod tests {
             assert_eq!(found.display_id, 2068);
             assert_eq!(found.creature_type, 7);
             assert_eq!(found.type_flags, 0x8);
+            assert_eq!((found.civilian, found.racial_leader), (1, 0));
         }
         let mut buf = Vec::new();
         ServerOpcodeMessage::SMSG_CREATURE_QUERY_RESPONSE(Box::new(msg))

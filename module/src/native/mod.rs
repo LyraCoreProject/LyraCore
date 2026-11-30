@@ -46,7 +46,7 @@ pub(crate) mod peer_call;
 pub(crate) mod pet;
 pub(crate) mod petition;
 pub(crate) mod progression;
-mod pvp;
+pub(crate) mod pvp;
 pub(crate) mod query;
 pub(crate) mod quest;
 pub(crate) mod realm_auction;

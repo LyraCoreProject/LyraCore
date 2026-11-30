@@ -490,6 +490,8 @@ const GAME_CREATURE_TEMPLATE: &[Column] = &[
     Column { name: "mana", ty: FieldType::U32, has_default: true },
     Column { name: "max_level_mana", ty: FieldType::U32, has_default: true },
     Column { name: "unit_class", ty: FieldType::U8, has_default: true },
+    Column { name: "civilian", ty: FieldType::Bool, has_default: true },
+    Column { name: "racial_leader", ty: FieldType::Bool, has_default: true },
 ];
 
 const GAME_CREATURE_SPAWN: &[Column] = &[
