@@ -1,7 +1,8 @@
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::creatures::eventai::movement::returning_home;
-use crate::{game_spell, game_world_entity, WorldEntity};
+use crate::{game_spell, game_spell_effect, game_world_entity, WorldEntity};
+use lyracore_shared::spell::taxonomy::A_DAMAGE_SHIELD;
 
 use super::*;
 
@@ -539,12 +540,9 @@ pub(crate) fn apply_hit(
     if damage.lethal_prevented {
         commit_death_prevention(ctx, target_guid, attacker_guid);
     }
-    if !shield {
+    if weapon {
         refresh_leash(ctx, attacker_guid, target_guid);
         engage_passive_creature(ctx, target_guid, attacker_guid);
-        if !weapon {
-            enter_combat(ctx, target_guid);
-        }
     }
 
     crate::spell::break_auras_on_damage(
@@ -688,6 +686,10 @@ pub(crate) fn deal_damage(
     if !is_periodic(ctx, hit) {
         crate::spell::break_stealth(ctx, attacker_guid);
     }
+    // Enter combat before a lethal hit, which removes the target.
+    if !target.godmode {
+        enter_combat_for_spell_hit(ctx, attacker_guid, target_guid, hit);
+    }
     let resolved = resolve_damage(
         ctx,
         attacker_guid,
@@ -697,25 +699,19 @@ pub(crate) fn deal_damage(
     );
     if resolved.amount() == 0 && !resolved.damage.lethal_prevented {
         if resolved.absorbed() > 0 {
-            if absorbed_hit_enters_combat(ctx, attacker_guid, target_guid, hit) {
-                refresh_leash(ctx, attacker_guid, target_guid);
-                engage_passive_creature(ctx, target_guid, attacker_guid);
-                enter_combat(ctx, attacker_guid);
-                enter_combat(ctx, target_guid);
-            }
             resolved.land(ctx, attacker_guid, target_guid, hit);
         }
         return (0, resolved.absorbed());
     }
-    // Enter combat before applying a lethal hit, which may remove the target.
-    enter_combat(ctx, attacker_guid);
     resolved.land(ctx, attacker_guid, target_guid, hit);
     (resolved.amount(), resolved.absorbed())
 }
 
-/// vmangos `Unit::DealDamage` ShouldEnterCombat, which a hit absorbed whole reaches as well. A
-/// Triggered hit stands for a proc: the Module does not tell a proc from another triggered Spell.
-fn absorbed_hit_enters_combat(
+/// vmangos `Unit::DealDamage` ShouldEnterCombat: any spell hit, whatever its damage, enters combat
+/// unless it hits the unit itself, comes from a proc or a damage shield, or is a periodic hit of a
+/// Spell that is not channelled. A Triggered hit stands for a proc: the Module does not tell a proc
+/// from another triggered Spell.
+pub(crate) fn spell_hit_enters_combat(
     ctx: &ReducerContext,
     attacker_guid: u64,
     target_guid: u64,
@@ -726,6 +722,15 @@ fn absorbed_hit_enters_combat(
     {
         return false;
     }
+    if ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&hit.spell_id)
+        .any(|effect| effect.kind == A_DAMAGE_SHIELD)
+    {
+        return false;
+    }
     !is_periodic(ctx, hit)
         || ctx
             .db
@@ -733,6 +738,26 @@ fn absorbed_hit_enters_combat(
             .spell_id()
             .find(hit.spell_id)
             .is_some_and(|spell| spell.channelled())
+}
+
+/// Puts both units in combat when `spell_hit_enters_combat` holds.
+pub(crate) fn enter_combat_for_spell_hit(
+    ctx: &ReducerContext,
+    attacker_guid: u64,
+    target_guid: u64,
+    hit: Hit,
+) {
+    if spell_hit_enters_combat(ctx, attacker_guid, target_guid, hit) {
+        engage_hit_units(ctx, attacker_guid, target_guid);
+    }
+}
+
+/// vmangos `SetInCombatWithAggressor` and `SetInCombatWithVictim`.
+pub(crate) fn engage_hit_units(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) {
+    refresh_leash(ctx, attacker_guid, target_guid);
+    engage_passive_creature(ctx, target_guid, attacker_guid);
+    enter_combat(ctx, attacker_guid);
+    enter_combat(ctx, target_guid);
 }
 
 /// What environmental damage did to a Character.

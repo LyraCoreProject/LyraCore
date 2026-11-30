@@ -4,9 +4,9 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, A_CONTROL, A_PERIODIC_DAMAGE, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES,
-    E_DAMAGE, E_INTERRUPT, E_PERSISTENT_AREA, M_ROOT, P_MECHANIC, P_SCHOOL_MASK, T_SELF,
-    T_TARGET_ENEMY,
+    A_ABSORB, A_CONTROL, A_MOD_RESISTANCE, A_PERIODIC_DAMAGE, CAST_FLAG_CHANNELED,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_INTERRUPT, E_PERSISTENT_AREA, M_ROOT, P_MECHANIC,
+    P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
 use spacetimedb::Timestamp;
 use support::{
@@ -342,6 +342,8 @@ fn a_hit_a_shield_absorbs_whole_leaves_a_root_whose_spell_has_proc_flags() {
 
 const OWN_AURA_STRIKE: u32 = 5_124_301;
 const BITE_TREATED_AS_PERIODIC: u32 = 5_124_302;
+const PLAIN_AREA: u32 = 5_124_303;
+const RESISTED_BITE: u32 = 5_124_304;
 // vmangos SPELL_ATTR_EX3_TREAT_AS_PERIODIC, kept in `attributes_ex_3`.
 const SPELL_ATTR_EX3_TREAT_AS_PERIODIC: u32 = 0x0200_0000;
 
@@ -426,6 +428,121 @@ fn a_hit_a_shield_absorbs_whole_leaves_an_aura_of_its_own_spell_that_damage_brea
     assert_eq!(roots(&shard, OWN_AURA_STRIKE), first);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spell_hit_on_a_godmode_unit_that_a_shield_takes_whole_enters_no_combat() {
+    let (shard, wolf) = stage("absorbed-hit-godmode-no-combat");
+    let raised = raise_shield(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = true WHERE guid = {CHARACTER}"
+    ));
+
+    bite_until(&shard, wolf, || shield_left(&shard) < raised);
+
+    assert!(shield_left(&shard) < raised, "a bite must land");
+    assert!(!in_combat(&shard, CHARACTER));
+    assert!(!in_combat(&shard, wolf));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spell_hit_that_resistance_reduces_to_nothing_puts_both_units_in_combat() {
+    let (shard, wolf) = stage("resisted-hit-enters-combat");
+    insert_spell(
+        &shard,
+        RESISTED_BITE,
+        &[("cast_flags", &0u32)],
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &1),
+        ],
+    );
+    shard.assert_call(
+        "debug_fill_aura_slots",
+        &[&CHARACTER.to_string(), "1", "false", "1"],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_aura SET eff_kind = {A_MOD_RESISTANCE}, amount = 1000, eff_p0 = {FIRE} \
+         WHERE target_guid = {CHARACTER}"
+    ));
+    let wolf_casts = format!("SELECT * FROM game_spell_cast_event_live WHERE caster_guid = {wolf}");
+    let events = subscribe_with_fence(&shard, &[wolf_casts.as_str()]);
+    let wolf_guid = wolf.to_string();
+
+    // A resist takes at most three quarters, so only a 1-point hit can be resisted to nothing.
+    let mut fully_resisted = false;
+    for _ in 0..CAST_ATTEMPTS * 2 {
+        leave_combat(&shard, CHARACTER);
+        leave_combat(&shard, wolf);
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[
+                &wolf_guid,
+                &RESISTED_BITE.to_string(),
+                &CHARACTER.to_string(),
+            ],
+        );
+        fence_subscription(&shard, &events);
+        fully_resisted = event_rows(&events, "game_spell_cast_event_live")
+            .iter()
+            .any(|row| row["kind"] == "2" && row["damage"] == "0" && row["resisted"] != "0");
+        if fully_resisted {
+            break;
+        }
+    }
+
+    assert!(fully_resisted, "a bite must be resisted to nothing");
+    assert!(in_combat(&shard, CHARACTER));
+    assert!(in_combat(&shard, wolf));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ground_area_tick_of_a_spell_that_is_not_channelled_enters_no_combat() {
+    let (shard, wolf) = stage("plain-area-tick-no-combat");
+    insert_plain_area(&shard);
+    cast_area_spell(&shard, PLAIN_AREA);
+
+    tick_ground_areas(&shard);
+
+    assert!(health(&shard, wolf) < 100_000, "the area must tick");
+    assert!(!in_combat(&shard, CHARACTER));
+    assert!(!in_combat(&shard, wolf));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ground_area_tick_of_a_channelled_spell_puts_both_units_in_combat() {
+    let (shard, wolf) = stage("channelled-area-tick-combat");
+    cast_area_spell(&shard, CHANNELLED_AREA);
+
+    tick_ground_areas(&shard);
+
+    assert!(health(&shard, wolf) < 100_000, "the area must tick");
+    assert!(in_combat(&shard, CHARACTER));
+    assert!(in_combat(&shard, wolf));
+}
+
+fn insert_plain_area(shard: &Standalone) {
+    insert_spell(
+        shard,
+        PLAIN_AREA,
+        &[("duration_ms", &CHANNEL_DURATION_MS)],
+        &[
+            ("kind", &E_PERSISTENT_AREA),
+            ("target", &T_SELF),
+            ("base_points", &10),
+            ("period_ms", &PERIOD_MS),
+            ("radius_yd", &10.0),
+        ],
+    );
+}
+
+fn tick_ground_areas(shard: &Standalone) {
+    shard.assert_call("debug_advance_roll_batch", &["22"]);
+}
+
 // A strike that deals damage and roots its target with an Aura that damage breaks.
 fn insert_own_aura_strike(shard: &Standalone) {
     insert_spell(
@@ -455,14 +572,24 @@ fn insert_own_aura_strike(shard: &Standalone) {
     );
 }
 
-fn in_combat(shard: &Standalone, guid: u64) -> bool {
-    let flags: u32 = number(
+fn unit_flags(shard: &Standalone, guid: u64) -> u32 {
+    number(
         &shard.query_rows(&format!(
             "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
         ))[0],
         "unit_flags",
-    );
-    flags & IN_COMBAT != 0
+    )
+}
+
+fn in_combat(shard: &Standalone, guid: u64) -> bool {
+    unit_flags(shard, guid) & IN_COMBAT != 0
+}
+
+fn leave_combat(shard: &Standalone, guid: u64) {
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {}, combat_until_ms = 0 WHERE guid = {guid}",
+        unit_flags(shard, guid) & !IN_COMBAT
+    ));
 }
 
 fn stage(name: &str) -> (Standalone, u64) {
@@ -782,6 +909,10 @@ fn cast_until(
 }
 
 fn cast_area(shard: &Standalone) {
+    cast_area_spell(shard, CHANNELLED_AREA);
+}
+
+fn cast_area_spell(shard: &Standalone, spell_id: u32) {
     let row = shard
         .query_rows(&format!(
             "SELECT x, y, z FROM game_world_entity WHERE guid = {CHARACTER}"
@@ -791,7 +922,7 @@ fn cast_area(shard: &Standalone) {
         "debug_cast_spell_at",
         &[
             &CHARACTER.to_string(),
-            &CHANNELLED_AREA.to_string(),
+            &spell_id.to_string(),
             "0",
             &number::<f32>(&row, "x").to_string(),
             &number::<f32>(&row, "y").to_string(),

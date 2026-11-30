@@ -202,7 +202,7 @@ fn a_periodic_tick_a_shield_takes_whole_breaks_another_spells_aura_but_spares_it
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn two_spells_ticking_on_one_unit_break_each_others_auras() {
+fn a_pass_that_ticks_two_spells_on_one_unit_spares_neither_spells_aura() {
     let standalone = stage_shielded_character("periodic-own-aura-pair", 10_000, 0, 30, 2);
     stage_damage_breakable_auras(&standalone);
     standalone.assert_sql(&format!(
@@ -216,8 +216,14 @@ fn two_spells_ticking_on_one_unit_break_each_others_auras() {
     );
 
     assert_eq!(number::<u32>(&tick, "damage"), 30);
-    assert!(aura_ids(&standalone, DOT).is_empty());
-    assert!(aura_ids(&standalone, DAMAGE_BROKEN_ROOT).is_empty());
+    assert!(
+        aura_ids(&standalone, DOT).is_empty(),
+        "the other Spell's tick breaks the DOT's Aura"
+    );
+    assert!(
+        aura_ids(&standalone, DAMAGE_BROKEN_ROOT).is_empty(),
+        "the DOT's tick breaks the other Spell's Aura"
+    );
 }
 
 #[test]
