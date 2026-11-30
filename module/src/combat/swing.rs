@@ -4,6 +4,7 @@ use crate::spell::{SpellCastEventKind, SCHOOL_MASK_PHYSICAL};
 use crate::{game_item_template, game_spell, game_world_entity, SpellCastEvent, WorldEntity};
 
 use super::reach::{in_melee_reach, MeleeBody};
+use super::swing_clock::{Hand, SwingClock};
 use super::*;
 use crate::{
     game_melee_attack, game_ranged_impact_schedule, CombatEvent, MeleeAttack, MeleeSchedule,
@@ -146,8 +147,9 @@ fn resolve_offhand_swing(
     attacker_guid: u64,
     target_guid: u64,
     attacker: &WorldEntity,
-    now_ms: u32,
+    (clock, realm_ms): (&SwingClock, u64),
 ) {
+    let now_ms = realm_ms as u32;
     let Some((dmin, dmax, delay)) = equipped_offhand_weapon_damage(ctx, attacker_guid) else {
         return;
     };
@@ -155,7 +157,7 @@ fn resolve_offhand_swing(
     let Some(atk) = melee.attacker_guid().find(attacker_guid) else {
         return;
     };
-    if atk.last_offhand_swing_ms != 0 && now_ms.wrapping_sub(atk.last_offhand_swing_ms) < delay {
+    if clock.wait_ms(Hand::Off, atk.last_offhand_swing_ms, delay, realm_ms) > 0 {
         return;
     }
     let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
@@ -258,7 +260,7 @@ fn swing_check_due(check_ms: u64, realm_ms: u64) -> bool {
     check_ms <= realm_ms || check_ms > stepped_back_after(realm_ms)
 }
 
-fn stepped_back_after(realm_ms: u64) -> u64 {
+pub(super) fn stepped_back_after(realm_ms: u64) -> u64 {
     realm_ms.saturating_add(u64::from(MAX_SWING_CHECK_WAIT_MS))
 }
 
@@ -371,7 +373,7 @@ fn resolve_attack(
             return None;
         }
         if ranged.is_none() && attacker.is_player() {
-            record_swing_error(ctx, &atk, &attacker, block.swing_error(), now_ms);
+            record_swing_error(ctx, &atk, &attacker, block.swing_error(), realm_ms);
         }
         return Some(attacker);
     }
@@ -383,8 +385,15 @@ fn resolve_attack(
         atk.last_swing_ms = now_ms;
     }
 
+    let clock = SwingClock::of(ctx, &attacker);
     if ranged.is_none() {
-        resolve_offhand_swing(ctx, atk.attacker_guid, atk.target_guid, &attacker, now_ms);
+        resolve_offhand_swing(
+            ctx,
+            atk.attacker_guid,
+            atk.target_guid,
+            &attacker,
+            (&clock, realm_ms),
+        );
         melee.attacker_guid().find(atk.attacker_guid)?;
 
         match entities.guid().find(atk.target_guid) {
@@ -399,11 +408,16 @@ fn resolve_attack(
         }
     }
 
-    let swing_interval = match ranged {
-        Some((_, _, delay, _)) => delay,
-        None => effective_swing_time(ctx, &attacker),
+    let main_wait_ms = match ranged {
+        Some((_, _, delay, _)) => swing_wait_ms(now_ms, atk.last_swing_ms, delay),
+        None => clock.wait_ms(
+            Hand::Main,
+            atk.last_swing_ms,
+            effective_swing_time(ctx, &attacker),
+            realm_ms,
+        ),
     };
-    if atk.last_swing_ms != 0 && now_ms.wrapping_sub(atk.last_swing_ms) < swing_interval {
+    if main_wait_ms > 0 {
         return Some(attacker);
     }
 
@@ -446,7 +460,7 @@ fn schedule_swing_check(
                 .map(|(_, _, delay)| delay),
         }
     };
-    let wait_ms = swing_check_wait_ms(realm_ms as u32, &atk, hands);
+    let wait_ms = swing_check_wait_ms(realm_ms, &atk, hands, &SwingClock::of(ctx, attacker));
     // A due hand keeps the row's past check, so a held swing retries each tick without a write.
     if wait_ms == 0 {
         return;
@@ -470,20 +484,29 @@ enum SwingHands {
 }
 
 /// The ms until the earliest due hand, at most `MAX_SWING_CHECK_WAIT_MS`; 0 is due now.
-fn swing_check_wait_ms(now_ms: u32, atk: &MeleeAttack, hands: SwingHands) -> u32 {
-    let wait_ms = |last_ms, interval_ms| swing_wait_ms(now_ms, last_ms, interval_ms);
+fn swing_check_wait_ms(
+    realm_ms: u64,
+    atk: &MeleeAttack,
+    hands: SwingHands,
+    clock: &SwingClock,
+) -> u32 {
     match hands {
         SwingHands::HeldExtraAttack => 0,
-        SwingHands::Ranged { delay_ms } => {
-            delay_ms.map_or(0, |delay| wait_ms(atk.last_swing_ms, delay))
-        }
+        SwingHands::Ranged { delay_ms } => delay_ms.map_or(0, |delay| {
+            swing_wait_ms(realm_ms as u32, atk.last_swing_ms, delay)
+        }),
         SwingHands::Melee {
             main_ms,
             off_hand_ms,
         } => {
-            let main_wait_ms = wait_ms(atk.last_swing_ms, main_ms);
+            let main_wait_ms = clock.wait_ms(Hand::Main, atk.last_swing_ms, main_ms, realm_ms);
             off_hand_ms.map_or(main_wait_ms, |delay| {
-                main_wait_ms.min(wait_ms(atk.last_offhand_swing_ms, delay))
+                main_wait_ms.min(clock.wait_ms(
+                    Hand::Off,
+                    atk.last_offhand_swing_ms,
+                    delay,
+                    realm_ms,
+                ))
             })
         }
     }
@@ -491,7 +514,7 @@ fn swing_check_wait_ms(now_ms: u32, atk: &MeleeAttack, hands: SwingHands) -> u32
 }
 
 /// The ms until a hand whose last swing was `last_ms` is due; 0 is a hand that never swung.
-fn swing_wait_ms(now_ms: u32, last_ms: u32, interval_ms: u32) -> u32 {
+pub(super) fn swing_wait_ms(now_ms: u32, last_ms: u32, interval_ms: u32) -> u32 {
     if last_ms == 0 {
         0
     } else {
@@ -672,14 +695,17 @@ fn record_swing_error(
     atk: &MeleeAttack,
     attacker: &WorldEntity,
     swing_error: u8,
-    now_ms: u32,
+    realm_ms: u64,
 ) {
-    let hand_due = |last_ms: u32, interval_ms: u32| {
-        last_ms == 0 || now_ms.wrapping_sub(last_ms) >= interval_ms
-    };
-    let due = hand_due(atk.last_swing_ms, effective_swing_time(ctx, attacker))
-        || equipped_offhand_weapon_damage(ctx, atk.attacker_guid)
-            .is_some_and(|(_, _, delay)| hand_due(atk.last_offhand_swing_ms, delay));
+    let clock = SwingClock::of(ctx, attacker);
+    let hand_due =
+        |hand, last_ms, interval_ms| clock.wait_ms(hand, last_ms, interval_ms, realm_ms) == 0;
+    let due = hand_due(
+        Hand::Main,
+        atk.last_swing_ms,
+        effective_swing_time(ctx, attacker),
+    ) || equipped_offhand_weapon_damage(ctx, atk.attacker_guid)
+        .is_some_and(|(_, _, delay)| hand_due(Hand::Off, atk.last_offhand_swing_ms, delay));
     if !due || atk.swing_error == swing_error {
         return;
     }
@@ -1445,11 +1471,20 @@ mod damage_pipeline_drift_tests {
 #[cfg(test)]
 mod swing_check_tests {
     use super::{
-        swing_check_due, swing_check_wait_ms, swing_wait_ms, MeleeAttack, SwingHands,
+        swing_check_due, swing_check_wait_ms, swing_wait_ms, MeleeAttack, SwingClock, SwingHands,
         MAX_SWING_CHECK_WAIT_MS,
     };
 
     const NOW_MS: u32 = 10_000;
+
+    fn wait_ms(atk: &MeleeAttack, hands: SwingHands) -> u32 {
+        let nothing_carried = SwingClock {
+            character_guid: 1,
+            main_hand_ms: 0,
+            off_hand_ms: 0,
+        };
+        swing_check_wait_ms(u64::from(NOW_MS), atk, hands, &nothing_carried)
+    }
 
     fn attack(last_swing_ms: u32, last_offhand_swing_ms: u32) -> MeleeAttack {
         MeleeAttack {
@@ -1488,13 +1523,10 @@ mod swing_check_tests {
             off_hand_ms,
         };
         let atk = attack(NOW_MS - 500, NOW_MS - 1_000);
-        assert_eq!(swing_check_wait_ms(NOW_MS, &atk, melee(2_000, None)), 1_500);
+        assert_eq!(wait_ms(&atk, melee(2_000, None)), 1_500);
+        assert_eq!(wait_ms(&atk, melee(2_000, Some(1_500))), 500);
         assert_eq!(
-            swing_check_wait_ms(NOW_MS, &atk, melee(2_000, Some(1_500))),
-            500
-        );
-        assert_eq!(
-            swing_check_wait_ms(NOW_MS, &attack(NOW_MS - 500, 0), melee(2_000, Some(1_500))),
+            wait_ms(&attack(NOW_MS - 500, 0), melee(2_000, Some(1_500))),
             0,
             "an off-hand that never swung is due"
         );
@@ -1503,17 +1535,10 @@ mod swing_check_tests {
     #[test]
     fn a_held_extra_attack_or_a_missing_ranged_weapon_keeps_the_attack_due() {
         let atk = attack(NOW_MS - 500, 0);
+        assert_eq!(wait_ms(&atk, SwingHands::HeldExtraAttack), 0);
+        assert_eq!(wait_ms(&atk, SwingHands::Ranged { delay_ms: None }), 0);
         assert_eq!(
-            swing_check_wait_ms(NOW_MS, &atk, SwingHands::HeldExtraAttack),
-            0
-        );
-        assert_eq!(
-            swing_check_wait_ms(NOW_MS, &atk, SwingHands::Ranged { delay_ms: None }),
-            0
-        );
-        assert_eq!(
-            swing_check_wait_ms(
-                NOW_MS,
+            wait_ms(
                 &atk,
                 SwingHands::Ranged {
                     delay_ms: Some(3_000)
@@ -1530,10 +1555,7 @@ mod swing_check_tests {
             main_ms: 60_000,
             off_hand_ms: None,
         };
-        assert_eq!(
-            swing_check_wait_ms(NOW_MS, &atk, slow),
-            MAX_SWING_CHECK_WAIT_MS
-        );
+        assert_eq!(wait_ms(&atk, slow), MAX_SWING_CHECK_WAIT_MS);
     }
 
     #[test]

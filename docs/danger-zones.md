@@ -800,7 +800,15 @@ destination reads a parked deadline as one stamped before a clock step back and 
 current time.
 
 A test or script that forces a swing with `UPDATE game_melee_attack SET last_swing_ms = 1` must
-also set `swing_check_ms = 0`; otherwise the swing waits for the stored check.
+also set `swing_check_ms = 0`; otherwise the swing waits for the stored check. A Character's swing
+also waits for its `game_swing_clock` row; delete it to force the swing.
+
+### Swing Clock migration
+
+The publish adds the private table `game_swing_clock`; adding a table disconnects no client, and
+no repair or reimport is needed. It starts empty, so a Character that stops or switches its attack
+in the first seconds after the publish may swing once early, as every attack could before. A
+Character Transfer does not carry its rows: the first swing after arrival is due at once.
 
 ### Leave world migration
 

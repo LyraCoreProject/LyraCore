@@ -559,9 +559,11 @@ pub struct MeleeAttack {
     pub swing_check_ms: u64,
 }
 
-/// A usable weapon's change in combat restarts its hand's swing; vmangos Player::_ApplyItemBonuses.
-/// Every change brings the swing check forward, since a hand's delay or presence may change.
+/// A usable weapon's change in combat restarts its hand's swing, attacking or not; vmangos
+/// Player::_ApplyItemBonuses. Every change brings the swing check forward, since a hand's delay
+/// or presence may change.
 pub(crate) fn weapon_changed(ctx: &ReducerContext, character_guid: u64, slot: u8) {
+    use super::swing_clock::{restart, Hand};
     use crate::items::equip_slot::{MAINHAND, OFFHAND, RANGED};
 
     let applies = ctx
@@ -577,24 +579,24 @@ pub(crate) fn weapon_changed(ctx: &ReducerContext, character_guid: u64, slot: u8
                     || crate::spell::is_disarmed(ctx, character_guid),
                 )
         });
-    let Some(mut attack) = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(character_guid)
-    else {
-        return;
-    };
-    let now_ms = crate::time::now_ms_u32(ctx).max(1);
-    let ranged = attack.ranged_spell_id != 0;
     match slot {
-        MAINHAND if applies && !ranged => attack.last_swing_ms = now_ms,
-        RANGED if applies && ranged => attack.last_swing_ms = now_ms,
-        OFFHAND if applies && !ranged => attack.last_offhand_swing_ms = now_ms,
+        MAINHAND if applies => restart(ctx, character_guid, Hand::Main),
+        OFFHAND if applies => restart(ctx, character_guid, Hand::Off),
+        RANGED if applies => {
+            if let Some(mut auto_shot) = ctx
+                .db
+                .game_melee_attack()
+                .attacker_guid()
+                .find(character_guid)
+                .filter(|attack| attack.ranged_spell_id != 0)
+            {
+                auto_shot.last_swing_ms = crate::time::now_ms_u32(ctx).max(1);
+                MeleeAttack::update(ctx, auto_shot);
+            }
+        }
         _ => {}
     }
-    attack.swing_check_ms = 0;
-    MeleeAttack::update(ctx, attack);
+    MeleeAttack::wake(ctx, character_guid);
 }
 
 impl MeleeAttack {
@@ -609,11 +611,13 @@ impl MeleeAttack {
     pub(crate) fn update(ctx: &ReducerContext, mut row: Self) -> Self {
         let table = ctx.db.game_melee_attack();
         let old = table.attacker_guid().find(row.attacker_guid);
-        if old
-            .as_ref()
-            .is_some_and(|old| old.swing_inputs_differ(&row))
-        {
-            row.swing_check_ms = 0;
+        if let Some(old) = &old {
+            if (old.target_guid, old.ranged_spell_id) != (row.target_guid, row.ranged_spell_id) {
+                super::swing_clock::park(ctx, old);
+            }
+            if old.swing_inputs_differ(&row) {
+                row.swing_check_ms = 0;
+            }
         }
         let row = table.attacker_guid().update(row);
         crate::native::combat::engagement_changed(ctx, old.as_ref(), Some(&row));
@@ -659,6 +663,7 @@ impl MeleeAttack {
             return false;
         };
         table.attacker_guid().delete(guid);
+        super::swing_clock::park(ctx, &old);
         crate::combat::drop_extra_attacks(ctx, guid);
         crate::native::combat::engagement_changed(ctx, Some(&old), None);
         true
@@ -836,6 +841,7 @@ pub(crate) fn apply_start_attack(
     target_guid: u64,
 ) -> Result<(), String> {
     start_melee_attack(ctx, attacker_guid, target_guid)
+        .map(|_| ())
         .map_err(|refusal| ActionRefusal::from(refusal).into())
 }
 
@@ -843,8 +849,8 @@ pub(crate) fn start_melee_attack(
     ctx: &ReducerContext,
     attacker_guid: u64,
     target_guid: u64,
-) -> Result<(), AttackRefusal> {
-    start_attack(ctx, attacker_guid, target_guid, false).map(|_| ())
+) -> Result<AttackStart, AttackRefusal> {
+    start_attack(ctx, attacker_guid, target_guid, false)
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
@@ -944,13 +950,17 @@ fn start_attack(
 
     // Dismount only after the last attack Gate so a Refusal leaves the mount intact.
     crate::mount::dismount(ctx, attacker.guid);
-    if retain_current
-        && ctx
-            .db
-            .game_melee_attack()
-            .attacker_guid()
-            .find(attacker_guid)
-            .is_some_and(|attack| attack.target_guid == target_guid && attack.ranged_spell_id == 0)
+    let current = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(attacker_guid);
+    let on_target = current
+        .as_ref()
+        .filter(|attack| attack.target_guid == target_guid);
+    // vmangos Unit::Attack leaves a Character's attack on its current victim untouched.
+    if (retain_current || attacker.is_player())
+        && on_target.is_some_and(|attack| attack.ranged_spell_id == 0)
     {
         return Ok(AttackStart::AlreadyArmed);
     }
@@ -968,7 +978,7 @@ fn start_attack(
         }
     }
 
-    let melee = ctx.db.game_melee_attack();
+    let leaves_auto_shot_on_target = on_target.is_some();
     let row = MeleeAttack {
         attacker_guid: attacker.guid,
         target_guid,
@@ -982,10 +992,23 @@ fn start_attack(
         swing_error: 0,
         swing_check_ms: 0,
     };
-    if melee.attacker_guid().find(attacker.guid).is_some() {
+    if ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(attacker.guid)
+        .is_some()
+    {
         crate::MeleeAttack::update(ctx, row);
     } else {
         crate::MeleeAttack::insert(ctx, row);
+    }
+    // vmangos Unit::Attack delays the off hand of a new attack to its next swing.
+    if attacker.is_player()
+        && !leaves_auto_shot_on_target
+        && equipped_offhand_weapon_damage(ctx, attacker.guid).is_some()
+    {
+        super::swing_clock::restart(ctx, attacker.guid, super::swing_clock::Hand::Off);
     }
     Ok(AttackStart::Armed)
 }

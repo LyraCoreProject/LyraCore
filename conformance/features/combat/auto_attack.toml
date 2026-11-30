@@ -23,6 +23,9 @@ tests = [
     { path = "module/tests/melee_reach.rs", function = "a_character_moving_backward_gets_no_leeway", rung = "durable_module" },
     { path = "module/tests/melee_reach.rs", function = "a_walking_creature_gets_no_leeway", rung = "durable_module" },
     { path = "module/src/combat/reach.rs", function = "a_stored_leg_moves_its_creature_and_a_walking_one_walks_it", rung = "unit" },
+    { path = "module/tests/swing_clock.rs", function = "resending_the_attack_request_keeps_the_swing_clock", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "stopping_and_starting_the_attack_keeps_the_swing_clock", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "switching_to_another_target_keeps_the_main_hand_swing_clock", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -68,4 +71,4 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 description = "Disarm does not restart a Character's swing timer. vmangos restarts the main-hand swing when a Disarm Aura lands on a Character and the swing of each hand that holds a weapon when the last one ends."
 path = "module/src/combat/engage.rs"
 symbol = "weapon_changed"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandleAuraModDisarm calls SetAttackTime(BASE_ATTACK, BASE_ATTACK_TIME) on apply and Player::SetRegularAttackTime() on removal; both reset the attack timer by default (Unit.h SetAttackTime resetAttTime = true). LyraCore: only an equipment change restarts a swing, through weapon_changed; no Disarm Aura apply or removal writes last_swing_ms. Found in PR 1442."
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandleAuraModDisarm calls SetAttackTime(BASE_ATTACK, BASE_ATTACK_TIME) on apply and Player::SetRegularAttackTime() on removal; both reset the attack timer by default (Unit.h SetAttackTime resetAttTime = true). LyraCore: only an equipment change restarts a swing, through weapon_changed; no Disarm Aura apply or removal restarts a hand on the Swing Clock. Found in PR 1442."
