@@ -214,6 +214,10 @@ class Host:
     def rows(self, query, database=None):
         return self.sql(query, database)[0]['rows']
 
+    def refused_reports(self, database=None):
+        """Whether a Peer Report of `database` waits to be built again after a failed send."""
+        return any(attempt > 0 for [attempt] in self.rows('SELECT attempt FROM game_peer_report_due', database))
+
     def wait_until(self, condition, message, timeout=SETTLE_SECONDS, interval=0.05):
         """Returns the first truthy result of `condition()`, or raises AssertionError(message)."""
         deadline = time.monotonic() + timeout

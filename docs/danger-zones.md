@@ -633,6 +633,38 @@ these tables. On a Shard that ever held a Shard role, also check the delivery st
 publish it as a planned update with gameplay closed. A Shard that never held a Shard role never wrote
 these tables, so there publish A and publish B may be one publish.
 
+### Realm projection outbox removal
+
+The Realm Shard sends Groups, guilds, memberships, profiles and Package guild invitations to World
+Shards as [Peer Reports](architecture.md#peer-reports). This release is publish A of [ADR 0010
+decision 6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for the tables below. It writes
+nothing new to them and keeps `idc_world_party_update`, `idc_world_guild_update`, their result
+reducers and their retry reducers, so rows queued before the publish still deliver and resend as
+before. A resent snapshot is older than the reports that followed it, and the receivers' revision
+fences ignore what it would undo. `game_character_profiles` and its retry table stay live: World
+Shards still send their profile changes through them.
+
+On a split Realm, a Realm Shard on publish A reports to a World Shard on the older Module through
+`idc_peer_report`, which that Module lacks. Each report is Undelivered and is rebuilt every 30
+seconds at most, so that World Shard sees no Group, guild or profile change until it is published.
+Publish World Shards and the Realm Shard together. A Realm Shard on the older Module still reaches
+a World Shard on publish A through the kept receivers.
+
+Publish B deletes the four tables and their reducers. Before it, run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_world_party_update;
+SELECT COUNT(*) AS n FROM game_party_projection_retry;
+SELECT COUNT(*) AS n FROM game_world_guild_update;
+SELECT COUNT(*) AS n FROM game_guild_projection_retry;
+```
+
+Each must return 0, and every Shard must already run publish A, because an older Module still writes
+these tables. On a Shard that ever held a Shard role, also check the delivery streams of the two
+outboxes as [Removing a table](#removing-a-table) says. Publish B is client-breaking: publish it as a
+planned update with gameplay closed. A Shard that never held a Shard role never wrote these tables,
+so there publish A and publish B may be one publish.
+
 ### Dismiss Pet migration
 
 Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F), and a power drain of

@@ -101,8 +101,7 @@ def check(host):
     member.collect()
     host.call('operator_remove_peer_shard', [host.identity()], database=continent)
     leader.send(0x7a, struct.pack('<IQI', 2, leader_guid, 3))
-    host.wait_until(lambda: bool(host.rows('SELECT id FROM game_party_projection_retry')),
-                    'refused Group projection was not retained')
+    host.wait_until(host.refused_reports, 'refused Group report was not scheduled again')
     revision = host.rows('SELECT revision FROM game_directory_clock')[0][0] + 1
     roster = struct.pack('<QQBBQB', group, leader_guid, 2, 3, leader_guid, 0)
     roster += struct.pack('<I', 2) + struct.pack('<QBQB', leader_guid, 0, member_guid, 0)
@@ -121,8 +120,7 @@ def check(host):
         host.call('operator_remove_peer_shard', [operator], database=continent)
     assert host.rows(f'SELECT loot_method, master_looter_guid, loot_threshold FROM game_group WHERE group_id = {group}', continent) == [[2, leader_guid, 3]]
     assert any(body[-11:] == struct.pack('<BQBB', 2, leader_guid, 3, 0) for body in received(member, 0x7d))
-    host.wait_until(lambda: not host.rows('SELECT id FROM game_party_projection_retry'),
-                    'older Group projection retry did not settle')
+    host.wait_until(lambda: not host.refused_reports(), 'refused Group report did not settle')
     leader.send(0x7a, struct.pack('<IQI', 3, 0, 2))
     host.wait_until(lambda: host.rows(f'SELECT loot_method FROM game_group WHERE group_id = {group}', instances) == [[3]],
                     'Group Loot was not restored')

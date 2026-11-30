@@ -142,6 +142,7 @@ pub fn operator_remove_peer_shard(ctx: &ReducerContext, database: Identity) -> R
         return Err(pending.to_string());
     }
     peers.database().delete(database);
+    crate::native::peer_call::report::forget(ctx, database);
     Ok(())
 }
 

@@ -21,6 +21,7 @@ use crate::{
         self, game_guild, game_guild_event, game_guild_member, game_guild_rank, Guild, GuildMember,
         GuildRank,
     },
+    native::peer_call::report::ReportKey,
     peer::{realm_shard, require_sender, world_shard},
     remote_bindings::peer as remote,
 };
@@ -501,20 +502,6 @@ pub(super) fn unavailable() -> ServerOpcodeMessage {
     super::rollback::unavailable("Guild")
 }
 
-fn snapshot(ctx: &ReducerContext, guild_id: u32) -> Snapshot {
-    Snapshot {
-        guild_id,
-        guild: ctx.db.game_guild().guild_id().find(guild_id),
-        ranks: guild::ranks(ctx, guild_id),
-        members: ctx
-            .db
-            .game_guild_member()
-            .by_guild()
-            .filter(guild_id)
-            .collect(),
-    }
-}
-
 #[table(accessor = game_world_guild_update, outbox(remote::idc_world_guild_update))]
 pub struct WorldGuildUpdate {
     #[primary_key]
@@ -525,45 +512,76 @@ pub struct WorldGuildUpdate {
     pub update: Vec<u8>,
 }
 
+/// The guild part of a Peer Report. Memberships travel as their own keys.
+#[derive(SpacetimeType)]
+pub struct GuildReport {
+    guild_id: u32,
+    guild: Option<Guild>,
+    ranks: Vec<GuildRank>,
+}
+
 pub(super) fn publish(ctx: &ReducerContext, guilds: BTreeSet<u32>) {
-    let guilds: Vec<_> = guilds
-        .into_iter()
-        .filter(|id| *id != 0)
-        .map(|id| snapshot(ctx, id))
-        .collect();
+    let guilds: Vec<_> = guilds.into_iter().filter(|id| *id != 0).collect();
     if guilds.is_empty() {
         return;
     }
     let revision = directory::revision(ctx);
-    let mut members = Vec::new();
-    for state in &guilds {
-        members.extend(
-            ctx.db
-                .game_guild_membership_projection()
-                .by_guild()
-                .filter(state.guild_id),
-        );
-        ctx.db
-            .game_guild_projection()
-            .guild_id()
-            .delete(state.guild_id);
-        ctx.db.game_guild_projection().insert(GuildProjection {
-            guild_id: state.guild_id,
+    for guild_id in &guilds {
+        let projections = ctx.db.game_guild_projection();
+        projections.guild_id().delete(guild_id);
+        projections.insert(GuildProjection {
+            guild_id: *guild_id,
             revision,
         });
     }
-    let update = encode(&Update {
-        revision,
-        guilds,
-        members,
-    });
-    let worlds = directory::worlds(ctx);
-    for world in worlds {
-        ctx.db.game_world_guild_update().insert(WorldGuildUpdate {
-            id: 0,
-            database: remote::Identity(world),
-            update: update.clone(),
-        });
+    let keys: Vec<_> = guilds.into_iter().map(ReportKey::Guild).collect();
+    super::realm_report::changed(ctx, &keys);
+}
+
+pub(super) fn reported_guilds(ctx: &ReducerContext, guilds: &[u32]) -> Vec<GuildReport> {
+    guilds
+        .iter()
+        .map(|&guild_id| GuildReport {
+            guild_id,
+            guild: ctx.db.game_guild().guild_id().find(guild_id),
+            ranks: guild::ranks(ctx, guild_id),
+        })
+        .collect()
+}
+
+pub(super) fn reported_memberships(
+    ctx: &ReducerContext,
+    guids: &[u64],
+) -> Vec<GuildMembershipProjection> {
+    let records = ctx.db.game_guild_membership_projection();
+    guids
+        .iter()
+        .filter_map(|guid| records.guid().find(guid))
+        .collect()
+}
+
+/// Projects a report's guilds, skipping one that conflicts with a guild from before the Shard role
+/// so that the rest of the report still applies.
+pub(super) fn project_report(
+    ctx: &ReducerContext,
+    revision: u64,
+    guilds: Vec<GuildReport>,
+    memberships: Vec<GuildMembershipProjection>,
+) {
+    for report in guilds {
+        let guild_id = report.guild_id;
+        let snapshot = Snapshot {
+            guild_id,
+            guild: report.guild,
+            ranks: report.ranks,
+            members: Vec::new(),
+        };
+        if let Err(error) = project(ctx, snapshot, revision) {
+            spacetimedb::log::warn!("guild {guild_id} is not projected: {error}");
+        }
+    }
+    for member in memberships {
+        project_member(ctx, member);
     }
 }
 
@@ -832,9 +850,11 @@ pub fn operator_report_realm_guilds(ctx: &ReducerContext) -> Result<(), String> 
             .iter()
             .map(|guild| guild.guild_id),
     );
-    for id in ids {
-        publish(ctx, BTreeSet::from([id]));
-    }
+    publish(ctx, ids);
+    let memberships: Vec<_> = (ctx.db.game_guild_membership_projection().iter())
+        .map(|record| ReportKey::GuildMembership(record.guid))
+        .collect();
+    super::realm_report::changed(ctx, &memberships);
     Ok(())
 }
 
@@ -960,6 +980,7 @@ pub(crate) fn member_changed(ctx: &ReducerContext, guid: u64) {
         guild_id,
         member,
     });
+    super::realm_report::changed(ctx, &[ReportKey::GuildMembership(guid)]);
 }
 
 fn project_member(ctx: &ReducerContext, record: GuildMembershipProjection) {

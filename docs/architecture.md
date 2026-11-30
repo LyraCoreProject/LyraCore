@@ -567,7 +567,44 @@ the lane, so each call waits for the round trips of the calls queued ahead of it
 waits on them: a Package polls their results. Package relocation calls toward a Shard refuse its
 removal ([Removing a Peer Shard](character-transfer.md#removing-a-peer-shard)).
 
-### Upgrade Character name reservations
+### Peer Reports
+
+The Realm Shard reports Groups, Group Characters, guilds, guild memberships, Character profiles and
+Package guild invitations to its World Shards as Peer Reports ([ADR
+0010](adr/0010-peer-call-channel.md) decision 7). `native::peer_call::report` owns the lane and
+`native::realm_report` the content. A change marks its keys in `game_peer_report_key` for each World
+Shard; a key that is marked again while unsent stays one row. When no report to that World Shard is
+in flight, `send_peer_report` builds one from the state of every marked key as it stands then, with
+one directory revision, and the Group events after the last one that World Shard accepted. The
+report travels in `game_peer_report` to `idc_peer_report(kind, payload)`, whose signature is frozen
+as `idc_peer_call`'s is, and runs through the same dispatcher and the same Refused and Undelivered
+rules.
+
+Accepted deletes the keys the report carried; a key marked again while the report was in flight
+was reset and goes in the next report. Refused or Undelivered resets the keys the report carried,
+and the next report waits 1 s after the first failure and twice as long after each later one, up to
+30 s. A World Shard that refuses for an hour therefore holds one due row and one key per changed
+value, not one snapshot per change. Nothing is resent: each attempt is a new report of the current
+state, so no report needs abandoning. Removing a Peer Shard drops its keys and due row; the
+in-flight report's result then has no effect.
+
+The receivers keep their revision fences. Group revisions equal to the stored one apply, and older
+or equal Character, guild, membership and profile revisions do not, so a report built before a
+Transfer or a Realm restart cannot undo a newer value. A guild that conflicts with a World Shard's
+guild from before its Shard role is skipped and logged, and the rest of the report applies.
+
+Group events are edges, not values. The Realm Shard keeps each one in `game_peer_report_group_event`
+for 15 s, or a Package invitation for the invitation's 120 s, because `game_group_event` keeps rows
+for 1 s only. The due row records the newest event its World Shard accepted, and a report carries
+only later events, so a refused and rebuilt report delivers each event once. World Shards still drop
+an expired event.
+
+A report holds at most 256 keys and 256 events, and is halved until its BSATN fits in 1 MiB. In
+SpacetimeDB 2.14.0 an IDC message is an HTTP request to the receiving host, whose route keeps axum's
+2 MiB body limit; the host retries a larger message forever without calling the result reducer, so
+its lane would never move again. A single key or event that alone exceeds the size is dropped with
+an error. The due row logs a warning every ten minutes while its report has no result.
+
 
 Close gameplay and drain Character selection and Transfers. Publish all Shards, call
 `debug_repair_after_publish`, then call `operator_report_character_profiles` on every World Shard.
@@ -658,8 +695,8 @@ contact rows, including ignores used by whisper delivery, retain their existing 
 For an existing Realm, publish the Module to all Shards with gameplay closed, then call
 `operator_report_character_profiles` on every World Shard. Wait for the Realm profiles to match the
 Character directory and for profile outboxes and retries to drain. Call the same reducer on the Realm
-Shard to replay all retained profiles, including deletion tombstones, and wait for those deliveries
-before reopening gameplay. Login repopulates online presence. Repeat the profile replay when adding
+Shard to replay all retained profiles, including deletion tombstones, and wait until its
+`game_peer_report_key` is empty before reopening gameplay. Login repopulates online presence. Repeat the profile replay when adding
 a World Shard. No contact rows move during this upgrade.
 
 ### Guilds across World Shards
@@ -690,7 +727,7 @@ implicitly removes its former members: each membership change carries its own re
 retained deletion record. This prevents a delayed roster from clearing a newer guild membership.
 World projections update the existing guild tables and AOI fields. Character Transfer preserves
 these projections; actual deletion reaches the Realm through the Character directory and applies
-leader succession or disband there. Refused projections retry while the destination is a Peer Shard.
+leader succession or disband there. Guilds and memberships reach World Shards as [Peer Reports](#peer-reports).
 `operator_report_realm_guilds` replays current guilds and disband records.
 
 No reducer moves guilds, guild petitions or Listings from a World Shard to the Realm, so a
@@ -698,7 +735,7 @@ populated single-Shard Realm cannot be split in place
 ([ADR 0010 decision 11](adr/0010-peer-call-channel.md#11-deletions-that-need-no-design)).
 `operator_set_shard_role` refuses a World role to a Shard that holds any of them. A World Shard
 that took its role before this refusal and holds local guilds refuses native guild and charter
-requests, and refuses a projection for one of its local guilds.
+requests, and skips a projected guild with the id of one of its local guilds.
 
 Guild charters, signatures, renames, offers, declines, founding and emblem purchases also use the
 Realm. The World checks NPC access and the purse, debits copper and creates a purchased charter
@@ -769,8 +806,8 @@ Character import; membership itself does not move in the Transfer manifest.
 
 Presence carries Character names, faction, class and Member Stats. World entry and departure
 publish presence; the existing five-second Member Stats schedule refreshes grouped members and
-their roster projections. A World Shard change counts as new presence. Refused projection deliveries
-retry after one second while their destination remains a Peer Shard. Applying a snapshot compares
+their roster projections. A World Shard change counts as new presence. Group projections reach World
+Shards as [Peer Reports](#peer-reports). Applying a snapshot compares
 the visible roster before and after the change, so a newer presence snapshot also repairs missed
 client roster notifications. Transient Group events expire after fifteen seconds.
 The Realm checks current connection ownership before accepting those facts. World Shards retain

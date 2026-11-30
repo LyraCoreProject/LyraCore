@@ -26,6 +26,7 @@ use crate::{
         game_group_target_icon, Group, GroupAction, GroupMember, Plane,
     },
     instance::JoinReset,
+    native::peer_call::report::ReportKey,
     peer::{realm_shard, require_sender, world_shard},
     remote_bindings::peer as remote,
 };
@@ -716,6 +717,40 @@ fn roster(ctx: &ReducerContext, id: u64, guids: &mut BTreeSet<u64>) -> Roster {
     }
 }
 
+/// A Group event the Realm Shard keeps for its World Shards' Peer Reports until each has accepted it
+/// or it expires.
+#[table(accessor = game_peer_report_group_event)]
+#[derive(Clone)]
+pub struct ReportedGroupEvent {
+    #[primary_key]
+    pub id: u64,
+    pub recipient: u64,
+    pub connection: u128,
+    pub kind: u8,
+    pub other: u64,
+    pub payload: String,
+    pub expires_micros: i64,
+}
+
+/// The Group part of a Peer Report: the projected Characters and rosters its keys name.
+#[derive(SpacetimeType)]
+pub struct GroupReport {
+    characters: Vec<PartyCharacter>,
+    rosters: Vec<Roster>,
+    absent: Vec<u64>,
+    events: Vec<ReportedGroupEvent>,
+}
+
+impl GroupReport {
+    #[cfg(feature = "package_test_fixture")]
+    pub(super) fn event_ids(&self) -> Vec<u64> {
+        self.events.iter().map(|event| event.id).collect()
+    }
+}
+
+const EVENT_LIFETIME_MICROS: i64 = 15_000_000;
+
+/// Reports the Groups and Characters a change touched, with the Group events after `mark`.
 pub(crate) fn publish(
     ctx: &ReducerContext,
     mut groups: BTreeSet<u64>,
@@ -723,7 +758,8 @@ pub(crate) fn publish(
     mark: u64,
 ) {
     let mut guids: BTreeSet<u64> = extra_characters.iter().copied().collect();
-    let events = ctx
+    let now = ctx.timestamp.to_micros_since_unix_epoch();
+    let events: Vec<_> = ctx
         .db
         .game_group_event()
         .iter()
@@ -733,18 +769,24 @@ pub(crate) fn publish(
             if event.other_guid != 0 {
                 guids.insert(event.other_guid);
             }
+            // World Shards rebuild the roster from the report instead of these two.
+            if matches!(event.kind, event_kind::LIST | event_kind::DESTROYED) {
+                return None;
+            }
             let recipient = ctx
                 .db
                 .game_party_character()
                 .guid()
                 .find(event.recipient_guid)?;
             current(ctx, &recipient)?;
-            Some(Event {
+            let package_invite = event.kind == event_kind::INVITE && recipient.connection == 0;
+            Some(ReportedGroupEvent {
+                id: event.id,
                 recipient: event.recipient_guid,
                 connection: recipient.connection,
                 kind: event.kind,
                 other: event.other_guid,
-                payload: if event.kind == event_kind::INVITE && recipient.connection == 0 {
+                payload: if package_invite {
                     ctx.db
                         .game_group_invite()
                         .by_target()
@@ -754,9 +796,39 @@ pub(crate) fn publish(
                 } else {
                     event.payload
                 },
+                expires_micros: now
+                    + if package_invite {
+                        crate::INVITE_TTL_MICROS
+                    } else {
+                        EVENT_LIFETIME_MICROS
+                    },
             })
         })
         .collect();
+    groups.extend(
+        guids
+            .iter()
+            .filter_map(|guid| group::group_of(ctx, *guid).map(|member| member.group_id)),
+    );
+    let keys: Vec<_> = (groups.into_iter().map(ReportKey::Group))
+        .chain(guids.into_iter().map(ReportKey::GroupCharacter))
+        .collect();
+    forget_reported_events(ctx, super::peer_call::report::oldest_accepted_event(ctx));
+    if super::realm_report::changed(ctx, &keys) {
+        let stored = ctx.db.game_peer_report_group_event();
+        for event in events {
+            stored.id().delete(event.id);
+            stored.insert(event);
+        }
+    }
+}
+
+pub(super) fn group_report(
+    ctx: &ReducerContext,
+    mut groups: BTreeSet<u64>,
+    mut guids: BTreeSet<u64>,
+    events: Vec<ReportedGroupEvent>,
+) -> GroupReport {
     groups.extend(
         guids
             .iter()
@@ -776,21 +848,54 @@ pub(crate) fn publish(
         .filter_map(|guid| ctx.db.game_party_character().guid().find(guid))
         .map(|character| projected(ctx, character))
         .collect();
-    let update = encode(&Update {
-        revision: directory::revision(ctx),
-        events_expire_micros: ctx.timestamp.to_micros_since_unix_epoch() + 15_000_000,
+    GroupReport {
         characters,
         rosters,
-        events,
         absent,
-    });
-    let worlds = directory::worlds(ctx);
-    for world in worlds {
-        ctx.db.game_world_party_update().insert(WorldPartyUpdate {
-            id: 0,
-            database: remote::Identity(world),
-            update: update.clone(),
-        });
+        events,
+    }
+}
+
+/// The unexpired stored Group events after `accepted`, oldest first.
+pub(super) fn reported_events_after(
+    ctx: &ReducerContext,
+    accepted: u64,
+) -> Vec<ReportedGroupEvent> {
+    let now = ctx.timestamp.to_micros_since_unix_epoch();
+    let mut events: Vec<_> = ctx
+        .db
+        .game_peer_report_group_event()
+        .iter()
+        .filter(|event| event.id > accepted && event.expires_micros > now)
+        .collect();
+    events.sort_by_key(|event| event.id);
+    events
+}
+
+pub(super) fn stored_event_mark(ctx: &ReducerContext) -> u64 {
+    ctx.db
+        .game_peer_report_group_event()
+        .iter()
+        .map(|event| event.id)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Drops expired Group events and those every waiting World Shard accepted; with no World Shard
+/// waiting (`None`), all of them.
+pub(super) fn forget_reported_events(ctx: &ReducerContext, oldest_accepted: Option<u64>) {
+    let now = ctx.timestamp.to_micros_since_unix_epoch();
+    let stored = ctx.db.game_peer_report_group_event();
+    let done: Vec<_> = stored
+        .iter()
+        .filter(|event| {
+            event.expires_micros <= now
+                || oldest_accepted.is_none_or(|accepted| event.id <= accepted)
+        })
+        .map(|event| event.id)
+        .collect();
+    for id in done {
+        stored.id().delete(id);
     }
 }
 
@@ -802,6 +907,34 @@ pub fn idc_world_party_update(ctx: &ReducerContext, update: Vec<u8>) -> Result<(
 
 pub(super) fn apply_snapshot(ctx: &ReducerContext, update: &[u8]) -> Result<(), String> {
     let update: Update = bsatn::from_slice(update).map_err(|error| error.to_string())?;
+    let expires_micros = update.events_expire_micros;
+    let events = update
+        .events
+        .into_iter()
+        .map(|event| ReportedGroupEvent {
+            id: 0,
+            recipient: event.recipient,
+            connection: event.connection,
+            kind: event.kind,
+            other: event.other,
+            payload: event.payload,
+            expires_micros,
+        })
+        .collect();
+    let report = GroupReport {
+        characters: update.characters,
+        rosters: update.rosters,
+        absent: update.absent,
+        events,
+    };
+    apply_group(ctx, update.revision, report)
+}
+
+pub(super) fn apply_group(
+    ctx: &ReducerContext,
+    revision: u64,
+    update: GroupReport,
+) -> Result<(), String> {
     let mut affected: BTreeSet<_> = update.absent.iter().copied().collect();
     for roster in &update.rosters {
         affected.extend(roster.members.iter().map(|member| member.guid));
@@ -825,7 +958,7 @@ pub(super) fn apply_snapshot(ctx: &ReducerContext, update: &[u8]) -> Result<(), 
         .filter(|guid| super::world_session(ctx, *guid).is_some())
         .map(|guid| (guid, super::party::roster_state(ctx, guid)))
         .collect();
-    directory::observe_revision(ctx, update.revision);
+    directory::observe_revision(ctx, revision);
     for character in update.characters {
         store_character(ctx, character);
     }
@@ -834,14 +967,14 @@ pub(super) fn apply_snapshot(ctx: &ReducerContext, update: &[u8]) -> Result<(), 
         if memberships
             .guid()
             .find(guid)
-            .is_none_or(|old| old.revision <= update.revision)
+            .is_none_or(|old| old.revision <= revision)
         {
             memberships.guid().delete(guid);
             memberships.insert(PartyMembership {
                 guid,
                 group_id: 0,
                 raid_slot: 0,
-                revision: update.revision,
+                revision,
             });
             ctx.db.game_group_join_reset().character_guid().delete(guid);
             restore(ctx, guid);
@@ -849,7 +982,7 @@ pub(super) fn apply_snapshot(ctx: &ReducerContext, update: &[u8]) -> Result<(), 
         }
     }
     for roster in update.rosters {
-        project(ctx, roster, update.revision);
+        project(ctx, roster, revision);
     }
     for event in update.events {
         if event.connection == 0 && event.kind == event_kind::INVITE {
@@ -871,7 +1004,7 @@ pub(super) fn apply_snapshot(ctx: &ReducerContext, update: &[u8]) -> Result<(), 
             continue;
         }
         if matches!(event.kind, event_kind::LIST | event_kind::DESTROYED)
-            || ctx.timestamp.to_micros_since_unix_epoch() >= update.events_expire_micros
+            || ctx.timestamp.to_micros_since_unix_epoch() >= event.expires_micros
         {
             continue;
         }
@@ -881,7 +1014,7 @@ pub(super) fn apply_snapshot(ctx: &ReducerContext, update: &[u8]) -> Result<(), 
             .game_party_membership()
             .guid()
             .find(event.recipient)
-            .is_some_and(|membership| membership.revision > update.revision)
+            .is_some_and(|membership| membership.revision > revision)
         {
             continue;
         }
@@ -1083,6 +1216,11 @@ pub(super) fn deleted(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Drops a deleted Character's Group copy on a World Shard; the Realm Shard reports no copy of it.
+pub(super) fn forget_deleted(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_party_character().guid().delete(guid);
+}
+
 pub(super) fn is_realm_chat(kind: u8) -> bool {
     matches!(
         kind,
@@ -1190,6 +1328,7 @@ pub struct PartyProjectionRetry {
 }
 
 crate::outside_table_catalog!(
+    game_peer_report_group_event,
     game_party_character,
     game_party_membership,
     game_party_projection,
