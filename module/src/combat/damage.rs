@@ -1,7 +1,8 @@
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::creatures::eventai::movement::returning_home;
-use crate::{game_spell, game_world_entity, WorldEntity};
+use crate::{game_spell, game_spell_effect, game_world_entity, WorldEntity};
+use lyracore_shared::spell::taxonomy::A_DAMAGE_SHIELD;
 
 use super::*;
 
@@ -177,6 +178,8 @@ pub(crate) struct Hit {
     pub secondary_target: bool,
     /// The victim was a Character that did not stand when the hit struck.
     pub seated_victim: bool,
+    /// The proc pass raised the cast that deals the hit, vmangos `Spell::IsTriggeredByProc`.
+    pub raised_by_proc: bool,
 }
 
 impl Hit {
@@ -189,6 +192,7 @@ impl Hit {
             periodic: false,
             secondary_target: false,
             seated_victim: false,
+            raised_by_proc: false,
         }
     }
 
@@ -201,6 +205,7 @@ impl Hit {
             periodic: false,
             secondary_target: false,
             seated_victim: false,
+            raised_by_proc: false,
         }
     }
 
@@ -218,6 +223,7 @@ impl Hit {
             periodic: false,
             secondary_target: false,
             seated_victim: false,
+            raised_by_proc: false,
         }
     }
 
@@ -225,6 +231,13 @@ impl Hit {
         Self {
             periodic: true,
             ..Self::triggered()
+        }
+    }
+
+    pub(crate) fn raised_by_proc(self) -> Self {
+        Self {
+            raised_by_proc: true,
+            ..self
         }
     }
 
@@ -427,6 +440,7 @@ pub(crate) fn apply_hit(
                 target_guid,
                 if weapon { attacker_guid } else { 0 },
                 periodic,
+                hit.spell_id,
             );
             if !periodic {
                 crate::spell::interrupt_on_absorbed_hit(ctx, target_guid);
@@ -476,7 +490,7 @@ pub(crate) fn apply_hit(
         target.update(ctx);
         // vmangos `Unit::DealDamage` breaks the loser's Auras and pushes back its cast and channel
         // before the Duel ends.
-        crate::spell::break_auras_on_damage(ctx, target_guid, 0, periodic);
+        crate::spell::break_auras_on_damage(ctx, target_guid, 0, periodic, hit.spell_id);
         if !periodic {
             crate::spell::pushback_on_damage(ctx, target_guid, attacker_guid);
         }
@@ -538,12 +552,9 @@ pub(crate) fn apply_hit(
     if damage.lethal_prevented {
         commit_death_prevention(ctx, target_guid, attacker_guid);
     }
-    if !shield {
+    if weapon {
         refresh_leash(ctx, attacker_guid, target_guid);
         engage_passive_creature(ctx, target_guid, attacker_guid);
-        if !weapon {
-            enter_combat(ctx, target_guid);
-        }
     }
 
     crate::spell::break_auras_on_damage(
@@ -551,6 +562,7 @@ pub(crate) fn apply_hit(
         target_guid,
         if weapon { attacker_guid } else { 0 },
         periodic,
+        hit.spell_id,
     );
     // vmangos `Unit::DealDamage` neither delays nor cancels a cast or channel for DOT damage.
     if !periodic {
@@ -686,6 +698,10 @@ pub(crate) fn deal_damage(
     if !is_periodic(ctx, hit) {
         crate::spell::break_stealth(ctx, attacker_guid);
     }
+    // Enter combat before a lethal hit, which removes the target.
+    if spell_hit_enters_combat(ctx, attacker_guid, target_guid, hit) {
+        engage_hit_units(ctx, attacker_guid, target_guid);
+    }
     let resolved = resolve_damage(
         ctx,
         attacker_guid,
@@ -699,10 +715,95 @@ pub(crate) fn deal_damage(
         }
         return (0, resolved.absorbed());
     }
-    // Enter combat before applying a lethal hit, which may remove the target.
-    enter_combat(ctx, attacker_guid);
     resolved.land(ctx, attacker_guid, target_guid, hit);
     (resolved.amount(), resolved.absorbed())
+}
+
+fn unit_may_enter_combat_with(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) -> bool {
+    attacker_guid != target_guid
+        && !ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(target_guid)
+            .is_some_and(|target| target.godmode)
+}
+
+/// vmangos `Unit::DealDamage` ShouldEnterCombat: any spell hit, whatever its damage, enters combat
+/// unless it hits the unit itself or a unit in godmode, comes from a proc or a damage shield, or is
+/// a periodic hit of a Spell that is not channelled.
+pub(crate) fn spell_hit_enters_combat(
+    ctx: &ReducerContext,
+    attacker_guid: u64,
+    target_guid: u64,
+    hit: Hit,
+) -> bool {
+    if hit.periodic && hit.spell_id == 0 {
+        return false;
+    }
+    if !unit_may_enter_combat_with(ctx, attacker_guid, target_guid)
+        || hit.raised_by_proc
+        || hit.source == HitSource::DamageShield
+        || spell_has_damage_shield(ctx, hit.spell_id)
+    {
+        return false;
+    }
+    !is_periodic(ctx, hit)
+        || ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(hit.spell_id)
+            .is_some_and(|spell| spell.channelled())
+}
+
+// vmangos SPELL_ATTR_EX_NO_THREAT and SPELL_ATTR_EX_THREAT_ONLY_ON_MISS, kept in `attributes_ex`.
+const SPELL_ATTR_EX_NO_THREAT: u32 = 0x0000_0400;
+const SPELL_ATTR_EX_THREAT_ONLY_ON_MISS: u32 = 0x0020_0000;
+// vmangos SPELL_ATTR_EX2_NO_INITIAL_THREAT and NOT_AN_ACTION, kept in `attributes_ex_2`.
+const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
+const SPELL_ATTR_EX2_NOT_AN_ACTION: u32 = 0x1000_0000;
+
+/// A ground-area tick enters combat for each unit in the area when the Spell is channelled, or
+/// when it lacks the threat attributes that vmangos `DynamicObjectUpdater::VisitHelper` checks.
+pub(crate) fn ground_area_enters_combat(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    target_guid: u64,
+    spell_id: u32,
+) -> bool {
+    unit_may_enter_combat_with(ctx, caster_guid, target_guid)
+        && !spell_has_damage_shield(ctx, spell_id)
+        && ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .is_some_and(|spell| {
+                spell.channelled()
+                    || (spell.attributes_ex
+                        & (SPELL_ATTR_EX_NO_THREAT | SPELL_ATTR_EX_THREAT_ONLY_ON_MISS)
+                        == 0
+                        && spell.attributes_ex_2
+                            & (SPELL_ATTR_EX2_NO_INITIAL_THREAT | SPELL_ATTR_EX2_NOT_AN_ACTION)
+                            == 0)
+            })
+}
+
+fn spell_has_damage_shield(ctx: &ReducerContext, spell_id: u32) -> bool {
+    ctx.db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&spell_id)
+        .any(|effect| effect.kind == A_DAMAGE_SHIELD)
+}
+
+/// vmangos `SetInCombatWithAggressor` and `SetInCombatWithVictim`.
+pub(crate) fn engage_hit_units(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) {
+    refresh_leash(ctx, attacker_guid, target_guid);
+    engage_passive_creature(ctx, target_guid, attacker_guid);
+    enter_combat(ctx, attacker_guid);
+    enter_combat(ctx, target_guid);
 }
 
 /// What environmental damage did to a Character.
@@ -753,7 +854,7 @@ pub(crate) fn deal_environmental_damage(
     };
     let lost = before - victim.health;
     victim.update(ctx);
-    crate::spell::break_auras_on_damage(ctx, victim_guid, 0, false);
+    crate::spell::break_auras_on_damage(ctx, victim_guid, 0, false, 0);
     crate::spell::pushback_on_damage(ctx, victim_guid, victim_guid);
     if let Some(finish) = finish {
         crate::duel::end_duel_fight(

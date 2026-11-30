@@ -1,20 +1,17 @@
 use spacetimedb::{ReducerContext, Table};
 
 use lyracore_package_delta::{
-    is_package_globals_id, FieldValue, Operation, Table as ClaimTable, TracedRow, GLOBALS_FAMILY,
+    is_package_globals_id, Operation, Table as ClaimTable, TracedRow, GLOBALS_FAMILY,
 };
 
+use crate::world_rows::defaulted;
 use crate::{
     game_areatrigger_teleport, game_class_level_stats, game_createinfo_action,
     game_createinfo_spell, game_graveyard, game_graveyard_zone, game_level_stats, game_spell,
-    game_start_position, AreatriggerTeleport, ClassLevelStats, CreateinfoAction, CreateinfoSpell,
-    GraveyardZone, LevelStats, StartPosition,
+    game_start_position,
 };
 
-use super::{
-    as_f32, as_str, as_u32, as_u8, check_insert_is_whole, missing_reference, no_such_column,
-    ClaimOps,
-};
+use super::{insert_claimed, missing_reference, updated, ClaimOps};
 
 pub(super) const OPS: ClaimOps = ClaimOps {
     name: GLOBALS_FAMILY,
@@ -161,41 +158,16 @@ fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
 }
 
 fn insert_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
-    check_insert_is_whole(row)?;
     let id = row.row_id();
-    let failed = |e: &dyn std::fmt::Display| {
-        format!("`{}` row {} did not insert: {e}", row.table(), row.key())
-    };
     match row.table() {
         ClaimTable::GraveyardZone => {
-            let mut zone = blank_graveyard_zone(id);
-            apply_fields(row, |field, value| {
-                apply_graveyard_zone_field(&mut zone, field, value)
-            })?;
-            ctx.db
-                .game_graveyard_zone()
-                .try_insert(zone)
-                .map_err(|e| failed(&e))?;
+            insert_claimed(&ctx.db.game_graveyard_zone(), row, &defaulted(id))?;
         }
         ClaimTable::CreateinfoSpell => {
-            let mut grant = blank_createinfo_spell(id);
-            apply_fields(row, |field, value| {
-                apply_createinfo_spell_field(&mut grant, field, value)
-            })?;
-            ctx.db
-                .game_createinfo_spell()
-                .try_insert(grant)
-                .map_err(|e| failed(&e))?;
+            insert_claimed(&ctx.db.game_createinfo_spell(), row, &defaulted(id))?;
         }
         ClaimTable::CreateinfoAction => {
-            let mut button = blank_createinfo_action(id);
-            apply_fields(row, |field, value| {
-                apply_createinfo_action_field(&mut button, field, value)
-            })?;
-            ctx.db
-                .game_createinfo_action()
-                .try_insert(button)
-                .map_err(|e| failed(&e))?;
+            insert_claimed(&ctx.db.game_createinfo_action(), row, &defaulted(id))?;
         }
         other => unreachable!(
             "`check_inventable` refuses every insert on `{other}` before a `Claim` can exist; see \
@@ -207,63 +179,42 @@ fn insert_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
 
 fn update_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
     let id = row.row_id();
-    let gone = || format!("`{}` row {} vanished mid-apply", row.table(), row.key());
     match row.table() {
         ClaimTable::ClassLevelStats => {
             let curve = ctx.db.game_class_level_stats();
-            let mut stats = curve.class_level().find(id as u32).ok_or_else(gone)?;
-            apply_fields(row, |field, value| {
-                apply_class_level_stats_field(&mut stats, field, value)
-            })?;
-            curve.class_level().update(stats);
+            let stored = curve.class_level().find(id as u32);
+            curve.class_level().update(updated(row, stored)?);
         }
         ClaimTable::LevelStats => {
             let curve = ctx.db.game_level_stats();
-            let mut stats = curve.race_class_level().find(id as u32).ok_or_else(gone)?;
-            apply_fields(row, |field, value| {
-                apply_level_stats_field(&mut stats, field, value)
-            })?;
-            curve.race_class_level().update(stats);
+            let stored = curve.race_class_level().find(id as u32);
+            curve.race_class_level().update(updated(row, stored)?);
         }
         ClaimTable::StartPosition => {
             let positions = ctx.db.game_start_position();
-            let mut position = positions.race_class().find(id as u16).ok_or_else(gone)?;
-            apply_fields(row, |field, value| {
-                apply_start_position_field(&mut position, field, value)
-            })?;
-            positions.race_class().update(position);
+            let stored = positions.race_class().find(id as u16);
+            positions.race_class().update(updated(row, stored)?);
         }
         ClaimTable::GraveyardZone => {
             let zones = ctx.db.game_graveyard_zone();
-            let mut zone = zones.row_id().find(id).ok_or_else(gone)?;
-            apply_fields(row, |field, value| {
-                apply_graveyard_zone_field(&mut zone, field, value)
-            })?;
-            zones.row_id().update(zone);
+            zones
+                .row_id()
+                .update(updated(row, zones.row_id().find(id))?);
         }
         ClaimTable::AreatriggerTeleport => {
             let portals = ctx.db.game_areatrigger_teleport();
-            let mut portal = portals.trigger_id().find(id as u32).ok_or_else(gone)?;
-            apply_fields(row, |field, value| {
-                apply_areatrigger_teleport_field(&mut portal, field, value)
-            })?;
-            portals.trigger_id().update(portal);
+            let stored = portals.trigger_id().find(id as u32);
+            portals.trigger_id().update(updated(row, stored)?);
         }
         ClaimTable::CreateinfoSpell => {
             let grants = ctx.db.game_createinfo_spell();
-            let mut grant = grants.id().find(id).ok_or_else(gone)?;
-            apply_fields(row, |field, value| {
-                apply_createinfo_spell_field(&mut grant, field, value)
-            })?;
-            grants.id().update(grant);
+            grants.id().update(updated(row, grants.id().find(id))?);
         }
         ClaimTable::CreateinfoAction => {
             let buttons = ctx.db.game_createinfo_action();
-            let mut button = buttons.row_id().find(id).ok_or_else(gone)?;
-            apply_fields(row, |field, value| {
-                apply_createinfo_action_field(&mut button, field, value)
-            })?;
-            buttons.row_id().update(button);
+            buttons
+                .row_id()
+                .update(updated(row, buttons.row_id().find(id))?);
         }
         other => unreachable!(
             "`check_claims_belong_to` refuses a non-globals row before the globals family's \
@@ -273,161 +224,13 @@ fn update_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
     Ok(())
 }
 
-fn apply_fields(
-    row: &TracedRow,
-    mut set: impl FnMut(&str, &FieldValue) -> Result<(), String>,
-) -> Result<(), String> {
-    for (field, claimed) in row.fields() {
-        set(field, &claimed.value)?;
-    }
-    Ok(())
-}
-
-fn apply_class_level_stats_field(
-    stats: &mut ClassLevelStats,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "base_health" => stats.base_health = as_u32(field, value)?,
-        "base_mana" => stats.base_mana = as_u32(field, value)?,
-        other => return Err(no_such_column("game_class_level_stats", other)),
-    }
-    Ok(())
-}
-
-fn apply_level_stats_field(
-    stats: &mut LevelStats,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "strength" => stats.strength = as_u32(field, value)?,
-        "agility" => stats.agility = as_u32(field, value)?,
-        "stamina" => stats.stamina = as_u32(field, value)?,
-        "intellect" => stats.intellect = as_u32(field, value)?,
-        "spirit" => stats.spirit = as_u32(field, value)?,
-        other => return Err(no_such_column("game_level_stats", other)),
-    }
-    Ok(())
-}
-
-fn apply_start_position_field(
-    position: &mut StartPosition,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "map_id" => position.map_id = as_u32(field, value)?,
-        "zone_id" => position.zone_id = as_u32(field, value)?,
-        "x" => position.x = as_f32(field, value)?,
-        "y" => position.y = as_f32(field, value)?,
-        "z" => position.z = as_f32(field, value)?,
-        "orientation" => position.orientation = as_f32(field, value)?,
-        "display_id" => position.display_id = as_u32(field, value)?,
-        other => return Err(no_such_column("game_start_position", other)),
-    }
-    Ok(())
-}
-
-fn blank_graveyard_zone(row_id: u64) -> GraveyardZone {
-    GraveyardZone {
-        row_id,
-        safe_loc_id: 0,
-        zone_id: 0,
-        faction: 0,
-    }
-}
-
-fn apply_graveyard_zone_field(
-    zone: &mut GraveyardZone,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "safe_loc_id" => zone.safe_loc_id = as_u32(field, value)?,
-        "zone_id" => zone.zone_id = as_u32(field, value)?,
-        "faction" => zone.faction = as_u32(field, value)?,
-        other => return Err(no_such_column("game_graveyard_zone", other)),
-    }
-    Ok(())
-}
-
-fn apply_areatrigger_teleport_field(
-    portal: &mut AreatriggerTeleport,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "target_map" => portal.target_map = as_u32(field, value)?,
-        "x" => portal.x = as_f32(field, value)?,
-        "y" => portal.y = as_f32(field, value)?,
-        "z" => portal.z = as_f32(field, value)?,
-        "o" => portal.o = as_f32(field, value)?,
-        "name" => portal.name = as_str(field, value)?,
-        other => return Err(no_such_column("game_areatrigger_teleport", other)),
-    }
-    Ok(())
-}
-
-fn blank_createinfo_spell(id: u64) -> CreateinfoSpell {
-    CreateinfoSpell {
-        id,
-        race: 0,
-        class: 0,
-        spell_id: 0,
-    }
-}
-
-fn apply_createinfo_spell_field(
-    grant: &mut CreateinfoSpell,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "race" => grant.race = as_u8(field, value)?,
-        "class" => grant.class = as_u8(field, value)?,
-        "spell_id" => grant.spell_id = as_u32(field, value)?,
-        other => return Err(no_such_column("game_createinfo_spell", other)),
-    }
-    Ok(())
-}
-
-fn blank_createinfo_action(row_id: u64) -> CreateinfoAction {
-    CreateinfoAction {
-        row_id,
-        race: 0,
-        class: 0,
-        button: 0,
-        action: 0,
-        action_type: 0,
-    }
-}
-
-fn apply_createinfo_action_field(
-    button: &mut CreateinfoAction,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "race" => button.race = as_u8(field, value)?,
-        "class" => button.class = as_u8(field, value)?,
-        "button" => button.button = as_u8(field, value)?,
-        "action" => button.action = as_u32(field, value)?,
-        "action_type" => button.action_type = as_u8(field, value)?,
-        other => return Err(no_such_column("game_createinfo_action", other)),
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::fixtures::{
-        artifact, assert_each_column_sets_its_own_field, class_level_stats_claim,
-        graveyard_zone_claim, plan, PACKAGE_GLOBALS, REAL_GRAVEYARD_ZONE, WHOLE_GRAVEYARD_ZONE_ROW,
+        artifact, class_level_stats_claim, graveyard_zone_claim, plan, PACKAGE_GLOBALS,
+        REAL_GRAVEYARD_ZONE,
     };
     use super::*;
-    use lyracore_package_delta::Table as ClaimTable;
 
     #[test]
     fn tuning_a_package_graveyard_zone_no_enabled_package_inserts_is_refused() {
@@ -473,108 +276,5 @@ mod tests {
         .expect("plan builds");
 
         assert!(!has_package_band(plan.rows[0].table()));
-    }
-
-    #[test]
-    fn an_inserted_graveyard_zone_carries_every_claimed_value_onto_the_row() {
-        let plan = plan(&[artifact(
-            "example.bolt",
-            &graveyard_zone_claim(PACKAGE_GLOBALS, "insert", WHOLE_GRAVEYARD_ZONE_ROW),
-        )])
-        .expect("plan builds");
-
-        let mut zone = blank_graveyard_zone(PACKAGE_GLOBALS);
-        apply_fields(&plan.rows[0], |field, value| {
-            apply_graveyard_zone_field(&mut zone, field, value)
-        })
-        .expect("row builds");
-
-        assert_eq!(zone.row_id, PACKAGE_GLOBALS);
-        assert_eq!(zone.safe_loc_id, 105);
-        assert_eq!(zone.zone_id, 12);
-    }
-
-    #[test]
-    fn every_claimable_globals_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::ClassLevelStats,
-            || ClassLevelStats {
-                class_level: 0,
-                class: 1,
-                level: 10,
-                base_health: 0,
-                base_mana: 0,
-            },
-            apply_class_level_stats_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::LevelStats,
-            || LevelStats {
-                race_class_level: 0,
-                race: 1,
-                class: 1,
-                level: 10,
-                strength: 0,
-                agility: 0,
-                stamina: 0,
-                intellect: 0,
-                spirit: 0,
-            },
-            apply_level_stats_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::StartPosition,
-            || StartPosition {
-                race_class: 0,
-                race: 1,
-                class: 1,
-                map_id: 0,
-                zone_id: 0,
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-                orientation: 0.0,
-                display_id: 0,
-            },
-            apply_start_position_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::AreatriggerTeleport,
-            || AreatriggerTeleport {
-                trigger_id: 1447,
-                target_map: 0,
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-                o: 0.0,
-                name: String::new(),
-            },
-            apply_areatrigger_teleport_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::GraveyardZone,
-            || blank_graveyard_zone(PACKAGE_GLOBALS),
-            apply_graveyard_zone_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::CreateinfoSpell,
-            || blank_createinfo_spell(PACKAGE_GLOBALS),
-            apply_createinfo_spell_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::CreateinfoAction,
-            || blank_createinfo_action(PACKAGE_GLOBALS),
-            apply_createinfo_action_field,
-        );
-    }
-
-    #[test]
-    fn a_column_claimed_as_the_wrong_type_is_refused_rather_than_narrowed() {
-        let mut zone = blank_graveyard_zone(PACKAGE_GLOBALS);
-
-        let refusal = apply_graveyard_zone_field(&mut zone, "zone_id", &FieldValue::U8(9))
-            .expect_err("the setter refuses");
-
-        assert!(refusal.contains("zone_id"), "{refusal}");
     }
 }

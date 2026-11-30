@@ -3,16 +3,14 @@
 use spacetimedb::{ReducerContext, Table};
 
 use lyracore_package_delta::{
-    is_package_spell_id, is_package_spellmeta_id, FieldValue, Operation, Table as ClaimTable,
-    TracedRow, SPELLMETA_FAMILY,
+    is_package_spell_id, is_package_spellmeta_id, Operation, Table as ClaimTable, TracedRow,
+    SPELLMETA_FAMILY,
 };
 
-use crate::{
-    game_spell, game_spell_chain, game_spell_learn, game_spell_proc_event, SpellChain, SpellLearn,
-    SpellProcEvent,
-};
+use crate::world_rows::defaulted;
+use crate::{game_spell, game_spell_chain, game_spell_learn, game_spell_proc_event};
 
-use super::{as_f32, as_u32, as_u64, as_u8, check_insert_is_whole, no_such_column, ClaimOps};
+use super::{insert_claimed, updated, ClaimOps};
 
 pub(super) const OPS: ClaimOps = ClaimOps {
     name: SPELLMETA_FAMILY,
@@ -169,61 +167,29 @@ fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
     let id = row.row_id();
     match (row.table(), row.operation()) {
         (ClaimTable::SpellChain, Operation::Insert) => {
-            let mut chain = blank_spell_chain(id as u32);
-            build(row, |field, value| {
-                apply_spell_chain_field(&mut chain, field, value)
-            })?;
-            ctx.db
-                .game_spell_chain()
-                .try_insert(chain)
-                .map_err(|e| failed_insert(row, &e))?;
+            insert_claimed(&ctx.db.game_spell_chain(), row, &defaulted(id as u32))?;
         }
         (ClaimTable::SpellChain, Operation::Update) => {
             let chains = ctx.db.game_spell_chain();
-            let mut chain = chains.spell_id().find(id as u32).ok_or_else(|| gone(row))?;
-            apply_claimed(row, |field, value| {
-                apply_spell_chain_field(&mut chain, field, value)
-            })?;
-            chains.spell_id().update(chain);
+            let stored = chains.spell_id().find(id as u32);
+            chains.spell_id().update(updated(row, stored)?);
         }
         (ClaimTable::SpellLearn, Operation::Insert) => {
-            let mut learn = blank_spell_learn(id);
-            build(row, |field, value| {
-                apply_spell_learn_field(&mut learn, field, value)
-            })?;
-            ctx.db
-                .game_spell_learn()
-                .try_insert(learn)
-                .map_err(|e| failed_insert(row, &e))?;
+            insert_claimed(&ctx.db.game_spell_learn(), row, &defaulted(id))?;
         }
         (ClaimTable::SpellLearn, Operation::Update) => {
             let dependents = ctx.db.game_spell_learn();
-            let mut learn = dependents.id().find(id).ok_or_else(|| gone(row))?;
-            apply_claimed(row, |field, value| {
-                apply_spell_learn_field(&mut learn, field, value)
-            })?;
-            dependents.id().update(learn);
+            dependents
+                .id()
+                .update(updated(row, dependents.id().find(id))?);
         }
         (ClaimTable::SpellProcEvent, Operation::Insert) => {
-            let mut overlay = blank_spell_proc_event(id as u32);
-            build(row, |field, value| {
-                apply_spell_proc_event_field(&mut overlay, field, value)
-            })?;
-            ctx.db
-                .game_spell_proc_event()
-                .try_insert(overlay)
-                .map_err(|e| failed_insert(row, &e))?;
+            insert_claimed(&ctx.db.game_spell_proc_event(), row, &defaulted(id as u32))?;
         }
         (ClaimTable::SpellProcEvent, Operation::Update) => {
             let overlays = ctx.db.game_spell_proc_event();
-            let mut overlay = overlays
-                .spell_id()
-                .find(id as u32)
-                .ok_or_else(|| gone(row))?;
-            apply_claimed(row, |field, value| {
-                apply_spell_proc_event_field(&mut overlay, field, value)
-            })?;
-            overlays.spell_id().update(overlay);
+            let stored = overlays.spell_id().find(id as u32);
+            overlays.spell_id().update(updated(row, stored)?);
         }
         (other, _) => unreachable!(
             "`check_claims_belong_to` refuses a non-spellmeta row before the spellmeta family's \
@@ -233,120 +199,13 @@ fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
     Ok(())
 }
 
-fn failed_insert(row: &TracedRow, e: &dyn std::fmt::Display) -> String {
-    format!("`{}` row {} did not insert: {e}", row.table(), row.key())
-}
-
-fn gone(row: &TracedRow) -> String {
-    format!("`{}` row {} vanished mid-apply", row.table(), row.key())
-}
-
-fn build(
-    row: &TracedRow,
-    set: impl FnMut(&str, &FieldValue) -> Result<(), String>,
-) -> Result<(), String> {
-    check_insert_is_whole(row)?;
-    apply_claimed(row, set)
-}
-
-fn apply_claimed(
-    row: &TracedRow,
-    mut set: impl FnMut(&str, &FieldValue) -> Result<(), String>,
-) -> Result<(), String> {
-    for (field, claimed) in row.fields() {
-        set(field, &claimed.value)?;
-    }
-    Ok(())
-}
-
-fn blank_spell_chain(spell_id: u32) -> SpellChain {
-    SpellChain {
-        spell_id,
-        prev_spell: 0,
-        first_spell: 0,
-        rank: 0,
-        req_spell: 0,
-    }
-}
-
-fn apply_spell_chain_field(
-    chain: &mut SpellChain,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "prev_spell" => chain.prev_spell = as_u32(field, value)?,
-        "first_spell" => chain.first_spell = as_u32(field, value)?,
-        "rank" => chain.rank = as_u8(field, value)?,
-        "req_spell" => chain.req_spell = as_u32(field, value)?,
-        other => return Err(no_such_column("game_spell_chain", other)),
-    }
-    Ok(())
-}
-
-fn blank_spell_learn(id: u64) -> SpellLearn {
-    SpellLearn {
-        id,
-        parent_spell: 0,
-        learn_spell: 0,
-    }
-}
-
-fn apply_spell_learn_field(
-    learn: &mut SpellLearn,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "parent_spell" => learn.parent_spell = as_u32(field, value)?,
-        "learn_spell" => learn.learn_spell = as_u32(field, value)?,
-        other => return Err(no_such_column("game_spell_learn", other)),
-    }
-    Ok(())
-}
-
-fn blank_spell_proc_event(spell_id: u32) -> SpellProcEvent {
-    SpellProcEvent {
-        spell_id,
-        proc_flags: 0,
-        proc_ex: 0,
-        school_mask: 0,
-        family_name: 0,
-        family_flags: 0,
-        ppm_rate: 0.0,
-        custom_chance: 0,
-        icd_ms: 0,
-    }
-}
-
-fn apply_spell_proc_event_field(
-    overlay: &mut SpellProcEvent,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "proc_flags" => overlay.proc_flags = as_u32(field, value)?,
-        "proc_ex" => overlay.proc_ex = as_u32(field, value)?,
-        "school_mask" => overlay.school_mask = as_u8(field, value)?,
-        "family_name" => overlay.family_name = as_u8(field, value)?,
-        "family_flags" => overlay.family_flags = as_u64(field, value)?,
-        "ppm_rate" => overlay.ppm_rate = as_f32(field, value)?,
-        "custom_chance" => overlay.custom_chance = as_u8(field, value)?,
-        "icd_ms" => overlay.icd_ms = as_u32(field, value)?,
-        other => return Err(no_such_column("game_spell_proc_event", other)),
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::fixtures::{
-        artifact, assert_each_column_sets_its_own_field, plan, spell_chain_claim,
-        spell_learn_claim, PACKAGE_SPELL, PACKAGE_SPELL_LEARN, REAL_SPELL, REAL_SPELL_LEARN,
-        WHOLE_SPELL_CHAIN_ROW,
+        artifact, plan, spell_chain_claim, spell_learn_claim, PACKAGE_SPELL, PACKAGE_SPELL_LEARN,
+        REAL_SPELL, REAL_SPELL_LEARN,
     };
     use super::*;
-    use lyracore_package_delta::Table as ClaimTable;
 
     const A_RANK: &str = r#"{"rank":{"type":"u8","value":3}}"#;
     const A_LEARN: &str = r#"{"learn_spell":{"type":"u32","value":168}}"#;
@@ -395,54 +254,5 @@ mod tests {
         .expect("plan builds");
 
         assert!(!in_package_range(&plan.rows[0]));
-    }
-
-    #[test]
-    fn an_inserted_rank_link_carries_every_claimed_value_onto_the_row() {
-        let plan = plan(&[artifact(
-            "example.bolt",
-            &spell_chain_claim(PACKAGE_SPELL, "insert", WHOLE_SPELL_CHAIN_ROW),
-        )])
-        .expect("plan builds");
-
-        let mut chain = blank_spell_chain(PACKAGE_SPELL);
-        build(&plan.rows[0], |field, value| {
-            apply_spell_chain_field(&mut chain, field, value)
-        })
-        .expect("row builds");
-
-        assert_eq!(chain.spell_id, PACKAGE_SPELL);
-        assert_eq!(chain.first_spell, 133);
-        assert_eq!(chain.rank, 2);
-    }
-
-    #[test]
-    fn every_claimable_spell_metadata_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::SpellChain,
-            || blank_spell_chain(PACKAGE_SPELL),
-            apply_spell_chain_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::SpellLearn,
-            || blank_spell_learn(PACKAGE_SPELL_LEARN),
-            apply_spell_learn_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::SpellProcEvent,
-            || blank_spell_proc_event(PACKAGE_SPELL),
-            apply_spell_proc_event_field,
-        );
-    }
-
-    #[test]
-    fn a_column_claimed_as_the_wrong_type_is_refused_rather_than_narrowed() {
-        let mut overlay = blank_spell_proc_event(PACKAGE_SPELL);
-
-        let refusal =
-            apply_spell_proc_event_field(&mut overlay, "family_flags", &FieldValue::U8(9))
-                .expect_err("the setter refuses");
-
-        assert!(refusal.contains("family_flags"), "{refusal}");
     }
 }

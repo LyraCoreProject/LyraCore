@@ -11,6 +11,7 @@ pub(crate) const SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL: u32 = 0x1000_0000;
 const SPELL_ATTR_EX2_ALLOW_WHILE_NOT_SHAPESHIFTED: u32 = 0x80000;
 pub(crate) const SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT: u32 = 0x4;
 pub(crate) const SPELL_ATTR_EX3_ONLY_ON_PLAYER: u32 = 0x100;
+pub(crate) const SPELL_ATTR_EX3_NOT_A_PROC: u32 = 0x200;
 pub(crate) const SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS: u32 = 0x2000_0000;
 // SPELLCATEGORY_GLOBAL: the StartRecoveryCategory of most spells with a global cooldown.
 const GCD_CATEGORY_GLOBAL: u32 = 133;
@@ -133,56 +134,10 @@ pub struct Spell {
 impl Spell {
     pub(crate) fn blank(spell_id: u32, name: &str) -> Self {
         Self {
-            spell_id,
             name: name.to_string(),
-            power_type: 0,
-            cost: 0,
-            cast_time_ms: 0,
             gcd_ms: 1500,
-            cooldown_ms: 0,
-            range_yd: 0,
-            duration_ms: 0,
-            school_mask: 0,
-            dispel_type: 0,
-            mechanic: 0,
-            max_stacks: 0,
-            aura_interrupt: 0,
-            attributes: 0,
-            spell_level: 0,
-            max_level: 0,
-            is_negative: false,
-            cast_flags: 0,
-            stances: 0,
-            family_name: 0,
-            family_flags: 0,
-            proc_flags: 0,
-            proc_chance: 0,
-            proc_charges: 0,
-            max_duration_ms: 0,
-            custom_flags: 0,
-            min_target_level: 0,
-            single_target_key: 0,
-            form_mask: 0,
-            form_exclude: 0,
-            attributes_ex_2: 0,
-            visual_id: 0,
-            duration_index: 0,
-            category: 0,
-            category_cooldown_ms: 0,
-            equipped_item_class: -1,
-            equipped_item_subclass_mask: 0,
-            equipped_item_inventory_mask: 0,
-            attributes_ex_3: 0,
-            attributes_ex_4: 0,
-            damage_class: 0,
             gcd_category: GCD_CATEGORY_GLOBAL,
-            interrupt_flags: INTERRUPT_FLAG_DAMAGE_PUSHBACK,
-            channel_interrupt_flags: CHANNEL_INTERRUPT_ACTION_CANCELS,
-            prevention_type: PREVENTION_TYPE_SILENCE,
-            max_affected_targets: 0,
-            speed_yps: 0.0,
-            attributes_ex: 0,
-            cost_per_second: 0,
+            ..crate::world_rows::defaulted(spell_id)
         }
     }
 
@@ -457,27 +412,12 @@ pub struct SpellEffect {
 impl SpellEffect {
     pub(crate) fn blank(spell_id: u32, effect_index: u8) -> Self {
         Self {
-            id: lyracore_package_delta::packed_spell_effect_id(spell_id, effect_index),
             spell_id,
             effect_index,
-            kind: 0,
-            base_points: 0,
-            die_sides: 0,
-            per_level: 0.0,
-            period_ms: 0,
-            target: 0,
-            radius_yd: 0.0,
-            chain_targets: 0,
-            trigger_spell: 0,
-            effect_mechanic: 0,
-            p0: 0,
-            p0_kind: 0,
-            p1: 0,
-            script_id: 0,
-            enters_combat: false,
-            points_per_combo: 0.0,
-            bonus_coefficient: -1.0,
-            equip_supported: false,
+            ..crate::world_rows::defaulted(lyracore_package_delta::packed_spell_effect_id(
+                spell_id,
+                effect_index,
+            ))
         }
     }
 }
