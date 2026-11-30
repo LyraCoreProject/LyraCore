@@ -1,14 +1,15 @@
 use spacetimedb::{ReducerContext, Table};
 
 use lyracore_package_delta::{
-    is_package_creature_id, FieldValue, Operation, PrimaryKey, Table as ClaimTable, TracedRow,
-    CREATURE_FAMILY, MAX_CREATURE_GUID_COMPONENT,
+    is_package_creature_id, Operation, PrimaryKey, Table as ClaimTable, TracedRow, CREATURE_FAMILY,
+    MAX_CREATURE_GUID_COMPONENT,
 };
 
 use crate::time::timer_never;
-use crate::{game_creature_spawn, game_creature_template, CreatureSpawn, CreatureTemplate};
+use crate::world_rows::defaulted;
+use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 
-use super::{as_f32, as_str, as_u32, as_u8, check_insert_is_whole, no_such_column, ClaimOps};
+use super::{insert_claimed, updated, ClaimOps};
 
 pub(super) const OPS: ClaimOps = ClaimOps {
     name: CREATURE_FAMILY,
@@ -140,44 +141,24 @@ fn is_package_spawn_guid(guid: u64) -> bool {
 fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
     match (row.table(), row.operation()) {
         (ClaimTable::CreatureTemplate, Operation::Insert) => {
-            check_insert_is_whole(row)?;
-            let mut template = CreatureTemplate::blank(row.row_id() as u32, "");
-            apply_fields(row, |field, value| {
-                apply_template_field(&mut template, field, value)
-            })?;
-            ctx.db
-                .game_creature_template()
-                .try_insert(template)
-                .map_err(|e| insert_failed(row, &e))?;
+            let entry = row.row_id() as u32;
+            insert_claimed(&ctx.db.game_creature_template(), row, &defaulted(entry))?;
         }
         (ClaimTable::CreatureTemplate, Operation::Update) => {
             let templates = ctx.db.game_creature_template();
-            let mut template = templates
-                .entry()
-                .find(row.row_id() as u32)
-                .ok_or_else(|| gone(row))?;
-            apply_fields(row, |field, value| {
-                apply_template_field(&mut template, field, value)
-            })?;
-            templates.entry().update(template);
+            let stored = templates.entry().find(row.row_id() as u32);
+            templates.entry().update(updated(row, stored)?);
         }
         (ClaimTable::CreatureSpawn, Operation::Insert) => {
-            check_insert_is_whole(row)?;
-            let mut spawn = blank_spawn(ctx, row.key());
-            apply_fields(row, |field, value| {
-                apply_spawn_field(&mut spawn, field, value)
-            })?;
-            ctx.db
-                .game_creature_spawn()
-                .try_insert(spawn)
-                .map_err(|e| insert_failed(row, &e))?;
+            insert_claimed(
+                &ctx.db.game_creature_spawn(),
+                row,
+                &spawn_at(ctx, row.key()),
+            )?;
         }
         (ClaimTable::CreatureSpawn, Operation::Update) => {
             let spawns = ctx.db.game_creature_spawn();
-            let mut spawn = spawns.guid().find(row.row_id()).ok_or_else(|| gone(row))?;
-            apply_fields(row, |field, value| {
-                apply_spawn_field(&mut spawn, field, value)
-            })?;
+            let mut spawn = updated(row, spawns.guid().find(row.row_id()))?;
             spawn.respawn_at = crate::time::now(ctx);
             spawns.guid().update(spawn);
         }
@@ -193,113 +174,30 @@ fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
     Ok(())
 }
 
-fn insert_failed(row: &TracedRow, e: &dyn std::fmt::Display) -> String {
-    format!("`{}` row {} did not insert: {e}", row.table(), row.key())
-}
-
-fn gone(row: &TracedRow) -> String {
-    format!("`{}` row {} vanished mid-apply", row.table(), row.key())
-}
-
-fn apply_fields(
-    row: &TracedRow,
-    mut set: impl FnMut(&str, &FieldValue) -> Result<(), String>,
-) -> Result<(), String> {
-    for (field, claimed) in row.fields() {
-        set(field, &claimed.value)?;
-    }
-    Ok(())
-}
-
-fn apply_template_field(
-    template: &mut CreatureTemplate,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "name" => template.name = as_str(field, value)?,
-        "subname" => template.subname = as_str(field, value)?,
-        "display_id" => template.display_id = as_u32(field, value)?,
-        "level" => template.level = as_u32(field, value)?,
-        "health" => template.health = as_u32(field, value)?,
-        "faction_template" => template.faction_template = as_u32(field, value)?,
-        "npc_flags" => template.npc_flags = as_u32(field, value)?,
-        "unit_flags" => template.unit_flags = as_u32(field, value)?,
-        "creature_type" => template.creature_type = as_u8(field, value)?,
-        "creature_family" => template.creature_family = as_u8(field, value)?,
-        "type_flags" => template.type_flags = as_u32(field, value)?,
-        "rank" => template.rank = as_u8(field, value)?,
-        "scale" => template.scale = as_f32(field, value)?,
-        "base_attack_time_ms" => template.base_attack_time_ms = as_u32(field, value)?,
-        "money_min" => template.money_min = as_u32(field, value)?,
-        "money_max" => template.money_max = as_u32(field, value)?,
-        "max_level" => template.max_level = as_u32(field, value)?,
-        "max_level_health" => template.max_level_health = as_u32(field, value)?,
-        "aggro_range" => template.aggro_range = as_u32(field, value)?,
-        "damage_min" => template.damage_min = as_u32(field, value)?,
-        "damage_max" => template.damage_max = as_u32(field, value)?,
-        "armor" => template.armor = as_u32(field, value)?,
-        "pickpocket_loot_id" => template.pickpocket_loot_id = as_u32(field, value)?,
-        "skin_loot_id" => template.skin_loot_id = as_u32(field, value)?,
-        "trainer_type" => template.trainer_type = as_u8(field, value)?,
-        "trainer_class" => template.trainer_class = as_u8(field, value)?,
-        "mechanic_immune_mask" => template.mechanic_immune_mask = as_u32(field, value)?,
-        "call_for_help_range" => template.call_for_help_range = as_f32(field, value)?,
-        "school_immune_mask" => template.school_immune_mask = as_u32(field, value)?,
-        other => return Err(no_such_column("game_creature_template", other)),
-    }
-    Ok(())
-}
-
-fn blank_spawn(ctx: &ReducerContext, key: PrimaryKey) -> CreatureSpawn {
+/// A new spawn at its key's map and template, due to spawn now and never to despawn.
+fn spawn_at(ctx: &ReducerContext, key: PrimaryKey) -> CreatureSpawn {
     let (map_id, entry) = match key {
         PrimaryKey::CreatureSpawn { map_id, entry, .. } => (map_id, entry),
         other => unreachable!("a creature spawn row carries a creature spawn key, found {other}"),
     };
     CreatureSpawn {
-        guid: key.row_id(),
         entry,
         map_id,
-        x: 0.0,
-        y: 0.0,
-        z: 0.0,
-        orientation: 0.0,
         respawn_at: crate::time::now(ctx),
         despawn_at: timer_never(ctx),
-        movement_type: 0,
-        respawn_secs: 0,
-        life_seq: 0,
-        source_guid: 0,
-        instance_id: 0,
+        ..defaulted(key.row_id())
     }
-}
-
-fn apply_spawn_field(
-    spawn: &mut CreatureSpawn,
-    field: &str,
-    value: &FieldValue,
-) -> Result<(), String> {
-    match field {
-        "x" => spawn.x = as_f32(field, value)?,
-        "y" => spawn.y = as_f32(field, value)?,
-        "z" => spawn.z = as_f32(field, value)?,
-        "orientation" => spawn.orientation = as_f32(field, value)?,
-        "movement_type" => spawn.movement_type = as_u8(field, value)?,
-        "respawn_secs" => spawn.respawn_secs = as_u32(field, value)?,
-        other => return Err(no_such_column("game_creature_spawn", other)),
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::claimed;
     use super::super::fixtures::{
-        artifact, assert_each_column_sets_its_own_field, creature_spawn_claim,
-        creature_template_claim, plan, PACKAGE_CREATURE, REAL_CREATURE, REAL_CREATURE_SPAWN,
-        REAL_MAP, WHOLE_CREATURE_TEMPLATE_ROW,
+        artifact, creature_spawn_claim, creature_template_claim, plan, PACKAGE_CREATURE,
+        REAL_CREATURE, REAL_CREATURE_SPAWN, REAL_MAP, WHOLE_CREATURE_TEMPLATE_ROW,
     };
     use super::*;
-    use lyracore_package_delta::Table as ClaimTable;
+    use crate::CreatureTemplate;
 
     const A_LEVEL: &str = r#"{"level":{"type":"u32","value":12}}"#;
     const A_POSITION: &str = r#"{"x":{"type":"f32","value":1.5}}"#;
@@ -392,44 +290,12 @@ mod tests {
         )])
         .expect("plan builds");
 
-        let mut template = CreatureTemplate::blank(PACKAGE_CREATURE, "");
-        apply_fields(&plan.rows[0], |field, value| {
-            apply_template_field(&mut template, field, value)
-        })
-        .expect("row builds");
+        let template: CreatureTemplate =
+            claimed(&plan.rows[0], &defaulted(PACKAGE_CREATURE)).expect("row builds");
 
         assert_eq!(template.name, "Kindled Sentinel");
         assert_eq!(template.level, 12);
         assert_eq!(template.armor, 120);
-    }
-
-    #[test]
-    fn every_claimable_creature_column_sets_its_own_field() {
-        assert_each_column_sets_its_own_field(
-            ClaimTable::CreatureTemplate,
-            || CreatureTemplate::blank(PACKAGE_CREATURE, ""),
-            apply_template_field,
-        );
-        assert_each_column_sets_its_own_field(
-            ClaimTable::CreatureSpawn,
-            || CreatureSpawn {
-                guid: 1,
-                entry: REAL_CREATURE,
-                map_id: REAL_MAP,
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-                orientation: 0.0,
-                respawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
-                despawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
-                movement_type: 0,
-                respawn_secs: 0,
-                life_seq: 0,
-                source_guid: 0,
-                instance_id: 0,
-            },
-            apply_spawn_field,
-        );
     }
 
     #[test]

@@ -119,9 +119,13 @@ fn an_incomplete_item_insert_is_refused() {
     match PackageDelta::parse(&json).expect_err("the insert must be refused") {
         DeltaError::IncompleteInsert { table, missing } => {
             assert_eq!(table, lyracore_package_delta::Table::Item);
-            assert_eq!(missing.len(), 56);
+            assert_eq!(missing.len(), 14, "{missing:?}");
             assert!(missing.contains(&"name".to_owned()));
             assert!(!missing.contains(&"buy_price".to_owned()));
+            assert!(
+                !missing.contains(&"allowed_class".to_owned()),
+                "a column with a declared default may be omitted"
+            );
         }
         other => panic!("expected an incomplete insert, got {other}"),
     }
