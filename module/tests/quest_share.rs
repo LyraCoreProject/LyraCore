@@ -337,6 +337,28 @@ fn a_quest_without_the_shareable_flag_cannot_be_pushed() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_its_acceptance_script_credits_cannot_be_shared() {
+    let realm = start("quest-share-script-credit");
+    for (quest, start_script_credits) in [(SHARED, true), (OTHER, false)] {
+        realm.insert_row(
+            "game_quest_script",
+            &[
+                ("quest_entry", &quest),
+                ("start_script", &quest),
+                ("start_script_credits", &start_script_credits),
+            ],
+        );
+    }
+    assert_cannot_be_shared(&realm, SHARED);
+    assert!(quest_shares(&realm).is_empty());
+    assert!(push_results(&realm).is_empty());
+
+    assert!(push(&realm, OTHER).status.success());
+    assert_eq!(quest_shares(&realm), [(RECEIVER, SHARER, OTHER)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_decline_or_the_sharer_leaving_the_group_ends_the_share() {
     let realm = start("quest-share-ends");
     assert!(push(&realm, SHARED).status.success());

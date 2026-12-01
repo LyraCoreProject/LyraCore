@@ -1,13 +1,12 @@
 schema_version = 1
 id = "pvp_flags_and_honor"
 system = "pvp"
-scope = "A Character can toggle its PvP flag and inspect honor statistics."
+scope = "A Character can toggle its PvP flag, earns honor for honorable kills and loses rank points for Dishonorable Kills, holds the Honor Rank its weekly standing earns, and can inspect honor statistics."
 requests = ["0x0253", "0x02D6"]
-replies = []
+replies = ["0x028C", "0x02D6"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
 prerequisites = []
 
 [[tests]]
@@ -90,6 +89,241 @@ path = "module/src/transfer/harness.rs"
 function = "the_pvp_flag_and_pvp_desired_cross_with_the_character"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/honor.rs"
+function = "killing_an_enemy_character_is_an_honorable_kill_with_pvp_credit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_group_shares_a_kill_among_its_members_in_reward_range"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_kill_by_the_tick_of_a_ground_areas_aura_is_an_honorable_kill"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_second_kill_of_one_victim_on_one_day_is_worth_a_tenth_less"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_grey_victim_is_no_honorable_kill"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_victim_with_honorless_target_is_no_honorable_kill"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_teleport_to_another_map_into_an_enemy_capital_casts_honorless_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "killing_a_grey_civilian_is_a_dishonorable_kill_that_costs_rank_points"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_civilian_that_yields_experience_is_no_dishonorable_kill"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "killing_a_racial_leader_is_an_honorable_kill_worth_488"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_rank_shows_to_viewers_at_world_entry_and_honor_answers_a_friends_inspect"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_day_roll_moves_todays_kills_and_honor_to_yesterday"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "the_weekly_pass_ranks_each_team_and_turns_standings_into_rank_points"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/honor/gain.rs"
+function = "an_even_kill_at_sixty_is_worth_the_base_honor"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/gain.rs"
+function = "a_ranked_victim_is_worth_more"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/gain.rs"
+function = "each_repeated_kill_of_a_victim_is_worth_a_tenth_less_and_the_tenth_nothing"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/gain.rs"
+function = "the_level_difference_scales_honor_and_a_grey_victim_is_worth_none"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/gain.rs"
+function = "a_lone_killer_earns_its_part_of_the_damage"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/gain.rs"
+function = "a_group_splits_its_part_evenly_with_the_size_bonus"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/gain.rs"
+function = "a_dishonorable_kill_costs_more_with_level_up_to_a_hundred"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/rank.rs"
+function = "rank_points_map_to_the_vmangos_ranks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/rank.rs"
+function = "the_visual_rank_counts_from_one_at_the_first_rank"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/rank.rs"
+function = "the_highest_rank_never_falls"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/rank.rs"
+function = "the_progress_bar_spans_each_rank"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "a_lone_contender_takes_the_fourth_bracket"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "a_pool_of_two_ranks_by_honor_and_interpolates_inside_a_bracket"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "each_team_has_its_own_standings"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "fewer_than_fifteen_kills_earn_no_standing_and_only_decay"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "equal_honor_stands_in_guid_order"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "decay_takes_a_fifth_halves_a_net_loss_and_stops_at_2500"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "the_level_caps_rank_points"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "stored_rank_points_keep_one_decimal"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "the_honor_week_begins_on_wednesday"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "todays_kills_become_yesterdays_on_the_next_day_and_lapse_after_it"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "each_kill_of_a_victim_counts_toward_its_daily_decay"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "a_dishonorable_kill_costs_rank_points_at_once_and_stops_at_zero"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "closing_a_week_moves_it_to_last_week_and_into_the_lifetime_counts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "a_row_that_missed_weeks_decays_once_for_each_and_shows_an_empty_last_week"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "a_withheld_week_rolls_the_counters_and_leaves_rank_points_alone"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/standing.rs"
+function = "a_withheld_pass_gives_no_standing_and_changes_no_rank_points"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "the_rank_byte_rides_in_byte_3_of_player_bytes_3"
+rung = "unit"
+
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "damage_lapses_after_sixty_seconds_without_more"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/honor.rs"
+function = "honor_values_write_the_build_5875_fields"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/honor.rs"
+function = "pvp_credit_is_honor_victim_and_rank"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/honor.rs"
+function = "inspect_honor_stats_follow_the_vmangos_layout"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/values/tests.rs"
+function = "combo_points_values_keep_the_highest_honor_rank_in_byte_3"
+rung = "codec"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_civilian_and_a_racial_leader_reach_the_template"
+rung = "unit"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/MiscHandler.cpp"
@@ -98,11 +332,95 @@ symbol = "WorldSession::HandleTogglePvP"
 [real_client]
 status = "unverified"
 
+[[deliberate_deviations]]
+id = "honor_rolls_at_midnight_without_a_restart"
+result = "The day and the Honor Week roll within a minute after 00:00 UTC while Characters play: a Character in the world sees yesterday's line, its new standing and its new Honor Rank at once. The Reference Server closes a week at its first start after the week ends, restarting 15 minutes after midnight with every Player logged out, and refreshes a Player's Honor tab for a new day at its next save or kill."
+reason = "A Module has no start to hang the weekly pass on. A scheduled reducer looks at the day every minute, rolls every Character on the Shard once the day has changed, and shows the new day in the same pass."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/HonorMgr.cpp"
+
+[[deliberate_deviations]]
+id = "empty_last_week_after_an_idle_week"
+result = "After an Honor Week in which a Character earned nothing and holds no rank points, its Honor tab shows 0 kills and 0 honor for last week. The Reference Server leaves the kills and honor of the last week the Character had any in place, beside standing 0."
+reason = "HonorMaintenancer::FlushRankPoints writes only Characters with a kill record in the week or with rank points, so an idle unranked Character keeps a stale last week. The line means last week."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/HonorMgr.cpp"
+
+[[deliberate_deviations]]
+id = "last_day_dishonorable_kills_counted_once"
+result = "A Dishonorable Kill on the last day of an Honor Week counts once in the lifetime total after the weekly pass. The Reference Server shows it twice until the next weekly pass."
+reason = "FlushRankPoints adds the week's Dishonorable Kills to honor_stored_dk and keeps the last day's records for the Yesterday line; HonorMgr::Update then counts every kept Dishonorable Kill record again, whatever its date."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/HonorMgr.cpp"
+
 [[known_gaps]]
-description = "The Module returns an unavailable response for MSG_INSPECT_HONOR_STATS."
-path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+description = "On a split Realm no Character earns or loses rank points in the weekly pass. A Shard with a Shard role holds only part of each team, so its pass moves the week to last week and the kills into the lifetime counts, but gives standing 0 and neither awards nor decays rank points; the Honor Rank changes only through Dishonorable Kills. A Character in a Transfer at the roll is closed by the destination's next nightly roll. vmangos ranks every Character of a team in one pool."
+path = "module/src/honor/mod.rs"
+symbol = "standings"
+evidence = "At d9173eca, HonorMgr.cpp HonorMaintenancer::LoadWeeklyScores reads every row of character_honor_cp and characters. honor/mod.rs standings withholds the pass when peer::role names a role, because per-Shard standings pay inflated rank points: a pool of one earns 3000 for any 15 kills. No Peer Call carries a week's scores to the Realm Shard or the standings back."
+
+[[known_gaps]]
+description = "A teleport that stays on one map casts no Honorless Target, so a hearthstone, a summon, a graveyard return, an AreaTrigger or a GM teleport on the same map leaves the Character worth honor at once. vmangos casts it after every Player::TeleportTo without TELE_TO_NOT_LEAVE_COMBAT that lands in a PvP-enforced area."
+path = "module/src/pvp.rs"
+symbol = "landed"
+evidence = "At d9173eca, Player.cpp Player::TeleportTo schedules DELAYED_CAST_HONORLESS_TARGET for a near teleport too, and Unit::NearTeleportTo passes TELE_TO_NOT_LEAVE_COMBAT for Blink and other leaps. native/teleport.rs acknowledges both kinds through one path that does not know which it was, so pvp::landed runs only at a WorldPort."
+
+[[known_gaps]]
+description = "Kills yield honor, and so do a Warsong Gulch capture and win as bonus honor. Battleground holiday bonus honor, Marks of Honor and quest honor do not reach a Character's week."
+path = "module/src/honor/mod.rs"
+symbol = "award_bonus"
+evidence = "At d9173eca, HonorMgr.h HonorType has BONUS, QUEST and OTHER beside HONORABLE and DISHONORABLE, and HonorMgr::Update adds every type but DISHONORABLE to the week's contribution. honor/mod.rs award_bonus is the BONUS entry and battleground/rewards.rs grant its one caller; nothing awards QUEST or OTHER, and BattleGroundWS::EndBattleGround's holiday amounts are not given."
+
+[[known_gaps]]
+description = "A Dishonorable Kill needs the civilian to be grey to the killer. vmangos also counts one for a civilian that yields no experience for another reason: xp_multiplier 0 or UNIT_STATE_NO_KILL_REWARD."
+path = "module/src/honor/mod.rs"
+symbol = "creature_killed"
+evidence = "At d9173eca, Player.cpp Player::IsHonorOrXPTarget returns false for xp_multiplier 0 and UNIT_STATE_NO_KILL_REWARD; game_creature_template holds neither."
+
+[[known_gaps]]
+description = "A lone tagger that is dead or beyond 74 yards when its creature dies gets no Dishonorable Kill and no racial leader honor. vmangos pays a tagger without a Group wherever it stands."
+path = "module/src/honor/mod.rs"
+symbol = "creature_killed"
+evidence = "At d9173eca, Unit.cpp Unit::Kill calls Player::RewardSinglePlayerAtKill for a tagger without a Group with no distance or alive check. loot/tag.rs death_entitlement keeps only living recipients in reward range, for experience as well."
+
+[[known_gaps]]
+description = "A taxi fare takes no Honor Rank discount. vmangos takes 5 percent off from visual rank 2 and 10 percent from rank 4 at a flight master of a capital or Alterac Valley faction."
+path = "module/src/taxi.rs"
+symbol = "debit_first_leg"
+evidence = "At d9173eca, Player.cpp Player::ActivateTaxiPathTo multiplies the fare by GetReputationPriceDiscount(npc, true). taxi.rs charges the path fare with no reputation or rank discount."
+
+[[known_gaps]]
+description = "Nobody may speak in the WorldDefense channel, and a channel message names its speaker with rank 0. vmangos lets a Character with Honor Rank 15 or above speak there and sends each speaker's rank."
+path = "crates/lyracore-shared/src/channel.rs"
+symbol = "players_may_speak"
+evidence = "At d9173eca, Channel.cpp Channel::Say refuses WorldDefense below Honor Rank 15 and passes the rank to BuildChatPacket. crates/lyracore-protocol/src/codec/social.rs build_realm_chat_line writes player_rank 0."
+
+[[known_gaps]]
+description = "The Character list does not mark a Character that has held an Honor Rank."
+path = "crates/lyracore-protocol/src/codec/char.rs"
+symbol = "build_char_enum"
+evidence = "At d9173eca, Player.cpp Player::UpdateCharacterFlags sets CHARACTER_FLAG_HAS_PVP_RANK 0x200 from the highest rank byte; build_char_enum sends only the hide helm and hide cloak flags."
+
+[[known_gaps]]
+description = "Character Migration brings no honor: a migrated Character starts without rank points, kills or a highest rank."
+path = "module/src/character_migration.rs"
+symbol = "CharacterMigration"
+evidence = "vmangos keeps honor_rank_points, honor_highest_rank, honor_standing, honor_last_week_hk, honor_last_week_cp, honor_stored_hk and honor_stored_dk on characters and the week's kills in character_honor_cp; CharacterMigration has no field for them."
+
+[[known_gaps]]
+description = "The weekly pass assigns no City Protector title."
+path = "module/src/honor/mod.rs"
+symbol = "close_weeks"
+evidence = "At d9173eca, HonorMgr.cpp HonorMaintenancer::SetCityRanks marks the best standing of each race when PvP.CityProtector is on; the shipped mangosd.conf.dist.in has it off, and the title arrived after 1.12."
+
+[[known_gaps]]
+description = "The Operator Content API cannot make a creature template a civilian or a racial leader: a created template is neither and an update keeps the template's own."
+path = "module/src/operator_content/creatures.rs"
+symbol = "creature_fields"
+evidence = "operator_content/creatures.rs into_template takes civilian and racial_leader from the kept row; CreatureFields has no field for them."
+
+[[known_gaps]]
+description = "The honor week, its kill minimum, the decay rate and the pool size are fixed at vmangos's shipped settings; an Operator cannot change them."
+path = "module/src/honor/standing.rs"
+symbol = "settle"
+evidence = "mangosd.conf.dist.in at d9173eca ships MaintenanceDay 3, MinHonorKills 0 (15 from patch 1.10), RpDecay 0.2, PvP.PoolSizePerFaction 0 and TimeZoneOffset 0. honor/mod.rs week_start and honor/standing.rs hold them as constants."
 
 [[known_gaps]]
 description = "A PvP countdown that ends while its Character is on a far teleport's loading screen finds no entity and deletes its timer, so the arrival arms a fresh 300 s countdown. vmangos updates no Player outside the world, so its countdown pauses there and resumes on arrival."

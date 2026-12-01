@@ -28,6 +28,7 @@ tests = [
     { path = "importer/src/spell.rs", function = "a_learn_effect_teaches_its_target_but_a_grimoire_effect_stays_inert", rung = "unit" },
     { path = "module/tests/conformance/item_learn.rs", function = "an_item_needing_a_spell_teaches_only_a_character_who_knows_it", rung = "durable_module" },
     { path = "module/tests/conformance/item_learn.rs", function = "an_item_needing_an_honor_rank_is_refused_a_character_without_one", rung = "durable_module" },
+    { path = "module/tests/conformance/item_learn.rs", function = "an_item_needing_an_honor_rank_serves_a_character_that_has_held_it", rung = "durable_module" },
     { path = "module/tests/conformance/item_equip.rs", function = "an_item_use_with_no_charges_left_answers_no_charges_remain_and_the_client_sees_each_charge", rung = "durable_module" },
     { path = "importer/src/world_import_items_tests.rs", function = "an_imported_item_keeps_its_required_spell_and_honor_rank", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "a_charged_item_create_carries_its_first_charges_word", rung = "unit" },
@@ -47,12 +48,6 @@ symbol = "WorldSession::HandleUseItemOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "The Module keeps no honor rank, so every Character holds rank 0 and an item with a required honor rank above 0, such as a PvP mount or rank gear, is refused for everyone."
-path = "module/src/items/inventory.rs"
-symbol = "check_user_requirements"
-evidence = "vmangos Player::CanUseItem compares the Character's honor rank with RequiredHonorRank; LyraCore has no honor system and MSG_INSPECT_HONOR_STATS is unavailable (module/src/native/unavailable.rs)."
 
 [[known_gaps]]
 description = "The Module returns an unavailable response for CMSG_WRAP_ITEM."

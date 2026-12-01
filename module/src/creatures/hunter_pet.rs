@@ -62,7 +62,7 @@ pub struct HunterPet {
     /// Health when the living pet last left the world; zero builds it at full health.
     #[default(0u32)]
     pub saved_health: u32,
-    /// Power saved with `saved_health`; read only when `saved_health` is not zero.
+    /// Retired: a Hunter pet returns with full focus, so nothing writes or reads it.
     #[default(0u32)]
     pub saved_power: u32,
     /// `CURRENT_PET` for the owner's Current Pet, otherwise the stable slot that holds it.
@@ -396,6 +396,7 @@ fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
             .pet_id()
             .delete(pet.pet_id);
         super::hunter_pet_aura::forget(ctx, pet.pet_id);
+        super::pet_spell::forget_hunter_pet(ctx, owner_guid, pet.pet_id);
     }
     ctx.db.game_pet_command().owner_guid().delete(owner_guid);
 }
@@ -680,7 +681,7 @@ pub(super) fn dismiss_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
     }
 }
 
-/// Saves a living Hunter pet's health, power and Auras before its live entity is removed.
+/// Saves a living Hunter pet's health and Auras before its live entity is removed.
 pub(super) fn save_hunter_pet(ctx: &ReducerContext, live: &WorldEntity) {
     if live.dead {
         return;
@@ -690,7 +691,6 @@ pub(super) fn save_hunter_pet(ctx: &ReducerContext, live: &WorldEntity) {
     };
     if let Some(mut pet) = ctx.db.game_hunter_pet().pet_id().find(pet_id) {
         pet.saved_health = live.health;
-        pet.saved_power = live.power;
         ctx.db.game_hunter_pet().pet_id().update(pet);
         super::hunter_pet_aura::save(ctx, pet_id, live);
     }
@@ -766,11 +766,9 @@ fn materialize(
     {
         live.max_health = max_health;
     }
-    (live.health, live.power) = restored_vitals(
-        (live.max_health, live.max_power, live.power),
-        (pet.saved_health, pet.saved_power),
-        revive_percent,
-    );
+    live.health = restored_health(live.max_health, pet.saved_health, revive_percent);
+    // vmangos `Pet::LoadPetFromDB`: `SetPowerType(POWER_FOCUS)` fills focus at every load.
+    super::pet_power::give_focus(&mut live);
     if pet.display_id == 0 {
         pet.display_id = live.display_id;
     } else {
@@ -778,34 +776,28 @@ fn materialize(
         live.native_display_id = pet.display_id;
         live.scale_x = super::catalogue::native_scale(ctx, template, pet.display_id);
     }
-    live.faction_template = owner.faction_template;
     let pet_guid = live.guid;
     super::spawn::insert_creature_entity(ctx, live);
     mark_live_pet_kind(ctx, pet_guid, pet.pet_id);
     super::hunter_pet_aura::restore(ctx, pet.pet_id, pet_guid);
+    if let Some(live) = ctx.db.game_world_entity().guid().find(pet_guid) {
+        super::pet_spell::pet_built(ctx, &live);
+    }
 
     // Care pauses while the pet is away; vmangos saves no happiness loss for a dismissed pet.
     pet.care_updated_at = crate::time::now(ctx);
     pet.presence = PetPresence::Out.code();
     pet.saved_health = 0;
-    pet.saved_power = 0;
     let pet = ctx.db.game_hunter_pet().pet_id().update(pet);
     publish_hunter_pet_protocol(ctx, &pet, pet_guid);
 }
 
-/// Health and power for a built pet from `(max_health, max_power, built_power)` and the saved pair.
-fn restored_vitals(
-    (max_health, max_power, built_power): (u32, u32, u32),
-    (saved_health, saved_power): (u32, u32),
-    revive_percent: Option<u32>,
-) -> (u32, u32) {
+/// A built pet's health: Revive Pet's percent, else its saved health, else full health.
+fn restored_health(max_health: u32, saved_health: u32, revive_percent: Option<u32>) -> u32 {
     match revive_percent {
-        Some(percent) => (health_at_percent(max_health, percent), built_power),
-        None if saved_health == 0 => (max_health.max(1), built_power),
-        None => (
-            saved_health.clamp(1, max_health.max(1)),
-            saved_power.min(max_power),
-        ),
+        Some(percent) => health_at_percent(max_health, percent),
+        None if saved_health == 0 => max_health.max(1),
+        None => saved_health.clamp(1, max_health.max(1)),
     }
 }
 
@@ -1107,13 +1099,12 @@ mod tests {
     }
 
     #[test]
-    fn a_built_pet_gets_its_saved_vitals_clamped_or_full_health_when_none_were_saved() {
-        let built = (1_000, 100, 100);
-        assert_eq!(restored_vitals(built, (0, 0), None), (1_000, 100));
-        assert_eq!(restored_vitals(built, (420, 30), None), (420, 30));
-        assert_eq!(restored_vitals(built, (5_000, 900), None), (1_000, 100));
-        assert_eq!(restored_vitals(built, (420, 30), Some(15)), (150, 100));
-        assert_eq!(restored_vitals((0, 0, 0), (0, 0), None), (1, 0));
+    fn a_built_pet_gets_its_saved_health_clamped_or_full_health_when_none_was_saved() {
+        assert_eq!(restored_health(1_000, 0, None), 1_000);
+        assert_eq!(restored_health(1_000, 420, None), 420);
+        assert_eq!(restored_health(1_000, 5_000, None), 1_000);
+        assert_eq!(restored_health(1_000, 420, Some(15)), 150);
+        assert_eq!(restored_health(0, 0, None), 1);
     }
 
     #[test]

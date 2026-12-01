@@ -104,11 +104,13 @@ Call `debug_repair_after_publish` as the Operator on the Shard. `init` does not 
 auto-migrating publish, so this reducer arms the interval schedules `init` arms
 (`arm_interval_schedules` in `module/src/seed.rs`). It deletes and re-creates the instance reaper,
 the Gateway lease reaper, the weather schedule, the Game Event pass, the Meeting Stone reminder and
-the catch-all creature tick, which discards a cadence set with `debug_rearm_creature_tick`. It creates the event reaper,
-melee, pet care, aura, breath, duel and ground area schedules only when missing, the away revocation
-check when a World Session is away and the check is missing, and
+the catch-all creature tick, which discards a cadence set with `debug_rearm_creature_tick`. It also
+re-creates the Ground Area pass, which removes its own row while no Ground Area exists. It creates
+the event reaper, melee, pet care, aura, breath, duel and honor roll schedules only when missing,
+the away revocation check when a World Session is away and the check is missing, and
 a Transport crossing for each Transport without one. It also sheds the Auras of each unit that
-is neither a Character nor in the world, re-freezes Proc profiles, restores
+is neither a Character nor in the world, re-freezes Proc profiles, rewrites each
+`E_PERSISTENT_AREA` spell effect as a [Ground Area](#ground-area-aura-migration) Aura effect, restores
 missing Auction expiries, re-tags legacy auction mail as Auction Mail before the Mail Timer pass
 (so a legacy "Auction won" is deleted, not returned), arms a Mail Timer for each Mail that has
 none, moves each legacy Character GM level onto its Account, empties the tables nothing writes
@@ -293,6 +295,56 @@ skips, and records nothing, until some reputation faction has a non-zero mask, a
 Character with a reputation row is in Transfer; a later `dbc` stamp then runs it. Do not write rows
 on new masks before the stamp: the repair would shift them too. Move no Character between Shards
 until both Shards have run the repair, because a Transfer carries its rows unchanged.
+
+### Battleground migration
+
+The private tables in `module/src/battleground/tables.rs` and the scheduled
+`game_battleground_tick` are new and start empty. No existing column, reducer argument or Native
+Host delivery layout changes, so no Package builds a changed row and connected World Sessions stay
+connected through the publish. `debug_repair_after_publish` has nothing to arm: the tick arms
+itself when a Character queues.
+
+**A publish alone changes this for players**, on a Realm of one Shard:
+
+- A battlemaster, `CMSG_BATTLEFIELD_LIST`, `CMSG_BATTLEMASTER_JOIN` and `CMSG_BATTLEFIELD_PORT`
+  answer as before, with the empty list or "Battlegrounds are not available on this realm.",
+  because `game_battleground_template` is empty.
+- `CMSG_BATTLEFIELD_STATUS`, `CMSG_LEAVE_BATTLEFIELD`, `MSG_PVP_LOG_DATA`,
+  `MSG_BATTLEGROUND_PLAYER_POSITIONS`, the two spirit guide requests and `CMSG_BATTLEFIELD_JOIN`
+  now send nothing to a Character that is in no queue and no battleground. They sent empty answers
+  before. vmangos is silent there too.
+- A Character stored on map 30, 489 or 529 that no battleground admits enters the world at its
+  home when it logs in, as vmangos sends it to its homebind. A teleport to those maps is refused
+  to a Character with no place in a battleground there; the Operator's `debug_teleport` still
+  reaches them.
+- A pet follows its owner through every teleport to another map or Instance, not only out of a
+  battleground. It was dismissed when the client took longer to load than the wait for the next
+  pet pass, at most four seconds. A pet told to stay now crosses with its owner too. See
+  [Battlegrounds](instance-lifecycle.md#battlegrounds).
+
+A Realm with a Realm Shard keeps every old answer on every Shard, after the import too; see
+[Battlegrounds](instance-lifecycle.md#battlegrounds).
+
+Then, with play stopped as for any base import and with the updated importer:
+
+1. Publish the Module first: the `battlegrounds` Import Family loads through the Row Loader, which
+   refuses a Module without its tables.
+2. Reimport `spell` with `--dbc`. `game_spell.aura_interrupt` gains four bits, see
+   [Aura interrupt bits](schema.md#aura-interrupt-bits). Until then no spell carries them: a flag
+   carrier keeps its flag when it mounts, stealths or gains a school immunity, and the 51 other
+   spells that carry one of the bits keep their Auras through those events, as before this
+   change.
+3. Import `--family battlegrounds`, or run the full `import-world.sh`, which does both. No other
+   reimport is owed on a Realm whose `creatures`, `gameobjects` and `dbc` families came from the
+   same World Source and a World Import Scope that holds map 489: the family names the flags,
+   gates, buffs and spirit guides by the guids those families already wrote, and the start
+   positions and graveyards by their `game_graveyard` ids. On a narrower scope the family imports
+   the template without its spawns and reports each as `battleground_event_spawn_absent`; a
+   battleground there has no flags, so widen the scope and reimport `creatures` and `gameobjects`
+   first.
+
+The imports need no Shard clear and no repair, and Warsong Gulch is playable from the next queue
+join.
 
 ### Buyback migration
 
@@ -557,6 +609,34 @@ Deltas may claim the column; one that omits it keeps the default. The Operator C
 carry it, so a created template has no school immunity and an update keeps the template's mask.
 Direct SQL INSERTs may omit it; shared import SQL defaults fill older inserts.
 
+### Creature spell list migration
+
+The public `game_creature_spell_list` and `game_creature_spell_list_slot` and the private
+`game_creature_spell_list_state` are new and start empty. No stored column and no reducer argument
+changes, and the Native Host decodes none of the three. Adding a table disconnects no client. A
+publish alone changes nothing a player sees: with no list rows every creature keeps its Flat Cast
+from `game_creature_cast` and `game_creature_spell`.
+
+Reimport the `casts` family with the importer of the same checkout to fill the two public tables:
+at the pinned World Source the full world holds 2,634 templates with a list. The reimport clears
+`game_creature_cast` and `game_creature_spell`, as it did before, and now writes no row to
+either; Package replay restores Package rows. From then on a creature whose entry has no row in
+either table casts from its list and stands at range only while a slot with the main ranged spell
+flag casts ([schema](schema.md#creature-spell-lists)). A creature whose entry has a row in either
+table keeps its Flat Cast and runs no list, so an authored cast outranks the imported list. A
+fighting creature picks its list up at its next cycle firing, so no respawn or
+`debug_repair_after_publish` step is needed. A Realm that publishes without reimporting keeps the
+old rows and their behaviour.
+
+Two things read the first-spell rows the reimport no longer writes. A Character's pet takes its
+action bar spell and its cast from its template's `game_creature_cast` row, so after the reimport
+a pet whose template had a list shows and casts no template spell. Merge the pet spell casting
+change before a `casts` reimport: it gives a pet its own tables. A Package `update` of a
+`game_creature_cast` row needs the base row, and no list template keeps one; a Package gives such
+a creature a Flat Cast with `game_creature_spell` rows. `import-world.sh` checks
+`FLOOR_SPELL_LIST_TEMPLATES`, `FLOOR_SPELL_LIST_SLOTS` and the Imp, Defias Pillager, Kobold
+Geomancer and Defias Knuckleduster slots in place of the cast-row and rotation floors.
+
 ### Creature template equipment migration
 
 The public `game_creature_equipment` table is new and starts empty. The public
@@ -754,6 +834,45 @@ table. A publish alone changes nothing a player sees: with no rows every greetin
 unconditional text. Reimport the `gossip` family to populate an existing Realm; a rerun writes the
 same rows.
 
+### Ground Area Aura migration
+
+A plain Module publish adds the private `game_ground_area_aura` and `game_ground_area_pass` tables,
+which start empty, and END-appends `game_creature_defense.immune_to_area`, default false.
+`game_ground_area` keeps its columns; `school_mask`, `period_ms` and `next_tick_micros` are now
+unread. Publish through a planned update; development reload requires an unchanged schema. Then run
+`debug_repair_after_publish`. It arms the Ground Area pass at its new 100 ms interval, and it
+rewrites each `game_spell_effect` row of the kind `E_PERSISTENT_AREA` (0x1B) to the periodic damage
+Aura `A_PERIODIC_DAMAGE` with a Ground Area target: `T_SELF` becomes `T_GROUND_AREA_AT_CASTER` (16)
+and any other target `T_GROUND_AREA` (15). A reimport writes the same rows.
+[Ground Areas](schema.md#ground-areas) gives the rule.
+
+The Module reads an `E_PERSISTENT_AREA` row as the row the repair writes, so a damaging area works
+between the publish and the repair: a new cast places its area, and a Ground Area alive at the
+publish keeps its row, gives its Aura with the stored `amount` to the units inside at the next pass
+and ends at its stored expiry. An Aura of an area that is not channelled starts its period at that
+pass, so a unit can lose one tick. Until the repair arms the pass again, a pass that was already
+armed keeps its 500 ms interval.
+
+Reimport `spell` from this revision before play resumes. Every source effect 27 then imports as an
+Aura effect with a Ground Area target, and an effect 27 aimed at enemies makes its spell negative.
+Until the reimport, an effect 27 without periodic damage, such as Hurricane's attack speed slow,
+Frost Trap Aura and Flare, and Explosive Trap Effect keep the old shape: an Aura on each enemy
+inside when the cast lands, and no DynamicObject. A Package Delta emitted from an older Base
+Snapshot writes the old shape; emit it again from a Base Snapshot of this revision. An Operator
+Content edit now accepts effect targets up to 16.
+
+Reimport `creatures` to fill `immune_to_area` from vmangos `creature_template.immunity_flags` bit
+0x01. Until then no creature but a totem is immune to area spells, as before.
+
+These changes apply at publish, without a reimport. The tick of a Ground Area is the tick of an
+Aura on the unit: the client gets SMSG_PERIODICAURALOG in place of SMSG_SPELLNONMELEEDAMAGELOG and
+shows the debuff, and a unit that is immune gets no Aura and no immune log. Two overlapping areas
+of one caster and spell tick a unit once, not twice. A Character's area passes over a unit out of
+line of sight of its centre, and every area passes over a Character in godmode. An area whose
+spell has no threat attribute enters combat with a unit when it reaches the unit, not at its first
+tick. Periodic damage of two ranks of one spell chain from two casters now coexists on a unit, for
+any Aura.
+
 ### Group join reset migration
 
 The private `game_group_join_reset` table is new and starts empty. It is a Character-owned table
@@ -771,6 +890,34 @@ Module reads it to heal the caster on each tick. No schema changes. Reimport `sp
 `debug_repair_after_publish` to copy the new `p1` to live leech Auras (`spell/repair.rs` copies
 `effect.p1` onto them). Until the reimport, every leech effect keeps `p1` 0 and ticks as plain periodic
 damage that heals nothing, as before.
+
+### Honor migration
+
+`game_character_honor` and `game_honor_damage` are new private Character-owned tables, and
+`game_honor_roll_schedule` is a new private interval schedule. `game_creature_template` gains the
+END-appended columns `civilian` and `racial_leader`, default false, and `BuyRefusal` gains
+`HonorRank`. SpacetimeDB 2.14 disconnects every client when a publish adds a column, so this
+publish ends every World Session; publish with gameplay closed. Then call
+`debug_repair_after_publish`, which arms the honor roll; without it no day or week ever rolls.
+
+Reimport the `creatures` family: until then no template is a civilian or a racial leader, so no
+kill is a Dishonorable Kill and a leader's death pays no honor. Honorless Target needs Spell 2479
+from the `spell` family, which an imported Realm already holds; without the Spell a teleport logs
+the refusal and casts nothing. Every Character starts with no honor, so an item or a vendor sale that
+asks for an Honor Rank stays refused until a Character earns one. The first weekly pass runs within
+a minute after the first 00:00 UTC that begins a Wednesday.
+
+The combo point VALUES update now carries the highest Honor Rank in byte 3 of `PLAYER_FIELD_BYTES`.
+The creature query answers with the template's `civilian` and `racial_leader`. Package Deltas may
+claim the two template columns; one that omits them keeps the defaults. The Operator Content API
+does not carry them, so a created template has neither and an update keeps the template's own.
+Direct SQL INSERTs may omit them; shared import SQL defaults fill older inserts. The Source
+Profile now approves `creature_template.civilian` and `racial_leader`.
+
+A Character Transfer carries `game_character_honor`. A blob from a Shard before the publish has
+none, and the Character arrives without honor, so update both Shards before you move a Character.
+A Shard of a split Realm closes each week but awards and decays no rank points; see
+[Honor](schema.md#honor-modulesrchonor).
 
 ### Hunter pet Aura migration
 
@@ -863,10 +1010,10 @@ manifest, so update both Shards before moving active World Sessions.
 `game_item_template` gains `required_spell` and `required_honor_rank`, end-appended with default 0,
 and `ItemRefusal` gains `CantEquipRank` and `NoChargesRemain`. Shared import SQL defaults fill older
 inserts. Between the publish and the reimport every template has both at zero, so no item asks for
-a spell or an honor rank. Reimport the `items` family before players can reach the Realm. The
-Module keeps no honor, so every Character holds rank 0 and an item with a required honor rank above
-0 is refused until one does. The Operator Content API and Package Deltas do not carry the columns,
-so a created item needs neither and an update keeps them.
+a spell or an honor rank. Reimport the `items` family before players can reach the Realm. An item
+with a required honor rank above 0 is refused until the Character has held that Honor Rank
+([Honor migration](#honor-migration)). The Operator Content API and Package Deltas do not carry
+the columns, so a created item needs neither and an update keeps them.
 
 An item's client charges now come from the template: the item query carries the `spellcharges` of
 each slot that has a spell, and an item's create carries the first `ITEM_FIELD_SPELL_CHARGES` word
@@ -950,6 +1097,33 @@ directly, such as one a Package adds, is refused with `TrainerRefusal::Unavailab
 money: vmangos casts a wrapper whose SpellVisual is not 222 from the trainer NPC, which has no pet,
 so the cast fails. The refusal needs the `spell` reimport: a row imported before #1222 stores the
 wrapper as `E_SCRIPTED` with `T_SCRIPTED`, which looks like an ordinary learn row.
+
+### Pet spell migration
+
+`game_pet_bar`, `game_pet_create_spell` and `game_pet_level_stats` are new private tables, and no
+existing table changes. Adding tables disconnects every client, so the publish ends every World
+Session; no repair is needed. Import the `pets` family after the publish
+([data ingestion](data-ingestion.md#full-source-import)). Until then a pet knows no spell, its bar
+holds only the command and reaction buttons, and a summoned pet keeps its template's level,
+health and mana. A pet built before the import stores a bar without spells and learns its entry's
+create spells at its first build after it.
+
+A Character's pet no longer casts through the creature cast pass, so the spell
+`game_creature_cast` holds for its entry is neither cast nor listed in SMSG_PET_SPELLS. A Hunter
+pet now shows a focus pool of 100 and a summoned pet its mana, and both pay spell costs.
+`game_hunter_pet.saved_power` is retired: nothing writes or reads it, and a Hunter pet returns with
+full focus, as vmangos `Pet::LoadPetFromDB` leaves it. A summoned pet now takes its owner's
+faction at its build, as a Hunter pet already did.
+
+A pet's cooldowns are `game_spell_cd` rows under its owner's pet GUID. `game_pet_bar.last_out`
+marks the pet they belong to, so the first build of each pet after the publish finds no marked bar
+and deletes the cooldowns under that GUID.
+
+`import-world.sh` fails below 330 `game_pet_create_spell` rows or 470 `game_pet_level_stats` rows
+([floors](../importer/manifests/vmangos-floors.md)).
+
+`game_pet_bar` is Character-owned and crosses in the Transfer blob with fresh keys. A blob from an
+older Shard has no bars, so each pet takes a new bar with its create spells at its next build.
 
 ### Pet target migration
 
@@ -1690,6 +1864,35 @@ requirement, so a Character can buy any rank or recipe that its level allows. Th
 profession limit applies at once: it counts the Character's own `game_player_skill` rows, so a
 Character who already holds more than two primary professions keeps them and cannot learn another
 first rank. No repair is needed.
+
+### Quest and gossip script migration
+
+The private `game_quest_script` and `game_gossip_script` tables are new and start empty; the
+importer loads them through `load_rows`. `game_creature_ai_summon_expiry` gains `despawn`,
+end-appended with default `TimedOrCorpse`, the rule every summon had, so a summon alive across the
+publish keeps its lifetime. The stored `RelayInstruction` gains `Move`, `Summon` and `TurnToTarget`
+after its existing variants, so stored Relay Definitions keep their discriminants. SpacetimeDB
+classifies the appended variants as a client-breaking change: the plan disconnects every client
+and ends every World Session, as [Removing a table](#removing-a-table) describes. Publish as a
+planned update with gameplay closed. The publish deletes no data. No reducer argument or Package
+band changes, and no Package builds or reads either new table.
+
+**The publish alone starts no script.** With no rows no quest or gossip script starts and every
+quest with the shareable flag can still be shared. From the publish on a Relay Definition's
+`nearby-creature` and `nearby-gameobject` subjects resolve the nearest match, where they took the
+lowest guid, and `despawn-source` takes a delay; no definition the vmangos import wrote before
+used either.
+
+Reimport with one command: `--family creature-ai` with the updated importer, and `--packages` as
+for a `quests` or `gossip` import. It writes the `quests` and `gossip` families in the same run and
+replays their Package Deltas, so the Relay Definitions, the quest event requirements and the rows
+that start the scripts arrive together. The combined import of `import-world.sh` writes them too.
+The run is not one transaction: if it fails part-way, rerun it, and a rerun writes the same rows.
+A `quests` or `gossip` import alone writes no event requirement; a row it writes for a script the
+catalogue lacks starts nothing. A Character already on a quest that gains an event requirement
+gets its credit when the script next runs for them. A split Realm reimports on each Shard; a Relay
+Run lives on the Shard of its source creature. See
+[script tables](data-ingestion.md#script-tables).
 
 ### Quest availability migration
 

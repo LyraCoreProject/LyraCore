@@ -3,30 +3,35 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use lyracore_shared::constants;
+use lyracore_shared::creature_spell_list::{cast_flag, SlotTarget, PASS_INTERVAL_MS};
+use lyracore_shared::spell::taxonomy::E_SUMMON_GUARDIANS;
 use spacetimedb::{ReducerContext, Table};
 
 use super::{
     run_cycle, AggroTarget, CastSink, CastWhen, Caster, Combatant, CreatureWorld, CycleOutcome,
     EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink, Leg,
-    LegInFlight, MotionSink, Panicked, Pet, PetOrder, PetOwner, PetReact, PetSink, Point, Pull,
-    Pursuit, PursuitSink, Recovering, RegenSink, RoutSink, Router, Sensor, SpellOption, Stop,
-    ThreatSink, TickContext, Waypoint,
+    LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, Pet, PetOrder,
+    PetOwner, PetReact, PetSink, Point, Pull, Pursuit, PursuitSink, Recovering, RegenSink,
+    RoutSink, Router, Sensor, SpellListSink, SpellOption, Stance, Stop, ThreatSink, TickContext,
+    Waypoint,
 };
-use crate::combat::reach::{combat_reach, leg_movement_flags, MeleeBody};
+use crate::combat::reach::{combat_reach, in_melee_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
 use crate::creatures::distraction;
 use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
 use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
 use crate::creatures::pet;
+use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
 use crate::creatures::TickScope;
 use crate::threat::ThreatEntry;
 use crate::world::{MoveClock, Position};
 use crate::{
     game_aura, game_creature_cast, game_creature_spawn, game_creature_spell, game_creature_spline,
-    game_creature_template, game_creature_waypoint, game_melee_attack, game_spell, game_threat,
-    game_world_entity, MeleeAttack, WorldEntity,
+    game_creature_template, game_creature_waypoint, game_melee_attack, game_spell,
+    game_spell_effect, game_threat, game_world_entity, CreatureSpellListSlot, MeleeAttack,
+    WorldEntity,
 };
 
 // Path-search nodes for one chase search and for all of one tick's chase searches.
@@ -912,6 +917,16 @@ impl RegenSink for CtxWorld<'_> {
                 if e.power_type() != lyracore_shared::packing::power_type::MANA {
                     let regen_rate =
                         crate::modifiers::power_regen_rate(self.ctx, e.guid, e.power_type());
+                    if e.power_type() == lyracore_shared::packing::power_type::FOCUS {
+                        let regenerations = self
+                            .regen_window
+                            .steps_of(crate::creatures::pet_power::FOCUS_REGEN_MS);
+                        return crate::creatures::pet_power::regenerated_focus(
+                            &e,
+                            regenerations,
+                            regen_rate,
+                        );
+                    }
                     return crate::combat::regen_entity_power(&e, u.in_combat, regen_rate);
                 }
                 if e.is_player()
@@ -969,6 +984,10 @@ impl CastSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
+                // A Character's pet casts from its bar and its autocast spells instead.
+                if crate::creatures::pet_power::is_character_pet(&c) {
+                    return None;
+                }
                 let guid = c.guid;
                 let casting = crate::spell::is_non_melee_spell_casting(self.ctx, guid);
                 Some(Caster {
@@ -1028,6 +1047,385 @@ impl CastSink for CtxWorld<'_> {
             crate::spell::CreatureSpellCasterAdmission::Living,
         )
         .is_ok()
+    }
+}
+
+fn list_slot(row: &CreatureSpellListSlot) -> ListSlot {
+    ListSlot {
+        spell_id: row.spell_id,
+        probability: row.probability,
+        target: SlotTarget::of(row.cast_target, row.target_param_1, row.target_param_2),
+        cast_flags: row.cast_flags,
+        initial_ms: (row.initial_min_ms, row.initial_max_ms),
+        repeat_ms: (row.repeat_min_ms, row.repeat_max_ms),
+    }
+}
+
+/// vmangos `SpellEntry::IsTargetInRange` for one spell.
+#[derive(Clone, Copy)]
+enum SpellReach {
+    /// A friend search measures its own radius.
+    Unchecked,
+    /// A spell with no range reaches its first effect radius; 0 reaches the caster alone.
+    Radius(f32),
+    Melee,
+    Yards(f32),
+}
+
+impl CtxWorld<'_> {
+    fn spell_reach(&self, spell_id: u32) -> SpellReach {
+        // SpellRange.dbc "Combat Range".
+        const MELEE_RANGE_YD: u32 = 5;
+        match self.list_spell_range_yd(spell_id) {
+            0 => SpellReach::Radius(
+                self.ctx
+                    .db
+                    .game_spell_effect()
+                    .by_spell()
+                    .filter(&spell_id)
+                    .map(|effect| (effect.effect_index, effect.radius_yd))
+                    .filter(|(_, radius_yd)| *radius_yd > 0.0)
+                    .min_by_key(|(index, _)| *index)
+                    .map_or(0.0, |(_, radius_yd)| radius_yd),
+            ),
+            MELEE_RANGE_YD => SpellReach::Melee,
+            range_yd => SpellReach::Yards(range_yd as f32),
+        }
+    }
+
+    /// `unit` as `caster` sees it.
+    fn list_unit(
+        &self,
+        caster: &WorldEntity,
+        victim: u64,
+        unit: &WorldEntity,
+        reach: SpellReach,
+    ) -> ListUnit {
+        let ctx = self.ctx;
+        let distance_yd = self
+            .position_of(caster)
+            .dist_sq(&self.position_of(unit))
+            .sqrt();
+        let (caster_body, unit_body) = (self.melee_body(caster), self.melee_body(unit));
+        let in_melee_reach = in_melee_reach(&caster_body, &unit_body);
+        // vmangos `WorldObject::GetCombatDistance`.
+        let combat_distance_yd =
+            (distance_yd - caster_body.combat_reach - unit_body.combat_reach).max(0.0);
+        let selectable = unit.unit_flags & constants::unit_flags::NOT_SELECTABLE == 0;
+        // A creature that took its victim by aggro has a melee row and, until hurt, no threat row.
+        let fights_victim = victim != 0
+            && (ctx
+                .db
+                .game_melee_attack()
+                .attacker_guid()
+                .find(unit.guid)
+                .is_some_and(|attack| attack.target_guid == victim)
+                || ctx
+                    .db
+                    .game_threat()
+                    .by_creature()
+                    .filter(&unit.guid)
+                    .any(|threat| threat.source_guid == victim));
+        ListUnit {
+            guid: unit.guid,
+            stance: match crate::combat::relation(ctx, caster, unit) {
+                crate::combat::Relation::Hostile => Stance::Hostile,
+                crate::combat::Relation::Neutral => Stance::Neutral,
+                crate::combat::Relation::Friendly | crate::combat::Relation::SelfUnit => {
+                    Stance::Friendly
+                }
+            },
+            is_character: unit.is_player(),
+            is_game_master: unit.godmode,
+            is_totem: !unit.is_player() && crate::combat::is_totem(ctx, unit),
+            is_pet: !unit.is_player() && unit.owner_guid != 0,
+            is_character_pet: !unit.is_player() && unit.has_character_owner(),
+            power_type: unit.power_type(),
+            distance_yd,
+            in_melee_reach,
+            in_spell_range: unit.guid == caster.guid
+                || match reach {
+                    SpellReach::Unchecked => true,
+                    SpellReach::Radius(radius_yd) => {
+                        radius_yd > 0.0 && combat_distance_yd <= radius_yd
+                    }
+                    SpellReach::Melee => in_melee_reach,
+                    SpellReach::Yards(range_yd) => combat_distance_yd < range_yd,
+                },
+            in_combat: unit.unit_flags & constants::unit_flags::IN_COMBAT != 0
+                || crate::combat::is_engaged(ctx, unit.guid),
+            selectable,
+            attackable: !unit.dead && selectable && crate::combat::may_harm(ctx, caster, unit),
+            missing_health_pct: missing_health_pct(unit.health, unit.max_health),
+            controlled: crate::spell::cannot_react(ctx, unit.guid),
+            fights_victim,
+        }
+    }
+
+    /// The checks vmangos `Creature::TryToCast` makes unless the slot carries `CF_FORCE_CAST`.
+    fn unforced_cast_refused(
+        &self,
+        caster: &WorldEntity,
+        target: &WorldEntity,
+        spell_id: u32,
+    ) -> bool {
+        let ctx = self.ctx;
+        let Ok(spell) = crate::spell::LoadedSpell::load(ctx, spell_id) else {
+            return false;
+        };
+        let (hdr, effects) = (&spell.header, spell.effects.as_slice());
+        let immune = target.guid != caster.guid
+            && crate::spell::spell_is_harmful(hdr, effects)
+            && crate::spell::school_refuses_spell(ctx, caster.guid, target, hdr, true);
+        immune
+            || effects.iter().any(|effect| {
+                effect.kind == E_SUMMON_GUARDIANS
+                    && u32::try_from(effect.p0).is_ok_and(|entry| {
+                        crate::creatures::guardian::has_guardian(ctx, caster.guid, entry)
+                    })
+            })
+    }
+
+    /// vmangos `CF_TARGET_UNREACHABLE`: chasing a victim it is rooted from or has no path to.
+    fn chase_cannot_reach(&self, creature_guid: u64) -> bool {
+        let state = self
+            .ctx
+            .db
+            .game_creature_spell_list_state()
+            .creature_guid()
+            .find(creature_guid);
+        if state.as_ref().is_some_and(|state| state.holds_position) {
+            return false;
+        }
+        let found_no_path = state.is_some_and(|state| {
+            state.victim_unreachable_ms != 0
+                && crate::time::now_ms(self.ctx).saturating_sub(state.victim_unreachable_ms)
+                    <= PASS_INTERVAL_MS
+        });
+        found_no_path || crate::spell::is_rooted(self.ctx, creature_guid)
+    }
+}
+
+fn missing_health_pct(health: u32, max_health: u32) -> u32 {
+    if max_health == 0 {
+        return 0;
+    }
+    100u64.saturating_sub(u64::from(health) * 100 / u64::from(max_health)) as u32
+}
+
+impl SpellListSink for CtxWorld<'_> {
+    fn due_list_casters(&self, scope: &TickScope, now_ms: u64) -> Vec<ListCaster> {
+        let states = self.ctx.db.game_creature_spell_list_state();
+        self.combat_rows
+            .melee(self.ctx)
+            .iter()
+            .filter_map(|row| {
+                let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
+                let list_id = spell_list::list_of(self.ctx, &c)?;
+                let state = states
+                    .creature_guid()
+                    .find(c.guid)
+                    .filter(|state| state.list_id == list_id);
+                if state.as_ref().is_some_and(|s| s.next_pass_ms > now_ms) {
+                    return None;
+                }
+                let slots: Vec<ListSlot> = spell_list::slots_of(self.ctx, list_id)
+                    .iter()
+                    .map(list_slot)
+                    .collect();
+                if slots.is_empty() {
+                    return None;
+                }
+                Some(ListCaster {
+                    guid: c.guid,
+                    list_id,
+                    victim: row.target_guid,
+                    fleeing: tick::creature_is_routing(self.ctx, &c)
+                        || crate::spell::fear_source(self.ctx, c.guid).is_some(),
+                    timers: state
+                        .filter(|state| state.slot_ready_ms.len() == slots.len())
+                        .map(|state| ListTimers {
+                            next_pass_ms: state.next_pass_ms,
+                            ready_ms: state.slot_ready_ms,
+                            holds_position: state.holds_position,
+                            cast_spell_id: state.cast_spell_id,
+                            cast_ends_ms: state.cast_ends_ms,
+                        }),
+                    slots,
+                })
+            })
+            .collect()
+    }
+    fn list_caster_is_casting(&self, guid: u64) -> bool {
+        crate::spell::is_non_melee_spell_casting(self.ctx, guid)
+    }
+    fn list_threat(&self, caster: u64, spell_id: u32) -> Vec<ListUnit> {
+        let entities = self.ctx.db.game_world_entity();
+        let Some(caster) = entities.guid().find(caster) else {
+            return Vec::new();
+        };
+        let reach = self.spell_reach(spell_id);
+        crate::threat::ranked(self.ctx, caster.guid)
+            .into_iter()
+            .filter_map(|(source, _)| entities.guid().find(source))
+            .map(|source| self.list_unit(&caster, 0, &source, reach))
+            .collect()
+    }
+    fn list_units_near(&self, caster: &ListCaster, radius_yd: u32) -> Vec<ListUnit> {
+        let Some(unit) = self.ctx.db.game_world_entity().guid().find(caster.guid) else {
+            return Vec::new();
+        };
+        let at = self.position_of(&unit);
+        crate::helpers::entities_near(
+            self.ctx,
+            unit.map_id,
+            unit.instance_id,
+            at.x,
+            at.y,
+            radius_yd as f32,
+        )
+        .iter()
+        .filter(|other| !other.dead)
+        .map(|other| self.list_unit(&unit, caster.victim, other, SpellReach::Unchecked))
+        .filter(|other| other.distance_yd <= radius_yd as f32)
+        .collect()
+    }
+    fn list_line_of_sight(&self, caster: u64, target: u64) -> bool {
+        self.ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(target)
+            .is_some_and(|target| self.line_of_sight(caster, None, self.point_of(&target)))
+    }
+    fn list_unit_has_aura(&self, guid: u64, spell_id: u32) -> bool {
+        crate::spell::has_aura(self.ctx, guid, spell_id)
+    }
+    fn list_owner(&self, guid: u64) -> Option<u64> {
+        let entities = self.ctx.db.game_world_entity();
+        let owner = entities.guid().find(guid)?.owner_guid;
+        entities.guid().find(owner).map(|owner| owner.guid)
+    }
+    fn list_spell_range_yd(&self, spell_id: u32) -> u32 {
+        self.ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .map_or(0, |spell| spell.range_yd)
+    }
+    fn list_roll(&self) -> u32 {
+        self.ctx.random()
+    }
+    fn list_slot_allows(&self, caster: &ListCaster, slot: &ListSlot, target: u64) -> bool {
+        let ctx = self.ctx;
+        let entities = ctx.db.game_world_entity();
+        let (Some(unit), Some(aimed_at)) = (
+            entities.guid().find(caster.guid),
+            entities.guid().find(target),
+        ) else {
+            return false;
+        };
+        let has = |flag: u16| slot.cast_flags & flag != 0;
+        if (has(cast_flag::AURA_NOT_PRESENT) && crate::spell::has_aura(ctx, target, slot.spell_id))
+            || (has(cast_flag::TARGET_CASTING)
+                && !crate::spell::is_non_melee_spell_casting(ctx, target))
+        {
+            return false;
+        }
+        if has(cast_flag::ONLY_IN_MELEE | cast_flag::NOT_IN_MELEE | cast_flag::TARGET_UNREACHABLE) {
+            let in_reach = in_melee_reach(&self.melee_body(&unit), &self.melee_body(&aimed_at));
+            if (has(cast_flag::ONLY_IN_MELEE) && !in_reach)
+                || (has(cast_flag::NOT_IN_MELEE) && in_reach)
+                || (has(cast_flag::TARGET_UNREACHABLE)
+                    && (in_reach || !self.chase_cannot_reach(unit.guid)))
+            {
+                return false;
+            }
+        }
+        has(cast_flag::FORCE_CAST) || !self.unforced_cast_refused(&unit, &aimed_at, slot.spell_id)
+    }
+    fn interrupt_list_caster(&mut self, guid: u64) {
+        self.combat_rows.forget();
+        crate::spell::break_channel(self.ctx, guid);
+    }
+    fn list_gates_pass(
+        &self,
+        caster: &ListCaster,
+        slot: &ListSlot,
+        target: u64,
+        pass_ms: u64,
+    ) -> bool {
+        if slot.cast_flags & cast_flag::TRIGGERED != 0 {
+            return true;
+        }
+        let ctx = self.ctx;
+        let (Some(unit), Ok(spell)) = (
+            ctx.db.game_world_entity().guid().find(caster.guid),
+            crate::spell::LoadedSpell::load(ctx, slot.spell_id),
+        ) else {
+            return false;
+        };
+        crate::spell::check_list_cast_gates(ctx, &unit, &spell, target, pass_ms).is_ok()
+    }
+    fn start_list_cast(
+        &mut self,
+        caster: &ListCaster,
+        slot: &ListSlot,
+        target: u64,
+        pass_ms: u64,
+    ) -> Option<u32> {
+        self.combat_rows.forget();
+        let unit = self.ctx.db.game_world_entity().guid().find(caster.guid)?;
+        let triggered = slot.cast_flags & cast_flag::TRIGGERED != 0;
+        crate::spell::start_list_spell(
+            self.ctx,
+            crate::spell::CreatureSpellStart {
+                caster_guid: unit.guid,
+                caster_level: unit.level as u8,
+                spell_id: slot.spell_id,
+                mode: if triggered {
+                    crate::spell::CreatureSpellStartMode::Triggered
+                } else {
+                    crate::spell::CreatureSpellStartMode::Direct
+                },
+                target: crate::spell::CreatureSpellTarget::Unit(target),
+                interrupt_previous: false,
+                admission: crate::spell::CreatureSpellCasterAdmission::Living,
+            },
+            pass_ms,
+        )
+        .ok()?;
+        Some(if triggered {
+            0
+        } else {
+            crate::spell::casting_ms(self.ctx, unit.guid)
+        })
+    }
+    // A cast that ended the creature's Engagement also ended its state row.
+    fn store_list_timers(&mut self, caster: &ListCaster, timers: ListTimers) {
+        if !crate::combat::is_engaged(self.ctx, caster.guid) {
+            return;
+        }
+        let states = self.ctx.db.game_creature_spell_list_state();
+        let stored = states.creature_guid().find(caster.guid);
+        let state = CreatureSpellListState {
+            creature_guid: caster.guid,
+            list_id: caster.list_id,
+            next_pass_ms: timers.next_pass_ms,
+            slot_ready_ms: timers.ready_ms,
+            holds_position: timers.holds_position,
+            victim_unreachable_ms: stored
+                .as_ref()
+                .map_or(0, |stored| stored.victim_unreachable_ms),
+            cast_spell_id: timers.cast_spell_id,
+            cast_ends_ms: timers.cast_ends_ms,
+        };
+        if stored.is_some() {
+            states.creature_guid().update(state);
+        } else {
+            states.insert(state);
+        }
     }
 }
 
@@ -1188,8 +1586,12 @@ impl PursuitSink for CtxWorld<'_> {
             _ => Gait::Run,
         }
     }
+    fn stands_still(&self, guid: u64) -> bool {
+        spell_list::stands_still(self.ctx, guid)
+    }
     fn target_not_reachable(&mut self, guid: u64) {
         self.combat_rows.forget();
+        spell_list::note_victim_unreachable(self.ctx, guid);
         eventai::eventai_on_target_not_reachable(self.ctx, guid);
     }
     fn caster_hold_range(&self, guid: u64) -> f32 {
@@ -1303,6 +1705,11 @@ impl PetSink for CtxWorld<'_> {
             .filter_map(|guid| entities.guid().find(guid))
             .filter(|p| scope.owns(p.guid, p.instance_id))
             .filter(|p| !p.dead || !crate::creatures::guardian::is_guardian(self.ctx, p.guid))
+            // An owner between maps has no entity, so its pet waits rather than being dismissed.
+            .filter(|p| {
+                !(crate::creatures::pet_power::is_character_pet(p)
+                    && crate::native::is_world_porting(self.ctx, p.owner_guid))
+            })
             .map(|p| {
                 let pet_at = self.point_of(&p);
                 let guardian = crate::creatures::guardian::is_guardian(self.ctx, p.guid);
@@ -1353,7 +1760,9 @@ impl PetSink for CtxWorld<'_> {
                             combat_target: pet::owner_combat_target(self.ctx, &o),
                         }),
                     dead: p.dead,
-                    suppressed: crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
+                    suppressed: crate::spell::is_self_movement_suppressed(self.ctx, p.guid)
+                        || (crate::creatures::pet_power::is_character_pet(&p)
+                            && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid)),
                     command: PetOrder::of(command, command_target),
                     react: PetReact::of(react),
                     fighting: melee.attacker_guid().find(p.guid).is_some(),
@@ -1437,6 +1846,10 @@ impl PetSink for CtxWorld<'_> {
         p.place(at.x, at.y, at.z, MoveClock::At(now_ms))
             .unexplored();
         p.update(self.ctx);
+    }
+    fn autocast(&mut self, guid: u64) {
+        self.combat_rows.forget();
+        crate::creatures::pet_spell::autocast(self.ctx, guid);
     }
 }
 

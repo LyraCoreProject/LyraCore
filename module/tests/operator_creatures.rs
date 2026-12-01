@@ -37,6 +37,8 @@ fn fields(shard: &Standalone) -> Value {
                     "mana",
                     "max_level_mana",
                     "unit_class",
+                    "civilian",
+                    "racial_leader",
                 ]
                 .contains(&key.as_str())
             })
