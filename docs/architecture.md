@@ -446,17 +446,19 @@ selection clears it.
 
 Every `game_aura` write goes through `Aura::insert_from_item`, `Aura::update` or `Aura::delete_row`
 in `spell/tables.rs`, and each hands the change to the Aura Relay in `native/aura.rs`. For a
-changed unit the Relay sends one VALUES with all its Aura fields to the unit's viewers, and any
+changed unit the Relay sends one Aura VALUES with all its Aura fields to the unit's viewers, and any
 root or speed change. To the unit's own client it also sends the damage, power-cost and resistance
-fields, spell modifiers and one Aura duration for each changed slot. A channel's start and end go
-at once.
+fields, spell modifiers and one Aura duration for each changed slot, unless the Character is in a
+world port: the self CREATE after the port replays them. A channel's start and end go at once.
 
 An Aura Relay Scope, `native::aura::relay_scope`, runs a closure. Inside it the Relay records each
 unit that changes. When the outermost scope returns, it sends each unit's packets once, from the
 unit's final Auras, in the order the units first changed. A write outside every scope relays at
-once. These run as scopes: a cast's effects in `run_spell_effects` and `land_spell_impact`, a
+once. These run as scopes: a cast's whole effect loop across every target (`run_spell_effects`,
+`land_spell_impact`), one spell's passive Auras (`apply_spell_auras`, `apply_item_auras`), a
 proc pass, `shed_auras`, a spell modifier's charge spend, the Aura tick, the Ground Area pass, a
-channel's pushback, a Hunter pet's restored Auras, resurrection sickness, and a Character's
+channel's pushback, a talent rank, world entry's talents, passives and Form, an equipped Item's
+Auras, a Form's passives, a Hunter pet's restored Auras, resurrection sickness, and a Character's
 deletion and Transfer import. Aura projections stay per write, except that `shed_auras` refreshes
 each unit once: a later effect of a cast can read what an earlier one projected, such as a heal
 reading the maximum health a Stamina Aura raised.
@@ -464,11 +466,21 @@ reading the maximum health a Stamina Aura raised.
 A scope changes how many packets a client receives, not the state it ends with. An Aura that one
 scope applies and removes never reaches the client. vmangos does the same:
 `SpellAuraHolder::SetAura` only marks the fields, and the next object update sends the fields as
-they then stand, after the spell's own packets. Procs, dispels and combat log entries go in their
-own packets when they happen. A scope's VALUES is valid wherever it lands in the delivery order: a
-viewer that gains the unit inside the scope receives its CREATE first, with the Auras of that
-moment, and a viewer that loses it no longer receives it. `aura_relay_architecture_test` checks that
-every write reaches the Relay.
+they then stand, after the spell's own packets. A scope changes the order of packets within one
+transaction:
+
+- A cast that is no other scope's inner scope sends its Aura VALUES after the health and death
+  VALUES of its effects and before its damage and heal logs.
+- A cast inside another scope, such as a spell a proc or a periodic trigger casts, sends its GO
+  and logs at once, and its Aura VALUES when the outer scope ends.
+- A projection's VALUES, such as the maximum health a Stamina Aura raises, precedes the Aura
+  VALUES that explains it.
+
+A scope's Aura VALUES is valid wherever it lands in the delivery order. A viewer that gains the
+unit inside the scope receives its CREATE first, with the Auras of that moment, and a viewer that
+loses it no longer receives it. `aura_relay_architecture_test` checks that only those three
+functions write `game_aura` and that each calls the Relay. It cannot see a write behind a macro, or
+a listed writer that calls the Relay on one branch and writes on another.
 
 ## Durable state and extension points
 

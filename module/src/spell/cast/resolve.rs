@@ -3599,23 +3599,25 @@ fn place_spell_auras(
         );
         return;
     }
-    for e in effects {
-        let (t, l) = (target_guid, level);
-        match first_effect_amount.filter(|_| e.effect_index == 0) {
-            Some(amount) => aura_apply_amount(ctx, &e, &hdr, t, t, t, l, amount, 0),
-            None => aura_apply(
-                ctx,
-                &e,
-                &hdr,
-                t,
-                t,
-                t,
-                l,
-                i32::from(rank) * e.base_points,
-                0,
-            ),
+    crate::native::aura::relay_scope(ctx, || {
+        for e in effects {
+            let (t, l) = (target_guid, level);
+            match first_effect_amount.filter(|_| e.effect_index == 0) {
+                Some(amount) => aura_apply_amount(ctx, &e, &hdr, t, t, t, l, amount, 0),
+                None => aura_apply(
+                    ctx,
+                    &e,
+                    &hdr,
+                    t,
+                    t,
+                    t,
+                    l,
+                    i32::from(rank) * e.base_points,
+                    0,
+                ),
+            }
         }
-    }
+    });
 }
 
 pub(crate) fn apply_item_auras(
@@ -3631,33 +3633,35 @@ pub(crate) fn apply_item_auras(
     } else if header.duration_ms < 200 {
         header.duration_ms = 300;
     }
-    for effect in ctx
-        .db
-        .game_spell_effect()
-        .by_spell()
-        .filter(header.spell_id)
-        .filter(|effect| effect.equip_supported && passive_applies_effect_kind(effect.kind))
-    {
-        if ctx
+    crate::native::aura::relay_scope(ctx, || {
+        for effect in ctx
             .db
-            .game_aura()
-            .by_target()
-            .filter(guid)
-            .any(|aura| aura.effect_id == effect.id && aura.item_guid(ctx) == item)
+            .game_spell_effect()
+            .by_spell()
+            .filter(header.spell_id)
+            .filter(|effect| effect.equip_supported && passive_applies_effect_kind(effect.kind))
         {
-            continue;
+            if ctx
+                .db
+                .game_aura()
+                .by_target()
+                .filter(guid)
+                .any(|aura| aura.effect_id == effect.id && aura.item_guid(ctx) == item)
+            {
+                continue;
+            }
+            let points = effect_amount(
+                effect.base_points,
+                effect.die_sides,
+                effect.per_level,
+                level as u32,
+                header.spell_level,
+                header.max_level,
+                ctx.random::<u32>(),
+            );
+            aura_apply(ctx, &effect, &header, guid, guid, guid, level, points, item);
         }
-        let points = effect_amount(
-            effect.base_points,
-            effect.die_sides,
-            effect.per_level,
-            level as u32,
-            header.spell_level,
-            header.max_level,
-            ctx.random::<u32>(),
-        );
-        aura_apply(ctx, &effect, &header, guid, guid, guid, level, points, item);
-    }
+    });
 }
 
 #[cfg(test)]

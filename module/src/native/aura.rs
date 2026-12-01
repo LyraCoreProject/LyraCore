@@ -424,7 +424,8 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
     for packet in movement(ctx, unit_guid, &auras, &changed, false) {
         super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
     }
-    if !super::has_world_session(ctx, unit_guid) {
+    // The self CREATE after a world port replays these; sent now, they would precede it.
+    if !super::has_world_session(ctx, unit_guid) || super::is_world_porting(ctx, unit_guid) {
         return;
     }
     let mut packets = movement(ctx, unit_guid, &auras, &changed, true);

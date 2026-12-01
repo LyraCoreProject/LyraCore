@@ -717,6 +717,30 @@ mod build_scan_strip_tripwire {
     }
 }
 
+/// Whether the code after a table handle writes a row: an insert, an update or delete through any
+/// index, a whole-row delete, or the handle passed to another function.
+#[cfg(test)]
+fn writes_row(source: &str, offset: usize) -> bool {
+    let tail: String = source[offset..]
+        .chars()
+        .take(96)
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let through_index = tail
+        .strip_prefix('.')
+        .and_then(|rest| rest.split_once("()."))
+        .is_some_and(|(index, call)| {
+            index.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && ["update(", "try_update(", "delete("]
+                    .iter()
+                    .any(|write| call.starts_with(write))
+        });
+    through_index
+        || [".insert(", ".try_insert(", ".delete(", ")", ","]
+            .iter()
+            .any(|write| tail.starts_with(write))
+}
+
 #[cfg(test)]
 mod native_delivery_write_discipline {
     fn raw_writes(source: &str) -> Vec<(usize, &'static str)> {
@@ -763,30 +787,7 @@ mod native_delivery_write_discipline {
                 "game_levelup_event",
                 "game_player_reputation",
             ],
-            |source, offset| {
-                let tail: String = source[offset..]
-                    .chars()
-                    .take(96)
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
-                tail.starts_with(".insert(")
-                    || tail.starts_with(".try_insert(")
-                    || tail.starts_with(".id().update(")
-                    || tail.starts_with(".id().delete(")
-                    || tail.starts_with(".pet_id().update(")
-                    || tail.starts_with(".guid().update(")
-                    || tail.starts_with(".guid().delete(")
-                    || tail.starts_with(".creature_guid().update(")
-                    || tail.starts_with(".creature_guid().delete(")
-                    || tail.starts_with(".scheduled_id().delete(")
-                    || tail.starts_with(".zone_id().update(")
-                    || tail.starts_with(".target_guid().delete(")
-                    || tail.starts_with(".target_guid().update(")
-                    || tail.starts_with(".character_guid().delete(")
-                    || tail.starts_with(".character_guid().update(")
-                    || tail.starts_with(".attacker_guid().update(")
-                    || tail.starts_with(".attacker_guid().delete(")
-            },
+            super::writes_row,
         );
         writes.extend(crate::test_scan::raw_table_reads(
             &source,
@@ -878,6 +879,9 @@ mod native_delivery_write_discipline {
                 ctx.db.game_guild_member().character_guid().update(row);
                 ctx.db.game_resurrect_request().target_guid().delete(7);
                 ctx.db.game_self_resurrect_option().character_guid().update(row);
+                ctx.db.game_aura().delete(row);
+                ctx.db.game_aura().by_target().delete(7);
+                clear_auras(ctx.db.game_aura());
                 let mails = ctx.db.game_mail();
                 mails.insert(row);
                 mails.id().update(row);
@@ -889,7 +893,7 @@ mod native_delivery_write_discipline {
                 ctx.db.game_world_entity().insert(row);
             }
         "#;
-        assert_eq!(raw_writes(source).len(), 54);
+        assert_eq!(raw_writes(source).len(), 57);
     }
 
     #[test]
@@ -3066,27 +3070,18 @@ mod aura_relay_architecture_test {
     use lyracore_test_support::source_scan::code_only;
 
     const AURA_WRITERS: &str = "module/src/spell/tables.rs";
+    /// The only functions that write `game_aura`; each hands every write to the Relay.
+    const WRITERS: &[&str] = &["insert_from_item", "update", "delete_row"];
     const RELAY: &str = "native::aura::changed(";
 
-    fn writes_aura(source: &str, offset: usize) -> bool {
-        let tail: String = source[offset..]
-            .chars()
-            .take(48)
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        let indexed = tail
-            .strip_prefix('.')
-            .and_then(|rest| rest.split_once("()."))
-            .is_some_and(|(index, call)| {
-                index.chars().all(|c| c.is_alphanumeric() || c == '_')
-                    && (call.starts_with("update(") || call.starts_with("delete("))
-            });
-        indexed || tail.starts_with(".insert(") || tail.starts_with(".try_insert(")
+    struct Function {
+        name: String,
+        lines: std::ops::RangeInclusive<usize>,
+        relays: bool,
     }
 
-    /// The line span of each function body, opening line to closing line.
-    fn function_spans(code: &str) -> Vec<(usize, usize)> {
-        let mut spans = Vec::new();
+    fn functions(code: &str) -> Vec<Function> {
+        let mut functions = Vec::new();
         for (at, _) in code.match_indices("fn ") {
             let named = code[..at]
                 .chars()
@@ -3098,6 +3093,10 @@ mod aura_relay_architecture_test {
             if !named || code[at..open].contains(';') {
                 continue;
             }
+            let name: String = code[at + 3..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
             let mut depth = 0usize;
             for (offset, c) in code[open..].char_indices() {
                 match c {
@@ -3105,10 +3104,13 @@ mod aura_relay_architecture_test {
                     '}' => {
                         depth -= 1;
                         if depth == 0 {
-                            spans.push((
-                                crate::test_scan::line_of(code, at),
-                                crate::test_scan::line_of(code, open + offset),
-                            ));
+                            let body = &code[open..open + offset];
+                            functions.push(Function {
+                                name,
+                                lines: crate::test_scan::line_of(code, at)
+                                    ..=crate::test_scan::line_of(code, open + offset),
+                                relays: body.contains(RELAY),
+                            });
                             break;
                         }
                     }
@@ -3116,27 +3118,23 @@ mod aura_relay_architecture_test {
                 }
             }
         }
-        spans
+        functions
     }
 
-    /// The lines of `game_aura` writes whose function does not hand the write to the Relay.
+    /// The lines of `game_aura` writes outside a listed writer, or in a writer that never relays.
     fn unrelayed_writes(source: &str) -> Vec<usize> {
-        let code = code_only(source);
-        let lines: Vec<&str> = code.lines().collect();
-        let spans = function_spans(&code);
-        crate::test_scan::raw_table_reads(source, &["game_aura"], writes_aura)
+        let functions = functions(&code_only(source));
+        crate::test_scan::raw_table_reads(source, &["game_aura"], super::writes_row)
             .into_iter()
             .map(|(line, _)| line)
-            .filter(|&line| {
-                let enclosing = spans
+            .filter(|line| {
+                functions
                     .iter()
-                    .filter(|(start, end)| (*start..=*end).contains(&line))
-                    .max_by_key(|(start, _)| *start);
-                enclosing.is_none_or(|&(start, end)| {
-                    !lines[start - 1..end]
-                        .iter()
-                        .any(|text| text.contains(RELAY))
-                })
+                    .filter(|function| function.lines.contains(line))
+                    .max_by_key(|function| *function.lines.start())
+                    .is_none_or(|function| {
+                        !WRITERS.contains(&function.name.as_str()) || !function.relays
+                    })
             })
             .collect()
     }
@@ -3144,24 +3142,34 @@ mod aura_relay_architecture_test {
     #[test]
     fn the_scan_detects_an_aura_write_that_skips_the_relay() {
         let source = r#"
-            fn relayed(ctx: &ReducerContext, row: Aura) {
+            fn insert_from_item(ctx: &ReducerContext, row: Aura) {
                 let aura = ctx.db.game_aura().insert(row);
                 crate::native::aura::changed(ctx, None, Some(&aura));
             }
-            fn unrelayed(ctx: &ReducerContext, row: Aura) {
+            fn update(ctx: &ReducerContext, row: Aura) {
                 let auras = ctx.db.game_aura();
                 auras.id().update(row);
                 // crate::native::aura::changed(ctx, None, None);
             }
-            fn also_unrelayed(ctx: &ReducerContext) {
-                ctx.db.game_aura().id().delete(7);
+            fn delete_row(ctx: &ReducerContext, row: Aura) {
+                ctx.db.game_aura().delete(row);
+            }
+            fn branches(ctx: &ReducerContext, row: Aura, relay: bool) {
+                if relay {
+                    crate::native::aura::changed(ctx, None, Some(&row));
+                } else {
+                    ctx.db.game_aura().by_target().delete(row.target_guid);
+                }
+            }
+            fn hands_on(ctx: &ReducerContext) {
+                clear(ctx.db.game_aura());
             }
             #[cfg(test)]
             fn fixture(ctx: &ReducerContext, row: Aura) {
                 ctx.db.game_aura().insert(row);
             }
         "#;
-        assert_eq!(unrelayed_writes(source), [8, 12]);
+        assert_eq!(unrelayed_writes(source), [8, 12, 18, 22]);
     }
 
     #[test]
@@ -3171,8 +3179,8 @@ mod aura_relay_architecture_test {
         let unrelayed = unrelayed_writes(&source);
         assert!(
             unrelayed.is_empty(),
-            "{AURA_WRITERS} writes game_aura without `{RELAY}` at lines {unrelayed:?}; \
-             docs/architecture.md#aura-relay"
+            "{AURA_WRITERS} writes game_aura at lines {unrelayed:?} outside {WRITERS:?} or \
+             without `{RELAY}`; docs/architecture.md#aura-relay"
         );
     }
 }
