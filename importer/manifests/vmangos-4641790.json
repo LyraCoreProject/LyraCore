@@ -85,6 +85,92 @@
       },
       "locked_rows": 502
     },
+    "areatrigger_bg_entrance": {
+      "columns": {
+        "integer": [
+          "bg_template",
+          "exit_map",
+          "id",
+          "team"
+        ],
+        "real": [
+          "exit_orientation",
+          "exit_position_x",
+          "exit_position_y",
+          "exit_position_z"
+        ]
+      },
+      "locked_rows": 6
+    },
+    "battleground_events": {
+      "columns": {
+        "integer": [
+          "event1",
+          "event2",
+          "map"
+        ]
+      },
+      "locked_rows": 252
+    },
+    "battleground_template": {
+      "columns": {
+        "integer": [
+          "alliance_lose_spell",
+          "alliance_start_location",
+          "alliance_win_spell",
+          "horde_lose_spell",
+          "horde_start_location",
+          "horde_win_spell",
+          "id",
+          "max_level",
+          "max_players_per_team",
+          "min_level",
+          "min_players_per_team",
+          "patch"
+        ]
+      },
+      "locked_rows": 10
+    },
+    "battlemaster_entry": {
+      "columns": {
+        "integer": [
+          "bg_template",
+          "entry"
+        ]
+      },
+      "locked_rows": 24
+    },
+    "creature_battleground": {
+      "columns": {
+        "integer": [
+          "event1",
+          "event2",
+          "guid"
+        ]
+      },
+      "locked_rows": 1472
+    },
+    "gameobject_battleground": {
+      "columns": {
+        "integer": [
+          "event1",
+          "event2",
+          "guid"
+        ]
+      },
+      "locked_rows": 926
+    },
+    "world_safe_locs_facing": {
+      "columns": {
+        "integer": [
+          "id"
+        ],
+        "real": [
+          "orientation"
+        ]
+      },
+      "locked_rows": 94
+    },
     "broadcast_text": {
       "columns": {
         "integer": [
@@ -839,7 +925,71 @@
     "creature_spells": {
       "columns": {
         "integer": [
+          "castFlags_1",
+          "castFlags_2",
+          "castFlags_3",
+          "castFlags_4",
+          "castFlags_5",
+          "castFlags_6",
+          "castFlags_7",
+          "castFlags_8",
+          "castTarget_1",
+          "castTarget_2",
+          "castTarget_3",
+          "castTarget_4",
+          "castTarget_5",
+          "castTarget_6",
+          "castTarget_7",
+          "castTarget_8",
+          "delayInitialMax_1",
+          "delayInitialMax_2",
+          "delayInitialMax_3",
+          "delayInitialMax_4",
+          "delayInitialMax_5",
+          "delayInitialMax_6",
+          "delayInitialMax_7",
+          "delayInitialMax_8",
+          "delayInitialMin_1",
+          "delayInitialMin_2",
+          "delayInitialMin_3",
+          "delayInitialMin_4",
+          "delayInitialMin_5",
+          "delayInitialMin_6",
+          "delayInitialMin_7",
+          "delayInitialMin_8",
+          "delayRepeatMax_1",
+          "delayRepeatMax_2",
+          "delayRepeatMax_3",
+          "delayRepeatMax_4",
+          "delayRepeatMax_5",
+          "delayRepeatMax_6",
+          "delayRepeatMax_7",
+          "delayRepeatMax_8",
+          "delayRepeatMin_1",
+          "delayRepeatMin_2",
+          "delayRepeatMin_3",
+          "delayRepeatMin_4",
+          "delayRepeatMin_5",
+          "delayRepeatMin_6",
+          "delayRepeatMin_7",
+          "delayRepeatMin_8",
           "entry",
+          "probability_1",
+          "probability_2",
+          "probability_3",
+          "probability_4",
+          "probability_5",
+          "probability_6",
+          "probability_7",
+          "probability_8",
+          "scriptId_1",
+          "scriptId_2",
+          "scriptId_3",
+          "scriptId_4",
+          "scriptId_5",
+          "scriptId_6",
+          "scriptId_7",
+          "scriptId_8",
           "spellId_1",
           "spellId_2",
           "spellId_3",
@@ -847,15 +997,156 @@
           "spellId_5",
           "spellId_6",
           "spellId_7",
-          "spellId_8"
+          "spellId_8",
+          "targetParam1_1",
+          "targetParam1_2",
+          "targetParam1_3",
+          "targetParam1_4",
+          "targetParam1_5",
+          "targetParam1_6",
+          "targetParam1_7",
+          "targetParam1_8",
+          "targetParam2_1",
+          "targetParam2_2",
+          "targetParam2_3",
+          "targetParam2_4",
+          "targetParam2_5",
+          "targetParam2_6",
+          "targetParam2_7",
+          "targetParam2_8"
         ]
       },
-      "locked_rows": 2645
+      "locked_rows": 2645,
+      "bits": {
+        "castFlags_1": 511,
+        "castFlags_2": 511,
+        "castFlags_3": 511,
+        "castFlags_4": 511,
+        "castFlags_5": 511,
+        "castFlags_6": 511,
+        "castFlags_7": 511,
+        "castFlags_8": 511
+      },
+      "values": {
+        "castTarget_1": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ],
+        "castTarget_2": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ],
+        "castTarget_3": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ],
+        "castTarget_4": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ],
+        "castTarget_5": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ],
+        "castTarget_6": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ],
+        "castTarget_7": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ],
+        "castTarget_8": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ]
+      }
     },
     "creature_template": {
       "columns": {
         "integer": [
           "base_attack_time",
+          "civilian",
           "display_id1",
           "display_id2",
           "display_id3",
@@ -880,7 +1171,9 @@
           "npc_flags",
           "patch",
           "pet_family",
+          "pet_spell_list_id",
           "pickpocket_loot_id",
+          "racial_leader",
           "rank",
           "school_immune_mask",
           "skinning_loot_id",
@@ -2118,6 +2411,47 @@
       "bits": {
         "itemflags": 0
       }
+    },
+    "pet_levelstats": {
+      "columns": {
+        "integer": [
+          "armor",
+          "entry",
+          "health",
+          "intellect",
+          "level",
+          "mana",
+          "spirit"
+        ]
+      },
+      "locked_rows": 483
+    },
+    "pet_spell_data": {
+      "columns": {
+        "integer": [
+          "build",
+          "entry",
+          "spell_id1",
+          "spell_id2",
+          "spell_id3",
+          "spell_id4"
+        ]
+      },
+      "locked_rows": 379
+    },
+    "petcreateinfo_spell": {
+      "columns": {
+        "integer": [
+          "entry",
+          "patch_max",
+          "patch_min",
+          "spell1",
+          "spell2",
+          "spell3",
+          "spell4"
+        ]
+      },
+      "locked_rows": 7
     },
     "pickpocketing_loot_template": {
       "columns": {

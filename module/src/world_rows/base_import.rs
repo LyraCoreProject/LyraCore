@@ -2,25 +2,35 @@ use std::fmt::Display;
 
 use lyracore_package_delta::ids::CREATEINFO_START_ITEM_ID_FLOOR;
 use lyracore_package_delta::ids::OPERATOR_TEMPLATE_ID_FLOOR;
-use lyracore_package_delta::{DBC_FAMILY, GAMEOBJECT_FAMILY, GLOBALS_FAMILY, ITEM_FAMILY};
+use lyracore_package_delta::{
+    CAST_FAMILY, DBC_FAMILY, GAMEOBJECT_FAMILY, GLOBALS_FAMILY, GOSSIP_FAMILY, ITEM_FAMILY,
+    QUEST_FAMILY,
+};
+use lyracore_shared::battleground::IMPORT_FAMILY as BATTLEGROUND_FAMILY;
 use spacetimedb::table::TableInternal;
 use spacetimedb::{DeserializeOwned, Local, ReducerContext, Table};
 
 use super::{decode_rows, LoadMode};
+use crate::battleground::tables::{
+    game_battleground_entrance, game_battleground_spawn, game_battleground_template,
+    game_battleground_text, game_battlemaster,
+};
+use crate::gossip::game_gossip_script;
 use crate::items::tables::{game_durability_cost, game_durability_quality, game_vendor_stock};
+use crate::quest::game_quest_script;
 use crate::stats::game_crit_per_agility;
 use crate::transport::game_transport;
 use crate::{
     game_area, game_area_trigger, game_areatrigger_teleport, game_auction_house,
     game_char_base_info, game_class_level_stats, game_createinfo_action, game_createinfo_spell,
-    game_creature_family, game_creature_loot, game_faction, game_faction_template, game_graveyard,
+    game_creature_family, game_creature_loot, game_creature_spell_list,
+    game_creature_spell_list_slot, game_faction, game_faction_template, game_graveyard,
     game_graveyard_zone, game_item_enchantment, game_item_property_weight,
     game_item_random_property, game_item_template, game_level_stats, game_lock, game_mail_template,
     game_map, game_npc_vendor, game_race_info, game_skill_ability, game_skill_availability,
     game_skill_line, game_start_item, game_start_position, game_talent, game_talent_tab,
     game_tavern_area_trigger, game_taxi_node, game_taxi_path, game_taxi_path_node,
 };
-
 /// One arm: `$table` keyed by `$key`, owning the stored rows `$owned` admits.
 macro_rules! keyed {
     ($db:ident, $mode:ident, $rows:ident, $table:ident . $key:ident, |$row:pat_param| $owned:expr) => {
@@ -83,6 +93,78 @@ pub(super) fn load(
             |row| row.id > 0,
             |row| row.id,
             |id| db.game_item_property_weight().id().delete(id),
+        ),
+        (QUEST_FAMILY, "game_quest_script") => write(
+            db.game_quest_script(),
+            mode,
+            rows,
+            |row| row.quest_entry > 0,
+            |row| row.quest_entry,
+            |entry| db.game_quest_script().quest_entry().delete(entry),
+        ),
+        (GOSSIP_FAMILY, "game_gossip_script") => write(
+            db.game_gossip_script(),
+            mode,
+            rows,
+            |row| row.id > 0,
+            |row| row.id,
+            |id| db.game_gossip_script().id().delete(id),
+        ),
+        (CAST_FAMILY, "game_creature_spell_list") => write(
+            db.game_creature_spell_list(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.creature_entry,
+            |entry| db.game_creature_spell_list().creature_entry().delete(entry),
+        ),
+        (CAST_FAMILY, "game_creature_spell_list_slot") => write(
+            db.game_creature_spell_list_slot(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.id,
+            |id| db.game_creature_spell_list_slot().id().delete(id),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battleground_template") => write(
+            db.game_battleground_template(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.kind,
+            |kind| db.game_battleground_template().kind().delete(kind),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battlemaster") => write(
+            db.game_battlemaster(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.creature_entry,
+            |entry| db.game_battlemaster().creature_entry().delete(entry),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battleground_spawn") => write(
+            db.game_battleground_spawn(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.id,
+            |id| db.game_battleground_spawn().id().delete(id),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battleground_entrance") => write(
+            db.game_battleground_entrance(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.trigger_id,
+            |id| db.game_battleground_entrance().trigger_id().delete(id),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battleground_text") => write(
+            db.game_battleground_text(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.id,
+            |id| db.game_battleground_text().id().delete(id),
         ),
         (DBC_FAMILY, "game_start_item") => keyed!(db, mode, rows, game_start_item.id, |row| {
             row.id < CREATEINFO_START_ITEM_ID_FLOOR

@@ -37,7 +37,7 @@ fn a_due_swing_records_out_of_range_and_bad_facing_and_a_landed_swing_clears_it(
     );
 
     place(&standalone, wolf, x + 1.0, y);
-    make_swing_due(&standalone);
+    standalone.force_melee_swing(PLAYER);
     assert!(
         poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty()),
         "the swing in reach never landed"
@@ -92,13 +92,6 @@ fn entity(standalone: &Standalone, guid: u64) -> Row {
 fn place(standalone: &Standalone, guid: u64, x: f32, y: f32) {
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET x = {x}, y = {y} WHERE guid = {guid}"
-    ));
-}
-
-/// Stamping the swing clock at 1 makes the next swing tick due at once.
-fn make_swing_due(standalone: &Standalone) {
-    standalone.assert_sql(&format!(
-        "UPDATE game_melee_attack SET last_swing_ms = 1, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
     ));
 }
 

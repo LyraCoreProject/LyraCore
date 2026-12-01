@@ -12,11 +12,12 @@ def check(host):
     host.wait_until(lambda: len(host.rows('SELECT guid FROM game_guild_character')) == 2,
                     'Package guild presence did not arrive')
     for shard in (None, *worlds):
-        try:
-            host.call('idc_package_guild', [[]], database=shard)
-            raise AssertionError('untrusted Package guild message was accepted')
-        except RuntimeError as error:
-            assert 'caller is not a Peer Shard' in str(error)
+        for reducer, args in (('idc_package_guild', [[]]), ('idc_peer_call', [2, [], 0])):
+            try:
+                host.call(reducer, args, database=shard)
+                raise AssertionError('untrusted Package guild message was accepted')
+            except RuntimeError as error:
+                assert 'caller is not a Peer Shard' in str(error)
 
     account = host.account('GUILDPLAYER')
     host.sql(f'UPDATE game_account SET gm_level = 1 WHERE id = {account.id}')
@@ -50,7 +51,7 @@ def check(host):
 
     def action(world, guid, verb, target=0):
         host.call('debug_package_guild_action', [guid, verb, target], database=world)
-        host.wait_until(lambda: not host.rows('SELECT id FROM game_package_guild_delivery', world),
+        host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 2', world),
                         'Package guild request did not settle')
 
     members([leader])
@@ -141,7 +142,7 @@ def check_invitation_ordering(host):
         payload = struct.pack('<BQQB', 1, guid, revision, 0 if present else 1)
         if present:
             payload += struct.pack('<IQq', 22, 7, 100)
-        host.call('idc_package_guild', [list(payload)], database=world)
+        host.call('idc_peer_call', [2, list(payload), 0], database=world)
 
     projection(10, True)
     projection(20, False)

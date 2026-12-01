@@ -56,8 +56,9 @@ pub(super) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity)
         let stealths = held
             .iter()
             .any(|other| other.spell_id == aura.spell_id && other.eff_kind == A_STEALTH);
-        let item_or_copy =
-            aura.item_guid(ctx) != 0 || crate::spell::area_aura::is_copy(ctx, aura.id);
+        let item_or_copy = aura.item_guid(ctx) != 0
+            || crate::spell::area_aura::is_copy(ctx, aura.id)
+            || crate::spell::ground_area::gave(ctx, aura.id);
         if stealths || item_or_copy || !kept_by_pet(&spell, aura.caster_guid == live.guid) {
             continue;
         }

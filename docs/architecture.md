@@ -396,7 +396,7 @@ to observers. Stand-state changes acknowledge the owner, including forced standi
 GameObject CREATE is followed by all four rotation fields. Later changes send VALUES through the
 object's AOI Grants without replacing the client object or its Grant. Encounter equipment changes
 send virtual item displays through creature AOI, and late entry restores them after CREATE.
-DynamicObjects use a separate AOI layer and a map, Instance and cell index. Ground-area expiry
+DynamicObjects use a separate AOI layer and a map, Instance and cell index. The end of a Ground Area
 removes their Grants and sends DESTROY. Existing rows need the
 [DynamicObject cell backfill](./danger-zones.md#dynamicobject-aoi-migration).
 
@@ -514,6 +514,58 @@ Each World Shard reports a complete Character profile snapshot before new creati
 includes an empty World Shard. The Realm records readiness only after accepting every batch of the report,
 including its names. Conflicting existing names refuse the report and keep creation closed for
 that World configuration. A report made during Character Transfer does not establish readiness.
+
+### Peer Calls
+
+Package Character creation, Package guild requests and invitations, and Package relocation travel
+as Peer Calls ([ADR 0010](adr/0010-peer-call-channel.md)). `native::peer_call` owns their one
+outbox, `game_peer_call`. Its receiver, `idc_peer_call(kind, payload, attempt)`, decodes the payload
+as that kind's own type and runs the kind's Gates. `attempt` counts earlier failed sends; the
+receiver ignores it. The receiver's signature never changes: SpacetimeDB 2.14.0 calls it by a hash
+of its parameter names, types and return types, so any change breaks every call between Module
+versions. A kind number is never reused. A variant appended to a kind's message enum needs no new
+number: an older receiver cannot decode it, so the call is Undelivered and resends until that
+Shard is published. Any other change to a kind's layout needs a new number. A payload with bytes
+left over does not decode.
+
+The sender reads each result as one of three outcomes. Accepted is success. Refused is an error that
+the receiver starts with `peer_refusal:`, including a caller that is not a Peer Shard. The rest is
+the Gate's reason, which may be a `native_reply:` envelope. Undelivered is any other error: an
+unknown kind or undecodable payload, a receiver without `idc_peer_call`, a signature mismatch, a
+panic or an exhausted budget. The receiver then committed nothing. SpacetimeDB 2.14.0 reports a
+panic as "The instance encountered a fatal error." and an exhausted budget as "Module energy budget
+exhausted.", and neither can start with the prefix. A lost delivery never reaches the Module; the
+host resends the same message.
+
+A call to resend waits in `game_peer_call_retry`, 1 s after its first failure and twice as long
+after each later one, up to 30 s. A resend goes to the back of the lane. A call is abandoned when a
+resend falls due after the Operator removed its target from the Peer Shards, or when the Operator
+abandons it ([Abandoning a Peer Call](character-transfer.md#abandoning-a-peer-call)). Each kind
+decides what happens:
+
+| Call | Refused | Undelivered | Abandoned |
+| --- | --- | --- | --- |
+| Package creation Request | Settles `Refused` | Resends | Settles `Refused` |
+| Package creation Grant | Releases the name and sends a refused Complete | Resends | As refused |
+| Package creation Created | Resends | Resends | Settles `Created` |
+| Package creation Complete | Resends | Resends | A refused one resends; a created one drops |
+| Package guild Request | Drops | Drops: a resent command could overtake a later one | Not resent |
+| Package guild Invitation | Resends | Resends | Drops; the next change sends it again |
+| Package relocation Import | Aborts, restores the source body, settles `Refused` | Resends | As refused |
+| Package relocation Moved and Release | Resend | Resend | Resend |
+
+The result reducer and the retry reducer never fail, because the host deletes a call whose result
+reducer fails, and the scheduler deletes a retry row whose reducer fails. A result that cannot
+apply any more is logged as an error and settles instead: a request that has already settled keeps
+its result, an Escrow that a committed import holds is never aborted, and a stored call this
+Module cannot decode resends while Undelivered and otherwise settles with no effect. A refused
+Grant reads only the Account id, the first field of the Account's BSATN, so an Account from
+another Module version still releases its name.
+
+An outbox table is one ordered lane to each target, with one message in flight. These kinds share
+the lane, so each call waits for the round trips of the calls queued ahead of it. No World Session
+waits on them: a Package polls their results. Package relocation calls toward a Shard refuse its
+removal ([Removing a Peer Shard](character-transfer.md#removing-a-peer-shard)).
 
 ### Upgrade Character name reservations
 
@@ -826,3 +878,12 @@ result updates the Character directory before clearing the guard.
 
 A World Shard that took its role before `operator_set_shard_role` refused a Shard with Listings,
 and still holds local Listings, refuses Auction requests, and their expiry waits.
+
+### Honor across World Shards
+
+Honor stays with its Character: `game_character_honor` lives on the Character's World Shard and
+crosses in the Transfer manifest. No Peer Call carries honor, so no Shard of a split Realm sees a
+whole team. Each such Shard closes the Honor Week of the Characters resident on it, but gives
+standing 0 and neither awards nor decays rank points until a pass over the whole Realm exists.
+[Honor](schema.md#honor-modulesrchonor) gives the pass and what keeps a Character from being closed
+twice.

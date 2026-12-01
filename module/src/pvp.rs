@@ -193,6 +193,24 @@ pub(crate) fn enter_world(
     }
     let zone = zone_at(ctx, character);
     update_zone(ctx, character, zone.as_ref());
+    crate::honor::enter_world(ctx, character);
+}
+
+/// vmangos `DELAYED_CAST_HONORLESS_TARGET`: a far teleport into a PvP-enforced area casts 2479.
+pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
+    let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
+        return;
+    };
+    if !in_enforced_area(ctx, &character) {
+        return;
+    }
+    let level = character.level.min(u32::from(u8::MAX)) as u8;
+    let spell = crate::honor::HONORLESS_TARGET_SPELL;
+    if let Err(cause) =
+        crate::spell::cast_triggered(ctx, character_guid, spell, level, character_guid)
+    {
+        spacetimedb::log::info!("Honorless Target on {character_guid} refused: {cause}");
+    }
 }
 
 /// vmangos `Player::UpdateCharacterFlags`: the Character row keeps the PvP Flag and `PVP_DESIRED`.
@@ -233,8 +251,8 @@ fn zone_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<GameArea> {
         .and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(&area)))
 }
 
-/// vmangos `Player::UpdateZone`: an enemy capital enforces PvP, and on a PvP Realm so does every
-/// zone the Character's team does not control.
+/// vmangos `Player::UpdateZone`: an enemy capital enforces PvP, a battleground does for its
+/// Characters, and on a PvP Realm so does every zone the Character's team does not control.
 fn in_enforced_zone(ctx: &ReducerContext, character: &WorldEntity, zone: &GameArea) -> bool {
     let team = faction::team_for_race(character.race());
     let enemy_ground =
@@ -242,7 +260,9 @@ fn in_enforced_zone(ctx: &ReducerContext, character: &WorldEntity, zone: &GameAr
     match zone.faction_group {
         AREA_TEAM_ALLIANCE => enemy_ground(faction::TEAM_ALLIANCE),
         AREA_TEAM_HORDE => enemy_ground(faction::TEAM_HORDE),
-        AREA_TEAM_NONE => is_pvp_realm(ctx),
+        AREA_TEAM_NONE => {
+            is_pvp_realm(ctx) || crate::battleground::participates(ctx, character.guid)
+        }
         _ => false,
     }
 }

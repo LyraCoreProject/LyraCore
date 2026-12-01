@@ -3,6 +3,7 @@ game_spell min_target_level 0
 game_spell single_target_key 0
 game_spell_effect bonus_coefficient -1.0
 game_creature_ai_broadcast_text sound_id 0
+game_creature_defense immune_to_area false
 game_creature_display gender 0
 game_creature_display bounding_radius 0.389
 game_creature_level_stats mana 0
@@ -94,6 +95,8 @@ game_creature_template school_immune_mask 0
 game_creature_template mana 0
 game_creature_template max_level_mana 0
 game_creature_template unit_class 0
+game_creature_template civilian false
+game_creature_template racial_leader false
 game_faction base_standing_2 0
 game_faction base_standing_3 0
 game_faction base_standing_4 0

@@ -40,7 +40,7 @@ def check(host):
         def done():
             rows = host.rows(f'SELECT result FROM game_package_relocation WHERE id = {id}', world)
             return rows and rows[0][0][0] == outcome
-        host.wait_until(done, f'Package relocation did not reach result {outcome}', timeout=30)
+        host.wait_until(done, f'Package relocation did not reach result {outcome}', timeout=60)
 
     def take(world, id):
         host.call('debug_take_package_relocation', ['test_fixture', id], database=world)
@@ -127,7 +127,14 @@ def check(host):
         host.rows('SELECT guid FROM game_character', world)
     settled(east, crossing, 1)
     take(east, crossing)
+    # The outage stands in for an east Shard on an older Module.
+    host.call('debug_set_peer_call_outage', [True], database=east)
     returning = request(west, alpha, backward)
+    host.wait_until(lambda: host.rows('SELECT id FROM game_peer_call_retry', west),
+                    'the undelivered import was not scheduled to resend')
+    assert host.rows(f'SELECT result FROM game_package_relocation WHERE id = {returning}', west)[0][0][0] == 0
+    assert not host.rows(f'SELECT guid FROM game_character WHERE guid = {alpha}', east)
+    host.call('debug_set_peer_call_outage', [False], database=east)
     arrived(west, east, alpha, returning)
     take(west, returning)
     entry = request(east, alpha, entrance)

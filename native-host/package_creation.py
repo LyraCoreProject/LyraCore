@@ -107,6 +107,7 @@ def check(host):
     assert not host.rows("SELECT name FROM game_character_name WHERE name = 'realmstopped'")
     for payload in ([], [3] + [0] * 8 + [2] + [0] * 4):
         refused_call('idc_package_creation', [payload], east, 'Peer Shard')
+        refused_call('idc_peer_call', [1, payload, 0], east, 'Peer Shard')
 
     for world in worlds:
         assert not host.rows('SELECT id FROM game_package_character_request', world)

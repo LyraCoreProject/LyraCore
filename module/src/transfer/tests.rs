@@ -1134,12 +1134,13 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 22] = [
+const OLD_BLOBS_MAY_LACK: [&str; 25] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_buyback_item",
     "game_buyback_state",
     "game_character_away",
+    "game_character_honor",
     "game_character_quest_log",
     "game_character_quest_retake",
     "game_character_regeneration",
@@ -1150,12 +1151,14 @@ const OLD_BLOBS_MAY_LACK: [&str; 22] = [
     "game_group_join_reset",
     "game_group_target_icon",
     "game_guild_fee_hold",
+    "game_honor_damage",
     "game_hunter_pet_aura",
     "game_instance_entry",
     "game_instance_removal",
     "game_item_spell_charges",
     "game_loot_money",
     "game_mail_delivery",
+    "game_pet_bar",
     "game_spell_cd",
 ];
 
@@ -1270,6 +1273,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_buyback_item", count),
         ("game_buyback_state", count),
         ("game_character_away", count),
+        ("game_character_honor", count),
         ("game_character_quest_log", count),
         ("game_character_quest_retake", count),
         ("game_character_regeneration", count),
@@ -1280,12 +1284,14 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_group_join_reset", count),
         ("game_group_target_icon", count),
         ("game_guild_fee_hold", count),
+        ("game_honor_damage", count),
         ("game_hunter_pet_aura", count),
         ("game_instance_entry", count),
         ("game_instance_removal", count),
         ("game_item_spell_charges", count),
         ("game_loot_money", count),
         ("game_mail_delivery", count),
+        ("game_pet_bar", count),
         ("game_spell_cd", count),
     ];
     let carried = [TableRows {
@@ -1301,7 +1307,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         arms,
     )
     .expect("the filled payload imports");
-    assert_eq!(applied.get(), 23);
+    assert_eq!(applied.get(), 26);
 }
 
 #[test]

@@ -16,8 +16,10 @@ fn weather_packet(
     )))
 }
 
-pub(super) fn enter_zone(ctx: &ReducerContext, connection: ConnectionId, map: u32, zone: u32) {
-    let (opcode, body) = codec::build_init_world_states(map, zone);
+pub(super) fn enter_zone(ctx: &ReducerContext, connection: ConnectionId, entity: &WorldEntity) {
+    let (map, zone) = (entity.map_id, entity.zone_id);
+    let zone_states = crate::battleground::initial_world_states(ctx, map, entity.instance_id);
+    let (opcode, body) = codec::build_init_world_states_with(map, zone, &zone_states);
     super::send_raw(ctx, connection, opcode, body, false);
     let weather = ctx
         .db
@@ -38,7 +40,7 @@ pub(super) fn zone_changed(ctx: &ReducerContext, entity: &WorldEntity) {
         owner.zone_id = entity.zone_id;
         let connection = owner.connection_id;
         ctx.db.game_native_player().connection_id().update(owner);
-        enter_zone(ctx, connection, entity.map_id, entity.zone_id);
+        enter_zone(ctx, connection, entity);
     }
 }
 

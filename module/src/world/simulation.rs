@@ -26,7 +26,9 @@ impl WorldEntity {
             self.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0;
         let power_pending = self.max_power > 0
             && match self.power_type() {
-                power_type::MANA | power_type::ENERGY => self.power != self.max_power,
+                power_type::MANA | power_type::ENERGY | power_type::FOCUS => {
+                    self.power != self.max_power
+                }
                 power_type::RAGE => self.power > 0,
                 _ => false,
             };
@@ -132,6 +134,8 @@ mod tests {
             (power_type::MANA, 101, true),
             (power_type::ENERGY, 100, false),
             (power_type::ENERGY, 0, true),
+            (power_type::FOCUS, 100, false),
+            (power_type::FOCUS, 75, true),
             (power_type::RAGE, 0, false),
             (power_type::RAGE, 100, true),
         ] {

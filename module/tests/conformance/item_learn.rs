@@ -201,3 +201,27 @@ fn an_item_needing_an_honor_rank_is_refused_a_character_without_one() {
     assert!(refusal.contains("item:cant_equip_rank"), "{refusal}");
     assert!(!stage.knows_taught_spell());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_item_needing_an_honor_rank_serves_a_character_that_has_held_it() {
+    let stage = stage("item-learn-honor-rank-held", E_LEARN_SPELL, T_TARGET_ALLY);
+    // Rank byte 6 is the second rank, from 2000 rank points.
+    let slot = stage.book(&[("required_honor_rank", 6)]);
+    let set_rank_points = |rank_points: &str| {
+        stage.shard.assert_call(
+            "debug_set_honor",
+            &[&stage.character.to_string(), rank_points, "0", "0"],
+        );
+    };
+
+    set_rank_points("1999.0");
+    let refusal = stage.use_book(&slot).unwrap_err();
+    assert!(refusal.contains("item:cant_equip_rank"), "{refusal}");
+
+    // vmangos Player::CanUseItem reads the highest rank at 1.12, so a lost rank still serves.
+    set_rank_points("2000.0");
+    set_rank_points("100.0");
+    stage.use_book(&slot).unwrap();
+    assert!(stage.knows_taught_spell());
+}

@@ -103,6 +103,7 @@ cast_refusal_reasons! {
     AlreadyHaveSummon = 35,
     NoPet = 36,
     Fizzle = 37,
+    NotHere = 38,
 }
 
 impl CastRefusalReason {

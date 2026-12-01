@@ -115,7 +115,9 @@ EventAI keeps the published rule's policy enums fieldless. The new private
 keyed by definition revision and source rule id. Imports replace rules and policies together.
 `game_creature_ai_relay_run.failure_policy` is an end-appended optional enum with a typed `None`
 default, so old relay runs keep their failure behavior. See [command lists](data-ingestion.md#command-lists-in-eventai)
-for execution and failure rules.
+for execution and failure rules. The stored `RelayInstruction` gains `Move`, `Summon` and
+`TurnToTarget` after its existing variants, for the script commands
+[script tables](data-ingestion.md#script-tables) lists.
 
 `game_character_quest_log` is a new private companion table with 20 quest entries per Character;
 zero denotes an empty slot. An absent row projects legacy quests in quest-id order. The next quest
@@ -156,6 +158,21 @@ a positive `PrevQuestId`: a negative `PrevQuestId` and each quest whose `NextQue
 quest, with `must_be_active` for a negative link. `prev_quest_id` keeps the positive `PrevQuestId`,
 so Packages can still set one. Reimport quests to populate an existing Realm.
 
+`game_quest_script` and `game_gossip_script` are new private companion tables for the source
+scripts a creature starts. A quest's row holds its `StartScript` and `CompleteScript`, 0 for none,
+and `start_script_credits`: the acceptance script gives the quest's own event credit, so the quest
+cannot be shared.
+A gossip row holds one script and whose it is: `scope` is a `gossip_script_scope` from
+`lyracore-shared`, which makes `owner` a `game_gossip_option` row, a
+`game_gossip_menu_profile_option` row, a creature entry or a menu id, and `text_id` is the greeting
+that starts a greeting's script. A row exists only for a script whose Relay Definition the
+`creature-ai` catalogue carries, and the Module finds that definition by the script's table and
+id; a row without one starts nothing. The public quest and gossip layouts stay unchanged for
+Packages. `game_creature_ai_summon_expiry` gains `despawn`, end-appended with default
+`TimedOrCorpse`: the rule that ends the summon, which a script's summon names. [Script
+tables](data-ingestion.md#script-tables) has the rules and
+[the migration](danger-zones.md#quest-and-gossip-script-migration) the reimport.
+
 `game_quest_template.reward_spell` is the source `RewSpell`, which the quest details, offer-reward and
 quest-query packets show. A turn-in casts `reward_spell_cast`, or `reward_spell` when that is 0, as
 a triggered cast on the Character after its other rewards and the turn-in hook, as vmangos
@@ -173,8 +190,8 @@ nothing. An `E_CREATE_ITEM` effect that a creature casts on a Character fills th
 bags. Every item use first checks the item's class and race masks, its required skill and rank,
 its required spell, its required honor rank, its required level and its required reputation rank,
 as vmangos `Player::CanUseItem` does. The importer keeps `required_spell` and
-`required_honor_rank` in `game_item_template`. The Module keeps no honor, so every Character holds
-honor rank 0.
+`required_honor_rank` in `game_item_template`. An item's use and equip read the highest Honor Rank
+the Character has held, and a vendor's sale the rank it holds now ([Honor](#honor-modulesrchonor)).
 
 ### The three migration rules that have bitten
 
@@ -261,6 +278,7 @@ grep -rEc '^#\[(spacetimedb::)?table\(' module/src --include='*.rs' | grep -v ':
 | Loot | `loot/*` |
 | Group, Meeting Stones and Guild | `group.rs`, `meeting_stone/mod.rs`, `guild/*` |
 | Instance and encounter | `instance.rs`, `encounter.rs` |
+| Battlegrounds | `battleground/tables.rs` |
 | Taxi, Transport, weather and Game Events | `taxi.rs`, `transport/mod.rs`, `weather.rs`, `game_events.rs` |
 | Packages | `package_account.rs`, `package_config.rs`, `package_import.rs`, `package_teardown.rs`, `script_binding.rs` |
 | Event GC | `gc.rs` |
@@ -336,14 +354,23 @@ report revision, expected batch count and accepted batch indexes until that Worl
 All three tables start empty. See the
 [upgrade procedure](architecture.md#upgrade-character-name-reservations).
 
+### Peer Calls (`module/src/native/peer_call.rs`)
+
+`game_peer_call` is the private outbox of [Peer Calls](architecture.md#peer-calls): a target, a kind
+number, the BSATN payload of that kind and the count of earlier failed sends. The host deletes a row
+once its result commits. `game_peer_call_retry` is private and scheduled; it holds a call that waits
+to resend. A Shard without a Shard role writes neither. Both tables are new and start empty. The
+three Package outboxes and retry tables they replace stay until they drain on every Shard; see
+[Package outbox removal](danger-zones.md#package-outbox-removal).
+
 ### Package Character creation (`module/src/native/package_creation.rs`)
 
 `game_package_character_request` retains each World's Package request and its Pending, Created or
 Refused result until the Package consumes it. It has at most 64 rows per Package per Shard.
-`game_package_creation_delivery` carries request, grant, created-profile and completion messages.
-`game_package_creation_retry` retains refused result deliveries for retry while the target is a
-Peer Shard; a refused Grant's Refusal retries regardless. Transport failures stay in the outbox.
-All three tables are private and new. Request ids are local to the requesting World.
+Request, grant, created-profile and completion messages travel as [Peer
+Calls](architecture.md#peer-calls). `game_package_creation_delivery` and
+`game_package_creation_retry` only drain rows queued before the Peer Call channel; nothing new
+writes them. All three tables are private. Request ids are local to the requesting World.
 A grant failure rolls back World creation before its Realm callback releases the pending name.
 Package Account allocation on the Realm includes both directory entries and pending reservations.
 See [the Package contract](package-api.md#asynchronous-package-character-creation) for result
@@ -354,9 +381,9 @@ consumption and upgrade obligations.
 `game_package_relocation` retains the source request, entrance and authority snapshot, and result.
 It is Shard-owned: source Character cleanup must not discard the completion that the Package polls.
 `game_package_arrival` holds the exact Transfer and source that may release an imported body. It is
-deleted with successful release. `game_package_relocation_delivery` and its retry table retain work
-after source removal. These four private tables are new; existing table layouts and Host delivery
-layouts do not change. See [Package relocation ordering](character-transfer.md#package-relocation).
+deleted with successful release. Import, Moved and Release travel as Peer Calls.
+`game_package_relocation_delivery` and its retry table only drain rows queued before the Peer Call
+channel. These four tables are private. See [Package relocation ordering](character-transfer.md#package-relocation).
 
 ### Package Groups (`module/src/native/realm_party/package.rs`)
 
@@ -377,12 +404,11 @@ presence report starts the timer for existing membership.
 
 ### Package guilds (`module/src/native/package_guild.rs`)
 
-`game_package_guild_delivery` carries World requests and Realm invitation projections through
-`idc_package_guild`. `game_package_guild_retry` retains refused projection deliveries for retry;
-transport failures remain in the outbox. `game_package_guild_invitation` retains one current
-invitation or cleared revision per Character on its World. Cleared rows survive Character removal
-to prevent a delayed delivery from restoring an old invitation. All three tables are new and
-private. The existing `game_package_party_authority` layout is unchanged and fences both Group and
+World requests and Realm invitation projections travel as Peer Calls. `game_package_guild_delivery`
+and `game_package_guild_retry` only drain rows queued before the Peer Call channel.
+`game_package_guild_invitation` retains one current invitation or cleared revision per Character on
+its World. Cleared rows survive Character removal to prevent a delayed delivery from restoring an
+old invitation. All three tables are private. The existing `game_package_party_authority` layout is unchanged and fences both Group and
 guild actions. See [the Package contract](package-api.md#sessionless-guild-membership) for explicit
 acceptance, asynchronous completion and the presence report required after an upgrade.
 
@@ -545,17 +571,17 @@ Hunter pets keep a durable identity in `game_hunter_pet`. A materialized pet is 
 care state. Taming retires the wild entity and arms its authored `game_creature_spawn` for a later
 respawn, so the spawn point never moves into the pet identity. Tame, Call Pet, Revive Pet and world
 entry build the live pet from the durable row through one builder: Revive Pet at its effect's
-percent of maximum health, the others with the saved health and power, or at full health when none
-are saved.
+percent of maximum health, the others with the saved health, or at full health when none is
+saved. Every build gives the pet full focus.
 
 `game_hunter_pet` end-appends `presence`, `display_id`, `saved_health` and `saved_power`, each with
 default 0. `presence` is 1 while the pet is out, including across logout and Transfer, so world
 entry rebuilds it; 0 after a dismiss, a spirit release or the owner's death, so only Call Pet brings
 it back; 2 once it dies, so only Revive Pet does. Abandon, and a summon with a creature entry over a
 live Hunter pet, delete the row. `display_id` is the pet's model; 0 until the first build, which
-stores the model it chose. `saved_health` and `saved_power` hold the vitals of a living pet that
-left the world; 0 health means none are saved, and each build clears them. A Transfer carries all
-four columns; see the
+stores the model it chose. `saved_health` holds the health of a living pet that left the world; 0
+means none is saved, and each build clears it. `saved_power` is retired: nothing writes or reads
+it. A Transfer carries all four columns; see the
 [Hunter pet presence migration](danger-zones.md#hunter-pet-presence-migration).
 
 `game_hunter_pet` also end-appends `stable_slot`: 0 for the owner's Current Pet, otherwise the
@@ -576,6 +602,20 @@ and a negative one keeps its times and the cadence of its ticks, so it is gone i
 that no longer decodes after `game_aura` gains a column is dropped with a warning. Stabling a live pet, abandon
 and Character deletion delete its rows, and a Transfer carries them. See the
 [Hunter pet Aura migration](danger-zones.md#hunter-pet-aura-migration).
+
+`game_pet_bar` (`module/src/creatures/pet_spell.rs`) holds one row per pet a Character has had
+out: the ten bar buttons and the spells the pet knows, each packed as `action | state << 24` in
+the form SMSG_PET_SPELLS carries. A Hunter pet's row is found by `hunter_pet_id`, so it follows
+the pet through dismissal, stabling and a Transfer and is deleted with the pet. A summoned pet's
+row has `hunter_pet_id` 0 and is found by its owner and `creature_entry`, as vmangos keeps one
+`character_pet` row per demon. A pet's cooldowns are `game_spell_cd` rows under its owner's pet
+GUID, which every pet of that owner shares; `last_out` marks the bar of the pet they belong to, the
+build of another pet deletes them, and so does deleting the Character. `game_pet_create_spell` and `game_pet_level_stats`
+(`module/src/creatures/catalogue.rs`) are imported by the `pets` family: the spells a pet of an
+entry knows at its first build, and a summoned pet's health, mana, armor, intellect and spirit by
+entry and level, keyed `entry << 8 | level`. A Hunter pet's focus and a summoned pet's mana are
+the pet's shown pool on `game_world_entity`. See the
+[pet spell migration](danger-zones.md#pet-spell-migration).
 
 ### Retired motion tables
 
@@ -741,6 +781,89 @@ minutes since logout, as vmangos `Player::LoadFromDB` does; with no logout time 
 The 1.12 client slurs a drunk Character's own chat, so the server sends say and yell text unchanged.
 vmangos has no `SMSG_CROSSED_INEBRIATION_THRESHOLD`; that packet arrived after 1.12. vmangos also
 lets a drunk Character see units with invisibility type 6; LyraCore has no invisibility yet.
+
+### Honor (`module/src/honor/`)
+
+`game_character_honor` holds one row for each Character with any honor: its rank points, the
+highest Honor Rank it has held, last week's standing, kills and honor, its lifetime kills up to the
+last closed Honor Week, and the counters of the open week, of today and of yesterday. vmangos keeps
+one `character_honor_cp` record per kill and counts them by date at each `HonorMgr::Update`;
+LyraCore keeps the counts, which gives the same Honor tab from one row per Character. `day` dates
+the `today_*` and `yesterday_*` columns. A read on a later day moves today's counts to yesterday's,
+or drops them after two days, without a write, so no pass has to touch every row at midnight.
+`today_victims` counts today's honorable kills per victim Character and empties with the day.
+`week_start_day` dates the `week_*` columns. A Character's lifetime kills are the stored count plus
+the open week's.
+
+The rank byte follows vmangos `HonorMgr::CalculateRank`: 0 below the first rank point, 5 below
+2000, then one rank per 5000 rank points up to 18. vmangos stops rank points at 0, so no Character
+holds the dishonorable ranks 1 to 4. The rank held now rides in byte 3 of `player_bytes_3` on
+`game_world_entity`, so every viewer reads it from CREATE and from the `PLAYER_BYTES_3` VALUES
+update. The owner alone gets `PLAYER_FIELD_SESSION_KILLS` to `PLAYER_FIELD_BYTES2` and the highest
+rank in byte 3 of `PLAYER_FIELD_BYTES`, in its CREATE and after each change. That word also holds
+the combo points, so the combo point update and the honor update each write both bytes.
+
+`game_honor_damage` is vmangos `m_damageTakenHistory`: one row per Character victim with the damage
+each attacking Character dealt, itself or through a unit it owns, and the damage of every other
+unit under guid 0. A hit and the tick of a periodic Aura both count, as both pass through vmangos
+`Unit::DealDamage`. Damage after 60 s without any starts the row afresh. A Character's death pays
+from it as `Player::RewardHonorOnDeath` does. Each enemy Character on the victim's map that has no
+Group, lives and stands within 74 yards earns its part of the damage. A Group's part is split
+evenly among its living enemy members within 74 yards, whoever dealt it, times the experience rate
+of that count. Inside a battleground the Group is the attacker's Battleground Raid, as vmangos
+`Player::GetGroup` answers there. One kill is worth `GetHonorGain`: 188.3 times a coefficient for the killer's level
+band, the experience factor of the level difference, e^(0.05331 x the victim's visual rank) and
+one tenth less for each earlier kill of that victim today. A share below 1 honor is no kill. A
+victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport to
+another map that lands in a PvP-enforced area casts Honorless Target 2479 on the Character
+(`pvp::landed`).
+
+`honor::award_bonus` is vmangos `HonorMgr::Add` with `BONUS`: honor that joins today's and the
+week's honor, counts no kill and names no victim in `SMSG_PVP_CREDIT`. A battleground calls it for
+a capture and a win.
+
+A creature with kill credit pays through `honor::creature_killed`, as `Player::RewardHonor` does.
+A `civilian` template that is grey to the killer is a Dishonorable Kill: it takes
+`DishonorableKillPoints` of the killer's level from the rank points at once and counts in the
+week. A `racial_leader` template is an honorable kill worth 488. `SMSG_PVP_CREDIT` carries each
+kill's honor, negative for a Dishonorable Kill.
+
+`game_honor_roll_schedule` is one interval row that fires `roll_honor` every minute, as vmangos
+`HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute. A firing returns at once
+unless the UTC day differs from the row's `rolled_day`. Then it rolls and writes the new day to the
+row as its last write. The row is an interval and not a one-shot that re-arms itself: SpacetimeDB
+2.14 deletes a fired one-shot row even when the reducer traps
+([Taxi route clock migration](danger-zones.md#taxi-route-clock-migration)), which would end every
+later roll. A trapped roll leaves `rolled_day` as it was and runs again a minute later. A row armed
+anew has `rolled_day` 0, so its first firing rolls.
+
+A roll closes the Honor Week of every row whose `week_start_day` lies before the current week's
+Wednesday, as `HonorMaintenancer::DoMaintenance` does at the first start after the week ends. The
+open week becomes last week and its kills join the lifetime counts. On a Realm of one Shard,
+Characters with at least 15 honorable kills in the week stand by week honor, one pool per team. The
+standings give each place its rank point earning, a fifth of the old rank points decays, a net loss
+is halved and capped at 2500, and the Character's level caps the result. A Character below 15 kills
+only decays, and a row that missed several weeks decays once for each. The roll then sends every
+Character with a World Session its Honor tab for the new day; vmangos shows it at the Player's next
+save.
+
+A Shard with a Shard role is part of a split Realm and holds only some of each team's Characters.
+Standings among them would pay too much: a pool of one earns 3000 rank points for any 15 kills, and
+the highest rank is permanent and opens rank gear. So such a Shard closes the day and the week as
+above but gives standing 0 and neither awards nor decays rank points, until a pass over the whole
+Realm exists. A Dishonorable Kill still costs rank points at once. `week_start_day` keeps a
+Character that crosses Shards around the roll from being closed twice. A Character in a Transfer at
+the roll is skipped, and the destination's next nightly roll closes it.
+`game_character_honor` crosses with its Character; `game_honor_damage` does not.
+
+LyraCore leaves vmangos in three results, recorded as Deliberate Deviations in
+`conformance/features/pvp/pvp_flags_and_honor.toml`. The roll runs within a minute after 00:00 UTC
+with Characters in the world, not at a restart. A week without activity shows an empty last week,
+where vmangos leaves the kills and honor of an older week in place. A Dishonorable Kill on the last
+day of a week counts once in the lifetime total, where vmangos counts it twice until the next pass.
+
+`debug_set_honor` sets a Character's rank points and open week. `debug_roll_honor_day` ages every
+row by one day and `debug_roll_honor_week` closes every row's week at once.
 
 ### Accounts and Sessions (`module/src/auth.rs`, `module/src/account_ownership.rs`)
 
@@ -1095,6 +1218,73 @@ current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
 
 Any Aura's same-name removal of another rank keeps a passive Aura of another spell chain, such as a
 racial resistance beside a totem's resistance copy (vmangos `RemoveNoStackAurasDueToAuraHolder`).
+It also keeps another caster's rank of the same spell chain when the incoming spell has a periodic
+damage Aura, so two casters' ranks of one damage-over-time spell tick side by side. An unrelated
+spell of the same name, such as a "Poison" of another chain, still removes the older Aura.
+
+### Ground Areas
+
+A source effect 27 (`SPELL_EFFECT_PERSISTENT_AREA_AURA`) imports as its Aura effect with the target
+`T_GROUND_AREA` (15) or `T_GROUND_AREA_AT_CASTER` (16). When the cast lands, each such effect places
+one Ground Area: a `game_ground_area` row and its DynamicObject, as vmangos
+`Spell::EffectPersistentAA` creates one object for each effect. A ground point wins; else a
+`T_GROUND_AREA` area goes on the cast's target and a `T_GROUND_AREA_AT_CASTER` area on the caster.
+The area lasts the spell's duration; a spell with no duration, or a permanent one, places none.
+`amount` holds the Aura's amount with the caster's bonus as the cast took it. `school_mask`,
+`period_ms` and `next_tick_micros` are unread. A row of the kind `E_PERSISTENT_AREA`, from before
+the publish repair rewrites it, is read as the periodic damage Aura it stands for, with the target
+`T_GROUND_AREA_AT_CASTER` for `T_SELF` and `T_GROUND_AREA` for any other.
+
+`module/src/spell/ground_area.rs` holds the rules, which follow vmangos `DynamicObject::Update`,
+`DynamicObjectUpdater::VisitHelper` and `PersistentAreaAura::Update`. Two private tables serve it:
+`game_ground_area_aura` maps each Aura an area gave to that area, and `game_ground_area_pass` holds
+the time of the last pass while an area exists. The pass runs every 100 ms while an area exists, the
+interval of the vmangos map update, and the cast runs it once for the area it places. It runs
+inside the vmap query cache and the nav cell cache, as the melee pass does:
+
+- The area gives its Aura to each living unit inside its radius that the target rules admit and
+  that holds no Aura of this effect from this caster. Two areas of one caster and effect share
+  that Aura, and it goes with the area that gave it. The radius is measured between the area's
+  centre and the unit's centre. A harmful area never reaches its own caster.
+- A pass applies the target rules to a unit that lacks the Aura. It visits a unit that holds the
+  Aura again only on the 2 s refresh, the first pass after each 2 s boundary of the Realm Clock,
+  as vmangos `DynamicObject::NeedsRefresh` does for each unit.
+- Target rules: a harmful area, one whose spell is negative, reaches the units `area_may_harm`
+  admits. A helpful area reaches the units `area_may_help` admits, which include its caster. No
+  area reaches a creature that is immune to area spells (a totem, or
+  `game_creature_defense.immune_to_area`) or that returns home, and none reaches a Character in
+  godmode other than the caster's own Character. A Character's area reaches only a unit in line
+  of sight of the area's centre; a creature's area ignores line of sight.
+- A harmful area enters combat with a unit when it gives the Aura, and again every 2 s while the
+  unit stays, unless the spell has `SPELL_ATTR_EX_NO_THREAT`, `THREAT_ONLY_ON_MISS`,
+  `SPELL_ATTR_EX2_NO_INITIAL_THREAT` or `NOT_AN_ACTION`. A unit that is immune to the spell's
+  school or mechanic enters combat the same way and gets no Aura.
+- A unit outside the radius loses the Aura at the next pass. The Aura also goes when the area
+  ends: at its expiry, when its caster's channel ends, or when its caster changes map or Instance
+  or leaves the world.
+- The Aura ticks as any Aura does, with the caster's guid, so its SMSG_PERIODICAURALOG, threat,
+  combat entry and damage-break rules are those of a periodic Aura. The Ground Area pass ticks
+  and ends the Auras that areas hold, and `tick_auras` skips them. An Aura of an area that is not
+  channelled ticks one period after the unit gets it. A channelled area's Aura ticks in step with
+  the channel, so its last tick falls on the channel's end. An area past its expiry ends only
+  when no Aura it holds owes a tick, so a unit inside from cast to end takes every tick. For an
+  area that is not channelled this is the Deliberate Deviation `a_ground_area_keeps_its_last_tick`
+  in `conformance/features/spells/cast_and_interrupt.toml`: vmangos loses that last tick.
+- A spell with `SPELL_ATTR_EX3_NO_AVOIDANCE` (Explosive Trap Effect) gives its Aura only as the
+  area lands. That Aura stays on a unit that leaves, and when the area ends early it runs out as
+  any Aura does.
+- An area does not give its Aura while that would remove an Aura another area gave: the same
+  effect from a caster it cannot coexist with, or another rank of the spell that is not lower. So
+  the higher rank of two overlapping areas stays on a unit, as in vmangos. Periodic damage of two
+  ranks of one spell chain from two casters coexists on a unit, for a Ground Area and for any
+  other Aura, as vmangos `RemoveNoStackAurasDueToAuraHolder` allows.
+- A spell whose casters share one stacking Aura (`ALLOW_STACK_BETWEEN_CASTER`) gets no stack from
+  a second caster's area. No 1.12 Ground Area spell has that flag.
+- An effect whose kind is not an Aura, or is a periodic trigger, places the area and its
+  DynamicObject and gives nothing. An area with radius 0 gives nothing, as in vmangos.
+
+A Character Transfer leaves an area's Aura behind, and the pass sheds it. An area, its caster and
+the units inside are on the Shard that holds the map, so a split Realm needs no Peer Call.
 
 ### GameObject pools
 
@@ -1247,6 +1437,58 @@ before Game Events. Once links exist, the first selection of a population whose 
 a positive `event_ids` is dropped and those ids are cleared, so the population rolls again under the
 links.
 
+### Battlegrounds
+
+`module/src/battleground/tables.rs` holds every battleground table. All are private, and no Package
+claims or reads them, so they stay out of the table catalogue.
+[Battlegrounds](instance-lifecycle.md#battlegrounds) describes how they are used.
+
+The `battlegrounds` Import Family owns five of them and loads them through the Row Loader:
+
+- `game_battleground_template`: one battleground type, keyed by vmangos `BattleGroundTypeId` in
+  `kind`. `alliance_start_loc` and `horde_start_loc` are `game_graveyard` ids; `alliance_start_o`
+  and `horde_start_o` are the facings vmangos keeps in `world_safe_locs_facing`. Nothing reads the
+  four win and lose spells yet.
+- `game_battlemaster`: the battleground type a creature entry is a battlemaster of.
+- `game_battleground_spawn`: one authored spawn that a Battleground Event shows and hides. `spawn`
+  is the instance-zero identity the `creatures` or `gameobjects` family gave the spawn, and
+  `is_gameobject` says which family. Event 253 holds the ghost gates and 254 the doors on every
+  map, and 255 marks a buff, which no Battleground Event shows or hides; the other numbers belong
+  to the map's rules. A buff's spell and reach come from its `game_gameobject_trap` row.
+- `game_battleground_entrance`: an AreaTrigger outside a battleground that offers its queue.
+  `team` is faction 469 or 67, and the exit pose is where a Character that queued there returns.
+- `game_battleground_text`: the `broadcast_text` lines the rules send, by their source ids.
+
+The other tables are runtime state and belong to the Shard:
+
+- `game_battleground_queue_group` is one Battleground Queue entry, a Character alone or the
+  members of one Group. A queue is the entries of one `kind` and `bracket`, served in `id` order.
+  `invited_instance` is 0 while the entry waits. An invited entry holds its places in that
+  battleground until `invite_expires_micros`; nothing stores a count of invited Characters.
+- `game_battleground_queue_player` is a Character's place in one queue, with the pose it returns
+  to. A Character holds at most one row per `kind` and three in all, one per `queue_slot`.
+  `offline_since_micros` is nonzero while the Character holds no World Session.
+- `game_battleground_wait` keeps the last ten waits of one side of one queue. `key` is
+  `kind << 16 | bracket << 8 | side`.
+- `game_battleground` is a battleground in play, keyed by its Instance. `status` moves from
+  `WAIT_JOIN` through `IN_PROGRESS` to `WAIT_LEAVE` and never back. `prepared_micros` is 0 until
+  the first Character stands inside. `client_instance` is the number the client lists, the lowest
+  one free for the type and bracket.
+- `game_battleground_player` is a Character an invitation admitted, with its scoreboard row. A
+  Character has at most one row. `entered` is false until its client has loaded the map; only
+  entered rows count as members of the side's Battleground Raid. A row and a
+  `game_battleground_queue_player` row never share a `queue_slot` for one Character.
+- `game_battleground_object` names the Instance copy of each `game_battleground_spawn` row.
+- `game_warsong_flag` is one flag of a Warsong Gulch battleground, keyed by
+  `instance_id * 2 + side`. Exactly one of these holds: the flag stands at its base, `carrier`
+  names a Character, `dropped` names its GameObject on the ground, or `due_micros` says when a
+  captured flag respawns. The dropped GameObject's identity is `1 << 43 | key` in the GameObject
+  low field, a band nothing else allocates.
+
+`game_battleground_queue_player` and `game_battleground_player` are Character-owned. Deleting a
+Character takes it out of its queues and its battleground. Neither table travels in a Character
+Transfer: battlegrounds run only on a Realm of one Shard, where no Transfer happens.
+
 ### Global cooldowns (`module/src/spell/tables.rs`)
 
 `game_spell.gcd_ms` and `gcd_category` are the source `StartRecoveryTime` and
@@ -1260,6 +1502,31 @@ category 133 cooldown. Cancelling a timed cast clears only its category.
 public and transient: a row lingers after `ready_at` and is overwritten by the next cooldown in its
 category. It replaces `game_spell_cooldown`, which kept one row per caster and is retired. Packages
 claim `gcd_category`; a Package Delta without it gives a new spell category 0.
+
+### Aura interrupt bits
+
+`game_spell.aura_interrupt` keeps the vmangos `AuraInterruptFlags` the Module acts on, renumbered.
+A spell's Auras end on a unit when the event of one of its bits happens to that unit. An Aura
+applied in the same Durable Request survives.
+
+| Bit | vmangos flag | The Aura ends when |
+|---|---|---|
+| 0 | `DAMAGE_CANCELS` 0x2 | the unit takes damage |
+| 1 | `MOVING_CANCELS` 0x8 | the unit moves |
+| 2 | `SHAPESHIFTING_CANCELS` 0x8000 | the unit enters a Form |
+| 3 | `MOUNT_CANCELS` 0x20000 | an `A_MOUNTED` Aura lands on the unit |
+| 4 | `LEAVE_WORLD_CANCELS` 0x80000 | the unit leaves its map or Instance, or the world |
+| 5 | `STEALTH_INVIS_CANCELS` 0x100000 | an `A_STEALTH` Aura lands on the unit |
+| 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character |
+
+The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, gains Divine
+Shield or Ice Block, or leaves the map loses the flag Aura, and the flag drops because its Aura
+left. Bits 3 to 6 exist only after a `spell` reimport; see
+[Battleground migration](danger-zones.md#battleground-migration).
+
+vmangos also fires these flags where the Module has no single place for the event: a taxi
+take-off for bit 3, an invisibility Aura and Feign Death for bit 5, and an unattackable Aura for
+bit 6. The `battleground_state` Feature Ledger entry records them with the spells they affect.
 
 ### Interrupt flags
 
@@ -1277,13 +1544,14 @@ bits, as vmangos `Unit::DealDamage` and `Spell::EffectInterruptCast` do:
   hit does, but never shorten a channel.
 - A direct hit on a Character from another unit shortens its channel when `channel_interrupt_flags`
   holds 0x4000: by 1000 ms, then 200 ms less for each later hit, down to 200 ms. The channel's
-  Auras and ground areas end that much sooner, their next tick moves so the last one falls on the
-  new end, and the channel ends when no time remains. Without 0x4000, a hit on any unit cancels its
+  Auras and Ground Areas end that much sooner, each Aura's next tick moves so the last one falls on
+  the new end, and the channel ends when no time remains. Without 0x4000, a hit on any unit cancels its
   channel when the flags hold 0x02.
 - An interrupt effect stops only a spell whose `prevention_type` is 1 (silence): a cast whose
   `interrupt_flags` holds 0x02, or a channel whose `channel_interrupt_flags` holds 0x04.
 
-Periodic damage, including a ground-area tick, neither pushes back nor shortens anything.
+Periodic damage, including the tick of a Ground Area's Aura, neither pushes back nor shortens
+anything.
 
 The defaults, 2, 4 and 1, keep the behaviour from before the columns existed: damage pushes back a
 cast and leaves a channel running, and an interrupt effect stops every cast and channel. A row
@@ -1307,7 +1575,7 @@ always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` 
 effect picks its units once, when the cast lands and before any effect runs; it later reaches only
 those units, so a picked unit that dies is not replaced and a unit that walks in is not added. One
 draw per cast ranks the units, so effects that select the same units keep the same ones. A chain
-effect stops at its jump count instead. A ground area tick has no cap, as vmangos
+effect stops at its jump count instead. A Ground Area has no cap, as vmangos
 `DynamicObject::Update` has none.
 
 The effect targets that select units in an area:
@@ -1513,6 +1781,104 @@ including a weapon that breaks, a granted Extra Attack and a Character with an A
 starts moving also bring it forward to the next tick, so a wand stops on the next tick as before.
 A row written past these helpers keeps its stored check.
 
+A Character's hand, Auto Shot included, may swing once its interval has passed since the later of
+the row's stamp and its Swing Clock in the private `game_swing_clock`
+(`module/src/combat/swing_clock.rs`). The row's melee stamps stay 0 until its attack first swings,
+because retaliation and combat entry read two 0 stamps as an attack that has not fired.
+`MeleeAttack::update` and `MeleeAttack::delete` keep the old stamps in `game_swing_clock` when a
+Character's attack ends or changes target, or switches between melee and Auto Shot. A new attack
+or target restarts the off hand there, and a usable weapon change in combat restarts its hand
+there. An Auto Shot start stamps the row so that the first shot waits out the running or kept
+ranged interval, and at least the 500 ms wind-up. The clock stores Realm Clock ms, so it does not
+wrap; a stamp ahead of the clock predates a clock step back, is due, and is cleared at the next
+write. A request at an attacker's current melee victim leaves the row as it is. The clock row stays
+when the Character leaves the world: a logout or a dropped connection can come back inside a slow
+weapon's interval, and an older stamp is simply due. Creatures and pets have no clock row: a pet acts on an Attack or
+Follow order only on a 4 s sense tick, which is longer than a pet's swing.
+
+### Creature spell lists
+
+A Spell List is a vmangos `creature_spells` row. The public `game_creature_spell_list`
+(`module/src/creatures/spawn.rs`) links a creature template to its list, and the public
+`game_creature_spell_list_slot` holds one row per slot, keyed `list_id * 8 + slot - 1`, with the
+slot's probability, target type and two parameters, cast flags, first and repeat delay ranges in
+milliseconds and script id. `lyracore_shared::creature_spell_list` names the flags and reads the
+target. Only the `casts` Import Family writes both tables; Package Deltas and the Operator Content
+API cannot. The private `game_creature_spell_list_state` (`module/src/creatures/spell_list.rs`)
+holds one row per fighting creature: the list it runs, when its next pass is due, when each slot
+may cast next, whether its main ranged spell holds it, and the cast-time spell it last started
+with the time that cast ends.
+
+A creature that no Character owns casts from its template's list while it has a victim, unless
+its entry has an authored Flat Cast: any `game_creature_cast` or `game_creature_spell` row. A
+creature with such a row casts from those rows and holds at their range as it did before Spell
+Lists, and runs no list. The `casts` Import Family writes neither Flat Cast table, so a row there
+comes from the Operator Content API or a Package, and removing it returns the creature to its
+list. A list creature's EventAI rules still run, as vmangos `CreatureEventAI::UpdateAI` runs both.
+A Character's pet runs no list, as vmangos `PetAI` does not.
+
+The pass (`module/src/creatures/cycle/spell_list.rs`) follows vmangos
+`CreatureAI::UpdateSpellsList` and `DoSpellsListCasts`:
+
+- A pass is due every 1,200 ms from the creature's first cycle firing with a victim. The cycle
+  visits a creature every 500 ms, so a pass runs at the first firing on or after its due time and
+  counts as run at the due time. The due time is the clock of everything the list paces: the slot
+  timers, the global cooldown a list cast starts and the one its Gate reads, a school lockout, and
+  the end of a cast-time or channelled spell the list started. A pass that vmangos would refuse
+  at 1,200 ms is therefore refused, though it runs at 1,500 ms. The cast itself starts up to
+  500 ms after the due time. A creature a whole interval behind runs its pass at the present time.
+- The first pass rolls each slot's first delay. vmangos gives that pass a full interval of elapsed
+  time, so a slot is ready 1,200 ms before its rolled delay and casts at the first pass from then.
+  After a cast, or a failed chance roll, the slot is ready again after its rolled repeat delay.
+- A pass takes the ready slots in slot order and starts at most one cast. A slot that neither
+  interrupts nor is triggered stays ready while the creature casts or after another slot cast in
+  the pass. A list cast that ended between the due time and the firing counts as in progress. A
+  triggered slot casts beside another cast and does not end the pass.
+- A ready slot takes the steps of vmangos `Creature::TryToCast` and `Spell::prepare` in order. It
+  picks its target and passes its cast flags. A slot with `CF_INTERRUPT_PREVIOUS` then ends the
+  cast or channel in progress, which also ends the global cooldown of a cast it cuts short, even
+  when a later step refuses the slot. It passes every cast Gate of a creature cast start (range,
+  power, line of sight, silence and other control, global cooldown, school lockout), rolls its
+  probability, then casts. A stored probability of 0 or of 100 and above draws no roll.
+- The spell's own cooldown is no Gate for a list cast, at its start or at the end of its cast
+  time: vmangos `Spell::CheckCast` reads a cooldown for a player only, and the slot's repeat delay
+  paces the spell. The cast still starts the cooldown.
+- A slot without `CF_FORCE_CAST` is refused when the target is immune to the school of its
+  harmful spell, or when the caster already has a guardian of the entry the spell summons. A
+  slot with the flag skips both checks.
+- A routing or feared creature leaves its slots and its hold as they are, as vmangos answers
+  `SPELL_FAILED_FLEEING`. A slot with no target or a refused check stays ready for the next pass.
+
+Targets follow vmangos `GetTargetByType` with the caster as the provided target: the caster (0),
+the victim (1), the threat list by rank, chance or distance with the select flags of
+`Creature::MeetsSelectAttackingRequirement` (2 to 7), the owner (8, 9) and friends within the
+slot's radius, else the spell's range, else 30 yards: any (16), injured (17, 18), lacking an Aura
+(19, 20) or unable to react (21). The last three search creatures only, never a Character or a
+Character's pet, as the vmangos grid search does. A threat target must be in the spell's range as
+vmangos `SpellEntry::IsTargetInRange` measures it, by the distance less both combat reaches: in
+Melee Reach for a 5-yard spell, inside the first effect radius for a spell with no range, and the
+caster alone when such a spell has no radius. A GameObject target (13 to 15, 29) is never a unit,
+so the slot never casts, as in vmangos. The Module resolves no other type and such a slot never
+casts. The Module stores a slot's `script_id` and runs nothing for it: vmangos starts a
+`creature_spells_scripts` script after the cast, and no Relay Definition carries those scripts.
+
+`CF_MAIN_RANGED_SPELL` gives a caster its movement. When the slot's cast starts, the creature
+stops, faces its victim, and neither chases nor swings. When the cast is refused or its roll
+fails, the creature chases and swings again until a later pass casts. A script's own
+combat-movement or melee switch stays in force beside it. A creature with list timers also stands
+and faces its victim while it casts or channels a spell that moving would interrupt (the movement
+interrupt flag, or the moving-cancels flag of a channel), as vmangos
+`ChaseMovementGenerator::Update` stops for `IsNoMovementSpellCasted`. `CF_TARGET_UNREACHABLE`
+casts only while the creature chases a victim outside its Melee Reach that it is rooted away from
+or found no path to within the last interval.
+
+The state row ends with the Engagement (`combat::disengage`), so death, evade and despawn clear
+it and the next Engagement rolls the first delays again, as vmangos `OnCombatStop` resets the
+list. A creature that takes another template in place starts the new template's list with fresh
+delays. Every table here belongs to the Shard that simulates the creature, and a pass reads only
+that Shard's rows, so a split Realm needs nothing more: each World Shard and Instance Shard
+imports the `casts` family as it imports its other world data.
+
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
 One row per enchantment effect. `kind` is the Stat Kind: an append-only code for the effect's
@@ -1623,8 +1989,9 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_transport_carry_schedule` | `carry_transport_passengers` | 500 ms per Transport while it has Passengers, armed by boarding | `transport/mod.rs` |
 | `game_transport_crossing` | `cross_transport_map` | one-shot at a route's next map change, armed by `init`, `debug_repair_after_publish` and each firing | `transport/mod.rs` |
 | `game_creature_move_schedule` | `tick_creatures` | 125 ms in four guid slices, so each creature runs every 500 ms (proximity aggro every 2nd run, 1 s; sensing every 8th, about 4 s); the Realm-wide passes run with slice 0 | `creatures/tick/mod.rs` |
-| `game_ground_area_schedule` | `tick_ground_areas` | 500 ms | `spell/tables.rs` |
+| `game_ground_area_schedule` | `tick_ground_areas` | 100 ms while a Ground Area exists; the pass removes the row when none is left and the next cast arms it | `spell/tables.rs` |
 | `game_native_admission_tick` | `native_admission_tick` | 1 s while the Login Queue holds waiters | `native/admission.rs` |
+| `game_battleground_tick` | `tick_battlegrounds` | 1 s while a Battleground Queue entry or a battleground exists, armed by a queue join | `battleground/tables.rs` |
 | `game_aura_schedule` | `tick_auras` | 1 s | `spell/tables.rs` |
 | `game_breath_schedule` | `tick_breath` | 1 s | `breath.rs` |
 | `game_event_reaper_schedule` | `reap_movement_events` | 1 s (`EVENT_TTL_MICROS`) | `gc.rs` |
@@ -1638,6 +2005,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_native_logon_reaper` | `native_reap_logon_addresses` | 60 s, armed by a logon connection | `native/logon.rs` |
 | `game_instance_reaper_schedule` | `reap_instances` | 60 s | `instance.rs` |
 | `game_event_schedule` | `tick_game_events` | 60 s | `game_events.rs` |
+| `game_honor_roll_schedule` | `roll_honor` | 60 s; rolls once the UTC day has changed | `honor/mod.rs` |
 | `game_session_reaper_schedule` | `reap_sessions` | 5 min, armed by `establish_session` | `auth.rs` |
 | `game_weather_schedule` | `tick_weather` | 10 min | `weather.rs` |
 | `game_pending_cast` | `fire_pending_cast` | one-shot at cast completion | `spell/tables.rs` |
@@ -1655,7 +2023,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 
 `init` inserts the interval rows (`arm_interval_schedules` in `module/src/seed.rs`). The transfer,
 mail-escrow, session and native logon reapers, the native admission and member-stat ticks, the
-away revocation check and the Transport carry schedules are armed by their own entry points, lazily and idempotently. Scheduled
+battleground tick, the away revocation check and the Transport carry schedules are armed by their own entry points, lazily and idempotently. Scheduled
 reducers check `ctx.sender() == ctx.database_identity()`, so nothing outside can drive them.
 
 In a conformance build the virtual clock drives every scheduled table that is not marked
@@ -1767,10 +2135,11 @@ base and 0.10 one-hand / 0.125 two-hand coefficient; the judgement Dummy remains
 Physical flat damage enters each weapon slot once;
 weapon-restricted magic bonuses do not become general spell power. Flat incoming magic damage
 and healing reductions cannot remove more than half the spell's pre-mitigation amount.
-Ground damage snapshots outgoing spell power and applies incoming modifiers per target on each tick.
-`game_ground_area.effect_id` END-appends a zero-default source effect key for that coefficient.
-`game_ground_area.by_caster` finds the caster's channelled ground areas when its channel ends, and
-all of its ground areas when it changes map or Instance or leaves the world. A Character or creature
+A [Ground Area](#ground-areas) takes the caster's outgoing spell power at the cast, and each tick
+of its Aura applies the unit's incoming modifiers. `game_ground_area.effect_id` names the effect
+whose Aura the area gives. `game_ground_area.by_caster` finds the caster's channelled Ground Areas
+when its channel ends, and all of its Ground Areas when it changes map or Instance or leaves the
+world. A Character or creature
 that changes map or Instance or leaves the world also loses its travelling spells, through
 `game_pending_spell_impact.by_caster`, and each single-target Aura it cast on another unit or another
 unit cast on it, as vmangos `Unit::CleanupsBeforeDelete` and `Unit::RemoveFromWorld` do. A
@@ -1903,7 +2272,7 @@ spell miss Immune. A Spell takes the test with its school before its hit roll, a
 its target, creature or Character, into combat. Only a harmful Spell on another unit meets the
 template mask and damage immunity. A school immunity refuses a helpful Spell only when its source is
 harmful or carries bit 0x100, and the cast refuses such a Spell before it charges its cost. A
-periodic damage tick and a ground area tick take the test on every tick. A Spell with
+periodic damage tick takes the test on every tick, and a Ground Area gives an immune unit no Aura. A Spell with
 `SPELL_ATTR_NO_IMMUNITIES` or the ignore-restrictions attribute skips the test, and one with
 `SPELL_ATTR_EX2_NO_SCHOOL_IMMUNITIES` skips school immunity Auras. Shield damage still lands when
 the reflected swing ended a Duel.
@@ -1989,7 +2358,7 @@ Aura first, then Mana Shields, as vmangos
 orders them. A Mana Shield costs its `p1` multiple, after the target's `SPELLMOD_OP_MULTIPLE_VALUE`
 modifiers, in mana per point absorbed. It absorbs no more than the unit's mana pays, a multiple of 0
 makes it free, and its Aura ends when its pool reaches 0. Weapon damage is physical. A Spell's
-damage, and a ground area's tick, carries the Spell's school.
+damage, and the tick of a Ground Area's Aura, carries the Spell's school.
 
 ### Mechanic numbering
 

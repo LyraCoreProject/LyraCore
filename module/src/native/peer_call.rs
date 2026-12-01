@@ -1,0 +1,405 @@
+use spacetimedb::{
+    reducer, sats::bsatn, table, Deserialize, Identity, ReducerContext, ScheduleAt, Serialize,
+    SpacetimeType, Table, TimeDuration,
+};
+
+use super::{package_creation, package_guild, package_relocation};
+use crate::{peer::is_peer, remote_bindings::peer as remote};
+
+#[cfg(feature = "package_test_fixture")]
+mod fixture;
+
+/// What a Peer Call carries. A kind number is never reused: a changed payload layout takes a new
+/// kind, and the old kind stays until its rows drain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u16)]
+#[allow(clippy::enum_variant_names, reason = "a kind names its feature")]
+pub(crate) enum CallKind {
+    PackageCreation = 1,
+    PackageGuild = 2,
+    PackageRelocation = 3,
+}
+
+impl CallKind {
+    const ALL: [Self; 3] = [
+        Self::PackageCreation,
+        Self::PackageGuild,
+        Self::PackageRelocation,
+    ];
+
+    fn of(kind: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|known| *known as u16 == kind)
+    }
+}
+
+/// A payload type that travels as one Peer Call kind.
+pub(super) trait Call: SpacetimeType + Serialize + for<'de> Deserialize<'de> {
+    const KIND: CallKind;
+
+    /// What the Operator reads in the log to find the call's request or Character.
+    fn subject(&self) -> String;
+}
+
+/// What became of a Peer Call, as its kind's `answered` sees it.
+pub(super) enum Outcome {
+    Accepted,
+    /// A Gate of the kind refused the call; the reason may be a `native_reply:` envelope.
+    Refused(String),
+    /// The target committed nothing: an older Module, a panic or an exhausted budget.
+    Undelivered(String),
+    /// The sender gave the call up before it ran: a resend fell due after the Operator removed its
+    /// target from the Peer Shards, or the Operator abandoned it.
+    Abandoned,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum Answer {
+    Settled,
+    Resend,
+}
+
+#[table(accessor = game_peer_call, outbox(remote::idc_peer_call))]
+pub struct PeerCall {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    #[target]
+    pub database: remote::Identity,
+    pub kind: u16,
+    pub payload: Vec<u8>,
+    /// How many earlier sends of this call failed; it sets the next resend's wait.
+    pub attempt: u32,
+}
+
+#[table(accessor = game_peer_call_retry, scheduled(retry_peer_call))]
+pub struct PeerCallRetry {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    pub call: PeerCall,
+}
+
+crate::outside_table_catalog!(game_peer_call, game_peer_call_retry);
+crate::virtual_clock_exempt!(game_peer_call_retry);
+
+const REFUSAL: &str = "peer_refusal:";
+const FIRST_RESEND_MICROS: i64 = 1_000_000;
+const LAST_RESEND_MICROS: i64 = 30_000_000;
+
+pub(super) fn send<C: Call>(ctx: &ReducerContext, target: Identity, call: &C) {
+    ctx.db.game_peer_call().insert(PeerCall {
+        id: 0,
+        database: remote::Identity(target),
+        kind: C::KIND as u16,
+        payload: bsatn::to_vec(call).expect("a Peer Call payload encodes"),
+        attempt: 0,
+    });
+}
+
+/// Decodes a whole payload; trailing bytes mean a layout this Module does not know.
+pub(super) fn decode<T: for<'de> Deserialize<'de>>(payload: &[u8]) -> Result<T, String> {
+    let mut rest = payload;
+    let value = bsatn::from_reader(&mut rest).map_err(|error| error.to_string())?;
+    if !rest.is_empty() {
+        return Err(format!("{} bytes follow the payload", rest.len()));
+    }
+    Ok(value)
+}
+
+// A Refusal starts with `REFUSAL`; any other error leaves the call Undelivered.
+fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> {
+    let refused = |reason: String| format!("{REFUSAL}{reason}");
+    if !is_peer(ctx, ctx.sender()) {
+        return Err(refused("caller is not a Peer Shard".into()));
+    }
+    let kind = CallKind::of(kind).ok_or_else(|| format!("unknown Peer Call kind {kind}"))?;
+    match kind {
+        CallKind::PackageCreation => package_creation::apply(ctx, decode(payload)?),
+        CallKind::PackageGuild => package_guild::apply(ctx, decode(payload)?),
+        CallKind::PackageRelocation => package_relocation::apply(ctx, decode(payload)?),
+    }
+    .map_err(refused)
+}
+
+#[reducer]
+pub fn idc_peer_call(
+    ctx: &ReducerContext,
+    kind: u16,
+    payload: Vec<u8>,
+    attempt: u32,
+) -> Result<(), String> {
+    // The sender's resend count; the receiver applies every attempt alike.
+    let _ = attempt;
+    #[cfg(feature = "package_test_fixture")]
+    if fixture::outage(ctx) {
+        return Err("this Shard runs no Peer Calls during a debug outage".into());
+    }
+    apply(ctx, kind, &payload)
+}
+
+// Never fails: a failed `on_result` or retry reducer loses its call.
+fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
+    let target = call.database.0;
+    let unreadable = match CallKind::of(call.kind) {
+        Some(CallKind::PackageCreation) => match decode(&call.payload) {
+            Ok(message) => return package_creation::answered(ctx, target, message, outcome),
+            Err(error) => error,
+        },
+        Some(CallKind::PackageGuild) => match decode(&call.payload) {
+            Ok(message) => return package_guild::answered(ctx, target, message, outcome),
+            Err(error) => error,
+        },
+        Some(CallKind::PackageRelocation) => match decode(&call.payload) {
+            Ok(message) => return package_relocation::answered(ctx, message, outcome),
+            Err(error) => error,
+        },
+        None => format!("unknown kind {}", call.kind),
+    };
+    let answer = match outcome {
+        Outcome::Undelivered(_) => Answer::Resend,
+        Outcome::Accepted | Outcome::Refused(_) | Outcome::Abandoned => Answer::Settled,
+    };
+    spacetimedb::log::error!(
+        "Peer Call kind {} to {target} cannot be read here ({unreadable}); {}",
+        call.kind,
+        match answer {
+            Answer::Resend => "it resends while Undelivered",
+            Answer::Settled => "it settles with no effect",
+        }
+    );
+    answer
+}
+
+fn subject(call: &PeerCall) -> String {
+    let subject = match CallKind::of(call.kind) {
+        Some(CallKind::PackageCreation) => {
+            decode::<package_creation::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::PackageGuild) => {
+            decode::<package_guild::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::PackageRelocation) => {
+            decode::<package_relocation::Message>(&call.payload).map(|message| message.subject())
+        }
+        None => Err(String::new()),
+    };
+    subject.unwrap_or_else(|_| "unreadable".into())
+}
+
+fn settle(ctx: &ReducerContext, call: PeerCall, outcome: Outcome) {
+    let (target, kind) = (call.database.0, call.kind);
+    match &outcome {
+        Outcome::Refused(reason) => spacetimedb::log::warn!(
+            "Peer Call kind {kind} ({}) to {target} refused: {reason}",
+            subject(&call)
+        ),
+        Outcome::Undelivered(error) => spacetimedb::log::warn!(
+            "Peer Call kind {kind} ({}) to {target} undelivered: {error}",
+            subject(&call)
+        ),
+        Outcome::Accepted | Outcome::Abandoned => {}
+    }
+    if answered(ctx, &call, outcome) == Answer::Resend {
+        let wait = (FIRST_RESEND_MICROS << call.attempt.min(5)).min(LAST_RESEND_MICROS);
+        ctx.db.game_peer_call_retry().insert(PeerCallRetry {
+            id: 0,
+            scheduled_at: (ctx.timestamp + TimeDuration::from_micros(wait)).into(),
+            call,
+        });
+    }
+}
+
+#[reducer(on_result(game_peer_call))]
+pub fn peer_call_answered(ctx: &ReducerContext, call: PeerCall, result: Result<(), String>) {
+    let outcome = match result {
+        Ok(()) => Outcome::Accepted,
+        Err(error) => match error.strip_prefix(REFUSAL) {
+            Some(reason) => Outcome::Refused(reason.into()),
+            None => Outcome::Undelivered(error),
+        },
+    };
+    settle(ctx, call, outcome);
+}
+
+fn resend(ctx: &ReducerContext, call: PeerCall) {
+    if !is_peer(ctx, call.database.0) && answered(ctx, &call, Outcome::Abandoned) == Answer::Settled
+    {
+        spacetimedb::log::warn!(
+            "Peer Call kind {} ({}) to {} dropped: not a Peer Shard",
+            call.kind,
+            subject(&call),
+            call.database.0
+        );
+        return;
+    }
+    ctx.db.game_peer_call().insert(PeerCall {
+        id: 0,
+        attempt: call.attempt.saturating_add(1),
+        ..call
+    });
+}
+
+#[reducer]
+pub fn retry_peer_call(ctx: &ReducerContext, retry: PeerCallRetry) {
+    if crate::time::scheduler_authorized(ctx) {
+        resend(ctx, retry.call);
+    }
+}
+
+/// Gives up a call waiting in `game_peer_call_retry`; read
+/// `docs/character-transfer.md#abandoning-a-peer-call` before calling it.
+#[reducer]
+pub fn operator_abandon_peer_call(ctx: &ReducerContext, retry_id: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let retries = ctx.db.game_peer_call_retry();
+    let retry = retries
+        .id()
+        .find(retry_id)
+        .ok_or("no Peer Call waits to resend with this id")?;
+    retries.id().delete(retry_id);
+    if answered(ctx, &retry.call, Outcome::Abandoned) == Answer::Resend {
+        return Err(format!(
+            "Peer Call kind {} cannot be abandoned: it resends until it lands",
+            retry.call.kind
+        ));
+    }
+    spacetimedb::log::warn!(
+        "Operator abandoned Peer Call kind {} ({}) to {}",
+        retry.call.kind,
+        subject(&retry.call),
+        retry.call.database.0
+    );
+    Ok(())
+}
+
+fn call_before_channel<C: Call>(target: Identity, payload: Vec<u8>) -> PeerCall {
+    PeerCall {
+        id: 0,
+        database: remote::Identity(target),
+        kind: C::KIND as u16,
+        payload,
+        attempt: 0,
+    }
+}
+
+/// Settles a result from a kind's own outbox, from before the channel: every error there was a
+/// Refusal. Remove with those outboxes (ADR 0010 decision 6).
+pub(super) fn answered_before_channel<C: Call>(
+    ctx: &ReducerContext,
+    target: Identity,
+    payload: Vec<u8>,
+    result: Result<(), String>,
+) {
+    let outcome = result.map_or_else(Outcome::Refused, |()| Outcome::Accepted);
+    settle(ctx, call_before_channel::<C>(target, payload), outcome);
+}
+
+/// Resends a retry row of a kind's own retry table through the channel. Remove with that table.
+pub(super) fn resend_before_channel<C: Call>(
+    ctx: &ReducerContext,
+    target: Identity,
+    payload: Vec<u8>,
+) {
+    resend(ctx, call_before_channel::<C>(target, payload));
+}
+
+/// The Peer Calls of `C`'s kind that this Shard has not settled, with their targets: queued in
+/// the outbox or waiting to resend.
+pub(super) fn unsettled<C: Call>(ctx: &ReducerContext) -> Vec<(Identity, C)> {
+    ctx.db
+        .game_peer_call()
+        .iter()
+        .chain(ctx.db.game_peer_call_retry().iter().map(|retry| retry.call))
+        .filter(|call| call.kind == C::KIND as u16)
+        .filter_map(|call| Some((call.database.0, decode(&call.payload).ok()?)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use spacetimedb::sats::{typespace::TypespaceBuilder, AlgebraicType};
+
+    use super::*;
+
+    struct Inline;
+
+    impl TypespaceBuilder for Inline {
+        fn add(
+            &mut self,
+            _: std::any::TypeId,
+            _: Option<&'static str>,
+            make_ty: impl FnOnce(&mut Self) -> AlgebraicType,
+        ) -> AlgebraicType {
+            make_ty(self)
+        }
+    }
+
+    fn named(name: Option<impl std::fmt::Display>, ty: &AlgebraicType) -> String {
+        let name = name.map(|name| name.to_string()).unwrap_or_default();
+        format!("{name}:{}", shape(ty))
+    }
+
+    fn shape(ty: &AlgebraicType) -> String {
+        match ty {
+            AlgebraicType::Product(product) => {
+                let elements: Vec<_> = (product.elements.iter())
+                    .map(|element| named(element.name(), &element.algebraic_type))
+                    .collect();
+                format!("({})", elements.join(","))
+            }
+            AlgebraicType::Sum(sum) => {
+                let variants: Vec<_> = (sum.variants.iter())
+                    .map(|variant| named(variant.name(), &variant.algebraic_type))
+                    .collect();
+                format!("<{}>", variants.join("|"))
+            }
+            AlgebraicType::Array(array) => format!("[{}]", shape(&array.elem_ty)),
+            primitive => format!("{primitive:?}"),
+        }
+    }
+
+    fn layout<C: Call>() -> String {
+        shape(&C::make_type(&mut Inline))
+    }
+
+    #[test]
+    fn each_kind_keeps_the_payload_layout_its_number_names() {
+        for (kind, layout, pinned) in [
+            (
+                CallKind::PackageCreation,
+                layout::<package_creation::Message>(),
+                "<Request:(id:U64,package:String,name:String,race:U8,class:U8)|Grant:(request:(id:U64,package:String,name:String,race:U8,class:U8),account:[U8])|Created:(request:(id:U64,package:String,name:String,race:U8,class:U8),profile:(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool))|Complete:(id:U64,result:<Pending:()|Created:U64|Refused:String>)>",
+            ),
+            (
+                CallKind::PackageGuild,
+                layout::<package_guild::Message>(),
+                "<Request:(facts:(character:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),ignores:[U64],level:U8,zone:U32,logout_micros:I64),authority:(guid:U64,world:(__identity__:U256),revision:U64,active:Bool),action:<some:<Invite:U64|Accept:(guild_id:U32,inviter_guid:U64,created_micros:I64)|Decline:(guild_id:U32,inviter_guid:U64,created_micros:I64)|Leave:()>|none:()>)|Invitation:(guid:U64,revision:U64,invitation:<some:(guild_id:U32,inviter_guid:U64,created_micros:I64)|none:()>)>",
+            ),
+            (
+                CallKind::PackageRelocation,
+                layout::<package_relocation::Message>(),
+                "<Import:(crossing:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),account:[U8],blob:[U8])|Moved:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)|Release:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)>",
+            ),
+        ] {
+            assert_eq!(
+                layout, pinned,
+                "the payload layout of Peer Call kind {kind:?} changed. A variant appended to its \
+                 message enum, or a pure rename, is harmless on the wire: pin the new layout. Any \
+                 other change needs a new kind number (ADR 0010 decision 4)."
+            );
+        }
+    }
+
+    #[test]
+    fn the_receiver_keeps_the_signature_older_shards_call() {
+        use spacetimedb::rt::FnInfo;
+        let _: fn(&ReducerContext, u16, Vec<u8>, u32) -> Result<(), String> = idc_peer_call;
+        assert_eq!(
+            <idc_peer_call as FnInfo>::ARG_NAMES[1..],
+            [Some("kind"), Some("payload"), Some("attempt")],
+            "every Shard calls idc_peer_call by its signature hash, which covers parameter names, \
+             types and return types: a change breaks each call between Module versions"
+        );
+    }
+}

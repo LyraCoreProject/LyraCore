@@ -1,0 +1,296 @@
+//! Battleground tables. Before changing one, read docs/schema.md#battlegrounds.
+
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table};
+
+/// One battleground type as vmangos `battleground_template` gives it for patch 1.12.
+#[table(accessor = game_battleground_template)]
+#[derive(Clone)]
+pub struct BattlegroundTemplate {
+    /// vmangos `BattleGroundTypeId`.
+    #[primary_key]
+    pub kind: u8,
+    pub map_id: u32,
+    pub min_players_per_team: u32,
+    pub max_players_per_team: u32,
+    pub min_level: u8,
+    pub max_level: u8,
+    pub alliance_win_spell: u32,
+    pub alliance_lose_spell: u32,
+    pub horde_win_spell: u32,
+    pub horde_lose_spell: u32,
+    /// `game_graveyard` ids of the two start positions.
+    pub alliance_start_loc: u32,
+    pub horde_start_loc: u32,
+    pub alliance_start_o: f32,
+    pub horde_start_o: f32,
+}
+
+#[table(accessor = game_battlemaster)]
+pub struct Battlemaster {
+    #[primary_key]
+    pub creature_entry: u32,
+    pub kind: u8,
+}
+
+/// An authored spawn of a battleground map that a Battleground Event shows and hides.
+#[table(accessor = game_battleground_spawn, index(accessor = by_map, btree(columns = [map_id])))]
+pub struct BattlegroundSpawn {
+    #[primary_key]
+    pub id: u32,
+    pub map_id: u32,
+    /// The authored creature or GameObject spawn.
+    pub spawn: u64,
+    pub is_gameobject: bool,
+    pub event: u8,
+    pub variant: u8,
+}
+
+/// An AreaTrigger outside a battleground that offers its queue, as `areatrigger_bg_entrance`.
+#[table(accessor = game_battleground_entrance)]
+pub struct BattlegroundEntrance {
+    #[primary_key]
+    pub trigger_id: u32,
+    pub kind: u8,
+    /// Faction id of the side that may use it: 469 or 67.
+    pub team: u32,
+    pub exit_map: u32,
+    pub exit_x: f32,
+    pub exit_y: f32,
+    pub exit_z: f32,
+    pub exit_o: f32,
+}
+
+/// A `broadcast_text` line a battleground sends.
+#[table(accessor = game_battleground_text)]
+pub struct BattlegroundText {
+    #[primary_key]
+    pub id: u32,
+    pub text: String,
+}
+
+/// One Battleground Queue entry; the entries of one queue are served in `id` order.
+#[table(
+    accessor = game_battleground_queue_group,
+    index(accessor = by_queue, btree(columns = [kind, bracket]))
+)]
+#[derive(Clone)]
+pub struct BattlegroundQueueGroup {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub kind: u8,
+    pub bracket: u8,
+    pub side: u8,
+    pub joined_micros: i64,
+    /// The client instance number asked for; 0 takes the first available.
+    pub wanted_instance: u32,
+    /// The battleground Instance this entry is invited to; 0 while it waits.
+    pub invited_instance: u64,
+    pub invite_expires_micros: i64,
+}
+
+/// A Character's place in one Battleground Queue, with where it returns to afterwards.
+#[table(
+    accessor = game_battleground_queue_player,
+    index(accessor = by_character, btree(columns = [character_guid])),
+    index(accessor = by_group, btree(columns = [group_id]))
+)]
+#[derive(Clone)]
+pub struct BattlegroundQueuePlayer {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub character_guid: u64,
+    pub group_id: u64,
+    pub kind: u8,
+    pub queue_slot: u8,
+    pub return_map: u32,
+    pub return_x: f32,
+    pub return_y: f32,
+    pub return_z: f32,
+    pub return_o: f32,
+    /// When its World Session ended; 0 while it holds one.
+    pub offline_since_micros: i64,
+    pub reminded: bool,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_battleground_queue_player(ctx, character_guid) {
+    super::queue::forget_character(ctx, character_guid);
+});
+// A Battleground Queue belongs to its Shard; a Character that leaves the Shard leaves its queues.
+crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_queue_player());
+
+/// The last waits of one side of one queue, for the average the client shows.
+#[table(accessor = game_battleground_wait)]
+pub struct BattlegroundWait {
+    #[primary_key]
+    pub key: u32,
+    pub samples: Vec<u32>,
+    pub next: u8,
+}
+
+/// A battleground in play, keyed by the Instance it runs in.
+#[table(
+    accessor = game_battleground,
+    index(accessor = by_kind, btree(columns = [kind]))
+)]
+#[derive(Clone)]
+pub struct Battleground {
+    #[primary_key]
+    pub instance_id: u64,
+    pub kind: u8,
+    pub map_id: u32,
+    pub bracket: u8,
+    /// The number the client lists it under, unique per type and bracket.
+    pub client_instance: u32,
+    /// `lyracore_shared::battleground::status`: `WAIT_JOIN`, `IN_PROGRESS` or `WAIT_LEAVE`.
+    pub status: u8,
+    pub created_micros: i64,
+    /// When the first Character arrived and the preparation began; 0 until then.
+    pub prepared_micros: i64,
+    /// When the gates opened; 0 until then.
+    pub started_micros: i64,
+    pub ended_micros: i64,
+    /// MSG_PVP_LOG_DATA winner byte.
+    pub winner: u8,
+    /// Bits of `battle::progress`.
+    pub progress: u8,
+    /// When a side fell below the minimum; 0 while both hold it.
+    pub short_handed_micros: i64,
+    pub next_resurrection_micros: i64,
+    pub alliance_score: u32,
+    pub horde_score: u32,
+}
+
+/// A Character that an invitation admitted to a battleground, with its scoreboard row.
+#[table(
+    accessor = game_battleground_player,
+    index(accessor = by_instance, btree(columns = [instance_id]))
+)]
+#[derive(Clone)]
+pub struct BattlegroundPlayer {
+    #[primary_key]
+    pub character_guid: u64,
+    pub instance_id: u64,
+    pub side: u8,
+    /// Raid slot in its side's Battleground Raid, as `lyracore_shared::group::RaidSlot`.
+    pub raid_slot: u8,
+    pub queue_slot: u8,
+    /// False from the invitation's acceptance until the Character stands in the battleground.
+    pub entered: bool,
+    /// When it arrived; the earliest arrival of a side leads its Battleground Raid.
+    pub entered_micros: i64,
+    pub awaits_resurrection: bool,
+    pub killing_blows: u32,
+    pub honorable_kills: u32,
+    pub deaths: u32,
+    pub bonus_honor: u32,
+    /// The battleground's own scoreboard columns: flag captures and returns in Warsong Gulch.
+    pub objective_1: u32,
+    pub objective_2: u32,
+    pub return_map: u32,
+    pub return_x: f32,
+    pub return_y: f32,
+    pub return_z: f32,
+    pub return_o: f32,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_battleground_player(ctx, character_guid) {
+    super::battle::forget_character(ctx, character_guid);
+});
+// A battleground runs on one Shard; a Character that leaves the Shard leaves the battleground.
+crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_player());
+
+/// The Instance copy of a `game_battleground_spawn` row.
+#[table(
+    accessor = game_battleground_object,
+    index(accessor = by_instance, btree(columns = [instance_id]))
+)]
+#[derive(Clone)]
+pub struct BattlegroundObject {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub instance_id: u64,
+    pub event: u8,
+    pub variant: u8,
+    pub is_gameobject: bool,
+    /// The copy's creature or GameObject identity in the Instance.
+    pub copy: u64,
+}
+
+/// One flag of a Warsong Gulch battleground, keyed by `instance_id * 2 + side`.
+#[table(
+    accessor = game_warsong_flag,
+    index(accessor = by_instance, btree(columns = [instance_id]))
+)]
+#[derive(Clone)]
+pub struct WarsongFlag {
+    #[primary_key]
+    pub key: u64,
+    pub instance_id: u64,
+    /// The side that owns the flag.
+    pub side: u8,
+    /// `lyracore_shared::battleground::warsong::FlagState`.
+    pub state: u8,
+    /// The Character that carries it; 0 when none does.
+    pub carrier: u64,
+    /// The dropped flag's GameObject; 0 when it does not lie on the ground.
+    pub dropped: u64,
+    /// When a dropped flag returns or a captured flag respawns; 0 when neither is due.
+    pub due_micros: i64,
+}
+
+/// Drives every battleground and queue deadline; it exists only while one is pending.
+#[table(accessor = game_battleground_tick, scheduled(tick_battlegrounds))]
+pub struct BattlegroundTick {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+}
+
+#[reducer]
+pub fn tick_battlegrounds(ctx: &ReducerContext, _tick: BattlegroundTick) {
+    if crate::time::scheduler_authorized(ctx) {
+        super::tick(ctx);
+    }
+}
+
+crate::outside_table_catalog!(
+    game_battleground_template,
+    game_battlemaster,
+    game_battleground_spawn,
+    game_battleground_entrance,
+    game_battleground_text,
+    game_battleground_queue_group,
+    game_battleground_queue_player,
+    game_battleground_wait,
+    game_battleground,
+    game_battleground_player,
+    game_battleground_object,
+    game_warsong_flag,
+    game_battleground_tick
+);
+
+pub(crate) const TICK_MICROS: i64 = 1_000_000;
+
+pub(crate) fn ensure_tick(ctx: &ReducerContext) {
+    let ticks = ctx.db.game_battleground_tick();
+    if ticks.iter().next().is_none() {
+        ticks.insert(BattlegroundTick {
+            scheduled_id: 0,
+            scheduled_at: crate::time::schedule_interval(
+                ctx,
+                spacetimedb::TimeDuration::from_micros(TICK_MICROS),
+            ),
+        });
+    }
+}
+
+pub(crate) fn stop_tick(ctx: &ReducerContext) {
+    let ticks = ctx.db.game_battleground_tick();
+    for tick in ticks.iter().collect::<Vec<_>>() {
+        ticks.scheduled_id().delete(tick.scheduled_id);
+    }
+}

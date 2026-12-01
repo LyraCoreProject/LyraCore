@@ -41,6 +41,19 @@ pub(crate) fn immune_to_school(ctx: &ReducerContext, unit: &WorldEntity, school_
         || super::auras_on(ctx, unit.guid).any(|aura| aura_refuses_damage(ctx, &aura, school_mask))
 }
 
+/// vmangos `Unit::IsTotalImmune`: the unit's school immunity Auras together cover every school.
+pub(crate) fn totally_immune(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    const ALL_SCHOOLS: i32 = 0x7F;
+    let covered = super::auras_on(ctx, unit_guid)
+        .filter(|aura| {
+            aura.eff_kind == A_IMMUNITY
+                && aura.eff_p0_kind == P_SCHOOL_MASK
+                && aura.eff_p1 & SOURCE_AURA_MASK == SOURCE_SCHOOL_IMMUNITY
+        })
+        .fold(0, |mask, aura| mask | aura.eff_p0);
+    covered & ALL_SCHOOLS == ALL_SCHOOLS
+}
+
 /// `immune_to_school` for one Aura, for a caller that already scans the unit's Auras.
 pub(crate) fn aura_refuses_damage(ctx: &ReducerContext, aura: &Aura, school_mask: u8) -> bool {
     immunity_aura(ctx, aura, school_mask).is_some_and(|immunity| immunity.refuses_damage())

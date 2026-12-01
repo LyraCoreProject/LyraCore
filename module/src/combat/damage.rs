@@ -214,26 +214,6 @@ impl Hit {
         self.source == HitSource::MainHand && self.spell_id != 0
     }
 
-    pub(crate) fn triggered() -> Self {
-        Self {
-            source: HitSource::Triggered,
-            spell_id: 0,
-            crit: false,
-            blocked: false,
-            periodic: false,
-            secondary_target: false,
-            seated_victim: false,
-            raised_by_proc: false,
-        }
-    }
-
-    pub(crate) fn periodic() -> Self {
-        Self {
-            periodic: true,
-            ..Self::triggered()
-        }
-    }
-
     pub(crate) fn raised_by_proc(self) -> Self {
         Self {
             raised_by_proc: true,
@@ -461,6 +441,7 @@ pub(crate) fn apply_hit(
     if !target_is_player {
         crate::loot::tag::record_first_threat(ctx, target_guid, attacker_guid);
     }
+    crate::honor::damaged(ctx, attacker.as_ref(), &target, dmg);
 
     if weapon {
         if let Some(a) = &attacker {
@@ -738,9 +719,6 @@ pub(crate) fn spell_hit_enters_combat(
     target_guid: u64,
     hit: Hit,
 ) -> bool {
-    if hit.periodic && hit.spell_id == 0 {
-        return false;
-    }
     if !unit_may_enter_combat_with(ctx, attacker_guid, target_guid)
         || hit.raised_by_proc
         || hit.source == HitSource::DamageShield
@@ -764,8 +742,7 @@ const SPELL_ATTR_EX_THREAT_ONLY_ON_MISS: u32 = 0x0020_0000;
 const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
 const SPELL_ATTR_EX2_NOT_AN_ACTION: u32 = 0x1000_0000;
 
-/// A ground-area tick enters combat for each unit in the area when the Spell is channelled, or
-/// when it lacks the threat attributes that vmangos `DynamicObjectUpdater::VisitHelper` checks.
+/// Whether a Ground Area enters combat with a unit it reaches (docs/schema.md#ground-areas).
 pub(crate) fn ground_area_enters_combat(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -780,13 +757,11 @@ pub(crate) fn ground_area_enters_combat(
             .spell_id()
             .find(spell_id)
             .is_some_and(|spell| {
-                spell.channelled()
-                    || (spell.attributes_ex
-                        & (SPELL_ATTR_EX_NO_THREAT | SPELL_ATTR_EX_THREAT_ONLY_ON_MISS)
+                spell.attributes_ex & (SPELL_ATTR_EX_NO_THREAT | SPELL_ATTR_EX_THREAT_ONLY_ON_MISS)
+                    == 0
+                    && spell.attributes_ex_2
+                        & (SPELL_ATTR_EX2_NO_INITIAL_THREAT | SPELL_ATTR_EX2_NOT_AN_ACTION)
                         == 0
-                        && spell.attributes_ex_2
-                            & (SPELL_ATTR_EX2_NO_INITIAL_THREAT | SPELL_ATTR_EX2_NOT_AN_ACTION)
-                            == 0)
             })
 }
 
@@ -876,7 +851,7 @@ pub(crate) fn immune_to_environmental_damage(ctx: &ReducerContext, victim: &Worl
 // vmangos SPELL_ATTR_EX3_TREAT_AS_PERIODIC, kept in `attributes_ex_3`.
 const SPELL_ATTR_EX3_TREAT_AS_PERIODIC: u32 = 0x0200_0000;
 
-// A ground-area tick, or a spell vmangos DealSpellDamage deals as DOT, keeps stealth.
+// An Aura tick, or a spell vmangos DealSpellDamage deals as DOT, keeps stealth.
 fn is_periodic(ctx: &ReducerContext, hit: Hit) -> bool {
     hit.periodic
         || (hit.spell_id != 0

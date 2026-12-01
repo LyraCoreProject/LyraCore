@@ -213,7 +213,10 @@ retain at most 64 requests on a Shard, including unread results.
 A restart or delayed reply does not release the name or discard pending work. A confirmed creation
 Refusal releases the name. A refused result retries while its target is a Peer Shard. A refused
 Grant retries its Refusal to the World until the World accepts it. A refused Request settles as
-`Refused` at once. When the Operator removes the Realm from a World's Peer Shards after that World
+`Refused` at once. A Request or Grant that its target cannot run, for example while that Shard still
+runs an older Module, leaves the request `Pending` and resends until it runs. If it never can, the
+Operator [abandons it](character-transfer.md#abandoning-a-peer-call), and the request settles
+`Refused`. When the Operator removes the Realm from a World's Peer Shards after that World
 applied its Grant, the World settles the request as `Created`, because the Character exists there.
 The Realm then has no directory entry for the Character. Its guid-0 name reservation still counts
 toward the ten-Character limit and refuses Realm Teardown. After the Operator adds the Peer Shard
@@ -247,7 +250,11 @@ Character has moved; keep the polling state outside the Character-owned Transfer
 Dungeon entry uses Realm Instance allocation and the Group snapshot. Core checks consent, authority
 and the entrance again when admission returns. A refused or expired admission leaves the Character
 on its source. Once Transfer freezes the Character, later consent changes do not cancel the move.
-Import refusal restores the source body. After import succeeds, directory and release failures retry
+Import refusal restores the source body. An import that its target cannot run, for example while
+that Shard still runs an older Module, leaves the request `Pending` and the Character frozen on its
+source, and resends until it runs. If it never can, the Operator [abandons
+it](character-transfer.md#abandoning-a-peer-call), which restores the source body and settles the
+request `Refused`. After import succeeds, directory and release failures retry
 with the target fenced. `Arrived` means the body is available on its destination; it does not promise
 that all asynchronous social projections have arrived. No World Session or client Handoff is created.
 
@@ -763,7 +770,11 @@ identifier must fit 24 bits.
   space, so they cannot collide.
 - **Casts.** The loot shape: the owning creature is never Package-invented. `game_creature_cast` has
   no band. Its key names a creature template, which no Package may invent, so every insert on it is
-  refused.
+  refused. Both tables hold a creature's Flat Cast. A creature whose entry has a row in either
+  casts from those rows and not from its imported [Spell List](schema.md#creature-spell-lists),
+  so a `game_creature_spell` claim replaces the list of that creature. The `casts` import writes
+  no `game_creature_cast` row, so an `update` claim on that table finds a row only where an
+  Operator set one. No Package can claim a Spell List.
 - **Trainers.** The loot shape. The curated trainer overrides at 5,200,000
   (`CURATED_TRAINER_ID_BASE`) are a reserved band this range clears, not a Package range.
 - **Gossip.** One band covers `game_npc_text`, `game_npc_text_slot`, `game_gossip_option`,

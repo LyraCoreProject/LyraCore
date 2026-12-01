@@ -49,11 +49,13 @@ pub mod npc_flags {
     pub const TAXI: u32 = 0x0000_0008;
     pub const TRAINER: u32 = 0x0000_0010;
     pub const SPIRITHEALER: u32 = 0x0000_0020;
+    pub const SPIRITGUIDE: u32 = 0x0000_0040;
     // Vanilla INNKEEPER is 0x80.
     pub const INNKEEPER: u32 = 0x0000_0080;
     pub const BANKER: u32 = 0x0000_0100;
     pub const PETITIONER: u32 = 0x0000_0200;
     pub const TABARDDESIGNER: u32 = 0x0000_0400;
+    pub const BATTLEMASTER: u32 = 0x0000_0800;
     pub const AUCTIONEER: u32 = 0x0000_1000;
     pub const STABLEMASTER: u32 = 0x0000_2000;
     // Vanilla REPAIR is 0x4000; 0x1000 is AUCTIONEER.
@@ -72,8 +74,10 @@ pub mod go_type {
     pub const SUMMONING_RITUAL: u8 = 18;
     // Meeting Stones send CMSG_MEETINGSTONE_JOIN, not CMSG_GAMEOBJ_USE.
     pub const MEETINGSTONE: u8 = 23;
+    pub const FLAG_STAND: u8 = 24;
     // Source type 25 is FISHINGHOLE; import drops it before using GATHER.
     pub const GATHER: u8 = 25;
+    pub const FLAG_DROP: u8 = 26;
 }
 
 // Build 5875 stores visibility flags in byte 3 of UNIT_FIELD_BYTES_1.
@@ -242,6 +246,7 @@ pub mod gossip_option {
     pub const BANKER: u32 = 9;
     pub const PETITIONER: u32 = 10;
     pub const TABARDDESIGNER: u32 = 11;
+    pub const BATTLEFIELD: u32 = 12;
     // The dump encodes talent reset as GOSSIP; the importer reclassifies its option text.
     pub const UNLEARNTALENTS: u32 = 16;
 }

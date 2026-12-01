@@ -51,7 +51,7 @@ fn hello(
     let menu = crate::gossip::active_menu(ctx, &npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
     let text = match &menu {
-        Some(menu) => crate::gossip::menu_greeting(ctx, &actor, menu),
+        Some(menu) => crate::gossip::open_menu_greeting(ctx, &actor, &npc, menu),
         None => {
             let fallback = ctx
                 .db
@@ -59,7 +59,7 @@ fn hello(
                 .entry()
                 .find(npc.entry)
                 .map_or(codec::GOSSIP_GREETING_TEXT_ID, |row| row.text_id);
-            crate::gossip::entry_greeting(ctx, &actor, npc.entry, fallback)
+            crate::gossip::open_entry_greeting(ctx, &actor, &npc, fallback)
         }
     };
     send_menu(ctx, connection, guid, &npc, source, source, text)
@@ -250,7 +250,7 @@ fn select(
                 &npc,
                 menu.menu_id,
                 player.gossip_root_menu_id,
-                crate::gossip::menu_greeting(ctx, &actor, &menu),
+                crate::gossip::open_menu_greeting(ctx, &actor, &npc, &menu),
             )
             .map_err(|reason| reason.to_string())
         }
@@ -289,6 +289,10 @@ fn select(
         gossip_option::SPIRITHEALER => {
             complete(ctx, connection)?;
             super::death::confirm_spirit_healer(ctx, connection, npc)
+        }
+        gossip_option::BATTLEFIELD => {
+            complete(ctx, connection)?;
+            super::battleground::hello(ctx, connection, guid, npc)
         }
         gossip_option::TABARDDESIGNER => {
             complete(ctx, connection)?;

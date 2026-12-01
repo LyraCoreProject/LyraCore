@@ -263,9 +263,16 @@ fn mana_per_second(class: u8, spirit: u32) -> f32 {
 pub(crate) fn creature_mana_per_regeneration(ctx: &ReducerContext, e: &WorldEntity) -> f32 {
     let template = ctx.db.game_creature_template().entry().find(e.entry);
     let unit_class = template.as_ref().map_or(0, |template| template.unit_class);
-    let base = template
-        .and_then(|template| crate::creatures::catalogue::level_stats(ctx, &template, e.level));
-    let (intellect, spirit) = base.map_or((0, 0), |stats| (stats.intellect, stats.spirit));
+    // vmangos `Pet::InitStatsForLevel`: a summoned pet takes its stats from `pet_levelstats`.
+    let pet = crate::creatures::pet_power::is_character_pet(e)
+        .then(|| crate::creatures::catalogue::pet_level_stats(ctx, e.entry, e.level))
+        .flatten();
+    let (intellect, spirit) = match pet {
+        Some(stats) => (stats.intellect, stats.spirit),
+        None => template
+            .and_then(|template| crate::creatures::catalogue::level_stats(ctx, &template, e.level))
+            .map_or((0, 0), |stats| (stats.intellect, stats.spirit)),
+    };
     let bonuses = Bonuses::read(ctx, e);
     creature_mana_rate(
         unit_class,

@@ -1125,6 +1125,7 @@ mod character_fence_tripwire {
     const WHITELIST: &[(&str, usize, &str)] = &[
         ("module/src/native/directory.rs", 1, "FENCED: the Operator directory census skips Characters behind the Transfer Gate"),
         ("module/src/native/instance_shard.rs", 1, "the occupancy census reads the Instance of a Character imported behind the Transfer Gate that has not entered the world; no write"),
+        ("module/src/native/package_relocation.rs", 1, "a refused Package relocation Import checks that its escrowed Character row, which the Transfer Gate hides, still exists before it aborts the Escrow; no write"),
         ("module/src/helpers.rs", 2, "`character_by_guid` and `characters_by_name` apply the Transfer Gate to raw Character reads"),
         ("module/src/transfer/mod.rs", 4, "Transfer reads the fenced Character for export, destination materialization, durability checks, and the in-transit Instance census."),
         ("module/src/world.rs", 1, "`teleport` takes a guid already resolved through a fenced live entity"),
@@ -2153,6 +2154,14 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_creature_spell_list_state",
+            &[
+                ("module/src/combat/engage.rs", "disengage"),
+                ("module/src/combat/engage.rs", "disengage_with_combat_check"),
+                ("module/src/creatures/spell_list.rs", "end_engagement"),
+            ],
+        ),
+        (
             "game_taunt_lock",
             &[("module/src/threat.rs", "clear_taunt_lock")],
         ),
@@ -2527,6 +2536,7 @@ mod combat_rows_forget_tripwire {
         "halt",
         "restage",
         "restore",
+        "store_list_timers",
         "teleport",
     ];
 

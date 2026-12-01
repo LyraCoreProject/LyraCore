@@ -30,3 +30,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "A reset can take the pet of a Character that has just left the dungeon. A pet waits in the Instance until the creature cycle places it beside its owner, at the first pet pass after the owner is in the world again. An Instance with no Character inside counts as unoccupied, so a reset requested in that time marks it, and the reaper's next firing, at most a minute later, despawns the pet with the Instance. A Hunter's pet comes back at its owner's next world entry; a summoned pet does not. Without a reset the empty Instance stays for 30 minutes, which the pet does not need. vmangos unsummons the pet at the teleport and summons it again on arrival."
+path = "module/src/instance.rs"
+symbol = "reset_instances"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::TeleportTo, Player::UnsummonPetTemporaryIfAny; module/src/instance.rs occupied_instances counts Characters only, and teardown_instance_inner despawns every unit that is not a Character"

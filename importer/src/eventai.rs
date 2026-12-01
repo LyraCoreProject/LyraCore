@@ -22,6 +22,10 @@ pub(crate) struct EventAiPlan {
     pub(crate) relay_definition_batches: Vec<String>,
     pub(crate) forced_template_entries: BTreeSet<u64>,
     pub(crate) emitted_instructions: u64,
+    /// The quest and gossip scripts whose Relay Definitions the catalogue holds.
+    pub(crate) scripts: BTreeSet<(lyracore_shared::eventai::ScriptTable, u32)>,
+    /// Each of those scripts with a quest that it, or a script it starts, gives event credit for.
+    pub(crate) script_credit: BTreeSet<(lyracore_shared::eventai::ScriptTable, u32, u32)>,
 }
 
 impl EventAiPlan {

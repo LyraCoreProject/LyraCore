@@ -746,8 +746,8 @@ mod tests {
         assert_eq!(hex_bytes("00ab7f"), Some(vec![0, 0xab, 0x7f]));
     }
 
-    /// Every (Import Family, table) the Module's `load_rows` takes.
-    const LOADED: [(&str, &str); 41] = [
+    /// Every (Import Family, table) ADR 0011 step 5 moved from SQL to `load_rows` so far.
+    const MOVED: [(&str, &str); 41] = [
         ("dbc", "game_area"),
         ("dbc", "game_area_trigger"),
         ("dbc", "game_auction_house"),
@@ -804,7 +804,7 @@ mod tests {
         loads.extend(crate::world_import::items_tests::sample_loads());
         let tables: std::collections::BTreeSet<_> =
             loads.iter().map(|load| (load.family, load.table)).collect();
-        assert_eq!(tables, LOADED.into_iter().collect());
+        assert_eq!(tables, MOVED.into_iter().collect());
         for load in &loads {
             assert!(
                 !load.rows.is_empty(),
