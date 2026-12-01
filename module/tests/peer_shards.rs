@@ -693,7 +693,7 @@ fn a_relocation_too_large_to_send_is_refused_and_a_smaller_one_still_reaches_its
     shard.assert_call_database(&first, "debug_begin_package_relocation", &[&target, &guid]);
     let result = relocation_result(&shard, &first);
     assert!(
-        result.contains("refused") && result.contains("byte ceiling between Shards"),
+        result.contains("refused") && result.contains("bytes allowed between Shards"),
         "the oversized relocation should settle refused with its size: {result}"
     );
     let entity = format!("SELECT guid FROM game_world_entity WHERE guid = {guid}");
@@ -727,7 +727,7 @@ fn a_relocation_too_large_to_send_is_refused_and_a_smaller_one_still_reaches_its
     );
     let result = relocation_result(&shard, &first);
     assert!(
-        !result.contains("byte ceiling"),
+        !result.contains("allowed between Shards"),
         "the smaller relocation was refused for its size: {result}"
     );
 }
@@ -910,5 +910,110 @@ fn rows_queued_before_the_channel_settle_and_resend_through_it() {
     assert!(
         poll_until(Duration::from_secs(20), || idle_calls(&shard, &first)),
         "a delivered invitation left a call behind"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_changes() {
+    // Eight letters bring the Character to about 1,000,000 bytes: under the 1 MiB Message Ceiling
+    // but inside the 64 KiB a Transfer keeps free when it measures.
+    const LETTERS: usize = 8;
+    const LETTER_BYTES: usize = 124_000;
+    let (shard, first, second) = mutual_peer_shards("transfer-ceiling-request");
+    for (reducer, args) in [
+        ("install_guid_range", vec!["0"]),
+        ("debug_seed_scenario_fixtures", vec![]),
+        (
+            "create_character",
+            vec!["1", r#""Other""#, "1", "1", "0", "0", "0", "0", "0", "0"],
+        ),
+    ] {
+        shard.assert_call_database(&first, reducer, &args);
+    }
+    let realm = format!(r#"{{"__identity__":"0x{}"}}"#, "11".repeat(32));
+    shard.assert_call_database(&first, "operator_add_peer_shard", &[&realm, r#""realm""#]);
+    shard.assert_call_database(
+        &first,
+        "operator_set_shard_role",
+        &[&format!(r#"{{"some":{{"world":{realm}}}}}"#)],
+    );
+    shard.assert_call_database(
+        &first,
+        "operator_set_map_owner",
+        &["0", &identity(&shard, &first)],
+    );
+    shard.assert_call_database(
+        &first,
+        "operator_set_map_owner",
+        &["1", &identity(&shard, &second)],
+    );
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", serde_json::json!([42]))
+        .unwrap();
+    wire.call("debug_native_enter_world", serde_json::json!([1]))
+        .unwrap();
+    let other = shard.query_database_rows(
+        &first,
+        "SELECT guid FROM game_character WHERE name = 'Other'",
+    )[0]["guid"]
+        .clone();
+    shard.assert_call_database(&first, "debug_engage", &["1", &other]);
+    shard.assert_call_database(
+        &first,
+        "debug_stage_meeting_stone_group",
+        &["1", &format!("[{other}]"), "false"],
+    );
+    let body = format!("\"{}\"", "b".repeat(LETTER_BYTES));
+    for _ in 0..LETTERS {
+        shard.assert_call_database(
+            &first,
+            "debug_seed_mail",
+            &["1", "0", r#""Heavy""#, &body, "0"],
+        );
+    }
+    let state = || {
+        [
+            "SELECT map_id FROM game_world_entity WHERE guid = 1",
+            "SELECT attacker_guid FROM game_melee_attack WHERE attacker_guid = 1",
+            "SELECT character_guid FROM game_group_member",
+            "SELECT transfer_id FROM game_transfer_out",
+            "SELECT id FROM game_native_transfer",
+        ]
+        .map(|query| shard.query_database_rows(&first, query).len())
+    };
+    let before = state();
+    assert_eq!(
+        before,
+        [1, 1, 2, 0, 0],
+        "the Character is in world, in combat and in a Group"
+    );
+    let toward_second = ["1", "1", "0", "0", "0", "0"];
+
+    let refused = shard.call_database(&first, "debug_teleport", &toward_second);
+
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(
+        !refused.status.success() && text.contains("too large to move"),
+        "the teleport should be refused for its size: {text}"
+    );
+    assert_eq!(
+        state(),
+        before,
+        "the refused teleport changed the Character"
+    );
+
+    shard.assert_call_database(&first, "operator_delete_oldest_mail", &["1", "1"]);
+    assert_eq!(count(&shard, &first, "game_mail"), LETTERS - 1);
+    shard.assert_call_database(&first, "debug_teleport", &toward_second);
+    assert!(
+        shard
+            .query_database_rows(&first, "SELECT guid FROM game_world_entity WHERE guid = 1")
+            .is_empty(),
+        "the World Port toward the other Shard did not begin"
     );
 }

@@ -787,6 +787,34 @@ pub(crate) fn returned(row: Mail, arrives: Timestamp) -> Mail {
         ..row
     }
 }
+/// Deletes `count` of a Character's oldest letters, with their Mail Timers and Item Text, so a
+/// Character too large to move can move; read `docs/danger-zones.md#peer-message-ceiling` first.
+#[reducer]
+pub fn operator_delete_oldest_mail(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    count: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    if crate::transfer::is_in_transit(ctx, character_guid) {
+        return Err("the Character is in a Transfer".into());
+    }
+    let mut letters: Vec<Mail> = ctx
+        .db
+        .game_mail()
+        .by_recipient()
+        .filter(&character_guid)
+        .collect();
+    letters.sort_by_key(|mail| (mail.created_at, mail.id));
+    for mail in letters.iter().take(count as usize) {
+        delete_mail(ctx, mail.id);
+    }
+    spacetimedb::log::warn!(
+        "Operator deleted {} of Character {character_guid}'s oldest letters",
+        letters.len().min(count as usize)
+    );
+    Ok(())
+}
 #[reducer]
 pub fn realm_mail_mark_read(
     ctx: &ReducerContext,

@@ -747,10 +747,81 @@ pub(super) fn return_from_reaped(
         )? {
             Departure::Started => Ok(true),
             Departure::Local => Err("Instance return has no destination World Shard".into()),
-            Departure::TooLarge(too_large) => Err(format!(
-                "Character {guid} cannot leave its reaped Instance for another Shard: {too_large}"
-            )),
+            Departure::TooLarge(too_large) => {
+                let mut character = crate::helpers::character_by_guid(ctx, guid)
+                    .ok_or("Character no longer exists")?;
+                let refuge = local_refuge(ctx, &character).ok_or_else(|| {
+                    format!(
+                        "Character {guid} cannot leave its reaped Instance for another Shard and \
+                         this Shard has no open-world map to hold it: {too_large}"
+                    )
+                })?;
+                spacetimedb::log::warn!(
+                    "Character {guid} leaves its reaped Instance for map {} on this Shard: {too_large}",
+                    refuge.map
+                );
+                character.map_id = refuge.map;
+                character.pending_instance_id = 0;
+                character.x = refuge.x;
+                character.y = refuge.y;
+                character.z = refuge.z;
+                character.orientation = refuge.o;
+                if let Some(zone) = crate::terrain::zone_id_at(ctx, refuge.map, refuge.x, refuge.y)
+                {
+                    character.zone_id = zone;
+                }
+                ctx.db.game_character().guid().update(character);
+                super::teleport::too_large_to_travel(ctx, guid);
+                Ok(false)
+            }
         };
     }
     Ok(false)
+}
+
+/// Where a Character too large to move to another Shard can always enter on this one: its home
+/// bind, or else the graveyard nearest it on an open-world map this Shard holds.
+fn local_refuge(
+    ctx: &ReducerContext,
+    character: &crate::character::Character,
+) -> Option<crate::graveyard::Graveyard> {
+    use crate::graveyard::game_graveyard;
+    let holds = |map: u32| {
+        !lyracore_shared::instance::has_instance_population(map)
+            && directory::owns_map(ctx, map)
+            && directory::transfer_destination(ctx, character.guid, map, 0).is_none()
+    };
+    if holds(character.home_map) {
+        return Some(crate::graveyard::Graveyard {
+            map: character.home_map,
+            x: character.home_x,
+            y: character.home_y,
+            z: character.home_z,
+            o: 0.0,
+        });
+    }
+    let mut graveyards: Vec<_> = ctx
+        .db
+        .game_graveyard()
+        .iter()
+        .filter(|graveyard| holds(graveyard.map_id))
+        .collect();
+    graveyards.sort_by_key(|graveyard| graveyard.id);
+    let distance = |graveyard: &crate::graveyard::GraveyardLoc| {
+        if graveyard.map_id == character.map_id {
+            (graveyard.x - character.x).hypot(graveyard.y - character.y)
+        } else {
+            f32::INFINITY
+        }
+    };
+    graveyards
+        .into_iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .map(|graveyard| crate::graveyard::Graveyard {
+            map: graveyard.map_id,
+            x: graveyard.x,
+            y: graveyard.y,
+            z: graveyard.z,
+            o: graveyard.o,
+        })
 }

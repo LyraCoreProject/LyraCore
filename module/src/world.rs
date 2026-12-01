@@ -586,6 +586,27 @@ fn travel_gate(
             "destination requires a World Session Transfer or a locally owned map",
         ));
     }
+    if destination.is_some() {
+        let anywhere_on_the_map = crate::transfer::Destination {
+            map_id,
+            instance_id,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            o: 0.0,
+        };
+        if let Err(too_large) = crate::native::transfer_fits(ctx, player_guid, anywhere_on_the_map)
+        {
+            spacetimedb::log::warn!(
+                "Character {player_guid} stays on this Shard, its Transfer refused: {too_large}"
+            );
+            crate::native::teleport::too_large_to_travel(ctx, player_guid);
+            return Err(ActionRefusal::new(
+                ActionRefusalKind::CannotAct,
+                format!("Character is too large to move to that Shard: {too_large}"),
+            ));
+        }
+    }
     if crate::taxi::is_in_flight(ctx, player_guid) {
         return Err(ActionRefusal::new(
             ActionRefusalKind::CannotAct,
@@ -846,7 +867,13 @@ pub(crate) fn apply_movement_update(
     let (grid_x, grid_y) = (mover.grid_x, mover.grid_y);
     mover.orientation = o;
     mover.movement_flags = movement.flags();
-    let boarding = crate::transport::passenger_moved(ctx, &mover, old_flags, movement.transport());
+    let boarding = crate::transport::passenger_moved(
+        ctx,
+        &mover,
+        old_flags,
+        [old_x, old_y, old_z],
+        movement.transport(),
+    );
     if boarding == crate::transport::Boarding::Refused {
         return Ok(());
     }

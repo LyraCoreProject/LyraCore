@@ -76,11 +76,24 @@ pub struct TransportCrossing {
     pub map_id: u32,
 }
 
+/// Where a Passenger stood just before it boarded, the ground a refused crossing puts it back on.
+#[table(accessor = game_transport_boarding)]
+pub struct TransportBoarding {
+    #[primary_key]
+    pub character_guid: u64,
+    pub map_id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub orientation: f32,
+}
+
 crate::outside_table_catalog!(
     game_transport,
     game_transport_passenger,
     game_transport_carry_schedule,
-    game_transport_crossing
+    game_transport_crossing,
+    game_transport_boarding
 );
 
 pub(crate) struct Aboard {
@@ -92,6 +105,10 @@ crate::character_owned!(delete, fn sweep_delete_game_transport_passenger(ctx, ch
     ctx.db.game_transport_passenger().character_guid().delete(character_guid);
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_transport_passenger());
+crate::character_owned!(delete, fn sweep_delete_game_transport_boarding(ctx, character_guid) {
+    ctx.db.game_transport_boarding().character_guid().delete(character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_transport_boarding());
 
 pub(crate) fn guid(entry: u32) -> u64 {
     lyracore_shared::guid::compose(lyracore_shared::guid::MO_TRANSPORT, u64::from(entry))
@@ -266,7 +283,55 @@ fn carry_across(ctx: &ReducerContext, passenger: TransportPassenger, from_map_id
     };
     if let Err(refusal) = crate::world::teleport_aboard(ctx, pose.map_id, world, aboard) {
         spacetimedb::log::warn!("Transport crossing left Passenger {guid} behind: {refusal}");
+        leave(ctx, guid);
+        if let Some(ground) = ashore(ctx, guid, from_map_id) {
+            let pose = [ground.x, ground.y, ground.z, ground.o];
+            if let Err(refusal) = crate::world::teleport(ctx, guid, ground.map, 0, pose) {
+                spacetimedb::log::error!("Passenger {guid} cannot be put ashore: {refusal}");
+            }
+        }
     }
+}
+
+/// The ground a Passenger whose crossing failed is put back on, on `map_id` this Shard holds:
+/// where it boarded when that was on `map_id`, otherwise the graveyard nearest where it stands.
+pub(crate) fn ashore(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    map_id: u32,
+) -> Option<crate::graveyard::Graveyard> {
+    if let Some(boarding) = ctx
+        .db
+        .game_transport_boarding()
+        .character_guid()
+        .find(character_guid)
+        .filter(|boarding| boarding.map_id == map_id)
+    {
+        return Some(crate::graveyard::Graveyard {
+            map: boarding.map_id,
+            x: boarding.x,
+            y: boarding.y,
+            z: boarding.z,
+            o: boarding.orientation,
+        });
+    }
+    let character = crate::helpers::character_by_guid(ctx, character_guid)?;
+    let at = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(character_guid)
+        .map_or((character.x, character.y), |entity| {
+            let at = crate::world::position(ctx, &entity);
+            (at.x, at.y)
+        });
+    Some(crate::graveyard::resolve_graveyard(
+        ctx,
+        map_id,
+        at.0,
+        at.1,
+        character.race,
+    ))
 }
 
 pub(crate) fn find(ctx: &ReducerContext, guid: u64) -> Option<Transport> {
@@ -315,10 +380,12 @@ pub(crate) enum Boarding {
     Ashore,
 }
 
+/// `ground` is where the mover stood before this movement.
 pub(crate) fn passenger_moved(
     ctx: &ReducerContext,
     mover: &WorldEntity,
     previous_flags: u32,
+    ground: [f32; 3],
     transport: Option<&TransportInfo>,
 ) -> Boarding {
     if !mover.is_player() {
@@ -374,6 +441,17 @@ pub(crate) fn passenger_moved(
         passengers.character_guid().update(passenger);
     } else {
         passengers.insert(passenger);
+        let [x, y, z] = ground;
+        let boardings = ctx.db.game_transport_boarding();
+        boardings.character_guid().delete(mover.guid);
+        boardings.insert(TransportBoarding {
+            character_guid: mover.guid,
+            map_id: mover.map_id,
+            x,
+            y,
+            z,
+            orientation: crate::world::position(ctx, mover).orientation,
+        });
     }
     Boarding::Carried
 }

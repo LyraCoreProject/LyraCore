@@ -42,19 +42,21 @@ pub fn idc_peer_hello(ctx: &ReducerContext) -> Result<(), String> {
 /// before raising it.
 pub(crate) const MESSAGE_CEILING_BYTES: usize = 1 << 20;
 
-/// A message to a Peer Shard larger than [`MESSAGE_CEILING_BYTES`]; nothing was queued.
+/// A message to a Peer Shard larger than its limit; nothing was queued.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct OversizedMessage {
     pub(crate) outbox: &'static str,
     pub(crate) bytes: usize,
+    /// [`MESSAGE_CEILING_BYTES`] less the margin its sender keeps.
+    pub(crate) limit: usize,
 }
 
 impl std::fmt::Display for OversizedMessage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "a {} message of {} bytes exceeds the {MESSAGE_CEILING_BYTES} byte ceiling between Shards",
-            self.outbox, self.bytes
+            "a {} message of {} bytes exceeds the {} bytes allowed between Shards",
+            self.outbox, self.bytes, self.limit
         )
     }
 }
@@ -65,6 +67,24 @@ impl From<OversizedMessage> for String {
     }
 }
 
+/// Refuses `bytes` for `outbox` when it exceeds [`MESSAGE_CEILING_BYTES`] less `margin`, which a
+/// sender keeps for bytes it adds after it measures.
+pub(crate) fn fits(
+    outbox: &'static str,
+    bytes: usize,
+    margin: usize,
+) -> Result<(), OversizedMessage> {
+    let limit = MESSAGE_CEILING_BYTES.saturating_sub(margin);
+    if bytes > limit {
+        return Err(OversizedMessage {
+            outbox,
+            bytes,
+            limit,
+        });
+    }
+    Ok(())
+}
+
 /// Refuses `row` for the outbox `table` when it would exceed [`MESSAGE_CEILING_BYTES`].
 pub(crate) fn check<H, T>(_table: &H, row: &T::Row) -> Result<(), OversizedMessage>
 where
@@ -72,17 +92,11 @@ where
     T: Table,
 {
     let bytes = spacetimedb::sats::bsatn::to_len(row).expect("an outbox row encodes");
-    if bytes > MESSAGE_CEILING_BYTES {
-        return Err(OversizedMessage {
-            outbox: T::TABLE_NAME,
-            bytes,
-        });
-    }
-    Ok(())
+    fits(T::TABLE_NAME, bytes, 0)
 }
 
-/// Queues `row` in the outbox `table`. Every outbox insert goes through here, so no message the
-/// Host would refuse can wedge its lane.
+/// Queues `row` in the outbox `table`, so no message the Host would refuse can wedge its lane.
+/// Every outbox insert goes through here except those `RAW_OUTBOX_INSERTS` in `tripwires.rs` lists.
 pub(crate) fn queue<H, T>(table: H, row: T::Row) -> Result<T::Row, OversizedMessage>
 where
     H: Deref<Target = OutboxTable<T>>,
@@ -288,4 +302,25 @@ pub fn operator_set_shard_role(
         crate::native::directory::report_characters(ctx);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fits, OversizedMessage, MESSAGE_CEILING_BYTES};
+
+    #[test]
+    fn a_message_fits_up_to_the_ceiling_less_the_margin_its_sender_keeps() {
+        const MARGIN: usize = 64 * 1024;
+        let limit = MESSAGE_CEILING_BYTES - MARGIN;
+        assert_eq!(fits("game_peer_hello", MESSAGE_CEILING_BYTES, 0), Ok(()));
+        assert_eq!(fits("game_native_transfer", limit, MARGIN), Ok(()));
+        assert_eq!(
+            fits("game_native_transfer", limit + 1, MARGIN),
+            Err(OversizedMessage {
+                outbox: "game_native_transfer",
+                bytes: limit + 1,
+                limit,
+            })
+        );
+    }
 }

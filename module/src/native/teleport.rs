@@ -216,7 +216,8 @@ pub(super) fn acknowledge(
 }
 
 /// Sends a Character whose Transfer is too large back to where its World Port began, as vmangos
-/// does after a far teleport fails, and says why. The next acknowledgement enters it locally.
+/// does after a far teleport fails, and says why; a Passenger goes ashore instead. The next
+/// acknowledgement enters it on this Shard.
 fn turn_back(
     ctx: &ReducerContext,
     player: &NativePlayer,
@@ -230,23 +231,43 @@ fn turn_back(
         .teleport_origin
         .ok_or("a World Port to another Shard has no origin")?;
     restore_origin(ctx, guid, Some(origin));
-    let notice = codec::build_gm_system_message(TOO_LARGE_TO_TRAVEL.into());
-    let load_origin = codec::build_cross_map_teleport(
-        origin.map_id,
-        origin.x,
-        origin.y,
-        origin.z,
-        origin.orientation,
-        None,
-    )
-    .map_err(|error| error.to_string())?;
-    for message in load_origin
-        .into_iter()
-        .chain([ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(notice))])
-    {
+    let mut landing = [origin.x, origin.y, origin.z, origin.orientation];
+    if crate::transport::passenger(ctx, guid).is_some() {
+        crate::transport::leave(ctx, guid);
+        if let (Some(ground), Some(mut character)) = (
+            crate::transport::ashore(ctx, guid, origin.map_id),
+            crate::helpers::character_by_guid(ctx, guid),
+        ) {
+            landing = [ground.x, ground.y, ground.z, ground.o];
+            character.x = ground.x;
+            character.y = ground.y;
+            character.z = ground.z;
+            character.orientation = ground.o;
+            ctx.db.game_character().guid().update(character);
+        }
+    }
+    let [x, y, z, orientation] = landing;
+    let load = codec::build_cross_map_teleport(origin.map_id, x, y, z, orientation, None)
+        .map_err(|error| error.to_string())?;
+    for message in load {
         super::send(ctx, player.connection_id, message, false)?;
     }
+    too_large_to_travel(ctx, guid);
     Ok(())
+}
+
+/// Tells a Character in a World Session that it is too large to move to another Shard.
+pub(crate) fn too_large_to_travel(ctx: &ReducerContext, guid: u64) {
+    let Some(player) = super::world_session(ctx, guid) else {
+        return;
+    };
+    let notice = codec::build_gm_system_message(TOO_LARGE_TO_TRAVEL.into());
+    let _ = super::send(
+        ctx,
+        player.connection_id,
+        ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(notice)),
+        false,
+    );
 }
 
 const TOO_LARGE_TO_TRAVEL: &str =

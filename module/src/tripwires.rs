@@ -2930,8 +2930,8 @@ mod outbox_ceiling_architecture_test {
 
     // Files that insert into an outbox directly, with the bound that keeps each row small.
     const RAW_OUTBOX_INSERTS: &[(&str, usize, &str)] = &[
-        ("module/src/native/directory.rs", 4, "a profile message carries one Character's change or a report chunk of at most 128 profiles"),
-        ("module/src/native/realm_guild.rs", 6, "presence and commands carry one Character's facts and one client request; an update carries one guild"),
+        ("module/src/native/directory.rs", 4, "a profile message carries the Characters one change names or a report chunk of at most 128 profiles"),
+        ("module/src/native/realm_guild.rs", 6, "presence and commands carry one Character's facts and one client request, but an update carries every member of each guild it names and nothing caps guild membership: that lane still wedges at roughly 8,000 members until Peer Reports (#1475) replace it"),
         ("module/src/native/realm_party.rs", 4, "presence and commands carry one Character's facts and one client request; an update carries one Group of at most 40"),
         ("module/src/native/peer_call/fixture.rs", 4, "debug reducers of the Package test fixture queue raw calls on disposable Shards"),
     ];
@@ -2939,8 +2939,11 @@ mod outbox_ceiling_architecture_test {
     fn outbox_accessors(content: &str) -> Vec<String> {
         let code = code_only(content);
         let mut accessors = Vec::new();
-        for (start, _) in code.match_indices("#[table(") {
-            let rest = &code[start + "#[table(".len()..];
+        let opens = code
+            .match_indices("#[table(")
+            .chain(code.match_indices("#[spacetimedb::table("));
+        for (start, open) in opens {
+            let rest = &code[start + open.len()..];
             let attributes = &rest[..rest.find(")]").expect("a table attribute closes")];
             if !attributes.contains("outbox(") {
                 continue;
@@ -2989,9 +2992,10 @@ mod outbox_ceiling_architecture_test {
     fn the_census_finds_outbox_tables_by_their_attribute() {
         let source =
             "#[table(accessor = game_hello, outbox(remote::idc_hello))]\nstruct Hello {}\n\
+            #[spacetimedb::table(accessor = game_path, outbox(remote::idc_path))]\nstruct Path {}\n\
             #[table(accessor = game_local)]\nstruct Local {}\n\
             // #[table(accessor = game_commented, outbox(remote::idc_x))]\n";
-        assert_eq!(outbox_accessors(source), ["game_hello"]);
+        assert_eq!(outbox_accessors(source), ["game_hello", "game_path"]);
         let accessors = census();
         for known in [
             "game_native_transfer",

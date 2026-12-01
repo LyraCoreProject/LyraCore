@@ -12,7 +12,8 @@ use super::handoff::{game_native_handoff, NativeHandoff};
 use super::realm_shard::{store_account, store_session};
 use super::teleport::NativeTeleportOrigin;
 use super::{
-    game_native_cipher, game_native_world_connection, NativePlayer, NativeWorldConnection,
+    game_native_cipher, game_native_player, game_native_world_connection, NativePlayer,
+    NativeWorldConnection,
 };
 use crate::items::game_buyback_state;
 use crate::peer::{is_peer, realm_shard, OversizedMessage};
@@ -131,27 +132,17 @@ pub(super) fn begin_character(
         z: character.z,
         o: character.orientation,
     };
-    let mut message = NativeTransfer {
-        id: 0,
-        database: remote::Identity(target),
-        realm: remote::Identity(realm),
-        transfer_id: 0,
-        connection: connection.connection_id.to_u128(),
-        server_seed: connection.server_seed,
-        account: bsatn::to_vec(&account).map_err(|error| error.to_string())?,
-        session: bsatn::to_vec(&session).map_err(|error| error.to_string())?,
-        client_seed: cipher.client_seed,
-        client_proof: cipher.client_proof,
-        character_guid: guid,
-        teleport_counter,
-        blob: transfer::current_blob(ctx, guid, destination)?,
-        revision: 0,
-        origin: bsatn::to_vec(&origin).map_err(|error| error.to_string())?,
-        world_port,
-    };
-    if let Err(too_large) = crate::peer::check(&ctx.db.game_native_transfer(), &message) {
+    if let Err(too_large) = transfer_fits(ctx, guid, destination) {
         return Ok(Departure::TooLarge(too_large));
     }
+    let account = bsatn::to_vec(&account).map_err(|error| error.to_string())?;
+    let session = bsatn::to_vec(&session).map_err(|error| error.to_string())?;
+    let origin_bytes = bsatn::to_vec(&origin).map_err(|error| error.to_string())?;
+    let world_session = ctx
+        .db
+        .game_native_player()
+        .connection_id()
+        .find(connection.connection_id);
     let transfer_id = *crate::auth::reserve_guids(ctx, 1, u64::MAX)?.start();
     super::world::leave(
         ctx,
@@ -169,16 +160,57 @@ pub(super) fn begin_character(
         .transfer_id()
         .find(transfer_id)
         .ok_or("Transfer did not create Escrow")?;
+    let message = NativeTransfer {
+        id: 0,
+        database: remote::Identity(target),
+        realm: remote::Identity(realm),
+        transfer_id,
+        connection: connection.connection_id.to_u128(),
+        server_seed: connection.server_seed,
+        account,
+        session,
+        client_seed: cipher.client_seed,
+        client_proof: cipher.client_proof,
+        character_guid: guid,
+        teleport_counter,
+        blob: escrow.blob,
+        revision: directory::revision(ctx),
+        origin: origin_bytes,
+        world_port,
+    };
+    // The departure can write rows the measurement did not see; undo it rather than wedge the lane.
+    if let Err(too_large) = crate::peer::check(&ctx.db.game_native_transfer(), &message) {
+        transfer::apply_abort(&mut CtxShard { ctx }, transfer_id)?;
+        if let Some(world_session) = world_session {
+            ctx.db.game_native_player().insert(world_session);
+        }
+        return Ok(Departure::TooLarge(too_large));
+    }
     ctx.db
         .game_native_transfer_pending()
         .insert(NativeTransferPending {
             connection_id: connection.connection_id,
         });
-    message.transfer_id = transfer_id;
-    message.blob = escrow.blob;
-    message.revision = directory::revision(ctx);
-    crate::peer::queue(ctx.db.game_native_transfer(), message)?;
+    crate::peer::queue(ctx.db.game_native_transfer(), message).expect("a checked Transfer fits");
     Ok(Departure::Started)
+}
+
+/// Bytes a Transfer keeps free under the Message Ceiling when it measures a Character before it
+/// departs: the Account, Session and proof it carries, and rows the departure writes, such as a
+/// despawned pet's state.
+const DEPARTURE_MARGIN_BYTES: usize = 64 * 1024;
+
+/// Refuses a Transfer of `guid` toward `destination` that would not fit one message. A Character
+/// whose rows cannot be exported passes, so the Transfer itself reports why.
+pub(crate) fn transfer_fits(
+    ctx: &ReducerContext,
+    guid: u64,
+    destination: transfer::Destination,
+) -> Result<(), OversizedMessage> {
+    let Ok(blob) = transfer::current_blob(ctx, guid, destination) else {
+        return Ok(());
+    };
+    crate::peer::fits("game_native_transfer", blob.len(), DEPARTURE_MARGIN_BYTES)
 }
 
 fn require_world_peer(ctx: &ReducerContext, realm: Identity) -> Result<(), String> {

@@ -32,3 +32,9 @@ description = "A send to a Character whose Mail another Shard holds never meets 
 path = "module/src/mail.rs"
 symbol = "mailbox_is_full"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L258-L264"
+
+[[known_gaps]]
+description = "A send asking more than 10,000 gold cash on delivery is dropped unanswered, as in vmangos, but nothing is logged or reported to GMs. vmangos records a PassiveAnticheat action with CHEAT_ACTION_LOG and CHEAT_ACTION_REPORT_GMS; LyraCore has no anticheat report."
+path = "module/src/native/mail.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L161-L166"

@@ -738,16 +738,38 @@ A refused message commits nothing on its lane. What else happens depends on the 
 
 | Lane | A message over the ceiling |
 | --- | --- |
-| Character Transfer (`game_native_transfer`) | Measured before the Character departs; see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
-| Peer Calls (`game_peer_call`) | Settled at once as Refused by its kind's rule ([Peer Calls](architecture.md#peer-calls)) |
+| Character Transfer (`game_native_transfer`) | Measured with a 64 KiB margin when the teleport is asked for and again at acknowledgement; refused or turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
+| Peer Calls (`game_peer_call`) | Settled at once as Abandoned by its kind's rule, with the size as the reason ([Peer Calls](architecture.md#peer-calls)) |
 | Mail forwarding (`game_mail_forward`) | The letter stays on the sending Shard until its Mail Expiry; an error names it |
 | Account updates, Realm deliveries, Package party commands, Instance entry refusals | Dropped with an error in the log |
+| Guild updates (`game_world_guild_update`) | Not checked yet: an update carries every member of each guild it names, and nothing caps guild membership, so the lane still wedges at roughly 8,000 members until Peer Reports ([#1475](https://github.com/LyraCoreProject/LyraCore/pull/1475)) replace it |
 | Every other lane | The reducer that queued it fails and commits nothing |
 
 Mail is the one store a player can grow without bound: a send is refused at the Mail Limit, but a
-returned letter reaches its sender however full the mailbox is. A letter a client sends holds at
-most 64 bytes of subject and 255 of body, the longest string the 1.12 decoder reads, so a Character
-crosses the ceiling only with about 2,500 letters.
+returned letter reaches its sender however full the mailbox is. A letter holds at most 64 bytes of
+subject and 500 of body: 659 bytes as a Mail row (95 bytes and its two strings), 663 in a Transfer
+blob. The rest of a full Character is about 150 to 400 KB, so about 980 to 1,350 letters carry it
+past the ceiling.
+
+#### A Character too large to move
+
+Its log line reads "Character N stays on this Shard, its Transfer refused: ...". Count what it holds
+and delete its oldest letters until it fits; each letter carries at most about 663 bytes, and the
+reducer stops each letter's Mail Timer and drops its Item Text:
+
+```sql
+SELECT COUNT(*) AS n FROM game_mail WHERE recipient_guid = N;
+SELECT id, money, cod, item_entry FROM game_mail WHERE recipient_guid = N;
+```
+
+```
+spacetime call <shard> operator_delete_oldest_mail N <count>
+```
+
+A deleted letter's copper, item and cash on delivery are gone; return or take them first when they
+matter. Mail is the one store a player grows without bound, so a structural fix, sending a
+Character's letters on the mail forwarding lane after its Transfer instead of in it, is left for a
+later change.
 
 #### A lane wedged before the ceiling
 
