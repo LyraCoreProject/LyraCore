@@ -768,8 +768,12 @@ Character facts in [Peer Reports](architecture.md#peer-reports). This release is
 deliver; neither outbox has a result reducer or a retry table. It also stops sending the Package
 Group presence command (opcode zero, `Action::Presence`, in `game_realm_party_command`) and the
 Package guild Request without an action (in `game_peer_call`); the Realm Shard keeps applying both,
-so queued ones still land. The publish adds `game_character_fact_report`, which disconnects no
-client.
+so queued ones still land. Their handling can go in a release after every Shard runs this one and
+neither queue holds such a row: `SELECT COUNT(*) AS n FROM game_realm_party_command` and `SELECT
+COUNT(*) AS n FROM game_peer_call` return 0 on every World Shard, and `game_peer_call_retry` holds
+no Package guild call. The `Action::Presence` variant stays, because removing it renumbers the
+variants after it. The publish adds `game_character_fact_report` and
+`game_character_guild_fact_report`, which disconnect no client.
 
 On a split Realm, a World Shard on publish A reports to a Realm Shard on the older Module through
 the report kind `CharacterFacts`, which that Module cannot decode. Each report is Undelivered and is

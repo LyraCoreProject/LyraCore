@@ -18,8 +18,10 @@ pub(crate) enum ReportKey {
     GuildMembership(u64),
     Profile(u64),
     PackageGuildInvitation(u64),
-    /// The facts a World Shard holds for a Character in `game_character_fact_report`.
+    /// The presence a World Shard holds for a Character in `game_character_fact_report`.
     CharacterFacts(u64),
+    /// The guild facts a World Shard holds for a Character in `game_character_guild_fact_report`.
+    CharacterGuildFacts(u64),
 }
 
 impl ReportKey {
@@ -32,6 +34,7 @@ impl ReportKey {
             Self::Profile(guid) => (5, guid),
             Self::PackageGuildInvitation(guid) => (6, guid),
             Self::CharacterFacts(guid) => (7, guid),
+            Self::CharacterGuildFacts(guid) => (8, guid),
         }
     }
 
@@ -44,6 +47,7 @@ impl ReportKey {
             5 => Self::Profile(subject),
             6 => Self::PackageGuildInvitation(subject),
             7 => Self::CharacterFacts(subject),
+            8 => Self::CharacterGuildFacts(subject),
             _ => return None,
         })
     }
@@ -77,18 +81,18 @@ pub(crate) enum Built {
     Oversized(Skipped),
 }
 
-/// Encodes the largest report that fits: `assemble(keys, events)` builds one of the first `keys`
-/// keys and the first `events` events, out of `keys` and `event_ids` (the events that fit the cap,
-/// oldest first, of `pending_events` in all). Keys go only with every pending event, and keys halve
-/// before events.
+/// Encodes the largest report that fits: `assemble(key_count, event_count)` builds one of the first
+/// `key_count` of `key_total` keys and the first `event_count` of `event_ids` (the events that fit
+/// the cap, oldest first, of `pending_events` in all). Keys go only with every pending event, and
+/// keys halve before events.
 pub(crate) fn fit<T: Serialize>(
     kind: CallKind,
-    keys: usize,
+    key_total: usize,
     event_ids: &[u64],
     pending_events: usize,
     mut assemble: impl FnMut(usize, usize) -> T,
 ) -> Built {
-    let (mut key_count, mut event_count) = (keys, event_ids.len());
+    let (mut key_count, mut event_count) = (key_total, event_ids.len());
     if key_count == 0 && event_count == 0 {
         return Built::Nothing;
     }
@@ -121,10 +125,16 @@ pub(crate) fn fit<T: Serialize>(
     }
 }
 
-/// Builds the next report of this Shard's direction: a Realm Shard reports its state to a World
-/// Shard, a World Shard its Characters' facts to its Realm Shard.
-fn build(ctx: &ReducerContext, keys: &[ReportKey], accepted_event: u64, event_cap: usize) -> Built {
-    if crate::peer::realm_shard(ctx).is_some() {
+/// Builds the next report to `peer`: a World Shard reports its Characters' facts to its Realm Shard,
+/// and a Realm Shard reports its state to any other peer.
+fn build(
+    ctx: &ReducerContext,
+    peer: Identity,
+    keys: &[ReportKey],
+    accepted_event: u64,
+    event_cap: usize,
+) -> Built {
+    if crate::peer::realm_shard(ctx) == Some(peer) {
         fact_report::build(ctx, keys)
     } else {
         realm_report::build(ctx, keys, accepted_event, event_cap)
@@ -243,7 +253,14 @@ fn mark_keys(ctx: &ReducerContext, peer: Identity, keys: &[ReportKey], afresh: b
             }
             Some(key) if key.report == 0 => {}
             Some(key) => {
-                table.id().update(PeerReportKey { report: 0, ..key });
+                // Marked again during its flight: it goes to the back, so a key that changes every
+                // round trip cannot hold the front of the lane.
+                table.id().delete(key.id);
+                table.insert(PeerReportKey {
+                    id: 0,
+                    report: 0,
+                    ..key
+                });
             }
             None => {
                 table.insert(PeerReportKey {
@@ -431,7 +448,13 @@ pub(super) fn send(ctx: &ReducerContext, mut due: PeerReportDue) {
             select(ctx, &due)
         };
         let values: Vec<_> = pending.iter().map(|(_, value)| *value).collect();
-        match build(ctx, &values, due.accepted_event, due.event_cap as usize) {
+        match build(
+            ctx,
+            due.peer,
+            &values,
+            due.accepted_event,
+            due.event_cap as usize,
+        ) {
             Built::Nothing => {
                 match next_release(ctx, due.peer) {
                     Some(release) => {

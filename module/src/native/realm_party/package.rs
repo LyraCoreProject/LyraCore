@@ -70,7 +70,7 @@ pub fn refresh_package_party(ctx: &ReducerContext, refresh: PackagePartyRefresh)
         if crate::sessionless::group_action_gate(ctx, authority.guid).is_err() {
             presence(ctx, authority.guid);
         } else if let Some(character) = facts(ctx, authority.guid, true) {
-            super::super::fact_report::report_package(ctx, character, authority);
+            super::super::fact_report::report_package_presence(ctx, character, authority);
         }
     }
 }
@@ -121,7 +121,8 @@ pub(crate) fn presence(ctx: &ReducerContext, guid: u64) {
         return;
     };
     membership_changed(ctx, guid);
-    super::super::fact_report::report_package(ctx, character, authority);
+    super::super::fact_report::report_package_guild(ctx, &character, authority.clone());
+    super::super::fact_report::report_package_presence(ctx, character, authority);
 }
 
 /// Stores the presence of an admitted Package Character and reports what it changed.

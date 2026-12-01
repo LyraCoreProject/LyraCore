@@ -242,6 +242,9 @@ pub(super) fn build(
         .take(event_cap)
         .map(|event| event.id)
         .collect();
+    if keys.is_empty() && event_ids.is_empty() {
+        return Built::Nothing;
+    }
     let revision = directory::revision(ctx);
     report::fit(
         CallKind::RealmReport,
@@ -280,7 +283,7 @@ fn assemble(
             ReportKey::GuildMembership(guid) => memberships.push(guid),
             ReportKey::Profile(guid) => profiles.push(guid),
             ReportKey::PackageGuildInvitation(guid) => invitations.push(guid),
-            ReportKey::CharacterFacts(_) => {}
+            ReportKey::CharacterFacts(_) | ReportKey::CharacterGuildFacts(_) => {}
         }
     }
     RealmReport {

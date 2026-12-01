@@ -581,7 +581,7 @@ signature is frozen as `idc_peer_call`'s is, and runs through the same dispatche
 Refused and Undelivered rules.
 
 Accepted deletes the keys the report carried; a key marked again while the report was in flight
-was reset and goes in the next report. Refused or Undelivered resets the keys the report carried,
+went to the back of the lane, so it goes after the keys that waited. Refused or Undelivered resets the keys the report carried,
 and the next report waits 1 s after the first failure and twice as long after each later one, up to
 30 s. A World Shard that refuses for an hour therefore holds one due row and one key per changed
 value, not one snapshot per change. Nothing is resent: each attempt is a new report of the current
@@ -661,28 +661,39 @@ back until those events are delivered or expire. A client may then see, for exam
 1,600 answers of a 40-member ready check before the roster that names their senders, or a roster
 refresh between two of them.
 
-World Shards report their Characters to the Realm Shard the same way. A Character's presence, its
-guild facts and, for a Package Character, the Package authority its actions go under form one
-`CharacterFacts` value. A World Shard keeps the latest unsent value of each Character in
-`game_character_fact_report`, by value, because a Transfer's source no longer holds the Character
-when its departure goes out, and marks a `CharacterFacts` key for its Realm Shard. A newer value
-replaces an unsent one, so the five-second Member Stats refresh of a grouped Character costs one row
-and one key, not two IDC messages. A Transfer's departure carries no guild facts, which keeps a
-departure from signing the Character off its guild. `native::fact_report` builds these reports as
-kind 5 and applies them on the Realm Shard through the same lane machinery: oldest keys first, caps,
-holds, the 1 MiB size cap and the wake on a new mark. A World Shard carries no Group events.
+World Shards report their Characters to the Realm Shard the same way, as `CharacterFacts` values:
+a Character's Group presence, or its guild facts, with the Package authority its actions go under
+for a Package Character. A World Shard keeps the latest unsent presence of each Character in
+`game_character_fact_report` and the latest unsent guild facts in
+`game_character_guild_fact_report`, by value, because a Transfer's source no longer holds the
+Character when its departure goes out. Each has its own key, `CharacterFacts` or
+`CharacterGuildFacts`, for the Realm Shard. A newer value replaces an unsent one, so the five-second
+Member Stats refresh of a grouped Character costs one row and one key per part, not two IDC
+messages. A Transfer's departure reports presence alone: it signs nobody off the guild, and guild
+facts still waiting go out with their own Character snapshot. A Package Character's five-second
+refresh reports presence alone, as it did before. `native::fact_report` builds these reports as
+kind 5 and applies them on the Realm Shard through the same lane machinery: oldest keys first,
+caps, holds, the 1 MiB size cap and the wake on a new mark. A World Shard carries no Group events.
+The builder follows the report's peer: a World Shard builds facts for its Realm Shard, and a Realm
+Shard builds its state for every other peer.
 
-The Realm Shard checks once that the calling World Shard holds the Character (its directory entry,
-Account and World Shard; for a Package Character, the Package authority) and then stores the Group
-row and the guild row; the three Realm tables of Character facts stay apart. Facts that fail this
-check, such as a departure that arrives after the Character moved to another World Shard, change
-nothing and hold back no other Character: the report is still accepted. The revision fences of the
-Group and guild rows then order a departure and an arrival from two World Shards as they did when
-each was its own message. Any other error refuses the report, so the lane isolates its Character and
-holds it as it holds a Realm Shard's key. A World Shard that cannot reach its Realm Shard keeps one
-row and one key per Character whose facts changed since: its online Characters, which the
-Member Stats refresh marks again in place, and the Characters that left it. Removing the Realm Shard
-from a World Shard's Peer Shards drops these rows.
+The Realm Shard checks that the calling World Shard holds the Character (its directory entry,
+Account and World Shard; online facts also need the current World Session; a Package Character's
+facts need its Package authority) and then stores the Group row or the guild row; the three Realm
+tables of Character facts stay apart. Facts that fail this check, such as a departure that arrives
+after the Character moved to another World Shard, change nothing and hold back no other Character:
+the report is still accepted. The revision fences of the Group and guild rows then order a
+departure and an arrival from two World Shards as they did when each was its own message. Any other
+error refuses the report, so the lane isolates that part's key and holds it, as it holds a Realm
+Shard's key; the Character's other part goes on. Guild facts that change no online state or World
+Session store the guild row without republishing the guild.
+
+A World Shard that cannot reach its Realm Shard keeps one row and one key per part of each Character
+whose facts changed since: its online Characters, which the Member Stats refresh marks again in
+place, and the Characters that left it. Removing the Realm Shard from a World Shard's Peer Shards
+drops these rows. Listing it again reports nothing by itself: a grouped Character reports within
+five seconds, and an ungrouped online Character only at its next presence or guild change, so its
+Realm rows stay as they were until then.
 
 ### Upgrade Character name reservations
 

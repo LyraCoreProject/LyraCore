@@ -157,6 +157,7 @@ pub struct PeerReportReceived {
     pub id: u64,
     pub profiles: u32,
     pub events: u32,
+    #[default(0u32)]
     pub facts: u32,
 }
 
@@ -608,8 +609,31 @@ pub(in crate::native) fn facts_received(ctx: &ReducerContext, facts: usize) {
         });
 }
 
-/// Reports offline facts for Characters `first..first + count` named `name`, with guild facts at
-/// `level` when it is not 0, as a World Shard does when its Characters leave the world.
+fn debug_character(
+    ctx: &ReducerContext,
+    guid: u64,
+    name: &str,
+    connection: u128,
+) -> crate::native::realm_party::PartyCharacter {
+    crate::native::realm_party::PartyCharacter {
+        guid,
+        account_id: 1,
+        connection,
+        world: ctx.database_identity(),
+        name: name.into(),
+        race: 1,
+        class: 1,
+        chat_tag: 0,
+        identity: crate::tables::RETIRED_OWNER_IDENTITY,
+        online: connection != 0,
+        stats: None,
+        revision: crate::native::directory::revision(ctx),
+    }
+}
+
+/// Reports the presence of Characters `first..first + count` of Account 1, named `name`, online on
+/// World Session `connection` or offline when it is 0, and their guild facts at `level` when it is
+/// not 0, as a World Shard does for the Characters it holds.
 #[reducer]
 pub fn debug_report_character_facts(
     ctx: &ReducerContext,
@@ -617,37 +641,167 @@ pub fn debug_report_character_facts(
     count: u32,
     name: String,
     level: u8,
+    connection: u128,
 ) -> Result<(), String> {
-    use crate::native::{
-        fact_report::{self, CharacterFacts},
-        realm_party::PartyCharacter,
-    };
+    use crate::native::fact_report::{self, CharacterFacts};
     crate::helpers::require_operator(ctx)?;
     for guid in first..first + u64::from(count) {
-        let character = PartyCharacter {
-            guid,
-            account_id: 1,
-            connection: 0,
-            world: ctx.database_identity(),
-            name: name.clone(),
-            race: 1,
-            class: 1,
-            chat_tag: 0,
-            identity: crate::tables::RETIRED_OWNER_IDENTITY,
-            online: false,
-            stats: None,
-            revision: crate::native::directory::revision(ctx),
-        };
-        let guild = (level != 0).then(|| crate::native::realm_guild::debug_guild_facts(level));
-        fact_report::report(
+        let character = debug_character(ctx, guid, &name, connection);
+        if level != 0 {
+            let guild = crate::native::realm_guild::debug_guild_facts(level);
+            fact_report::report_guild_facts(
+                ctx,
+                CharacterFacts {
+                    character: character.clone(),
+                    guild: Some(guild),
+                    package: None,
+                },
+            );
+        }
+        fact_report::report_presence(
             ctx,
             CharacterFacts {
                 character,
-                guild,
+                guild: None,
                 package: None,
             },
         );
     }
+    Ok(())
+}
+
+/// Reports the offline presence of Package Character `guid` of Account 1 under an inactive
+/// authority at `authority_revision`, as a World Shard does for the Package Characters it holds.
+#[reducer]
+pub fn debug_report_package_facts(
+    ctx: &ReducerContext,
+    guid: u64,
+    name: String,
+    authority_revision: u64,
+) -> Result<(), String> {
+    use crate::native::{fact_report, package_actor::PackagePartyAuthority};
+    crate::helpers::require_operator(ctx)?;
+    let character = debug_character(ctx, guid, &name, 0);
+    let authority = PackagePartyAuthority {
+        guid,
+        world: ctx.database_identity(),
+        revision: authority_revision,
+        active: false,
+    };
+    fact_report::report_package_presence(ctx, character, authority);
+    Ok(())
+}
+
+/// Reports the offline guild facts at `level` of Package Character `guid` of Account 1 under an
+/// inactive authority at `authority_revision`.
+#[reducer]
+pub fn debug_report_package_guild_facts(
+    ctx: &ReducerContext,
+    guid: u64,
+    level: u8,
+    authority_revision: u64,
+) -> Result<(), String> {
+    use crate::native::{
+        fact_report::{self, CharacterFacts},
+        package_actor::PackagePartyAuthority,
+    };
+    crate::helpers::require_operator(ctx)?;
+    let authority = PackagePartyAuthority {
+        guid,
+        world: ctx.database_identity(),
+        revision: authority_revision,
+        active: false,
+    };
+    fact_report::report_guild_facts(
+        ctx,
+        CharacterFacts {
+            character: debug_character(ctx, guid, "Bot", 0),
+            guild: Some(crate::native::realm_guild::debug_guild_facts(level)),
+            package: Some(authority),
+        },
+    );
+    Ok(())
+}
+
+/// Reports `count` profiles from guid `first` as `before`, sends the report to `peer` at once, then
+/// reports them all again as `after` while that report is in flight.
+#[reducer]
+pub fn debug_change_profiles_in_flight(
+    ctx: &ReducerContext,
+    peer: Identity,
+    first: u64,
+    count: u32,
+    before: String,
+    after: String,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    for guid in first..first + u64::from(count) {
+        report_profile(ctx, guid, &before, false);
+    }
+    super::report::send(ctx, idle_due(ctx, peer)?);
+    for guid in first..first + u64::from(count) {
+        report_profile(ctx, guid, &after, false);
+    }
+    Ok(())
+}
+
+/// Queues Group presence of Character `guid` at `revision` in the outbox from before Peer Reports,
+/// as a World Shard did before publish A.
+#[reducer]
+pub fn debug_queue_presence_before_reports(
+    ctx: &ReducerContext,
+    target: Identity,
+    guid: u64,
+    name: String,
+    revision: u64,
+) -> Result<(), String> {
+    use crate::native::realm_party::{game_party_presence, PartyPresence};
+    crate::helpers::require_operator(ctx)?;
+    let character = crate::native::realm_party::PartyCharacter {
+        revision,
+        ..debug_character(ctx, guid, &name, 0)
+    };
+    ctx.db.game_party_presence().insert(PartyPresence {
+        id: 0,
+        database: remote::Identity(target),
+        character: spacetimedb::sats::bsatn::to_vec(&character).map_err(|e| e.to_string())?,
+    });
+    Ok(())
+}
+
+/// Makes Account `account_id` a Package's Account on this Shard.
+#[reducer]
+pub fn debug_set_package_account(ctx: &ReducerContext, account_id: u64) -> Result<(), String> {
+    use crate::package_account::{game_package_account, PackageAccount};
+    crate::helpers::require_operator(ctx)?;
+    let accounts = ctx.db.game_package_account();
+    accounts.account_id().delete(account_id);
+    accounts.insert(PackageAccount {
+        account_id,
+        package_name: "debug".into(),
+    });
+    Ok(())
+}
+
+/// Records World Session `connection` of Character `guid` of Account 1 as away on `world`.
+#[reducer]
+pub fn debug_set_away(
+    ctx: &ReducerContext,
+    guid: u64,
+    connection: u128,
+    world: Identity,
+) -> Result<(), String> {
+    use crate::native::realm_shard::{game_native_away, NativeAway};
+    crate::helpers::require_operator(ctx)?;
+    let aways = ctx.db.game_native_away();
+    aways.account_id().delete(1);
+    aways.insert(NativeAway {
+        account_id: 1,
+        connection_id: spacetimedb::ConnectionId::from_u128(connection),
+        world: Some(world),
+        character_guid: guid,
+        arrival: 1,
+    });
     Ok(())
 }
 

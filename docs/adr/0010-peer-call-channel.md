@@ -376,9 +376,15 @@ Amended in step 3, part 2a (Character facts from World Shards):
 - `report.rs` became direction-neutral first, as a mechanical change: the size cap and halving
   moved into it (`fit`), a built report names its kind, and the build goes to `realm_report` on a
   Realm Shard and to `fact_report` on a World Shard. Keys, caps, probes, holds and wakes are shared.
+- A Character's presence and its guild facts are two keys and two rows,
+  `game_character_fact_report` and `game_character_guild_fact_report`, of the same `CharacterFacts`
+  type. A guild error then holds only the guild facts, and a departure, which carries presence
+  alone, leaves waiting guild facts to go out with their own Character snapshot.
 - The facts of a Character the calling World Shard does not hold are skipped and the report is
   accepted, because a departure that arrives after its Character moved is expected and must not
-  hold the lane. Any other error refuses the report and the lane isolates that Character's key.
+  hold the lane. Any other error refuses the report and the lane isolates that key.
+- A key marked again while its report is in flight goes to the back of the lane, in both
+  directions, so keys that change every round trip cannot keep the front.
 - World-to-Realm profile changes are part 2b.
 
 For part 2, found in part 1:

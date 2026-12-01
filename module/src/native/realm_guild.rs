@@ -297,7 +297,9 @@ pub(super) fn admit_presence(ctx: &ReducerContext, facts: &Facts) -> Result<bool
     Ok(true)
 }
 
-pub(super) fn record_presence(ctx: &ReducerContext, facts: Facts) -> Result<(), String> {
+/// Stores guild presence facts; true when the Character's online state or World Session changed,
+/// which signs it on or off its guild and republishes the guild.
+pub(super) fn record_presence(ctx: &ReducerContext, facts: Facts) -> Result<bool, String> {
     let character = &facts.character;
     let (guid, online, account, name) = (
         character.guid,
@@ -307,7 +309,7 @@ pub(super) fn record_presence(ctx: &ReducerContext, facts: Facts) -> Result<(), 
     );
     let changed = store_character(ctx, facts);
     let Some(member) = guild::member(ctx, guid) else {
-        return Ok(());
+        return Ok(changed);
     };
     if changed {
         let op = if online {
@@ -324,7 +326,7 @@ pub(super) fn record_presence(ctx: &ReducerContext, facts: Facts) -> Result<(), 
         }
         publish(ctx, BTreeSet::from([member.guild_id]));
     }
-    Ok(())
+    Ok(changed)
 }
 
 /// Signs a member off when its away World Session ends while its guild row still says online.

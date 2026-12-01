@@ -845,7 +845,7 @@ fn removing_its_realm_shard_drops_a_world_shards_unsent_character_facts() {
     shard.assert_call_database(
         &second,
         "debug_report_character_facts",
-        &["8100", "3", r#""Unsent""#, "0"],
+        &["8100", "3", r#""Unsent""#, "0", "0"],
     );
     assert_eq!(count(&shard, &second, "game_character_fact_report"), 3);
     shard.assert_call_database(
