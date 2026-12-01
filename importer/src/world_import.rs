@@ -163,9 +163,11 @@ fn normalize_item_mask(source: i64, unrestricted: u32) -> Result<u32> {
     }
 }
 
-fn build_crit_per_agility_sql(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-) -> Result<Vec<String>> {
+fn global(table: &'static str, rows: Vec<Row>) -> TableLoad {
+    TableLoad::new(lyracore_package_delta::GLOBALS_FAMILY, table, rows)
+}
+
+fn build_crit_per_agility(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
     let mut classes = std::collections::BTreeMap::<u8, std::collections::BTreeMap<u32, f32>>::new();
     for row in parse_table(dump, "player_crit_per_agility")?.iter() {
         let class = row.number::<u8>("class")?;
@@ -199,171 +201,137 @@ fn build_crit_per_agility_sql(
             }
             let rate = rates[&level];
             let key = packed_class_level_id(class, level as u8);
-            rows.push(format!("({key},{class},{level},{rate})"));
+            rows.push(
+                Row::new()
+                    .with("class_level", key)
+                    .with("class", class)
+                    .with("level", level)
+                    .with("rate", rate),
+            );
         }
     }
-    let mut statements = vec!["DELETE FROM game_crit_per_agility WHERE class_level >= 0".into()];
-    push_insert(
-        &mut statements,
-        "game_crit_per_agility",
-        "class_level,class,level,rate",
-        &rows,
-    );
-    Ok(statements)
+    Ok(global("game_crit_per_agility", rows))
 }
 
-fn build_stats_sql(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<Vec<String>> {
-    let mut stmts: Vec<String> = vec![
-        "DELETE FROM game_class_level_stats WHERE class_level >= 0".into(),
-        "DELETE FROM game_level_stats WHERE race_class_level >= 0".into(),
-    ];
-    let cls_rows: Vec<String> = parse_table(dump, "player_classlevelstats")?
+fn build_stats(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<[TableLoad; 2]> {
+    let cls_rows: Vec<Row> = parse_table(dump, "player_classlevelstats")?
         .iter()
         .map(|r| -> Result<_> {
             let class = r.number::<u32>(cls::CLASS)?;
             let level = r.number::<u32>(cls::LEVEL)?;
-            Ok(format!(
-                "({},{class},{level},{},{})",
-                packed_class_level_id(class as u8, level as u8),
-                r.numeric_text(cls::BASEHP)?,
-                r.numeric_text(cls::BASEMANA)?,
-            ))
+            Ok(Row::new()
+                .with(
+                    "class_level",
+                    packed_class_level_id(class as u8, level as u8),
+                )
+                .with("class", class)
+                .with("level", level)
+                .with("base_health", Value::numeric(r.numeric_text(cls::BASEHP)?)?)
+                .with("base_mana", Value::numeric(r.numeric_text(cls::BASEMANA)?)?))
         })
         .collect::<Result<_>>()?;
-    push_insert(
-        &mut stmts,
-        "game_class_level_stats",
-        "class_level,class,level,base_health,base_mana",
-        &cls_rows,
-    );
-    let lvl_rows: Vec<String> = parse_table(dump, "player_levelstats")?
+    let lvl_rows: Vec<Row> = parse_table(dump, "player_levelstats")?
         .iter()
         .map(|r| -> Result<_> {
             let race = r.number::<u32>(lvl::RACE)?;
             let class = r.number::<u32>(lvl::CLASS)?;
             let level = r.number::<u32>(lvl::LEVEL)?;
-            Ok(format!(
-                "({},{race},{class},{level},{},{},{},{},{})",
-                packed_race_class_level_id(race as u8, class as u8, level as u8),
-                r.numeric_text(lvl::STR)?,
-                r.numeric_text(lvl::AGI)?,
-                r.numeric_text(lvl::STA)?,
-                r.numeric_text(lvl::INTE)?,
-                r.numeric_text(lvl::SPI)?,
-            ))
+            let stat = |column| Value::numeric(r.numeric_text(column)?);
+            Ok(Row::new()
+                .with(
+                    "race_class_level",
+                    packed_race_class_level_id(race as u8, class as u8, level as u8),
+                )
+                .with("race", race)
+                .with("class", class)
+                .with("level", level)
+                .with("strength", stat(lvl::STR)?)
+                .with("agility", stat(lvl::AGI)?)
+                .with("stamina", stat(lvl::STA)?)
+                .with("intellect", stat(lvl::INTE)?)
+                .with("spirit", stat(lvl::SPI)?))
         })
         .collect::<Result<_>>()?;
-    push_insert(
-        &mut stmts,
-        "game_level_stats",
-        "race_class_level,race,class,level,strength,agility,stamina,intellect,spirit",
-        &lvl_rows,
-    );
     eprintln!(
         "stats: {} class/level rows, {} race/class/level rows",
         cls_rows.len(),
         lvl_rows.len()
     );
-    Ok(stmts)
+    Ok([
+        global("game_class_level_stats", cls_rows),
+        global("game_level_stats", lvl_rows),
+    ])
 }
 
-fn build_start_position_sql(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<Vec<String>> {
-    let rows: Vec<String> = parse_table(dump, "playercreateinfo")?
+fn build_start_position(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
+    let rows: Vec<Row> = parse_table(dump, "playercreateinfo")?
         .iter()
         .map(|r| -> Result<_> {
             let race = r.number::<u32>(pc::RACE)?;
             let class = r.number::<u32>(pc::CLASS)?;
-            Ok(format!(
-                "({},{race},{class},{},{},{},{},{},{},0)",
-                packed_race_class_id(race as u8, class as u8),
-                r.numeric_text(pc::MAP)?,
-                r.numeric_text(pc::ZONE)?,
-                r.numeric_text(pc::X)?,
-                r.numeric_text(pc::Y)?,
-                r.numeric_text(pc::Z)?,
-                r.numeric_text(pc::O)?,
-            ))
+            let number = |column| Value::numeric(r.numeric_text(column)?);
+            Ok(Row::new()
+                .with("race_class", packed_race_class_id(race as u8, class as u8))
+                .with("race", race)
+                .with("class", class)
+                .with("map_id", number(pc::MAP)?)
+                .with("zone_id", number(pc::ZONE)?)
+                .with("x", number(pc::X)?)
+                .with("y", number(pc::Y)?)
+                .with("z", number(pc::Z)?)
+                .with("orientation", number(pc::O)?)
+                .with("display_id", 0))
         })
         .collect::<Result<_>>()?;
-    let mut stmts = vec!["DELETE FROM game_start_position WHERE race_class >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_start_position",
-        "race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id",
-        &rows,
-    );
     eprintln!("start positions: {} (race,class) rows", rows.len());
-    Ok(stmts)
+    Ok(global("game_start_position", rows))
 }
 
-fn build_graveyard_zone_sql(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<Vec<String>> {
+fn build_graveyard_zone(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
     let rows = parse_table(dump, "game_graveyard_zone")?
         .iter()
         .enumerate()
-        .map(|(i, row)| -> Result<String> {
-            let zone_column = "ghost_zone";
-            let safe_loc_id: u32 = row.number("id")?;
-            let zone_id: u32 = row.number(zone_column)?;
-            let faction: u32 = row.number("faction")?;
-            Ok(format!(
-                "({},{safe_loc_id},{zone_id},{faction})",
-                i as u64 + 1
-            ))
+        .map(|(i, row)| -> Result<Row> {
+            Ok(Row::new()
+                .with("row_id", i as u64 + 1)
+                .with("safe_loc_id", row.number::<u32>("id")?)
+                .with("zone_id", row.number::<u32>("ghost_zone")?)
+                .with("faction", row.number::<u32>("faction")?))
         })
         .collect::<Result<Vec<_>>>()?;
-    let mut stmts = vec!["DELETE FROM game_graveyard_zone WHERE row_id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_graveyard_zone",
-        "row_id,safe_loc_id,zone_id,faction",
-        &rows,
-    );
     eprintln!("graveyard zones: {} rows", rows.len());
-    Ok(stmts)
+    Ok(global("game_graveyard_zone", rows))
 }
 
-fn build_areatrigger_teleport_sql(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-) -> Result<(Vec<String>, usize)> {
-    let rows: Vec<String> = parse_table(dump, "areatrigger_teleport")?
+fn build_areatrigger_teleport(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
+    let rows: Vec<Row> = parse_table(dump, "areatrigger_teleport")?
         .iter()
         .map(|r| -> Result<_> {
-            let trigger_id = r.number::<u32>(at::ID)?;
-            let target_map = r.number::<u32>(at::TARGET_MAP)?;
-            let x = r.number::<f32>(at::TARGET_X)?;
-            let y = r.number::<f32>(at::TARGET_Y)?;
-            let z = r.number::<f32>(at::TARGET_Z)?;
-            let o = r.number::<f32>(at::TARGET_O)?;
-            let name = sql_text(r.text(at::NAME)?.trim());
-            Ok(format!(
-                "({trigger_id},{target_map},{x},{y},{z},{o},{name})"
-            ))
+            Ok(Row::new()
+                .with("trigger_id", r.number::<u32>(at::ID)?)
+                .with("target_map", r.number::<u32>(at::TARGET_MAP)?)
+                .with("x", r.number::<f32>(at::TARGET_X)?)
+                .with("y", r.number::<f32>(at::TARGET_Y)?)
+                .with("z", r.number::<f32>(at::TARGET_Z)?)
+                .with("o", r.number::<f32>(at::TARGET_O)?)
+                .with("name", r.text(at::NAME)?.trim()))
         })
         .collect::<Result<_>>()?;
-    let n = rows.len();
-    let mut stmts = vec!["DELETE FROM game_areatrigger_teleport WHERE trigger_id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_areatrigger_teleport",
-        "trigger_id,target_map,x,y,z,o,name",
-        &rows,
-    );
-    eprintln!("areatrigger_teleport: {n} portal rows");
-    Ok((stmts, n))
+    eprintln!("areatrigger_teleport: {} portal rows", rows.len());
+    Ok(global("game_areatrigger_teleport", rows))
 }
 
-fn build_tavern_area_trigger_sql(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-) -> Result<Vec<String>> {
+fn build_tavern_area_trigger(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
     let ids = parse_table(dump, "areatrigger_tavern")?
         .iter()
         .map(|row| row.number::<u32>("id"))
         .collect::<Result<std::collections::BTreeSet<_>>>()?;
-    let rows = ids.iter().map(|id| format!("({id})")).collect::<Vec<_>>();
-    let mut stmts = vec!["DELETE FROM game_tavern_area_trigger WHERE trigger_id >= 0".to_string()];
-    push_insert(&mut stmts, "game_tavern_area_trigger", "trigger_id", &rows);
+    let rows: Vec<Row> = ids
+        .iter()
+        .map(|&id| Row::new().with("trigger_id", id))
+        .collect();
     eprintln!("tavern area triggers: {} rows", rows.len());
-    Ok(stmts)
+    Ok(global("game_tavern_area_trigger", rows))
 }
 
 fn distinct_race_class_combos(rows: &[(u32, u32)]) -> usize {
@@ -373,11 +341,9 @@ fn distinct_race_class_combos(rows: &[(u32, u32)]) -> usize {
     combos.len()
 }
 
-fn build_createinfo_spell_sql(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-) -> Result<Vec<String>> {
+fn build_createinfo_spell(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
     let mut race_class_pairs: Vec<(u32, u32)> = Vec::new();
-    let rows: Vec<String> = parse_table(dump, "playercreateinfo_spell")?
+    let rows: Vec<Row> = parse_table(dump, "playercreateinfo_spell")?
         .iter()
         .enumerate()
         .map(|(i, r)| -> Result<_> {
@@ -385,29 +351,24 @@ fn build_createinfo_spell_sql(
             let class = r.number::<u32>(pcs::CLASS)?;
             let spell = r.number::<u32>("spell")?;
             race_class_pairs.push((race, class));
-            Ok(format!("({},{race},{class},{spell})", i as u64 + 1))
+            Ok(Row::new()
+                .with("id", i as u64 + 1)
+                .with("race", race)
+                .with("class", class)
+                .with("spell_id", spell))
         })
         .collect::<Result<_>>()?;
-    let mut stmts = vec!["DELETE FROM game_createinfo_spell WHERE id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_createinfo_spell",
-        "id,race,class,spell_id",
-        &rows,
-    );
     eprintln!(
         "createinfo spells: {} rows across {} (race,class) combos",
         rows.len(),
         distinct_race_class_combos(&race_class_pairs)
     );
-    Ok(stmts)
+    Ok(global("game_createinfo_spell", rows))
 }
 
-fn build_createinfo_action_sql(
-    dump: &(impl crate::dump::TableRows + ?Sized),
-) -> Result<Vec<String>> {
+fn build_createinfo_action(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
     let mut race_class_pairs: Vec<(u32, u32)> = Vec::new();
-    let rows: Vec<String> = parse_table(dump, "playercreateinfo_action")?
+    let rows: Vec<Row> = parse_table(dump, "playercreateinfo_action")?
         .iter()
         .enumerate()
         .map(|(i, r)| -> Result<_> {
@@ -417,34 +378,27 @@ fn build_createinfo_action_sql(
             let action = r.number::<u32>(pca::ACTION)?;
             let action_type = r.number::<u32>(pca::TYPE)?;
             race_class_pairs.push((race, class));
-            Ok(format!(
-                "({},{race},{class},{button},{action},{action_type})",
-                i as u64 + 1
-            ))
+            Ok(Row::new()
+                .with("row_id", i as u64 + 1)
+                .with("race", race)
+                .with("class", class)
+                .with("button", button)
+                .with("action", action)
+                .with("action_type", action_type))
         })
         .collect::<Result<_>>()?;
-    let mut stmts = vec!["DELETE FROM game_createinfo_action WHERE row_id >= 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_createinfo_action",
-        "row_id,race,class,button,action,action_type",
-        &rows,
-    );
     eprintln!(
         "createinfo actions: {} rows across {} (race,class) combos",
         rows.len(),
         distinct_race_class_combos(&race_class_pairs)
     );
-    Ok(stmts)
+    Ok(global("game_createinfo_action", rows))
 }
 
-// Starter extras need an id band disjoint from the DBC outfit clear-and-reload range.
-const CREATEINFO_ITEM_ID_FLOOR: u64 = 1_000_000;
-
-fn build_createinfo_item_sql(
+fn build_createinfo_item(
     dump: &(impl crate::dump::TableRows + ?Sized),
     dbc_dir: Option<&str>,
-) -> Result<Vec<String>> {
+) -> Result<TableLoad> {
     let outfit_seen: std::collections::HashSet<(u64, i32)> = match dbc_dir {
         Some(dir) => {
             let mut chain = dbc::open_chain(std::path::Path::new(dir))?;
@@ -452,18 +406,18 @@ fn build_createinfo_item_sql(
         }
         None => std::collections::HashSet::new(),
     };
-    createinfo_item_sql(dump, &outfit_seen)
+    createinfo_items(dump, &outfit_seen)
 }
 
-fn createinfo_item_sql(
+fn createinfo_items(
     dump: &(impl crate::dump::TableRows + ?Sized),
     outfit_seen: &std::collections::HashSet<(u64, i32)>,
-) -> Result<Vec<String>> {
+) -> Result<TableLoad> {
     let mut race_class_pairs: Vec<(u32, u32)> = Vec::new();
     let mut seen_extra: std::collections::HashSet<(u64, i32)> = std::collections::HashSet::new();
     let mut deduped = 0usize;
-    let mut id = CREATEINFO_ITEM_ID_FLOOR;
-    let mut rows: Vec<String> = Vec::new();
+    let mut id = lyracore_package_delta::ids::CREATEINFO_START_ITEM_ID_FLOOR;
+    let mut rows: Vec<Row> = Vec::new();
     for r in parse_table(dump, "playercreateinfo_item")?.iter() {
         let race = r.number::<u32>(pci::RACE)?;
         let class = r.number::<u32>(pci::CLASS)?;
@@ -482,24 +436,15 @@ fn createinfo_item_sql(
             continue;
         }
         race_class_pairs.push((race, class));
-        rows.push(format!("({id},{race_class},{item},{amount})"));
+        rows.push(dbc::start_item(id, race_class, item, amount));
         id += 1;
     }
-    let n = rows.len();
-    let mut stmts = vec![format!(
-        "DELETE FROM game_start_item WHERE id >= {CREATEINFO_ITEM_ID_FLOOR}"
-    )];
-    push_insert(
-        &mut stmts,
-        "game_start_item",
-        "id,race_class,item_entry,count",
-        &rows,
-    );
     eprintln!(
-        "createinfo item extras: {n} rows across {} (race,class) combos ({deduped} deduped against the CharStartOutfit outfit)",
+        "createinfo item extras: {} rows across {} (race,class) combos ({deduped} deduped against the CharStartOutfit outfit)",
+        rows.len(),
         distinct_race_class_combos(&race_class_pairs)
     );
-    Ok(stmts)
+    Ok(global("game_start_item", rows))
 }
 
 fn derived_spell_rank_rows(
@@ -2289,20 +2234,22 @@ fn push_quest_statements(stmts: &mut Vec<String>, quests: &QuestEtl, mail_loot_r
     );
 }
 
-pub(crate) fn globals_statements(
+pub(crate) fn globals_loads(
     dump: &(impl TableRows + ?Sized),
     client: Option<&str>,
-) -> Result<Vec<String>> {
-    let mut statements = build_stats_sql(dump)?;
-    statements.extend(build_crit_per_agility_sql(dump)?);
-    statements.extend(build_start_position_sql(dump)?);
-    statements.extend(build_graveyard_zone_sql(dump)?);
-    statements.extend(build_createinfo_spell_sql(dump)?);
-    statements.extend(build_createinfo_action_sql(dump)?);
-    statements.extend(build_createinfo_item_sql(dump, client)?);
-    statements.extend(build_areatrigger_teleport_sql(dump)?.0);
-    statements.extend(build_tavern_area_trigger_sql(dump)?);
-    Ok(statements)
+) -> Result<Vec<TableLoad>> {
+    let mut loads = Vec::from(build_stats(dump)?);
+    loads.extend([
+        build_crit_per_agility(dump)?,
+        build_start_position(dump)?,
+        build_graveyard_zone(dump)?,
+        build_createinfo_spell(dump)?,
+        build_createinfo_action(dump)?,
+        build_createinfo_item(dump, client)?,
+        build_areatrigger_teleport(dump)?,
+        build_tavern_area_trigger(dump)?,
+    ]);
+    Ok(loads)
 }
 
 fn vmangos_creature_entries(
@@ -2432,17 +2379,17 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
         &Default::default(),
         Some(&spells),
     )?;
-    let (stmts, weights, properties) = item_property::dump_sql(dump, args.dbc.as_deref())?;
+    let weights = item_property::pool_weights(dump, args.dbc.as_deref())?;
     let template_count = items.templates.len() as u64;
     let replacement = items.replacement.clone();
     let mut loads = item_loads(items);
+    let weight_count = weights.as_ref().map_or(0, |load| load.rows.len() as u64);
     loads.extend(weights);
     Ok(DumpPlan {
-        stmts,
         loads,
         stamps: vec![(
             lyracore_package_delta::ITEM_FAMILY,
-            template_count + properties,
+            template_count + weight_count,
         )],
         item_replacement: Some(replacement),
         world_source_manifest: Some(serde_json::to_string_pretty(&items_findings(
@@ -2547,18 +2494,23 @@ fn loot_findings(dump: &impl TableRows, tables: &[&str]) -> Result<Vec<serde_jso
     Ok(findings)
 }
 
-fn transport_statements(dump: &impl TableRows, client: Option<&str>) -> Result<Vec<String>> {
+fn transport_load(dump: &impl TableRows, client: Option<&str>) -> Result<Option<TableLoad>> {
     let Some(client) = client else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
     let mut chain = dbc::open_chain(std::path::Path::new(client))?;
     let paths = dbc::read_table(&mut chain)?;
     let nodes = dbc::read_table(&mut chain)?;
-    let catalogue = crate::transport::catalogue_sql(&paths, &nodes, dump)?;
+    let catalogue = crate::transport::catalogue(
+        lyracore_package_delta::GAMEOBJECT_FAMILY,
+        &paths,
+        &nodes,
+        dump,
+    )?;
     for warning in catalogue.warnings {
         eprintln!("{warning}");
     }
-    Ok(catalogue.statements)
+    Ok(Some(catalogue.load))
 }
 
 fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
@@ -2568,14 +2520,17 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
     let mut stmts = Vec::new();
     push_gameobject_statements(&mut stmts, &templates);
     pools.push_statements(&mut stmts);
-    stmts.extend(transport_statements(dump, args.dbc.as_deref())?);
+    let loads: Vec<TableLoad> = transport_load(dump, args.dbc.as_deref())?
+        .into_iter()
+        .collect();
     let static_rows: Vec<String> = spawns
         .placements
         .iter()
         .filter(|placement| !pools.owns(placement.db_guid))
         .map(GoPlacement::packed_row)
         .collect();
-    let count = insert_row_count(&stmts) + static_rows.len() as u64;
+    let count =
+        insert_row_count(&stmts) + crate::load::row_count(&loads) + static_rows.len() as u64;
     let mut go_batches: Vec<String> = static_rows
         .chunks(SPAWN_BATCH)
         .map(|rows| rows.join(";"))
@@ -2586,6 +2541,7 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
     }
     Ok(DumpPlan {
         stmts,
+        loads,
         go_row_count: static_rows.len(),
         go_batches,
         pool_roll_batches: pools.roll_batches,
@@ -2778,11 +2734,13 @@ fn vmangos_family_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
         Some("quests") => vmangos_quests::plan(dump, args),
         Some("gossip") => vmangos_gossip::plan(dump, args),
         Some("globals") => {
-            let stmts = globals_statements(dump, args.dbc.as_deref())?;
-            let count = insert_row_count(&stmts);
+            let loads = globals_loads(dump, args.dbc.as_deref())?;
             Ok(DumpPlan {
-                stmts,
-                stamps: vec![(lyracore_package_delta::GLOBALS_FAMILY, count)],
+                stamps: vec![(
+                    lyracore_package_delta::GLOBALS_FAMILY,
+                    crate::load::row_count(&loads),
+                )],
+                loads,
                 world_source_manifest: Some(serde_json::to_string_pretty(&globals_findings(
                     dump,
                 )?)?),
@@ -2803,12 +2761,12 @@ fn combined_vmangos_plan(source: &impl TableRows, args: &WorldImportArgs) -> Res
     let cached = crate::world_source::CachedSource::new(source);
     let source = &cached;
     let mut combined = spell::world_plan(source, client)?;
-    let catalogues = dbc::catalogue_statements(client, source)?;
+    let catalogues = dbc::catalogue_loads(client, source)?;
     combined.stamps.push((
         lyracore_package_delta::DBC_FAMILY,
-        insert_row_count(&catalogues),
+        crate::load::row_count(&catalogues),
     ));
-    combined.stmts.extend(catalogues);
+    combined.loads.extend(catalogues);
     let mut manifests = vec![dbc::findings(source)?];
     if let Some(manifest) = combined.world_source_manifest.take() {
         manifests.push(serde_json::from_str::<serde_json::Value>(&manifest)?);
@@ -2930,6 +2888,51 @@ fn item_replacement_rows<T: serde::de::DeserializeOwned>(
         serde_json::from_str(&output).context("decode items reimport preflight rows")?;
     ensure!(results.len() == 1, "items reimport expected one SQL result");
     Ok(results.remove(0).rows)
+}
+
+/// Refuses Property Pool weights that name a Random Property neither this plan's `dbc` catalogue
+/// nor the Shard's stored catalogue holds; only the `dbc` family loads that catalogue.
+fn require_weighted_properties(
+    loads: &[TableLoad],
+    stored: impl FnOnce() -> Result<std::collections::BTreeSet<u32>>,
+) -> Result<()> {
+    let property_ids = |family: &str, table: &str, column: &str| {
+        loads
+            .iter()
+            .filter(|load| load.family == family && load.table == table)
+            .flat_map(|load| &load.rows)
+            .filter_map(|row| match row.get(column) {
+                Some(Value::Int(id)) => u32::try_from(*id).ok(),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeSet<u32>>()
+    };
+    let weighted = property_ids(
+        lyracore_package_delta::ITEM_FAMILY,
+        "game_item_property_weight",
+        "property_id",
+    );
+    if weighted.is_empty() {
+        return Ok(());
+    }
+    let available = if loads
+        .iter()
+        .any(|load| load.table == "game_item_random_property")
+    {
+        property_ids(
+            lyracore_package_delta::DBC_FAMILY,
+            "game_item_random_property",
+            "property_id",
+        )
+    } else {
+        stored()?
+    };
+    let missing: Vec<u32> = weighted.difference(&available).copied().collect();
+    ensure!(
+        missing.is_empty(),
+        "Property Pool weights name Random Properties the Shard does not hold ({missing:?}): run the standalone DBC pass (--dbc <client> --taxi-mounts <dump>) or a full import with the same client first"
+    );
+    Ok(())
 }
 
 /// Requires a cold import; see docs/danger-zones.md#vendor-stock-migration.
@@ -3056,6 +3059,15 @@ pub(crate) fn emit_plan(
     if let Some(items) = &plan.item_replacement {
         preflight_item_replacement(args, items)?;
     }
+    require_weighted_properties(&plan.loads, || {
+        Ok(item_replacement_rows::<[u32; 1]>(
+            &args.shard,
+            "SELECT property_id FROM game_item_random_property",
+        )?
+        .into_iter()
+        .map(|[id]| id)
+        .collect())
+    })?;
     let loads = args.shard.prepare_loads(&plan.loads)?;
     args.shard.run_sql_statements(&plan.stmts, "creatures")?;
     args.shard.load(&loads)?;
@@ -3092,7 +3104,7 @@ mod loot_tests;
 
 #[cfg(test)]
 #[path = "world_import_items_tests.rs"]
-mod items_tests;
+pub(crate) mod items_tests;
 
 struct GameobjectTemplateRows {
     templates: Vec<String>,
@@ -3103,7 +3115,7 @@ struct GameobjectTemplateRows {
 
 #[cfg(test)]
 #[path = "world_import_source_tests.rs"]
-mod source_tests;
+pub(crate) mod source_tests;
 
 #[cfg(test)]
 #[path = "spell_power_tests.rs"]

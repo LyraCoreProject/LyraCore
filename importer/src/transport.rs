@@ -5,7 +5,8 @@ use wow_dbc::vanilla_tables::taxi_path::TaxiPath;
 use wow_dbc::vanilla_tables::taxi_path_node::TaxiPathNode;
 use wow_dbc::DbcTable;
 
-use crate::dump::{got, push_insert, sql_text};
+use crate::dump::got;
+use crate::load::{Row, TableLoad};
 
 const MO_TRANSPORT: u32 = 15;
 
@@ -14,19 +15,19 @@ mod tr {
     pub const PERIOD: &str = "period";
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct TransportCatalogueSql {
-    pub(crate) statements: Vec<String>,
-    pub(crate) count: usize,
+#[derive(Debug, PartialEq)]
+pub(crate) struct TransportCatalogue {
+    pub(crate) load: TableLoad,
     pub(crate) warnings: Vec<String>,
 }
 
 /// Joins the world database's `transports` and their type-15 templates to imported taxi paths.
-pub(crate) fn catalogue_sql(
+pub(crate) fn catalogue(
+    family: &'static str,
     paths: &TaxiPath,
     points: &TaxiPathNode,
     dump: &(impl crate::dump::TableRows + ?Sized),
-) -> Result<TransportCatalogueSql> {
+) -> Result<TransportCatalogue> {
     let template_rows = crate::dump::parse_table(dump, "gameobject_template")?;
     let templates: HashMap<u32, &crate::world_source::Row> = template_rows
         .iter()
@@ -90,30 +91,28 @@ pub(crate) fn catalogue_sql(
         let size: f32 = template
             .number(got::SIZE)
             .with_context(|| format!("transport {entry} has an invalid size"))?;
-        rows.push(format!(
-            "({entry},{},{},{size},{},{path_id},{speed},{accel},{period_ms},{map_id})",
-            sql_text(template.text(got::NAME)?.trim()),
-            number(got::DISPLAY_ID)?,
-            number(got::FLAGS)?,
-        ));
+        rows.push(
+            Row::new()
+                .with("entry", entry)
+                .with("name", template.text(got::NAME)?.trim())
+                .with("display_id", number(got::DISPLAY_ID)?)
+                .with("size", size)
+                .with("flags", number(got::FLAGS)?)
+                .with("taxi_path_id", path_id)
+                .with("move_speed", speed)
+                .with("accel_rate", accel)
+                .with("period_ms", period_ms)
+                .with("map_id", map_id),
+        );
     }
-    let count = rows.len();
-    let mut statements = vec!["DELETE FROM game_transport WHERE entry >= 0".to_string()];
-    push_insert(
-        &mut statements,
-        "game_transport",
-        "entry,name,display_id,size,flags,taxi_path_id,move_speed,accel_rate,period_ms,map_id",
-        &rows,
-    );
-    Ok(TransportCatalogueSql {
-        statements,
-        count,
+    Ok(TransportCatalogue {
+        load: TableLoad::new(family, "game_transport", rows),
         warnings,
     })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use wow_dbc::vanilla_tables::map::MapKey;
     use wow_dbc::vanilla_tables::taxi_nodes::TaxiNodesKey;
@@ -217,7 +216,8 @@ mod tests {
             },
         ])
         .unwrap();
-        let catalogue = catalogue_sql(
+        let catalogue = catalogue(
+            "dbc",
             &paths(&[1]),
             &TaxiPathNode {
                 rows: points(1, &[0, 1, 1]),
@@ -225,34 +225,32 @@ mod tests {
             &source,
         )
         .unwrap();
-        assert_eq!(catalogue.count, 1);
-        assert!(catalogue.statements[1].contains("(7,'Boat',2,1,40,1,10,2,2000,0)"));
+        assert_eq!(catalogue.load.rows.len(), 1);
+        assert_eq!(catalogue.load.text(), ["entry=7,name='Boat',display_id=2,size=1,flags=40,taxi_path_id=1,move_speed=10,accel_rate=2,period_ms=2000,map_id=0"]);
     }
 
     #[test]
     fn a_route_imports_with_its_template_period_and_first_map() {
         let mut nodes = points(293, &[1, 1, 1, 1]);
         nodes.extend(points(292, &[0, 0, 1, 1]));
-        let catalogue = catalogue_sql(
+        let catalogue = catalogue(
+            "dbc",
             &paths(&[292, 293]),
             &TaxiPathNode { rows: nodes },
             &transport_source(),
         )
         .unwrap();
-        assert_eq!(catalogue.count, 2);
+        assert_eq!(catalogue.load.rows.len(), 2);
         assert_eq!(
-            catalogue.statements[0],
-            "DELETE FROM game_transport WHERE entry >= 0"
+            (catalogue.load.family, catalogue.load.table),
+            ("dbc", "game_transport")
         );
+        let rows = catalogue.load.text();
         for row in [
-            "(176244,'Fixture boat A',3015,1,40,293,30,1,316251,1)",
-            "(176231,'Fixture boat B',3015,1,40,292,30,1,329313,0)",
+            "entry=176244,name='Fixture boat A',display_id=3015,size=1,flags=40,taxi_path_id=293,move_speed=30,accel_rate=1,period_ms=316251,map_id=1",
+            "entry=176231,name='Fixture boat B',display_id=3015,size=1,flags=40,taxi_path_id=292,move_speed=30,accel_rate=1,period_ms=329313,map_id=0",
         ] {
-            assert!(
-                catalogue.statements[1].contains(row),
-                "{}",
-                catalogue.statements[1]
-            );
+            assert!(rows.iter().any(|loaded| loaded == row), "{rows:?}");
         }
     }
 
@@ -260,7 +258,8 @@ mod tests {
     fn routes_the_runtime_cannot_run_are_omitted_with_a_warning() {
         let mut nodes = points(293, &[1, 1, 1, 1]);
         nodes.extend(points(292, &[0, 0, 1, 1]));
-        let catalogue = catalogue_sql(
+        let catalogue = catalogue(
+            "dbc",
             &paths(&[292, 293]),
             &TaxiPathNode { rows: nodes },
             &transport_source(),
@@ -273,7 +272,8 @@ mod tests {
 
     #[test]
     fn a_dump_without_transports_fails_instead_of_clearing_them() {
-        let error = catalogue_sql(
+        let error = catalogue(
+            "dbc",
             &paths(&[293]),
             &TaxiPathNode { rows: vec![] },
             &crate::world_source::fixture_sql(
@@ -288,16 +288,35 @@ mod tests {
 
     #[test]
     fn a_transport_without_imported_path_points_is_omitted() {
-        let catalogue = catalogue_sql(
+        let catalogue = catalogue(
+            "dbc",
             &paths(&[293]),
             &TaxiPathNode { rows: vec![] },
             &transport_source(),
         )
         .unwrap();
-        assert_eq!(catalogue.count, 0);
+        assert_eq!(catalogue.load.rows.len(), 0);
         assert!(catalogue
             .warnings
             .iter()
             .any(|warning| warning.contains("path 293 has no imported route")));
+    }
+
+    /// The transport load each family builds, from the same inputs.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        ["dbc", "gameobjects"]
+            .map(|family| {
+                let mut nodes = points(293, &[1, 1, 1, 1]);
+                nodes.extend(points(292, &[0, 0, 1, 1]));
+                catalogue(
+                    family,
+                    &paths(&[292, 293]),
+                    &TaxiPathNode { rows: nodes },
+                    &transport_source(),
+                )
+                .unwrap()
+                .load
+            })
+            .to_vec()
     }
 }

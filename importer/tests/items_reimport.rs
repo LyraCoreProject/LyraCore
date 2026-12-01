@@ -1,45 +1,18 @@
+mod support;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use lyracore_test_support::Standalone;
 use rusqlite::Connection;
 use serde_json::{json, Value};
+use support::output_text;
 
 const OPERATOR_ITEM: u32 = 5_200_500;
 const PACKAGE_ITEM: u32 = 7_000_000;
 
 fn source(path: &Path) {
-    let profile: Value =
-        serde_json::from_str(include_str!("../manifests/vmangos-4641790.json")).unwrap();
-    let db = Connection::open(path).unwrap();
-    for (table, contract) in profile["tables"].as_object().unwrap() {
-        let mut columns = Vec::new();
-        for (kind, names) in contract["columns"].as_object().unwrap() {
-            for name in names.as_array().unwrap() {
-                let default = if kind == "text" { "''" } else { "0" };
-                columns.push(format!(
-                    "\"{}\" {kind} DEFAULT {default}",
-                    name.as_str().unwrap()
-                ));
-            }
-        }
-        let key = match table.as_str() {
-            "item_template" | "creature_template" => Some("entry,patch"),
-            "spell_template" => Some("entry,build"),
-            "npc_vendor" | "npc_vendor_template" => Some("entry,item"),
-            "creature_loot_template" | "reference_loot_template" => {
-                Some("entry,item,groupid,patch_min")
-            }
-            "forbidden_items" => Some("entry"),
-            "item_enchantment_template" => Some("entry,ench"),
-            _ => None,
-        };
-        if let Some(key) = key {
-            columns.push(format!("PRIMARY KEY ({key})"));
-        }
-        db.execute_batch(&format!("CREATE TABLE \"{table}\" ({})", columns.join(",")))
-            .unwrap();
-    }
+    let db = support::world_source(path);
     db.execute_batch(
         "INSERT INTO item_template (entry,patch,name,display_id,quality,buy_count,stackable,allowable_class,allowable_race) VALUES
             (1000,10,'Source blade',1832,1,1,20,-1,-1),(1001,10,'Source cloth',1832,1,1,20,-1,-1);
@@ -77,14 +50,6 @@ fn import_with_packages(shard: &Standalone, path: &Path, packages: Option<&Path>
         command.arg("--packages").arg(packages);
     }
     command.output().unwrap()
-}
-
-fn output_text(output: &Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
 }
 
 fn character(shard: &Standalone, name: &str, account: &str) -> String {

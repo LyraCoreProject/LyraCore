@@ -1,6 +1,6 @@
 use super::*;
 use crate::dump::TableRows;
-use crate::world_source::Row;
+use crate::load::Row;
 
 enum Kind {
     Unsigned,
@@ -12,52 +12,37 @@ enum Kind {
 fn translated(
     source: &(impl TableRows + ?Sized),
     table: &str,
-    destination: &str,
-    key: &str,
-    fields: &[(&str, &str, Kind)],
-) -> Result<(Vec<String>, usize)> {
-    let mut values = Vec::new();
+    destination: &'static str,
+    fields: &[(&'static str, &str, Kind)],
+) -> Result<TableLoad> {
+    let mut rows = Vec::new();
     for row in source.rows(table)?.iter() {
-        let values_for_row = fields
-            .iter()
-            .map(|(_, name, kind)| {
-                Ok(match kind {
-                    Kind::Unsigned => row.number::<u32>(name)?.to_string(),
-                    Kind::Signed => row.number::<i32>(name)?.to_string(),
-                    Kind::Float => finite(row, name)?.to_string(),
-                    Kind::Text => sql_text(row.text(name)?),
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        values.push(format!("({})", values_for_row.join(",")));
+        let mut named = Row::new();
+        for &(column, name, ref kind) in fields {
+            named = match kind {
+                Kind::Unsigned => named.with(column, row.number::<u32>(name)?),
+                Kind::Signed => named.with(column, row.number::<i32>(name)?),
+                Kind::Float => named.with(column, finite(row, name)?),
+                Kind::Text => named.with(column, row.text(name)?),
+            };
+        }
+        rows.push(named);
     }
-    let mut statements = vec![format!("DELETE FROM {destination} WHERE {key} >= 0")];
-    push_insert(
-        &mut statements,
-        destination,
-        &fields
-            .iter()
-            .map(|(name, _, _)| *name)
-            .collect::<Vec<_>>()
-            .join(","),
-        &values,
-    );
-    Ok((statements, values.len()))
+    Ok(catalogue(destination, rows))
 }
 
-fn finite(row: &Row, name: &str) -> Result<f32> {
+fn finite(row: &crate::world_source::Row, name: &str) -> Result<f32> {
     let value: f32 = row.number(name)?;
     anyhow::ensure!(value.is_finite(), "{name}: non-finite catalogue coordinate");
     Ok(value)
 }
 
-pub(super) fn faction(source: &(impl TableRows + ?Sized)) -> Result<(Vec<String>, usize)> {
+pub(super) fn faction(source: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
     use Kind::*;
     translated(
         source,
         "faction",
         "game_faction",
-        "faction_id",
         &[
             ("faction_id", "id", Unsigned),
             ("reputation_index", "reputation_list_id", Signed),
@@ -81,13 +66,12 @@ pub(super) fn faction(source: &(impl TableRows + ?Sized)) -> Result<(Vec<String>
     )
 }
 
-pub(super) fn faction_template(source: &(impl TableRows + ?Sized)) -> Result<(Vec<String>, usize)> {
+pub(super) fn faction_template(source: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
     use Kind::*;
     translated(
         source,
         "faction_template",
         "game_faction_template",
-        "id",
         &[
             ("id", "id", Unsigned),
             ("faction", "faction_id", Unsigned),
@@ -107,13 +91,12 @@ pub(super) fn faction_template(source: &(impl TableRows + ?Sized)) -> Result<(Ve
     )
 }
 
-pub(super) fn area(source: &(impl TableRows + ?Sized)) -> Result<(Vec<String>, usize)> {
+pub(super) fn area(source: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
     use Kind::*;
     translated(
         source,
         "area_template",
         "game_area",
-        "id",
         &[
             ("id", "entry", Unsigned),
             ("map_id", "map_id", Unsigned),
@@ -127,7 +110,7 @@ pub(super) fn area(source: &(impl TableRows + ?Sized)) -> Result<(Vec<String>, u
     )
 }
 
-pub(super) fn area_trigger(source: &(impl TableRows + ?Sized)) -> Result<(Vec<String>, usize)> {
+pub(super) fn area_trigger(source: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
     use Kind::*;
     for row in source.rows("areatrigger_template")?.iter() {
         for field in ["radius", "box_x", "box_y", "box_z"] {
@@ -142,7 +125,6 @@ pub(super) fn area_trigger(source: &(impl TableRows + ?Sized)) -> Result<(Vec<St
         source,
         "areatrigger_template",
         "game_area_trigger",
-        "id",
         &[
             ("id", "id", Unsigned),
             ("map_id", "map_id", Unsigned),
@@ -158,13 +140,12 @@ pub(super) fn area_trigger(source: &(impl TableRows + ?Sized)) -> Result<(Vec<St
     )
 }
 
-pub(super) fn skill_ability(source: &(impl TableRows + ?Sized)) -> Result<(Vec<String>, usize)> {
+pub(super) fn skill_ability(source: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
     use Kind::*;
     translated(
         source,
         "skill_line_ability",
         "game_skill_ability",
-        "id",
         &[
             ("id", "id", Unsigned),
             ("spell_id", "spell_id", Unsigned),
@@ -262,22 +243,19 @@ pub(crate) fn world_plan(
     data_dir: &str,
 ) -> Result<crate::world_import::DumpPlan> {
     let mut chain = open_chain(Path::new(data_dir))?;
-    let mut statements = Vec::new();
-    for (sql, _) in [
+    let mut loads = vec![
         faction(source)?,
         faction_template(source)?,
         area(source)?,
         area_trigger(source)?,
         skill_ability(source)?,
-    ] {
-        statements.extend(sql);
-    }
-    statements.extend(crate::map_catalogue::statements(source, &read_table(&mut chain)?)?.0);
+        crate::map_catalogue::catalogue(source, &read_table(&mut chain)?)?,
+    ];
     let nodes = taxi_nodes(source)?;
     let paths = read_table(&mut chain)?;
     let points = read_table(&mut chain)?;
     let displays: CreatureDisplayInfo = read_table(&mut chain)?;
-    let taxi = taxi_catalogue_sql(
+    let taxi = taxi_catalogue(
         &nodes,
         &paths,
         &points,
@@ -287,22 +265,24 @@ pub(crate) fn world_plan(
     for warning in taxi.warnings {
         eprintln!("{warning}");
     }
-    statements.extend(taxi.statements.into_iter().filter(|s| {
-        s.starts_with("DELETE FROM game_taxi_node ") || s.starts_with("INSERT INTO game_taxi_node ")
-    }));
+    loads.extend(
+        taxi.loads
+            .into_iter()
+            .filter(|load| load.table == "game_taxi_node"),
+    );
     Ok(crate::world_import::DumpPlan {
         stamps: vec![(
             lyracore_package_delta::DBC_FAMILY,
-            crate::dump::insert_row_count(&statements),
+            crate::load::row_count(&loads),
         )],
-        stmts: statements,
+        loads,
         world_source_manifest: Some(serde_json::to_string_pretty(&findings(source)?)?),
         ..Default::default()
     })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::world_source::WorldSource;
 
@@ -320,21 +300,29 @@ mod tests {
     #[test]
     fn named_source_fields_keep_signed_reputation_geometry_and_skill_semantics() {
         let source = fixture();
-        for (sql, expected) in [
+        for (load, expected) in [
             (
                 faction(&source).unwrap(),
-                "(1,-1,-100,2000,-42000,0,178,40,77,0,479,1024,0,0,16,20,2,0)",
+                "faction_id=1,reputation_index=-1,base_standing=-100,base_standing_2=2000,base_standing_3=-42000,base_standing_4=0,base_race_mask_1=178,base_race_mask_2=40,base_race_mask_3=77,base_race_mask_4=0,base_class_mask_1=479,base_class_mask_2=1024,base_class_mask_3=0,base_class_mask_4=0,reputation_flags_1=16,reputation_flags_2=20,reputation_flags_3=2,reputation_flags_4=0",
             ),
             (
                 faction_template(&source).unwrap(),
-                "(1,1,2,3,4,5,6,7,8,9,10,11,12,13)",
+                "id=1,faction=1,faction_group=2,friend_group=3,enemy_group=4,enemy_0=5,enemy_1=6,enemy_2=7,enemy_3=8,friend_0=9,friend_1=10,friend_2=11,friend_3=12,flags=13",
             ),
-            (area(&source).unwrap(), "(1,0,2,3,4,-1,6,'O''Brien')"),
-            (area_trigger(&source).unwrap(), "(1,0,1,2,3,4,5,6,7,8)"),
-            (skill_ability(&source).unwrap(), "(1,10,20,3,4,5,2,100,75)"),
+            (
+                area(&source).unwrap(),
+                "id=1,map_id=0,parent_area_id=2,area_bit=3,flags=4,exploration_level=-1,faction_group=6,name='O''Brien'",
+            ),
+            (
+                area_trigger(&source).unwrap(),
+                "id=1,map_id=0,x=1,y=2,z=3,radius=4,box_length=5,box_width=6,box_height=7,box_yaw=8",
+            ),
+            (
+                skill_ability(&source).unwrap(),
+                "id=1,spell_id=10,skill_line=20,race_mask=3,class_mask=4,min_skill=5,acquire_method=2,gray=100,green=75",
+            ),
         ] {
-            assert_eq!(sql.1, 1);
-            assert!(sql.0.join("\n").contains(expected), "{:?}", sql.0);
+            assert_eq!(load.text(), [expected]);
         }
         let nodes = taxi_nodes(&source).unwrap();
         assert_eq!(nodes.rows()[0].name.en_gb, "Source");
@@ -378,5 +366,17 @@ mod tests {
             .execute("ALTER TABLE area_template DROP COLUMN name", [])
             .unwrap();
         assert!(area(&source).unwrap_err().to_string().contains("name"));
+    }
+
+    /// One load of each table the `--family dbc` pass builds from the source, the map aside.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        let source = fixture();
+        vec![
+            faction(&source).unwrap(),
+            faction_template(&source).unwrap(),
+            area(&source).unwrap(),
+            area_trigger(&source).unwrap(),
+            skill_ability(&source).unwrap(),
+        ]
     }
 }

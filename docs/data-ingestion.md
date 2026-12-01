@@ -423,29 +423,40 @@ It refuses `https://`: reach a remote node through an SSH tunnel to its loopback
 reads the published Module definition before its first write, and any reply other than 2xx fails
 the run.
 
-The items and battlegrounds families write their rows through the Module's `load_rows` reducer, and
-so do the `game_quest_script` table of the quests family, the `game_gossip_script` table of the
-gossip family and the Spell List tables of the casts family. The other tables still take SQL until
-the rest of step 5 of [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The
-importer names each column of a row and encodes it as BSATN against the published definition. A
-column it leaves out takes its published default. Before its first write the importer encodes every
-batch and sends each table an empty `insert`, which commits nothing. It refuses a Module without
-this importer's `load_rows` or `LoadMode`, a table the Module does not load for the family, a column
-the published table lacks and an omitted column without a default: publish the Module from the
-importer's checkout, then rerun. A batch holds at most 1,046,528 bytes of rows, because the call
-route takes JSON only and the rows travel as hex under the node's 2 MiB body limit.
+The `items`, `dbc`, `globals` and battlegrounds families and the `--talents` pass write their
+rows through the Module's `load_rows` reducer, and so do the `gameobjects` family's transports,
+the quests family's `game_quest_script`, the gossip family's `game_gossip_script` and the casts
+family's Spell List tables. The other tables still take SQL until the rest of step 5 of
+[ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
+column of a row and encodes it as BSATN against the published definition. A column it leaves out
+takes its published default. Before its first write the importer encodes every batch and sends
+each table an empty `insert`, which commits nothing. It refuses a Module without this importer's
+`load_rows` or `LoadMode`, a table the Module does not load for the family, a column the published
+table lacks and an omitted column without a default: publish the Module from the importer's
+checkout, then rerun. A batch holds at most 1,046,528 bytes of rows, because the call route takes
+JSON only and the rows travel as hex under the node's 2 MiB body limit.
 
 Each batch is one transaction. A table's first batch deletes the rows its Import Family owns there,
-then inserts. The Module holds those bounds and refuses a batch row outside them. An items reimport
-keeps item templates from the Operator Template Range up, which includes Package items, and the
-loot and vendor rows that name such a creature or item. It replaces every other item template,
-creature loot row and vendor offer, and it clears the stock of every vendor, an Operator NPC's
-included. A Package `update` claim on a base item template is lost until Package replay, which runs
-as the last stage of the import when `--packages` is given. A quests or gossip reimport replaces
-every `game_quest_script` or `game_gossip_script` row, and a casts reimport every
-`game_creature_spell_list` and `game_creature_spell_list_slot` row; no Package writes any of the
-four. A failure after a table's first batch leaves it partly loaded; rerunning the same import
-clears it again and repairs it.
+then inserts. The Module holds those bounds and refuses a batch row outside them. Package replay
+runs as the last stage of the import when `--packages` is given. A failure after a table's first
+batch leaves it partly loaded; rerunning the same import clears it again and repairs it. What a
+reimport of each family on `load_rows` does to the rows it does not import:
+
+| Pass | Keeps | Replaces | Clears | Lost until Package replay |
+| --- | --- | --- | --- | --- |
+| `items` | Item templates from the Operator Template Range up, Package items included; loot and vendor rows that name such a creature or item | Every other item template, creature loot row, vendor offer and Property Pool weight | The stock of every vendor, an Operator NPC's included; seeded item templates and loot below the Operator Template Range | Package `update` claims on base item templates |
+| Standalone DBC pass (`--dbc --taxi-mounts`) or the `dbc` part of a full import | `game_start_item` rows from id 1,000,000 up, which `globals` owns | Every row of the client catalogues: maps, factions, areas and area triggers, skills, auction houses, mail templates, race and class info, start items, graveyards, creature families, locks, durability, taxi nodes, paths and points, transports, and the Random Property and enchantment catalogue | The seed and fixture rows the Module writes into those tables (`seed.rs`, `seed/fixtures.rs`, `seed_compatibility_enchantments`); the pass writes the reserved taxi fixture and the compatibility enchantments again | – (no Package claims these tables) |
+| `--family dbc` | Every other client catalogue | `game_faction`, `game_faction_template`, `game_area`, `game_area_trigger`, `game_skill_ability`, `game_map` and `game_taxi_node` | The seed and fixture rows in those seven tables, the reserved taxi nodes included, which this pass writes again | – |
+| `--talents` | – | `game_talent_tab` and `game_talent` | The talents `seed_talents` writes | – |
+| `globals` | `game_start_item` rows below id 1,000,000, which `dbc` owns | Every row of its tables | The seed and fixture rows in them, such as the seeded start position, crit rate, graveyard zone and createinfo spell | Package rows and claims: the Package Globals range is cleared with the rest |
+| `gameobjects`, with `--dbc` only | – | Every transport, which the DBC pass also loads from the same inputs | – | – |
+| `quests`, `gossip` (scripts) | – | Every `game_quest_script` or `game_gossip_script` row | – | – (no Package writes them) |
+| `casts` (Spell Lists) | – | Every `game_creature_spell_list` and `game_creature_spell_list_slot` row | – | – (no Package writes them) |
+| battlegrounds | – | Every battleground template, battlemaster, spawn, entrance and text row | – | – |
+
+No Operator Content API writes a `dbc` or `globals` table, so no Operator rows live there. The
+`dbc` family owns the Random Property and enchantment catalogue; the `items` family checks its
+Property Pool weights against the client's catalogue and loads only the weights.
 
 Run a base import with play stopped. One batch holds the Shard while it runs: clearing and
 reloading 1.25 M creature loot rows takes about 2.5 s in its first batch, as the SQL `DELETE` did
@@ -574,13 +585,15 @@ and rerun the same import before calling publish repair and resuming play.
 ## Client catalogues and Transports
 
 The standalone DBC pass combines vmangos taxi nodes with client TaxiPath and TaxiPathNode through
-the in-memory MPQ patch chain. It validates every endpoint/path reference and every `(path, node_index)`
-ordinal, client id against the vanilla 1..=256 mask range, reserved wire-id collisions, and negative
-delays before issuing SQL. Apply is a recoverable clear-and-reload: points are cleared before paths
-and nodes, then imported rows and the reserved fixture are inserted deterministically. A database
-failure during those statements can leave a partial family, but `import-world.sh` stops on that
-failure and the next run clears the family again before rebuilding it. No DBC bytes or generated
-catalogue artifact is written into the repository.
+the in-memory MPQ patch chain. It validates every endpoint/path reference and every
+`(path, node_index)` ordinal, client id against the vanilla 1..=256 mask range, reserved wire-id
+collisions, and negative delays before its first `load_rows` call. Apply is a recoverable
+clear-and-reload: `game_taxi_node`, `game_taxi_path` and `game_taxi_path_node` each clear and
+reload in their own transaction, in that order, with the imported rows and the reserved fixture.
+Between those transactions a reader sees new nodes with the old paths, then new paths with the old
+points, so stop flights while the pass runs. A failure after the first of them leaves a partial
+family, but `import-world.sh` stops on that failure and the next run clears each table again before
+rebuilding it. No DBC bytes or generated catalogue artifact is written into the repository.
 
 TaxiNodes mount fields name creature-template entries, despite the `wow_dbc` field name
 `mount_creature_display_info`. The standalone DBC pass requires `--taxi-mounts <sqlite> --source-sha <actual commit>`
@@ -594,7 +607,7 @@ whether or not a display resolves, because the node-status query skips a node wi
 Character's own team mount. A missing template, a template with no model, or a selected model
 absent from `CreatureDisplayInfo` produces display zero and a warning. The Module then refuses that faction's flight before charging the fare.
 An explicit missing entry does not fall back to the other faction. Invalid source fields fail
-before any DBC catalogue SQL runs.
+before the pass loads any DBC catalogue table.
 
 `in_taxi_network` follows vmangos `sTaxiNodesMask` (`DBCStores.cpp:366-405`). The importer reads
 the `spell_template` rows' `SPELL_EFFECT_SEND_TAXI` (123) misc values as spell path ids, and a node

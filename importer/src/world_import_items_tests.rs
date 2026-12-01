@@ -546,10 +546,15 @@ fn starting_stacks_keep_their_createinfo_amount() {
     .unwrap();
     let race_class = packed_race_class_id(1, 4);
     let outfit = HashSet::from([(race_class, 2947), (race_class, 2092)]);
-    let sql = createinfo_item_sql(&source, &outfit).unwrap().join(";");
-    assert!(sql.contains(&format!(",{race_class},2947,100)")), "{sql}");
-    assert!(sql.contains(&format!(",{race_class},2070,4)")), "{sql}");
-    assert!(!sql.contains(",2092,"), "{sql}");
+    let load = createinfo_items(&source, &outfit).unwrap();
+    assert_eq!((load.family, load.table), ("globals", "game_start_item"));
+    assert_eq!(
+        load.text(),
+        [
+            format!("id=1000000,race_class={race_class},item_entry=2947,count=100"),
+            format!("id=1000001,race_class={race_class},item_entry=2070,count=4"),
+        ]
+    );
 }
 
 #[test]
@@ -631,4 +636,59 @@ fn an_imported_item_drops_a_required_spell_that_was_not_imported() {
     };
     assert_eq!(water_with(&[7]), 7);
     assert_eq!(water_with(&[8]), 0);
+}
+
+fn weights(property_ids: &[u32]) -> TableLoad {
+    TableLoad::new(
+        "items",
+        "game_item_property_weight",
+        property_ids
+            .iter()
+            .map(|&id| Row::new().with("id", id).with("property_id", id))
+            .collect(),
+    )
+}
+
+#[test]
+fn pool_weights_refuse_random_properties_the_shard_does_not_hold() {
+    let stored = || Ok(std::collections::BTreeSet::from([7, 8]));
+
+    assert!(require_weighted_properties(&[weights(&[7, 8])], stored).is_ok());
+    let refusal = require_weighted_properties(&[weights(&[7, 9])], stored).unwrap_err();
+
+    assert!(
+        refusal
+            .to_string()
+            .starts_with("Property Pool weights name Random Properties the Shard does not hold ([9]): run the standalone DBC pass"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn pool_weights_check_the_catalogue_the_same_plan_loads_instead_of_the_shard() {
+    let catalogue = TableLoad::new(
+        "dbc",
+        "game_item_random_property",
+        vec![Row::new().with("property_id", 9u32)],
+    );
+    let unread = || -> Result<std::collections::BTreeSet<u32>> { panic!("the Shard is not read") };
+
+    assert!(require_weighted_properties(&[catalogue.clone(), weights(&[9])], unread).is_ok());
+    assert!(require_weighted_properties(&[catalogue, weights(&[7])], unread).is_err());
+}
+
+/// One load of every table the `items` family builds, each with rows.
+pub(crate) fn sample_loads() -> Vec<TableLoad> {
+    let source = item_source();
+    edit_source(&source, "UPDATE creature_loot_template SET item = 1001");
+    item_loads(
+        build_items_and_loot(
+            &source,
+            &HashMap::from([(100, 3)]),
+            &HashSet::from([100]),
+            &HashSet::new(),
+            &HashSet::new(),
+        )
+        .unwrap(),
+    )
 }
