@@ -327,7 +327,8 @@ pub(crate) fn equipped_ranged_weapon(
     weapon_profile_in_slot(ctx, player_guid, crate::items::equip_slot::RANGED)
 }
 
-// A projectile cannot be equipped or go on the keyring: it sits in the backpack or a bag.
+// No equipment slot holds a projectile, and vmangos keeps the keyring for keys; ammo moved onto the
+// keyring here is not loaded (Feature Ledger `bag_management` records the missing refusal).
 const AMMO_SLOTS: [std::ops::RangeInclusive<u8>; 2] = [23..=38, 120..=191];
 
 // Skips an offered stack; see the offered_item_stays_in_the_trade Deliberate Deviation.
