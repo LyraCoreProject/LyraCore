@@ -58,10 +58,10 @@ fn area_graveyards_take_priority_and_unusable_links_fall_back_to_the_zone() {
         ],
     );
     let (cell_x, cell_y) = (cell_index(100.0).unwrap(), cell_index(200.0).unwrap());
-    let heights = vec!["30"; 145].join(":");
-    shard.assert_call(
-        "import_terrain_chunks",
-        &[&format!("0,{cell_x},{cell_y},0,0,0,5099001,{heights}")],
+    support::put_terrain_cells(
+        &shard,
+        0,
+        &[support::flat_terrain_cell(cell_x, cell_y, 30.0, 5099001)],
     );
     shard.assert_call("debug_spawn_player_entity", &["1"]);
 

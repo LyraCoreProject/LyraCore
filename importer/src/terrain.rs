@@ -5,13 +5,16 @@ use std::io::Cursor;
 use std::path::Path;
 use wow_mpq::PatchChain;
 
+use crate::geometry_generation::{require_module, Kind, Plan};
+use crate::load::Row;
+
 pub(crate) fn map_dir(map_id: u32) -> Result<&'static str> {
     match map_id {
         0 => Ok("Azeroth"),
         1 => Ok("Kalimdor"),
         // A scalar heightmap cannot represent the stacked floors in Deadmines.
         36 => bail!(
-            "map 36 (Deadmines) has stacked instance floors that game_terrain_chunk cannot \
+            "map 36 (Deadmines) has stacked instance floors that a terrain cell cannot \
              represent; terrain import remains unavailable"
         ),
         m => bail!("no terrain map-name mapping for map {m}"),
@@ -92,21 +95,58 @@ pub(crate) struct CellRow {
 }
 
 impl CellRow {
-    fn packed(&self) -> String {
-        let hs: Vec<String> = self.heights.iter().map(|h| format!("{h}")).collect();
-        format!(
-            "{},{},{},{},{},{},{},{},{}",
-            self.map_id,
-            self.cell_x,
-            self.cell_y,
-            self.liquid_level,
-            if self.has_liquid { 1 } else { 0 },
-            self.holes,
-            self.area_id,
-            hs.join(":"),
-            self.deep_water_tiles
-        )
+    fn key(&self) -> u64 {
+        cell_key(self.map_id, self.cell_x, self.cell_y)
     }
+
+    fn digest(&self, digest: &mut blake3::Hasher) {
+        digest.update(&self.key().to_le_bytes());
+        for height in &self.heights {
+            digest.update(&height.to_le_bytes());
+        }
+        digest.update(&self.liquid_level.to_le_bytes());
+        digest.update(&[u8::from(self.has_liquid)]);
+        digest.update(&self.area_id.to_le_bytes());
+        digest.update(&self.deep_water_tiles.to_le_bytes());
+    }
+
+    fn into_row(self) -> (u64, Row) {
+        let key = self.key();
+        let row = Row::new()
+            .with("key", key)
+            .with("heights", self.heights)
+            .with("liquid_level", self.liquid_level)
+            .with("has_liquid", self.has_liquid)
+            .with("area_id", self.area_id)
+            .with("deep_water_tiles", self.deep_water_tiles);
+        (key, row)
+    }
+}
+
+/// One generation plan per map, rows in key order.
+fn plans(rows: Vec<CellRow>, source_identity: &str) -> Vec<Plan> {
+    let mut by_map: BTreeMap<u32, Vec<CellRow>> = BTreeMap::new();
+    for row in rows {
+        by_map.entry(row.map_id).or_default().push(row);
+    }
+    by_map
+        .into_iter()
+        .map(|(map_id, mut rows)| {
+            rows.sort_by_key(CellRow::key);
+            let mut digest = Plan::digest_start(Kind::Terrain, map_id, source_identity);
+            for row in &rows {
+                row.digest(&mut digest);
+            }
+            let rows = rows.into_iter().map(CellRow::into_row).collect();
+            Plan::new(
+                Kind::Terrain,
+                map_id,
+                digest,
+                source_identity.to_owned(),
+                rows,
+            )
+        })
+        .collect()
 }
 
 fn cell_index(coord: f32) -> i32 {
@@ -154,32 +194,24 @@ pub(crate) fn run(
     let data_dir = Path::new(data_dir);
     let mut chain = open_terrain_chain(data_dir)?;
     let (rows, tiles_read) = collect_scope(&mut chain, scope)?;
-    let batches: Vec<String> = rows
-        .chunks(24)
-        .map(|c| c.iter().map(CellRow::packed).collect::<Vec<_>>().join(";"))
-        .collect();
+    let cells = rows.len();
+    let plans = plans(rows, &format!("scope={}", scope.name()));
     println!(
-        "terrain: {} cells from {tiles_read} tile(s) in scope {} → {} reducer batch(es)",
-        rows.len(),
+        "terrain: {cells} cells from {tiles_read} tile(s) in scope {} → {} map generation(s)",
         scope.name(),
-        batches.len()
+        plans.len()
     );
-    if !apply {
-        println!(
-            "-- DRY RUN: would call import_terrain_chunks (batch 0, clears) + {} × import_terrain_chunks_append",
-            batches.len() - 1
-        );
-        return Ok(());
-    }
-    for (i, batch) in batches.iter().enumerate() {
-        let reducer = if i == 0 {
-            "import_terrain_chunks"
+    require_module(shard, Kind::Terrain)?;
+    for plan in &plans {
+        if apply {
+            crate::geometry_generation::apply(shard, plan)?;
         } else {
-            "import_terrain_chunks_append"
-        };
-        shard.call_reducer(reducer, batch)?;
+            crate::geometry_generation::print_dry_run(shard, plan)?;
+        }
     }
-    println!("terrain: applied.");
+    if apply {
+        println!("terrain: applied.");
+    }
     Ok(())
 }
 
@@ -552,6 +584,42 @@ mod tests {
             slice_cell_range(None, (-8949.95, -132.493, 83.5312), 180.0),
             (775, 785, 510, 521)
         );
+    }
+
+    #[test]
+    fn each_map_plans_one_generation_whose_id_follows_its_rows() {
+        let row = |map_id, cell_x, height| CellRow {
+            map_id,
+            cell_x,
+            cell_y: 20,
+            liquid_level: 0.0,
+            has_liquid: false,
+            holes: 0,
+            area_id: 0,
+            heights: vec![height; 145],
+            deep_water_tiles: 0,
+        };
+        let ids = |rows: Vec<CellRow>| {
+            plans(rows, "scope=test")
+                .iter()
+                .map(|plan| (plan.map_id, plan.rows.len(), plan.generation_id))
+                .collect::<Vec<_>>()
+        };
+        let first = ids(vec![row(1, 10, 0.0), row(0, 11, 0.0), row(0, 10, 0.0)]);
+        assert_eq!(
+            first
+                .iter()
+                .map(|(map, cells, _)| (*map, *cells))
+                .collect::<Vec<_>>(),
+            vec![(0, 2), (1, 1)]
+        );
+        assert_eq!(
+            ids(vec![row(0, 10, 0.0), row(0, 11, 0.0), row(1, 10, 0.0)]),
+            first
+        );
+        let changed = ids(vec![row(0, 10, 0.0), row(0, 11, 0.5), row(1, 10, 0.0)]);
+        assert_ne!(changed[0].2, first[0].2);
+        assert_eq!(changed[1], first[1]);
     }
 
     #[test]

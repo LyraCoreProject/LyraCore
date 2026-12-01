@@ -6,7 +6,7 @@ false while importing and checking. A successful import is data, not permission 
 
 ## Before you start
 
-- The Realm has one Shard, `lyracore`. It owns terrain and nav chunks for maps 0 and 1 and has
+- The Realm has one Shard, `lyracore`. It holds terrain and nav chunks for maps 0 and 1 and has
   `game_config.hosts_instances` true (the default). The importer refuses a map the Shard does not
   own.
 - Set `CLIENT_DATA` to the approved 1.12.1 client's `Data` directory, and `SPACETIME_SERVER` to the

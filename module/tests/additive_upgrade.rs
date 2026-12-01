@@ -60,6 +60,90 @@ fn assert_saved_taxi_flight_upgrade(baseline: &[u8]) {
         .is_empty());
 }
 
+// Terrain the baseline imports through its clear-first reducer stays read after the upgrade, per
+// map, until a generation of that map replaces it.
+fn assert_legacy_terrain_upgrade(baseline: &[u8]) {
+    use lyracore_shared::terrain::cell_index;
+    const CAPITAL: u32 = 5_099_401;
+    const FIELD: u32 = 5_099_402;
+    let at = |map: u32| (map, cell_index(100.0).unwrap(), cell_index(200.0).unwrap());
+    let mut shard = Standalone::start("terrain-legacy-upgrade");
+    shard.publish_module_bytes(baseline);
+    shard.assert_call("claim_operator", &[]);
+    let heights = ["60"; 145].join(":");
+    let legacy = [at(0), at(1)]
+        .map(|(map, x, y)| format!("{map},{x},{y},60,1,0,{CAPITAL},{heights},{}", u64::MAX))
+        .join(";");
+    shard.assert_call(
+        "import_terrain_chunks",
+        &[&serde_json::to_string(&legacy).unwrap()],
+    );
+    let chunks = "SELECT * FROM game_terrain_chunk";
+    let before = shard.query_rows(chunks);
+    assert_eq!(before.len(), 2);
+
+    shard.publish_module_bytes(module_bytes());
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert_eq!(
+        shard.query_rows(chunks),
+        before,
+        "the publish keeps legacy terrain"
+    );
+    for (id, flags) in [(CAPITAL, 0x100), (FIELD, 0)] {
+        shard.insert_row(
+            "game_area",
+            &[
+                ("id", &id),
+                ("area_bit", &(id - 5_099_400)),
+                ("flags", &flags),
+                ("name", &"Upgrade area"),
+            ],
+        );
+    }
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let rests_on = |map: u32| {
+        shard.assert_call(
+            "debug_check_rest_at",
+            &["1", &map.to_string(), "100", "200"],
+        );
+        shard.query_rows("SELECT resting FROM game_world_entity WHERE guid = 1")[0]["resting"]
+            == "true"
+    };
+    assert!(
+        rests_on(0) && rests_on(1),
+        "both maps read their legacy area"
+    );
+
+    let (map, cell_x, cell_y) = at(0);
+    support::import_terrain_generation(
+        &shard,
+        7,
+        &[support::TerrainCellRow {
+            map_id: map,
+            cell_x,
+            cell_y,
+            height: 60.0,
+            area_id: FIELD,
+        }],
+    );
+    for first_column in (0..1024).step_by(16) {
+        shard.assert_call("remove_legacy_terrain", &["0", &first_column.to_string()]);
+    }
+    let left = shard.query_rows(chunks);
+    assert_eq!(left.len(), 1, "the reimported map's legacy rows are gone");
+    assert_eq!(left[0]["map_id"], "1");
+    assert_eq!(
+        shard
+            .query_rows("SELECT key FROM game_terrain_deep_water")
+            .len(),
+        1,
+        "the other map keeps its legacy deep water"
+    );
+    assert!(!rests_on(0), "map 0 reads its generation");
+    assert!(rests_on(1), "map 1 still reads its legacy area");
+}
+
 #[test]
 #[ignore = "requires LYRACORE_TEST_BASELINE_WASM from 859c7257 and the SpacetimeDB 2.14.0 CLI"]
 fn populated_old_module_upgrades_without_clearing() {
@@ -68,6 +152,7 @@ fn populated_old_module_upgrades_without_clearing() {
     let baseline = fs::read(baseline_path).expect("read the baseline Module Wasm");
     assert!(baseline.starts_with(b"\0asm"), "baseline is not Wasm");
     assert_saved_taxi_flight_upgrade(&baseline);
+    assert_legacy_terrain_upgrade(&baseline);
     let current = module_bytes();
     let mut shard = populated_old_module(&baseline);
     let character_before = character(&shard);

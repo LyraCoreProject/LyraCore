@@ -70,13 +70,10 @@ fn zone_speech_resolves_terrain_imported_after_the_creature_spawn() {
                 ("name", &"Speech zone"),
             ],
         );
-        let heights = vec!["0"; 145].join(":");
-        shard.assert_call(
-            "import_terrain_chunks",
-            &[&format!(
-                "{},{cell_x},{cell_y},{},0,0,{zone},{heights}",
-                creature["map_id"], creature["z"]
-            )],
+        support::put_terrain_cells(
+            &shard,
+            creature["map_id"].parse().unwrap(),
+            &[support::flat_terrain_cell(cell_x, cell_y, 0.0, zone)],
         );
         assert!(poll_until(POLL_TIMEOUT, || shard.query_rows(&format!(
             "SELECT zone_id FROM game_world_entity WHERE guid = {CREATURE}"

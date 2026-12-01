@@ -1,4 +1,3 @@
-use crate::terrain::game_terrain_chunk;
 use lyracore_shared::terrain::cell_key;
 use lyracore_shared::vmap::{decode, RayFlavor, VmapTri};
 use spacetimedb::{reducer, table, ReducerContext, Table};
@@ -716,12 +715,8 @@ pub fn prepare_vmap_nav_coverage(
         if tris.is_empty() {
             continue;
         }
-        let heights = ctx
-            .db
-            .game_terrain_chunk()
-            .key()
-            .find(key)
-            .map(|chunk| chunk.heights);
+        let heights =
+            crate::terrain::cell_heights(ctx, generation.map_id, cell.cell_x, cell.cell_y);
         let Some(derived) =
             lyracore_shared::nav::derive_cell(cell.cell_x, cell.cell_y, heights.as_deref(), &tris)
         else {

@@ -240,6 +240,7 @@ IMPORT_CONTRACT = (
     'module/src/package_import.rs',
     'module/src/import_meta.rs',
     'module/src/terrain.rs',
+    'module/src/geometry_generation.rs',
     'module/src/nav.rs',
     'module/src/vmap.rs',
     'module/src/go_model.rs',

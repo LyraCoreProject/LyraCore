@@ -34,16 +34,17 @@ fn fixture(name: &str) -> Standalone {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
-    let heights = vec!["-50"; 145].join(":");
-    let packed = [(DEEP_WATER, u64::MAX), (SAFE_WATER, 0)]
+    let cells: Vec<_> = [(DEEP_WATER, u64::MAX), (SAFE_WATER, 0)]
         .iter()
         .map(|((x, y, _), deep_water_tiles)| {
             let (cell_x, cell_y) = (cell_index(*x).unwrap(), cell_index(*y).unwrap());
-            format!("{MAP_ID},{cell_x},{cell_y},0,1,0,0,{heights},{deep_water_tiles}")
+            let mut cell = support::flat_terrain_cell(cell_x, cell_y, -50.0, 0);
+            cell["has_liquid"] = json!(true);
+            cell["deep_water_tiles"] = json!(deep_water_tiles);
+            cell
         })
-        .collect::<Vec<_>>()
-        .join(";");
-    shard.assert_call("import_terrain_chunks", &[&packed]);
+        .collect();
+    support::put_terrain_cells(&shard, MAP_ID, &cells);
     shard.assert_call("debug_spawn_player_entity", &[PLAYER]);
     shard
 }

@@ -1,4 +1,5 @@
 use crate::game_area;
+use crate::geometry_generation::{self, GeometryKind};
 use lyracore_shared::movement_flags::{ON_TRANSPORT, SWIMMING};
 use lyracore_shared::terrain::{cell_index, cell_key};
 use spacetimedb::{reducer, table, ReducerContext, Table};
@@ -25,7 +26,28 @@ pub(crate) fn is_in_deep_water(
     })
 }
 
+/// Heights of one MCNK cell in a terrain Geometry Generation. `key` is `cell_key(map, x, y)`.
 // MCVT stores 145 absolute heights, interleaving nine outer and eight inner points per row pair.
+#[table(
+    accessor = game_terrain_cell,
+    index(accessor = by_generation_cell, btree(columns = [generation_id, key]))
+)]
+pub struct TerrainCell {
+    pub generation_id: u64,
+    pub key: u64,
+    pub heights: Vec<f32>,
+    pub liquid_level: f32,
+    pub has_liquid: bool,
+    pub area_id: u32,
+    /// One bit per MCLQ tile with deep water.
+    pub deep_water_tiles: u64,
+}
+
+crate::outside_table_catalog!(game_terrain_cell);
+
+/// Legacy terrain, read only for a map with no active terrain generation. Only a test fixture
+/// writes it; the importer empties a map's rows once that map has one
+/// (docs/danger-zones.md#legacy-terrain).
 #[table(accessor = game_terrain_chunk, public)]
 pub struct TerrainChunk {
     #[primary_key]
@@ -40,7 +62,7 @@ pub struct TerrainChunk {
     pub area_id: u32,
 }
 
-// One row per terrain chunk with deep water; each bit is one MCLQ tile.
+/// Legacy deep water beside `game_terrain_chunk`; each bit is one MCLQ tile.
 #[table(accessor = game_terrain_deep_water)]
 pub struct TerrainDeepWater {
     #[primary_key]
@@ -50,14 +72,81 @@ pub struct TerrainDeepWater {
 
 crate::outside_table_catalog!(game_terrain_deep_water);
 
-pub(crate) fn ground_z(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
+const CELL_HEIGHTS: usize = 145;
+
+/// The terrain cell under (x, y): the active generation's, or the legacy row while the map has
+/// none. The second value is true for a legacy row, whose deep water sits in its own table.
+fn cell_at(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+) -> Option<(u16, u16, TerrainCell, bool)> {
     let (cx, cy) = (cell_index(x)?, cell_index(y)?);
-    let chunk = ctx
-        .db
-        .game_terrain_chunk()
-        .key()
-        .find(cell_key(map_id, cx, cy))?;
-    lyracore_shared::terrain::interpolate(&chunk.heights, cx, cy, x, y)
+    let key = cell_key(map_id, cx, cy);
+    match geometry_generation::active(ctx, GeometryKind::Terrain, map_id) {
+        Some(generation_id) => ctx
+            .db
+            .game_terrain_cell()
+            .by_generation_cell()
+            .filter((generation_id, key))
+            .next()
+            .map(|cell| (cx, cy, cell, false)),
+        None => ctx.db.game_terrain_chunk().key().find(key).map(|chunk| {
+            let cell = TerrainCell {
+                generation_id: 0,
+                key,
+                heights: chunk.heights,
+                liquid_level: chunk.liquid_level,
+                has_liquid: chunk.has_liquid,
+                area_id: chunk.area_id,
+                deep_water_tiles: 0,
+            };
+            (cx, cy, cell, true)
+        }),
+    }
+}
+
+pub(crate) fn has_terrain_cell(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> bool {
+    cell_at(ctx, map_id, x, y).is_some()
+}
+
+/// The heights of one cell of `map_id`, for Navigation Coverage to derive from.
+pub(crate) fn cell_heights(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cell_x: u16,
+    cell_y: u16,
+) -> Option<Vec<f32>> {
+    let key = cell_key(map_id, cell_x, cell_y);
+    match geometry_generation::active(ctx, GeometryKind::Terrain, map_id) {
+        Some(generation_id) => ctx
+            .db
+            .game_terrain_cell()
+            .by_generation_cell()
+            .filter((generation_id, key))
+            .next()
+            .map(|cell| cell.heights),
+        None => ctx
+            .db
+            .game_terrain_chunk()
+            .key()
+            .find(key)
+            .map(|chunk| chunk.heights),
+    }
+}
+
+/// The maps whose terrain readers find rows: an active generation or legacy rows.
+pub(crate) fn imported_maps(ctx: &ReducerContext) -> std::collections::HashSet<u32> {
+    geometry_generation::active_maps(ctx, GeometryKind::Terrain)
+        .into_iter()
+        .chain(ctx.db.game_terrain_chunk().iter().map(|chunk| chunk.map_id))
+        .collect()
+}
+
+pub(crate) fn ground_z(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
+    let (cx, cy, cell, _) = cell_at(ctx, map_id, x, y)?;
+    lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)
 }
 
 pub(crate) fn snap_z(
@@ -95,23 +184,13 @@ pub(crate) fn walking_z(
 }
 
 pub(crate) fn area_id_at(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<u32> {
-    let (cx, cy) = (cell_index(x)?, cell_index(y)?);
-    let chunk = ctx
-        .db
-        .game_terrain_chunk()
-        .key()
-        .find(cell_key(map_id, cx, cy))?;
-    (chunk.area_id != 0).then_some(chunk.area_id)
+    let (_, _, cell, _) = cell_at(ctx, map_id, x, y)?;
+    (cell.area_id != 0).then_some(cell.area_id)
 }
 
 pub(crate) fn liquid_level_at(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
-    let (cx, cy) = (cell_index(x)?, cell_index(y)?);
-    let chunk = ctx
-        .db
-        .game_terrain_chunk()
-        .key()
-        .find(cell_key(map_id, cx, cy))?;
-    chunk.has_liquid.then_some(chunk.liquid_level)
+    let (_, _, cell, _) = cell_at(ctx, map_id, x, y)?;
+    cell.has_liquid.then_some(cell.liquid_level)
 }
 
 pub(crate) fn deep_water_level_at(
@@ -120,12 +199,14 @@ pub(crate) fn deep_water_level_at(
     x: f32,
     y: f32,
 ) -> Option<f32> {
-    let (cx, cy) = (cell_index(x)?, cell_index(y)?);
-    let key = cell_key(map_id, cx, cy);
-    let tiles = ctx.db.game_terrain_deep_water().key().find(key)?.tiles;
-    let chunk = ctx.db.game_terrain_chunk().key().find(key)?;
-    (chunk.has_liquid && lyracore_shared::terrain::is_deep_water_at(tiles, cx, cy, x, y))
-        .then_some(chunk.liquid_level)
+    let (cx, cy, cell, legacy) = cell_at(ctx, map_id, x, y)?;
+    let tiles = if legacy {
+        ctx.db.game_terrain_deep_water().key().find(cell.key)?.tiles
+    } else {
+        cell.deep_water_tiles
+    };
+    (cell.has_liquid && lyracore_shared::terrain::is_deep_water_at(tiles, cx, cy, x, y))
+        .then_some(cell.liquid_level)
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -177,86 +258,226 @@ pub(crate) fn zone_of(area: &crate::GameArea) -> u32 {
     }
 }
 
-fn load_terrain_batch(ctx: &ReducerContext, packed: &str) -> Result<u32, String> {
-    let chunks = ctx.db.game_terrain_chunk();
-    let mut loaded = 0u32;
-    for row in packed.split(';').filter(|r| !r.is_empty()) {
-        let f: Vec<&str> = row.split(',').collect();
-        // The ninth field, the deep-water tile mask, is optional.
-        if !(8..=9).contains(&f.len()) {
-            return Err(format!(
-                "terrain row needs 8 or 9 fields, got {}: {row}",
-                f.len()
-            ));
-        }
-        let heights: Vec<f32> = f[7]
-            .split(':')
-            .map(|s| s.parse::<f32>().map_err(|_| format!("bad height f32: {s}")))
-            .collect::<Result<_, _>>()?;
-        if heights.len() != 145 {
-            return Err(format!(
-                "terrain row needs 145 heights, got {}",
-                heights.len()
-            ));
-        }
-        let pu32 = |s: &str| s.parse::<u32>().map_err(|_| format!("bad u32: {s}"));
-        let pu16 = |s: &str| s.parse::<u16>().map_err(|_| format!("bad u16: {s}"));
-        let (map_id, cell_x, cell_y) = (pu32(f[0])?, pu16(f[1])?, pu16(f[2])?);
-        let key = cell_key(map_id, cell_x, cell_y);
-        let deep_water_tiles = f
-            .get(8)
-            .map(|s| s.parse::<u64>().map_err(|_| format!("bad u64: {s}")))
-            .transpose()?
-            .unwrap_or(0);
-        let deep_water = ctx.db.game_terrain_deep_water();
-        deep_water.key().delete(key);
-        if deep_water_tiles != 0 {
-            deep_water.insert(TerrainDeepWater {
-                key,
-                tiles: deep_water_tiles,
-            });
-        }
-        chunks.insert(TerrainChunk {
-            key,
-            map_id,
-            cell_x,
-            cell_y,
-            heights,
-            liquid_level: f[3]
-                .parse::<f32>()
-                .map_err(|_| format!("bad f32: {}", f[3]))?,
-            has_liquid: f[4] == "1",
-            holes: pu32(f[5])?,
-            area_id: pu32(f[6])?,
-        });
-        loaded += 1;
-    }
-    Ok(loaded)
+fn same_cell(a: &TerrainCell, b: &TerrainCell) -> bool {
+    let bits = |cell: &TerrainCell| cell.heights.iter().map(|h| h.to_bits()).collect::<Vec<_>>();
+    bits(a) == bits(b)
+        && a.liquid_level.to_bits() == b.liquid_level.to_bits()
+        && a.has_liquid == b.has_liquid
+        && a.area_id == b.area_id
+        && a.deep_water_tiles == b.deep_water_tiles
 }
 
+fn check_cell(map_id: u32, cell: &TerrainCell) -> Result<(), String> {
+    let (cell_map, cell_x, cell_y) = (
+        (cell.key >> 32) as u32,
+        (cell.key >> 16) as u16,
+        cell.key as u16,
+    );
+    if cell_map != map_id || cell_x >= 1024 || cell_y >= 1024 {
+        return Err(format!(
+            "terrain cell key {} is not a cell of map {map_id}",
+            cell.key
+        ));
+    }
+    if cell.heights.len() != CELL_HEIGHTS {
+        return Err(format!(
+            "terrain cell {} has {} heights, not {CELL_HEIGHTS}",
+            cell.key,
+            cell.heights.len()
+        ));
+    }
+    Ok(())
+}
+
+/// Stages terrain cells: `rows` is the BSATN of `Vec<TerrainCell>` for generation
+/// `generation_id`. A cell the generation already holds unchanged is a resumed batch and skipped.
 #[reducer]
-pub fn import_terrain_chunks(ctx: &ReducerContext, packed: String) -> Result<(), String> {
+pub fn append_terrain_cells(
+    ctx: &ReducerContext,
+    generation_id: u64,
+    rows: Vec<u8>,
+) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    let generation = geometry_generation::staging(ctx, generation_id, GeometryKind::Terrain)?;
+    let cells = ctx.db.game_terrain_cell();
+    let mut added = 0u32;
+    for cell in decode_rows::<TerrainCell>(&rows)? {
+        if cell.generation_id != generation_id {
+            return Err(format!(
+                "terrain cell {} names generation {}, not {generation_id}",
+                cell.key, cell.generation_id
+            ));
+        }
+        check_cell(generation.map_id, &cell)?;
+        match cells
+            .by_generation_cell()
+            .filter((generation_id, cell.key))
+            .next()
+        {
+            Some(stored) if same_cell(&stored, &cell) => {}
+            Some(_) => {
+                return Err(format!(
+                    "terrain cell {} differs from the one generation {generation_id} already holds",
+                    cell.key
+                ))
+            }
+            None => {
+                cells.insert(cell);
+                added += 1;
+            }
+        }
+    }
+    geometry_generation::record_stored(ctx, generation, added)
+}
+
+/// Decodes the BSATN of `Vec<R>` and refuses bytes after the last row.
+fn decode_rows<R: spacetimedb::DeserializeOwned>(bytes: &[u8]) -> Result<Vec<R>, String> {
+    let mut reader = bytes;
+    let rows = spacetimedb::sats::bsatn::from_reader(&mut reader)
+        .map_err(|e| format!("the rows do not decode: {e}"))?;
+    if !reader.is_empty() {
+        return Err(format!("{} bytes follow the last row", reader.len()));
+    }
+    Ok(rows)
+}
+
+// About 3.7 MB; a call ends with the band that reaches it, so it deletes at most 6.3 MB.
+const REMOVAL_BUDGET_CELLS: u32 = 6_000;
+
+pub(crate) fn remove_generation_batch(
+    ctx: &ReducerContext,
+    generation: &geometry_generation::GeometryGeneration,
+) -> geometry_generation::Removal {
+    let cells = ctx.db.game_terrain_cell().by_generation_cell();
+    geometry_generation::remove_in_bands(REMOVAL_BUDGET_CELLS, |first, last| {
+        let range = cell_key(generation.map_id, first, 0)..=cell_key(generation.map_id, last, 1023);
+        cells.delete((generation.id, range)) as u32
+    })
+}
+
+const LEGACY_SWEEP_COLUMNS: u16 = 16;
+
+/// Deletes the legacy terrain rows of `map_id` in columns `first_column..first_column + 16`, once
+/// the map has an active terrain generation that replaces them.
+#[reducer]
+pub fn remove_legacy_terrain(
+    ctx: &ReducerContext,
+    map_id: u32,
+    first_column: u16,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    if geometry_generation::active(ctx, GeometryKind::Terrain, map_id).is_none() {
+        return Err(format!(
+            "map {map_id} has no active terrain generation, so its legacy terrain is still read"
+        ));
+    }
     let chunks = ctx.db.game_terrain_chunk();
-    let keys: Vec<u64> = chunks.iter().map(|c| c.key).collect();
-    for k in keys {
-        chunks.key().delete(k);
-    }
     let deep_water = ctx.db.game_terrain_deep_water();
-    for k in deep_water.iter().map(|row| row.key).collect::<Vec<_>>() {
-        deep_water.key().delete(k);
+    let last_column = first_column.saturating_add(LEGACY_SWEEP_COLUMNS).min(1024);
+    for cell_x in first_column..last_column {
+        for cell_y in 0..1024 {
+            let key = cell_key(map_id, cell_x, cell_y);
+            chunks.key().delete(key);
+            deep_water.key().delete(key);
+        }
     }
-    if load_terrain_batch(ctx, &packed)? == 0 {
-        return Err("terrain import payload was empty".to_string());
+    Ok(())
+}
+
+/// One terrain cell a fixture writes: 145 MCVT heights and the cell's liquid, area and deep water.
+#[cfg(feature = "debug_reducers")]
+#[derive(spacetimedb::SpacetimeType, Clone, Debug)]
+pub struct TerrainFixtureCell {
+    pub cell_x: u16,
+    pub cell_y: u16,
+    pub heights: Vec<f32>,
+    pub liquid_level: f32,
+    pub has_liquid: bool,
+    pub area_id: u32,
+    pub deep_water_tiles: u64,
+}
+
+/// Writes `cells` into the fixture terrain generation of `map_id`, replacing a cell it already
+/// holds. Refuses a map with imported terrain and a Shard that still holds legacy terrain.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn put_fixture_cells(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cells: Vec<TerrainFixtureCell>,
+) -> Result<(), String> {
+    use geometry_generation::game_geometry_generation;
+    let has_legacy_rows = ctx.db.game_terrain_chunk().count() > 0;
+    let mut generation = geometry_generation::fixture_generation(
+        ctx,
+        GeometryKind::Terrain,
+        map_id,
+        has_legacy_rows,
+    )?;
+    let rows = ctx.db.game_terrain_cell();
+    for fixture in cells {
+        let cell = TerrainCell {
+            generation_id: generation.id,
+            key: cell_key(map_id, fixture.cell_x, fixture.cell_y),
+            heights: fixture.heights,
+            liquid_level: fixture.liquid_level,
+            has_liquid: fixture.has_liquid,
+            area_id: fixture.area_id,
+            deep_water_tiles: fixture.deep_water_tiles,
+        };
+        check_cell(map_id, &cell)?;
+        if rows.by_generation_cell().delete((generation.id, cell.key)) == 0 {
+            generation.stored_cells += 1;
+        }
+        rows.insert(cell);
     }
+    generation.expected_cells = generation.stored_cells;
+    ctx.db.game_geometry_generation().id().update(generation);
     crate::nav::record_change(ctx)
 }
 
+/// Writes fixture cells into the fixture terrain generation of `map_id`; see `put_fixture_cells`.
+#[cfg(feature = "package_test_fixture")]
 #[reducer]
-pub fn import_terrain_chunks_append(ctx: &ReducerContext, packed: String) -> Result<(), String> {
+pub fn debug_put_terrain_cells(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cells: Vec<TerrainFixtureCell>,
+) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    if load_terrain_batch(ctx, &packed)? > 0 {
-        crate::nav::record_change(ctx)?;
+    put_fixture_cells(ctx, map_id, cells)
+}
+
+/// Writes fixture cells into the legacy terrain tables, as a Shard imported before Geometry
+/// Generations holds them.
+#[cfg(feature = "package_test_fixture")]
+#[reducer]
+pub fn debug_put_legacy_terrain(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cells: Vec<TerrainFixtureCell>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    for fixture in cells {
+        let key = cell_key(map_id, fixture.cell_x, fixture.cell_y);
+        ctx.db.game_terrain_chunk().key().delete(key);
+        ctx.db.game_terrain_deep_water().key().delete(key);
+        ctx.db.game_terrain_chunk().insert(TerrainChunk {
+            key,
+            map_id,
+            cell_x: fixture.cell_x,
+            cell_y: fixture.cell_y,
+            heights: fixture.heights,
+            liquid_level: fixture.liquid_level,
+            has_liquid: fixture.has_liquid,
+            holes: 0,
+            area_id: fixture.area_id,
+        });
+        if fixture.deep_water_tiles != 0 {
+            ctx.db.game_terrain_deep_water().insert(TerrainDeepWater {
+                key,
+                tiles: fixture.deep_water_tiles,
+            });
+        }
     }
     Ok(())
 }
@@ -284,5 +505,38 @@ mod tests {
         assert!(!is_in_deep_water(2.01, Some(0.0), 0));
         assert!(!is_in_deep_water(-1.0, None, SWIMMING));
         assert!(!is_in_deep_water(-1.0, Some(0.0), ON_TRANSPORT));
+    }
+
+    fn cell(key: u64, heights: usize) -> TerrainCell {
+        TerrainCell {
+            generation_id: 7,
+            key,
+            heights: vec![1.5; heights],
+            liquid_level: 0.0,
+            has_liquid: false,
+            area_id: 12,
+            deep_water_tiles: 0,
+        }
+    }
+
+    #[test]
+    fn a_staged_cell_must_belong_to_the_generation_map_and_hold_every_height() {
+        assert!(check_cell(1, &cell(cell_key(1, 1023, 0), 145)).is_ok());
+        assert!(check_cell(0, &cell(cell_key(1, 5, 5), 145)).is_err());
+        assert!(check_cell(1, &cell(cell_key(1, 1024, 5), 145)).is_err());
+        assert!(check_cell(1, &cell(cell_key(1, 5, 1024), 145)).is_err());
+        assert!(check_cell(1, &cell(cell_key(1, 5, 5), 144)).is_err());
+    }
+
+    #[test]
+    fn a_resumed_cell_matches_only_its_exact_stored_values() {
+        let stored = cell(1, 145);
+        assert!(same_cell(&stored, &cell(1, 145)));
+        let mut changed = cell(1, 145);
+        changed.heights[144] = 1.25;
+        assert!(!same_cell(&stored, &changed));
+        let mut deep = cell(1, 145);
+        deep.deep_water_tiles = 1;
+        assert!(!same_cell(&stored, &deep));
     }
 }

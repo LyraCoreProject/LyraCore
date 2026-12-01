@@ -163,8 +163,8 @@ _Avoid_: bulk loader, SQL loader, import reducer (for the shared path)
 **Geometry Generation**:
 One complete set of terrain, navigation or vmap rows for one map. It is staged beside the active
 set, checked, and made active in one transaction, so a failed import leaves the old set in use.
-Vmap uses them today; [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md) moves
-terrain and navigation onto them.
+Vmap and terrain use them; [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md)
+moves navigation onto them next.
 _Avoid_: version, snapshot, epoch
 
 **Source Profile**:

@@ -80,6 +80,8 @@ fn debug_reducers_build_does_not_export_conformance_entry() {
         "debug_prepare_wand_shot_character",
         "debug_prepare_throw_character",
         "debug_script_swing_draws",
+        "debug_put_terrain_cells",
+        "debug_put_legacy_terrain",
     ] {
         assert!(!reducers
             .iter()

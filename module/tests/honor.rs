@@ -741,10 +741,10 @@ fn stormwind(shard: &Standalone, x: f32, y: f32) {
         ],
     );
     let cell = |at: f32| lyracore_shared::terrain::cell_index(at).unwrap();
-    let heights = vec!["0"; 145].join(":");
-    shard.assert_call(
-        "import_terrain_chunks",
-        &[&format!("0,{},{},0,0,0,1519,{heights}", cell(x), cell(y))],
+    support::put_terrain_cells(
+        shard,
+        0,
+        &[support::flat_terrain_cell(cell(x), cell(y), 0.0, 1519)],
     );
 }
 

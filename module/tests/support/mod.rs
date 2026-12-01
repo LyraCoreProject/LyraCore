@@ -29,6 +29,102 @@ pub fn database_identity(shard: &Standalone, database: &str) -> String {
 
 pub type Row = BTreeMap<String, String>;
 
+/// A flat terrain cell without liquid, as `debug_put_terrain_cells` takes it.
+pub fn flat_terrain_cell(cell_x: u16, cell_y: u16, height: f32, area_id: u32) -> serde_json::Value {
+    json!({
+        "cell_x": cell_x,
+        "cell_y": cell_y,
+        "heights": vec![height; 145],
+        "liquid_level": 0.0,
+        "has_liquid": false,
+        "area_id": area_id,
+        "deep_water_tiles": 0,
+    })
+}
+
+/// A flat terrain cell staged through the real import reducers.
+pub struct TerrainCellRow {
+    pub map_id: u32,
+    pub cell_x: u16,
+    pub cell_y: u16,
+    pub height: f32,
+    pub area_id: u32,
+}
+
+impl TerrainCellRow {
+    /// The BSATN of its `game_terrain_cell` row, in the declared column order.
+    fn bsatn(&self, generation_id: u64) -> Vec<u8> {
+        let key = lyracore_shared::terrain::cell_key(self.map_id, self.cell_x, self.cell_y);
+        let mut row = Vec::new();
+        row.extend(generation_id.to_le_bytes());
+        row.extend(key.to_le_bytes());
+        row.extend(145u32.to_le_bytes());
+        for _ in 0..145 {
+            row.extend(self.height.to_le_bytes());
+        }
+        row.extend(0.0f32.to_le_bytes());
+        row.push(0);
+        row.extend(self.area_id.to_le_bytes());
+        row.extend(0u64.to_le_bytes());
+        row
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub fn stage_terrain_generation(
+    shard: &Standalone,
+    generation_id: u64,
+    map_id: u32,
+    expected_cells: u32,
+) {
+    shard.assert_call(
+        "stage_geometry_generation",
+        &[
+            &generation_id.to_string(),
+            "0",
+            &map_id.to_string(),
+            &expected_cells.to_string(),
+            &json!(hex(&[generation_id as u8; 32])).to_string(),
+            "\"test\"",
+        ],
+    );
+}
+
+pub fn append_terrain_cells(shard: &Standalone, generation_id: u64, cells: &[TerrainCellRow]) {
+    let mut rows = (cells.len() as u32).to_le_bytes().to_vec();
+    for cell in cells {
+        rows.extend(cell.bsatn(generation_id));
+    }
+    shard.assert_call(
+        "append_terrain_cells",
+        &[&generation_id.to_string(), &json!(hex(&rows)).to_string()],
+    );
+}
+
+/// Stages, fills and activates terrain generation `generation_id` of the cells' one map.
+pub fn import_terrain_generation(shard: &Standalone, generation_id: u64, cells: &[TerrainCellRow]) {
+    stage_terrain_generation(shard, generation_id, cells[0].map_id, cells.len() as u32);
+    append_terrain_cells(shard, generation_id, cells);
+    shard.assert_call(
+        "activate_geometry_generation",
+        &[&generation_id.to_string()],
+    );
+}
+
+/// Writes `cells` into the fixture terrain of `map_id`.
+pub fn put_terrain_cells(shard: &Standalone, map_id: u32, cells: &[serde_json::Value]) {
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            &map_id.to_string(),
+            &serde_json::Value::from(cells.to_vec()).to_string(),
+        ],
+    );
+}
+
 const SUBSCRIPTION_MARKER: u64 = 509_9999;
 
 pub fn subscribe_with_fence(shard: &Standalone, queries: &[&str]) -> TableSubscription {

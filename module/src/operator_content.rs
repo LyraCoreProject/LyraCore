@@ -21,7 +21,6 @@ use crate::gameobject::{
     GameObject, GameObjectPoolMember, GO_COPY_BAND, POOL_TAG,
 };
 use crate::nav::game_nav_chunk;
-use crate::terrain::game_terrain_chunk;
 use crate::{
     game_creature_spawn, game_creature_spawn_map, game_creature_template, game_creature_waypoint,
     CreatureSpawn, CreatureSpawnMap, CreatureWaypoint,
@@ -663,7 +662,7 @@ fn check_map(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Result<(), St
     let has_ground = match (cell_index(x), cell_index(y)) {
         (Some(cell_x), Some(cell_y)) => {
             let key = cell_key(map_id, cell_x, cell_y);
-            ctx.db.game_terrain_chunk().key().find(key).is_some()
+            crate::terrain::has_terrain_cell(ctx, map_id, x, y)
                 || ctx.db.game_nav_chunk().key().find(key).is_some()
         }
         _ => false,

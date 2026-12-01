@@ -20,14 +20,10 @@ fn realm(name: &str) -> Standalone {
             ],
         );
         let cell = cell_index(100.0).unwrap();
-        let terrain = format!(
-            "{map},{cell},{cell},0,0,0,{},{}",
-            5000 + map,
-            ["10"; 145].join(":")
-        );
-        shard.assert_call(
-            "import_terrain_chunks_append",
-            &[&serde_json::to_string(&terrain).unwrap()],
+        support::put_terrain_cells(
+            &shard,
+            map,
+            &[support::flat_terrain_cell(cell, cell, 10.0, 5000 + map)],
         );
         shard.insert_row(
             "game_area",
@@ -157,7 +153,14 @@ fn unknown_names_instance_maps_unloaded_maps_and_outside_coordinates_refuse() {
         args[index] = value;
         refused(&shard, &args, message);
     }
-    shard.assert_sql("DELETE FROM game_terrain_chunk WHERE map_id = 1");
+    shard.assert_sql(&format!(
+        "DELETE FROM game_terrain_cell WHERE key = {}",
+        lyracore_shared::terrain::cell_key(
+            1,
+            cell_index(100.0).unwrap(),
+            cell_index(100.0).unwrap()
+        )
+    ));
     let mut args = ARGS.to_vec();
     args[1] = "1";
     refused(&shard, &args, "map 1 is not loaded at (100, 100)");
