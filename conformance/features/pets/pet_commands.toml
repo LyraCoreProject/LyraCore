@@ -1,7 +1,7 @@
 schema_version = 1
 id = "pet_commands"
 system = "pets"
-scope = "A Character's pet casts the spells it knows. A pet takes its owner's faction, so its spells judge friend and enemy as its owner's would. A tamed or first summoned pet knows its entry's create spells: a passive one is applied to it, any other takes the first empty of the four spell buttons with autocast off. A spell button (CMSG_PET_ACTION) and CMSG_PET_CAST_SPELL cast through the pet with the pet as caster, so the spell's cooldown, global cooldown, range, line of sight and cost apply, and the pet turns to face a target the spell must face. A request that names a unit other than the sender's pet is dropped, and so are a button and a command for a dead pet. A refused button cast answers SMSG_PET_CAST_FAILED: SPELL_FAILED_NOT_READY on cooldown, SPELL_FAILED_NOT_KNOWN for an unknown or passive spell, SPELL_FAILED_BAD_IMPLICIT_TARGETS without the target its first effect selects, SPELL_FAILED_BAD_TARGETS for a caster-excluding spell, or a negative spell whose first effect selects a unit, aimed at the pet, SPELL_FAILED_SPELL_IN_PROGRESS while it casts, else the cast's own result. CMSG_PET_CAST_SPELL drops a spell that is on cooldown, unknown or passive without a reply; an empty target mask aims at the pet. It is then refused as vmangos Spell::CheckPetCast refuses: SPELL_FAILED_CASTER_DEAD for a dead pet or a dead owner, SPELL_FAILED_SPELL_IN_PROGRESS while the pet casts, SPELL_FAILED_BAD_IMPLICIT_TARGETS when any effect aims at a unit and none is given, SPELL_FAILED_BAD_TARGETS for a negative spell whose first effect selects a unit aimed at the pet itself, else the cast's own result. A refused one also clears the client's cooldown with SMSG_CLEAR_COOLDOWN while the spell is ready. A pet keeps its cooldowns while it is away, until its owner has another pet out: a different pet of the same owner starts without them, and they go with a deleted Character. A Hunter pet holds 100 focus, full at every build, and regains 25 on each 4 s step, scaled by its focus regeneration Auras. A summoned pet holds its template's mana, or, when the World Source has pet level stats for its entry at its owner's level, takes that level with the row's health, armor and mana and regenerates mana from the row's intellect and spirit. A pet pays a spell cost from its pool and is refused with SPELL_FAILED_NO_POWER when the pool is short. CMSG_PET_SPELL_AUTOCAST stores autocast on a known spell that is not passive and not marked SPELL_ATTR_EX_NO_AUTOCAST_AI, and on its bar button. A living pet whose owner lives, and that is neither casting nor unable to act, considers its autocast spells: a negative spell at its victim; a positive one at its victim or its owner's enemy when the spell reaches it, else at the first of the owner, the owner's Subgroup and the pet, in GUID order, so a party buff lands on the pet itself when no one else is in its radius. It skips a target that already holds the spell's Aura, a full-health target for a heal, a speed buff once the victim is in melee reach, a stun on a stunned target, a spell with SPELL_ATTR_CANCELS_AUTO_ATTACK_COMBAT while it has a victim, and, without a victim, a positive spell whose cooldown exceeds its duration or that has a SPELL_AURA_MOD_DAMAGE_DONE Aura. One ready spell is chosen at random and the pet turns to its target. CMSG_PET_STOP_ATTACK makes a living pet drop its victim and its attack order. CMSG_PET_CANCEL_AURA removes an Aura from a living pet. CMSG_PET_UNLEARN gets no reply. CMSG_REQUEST_PET_INFO sends the pet's SMSG_PET_SPELLS again. A Character's pet no longer casts its creature template's spell list."
+scope = "A Character's pet casts the spells it knows. A pet takes its owner's faction, so its spells judge friend and enemy as its owner's would. A tamed or first summoned pet knows its entry's create spells: a passive one is applied to it, any other takes the first empty of the four spell buttons with autocast off. A spell button (CMSG_PET_ACTION) and CMSG_PET_CAST_SPELL cast through the pet with the pet as caster, so the spell's cooldown, global cooldown, range, line of sight and cost apply, and the pet turns to face a target the spell must face. A request that names a unit other than the sender's pet is dropped, and so are a button and a command for a dead pet. A refused button cast answers SMSG_PET_CAST_FAILED: SPELL_FAILED_NOT_READY on cooldown, SPELL_FAILED_NOT_KNOWN for an unknown or passive spell, SPELL_FAILED_BAD_IMPLICIT_TARGETS without the target its first effect selects, SPELL_FAILED_BAD_TARGETS for a caster-excluding spell, or a negative spell whose first effect selects a unit, aimed at the pet, SPELL_FAILED_SPELL_IN_PROGRESS while it casts, else the cast's own result. CMSG_PET_CAST_SPELL drops a spell that is on cooldown, unknown or passive without a reply; an empty target mask aims at the pet. It is then refused as vmangos Spell::CheckPetCast refuses: SPELL_FAILED_CASTER_DEAD for a dead pet or a dead owner, SPELL_FAILED_SPELL_IN_PROGRESS while the pet casts, SPELL_FAILED_BAD_IMPLICIT_TARGETS when any effect aims at a unit and none is given, SPELL_FAILED_BAD_TARGETS for a negative spell whose first effect selects a unit aimed at the pet itself, else the cast's own result. A refused one also clears the client's cooldown with SMSG_CLEAR_COOLDOWN while the spell is ready. A pet keeps its cooldowns while it is away, until its owner has another pet out: a different pet of the same owner starts without them, and they go with a deleted Character. A Hunter pet holds 100 focus, full at every build, and regains 25 on each 4 s step, scaled by its focus regeneration Auras. A summoned pet holds its template's mana, or, when the World Source has pet level stats for its entry at its owner's level, takes that level with the row's health, armor and mana and regenerates mana from the row's intellect and spirit. A pet pays a spell cost from its pool and is refused with SPELL_FAILED_NO_POWER when the pool is short. CMSG_PET_SPELL_AUTOCAST stores autocast on a known spell that is not passive and not marked SPELL_ATTR_EX_NO_AUTOCAST_AI, and on its bar button. A command button acts at the request: Follow and the Passive reaction end the pet's attack and interrupt its cast or channel, and Passive also ends an attack order; an Attack order on a unit the pet may attack gives the pet that victim at once and leaves its cast; Stay, Defensive and Aggressive store the state only. A living pet whose owner lives, and that is neither casting nor unable to react, considers its autocast spells at the first creature cycle firing after it can cast again, and every 500 ms while a spell that needs no victim has nothing to be cast at, and skips a spell on its cooldown or its global cooldown: a negative spell at its victim, unless the pet is Passive without an attack order or damage would end a stun, confuse or transform on the victim; a positive one at its victim or its owner's enemy when the spell reaches it, else at the first of the owner, the owner's Subgroup and the pet, in GUID order, so a party buff lands on the pet itself when no one else is in its radius. It skips a target that already holds the spell's Aura, a full-health target for a heal, a speed buff once the victim is in melee reach, a stun on a stunned target, a spell with SPELL_ATTR_CANCELS_AUTO_ATTACK_COMBAT while it has a victim, and, without a victim, a positive spell whose cooldown exceeds its duration or that has a SPELL_AURA_MOD_DAMAGE_DONE Aura. One ready spell is chosen at random and the pet turns to its target. CMSG_PET_STOP_ATTACK makes a living pet drop its victim and its attack order. CMSG_PET_CANCEL_AURA removes an Aura from a living pet. CMSG_PET_UNLEARN gets no reply. CMSG_REQUEST_PET_INFO sends the pet's SMSG_PET_SPELLS again. A Character's pet no longer casts its creature template's spell list."
 requests = ["0x0175", "0x01F0", "0x02EA", "0x02F0", "0x02F3", "0x026B", "0x0279"]
 replies = ["0x0138", "0x0179", "0x01DE"]
 dependencies = []
@@ -24,10 +24,22 @@ reason = "vmangos HandlePetCancelAuraOpcode calls RemoveAurasDueToSpell with no 
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/SpellHandler.cpp"
 
 [[known_gaps]]
-description = "A pet considers its autocast spells once per 4 s sense tick of the creature cycle and casts at most one, so a spell's cooldown rounds up to the next tick: Firebolt goes from one per 2 s to one per 4 s, Torment from one per 5 s to one per 8 s and Bite from one per 10 s to one per 12 s. vmangos PetAI::UpdateAI considers them on every update."
+description = "A pet's autocast starts at the first creature cycle firing on or after the moment its last cast or a cooldown ends, or the pet takes a victim. The default schedule fires every 125 ms, so each cast starts up to 125 ms late and the delay is not made up: Firebolt, a 2 s cast, goes out every 2 s to 2.125 s. An Instance with its own schedule row, or a tick an Operator armed at another interval, has that interval as its delay. A pet that has a victim or a spell that needs none, and that starts no cast for want of a target, range, line of sight or power, or because it cannot react or channels, is considered again 500 ms later, so it answers regained power, the end of a stun or the end of its channel up to 500 ms and one firing late. vmangos PetAI::UpdateAI considers autocast on every world update."
+path = "module/src/creatures/cycle/pet_autocast.rs"
+symbol = "pet_autocasts"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::UpdateAI runs the autocast block on every AI update; due_autocasters returns the due pets at each firing of the schedule row that covers them, which SLICED_TICK_MICROS spaces 125 ms apart by default, and pet_autocasts stores a due time RETRY_MICROS later for a pet that starts no cast."
+
+[[known_gaps]]
+description = "A pet whose victim died or may no longer be attacked keeps its attack and its cast until the next sense tick of the creature cycle, up to 4 s, which then ends both; a cast that ends before that fails at its end. vmangos PetAI::KilledUnit and PetAI::_stopAttack end the attack and interrupt the cast at once, and KilledUnit picks the next target in the same update."
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "pet_behavior"
-evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::UpdateAI runs the autocast block on every AI update; pet_behavior runs only when TickCadence::sense is true, every SENSE_PERIOD_MICROS."
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::KilledUnit and PetAI::_stopAttack call AttackStop and InterruptNonMeleeSpells(false); pet_behavior stands a pet down only when TickCadence::sense is true."
+
+[[known_gaps]]
+description = "A Character who joins or leaves the owner's Subgroup is added to or dropped from the friends a pet autocasts at with the next cast. vmangos PetAI::UpdateAllies refreshes that set every 10 s."
+path = "module/src/creatures/pet_spell.rs"
+symbol = "allies"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::UpdateAllies and m_updateAlliesTimer"
 
 [[known_gaps]]
 description = "The Imp (416) closes to melee and swings at its victim. vmangos PetAI gives entry 416 no melee attack and holds it 25 yd from its target (SetCasterChaseDistance)."
@@ -85,9 +97,9 @@ evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc8268
 needs_real_client = true
 
 [[known_gaps]]
-description = "A positive autocast spell that can land on an enemy, such as Devour Magic, is cast at the pet's victim or its owner's enemy whenever the pet may attack that unit, whatever its react state. vmangos PetAI::CanAttack refuses a Passive pet without an attack order, a PvP-flagged target of an unflagged pet, a crowd-controlled target and a pet that is returning or staying out of reach."
+description = "A pet's autocast at an enemy follows vmangos PetAI::CanAttack in part. The Module refuses a target the pet's owner may not attack, a Passive pet without an attack order and a target under a stun, confuse or transform that damage ends. vmangos also refuses a PvP-flagged target of an unflagged pet, a pet that is returning to its owner and a pet on Stay whose target is out of melee reach. A pet or an owner without a victim offers a positive spell no enemy; vmangos Unit::GetAttackerForHelper then takes the first unit attacking the pet, else the first attacking its owner."
 path = "module/src/creatures/pet_spell.rs"
-symbol = "autocast_target"
+symbol = "can_attack"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::UpdateAI and PetAI::CanAttack"
 
 [[known_gaps]]
@@ -130,6 +142,101 @@ rung = "durable_module"
 path = "module/tests/pet_spells.rs"
 function = "a_pet_autocasts_a_buff_on_itself_out_of_combat_and_an_attack_spell_at_its_victim"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_pet_casts_a_two_second_autocast_spell_back_to_back_between_sense_ticks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_pet_whose_cast_is_cut_short_casts_again_at_the_next_firing"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_chain_casting_pet_told_to_follow_drops_its_cast_and_its_victim_and_walks_back"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_pet_casts_a_spell_with_a_cooldown_and_a_global_cooldown_each_time_the_cooldown_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_pet_without_an_autocast_row_gets_one_at_the_next_sense_tick"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_pet_off_the_firings_slice_starts_its_next_cast_in_the_firing_its_cast_ends"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_pet_whose_cast_completes_after_the_firing_at_its_end_casts_at_the_next_firing"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_pet_whose_spells_are_on_cooldown_is_not_read_again_until_the_first_one_ends"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_pet_whose_spells_all_need_a_victim_is_parked_until_it_takes_one"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_due_pet_with_a_buff_it_cannot_cast_is_not_read_again_for_500_ms"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_cooldown_that_ends_inside_the_500_ms_pulls_the_due_time_in"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_dead_pet_a_helpless_pet_and_a_pet_whose_owner_is_between_maps_cast_nothing"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_due_row_whose_pet_has_no_entity_is_dropped"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_pet_with_two_ready_spells_casts_one_and_the_roll_names_which"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_casting_pet_takes_a_new_attack_order_at_the_next_sense_tick"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_casting_pet_whose_fight_is_over_stands_down"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_casting_pet_whose_owner_is_in_another_instance_is_restaged"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_casting_pet_starts_no_follow_leg_until_its_cast_ends"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "a_harmful_spell_and_a_buff_kept_for_combat_need_a_victim"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/pet_spells.rs"

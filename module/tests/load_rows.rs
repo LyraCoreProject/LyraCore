@@ -1,6 +1,6 @@
 mod support;
 
-use lyracore_module::{CreatureLoot, CreatureSpellList, CreatureSpellListSlot};
+use lyracore_module::{CreatureLoot, CreatureSpellList, CreatureSpellListSlot, StartItem};
 use spacetimedb::sats::bsatn;
 use support::Standalone;
 
@@ -206,6 +206,60 @@ fn a_vendor_offer_clear_restarts_every_vendors_stock() {
     assert!(shard
         .query_rows("SELECT key FROM game_vendor_stock")
         .is_empty());
+}
+
+fn start_item(id: u64) -> StartItem {
+    StartItem {
+        id,
+        race_class: 257,
+        item_entry: 25,
+        count: 1,
+    }
+}
+
+fn start_item_ids(shard: &Standalone) -> Vec<u64> {
+    let mut ids: Vec<u64> = shard
+        .query_rows("SELECT id FROM game_start_item")
+        .into_iter()
+        .map(|row| row["id"].parse().unwrap())
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_dbc_and_globals_families_each_reload_only_their_slice_of_start_items() {
+    let mut shard = Standalone::start("load-rows-start-items");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_sql("DELETE FROM game_start_item");
+    for id in [5u64, 1_000_005] {
+        shard.insert_row(
+            "game_start_item",
+            &[("id", &id), ("race_class", &257), ("item_entry", &25)],
+        );
+    }
+    let load = |family: &str, mode: &str, ids: &[u64]| {
+        let rows = bsatn::to_vec(&ids.iter().copied().map(start_item).collect::<Vec<_>>()).unwrap();
+        call(&shard, family, "game_start_item", mode, &rows)
+    };
+
+    load("dbc", "clear", &[6]);
+    assert_eq!(start_item_ids(&shard), [6, 1_000_005]);
+    load("globals", "clear", &[1_000_007]);
+    assert_eq!(start_item_ids(&shard), [6, 1_000_007]);
+
+    for (family, id) in [("dbc", 1_000_009u64), ("globals", 7)] {
+        let output = load(family, "insert", &[id]);
+        assert!(
+            output.contains(&format!(
+                "`game_start_item` row {id}: lies outside the rows a base import owns"
+            )),
+            "{family}: {output}"
+        );
+    }
+    assert_eq!(start_item_ids(&shard), [6, 1_000_007]);
 }
 
 fn list_slot(list_id: u32, slot: u8) -> CreatureSpellListSlot {

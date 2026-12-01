@@ -150,10 +150,19 @@ pub(crate) fn apply_pet_command(
     let id = (data & 0x00FF_FFFF) as u8;
     let (cmd, react, cmd_target) = pet_command_state(ctx, owner_guid);
     match flag {
+        // vmangos `Unit::HandlePetCommand`: Follow calls off, Attack engages at once, Stay neither.
         ACT_COMMAND => match id {
             CMD_STAY => set_pet_command(ctx, owner_guid, CMD_STAY, react, 0),
-            CMD_FOLLOW => set_pet_command(ctx, owner_guid, CMD_FOLLOW, react, 0),
-            CMD_ATTACK => set_pet_command(ctx, owner_guid, CMD_ATTACK, react, target_guid),
+            CMD_FOLLOW => {
+                set_pet_command(ctx, owner_guid, CMD_FOLLOW, react, 0);
+                call_off(ctx, pet.guid);
+            }
+            CMD_ATTACK => {
+                set_pet_command(ctx, owner_guid, CMD_ATTACK, react, target_guid);
+                if may_attack(ctx, owner_guid, pet.guid, target_guid) {
+                    take_victim(ctx, pet.guid, target_guid);
+                }
+            }
             CMD_DISMISS => {
                 if super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned {
                     despawn_pets(ctx, owner_guid);
@@ -165,7 +174,14 @@ pub(crate) fn apply_pet_command(
             if id > REACT_AGGRESSIVE {
                 return Err(format!("unknown pet react id {id}").into());
             }
-            set_pet_command(ctx, owner_guid, cmd, id, cmd_target);
+            // vmangos `HandlePetAction`: Passive calls the pet off, and its attack order ends.
+            if id == REACT_PASSIVE {
+                let command = if cmd == CMD_ATTACK { CMD_FOLLOW } else { cmd };
+                set_pet_command(ctx, owner_guid, command, id, 0);
+                call_off(ctx, pet.guid);
+            } else {
+                set_pet_command(ctx, owner_guid, cmd, id, cmd_target);
+            }
         }
         _ => {}
     }
@@ -361,6 +377,58 @@ pub(crate) fn nearest_hostile_for(
     let owner = entities.guid().find(owner_guid)?;
     let pet = entities.guid().find(pet_guid)?;
     nearest_hostile_near(ctx, &owner, &pet)
+}
+
+/// vmangos `AttackStop` and `InterruptNonMeleeSpells`: the pet drops its victim, cast and channel.
+pub(crate) fn call_off(ctx: &ReducerContext, pet_guid: u64) {
+    crate::combat::break_own_attacks(ctx, pet_guid);
+    crate::spell::break_channel(ctx, pet_guid);
+}
+
+/// Gives a pet or a guardian its victim: a new melee row, or its row aimed at the new victim.
+pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
+    if super::eventai::movement::returning_home(ctx, victim) {
+        return;
+    }
+    if super::guardian::is_guardian(ctx, guid)
+        && crate::combat::arm_creature_engagement(ctx, guid, victim, true)
+    {
+        return;
+    }
+    let melee = ctx.db.game_melee_attack();
+    match melee.attacker_guid().find(guid) {
+        Some(mut row) => {
+            if row.target_guid != victim {
+                row.target_guid = victim;
+                crate::MeleeAttack::update(ctx, row);
+            }
+        }
+        None => {
+            crate::MeleeAttack::insert(
+                ctx,
+                crate::MeleeAttack {
+                    attacker_guid: guid,
+                    target_guid: victim,
+                    last_swing_ms: 0,
+                    ranged_spell_id: 0,
+                    last_offhand_swing_ms: 0,
+                    rout_ends_ms: 0,
+                    pursuit_ends_ms: 0,
+                    leash_x: 0.0,
+                    leash_y: 0.0,
+                    swing_error: 0,
+                    swing_check_ms: 0,
+                },
+            );
+        }
+    }
+    let entities = ctx.db.game_world_entity();
+    if let Some(mut pet) = entities.guid().find(guid) {
+        if pet.target_guid != victim {
+            pet.target_guid = victim;
+            pet.update(ctx);
+        }
+    }
 }
 
 pub(crate) fn cancel_attack_order(ctx: &ReducerContext, owner_guid: u64) {
