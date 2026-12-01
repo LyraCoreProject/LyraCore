@@ -1884,19 +1884,19 @@ imports the `casts` family as it imports its other world data.
 The private `game_pet_autocast` (`module/src/creatures/pet_spell.rs`) holds one row per
 Character's pet in the world: `due_micros`, the Unix microsecond from which the creature cycle
 considers the pet's autocast. The pass (`module/src/creatures/cycle/pet_autocast.rs`) runs at
-every cycle firing, 125 ms apart, and follows the autocast block of vmangos `PetAI::UpdateAI`. It
-reads the rows of `by_due` up to the present time and visits each of those pets in the firing's
-Instance scope, whatever its guid slice. A firing with no pet due reads no entity, no Pet Bar and
-no spell. Each visit moves the due time:
+every cycle firing, 125 ms apart on the default schedule, and follows the autocast block of
+vmangos `PetAI::UpdateAI`. It reads the rows of `by_due` up to the present time and visits each
+of those pets in the firing's Instance scope, whatever its guid slice, in GUID order. A firing
+with no pet due reads no entity, no Pet Bar and no spell. It reads a pet's state at its visit,
+after the casts of the pets before it, and each visit moves the due time:
 
-- A build of the pet and each change of its Pet Bar make it due at once, or never
-  (`u64::MAX`) while the bar has no spell switched on.
+- A build of the pet and each change of its Pet Bar make it due at once.
 - A pet in a cast time is due when its pending cast ends, which covers a cast its owner ordered
   and a cast that damage pushed back. A cast whose end has come and that has not completed yet
   leaves the pet due, so the next firing finds it free. `interrupt_cast` makes a pet whose cast
   time is cut short due at once.
-- A pet that is dead, unable to act or channelling, or whose owner is dead or has no entity, as
-  an owner between maps has none, is due again 500 ms later. Its bar is not read.
+- A pet that is dead, unable to react or channelling, or whose owner is dead or has no entity,
+  as an owner between maps has none, is due again 500 ms later. Its bar is not read.
 - Any other due pet reads its bar. A switched-on spell on its own cooldown, its category cooldown
   or its global cooldown is skipped before a target is sought, as vmangos skips it. One of the
   spells that can be cast is chosen by a roll from the pet's caster stream
@@ -1904,17 +1904,39 @@ no spell. Each visit moves the due time:
   its target and the cast starts. The pet is then due when the cast time ends, and at once after
   an instant spell or the start of a channel.
 - A pet that starts no cast is due when the first cooldown of a switched-on spell ends, or
-  500 ms later when a spell that is off cooldown lacks a victim, a target, range, line of sight
-  or power, whichever comes first. With no spell switched on it is never due.
+  500 ms later when a spell that is off cooldown and does not wait for a victim lacks a target,
+  range, line of sight or power, whichever comes first.
+- With neither, the pet is parked: `due_micros` is `u64::MAX` and no firing visits it. That is
+  a pet with no spell switched on, and a pet without a victim whose spells all need one (a
+  harmful spell, or a buff vmangos keeps for combat). `MeleeAttack::insert`, and
+  `MeleeAttack::update` when it changes the target, make a parked pet due, so a pet considers
+  its spells in the firing that follows its new victim. A parked pet costs nothing.
+- A due row whose pet has no entity is deleted.
 
 A firing lists its due pets once, so it visits a pet once. A visit that starts no cast stores a
-due time later than the firing, unless a cast is about to complete, so the firings of the other
-guid slices do not read the pet again: a pet with nothing to cast costs two visits a second.
+due time later than the firing, unless a cast is about to complete, so the other firings of
+those 500 ms do not read the pet again. A pet that polls costs two visits and two row writes a
+second: a pet with a victim and no spell it can cast, a pet with a switched-on buff that has no
+target, and a pet that is held.
 
-The sense tick still chooses a pet's victim, moves it and despawns it. It also gives a pet with
-no row its due time, which is how a pet that was out at the publish that added the table starts.
-The row goes with the pet's entity, at its despawn (`despawn_creature_entity`) and at its death.
-It belongs to the Shard that simulates the pet and is rebuilt with the pet after a Transfer, so
+A harmful spell is cast at the pet's victim only while `can_attack` holds, part of vmangos
+`PetAI::CanAttack`: the owner may attack the victim, the pet is not Passive without an attack
+order, and no stun, confuse or transform that damage ends is on the victim. A positive spell
+cast at an enemy follows the same rule.
+
+Pet orders act at the request (`creatures::pet::apply_pet_command`), as vmangos
+`Unit::HandlePetCommand` and `HandlePetAction` do. Follow and the Passive reaction end the pet's
+attack and interrupt its cast or channel (`call_off`); Passive also ends an attack order. An
+Attack order on a unit the pet may attack gives the pet that victim at once and leaves a cast in
+progress. Stay, Defensive and Aggressive only store the state.
+
+The sense tick still chooses a pet's victim, stands it down, moves it and despawns it. A cast
+holds back only the follow leg: a casting pet still takes a victim, stands down, which also
+interrupts its cast, and is restaged to an owner on another map or Instance, which interrupts
+the cast too. Crowd control holds back everything. The sense tick also gives a pet with no row
+its due time, which is how a pet that was out at the publish that added the table starts. The
+row goes with the pet's entity (`despawn_creature_entity`, which a pet's death also reaches). It
+belongs to the Shard that simulates the pet and is rebuilt with the pet after a Transfer, so
 nothing crosses Shards.
 
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
