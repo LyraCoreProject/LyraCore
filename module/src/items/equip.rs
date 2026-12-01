@@ -73,8 +73,11 @@ fn usable_weapon(ctx: &ReducerContext, item: &ItemInstance) -> bool {
         })
 }
 
+// Equipment slots and the four bag slots, whose Items carry equip spells.
+const LAST_EQUIPPED_SLOT: u8 = 22;
+
 fn equipped(item: &ItemInstance) -> bool {
-    item.owner_guid != 0 && item.slot < 23
+    item.owner_guid != 0 && item.slot <= LAST_EQUIPPED_SLOT
 }
 
 pub(super) fn changed(
@@ -177,11 +180,7 @@ fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, re
                 .filter(|item| item.owner_guid == guid)
                 .collect()
         } else {
-            ctx.db
-                .game_item_instance()
-                .by_owner_guid()
-                .filter(guid)
-                .collect()
+            super::items_in_slots(ctx, guid, 0..=LAST_EQUIPPED_SLOT).collect()
         };
         for item in items.into_iter().filter(equipped) {
             let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {

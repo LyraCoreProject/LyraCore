@@ -1,8 +1,8 @@
 use spacetimedb::ReducerContext;
 
 use crate::{
-    game_creature_template, game_item_instance, game_item_template, game_spell, game_spell_effect,
-    game_world_entity, ItemInstance, WorldEntity,
+    game_creature_template, game_item_template, game_spell, game_spell_effect, game_world_entity,
+    ItemInstance, WorldEntity,
 };
 
 use super::queued_strike::{QueuedStrike, QueuedStrikeDamage};
@@ -327,16 +327,18 @@ pub(crate) fn equipped_ranged_weapon(
     weapon_profile_in_slot(ctx, player_guid, crate::items::equip_slot::RANGED)
 }
 
+// A projectile cannot be equipped or go on the keyring: it sits in the backpack or a bag.
+const AMMO_SLOTS: [std::ops::RangeInclusive<u8>; 2] = [23..=38, 120..=191];
+
 // Skips an offered stack; see the offered_item_stays_in_the_trade Deliberate Deviation.
 pub(crate) fn find_ammo(ctx: &ReducerContext, player_guid: u64) -> Option<ItemInstance> {
     let templates = ctx.db.game_item_template();
     let offered = crate::trade::offered_items(ctx, player_guid);
     lyracore_shared::item::loaded_ammo(
-        ctx.db
-            .game_item_instance()
-            .by_owner_guid()
-            .filter(&player_guid)
-            .filter(|item| !offered.contains(&item.guid)),
+        AMMO_SLOTS
+            .into_iter()
+            .flat_map(|slots| crate::items::items_in_slots(ctx, player_guid, slots))
+            .filter(|item| item.stack_count > 0 && !offered.contains(&item.guid)),
         |item| {
             (
                 item.slot,

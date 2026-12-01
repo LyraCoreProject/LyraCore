@@ -1125,6 +1125,13 @@ spending a charge updates the words it changes. An older client session sees the
 its next login. The importer sets a `required_spell` that names no imported spell to 0, as vmangos
 does.
 
+### Item slot index migration
+
+`game_item_instance` gains a `by_owner_slot` index on `owner_guid` and `slot`. The planner adds it
+(`AddIndex`): SpacetimeDB builds it over the existing rows during the publish, rewrites no row and
+disconnects no client. Publish through a planned update; development reload requires an unchanged
+schema. No repair or reimport is needed beyond `debug_repair_after_publish`.
+
 ### Melee swing check migration
 
 `game_melee_attack` gains the END-appended column `swing_check_ms`, default 0, and a

@@ -564,19 +564,16 @@ pub(crate) fn apply_player_repair(
         crate::npc_interaction::gate(ctx, player_guid, npc_guid, NpcService::Repair)?;
     let templates = ctx.db.game_item_template();
 
-    let mut targets: Vec<ItemInstance> = ctx
-        .db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(&player_guid)
-        .filter(|i| {
-            if slot == REPAIR_ALL {
-                repaired_by_repair_all(i.slot)
-            } else {
-                i.slot == slot
-            }
-        })
-        .collect();
+    let mut targets: Vec<ItemInstance> = if slot == REPAIR_ALL {
+        ctx.db
+            .game_item_instance()
+            .by_owner_guid()
+            .filter(&player_guid)
+            .filter(|i| repaired_by_repair_all(i.slot))
+            .collect()
+    } else {
+        item_in_slot(ctx, player_guid, slot).into_iter().collect()
+    };
     if slot != REPAIR_ALL && targets.is_empty() {
         return Err(format!("no item in slot {slot}"));
     }
