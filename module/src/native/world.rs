@@ -189,7 +189,7 @@ pub(super) fn enter_character(
         packet.body,
         false,
     );
-    super::environment::enter_zone(ctx, connection.connection_id, entity.map_id, entity.zone_id);
+    super::environment::enter_zone(ctx, connection.connection_id, &live);
     replay_item_details(ctx, connection.connection_id, &items)?;
     ctx.db
         .game_native_world_connection()
@@ -251,6 +251,8 @@ fn replay_features(
     super::petition::replay(ctx, guid, connection_id);
     super::chat::replay_system_messages(ctx, guid);
     super::social::enter(ctx, account_id, guid, entry);
+    // A Character that arrives in its battleground sees its Battleground Raid, not its Group.
+    super::battleground::enter(ctx, guid, entry);
     super::party::enter(ctx, guid, entry);
     if entry == crate::character::WorldEntry::Login {
         super::guild::presence(ctx, guid, true);
@@ -389,6 +391,9 @@ pub(super) fn receive(
     if opcode == codec::CMSG_AUCTION_LIST_ITEMS_OPCODE {
         return super::auction::browse(ctx, connection.connection_id, guid, body);
     }
+    if opcode == codec::CMSG_BATTLEFIELD_JOIN_OPCODE {
+        return super::battleground::join_raw(ctx, connection.connection_id, guid, body);
+    }
     if matches!(
         opcode,
         codec::CMSG_SET_FACTION_ATWAR_OPCODE | codec::CMSG_SET_WATCHED_FACTION_OPCODE
@@ -488,6 +493,9 @@ pub(super) fn receive(
         })
         .or_else(|unhandled| {
             unhandled.offer(|message| super::quest::receive(ctx, id, guid, message))
+        })
+        .or_else(|unhandled| {
+            unhandled.offer(|message| super::battleground::receive(ctx, id, guid, message))
         });
     let message = match routed {
         Ok(()) => return Ok(()),

@@ -82,6 +82,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::AlreadyHaveSummon => code::ALREADY_HAVE_SUMMON,
         R::NoPet => code::NO_PET,
         R::Fizzle => code::FIZZLE,
+        R::NotHere => code::NOT_HERE,
     }
 }
 
@@ -406,6 +407,7 @@ mod tests {
             (R::AlreadyHaveSummon, 0x05),
             (R::NoPet, 0x4C),
             (R::Fizzle, 0x1D),
+            (R::NotHere, 0x35),
         ] {
             assert_eq!(cast_result(reason), code, "{reason:?}");
         }

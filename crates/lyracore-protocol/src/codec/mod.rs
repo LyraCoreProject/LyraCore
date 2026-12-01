@@ -7,6 +7,7 @@ pub mod update_object;
 pub mod values_mask;
 
 pub mod auction;
+pub mod battleground;
 pub mod breath;
 pub mod char;
 pub mod combat;
@@ -50,6 +51,7 @@ pub use social::{
 };
 
 pub use auction::*;
+pub use battleground::*;
 pub use breath::*;
 pub use char::*;
 pub use combat::*;

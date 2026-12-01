@@ -2,10 +2,15 @@ use std::fmt::Display;
 
 use lyracore_package_delta::ids::OPERATOR_TEMPLATE_ID_FLOOR;
 use lyracore_package_delta::{CAST_FAMILY, GOSSIP_FAMILY, ITEM_FAMILY, QUEST_FAMILY};
+use lyracore_shared::battleground::IMPORT_FAMILY as BATTLEGROUND_FAMILY;
 use spacetimedb::table::TableInternal;
 use spacetimedb::{DeserializeOwned, Local, ReducerContext, Table};
 
 use super::{decode_rows, LoadMode};
+use crate::battleground::tables::{
+    game_battleground_entrance, game_battleground_spawn, game_battleground_template,
+    game_battleground_text, game_battlemaster,
+};
 use crate::gossip::game_gossip_script;
 use crate::items::tables::game_vendor_stock;
 use crate::quest::game_quest_script;
@@ -94,6 +99,46 @@ pub(super) fn load(
             |_| true,
             |row| row.id,
             |id| db.game_creature_spell_list_slot().id().delete(id),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battleground_template") => write(
+            db.game_battleground_template(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.kind,
+            |kind| db.game_battleground_template().kind().delete(kind),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battlemaster") => write(
+            db.game_battlemaster(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.creature_entry,
+            |entry| db.game_battlemaster().creature_entry().delete(entry),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battleground_spawn") => write(
+            db.game_battleground_spawn(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.id,
+            |id| db.game_battleground_spawn().id().delete(id),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battleground_entrance") => write(
+            db.game_battleground_entrance(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.trigger_id,
+            |id| db.game_battleground_entrance().trigger_id().delete(id),
+        ),
+        (BATTLEGROUND_FAMILY, "game_battleground_text") => write(
+            db.game_battleground_text(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.id,
+            |id| db.game_battleground_text().id().delete(id),
         ),
         _ => Err(format!(
             "`{table}` is not a table the `{family}` Import Family loads"

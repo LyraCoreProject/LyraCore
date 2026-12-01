@@ -1,4 +1,5 @@
 pub mod auction;
+pub mod battleground;
 pub mod calendar;
 pub mod channel;
 pub mod chat;

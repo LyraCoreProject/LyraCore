@@ -290,6 +290,10 @@ fn select(
             complete(ctx, connection)?;
             super::death::confirm_spirit_healer(ctx, connection, npc)
         }
+        gossip_option::BATTLEFIELD => {
+            complete(ctx, connection)?;
+            super::battleground::hello(ctx, connection, guid, npc)
+        }
         gossip_option::TABARDDESIGNER => {
             complete(ctx, connection)?;
             super::send(

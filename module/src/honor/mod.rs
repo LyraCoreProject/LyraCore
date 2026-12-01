@@ -192,8 +192,13 @@ impl CharacterHonor {
 
     fn add_honorable_kill(&mut self, honor: u32) {
         self.today_honorable_kills = self.today_honorable_kills.saturating_add(1);
-        self.today_honor = self.today_honor.saturating_add(honor);
         self.week_honorable_kills = self.week_honorable_kills.saturating_add(1);
+        self.add_bonus(honor);
+    }
+
+    /// vmangos `HonorMgr::Add` with `BONUS`: honor that counts no kill.
+    fn add_bonus(&mut self, honor: u32) {
+        self.today_honor = self.today_honor.saturating_add(honor);
         self.week_honor = self.week_honor.saturating_add(honor);
     }
 
@@ -408,6 +413,34 @@ fn team(character: &WorldEntity) -> u32 {
     faction::team_for_race(character.race())
 }
 
+/// vmangos `Player::GetGroup`: the Battleground Raid inside a battleground, else the Group.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum KillParty {
+    Group(u64),
+    BattlegroundRaid { instance_id: u64, side: u8 },
+}
+
+impl KillParty {
+    fn of(ctx: &ReducerContext, character_guid: u64) -> Option<Self> {
+        if let Some((instance_id, side)) = crate::battleground::raid_of(ctx, character_guid) {
+            return Some(Self::BattlegroundRaid { instance_id, side });
+        }
+        crate::group::group_of(ctx, character_guid).map(|member| Self::Group(member.group_id))
+    }
+
+    fn members(self, ctx: &ReducerContext) -> Vec<u64> {
+        match self {
+            Self::Group(group_id) => crate::group::members_of(ctx, group_id)
+                .into_iter()
+                .map(|member| member.character_guid)
+                .collect(),
+            Self::BattlegroundRaid { instance_id, side } => {
+                crate::battleground::raid_members(ctx, instance_id, side)
+            }
+        }
+    }
+}
+
 /// vmangos `Player::RewardHonorOnDeath`; docs/schema.md "Honor" gives who shares the kill.
 pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
     if has_no_pvp_credit(ctx, victim.guid) {
@@ -440,7 +473,7 @@ pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
                 dx * dx + dy * dy,
             )
     };
-    let mut by_group: BTreeMap<u64, u64> = BTreeMap::new();
+    let mut by_party: BTreeMap<KillParty, u64> = BTreeMap::new();
     let mut alone: BTreeMap<u64, (WorldEntity, u32)> = BTreeMap::new();
     for share in damage.shares.iter().filter(|s| s.attacker_guid != 0) {
         let Some(attacker) = entities.guid().find(share.attacker_guid).filter(|a| {
@@ -448,8 +481,8 @@ pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
         }) else {
             continue;
         };
-        if let Some(membership) = crate::group::group_of(ctx, attacker.guid) {
-            *by_group.entry(membership.group_id).or_default() += u64::from(share.damage);
+        if let Some(party) = KillParty::of(ctx, attacker.guid) {
+            *by_party.entry(party).or_default() += u64::from(share.damage);
         } else if shares_kill(&attacker) {
             alone.insert(attacker.guid, (attacker, share.damage));
         }
@@ -474,11 +507,12 @@ pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
             award_honorable_kill(ctx, killer_guid, killed, honor);
         }
     };
-    for (group_id, dealt) in by_group {
-        let members: Vec<WorldEntity> = crate::group::members_of(ctx, group_id)
+    for (party, dealt) in by_party {
+        let members: Vec<WorldEntity> = party
+            .members(ctx)
             .into_iter()
-            .filter_map(|member| {
-                let member = entities.guid().find(member.character_guid)?;
+            .filter_map(|member_guid| {
+                let member = entities.guid().find(member_guid)?;
                 shares_kill(&member).then_some(member)
             })
             .collect();
@@ -546,6 +580,19 @@ fn award_honorable_kill(ctx: &ReducerContext, killer_guid: u64, victim: Victim, 
     let honor = i32::try_from(honor).unwrap_or(i32::MAX);
     crate::native::pvp::credit(ctx, killer_guid, honor, victim_guid, credit_rank);
     commit(ctx, row);
+}
+
+/// vmangos `HonorMgr::Add` with `BONUS`, which names no victim; returns whether honor was added.
+pub(crate) fn award_bonus(ctx: &ReducerContext, character_guid: u64, honor: u32) -> bool {
+    if honor == 0 {
+        return false;
+    }
+    let mut row = read(ctx, character_guid);
+    row.add_bonus(honor);
+    let credit = i32::try_from(honor).unwrap_or(i32::MAX);
+    crate::native::pvp::credit(ctx, character_guid, credit, 0, 0);
+    commit(ctx, row);
+    true
 }
 
 fn award_dishonorable_kill(
@@ -745,6 +792,23 @@ mod tests {
             (0, 0)
         );
         assert_eq!(today.clone().on(WEDNESDAY), today);
+    }
+
+    #[test]
+    fn bonus_honor_adds_to_today_and_the_week_and_counts_no_kill() {
+        let mut row = row();
+        row.add_honorable_kill(22);
+        row.add_bonus(198);
+        assert_eq!((row.today_honor, row.week_honor), (220, 220));
+        assert_eq!(
+            (row.today_honorable_kills, row.week_honorable_kills),
+            (1, 1)
+        );
+        let next = row.on(WEDNESDAY + 1);
+        assert_eq!(
+            (next.yesterday_honor, next.yesterday_honorable_kills),
+            (220, 1)
+        );
     }
 
     #[test]

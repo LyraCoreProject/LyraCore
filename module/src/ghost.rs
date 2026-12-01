@@ -143,15 +143,28 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
 
     crate::creatures::despawn_pets(ctx, player_guid);
 
-    let gy = graveyard::resolve_graveyard(ctx, death_map_id, death_x, death_y, death_race);
+    // A battleground sends its ghosts to its own graveyard, inside its Instance.
+    let (gy, instance_id) = crate::battleground::release_graveyard(ctx, player_guid)
+        .unwrap_or_else(|| {
+            let outside =
+                graveyard::resolve_graveyard(ctx, death_map_id, death_x, death_y, death_race);
+            (outside, 0)
+        });
     // vmangos never refuses a release; like a failed graveyard teleport there, the ghost stays put.
-    if let Err(refusal) = teleport(ctx, player_guid, gy.map, 0, [gy.x, gy.y, gy.z, gy.o]) {
+    if let Err(refusal) = teleport(
+        ctx,
+        player_guid,
+        gy.map,
+        instance_id,
+        [gy.x, gy.y, gy.z, gy.o],
+    ) {
         spacetimedb::log::warn!(
             "repop: {player_guid} released at its corpse; graveyard teleport refused: {refusal}"
         );
     }
 
     crate::spell::clear_resurrect_request_and_option(ctx, player_guid);
+    crate::battleground::spirit_released(ctx, player_guid);
     Ok(())
 }
 

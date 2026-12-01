@@ -1547,10 +1547,16 @@ fn use_resolved_gameobject(
             if locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
             }
+            if crate::battleground::holds(ctx, &go) {
+                return Err("its battleground opens it".to_string());
+            }
             go.state = toggle_state(go.state);
             go.update(ctx);
         }
         go_type::SUMMONING_RITUAL => crate::summoning_ritual::assist(ctx, caster_guid, go)?,
+        go_type::FLAG_STAND | go_type::FLAG_DROP => {
+            crate::battleground::object_used(ctx, caster_guid, &go);
+        }
         _ => {}
     }
     crate::hooks::fire_on_go_used(

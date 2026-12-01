@@ -278,6 +278,7 @@ grep -rEc '^#\[(spacetimedb::)?table\(' module/src --include='*.rs' | grep -v ':
 | Loot | `loot/*` |
 | Group, Meeting Stones and Guild | `group.rs`, `meeting_stone/mod.rs`, `guild/*` |
 | Instance and encounter | `instance.rs`, `encounter.rs` |
+| Battlegrounds | `battleground/tables.rs` |
 | Taxi, Transport, weather and Game Events | `taxi.rs`, `transport/mod.rs`, `weather.rs`, `game_events.rs` |
 | Packages | `package_account.rs`, `package_config.rs`, `package_import.rs`, `package_teardown.rs`, `script_binding.rs` |
 | Event GC | `gc.rs` |
@@ -809,12 +810,17 @@ unit under guid 0. A hit and the tick of a periodic Aura both count, as both pas
 from it as `Player::RewardHonorOnDeath` does. Each enemy Character on the victim's map that has no
 Group, lives and stands within 74 yards earns its part of the damage. A Group's part is split
 evenly among its living enemy members within 74 yards, whoever dealt it, times the experience rate
-of that count. One kill is worth `GetHonorGain`: 188.3 times a coefficient for the killer's level
+of that count. Inside a battleground the Group is the attacker's Battleground Raid, as vmangos
+`Player::GetGroup` answers there. One kill is worth `GetHonorGain`: 188.3 times a coefficient for the killer's level
 band, the experience factor of the level difference, e^(0.05331 x the victim's visual rank) and
 one tenth less for each earlier kill of that victim today. A share below 1 honor is no kill. A
 victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport to
 another map that lands in a PvP-enforced area casts Honorless Target 2479 on the Character
 (`pvp::landed`).
+
+`honor::award_bonus` is vmangos `HonorMgr::Add` with `BONUS`: honor that joins today's and the
+week's honor, counts no kill and names no victim in `SMSG_PVP_CREDIT`. A battleground calls it for
+a capture and a win.
 
 A creature with kill credit pays through `honor::creature_killed`, as `Player::RewardHonor` does.
 A `civilian` template that is grey to the killer is a Dishonorable Kill: it takes
@@ -1431,6 +1437,58 @@ before Game Events. Once links exist, the first selection of a population whose 
 a positive `event_ids` is dropped and those ids are cleared, so the population rolls again under the
 links.
 
+### Battlegrounds
+
+`module/src/battleground/tables.rs` holds every battleground table. All are private, and no Package
+claims or reads them, so they stay out of the table catalogue.
+[Battlegrounds](instance-lifecycle.md#battlegrounds) describes how they are used.
+
+The `battlegrounds` Import Family owns five of them and loads them through the Row Loader:
+
+- `game_battleground_template`: one battleground type, keyed by vmangos `BattleGroundTypeId` in
+  `kind`. `alliance_start_loc` and `horde_start_loc` are `game_graveyard` ids; `alliance_start_o`
+  and `horde_start_o` are the facings vmangos keeps in `world_safe_locs_facing`. Nothing reads the
+  four win and lose spells yet.
+- `game_battlemaster`: the battleground type a creature entry is a battlemaster of.
+- `game_battleground_spawn`: one authored spawn that a Battleground Event shows and hides. `spawn`
+  is the instance-zero identity the `creatures` or `gameobjects` family gave the spawn, and
+  `is_gameobject` says which family. Event 253 holds the ghost gates and 254 the doors on every
+  map, and 255 marks a buff, which no Battleground Event shows or hides; the other numbers belong
+  to the map's rules. A buff's spell and reach come from its `game_gameobject_trap` row.
+- `game_battleground_entrance`: an AreaTrigger outside a battleground that offers its queue.
+  `team` is faction 469 or 67, and the exit pose is where a Character that queued there returns.
+- `game_battleground_text`: the `broadcast_text` lines the rules send, by their source ids.
+
+The other tables are runtime state and belong to the Shard:
+
+- `game_battleground_queue_group` is one Battleground Queue entry, a Character alone or the
+  members of one Group. A queue is the entries of one `kind` and `bracket`, served in `id` order.
+  `invited_instance` is 0 while the entry waits. An invited entry holds its places in that
+  battleground until `invite_expires_micros`; nothing stores a count of invited Characters.
+- `game_battleground_queue_player` is a Character's place in one queue, with the pose it returns
+  to. A Character holds at most one row per `kind` and three in all, one per `queue_slot`.
+  `offline_since_micros` is nonzero while the Character holds no World Session.
+- `game_battleground_wait` keeps the last ten waits of one side of one queue. `key` is
+  `kind << 16 | bracket << 8 | side`.
+- `game_battleground` is a battleground in play, keyed by its Instance. `status` moves from
+  `WAIT_JOIN` through `IN_PROGRESS` to `WAIT_LEAVE` and never back. `prepared_micros` is 0 until
+  the first Character stands inside. `client_instance` is the number the client lists, the lowest
+  one free for the type and bracket.
+- `game_battleground_player` is a Character an invitation admitted, with its scoreboard row. A
+  Character has at most one row. `entered` is false until its client has loaded the map; only
+  entered rows count as members of the side's Battleground Raid. A row and a
+  `game_battleground_queue_player` row never share a `queue_slot` for one Character.
+- `game_battleground_object` names the Instance copy of each `game_battleground_spawn` row.
+- `game_warsong_flag` is one flag of a Warsong Gulch battleground, keyed by
+  `instance_id * 2 + side`. Exactly one of these holds: the flag stands at its base, `carrier`
+  names a Character, `dropped` names its GameObject on the ground, or `due_micros` says when a
+  captured flag respawns. The dropped GameObject's identity is `1 << 43 | key` in the GameObject
+  low field, a band nothing else allocates.
+
+`game_battleground_queue_player` and `game_battleground_player` are Character-owned. Deleting a
+Character takes it out of its queues and its battleground. Neither table travels in a Character
+Transfer: battlegrounds run only on a Realm of one Shard, where no Transfer happens.
+
 ### Global cooldowns (`module/src/spell/tables.rs`)
 
 `game_spell.gcd_ms` and `gcd_category` are the source `StartRecoveryTime` and
@@ -1444,6 +1502,31 @@ category 133 cooldown. Cancelling a timed cast clears only its category.
 public and transient: a row lingers after `ready_at` and is overwritten by the next cooldown in its
 category. It replaces `game_spell_cooldown`, which kept one row per caster and is retired. Packages
 claim `gcd_category`; a Package Delta without it gives a new spell category 0.
+
+### Aura interrupt bits
+
+`game_spell.aura_interrupt` keeps the vmangos `AuraInterruptFlags` the Module acts on, renumbered.
+A spell's Auras end on a unit when the event of one of its bits happens to that unit. An Aura
+applied in the same Durable Request survives.
+
+| Bit | vmangos flag | The Aura ends when |
+|---|---|---|
+| 0 | `DAMAGE_CANCELS` 0x2 | the unit takes damage |
+| 1 | `MOVING_CANCELS` 0x8 | the unit moves |
+| 2 | `SHAPESHIFTING_CANCELS` 0x8000 | the unit enters a Form |
+| 3 | `MOUNT_CANCELS` 0x20000 | an `A_MOUNTED` Aura lands on the unit |
+| 4 | `LEAVE_WORLD_CANCELS` 0x80000 | the unit leaves its map or Instance, or the world |
+| 5 | `STEALTH_INVIS_CANCELS` 0x100000 | an `A_STEALTH` Aura lands on the unit |
+| 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character |
+
+The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, gains Divine
+Shield or Ice Block, or leaves the map loses the flag Aura, and the flag drops because its Aura
+left. Bits 3 to 6 exist only after a `spell` reimport; see
+[Battleground migration](danger-zones.md#battleground-migration).
+
+vmangos also fires these flags where the Module has no single place for the event: a taxi
+take-off for bit 3, an invisibility Aura and Feign Death for bit 5, and an unattackable Aura for
+bit 6. The `battleground_state` Feature Ledger entry records them with the spells they affect.
 
 ### Interrupt flags
 
@@ -1908,6 +1991,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_creature_move_schedule` | `tick_creatures` | 125 ms in four guid slices, so each creature runs every 500 ms (proximity aggro every 2nd run, 1 s; sensing every 8th, about 4 s); the Realm-wide passes run with slice 0 | `creatures/tick/mod.rs` |
 | `game_ground_area_schedule` | `tick_ground_areas` | 100 ms while a Ground Area exists; the pass removes the row when none is left and the next cast arms it | `spell/tables.rs` |
 | `game_native_admission_tick` | `native_admission_tick` | 1 s while the Login Queue holds waiters | `native/admission.rs` |
+| `game_battleground_tick` | `tick_battlegrounds` | 1 s while a Battleground Queue entry or a battleground exists, armed by a queue join | `battleground/tables.rs` |
 | `game_aura_schedule` | `tick_auras` | 1 s | `spell/tables.rs` |
 | `game_breath_schedule` | `tick_breath` | 1 s | `breath.rs` |
 | `game_event_reaper_schedule` | `reap_movement_events` | 1 s (`EVENT_TTL_MICROS`) | `gc.rs` |
@@ -1939,7 +2023,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 
 `init` inserts the interval rows (`arm_interval_schedules` in `module/src/seed.rs`). The transfer,
 mail-escrow, session and native logon reapers, the native admission and member-stat ticks, the
-away revocation check and the Transport carry schedules are armed by their own entry points, lazily and idempotently. Scheduled
+battleground tick, the away revocation check and the Transport carry schedules are armed by their own entry points, lazily and idempotently. Scheduled
 reducers check `ctx.sender() == ctx.database_identity()`, so nothing outside can drive them.
 
 In a conformance build the virtual clock drives every scheduled table that is not marked

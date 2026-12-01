@@ -111,6 +111,9 @@ pub(super) fn stop(ctx: &ReducerContext, connection_id: ConnectionId) {
 }
 
 fn mates(ctx: &ReducerContext, guid: u64) -> Result<Vec<u64>, crate::Refusal> {
+    if let Some(side) = crate::battleground::raid_mates(ctx, guid) {
+        return Ok(side);
+    }
     let Some((member, group)) = crate::group::checked_group_membership(ctx, guid)
         .map_err(|cause| format!("member stats for {guid}: {cause:?}"))?
     else {

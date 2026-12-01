@@ -308,6 +308,49 @@ pub(crate) fn break_auras_on_move(ctx: &ReducerContext, mover_guid: u64) {
     });
 }
 
+// `game_spell.aura_interrupt` bits 3 to 6: docs/schema.md#aura-interrupt-bits.
+const BREAK_ON_MOUNT: u16 = 0x8;
+const BREAK_ON_LEAVE_WORLD: u16 = 0x10;
+const BREAK_ON_STEALTH: u16 = 0x20;
+const BREAK_ON_INVULNERABILITY: u16 = 0x40;
+
+/// The unit leaves its partition or the world.
+pub(crate) fn break_auras_on_leaving(ctx: &ReducerContext, unit_guid: u64) {
+    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+        spell.aura_interrupt & BREAK_ON_LEAVE_WORLD != 0
+    });
+}
+
+/// A mount, stealth or helpful school immunity Aura that lands ends the Auras that name it.
+pub(crate) fn break_auras_on_aura_landed(
+    ctx: &ReducerContext,
+    spell: &crate::Spell,
+    effect: &crate::SpellEffect,
+    target_guid: u64,
+) {
+    let breaks: fn(&crate::Spell) -> bool =
+        match (effect.kind, effect.p0_kind, effect.p1 & SOURCE_AURA_MASK) {
+            (A_MOUNTED, ..) => |held| held.aura_interrupt & BREAK_ON_MOUNT != 0,
+            (A_STEALTH, ..) => |held| held.aura_interrupt & BREAK_ON_STEALTH != 0,
+            (
+                A_IMMUNITY,
+                lyracore_shared::spell::taxonomy::P_SCHOOL_MASK,
+                super::school_immunity::SOURCE_SCHOOL_IMMUNITY,
+            ) if !spell.negative()
+                && ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(target_guid)
+                    .is_some_and(|unit| unit.is_player()) =>
+            {
+                |held| held.aura_interrupt & BREAK_ON_INVULNERABILITY != 0
+            }
+            _ => return,
+        };
+    break_flagged_auras(ctx, target_guid, spell.spell_id, breaks);
+}
+
 /// `damaging_spell` is the Spell whose own Auras the hit spares, zero for none; `attacker_guid`
 /// is zero for direct spells and periodic damage.
 pub(crate) fn break_auras_on_damage(

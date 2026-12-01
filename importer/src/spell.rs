@@ -257,11 +257,16 @@ fn proc_header_fields(flags: u32, chance: u32, charges: u32) -> (u32, u8, u8) {
     (flags, chance.min(255) as u8, charges.min(255) as u8)
 }
 
-// AuraInterruptFlags: damage 0x2, moving 0x8 and shapeshifting 0x8000 become bits 0, 1 and 2.
+// In `game_spell.aura_interrupt` bit order; read docs/schema.md#aura-interrupt-bits before a change.
+const AURA_INTERRUPT_FLAGS: [u32; 7] = [0x2, 0x8, 0x8000, 0x2_0000, 0x8_0000, 0x10_0000, 0x20_0000];
+
 fn aura_interrupt_bits(raw: u32) -> u16 {
-    u16::from(raw & 0x2 != 0)
-        | (u16::from(raw & 0x8 != 0) << 1)
-        | (u16::from(raw & 0x8000 != 0) << 2)
+    AURA_INTERRUPT_FLAGS
+        .iter()
+        .enumerate()
+        .fold(0, |bits, (bit, flag)| {
+            bits | (u16::from(raw & flag != 0) << bit)
+        })
 }
 
 // A modifier aimed at the collapsed child must match the effect the parent now carries.
@@ -5437,14 +5442,20 @@ mod tests {
     }
 
     #[test]
-    fn aura_interrupt_translates_damage_movement_and_shapeshifting_without_other_flags() {
+    fn aura_interrupt_keeps_the_seven_flags_the_module_acts_on() {
         assert_eq!(aura_interrupt_bits(0x2), 1);
         assert_eq!(aura_interrupt_bits(0x8), 2);
         assert_eq!(aura_interrupt_bits(0xa), 3);
         assert_eq!(aura_interrupt_bits(0x8000), 4);
-        assert_eq!(aura_interrupt_bits(0x28002), 5);
+        assert_eq!(aura_interrupt_bits(0x2_8002), 0b1101);
         assert_eq!(aura_interrupt_bits(0x80), 0);
         assert_eq!(aura_interrupt_bits(0x1), 0);
+        assert_eq!(aura_interrupt_bits(0x40_0000), 0);
+    }
+
+    #[test]
+    fn the_warsong_flag_ends_on_mount_leave_world_stealth_and_invulnerability() {
+        assert_eq!(aura_interrupt_bits(0x3A_0000), 0b111_1000);
     }
 }
 

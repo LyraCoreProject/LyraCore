@@ -874,6 +874,8 @@ pub(crate) fn create_instance(
         .max()
         .unwrap_or(0)
         + 1;
+    // A battleground's rules need its flags, buffs and gates, whatever their type.
+    let copies_every_object = lyracore_shared::instance::BATTLEGROUND_MAPS.contains(&map_id);
     let sources: Vec<crate::gameobject::GameObject> = gos
         .iter()
         .filter(|g| {
@@ -886,7 +888,7 @@ pub(crate) fn create_instance(
                     .game_gameobject_template()
                     .entry()
                     .find(g.template_entry)
-                    .map(|t| GO_COPY_TYPES.contains(&t.type_id))
+                    .map(|t| GO_COPY_TYPES.contains(&t.type_id) || copies_every_object)
                     .unwrap_or(false)
                 && crate::game_events::spawn_shows(ctx, g.guid)
         })

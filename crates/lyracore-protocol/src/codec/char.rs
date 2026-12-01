@@ -315,11 +315,21 @@ const DEFAULT_WORLD_STATES: &[(u32, i32)] = &[
 
 /// u32 map, u32 zone, u16 count, then id/value pairs.
 pub fn build_init_world_states(map_id: u32, zone_id: u32) -> (u16, Vec<u8>) {
-    let mut body = Vec::with_capacity(10 + DEFAULT_WORLD_STATES.len() * 8);
+    build_init_world_states_with(map_id, zone_id, &[])
+}
+
+/// As `build_init_world_states`, with the zone's own states after the default ones.
+pub fn build_init_world_states_with(
+    map_id: u32,
+    zone_id: u32,
+    zone_states: &[(u32, i32)],
+) -> (u16, Vec<u8>) {
+    let count = DEFAULT_WORLD_STATES.len() + zone_states.len();
+    let mut body = Vec::with_capacity(10 + count * 8);
     body.extend_from_slice(&map_id.to_le_bytes());
     body.extend_from_slice(&zone_id.to_le_bytes());
-    body.extend_from_slice(&(DEFAULT_WORLD_STATES.len() as u16).to_le_bytes());
-    for &(id, value) in DEFAULT_WORLD_STATES {
+    body.extend_from_slice(&(count as u16).to_le_bytes());
+    for &(id, value) in DEFAULT_WORLD_STATES.iter().chain(zone_states) {
         body.extend_from_slice(&id.to_le_bytes());
         body.extend_from_slice(&value.to_le_bytes());
     }
@@ -448,6 +458,18 @@ mod tests {
         let (_, other_zone) = build_init_world_states(1, 14);
         assert_eq!(&other_zone[..8], &[1, 0, 0, 0, 14, 0, 0, 0]);
         assert_eq!(&other_zone[8..], &body[8..]);
+    }
+
+    #[test]
+    fn a_zones_own_world_states_follow_the_default_ones() {
+        let (_, plain) = build_init_world_states(489, 3277);
+        let (_, body) = build_init_world_states_with(489, 3277, &[(1581, 2), (1545, -1)]);
+        assert_eq!(body[8..10], [111, 0]);
+        assert_eq!(body[10..plain.len()], plain[10..]);
+        assert_eq!(
+            body[plain.len()..],
+            [0x2D, 0x06, 0, 0, 2, 0, 0, 0, 0x09, 0x06, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]
+        );
     }
 
     #[test]

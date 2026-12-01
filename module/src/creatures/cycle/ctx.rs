@@ -1705,6 +1705,11 @@ impl PetSink for CtxWorld<'_> {
             .filter_map(|guid| entities.guid().find(guid))
             .filter(|p| scope.owns(p.guid, p.instance_id))
             .filter(|p| !p.dead || !crate::creatures::guardian::is_guardian(self.ctx, p.guid))
+            // An owner between maps has no entity, so its pet waits rather than being dismissed.
+            .filter(|p| {
+                !(crate::creatures::pet_power::is_character_pet(p)
+                    && crate::native::is_world_porting(self.ctx, p.owner_guid))
+            })
             .map(|p| {
                 let pet_at = self.point_of(&p);
                 let guardian = crate::creatures::guardian::is_guardian(self.ctx, p.guid);

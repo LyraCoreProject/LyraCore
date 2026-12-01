@@ -215,7 +215,7 @@ A Refusal or an empty reply does not establish a working gameplay feature.
 
 | Service | Response |
 | --- | --- |
-| Battlegrounds | Empty instance lists, queue slots, scoreboards and positions; join requests report unavailability |
+| Battlegrounds on a Realm with a Realm Shard, and Arathi Basin and Alterac Valley everywhere | Empty instance lists, queue slots, scoreboards and positions; join requests report unavailability. `module/src/native/battleground.rs` defines these |
 | GM tickets | Disabled service, absent ticket, refused creation and updates |
 | Item wrapping | Inventory Refusal |
 | Readable pages | A terminal page naming the unavailable text service |

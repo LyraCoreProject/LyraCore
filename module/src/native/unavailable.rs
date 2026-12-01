@@ -94,30 +94,6 @@ pub(super) fn responses(msg: &ClientOpcodeMessage, notices: &mut u8) -> Option<V
                 )),
             ))
         }
-        ClientOpcodeMessage::CMSG_BATTLEFIELD_LIST(request) => {
-            let mut body = 0u64.to_le_bytes().to_vec();
-            body.extend_from_slice(&request.map.as_int().to_le_bytes());
-            body.extend_from_slice(&[0; 5]);
-            Packet {
-                opcode: SMSG_BATTLEFIELD_LIST_OPCODE,
-                body,
-            }
-        }
-        ClientOpcodeMessage::CMSG_BATTLEFIELD_STATUS
-        | ClientOpcodeMessage::CMSG_LEAVE_BATTLEFIELD(_) => return Some(empty_battlefield_status()),
-        ClientOpcodeMessage::CMSG_BATTLEMASTER_JOIN(_)
-        | ClientOpcodeMessage::CMSG_BATTLEFIELD_PORT(_) => return Some(battlefield_refusal()),
-        ClientOpcodeMessage::CMSG_BATTLEMASTER_HELLO(_)
-        | ClientOpcodeMessage::CMSG_AREA_SPIRIT_HEALER_QUERY(_)
-        | ClientOpcodeMessage::CMSG_AREA_SPIRIT_HEALER_QUEUE(_) => unavailable("Battlegrounds"),
-        ClientOpcodeMessage::MSG_PVP_LOG_DATA => Packet {
-            opcode: MSG_PVP_LOG_DATA_OPCODE,
-            body: vec![0; 5],
-        },
-        ClientOpcodeMessage::MSG_BATTLEGROUND_PLAYER_POSITIONS => Packet {
-            opcode: MSG_BATTLEGROUND_PLAYER_POSITIONS_OPCODE,
-            body: vec![0; 5],
-        },
         ClientOpcodeMessage::CMSG_SET_AMMO(_) => unavailable("Ammunition selections"),
         ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
         ClientOpcodeMessage::CMSG_FAR_SIGHT(_) => unavailable("Remote camera requests"),
@@ -139,25 +115,6 @@ fn unavailable(service: &str) -> Packet {
     )))
 }
 
-fn empty_battlefield_status() -> Vec<Packet> {
-    (0u32..3)
-        .map(|slot| {
-            let mut body = slot.to_le_bytes().to_vec();
-            body.extend_from_slice(&0u32.to_le_bytes());
-            Packet {
-                opcode: SMSG_BATTLEFIELD_STATUS_OPCODE,
-                body,
-            }
-        })
-        .collect()
-}
-
-fn battlefield_refusal() -> Vec<Packet> {
-    let mut replies = vec![unavailable("Battlegrounds")];
-    replies.extend(empty_battlefield_status());
-    replies
-}
-
 fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
     match opcode {
         CMSG_GMTICKET_CREATE_OPCODE => {
@@ -176,13 +133,6 @@ fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
                 "invalid CMSG_GMTICKET_UPDATETEXT body"
             );
             Ok(Some(vec![word(SMSG_GMTICKET_UPDATETEXT_OPCODE, 5)]))
-        }
-        CMSG_BATTLEFIELD_JOIN_OPCODE => {
-            anyhow::ensure!(
-                body.len() == 9 && body[8] <= 1,
-                "invalid CMSG_BATTLEFIELD_JOIN body"
-            );
-            Ok(Some(battlefield_refusal()))
         }
         CMSG_OPENING_CINEMATIC_OPCODE => {
             anyhow::ensure!(body.is_empty(), "invalid CMSG_OPENING_CINEMATIC body");

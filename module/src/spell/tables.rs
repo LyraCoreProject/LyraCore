@@ -709,6 +709,7 @@ impl Aura {
             crate::native::aura::changed(ctx, Some(aura), None);
             super::area_aura::deleted(ctx, aura);
             super::ground_area::aura_deleted(ctx, aura.id);
+            crate::battleground::aura_removed(ctx, aura.target_guid, aura.spell_id);
         }
         previous
     }

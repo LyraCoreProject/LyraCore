@@ -4,6 +4,7 @@ pub(crate) mod addon;
 pub(crate) mod admission;
 pub(crate) mod auction;
 pub(crate) mod aura;
+pub(crate) mod battleground;
 pub(crate) mod book;
 mod cast;
 pub(crate) mod channel;

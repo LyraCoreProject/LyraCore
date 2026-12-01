@@ -524,10 +524,12 @@ pub(crate) fn summon_refusal(
     if !same_group(ctx, summoner.guid, target.guid) {
         return Err(CastRefusalReason::BadTargets);
     }
-    if crate::instance::is_dungeon_map(summoner.map_id)
-        && (target.map_id, target.instance_id) != (summoner.map_id, summoner.instance_id)
-    {
-        return Err(CastRefusalReason::TargetNotInInstance);
+    if crate::instance::is_dungeon_map(summoner.map_id) {
+        if (target.map_id, target.instance_id) != (summoner.map_id, summoner.instance_id) {
+            return Err(CastRefusalReason::TargetNotInInstance);
+        }
+    } else if crate::battleground::participates(ctx, summoner.guid) {
+        return Err(CastRefusalReason::NotHere);
     }
     Ok(())
 }
