@@ -932,7 +932,8 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
             actions.push((pet.guid, PetAction::StandDown));
             continue;
         }
-        if pet.command == PetOrder::Stay {
+        let together = pet.map_id == owner.map_id && pet.instance_id == owner.instance_id;
+        if pet.command == PetOrder::Stay && together {
             continue;
         }
         if let Some(action) = follow(w, tick, pet, &owner) {

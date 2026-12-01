@@ -493,6 +493,7 @@ pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
                 new_level: p.level,
             },
         );
+        crate::battleground::level_changed(ctx, p.guid, p.level);
     }
     p.next_level_xp = progression.next_level_xp;
     if leveled {

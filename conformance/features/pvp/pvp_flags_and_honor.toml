@@ -363,10 +363,10 @@ symbol = "landed"
 evidence = "At d9173eca, Player.cpp Player::TeleportTo schedules DELAYED_CAST_HONORLESS_TARGET for a near teleport too, and Unit::NearTeleportTo passes TELE_TO_NOT_LEAVE_COMBAT for Blink and other leaps. native/teleport.rs acknowledges both kinds through one path that does not know which it was, so pvp::landed runs only at a WorldPort."
 
 [[known_gaps]]
-description = "Only kills yield honor: no battleground bonus honor or marks and no quest honor reach a Character's week."
+description = "Kills yield honor, and so do a Warsong Gulch capture and win as bonus honor. Battleground holiday bonus honor, Marks of Honor and quest honor do not reach a Character's week."
 path = "module/src/honor/mod.rs"
-symbol = "award_honorable_kill"
-evidence = "At d9173eca, HonorMgr.h HonorType has BONUS, QUEST and OTHER beside HONORABLE and DISHONORABLE, and HonorMgr::Update adds every type but DISHONORABLE to the week's contribution. honor/mod.rs has no entry for the other types."
+symbol = "award_bonus"
+evidence = "At d9173eca, HonorMgr.h HonorType has BONUS, QUEST and OTHER beside HONORABLE and DISHONORABLE, and HonorMgr::Update adds every type but DISHONORABLE to the week's contribution. honor/mod.rs award_bonus is the BONUS entry and battleground/rewards.rs grant its one caller; nothing awards QUEST or OTHER, and BattleGroundWS::EndBattleGround's holiday amounts are not given."
 
 [[known_gaps]]
 description = "A Dishonorable Kill needs the civilian to be grey to the killer. vmangos also counts one for a civilian that yields no experience for another reason: xp_multiplier 0 or UNIT_STATE_NO_KILL_REWARD."

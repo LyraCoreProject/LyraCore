@@ -6125,6 +6125,21 @@ fn a_pet_whose_owner_changed_instance_is_snapped_across_rather_than_walked() {
     );
 }
 
+#[test]
+fn a_pet_told_to_stay_still_crosses_to_the_instance_its_owner_went_to() {
+    let mut w = warlock_and_imp(p(-20.0, 0.0, 10.0))
+        .in_instance(IMP, 7)
+        .pet_bar(HUNTER, PetOrder::Stay, PetReact::Defensive);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    assert_eq!(
+        w.pet_effects(),
+        [PetEffect::Restaged(IMP, p(0.0, 0.0, 10.0), MAP, INSTANCE)],
+        "STAY holds a pet where it stands, not on a map or instance its owner left"
+    );
+}
+
 const SETTLED_MS: u64 = SETTLED / 1000;
 
 #[test]
