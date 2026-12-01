@@ -5728,7 +5728,6 @@ def check_continent_shards(host):
     while guid not in creates(entered):
         entered.append(client.read())
     client.collect()
-    # Measured when the teleport is asked for: refused before anything changes.
     try:
         host.call('debug_teleport', [guid, 1, 60, 0, 0, 0], database=eastern)
     except RuntimeError as error:
@@ -5738,8 +5737,7 @@ def check_continent_shards(host):
     assert not [opcode for opcode, _ in client.collect(auto_ack=False) if opcode in (0x3f, 0x3e)]
     assert host.rows(f'SELECT map_id FROM game_world_entity WHERE guid = {guid}', eastern) == [[original[0][0]]]
     stays_on_eastern()
-    # Grown between the request and the acknowledgement: turned back to the origin.
-    host.sql(f'DELETE FROM game_mail WHERE recipient_guid = {guid}', eastern)
+    host.call('operator_delete_oldest_mail', [guid, 10, False], database=eastern)
     host.call('debug_teleport', [guid, 1, 60, 0, 0, 0], database=eastern)
     client.collect(auto_ack=False)
     heavy()
@@ -5755,7 +5753,6 @@ def check_continent_shards(host):
     assert host.rows(f'SELECT map_id FROM game_character WHERE guid = {guid}', eastern) == [[original[0][0]]]
     stays_on_eastern()
     assert f'Character {guid} stays on this Shard' in host.request(f'/v1/database/{eastern}/logs?num_lines=200').decode()
-    # A Transport crossing to the other Shard puts a Passenger too large to move ashore where it boarded.
     entry, path = 5090410, 5090411
     transport = (0x1FC0 << 48) | entry
     nodes = [(0, 6980, 0, 0), (0, 7000, 2, 3), (0, 7020, 0, 0), (0, 7040, 0, 0), (0, 7060, 0, 0),
@@ -5765,21 +5762,26 @@ def check_continent_shards(host):
             f'VALUES ({path + 1 + index},{path},{index},{map_id},{x},7000,0,{flags},{delay * 1000})', eastern)
     host.sql(f"INSERT INTO game_transport (entry,name,display_id,size,flags,taxi_path_id,move_speed,accel_rate,"
         f"period_ms,map_id) VALUES ({entry},'Continent crossing',3015,1,40,{path},10,5,24000,0)", eastern)
-    try:
-        host.call('debug_repair_after_publish', [], database=eastern)
-        host.call('debug_teleport', [guid, 0, 7020, 7000, 0, 0], database=eastern)
-        client.collect()
+    clock = iter(range(80_000, 400_000, 10_000))
 
-        def boardable():
-            rows = host.rows(f'SELECT map_id, scheduled_at FROM game_transport_crossing WHERE transport_entry = {entry}', eastern)
-            return bool(rows) and rows[0][0] == 0 and rows[0][1][1][0] / 1e6 - time.time() >= 5
+    def boardable():
+        rows = host.rows(f'SELECT map_id, scheduled_at FROM game_transport_crossing WHERE transport_entry = {entry}', eastern)
+        return bool(rows) and rows[0][0] == 0 and rows[0][1][1][0] / 1e6 - time.time() >= 5
 
+    def board(from_ground=True):
         host.wait_until(boardable, 'the Transport never docked on the first map', timeout=30)
         client.collect()
-        heartbeat = struct.pack('<IIffff', 0x02000000, 90000, 7020, 7000.5, 0, 0)
-        client.send(0xee, heartbeat + struct.pack('<QffffI', transport, 2, 1, 0, 0, 0))
+        if from_ground:
+            client.send(0xb7, struct.pack('<IIffffI', 0, next(clock), 7020, 7000, 0, 0, 0))
+        client.send(0xee, struct.pack('<IIffff', 0x02000000, next(clock), 7020, 7000.5, 0, 0)
+            + struct.pack('<QffffI', transport, 2, 1, 0, 0, 0))
         client.collect()
         assert host.rows(f'SELECT transport_entry FROM game_transport_passenger WHERE character_guid = {guid}', eastern) == [[entry]]
+
+    def boarding():
+        return host.rows(f'SELECT x FROM game_transport_boarding WHERE character_guid = {guid}', eastern)
+
+    def refused_crossing():
         ashore = []
         host.wait_until(lambda: ashore.extend(client.collect())
             or not host.rows(f'SELECT character_guid FROM game_transport_passenger WHERE character_guid = {guid}', eastern),
@@ -5788,14 +5790,55 @@ def check_continent_shards(host):
             or any(opcode == 0x96 and b'Unable to travel there' in body for opcode, body in ashore),
             'the Passenger was not told why it stayed')
         assert not any(opcode == 0x3e for opcode, _ in ashore)
-        host.wait_until(lambda: host.rows(f'SELECT map_id FROM game_world_entity WHERE guid = {guid}', eastern) == [[0]]
-            and abs(host.rows(f'SELECT x FROM game_world_entity WHERE guid = {guid}', eastern)[0][0] - 7020) < 1,
-            'the Passenger was not put ashore where it boarded')
         stays_on_eastern()
+
+    def at_x():
+        return host.rows(f'SELECT map_id, x FROM game_world_entity WHERE guid = {guid}', eastern)[0]
+
+    try:
+        host.call('debug_repair_after_publish', [], database=eastern)
+        host.call('debug_teleport', [guid, 0, 7020, 7000, 0, 0], database=eastern)
+        client.collect()
+        board()
+        assert boarding() == [[7020]]
+        refused_crossing()
+        host.wait_until(lambda: at_x()[0] == 0 and abs(at_x()[1] - 7020) < 1,
+            'the Passenger was not put ashore where it boarded')
+
+        # A teleport aboard leaves no ground to go back to, so the next refusal uses a graveyard.
+        board()
+        host.call('debug_teleport', [guid, 0, 7020, 7000.5, 0, 0], database=eastern)
+        client.collect()
+        board(from_ground=False)
+        assert not boarding()
+        refused_crossing()
+        host.wait_until(lambda: at_x()[0] == 0 and at_x()[1] < 0,
+            'the Passenger without a boarding point was not put at a graveyard of its team')
+
+        host.call('operator_delete_oldest_mail', [guid, 10, False], database=eastern)
+        host.call('debug_teleport', [guid, 0, 7020, 7000, 0, 0], database=eastern)
+        client.collect()
+        board()
+        departing = []
+        host.wait_until(lambda: departing.extend(client.collect(auto_ack=False))
+            or any(opcode == 0x3e for opcode, _ in departing), 'the light Passenger did not cross', timeout=30)
+        heavy()
+        client.send(0xdc)
+        turned = []
+        while not any(opcode == 0x3e for opcode, _ in turned):
+            turned.append(client.read())
+        assert turned[-1][1][:4] == struct.pack('<I', 0), turned[-1][1].hex()
+        assert abs(struct.unpack_from('<f', turned[-1][1], 4)[0] - 7020) < 1, turned[-1][1].hex()
+        client.send(0xdc)
+        while guid not in creates(turned):
+            turned.append(client.read())
+        assert not host.rows(f'SELECT character_guid FROM game_transport_passenger WHERE character_guid = {guid}', eastern)
+        stays_on_eastern()
+        assert at_x()[0] == 0 and abs(at_x()[1] - 7020) < 1
     finally:
         host.sql(f'DELETE FROM game_transport WHERE entry = {entry}', eastern)
         host.sql(f'DELETE FROM game_taxi_path_node WHERE path_id = {path}', eastern)
-    host.sql(f'DELETE FROM game_mail WHERE recipient_guid = {guid}', eastern)
+    host.call('operator_delete_oldest_mail', [guid, 10, False], database=eastern)
     client.collect()
     host.call('debug_teleport', [guid, 1, 60, 0, 0, 0], database=eastern)
     client.collect(auto_ack=False)

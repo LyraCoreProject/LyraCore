@@ -76,7 +76,8 @@ pub struct TransportCrossing {
     pub map_id: u32,
 }
 
-/// Where a Passenger stood just before it boarded, the ground a refused crossing puts it back on.
+/// The ground a Character walked onto its Transport from, which a refused crossing puts it back
+/// on. Boarding again from aboard, after a login, an arrival or a teleport, deletes it.
 #[table(accessor = game_transport_boarding)]
 pub struct TransportBoarding {
     #[primary_key]
@@ -283,18 +284,23 @@ fn carry_across(ctx: &ReducerContext, passenger: TransportPassenger, from_map_id
     };
     if let Err(refusal) = crate::world::teleport_aboard(ctx, pose.map_id, world, aboard) {
         spacetimedb::log::warn!("Transport crossing left Passenger {guid} behind: {refusal}");
+        if !crate::world::is_too_large(&refusal) {
+            return;
+        }
+        let Some(ground) = ashore(ctx, guid, from_map_id) else {
+            spacetimedb::log::error!("Passenger {guid} has no ground on map {from_map_id}");
+            return;
+        };
         leave(ctx, guid);
-        if let Some(ground) = ashore(ctx, guid, from_map_id) {
-            let pose = [ground.x, ground.y, ground.z, ground.o];
-            if let Err(refusal) = crate::world::teleport(ctx, guid, ground.map, 0, pose) {
-                spacetimedb::log::error!("Passenger {guid} cannot be put ashore: {refusal}");
-            }
+        let pose = [ground.x, ground.y, ground.z, ground.o];
+        if let Err(refusal) = crate::world::teleport(ctx, guid, ground.map, 0, pose) {
+            spacetimedb::log::error!("Passenger {guid} cannot be put ashore: {refusal}");
         }
     }
 }
 
-/// The ground a Passenger whose crossing failed is put back on, on `map_id` this Shard holds:
-/// where it boarded when that was on `map_id`, otherwise the graveyard nearest where it stands.
+/// The ground on `map_id` a Passenger too large to cross is put back on: where it boarded when that
+/// was on `map_id`, otherwise a graveyard of its team on `map_id`.
 pub(crate) fn ashore(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -316,7 +322,7 @@ pub(crate) fn ashore(
         });
     }
     let character = crate::helpers::character_by_guid(ctx, character_guid)?;
-    let at = ctx
+    let (x, y) = ctx
         .db
         .game_world_entity()
         .guid()
@@ -325,13 +331,7 @@ pub(crate) fn ashore(
             let at = crate::world::position(ctx, &entity);
             (at.x, at.y)
         });
-    Some(crate::graveyard::resolve_graveyard(
-        ctx,
-        map_id,
-        at.0,
-        at.1,
-        character.race,
-    ))
+    crate::graveyard::team_graveyard_held(ctx, map_id, x, y, character.race, |map| map == map_id)
 }
 
 pub(crate) fn find(ctx: &ReducerContext, guid: u64) -> Option<Transport> {
@@ -380,12 +380,25 @@ pub(crate) enum Boarding {
     Ashore,
 }
 
-/// `ground` is where the mover stood before this movement.
+/// `ground` is the position of the mover's previous movement when the client sent it off any
+/// Transport (see [`ground_before`]), and None when the previous position was aboard or placed by
+/// the server.
+/// The position of a mover's previous movement, when the client sent it off any Transport: its
+/// flags lack `ON_TRANSPORT` and its clock is not zero. A new entity, after a login or an arrival,
+/// and a Passenger the server moved have a zero clock.
+pub(crate) fn ground_before(
+    previous_flags: u32,
+    previous_clock_ms: u32,
+    at: [f32; 3],
+) -> Option<[f32; 3]> {
+    (previous_flags & ON_TRANSPORT == 0 && previous_clock_ms != 0).then_some(at)
+}
+
 pub(crate) fn passenger_moved(
     ctx: &ReducerContext,
     mover: &WorldEntity,
     previous_flags: u32,
-    ground: [f32; 3],
+    ground: Option<[f32; 3]>,
     transport: Option<&TransportInfo>,
 ) -> Boarding {
     if !mover.is_player() {
@@ -441,17 +454,18 @@ pub(crate) fn passenger_moved(
         passengers.character_guid().update(passenger);
     } else {
         passengers.insert(passenger);
-        let [x, y, z] = ground;
         let boardings = ctx.db.game_transport_boarding();
         boardings.character_guid().delete(mover.guid);
-        boardings.insert(TransportBoarding {
-            character_guid: mover.guid,
-            map_id: mover.map_id,
-            x,
-            y,
-            z,
-            orientation: crate::world::position(ctx, mover).orientation,
-        });
+        if let Some([x, y, z]) = ground {
+            boardings.insert(TransportBoarding {
+                character_guid: mover.guid,
+                map_id: mover.map_id,
+                x,
+                y,
+                z,
+                orientation: crate::world::position(ctx, mover).orientation,
+            });
+        }
     }
     Boarding::Carried
 }
@@ -608,4 +622,29 @@ fn carry(ctx: &ReducerContext, mut entity: WorldEntity, [x, y, z, orientation]: 
         .place(x, y, z, MoveClock::Unchanged)
         .explore(ctx, &mut entity);
     entity.update(ctx);
+}
+
+#[cfg(test)]
+mod boarding_tests {
+    use super::{ground_before, ON_TRANSPORT};
+
+    #[test]
+    fn only_a_client_movement_off_a_transport_is_ground() {
+        let at = [7020.0, 7000.0, 0.0];
+        assert_eq!(
+            ground_before(0, 9_000, at),
+            Some(at),
+            "walked on from the pier"
+        );
+        assert_eq!(
+            ground_before(ON_TRANSPORT, 9_000, at),
+            None,
+            "already aboard, as after a crossing within this Shard"
+        );
+        assert_eq!(
+            ground_before(0, 0, at),
+            None,
+            "a new entity after a login or an arrival aboard, or a Passenger the server moved"
+        );
+    }
 }

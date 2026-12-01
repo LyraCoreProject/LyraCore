@@ -587,25 +587,7 @@ fn travel_gate(
         ));
     }
     if destination.is_some() {
-        let anywhere_on_the_map = crate::transfer::Destination {
-            map_id,
-            instance_id,
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-            o: 0.0,
-        };
-        if let Err(too_large) = crate::native::transfer_fits(ctx, player_guid, anywhere_on_the_map)
-        {
-            spacetimedb::log::warn!(
-                "Character {player_guid} stays on this Shard, its Transfer refused: {too_large}"
-            );
-            crate::native::teleport::too_large_to_travel(ctx, player_guid);
-            return Err(ActionRefusal::new(
-                ActionRefusalKind::CannotAct,
-                format!("Character is too large to move to that Shard: {too_large}"),
-            ));
-        }
+        too_large_gate(ctx, player_guid)?;
     }
     if crate::taxi::is_in_flight(ctx, player_guid) {
         return Err(ActionRefusal::new(
@@ -630,6 +612,35 @@ fn travel_gate(
         ));
     }
     Ok(destination)
+}
+
+const TOO_LARGE_TO_MOVE: &str = "Character is too large to move to that Shard";
+
+/// Refuses a Character too large to Transfer to another Shard, and tells it why once per
+/// measurement.
+pub(crate) fn too_large_gate(
+    ctx: &ReducerContext,
+    player_guid: u64,
+) -> Result<(), crate::actor::ActionRefusal> {
+    let measurement = crate::native::measure_transfer(ctx, player_guid);
+    let Err(too_large) = measurement.verdict else {
+        return Ok(());
+    };
+    if measurement.fresh {
+        spacetimedb::log::warn!(
+            "Character {player_guid} stays on this Shard, its Transfer refused: {too_large}"
+        );
+        crate::native::teleport::too_large_to_travel(ctx, player_guid);
+    }
+    Err(crate::actor::ActionRefusal::new(
+        crate::actor::ActionRefusalKind::CannotAct,
+        format!("{TOO_LARGE_TO_MOVE}: {too_large}"),
+    ))
+}
+
+/// Whether `refusal` is the one `too_large_gate` gives.
+pub(crate) fn is_too_large(refusal: &crate::actor::ActionRefusal) -> bool {
+    refusal.detail.starts_with(TOO_LARGE_TO_MOVE)
 }
 
 fn raid_gate(
@@ -708,6 +719,7 @@ fn relocate(
         crate::summoning_ritual::character_left(ctx, player_guid);
     }
     let teleport_counter = crate::native::teleport::begin(ctx, player_guid, cross_map);
+    let was_aboard = crate::transport::passenger(ctx, player_guid).is_some();
     crate::transport::leave(ctx, player_guid);
 
     let destination_zone = crate::terrain::zone_id_at(ctx, map_id, x, y);
@@ -734,6 +746,9 @@ fn relocate(
         }
         if let Some(aboard) = &aboard {
             crate::transport::reboard(ctx, aboard.passenger.clone());
+        } else if was_aboard {
+            // The server placed it; `transport::ground_before` must not read this as ground.
+            e.last_move_ms = 0;
         }
         e.update(ctx);
     }
@@ -857,7 +872,8 @@ pub(crate) fn apply_movement_update(
     let old_move_ms = mover.last_move_ms;
     let (old_flags, old_resting, old_health) = (mover.movement_flags, mover.resting, mover.health);
 
-    // A zero client time keeps the stored clock, so only a new entity has a zero clock.
+    // A zero client time keeps the stored clock, so only a new entity or a Passenger the server
+    // moved has a zero clock.
     let clock = if move_time_ms == 0 {
         MoveClock::Unchanged
     } else {
@@ -871,7 +887,7 @@ pub(crate) fn apply_movement_update(
         ctx,
         &mover,
         old_flags,
-        [old_x, old_y, old_z],
+        crate::transport::ground_before(old_flags, old_move_ms, [old_x, old_y, old_z]),
         movement.transport(),
     );
     if boarding == crate::transport::Boarding::Refused {

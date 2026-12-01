@@ -738,7 +738,7 @@ A refused message commits nothing on its lane. What else happens depends on the 
 
 | Lane | A message over the ceiling |
 | --- | --- |
-| Character Transfer (`game_native_transfer`) | Measured with a 64 KiB margin when the teleport is asked for and again at acknowledgement; refused or turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
+| Character Transfer (`game_native_transfer`) | Measured with a 64 KiB margin when the teleport is asked for, and checked again at departure; refused, or the Escrow aborted and the Character turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
 | Peer Calls (`game_peer_call`) | Settled at once as Abandoned by its kind's rule, with the size as the reason ([Peer Calls](architecture.md#peer-calls)) |
 | Mail forwarding (`game_mail_forward`) | The letter stays on the sending Shard until its Mail Expiry; an error names it |
 | Account updates, Realm deliveries, Package party commands, Instance entry refusals | Dropped with an error in the log |
@@ -754,8 +754,7 @@ past the ceiling.
 #### A Character too large to move
 
 Its log line reads "Character N stays on this Shard, its Transfer refused: ...". Count what it holds
-and delete its oldest letters until it fits; each letter carries at most about 663 bytes, and the
-reducer stops each letter's Mail Timer and drops its Item Text:
+and remove its oldest letters until it fits; each letter carries at most about 663 bytes:
 
 ```sql
 SELECT COUNT(*) AS n FROM game_mail WHERE recipient_guid = N;
@@ -763,13 +762,15 @@ SELECT id, money, cod, item_entry FROM game_mail WHERE recipient_guid = N;
 ```
 
 ```
-spacetime call <shard> operator_delete_oldest_mail N <count>
+spacetime call <shard> operator_delete_oldest_mail 'N' <count> false
 ```
 
-A deleted letter's copper, item and cash on delivery are gone; return or take them first when they
-matter. Mail is the one store a player grows without bound, so a structural fix, sending a
-Character's letters on the mail forwarding lane after its Transfer instead of in it, is left for a
-later change.
+With `false` it deletes only plain letters, oldest first, each with its Mail Timer and Item Text,
+and skips any letter with an item, copper or cash on delivery. With `true` it also returns those
+letters to their senders through the normal return path; one nobody can take back is skipped, never
+destroyed. Quote the guid, as [the u64 rule](#2-tooling-gotchas) asks. Mail is the one store a
+player grows without bound, so a structural fix, sending a Character's letters on the mail
+forwarding lane after its Transfer instead of in it, is left for a later change.
 
 #### A lane wedged before the ceiling
 
@@ -791,6 +792,14 @@ adding `db_routes.call_from_database_post = db_routes.call_from_database_post.la
 beside the four lines in `start.rs`, and restart the Host that serves the target Shard. The next
 resend lands and its result settles as usual; the lane resumes. Then return to the normal build.
 This recovery is not tested. A Transfer so delivered imports on the target like any other.
+
+### Transport boarding migration
+
+This release adds the private table `game_transport_boarding`. An added table disconnects no client,
+and nothing runs after the publish. It starts empty, so a Passenger aboard at the publish has no
+boarding point: if a crossing to another Shard refuses it for its size, it goes to a graveyard of its
+team. The table is in `MANIFEST_EXCLUDE`, so Transfer blobs do not change and Shards on either release
+exchange Transfers as before.
 
 ### Dismiss Pet migration
 

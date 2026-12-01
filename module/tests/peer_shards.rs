@@ -958,7 +958,11 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
         "SELECT guid FROM game_character WHERE name = 'Other'",
     )[0]["guid"]
         .clone();
-    shard.assert_call_database(&first, "debug_engage", &["1", &other]);
+    let in_combat = lyracore_shared::constants::unit_flags::IN_COMBAT;
+    shard.assert_sql_database(
+        &first,
+        &format!("UPDATE game_world_entity SET unit_flags = {in_combat} WHERE guid = 1"),
+    );
     shard.assert_call_database(
         &first,
         "debug_stage_meeting_stone_group",
@@ -974,13 +978,15 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
     }
     let state = || {
         [
-            "SELECT map_id FROM game_world_entity WHERE guid = 1",
-            "SELECT attacker_guid FROM game_melee_attack WHERE attacker_guid = 1",
-            "SELECT character_guid FROM game_group_member",
-            "SELECT transfer_id FROM game_transfer_out",
-            "SELECT id FROM game_native_transfer",
+            "SELECT map_id FROM game_world_entity WHERE guid = 1".to_string(),
+            format!(
+                "SELECT guid FROM game_world_entity WHERE guid = 1 AND unit_flags = {in_combat}"
+            ),
+            "SELECT character_guid FROM game_group_member".to_string(),
+            "SELECT transfer_id FROM game_transfer_out".to_string(),
+            "SELECT id FROM game_native_transfer".to_string(),
         ]
-        .map(|query| shard.query_database_rows(&first, query).len())
+        .map(|query| shard.query_database_rows(&first, &query).len())
     };
     let before = state();
     assert_eq!(
@@ -1007,7 +1013,42 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
         "the refused teleport changed the Character"
     );
 
-    shard.assert_call_database(&first, "operator_delete_oldest_mail", &["1", "1"]);
+    shard.assert_call_database(
+        &first,
+        "debug_offer_summon",
+        &["1", &other, "1", "0", "0", "0", "0"],
+    );
+    let summoner: u64 = other.parse().unwrap();
+    let mut accept = || {
+        wire.call(
+            "native_world_receive",
+            serde_json::json!([0x2acu32, summoner.to_le_bytes().to_vec()]),
+        )
+        .map(|_| ())
+    };
+    assert_eq!(
+        accept(),
+        Err("native_reply:[]".into()),
+        "a Character in combat is refused without an answer and keeps its World Session"
+    );
+    shard.assert_sql_database(
+        &first,
+        "UPDATE game_world_entity SET unit_flags = 0 WHERE guid = 1",
+    );
+    let refused = accept().unwrap_err();
+    assert!(
+        refused.starts_with("native_reply:[[150,"),
+        "a summon too large to accept answers with the system message: {refused}"
+    );
+    for kept in ["game_summon_offer", "game_native_player"] {
+        assert_eq!(
+            count(&shard, &first, kept),
+            1,
+            "the refused summon dropped {kept}"
+        );
+    }
+
+    shard.assert_call_database(&first, "operator_delete_oldest_mail", &["1", "1", "false"]);
     assert_eq!(count(&shard, &first, "game_mail"), LETTERS - 1);
     shard.assert_call_database(&first, "debug_teleport", &toward_second);
     assert!(

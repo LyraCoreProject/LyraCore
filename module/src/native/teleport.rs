@@ -261,13 +261,14 @@ pub(crate) fn too_large_to_travel(ctx: &ReducerContext, guid: u64) {
     let Some(player) = super::world_session(ctx, guid) else {
         return;
     };
-    let notice = codec::build_gm_system_message(TOO_LARGE_TO_TRAVEL.into());
-    let _ = super::send(
-        ctx,
-        player.connection_id,
-        ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(notice)),
-        false,
-    );
+    let _ = super::send(ctx, player.connection_id, too_large_notice(), false);
+}
+
+/// The system message that tells a Character it is too large to move to another Shard.
+pub(super) fn too_large_notice() -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(
+        TOO_LARGE_TO_TRAVEL.into(),
+    )))
 }
 
 const TOO_LARGE_TO_TRAVEL: &str =

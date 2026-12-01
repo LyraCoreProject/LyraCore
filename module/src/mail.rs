@@ -787,13 +787,16 @@ pub(crate) fn returned(row: Mail, arrives: Timestamp) -> Mail {
         ..row
     }
 }
-/// Deletes `count` of a Character's oldest letters, with their Mail Timers and Item Text, so a
-/// Character too large to move can move; read `docs/danger-zones.md#peer-message-ceiling` first.
+/// Removes up to `count` of a Character's oldest letters so a Character too large to move can move;
+/// read `docs/danger-zones.md#a-character-too-large-to-move` first. A plain letter is deleted with
+/// its Mail Timer and Item Text. A letter with an item, copper or cash on delivery is skipped, or
+/// with `include_valuables` returned to its sender; one nobody can take back is always skipped.
 #[reducer]
 pub fn operator_delete_oldest_mail(
     ctx: &ReducerContext,
     character_guid: u64,
     count: u32,
+    include_valuables: bool,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     if crate::transfer::is_in_transit(ctx, character_guid) {
@@ -806,12 +809,23 @@ pub fn operator_delete_oldest_mail(
         .filter(&character_guid)
         .collect();
     letters.sort_by_key(|mail| (mail.created_at, mail.id));
-    for mail in letters.iter().take(count as usize) {
-        delete_mail(ctx, mail.id);
+    let (mut deleted, mut returned) = (0usize, 0usize);
+    for mail in letters {
+        if deleted + returned == count as usize {
+            break;
+        }
+        let valuable = !mail.snapshot().is_empty() || mail.money > 0 || mail.cod > 0;
+        if !valuable {
+            delete_mail(ctx, mail.id);
+            deleted += 1;
+        } else if include_valuables && apply_return(ctx, character_guid, mail.id).is_ok() {
+            returned += 1;
+        }
     }
+    crate::native::forget_transfer_measurement(character_guid);
     spacetimedb::log::warn!(
-        "Operator deleted {} of Character {character_guid}'s oldest letters",
-        letters.len().min(count as usize)
+        "Operator removed Character {character_guid}'s oldest letters: {deleted} deleted, \
+         {returned} returned to their senders"
     );
     Ok(())
 }

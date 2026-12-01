@@ -97,6 +97,12 @@ pub(crate) fn enter(
     if ctx.db.game_instance_entry().guid().find(guid).is_some() {
         return true;
     }
+    // Refuse before the Realm allocates an Instance on another Shard.
+    if !super::instance_allocation::hosts(ctx, map, ctx.database_identity())
+        && crate::world::too_large_gate(ctx, guid).is_err()
+    {
+        return true;
+    }
     let id = directory::revision(ctx);
     queue_entry(ctx, realm, id, actor, trigger, map, pose)
         .expect("native admission has no pending entry");
@@ -710,13 +716,24 @@ pub(crate) fn occupied(ctx: &ReducerContext) -> Vec<u64> {
     entering
 }
 
+/// What a login or World Port entry did about a reaped Instance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReapedReturn {
+    /// The Character stays where it is, or its reaped Instance's fallback is on this Shard.
+    Stays,
+    /// The Character left for another Shard.
+    Departed,
+    /// The Character was too large to leave for another Shard and was placed on this one.
+    Refuge,
+}
+
 pub(super) fn return_from_reaped(
     ctx: &ReducerContext,
     connection: &super::NativeWorldConnection,
     guid: u64,
     entry: crate::character::WorldEntry,
     teleport_counter: u32,
-) -> Result<bool, String> {
+) -> Result<ReapedReturn, String> {
     use crate::game_character;
     let character =
         crate::helpers::character_by_guid(ctx, guid).ok_or("Character no longer exists")?;
@@ -745,12 +762,12 @@ pub(super) fn return_from_reaped(
             Some(origin),
             entry == crate::character::WorldEntry::WorldPort,
         )? {
-            Departure::Started => Ok(true),
+            Departure::Started => Ok(ReapedReturn::Departed),
             Departure::Local => Err("Instance return has no destination World Shard".into()),
             Departure::TooLarge(too_large) => {
                 let mut character = crate::helpers::character_by_guid(ctx, guid)
                     .ok_or("Character no longer exists")?;
-                let refuge = local_refuge(ctx, &character).ok_or_else(|| {
+                let refuge = local_refuge(ctx, &character, &origin).ok_or_else(|| {
                     format!(
                         "Character {guid} cannot leave its reaped Instance for another Shard and \
                          this Shard has no open-world map to hold it: {too_large}"
@@ -771,21 +788,20 @@ pub(super) fn return_from_reaped(
                     character.zone_id = zone;
                 }
                 ctx.db.game_character().guid().update(character);
-                super::teleport::too_large_to_travel(ctx, guid);
-                Ok(false)
+                Ok(ReapedReturn::Refuge)
             }
         };
     }
-    Ok(false)
+    Ok(ReapedReturn::Stays)
 }
 
-/// Where a Character too large to move to another Shard can always enter on this one: its home
-/// bind, or else the graveyard nearest it on an open-world map this Shard holds.
+/// Where a Character too large to leave a reaped Instance at `reaped` can always enter on this
+/// Shard: its home bind, or else a graveyard of its team on an open-world map this Shard holds.
 fn local_refuge(
     ctx: &ReducerContext,
     character: &crate::character::Character,
+    reaped: &super::teleport::NativeTeleportOrigin,
 ) -> Option<crate::graveyard::Graveyard> {
-    use crate::graveyard::game_graveyard;
     let holds = |map: u32| {
         !lyracore_shared::instance::has_instance_population(map)
             && directory::owns_map(ctx, map)
@@ -800,28 +816,12 @@ fn local_refuge(
             o: 0.0,
         });
     }
-    let mut graveyards: Vec<_> = ctx
-        .db
-        .game_graveyard()
-        .iter()
-        .filter(|graveyard| holds(graveyard.map_id))
-        .collect();
-    graveyards.sort_by_key(|graveyard| graveyard.id);
-    let distance = |graveyard: &crate::graveyard::GraveyardLoc| {
-        if graveyard.map_id == character.map_id {
-            (graveyard.x - character.x).hypot(graveyard.y - character.y)
-        } else {
-            f32::INFINITY
-        }
-    };
-    graveyards
-        .into_iter()
-        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
-        .map(|graveyard| crate::graveyard::Graveyard {
-            map: graveyard.map_id,
-            x: graveyard.x,
-            y: graveyard.y,
-            z: graveyard.z,
-            o: graveyard.o,
-        })
+    crate::graveyard::team_graveyard_held(
+        ctx,
+        reaped.map_id,
+        reaped.x,
+        reaped.y,
+        character.race,
+        holds,
+    )
 }

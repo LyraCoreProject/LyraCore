@@ -132,9 +132,6 @@ pub(super) fn begin_character(
         z: character.z,
         o: character.orientation,
     };
-    if let Err(too_large) = transfer_fits(ctx, guid, destination) {
-        return Ok(Departure::TooLarge(too_large));
-    }
     let account = bsatn::to_vec(&account).map_err(|error| error.to_string())?;
     let session = bsatn::to_vec(&session).map_err(|error| error.to_string())?;
     let origin_bytes = bsatn::to_vec(&origin).map_err(|error| error.to_string())?;
@@ -143,6 +140,7 @@ pub(super) fn begin_character(
         .game_native_player()
         .connection_id()
         .find(connection.connection_id);
+    let aboard = crate::transport::passenger(ctx, guid);
     let transfer_id = *crate::auth::reserve_guids(ctx, 1, u64::MAX)?.start();
     super::world::leave(
         ctx,
@@ -184,6 +182,9 @@ pub(super) fn begin_character(
         if let Some(world_session) = world_session {
             ctx.db.game_native_player().insert(world_session);
         }
+        if let Some(aboard) = aboard {
+            crate::transport::reboard(ctx, aboard);
+        }
         return Ok(Departure::TooLarge(too_large));
     }
     ctx.db
@@ -200,17 +201,68 @@ pub(super) fn begin_character(
 /// despawned pet's state.
 const DEPARTURE_MARGIN_BYTES: usize = 64 * 1024;
 
-/// Refuses a Transfer of `guid` toward `destination` that would not fit one message. A Character
-/// whose rows cannot be exported passes, so the Transfer itself reports why.
-pub(crate) fn transfer_fits(
-    ctx: &ReducerContext,
-    guid: u64,
-    destination: transfer::Destination,
-) -> Result<(), OversizedMessage> {
-    let Ok(blob) = transfer::current_blob(ctx, guid, destination) else {
-        return Ok(());
+/// How long a Character found too large stays refused without another export, so a client that
+/// repeats a request cannot make the Shard export it for every packet.
+const TOO_LARGE_REUSE_MICROS: i64 = 5_000_000;
+
+/// Whether a Transfer of a Character fits one message, and whether this call measured it.
+pub(crate) struct Measurement {
+    pub(crate) verdict: Result<(), OversizedMessage>,
+    pub(crate) fresh: bool,
+}
+
+// Measured verdicts by Character guid, with when they were measured. This Module instance keeps
+// them only to save exports; a lost entry costs one export more.
+type Measured = std::collections::BTreeMap<u64, (i64, Result<(), OversizedMessage>)>;
+
+thread_local! {
+    static MEASURED: std::cell::RefCell<Measured> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// Measures a Transfer of `guid`. A verdict that it fits answers the rest of this transaction, so
+/// every Gate of one teleport shares it; a verdict that it is too large answers for five seconds.
+/// A Character whose rows cannot be exported passes, so the Transfer itself reports why.
+pub(crate) fn measure_transfer(ctx: &ReducerContext, guid: u64) -> Measurement {
+    let now = ctx.timestamp.to_micros_since_unix_epoch();
+    let recent = MEASURED.with_borrow_mut(|measured| {
+        measured.retain(|_, (at, verdict)| {
+            *at <= now
+                && match verdict {
+                    Ok(()) => *at == now,
+                    Err(_) => now - *at < TOO_LARGE_REUSE_MICROS,
+                }
+        });
+        measured.get(&guid).map(|(_, verdict)| *verdict)
+    });
+    if let Some(verdict) = recent {
+        return Measurement {
+            verdict,
+            fresh: false,
+        };
+    }
+    let anywhere = transfer::Destination {
+        map_id: 0,
+        instance_id: 0,
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        o: 0.0,
     };
-    crate::peer::fits("game_native_transfer", blob.len(), DEPARTURE_MARGIN_BYTES)
+    let verdict = match transfer::current_blob(ctx, guid, anywhere) {
+        Ok(blob) => crate::peer::fits("game_native_transfer", blob.len(), DEPARTURE_MARGIN_BYTES),
+        Err(_) => Ok(()),
+    };
+    MEASURED.with_borrow_mut(|measured| measured.insert(guid, (now, verdict)));
+    Measurement {
+        verdict,
+        fresh: true,
+    }
+}
+
+/// Drops `guid`'s reused measurement after it shrank.
+pub(crate) fn forget_measurement(guid: u64) {
+    MEASURED.with_borrow_mut(|measured| measured.remove(&guid));
 }
 
 fn require_world_peer(ctx: &ReducerContext, realm: Identity) -> Result<(), String> {
