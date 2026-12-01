@@ -88,6 +88,7 @@ fn kill_creature_with_attribution(
             crate::WorldEntity::delete(ctx, target_guid);
         }
         crate::creatures::clear_live_pet_kind(ctx, target_guid);
+        crate::creatures::pet_spell::stop_autocast(ctx, target_guid);
         crate::creatures::distraction::clear(ctx, target_guid);
         crate::hooks::fire_on_death(
             ctx,

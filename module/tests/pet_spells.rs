@@ -564,10 +564,9 @@ fn a_pet_autocasts_a_buff_on_itself_out_of_combat_and_an_attack_spell_at_its_vic
     );
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_pet_casts_a_two_second_autocast_spell_back_to_back_between_sense_ticks() {
-    let mut hunter = owner("pet-spells-autocast-cadence");
+/// A Hunter whose pet autocasts the fixture Firebolt at a boar, and when its first cast began.
+fn firebolt_fight(name: &str) -> (Owner, std::collections::BTreeSet<String>) {
+    let mut hunter = owner(name);
     seed_spell(
         &hunter.shard,
         FIREBOLT,
@@ -616,16 +615,43 @@ fn a_pet_casts_a_two_second_autocast_spell_back_to_back_between_sense_ticks() {
         1,
         "the pet starts its first cast at its victim"
     );
+    (hunter, begun)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_casts_a_two_second_autocast_spell_back_to_back_between_sense_ticks() {
+    let (hunter, mut begun) = firebolt_fight("pet-spells-autocast-cadence");
     // Samples one second apart see every two-second cast.
     for _ in 0..12 {
         hunter.advance_seconds(1);
         begun.extend(hunter.casts_in_progress());
     }
     assert!(
-        begun.len() >= 5,
-        "vmangos PetAI::UpdateAI starts the next cast when one ends, six in these 12 s; a pass \
-         every 4 s starts at most four, and a cycle firing of delay on each cast leaves five: \
-         {begun:?}"
+        begun.len() >= 6,
+        "vmangos PetAI::UpdateAI starts the next cast when one ends, six in these 12 s; a cast \
+         that waits for the pet's own 500 ms run of the cycle leaves five: {begun:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_whose_cast_is_cut_short_casts_again_at_the_next_firing() {
+    let (hunter, begun) = firebolt_fight("pet-spells-autocast-cut-short");
+    hunter
+        .shard
+        .assert_call("debug_cancel_cast", &[&hunter.pet().to_string()]);
+    assert!(
+        hunter.casts_in_progress().is_empty(),
+        "the cast is cut short"
+    );
+
+    // 250 ms: the cut cast had more than a second left.
+    hunter.shard.assert_call("debug_advance_roll_batch", &["5"]);
+    let next = hunter.casts_in_progress();
+    assert!(
+        next.len() == 1 && !begun.contains(&next[0]),
+        "vmangos PetAI::UpdateAI casts again on the update after an interrupt: {next:?}"
     );
 }
 

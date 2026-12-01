@@ -70,7 +70,7 @@ pub struct PetAutocast {
     pub due_micros: u64,
 }
 
-const NEVER_DUE: u64 = u64::MAX;
+pub(crate) const NEVER_DUE: u64 = u64::MAX;
 
 crate::outside_table_catalog!(game_pet_bar, game_pet_autocast);
 
@@ -433,6 +433,22 @@ pub(crate) fn due_autocasts(ctx: &ReducerContext, now_micros: u64) -> Vec<u64> {
         .filter(..=now_micros)
         .map(|row| row.pet_guid)
         .collect()
+}
+
+/// A pet whose cast time is cut short is due at once.
+pub(crate) fn cast_cut_short(ctx: &ReducerContext, pet_guid: u64) {
+    let now_micros = crate::time::now_micros(ctx);
+    let autocasts = ctx.db.game_pet_autocast();
+    let waiting = autocasts
+        .pet_guid()
+        .find(pet_guid)
+        .filter(|row| row.due_micros != NEVER_DUE && row.due_micros > now_micros);
+    if let Some(row) = waiting {
+        autocasts.pet_guid().update(PetAutocast {
+            due_micros: now_micros,
+            ..row
+        });
+    }
 }
 
 /// Moves the due time of a pet that is still in the world.
@@ -910,21 +926,39 @@ fn autocast_target(
 pub(crate) enum Autocasts {
     /// Each spell the pet could cast now with its target, in the order the pet knows them.
     Ready(Vec<(u32, u64)>),
-    /// Every switched-on spell is on cooldown; the first ends at this Unix microsecond.
-    CoolingUntil(u64),
-    /// A spell is off cooldown and the pet cannot cast it now.
-    Waiting,
+    Nothing {
+        /// The Unix microsecond the first switched-on spell on cooldown comes off it.
+        first_cooldown_end: Option<u64>,
+        /// A spell is off cooldown and the pet cannot cast it now.
+        spell_waits: bool,
+    },
 }
 
 impl Autocasts {
-    /// `cooling_until` is `None` once a switched-on spell is off cooldown.
-    pub(crate) fn of(ready: Vec<(u32, u64)>, cooling_until: Option<u64>) -> Self {
-        match cooling_until {
-            _ if !ready.is_empty() => Self::Ready(ready),
-            Some(first_end) => Self::CoolingUntil(first_end),
-            None => Self::Waiting,
+    pub(crate) fn of(
+        ready: Vec<(u32, u64)>,
+        first_cooldown_end: Option<u64>,
+        spell_waits: bool,
+    ) -> Self {
+        if ready.is_empty() {
+            Self::Nothing {
+                first_cooldown_end,
+                spell_waits,
+            }
+        } else {
+            Self::Ready(ready)
         }
     }
+}
+
+/// Whether a pet whose autocast is due may start a cast.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutocastState {
+    Free,
+    /// In a cast time that ends at this Unix microsecond.
+    Casting(u64),
+    /// Dead, unable to act or channelling, or its owner is dead or between maps.
+    Held,
 }
 
 /// When the pet's cooldowns on `spell` end, its global cooldown included, in Unix microseconds.
@@ -941,26 +975,36 @@ fn cooldown_end_micros(ctx: &ReducerContext, pet: &WorldEntity, spell: &Spell) -
     global.max(own).and_then(|end| u64::try_from(end).ok())
 }
 
-/// Whether the pet may start a cast; an owner that is dead or between maps holds it back.
-pub(crate) fn free_to_autocast(ctx: &ReducerContext, pet: &WorldEntity) -> bool {
-    !pet.dead
-        && super::pet_power::is_character_pet(pet)
-        && !owner_is_dead(ctx, pet.owner_guid)
-        && !crate::spell::is_non_melee_spell_casting(ctx, pet.guid)
-        && !crate::spell::is_action_blocked(ctx, pet.guid)
+/// An owner between maps has no entity, so it holds its pet as a dead owner does.
+pub(crate) fn autocast_state(ctx: &ReducerContext, pet: &WorldEntity) -> AutocastState {
+    if pet.dead
+        || !super::pet_power::is_character_pet(pet)
+        || owner_is_dead(ctx, pet.owner_guid)
+        || crate::spell::is_action_blocked(ctx, pet.guid)
+    {
+        return AutocastState::Held;
+    }
+    if let Some(cast) = crate::spell::pending_cast(ctx, pet.guid) {
+        return AutocastState::Casting(u64::try_from(cast.due_micros).unwrap_or(0));
+    }
+    if crate::spell::is_non_melee_spell_casting(ctx, pet.guid) {
+        return AutocastState::Held;
+    }
+    AutocastState::Free
 }
 
-/// vmangos `PetAI::UpdateAI`: what the switched-on spells of a pet free to cast allow now.
+/// vmangos `PetAI::UpdateAI`: what the switched-on spells of a free pet allow now.
 pub(crate) fn autocasts(ctx: &ReducerContext, pet_guid: u64) -> Autocasts {
     let entities = ctx.db.game_world_entity();
+    let retry = Autocasts::of(Vec::new(), None, true);
     let Some(pet) = entities.guid().find(pet_guid) else {
-        return Autocasts::Waiting;
+        return retry;
     };
     let Some(owner) = entities.guid().find(pet.owner_guid) else {
-        return Autocasts::Waiting;
+        return retry;
     };
     let Some(bar) = bar_of(ctx, &pet) else {
-        return Autocasts::CoolingUntil(NEVER_DUE);
+        return Autocasts::of(Vec::new(), None, false);
     };
     let victim = ctx
         .db
@@ -970,7 +1014,8 @@ pub(crate) fn autocasts(ctx: &ReducerContext, pet_guid: u64) -> Autocasts {
         .and_then(|attack| entities.guid().find(attack.target_guid))
         .filter(|victim| !victim.dead);
     let mut ready: Vec<(u32, u64)> = Vec::new();
-    let mut cooling_until = Some(NEVER_DUE);
+    let mut first_cooldown_end: Option<u64> = None;
+    let mut spell_waits = false;
     for spell_id in bar.autocast_spells() {
         let Ok(spell) = LoadedSpell::load(ctx, spell_id) else {
             continue;
@@ -979,24 +1024,24 @@ pub(crate) fn autocasts(ctx: &ReducerContext, pet_guid: u64) -> Autocasts {
             continue;
         }
         if let Some(end) = cooldown_end_micros(ctx, &pet, &spell.header) {
-            cooling_until = cooling_until.map(|first_end| first_end.min(end));
+            first_cooldown_end = Some(first_cooldown_end.map_or(end, |first| first.min(end)));
             continue;
         }
-        cooling_until = None;
-        if let Some(target) = autocast_target(ctx, &pet, &owner, &spell, victim.as_ref()) {
-            ready.push((spell_id, target));
+        match autocast_target(ctx, &pet, &owner, &spell, victim.as_ref()) {
+            Some(target) => ready.push((spell_id, target)),
+            None => spell_waits = true,
         }
     }
-    Autocasts::of(ready, cooling_until)
+    Autocasts::of(ready, first_cooldown_end, spell_waits)
 }
 
-/// Returns how long the pet then casts or channels, 0 for an instant; `None` when none started.
+/// The Unix microsecond the started cast time ends: the present for an instant or a channel.
 pub(crate) fn start_autocast(
     ctx: &ReducerContext,
     pet_guid: u64,
     spell_id: u32,
     target_guid: u64,
-) -> Option<u32> {
+) -> Option<u64> {
     let entities = ctx.db.game_world_entity();
     let pet = entities.guid().find(pet_guid)?;
     let pet = match entities.guid().find(target_guid) {
@@ -1005,7 +1050,8 @@ pub(crate) fn start_autocast(
     };
     let cast = CastRequest::new(pet.guid, spell_id, pet.level as u8, target_guid);
     match crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living) {
-        Ok(_) => Some(crate::spell::casting_ms(ctx, pet_guid)),
+        Ok(crate::spell::CastStart::Started(cast)) => u64::try_from(cast.due_micros).ok(),
+        Ok(_) => Some(crate::time::now_micros(ctx)),
         Err(refusal) => {
             spacetimedb::log::debug!(
                 "pet {pet_guid} autocast of {spell_id} did not start: {refusal}"

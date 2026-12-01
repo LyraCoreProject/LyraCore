@@ -1858,12 +1858,11 @@ impl PetAutocastSink for CtxWorld<'_> {
         let entities = self.ctx.db.game_world_entity();
         pet_spell::due_autocasts(self.ctx, now_micros)
             .into_iter()
-            .filter(|guid| scope.slice().owns(*guid))
             .filter_map(|guid| entities.guid().find(guid))
             .filter(|pet| scope.covers(pet.instance_id))
             .map(|pet| Autocaster {
                 guid: pet.guid,
-                free: pet_spell::free_to_autocast(self.ctx, &pet),
+                state: pet_spell::autocast_state(self.ctx, &pet),
             })
             .collect()
     }
@@ -1873,7 +1872,7 @@ impl PetAutocastSink for CtxWorld<'_> {
     fn autocast_roll(&self, pet: u64) -> u32 {
         crate::conformance_rolls::draw(self.ctx, crate::conformance_rolls::RollStream::Caster(pet))
     }
-    fn start_autocast(&mut self, pet: u64, spell_id: u32, target: u64) -> Option<u32> {
+    fn start_autocast(&mut self, pet: u64, spell_id: u32, target: u64) -> Option<u64> {
         self.combat_rows.forget();
         pet_spell::start_autocast(self.ctx, pet, spell_id, target)
     }

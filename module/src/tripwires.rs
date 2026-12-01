@@ -2540,8 +2540,10 @@ mod combat_rows_forget_tripwire {
         "halt",
         "restage",
         "restore",
+        "set_autocast_due",
         "store_list_timers",
         "teleport",
+        "watch_autocast",
     ];
 
     /// Each `&mut self` method, with whether its body calls `combat_rows.forget()`.
