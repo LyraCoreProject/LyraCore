@@ -79,8 +79,9 @@ Host's cipher and packet layouts do not change. See [Character Transfer](charact
 for the ledger and Handoff ordering.
 
 `game_character_profile` is a new private directory projection. Its revision orders name and faction
-facts and deletion tombstones independently of delivery order. `game_character_profiles` and
-`game_character_profiles_retry` carry and retry these projections. Existing contact and presence
+facts and deletion tombstones independently of delivery order. World Shards send their changes in
+`game_character_profiles` and retry them from `game_character_profiles_retry`; the Realm Shard sends
+profiles to World Shards as [Peer Reports](architecture.md#peer-reports). Existing contact and presence
 row layouts are unchanged. Populate profiles on an existing Realm before opening gameplay; see
 [contacts across World Shards](architecture.md#contacts-across-world-shards).
 
@@ -362,6 +363,24 @@ once its result commits. `game_peer_call_retry` is private and scheduled; it hol
 to resend. A Shard without a Shard role writes neither. Both tables are new and start empty. The
 three Package outboxes and retry tables they replace stay until they drain on every Shard; see
 [Package outbox removal](danger-zones.md#package-outbox-removal).
+
+`game_peer_report` is the private outbox of [Peer Reports](architecture.md#peer-reports): a target,
+a kind number and the BSATN payload of that kind. `game_peer_report_key` holds one row per Peer
+Shard and changed key (a Group, a Group Character, a guild, a guild membership, a profile or a
+Package guild invitation), with the id of the report in flight that carries it, or 0, its failures
+alone, its holds and `held_until`, the time a held key waits for. The scheduled
+`game_peer_report_due` holds one row per Peer Shard that has keys or Group events to receive or a
+report in flight: that report, its failed sends, the key and event caps of the next report, a key
+on probe, the lone event that last failed and its count, and the newest Group event the Peer Shard
+accepted. The scheduled
+`game_peer_report_replay` holds one row per World Shard that receives every key, with the table and
+subject its next batch starts after. `game_peer_report_group_event`, declared in
+`native/realm_party.rs`, keeps each Group event of a Realm Shard until every waiting World Shard
+accepted it or it expired. On a World Shard, `game_peer_report_seen_event` holds the newest Group
+event applied from each Realm Shard. All six are private, new and start empty, and a Shard without
+a Shard role writes none of them. `game_guild`, `game_party_character`, `game_character_directory`,
+`game_character_profile`, `game_guild_projection` and `game_guild_membership_projection` gain a
+`replay_order` index; an added index changes no row layout.
 
 ### Package Character creation (`module/src/native/package_creation.rs`)
 
@@ -1076,9 +1095,9 @@ on the Realm. Presence reports include stored roster fields for offline members.
 `game_guild_projection` retains guild revisions and disband records.
 `game_guild_membership_projection` retains each membership's own revision and optional member row;
 a missing member is a deletion record, not permission to restore an older roster. These records
-survive Transfer. `game_realm_guild_command`, `game_realm_guild_presence` and
-`game_world_guild_update` are IDC outboxes; `game_guild_projection_retry` retains refused snapshot
-deliveries. See [the guild migration procedure](architecture.md#guilds-across-world-shards) before
+survive Transfer. `game_realm_guild_command` and `game_realm_guild_presence` are IDC outboxes.
+Guilds and memberships reach World Shards as [Peer Reports](architecture.md#peer-reports);
+`game_world_guild_update` and `game_guild_projection_retry` only drain rows queued before them. See [the guild migration procedure](architecture.md#guilds-across-world-shards) before
 using these tables on an existing Realm.
 
 `game_guild_transaction` records one unsettled World request per Character, its outbox call id,

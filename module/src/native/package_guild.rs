@@ -152,15 +152,44 @@ pub(crate) fn invitation_changed(ctx: &ReducerContext, guid: u64) {
     {
         return;
     }
-    send(
+    peer_call::report::mark(
         ctx,
         entry.world,
-        Message::Invitation(PackageGuildInvitation {
-            guid,
-            revision: directory::revision(ctx),
-            invitation: pending(ctx, guid),
-        }),
+        &[peer_call::report::ReportKey::PackageGuildInvitation(guid)],
     );
+}
+
+pub(super) fn reported_invitations(
+    ctx: &ReducerContext,
+    guids: &[u64],
+    revision: u64,
+) -> Vec<PackageGuildInvitation> {
+    guids
+        .iter()
+        .map(|&guid| PackageGuildInvitation {
+            guid,
+            revision,
+            invitation: pending(ctx, guid),
+        })
+        .collect()
+}
+
+pub(super) fn project_invitations(
+    ctx: &ReducerContext,
+    invitations: impl IntoIterator<Item = PackageGuildInvitation>,
+) {
+    let stored = ctx.db.game_package_guild_invitation();
+    for invitation in invitations {
+        if stored
+            .guid()
+            .find(invitation.guid)
+            .is_none_or(|old| old.revision < invitation.revision)
+        {
+            directory::observe_revision(ctx, invitation.revision);
+            stored.guid().delete(invitation.guid);
+            stored.insert(invitation);
+        }
+    }
 }
 
 pub(super) fn presence(
@@ -310,16 +339,7 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
         }
         Message::Invitation(invitation) => {
             require_sender(ctx, realm_shard(ctx))?;
-            let invitations = ctx.db.game_package_guild_invitation();
-            if invitations
-                .guid()
-                .find(invitation.guid)
-                .is_none_or(|old| old.revision < invitation.revision)
-            {
-                directory::observe_revision(ctx, invitation.revision);
-                invitations.guid().delete(invitation.guid);
-                invitations.insert(invitation);
-            }
+            project_invitations(ctx, [invitation]);
         }
     }
     Ok(())

@@ -107,8 +107,9 @@ _Avoid_: IDC message, envelope, stream (SpacetimeDB's word for one outbox table 
 
 **Peer Report**:
 The latest value of each changed key, such as a Group, a guild or a Character's facts, that one
-Shard sends a Peer Shard in `game_peer_report`. At most one is in flight to each Peer Shard; keys
-that change meanwhile go in the next one. Decided in
+Shard sends a Peer Shard in `game_peer_report`, with the Group events that Peer Shard has not
+accepted. At most one is in flight to each Peer Shard; keys that change meanwhile go in the next
+one. Decided in
 [ADR 0010](docs/adr/0010-peer-call-channel.md).
 _Avoid_: snapshot retry, projection retry
 
@@ -993,9 +994,10 @@ creature-leg writer remains the only position writer.
 
 **Leg Position**:
 Where a unit on a creature leg is at a given time: the point and heading that its
-`game_creature_spline` row gives at that time. Its stored position is the leg's start, written again
-when the leg crosses a cell, lands, halts or is replaced. `world::position` returns it for a unit on
-a leg and the stored position otherwise. Decided in
+`game_creature_spline` row gives at that time. A creature's stored position is the leg's start,
+written again when the leg crosses a cell, lands, halts or is replaced; a Character's is written at
+every advance firing. `world::position` returns it for a unit on a leg and the stored position
+otherwise. Decided in
 [ADR 0012](docs/adr/0012-narrow-unit-rows.md).
 
 **Patrol Pause**:

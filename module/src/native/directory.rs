@@ -3,6 +3,7 @@ use spacetimedb::{
     reducer, table, Identity, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration,
 };
 
+use super::peer_call::report::ReportKey;
 use super::realm_shard::{game_native_away, NativeAway};
 use crate::game_character;
 use crate::peer::{is_peer, realm_shard, role, world_shard, ShardRole};
@@ -22,7 +23,11 @@ pub struct CharacterStartMap {
     pub map_id: u32,
 }
 
-#[table(accessor = game_character_directory, index(accessor = by_account, btree(columns = [account_id])))]
+#[table(
+    accessor = game_character_directory,
+    index(accessor = by_account, btree(columns = [account_id])),
+    index(accessor = replay_order, btree(columns = [guid, account_id]))
+)]
 pub struct CharacterDirectory {
     #[primary_key]
     pub guid: u64,
@@ -59,8 +64,12 @@ pub fn operator_set_map_owner(
     {
         return Err("moving a map requires a Character Transfer".into());
     }
+    let new_world = world_shard(ctx).is_some() && !worlds(ctx).contains(&world);
     owners.map_id().delete(map_id);
     owners.insert(MapOwner { map_id, world });
+    if new_world {
+        super::realm_report::report_everything(ctx, world);
+    }
     if realm_shard(ctx).is_some() {
         report_characters(ctx);
     }
@@ -151,7 +160,7 @@ pub(crate) fn transfer_destination(
         .filter(|world| *world != ctx.database_identity() && *world != realm)
 }
 
-pub(super) fn worlds(ctx: &ReducerContext) -> std::collections::BTreeSet<Identity> {
+pub(crate) fn worlds(ctx: &ReducerContext) -> std::collections::BTreeSet<Identity> {
     world_shard(ctx)
         .into_iter()
         .chain(ctx.db.game_map_owner().iter().map(|owner| owner.world))
@@ -298,11 +307,14 @@ fn send_changes(ctx: &ReducerContext, account_id: u64, changes: Vec<(u64, bool)>
     if profiles.is_empty() {
         return;
     }
-    ctx.db.game_character_profiles().insert(CharacterProfiles {
+    let row = CharacterProfiles {
         id: 0,
         database: remote::Identity(realm),
         profiles: bsatn::to_vec(&profiles).expect("Character profiles encode"),
-    });
+    };
+    if let Err(too_large) = crate::peer::queue(ctx.db.game_character_profiles(), row) {
+        spacetimedb::log::error!("profiles of Account {account_id} not reported: {too_large}");
+    }
 }
 
 pub(crate) fn report_characters(ctx: &ReducerContext) {
@@ -340,11 +352,14 @@ pub(crate) fn report_characters(ctx: &ReducerContext) {
                 total: total as u32,
             }),
         };
-        ctx.db.game_character_profiles().insert(CharacterProfiles {
+        let row = CharacterProfiles {
             id: 0,
             database: remote::Identity(realm),
             profiles: bsatn::to_vec(&report).expect("Character profile report encodes"),
-        });
+        };
+        if let Err(too_large) = crate::peer::queue(ctx.db.game_character_profiles(), row) {
+            spacetimedb::log::error!("profile report part {index} not queued: {too_large}");
+        }
     }
 }
 
@@ -398,7 +413,10 @@ pub(super) fn apply(
     Ok(())
 }
 
-#[table(accessor = game_character_profile)]
+#[table(
+    accessor = game_character_profile,
+    index(accessor = replay_order, btree(columns = [guid, revision]))
+)]
 #[derive(Clone)]
 pub struct CharacterProfile {
     #[primary_key]
@@ -511,7 +529,7 @@ pub fn idc_character_profiles(ctx: &ReducerContext, profiles: Vec<u8>) -> Result
             super::character_names::observe(ctx, &profile)?;
         }
         if !realm && profile.deleted {
-            super::social::deleted(ctx, profile.guid);
+            deleted_elsewhere(ctx, profile.guid);
         }
         table.guid().delete(profile.guid);
         table.insert(profile.clone());
@@ -527,18 +545,43 @@ pub fn idc_character_profiles(ctx: &ReducerContext, profiles: Vec<u8>) -> Result
 }
 
 fn publish_profiles(ctx: &ReducerContext, profiles: &[CharacterProfile]) {
-    if profiles.is_empty() {
-        return;
+    let keys: Vec<_> = (profiles.iter())
+        .map(|profile| ReportKey::Profile(profile.guid))
+        .collect();
+    super::realm_report::changed(ctx, &keys);
+}
+
+pub(super) fn reported_profiles(ctx: &ReducerContext, guids: &[u64]) -> Vec<CharacterProfile> {
+    let profiles = ctx.db.game_character_profile();
+    guids
+        .iter()
+        .filter_map(|guid| profiles.guid().find(guid))
+        .collect()
+}
+
+/// Stores the Realm Shard's newer profiles on a World Shard.
+pub(super) fn project_profiles(ctx: &ReducerContext, profiles: Vec<CharacterProfile>) {
+    let table = ctx.db.game_character_profile();
+    for profile in profiles {
+        if table
+            .guid()
+            .find(profile.guid)
+            .is_some_and(|old| old.revision >= profile.revision)
+        {
+            continue;
+        }
+        observe_revision(ctx, profile.revision);
+        if profile.deleted {
+            deleted_elsewhere(ctx, profile.guid);
+        }
+        table.guid().delete(profile.guid);
+        table.insert(profile);
     }
-    let worlds = worlds(ctx);
-    let profiles = bsatn::to_vec(profiles).expect("Character profiles encode");
-    for world in worlds {
-        ctx.db.game_character_profiles().insert(CharacterProfiles {
-            id: 0,
-            database: remote::Identity(world),
-            profiles: profiles.clone(),
-        });
-    }
+}
+
+fn deleted_elsewhere(ctx: &ReducerContext, guid: u64) {
+    super::social::deleted(ctx, guid);
+    super::realm_party::forget_deleted(ctx, guid);
 }
 
 #[reducer(on_result(game_character_profiles))]
@@ -562,10 +605,13 @@ pub fn character_profiles_answered(
 #[reducer]
 pub fn retry_character_profiles(ctx: &ReducerContext, retry: CharacterProfilesRetry) {
     if crate::time::scheduler_authorized(ctx) && is_peer(ctx, retry.call.database.0) {
-        ctx.db.game_character_profiles().insert(CharacterProfiles {
+        let row = CharacterProfiles {
             id: 0,
             ..retry.call
-        });
+        };
+        if let Err(too_large) = crate::peer::queue(ctx.db.game_character_profiles(), row) {
+            spacetimedb::log::error!("Character profiles not resent: {too_large}");
+        }
     }
 }
 
@@ -573,10 +619,10 @@ pub fn retry_character_profiles(ctx: &ReducerContext, retry: CharacterProfilesRe
 pub fn operator_report_character_profiles(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     if world_shard(ctx).is_some() {
-        let profiles = ctx.db.game_character_profile().iter().collect::<Vec<_>>();
-        for batch in profiles.chunks(128) {
-            publish_profiles(ctx, batch);
-        }
+        let keys: Vec<_> = (ctx.db.game_character_profile().iter())
+            .map(|profile| ReportKey::Profile(profile.guid))
+            .collect();
+        super::realm_report::changed_afresh(ctx, &keys);
     } else if realm_shard(ctx).is_some() {
         report_characters(ctx);
     } else {

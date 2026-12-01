@@ -313,6 +313,71 @@ Realm-restart reordering, not resent snapshots.
 World-to-Realm profile changes stay edge messages on the call lane, because deletion tombstones and
 the name-report completeness marker (`directory.rs:320-361`) live in the message.
 
+Amended in step 3, part 1 (the report lane and the Realm's reports to World Shards):
+
+- An IDC message is an HTTP POST to `/v1/database/{db}/call-from-database/{reducer}` on the sending
+  host's own port (`idc_actor.rs`). In 2.14.0 that route keeps axum's default 2 MiB body limit:
+  `standalone/src/subcommands/start.rs` at `7c3ee551` disables the limit only for publish, put,
+  pre-publish and reset. A larger message gets 413, which `IdcResponse::from_http_parts` reads as a
+  delivery error, so the host resends it forever without calling `on_result` and its stream never
+  moves again. A report therefore holds at most 256 keys and 256 Group events and is halved until it
+  fits in 1 MiB. The IDC HTTP client times out after 5 s and resends the same sequence, which the
+  receiver deduplicates. A reducer's budget is about 60 s (`FunctionBudget::DEFAULT_BUDGET`).
+- The Realm reaps `game_group_event` after 1 s (`EVENT_TTL_MICROS`), not 15 s, so a rebuilt report
+  cannot read its events there. `game_peer_report_group_event` keeps each Group event that a change
+  reported until every waiting World Shard accepted it or it expired: 15 s, or 120 s for a Package
+  invitation, which World Shards apply after any delay. LIST and DESTROYED events, which no World
+  Shard applies, are not kept.
+- A due row exists only while its Peer Shard has keys or events to receive or a report in flight;
+  an idle Peer Shard has none. A new due row starts after the newest stored Group event, which every
+  earlier due row of that Peer Shard had accepted before it was deleted. The SpacetimeDB scheduler
+  deletes a one-shot row whose reducer leaves it unchanged (`scheduler.rs`, row hash), so every
+  path of `send_peer_report` rewrites or deletes it.
+- Guild memberships are their own keys, marked by `member_changed`, instead of riding every guild
+  snapshot. A report's guild entry carries the guild and its ranks only; the old snapshot's member
+  list was never read by the receiver.
+- The Package guild invitation is a sixth key kind, `PackageGuildInvitation`, reported to the
+  Character's World Shard. Invitations queued as Peer Calls before this keep their resend rule.
+- A deleted Character's profile tombstone also drops its Group copy on the World Shard, because the
+  Realm Shard deletes its own copy and a report carries no row for it.
+- A guild whose id or name belongs to a World Shard's guild from before its Shard role is skipped,
+  not refused, and so is a membership in or out of such a guild. Before, a name clash made the
+  insert panic.
+- Group events go first: a report carries keys only with every pending event, so a report of one
+  key carries all pending events, and the event fence below drops only state from outside the lane.
+- Keys go into reports oldest first, not by kind, so Group keys that the five-second Member Stats
+  presence marks again cannot starve guild, profile or invitation keys.
+- Separate key and event caps. A failure halves the cap of what the failed report carried: its keys
+  if any, otherwise its events. When a report of one key and pending events fails, the next report
+  carries the events alone, and the key is blamed only if that report is accepted. Three blamed
+  failures hold a key for 10 s, doubling up to 10 minutes; after the first hold one failure holds it
+  again. An event that fails alone three times is dropped. A panic, an exhausted budget or a Refusal
+  other than "caller is not a Peer Shard" blames; an outage blames nothing.
+- Each stored Group event carries the revision of its change. A World Shard drops an event whose
+  recipient's membership it held at a newer revision before the report arrived, as `main` did for
+  a resent snapshot, and skips events at or before the newest one it applied from that Realm Shard.
+- A World Shard receives every key when it gets a map or an Instance host, when the Realm Shard
+  takes its role, and when it is listed again while it is a World Shard of the Realm. A scheduled
+  replay marks 512 rows per call through two-column `replay_order` indexes, because 2.14.0 gives a
+  primary key's unique index no range scan and merges a one-column index on it into that index.
+- A report whose result reducer failed has no outbox row left; the due row's ten-minute check counts
+  it as Undelivered.
+- Character facts from World Shards, the Package guild presence request and the World-to-Realm
+  profile call are part 2.
+
+For part 2, found in part 1:
+
+- Give the World-to-Realm fact reports the same first-mark order, events-first rule, failure caps,
+  holds and size cap, and give their edges a revision as Group events have.
+- `CharacterProfile`, `PartyCharacter` and `ReportedGroupEvent` are table rows and also part of kind
+  4's layout. A column that part 2 adds to any of them needs a new kind number.
+- Carry blame and holds to the fact reports only as part 1 ended with them: a parked due row wakes
+  on a new mark, only a report of one key blames a key, and a lone event's failure count belongs to
+  that event.
+- A steady stream of Group events that a World Shard cannot apply still costs three failed reports
+  per event before each is dropped. Consider blaming events by recipient, so that one recipient's
+  bad events stop starving the rest.
+
 ### 8. One Transfer saga
 
 Transfer and Package relocation move a Character by the same three legs. Import goes to the target,
@@ -418,7 +483,7 @@ Each step is one independently mergeable pull request. The `.py` checks run thro
 | 0. Deletions | 11 | `native/directory.rs`, `native/realm_shard.rs`, `native/instance_shard.rs`, `native/handoff.rs`, `native/replacement.rs`, `native/transfer.rs`, `remote_bindings/`, `docs/schema.md`. With the Operator reducers: `native/realm_guild.rs`, `native/realm_auction.rs`, `native/realm_petition.rs`, `native/realm_mail.rs`, `native/instance_allocation.rs`, the matching `native-host/*.py` and `docs/architecture.md`, `docs/instance-lifecycle.md` | `peer_shards.rs`; `realm_shard`, `handoff`, `character-names`, `instance-shard` in `check.py`. `additive_upgrade.rs` cannot reach these tables: its baseline `859c7257` has none of them. With the Operator reducers: `realm_guild.py`, `realm_auction.py`, `realm_petition.py`, `instance_allocation.py`, `package_deletion.py` | One client-breaking publish with gameplay closed; the dead tables are empty everywhere |
 | 1. Channel and Package kinds. Publish A done in [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471); publish B open | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
 | 2. Requests and answers | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`; `realm_guild.py`, `realm_petition.py`, `realm_communication.py`, `realm_auction.py`, `realm_mail.py`, `realm_meeting_stone.py`, `instance_shard.py`, `instance_allocation.py`, `instance_reset.py`, `package_groups.py`, the Group checks in `check.py` | Decision 6. It may split into Realm commands and Instance plus Mail |
-| 3. Peer Reports | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_character_profiles_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
+| 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_character_profiles_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
 | 4. One Transfer saga | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs` removal tests; `package_transfer.py`, `package_relocation.py`, the Transfer and teleport checks in `check.py` | Decision 6, with no Transfer in flight: `game_transfer_out` and `game_transfer_in` empty |
 
 ### Notes for later steps
@@ -456,4 +521,5 @@ Found in step 1; not done there.
 - Row counts of the old tables on the production Shard. This proposal read no production state.
 - The pinned Host revision. `native-host/prepare-host.py` pins `7c3ee551`. The local Host checkout
   is at `08e1aba` with local changes and has no IDC actor, so delivery semantics above come from the
-  Module's 2.14.0 crates only.
+  Module's 2.14.0 crates only. Step 3 read the IDC route and its body limit from `client-api` and
+  `standalone` at `7c3ee551`.

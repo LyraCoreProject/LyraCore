@@ -3,11 +3,12 @@ use spacetimedb::{
     SpacetimeType, Table, TimeDuration,
 };
 
-use super::{package_creation, package_guild, package_relocation};
+use super::{package_creation, package_guild, package_relocation, realm_report};
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
 #[cfg(feature = "package_test_fixture")]
-mod fixture;
+pub(super) mod fixture;
+pub(crate) mod report;
 
 /// What a Peer Call carries. A kind number is never reused: a changed payload layout takes a new
 /// kind, and the old kind stays until its rows drain.
@@ -18,13 +19,16 @@ pub(crate) enum CallKind {
     PackageCreation = 1,
     PackageGuild = 2,
     PackageRelocation = 3,
+    /// A Peer Report from the Realm Shard to a World Shard, in `game_peer_report`.
+    RealmReport = 4,
 }
 
 impl CallKind {
-    const ALL: [Self; 3] = [
+    const ALL: [Self; 4] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
+        Self::RealmReport,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -98,7 +102,7 @@ pub struct PeerCallRetry {
     pub call: PeerCall,
 }
 
-crate::outside_table_catalog!(game_peer_call, game_peer_call_retry);
+crate::outside_table_catalog!(game_peer_call, game_peer_call_retry, game_peer_report);
 crate::virtual_clock_exempt!(game_peer_call_retry);
 
 const REFUSAL: &str = "peer_refusal:";
@@ -166,6 +170,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::PackageCreation => package_creation::apply(ctx, decode(payload)?),
         CallKind::PackageGuild => package_guild::apply(ctx, decode(payload)?),
         CallKind::PackageRelocation => package_relocation::apply(ctx, decode(payload)?),
+        CallKind::RealmReport => realm_report::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
 }
@@ -186,6 +191,47 @@ pub fn idc_peer_call(
     apply(ctx, kind, &payload)
 }
 
+/// The lane of Peer Reports. At most one is in flight to each Peer Shard, and a large one never
+/// waits ahead of a Peer Call (ADR 0010 decision 3).
+#[table(accessor = game_peer_report, outbox(remote::idc_peer_report))]
+pub struct PeerReport {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    #[target]
+    pub database: remote::Identity,
+    pub kind: u16,
+    pub payload: Vec<u8>,
+}
+
+/// An upper bound on the BSATN bytes of a `game_peer_report` row besides its payload's bytes.
+pub(super) const PEER_REPORT_ROW_OVERHEAD_BYTES: usize = 64;
+
+#[reducer]
+pub fn idc_peer_report(ctx: &ReducerContext, kind: u16, payload: Vec<u8>) -> Result<(), String> {
+    #[cfg(feature = "package_test_fixture")]
+    if fixture::outage(ctx) {
+        return Err("this Shard runs no Peer Reports during a debug outage".into());
+    }
+    apply(ctx, kind, &payload)
+}
+
+#[reducer(on_result(game_peer_report))]
+pub fn peer_report_answered(ctx: &ReducerContext, report: PeerReport, result: Result<(), String>) {
+    let outcome = classify(result);
+    report::answered(ctx, report.database.0, report.id, outcome);
+}
+
+fn classify(result: Result<(), String>) -> Outcome {
+    match result {
+        Ok(()) => Outcome::Accepted,
+        Err(error) => match error.strip_prefix(REFUSAL) {
+            Some(reason) => Outcome::Refused(reason.into()),
+            None => Outcome::Undelivered(error),
+        },
+    }
+}
+
 // Never fails: a failed `on_result` or retry reducer loses its call.
 fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
     let target = call.database.0;
@@ -202,6 +248,7 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return package_relocation::answered(ctx, message, outcome),
             Err(error) => error,
         },
+        Some(CallKind::RealmReport) => "a Peer Report kind on the Peer Call lane".into(),
         None => format!("unknown kind {}", call.kind),
     };
     let answer = match outcome {
@@ -230,7 +277,7 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::PackageRelocation) => {
             decode::<package_relocation::Message>(&call.payload).map(|message| message.subject())
         }
-        None => Err(String::new()),
+        Some(CallKind::RealmReport) | None => Err(String::new()),
     };
     subject.unwrap_or_else(|_| "unreadable".into())
 }
@@ -260,14 +307,7 @@ fn settle(ctx: &ReducerContext, call: PeerCall, outcome: Outcome) {
 
 #[reducer(on_result(game_peer_call))]
 pub fn peer_call_answered(ctx: &ReducerContext, call: PeerCall, result: Result<(), String>) {
-    let outcome = match result {
-        Ok(()) => Outcome::Accepted,
-        Err(error) => match error.strip_prefix(REFUSAL) {
-            Some(reason) => Outcome::Refused(reason.into()),
-            None => Outcome::Undelivered(error),
-        },
-    };
-    settle(ctx, call, outcome);
+    settle(ctx, call, classify(result));
 }
 
 fn resend(ctx: &ReducerContext, call: PeerCall) {
@@ -374,6 +414,20 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_report_at_its_payload_cap_fits_the_message_ceiling() {
+        let report = PeerReport {
+            id: u64::MAX,
+            database: remote::Identity(Identity::ZERO),
+            kind: u16::MAX,
+            payload: Vec::new(),
+        };
+        let overhead = bsatn::to_len(&report).unwrap();
+        assert!(overhead <= PEER_REPORT_ROW_OVERHEAD_BYTES, "{overhead}");
+        let row = overhead + super::realm_report::MAX_REPORT_BYTES;
+        assert!(row <= crate::peer::MESSAGE_CEILING_BYTES, "{row}");
+    }
+
     struct Inline;
 
     impl TypespaceBuilder for Inline {
@@ -411,8 +465,8 @@ mod tests {
         }
     }
 
-    fn layout<C: Call>() -> String {
-        shape(&C::make_type(&mut Inline))
+    fn layout<T: SpacetimeType>() -> String {
+        shape(&T::make_type(&mut Inline))
     }
 
     #[test]
@@ -433,6 +487,11 @@ mod tests {
                 layout::<package_relocation::Message>(),
                 "<Import:(crossing:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),account:[U8],blob:[U8])|Moved:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)|Release:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)>",
             ),
+            (
+                CallKind::RealmReport,
+                layout::<realm_report::RealmReport>(),
+                "(revision:U64,profiles:[(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool)],guilds:[(guild_id:U32,guild:<some:(guild_id:U32,name_key:String,name:String,leader_guid:U64,team:U32,motd:String,info:String,emblem_style:U32,emblem_color:U32,border_style:U32,border_color:U32,background_color:U32,created_micros:I64)|none:()>,ranks:[(id:U64,guild_id:U32,rank_id:U32,name:String,rights:U32)])],memberships:[(guid:U64,revision:U64,guild_id:U32,member:<some:(character_guid:U64,guild_id:U32,rank_id:U32,name:String,public_note:String,officer_note:String,realm_account_id:U64,joined_micros:I64)|none:()>)],group:(characters:[(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64)],rosters:[(group_id:U64,leader:U64,loot_method:U8,loot_threshold:U8,master:U64,kind:U8,members:[(guid:U64,raid_slot:U8)],icons:[(icon:U8,target:U64)],disband:<some:(group_id:U64,members:[U64],survivor:<some:U64|none:()>)|none:()>)],absent:[U64],events:[(id:U64,recipient:U64,connection:U128,kind:U8,other:U64,payload:String,expires_micros:I64,revision:U64)]),invitations:[(guid:U64,revision:U64,invitation:<some:(guild_id:U32,inviter_guid:U64,created_micros:I64)|none:()>)])",
+            ),
         ] {
             assert_eq!(
                 layout, pinned,
@@ -452,6 +511,18 @@ mod tests {
             [Some("kind"), Some("payload"), Some("attempt")],
             "every Shard calls idc_peer_call by its signature hash, which covers parameter names, \
              types and return types: a change breaks each call between Module versions"
+        );
+    }
+
+    #[test]
+    fn the_report_receiver_keeps_the_signature_older_shards_call() {
+        use spacetimedb::rt::FnInfo;
+        let _: fn(&ReducerContext, u16, Vec<u8>) -> Result<(), String> = idc_peer_report;
+        assert_eq!(
+            <idc_peer_report as FnInfo>::ARG_NAMES[1..],
+            [Some("kind"), Some("payload")],
+            "every Shard calls idc_peer_report by its signature hash, which covers parameter \
+             names, types and return types: a change breaks each report between Module versions"
         );
     }
 }

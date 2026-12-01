@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use lyracore_shared::constants;
@@ -56,25 +56,21 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
     let mut world = CtxWorld {
         ctx,
         regen_window,
-        advances: Vec::new(),
         profile: tick.now_micros % PROFILE_PERIOD_MICROS < PROFILE_WINDOW_MICROS,
         chase_expansions: std::cell::Cell::new(CHASE_TICK_EXPANSIONS / tick.scope.slice().count),
         combat_rows: CombatRows::default(),
         legs: RefCell::new(None),
     };
-    let outcome = crate::vmap::with_query_cache(|| {
+    crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| {
             eventai::with_definition_cache(|| run_cycle(&mut world, tick))
         })
-    });
-    world.settle_advances();
-    outcome
+    })
 }
 
 struct CtxWorld<'a> {
     ctx: &'a ReducerContext,
     regen_window: crate::combat::RegenWindow,
-    advances: Vec<(WorldEntity, WorldEntity)>,
     profile: bool,
     chase_expansions: std::cell::Cell<u32>,
     combat_rows: CombatRows,
@@ -85,6 +81,8 @@ struct CtxWorld<'a> {
 struct LegsInScope {
     scope: TickScope,
     on_leg: HashSet<u64>,
+    /// The rows of the movers the pass advances, read once by its scan.
+    movers: HashMap<u64, WorldEntity>,
 }
 
 /// This firing's melee and threat rows; each `&mut self` method that may write them calls `forget`.
@@ -143,26 +141,23 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
     if !super::is_aggro_candidate(target.dead, target.godmode, target.taxi_flying) {
         return;
     }
-    // The creatures awake around a Character, as the sweep finds them by stored position.
     let radius = lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS;
-    let stored = Position::stored(&character);
     let active = crate::helpers::entities_near(
         ctx,
         character.map_id,
         character.instance_id,
-        stored.x,
-        stored.y,
+        at.x,
+        at.y,
         radius,
     )
     .into_iter()
     .filter(|entity| !entity.is_player())
-    .filter(|entity| Position::stored(entity).dist_sq(&stored) <= radius * radius)
+    .filter(|entity| crate::world::position(ctx, entity).dist_sq(&at) <= radius * radius)
     .map(|entity| entity.guid)
     .collect();
     let mut world = CtxWorld {
         ctx,
         regen_window: crate::combat::RegenWindow::new(crate::time::now_ms(ctx), 0),
-        advances: Vec::new(),
         profile: false,
         chase_expansions: std::cell::Cell::new(0),
         combat_rows: CombatRows::default(),
@@ -178,6 +173,29 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
 }
 
 impl CtxWorld<'_> {
+    /// Where a route planned on other navigation data halts: a creature where the client draws
+    /// it, a Character at its stored position, which its advance firings keep one firing old.
+    fn stale_route_halt(&self, leg: &LegInFlight, now_micros: u64) -> Point {
+        let character = self
+            .ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(leg.guid)
+            .filter(WorldEntity::is_player);
+        match character {
+            Some(character) => {
+                let stored = Position::stored(&character);
+                Point {
+                    x: stored.x,
+                    y: stored.y,
+                    z: stored.z,
+                }
+            }
+            None => leg.rendered_at(now_micros).0,
+        }
+    }
+
     /// `unit`'s leg row; `None`, unsought, for a unit the advance pass's scan found on no leg.
     fn leg_of(&self, unit: &WorldEntity) -> Option<CreatureSpline> {
         let known_still = self.legs.borrow().as_ref().is_some_and(|legs| {
@@ -210,22 +228,6 @@ impl CtxWorld<'_> {
         MeleeBody::on_leg(self.ctx, unit, self.leg_of(unit))
     }
 
-    // Restoring the stored row in the same transaction leaves no commit-log entry.
-    fn settle_advances(self) {
-        let entities = self.ctx.db.game_world_entity();
-        let now_micros = crate::time::now(self.ctx).to_micros_since_unix_epoch() as u64;
-        for (stored, advanced) in self.advances {
-            let Some(settled) = entities.guid().find(stored.guid) else {
-                continue;
-            };
-            let leg = self.ctx.db.game_creature_spline().guid().find(stored.guid);
-            if !tick::advance_needs_persist(&stored, &advanced, &settled, leg.as_ref(), now_micros)
-            {
-                stored.update(self.ctx);
-            }
-        }
-    }
-
     // Position, grid address and packed cell must change in one entity write.
     fn place(
         &self,
@@ -253,7 +255,6 @@ pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> O
     let world = CtxWorld {
         ctx,
         regen_window: crate::combat::RegenWindow::new(now_micros / 1_000, 0),
-        advances: Vec::new(),
         profile: false,
         chase_expansions: std::cell::Cell::new(0),
         combat_rows: CombatRows::default(),
@@ -325,57 +326,20 @@ fn caster_hold_range_yd(ctx: &ReducerContext, entry: u32) -> f32 {
 }
 
 impl MotionSink for CtxWorld<'_> {
-    #[expect(
-        clippy::disallowed_fields,
-        reason = "the advance pass checks the path from where it last stored the mover"
-    )]
     fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point> {
         if leg.waypoints.is_empty() {
             return None;
         }
-        let mover = self.ctx.db.game_world_entity().guid().find(leg.guid)?;
         let current = self.ctx.db.game_creature_spline().guid().find(leg.guid)?;
         if current
             .path
             .is_some_and(|path| path.navigation != crate::nav::inputs(self.ctx, leg.map_id))
         {
-            return Some(Point {
-                x: mover.x,
-                y: mover.y,
-                z: mover.z,
-            });
+            return Some(self.stale_route_halt(leg, now_micros));
         }
-
-        let now_ms = (now_micros / 1000) as u32;
-        let elapsed = u64::from(now_ms.wrapping_sub(mover.last_move_ms)) * 1000;
-        let previous_micros = now_micros.saturating_sub(elapsed);
-        let start = (leg.start.x, leg.start.y, leg.start.z);
-        let (_, first) = lyracore_shared::movement_path::sample(
-            start,
-            &leg.waypoints,
-            super::spline_t(previous_micros, leg.started_micros, leg.dur_ms),
-        );
-        let (at, last) = lyracore_shared::movement_path::sample(
-            start,
-            &leg.waypoints,
-            super::spline_t(now_micros, leg.started_micros, leg.dur_ms),
-        );
-        let mut from = (mover.x, mover.y, mover.z);
-        for to in leg.waypoints[first.min(last)..last]
-            .iter()
-            .copied()
-            .chain([at])
-        {
-            if !crate::nav::route_segment_clear(self.ctx, leg.map_id, leg.instance_id, from, to) {
-                return Some(Point {
-                    x: mover.x,
-                    y: mover.y,
-                    z: mover.z,
-                });
-            }
-            from = to;
-        }
-        None
+        leg.first_blocked(now_micros, |from, to| {
+            crate::nav::route_segment_clear(self.ctx, leg.map_id, leg.instance_id, from, to)
+        })
     }
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight> {
         let entities = self.ctx.db.game_world_entity();
@@ -389,19 +353,23 @@ impl MotionSink for CtxWorld<'_> {
             ),
         };
         let mut on_leg = HashSet::new();
+        let mut movers = HashMap::new();
         let legs = rows
             .inspect(|s| {
                 on_leg.insert(s.guid);
             })
             .filter(|s| scope.owns(s.guid, s.instance_id))
             .map(|s| {
-                let gone = entities.guid().find(s.guid).is_none();
+                let mover = entities.guid().find(s.guid);
+                let gone = mover.is_none();
+                movers.extend(mover.map(|mover| (mover.guid, mover)));
                 as_leg(s, gone)
             })
             .collect();
         *self.legs.borrow_mut() = Some(LegsInScope {
             scope: scope.clone(),
             on_leg,
+            movers,
         });
         legs
     }
@@ -409,24 +377,15 @@ impl MotionSink for CtxWorld<'_> {
         crate::spell::is_self_movement_suppressed(self.ctx, guid)
             || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
     }
-    fn commit_position(&mut self, guid: u64, at: Point, moved_ms: u32) {
-        let heading = self
-            .ctx
-            .db
-            .game_creature_spline()
-            .guid()
-            .find(guid)
-            .and_then(|s| {
-                as_leg(s, false).drawn_heading_on_path(
-                    at,
-                    crate::time::now(self.ctx).to_micros_since_unix_epoch() as u64,
-                )
-            });
-        let stored = self.ctx.db.game_world_entity().guid().find(guid);
-        if let (Some(stored), Some(advanced)) =
-            (stored, self.place(guid, at, Some(moved_ms), heading))
-        {
-            self.advances.push((stored, advanced));
+    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) {
+        let mover = self
+            .legs
+            .borrow_mut()
+            .as_mut()
+            .and_then(|legs| legs.movers.remove(&leg.guid));
+        if mover.is_some_and(|mover| tick::leg_write_due(&mover, (at.x, at.y), landed)) {
+            let heading = leg.drawn_heading_on_path(at, crate::time::now_micros(self.ctx));
+            self.place(leg.guid, at, Some(moved_ms), heading);
         }
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
@@ -634,8 +593,8 @@ impl IdleSink for CtxWorld<'_> {
         let Some(c) = self.ctx.db.game_world_entity().guid().find(guid) else {
             return Some(to);
         };
-        // The step starts a leg, and a leg starts where its mover is stored.
-        let from = Position::stored(&c);
+        // The step starts a leg, and a leg starts where the client draws its mover.
+        let from = self.position_of(&c);
         let (step, spent) = crate::nav::nav_step_within(
             self.ctx,
             c.map_id,
@@ -656,7 +615,7 @@ impl IdleSink for CtxWorld<'_> {
             .guid()
             .find(guid)
             .map_or(to, |c| {
-                let from = Position::stored(&c);
+                let from = self.position_of(&c);
                 crate::nav::nav_step(
                     self.ctx,
                     c.map_id,
@@ -1611,7 +1570,7 @@ impl PursuitSink for CtxWorld<'_> {
     }
     fn commit_back_off(&mut self, guid: u64, victim: u64, to: (f32, f32), dur_ms: u32) {
         if let Some(e) = self.ctx.db.game_world_entity().guid().find(guid) {
-            let z_fallback = Position::stored(&e).z;
+            let z_fallback = self.position_of(&e).z;
             let course = leg::Course::on_ground(self.ctx, &e, to, z_fallback, dur_ms, false)
                 .backing_off_from(victim);
             leg::start(self.ctx, e, course);
@@ -1807,6 +1766,8 @@ impl PetSink for CtxWorld<'_> {
         p.place(at.x, at.y, at.z, MoveClock::At(now_ms))
             .unexplored();
         p.update(self.ctx);
+        // A leg from before the restage would carry the pet back along it.
+        leg::halt_at(self.ctx, guid, map_id, instance_id, (at.x, at.y, at.z));
     }
     fn watch_autocast(&mut self, guid: u64) {
         pet_spell::watch_autocast(self.ctx, guid);

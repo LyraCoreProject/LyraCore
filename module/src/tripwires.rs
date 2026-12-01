@@ -2534,10 +2534,10 @@ mod combat_rows_forget_tripwire {
         "aim_at_waypoint",
         "commit_back_off",
         "commit_leg",
-        "commit_position",
         "drop_autocaster",
         "drop_leg",
         "face",
+        "follow_leg",
         "halt",
         "restore",
         "set_autocast_due",
@@ -2752,15 +2752,14 @@ mod stored_position_tripwire {
     use crate::test_scan::repo_root;
     use lyracore_test_support::source_scan::code_only;
 
+    #[rustfmt::skip]
     const STORED_POSITION_READERS: &[(&str, usize, &str)] = &[
         ("module/src/aoi.rs", 1, "AOI grants from the stored cell"),
         ("module/src/character.rs", 1, "a Character's saved position is its stored position"),
-        ("module/src/combat/inactive_grid.rs", 2, "a grid is active by the stored cells AOI grants from"),
-        ("module/src/creatures/assistance.rs", 1, "a flee leg starts where its mover is stored"),
-        ("module/src/creatures/cycle/ctx.rs", 6, "the advance pass and the legs the cycle starts begin at the stored position; creatures wake by stored cells"),
-        ("module/src/creatures/leg.rs", 1, "the leg writer starts each leg from its mover's stored position"),
+        ("module/src/creatures/cycle/ctx.rs", 1, "a route on stale navigation stops a Character at its stored position"),
+        ("module/src/creatures/leg.rs", 1, "the leg writer moves its mover's stored position to where each leg starts"),
         ("module/src/creatures/spawn.rs", 1, "a spawn places the row it inserts"),
-        ("module/src/creatures/tick/mod.rs", 2, "cells wake by stored position; the advance pass compares the rows it writes"),
+        ("module/src/creatures/tick/mod.rs", 1, "cells wake by the stored positions of Characters"),
         ("module/src/debug/mod.rs", 1, "debug reducers report and stage stored rows"),
         ("module/src/exploration.rs", 1, "a debug reducer stands the unit at a point"),
         ("module/src/go_collider_fixture.rs", 1, "debug fixtures stage stored rows"),
@@ -2770,11 +2769,9 @@ mod stored_position_tripwire {
         ("module/src/native/taxi.rs", 1, "a taxi correction sends the flyer's stored position"),
         ("module/src/native/teleport.rs", 2, "a teleport's origin and acknowledgement are the Character's stored position"),
         ("module/src/native/transport.rs", 1, "a passenger's movement carries its stored position"),
-        ("module/src/native/view.rs", 1, "a CREATE carries the stored position, and the spline Relay then sends the leg"),
         ("module/src/native/world.rs", 1, "a dead Character's echoed movement holds its stored position"),
         ("module/src/quest/fixtures.rs", 1, "debug fixtures stage stored rows"),
         ("module/src/rest.rs", 1, "a debug reducer stands the unit at a point"),
-        ("module/src/spell/cast/targeting.rs", 1, "a charge leg starts where the caster is stored"),
         ("module/src/taxi.rs", 6, "a taxi flight writes and reads its flyer's stored position"),
         ("module/src/terrain.rs", 1, "a debug probe reports the stored position"),
         ("module/src/world.rs", 1, "the world module owns the stored position"),
@@ -2929,12 +2926,11 @@ mod outbox_ceiling_architecture_test {
     use lyracore_test_support::source_scan::code_only;
 
     // Files that insert into an outbox directly, with the bound that keeps each row small.
-    const RAW_OUTBOX_INSERTS: &[(&str, usize, &str)] = &[
-        ("module/src/native/directory.rs", 4, "a profile message carries the Characters one change names or a report chunk of at most 128 profiles"),
-        ("module/src/native/realm_guild.rs", 6, "presence and commands carry one Character's facts and one client request, but an update carries every member of each guild it names and nothing caps guild membership: that lane still wedges at roughly 8,000 members until Peer Reports (#1475) replace it"),
-        ("module/src/native/realm_party.rs", 4, "presence and commands carry one Character's facts and one client request; an update carries one Group of at most 40"),
-        ("module/src/native/peer_call/fixture.rs", 4, "debug reducers of the Package test fixture queue raw calls on disposable Shards"),
-    ];
+    const RAW_OUTBOX_INSERTS: &[(&str, usize, &str)] = &[(
+        "module/src/native/peer_call/fixture.rs",
+        7,
+        "debug reducers of the Package test fixture queue raw calls, reports and snapshots on disposable Shards",
+    )];
 
     fn outbox_accessors(content: &str) -> Vec<String> {
         let code = code_only(content);

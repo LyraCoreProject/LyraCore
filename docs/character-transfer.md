@@ -223,6 +223,11 @@ target Shard, so they are not counted; each unfinished Transfer step has a messa
 Check that the target holds no unreleased arrival (`game_package_arrival`, `game_transfer_in`)
 before removing it from its last listing.
 
+Peer Reports do not block removal. On the Realm Shard, removal drops the World Shard's
+`game_peer_report_key` rows and its `game_peer_report_due` row, so the World Shard stops receiving
+Group, guild and profile changes. Listing it again marks every key for it, and it receives the Realm
+Shard's whole state in reports of at most 256 keys ([Peer Reports](architecture.md#peer-reports)).
+
 ## Abandoning a Peer Call
 
 A Peer Call can wait forever: its target answers every send as Undelivered, for example because
