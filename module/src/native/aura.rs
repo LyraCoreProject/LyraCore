@@ -301,6 +301,75 @@ pub(super) fn armor(ctx: &ReducerContext, guid: u64, current: &[Aura]) -> Option
     Some(Packet { opcode, body })
 }
 
+/// What one unit's Aura changes leave for the Aura Relay to send.
+#[derive(Default)]
+struct UnitChange {
+    rows: Vec<Aura>,
+    visible: bool,
+    timed: Vec<u64>,
+}
+
+impl UnitChange {
+    fn record(&mut self, previous: Option<&Aura>, current: Option<&Aura>) {
+        self.visible |= previous.into_iter().chain(current).any(is_visible);
+        if previous
+            .zip(current)
+            .is_none_or(|(old, new)| old.expires_at != new.expires_at || old.slot != new.slot)
+        {
+            self.timed.extend(current.map(|aura| aura.id));
+        }
+        self.rows
+            .extend(previous.into_iter().chain(current).cloned());
+    }
+}
+
+/// The open Aura Relay Scopes of the running reducer and the units they have changed, in order.
+#[derive(Default)]
+struct RelayScopes {
+    depth: u32,
+    units: Vec<(u64, UnitChange)>,
+}
+
+impl RelayScopes {
+    fn unit(&mut self, unit_guid: u64) -> &mut UnitChange {
+        let at = match self.units.iter().position(|(guid, _)| *guid == unit_guid) {
+            Some(at) => at,
+            None => {
+                self.units.push((unit_guid, UnitChange::default()));
+                self.units.len() - 1
+            }
+        };
+        &mut self.units[at].1
+    }
+}
+
+thread_local! {
+    // A reducer that traps leaves no state: SpacetimeDB 2.14 replaces a trapped instance.
+    static RELAY_SCOPES: std::cell::RefCell<RelayScopes> =
+        std::cell::RefCell::new(RelayScopes::default());
+}
+
+/// Runs `body` as one Aura Relay Scope: the Relay sends each changed unit's Aura packets once,
+/// when the outermost open scope returns. docs/architecture.md#aura-relay gives the rule.
+pub(crate) fn relay_scope<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
+    RELAY_SCOPES.with(|scopes| scopes.borrow_mut().depth += 1);
+    let out = body();
+    let units = RELAY_SCOPES.with(|scopes| {
+        let mut scopes = scopes.borrow_mut();
+        scopes.depth -= 1;
+        if scopes.depth == 0 {
+            std::mem::take(&mut scopes.units)
+        } else {
+            Vec::new()
+        }
+    });
+    for (unit_guid, change) in units {
+        relay(ctx, unit_guid, &change);
+    }
+    out
+}
+
+/// Takes one `game_aura` write: the Relay sends at once outside an Aura Relay Scope.
 pub(crate) fn changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Option<&Aura>) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -327,60 +396,83 @@ pub(crate) fn changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Op
     if previous.is_none() || current.is_none() {
         channel(ctx, row, current.is_none());
     }
-    let auras: Vec<_> = ctx
-        .db
-        .game_aura()
-        .by_target()
-        .filter(row.target_guid)
-        .collect();
-    if previous.into_iter().chain(current).any(is_visible) {
-        let packet = sync(row.target_guid, &auras);
-        super::visibility::broadcast(ctx, row.target_guid, packet.opcode, packet.body, false);
+    let unit_guid = row.target_guid;
+    let mut unscoped = UnitChange::default();
+    let scoped = RELAY_SCOPES.with(|scopes| {
+        let mut scopes = scopes.borrow_mut();
+        let scoped = scopes.depth > 0;
+        let change = if scoped {
+            scopes.unit(unit_guid)
+        } else {
+            &mut unscoped
+        };
+        change.record(previous, current);
+        scoped
+    });
+    if !scoped {
+        relay(ctx, unit_guid, &unscoped);
     }
-    let changed: Vec<_> = previous.into_iter().chain(current).collect();
-    for packet in movement(ctx, row.target_guid, &auras, &changed, false) {
-        super::visibility::broadcast(ctx, row.target_guid, packet.opcode, packet.body, true);
+}
+
+fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
+    let auras: Vec<_> = ctx.db.game_aura().by_target().filter(unit_guid).collect();
+    if change.visible {
+        let packet = sync(unit_guid, &auras);
+        super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, false);
     }
-    if super::has_world_session(ctx, row.target_guid) {
-        let mut packets = movement(ctx, row.target_guid, &auras, &changed, true);
-        if changed.iter().any(|aura| {
-            matches!(
-                aura.eff_kind,
-                A_MOD_DAMAGE_DONE_FLAT | A_MOD_DAMAGE_DONE_PCT
-            )
-        }) {
-            let values = crate::spell::bonuses::damage_fields(ctx, row.target_guid);
-            let (opcode, body) = codec::build_damage_bonus_values(row.target_guid, &values);
-            packets.push(Packet { opcode, body });
-        }
-        if changed
-            .iter()
-            .any(|aura| matches!(aura.eff_kind, A_MOD_POWER_COST_FLAT | A_MOD_POWER_COST_PCT))
-        {
-            let values = crate::spell::power_cost_fields(ctx, row.target_guid);
-            let (opcode, body) = codec::build_power_cost_values(row.target_guid, &values);
-            packets.push(Packet { opcode, body });
-        }
-        if changed
-            .iter()
-            .any(|row| matches!(row.eff_kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT))
-        {
-            packets.extend(modifiers(&auras, &changed));
-        }
-        if previous
-            .zip(current)
-            .is_none_or(|(old, new)| old.expires_at != new.expires_at || old.slot != new.slot)
-        {
-            packets.extend(current.and_then(|aura| duration(ctx, aura)));
-        }
-        if changed
-            .iter()
-            .any(|aura| crate::modifiers::moves_armor(aura, &auras))
-        {
-            packets.extend(armor(ctx, row.target_guid, &auras));
-        }
-        super::send_packets_to_character(ctx, row.target_guid, packets);
+    let changed: Vec<&Aura> = change.rows.iter().collect();
+    for packet in movement(ctx, unit_guid, &auras, &changed, false) {
+        super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
     }
+    if !super::has_world_session(ctx, unit_guid) {
+        return;
+    }
+    let mut packets = movement(ctx, unit_guid, &auras, &changed, true);
+    if changed.iter().any(|aura| {
+        matches!(
+            aura.eff_kind,
+            A_MOD_DAMAGE_DONE_FLAT | A_MOD_DAMAGE_DONE_PCT
+        )
+    }) {
+        let values = crate::spell::bonuses::damage_fields(ctx, unit_guid);
+        let (opcode, body) = codec::build_damage_bonus_values(unit_guid, &values);
+        packets.push(Packet { opcode, body });
+    }
+    if changed
+        .iter()
+        .any(|aura| matches!(aura.eff_kind, A_MOD_POWER_COST_FLAT | A_MOD_POWER_COST_PCT))
+    {
+        let values = crate::spell::power_cost_fields(ctx, unit_guid);
+        let (opcode, body) = codec::build_power_cost_values(unit_guid, &values);
+        packets.push(Packet { opcode, body });
+    }
+    if changed
+        .iter()
+        .any(|row| matches!(row.eff_kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT))
+    {
+        packets.extend(modifiers(&auras, &changed));
+    }
+    packets.extend(durations(ctx, &auras, &change.timed));
+    if changed
+        .iter()
+        .any(|aura| crate::modifiers::moves_armor(aura, &auras))
+    {
+        packets.extend(armor(ctx, unit_guid, &auras));
+    }
+    super::send_packets_to_character(ctx, unit_guid, packets);
+}
+
+/// One duration a slot, from the last timed change to reach it.
+fn durations(ctx: &ReducerContext, auras: &[Aura], timed: &[u64]) -> Vec<Packet> {
+    let mut slots: Vec<(u8, Option<Packet>)> = Vec::new();
+    for aura in timed
+        .iter()
+        .filter_map(|id| auras.iter().find(|aura| aura.id == *id))
+    {
+        slots.retain(|(slot, _)| *slot != aura.slot);
+        slots.push((aura.slot, duration(ctx, aura)));
+    }
+    slots.into_iter().filter_map(|(_, packet)| packet).collect()
 }
 
 /// The Aura packets a Character receives with its own CREATE.

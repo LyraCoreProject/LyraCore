@@ -442,6 +442,34 @@ one transaction. They keep vitals and generate AOI departures and arrivals for o
 Character Relocation row records the latest completed crossing for a repeat call, and Controller
 selection clears it.
 
+### Aura Relay
+
+Every `game_aura` write goes through `Aura::insert_from_item`, `Aura::update` or `Aura::delete_row`
+in `spell/tables.rs`, and each hands the change to the Aura Relay in `native/aura.rs`. For a
+changed unit the Relay sends one VALUES with all its Aura fields to the unit's viewers, and any
+root or speed change. To the unit's own client it also sends the damage, power-cost and resistance
+fields, spell modifiers and one Aura duration for each changed slot. A channel's start and end go
+at once.
+
+An Aura Relay Scope, `native::aura::relay_scope`, runs a closure. Inside it the Relay records each
+unit that changes. When the outermost scope returns, it sends each unit's packets once, from the
+unit's final Auras, in the order the units first changed. A write outside every scope relays at
+once. These run as scopes: a cast's effects in `run_spell_effects` and `land_spell_impact`, a
+proc pass, `shed_auras`, a spell modifier's charge spend, the Aura tick, the Ground Area pass, a
+channel's pushback, a Hunter pet's restored Auras, resurrection sickness, and a Character's
+deletion and Transfer import. Aura projections stay per write, except that `shed_auras` refreshes
+each unit once: a later effect of a cast can read what an earlier one projected, such as a heal
+reading the maximum health a Stamina Aura raised.
+
+A scope changes how many packets a client receives, not the state it ends with. An Aura that one
+scope applies and removes never reaches the client. vmangos does the same:
+`SpellAuraHolder::SetAura` only marks the fields, and the next object update sends the fields as
+they then stand, after the spell's own packets. Procs, dispels and combat log entries go in their
+own packets when they happen. A scope's VALUES is valid wherever it lands in the delivery order: a
+viewer that gains the unit inside the scope receives its CREATE first, with the Auras of that
+moment, and a viewer that loses it no longer receives it. `aura_relay_architecture_test` checks that
+every write reaches the Relay.
+
 ## Durable state and extension points
 
 The Module owns Characters, Accounts, inventory, groups, guilds, Mail and auction state in one

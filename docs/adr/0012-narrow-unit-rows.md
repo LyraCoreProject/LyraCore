@@ -282,8 +282,9 @@ compares sheet values.
 The Aura Holder exists everywhere except the schema. Each `game_aura` effect row (131 bytes) copies
 the holder's 20 columns and 77 bytes: caster, spell, slot, level, flags, times, stacks, channel
 target, combat entry and the 10 Proc columns. `holder_profile` merges charges and cooldown with
-`max()` (`spell/proc.rs:611`). The Aura Relay runs once per effect row, and each run reads every
-Aura on the unit and broadcasts a full sync (`native/aura.rs:304`).
+`max()` (`spell/proc.rs:611`). The Aura Relay runs once per effect row write that changes what a
+client sees, and each run reads every Aura on the unit and broadcasts a full sync when the row has
+a visible slot (`native/aura.rs:304`).
 
 **Decision 6.** Reject the holder table now, and batch the Relay instead.
 
@@ -379,7 +380,7 @@ Each step is one pull request that merges alone. Steps 1 to 4 change no schema.
 | --- | --- | --- | --- | --- |
 | 0 | The §2 benchmark and its baseline | `native-host/unit_bench.py`, `native-host/test_unit_bench.py`, `native-host/results/unit-cost/` | Its unit test in CI | None |
 | 1 | Equipped-slot filter before the template lookup | `module/src/items/ops.rs` | `random_property_stats`, `temporary_enchantment`, `combat_durability`, `weapon_proficiency` | Publish, repair |
-| 2 | Aura Relay batched per unit per scope (§6) | `module/src/native/aura.rs`, `module/src/spell/tables.rs`, `module/src/spell/cast/targeting.rs`, `module/src/spell/proc.rs` | `native_conformance`, `aura_tick`, `aura_charges`, `party_area_auras`, `forms`, `mount`, the native check | Publish, repair |
+| 2 | Aura Relay batched per unit per scope (§6) | `module/src/native/aura.rs`, `module/src/spell/tables.rs`, `module/src/spell/cast/resolve.rs`, `module/src/spell/cast/impact.rs`, `module/src/spell/proc.rs`, `module/src/spell/scheduler.rs`, `module/src/tripwires.rs` | `native_conformance`, `aura_tick`, `aura_charges`, `party_area_auras`, `forms`, `mount`, the native check | Publish, repair |
 | 3 | `world::position` and its callers; the Package `actor` operation (§4) | `module/src/world/`, the §4 callers, `docs/package-api.md` | `melee_reach`, `creature_reaction`, `creature_assistance`, `instant_area_spell_targets`, `white_melee`; paired Packages branch | Publish, repair |
 | 4 | The advance pass stops stepping and restoring | `module/src/creatures/cycle/ctx.rs`, `module/src/creatures/cycle/mod.rs`, `module/src/creatures/tick/mod.rs`, `module/src/creatures/leg.rs` | `creature_advance_persist` rewritten for leg start, crossing and landing; `creature_path_renewal`, `encounter_move`, `creature_death_stop`, `aoi`, the native check | Publish, repair |
 | 5 | Drop three unit-row indexes; add `by_owner_slot`; add `game_creature_leg_due` | `module/src/world.rs`, `module/src/helpers.rs`, `module/src/creatures/tick/mod.rs`, `module/src/items/tables.rs`, `module/src/items/ops.rs`, `docs/schema.md`, `docs/danger-zones.md` | `aoi`, `instant_area_spell_targets`, `selected_unit_spell_targets`, `full_world_population`, `additive_upgrade` | Planned update. A leg with no due row gets one at the next pass |

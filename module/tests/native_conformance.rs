@@ -912,6 +912,257 @@ fn an_auras_stacks_and_charges_reach_viewers_as_its_applications() {
     );
 }
 
+const RELAY_THREE_EFFECTS: u32 = 5_090_430;
+const RELAY_SELF_CURSED: u32 = 5_090_431;
+const RELAY_SHORT_A: u32 = 5_090_432;
+const RELAY_SHORT_B: u32 = 5_090_433;
+
+/// Stages the Aura Relay fixture spells: each effect lands on its caster.
+fn stage_relay_spells(shard: &Standalone) {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_RESISTANCE, A_MOD_STAT, E_DISPEL, P_SCHOOL_MASK, RESIST_ARMOR, STAT_STA, STAT_STR,
+        T_SELF,
+    };
+    const DISPEL_CURSE: u8 = 2;
+    // Distinct names: spells that share a name replace each other as ranks.
+    let spells = [
+        (RELAY_THREE_EFFECTS, "Relay three effects", 600_000, 0),
+        (
+            RELAY_SELF_CURSED,
+            "Relay self cursed",
+            600_000,
+            DISPEL_CURSE,
+        ),
+        (RELAY_SHORT_A, "Relay short A", 100, 0),
+        (RELAY_SHORT_B, "Relay short B", 100, 0),
+    ];
+    for (spell_id, name, duration_ms, dispel_type) in spells {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell_id),
+                ("name", &name),
+                ("school_mask", &1),
+                ("duration_ms", &duration_ms),
+                ("spell_level", &1),
+                ("dispel_type", &dispel_type),
+            ],
+        );
+    }
+    let effects = [
+        (RELAY_THREE_EFFECTS, 0, A_MOD_STAT, STAT_STA, 1),
+        (RELAY_THREE_EFFECTS, 1, A_MOD_STAT, STAT_STR, 1),
+        (
+            RELAY_THREE_EFFECTS,
+            2,
+            A_MOD_RESISTANCE,
+            RESIST_ARMOR,
+            P_SCHOOL_MASK,
+        ),
+        (RELAY_SELF_CURSED, 0, A_MOD_STAT, STAT_STA, 1),
+        (RELAY_SELF_CURSED, 1, E_DISPEL, DISPEL_CURSE, 0),
+        (RELAY_SHORT_A, 0, A_MOD_STAT, STAT_STA, 1),
+        (RELAY_SHORT_A, 1, A_MOD_STAT, STAT_STR, 1),
+        (RELAY_SHORT_B, 0, A_MOD_STAT, STAT_STA, 1),
+        (RELAY_SHORT_B, 1, A_MOD_STAT, STAT_STR, 1),
+    ];
+    for (spell_id, index, kind, p0, p0_kind) in effects {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &(u64::from(spell_id) * 4 + index)),
+                ("spell_id", &spell_id),
+                ("effect_index", &index),
+                ("kind", &kind),
+                ("base_points", &10),
+                ("target", &T_SELF),
+                ("p_0", &p0),
+                ("p_0_kind", &p0_kind),
+            ],
+        );
+    }
+}
+
+/// Each Aura VALUES in `packets`, as the unit and its UNIT_FIELD_AURA words.
+fn aura_syncs(packets: &[NativePacket]) -> Vec<(u64, Vec<u32>)> {
+    use wire_client::decode::Field;
+
+    let mut syncs = Vec::new();
+    for packet in packets {
+        if !matches!(packet.audience, NativeAudience::Aoi { .. }) || packet.opcode != Some(169) {
+            continue;
+        }
+        let decoded = wire_client::decode::decode(0x00a9, &packet.body).unwrap();
+        let Some(Field::List(objects)) = decoded.fields.get("objects") else {
+            continue;
+        };
+        for object in objects {
+            let Field::Object(object) = object else {
+                continue;
+            };
+            let (Some(&Field::Guid(guid)), Some(Field::Object(values))) =
+                (object.get("guid"), object.get("values"))
+            else {
+                continue;
+            };
+            let words: Option<Vec<u32>> = (47..95)
+                .map(|index| match values.get(&format!("field_{index}")) {
+                    Some(Field::Unsigned(value)) => Some(u32::try_from(*value).unwrap()),
+                    _ => None,
+                })
+                .collect();
+            if let Some(words) = words {
+                syncs.push((guid, words));
+            }
+        }
+    }
+    syncs
+}
+
+// SMSG_UPDATE_AURA_DURATION.
+fn aura_durations(packets: &[NativePacket]) -> usize {
+    packets
+        .iter()
+        .filter(|packet| packet.opcode == Some(0x0137))
+        .count()
+}
+
+fn relay_fixture(name: &str) -> (Standalone, u64, ReducerConnection) {
+    let (shard, subject, _) = fixture(name);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET x = 0, y = 0, z = 0 WHERE guid = {subject}"
+    ));
+    stage_relay_spells(&shard);
+    let mut own = enter(&shard, subject);
+    own.drain_packets();
+    (shard, subject, own)
+}
+
+fn force_cast(own: &mut ReducerConnection, caster: u64, spell_id: u32) -> Vec<NativePacket> {
+    own.drain_packets();
+    own.call("debug_force_cast", json!([caster, spell_id]))
+        .unwrap();
+    own.drain_packets()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_cast_with_three_effects_reaches_each_viewer_in_one_aura_sync() {
+    let (_shard, subject, mut own) = relay_fixture("aura-relay-three-effects");
+
+    let packets = force_cast(&mut own, subject, RELAY_THREE_EFFECTS);
+
+    let syncs = aura_syncs(&packets);
+    assert_eq!(
+        syncs.len(),
+        1,
+        "one Aura sync for the cast's three effect rows"
+    );
+    assert_eq!(syncs[0].0, subject);
+    assert_eq!(
+        syncs[0]
+            .1
+            .iter()
+            .filter(|&&spell| spell == RELAY_THREE_EFFECTS)
+            .count(),
+        1,
+        "the sync shows the Aura in one slot"
+    );
+    assert_eq!(
+        aura_durations(&packets),
+        1,
+        "one duration for the Aura's slot"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_aura_that_one_cast_applies_and_dispels_leaves_its_slot_empty() {
+    let (shard, subject, mut own) = relay_fixture("aura-relay-applied-and-dispelled");
+
+    let packets = force_cast(&mut own, subject, RELAY_SELF_CURSED);
+
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE spell_id = {RELAY_SELF_CURSED}"
+        ))
+        .is_empty());
+    let syncs = aura_syncs(&packets);
+    assert_eq!(
+        syncs.len(),
+        1,
+        "one Aura sync for the applied and dispelled Aura"
+    );
+    assert!(
+        !syncs[0].1.contains(&RELAY_SELF_CURSED),
+        "the client never keeps the dispelled Aura"
+    );
+    assert_eq!(
+        aura_durations(&packets),
+        0,
+        "no duration for a slot left empty"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_aura_tick_that_ends_auras_on_three_units_sends_one_sync_to_each() {
+    let (shard, subject, mut own) = relay_fixture("aura-relay-tick");
+    let mut wolves = Vec::new();
+    for offset in ["3", "4"] {
+        shard.assert_call(
+            "debug_spawn_at_feet",
+            &[&subject.to_string(), &TEST_WOLF_ENTRY.to_string(), offset],
+        );
+        wolves.push(
+            shard.query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND x = {offset}"
+            ))[0]["guid"]
+                .parse::<u64>()
+                .unwrap(),
+        );
+    }
+    force_cast(&mut own, subject, RELAY_SHORT_A);
+    force_cast(&mut own, subject, RELAY_SHORT_B);
+    for &wolf in &wolves {
+        force_cast(&mut own, wolf, RELAY_SHORT_A);
+    }
+    assert_eq!(
+        shard
+            .query_rows(
+                "SELECT id FROM game_aura WHERE spell_id >= 5090432 AND spell_id <= 5090433"
+            )
+            .len(),
+        8,
+        "four Aura rows on the subject and two on each wolf"
+    );
+
+    let mut syncs = Vec::new();
+    for _ in 0..21 {
+        own.drain_packets();
+        own.call("debug_advance_virtual_clock", json!([50_000]))
+            .unwrap();
+        syncs.extend(aura_syncs(&own.drain_packets()));
+    }
+
+    assert!(shard
+        .query_rows("SELECT id FROM game_aura WHERE spell_id >= 5090432 AND spell_id <= 5090433")
+        .is_empty());
+    let mut units: Vec<u64> = syncs.iter().map(|(unit, _)| *unit).collect();
+    units.sort_unstable();
+    let mut expected = vec![subject, wolves[0], wolves[1]];
+    expected.sort_unstable();
+    assert_eq!(
+        units, expected,
+        "one Aura sync for each unit the tick changed"
+    );
+    assert!(syncs
+        .iter()
+        .all(|(_, words)| !words.contains(&RELAY_SHORT_A) && !words.contains(&RELAY_SHORT_B)));
+}
+
 /// The UNIT_FIELD_AURAAPPLICATIONS words of the last VALUES `action` sends to viewers of `unit`.
 fn applications_after(
     connection: &mut ReducerConnection,
