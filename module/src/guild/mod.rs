@@ -13,7 +13,11 @@ pub(crate) use fee::{sweep_delete_game_guild_fee_hold, sweep_transfer_game_guild
 use petition::game_guild_petition_sequence;
 mod settings;
 
-#[table(accessor = game_guild, index(accessor = by_leader, btree(columns = [leader_guid])))]
+#[table(
+    accessor = game_guild,
+    index(accessor = by_leader, btree(columns = [leader_guid])),
+    index(accessor = replay_order, btree(columns = [guild_id, created_micros]))
+)]
 pub struct Guild {
     #[primary_key]
     #[auto_inc]
