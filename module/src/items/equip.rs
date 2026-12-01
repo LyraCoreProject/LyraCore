@@ -9,19 +9,31 @@ const NO_EQUIP_COOLDOWN: u32 = 0x80;
 const SPELLMOD_COOLDOWN: i32 = 11;
 
 pub(crate) fn spell_ready(ctx: &ReducerContext, caster: u64, spell: u32, category: u32) -> bool {
-    let now = crate::time::now(ctx);
-    let micros = now.to_micros_since_unix_epoch();
-    !ctx.db
+    spell_cooldown_end_micros(ctx, caster, spell, category).is_none()
+}
+
+/// The Unix microsecond the caster's cooldown on `spell` or its category ends; `None` once over.
+pub(crate) fn spell_cooldown_end_micros(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell: u32,
+    category: u32,
+) -> Option<i64> {
+    let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
+    ctx.db
         .game_spell_cd()
         .by_caster()
         .filter(caster)
-        .any(|cooldown| {
-            (cooldown.spell_id == spell
-                && (now < cooldown.ready_at || cooldown.category_ready_micros > micros))
-                || (category != 0
-                    && cooldown.category == category
-                    && cooldown.category_ready_micros > micros)
+        .filter_map(|cooldown| {
+            let own = (cooldown.spell_id == spell)
+                .then(|| cooldown.ready_at.to_micros_since_unix_epoch());
+            let shared = (cooldown.spell_id == spell
+                || (category != 0 && cooldown.category == category))
+                .then_some(cooldown.category_ready_micros);
+            own.max(shared)
         })
+        .filter(|end_micros| *end_micros > now_micros)
+        .max()
 }
 
 pub(super) fn use_category(item: &ItemTemplate, spell: u32) -> u32 {

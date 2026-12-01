@@ -2294,6 +2294,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/hunter_pet.rs", "clear_live_pet_kind")],
         ),
         (
+            "game_pet_autocast",
+            &[("module/src/creatures/pet_spell.rs", "stop_autocast")],
+        ),
+        (
             "game_creature_quest_tap",
             &[("module/src/loot/tag.rs", "clear")],
         ),

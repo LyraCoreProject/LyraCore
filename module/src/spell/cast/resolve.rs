@@ -2692,13 +2692,7 @@ fn check_global_cooldown(
     request: &CastRequest,
 ) -> Result<(), CastGateRefusal> {
     let (caster_guid, now) = (request.caster_guid, request.clock(ctx));
-    if ctx
-        .db
-        .game_global_cooldown()
-        .by_caster_category()
-        .filter((caster_guid, hdr.gcd_category))
-        .any(|cooldown| now < cooldown.ready_at)
-    {
+    if global_cooldown_end(ctx, caster_guid, hdr.gcd_category, now).is_some() {
         return Err(CastGateRefusal::new(
             CastRefusalKind::Cooldown,
             CastRefusalReason::NotReady,
@@ -2706,6 +2700,22 @@ fn check_global_cooldown(
         ));
     }
     Ok(())
+}
+
+/// When the caster's global cooldown in `category` ends; `None` when none runs at `now`.
+pub(crate) fn global_cooldown_end(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    category: u32,
+    now: Timestamp,
+) -> Option<Timestamp> {
+    ctx.db
+        .game_global_cooldown()
+        .by_caster_category()
+        .filter((caster_guid, category))
+        .map(|cooldown| cooldown.ready_at)
+        .filter(|ready_at| now < *ready_at)
+        .max()
 }
 
 fn start_global_cooldown(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell, now: Timestamp) {

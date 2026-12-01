@@ -8,12 +8,12 @@ use lyracore_shared::spell::taxonomy::E_SUMMON_GUARDIANS;
 use spacetimedb::{ReducerContext, Table};
 
 use super::{
-    run_cycle, AggroTarget, CastSink, CastWhen, Caster, Combatant, CreatureWorld, CycleOutcome,
-    EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink, Leg,
-    LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, Pet, PetOrder,
-    PetOwner, PetReact, PetSink, Point, Pull, Pursuit, PursuitSink, Recovering, RegenSink,
-    RoutSink, Router, Sensor, SpellListSink, SpellOption, Stance, Stop, ThreatSink, TickContext,
-    Waypoint,
+    run_cycle, AggroTarget, Autocaster, CastSink, CastWhen, Caster, Combatant, CreatureWorld,
+    CycleOutcome, EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink,
+    Leg, LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, Pet,
+    PetAutocastSink, PetOrder, PetOwner, PetReact, PetSink, Point, Pull, Pursuit, PursuitSink,
+    Recovering, RegenSink, RoutSink, Router, Sensor, SpellListSink, SpellOption, Stance, Stop,
+    ThreatSink, TickContext, Waypoint,
 };
 use crate::combat::reach::{combat_reach, in_melee_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
@@ -22,6 +22,7 @@ use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingM
 use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
 use crate::creatures::pet;
+use crate::creatures::pet_spell::{self, Autocasts};
 use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
 use crate::creatures::TickScope;
@@ -1847,9 +1848,37 @@ impl PetSink for CtxWorld<'_> {
             .unexplored();
         p.update(self.ctx);
     }
-    fn autocast(&mut self, guid: u64) {
+    fn watch_autocast(&mut self, guid: u64) {
+        pet_spell::watch_autocast(self.ctx, guid);
+    }
+}
+
+impl PetAutocastSink for CtxWorld<'_> {
+    fn due_autocasters(&self, scope: &TickScope, now_micros: u64) -> Vec<Autocaster> {
+        let entities = self.ctx.db.game_world_entity();
+        pet_spell::due_autocasts(self.ctx, now_micros)
+            .into_iter()
+            .filter(|guid| scope.slice().owns(*guid))
+            .filter_map(|guid| entities.guid().find(guid))
+            .filter(|pet| scope.covers(pet.instance_id))
+            .map(|pet| Autocaster {
+                guid: pet.guid,
+                free: pet_spell::free_to_autocast(self.ctx, &pet),
+            })
+            .collect()
+    }
+    fn autocasts(&self, pet: u64) -> Autocasts {
+        pet_spell::autocasts(self.ctx, pet)
+    }
+    fn autocast_roll(&self, pet: u64) -> u32 {
+        crate::conformance_rolls::draw(self.ctx, crate::conformance_rolls::RollStream::Caster(pet))
+    }
+    fn start_autocast(&mut self, pet: u64, spell_id: u32, target: u64) -> Option<u32> {
         self.combat_rows.forget();
-        crate::creatures::pet_spell::autocast(self.ctx, guid);
+        pet_spell::start_autocast(self.ctx, pet, spell_id, target)
+    }
+    fn set_autocast_due(&mut self, pet: u64, due_micros: u64) {
+        pet_spell::set_autocast_due(self.ctx, pet, due_micros);
     }
 }
 

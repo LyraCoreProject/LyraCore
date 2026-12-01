@@ -21,6 +21,8 @@ const HOWL: u32 = 5_150_002;
 const UNKNOWN: u32 = 5_150_003;
 /// Summons the fixture wolf as the caster's pet.
 const SUMMON: u32 = 5_150_004;
+/// A harmful two-second cast at a selected enemy, free and without a cooldown, as Firebolt is.
+const FIREBOLT: u32 = 5_150_005;
 /// The owner's faction, and one hostile to it that the wolf's template holds, as a demon's does.
 const OWNER_FACTION: u32 = 13_751;
 const ENEMY_FACTION: u32 = 13_752;
@@ -269,6 +271,18 @@ impl Owner {
                 self.pet()
             ))
             .is_empty()
+    }
+
+    /// When each cast the pet has in progress began; a cast-time spell is one row until it ends.
+    fn casts_in_progress(&self) -> Vec<String> {
+        self.shard
+            .query_rows(&format!(
+                "SELECT began_at_micros FROM game_pending_cast WHERE caster_guid = {}",
+                self.pet()
+            ))
+            .into_iter()
+            .map(|row| row["began_at_micros"].clone())
+            .collect()
     }
 
     fn pet_holds(&self, spell: u32) -> bool {
@@ -547,6 +561,71 @@ fn a_pet_autocasts_a_buff_on_itself_out_of_combat_and_an_attack_spell_at_its_vic
     assert!(
         hunter.on_cooldown(BITE),
         "vmangos PetAI::UpdateAI casts an enabled attack spell at the pet's victim"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_casts_a_two_second_autocast_spell_back_to_back_between_sense_ticks() {
+    let mut hunter = owner("pet-spells-autocast-cadence");
+    seed_spell(
+        &hunter.shard,
+        FIREBOLT,
+        "Firebolt fixture",
+        &[
+            ("cast_time_ms", &2_000),
+            ("range_yd", &30),
+            ("is_negative", &true),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        FIREBOLT,
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &1),
+        ],
+    );
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_pet_create_spell SET spell_3 = {FIREBOLT} WHERE creature_entry = {BOAR}"
+    ));
+    hunter.tame();
+    hunter.set_autocast(FIREBOLT, true);
+    let boar = hunter.wild_boar();
+    for unit in [boar, hunter.pet()] {
+        hunter.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET health = 1000000, max_health = 1000000 \
+             WHERE guid = {unit}"
+        ));
+    }
+    hunter
+        .press(button(COMMAND_ATTACK, ACT_COMMAND), boar)
+        .expect("the attack order");
+
+    let mut begun = std::collections::BTreeSet::new();
+    for _ in 0..10 {
+        hunter.advance_seconds(1);
+        begun.extend(hunter.casts_in_progress());
+        if !begun.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(
+        begun.len(),
+        1,
+        "the pet starts its first cast at its victim"
+    );
+    // Samples one second apart see every two-second cast.
+    for _ in 0..12 {
+        hunter.advance_seconds(1);
+        begun.extend(hunter.casts_in_progress());
+    }
+    assert!(
+        begun.len() >= 5,
+        "vmangos PetAI::UpdateAI starts the next cast when one ends, six in these 12 s; a pass \
+         every 4 s starts at most four, and a cycle firing of delay on each cast leaves five: \
+         {begun:?}"
     );
 }
 

@@ -21,9 +21,11 @@ use crate::threat::{select_victim, Contender, SourceStanding};
 mod ctx;
 #[cfg(test)]
 mod harness;
+mod pet_autocast;
 mod spell_list;
 
 pub(crate) use ctx::{character_arrived, leg_position, run, stop_on_stored_leg};
+pub(crate) use pet_autocast::{Autocaster, PetAutocastSink};
 pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -520,8 +522,8 @@ pub(crate) trait PetSink {
     fn stand_down(&mut self, pet: u64);
     fn dismiss(&mut self, pet: u64);
     fn restage(&mut self, pet: u64, at: Point, map_id: u32, instance_id: u64, now_ms: u32);
-    /// Lets a Character's pet cast one of its autocast spells.
-    fn autocast(&mut self, _pet: u64) {}
+    /// Gives a Character's pet the autocast due time it lacks.
+    fn watch_autocast(&mut self, _pet: u64) {}
 }
 
 pub(crate) trait CreatureWorld:
@@ -534,6 +536,7 @@ pub(crate) trait CreatureWorld:
     + RoutSink
     + FearSink
     + PetSink
+    + PetAutocastSink
     + RegenSink
     + SpellListSink
 {
@@ -627,6 +630,12 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
             timed(w, "threat_retarget", |w| threat_retarget(w, &tick.scope)) as u64,
         ));
     }
+    rows.push((
+        "pet_autocast",
+        timed(w, "pet_autocast", |w| {
+            pet_autocast::pet_autocasts(w, &tick.scope, tick.now_micros)
+        }) as u64,
+    ));
     rows.push((
         "spell_list",
         timed(w, "spell_list", |w| {
@@ -954,7 +963,7 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
         }
     }
     for pet in pets.iter().filter(|pet| !pet.dead && pet.owner.is_some()) {
-        w.autocast(pet.guid);
+        w.watch_autocast(pet.guid);
     }
     visited
 }
