@@ -2922,3 +2922,140 @@ mod stored_position_tripwire {
         );
     }
 }
+
+#[cfg(test)]
+mod outbox_ceiling_architecture_test {
+    use crate::test_scan::repo_root;
+    use lyracore_test_support::source_scan::code_only;
+
+    // Files that insert into an outbox directly, with the bound that keeps each row small.
+    const RAW_OUTBOX_INSERTS: &[(&str, usize, &str)] = &[
+        ("module/src/native/directory.rs", 4, "a profile message carries one Character's change or a report chunk of at most 128 profiles"),
+        ("module/src/native/realm_guild.rs", 6, "presence and commands carry one Character's facts and one client request; an update carries one guild"),
+        ("module/src/native/realm_party.rs", 4, "presence and commands carry one Character's facts and one client request; an update carries one Group of at most 40"),
+        ("module/src/native/peer_call/fixture.rs", 4, "debug reducers of the Package test fixture queue raw calls on disposable Shards"),
+    ];
+
+    fn outbox_accessors(content: &str) -> Vec<String> {
+        let code = code_only(content);
+        let mut accessors = Vec::new();
+        for (start, _) in code.match_indices("#[table(") {
+            let rest = &code[start + "#[table(".len()..];
+            let attributes = &rest[..rest.find(")]").expect("a table attribute closes")];
+            if !attributes.contains("outbox(") {
+                continue;
+            }
+            let name = attributes
+                .split("accessor")
+                .nth(1)
+                .and_then(|after| after.split('=').nth(1))
+                .map(|after| {
+                    after
+                        .trim_start()
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect::<String>()
+                })
+                .expect("an outbox table names its accessor");
+            accessors.push(name);
+        }
+        accessors
+    }
+
+    fn census() -> Vec<&'static str> {
+        let mut accessors: Vec<&'static str> = super::character_owned_tripwire::scanned_files()
+            .iter()
+            .filter_map(|file| std::fs::read_to_string(file).ok())
+            .flat_map(|content| outbox_accessors(&content))
+            .map(|name| &*Box::leak(name.into_boxed_str()))
+            .collect();
+        accessors.sort_unstable();
+        accessors.dedup();
+        accessors
+    }
+
+    fn inserts(content: &str, accessors: &[&'static str]) -> Vec<(usize, &'static str)> {
+        crate::test_scan::raw_table_reads(content, accessors, |code, after| {
+            let tail: String = code[after..]
+                .chars()
+                .take(32)
+                .filter(|c| !c.is_whitespace())
+                .collect();
+            tail.starts_with(".insert(") || tail.starts_with(".try_insert(")
+        })
+    }
+
+    #[test]
+    fn the_census_finds_outbox_tables_by_their_attribute() {
+        let source =
+            "#[table(accessor = game_hello, outbox(remote::idc_hello))]\nstruct Hello {}\n\
+            #[table(accessor = game_local)]\nstruct Local {}\n\
+            // #[table(accessor = game_commented, outbox(remote::idc_x))]\n";
+        assert_eq!(outbox_accessors(source), ["game_hello"]);
+        let accessors = census();
+        for known in [
+            "game_native_transfer",
+            "game_peer_call",
+            "game_mail_forward",
+        ] {
+            assert!(
+                accessors.contains(&known),
+                "{known} is missing from {accessors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_scan_finds_direct_and_bound_inserts_but_not_queued_rows_or_comments() {
+        let source = "fn f(ctx: &ReducerContext) {
+    ctx.db.game_hello().insert(Hello { id: 0 });
+    ctx.db
+        .game_hello()
+        .try_insert(Hello { id: 0 });
+    crate::peer::queue(ctx.db.game_hello(), Hello { id: 0 })?;
+    // ctx.db.game_hello().insert(Hello { id: 0 });
+    ctx.db.game_hello().iter().count();
+}
+fn g(ctx: &ReducerContext) {
+    let hellos = ctx.db.game_hello();
+    hellos.insert(Hello { id: 0 });
+}";
+        assert_eq!(
+            inserts(source, &["game_hello"]),
+            [(2, "game_hello"), (4, "game_hello"), (12, "game_hello")]
+        );
+    }
+
+    #[test]
+    fn every_outbox_insert_goes_through_the_message_ceiling() {
+        let accessors = census();
+        let root = repo_root();
+        let mut violations = Vec::new();
+        for file in super::character_owned_tripwire::scanned_files() {
+            let rel = file
+                .strip_prefix(&root)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if rel == "module/src/tripwires.rs" {
+                continue;
+            }
+            let content = std::fs::read_to_string(&file).expect("a scanned file reads");
+            let found = inserts(&content, &accessors);
+            let allowed = RAW_OUTBOX_INSERTS
+                .iter()
+                .find(|(path, _, _)| *path == rel)
+                .map_or(0, |(_, budget, _)| *budget);
+            if found.len() != allowed {
+                violations.push(format!("{rel}: {found:?}, budget {allowed}"));
+            }
+        }
+        assert!(
+            violations.is_empty(),
+            "outbox inserts differ from RAW_OUTBOX_INSERTS:\n  {}\nQueue a message to a Peer Shard \
+             with `crate::peer::queue`, which refuses a row over the Message Ceiling. Read \
+             `docs/danger-zones.md#peer-message-ceiling`.",
+            violations.join("\n  ")
+        );
+    }
+}

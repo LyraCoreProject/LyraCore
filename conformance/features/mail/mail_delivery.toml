@@ -14,6 +14,7 @@ tests = [
     { path = "module/tests/mail_attachment_slots.rs", function = "a_sender_short_of_postage_is_refused_for_money_before_its_attachment_is_checked", rung = "durable_module" },
     { path = "module/tests/client_strings.rs", function = "a_letter_of_257_bytes_carries_the_money_its_sender_attached", rung = "durable_module" },
     { path = "module/tests/client_strings.rs", function = "long_letters_carry_their_money_cash_on_delivery_and_item_whole", rung = "durable_module" },
+    { path = "module/tests/client_strings.rs", function = "a_send_over_the_client_limits_is_dropped_unanswered_and_stores_nothing", rung = "durable_module" },
     { path = "module/tests/mail_recipient_cap.rs", function = "a_send_to_a_mailbox_holding_more_than_a_hundred_mails_is_refused_and_charges_nothing", rung = "durable_module" },
     { path = "module/src/native/mail.rs", function = "a_full_recipient_mailbox_answers_the_recipient_cap_error", rung = "unit" },
 ]

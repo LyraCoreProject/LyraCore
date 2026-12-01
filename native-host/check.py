@@ -5709,6 +5709,61 @@ def check_continent_shards(host):
     assert not host.rows(f'SELECT guid FROM game_character WHERE guid = {guid}', kalimdor)
     directory_is_current()
     host.call('operator_add_peer_shard', [host.identity(eastern), 'eastern'], database=kalimdor)
+    # Three 400 KB letters carry the Character past the 1 MiB Message Ceiling.
+    for _ in range(3):
+        host.call('debug_seed_mail', [guid, 0, 'Heavy', 'b' * 400_000, 0], database=eastern)
+    client = host.connect('CONTINENTS')
+    assert client.read()[0] == 0x1ee
+    client.send(0x3d, struct.pack('<Q', guid))
+    entered = []
+    while guid not in creates(entered):
+        entered.append(client.read())
+    client.collect()
+    host.call('debug_teleport', [guid, 1, 60, 0, 0, 0], database=eastern)
+    client.collect(auto_ack=False)
+    client.send(0xdc)
+    turned = []
+    while not any(opcode == 0x3e for opcode, _ in turned):
+        turned.append(client.read())
+    assert turned[-1][1][:4] == struct.pack('<I', original[0][0]), turned[-1][1].hex()
+    client.send(0xdc)
+    while guid not in creates(turned):
+        turned.append(client.read())
+    assert any(opcode == 0x96 and b'Unable to travel there' in body for opcode, body in turned)
+    assert host.rows('SELECT character_guid FROM game_native_player', eastern) == [[guid]]
+    assert host.rows(f'SELECT map_id FROM game_character WHERE guid = {guid}', eastern) == [[original[0][0]]]
+    assert not host.rows('SELECT transfer_id FROM game_transfer_out', eastern)
+    assert not host.rows('SELECT connection_id FROM game_native_transfer_pending', eastern)
+    assert not host.rows(f'SELECT guid FROM game_character WHERE guid = {guid}', kalimdor)
+    assert f'Character {guid} stays on this Shard' in host.request(f'/v1/database/{eastern}/logs?num_lines=200').decode()
+    host.sql(f'DELETE FROM game_mail WHERE recipient_guid = {guid}', eastern)
+    client.collect()
+    host.call('debug_teleport', [guid, 1, 60, 0, 0, 0], database=eastern)
+    client.collect(auto_ack=False)
+    client.send(0xdc)
+    arrival = []
+    while guid not in creates(arrival):
+        arrival.append(client.read())
+    host.wait_until(lambda: host.rows('SELECT character_guid FROM game_native_player', kalimdor) == [[guid]],
+        'a smaller Transfer after a refused one did not reach its target', timeout=TRANSFER_SECONDS)
+    client.collect()
+    host.call('debug_teleport', [guid, 0, 20, 0, 0, 0], database=kalimdor)
+    client.collect(auto_ack=False)
+    client.send(0xdc)
+    returned = []
+    while guid not in creates(returned):
+        returned.append(client.read())
+    host.wait_until(lambda: host.rows('SELECT character_guid FROM game_native_player', eastern) == [[guid]],
+        'the Character did not return to its first World Shard', timeout=TRANSFER_SECONDS)
+    client.collect()
+    client.send(0x4b)
+    while client.read()[0] != 0x4d:
+        pass
+    host.wait_until(lambda: host.rows('SELECT connection_id FROM game_native_world_connection')
+        and not host.rows('SELECT connection_id FROM game_native_world_connection', eastern),
+        'logout after the smaller Transfer did not return to the Realm Shard')
+    client.close()
+    directory_is_current()
     client = host.connect('CONTINENTS')
     assert client.read()[0] == 0x1ee
     client.send(0x37)

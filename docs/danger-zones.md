@@ -714,6 +714,62 @@ these tables. On a Shard that ever held a Shard role, also check the delivery st
 publish it as a planned update with gameplay closed. A Shard that never held a Shard role never wrote
 these tables, so there publish A and publish B may be one publish.
 
+### Peer message ceiling
+
+Every message one Shard sends a Peer Shard is a row of an outbox table. SpacetimeDB 2.14 delivers
+it as an HTTP POST of the row's argument columns, BSATN-encoded, to the target's
+`call-from-database` route on the sending host's own port. The pinned Host (`REVISION` in
+`native-host/prepare-host.py`) lifts axum's 2 MiB body limit only for publish, put, pre-publish and
+reset (`crates/standalone/src/subcommands/start.rs`), so that route answers a larger body with 413.
+The sending host reads a 413 as a delivery error (`client-api-messages/src/idc.rs`): it resends the
+message forever and never calls the sender's `on_result`. Each outbox table holds one ordered lane
+per target with one message in flight, so every later message of that lane to that Shard waits
+behind it for good.
+
+`crate::peer::queue` therefore refuses a row whose encoding exceeds the Message Ceiling,
+`MESSAGE_CEILING_BYTES` in `module/src/peer.rs`: 1 MiB. The body is never larger than the row,
+because it leaves out the id and target columns, and HTTP headers do not count toward the limit. The
+other half keeps the receiving reducer's copies of its arguments small and leaves room for a layout
+change. `outbox_ceiling_architecture_test` in `module/src/tripwires.rs` fails when code inserts
+into an outbox table any other way; its `RAW_OUTBOX_INSERTS` budget names each file still exempt and
+the bound that keeps its rows small. Raise the ceiling only together with the Host limit.
+
+A refused message commits nothing on its lane. What else happens depends on the lane:
+
+| Lane | A message over the ceiling |
+| --- | --- |
+| Character Transfer (`game_native_transfer`) | Measured before the Character departs; see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
+| Peer Calls (`game_peer_call`) | Settled at once as Refused by its kind's rule ([Peer Calls](architecture.md#peer-calls)) |
+| Mail forwarding (`game_mail_forward`) | The letter stays on the sending Shard until its Mail Expiry; an error names it |
+| Account updates, Realm deliveries, Package party commands, Instance entry refusals | Dropped with an error in the log |
+| Every other lane | The reducer that queued it fails and commits nothing |
+
+Mail is the one store a player can grow without bound: a send is refused at the Mail Limit, but a
+returned letter reaches its sender however full the mailbox is. A letter a client sends holds at
+most 64 bytes of subject and 255 of body, the longest string the 1.12 decoder reads, so a Character
+crosses the ceiling only with about 2,500 letters.
+
+#### A lane wedged before the ceiling
+
+A message queued by an older Module can already exceed 2 MiB. Its lane shows it: the sending host
+logs `idc_actor: ... retrying after ...` with a 413 for the same stream and sequence, and the
+lane's `st_outbound_msg` row keeps that sequence with a growing `retry_count`:
+
+```sql
+SELECT stream_id, seq, retry_count, last_transport_error FROM st_outbound_msg;
+SELECT stream_id, outbox_table_id, next_seq, ack_prefix FROM st_outbound_stream;
+```
+
+Do not delete the stuck outbox row. The host keeps the message's `st_outbound_msg` entry, its next
+read of the lane finds no row, and the IDC actor stops: every outbox of the Shard stops delivering,
+not only the wedged lane. Editing `st_outbound_msg` or `st_outbound_stream` by hand is not supported.
+
+The way out is to deliver the message. Build the Host with the limit lifted on that route too, by
+adding `db_routes.call_from_database_post = db_routes.call_from_database_post.layer(DefaultBodyLimit::disable());`
+beside the four lines in `start.rs`, and restart the Host that serves the target Shard. The next
+resend lands and its result settles as usual; the lane resumes. Then return to the normal build.
+This recovery is not tested. A Transfer so delivered imports on the target like any other.
+
 ### Dismiss Pet migration
 
 Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F), and a power drain of

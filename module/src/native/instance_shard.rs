@@ -7,6 +7,7 @@ use spacetimedb::{
 use super::{
     directory::{self, game_map_owner},
     realm_party::{self, PartyCharacter},
+    transfer::Departure,
 };
 use crate::{
     game_area_trigger,
@@ -165,13 +166,14 @@ fn queue_entry(
         guid,
         request: request.clone(),
     });
-    ctx.db
-        .game_realm_instance_entry()
-        .insert(RealmInstanceEntry {
+    crate::peer::queue(
+        ctx.db.game_realm_instance_entry(),
+        RealmInstanceEntry {
             id: 0,
             database: remote::Identity(realm),
             request,
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -229,15 +231,16 @@ pub fn idc_realm_instance_entry(ctx: &ReducerContext, request: Vec<u8>) -> Resul
         snapshot: realm_party::snapshot(ctx, decoded.actor.guid),
     })
     .expect("Instance admission Group encodes");
-    ctx.db
-        .game_world_instance_entry()
-        .insert(WorldInstanceEntry {
+    crate::peer::queue(
+        ctx.db.game_world_instance_entry(),
+        WorldInstanceEntry {
             id: 0,
             database: remote::Identity(world),
             source: remote::Identity(ctx.sender()),
             request,
             party,
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -396,15 +399,16 @@ pub fn idc_world_instance_entry(
         finish(ctx, &request, instance_id, "", Some(source))?;
         return Ok(());
     }
-    ctx.db
-        .game_instance_entry_answer()
-        .insert(InstanceEntryAnswer {
+    crate::peer::queue(
+        ctx.db.game_instance_entry_answer(),
+        InstanceEntryAnswer {
             id: 0,
             database: remote::Identity(source),
             request,
             instance_id,
             error: String::new(),
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -424,15 +428,18 @@ pub fn world_instance_entry_answered(
     result: Result<(), String>,
 ) {
     if let Err(error) = result {
-        ctx.db
-            .game_instance_entry_answer()
-            .insert(InstanceEntryAnswer {
-                id: 0,
-                database: call.source,
-                request: call.request,
-                instance_id: 0,
-                error,
-            });
+        let answer = InstanceEntryAnswer {
+            id: 0,
+            database: call.source,
+            request: call.request,
+            instance_id: 0,
+            error,
+        };
+        if let Err(oversized) = crate::peer::queue(ctx.db.game_instance_entry_answer(), answer) {
+            spacetimedb::log::error!(
+                "an Instance entry refusal waits for admission expiry: {oversized}"
+            );
+        }
     }
 }
 
@@ -729,7 +736,7 @@ pub(super) fn return_from_reaped(
         && directory::transfer_target(ctx, character.map_id).is_some()
     {
         ctx.db.game_character().guid().update(character);
-        if super::transfer::begin_character(
+        return match super::transfer::begin_character(
             ctx,
             connection,
             character_account,
@@ -738,9 +745,12 @@ pub(super) fn return_from_reaped(
             Some(origin),
             entry == crate::character::WorldEntry::WorldPort,
         )? {
-            return Ok(true);
-        }
-        return Err("Instance return has no destination World Shard".into());
+            Departure::Started => Ok(true),
+            Departure::Local => Err("Instance return has no destination World Shard".into()),
+            Departure::TooLarge(too_large) => Err(format!(
+                "Character {guid} cannot leave its reaped Instance for another Shard: {too_large}"
+            )),
+        };
     }
     Ok(false)
 }

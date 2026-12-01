@@ -7,8 +7,8 @@ use lyracore_protocol::{
 };
 use spacetimedb::{ReducerContext, SpacetimeType, Table};
 
-use super::{game_native_player, NativePlayer, NativeWorldConnection};
-use crate::{game_character, game_world_entity, world::TeleportEvent};
+use super::{game_native_player, transfer::Departure, NativePlayer, NativeWorldConnection};
+use crate::{game_character, game_world_entity, peer::OversizedMessage, world::TeleportEvent};
 
 const NEAR_ACK_TIMEOUT_MICROS: i64 = 20_000_000;
 
@@ -192,8 +192,10 @@ pub(super) fn acknowledge(
             finish_near(ctx, player, counter, false).map(|_| ())
         }
         (ClientOpcodeMessage::MSG_MOVE_WORLDPORT_ACK, Some(NativeTeleport::WorldPort)) => {
-            if super::transfer::begin(ctx, &connection, &player)? {
-                return Ok(());
+            match super::transfer::begin(ctx, &connection, &player)? {
+                Departure::Started => return Ok(()),
+                Departure::TooLarge(too_large) => return turn_back(ctx, &player, too_large),
+                Departure::Local => {}
             }
             // Rebuild without a recipient; a Passenger's Transport, then self CREATE, precede AOI.
             ctx.db
@@ -212,6 +214,44 @@ pub(super) fn acknowledge(
         _ => Ok(()),
     }
 }
+
+/// Sends a Character whose Transfer is too large back to where its World Port began, as vmangos
+/// does after a far teleport fails, and says why. The next acknowledgement enters it locally.
+fn turn_back(
+    ctx: &ReducerContext,
+    player: &NativePlayer,
+    too_large: OversizedMessage,
+) -> Result<(), String> {
+    let guid = player.character_guid;
+    spacetimedb::log::warn!(
+        "Character {guid} stays on this Shard, its Transfer refused: {too_large}"
+    );
+    let origin = player
+        .teleport_origin
+        .ok_or("a World Port to another Shard has no origin")?;
+    restore_origin(ctx, guid, Some(origin));
+    let notice = codec::build_gm_system_message(TOO_LARGE_TO_TRAVEL.into());
+    let load_origin = codec::build_cross_map_teleport(
+        origin.map_id,
+        origin.x,
+        origin.y,
+        origin.z,
+        origin.orientation,
+        None,
+    )
+    .map_err(|error| error.to_string())?;
+    for message in load_origin
+        .into_iter()
+        .chain([ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(notice))])
+    {
+        super::send(ctx, player.connection_id, message, false)?;
+    }
+    Ok(())
+}
+
+const TOO_LARGE_TO_TRAVEL: &str =
+    "Unable to travel there: this character holds too much to move to that part of the world. \
+     Deleting mail or items may help.";
 
 fn finish_near(
     ctx: &ReducerContext,

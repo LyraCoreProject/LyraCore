@@ -65,6 +65,29 @@ its queued directory update. The target release works without adoption; an aband
 cannot leave the Character permanently fenced. A release for a closed source connection also
 removes the unused target Handoff.
 
+## A Character too large to Transfer
+
+A Transfer message carries the whole Character, so it can exceed the [Message
+Ceiling](danger-zones.md#peer-message-ceiling). Mail is the store a player can grow: returned
+letters reach a full mailbox. At acknowledgement, before step 2 changes anything, the source exports
+the Character as it would for the Transfer and measures the message. One over the ceiling is not
+sent, and nothing departs or enters Escrow. The source sends the Character back to the origin it
+saved at step 1, as vmangos does after a far teleport fails: the client loads that map again and
+the World Session stays on this Shard. A system message tells the player to delete mail or items,
+and the log names the Character and the size, for example "Character 9 stays on this Shard, its
+Transfer refused: a game_native_transfer message of 1300000 bytes exceeds the 1048576 byte ceiling
+between Shards". The Character can try again once it holds less. The World Port has already taken
+the Character out of the world, so the turn-back writes the origin into the Character row and sends
+a new `SMSG_NEW_WORLD`; its acknowledgement enters the Character on this Shard like any World Port.
+
+A login that returns a Character from a reaped Instance to another Shard has no loading screen to
+turn back from. A Character too large to move then cannot log in until it holds less; the error
+names it and its size. Its letters still expire.
+
+A Package relocation of a Character too large to move settles `Refused` with the size as the reason
+and restores the source body, as a refused Import does; see [Package relocation](#package-relocation).
+The measurement reads the Character's rows a second time, which only a Transfer between Shards pays.
+
 ## State carried and state dropped
 
 The Transfer uses the existing Character-owned BSATN manifest. Items, skills, spells, quests, Auras

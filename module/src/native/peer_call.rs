@@ -43,7 +43,8 @@ pub(super) trait Call: SpacetimeType + Serialize + for<'de> Deserialize<'de> {
 /// What became of a Peer Call, as its kind's `answered` sees it.
 pub(super) enum Outcome {
     Accepted,
-    /// A Gate of the kind refused the call; the reason may be a `native_reply:` envelope.
+    /// A Gate of the kind refused the call, or the call exceeded the Message Ceiling and was never
+    /// sent; the reason may be a `native_reply:` envelope.
     Refused(String),
     /// The target committed nothing: an older Module, a panic or an exhausted budget.
     Undelivered(String),
@@ -88,13 +89,25 @@ const FIRST_RESEND_MICROS: i64 = 1_000_000;
 const LAST_RESEND_MICROS: i64 = 30_000_000;
 
 pub(super) fn send<C: Call>(ctx: &ReducerContext, target: Identity, call: &C) {
-    ctx.db.game_peer_call().insert(PeerCall {
-        id: 0,
-        database: remote::Identity(target),
-        kind: C::KIND as u16,
-        payload: bsatn::to_vec(call).expect("a Peer Call payload encodes"),
-        attempt: 0,
-    });
+    queue(
+        ctx,
+        PeerCall {
+            id: 0,
+            database: remote::Identity(target),
+            kind: C::KIND as u16,
+            payload: bsatn::to_vec(call).expect("a Peer Call payload encodes"),
+            attempt: 0,
+        },
+    );
+}
+
+// A call over the Message Ceiling would wedge its target's lane, so its kind settles it Refused.
+fn queue(ctx: &ReducerContext, call: PeerCall) {
+    if let Err(too_large) = crate::peer::check(&ctx.db.game_peer_call(), &call) {
+        settle(ctx, call, Outcome::Refused(too_large.to_string()));
+        return;
+    }
+    crate::peer::queue(ctx.db.game_peer_call(), call).expect("a checked Peer Call fits");
 }
 
 /// Decodes a whole payload; trailing bytes mean a layout this Module does not know.
@@ -233,11 +246,14 @@ fn resend(ctx: &ReducerContext, call: PeerCall) {
         );
         return;
     }
-    ctx.db.game_peer_call().insert(PeerCall {
-        id: 0,
-        attempt: call.attempt.saturating_add(1),
-        ..call
-    });
+    queue(
+        ctx,
+        PeerCall {
+            id: 0,
+            attempt: call.attempt.saturating_add(1),
+            ..call
+        },
+    );
 }
 
 #[reducer]

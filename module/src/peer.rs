@@ -1,4 +1,8 @@
-use spacetimedb::{reducer, table, Identity, ReducerContext, SpacetimeType, Table};
+use std::ops::Deref;
+
+use spacetimedb::{
+    reducer, table, table::OutboxTable, Identity, ReducerContext, SpacetimeType, Table,
+};
 
 /// Another Shard of this Realm that may call this Shard's `idc_` reducers.
 #[table(accessor = game_peer_shard)]
@@ -32,6 +36,60 @@ pub fn idc_peer_hello(ctx: &ReducerContext) -> Result<(), String> {
     }
     confirm(ctx, ctx.sender());
     Ok(())
+}
+
+/// The most BSATN bytes one outbox row may hold. Read `docs/danger-zones.md#peer-message-ceiling`
+/// before raising it.
+pub(crate) const MESSAGE_CEILING_BYTES: usize = 1 << 20;
+
+/// A message to a Peer Shard larger than [`MESSAGE_CEILING_BYTES`]; nothing was queued.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OversizedMessage {
+    pub(crate) outbox: &'static str,
+    pub(crate) bytes: usize,
+}
+
+impl std::fmt::Display for OversizedMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "a {} message of {} bytes exceeds the {MESSAGE_CEILING_BYTES} byte ceiling between Shards",
+            self.outbox, self.bytes
+        )
+    }
+}
+
+impl From<OversizedMessage> for String {
+    fn from(oversized: OversizedMessage) -> Self {
+        oversized.to_string()
+    }
+}
+
+/// Refuses `row` for the outbox `table` when it would exceed [`MESSAGE_CEILING_BYTES`].
+pub(crate) fn check<H, T>(_table: &H, row: &T::Row) -> Result<(), OversizedMessage>
+where
+    H: Deref<Target = OutboxTable<T>>,
+    T: Table,
+{
+    let bytes = spacetimedb::sats::bsatn::to_len(row).expect("an outbox row encodes");
+    if bytes > MESSAGE_CEILING_BYTES {
+        return Err(OversizedMessage {
+            outbox: T::TABLE_NAME,
+            bytes,
+        });
+    }
+    Ok(())
+}
+
+/// Queues `row` in the outbox `table`. Every outbox insert goes through here, so no message the
+/// Host would refuse can wedge its lane.
+pub(crate) fn queue<H, T>(table: H, row: T::Row) -> Result<T::Row, OversizedMessage>
+where
+    H: Deref<Target = OutboxTable<T>>,
+    T: Table,
+{
+    check(&table, &row)?;
+    Ok(table.insert(row))
 }
 
 #[table(accessor = game_peer_hello, outbox(crate::remote_bindings::peer::idc_peer_hello))]
@@ -70,10 +128,13 @@ pub fn operator_add_peer_shard(
         name,
         confirmed: false,
     });
-    ctx.db.game_peer_hello().insert(PeerHello {
-        id: 0,
-        database: crate::remote_bindings::peer::Identity(database),
-    });
+    queue(
+        ctx.db.game_peer_hello(),
+        PeerHello {
+            id: 0,
+            database: crate::remote_bindings::peer::Identity(database),
+        },
+    )?;
     Ok(())
 }
 

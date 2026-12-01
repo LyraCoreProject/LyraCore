@@ -539,6 +539,9 @@ fn send(
     mail: OutgoingMail,
     same_account: bool,
 ) -> Result<(), MailRefusal> {
+    if !lyracore_shared::mail::within_send_limits(&mail.subject, &mail.body, mail.cod) {
+        return Err(lyracore_shared::mail::OVER_SEND_LIMITS.to_string().into());
+    }
     check_postage(ctx, sender_guid, mail.money)?;
     if mailbox_is_full(ctx, mail.recipient_guid) {
         return Err(MailRefusal::RecipientMailboxFull);

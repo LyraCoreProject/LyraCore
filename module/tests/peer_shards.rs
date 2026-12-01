@@ -631,10 +631,8 @@ fn the_operator_abandons_a_waiting_call_unless_its_kind_resends_until_it_lands()
     stays_idle(&shard, &first, "the abandoned request was resent");
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused() {
-    let (shard, first, second) = mutual_peer_shards("peer-call-abandon-import");
+// A live Package Character on `first`, a World Shard of a Realm Shard that never answers.
+fn package_mover(shard: &Standalone, first: &str) -> String {
     for (reducer, args) in [
         ("install_guid_range", vec!["0"]),
         ("debug_seed_scenario_fixtures", vec![]),
@@ -643,21 +641,102 @@ fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused(
             vec![r#""fixture.relocation""#, r#""Mover""#, "1", "1"],
         ),
     ] {
-        shard.assert_call_database(&first, reducer, &args);
+        shard.assert_call_database(first, reducer, &args);
     }
     let guid = shard.query_database_rows(
-        &first,
+        first,
         "SELECT guid FROM game_character WHERE name = 'Mover'",
     )[0]["guid"]
         .clone();
-    shard.assert_call_database(&first, "debug_spawn_player_entity", &[&guid]);
+    shard.assert_call_database(first, "debug_spawn_player_entity", &[&guid]);
     let realm = format!(r#"{{"__identity__":"0x{}"}}"#, "11".repeat(32));
-    shard.assert_call_database(&first, "operator_add_peer_shard", &[&realm, r#""realm""#]);
+    shard.assert_call_database(first, "operator_add_peer_shard", &[&realm, r#""realm""#]);
     shard.assert_call_database(
-        &first,
+        first,
         "operator_set_shard_role",
         &[&format!(r#"{{"some":{{"world":{realm}}}}}"#)],
     );
+    guid
+}
+
+// Kind 3 is Package relocation; calls to the Realm Shard that never answers do not count.
+fn relocation_calls(shard: &Standalone, database: &str) -> usize {
+    count(shard, database, "game_peer_call_retry")
+        + shard
+            .query_database_rows(database, "SELECT id FROM game_peer_call WHERE kind = 3")
+            .len()
+}
+
+fn relocation_result(shard: &Standalone, database: &str) -> String {
+    shard.query_database_rows(database, "SELECT result FROM game_package_relocation")[0]["result"]
+        .clone()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_relocation_too_large_to_send_is_refused_and_a_smaller_one_still_reaches_its_target() {
+    // A command-line argument holds at most 128 KiB, so ten letters carry the Character past 1 MiB.
+    const LETTERS: usize = 10;
+    const LETTER_BYTES: usize = 120 * 1024;
+    let (shard, first, second) = mutual_peer_shards("peer-call-oversized-import");
+    let guid = package_mover(&shard, &first);
+    let body = format!("\"{}\"", "b".repeat(LETTER_BYTES));
+    for _ in 0..LETTERS {
+        shard.assert_call_database(
+            &first,
+            "debug_seed_mail",
+            &[&guid, "0", r#""Heavy""#, &body, "0"],
+        );
+    }
+    let target = identity(&shard, &second);
+
+    shard.assert_call_database(&first, "debug_begin_package_relocation", &[&target, &guid]);
+    let result = relocation_result(&shard, &first);
+    assert!(
+        result.contains("refused") && result.contains("byte ceiling between Shards"),
+        "the oversized relocation should settle refused with its size: {result}"
+    );
+    let entity = format!("SELECT guid FROM game_world_entity WHERE guid = {guid}");
+    assert_eq!(
+        shard.query_database_rows(&first, &entity).len(),
+        1,
+        "the Character left its source"
+    );
+    assert_eq!(
+        count(&shard, &first, "game_transfer_out"),
+        0,
+        "the Escrow stayed"
+    );
+    assert_eq!(
+        relocation_calls(&shard, &first),
+        0,
+        "the oversized Import was queued"
+    );
+
+    shard.assert_sql_database(
+        &first,
+        &format!("DELETE FROM game_mail WHERE recipient_guid = {guid}"),
+    );
+    shard.assert_sql_database(&first, "DELETE FROM game_package_relocation");
+    shard.assert_call_database(&first, "debug_begin_package_relocation", &[&target, &guid]);
+    assert!(
+        poll_until(Duration::from_secs(20), || relocation_calls(&shard, &first)
+            == 0
+            && relocation_result(&shard, &first) != "(pending = ())"),
+        "the smaller Import never reached its target on the same lane"
+    );
+    let result = relocation_result(&shard, &first);
+    assert!(
+        !result.contains("byte ceiling"),
+        "the smaller relocation was refused for its size: {result}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused() {
+    let (shard, first, second) = mutual_peer_shards("peer-call-abandon-import");
+    let guid = package_mover(&shard, &first);
     start_outage(&shard, &second);
 
     shard.assert_call_database(
@@ -695,16 +774,13 @@ fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused(
         0,
         "the Escrow stayed"
     );
-    // Calls to the unreachable Realm Shard never return, so only relocation calls must be gone.
-    let relocation_calls = || {
-        count(&shard, &first, "game_peer_call_retry")
-            + shard
-                .query_database_rows(&first, "SELECT id FROM game_peer_call WHERE kind = 3")
-                .len()
-    };
     for _ in 0..12 {
         std::thread::sleep(Duration::from_millis(250));
-        assert_eq!(relocation_calls(), 0, "the abandoned import was resent");
+        assert_eq!(
+            relocation_calls(&shard, &first),
+            0,
+            "the abandoned import was resent"
+        );
     }
 }
 

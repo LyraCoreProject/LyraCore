@@ -114,15 +114,19 @@ fn queue(
     let Some(realm) = realm_shard(ctx) else {
         return;
     };
-    ctx.db
-        .game_realm_party_command()
-        .insert(super::RealmPartyCommand {
-            id: 0,
-            database: crate::remote_bindings::peer::Identity(realm),
-            character: encode(&character),
-            opcode: super::PACKAGE_COMMAND,
-            body: encode(&Command { authority, action }),
-        });
+    let guid = authority.guid;
+    let command = super::RealmPartyCommand {
+        id: 0,
+        database: crate::remote_bindings::peer::Identity(realm),
+        character: encode(&character),
+        opcode: super::PACKAGE_COMMAND,
+        body: encode(&Command { authority, action }),
+    };
+    if let Err(oversized) = crate::peer::queue(ctx.db.game_realm_party_command(), command) {
+        spacetimedb::log::error!(
+            "a Package party command of Character {guid} is dropped: {oversized}"
+        );
+    }
 }
 
 pub(crate) fn presence(ctx: &ReducerContext, guid: u64) {
