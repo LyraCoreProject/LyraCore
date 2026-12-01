@@ -1,6 +1,6 @@
 #![expect(
     clippy::disallowed_fields,
-    reason = "the leg writer starts each leg from its mover's stored position"
+    reason = "the leg writer moves its mover's stored position to where each leg starts"
 )]
 
 use spacetimedb::ReducerContext;
@@ -56,15 +56,16 @@ impl Course {
     }
 }
 
-/// Sends the mover on `course` from its stored position and writes the mover.
+/// Sends the mover on `course` from where the client draws it and writes the mover.
 pub(crate) fn start(ctx: &ReducerContext, mut mover: WorldEntity, course: Course) {
     if begin(ctx, &mut mover, course) {
         mover.update(ctx);
     }
 }
 
-/// Sends the mover on `course` from its stored position; the caller writes the mover. A course
-/// with a non-finite destination is refused: false, and the mover is unchanged.
+/// Sends the mover on `course` from where the client draws it, which becomes its stored position;
+/// the caller writes the mover. A course with a non-finite destination is refused: false, and the
+/// mover is unchanged.
 pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Course) -> bool {
     let (x, y, z) = course.to;
     if !super::ai::finite_point(x, y, z) {
@@ -75,6 +76,7 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         );
         return false;
     }
+    place_where_rendered(ctx, mover);
     let now_ms = crate::time::now_ms_u32(ctx);
     let facing_point = course
         .path
@@ -337,8 +339,10 @@ pub(crate) fn halt_at(
     }
 }
 
-/// Turns the mover in place with a facing spline. The caller writes the mover.
+/// Turns the mover in place, where the client draws it, with a facing spline. The caller writes
+/// the mover.
 pub(crate) fn face(ctx: &ReducerContext, mover: &mut WorldEntity, orientation: f32) {
+    place_where_rendered(ctx, mover);
     mover.orientation = orientation;
     CreatureSpline {
         facing: true,
@@ -348,13 +352,29 @@ pub(crate) fn face(ctx: &ReducerContext, mover: &mut WorldEntity, orientation: f
     .replace(ctx);
 }
 
-/// Moves the mover to where the client draws it on its current leg; false when it has none.
+/// Drops the mover's leg row once it no longer moves the mover, so that a position its client
+/// reports after a landing is where it is.
+pub(crate) fn drop_finished(ctx: &ReducerContext, mover: &WorldEntity) {
+    let splines = ctx.db.game_creature_spline();
+    let now_micros = crate::time::now_micros(ctx);
+    if splines
+        .guid()
+        .find(mover.guid)
+        .is_some_and(|leg| !crate::world::leg_in_flight(mover, Some(&leg), now_micros))
+    {
+        splines.guid().delete(mover.guid);
+    }
+}
+
+/// Moves the mover to where the client draws it on its current leg; false when it has no leg row.
 pub(crate) fn place_where_rendered(ctx: &ReducerContext, mover: &mut WorldEntity) -> bool {
     let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
         return false;
     };
-    if let Some(stop) = super::cycle::stop_on_stored_leg(ctx, leg) {
-        place_stopped(mover, stop, MoveClock::Unchanged);
+    if crate::world::moving_leg(mover, Some(&leg)).is_some() {
+        if let Some(stop) = super::cycle::stop_on_stored_leg(ctx, leg) {
+            place_stopped(mover, stop, MoveClock::Unchanged);
+        }
     }
     true
 }

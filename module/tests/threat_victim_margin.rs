@@ -7,7 +7,9 @@ use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_IMMUNITY, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, M_FEAR, P_MECHANIC,
     P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
-use support::{event_rows, fence_subscription, number, subscribe_with_fence, Standalone};
+use support::{
+    drawn_at_virtual_now, event_rows, fence_subscription, number, subscribe_with_fence, Standalone,
+};
 
 const VICTIM: &str = "1";
 const CHALLENGER: &str = "5096010";
@@ -526,9 +528,9 @@ fn a_creature_returning_home_evades_damage_swings_and_spells() {
     assert!(fight.returning());
 
     let at = &fight.row(&format!(
-        "SELECT x, y, z, map_id FROM game_world_entity WHERE guid = {wolf}"
+        "SELECT map_id FROM game_world_entity WHERE guid = {wolf}"
     ))[0];
-    let [x, y, z] = ["x", "y", "z"].map(|axis| number::<f32>(at, axis));
+    let (x, y, z) = drawn_at_virtual_now(&fight.shard, wolf);
     fight.shard.assert_call(
         "debug_teleport",
         &[

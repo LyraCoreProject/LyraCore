@@ -494,3 +494,112 @@ fn an_active_object_keeps_passive_combat_until_its_grid_can_deactivate() {
         ))
         .is_empty());
 }
+
+fn set_pose(shard: &Standalone, guid: &str, (x, y): (f32, f32)) {
+    use lyracore_shared::spatial::{grid_cell, grid_cell_id};
+    let (gx, gy) = grid_cell(x, y);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {x}, y = {y}, grid_x = {gx}, grid_y = {gy}, \
+         cell = {} WHERE guid = {guid}",
+        grid_cell_id(gx, gy)
+    ));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range() {
+    use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
+    let mut shard = Standalone::start("arrival-aggro-on-a-leg");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_faction_template WHERE id = {id}"
+        ));
+        shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &id),
+                ("faction", &faction),
+                ("faction_group", &group),
+                ("friend_group", &friends),
+                ("enemy_group", &enemies),
+            ],
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET aggro_range = 60 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let wolf = creature(&shard, 2);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = 14 WHERE guid = {wolf}"
+    ));
+
+    // The wolf's cell spans x (east, east + 50] and y (south, south + 50]. Its leg draws it 45 yd
+    // from the Character, inside that cell, while its stored point, the far corner of the same
+    // cell, is 105 yd away.
+    let character = shard
+        .query_rows("SELECT map_id, x, y, z FROM game_world_entity WHERE guid = 1")
+        .remove(0);
+    let (x, y): (f32, f32) = (number(&character, "x"), number(&character, "y"));
+    let (gx, gy) = grid_cell(x, y);
+    let east = MAP_COORD_MAX - gx as f32 * GRID_CELL_SIZE;
+    let south = MAP_COORD_MAX - (gy + 1) as f32 * GRID_CELL_SIZE;
+    let arrival = (east - 44.0, south + 1.0);
+    let drawn = (east + 1.0, south + 1.0);
+    let stored = (east + 49.0, south + 49.0);
+    assert_eq!(grid_cell(drawn.0, drawn.1), grid_cell(stored.0, stored.1));
+    assert!((stored.0 - arrival.0).hypot(stored.1 - arrival.1) > 100.0);
+    shard.assert_call(
+        "debug_teleport",
+        &[
+            "1",
+            &character["map_id"],
+            &arrival.0.to_string(),
+            &arrival.1.to_string(),
+            &character["z"],
+            "0",
+        ],
+    );
+    shard.assert_sql("UPDATE game_world_entity SET godmode = false WHERE guid = 1");
+    set_pose(&shard, &wolf, stored);
+    shard.assert_call(
+        "debug_encounter_move",
+        &[
+            &wolf,
+            &drawn.0.to_string(),
+            &drawn.1.to_string(),
+            &character["z"],
+            "false",
+        ],
+    );
+    // Halfway along a leg from the stored point past the drawn point to twice as far.
+    let now: i64 = number(
+        &shard.query_rows("SELECT now_micros FROM game_conformance_clock WHERE id = 0")[0],
+        "now_micros",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spline SET sx = {}, sy = {}, dx = {}, dy = {}, dur_ms = 10000, \
+         start_micros = {} WHERE guid = {wolf}",
+        stored.0,
+        stored.1,
+        2.0 * drawn.0 - stored.0,
+        2.0 * drawn.1 - stored.1,
+        now - 5_000_000
+    ));
+
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    let attack = shard.query_rows(&format!(
+        "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {wolf}"
+    ));
+    assert_eq!(
+        attack.first().map(|row| row["target_guid"].as_str()),
+        Some("1"),
+        "the wolf its leg draws 45 yd away notices the arriving Character"
+    );
+}

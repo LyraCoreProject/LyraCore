@@ -11,7 +11,7 @@ pub(crate) use crate::nav::{
 };
 pub(crate) use crate::terrain::{ground_z, snap_z, zone_id_at};
 
-/// Sends the mover on a straight leg from its stored position and writes the mover. The Realm
+/// Sends the mover on a straight leg from where the client draws it and writes the mover. The Realm
 /// Clock picks the spline id and stamps the leg; `now_ms` stays for Package API version 2.
 #[cfg_attr(not(has_packages), allow(dead_code))]
 #[allow(clippy::too_many_arguments, reason = "Package API version 2 signature")]
