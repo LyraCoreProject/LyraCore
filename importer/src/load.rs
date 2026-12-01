@@ -74,6 +74,17 @@ impl From<String> for Value {
     }
 }
 
+#[cfg(test)]
+fn value_text(value: &Value) -> String {
+    match value {
+        Value::Int(n) => n.to_string(),
+        Value::Float(x) if f64::from(*x as f32) == *x => (*x as f32).to_string(),
+        Value::Float(x) => x.to_string(),
+        Value::Text(text) => format!("'{}'", text.replace('\'', "''")),
+        Value::Bool(b) => b.to_string(),
+    }
+}
+
 /// One row named by column. A column it leaves out takes its published default.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Row(Vec<(&'static str, Value)>);
@@ -90,6 +101,14 @@ impl Row {
     }
 
     #[cfg(test)]
+    pub(crate) fn text(&self) -> String {
+        self.0
+            .iter()
+            .map(|(column, value)| format!("{column}={}", value_text(value)))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
     pub(crate) fn get(&self, column: &str) -> Option<&Value> {
         self.0
             .iter()
@@ -104,6 +123,48 @@ pub(crate) struct TableLoad {
     pub(crate) family: &'static str,
     pub(crate) table: &'static str,
     pub(crate) rows: Vec<Row>,
+}
+
+/// The rows a plan loads, for its Import Family stamp.
+pub(crate) fn row_count(loads: &[TableLoad]) -> u64 {
+    loads.iter().map(|load| load.rows.len() as u64).sum()
+}
+
+impl TableLoad {
+    pub(crate) fn new(family: &'static str, table: &'static str, rows: Vec<Row>) -> Self {
+        Self {
+            family,
+            table,
+            rows,
+        }
+    }
+
+    /// Each row as `column=value,...` in naming order, text quoted as SQL quotes it.
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> Vec<String> {
+        self.rows.iter().map(Row::text).collect()
+    }
+
+    /// One SQL `INSERT` per row, for a Module test that takes fixture rows as SQL.
+    #[cfg(test)]
+    pub(crate) fn insert_sql(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .map(|row| {
+                let (columns, values): (Vec<_>, Vec<_>) = row
+                    .0
+                    .iter()
+                    .map(|(column, value)| (*column, value_text(value)))
+                    .unzip();
+                format!(
+                    "INSERT INTO {} ({}) VALUES ({})",
+                    self.table,
+                    columns.join(","),
+                    values.join(",")
+                )
+            })
+            .collect()
+    }
 }
 
 /// The arguments of one `load_rows` call.
@@ -683,5 +744,79 @@ mod tests {
     fn hex_text_is_lowercase_and_reads_back() {
         assert_eq!(hex_text(&[0, 0xab, 0x7f]), "00ab7f");
         assert_eq!(hex_bytes("00ab7f"), Some(vec![0, 0xab, 0x7f]));
+    }
+
+    /// Every (Import Family, table) ADR 0011 step 5 moved from SQL to `load_rows` so far.
+    const MOVED: [(&str, &str); 41] = [
+        ("dbc", "game_area"),
+        ("dbc", "game_area_trigger"),
+        ("dbc", "game_auction_house"),
+        ("dbc", "game_char_base_info"),
+        ("dbc", "game_creature_family"),
+        ("dbc", "game_durability_cost"),
+        ("dbc", "game_durability_quality"),
+        ("dbc", "game_faction"),
+        ("dbc", "game_faction_template"),
+        ("dbc", "game_graveyard"),
+        ("dbc", "game_item_enchantment"),
+        ("dbc", "game_item_random_property"),
+        ("dbc", "game_lock"),
+        ("dbc", "game_mail_template"),
+        ("dbc", "game_map"),
+        ("dbc", "game_race_info"),
+        ("dbc", "game_skill_ability"),
+        ("dbc", "game_skill_availability"),
+        ("dbc", "game_skill_line"),
+        ("dbc", "game_start_item"),
+        ("dbc", "game_talent"),
+        ("dbc", "game_talent_tab"),
+        ("dbc", "game_taxi_node"),
+        ("dbc", "game_taxi_path"),
+        ("dbc", "game_taxi_path_node"),
+        ("dbc", "game_transport"),
+        ("gameobjects", "game_transport"),
+        ("globals", "game_areatrigger_teleport"),
+        ("globals", "game_class_level_stats"),
+        ("globals", "game_createinfo_action"),
+        ("globals", "game_createinfo_spell"),
+        ("globals", "game_crit_per_agility"),
+        ("globals", "game_graveyard_zone"),
+        ("globals", "game_level_stats"),
+        ("globals", "game_start_item"),
+        ("globals", "game_start_position"),
+        ("globals", "game_tavern_area_trigger"),
+        ("items", "game_creature_loot"),
+        ("items", "game_item_property_weight"),
+        ("items", "game_item_template"),
+        ("items", "game_npc_vendor"),
+    ];
+
+    #[test]
+    #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+    fn a_built_row_of_every_load_rows_table_encodes_against_the_published_module_and_loads() {
+        let mut loads = crate::dbc::tests::sample_loads();
+        loads.extend(crate::map_catalogue::tests::sample_loads());
+        loads.extend(crate::durability::tests::sample_loads());
+        loads.extend(crate::item_property::tests::sample_loads());
+        loads.extend(crate::talent::tests::sample_loads());
+        loads.extend(crate::transport::tests::sample_loads());
+        loads.extend(crate::world_import::source_tests::sample_loads());
+        loads.extend(crate::world_import::items_tests::sample_loads());
+        let tables: std::collections::BTreeSet<_> =
+            loads.iter().map(|load| (load.family, load.table)).collect();
+        assert_eq!(tables, MOVED.into_iter().collect());
+        for load in &loads {
+            assert!(
+                !load.rows.is_empty(),
+                "{} {} has no sample row",
+                load.family,
+                load.table
+            );
+        }
+        let mut node = lyracore_test_support::Standalone::start("load-rows-every-table");
+        node.publish_module();
+        node.assert_call("claim_operator", &[]);
+
+        load_into(&node, &loads);
     }
 }
