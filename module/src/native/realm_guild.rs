@@ -136,15 +136,43 @@ pub struct RealmGuildPresence {
     pub facts: Vec<u8>,
 }
 
-pub(super) fn presence(ctx: &ReducerContext, character: PartyCharacter) {
-    if let (Some(realm), Some(facts)) = (realm_shard(ctx), facts(ctx, character)) {
-        ctx.db
-            .game_realm_guild_presence()
-            .insert(RealmGuildPresence {
-                id: 0,
-                database: remote::Identity(realm),
-                facts: encode(&facts),
-            });
+/// The guild part of a Character's facts: what `Facts` holds besides the Character.
+#[derive(SpacetimeType, Clone)]
+pub struct GuildFacts {
+    ignores: Vec<u64>,
+    level: u8,
+    zone: u32,
+    logout_micros: i64,
+}
+
+/// The guild facts of `character`, a Character this World Shard holds.
+pub(super) fn guild_facts(ctx: &ReducerContext, character: &PartyCharacter) -> Option<GuildFacts> {
+    let facts = facts(ctx, character.clone())?;
+    Some(GuildFacts {
+        ignores: facts.ignores,
+        level: facts.level,
+        zone: facts.zone,
+        logout_micros: facts.logout_micros,
+    })
+}
+
+#[cfg(feature = "package_test_fixture")]
+pub(super) fn debug_guild_facts(level: u8) -> GuildFacts {
+    GuildFacts {
+        ignores: Vec::new(),
+        level,
+        zone: 0,
+        logout_micros: 0,
+    }
+}
+
+pub(super) fn with_character(character: PartyCharacter, guild: GuildFacts) -> Facts {
+    Facts {
+        character,
+        ignores: guild.ignores,
+        level: guild.level,
+        zone: guild.zone,
+        logout_micros: guild.logout_micros,
     }
 }
 
@@ -225,9 +253,18 @@ fn store_character(ctx: &ReducerContext, facts: Facts) -> bool {
 
 #[reducer]
 pub fn idc_realm_guild_presence(ctx: &ReducerContext, facts: Vec<u8>) -> Result<(), String> {
-    use super::directory::game_character_directory;
     directory::require_world(ctx)?;
     let facts: Facts = bsatn::from_slice(&facts).map_err(|error| error.to_string())?;
+    if admit_presence(ctx, &facts)? {
+        record_presence(ctx, facts)?;
+    }
+    Ok(())
+}
+
+/// Refuses guild presence of a Character that the calling World Shard does not hold; false when an
+/// old World Session's offline report must not sign off the Character's newer one.
+pub(super) fn admit_presence(ctx: &ReducerContext, facts: &Facts) -> Result<bool, String> {
+    use super::directory::game_character_directory;
     let character = &facts.character;
     let entry = ctx
         .db
@@ -238,7 +275,7 @@ pub fn idc_realm_guild_presence(ctx: &ReducerContext, facts: Vec<u8>) -> Result<
     if entry.world != ctx.sender()
         || character.world != ctx.sender()
         || entry.account_id != character.account_id
-        || (character.online && !current(ctx, &facts))
+        || (character.online && !current(ctx, facts))
     {
         return Err("World Shard does not hold this Character".into());
     }
@@ -254,10 +291,10 @@ pub fn idc_realm_guild_presence(ctx: &ReducerContext, facts: Vec<u8>) -> Result<
                     && away.connection_id.to_u128() != character.connection
             })
         {
-            return Ok(());
+            return Ok(false);
         }
     }
-    record_presence(ctx, facts)
+    Ok(true)
 }
 
 pub(super) fn record_presence(ctx: &ReducerContext, facts: Facts) -> Result<(), String> {

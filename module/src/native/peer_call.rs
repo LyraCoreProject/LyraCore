@@ -3,7 +3,7 @@ use spacetimedb::{
     SpacetimeType, Table, TimeDuration,
 };
 
-use super::{package_creation, package_guild, package_relocation, realm_report};
+use super::{fact_report, package_creation, package_guild, package_relocation, realm_report};
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
 #[cfg(feature = "package_test_fixture")]
@@ -21,14 +21,17 @@ pub(crate) enum CallKind {
     PackageRelocation = 3,
     /// A Peer Report from the Realm Shard to a World Shard, in `game_peer_report`.
     RealmReport = 4,
+    /// A Peer Report from a World Shard to its Realm Shard, in `game_peer_report`.
+    CharacterFacts = 5,
 }
 
 impl CallKind {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
         Self::RealmReport,
+        Self::CharacterFacts,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -123,6 +126,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::PackageGuild => package_guild::apply(ctx, decode(payload)?),
         CallKind::PackageRelocation => package_relocation::apply(ctx, decode(payload)?),
         CallKind::RealmReport => realm_report::apply(ctx, decode(payload)?),
+        CallKind::CharacterFacts => fact_report::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
 }
@@ -197,7 +201,9 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return package_relocation::answered(ctx, message, outcome),
             Err(error) => error,
         },
-        Some(CallKind::RealmReport) => "a Peer Report kind on the Peer Call lane".into(),
+        Some(CallKind::RealmReport | CallKind::CharacterFacts) => {
+            "a Peer Report kind on the Peer Call lane".into()
+        }
         None => format!("unknown kind {}", call.kind),
     };
     let answer = match outcome {
@@ -226,7 +232,7 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::PackageRelocation) => {
             decode::<package_relocation::Message>(&call.payload).map(|message| message.subject())
         }
-        Some(CallKind::RealmReport) | None => Err(String::new()),
+        Some(CallKind::RealmReport | CallKind::CharacterFacts) | None => Err(String::new()),
     };
     subject.unwrap_or_else(|_| "unreadable".into())
 }
@@ -417,6 +423,11 @@ mod tests {
                 CallKind::PackageRelocation,
                 layout::<package_relocation::Message>(),
                 "<Import:(crossing:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),account:[U8],blob:[U8])|Moved:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)|Release:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)>",
+            ),
+            (
+                CallKind::CharacterFacts,
+                layout::<fact_report::FactReport>(),
+                "(facts:[(character:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),guild:<some:(ignores:[U64],level:U8,zone:U32,logout_micros:I64)|none:()>,package:<some:(guid:U64,world:(__identity__:U256),revision:U64,active:Bool)|none:()>)])",
             ),
             (
                 CallKind::RealmReport,

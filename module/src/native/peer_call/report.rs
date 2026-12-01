@@ -1,7 +1,12 @@
 use spacetimedb::{reducer, table, Identity, ReducerContext, ScheduleAt, Table, TimeDuration};
 
+use spacetimedb::{sats::bsatn, Serialize};
+
 use super::{game_peer_report, remote, CallKind, Outcome, PeerReport};
-use crate::{native::realm_report, peer::is_peer};
+use crate::{
+    native::{fact_report, realm_report},
+    peer::is_peer,
+};
 
 /// A value that a Peer Report carries as it stands when the report is built. The stored number of
 /// each variant is never reused.
@@ -13,6 +18,8 @@ pub(crate) enum ReportKey {
     GuildMembership(u64),
     Profile(u64),
     PackageGuildInvitation(u64),
+    /// The facts a World Shard holds for a Character in `game_character_fact_report`.
+    CharacterFacts(u64),
 }
 
 impl ReportKey {
@@ -24,6 +31,7 @@ impl ReportKey {
             Self::GuildMembership(guid) => (4, guid),
             Self::Profile(guid) => (5, guid),
             Self::PackageGuildInvitation(guid) => (6, guid),
+            Self::CharacterFacts(guid) => (7, guid),
         }
     }
 
@@ -35,8 +43,91 @@ impl ReportKey {
             4 => Self::GuildMembership(subject),
             5 => Self::Profile(subject),
             6 => Self::PackageGuildInvitation(subject),
+            7 => Self::CharacterFacts(subject),
             _ => return None,
         })
+    }
+}
+
+// The host refuses an IDC message over axum's 2 MiB body limit and resends it forever without a
+// result, so a report stays well below it.
+const MAX_REPORT_BYTES: usize = 1 << 20;
+
+pub(crate) struct Report {
+    pub(crate) payload: Vec<u8>,
+    pub(crate) kind: CallKind,
+    /// How many of the keys, in order, the report carries.
+    pub(crate) keys: usize,
+    /// How many Group events the report carries.
+    pub(crate) events: usize,
+    /// The newest Group event the report carries, or 0.
+    pub(crate) last_event: u64,
+}
+
+/// What alone exceeds the report size, which the sender holds or drops instead of blocking its
+/// lane.
+pub(crate) enum Skipped {
+    Key,
+    Event(u64),
+}
+
+pub(crate) enum Built {
+    Nothing,
+    Report(Report),
+    Oversized(Skipped),
+}
+
+/// Encodes the largest report that fits: `assemble(keys, events)` builds one of the first `keys`
+/// keys and the first `events` events, out of `keys` and `event_ids` (the events that fit the cap,
+/// oldest first, of `pending_events` in all). Keys go only with every pending event, and keys halve
+/// before events.
+pub(crate) fn fit<T: Serialize>(
+    kind: CallKind,
+    keys: usize,
+    event_ids: &[u64],
+    pending_events: usize,
+    mut assemble: impl FnMut(usize, usize) -> T,
+) -> Built {
+    let (mut key_count, mut event_count) = (keys, event_ids.len());
+    if key_count == 0 && event_count == 0 {
+        return Built::Nothing;
+    }
+    loop {
+        if event_count < pending_events {
+            key_count = 0;
+        }
+        let payload = match bsatn::to_vec(&assemble(key_count, event_count)) {
+            Ok(payload) => payload,
+            Err(error) => {
+                spacetimedb::log::error!("a Peer Report does not encode: {error}");
+                return Built::Nothing;
+            }
+        };
+        if payload.len() <= MAX_REPORT_BYTES {
+            return Built::Report(Report {
+                payload,
+                kind,
+                keys: key_count,
+                events: event_count,
+                last_event: event_ids[..event_count].last().copied().unwrap_or(0),
+            });
+        }
+        match (key_count, event_count) {
+            (1, 0) => return Built::Oversized(Skipped::Key),
+            (0, 1) => return Built::Oversized(Skipped::Event(event_ids[0])),
+            (0, _) => event_count /= 2,
+            _ => key_count /= 2,
+        }
+    }
+}
+
+/// Builds the next report of this Shard's direction: a Realm Shard reports its state to a World
+/// Shard, a World Shard its Characters' facts to its Realm Shard.
+fn build(ctx: &ReducerContext, keys: &[ReportKey], accepted_event: u64, event_cap: usize) -> Built {
+    if crate::peer::realm_shard(ctx).is_some() {
+        fact_report::build(ctx, keys)
+    } else {
+        realm_report::build(ctx, keys, accepted_event, event_cap)
     }
 }
 
@@ -227,6 +318,7 @@ pub(crate) fn forget(ctx: &ReducerContext, peer: Identity) {
     }
     ctx.db.game_peer_report_due().peer().delete(peer);
     realm_report::forget_replay(ctx, peer);
+    fact_report::forget(ctx, peer);
 }
 
 // A scheduled row whose reducer leaves it unchanged is deleted, so every path rewrites or deletes it.
@@ -339,8 +431,8 @@ pub(super) fn send(ctx: &ReducerContext, mut due: PeerReportDue) {
             select(ctx, &due)
         };
         let values: Vec<_> = pending.iter().map(|(_, value)| *value).collect();
-        match realm_report::build(ctx, &values, due.accepted_event, due.event_cap as usize) {
-            realm_report::Built::Nothing => {
+        match build(ctx, &values, due.accepted_event, due.event_cap as usize) {
+            Built::Nothing => {
                 match next_release(ctx, due.peer) {
                     Some(release) => {
                         let wait = release - now(ctx);
@@ -356,8 +448,8 @@ pub(super) fn send(ctx: &ReducerContext, mut due: PeerReportDue) {
                 }
                 return;
             }
-            realm_report::Built::Report(built) => break (pending, built),
-            realm_report::Built::Oversized(realm_report::Skipped::Key) => {
+            Built::Report(built) => break (pending, built),
+            Built::Oversized(Skipped::Key) => {
                 let (key, value) = (pending.into_iter().next())
                     .expect("only a report of one key is oversized by its key");
                 spacetimedb::log::error!(
@@ -366,7 +458,7 @@ pub(super) fn send(ctx: &ReducerContext, mut due: PeerReportDue) {
                 );
                 hold(ctx, key);
             }
-            realm_report::Built::Oversized(realm_report::Skipped::Event(id)) => {
+            Built::Oversized(Skipped::Event(id)) => {
                 spacetimedb::log::error!(
                     "Group event {id} for {} alone exceeds the report size; it is dropped",
                     due.peer
@@ -379,7 +471,7 @@ pub(super) fn send(ctx: &ReducerContext, mut due: PeerReportDue) {
     let report = ctx.db.game_peer_report().insert(PeerReport {
         id: 0,
         database: remote::Identity(due.peer),
-        kind: CallKind::RealmReport as u16,
+        kind: built.kind as u16,
         payload: built.payload,
     });
     for (key, _) in pending.into_iter().take(built.keys) {
@@ -472,6 +564,9 @@ pub(super) fn answered(ctx: &ReducerContext, peer: Identity, report: u64, outcom
         Outcome::Accepted => {
             for key in covered {
                 keys.id().delete(key.id);
+                if let Some(value) = ReportKey::of(key.kind, key.subject) {
+                    fact_report::delivered(ctx, value);
+                }
             }
             let probed = due.probe != 0 && due.carried_keys == 0;
             if probed {

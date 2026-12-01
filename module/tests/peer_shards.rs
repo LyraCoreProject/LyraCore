@@ -836,3 +836,32 @@ fn rows_queued_before_the_channel_settle_and_resend_through_it() {
         "a delivered invitation left a call behind"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn removing_its_realm_shard_drops_a_world_shards_unsent_character_facts() {
+    let (shard, first, second) = mutual_peer_shards("fact-report-removed");
+    make_second_a_world_of_first(&shard, &first, &second);
+    shard.assert_call_database(
+        &second,
+        "debug_report_character_facts",
+        &["8100", "3", r#""Unsent""#, "0"],
+    );
+    assert_eq!(count(&shard, &second, "game_character_fact_report"), 3);
+    shard.assert_call_database(
+        &second,
+        "operator_remove_peer_shard",
+        &[&identity(&shard, &first)],
+    );
+    for table in [
+        "game_character_fact_report",
+        "game_peer_report_key",
+        "game_peer_report_due",
+    ] {
+        assert_eq!(
+            count(&shard, &second, table),
+            0,
+            "{table} kept rows for the removed Realm Shard"
+        );
+    }
+}

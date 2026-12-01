@@ -51,7 +51,8 @@ def check(host):
 
     def action(world, guid, verb, target=0):
         host.call('debug_package_guild_action', [guid, verb, target], database=world)
-        host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 2', world),
+        host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 2', world)
+                        and not host.rows('SELECT guid FROM game_character_fact_report', world),
                         'Package guild request did not settle')
 
     members([leader])

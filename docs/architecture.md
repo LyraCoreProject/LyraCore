@@ -661,6 +661,29 @@ back until those events are delivered or expire. A client may then see, for exam
 1,600 answers of a 40-member ready check before the roster that names their senders, or a roster
 refresh between two of them.
 
+World Shards report their Characters to the Realm Shard the same way. A Character's presence, its
+guild facts and, for a Package Character, the Package authority its actions go under form one
+`CharacterFacts` value. A World Shard keeps the latest unsent value of each Character in
+`game_character_fact_report`, by value, because a Transfer's source no longer holds the Character
+when its departure goes out, and marks a `CharacterFacts` key for its Realm Shard. A newer value
+replaces an unsent one, so the five-second Member Stats refresh of a grouped Character costs one row
+and one key, not two IDC messages. A Transfer's departure carries no guild facts, which keeps a
+departure from signing the Character off its guild. `native::fact_report` builds these reports as
+kind 5 and applies them on the Realm Shard through the same lane machinery: oldest keys first, caps,
+holds, the 1 MiB size cap and the wake on a new mark. A World Shard carries no Group events.
+
+The Realm Shard checks once that the calling World Shard holds the Character (its directory entry,
+Account and World Shard; for a Package Character, the Package authority) and then stores the Group
+row and the guild row; the three Realm tables of Character facts stay apart. Facts that fail this
+check, such as a departure that arrives after the Character moved to another World Shard, change
+nothing and hold back no other Character: the report is still accepted. The revision fences of the
+Group and guild rows then order a departure and an arrival from two World Shards as they did when
+each was its own message. Any other error refuses the report, so the lane isolates its Character and
+holds it as it holds a Realm Shard's key. A World Shard that cannot reach its Realm Shard keeps one
+row and one key per Character whose facts changed since: its online Characters, which the
+Member Stats refresh marks again in place, and the Characters that left it. Removing the Realm Shard
+from a World Shard's Peer Shards drops these rows.
+
 ### Upgrade Character name reservations
 
 Close gameplay and drain Character selection and Transfers. Publish all Shards, call
@@ -763,7 +786,8 @@ Character ownership and the current World Session before applying membership, ra
 MOTD, information and note rules. Guild and officer chat use the same Realm delivery path as group
 chat. Roster replies filter officer notes using authoritative rank rights.
 
-World Shards report guild presence and ignore lists as private, versioned facts. The Realm refuses
+World Shards report guild presence and ignore lists as private, versioned facts, in the Character
+facts of their [Peer Reports](#peer-reports). The Realm refuses
 reports from former Character owners and old connections cannot take a replacement connection
 offline. Invite admission uses the latest accepted target facts, then delivery repeats the ignore
 Gate on the recipient's World Shard. These are asynchronous facts, not a simultaneous Realm
@@ -863,7 +887,8 @@ Character import; membership itself does not move in the Transfer manifest.
 
 Presence carries Character names, faction, class and Member Stats. World entry and departure
 publish presence; the existing five-second Member Stats schedule refreshes grouped members and
-their roster projections. A World Shard change counts as new presence. Group projections reach World
+their roster projections. Presence reaches the Realm Shard as Character facts in a World Shard's
+[Peer Reports](#peer-reports). A World Shard change counts as new presence. Group projections reach World
 Shards as [Peer Reports](#peer-reports). Applying a snapshot compares
 the visible roster before and after the change, so a newer presence snapshot also repairs missed
 client roster notifications. Transient Group events expire after fifteen seconds.

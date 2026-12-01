@@ -192,30 +192,29 @@ pub(super) fn project_invitations(
     }
 }
 
-pub(super) fn presence(
-    ctx: &ReducerContext,
-    character: PartyCharacter,
-    authority: package_actor::PackagePartyAuthority,
-) {
-    if let (Some(realm), Some(facts)) = (realm_shard(ctx), realm_guild::facts(ctx, character)) {
-        send(
-            ctx,
-            realm,
-            Message::Request(Box::new(Request {
-                facts,
-                authority,
-                action: None,
-            })),
-        );
-    }
-}
-
 pub(crate) fn details_changed(ctx: &ReducerContext, guid: u64) {
     if realm_shard(ctx).is_some() {
         if let Ok((character, authority)) = package_actor::local(ctx, guid) {
-            presence(ctx, character, authority);
+            super::fact_report::report_package(ctx, character, authority);
         }
     }
+}
+
+/// Records the guild presence of an admitted Package Character and reports the guilds it changed.
+pub(super) fn record_presence(
+    ctx: &ReducerContext,
+    facts: realm_guild::Facts,
+) -> Result<(), String> {
+    let guid = facts.character.guid;
+    let mut guilds: BTreeSet<_> = guild::member(ctx, guid)
+        .map(|member| member.guild_id)
+        .into_iter()
+        .collect();
+    realm_guild::record_presence(ctx, facts)?;
+    guilds.extend(guild::member(ctx, guid).map(|member| member.guild_id));
+    realm_guild::publish(ctx, guilds);
+    invitation_changed(ctx, guid);
+    Ok(())
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]

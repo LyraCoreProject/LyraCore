@@ -141,12 +141,15 @@ pub fn debug_queue_peer_call_before_channel(
             };
             ctx.db.game_package_relocation_retry().insert(retry);
         }
-        (CallKind::RealmReport, _) => return Err("Peer Reports had no outbox before".into()),
+        (CallKind::RealmReport | CallKind::CharacterFacts, _) => {
+            return Err("Peer Reports had no outbox before".into())
+        }
     }
     Ok(())
 }
 
-/// One Peer Report this Shard applied, by how many profiles and Group events it carried.
+/// One Peer Report this Shard applied, by how many profiles, Group events and Character facts it
+/// carried.
 #[table(accessor = game_debug_peer_report_received)]
 pub struct PeerReportReceived {
     #[primary_key]
@@ -154,6 +157,7 @@ pub struct PeerReportReceived {
     pub id: u64,
     pub profiles: u32,
     pub events: u32,
+    pub facts: u32,
 }
 
 /// One Group event that passed the revision fence of an applied Peer Report.
@@ -198,6 +202,7 @@ pub(in crate::native) fn report_received(
             id: 0,
             profiles: profiles as u32,
             events: group.event_ids().len() as u32,
+            facts: 0,
         });
     for event in group.event_ids() {
         ctx.db
@@ -590,4 +595,81 @@ pub(in crate::native) fn poisoned(ctx: &ReducerContext, guids: impl Iterator<Ite
     guids
         .into_iter()
         .any(|guid| poison.subject().find(guid).is_some())
+}
+
+pub(in crate::native) fn facts_received(ctx: &ReducerContext, facts: usize) {
+    ctx.db
+        .game_debug_peer_report_received()
+        .insert(PeerReportReceived {
+            id: 0,
+            profiles: 0,
+            events: 0,
+            facts: facts as u32,
+        });
+}
+
+/// Reports offline facts for Characters `first..first + count` named `name`, with guild facts at
+/// `level` when it is not 0, as a World Shard does when its Characters leave the world.
+#[reducer]
+pub fn debug_report_character_facts(
+    ctx: &ReducerContext,
+    first: u64,
+    count: u32,
+    name: String,
+    level: u8,
+) -> Result<(), String> {
+    use crate::native::{
+        fact_report::{self, CharacterFacts},
+        realm_party::PartyCharacter,
+    };
+    crate::helpers::require_operator(ctx)?;
+    for guid in first..first + u64::from(count) {
+        let character = PartyCharacter {
+            guid,
+            account_id: 1,
+            connection: 0,
+            world: ctx.database_identity(),
+            name: name.clone(),
+            race: 1,
+            class: 1,
+            chat_tag: 0,
+            identity: crate::tables::RETIRED_OWNER_IDENTITY,
+            online: false,
+            stats: None,
+            revision: crate::native::directory::revision(ctx),
+        };
+        let guild = (level != 0).then(|| crate::native::realm_guild::debug_guild_facts(level));
+        fact_report::report(
+            ctx,
+            CharacterFacts {
+                character,
+                guild,
+                package: None,
+            },
+        );
+    }
+    Ok(())
+}
+
+/// Records Characters `first..first + count` of Account 1 in the Character directory as held by
+/// `world`.
+#[reducer]
+pub fn debug_set_directory_entries(
+    ctx: &ReducerContext,
+    first: u64,
+    count: u32,
+    world: Identity,
+) -> Result<(), String> {
+    use crate::native::directory::{game_character_directory, CharacterDirectory};
+    crate::helpers::require_operator(ctx)?;
+    let directory = ctx.db.game_character_directory();
+    for guid in first..first + u64::from(count) {
+        directory.guid().delete(guid);
+        directory.insert(CharacterDirectory {
+            guid,
+            account_id: 1,
+            world,
+        });
+    }
+    Ok(())
 }

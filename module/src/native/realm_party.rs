@@ -359,15 +359,11 @@ pub(super) fn transferred(ctx: &ReducerContext, guid: u64) {
 }
 
 fn report(ctx: &ReducerContext, guid: u64, online: bool, to_guild: bool) {
-    if let (Some(realm), Some(character)) = (realm_shard(ctx), facts(ctx, guid, online)) {
-        if to_guild {
-            super::realm_guild::presence(ctx, character.clone());
-        }
-        ctx.db.game_party_presence().insert(PartyPresence {
-            id: 0,
-            database: remote::Identity(realm),
-            character: encode(&character),
-        });
+    if realm_shard(ctx).is_none() {
+        return;
+    }
+    if let Some(character) = facts(ctx, guid, online) {
+        super::fact_report::report_native(ctx, character, to_guild);
     }
 }
 
@@ -402,6 +398,15 @@ pub fn idc_party_presence(ctx: &ReducerContext, character: Vec<u8>) -> Result<()
     directory::require_world(ctx)?;
     let character: PartyCharacter =
         bsatn::from_slice(&character).map_err(|error| error.to_string())?;
+    admit_presence(ctx, &character)?;
+    record_presence(ctx, character)
+}
+
+/// Refuses presence of a Character that the calling World Shard does not hold.
+pub(super) fn admit_presence(
+    ctx: &ReducerContext,
+    character: &PartyCharacter,
+) -> Result<(), String> {
     let entry = ctx
         .db
         .game_character_directory()
@@ -410,10 +415,19 @@ pub fn idc_party_presence(ctx: &ReducerContext, character: Vec<u8>) -> Result<()
         .ok_or("Character is not in the directory")?;
     if entry.world != ctx.sender()
         || entry.account_id != character.account_id
-        || (character.online && current(ctx, &character) != Some(ctx.sender()))
+        || (character.online && current(ctx, character) != Some(ctx.sender()))
     {
         return Err("World Shard does not hold this Character".into());
     }
+    Ok(())
+}
+
+/// Stores admitted presence and reports what it changed, unless an equal or newer revision is
+/// stored.
+pub(super) fn record_presence(
+    ctx: &ReducerContext,
+    character: PartyCharacter,
+) -> Result<(), String> {
     if ctx
         .db
         .game_party_character()

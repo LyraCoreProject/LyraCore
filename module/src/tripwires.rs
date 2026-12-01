@@ -53,6 +53,10 @@ pub(crate) mod character_owned_tripwire {
         ),
         (&["game_party_character", "game_party_membership"], "Realm-owned party facts and projection revisions retained across Character Transfer; deletion publishes offline facts and a membership tombstone"),
         (
+            &["game_character_fact_report"],
+            "World-owned unsent Character facts held by value until the Realm Shard accepts them; a Transfer's departure facts must outlive the Character on the source, and stale facts of a deleted or moved Character are skipped by the Realm Shard's ownership check",
+        ),
+        (
             &["game_package_party_authority"],
             "Shard-owned Package social authority revisions retained after body removal and Character cleanup to fence stale requests; the Realm directory separately gates the current owner",
         ),

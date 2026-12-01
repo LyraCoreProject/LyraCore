@@ -365,6 +365,22 @@ Amended in step 3, part 1 (the report lane and the Realm's reports to World Shar
 - Character facts from World Shards, the Package guild presence request and the World-to-Realm
   profile call are part 2.
 
+Amended in step 3, part 2a (Character facts from World Shards):
+
+- `CharacterFacts` also carries `package: Option<PackagePartyAuthority>`. A Package Character's
+  presence went as a Group command (`Action::Presence` on the party command lane) and a guild
+  Request without an action (on the call lane); both need the authority the Realm Shard admits, and
+  both would otherwise share step 2's call lane with player commands. They now go as facts, so a
+  Package command queued under an older authority can arrive after facts that carry a newer one and
+  be refused as "Package social authority changed"; before, the two shared one ordered lane.
+- `report.rs` became direction-neutral first, as a mechanical change: the size cap and halving
+  moved into it (`fit`), a built report names its kind, and the build goes to `realm_report` on a
+  Realm Shard and to `fact_report` on a World Shard. Keys, caps, probes, holds and wakes are shared.
+- The facts of a Character the calling World Shard does not hold are skipped and the report is
+  accepted, because a departure that arrives after its Character moved is expected and must not
+  hold the lane. Any other error refuses the report and the lane isolates that Character's key.
+- World-to-Realm profile changes are part 2b.
+
 For part 2, found in part 1:
 
 - Give the World-to-Realm fact reports the same first-mark order, events-first rule, failure caps,
