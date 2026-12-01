@@ -25,6 +25,7 @@ pub(crate) use crate::spell::{
     cast_triggered, forget_spell, learn_spell, start_creature_spell, CreatureSpellCasterAdmission,
     CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget,
 };
+pub(crate) use crate::terrain::{put_fixture_cells as put_terrain_cells, TerrainFixtureCell};
 pub(crate) use crate::time::timer_never;
 pub(crate) use crate::xp::grant_xp;
 

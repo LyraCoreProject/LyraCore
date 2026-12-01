@@ -206,7 +206,7 @@ impl Shard {
         )
     }
 
-    fn published(&self) -> Result<&Published> {
+    pub(crate) fn published(&self) -> Result<&Published> {
         if let Some(published) = self.published.get() {
             return Ok(published);
         }
@@ -501,12 +501,10 @@ mod tests {
             (200, definition().to_string()),
             (530, "caller is not the Operator".into()),
         ]);
-        let error = shard
-            .call_reducer("import_terrain_chunks", "1,2")
-            .unwrap_err();
+        let error = shard.call_reducer("import_nav_chunks", "1,2").unwrap_err();
         assert_eq!(
             format!("{error:#}"),
-            "import_terrain_chunks failed: HTTP 530: caller is not the Operator"
+            "import_nav_chunks failed: HTTP 530: caller is not the Operator"
         );
     }
 
@@ -535,9 +533,7 @@ mod tests {
     #[test]
     fn a_service_that_is_not_a_node_is_refused_before_any_reducer_call() {
         let (shard, requests) = node(vec![(200, "<html>welcome</html>".into())]);
-        let error = shard
-            .call_reducer("import_terrain_chunks", "1")
-            .unwrap_err();
+        let error = shard.call_reducer("import_nav_chunks", "1").unwrap_err();
         assert!(
             format!("{error:#}").contains("parse the Module definition"),
             "{error:#}"

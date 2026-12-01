@@ -13,6 +13,8 @@ pub(crate) enum Value {
     Float(f64),
     Text(String),
     Bool(bool),
+    F32s(Vec<f32>),
+    Bytes(Vec<u8>),
 }
 
 impl Value {
@@ -74,6 +76,18 @@ impl From<String> for Value {
     }
 }
 
+impl From<Vec<f32>> for Value {
+    fn from(value: Vec<f32>) -> Self {
+        Self::F32s(value)
+    }
+}
+
+impl From<Vec<u8>> for Value {
+    fn from(value: Vec<u8>) -> Self {
+        Self::Bytes(value)
+    }
+}
+
 #[cfg(test)]
 fn value_text(value: &Value) -> String {
     match value {
@@ -82,6 +96,8 @@ fn value_text(value: &Value) -> String {
         Value::Float(x) => x.to_string(),
         Value::Text(text) => format!("'{}'", text.replace('\'', "''")),
         Value::Bool(b) => b.to_string(),
+        Value::F32s(values) => format!("{values:?}"),
+        Value::Bytes(bytes) => format!("0x{}", hex_text(bytes)),
     }
 }
 
@@ -234,6 +250,8 @@ pub(crate) const LOAD_ROWS: (&str, [&str; 4]) = ("load_rows", ["family", "table"
 pub(crate) struct Published {
     pub(crate) tables: BTreeMap<String, Vec<Column>>,
     load_rows: Option<Signature>,
+    /// Each reducer's parameter names, in order.
+    reducers: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -266,6 +284,8 @@ enum ColumnType {
     F32,
     F64,
     String,
+    F32s,
+    Bytes,
     /// A column only its published default can fill.
     Composite,
 }
@@ -288,15 +308,55 @@ impl Published {
             .iter()
             .map(|table| table_columns(table, types))
             .collect::<Result<_>>()?;
-        let load_rows = section("Reducers")
+        let reducer_defs: Vec<&Json> = section("Reducers")
             .ok()
             .and_then(Json::as_array)
             .into_iter()
             .flatten()
+            .collect();
+        let load_rows = reducer_defs
+            .iter()
             .find(|reducer| reducer["source_name"] == LOAD_ROWS.0)
             .map(|reducer| signature(&reducer["params"]["elements"], types))
             .transpose()?;
-        Ok(Self { tables, load_rows })
+        let reducers = reducer_defs
+            .iter()
+            .filter_map(|reducer| {
+                let name = reducer["source_name"].as_str()?;
+                let params = element_names(&reducer["params"]["elements"]).ok()?;
+                Some((name.to_owned(), params))
+            })
+            .collect();
+        Ok(Self {
+            tables,
+            load_rows,
+            reducers,
+        })
+    }
+
+    /// Refuses a Module without `name(params)`, so a mismatched Module fails before any write.
+    pub(crate) fn require_reducer(&self, name: &str, params: &[&str]) -> Result<()> {
+        if self.reducers.get(name).is_some_and(|published| {
+            published
+                .iter()
+                .map(String::as_str)
+                .eq(params.iter().copied())
+        }) {
+            return Ok(());
+        }
+        bail!(
+            "the Shard's Module has no {name}({}) reducer, so it does not match this importer: publish the Module from this importer's checkout, then import",
+            params.join(", ")
+        )
+    }
+
+    /// The BSATN of one `table` row. Refuses a name the published table lacks and an omitted
+    /// column without a published default.
+    pub(crate) fn encode(&self, table: &str, row: &Row) -> Result<Vec<u8>> {
+        let columns = self.tables.get(table).with_context(|| {
+            format!("the Shard's Module has no table {table}: publish the Module from this importer's checkout, then import")
+        })?;
+        encode_row(table, columns, row)
     }
 
     /// Refuses a Module whose `load_rows` parameter names or `LoadMode` variant names differ
@@ -468,6 +528,14 @@ fn column_type(ty: &Json) -> ColumnType {
         "F32" => ColumnType::F32,
         "F64" => ColumnType::F64,
         "String" => ColumnType::String,
+        "Array" => match ty["Array"]
+            .as_object()
+            .and_then(|inner| inner.keys().next())
+        {
+            Some(inner) if inner == "F32" => ColumnType::F32s,
+            Some(inner) if inner == "U8" => ColumnType::Bytes,
+            _ => ColumnType::Composite,
+        },
         _ => ColumnType::Composite,
     }
 }
@@ -523,6 +591,18 @@ fn encode_value(out: &mut Vec<u8>, ty: ColumnType, value: &Value) -> Result<()> 
             let length = u32::try_from(text.len()).context("the text is over 4 GiB")?;
             out.extend_from_slice(&length.to_le_bytes());
             out.extend_from_slice(text.as_bytes());
+        }
+        (ColumnType::F32s, Value::F32s(values)) => {
+            let length = u32::try_from(values.len()).context("the array is over 4 Gi long")?;
+            out.extend_from_slice(&length.to_le_bytes());
+            for value in values {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        (ColumnType::Bytes, Value::Bytes(bytes)) => {
+            let length = u32::try_from(bytes.len()).context("the bytes are over 4 GiB")?;
+            out.extend_from_slice(&length.to_le_bytes());
+            out.extend_from_slice(bytes);
         }
         (ty, _) => bail!("the column is a {ty:?}"),
     }

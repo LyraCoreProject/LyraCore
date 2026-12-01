@@ -840,6 +840,18 @@ pub(crate) fn movement_is_accepted(
 /// Native Host already relayed it.
 pub(crate) fn apply_movement_update(
     ctx: &ReducerContext,
+    mover: WorldEntity,
+    opcode: u16,
+    movement: &ClientMovement,
+    relay_body: Option<&[u8]>,
+) -> Result<(), String> {
+    crate::geometry_generation::with_active_generations(|| {
+        apply_movement(ctx, mover, opcode, movement, relay_body)
+    })
+}
+
+fn apply_movement(
+    ctx: &ReducerContext,
     mut mover: WorldEntity,
     opcode: u16,
     movement: &ClientMovement,
