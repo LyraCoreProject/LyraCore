@@ -401,71 +401,73 @@ pub(crate) fn binds_to_forms(ctx: &ReducerContext, spell: &crate::Spell) -> bool
 /// learning owns that Aura. A held passive whose amount another Aura gives is placed again when
 /// that amount changed.
 fn reconcile_passives(ctx: &ReducerContext, unit: &WorldEntity, form: Option<&Form>) {
-    let form_id = form.map(|form| form.form_id);
-    let spells = ctx.db.game_spell();
-    let own = |aura: &Aura| aura.caster_guid == unit.guid && aura.item_guid(ctx) == 0;
-    let known: BTreeSet<u32> = ctx
-        .db
-        .game_player_spell()
-        .by_character()
-        .filter(unit.guid)
-        .map(|known| known.spell_id)
-        .collect();
-    let mut desired: BTreeMap<u32, FirstEffectAmount> = form
-        .into_iter()
-        .flat_map(|form| ctx.db.game_form_spell().by_form().filter(form.form_id))
-        .filter_map(|row| Some((row.spell_id, granted_amount(ctx, unit.guid, &known, &row)?)))
-        .collect();
-    if form_id.is_some() {
-        for &spell_id in &known {
-            if spells.spell_id().find(spell_id).is_some_and(|spell| {
-                spell.applies_on_form_entry(FormRequirement::of(ctx, spell_id, form_id))
-            }) {
-                desired.entry(spell_id).or_insert(None);
+    crate::native::aura::relay_scope(ctx, || {
+        let form_id = form.map(|form| form.form_id);
+        let spells = ctx.db.game_spell();
+        let own = |aura: &Aura| aura.caster_guid == unit.guid && aura.item_guid(ctx) == 0;
+        let known: BTreeSet<u32> = ctx
+            .db
+            .game_player_spell()
+            .by_character()
+            .filter(unit.guid)
+            .map(|known| known.spell_id)
+            .collect();
+        let mut desired: BTreeMap<u32, FirstEffectAmount> = form
+            .into_iter()
+            .flat_map(|form| ctx.db.game_form_spell().by_form().filter(form.form_id))
+            .filter_map(|row| Some((row.spell_id, granted_amount(ctx, unit.guid, &known, &row)?)))
+            .collect();
+        if form_id.is_some() {
+            for &spell_id in &known {
+                if spells.spell_id().find(spell_id).is_some_and(|spell| {
+                    spell.applies_on_form_entry(FormRequirement::of(ctx, spell_id, form_id))
+                }) {
+                    desired.entry(spell_id).or_insert(None);
+                }
             }
         }
-    }
-    let form_owned = |spell_id: u32| {
-        (!known.contains(&spell_id)
-            && ctx
-                .db
-                .game_form_spell()
-                .by_spell()
-                .filter(spell_id)
-                .next()
-                .is_some())
-            || spells
-                .spell_id()
-                .find(spell_id)
-                .is_some_and(|spell| binds_to_forms(ctx, &spell))
-    };
-    let outdated: BTreeSet<u32> = desired
-        .iter()
-        .filter_map(|(&spell_id, &amount)| {
-            let held = auras_on(ctx, unit.guid)
-                .filter(|aura| aura.spell_id == spell_id && own(aura))
-                .min_by_key(|aura| aura.effect_id)?;
-            (held.amount != amount?).then_some(spell_id)
-        })
-        .collect();
-    let (stale, held): (Vec<Aura>, Vec<Aura>) = auras_on(ctx, unit.guid).partition(|aura| {
-        own(aura)
-            && (outdated.contains(&aura.spell_id)
-                || (!desired.contains_key(&aura.spell_id) && form_owned(aura.spell_id)))
+        let form_owned = |spell_id: u32| {
+            (!known.contains(&spell_id)
+                && ctx
+                    .db
+                    .game_form_spell()
+                    .by_spell()
+                    .filter(spell_id)
+                    .next()
+                    .is_some())
+                || spells
+                    .spell_id()
+                    .find(spell_id)
+                    .is_some_and(|spell| binds_to_forms(ctx, &spell))
+        };
+        let outdated: BTreeSet<u32> = desired
+            .iter()
+            .filter_map(|(&spell_id, &amount)| {
+                let held = auras_on(ctx, unit.guid)
+                    .filter(|aura| aura.spell_id == spell_id && own(aura))
+                    .min_by_key(|aura| aura.effect_id)?;
+                (held.amount != amount?).then_some(spell_id)
+            })
+            .collect();
+        let (stale, held): (Vec<Aura>, Vec<Aura>) = auras_on(ctx, unit.guid).partition(|aura| {
+            own(aura)
+                && (outdated.contains(&aura.spell_id)
+                    || (!desired.contains_key(&aura.spell_id) && form_owned(aura.spell_id)))
+        });
+        shed_auras(ctx, stale);
+        for (spell, amount) in desired {
+            if held.iter().any(|aura| aura.spell_id == spell && own(aura)) {
+                continue;
+            }
+            let level = unit.level as u8;
+            match amount {
+                Some(amount) => crate::spell::apply_spell_auras_with_amount(
+                    ctx, spell, unit.guid, level, amount,
+                ),
+                None => crate::spell::apply_spell_auras(ctx, spell, unit.guid, level, 1),
+            }
+        }
     });
-    shed_auras(ctx, stale);
-    for (spell, amount) in desired {
-        if held.iter().any(|aura| aura.spell_id == spell && own(aura)) {
-            continue;
-        }
-        let level = unit.level as u8;
-        match amount {
-            Some(amount) => {
-                crate::spell::apply_spell_auras_with_amount(ctx, spell, unit.guid, level, amount)
-            }
-            None => crate::spell::apply_spell_auras(ctx, spell, unit.guid, level, 1),
-        }
-    }
 }
 
 /// The final amount a Form passive's first effect takes; `None` keeps the spell's own.

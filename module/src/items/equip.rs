@@ -90,51 +90,55 @@ pub(super) fn changed(
     }) {
         return;
     }
-    if let Some(previous) = previous.filter(|item| equipped(item)) {
-        if current.is_some_and(|item| {
-            equipped(item) && item.owner_guid == previous.owner_guid && item.slot != previous.slot
-        }) {
-            let removed = ctx
-                .db
-                .game_aura()
-                .by_target()
-                .filter(previous.owner_guid)
-                .filter(|aura| aura.item_guid(ctx) == previous.guid)
-                .collect();
-            crate::spell::shed_auras(ctx, removed);
+    crate::native::aura::relay_scope(ctx, || {
+        if let Some(previous) = previous.filter(|item| equipped(item)) {
+            if current.is_some_and(|item| {
+                equipped(item)
+                    && item.owner_guid == previous.owner_guid
+                    && item.slot != previous.slot
+            }) {
+                let removed = ctx
+                    .db
+                    .game_aura()
+                    .by_target()
+                    .filter(previous.owner_guid)
+                    .filter(|aura| aura.item_guid(ctx) == previous.guid)
+                    .collect();
+                crate::spell::shed_auras(ctx, removed);
+            }
+            reconcile_item(ctx, previous.owner_guid, Some(previous.guid), false);
         }
-        reconcile_item(ctx, previous.owner_guid, Some(previous.guid), false);
-    }
-    for item in [previous, current].into_iter().flatten() {
-        if equipped(item) && usable_weapon(ctx, item) {
-            crate::combat::weapon_changed(ctx, item.owner_guid, item.slot);
+        for item in [previous, current].into_iter().flatten() {
+            if equipped(item) && usable_weapon(ctx, item) {
+                crate::combat::weapon_changed(ctx, item.owner_guid, item.slot);
+            }
         }
-    }
-    if let Some(current) = current.filter(|item| equipped(item)) {
-        if previous.is_none_or(|old| !equipped(old) || old.owner_guid != current.owner_guid) {
-            reconcile_item(ctx, current.owner_guid, Some(current.guid), false);
+        if let Some(current) = current.filter(|item| equipped(item)) {
+            if previous.is_none_or(|old| !equipped(old) || old.owner_guid != current.owner_guid) {
+                reconcile_item(ctx, current.owner_guid, Some(current.guid), false);
+            }
+            if previous
+                .is_none_or(|old| old.owner_guid != current.owner_guid || old.slot != current.slot)
+            {
+                cooldown(ctx, current);
+            }
         }
-        if previous
-            .is_none_or(|old| old.owner_guid != current.owner_guid || old.slot != current.slot)
-        {
-            cooldown(ctx, current);
+        let stats_changed_for = match (previous, current) {
+            (Some(old), None) if equipped(old) => Some(old.owner_guid),
+            (Some(old), Some(new))
+                if old.owner_guid == new.owner_guid
+                    && equipped(new)
+                    && (old.durability == 0) != (new.durability == 0) =>
+            {
+                Some(new.owner_guid)
+            }
+            _ => None,
+        };
+        if let Some(owner_guid) = stats_changed_for {
+            crate::spell::recompute_vitals(ctx, owner_guid);
+            crate::spell::recompute_sheet(ctx, owner_guid);
         }
-    }
-    let stats_changed_for = match (previous, current) {
-        (Some(old), None) if equipped(old) => Some(old.owner_guid),
-        (Some(old), Some(new))
-            if old.owner_guid == new.owner_guid
-                && equipped(new)
-                && (old.durability == 0) != (new.durability == 0) =>
-        {
-            Some(new.owner_guid)
-        }
-        _ => None,
-    };
-    if let Some(owner_guid) = stats_changed_for {
-        crate::spell::recompute_vitals(ctx, owner_guid);
-        crate::spell::recompute_sheet(ctx, owner_guid);
-    }
+    });
 }
 
 pub(crate) fn reconcile(ctx: &ReducerContext, guid: u64) {
@@ -158,70 +162,72 @@ pub(crate) fn restore(ctx: &ReducerContext, guid: u64) {
 }
 
 fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, restoring: bool) {
-    let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
-        return;
-    };
-    let form = crate::form::shapeshift_state(ctx, &entity);
-    let mut desired = std::collections::BTreeMap::new();
-    let items: Vec<_> = if let Some(item) = changed_item {
-        ctx.db
-            .game_item_instance()
-            .guid()
-            .find(item)
-            .into_iter()
-            .filter(|item| item.owner_guid == guid)
-            .collect()
-    } else {
-        ctx.db
-            .game_item_instance()
-            .by_owner_guid()
-            .filter(guid)
-            .collect()
-    };
-    for item in items.into_iter().filter(equipped) {
-        let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {
-            continue;
+    crate::native::aura::relay_scope(ctx, || {
+        let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
+            return;
         };
-        if super::item_is_broken(&template, &item) {
-            continue;
-        }
-        for (spell, trigger) in spells(&template) {
-            if spell != 0 && trigger == 1 {
-                if let Some(header) = ctx.db.game_spell().spell_id().find(spell) {
-                    if (!entity.dead || header.equip_passive())
-                        && header
-                            .form_refusal(
-                                crate::spell::FormRequirement::of(
-                                    ctx,
-                                    spell,
-                                    form.map(|form| form.form_id),
-                                ),
-                                form,
-                            )
-                            .is_none()
-                    {
-                        desired.insert((item.guid, spell), header);
+        let form = crate::form::shapeshift_state(ctx, &entity);
+        let mut desired = std::collections::BTreeMap::new();
+        let items: Vec<_> = if let Some(item) = changed_item {
+            ctx.db
+                .game_item_instance()
+                .guid()
+                .find(item)
+                .into_iter()
+                .filter(|item| item.owner_guid == guid)
+                .collect()
+        } else {
+            ctx.db
+                .game_item_instance()
+                .by_owner_guid()
+                .filter(guid)
+                .collect()
+        };
+        for item in items.into_iter().filter(equipped) {
+            let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {
+                continue;
+            };
+            if super::item_is_broken(&template, &item) {
+                continue;
+            }
+            for (spell, trigger) in spells(&template) {
+                if spell != 0 && trigger == 1 {
+                    if let Some(header) = ctx.db.game_spell().spell_id().find(spell) {
+                        if (!entity.dead || header.equip_passive())
+                            && header
+                                .form_refusal(
+                                    crate::spell::FormRequirement::of(
+                                        ctx,
+                                        spell,
+                                        form.map(|form| form.form_id),
+                                    ),
+                                    form,
+                                )
+                                .is_none()
+                        {
+                            desired.insert((item.guid, spell), header);
+                        }
                     }
                 }
             }
         }
-    }
-    let active: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
-    let removed = active
-        .into_iter()
-        .filter(|aura| {
-            let item = aura.item_guid(ctx);
-            item != 0
-                && changed_item.is_none_or(|changed| item == changed)
-                && !desired.contains_key(&(item, aura.spell_id))
-        })
-        .collect();
-    crate::spell::shed_auras(ctx, removed);
-    for ((item, _), header) in desired {
-        if !entity.dead || (restoring && header.equip_passive()) {
-            crate::spell::apply_item_auras(ctx, &header, guid, entity.level as u8, item);
+        let active: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
+        let removed = active
+            .into_iter()
+            .filter(|aura| {
+                let item = aura.item_guid(ctx);
+                item != 0
+                    && changed_item.is_none_or(|changed| item == changed)
+                    && !desired.contains_key(&(item, aura.spell_id))
+            })
+            .collect();
+        crate::spell::shed_auras(ctx, removed);
+        for ((item, _), header) in desired {
+            if !entity.dead || (restoring && header.equip_passive()) {
+                crate::spell::apply_item_auras(ctx, &header, guid, entity.level as u8, item);
+            }
         }
-    }
+    });
 }
 
 pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {

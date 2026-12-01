@@ -212,33 +212,35 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
     let mut landed = impact.carries_damage;
     let mut logs = UnitLogs::default();
     // vmangos DoSpellHitOnUnit applies the effects before DoAllEffectOnTarget deals the damage.
-    if let Some(LoadedSpell { header, effects }) = &spell {
-        for e in effects.iter().filter(|e| impact.lands(e)) {
-            let (caster_guid, target_guid) = (impact.caster_guid, impact.target_guid);
-            if (target.dead && refused_by_dead_unit(e.kind))
-                || crate::spell::is_immune_to_effect(ctx, caster_guid, target_guid, header, e)
-            {
-                continue;
+    crate::native::aura::relay_scope(ctx, || {
+        if let Some(LoadedSpell { header, effects }) = &spell {
+            for e in effects.iter().filter(|e| impact.lands(e)) {
+                let (caster_guid, target_guid) = (impact.caster_guid, impact.target_guid);
+                if (target.dead && refused_by_dead_unit(e.kind))
+                    || crate::spell::is_immune_to_effect(ctx, caster_guid, target_guid, header, e)
+                {
+                    continue;
+                }
+                let points = impact.points(e.effect_index);
+                let hit = apply_effect(
+                    ctx,
+                    e,
+                    header,
+                    caster_guid,
+                    target_guid,
+                    impact.cast_target_guid,
+                    impact.level,
+                    points,
+                    None,
+                    impact.triggered,
+                    None,
+                    None,
+                );
+                logs.add(target_guid, &hit);
+                landed = true;
             }
-            let points = impact.points(e.effect_index);
-            let hit = apply_effect(
-                ctx,
-                e,
-                header,
-                caster_guid,
-                target_guid,
-                impact.cast_target_guid,
-                impact.level,
-                points,
-                None,
-                impact.triggered,
-                None,
-                None,
-            );
-            logs.add(target_guid, &hit);
-            landed = true;
         }
-    }
+    });
     if impact.carries_damage && !target.dead {
         deal_impact_damage(ctx, impact);
     }

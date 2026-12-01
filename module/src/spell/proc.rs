@@ -484,13 +484,15 @@ fn fire_aura_procs(
         ..proc_hit
     };
     let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
-    for (holder, side, counterparty_guid) in candidates {
-        let side_hit = match side {
-            ProcSide::Dealer => &proc_hit,
-            ProcSide::Victim => &victim_hit,
-        };
-        fire_holder(ctx, &holder, side, counterparty_guid, side_hit, now_micros);
-    }
+    crate::native::aura::relay_scope(ctx, || {
+        for (holder, side, counterparty_guid) in candidates {
+            let side_hit = match side {
+                ProcSide::Dealer => &proc_hit,
+                ProcSide::Victim => &victim_hit,
+            };
+            fire_holder(ctx, &holder, side, counterparty_guid, side_hit, now_micros);
+        }
+    });
 }
 
 // vmangos ProcDamageAndSpellFor: a Character that sat to force a white swing's crit gains no

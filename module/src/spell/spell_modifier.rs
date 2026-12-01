@@ -244,30 +244,32 @@ impl ModifierCharges {
 
     /// vmangos Player::RemoveSpellMods: each Aura Holder loses one charge, and its last removes it.
     pub(crate) fn spend(self, ctx: &ReducerContext) {
-        let mut spent: Vec<(u32, u64)> = Vec::new();
-        for used in &self.used {
-            let holder = (used.spell_id, used.caster_guid);
-            if spent.contains(&holder) {
-                continue;
-            }
-            spent.push(holder);
-            let rows: Vec<Aura> = auras_on(ctx, self.carrier_guid)
-                .filter(|row| (row.spell_id, row.caster_guid) == holder)
-                .collect();
-            // A Holder refreshed by the cast's own effects keeps its fresh charges.
-            if rows.iter().any(|row| row.applied_at != used.applied_at) {
-                continue;
-            }
-            let charges = rows.iter().map(|row| row.proc_charges).max().unwrap_or(0);
-            if charges <= 1 {
-                shed_auras(ctx, rows);
-            } else {
-                for mut row in rows {
-                    row.proc_charges = charges - 1;
-                    row.update(ctx);
+        crate::native::aura::relay_scope(ctx, || {
+            let mut spent: Vec<(u32, u64)> = Vec::new();
+            for used in &self.used {
+                let holder = (used.spell_id, used.caster_guid);
+                if spent.contains(&holder) {
+                    continue;
+                }
+                spent.push(holder);
+                let rows: Vec<Aura> = auras_on(ctx, self.carrier_guid)
+                    .filter(|row| (row.spell_id, row.caster_guid) == holder)
+                    .collect();
+                // A Holder refreshed by the cast's own effects keeps its fresh charges.
+                if rows.iter().any(|row| row.applied_at != used.applied_at) {
+                    continue;
+                }
+                let charges = rows.iter().map(|row| row.proc_charges).max().unwrap_or(0);
+                if charges <= 1 {
+                    shed_auras(ctx, rows);
+                } else {
+                    for mut row in rows {
+                        row.proc_charges = charges - 1;
+                        row.update(ctx);
+                    }
                 }
             }
-        }
+        });
     }
 }
 
