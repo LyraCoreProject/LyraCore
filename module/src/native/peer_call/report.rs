@@ -83,10 +83,11 @@ pub struct PeerReportDue {
     pub accepted_event: u64,
     /// The newest Group event the report in flight carries.
     pub report_event: u64,
-    /// How many keys the next report may carry: half the keys of a failed report, twice the cap
-    /// after an accepted one.
+    /// How many keys the next report may carry: half the keys of a failed report that carried
+    /// keys, twice the cap after an accepted report other than an accepted probe.
     pub key_cap: u32,
-    /// How many events the next report may carry, halved and doubled as `key_cap` is.
+    /// How many events the next report may carry: half the events of a failed report that carried
+    /// no keys, twice the cap after any accepted report.
     pub event_cap: u32,
     pub carried_keys: u32,
     pub carried_events: u32,
@@ -95,7 +96,9 @@ pub struct PeerReportDue {
     pub probe: u64,
     /// Set when a report of events alone failed: reports carry only events until one is accepted.
     pub events_only: bool,
-    /// Failed reports that carried only the oldest pending event.
+    /// The event that the last report of one event and no keys carried, and how many such reports
+    /// of it failed with blame.
+    pub failing_event: u64,
     pub event_failures: u32,
 }
 
@@ -168,11 +171,25 @@ fn mark_keys(ctx: &ReducerContext, peer: Identity, keys: &[ReportKey], afresh: b
     expect(ctx, peer);
 }
 
-/// Schedules a report to `peer` unless one is due already. A new due row starts after every Group
-/// event stored so far, which every earlier due row of `peer` accepted before it was deleted.
+/// Schedules a report to `peer`. A row parked until a held key's release, or waiting out a failure,
+/// moves forward to when its backoff allows, so a new key or event does not wait for the release.
+/// A new due row starts after every Group event stored so far, which every earlier due row of
+/// `peer` accepted before it was deleted.
 pub(crate) fn expect(ctx: &ReducerContext, peer: Identity) {
     let dues = ctx.db.game_peer_report_due();
-    if dues.peer().find(peer).is_none() {
+    if let Some(due) = dues.peer().find(peer) {
+        let wait = resend_wait(due.attempt);
+        let later = match due.scheduled_at {
+            ScheduleAt::Time(time) => time.to_micros_since_unix_epoch() > now(ctx) + wait,
+            ScheduleAt::Interval(_) => true,
+        };
+        if due.report == 0 && later {
+            dues.id().update(PeerReportDue {
+                scheduled_at: at(ctx, wait),
+                ..due
+            });
+        }
+    } else {
         dues.insert(PeerReportDue {
             id: 0,
             scheduled_at: at(ctx, 0),
@@ -187,6 +204,7 @@ pub(crate) fn expect(ctx: &ReducerContext, peer: Identity) {
             carried_events: 0,
             probe: 0,
             events_only: false,
+            failing_event: 0,
             event_failures: 0,
         });
     }
@@ -473,6 +491,7 @@ pub(super) fn answered(ctx: &ReducerContext, peer: Identity, report: u64, outcom
                 carried_events: 0,
                 probe: 0,
                 events_only: false,
+                failing_event: 0,
                 event_failures: 0,
                 ..due
             };
@@ -499,23 +518,26 @@ pub(super) fn answered(ctx: &ReducerContext, peer: Identity, report: u64, outcom
     if due.carried_keys > 0 {
         due.key_cap = (due.carried_keys / 2).max(1);
         if let [key] = covered.as_slice() {
-            if blamed && due.carried_events == 0 {
-                failed_alone(ctx, key.clone());
-            } else if blamed {
-                due.probe = key.id;
+            match blame(blamed, due.carried_keys, due.carried_events) {
+                Blame::Key => failed_alone(ctx, key.clone()),
+                Blame::Probe => due.probe = key.id,
+                Blame::Nothing => {}
             }
         }
     } else {
         due.event_cap = (due.carried_events / 2).max(1);
         due.events_only = true;
         due.probe = 0;
-        if blamed && due.carried_events == 1 {
-            due.event_failures += 1;
-            if due.event_failures >= FAILURES_BEFORE_HOLD {
-                realm_report::log_dropped_event(ctx, peer, due.report_event);
-                due.accepted_event = due.report_event;
-                due.event_failures = 0;
-            }
+        if blamed
+            && due.carried_events == 1
+            && lone_event_failed(
+                &mut due.failing_event,
+                &mut due.event_failures,
+                due.report_event,
+            )
+        {
+            realm_report::log_dropped_event(ctx, peer, due.report_event);
+            due.accepted_event = due.report_event;
         }
     }
     for key in covered {
@@ -527,13 +549,97 @@ pub(super) fn answered(ctx: &ReducerContext, peer: Identity, report: u64, outcom
             keys.id().update(PeerReportKey { report: 0, ..key });
         }
     }
-    let wait = (FIRST_RESEND_MICROS << due.attempt.min(5)).min(LAST_RESEND_MICROS);
+    // A blamed failure shows that the peer runs reports, so it resends after 1 s; others back off.
+    let attempt = if blamed {
+        due.attempt
+    } else {
+        due.attempt.saturating_add(1)
+    };
     dues.id().update(PeerReportDue {
-        scheduled_at: at(ctx, wait),
+        scheduled_at: at(ctx, resend_wait(attempt.max(1))),
         report: 0,
-        attempt: due.attempt.saturating_add(1),
+        attempt,
         carried_keys: 0,
         carried_events: 0,
         ..due
     });
+}
+
+/// The wait before the next report after `attempt` failed sends: none before the first, then 1 s
+/// doubling to 30 s.
+fn resend_wait(attempt: u32) -> i64 {
+    match attempt {
+        0 => 0,
+        attempt => (FIRST_RESEND_MICROS << (attempt - 1).min(5)).min(LAST_RESEND_MICROS),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Blame {
+    Nothing,
+    /// The report's one key failed alone.
+    Key,
+    /// The pending events go alone next; the key is blamed if they are accepted.
+    Probe,
+}
+
+/// Whom a blamed failure of a report blames, given what it carried. Only a report that carried one
+/// key blames a key: a key marked again during the flight leaves the covered keys, so one covered
+/// key of a larger report may be innocent.
+fn blame(blamed: bool, carried_keys: u32, carried_events: u32) -> Blame {
+    match (blamed, carried_keys, carried_events) {
+        (true, 1, 0) => Blame::Key,
+        (true, 1, _) => Blame::Probe,
+        _ => Blame::Nothing,
+    }
+}
+
+/// Counts a blamed failure of a report that carried `event` alone; true when it is to be dropped.
+/// The count restarts when the lone event differs from the last one, which may have expired.
+fn lone_event_failed(failing_event: &mut u64, failures: &mut u32, event: u64) -> bool {
+    if *failing_event != event {
+        (*failing_event, *failures) = (event, 0);
+    }
+    *failures += 1;
+    if *failures < FAILURES_BEFORE_HOLD {
+        return false;
+    }
+    (*failing_event, *failures) = (0, 0);
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_report_of_several_keys_blames_none_of_them() {
+        assert_eq!(blame(true, 2, 0), Blame::Nothing);
+    }
+
+    #[test]
+    fn a_failed_report_of_one_key_blames_it_or_probes_its_events() {
+        assert_eq!(blame(true, 1, 0), Blame::Key);
+        assert_eq!(blame(true, 1, 3), Blame::Probe);
+        assert_eq!(blame(false, 1, 0), Blame::Nothing);
+    }
+
+    #[test]
+    fn an_event_that_expired_after_two_failures_leaves_no_count_for_the_next() {
+        let (mut event, mut failures) = (0, 0);
+        assert!(!lone_event_failed(&mut event, &mut failures, 7));
+        assert!(!lone_event_failed(&mut event, &mut failures, 7));
+        assert!(!lone_event_failed(&mut event, &mut failures, 9));
+        assert!(!lone_event_failed(&mut event, &mut failures, 9));
+        assert!(lone_event_failed(&mut event, &mut failures, 9));
+    }
+
+    #[test]
+    fn a_resend_waits_nothing_first_then_one_second_doubling_to_thirty() {
+        let waits: Vec<_> = (0..8).map(resend_wait).collect();
+        assert_eq!(
+            waits,
+            [0, 1_000_000, 2_000_000, 4_000_000, 8_000_000, 16_000_000, 30_000_000, 30_000_000]
+        );
+    }
 }

@@ -49,6 +49,14 @@ pub(super) enum Built {
     Oversized(Skipped),
 }
 
+/// Marks `keys` changed for every World Shard and forgets their failures and holds, so an Operator
+/// replay after a World Shard was repaired sends them at once.
+pub(super) fn changed_afresh(ctx: &ReducerContext, keys: &[ReportKey]) {
+    for world in directory::worlds(ctx) {
+        peer_call::report::mark_afresh(ctx, world, keys);
+    }
+}
+
 /// Marks `keys` changed for every World Shard; false when this Shard has none.
 pub(super) fn changed(ctx: &ReducerContext, keys: &[ReportKey]) -> bool {
     let worlds = directory::worlds(ctx);
@@ -153,31 +161,35 @@ fn replay_batch(
     };
     use crate::package_account::game_package_account;
     let from = after.saturating_add(1);
+    let guild_from = from.min(u32::MAX.into()) as u32;
     let db = &ctx.db;
+    if stage == 1 {
+        return (Vec::new(), Some(project_local_guilds(ctx, guild_from)));
+    }
     let rows: Vec<(u64, Option<ReportKey>)> = match stage {
         0 => (db.game_party_character().replay_order().filter(from..))
             .take(REPLAY_BATCH)
             .map(|row| (row.guid, Some(ReportKey::GroupCharacter(row.guid))))
             .collect(),
-        1 => (db
+        2 => (db
             .game_guild_projection()
             .replay_order()
-            .filter(from.min(u32::MAX.into()) as u32..))
+            .filter(guild_from..))
         .take(REPLAY_BATCH)
         .map(|row| (row.guild_id.into(), Some(ReportKey::Guild(row.guild_id))))
         .collect(),
-        2 => (db
+        3 => (db
             .game_guild_membership_projection()
             .replay_order()
             .filter(from..))
         .take(REPLAY_BATCH)
         .map(|row| (row.guid, Some(ReportKey::GuildMembership(row.guid))))
         .collect(),
-        3 => (db.game_character_profile().replay_order().filter(from..))
+        4 => (db.game_character_profile().replay_order().filter(from..))
             .take(REPLAY_BATCH)
             .map(|row| (row.guid, Some(ReportKey::Profile(row.guid))))
             .collect(),
-        4 => (db.game_character_directory().replay_order().filter(from..))
+        5 => (db.game_character_directory().replay_order().filter(from..))
             .take(REPLAY_BATCH)
             .map(|entry| {
                 let package = entry.world == world
@@ -195,6 +207,46 @@ fn replay_batch(
         _ => Some((stage + 1, 0)),
     };
     (rows.into_iter().filter_map(|(_, key)| key).collect(), next)
+}
+
+/// Projects the Realm Shard's guilds from before its Shard role, from guild `from` on, with a
+/// membership record for each member, until about `REPLAY_BATCH` guilds and members are done; the
+/// next stages then report them. Returns where the replay goes on.
+fn project_local_guilds(ctx: &ReducerContext, from: u32) -> (u8, u64) {
+    use super::realm_guild::game_guild_projection;
+    use crate::guild::{game_guild, game_guild_member};
+    let guilds: Vec<u32> = (ctx.db.game_guild().replay_order().filter(from..))
+        .take(REPLAY_BATCH)
+        .map(|guild| guild.guild_id)
+        .collect();
+    let mut done = 0;
+    for &guild_id in &guilds {
+        if done >= REPLAY_BATCH {
+            return (1, u64::from(guild_id) - 1);
+        }
+        done += 1;
+        if ctx
+            .db
+            .game_guild_projection()
+            .guild_id()
+            .find(guild_id)
+            .is_some()
+        {
+            continue;
+        }
+        let members: Vec<_> = (ctx.db.game_guild_member().by_guild().filter(guild_id))
+            .map(|member| member.character_guid)
+            .collect();
+        done += members.len();
+        for guid in members {
+            realm_guild::member_changed(ctx, guid);
+        }
+        realm_guild::publish(ctx, BTreeSet::from([guild_id]));
+    }
+    match guilds.last() {
+        Some(&last) if guilds.len() == REPLAY_BATCH => (1, last.into()),
+        _ => (2, 0),
+    }
 }
 
 /// Builds the next report from the first of `keys` and at most `event_cap` Group events after

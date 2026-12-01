@@ -730,6 +730,18 @@ seconds at most, so that World Shard sees no Group, guild or profile change unti
 Publish World Shards and the Realm Shard together. A Realm Shard on the older Module still reaches
 a World Shard on publish A through the kept receivers.
 
+The publish also builds a `replay_order` index on `game_guild`, `game_party_character`,
+`game_character_directory`, `game_character_profile`, `game_guild_projection` and
+`game_guild_membership_projection`. An added index disconnects no client, but each build reads its
+whole table during the publish.
+
+A World Shard skips Group events at or below the newest one it applied from each Realm Shard
+(`game_peer_report_seen_event`). Group event ids come from the Realm Shard's `game_group_event`
+sequence, so clearing a Realm Shard under the same identity, or restoring it from an older backup,
+restarts its ids below that mark, and its World Shards skip its events in silence until the ids
+pass it. The revision fences of Group, guild and profile projections break the same way. Clear a
+Realm Shard only together with its World Shards' projections and `game_peer_report_seen_event`.
+
 Publish B deletes the four tables and their reducers. Before it, run on every Shard:
 
 ```sql

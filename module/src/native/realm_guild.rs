@@ -630,10 +630,17 @@ fn project(ctx: &ReducerContext, snapshot: Snapshot, revision: u64) -> Result<()
             .find(holder.guild_id)
             .is_some_and(|held| held.revision > revision)
         {
-            return Err("projection's name belongs to a newer projected guild".into());
+            // An older snapshot from before Peer Reports; the guild's newer state follows on the
+            // report lane, so a refusal would only resend it every second.
+            spacetimedb::log::warn!(
+                "guild {} is not projected: its name belongs to the newer projection of guild {}",
+                snapshot.guild_id,
+                holder.guild_id
+            );
+            return Ok(());
         }
-        // The Realm Shard renamed or disbanded the holder after this revision; its own projection
-        // follows.
+        // The holder's projection is not newer than this one, so the Realm Shard renamed or
+        // disbanded the holder since it was projected; its own projection follows.
         ctx.db.game_guild().guild_id().delete(holder.guild_id);
     }
     ctx.db.game_guild().guild_id().delete(snapshot.guild_id);
@@ -874,11 +881,14 @@ pub fn operator_report_realm_guilds(ctx: &ReducerContext) -> Result<(), String> 
             .iter()
             .map(|guild| guild.guild_id),
     );
-    publish(ctx, ids);
-    let memberships: Vec<_> = (ctx.db.game_guild_membership_projection().iter())
-        .map(|record| ReportKey::GuildMembership(record.guid))
+    let keys: Vec<_> = (ids.iter().copied().map(ReportKey::Guild))
+        .chain(
+            (ctx.db.game_guild_membership_projection().iter())
+                .map(|record| ReportKey::GuildMembership(record.guid)),
+        )
         .collect();
-    super::realm_report::changed(ctx, &memberships);
+    publish(ctx, ids);
+    super::realm_report::changed_afresh(ctx, &keys);
     Ok(())
 }
 

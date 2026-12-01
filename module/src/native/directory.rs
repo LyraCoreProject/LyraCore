@@ -610,8 +610,10 @@ pub fn retry_character_profiles(ctx: &ReducerContext, retry: CharacterProfilesRe
 pub fn operator_report_character_profiles(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     if world_shard(ctx).is_some() {
-        let profiles = ctx.db.game_character_profile().iter().collect::<Vec<_>>();
-        publish_profiles(ctx, &profiles);
+        let keys: Vec<_> = (ctx.db.game_character_profile().iter())
+            .map(|profile| ReportKey::Profile(profile.guid))
+            .collect();
+        super::realm_report::changed_afresh(ctx, &keys);
     } else if realm_shard(ctx).is_some() {
         report_characters(ctx);
     } else {

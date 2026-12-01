@@ -371,6 +371,12 @@ For part 2, found in part 1:
   holds and size cap, and give their edges a revision as Group events have.
 - `CharacterProfile`, `PartyCharacter` and `ReportedGroupEvent` are table rows and also part of kind
   4's layout. A column that part 2 adds to any of them needs a new kind number.
+- Carry blame and holds to the fact reports only as part 1 ended with them: a parked due row wakes
+  on a new mark, only a report of one key blames a key, and a lone event's failure count belongs to
+  that event.
+- A steady stream of Group events that a World Shard cannot apply still costs three failed reports
+  per event before each is dropped. Consider blaming events by recipient, so that one recipient's
+  bad events stop starving the rest.
 
 ### 8. One Transfer saga
 

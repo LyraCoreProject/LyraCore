@@ -292,6 +292,31 @@ pub fn debug_list_peer_again_in_flight(
     crate::peer::operator_add_peer_shard(ctx, peer, listed)
 }
 
+/// Stores `events` Group events, sends the next report to `peer` at once and queues a copy of it,
+/// as the Realm Shard resends a report whose result was lost after the peer applied it.
+#[reducer]
+pub fn debug_send_report_twice(
+    ctx: &ReducerContext,
+    peer: Identity,
+    events: u32,
+) -> Result<(), String> {
+    use super::{game_peer_report, PeerReport};
+    crate::helpers::require_operator(ctx)?;
+    store_group_events(ctx, events, 0, 0);
+    super::report::send(ctx, idle_due(ctx, peer)?);
+    let sent = (ctx.db.game_peer_report().iter())
+        .filter(|report| report.database.0 == peer)
+        .max_by_key(|report| report.id)
+        .ok_or("no report was built")?;
+    ctx.db.game_peer_report().insert(PeerReport {
+        id: 0,
+        database: remote::Identity(peer),
+        kind: sent.kind,
+        payload: sent.payload,
+    });
+    Ok(())
+}
+
 /// Stores `count` Group events for `recipient`, with ids from `game_group_event`, for every World
 /// Shard's next Peer Report, as Group commands do. They carry `revision`, or the current directory
 /// revision when it is 0.
@@ -302,10 +327,15 @@ pub fn debug_store_group_events(
     recipient: u64,
     revision: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    store_group_events(ctx, count, recipient, revision);
+    Ok(())
+}
+
+fn store_group_events(ctx: &ReducerContext, count: u32, recipient: u64, revision: u64) {
     use crate::native::realm_party::{
         event_mark, game_peer_report_group_event, ReportedGroupEvent,
     };
-    crate::helpers::require_operator(ctx)?;
     for world in crate::native::directory::worlds(ctx) {
         super::report::expect(ctx, world);
     }
@@ -329,7 +359,6 @@ pub fn debug_store_group_events(
                 revision,
             });
     }
-    Ok(())
 }
 
 /// Marks Group keys `first..first + count`, which name no Group, for every World Shard.

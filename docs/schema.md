@@ -371,13 +371,14 @@ Package guild invitation), with the id of the report in flight that carries it, 
 alone, its holds and `held_until`, the time a held key waits for. The scheduled
 `game_peer_report_due` holds one row per Peer Shard that has keys or Group events to receive or a
 report in flight: that report, its failed sends, the key and event caps of the next report, a key
-on probe, and the newest Group event the Peer Shard accepted. The scheduled
+on probe, the lone event that last failed and its count, and the newest Group event the Peer Shard
+accepted. The scheduled
 `game_peer_report_replay` holds one row per World Shard that receives every key, with the table and
 subject its next batch starts after. `game_peer_report_group_event`, declared in
 `native/realm_party.rs`, keeps each Group event of a Realm Shard until every waiting World Shard
 accepted it or it expired. On a World Shard, `game_peer_report_seen_event` holds the newest Group
 event applied from each Realm Shard. All six are private, new and start empty, and a Shard without
-a Shard role writes none of them. `game_party_character`, `game_character_directory`,
+a Shard role writes none of them. `game_guild`, `game_party_character`, `game_character_directory`,
 `game_character_profile`, `game_guild_projection` and `game_guild_membership_projection` gain a
 `replay_order` index; an added index changes no row layout.
 

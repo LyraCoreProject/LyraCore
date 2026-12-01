@@ -804,3 +804,126 @@ fn snapshots_queued_before_reports_do_not_undo_a_report() {
         "an older snapshot removed a newer Group membership"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_lane_parked_on_a_held_key_sends_a_new_key_and_a_new_event_at_once() {
+    let realm = Realm::start("peer-report-parked");
+    realm.poison(777, true);
+    realm.report_profiles(777, 1, "Parked");
+    realm.eventually(30, "the poisoned key was not held", || realm.held(777));
+    realm.report_profiles(778, 1, "Woken");
+    realm.eventually(5, "a key marked while the lane was parked waited", || {
+        realm.world_name(778).as_deref() == Some("Woken")
+    });
+    let before = realm.delivered_events(&realm.world).len();
+    realm.store_events(1, 0, 0);
+    realm.eventually(
+        5,
+        "an event stored while the lane was parked waited",
+        || realm.delivered_events(&realm.world).len() > before,
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_group_event_the_world_shard_cannot_apply_does_not_hold_back_pending_keys() {
+    let realm = Realm::start("peer-report-poison-event-keys");
+    realm.poison(4343, true);
+    realm.store_events(1, 4343, 0);
+    realm.report_profiles(985, 4, "Kept");
+    realm.eventually(
+        90,
+        "the keys behind the poisoned event did not arrive",
+        || realm.names(985..989, "Kept") == 4,
+    );
+    realm.settles("the lane did not settle after dropping the event");
+    assert!(
+        realm.delivered_events(&realm.world).is_empty(),
+        "the poisoned event was delivered"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_report_sent_again_after_its_result_was_lost_plays_each_event_once() {
+    let realm = Realm::start("peer-report-seen-events");
+    realm.call("debug_send_report_twice", &[&realm.id(&realm.world), "3"]);
+    realm.eventually(30, "the World Shard did not apply both copies", || {
+        realm.reports(&realm.world).len() >= 2
+    });
+    realm.settles("the copies did not settle");
+    assert!(
+        exactly_once(realm.delivered_events(&realm.world), 3),
+        "the copy played its events again: {:?}",
+        realm.delivered_events(&realm.world)
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_new_world_shard_receives_every_key_across_batches_and_stages() {
+    let mut realm = Realm::start("peer-report-replay");
+    let second = format!("{}-second", realm.realm);
+    realm
+        .shard
+        .publish_named_module_bytes(&second, module_bytes());
+    realm
+        .shard
+        .assert_call_database(&second, "claim_operator", &[]);
+    realm.list(&second);
+    realm.join(&second);
+    realm.report_profiles(5000, 600, "Replay");
+    realm.call("debug_report_guild", &["81", r#""Replayguild""#, "8101"]);
+    realm.call("operator_set_map_owner", &["1", &realm.id(&second)]);
+    let on_second = |query: &str, column: &str| realm.value(&second, query, column);
+    realm.eventually(90, "the new World Shard did not receive every key", || {
+        realm
+            .rows(
+                &second,
+                "SELECT guid FROM game_character_profile WHERE name = 'Replay'",
+            )
+            .len()
+            == 600
+            && on_second("SELECT name FROM game_guild WHERE guild_id = 81", "name").as_deref()
+                == Some("Replayguild")
+            && on_second(
+                "SELECT guild_id FROM game_guild_member WHERE character_guid = 8101",
+                "guild_id",
+            )
+            .as_deref()
+                == Some("81")
+    });
+    realm.settles("the replay did not settle");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_that_only_hosts_instances_receives_the_state() {
+    let mut realm = Realm::start("peer-report-instance-host");
+    realm.call("operator_set_map_owner", &["36", &realm.id(&realm.world)]);
+    let second = format!("{}-second", realm.realm);
+    realm
+        .shard
+        .publish_named_module_bytes(&second, module_bytes());
+    realm
+        .shard
+        .assert_call_database(&second, "claim_operator", &[]);
+    realm.list(&second);
+    realm.join(&second);
+    realm.report_profiles(976, 1, "Host");
+    realm.call(
+        "operator_set_instance_host",
+        &["36", &realm.id(&second), "true"],
+    );
+    realm.eventually(45, "the Instance host did not receive the change", || {
+        realm
+            .value(
+                &second,
+                "SELECT name FROM game_character_profile WHERE guid = 976",
+                "name",
+            )
+            .as_deref()
+            == Some("Host")
+    });
+}
