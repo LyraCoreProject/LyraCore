@@ -5,7 +5,7 @@ use lyracore_shared::eventai::{gossip_script_scope, ScriptTable};
 use lyracore_shared::gossip::{evaluate_reference, CharacterFacts, QuestState};
 
 use super::*;
-use crate::dump::sql_str;
+use crate::load::Row as NamedRow;
 use crate::world_source::Row;
 
 const DEFAULT_GREETING: u64 = 0x00ff_ffff;
@@ -14,7 +14,8 @@ type Findings = BTreeMap<&'static str, BTreeSet<String>>;
 struct OptionRow {
     key: String,
     npc_flags: u32,
-    fields: String,
+    /// The option's own columns, from `icon` to `cond_value_2`.
+    fields: NamedRow,
     script: u32,
 }
 
@@ -269,7 +270,14 @@ fn options(
         menus.entry(menu).or_default().push(OptionRow {
             key,
             npc_flags,
-            fields: format!("{icon},{},{action},{target},{kind},{a},{b}", sql_str(&text)),
+            fields: NamedRow::new()
+                .with("icon", icon)
+                .with("text", text)
+                .with("action", action)
+                .with("action_menu_id", target)
+                .with("cond_type", kind)
+                .with("cond_value_1", a)
+                .with("cond_value_2", b),
             script: if runs(menu, script) { script } else { 0 },
         });
     }
@@ -301,19 +309,25 @@ fn push_npc_texts(
             finding(findings, "gossip.missing-npc-text", id);
             continue;
         };
-        gossip
-            .npc_text_rows
-            .push(format!("({id},{})", sql_str(&slots_first_nonempty(slots))));
+        gossip.npc_text_rows.push(
+            NamedRow::new()
+                .with("text_id", id)
+                .with("text", slots_first_nonempty(slots)),
+        );
         for (index, (male, female, probability)) in slots.iter().enumerate() {
             if male.is_empty() && female.is_empty() && *probability == 0.0 {
                 continue;
             }
-            gossip.npc_text_slot_rows.push(format!(
-                "({},{id},{index},{},{},{probability})",
-                gossip.npc_text_slot_rows.len() + 1,
-                sql_str(male),
-                sql_str(female)
-            ));
+            let row_id = gossip.npc_text_slot_rows.len() + 1;
+            gossip.npc_text_slot_rows.push(
+                NamedRow::new()
+                    .with("id", row_id)
+                    .with("text_id", id)
+                    .with("slot_index", index)
+                    .with("text_male", male.as_str())
+                    .with("text_female", female.as_str())
+                    .with("probability", *probability),
+            );
         }
     }
 }
@@ -408,7 +422,7 @@ fn plan_with_scripts(
         profile_option_rows: Vec::new(),
         greeting_rows: Vec::new(),
         profile_greeting_rows: Vec::new(),
-        condition_rows: gossip_conditions::sql_rows(&conditions),
+        condition_rows: gossip_conditions::rows_of(&conditions),
     };
     for creature in dump
         .columns(
@@ -423,15 +437,17 @@ fn plan_with_scripts(
         }
         let menu = creature.number::<u64>("gossip_menu_id")?;
         if let Some(&text) = menus.get(&menu).filter(|text| **text != 0) {
-            gossip.menu_rows.push(format!("({entry},{text})"));
+            gossip
+                .menu_rows
+                .push(NamedRow::new().with("entry", entry).with("text_id", text));
         } else if menu != 0 && !menus.contains_key(&menu) {
             finding(&mut findings, "gossip.missing-menu", entry);
         }
         for &(text, condition) in conditional.get(&menu).into_iter().flatten() {
-            gossip.greeting_rows.push(format!(
-                "({},{entry},{text},{condition})",
-                gossip.greeting_rows.len() + 1
-            ));
+            let row_id = gossip.greeting_rows.len() + 1;
+            gossip
+                .greeting_rows
+                .push(greeting(row_id, "entry", entry, text, condition));
         }
         for &(text, script) in greeting_scripts.get(&menu).into_iter().flatten() {
             scripts.push(gossip_script_scope::ENTRY_GREETING, entry, text, script);
@@ -444,9 +460,13 @@ fn plan_with_scripts(
                 .enumerate()
             {
                 let row_id = gossip.option_rows.len() as u64 + 1;
-                gossip
-                    .option_rows
-                    .push(format!("({row_id},{entry},{index},{})", option.fields));
+                gossip.option_rows.push(
+                    NamedRow::new()
+                        .with("row_id", row_id)
+                        .with("entry", entry)
+                        .with("option_index", index)
+                        .and(&option.fields),
+                );
                 if option.script != 0 {
                     scripts.push(gossip_script_scope::ENTRY_OPTION, row_id, 0, option.script);
                 }
@@ -454,12 +474,14 @@ fn plan_with_scripts(
         }
     }
     for (&menu, &text) in &menus {
-        gossip.profile_rows.push(format!("({menu},{text})"));
+        gossip
+            .profile_rows
+            .push(NamedRow::new().with("menu_id", menu).with("text_id", text));
         for &(text, condition) in conditional.get(&menu).into_iter().flatten() {
-            gossip.profile_greeting_rows.push(format!(
-                "({},{menu},{text},{condition})",
-                gossip.profile_greeting_rows.len() + 1
-            ));
+            let row_id = gossip.profile_greeting_rows.len() + 1;
+            gossip
+                .profile_greeting_rows
+                .push(greeting(row_id, "menu_id", menu, text, condition));
         }
         for &(text, script) in greeting_scripts.get(&menu).into_iter().flatten() {
             scripts.push(gossip_script_scope::PROFILE_GREETING, menu, text, script);
@@ -470,9 +492,13 @@ fn plan_with_scripts(
                     finding(&mut findings, "gossip.profile-npc-flags", &option.key);
                 }
                 let row_id = gossip.profile_option_rows.len() as u64 + 1;
-                gossip
-                    .profile_option_rows
-                    .push(format!("({row_id},{menu},{index},{})", option.fields));
+                gossip.profile_option_rows.push(
+                    NamedRow::new()
+                        .with("row_id", row_id)
+                        .with("menu_id", menu)
+                        .with("option_index", index)
+                        .and(&option.fields),
+                );
                 if option.script != 0 {
                     scripts.push(
                         gossip_script_scope::PROFILE_OPTION,
@@ -491,17 +517,16 @@ fn plan_with_scripts(
         .filter(|id| *id != 0 && *id != DEFAULT_GREETING)
         .collect::<BTreeSet<_>>();
     push_npc_texts(needed, &texts, &mut gossip, &mut findings);
-    let mut stmts = Vec::new();
-    gossip_statements(&mut stmts, &gossip);
-    let count = insert_row_count(&stmts);
+    let mut loads = gossip_loads(gossip);
+    loads.push(TableLoad::new(
+        lyracore_package_delta::GOSSIP_FAMILY,
+        "game_gossip_script",
+        scripts.0,
+    ));
+    let count = crate::load::row_count(&loads);
     let findings = findings.into_iter().map(|(code, keys)| serde_json::json!({"code":code,"classification":"unsupported","occurrences":keys.len()})).collect::<Vec<_>>();
     Ok(DumpPlan {
-        stmts,
-        loads: vec![TableLoad {
-            family: lyracore_package_delta::GOSSIP_FAMILY,
-            table: "game_gossip_script",
-            rows: scripts.0,
-        }],
+        loads,
         stamps: vec![(lyracore_package_delta::GOSSIP_FAMILY, count)],
         world_source_manifest: Some(serde_json::to_string_pretty(
             &serde_json::json!({"format_version":1,"source":"vmangos","family":"gossip","patch":crate::source_selection::PATCH,"client_build":crate::source_selection::CLIENT_BUILD,"findings":findings}),
@@ -512,4 +537,12 @@ fn plan_with_scripts(
 
 #[cfg(test)]
 #[path = "world_import_gossip_tests.rs"]
-mod tests;
+pub(crate) mod tests;
+
+fn greeting(row_id: usize, owner: &'static str, key: u64, text: u64, condition: u32) -> NamedRow {
+    NamedRow::new()
+        .with("row_id", row_id)
+        .with(owner, key)
+        .with("text_id", text)
+        .with("condition_id", condition)
+}

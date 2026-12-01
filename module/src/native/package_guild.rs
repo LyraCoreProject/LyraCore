@@ -360,7 +360,7 @@ pub(super) fn answered(
     outcome: Outcome,
 ) -> Answer {
     match (message, outcome) {
-        (_, Outcome::Accepted) | (Message::Invitation(_), Outcome::Abandoned) => Answer::Settled,
+        (_, Outcome::Accepted) | (Message::Invitation(_), Outcome::Abandoned(_)) => Answer::Settled,
         (Message::Invitation(_), Outcome::Refused(_) | Outcome::Undelivered(_)) => Answer::Resend,
         (Message::Request(request), _) => {
             spacetimedb::log::warn!(

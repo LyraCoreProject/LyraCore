@@ -53,9 +53,10 @@ impl ReportKey {
     }
 }
 
-// The host refuses an IDC message over axum's 2 MiB body limit and resends it forever without a
-// result, so a report stays well below it.
-const MAX_REPORT_BYTES: usize = 1 << 20;
+/// The most payload bytes a report holds: the Message Ceiling less the other columns of its
+/// `game_peer_report` row, so `peer::queue` never refuses a report the builder accepted.
+pub(crate) const MAX_REPORT_BYTES: usize =
+    crate::peer::MESSAGE_CEILING_BYTES - super::PEER_REPORT_ROW_OVERHEAD_BYTES;
 
 pub(crate) struct Report {
     pub(crate) payload: Vec<u8>,
@@ -491,12 +492,24 @@ pub(super) fn send(ctx: &ReducerContext, mut due: PeerReportDue) {
         }
     };
     let (pending, built) = built;
-    let report = ctx.db.game_peer_report().insert(PeerReport {
+    let row = PeerReport {
         id: 0,
         database: remote::Identity(due.peer),
         kind: built.kind as u16,
         payload: built.payload,
-    });
+    };
+    // The builder caps a report below the ceiling, so this refusal is a backstop that never fires.
+    let report = match crate::peer::queue(ctx.db.game_peer_report(), row) {
+        Ok(report) => report,
+        Err(too_large) => {
+            spacetimedb::log::error!("Peer Report for {} not queued: {too_large}", due.peer);
+            dues.id().update(PeerReportDue {
+                scheduled_at: at(ctx, STALLED_MICROS),
+                ..due
+            });
+            return;
+        }
+    };
     for (key, _) in pending.into_iter().take(built.keys) {
         keys.id().update(PeerReportKey {
             report: report.id,
@@ -563,7 +576,7 @@ fn blames_report(outcome: &Outcome) -> bool {
     match outcome {
         Outcome::Refused(reason) => reason != NOT_A_PEER,
         Outcome::Undelivered(error) => error == PANIC || error == BUDGET,
-        Outcome::Accepted | Outcome::Abandoned => false,
+        Outcome::Accepted | Outcome::Abandoned(_) => false,
     }
 }
 
@@ -630,7 +643,7 @@ pub(super) fn answered(ctx: &ReducerContext, peer: Identity, report: u64, outcom
             return;
         }
         Outcome::Refused(reason) | Outcome::Undelivered(reason) => reason,
-        Outcome::Abandoned => "abandoned".into(),
+        Outcome::Abandoned(_) => "abandoned".into(),
     };
     spacetimedb::log::warn!("Peer Report {report} to {peer} waits: {reason}");
     if due.carried_keys > 0 {

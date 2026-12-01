@@ -14,6 +14,7 @@ tests = [
     { path = "module/tests/mail_attachment_slots.rs", function = "a_sender_short_of_postage_is_refused_for_money_before_its_attachment_is_checked", rung = "durable_module" },
     { path = "module/tests/client_strings.rs", function = "a_letter_of_257_bytes_carries_the_money_its_sender_attached", rung = "durable_module" },
     { path = "module/tests/client_strings.rs", function = "long_letters_carry_their_money_cash_on_delivery_and_item_whole", rung = "durable_module" },
+    { path = "module/tests/client_strings.rs", function = "a_send_over_the_client_limits_is_dropped_unanswered_and_stores_nothing", rung = "durable_module" },
     { path = "module/tests/mail_recipient_cap.rs", function = "a_send_to_a_mailbox_holding_more_than_a_hundred_mails_is_refused_and_charges_nothing", rung = "durable_module" },
     { path = "module/src/native/mail.rs", function = "a_full_recipient_mailbox_answers_the_recipient_cap_error", rung = "unit" },
 ]
@@ -31,3 +32,9 @@ description = "A send to a Character whose Mail another Shard holds never meets 
 path = "module/src/mail.rs"
 symbol = "mailbox_is_full"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L258-L264"
+
+[[known_gaps]]
+description = "A send asking more than 10,000 gold cash on delivery is dropped unanswered, as in vmangos, but nothing is logged or reported to GMs. vmangos records a PassiveAnticheat action with CHEAT_ACTION_LOG and CHEAT_ACTION_REPORT_GMS; LyraCore has no anticheat report."
+path = "module/src/native/mail.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L161-L166"

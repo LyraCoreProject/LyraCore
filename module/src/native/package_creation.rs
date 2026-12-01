@@ -417,7 +417,7 @@ pub(super) fn answered(
 ) -> Answer {
     match (message, outcome) {
         (_, Outcome::Undelivered(_)) => Answer::Resend,
-        (Message::Created(created), Outcome::Accepted | Outcome::Abandoned) => {
+        (Message::Created(created), Outcome::Accepted | Outcome::Abandoned(_)) => {
             settle_created(ctx, &created);
             Answer::Settled
         }
@@ -425,8 +425,8 @@ pub(super) fn answered(
             refuse_request(ctx, request.id, reason);
             Answer::Settled
         }
-        (Message::Request(request), Outcome::Abandoned) => {
-            let reason = "the Realm Shard never ran the request".to_string();
+        (Message::Request(request), Outcome::Abandoned(abandonment)) => {
+            let reason = abandonment.reason("the Realm Shard never ran the request");
             refuse_request(ctx, request.id, reason);
             Answer::Settled
         }
@@ -434,8 +434,8 @@ pub(super) fn answered(
             refuse_grant(ctx, target, grant, reason);
             Answer::Settled
         }
-        (Message::Grant(grant), Outcome::Abandoned) => {
-            let reason = "the World Shard never ran the grant".to_string();
+        (Message::Grant(grant), Outcome::Abandoned(abandonment)) => {
+            let reason = abandonment.reason("the World Shard never ran the grant");
             refuse_grant(ctx, target, grant, reason);
             Answer::Settled
         }
@@ -446,9 +446,9 @@ pub(super) fn answered(
                 result: CharacterCreation::Refused(_),
                 ..
             }),
-            Outcome::Abandoned,
+            Outcome::Abandoned(_),
         ) => Answer::Resend,
-        (_, Outcome::Accepted) | (Message::Complete(_), Outcome::Abandoned) => Answer::Settled,
+        (_, Outcome::Accepted) | (Message::Complete(_), Outcome::Abandoned(_)) => Answer::Settled,
     }
 }
 

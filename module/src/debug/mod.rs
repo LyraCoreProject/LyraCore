@@ -548,13 +548,44 @@ pub fn debug_use_gameobject(
     crate::actor::use_gameobject(ctx, character_guid, go_guid)
 }
 
+/// Offers `target_guid` a summon to `map_id` at (`x`, `y`, `z`) from `summoner_guid`, as a
+/// completed Ritual of Summoning does.
+#[reducer]
+#[allow(clippy::too_many_arguments)]
+pub fn debug_offer_summon(
+    ctx: &ReducerContext,
+    target_guid: u64,
+    summoner_guid: u64,
+    map_id: u32,
+    instance_id: u64,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    use crate::summoning_ritual::{game_summon_offer, SummonOffer, SUMMON_OFFER_MICROS};
+    let offers = ctx.db.game_summon_offer();
+    offers.target_guid().delete(target_guid);
+    offers.insert(SummonOffer {
+        target_guid,
+        summoner_guid,
+        map_id,
+        instance_id,
+        x,
+        y,
+        z,
+        expires_at: crate::time::now(ctx) + TimeDuration::from_micros(SUMMON_OFFER_MICROS),
+    });
+    Ok(())
+}
+
 #[reducer]
 pub fn debug_accept_summon(
     ctx: &ReducerContext,
     character_guid: u64,
     summoner_guid: u64,
 ) -> Result<(), String> {
-    crate::summoning_ritual::accept(ctx, character_guid, summoner_guid)
+    crate::summoning_ritual::accept(ctx, character_guid, summoner_guid).map_err(String::from)
 }
 
 #[reducer]

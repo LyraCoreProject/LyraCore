@@ -12,10 +12,11 @@ use super::handoff::{game_native_handoff, NativeHandoff};
 use super::realm_shard::{store_account, store_session};
 use super::teleport::NativeTeleportOrigin;
 use super::{
-    game_native_cipher, game_native_world_connection, NativePlayer, NativeWorldConnection,
+    game_native_cipher, game_native_player, game_native_world_connection, NativePlayer,
+    NativeWorldConnection,
 };
 use crate::items::game_buyback_state;
-use crate::peer::{is_peer, realm_shard};
+use crate::peer::{is_peer, realm_shard, OversizedMessage};
 use crate::remote_bindings::peer as remote;
 use crate::transfer::{self, game_transfer_in, game_transfer_out, CtxShard};
 use crate::{game_account, game_character, game_session};
@@ -58,11 +59,21 @@ pub struct NativeTransfer {
     pub world_port: bool,
 }
 
+/// How a World Port acknowledgement leaves this Shard.
+pub(super) enum Departure {
+    /// The destination is on this Shard.
+    Local,
+    /// The Character is in Escrow and its Transfer is queued.
+    Started,
+    /// The Transfer would exceed the Message Ceiling; nothing changed.
+    TooLarge(OversizedMessage),
+}
+
 pub(super) fn begin(
     ctx: &ReducerContext,
     connection: &NativeWorldConnection,
     player: &NativePlayer,
-) -> Result<bool, String> {
+) -> Result<Departure, String> {
     begin_character(
         ctx,
         connection,
@@ -82,14 +93,14 @@ pub(super) fn begin_character(
     teleport_counter: u32,
     origin: Option<NativeTeleportOrigin>,
     world_port: bool,
-) -> Result<bool, String> {
+) -> Result<Departure, String> {
     let Some(character) = crate::helpers::character_by_guid(ctx, guid) else {
         return Err("Character no longer exists".into());
     };
     let Some(target) =
         directory::transfer_destination(ctx, guid, character.map_id, character.pending_instance_id)
     else {
-        return Ok(false);
+        return Ok(Departure::Local);
     };
     if !is_peer(ctx, target) {
         return Err("destination World Shard is not a Peer Shard".into());
@@ -121,6 +132,15 @@ pub(super) fn begin_character(
         z: character.z,
         o: character.orientation,
     };
+    let account = bsatn::to_vec(&account).map_err(|error| error.to_string())?;
+    let session = bsatn::to_vec(&session).map_err(|error| error.to_string())?;
+    let origin_bytes = bsatn::to_vec(&origin).map_err(|error| error.to_string())?;
+    let world_session = ctx
+        .db
+        .game_native_player()
+        .connection_id()
+        .find(connection.connection_id);
+    let aboard = crate::transport::passenger(ctx, guid);
     let transfer_id = *crate::auth::reserve_guids(ctx, 1, u64::MAX)?.start();
     super::world::leave(
         ctx,
@@ -138,30 +158,111 @@ pub(super) fn begin_character(
         .transfer_id()
         .find(transfer_id)
         .ok_or("Transfer did not create Escrow")?;
-    ctx.db
-        .game_native_transfer_pending()
-        .insert(NativeTransferPending {
-            connection_id: connection.connection_id,
-        });
-    ctx.db.game_native_transfer().insert(NativeTransfer {
+    let message = NativeTransfer {
         id: 0,
         database: remote::Identity(target),
         realm: remote::Identity(realm),
         transfer_id,
         connection: connection.connection_id.to_u128(),
         server_seed: connection.server_seed,
-        account: bsatn::to_vec(&account).map_err(|error| error.to_string())?,
-        session: bsatn::to_vec(&session).map_err(|error| error.to_string())?,
+        account,
+        session,
         client_seed: cipher.client_seed,
         client_proof: cipher.client_proof,
         character_guid: guid,
         teleport_counter,
         blob: escrow.blob,
         revision: directory::revision(ctx),
-        origin: bsatn::to_vec(&origin).map_err(|error| error.to_string())?,
+        origin: origin_bytes,
         world_port,
+    };
+    // The departure can write rows the measurement did not see; undo it rather than wedge the lane.
+    if let Err(too_large) = crate::peer::check(&ctx.db.game_native_transfer(), &message) {
+        transfer::apply_abort(&mut CtxShard { ctx }, transfer_id)?;
+        if let Some(world_session) = world_session {
+            ctx.db.game_native_player().insert(world_session);
+        }
+        if let Some(aboard) = aboard {
+            crate::transport::reboard(ctx, aboard);
+        }
+        return Ok(Departure::TooLarge(too_large));
+    }
+    ctx.db
+        .game_native_transfer_pending()
+        .insert(NativeTransferPending {
+            connection_id: connection.connection_id,
+        });
+    crate::peer::queue(ctx.db.game_native_transfer(), message).expect("a checked Transfer fits");
+    Ok(Departure::Started)
+}
+
+/// Bytes a Transfer keeps free under the Message Ceiling when it measures a Character before it
+/// departs: the Account, Session and proof it carries, and rows the departure writes, such as a
+/// despawned pet's state.
+const DEPARTURE_MARGIN_BYTES: usize = 64 * 1024;
+
+/// How long a Character found too large stays refused without another export, so a client that
+/// repeats a request cannot make the Shard export it for every packet.
+const TOO_LARGE_REUSE_MICROS: i64 = 5_000_000;
+
+/// Whether a Transfer of a Character fits one message, and whether this call measured it.
+pub(crate) struct Measurement {
+    pub(crate) verdict: Result<(), OversizedMessage>,
+    pub(crate) fresh: bool,
+}
+
+// Measured verdicts by Character guid, with when they were measured. This Module instance keeps
+// them only to save exports; a lost entry costs one export more.
+type Measured = std::collections::BTreeMap<u64, (i64, Result<(), OversizedMessage>)>;
+
+thread_local! {
+    static MEASURED: std::cell::RefCell<Measured> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// Measures a Transfer of `guid`. A verdict that it fits answers the rest of this transaction, so
+/// every Gate of one teleport shares it; a verdict that it is too large answers for five seconds.
+/// A Character whose rows cannot be exported passes, so the Transfer itself reports why.
+pub(crate) fn measure_transfer(ctx: &ReducerContext, guid: u64) -> Measurement {
+    let now = ctx.timestamp.to_micros_since_unix_epoch();
+    let recent = MEASURED.with_borrow_mut(|measured| {
+        measured.retain(|_, (at, verdict)| {
+            *at <= now
+                && match verdict {
+                    Ok(()) => *at == now,
+                    Err(_) => now - *at < TOO_LARGE_REUSE_MICROS,
+                }
+        });
+        measured.get(&guid).map(|(_, verdict)| *verdict)
     });
-    Ok(true)
+    if let Some(verdict) = recent {
+        return Measurement {
+            verdict,
+            fresh: false,
+        };
+    }
+    let anywhere = transfer::Destination {
+        map_id: 0,
+        instance_id: 0,
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        o: 0.0,
+    };
+    let verdict = match transfer::current_blob(ctx, guid, anywhere) {
+        Ok(blob) => crate::peer::fits("game_native_transfer", blob.len(), DEPARTURE_MARGIN_BYTES),
+        Err(_) => Ok(()),
+    };
+    MEASURED.with_borrow_mut(|measured| measured.insert(guid, (now, verdict)));
+    Measurement {
+        verdict,
+        fresh: true,
+    }
+}
+
+/// Drops `guid`'s reused measurement after it shrank.
+pub(crate) fn forget_measurement(guid: u64) {
+    MEASURED.with_borrow_mut(|measured| measured.remove(&guid));
 }
 
 fn require_world_peer(ctx: &ReducerContext, realm: Identity) -> Result<(), String> {
@@ -303,9 +404,9 @@ pub fn native_transfer_answered(
     transfer::apply_finish_step(&mut CtxShard { ctx }, call.transfer_id)?;
     let account: crate::auth::Account =
         bsatn::from_slice(&call.account).map_err(|error| error.to_string())?;
-    ctx.db
-        .game_native_transfer_moved()
-        .insert(NativeTransferMoved {
+    crate::peer::queue(
+        ctx.db.game_native_transfer_moved(),
+        NativeTransferMoved {
             id: 0,
             database: call.realm,
             world: call.database,
@@ -314,7 +415,8 @@ pub fn native_transfer_answered(
             account_id: account.id,
             connection: call.connection,
             revision: call.revision,
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -415,12 +517,13 @@ pub fn retry_native_transfer_moved(
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    ctx.db
-        .game_native_transfer_moved()
-        .insert(NativeTransferMoved {
+    crate::peer::queue(
+        ctx.db.game_native_transfer_moved(),
+        NativeTransferMoved {
             id: 0,
             ..retry.call
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -442,12 +545,13 @@ pub fn retry_native_transfer_release(
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    ctx.db
-        .game_native_transfer_release()
-        .insert(NativeTransferRelease {
+    crate::peer::queue(
+        ctx.db.game_native_transfer_release(),
+        NativeTransferRelease {
             id: 0,
             ..retry.call
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -520,9 +624,9 @@ pub fn debug_queue_native_transfer_release(
     character_guid: u64,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    ctx.db
-        .game_native_transfer_release()
-        .insert(NativeTransferRelease {
+    crate::peer::queue(
+        ctx.db.game_native_transfer_release(),
+        NativeTransferRelease {
             id: 0,
             database: remote::Identity(target),
             realm: remote::Identity(ctx.database_identity()),
@@ -530,7 +634,8 @@ pub fn debug_queue_native_transfer_release(
             character_guid,
             connection: 0,
             connected: false,
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -544,9 +649,9 @@ pub fn debug_queue_native_transfer_moved(
     world: Identity,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    ctx.db
-        .game_native_transfer_moved()
-        .insert(NativeTransferMoved {
+    crate::peer::queue(
+        ctx.db.game_native_transfer_moved(),
+        NativeTransferMoved {
             id: 0,
             database: remote::Identity(database),
             world: remote::Identity(world),
@@ -555,7 +660,8 @@ pub fn debug_queue_native_transfer_moved(
             account_id: 0,
             connection: 0,
             revision: 0,
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -625,9 +731,9 @@ pub fn native_transfer_moved_answered(
             });
         return;
     }
-    ctx.db
-        .game_native_transfer_release()
-        .insert(NativeTransferRelease {
+    crate::peer::queue(
+        ctx.db.game_native_transfer_release(),
+        NativeTransferRelease {
             id: 0,
             database: call.world,
             realm: call.database,
@@ -635,7 +741,9 @@ pub fn native_transfer_moved_answered(
             character_guid: call.character_guid,
             connection: call.connection,
             connected: true,
-        });
+        },
+    )
+    .expect("a Transfer release has fixed-size fields");
 }
 
 #[reducer]
@@ -743,7 +851,8 @@ pub fn native_transfer_release_answered(
         if call.connected {
             call.id = 0;
             call.connected = false;
-            ctx.db.game_native_transfer_release().insert(call);
+            crate::peer::queue(ctx.db.game_native_transfer_release(), call)
+                .expect("a Transfer release has fixed-size fields");
         }
     }
 }

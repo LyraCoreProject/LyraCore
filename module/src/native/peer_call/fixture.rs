@@ -761,11 +761,12 @@ pub fn debug_queue_presence_before_reports(
         revision,
         ..debug_character(ctx, guid, &name, 0)
     };
-    ctx.db.game_party_presence().insert(PartyPresence {
+    let row = PartyPresence {
         id: 0,
         database: remote::Identity(target),
         character: spacetimedb::sats::bsatn::to_vec(&character).map_err(|e| e.to_string())?,
-    });
+    };
+    crate::peer::queue(ctx.db.game_party_presence(), row)?;
     Ok(())
 }
 

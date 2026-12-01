@@ -76,9 +76,32 @@ impl Shard {
         .with_context(|| format!("stamp_import_meta({family})"))
     }
 
-    /// Encodes every load against the published Module and sends each table an empty `insert`,
-    /// which commits nothing, so a Module that cannot take a load refuses the run before its
-    /// first write.
+    /// A Shard on a test node, reached with the node's own CLI configuration.
+    #[cfg(test)]
+    pub(crate) fn on(node: &lyracore_test_support::Standalone) -> Self {
+        let shard = Self::new(node.server().to_owned(), node.shard_name().to_owned()).unwrap();
+        let config = std::fs::read_to_string(node.cli_config_path()).unwrap();
+        let resolved = Node::resolve(&shard.server, toml::from_str(&config).unwrap()).unwrap();
+        assert!(shard.node.set(resolved).is_ok());
+        shard
+    }
+
+    /// Sends `table` an empty `insert` for `family`. It commits nothing, and fails when the
+    /// published `load_rows` does not load that table for that family.
+    pub(crate) fn probe(&self, family: &str, table: &str) -> Result<()> {
+        self.call_reducer_args(
+            LOAD_ROWS.0,
+            &[
+                json!(family),
+                json!(table),
+                Mode::Insert.json(),
+                json!(hex_text(&0u32.to_le_bytes())),
+            ],
+        )
+    }
+
+    /// Encodes every load against the published Module and probes each table, so a Module that
+    /// cannot take a load refuses the run before its first write.
     pub(crate) fn prepare_loads(&self, loads: &[TableLoad]) -> Result<Vec<Batch>> {
         if loads.is_empty() {
             return Ok(Vec::new());
@@ -98,16 +121,7 @@ impl Shard {
             batches.extend(published.batches(load, LOAD_BATCH_BYTES)?);
         }
         for (family, table) in tables {
-            self.call_reducer_args(
-                LOAD_ROWS.0,
-                &[
-                    json!(family),
-                    json!(table),
-                    Mode::Insert.json(),
-                    json!(hex_text(&0u32.to_le_bytes())),
-                ],
-            )
-            .with_context(|| format!("the Shard's Module cannot load {table} for the {family} family: publish the Module from this importer's checkout, then import"))?;
+            self.probe(family, table).with_context(|| format!("the Shard's Module cannot load {table} for the {family} family: publish the Module from this importer's checkout, then import"))?;
         }
         Ok(batches)
     }

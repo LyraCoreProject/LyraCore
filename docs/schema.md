@@ -503,6 +503,11 @@ Transport. Leaving the Transport, a teleport other than its Transport's map cros
 the world deletes the row.
 `game_transport_carry_schedule` has one 500 ms schedule per Transport with Passengers; it deletes
 itself when none remain.
+`game_transport_boarding` is private and holds, per Character, the ground point it stood on before
+it last boarded a Transport from off it: the map, position and orientation of its previous
+movement. A crossing to another Shard that refuses the Passenger, or a World Port turned back for
+its size, puts it there. Boarding again from aboard deletes the row, and the Character falls back
+to a graveyard of its team. Character deletion removes it; it does not travel in a Transfer.
 
 ### Taxi flights (`module/src/taxi.rs`)
 

@@ -125,14 +125,15 @@ pub(super) fn dispatch(
     })
     .expect("Instance reset encodes");
     for target in targets {
-        ctx.db
-            .game_world_instance_reset()
-            .insert(WorldInstanceReset {
+        crate::peer::queue(
+            ctx.db.game_world_instance_reset(),
+            WorldInstanceReset {
                 id: 0,
                 database: remote::Identity(target),
                 request: request.clone(),
                 party: party.clone(),
-            });
+            },
+        )?;
     }
     Ok(())
 }
@@ -201,14 +202,15 @@ fn result_to_source(
     if reset.actor.world == ctx.database_identity() {
         return finish(ctx, reset, result);
     }
-    ctx.db
-        .game_instance_reset_result()
-        .insert(InstanceResetResult {
+    crate::peer::queue(
+        ctx.db.game_instance_reset_result(),
+        InstanceResetResult {
             id: 0,
             database: remote::Identity(reset.actor.world),
             request,
             result: bsatn::to_vec(&result).expect("Instance reset result encodes"),
-        });
+        },
+    )?;
     Ok(())
 }
 

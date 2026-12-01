@@ -447,10 +447,25 @@ fn createinfo_items(
     Ok(global("game_start_item", rows))
 }
 
+fn spell_chain(
+    spell_id: u32,
+    prev_spell: u32,
+    first_spell: u32,
+    rank: impl Into<Value>,
+    req_spell: u32,
+) -> Row {
+    Row::new()
+        .with("spell_id", spell_id)
+        .with("prev_spell", prev_spell)
+        .with("first_spell", first_spell)
+        .with("rank", rank)
+        .with("req_spell", req_spell)
+}
+
 fn derived_spell_rank_rows(
     links: &[(u32, u32)],
     explicit: &std::collections::BTreeSet<u32>,
-) -> Result<Vec<String>> {
+) -> Result<Vec<Row>> {
     use std::collections::{BTreeMap, BTreeSet};
     let links: BTreeSet<_> = links
         .iter()
@@ -505,7 +520,7 @@ fn derived_spell_rank_rows(
         visited.insert(spell);
         let mut previous = 0;
         for (index, spell) in family.into_iter().enumerate() {
-            rows.push(format!("({spell},{previous},{first},{},0)", index + 1));
+            rows.push(spell_chain(spell, previous, first, index + 1, 0));
             previous = spell;
         }
     }
@@ -515,8 +530,6 @@ fn derived_spell_rank_rows(
     eprintln!("spell chain: {} additional derived ranks", rows.len());
     Ok(rows)
 }
-
-const SYNTHETIC_PROC_EVENT_FLOOR: u32 = 50_000;
 
 type NpcTextSlot = (String, String, f32);
 
@@ -533,33 +546,33 @@ fn slots_first_nonempty(slots: &[NpcTextSlot; 8]) -> String {
 }
 
 struct GossipEtl {
-    menu_rows: Vec<String>,
-    npc_text_rows: Vec<String>,
-    npc_text_slot_rows: Vec<String>,
-    option_rows: Vec<String>,
-    profile_rows: Vec<String>,
-    profile_option_rows: Vec<String>,
-    greeting_rows: Vec<String>,
-    profile_greeting_rows: Vec<String>,
-    condition_rows: Vec<String>,
+    menu_rows: Vec<Row>,
+    npc_text_rows: Vec<Row>,
+    npc_text_slot_rows: Vec<Row>,
+    option_rows: Vec<Row>,
+    profile_rows: Vec<Row>,
+    profile_option_rows: Vec<Row>,
+    greeting_rows: Vec<Row>,
+    profile_greeting_rows: Vec<Row>,
+    condition_rows: Vec<Row>,
 }
 
 struct QuestEtl {
     entries: std::collections::HashSet<u64>,
-    templates: Vec<String>,
-    flags: Vec<String>,
-    emotes: Vec<String>,
-    texts: Vec<String>,
-    objectives: Vec<String>,
-    cast_objectives: Vec<String>,
-    reward_items: Vec<String>,
-    reward_choices: Vec<String>,
-    relations: Vec<String>,
-    go_relations: Vec<String>,
-    reward_mail: Vec<String>,
+    templates: Vec<Row>,
+    flags: Vec<Row>,
+    emotes: Vec<Row>,
+    texts: Vec<Row>,
+    objectives: Vec<Row>,
+    cast_objectives: Vec<Row>,
+    reward_items: Vec<Row>,
+    reward_choices: Vec<Row>,
+    relations: Vec<Row>,
+    go_relations: Vec<Row>,
+    reward_mail: Vec<Row>,
     reward_mail_template_ids: std::collections::HashSet<u64>,
-    availability: Vec<String>,
-    prerequisites: Vec<String>,
+    availability: Vec<Row>,
+    prerequisites: Vec<Row>,
 }
 
 fn parse_creature_drops(
@@ -683,17 +696,17 @@ fn build_quests(
         .map(|&(_, q)| q)
         .collect();
 
-    let mut quest_rows: Vec<String> = Vec::new();
+    let mut quest_rows: Vec<Row> = Vec::new();
     let mut quest_flag_rows = Vec::new();
     let mut quest_emote_rows = Vec::new();
-    let mut quest_text_rows: Vec<String> = Vec::new();
-    let mut objective_rows: Vec<String> = Vec::new();
-    let mut cast_objective_rows: Vec<String> = Vec::new();
-    let mut reward_item_rows: Vec<String> = Vec::new();
-    let mut reward_choice_rows: Vec<String> = Vec::new();
+    let mut quest_text_rows: Vec<Row> = Vec::new();
+    let mut objective_rows: Vec<Row> = Vec::new();
+    let mut cast_objective_rows: Vec<Row> = Vec::new();
+    let mut reward_item_rows: Vec<Row> = Vec::new();
+    let mut reward_choice_rows: Vec<Row> = Vec::new();
 
     let mut valid_quests: HashSet<u64> = HashSet::new();
-    let mut reward_mail_rows: Vec<String> = Vec::new();
+    let mut reward_mail_rows: Vec<Row> = Vec::new();
     let mut reward_mail_template_ids: HashSet<u64> = HashSet::new();
     let mut reward_mail_quests: HashSet<u64> = HashSet::new();
 
@@ -713,15 +726,20 @@ fn build_quests(
         valid_quests.insert(entry);
         let text = |column| {
             row.optional_text(column)
-                .map(|text| crate::dump::sql_str(text.unwrap_or_default().trim()))
+                .map(|text| text.unwrap_or_default().trim().to_owned())
         };
         let mail_template: u32 = row.number(qt::REW_MAIL_TEMPLATE_ID)?;
         if mail_template != 0 {
             let mail_delay: u32 = row.number(qt::REW_MAIL_DELAY_SECS)?;
             let mail_money = row.number::<u32>("RewMailMoney")?;
-            reward_mail_rows.push(format!(
-                "({entry},{mail_template},{mail_delay},0,{mail_money})"
-            ));
+            reward_mail_rows.push(
+                Row::new()
+                    .with("quest_entry", entry)
+                    .with("mail_template_id", mail_template)
+                    .with("delay_secs", mail_delay)
+                    .with("sender_creature_entry", 0)
+                    .with("money", mail_money),
+            );
             reward_mail_template_ids.insert(mail_template as u64);
             reward_mail_quests.insert(entry);
         }
@@ -731,7 +749,7 @@ fn build_quests(
         let money: i64 = row.number(qt::REW_OR_REQ_MONEY)?;
         let reward_money_max_level: i64 = row.number(qt::REW_MONEY_MAX_LEVEL)?;
         let flags: u32 = row.number(qt::QUEST_FLAGS)?;
-        quest_flag_rows.push(format!("({entry},{flags})"));
+        quest_flag_rows.push(Row::new().with("quest_entry", entry).with("flags", flags));
         let incomplete_emote: u32 = row.number(qt::INCOMPLETE_EMOTE)?;
         let complete_emote: u32 = row.number(qt::COMPLETE_EMOTE)?;
         let mut offer_reward = [(0u32, 0u32); 4];
@@ -743,9 +761,20 @@ fn build_quests(
         }
         if incomplete_emote != 0 || complete_emote != 0 || offer_reward[0].0 != 0 {
             let [(e1, d1), (e2, d2), (e3, d3), (e4, d4)] = offer_reward;
-            quest_emote_rows.push(format!(
-                "({entry},{incomplete_emote},{complete_emote},{e1},{e2},{e3},{e4},{d1},{d2},{d3},{d4})"
-            ));
+            quest_emote_rows.push(
+                Row::new()
+                    .with("quest_entry", entry)
+                    .with("incomplete_emote", incomplete_emote)
+                    .with("complete_emote", complete_emote)
+                    .with("offer_reward_emote_1", e1)
+                    .with("offer_reward_emote_2", e2)
+                    .with("offer_reward_emote_3", e3)
+                    .with("offer_reward_emote_4", e4)
+                    .with("offer_reward_delay_1", d1)
+                    .with("offer_reward_delay_2", d2)
+                    .with("offer_reward_delay_3", d3)
+                    .with("offer_reward_delay_4", d4),
+            );
         }
         let special_flags: u32 = row.number(qt::SPECIAL_FLAGS)?;
         let repeatable = (special_flags & 1) != 0;
@@ -776,26 +805,60 @@ fn build_quests(
         let exclusive_group: i32 = row.number(qt::EXCLUSIVE_GROUP)?;
         let max_level: u32 = row.number(qt::MAX_LEVEL)?;
         if exclusive_group != 0 || max_level != 0 {
-            availability_rows.push(format!("({entry},{exclusive_group},{max_level})"));
+            availability_rows.push(
+                Row::new()
+                    .with("quest_entry", entry)
+                    .with("exclusive_group", exclusive_group)
+                    .with("max_level", max_level),
+            );
         }
-        quest_rows.push(format!(
-            "({entry},{min_level},{ql},{title},{money},{reward_xp},{prev},{req_races},{req_classes},{zone_or_sort},{rf1},{rv1},{rf2},{rv2},{src_item},{src_item_count},{repeatable},{next_quest},{limit_time},{rmm},{quest_type},{required_skill},{required_skill_value},{min_rep_faction},{min_rep_value},{max_rep_faction},{max_rep_value},{required_money},{rf3},{rv3},{rf4},{rv4},{rf5},{rv5},{reward_spell},{reward_spell_cast})",
-            ql = quest_level.max(0),
-            title = text(qt::TITLE)?,
-            money = money.max(0),
-            required_money = (-money).max(0),
-            prev = links.rewarded_prerequisite(entry),
-            next_quest = next_quest_raw.max(0),
-            limit_time = limit_time_raw.max(0),
-            rmm = reward_money_max_level.max(0),
-        ));
-        quest_text_rows.push(format!(
-            "({entry},{details},{objectives},{offer},{request})",
-            details = text(qt::DETAILS)?,
-            objectives = text(qt::OBJECTIVES)?,
-            offer = text(qt::OFFER_REWARD_TEXT)?,
-            request = text(qt::REQUEST_ITEMS_TEXT)?,
-        ));
+        quest_rows.push(
+            Row::new()
+                .with("entry", entry)
+                .with("min_level", min_level)
+                .with("quest_level", quest_level.max(0))
+                .with("title", text(qt::TITLE)?)
+                .with("reward_money", money.max(0))
+                .with("reward_xp", reward_xp)
+                .with("prev_quest_id", links.rewarded_prerequisite(entry))
+                .with("required_races", req_races)
+                .with("required_classes", req_classes)
+                .with("zone_or_sort", zone_or_sort)
+                .with("rew_rep_faction_1", rf1)
+                .with("rew_rep_value_1", rv1)
+                .with("rew_rep_faction_2", rf2)
+                .with("rew_rep_value_2", rv2)
+                .with("src_item", src_item)
+                .with("src_item_count", src_item_count)
+                .with("repeatable", repeatable)
+                .with("next_quest_id", next_quest_raw.max(0))
+                .with("limit_time", limit_time_raw.max(0))
+                .with("reward_money_max_level", reward_money_max_level.max(0))
+                .with("quest_type", quest_type)
+                .with("required_skill", required_skill)
+                .with("required_skill_value", required_skill_value)
+                .with("required_min_rep_faction", min_rep_faction)
+                .with("required_min_rep_value", min_rep_value)
+                .with("required_max_rep_faction", max_rep_faction)
+                .with("required_max_rep_value", max_rep_value)
+                .with("required_money", (-money).max(0))
+                .with("rew_rep_faction_3", rf3)
+                .with("rew_rep_value_3", rv3)
+                .with("rew_rep_faction_4", rf4)
+                .with("rew_rep_value_4", rv4)
+                .with("rew_rep_faction_5", rf5)
+                .with("rew_rep_value_5", rv5)
+                .with("reward_spell", reward_spell)
+                .with("reward_spell_cast", reward_spell_cast),
+        );
+        quest_text_rows.push(
+            Row::new()
+                .with("quest_entry", entry)
+                .with("details", text(qt::DETAILS)?)
+                .with("objectives", text(qt::OBJECTIVES)?)
+                .with("offer_reward_text", text(qt::OFFER_REWARD_TEXT)?)
+                .with("request_items_text", text(qt::REQUEST_ITEMS_TEXT)?),
+        );
         let mut obj_index: u8 = 0;
         for i in 0..4 {
             let id: i64 = row.number(&format!("ReqCreatureOrGOId{}", i + 1))?;
@@ -805,10 +868,14 @@ fn build_quests(
                 continue;
             }
             if id > 0 {
-                objective_rows.push(format!("({obj_id},{entry},{obj_index},0,{id},{count})",));
+                objective_rows.push(objective(obj_id, entry, obj_index, 0, id, count));
                 if spell_id != 0 {
-                    cast_objective_rows
-                        .push(format!("({cast_obj_id},{entry},{obj_index},{spell_id})"));
+                    cast_objective_rows.push(cast_objective(
+                        cast_obj_id,
+                        entry,
+                        obj_index,
+                        spell_id,
+                    ));
                     cast_obj_id += 1;
                 }
                 obj_id += 1;
@@ -816,12 +883,14 @@ fn build_quests(
             } else if id < 0 {
                 let go_entry = id.unsigned_abs();
                 if goobers.contains(&go_entry) {
-                    objective_rows.push(format!(
-                        "({obj_id},{entry},{obj_index},2,{go_entry},{count})",
-                    ));
+                    objective_rows.push(objective(obj_id, entry, obj_index, 2, go_entry, count));
                     if spell_id != 0 {
-                        cast_objective_rows
-                            .push(format!("({cast_obj_id},{entry},{obj_index},{spell_id})"));
+                        cast_objective_rows.push(cast_objective(
+                            cast_obj_id,
+                            entry,
+                            obj_index,
+                            spell_id,
+                        ));
                         cast_obj_id += 1;
                     }
                     obj_id += 1;
@@ -835,7 +904,7 @@ fn build_quests(
             let obtainable =
                 item > 0 && (obtainable_items.contains(&(item as u64)) || item as u64 == src_item);
             if obtainable && count > 0 {
-                objective_rows.push(format!("({obj_id},{entry},{obj_index},1,{item},{count})",));
+                objective_rows.push(objective(obj_id, entry, obj_index, 1, item, count));
                 obj_id += 1;
                 obj_index += 1;
             }
@@ -845,10 +914,13 @@ fn build_quests(
             let item: u64 = row.number(&format!("RewItemId{}", i + 1))?;
             let count: u32 = row.number(&format!("RewItemCount{}", i + 1))?;
             if item > 0 {
-                reward_item_rows.push(format!(
-                    "({rew_id},{entry},{item},{cnt})",
-                    cnt = count.max(1)
-                ));
+                reward_item_rows.push(
+                    Row::new()
+                        .with("id", rew_id)
+                        .with("quest_entry", entry)
+                        .with("item_entry", item)
+                        .with("count", count.max(1)),
+                );
                 rew_id += 1;
             }
         }
@@ -857,10 +929,14 @@ fn build_quests(
             let item: u64 = row.number(&format!("RewChoiceItemId{}", i + 1))?;
             let count: u32 = row.number(&format!("RewChoiceItemCount{}", i + 1))?;
             if item > 0 {
-                reward_choice_rows.push(format!(
-                    "({rew_choice_id},{entry},{choice_rank},{item},{cnt})",
-                    cnt = count.max(1)
-                ));
+                reward_choice_rows.push(
+                    Row::new()
+                        .with("id", rew_choice_id)
+                        .with("quest_entry", entry)
+                        .with("choice_index", choice_rank)
+                        .with("item_entry", item)
+                        .with("count", count.max(1)),
+                );
                 rew_choice_id += 1;
                 choice_rank += 1;
             }
@@ -874,12 +950,12 @@ fn build_quests(
             continue;
         }
         let idx = quest_obj_count.get(&quest).copied().unwrap_or(0);
-        objective_rows.push(format!("({obj_id},{quest},{idx},3,{trigger},1)"));
+        objective_rows.push(objective(obj_id, quest, idx, 3, trigger, 1));
         obj_id += 1;
         quest_obj_count.insert(quest, idx + 1);
     }
 
-    let mut creature_quest_rows: Vec<String> = Vec::new();
+    let mut creature_quest_rows: Vec<Row> = Vec::new();
     let mut cq_id: u64 = 1;
     let mut emit_relations = |pairs: &[(u64, u64)], role: u8| {
         let mut local: Vec<(u64, u64)> = pairs
@@ -893,14 +969,20 @@ fn build_quests(
         local.sort_unstable();
         local.dedup();
         for (creature, quest) in local {
-            creature_quest_rows.push(format!("({cq_id},{creature},{quest},{role})"));
+            creature_quest_rows.push(
+                Row::new()
+                    .with("id", cq_id)
+                    .with("creature_entry", creature)
+                    .with("quest_entry", quest)
+                    .with("role", role),
+            );
             cq_id += 1;
         }
     };
     emit_relations(&starts, 0);
     emit_relations(&ends, 1);
 
-    let mut go_quest_rows: Vec<String> = Vec::new();
+    let mut go_quest_rows: Vec<Row> = Vec::new();
     let mut gq_id: u64 = 1;
     let mut emit_go_relations = |pairs: &[(u64, u64)], role: u8| {
         let mut local: Vec<(u64, u64)> = pairs
@@ -914,7 +996,13 @@ fn build_quests(
         local.sort_unstable();
         local.dedup();
         for (go_entry, quest) in local {
-            go_quest_rows.push(format!("({gq_id},{go_entry},{quest},{role})"));
+            go_quest_rows.push(
+                Row::new()
+                    .with("id", gq_id)
+                    .with("go_entry", go_entry)
+                    .with("quest_entry", quest)
+                    .with("role", role),
+            );
             gq_id += 1;
         }
     };
@@ -939,6 +1027,31 @@ fn build_quests(
         availability: availability_rows,
         prerequisites,
     })
+}
+
+fn objective(
+    id: u64,
+    quest_entry: u64,
+    index: u8,
+    kind: u8,
+    target: impl Into<Value>,
+    count: u32,
+) -> Row {
+    Row::new()
+        .with("id", id)
+        .with("quest_entry", quest_entry)
+        .with("obj_index", index)
+        .with("kind", kind)
+        .with("target_entry", target)
+        .with("required_count", count)
+}
+
+fn cast_objective(id: u64, quest_entry: u64, index: u8, spell_id: u32) -> Row {
+    Row::new()
+        .with("id", id)
+        .with("quest_entry", quest_entry)
+        .with("obj_index", index)
+        .with("spell_id", spell_id)
 }
 
 fn forbidden_items(dump: &(impl TableRows + ?Sized)) -> Result<std::collections::HashSet<u64>> {
@@ -1339,11 +1452,11 @@ pub(crate) struct ItemReplacement {
 fn build_mail_loot(
     dump: &(impl crate::dump::TableRows + ?Sized),
     reward_mail_template_ids: &std::collections::HashSet<u64>,
-) -> Result<(Vec<String>, std::collections::HashSet<u64>)> {
+) -> Result<(Vec<Row>, std::collections::HashSet<u64>)> {
     use std::collections::HashSet;
 
     let forbidden = forbidden_items(dump)?;
-    let mut rows: Vec<(u64, String)> = Vec::new();
+    let mut rows: Vec<(u64, Row)> = Vec::new();
     let mut item_entries: HashSet<u64> = HashSet::new();
     let mut seen_templates: HashSet<u64> = HashSet::new();
     for row in parse_table(dump, "mail_loot_template")?.iter() {
@@ -1385,10 +1498,16 @@ fn build_mail_loot(
             bail!("mail_loot_template: mail template {entry} has no item");
         }
         item_entries.insert(item);
-        rows.push((entry, format!("({entry},{item},1)")));
+        rows.push((
+            entry,
+            Row::new()
+                .with("mail_template_id", entry)
+                .with("item_entry", item)
+                .with("count", 1),
+        ));
     }
     rows.sort_unstable_by_key(|(entry, _)| *entry);
-    Ok((rows.into_iter().map(|(_, sql)| sql).collect(), item_entries))
+    Ok((rows.into_iter().map(|(_, row)| row).collect(), item_entries))
 }
 
 pub(crate) fn creature_row_kept_in_scope(
@@ -1882,11 +2001,11 @@ fn gameobject_template_rows(
 }
 
 struct LootFamilyRows {
-    pickpocket_rows: Vec<String>,
-    skinning_rows: Vec<String>,
-    gameobject_loot_rows: Vec<String>,
-    fishing_rows: Vec<String>,
-    item_loot_rows: Vec<String>,
+    pickpocket_rows: Vec<Row>,
+    skinning_rows: Vec<Row>,
+    gameobject_loot_rows: Vec<Row>,
+    fishing_rows: Vec<Row>,
+    item_loot_rows: Vec<Row>,
 }
 
 fn build_loot_family_rows(
@@ -1896,7 +2015,7 @@ fn build_loot_family_rows(
     chest_loot_ids_used: &[u32],
 ) -> Result<LootFamilyRows> {
     let drops_by_pickpocketid = vmangos_loot::parse(dump, "pickpocketing_loot_template")?;
-    let mut pickpocket_rows: Vec<String> = Vec::new();
+    let mut pickpocket_rows: Vec<Row> = Vec::new();
     let mut pickpocket_row_id: u64 = 1;
     let mut pp_creatures: Vec<(&u64, &u64)> = creature_pickpocket_ids.iter().collect();
     pp_creatures.sort();
@@ -1905,7 +2024,8 @@ fn build_loot_family_rows(
             continue;
         };
         for drop in drops {
-            pickpocket_rows.push(drop.row(pickpocket_row_id, *creature_entry));
+            below_operator_templates("pickpocketing_loot_template", *creature_entry, drop.item)?;
+            pickpocket_rows.push(drop.row(pickpocket_row_id, "creature_entry", *creature_entry));
             pickpocket_row_id += 1;
         }
     }
@@ -1914,14 +2034,14 @@ fn build_loot_family_rows(
     let mut skin_ids_used: Vec<u64> = creature_skin_ids.values().copied().collect();
     skin_ids_used.sort_unstable();
     skin_ids_used.dedup();
-    let mut skinning_rows: Vec<String> = Vec::new();
+    let mut skinning_rows: Vec<Row> = Vec::new();
     let mut skinning_row_id: u64 = 1;
     for skin_id in skin_ids_used {
         let Some(drops) = drops_by_skinid.get(&skin_id) else {
             continue;
         };
         for drop in drops {
-            skinning_rows.push(drop.row_without_quest_only(skinning_row_id, skin_id));
+            skinning_rows.push(drop.skinning_row(skinning_row_id, skin_id));
             skinning_row_id += 1;
         }
     }
@@ -1930,20 +2050,20 @@ fn build_loot_family_rows(
     let mut go_loot_ids_used: Vec<u32> = chest_loot_ids_used.to_vec();
     go_loot_ids_used.sort_unstable();
     go_loot_ids_used.dedup();
-    let mut gameobject_loot_rows: Vec<String> = Vec::new();
+    let mut gameobject_loot_rows: Vec<Row> = Vec::new();
     let mut go_loot_row_id: u64 = 1;
     for loot_id in go_loot_ids_used {
         let Some(drops) = drops_by_goloot.get(&(loot_id as u64)) else {
             continue;
         };
         for drop in drops {
-            gameobject_loot_rows.push(drop.row(go_loot_row_id, u64::from(loot_id)));
+            gameobject_loot_rows.push(drop.row(go_loot_row_id, "loot_id", u64::from(loot_id)));
             go_loot_row_id += 1;
         }
     }
 
     let drops_by_zone = vmangos_loot::parse(dump, "fishing_loot_template")?;
-    let mut fishing_rows: Vec<String> = Vec::new();
+    let mut fishing_rows: Vec<Row> = Vec::new();
     let mut fishing_row_id: u64 = 1;
     let mut zones: Vec<&u64> = drops_by_zone.keys().collect();
     zones.sort();
@@ -1955,12 +2075,16 @@ fn build_loot_family_rows(
     }
 
     let drops_by_item = vmangos_loot::parse(dump, "item_loot_template")?;
-    let mut item_loot_rows: Vec<String> = Vec::new();
+    let mut item_loot_rows: Vec<Row> = Vec::new();
     let mut lootable_entries: Vec<&u64> = drops_by_item.keys().collect();
     lootable_entries.sort();
     for lootable in lootable_entries {
         for drop in &drops_by_item[lootable] {
-            item_loot_rows.push(drop.row(item_loot_rows.len() as u64 + 1, *lootable));
+            item_loot_rows.push(drop.row(
+                item_loot_rows.len() as u64 + 1,
+                "lootable_entry",
+                *lootable,
+            ));
         }
     }
 
@@ -2005,111 +2129,36 @@ fn item_loads(items: ItemRows) -> Vec<TableLoad> {
     ]
 }
 
-fn push_loot_statements(stmts: &mut Vec<String>, loot: &LootFamilyRows) {
-    let LootFamilyRows {
-        pickpocket_rows,
-        skinning_rows,
-        gameobject_loot_rows,
-        fishing_rows,
-        item_loot_rows,
-    } = loot;
-    stmts.push("DELETE FROM game_pickpocket_loot WHERE id > 0".into());
-    stmts.push("DELETE FROM game_skinning_loot WHERE id > 0".into());
-    stmts.push("DELETE FROM game_gameobject_loot WHERE id > 0".into());
-    stmts.push("DELETE FROM game_fishing_loot WHERE id > 0".into());
-    stmts.push("DELETE FROM game_item_loot WHERE id > 0".into());
-    push_insert(
-        stmts,
-        "game_pickpocket_loot",
-        "id,creature_entry,item_entry,chance_bp,count,group_id,quest_only,min_count",
-        pickpocket_rows,
-    );
-    push_insert(
-        stmts,
-        "game_skinning_loot",
-        "id,skin_loot_id,item_entry,chance_bp,count,group_id,min_count",
-        skinning_rows,
-    );
-    push_insert(
-        stmts,
-        "game_gameobject_loot",
-        "id,loot_id,item_entry,chance_bp,count,group_id,quest_only,min_count",
-        gameobject_loot_rows,
-    );
-    push_insert(
-        stmts,
-        "game_fishing_loot",
-        "id,zone_id,item_entry,chance_bp,count,group_id,min_count,event_entry,event_reversed,equal_chance",
-        fishing_rows,
-    );
-    push_insert(
-        stmts,
-        "game_item_loot",
-        "id,lootable_entry,item_entry,chance_bp,count,group_id,quest_only,min_count",
-        item_loot_rows,
-    );
+fn loot_loads(loot: LootFamilyRows) -> Vec<TableLoad> {
+    let load = |table, rows| TableLoad::new(lyracore_package_delta::LOOT_FAMILY, table, rows);
+    vec![
+        load("game_pickpocket_loot", loot.pickpocket_rows),
+        load("game_skinning_loot", loot.skinning_rows),
+        load("game_gameobject_loot", loot.gameobject_loot_rows),
+        load("game_fishing_loot", loot.fishing_rows),
+        load("game_item_loot", loot.item_loot_rows),
+    ]
 }
 
-fn gossip_statements(stmts: &mut Vec<String>, gossip: &GossipEtl) {
-    // Entry menus >= 1_000_000 and default option/text row ids >= 50_000 survive reloads.
-    stmts.push("DELETE FROM game_gossip_condition WHERE condition_id > 0".into());
-    push_insert(
-        stmts,
-        "game_gossip_condition",
-        "condition_id,kind,value1,value2,value3,value4,flags",
-        &gossip.condition_rows,
-    );
-    stmts.push("DELETE FROM game_gossip_menu_profile_option WHERE row_id > 0".into());
-    stmts.push("DELETE FROM game_gossip_menu_profile_greeting WHERE row_id > 0".into());
-    stmts.push("DELETE FROM game_gossip_menu_profile WHERE menu_id > 0".into());
-    stmts.push("DELETE FROM game_gossip_greeting WHERE row_id > 0".into());
-    stmts.push("DELETE FROM game_gossip_menu WHERE entry > 0 AND entry < 1000000".into());
-    stmts.push("DELETE FROM game_npc_text WHERE text_id > 0 AND text_id < 50000".into());
-    stmts.push("DELETE FROM game_npc_text_slot WHERE id >= 0 AND id < 50000".into());
-    stmts.push("DELETE FROM game_gossip_option WHERE row_id >= 0 AND row_id < 50000".into());
-    push_insert(
-        stmts,
-        "game_gossip_menu",
-        "entry,text_id",
-        &gossip.menu_rows,
-    );
-    push_insert(
-        stmts,
-        "game_gossip_greeting",
-        "row_id,entry,text_id,condition_id",
-        &gossip.greeting_rows,
-    );
-    push_insert(
-        stmts,
-        "game_npc_text",
-        "text_id,text",
-        &gossip.npc_text_rows,
-    );
-    push_insert(
-        stmts,
-        "game_npc_text_slot",
-        "id,text_id,slot_index,text_male,text_female,probability",
-        &gossip.npc_text_slot_rows,
-    );
-    push_insert(stmts, "game_gossip_option", "row_id,entry,option_index,icon,text,action,action_menu_id,cond_type,cond_value1,cond_value2", &gossip.option_rows);
-    push_insert(
-        stmts,
-        "game_gossip_menu_profile",
-        "menu_id,text_id",
-        &gossip.profile_rows,
-    );
-    push_insert(
-        stmts,
-        "game_gossip_menu_profile_greeting",
-        "row_id,menu_id,text_id,condition_id",
-        &gossip.profile_greeting_rows,
-    );
-    push_insert(
-            stmts,
+fn gossip_loads(gossip: GossipEtl) -> Vec<TableLoad> {
+    let load = |table, rows| TableLoad::new(lyracore_package_delta::GOSSIP_FAMILY, table, rows);
+    vec![
+        load("game_gossip_condition", gossip.condition_rows),
+        load("game_gossip_menu", gossip.menu_rows),
+        load("game_gossip_greeting", gossip.greeting_rows),
+        load("game_npc_text", gossip.npc_text_rows),
+        load("game_npc_text_slot", gossip.npc_text_slot_rows),
+        load("game_gossip_option", gossip.option_rows),
+        load("game_gossip_menu_profile", gossip.profile_rows),
+        load(
+            "game_gossip_menu_profile_greeting",
+            gossip.profile_greeting_rows,
+        ),
+        load(
             "game_gossip_menu_profile_option",
-            "row_id,menu_id,option_index,icon,text,action,action_menu_id,cond_type,cond_value1,cond_value2",
-            &gossip.profile_option_rows,
-        );
+            gossip.profile_option_rows,
+        ),
+    ]
 }
 
 fn push_gameobject_statements(stmts: &mut Vec<String>, templates: &GameobjectTemplateRows) {
@@ -2138,100 +2187,24 @@ fn push_gameobject_statements(stmts: &mut Vec<String>, templates: &GameobjectTem
     );
 }
 
-fn push_quest_statements(stmts: &mut Vec<String>, quests: &QuestEtl, mail_loot_rows: &[String]) {
-    stmts.push("DELETE FROM game_quest_template WHERE entry > 0".into());
-    stmts.push("DELETE FROM game_quest_text WHERE quest_entry > 0".into());
-    stmts.push("DELETE FROM game_quest_flags WHERE quest_entry > 0".into());
-    push_insert(
-        stmts,
-        "game_quest_flags",
-        "quest_entry,flags",
-        &quests.flags,
-    );
-    stmts.push("DELETE FROM game_quest_emote WHERE quest_entry > 0".into());
-    push_insert(
-        stmts,
-        "game_quest_emote",
-        "quest_entry,incomplete_emote,complete_emote,offer_reward_emote_1,offer_reward_emote_2,offer_reward_emote_3,offer_reward_emote_4,offer_reward_delay_1,offer_reward_delay_2,offer_reward_delay_3,offer_reward_delay_4",
-        &quests.emotes,
-    );
-    stmts.push("DELETE FROM game_quest_objective WHERE id > 0".into());
-    stmts.push("DELETE FROM game_quest_cast_objective WHERE id > 0".into());
-    stmts.push("DELETE FROM game_quest_reward_item WHERE id > 0".into());
-    stmts.push("DELETE FROM game_quest_reward_choice WHERE id > 0".into());
-    stmts.push("DELETE FROM game_quest_availability WHERE quest_entry > 0".into());
-    push_insert(
-        stmts,
-        "game_quest_availability",
-        "quest_entry,exclusive_group,max_level",
-        &quests.availability,
-    );
-    stmts.push("DELETE FROM game_quest_prerequisite WHERE id > 0".into());
-    push_insert(
-        stmts,
-        "game_quest_prerequisite",
-        "id,quest_entry,prev_quest_entry,must_be_active",
-        &quests.prerequisites,
-    );
-    stmts.push("DELETE FROM game_creature_quest WHERE id > 0".into());
-    stmts.push("DELETE FROM game_gameobject_quest WHERE id > 0".into());
-    push_insert(stmts, "game_quest_template", "entry,min_level,quest_level,title,reward_money,reward_xp,prev_quest_id,required_races,required_classes,zone_or_sort,rew_rep_faction_1,rew_rep_value_1,rew_rep_faction_2,rew_rep_value_2,src_item,src_item_count,repeatable,next_quest_id,limit_time,reward_money_max_level,quest_type,required_skill,required_skill_value,required_min_rep_faction,required_min_rep_value,required_max_rep_faction,required_max_rep_value,required_money,rew_rep_faction_3,rew_rep_value_3,rew_rep_faction_4,rew_rep_value_4,rew_rep_faction_5,rew_rep_value_5,reward_spell,reward_spell_cast", &quests.templates);
-    push_insert(
-        stmts,
-        "game_quest_text",
-        "quest_entry,details,objectives,offer_reward_text,request_items_text",
-        &quests.texts,
-    );
-    push_insert(
-        stmts,
-        "game_quest_objective",
-        "id,quest_entry,obj_index,kind,target_entry,required_count",
-        &quests.objectives,
-    );
-    push_insert(
-        stmts,
-        "game_quest_cast_objective",
-        "id,quest_entry,obj_index,spell_id",
-        &quests.cast_objectives,
-    );
-    push_insert(
-        stmts,
-        "game_quest_reward_item",
-        "id,quest_entry,item_entry,count",
-        &quests.reward_items,
-    );
-    push_insert(
-        stmts,
-        "game_quest_reward_choice",
-        "id,quest_entry,choice_index,item_entry,count",
-        &quests.reward_choices,
-    );
-    push_insert(
-        stmts,
-        "game_creature_quest",
-        "id,creature_entry,quest_entry,role",
-        &quests.relations,
-    );
-    push_insert(
-        stmts,
-        "game_gameobject_quest",
-        "id,go_entry,quest_entry,role",
-        &quests.go_relations,
-    );
-    stmts.push("DELETE FROM game_quest_reward_mail WHERE quest_entry > 0".into());
-    push_insert(
-        stmts,
-        "game_quest_reward_mail",
-        "quest_entry,mail_template_id,delay_secs,sender_creature_entry,money",
-        &quests.reward_mail,
-    );
-    stmts.push("DELETE FROM game_mail_loot WHERE mail_template_id > 0".into());
-    push_insert(
-        stmts,
-        "game_mail_loot",
-        "mail_template_id,item_entry,count",
-        mail_loot_rows,
-    );
+fn quest_loads(quests: QuestEtl, mail_loot: Vec<Row>) -> Vec<TableLoad> {
+    let load = |table, rows| TableLoad::new(lyracore_package_delta::QUEST_FAMILY, table, rows);
+    vec![
+        load("game_quest_template", quests.templates),
+        load("game_quest_text", quests.texts),
+        load("game_quest_flags", quests.flags),
+        load("game_quest_emote", quests.emotes),
+        load("game_quest_objective", quests.objectives),
+        load("game_quest_cast_objective", quests.cast_objectives),
+        load("game_quest_reward_item", quests.reward_items),
+        load("game_quest_reward_choice", quests.reward_choices),
+        load("game_quest_availability", quests.availability),
+        load("game_quest_prerequisite", quests.prerequisites),
+        load("game_creature_quest", quests.relations),
+        load("game_gameobject_quest", quests.go_relations),
+        load("game_quest_reward_mail", quests.reward_mail),
+        load("game_mail_loot", mail_loot),
+    ]
 }
 
 pub(crate) fn globals_loads(
@@ -2435,13 +2408,18 @@ fn vmangos_loot_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Du
             }
         }
     }
-    let loot = build_loot_family_rows(dump, &pickpocket, &skinning, &chest_ids)?;
-    let mut stmts = Vec::new();
-    push_loot_statements(&mut stmts, &loot);
-    let count = insert_row_count(&stmts);
+    let loads = loot_loads(build_loot_family_rows(
+        dump,
+        &pickpocket,
+        &skinning,
+        &chest_ids,
+    )?);
     Ok(DumpPlan {
-        stmts,
-        stamps: vec![(lyracore_package_delta::LOOT_FAMILY, count)],
+        stamps: vec![(
+            lyracore_package_delta::LOOT_FAMILY,
+            crate::load::row_count(&loads),
+        )],
+        loads,
         world_source_manifest: Some(serde_json::to_string_pretty(
             &serde_json::json!({"format_version":1,"source":"vmangos","family":"loot","patch":crate::source_selection::PATCH,"client_build":crate::source_selection::CLIENT_BUILD,"findings":loot_findings(dump, &["creature_loot_template", "reference_loot_template", "pickpocketing_loot_template", "skinning_loot_template", "gameobject_loot_template", "fishing_loot_template", "item_loot_template", "disenchant_loot_template", "mail_loot_template"])?}),
         )?),
@@ -2672,33 +2650,25 @@ fn script_world(
 }
 
 fn vmangos_eventai_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
-    let (eventai, manifest) = vmangos_creature_ai(dump, args)?;
+    let (mut eventai, manifest) = vmangos_creature_ai(dump, args)?;
     let requirements =
         vmangos_quests::event_requirement_rows(dump, args, &eventai.quest_event_entries)?;
-    let mut stmts = vec![
-        "DELETE FROM game_quest_event_requirement WHERE id > 0".into(),
-        "DELETE FROM game_creature_ai_broadcast_text WHERE id > 0".into(),
-        "DELETE FROM game_creature_ai_summon WHERE id > 0".into(),
-    ];
-    push_insert(&mut stmts, "game_creature_ai_broadcast_text", "id,male_text,female_text,chat_type,language_id,emote_delay_1_ms,emote_id_1,emote_delay_2_ms,emote_id_2,emote_delay_3_ms,emote_id_3,sound_id", &eventai.broadcast_rows);
-    push_insert(
-        &mut stmts,
-        "game_creature_ai_summon",
-        "id,x,y,z,orientation,lifetime_ms",
-        &eventai.summon_rows,
-    );
-    push_insert(
-        &mut stmts,
-        "game_quest_event_requirement",
-        "id,quest_entry",
-        &requirements,
-    );
+    let stamp = eventai.row_count() + requirements.len() as u64;
+    let load =
+        |table, rows| TableLoad::new(lyracore_package_delta::CREATURE_AI_FAMILY, table, rows);
     Ok(DumpPlan {
-        stmts,
-        stamps: vec![(
-            lyracore_package_delta::CREATURE_AI_FAMILY,
-            eventai.row_count() + requirements.len() as u64,
-        )],
+        loads: vec![
+            load(
+                "game_creature_ai_broadcast_text",
+                std::mem::take(&mut eventai.broadcast_rows),
+            ),
+            load(
+                "game_creature_ai_summon",
+                std::mem::take(&mut eventai.summon_rows),
+            ),
+            load("game_quest_event_requirement", requirements),
+        ],
+        stamps: vec![(lyracore_package_delta::CREATURE_AI_FAMILY, stamp)],
         eventai_definition_count: eventai.definition_count(),
         eventai_instruction_count: eventai.instruction_count(),
         eventai_relay_definition_count: eventai.relay_definition_rows.len() as u64,
@@ -2935,6 +2905,33 @@ fn require_weighted_properties(
     Ok(())
 }
 
+/// A loot reimport keeps pickpocket rows that name an Operator template; the importer numbers its
+/// rows from 1, so a kept row's id must lie above them, as the Operator Content API assigns it.
+fn require_kept_pickpocket_ids_clear(
+    loads: &[TableLoad],
+    kept: impl FnOnce() -> Result<Vec<u64>>,
+) -> Result<()> {
+    let Some(imported) = loads
+        .iter()
+        .find(|load| {
+            load.family == lyracore_package_delta::LOOT_FAMILY
+                && load.table == "game_pickpocket_loot"
+        })
+        .map(|load| load.rows.len() as u64)
+    else {
+        return Ok(());
+    };
+    let colliding: Vec<u64> = kept()?
+        .into_iter()
+        .filter(|id| *id != 0 && *id <= imported)
+        .collect();
+    ensure!(
+        colliding.is_empty(),
+        "loot reimport: kept pickpocket rows {colliding:?} name an Operator template and collide with the {imported} imported rows; give them ids above {imported} through the Operator Content API first"
+    );
+    Ok(())
+}
+
 /// Requires a cold import; see docs/danger-zones.md#vendor-stock-migration.
 fn preflight_item_replacement(args: &WorldImportArgs, items: &ItemReplacement) -> Result<()> {
     let shard = &args.shard;
@@ -3068,6 +3065,17 @@ pub(crate) fn emit_plan(
         .map(|[id]| id)
         .collect())
     })?;
+    require_kept_pickpocket_ids_clear(&plan.loads, || {
+        Ok(item_replacement_rows::<[u64; 1]>(
+            &args.shard,
+            &format!(
+                "SELECT id FROM game_pickpocket_loot WHERE creature_entry >= {OPERATOR_TEMPLATE_ID_FLOOR} OR item_entry >= {OPERATOR_TEMPLATE_ID_FLOOR}"
+            ),
+        )?
+        .into_iter()
+        .map(|[id]| id)
+        .collect())
+    })?;
     let loads = args.shard.prepare_loads(&plan.loads)?;
     args.shard.run_sql_statements(&plan.stmts, "creatures")?;
     args.shard.load(&loads)?;
@@ -3094,13 +3102,36 @@ pub(crate) fn emit_plan(
     Ok(())
 }
 
+/// One load of every table ADR 0011 step 5 moved in the world families, built by the families'
+/// own builders from their test fixtures.
+#[cfg(test)]
+pub(crate) fn world_sample_loads() -> Vec<TableLoad> {
+    let mut loads = loot_tests::sample_loads();
+    loads.extend(vmangos_gossip::tests::sample_loads());
+    loads.extend(vmangos_quests::tests::sample_loads());
+    loads.extend(trainers::tests::sample_loads());
+    loads.extend(vmangos_spellmeta::tests::sample_loads());
+    loads.extend(vmangos_pets::tests::sample_loads());
+    loads.extend(vmangos_creatures::tests::sample_loads());
+    let (summon, broadcast) = crate::eventai::vmangos::sample_rows();
+    let creature_ai =
+        |table, row| TableLoad::new(lyracore_package_delta::CREATURE_AI_FAMILY, table, vec![row]);
+    loads.push(creature_ai("game_creature_ai_summon", summon));
+    loads.push(creature_ai("game_creature_ai_broadcast_text", broadcast));
+    loads
+}
+
 #[cfg(test)]
 #[path = "world_import_gameobjects_tests.rs"]
 mod gameobjects_tests;
 
 #[cfg(test)]
+#[path = "world_import_reimport_tests.rs"]
+mod reimport_tests;
+
+#[cfg(test)]
 #[path = "world_import_loot_tests.rs"]
-mod loot_tests;
+pub(crate) mod loot_tests;
 
 #[cfg(test)]
 #[path = "world_import_items_tests.rs"]
