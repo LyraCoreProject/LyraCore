@@ -49,19 +49,13 @@ and 11 secondary indexes. One committed update changes 24 index entries.
 | `by_entry` | Template edits, EventAI, and the sweep, which lists Characters as entry 0 | No |
 | `by_owner_guid` | Pets, guardians, PvP, the health Relay | No |
 | `by_regeneration_pending` | `combat/energy.rs:62`, creature recovery | Moves with the vitals (§3) |
-| `by_regeneration_type` | `combat/regeneration.rs:160`, on every melee tick. Corrected in step 5: none since the melee tick reads only due deadlines | Dropped in step 5 |
+| `by_regeneration_type` | `combat/regeneration.rs:160`, on every melee tick | Moves with the vitals (§3) |
 | `by_combat_active` | The creature sweep | No |
 | `by_simulation_indexed` | `world::backfill_simulation`, which each creature tick runs first. 84 durable-test SQL edits set the flag false so that the backfill stamps the work-set flags again | No, unless those tests change |
 
 **Decision 1.** Drop `by_cell_entry`, `by_map` and `by_grid`. Their readers use `by_cell`. A
 committed update then changes 18 index entries instead of 24. Dropping `by_cell_entry` needs a
 same-named `LyraCoreProject/packages` branch that moves playerbots off it.
-
-Step 5 found the table at the primary key and 10 secondary indexes, because the `owner_identity`
-retirement had removed `by_owner`. `by_regeneration_type` had no reader since the melee tick read
-only due deadlines, so it went too: a committed update changes 14 index entries instead of 22. The
-dungeons and playerbots Packages also read `by_map`, in fixtures and in `deadmines_verify.rs`; the
-paired Packages branch moves them to the `(map_id, instance_id)` prefix of `by_cell`.
 
 ## 2. Measure first
 
