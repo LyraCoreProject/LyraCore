@@ -74,6 +74,9 @@ pub fn operator_add_peer_shard(
         id: 0,
         database: crate::remote_bindings::peer::Identity(database),
     });
+    if world_shard(ctx).is_some() {
+        crate::native::realm_report::report_everything(ctx, database);
+    }
     Ok(())
 }
 
@@ -224,8 +227,13 @@ pub fn operator_set_shard_role(
         );
     }
     roles.insert(ShardRoleRow { id: 0, role });
-    if matches!(role, ShardRole::World { .. }) {
-        crate::native::directory::report_characters(ctx);
+    match role {
+        ShardRole::World { .. } => crate::native::directory::report_characters(ctx),
+        ShardRole::Realm { .. } => {
+            for world in crate::native::directory::worlds(ctx) {
+                crate::native::realm_report::report_everything(ctx, world);
+            }
+        }
     }
     Ok(())
 }

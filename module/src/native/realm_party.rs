@@ -730,6 +730,9 @@ pub struct ReportedGroupEvent {
     pub other: u64,
     pub payload: String,
     pub expires_micros: i64,
+    /// The directory revision of the change that raised it. A World Shard that held the
+    /// recipient's Group membership at a newer revision before the report arrived drops it.
+    pub revision: u64,
 }
 
 /// The Group part of a Peer Report: the projected Characters and rosters its keys name.
@@ -759,6 +762,7 @@ pub(crate) fn publish(
 ) {
     let mut guids: BTreeSet<u64> = extra_characters.iter().copied().collect();
     let now = ctx.timestamp.to_micros_since_unix_epoch();
+    let revision = directory::revision(ctx);
     let events: Vec<_> = ctx
         .db
         .game_group_event()
@@ -802,6 +806,7 @@ pub(crate) fn publish(
                     } else {
                         EVENT_LIFETIME_MICROS
                     },
+                revision,
             })
         })
         .collect();
@@ -919,6 +924,7 @@ pub(super) fn apply_snapshot(ctx: &ReducerContext, update: &[u8]) -> Result<(), 
             other: event.other,
             payload: event.payload,
             expires_micros,
+            revision: update.revision,
         })
         .collect();
     let report = GroupReport {
@@ -957,6 +963,16 @@ pub(super) fn apply_group(
         .into_iter()
         .filter(|guid| super::world_session(ctx, *guid).is_some())
         .map(|guid| (guid, super::party::roster_state(ctx, guid)))
+        .collect();
+    let memberships_before: std::collections::BTreeMap<_, _> = (update.events.iter())
+        .filter_map(|event| {
+            let membership = ctx
+                .db
+                .game_party_membership()
+                .guid()
+                .find(event.recipient)?;
+            Some((event.recipient, membership.revision))
+        })
         .collect();
     directory::observe_revision(ctx, revision);
     for character in update.characters {
@@ -1009,12 +1025,9 @@ pub(super) fn apply_group(
             continue;
         }
 
-        if ctx
-            .db
-            .game_party_membership()
-            .guid()
-            .find(event.recipient)
-            .is_some_and(|membership| membership.revision > revision)
+        if memberships_before
+            .get(&event.recipient)
+            .is_some_and(|membership| *membership > event.revision)
         {
             continue;
         }
@@ -1214,6 +1227,19 @@ pub(super) fn deleted(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
     publish(ctx, groups, &[guid], mark);
     ctx.db.game_party_character().guid().delete(guid);
     Ok(())
+}
+
+/// A Group snapshot from before Peer Reports that says `guid` belongs to no Group at `revision`.
+#[cfg(feature = "package_test_fixture")]
+pub(super) fn absence_before_reports(guid: u64, revision: u64) -> Vec<u8> {
+    encode(&Update {
+        revision,
+        characters: Vec::new(),
+        rosters: Vec::new(),
+        events: Vec::new(),
+        absent: vec![guid],
+        events_expire_micros: 0,
+    })
 }
 
 /// Drops a deleted Character's Group copy on a World Shard; the Realm Shard reports no copy of it.

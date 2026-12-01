@@ -573,38 +573,63 @@ The Realm Shard reports Groups, Group Characters, guilds, guild memberships, Cha
 Package guild invitations to its World Shards as Peer Reports ([ADR
 0010](adr/0010-peer-call-channel.md) decision 7). `native::peer_call::report` owns the lane and
 `native::realm_report` the content. A change marks its keys in `game_peer_report_key` for each World
-Shard; a key that is marked again while unsent stays one row. When no report to that World Shard is
-in flight, `send_peer_report` builds one from the state of every marked key as it stands then, with
-one directory revision, and the Group events after the last one that World Shard accepted. The
-report travels in `game_peer_report` to `idc_peer_report(kind, payload)`, whose signature is frozen
-as `idc_peer_call`'s is, and runs through the same dispatcher and the same Refused and Undelivered
-rules.
+Shard. A key marked again while it waits keeps its row and its place. When no report to that World
+Shard is in flight, `send_peer_report` builds one from the oldest marked keys, with the state of
+each as it stands then, one directory revision, and the Group events after the last one that World
+Shard accepted. The report travels in `game_peer_report` to `idc_peer_report(kind, payload)`, whose
+signature is frozen as `idc_peer_call`'s is, and runs through the same dispatcher and the same
+Refused and Undelivered rules.
 
 Accepted deletes the keys the report carried; a key marked again while the report was in flight
 was reset and goes in the next report. Refused or Undelivered resets the keys the report carried,
 and the next report waits 1 s after the first failure and twice as long after each later one, up to
 30 s. A World Shard that refuses for an hour therefore holds one due row and one key per changed
 value, not one snapshot per change. Nothing is resent: each attempt is a new report of the current
-state, so no report needs abandoning. Removing a Peer Shard drops its keys and due row; the
-in-flight report's result then has no effect.
+state, so no report needs abandoning. When the host deletes a report's outbox row without a result,
+because `peer_report_answered` failed, the ten-minute check counts the report as Undelivered.
+
+A report carries at most `cap` keys and `cap` events, 256 at most. Events go first: a report carries
+keys only with every pending event, and a report of one key carries no event. A failure halves what
+the failed report carried, and an accepted report doubles the cap, so a key that the World Shard
+cannot apply ends up in a report of its own. A panic, an exhausted budget, or a
+Refusal other than "caller is not a Peer Shard" blames the report; an outage, a missing receiver or
+an older Module does not. A key that fails alone is sent again only alone, after the keys that never
+failed. After three blamed failures alone it is skipped: its row stays with `failures` at 3 for the
+Operator to read, it leaves the lane, and its next change marks it again with one failure left.
+The report's BSATN is also halved, keys before events, until it fits in 1 MiB. In SpacetimeDB 2.14.0 an IDC message is
+an HTTP request to the receiving host, whose route keeps axum's 2 MiB body limit; the host retries a
+larger message forever without calling the result reducer, so its lane would never move again. A
+key that alone exceeds the size is skipped the same way; an event that does is dropped.
+
+When the Operator lists a World Shard, or the Realm Shard takes its role, every Group, Group
+Character, guild, membership, profile and Package invitation is marked for that World Shard, so a
+new World Shard and one listed again after its removal converge without a replay. Removing a Peer
+Shard drops its keys and due row; the result of its in-flight report then has no effect.
 
 The receivers keep their revision fences. Group revisions equal to the stored one apply, and older
 or equal Character, guild, membership and profile revisions do not, so a report built before a
-Transfer or a Realm restart cannot undo a newer value. A guild that conflicts with a World Shard's
-guild from before its Shard role is skipped and logged, and the rest of the report applies.
+Transfer or a Realm restart cannot undo a newer value. A guild whose id or name belongs to a World
+Shard's guild from before its Shard role is skipped and logged, as is a membership in or out of such
+a guild; the rest of the report applies. A projected guild that still holds the name of another
+projected guild loses that name: the Realm Shard renamed or disbanded the holder, and its own entry
+follows.
 
 Group events are edges, not values. The Realm Shard keeps each one in `game_peer_report_group_event`
 for 15 s, or a Package invitation for the invitation's 120 s, because `game_group_event` keeps rows
 for 1 s only. The due row records the newest event its World Shard accepted, and a report carries
-only later events, so a refused and rebuilt report delivers each event once. World Shards still drop
-an expired event.
+only later events, so a refused and rebuilt report delivers each event once. Each event carries the
+revision of the change that raised it, and a World Shard that held the recipient's Group membership
+at a newer revision before the report arrived drops the event, as it drops an expired one. Because
+events go first, no report built after an event reaches the World Shard before it, so only a newer
+membership from outside the lane, such as an Instance admission snapshot, drops an event.
 
-A report holds at most 256 keys and 256 events, and is halved until its BSATN fits in 1 MiB. In
-SpacetimeDB 2.14.0 an IDC message is an HTTP request to the receiving host, whose route keeps axum's
-2 MiB body limit; the host retries a larger message forever without calling the result reducer, so
-its lane would never move again. A single key or event that alone exceeds the size is dropped with
-an error. The due row logs a warning every ten minutes while its report has no result.
+When a cap splits the keys and events of one change across reports, a World Shard can apply a
+roster after the events it raised. A flood of more events than the cap within their 15 s holds keys
+back until those events are delivered or expire. A client may then see, for example, some of the 1,600
+answers of a 40-member ready check before the roster that names their senders, or a roster refresh
+between two of them.
 
+### Upgrade Character name reservations
 
 Close gameplay and drain Character selection and Transfers. Publish all Shards, call
 `debug_repair_after_publish`, then call `operator_report_character_profiles` on every World Shard.

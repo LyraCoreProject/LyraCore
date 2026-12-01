@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use spacetimedb::{sats::bsatn, ReducerContext, SpacetimeType};
+use spacetimedb::{sats::bsatn, Identity, ReducerContext, SpacetimeType, Table};
 
 use super::{
     directory::{self, CharacterProfile},
@@ -26,13 +26,13 @@ pub struct RealmReport {
 // The host refuses an IDC message over axum's 2 MiB body limit and resends it forever without a
 // result, so a report stays well below it.
 const MAX_REPORT_BYTES: usize = 1 << 20;
-const MAX_REPORT_KEYS: usize = 256;
-const MAX_REPORT_EVENTS: usize = 256;
 
 pub(super) struct Report {
     pub(super) payload: Vec<u8>,
     /// How many of the keys, in order, the report carries.
     pub(super) keys: usize,
+    /// How many Group events the report carries.
+    pub(super) events: usize,
     /// The newest Group event the report carries, or 0.
     pub(super) last_event: u64,
 }
@@ -58,18 +58,68 @@ pub(super) fn changed(ctx: &ReducerContext, keys: &[ReportKey]) -> bool {
     !worlds.is_empty()
 }
 
-/// Builds the next report from the first of `keys` and the Group events after `accepted_event`.
-pub(super) fn build(ctx: &ReducerContext, keys: &[ReportKey], accepted_event: u64) -> Built {
+/// Marks every key for `world`, so a World Shard that just became a Peer Shard, or became one again,
+/// receives the Realm Shard's whole state.
+pub(crate) fn report_everything(ctx: &ReducerContext, world: Identity) {
+    use super::{
+        directory::{game_character_directory, game_character_profile},
+        realm_guild::{game_guild_membership_projection, game_guild_projection},
+        realm_party::game_party_character,
+    };
+    use crate::{group::game_group, guild::game_guild, package_account::game_package_account};
+    let db = &ctx.db;
+    let guilds: BTreeSet<_> = (db.game_guild().iter().map(|guild| guild.guild_id))
+        .chain(
+            db.game_guild_projection()
+                .iter()
+                .map(|guild| guild.guild_id),
+        )
+        .collect();
+    let keys: Vec<_> = (db.game_group().iter())
+        .map(|group| ReportKey::Group(group.group_id))
+        .chain(
+            (db.game_party_character().iter())
+                .map(|character| ReportKey::GroupCharacter(character.guid)),
+        )
+        .chain(guilds.into_iter().map(ReportKey::Guild))
+        .chain(
+            (db.game_guild_membership_projection().iter())
+                .map(|record| ReportKey::GuildMembership(record.guid)),
+        )
+        .chain((db.game_character_profile().iter()).map(|profile| ReportKey::Profile(profile.guid)))
+        .chain(
+            (db.game_character_directory().iter())
+                .filter(|entry| {
+                    entry.world == world
+                        && (db.game_package_account().account_id())
+                            .find(entry.account_id)
+                            .is_some()
+                })
+                .map(|entry| ReportKey::PackageGuildInvitation(entry.guid)),
+        )
+        .collect();
+    peer_call::report::mark(ctx, world, &keys);
+}
+
+/// Builds the next report from the first of `keys` and at most `cap` Group events after
+/// `accepted_event`. Events go first: a report carries keys only with every pending event, so no key
+/// built after an event reaches the World Shard before it, and a report of one key carries no event.
+pub(super) fn build(
+    ctx: &ReducerContext,
+    keys: &[ReportKey],
+    accepted_event: u64,
+    cap: usize,
+) -> Built {
     let events = realm_party::reported_events_after(ctx, accepted_event);
-    if keys.is_empty() && events.is_empty() {
+    let (mut key_count, mut event_count) = (keys.len(), events.len().min(cap));
+    if key_count == 0 && event_count == 0 {
         return Built::Nothing;
     }
     let revision = directory::revision(ctx);
-    let (mut key_count, mut event_count) = (
-        keys.len().min(MAX_REPORT_KEYS),
-        events.len().min(MAX_REPORT_EVENTS),
-    );
     loop {
+        if event_count < events.len() || (cap == 1 && event_count > 0) {
+            key_count = 0;
+        }
         let report = assemble(
             ctx,
             revision,
@@ -81,23 +131,16 @@ pub(super) fn build(ctx: &ReducerContext, keys: &[ReportKey], accepted_event: u6
             return Built::Report(Report {
                 payload,
                 keys: key_count,
+                events: event_count,
                 last_event: events[..event_count].last().map_or(0, |event| event.id),
             });
         }
-        (key_count, event_count) = match (key_count, event_count) {
+        match (key_count, event_count) {
             (1, 0) => return Built::Oversized(Skipped::Key),
             (0, 1) => return Built::Oversized(Skipped::Event(events[0].id)),
-            (1, 1) => (1, 0),
-            (keys, events) => (halve(keys), halve(events)),
-        };
-    }
-}
-
-fn halve(count: usize) -> usize {
-    if count > 1 {
-        count / 2
-    } else {
-        count
+            (0, _) => event_count /= 2,
+            _ => key_count /= 2,
+        }
     }
 }
 
@@ -137,11 +180,18 @@ fn assemble(
 pub(super) fn apply(ctx: &ReducerContext, report: RealmReport) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
     #[cfg(feature = "package_test_fixture")]
-    peer_call::fixture::report_received(ctx, report.profiles.len(), &report.group);
+    {
+        let guids = report.profiles.iter().map(|profile| profile.guid);
+        if peer_call::fixture::poisoned(ctx, guids) {
+            panic!("a debug poison profile is in this Peer Report");
+        }
+        peer_call::fixture::report_received(ctx, report.profiles.len(), &report.group);
+    }
     directory::observe_revision(ctx, report.revision);
-    directory::project_profiles(ctx, report.profiles);
     realm_guild::project_report(ctx, report.revision, report.guilds, report.memberships);
     realm_party::apply_group(ctx, report.revision, report.group)?;
+    // A profile tombstone drops the Group copy, so it applies after the Group part.
+    directory::project_profiles(ctx, report.profiles);
     package_guild::project_invitations(ctx, report.invitations);
     Ok(())
 }

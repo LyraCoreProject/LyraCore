@@ -560,8 +560,8 @@ pub(super) fn reported_memberships(
         .collect()
 }
 
-/// Projects a report's guilds, skipping one that conflicts with a guild from before the Shard role
-/// so that the rest of the report still applies.
+/// Projects a report's guilds and memberships. A guild whose id or name belongs to a guild from
+/// before the Shard role is skipped and logged, as is a membership in or out of such a guild.
 pub(super) fn project_report(
     ctx: &ReducerContext,
     revision: u64,
@@ -608,29 +608,38 @@ fn project(ctx: &ReducerContext, snapshot: Snapshot, revision: u64) -> Result<()
     {
         return Ok(());
     }
-    if projections.guild_id().find(snapshot.guild_id).is_none()
-        && ctx
-            .db
-            .game_guild()
-            .guild_id()
-            .find(snapshot.guild_id)
-            .is_some()
-    {
+    if is_local(ctx, snapshot.guild_id) {
         return Err("projection conflicts with a guild from before the Shard role".into());
+    }
+    if let Some(holder) = (snapshot.guild.as_ref())
+        .and_then(|guild| ctx.db.game_guild().name_key().find(&guild.name_key))
+        .filter(|holder| holder.guild_id != snapshot.guild_id)
+    {
+        if is_local(ctx, holder.guild_id) {
+            return Err("projection's name belongs to a guild from before the Shard role".into());
+        }
+        // The Realm Shard renamed or disbanded the holder since; its own projection follows.
+        ctx.db.game_guild().guild_id().delete(holder.guild_id);
     }
     ctx.db.game_guild().guild_id().delete(snapshot.guild_id);
     if let Some(guild) = snapshot.guild {
-        ctx.db.game_guild().insert(guild);
+        ctx.db
+            .game_guild()
+            .try_insert(guild)
+            .map_err(|error| error.to_string())?;
     }
     ctx.db
         .game_guild_rank()
         .by_guild()
         .delete(snapshot.guild_id);
     for rank in snapshot.ranks {
-        ctx.db.game_guild_rank().insert(GuildRank {
-            id: (u64::from(rank.guild_id) << 32) | (u64::from(rank.rank_id) + 1),
-            ..rank
-        });
+        ctx.db
+            .game_guild_rank()
+            .try_insert(GuildRank {
+                id: (u64::from(rank.guild_id) << 32) | (u64::from(rank.rank_id) + 1),
+                ..rank
+            })
+            .map_err(|error| error.to_string())?;
     }
     projections.guild_id().delete(snapshot.guild_id);
     projections.insert(GuildProjection {
@@ -983,7 +992,29 @@ pub(crate) fn member_changed(ctx: &ReducerContext, guid: u64) {
     super::realm_report::changed(ctx, &[ReportKey::GuildMembership(guid)]);
 }
 
+/// Whether `guild_id` names a guild this World Shard held before its Shard role.
+fn is_local(ctx: &ReducerContext, guild_id: u32) -> bool {
+    ctx.db.game_guild().guild_id().find(guild_id).is_some()
+        && ctx
+            .db
+            .game_guild_projection()
+            .guild_id()
+            .find(guild_id)
+            .is_none()
+}
+
 fn project_member(ctx: &ReducerContext, record: GuildMembershipProjection) {
+    let guid = record.guid;
+    if is_local(ctx, record.guild_id)
+        || guild::member(ctx, guid).is_some_and(|member| is_local(ctx, member.guild_id))
+    {
+        spacetimedb::log::warn!(
+            "membership of {guid} in guild {} is not projected: it involves a guild from before \
+             the Shard role",
+            record.guild_id
+        );
+        return;
+    }
     let records = ctx.db.game_guild_membership_projection();
     if records
         .guid()
@@ -992,7 +1023,6 @@ fn project_member(ctx: &ReducerContext, record: GuildMembershipProjection) {
     {
         return;
     }
-    let guid = record.guid;
     records.guid().delete(guid);
     records.insert(record);
     let record = records

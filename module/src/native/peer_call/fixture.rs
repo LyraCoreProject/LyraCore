@@ -2,6 +2,8 @@
 
 use spacetimedb::{reducer, table, Identity, ReducerContext, Table};
 
+use super::report::ReportKey;
+
 use super::{
     game_peer_call, package_creation, package_guild, package_relocation, remote, CallKind, PeerCall,
 };
@@ -185,7 +187,7 @@ pub(in crate::native) fn report_received(
     }
 }
 
-fn report_profile(ctx: &ReducerContext, guid: u64, name: &str) {
+fn report_profile(ctx: &ReducerContext, guid: u64, name: &str, deleted: bool) {
     use crate::native::directory::{self, game_character_profile, CharacterProfile};
     let profiles = ctx.db.game_character_profile();
     profiles.guid().delete(guid);
@@ -198,9 +200,9 @@ fn report_profile(ctx: &ReducerContext, guid: u64, name: &str) {
         race: 1,
         class: 1,
         gender: 0,
-        deleted: false,
+        deleted,
     });
-    crate::native::realm_report::changed(ctx, &[super::report::ReportKey::Profile(guid)]);
+    crate::native::realm_report::changed(ctx, &[ReportKey::Profile(guid)]);
 }
 
 /// Sets `count` profiles from guid `first` to `name` and reports them, as a Realm Shard does when
@@ -214,9 +216,24 @@ pub fn debug_report_profiles(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     for guid in first..first + u64::from(count) {
-        report_profile(ctx, guid, &name);
+        report_profile(ctx, guid, &name, false);
     }
     Ok(())
+}
+
+/// Reports `guid` deleted, as the Realm Shard does when its World Shard deletes the Character.
+#[reducer]
+pub fn debug_report_profile_deleted(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    report_profile(ctx, guid, "", true);
+    Ok(())
+}
+
+fn idle_due(ctx: &ReducerContext, peer: Identity) -> Result<super::report::PeerReportDue, String> {
+    use super::report::game_peer_report_due;
+    (ctx.db.game_peer_report_due().peer().find(peer))
+        .filter(|due| due.report == 0)
+        .ok_or_else(|| "a Peer Report to this peer is already in flight".into())
 }
 
 /// Reports `guid` as `before`, sends the report to `peer` at once, then changes `guid` to `after`
@@ -229,38 +246,291 @@ pub fn debug_change_profile_in_flight(
     before: String,
     after: String,
 ) -> Result<(), String> {
-    use super::report::game_peer_report_due;
     crate::helpers::require_operator(ctx)?;
-    report_profile(ctx, guid, &before);
-    let due = (ctx.db.game_peer_report_due().peer().find(peer))
-        .filter(|due| due.report == 0)
-        .ok_or("a Peer Report to this peer is already in flight")?;
-    super::report::send(ctx, due);
-    report_profile(ctx, guid, &after);
+    report_profile(ctx, guid, &before, false);
+    super::report::send(ctx, idle_due(ctx, peer)?);
+    report_profile(ctx, guid, &after, false);
     Ok(())
 }
 
-/// Stores `count` Group events for every World Shard's next Peer Report, as Group commands do.
+/// Reports `guid` as `name`, sends the report to `peer` at once, then removes `peer` from the
+/// Peer Shards and lists it again while that report is in flight.
+#[reducer]
+pub fn debug_list_peer_again_in_flight(
+    ctx: &ReducerContext,
+    peer: Identity,
+    guid: u64,
+    name: String,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    report_profile(ctx, guid, &name, false);
+    super::report::send(ctx, idle_due(ctx, peer)?);
+    use crate::peer::game_peer_shard;
+    let listed = (ctx.db.game_peer_shard().database().find(peer))
+        .ok_or("not a Peer Shard")?
+        .name;
+    crate::peer::operator_remove_peer_shard(ctx, peer)?;
+    crate::peer::operator_add_peer_shard(ctx, peer, listed)
+}
+
+/// Stores `count` Group events, with ids from `game_group_event`, for every World Shard's next
+/// Peer Report, as Group commands do.
 #[reducer]
 pub fn debug_store_group_events(ctx: &ReducerContext, count: u32) -> Result<(), String> {
-    use crate::native::realm_party::{game_peer_report_group_event, ReportedGroupEvent};
+    use crate::native::realm_party::{
+        event_mark, game_peer_report_group_event, ReportedGroupEvent,
+    };
     crate::helpers::require_operator(ctx)?;
     for world in crate::native::directory::worlds(ctx) {
         super::report::expect(ctx, world);
     }
-    // Group event ids are never reused, and directory revisions only grow.
+    let kind = lyracore_shared::group::event_kind::DECLINE;
+    let revision = crate::native::directory::revision(ctx);
     for _ in 0..count {
+        crate::group::push_event(ctx, 0, kind, 0, String::new());
         ctx.db
             .game_peer_report_group_event()
             .insert(ReportedGroupEvent {
-                id: crate::native::directory::revision(ctx),
+                id: event_mark(ctx),
                 recipient: 0,
                 connection: 0,
-                kind: lyracore_shared::group::event_kind::DECLINE,
+                kind,
                 other: 0,
                 payload: String::new(),
                 expires_micros: ctx.timestamp.to_micros_since_unix_epoch() + 60_000_000,
+                revision,
             });
     }
     Ok(())
+}
+
+/// Marks Group keys `first..first + count`, which name no Group, for every World Shard.
+#[reducer]
+pub fn debug_mark_groups(ctx: &ReducerContext, first: u64, count: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let keys: Vec<_> = (first..first + u64::from(count))
+        .map(ReportKey::Group)
+        .collect();
+    crate::native::realm_report::changed(ctx, &keys);
+    Ok(())
+}
+
+/// Creates guild `guild_id` named `name` with `member`, or replaces it, and reports both.
+#[reducer]
+pub fn debug_report_guild(
+    ctx: &ReducerContext,
+    guild_id: u32,
+    name: String,
+    member: u64,
+) -> Result<(), String> {
+    use crate::guild::{game_guild, Guild, GuildMember};
+    crate::helpers::require_operator(ctx)?;
+    ctx.db.game_guild().guild_id().delete(guild_id);
+    ctx.db.game_guild().insert(Guild {
+        guild_id,
+        name_key: name.to_lowercase(),
+        name: name.clone(),
+        leader_guid: member,
+        team: 469,
+        motd: String::new(),
+        info: String::new(),
+        emblem_style: 0,
+        emblem_color: 0,
+        border_style: 0,
+        border_color: 0,
+        background_color: 0,
+        created_micros: 0,
+    });
+    GuildMember::delete(ctx, member);
+    GuildMember {
+        character_guid: member,
+        guild_id,
+        rank_id: 0,
+        name: "Member".into(),
+        public_note: String::new(),
+        officer_note: String::new(),
+        realm_account_id: 1,
+        joined_micros: 0,
+    }
+    .insert(ctx);
+    crate::native::realm_guild::publish(ctx, [guild_id].into());
+    Ok(())
+}
+
+/// Disbands guild `guild_id`, removing its members, and reports it.
+#[reducer]
+pub fn debug_disband_guild(ctx: &ReducerContext, guild_id: u32) -> Result<(), String> {
+    use crate::guild::{game_guild, game_guild_member, GuildMember};
+    crate::helpers::require_operator(ctx)?;
+    let members: Vec<_> = (ctx.db.game_guild_member().by_guild().filter(guild_id))
+        .map(|member| member.character_guid)
+        .collect();
+    for guid in members {
+        GuildMember::delete(ctx, guid);
+    }
+    ctx.db.game_guild().guild_id().delete(guild_id);
+    crate::native::realm_guild::publish(ctx, [guild_id].into());
+    Ok(())
+}
+
+/// Creates Group `group_id` led by the first of `members`, with a Group copy of each, and reports
+/// it; with no members, disbands it.
+#[reducer]
+pub fn debug_report_group(
+    ctx: &ReducerContext,
+    group_id: u64,
+    members: Vec<u64>,
+) -> Result<(), String> {
+    use crate::group::{game_group, game_group_member, Group, GroupMember};
+    use crate::native::realm_party::{game_party_character, PartyCharacter};
+    crate::helpers::require_operator(ctx)?;
+    let mark = crate::native::realm_party::event_mark(ctx);
+    let previous: Vec<_> = ctx
+        .db
+        .game_group_member()
+        .by_group()
+        .filter(group_id)
+        .collect();
+    let mut guids: Vec<_> = previous
+        .iter()
+        .map(|member| member.character_guid)
+        .collect();
+    for member in previous {
+        ctx.db.game_group_member().id().delete(member.id);
+    }
+    ctx.db.game_group().group_id().delete(group_id);
+    if let Some(&leader) = members.first() {
+        ctx.db.game_group().insert(Group {
+            group_id,
+            leader_guid: leader,
+            loot_method: 0,
+            loot_threshold: 2,
+            master_looter_guid: 0,
+            rr_cursor: 0,
+            group_type: 0,
+        });
+    }
+    for &guid in &members {
+        ctx.db.game_group_member().insert(GroupMember {
+            id: 0,
+            group_id,
+            character_guid: guid,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+            raid_slot: 0,
+        });
+        ctx.db.game_party_character().guid().delete(guid);
+        ctx.db.game_party_character().insert(PartyCharacter {
+            guid,
+            account_id: 1,
+            connection: 0,
+            world: ctx.database_identity(),
+            name: format!("Member{guid}"),
+            race: 1,
+            class: 1,
+            chat_tag: 0,
+            identity: crate::tables::RETIRED_OWNER_IDENTITY,
+            online: false,
+            stats: None,
+            revision: crate::native::directory::revision(ctx),
+        });
+        guids.push(guid);
+    }
+    crate::native::realm_party::publish(ctx, [group_id].into(), &guids, mark);
+    Ok(())
+}
+
+/// Sets or clears the guild invitation of Package Character `guid` and reports it to `world`.
+#[reducer]
+pub fn debug_report_package_invitation(
+    ctx: &ReducerContext,
+    world: Identity,
+    guid: u64,
+    guild_id: u32,
+) -> Result<(), String> {
+    use crate::guild::membership::{game_guild_invite, GuildInvite};
+    crate::helpers::require_operator(ctx)?;
+    ctx.db.game_guild_invite().target_guid().delete(guid);
+    if guild_id != 0 {
+        ctx.db.game_guild_invite().insert(GuildInvite {
+            target_guid: guid,
+            guild_id,
+            inviter_guid: 1,
+            created_at: ctx.timestamp,
+        });
+    }
+    super::report::mark(ctx, world, &[ReportKey::PackageGuildInvitation(guid)]);
+    Ok(())
+}
+
+/// Queues, in the outboxes from before Peer Reports, `guid`'s profile as `name` and a Group snapshot
+/// without `guid`'s Group, both at `revision`, as a Realm Shard did before publish A.
+#[reducer]
+pub fn debug_queue_snapshots_before_reports(
+    ctx: &ReducerContext,
+    target: Identity,
+    guid: u64,
+    name: String,
+    revision: u64,
+) -> Result<(), String> {
+    use crate::native::directory::{game_character_profiles, CharacterProfile, CharacterProfiles};
+    use crate::native::realm_party::{game_world_party_update, WorldPartyUpdate};
+    crate::helpers::require_operator(ctx)?;
+    let profile = CharacterProfile {
+        guid,
+        account_id: 1,
+        world: ctx.database_identity(),
+        revision,
+        name,
+        race: 1,
+        class: 1,
+        gender: 0,
+        deleted: false,
+    };
+    ctx.db.game_character_profiles().insert(CharacterProfiles {
+        id: 0,
+        database: remote::Identity(target),
+        profiles: spacetimedb::sats::bsatn::to_vec(&vec![profile]).map_err(|e| e.to_string())?,
+    });
+    ctx.db.game_world_party_update().insert(WorldPartyUpdate {
+        id: 0,
+        database: remote::Identity(target),
+        update: crate::native::realm_party::absence_before_reports(guid, revision),
+    });
+    Ok(())
+}
+
+/// While a row exists, a Peer Report that carries the profile of Character `subject` panics on
+/// this Shard.
+#[table(accessor = game_debug_peer_report_poison)]
+pub struct PeerReportPoison {
+    #[primary_key]
+    pub subject: u64,
+}
+
+crate::outside_table_catalog!(game_debug_peer_report_poison);
+
+#[reducer]
+pub fn debug_poison_peer_report(
+    ctx: &ReducerContext,
+    guid: u64,
+    poisoned: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    ctx.db
+        .game_debug_peer_report_poison()
+        .subject()
+        .delete(guid);
+    if poisoned {
+        ctx.db
+            .game_debug_peer_report_poison()
+            .insert(PeerReportPoison { subject: guid });
+    }
+    Ok(())
+}
+
+pub(in crate::native) fn poisoned(ctx: &ReducerContext, guids: impl Iterator<Item = u64>) -> bool {
+    let poison = ctx.db.game_debug_peer_report_poison();
+    guids
+        .into_iter()
+        .any(|guid| poison.subject().find(guid).is_some())
 }

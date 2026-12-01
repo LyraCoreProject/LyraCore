@@ -349,10 +349,11 @@ three Package outboxes and retry tables they replace stay until they drain on ev
 `game_peer_report` is the private outbox of [Peer Reports](architecture.md#peer-reports): a target,
 a kind number and the BSATN payload of that kind. `game_peer_report_key` holds one row per Peer
 Shard and changed key (a Group, a Group Character, a guild, a guild membership, a profile or a
-Package guild invitation), with the id of the report in flight that carries it, or 0. The scheduled
+Package guild invitation), with the id of the report in flight that carries it, or 0, and the
+failures it caused alone; a row with 3 is skipped until the key changes again. The scheduled
 `game_peer_report_due` holds one row per Peer Shard that has keys or Group events to receive or a
-report in flight: that report, its failed sends and the newest Group event the Peer Shard
-accepted. `game_peer_report_group_event`, declared in `native/realm_party.rs`, keeps each Group
+report in flight: that report, its failed sends, how many keys and events the next report may
+carry, and the newest Group event the Peer Shard accepted. `game_peer_report_group_event`, declared in `native/realm_party.rs`, keeps each Group
 event of a Realm Shard until every waiting World Shard accepted it or it expired. All four are
 private, new and start empty, and a Shard without a Shard role writes none of them.
 

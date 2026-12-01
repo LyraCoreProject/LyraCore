@@ -152,7 +152,7 @@ pub(crate) fn transfer_destination(
         .filter(|world| *world != ctx.database_identity() && *world != realm)
 }
 
-pub(super) fn worlds(ctx: &ReducerContext) -> std::collections::BTreeSet<Identity> {
+pub(crate) fn worlds(ctx: &ReducerContext) -> std::collections::BTreeSet<Identity> {
     world_shard(ctx)
         .into_iter()
         .chain(ctx.db.game_map_owner().iter().map(|owner| owner.world))

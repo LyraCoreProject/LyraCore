@@ -340,10 +340,31 @@ Amended in step 3, part 1 (the report lane and the Realm's reports to World Shar
   Character's World Shard. Invitations queued as Peer Calls before this keep their resend rule.
 - A deleted Character's profile tombstone also drops its Group copy on the World Shard, because the
   Realm Shard deletes its own copy and a report carries no row for it.
-- A guild that conflicts with a World Shard's guild from before its Shard role is skipped, not
-  refused, so it cannot hold back the rest of that World Shard's reports.
+- A guild whose id or name belongs to a World Shard's guild from before its Shard role is skipped,
+  not refused, and so is a membership in or out of such a guild. Before, a name clash made the
+  insert panic.
+- Keys go into reports oldest first, not by kind, so Group keys that the five-second Member Stats
+  presence marks again cannot starve guild, profile or invitation keys.
+- Group events go first: a report carries keys only with every pending event, so the event fence
+  below drops only state from outside the lane.
+- A failed report halves what the next one may carry, down to one key without events. A panic, an
+  exhausted budget or a Refusal other than "caller is not a Peer Shard" blames that key; after three
+  such failures alone it is skipped until it changes again. An outage blames nothing.
+- Each stored Group event carries the revision of its change. A World Shard drops an event whose
+  recipient's membership it held at a newer revision before the report arrived, as `main` did for
+  a resent snapshot.
+- Listing a World Shard, and the Realm Shard taking its role, marks every key for it.
+- A report whose result reducer failed has no outbox row left; the due row's ten-minute check counts
+  it as Undelivered.
 - Character facts from World Shards, the Package guild presence request and the World-to-Realm
   profile call are part 2.
+
+For part 2, found in part 1:
+
+- Give the World-to-Realm fact reports the same first-mark order, failure cap and size cap, and give
+  their edges a revision as Group events have.
+- `CharacterProfile`, `PartyCharacter` and `ReportedGroupEvent` are table rows and also part of kind
+  4's layout. A column that part 2 adds to any of them needs a new kind number.
 
 ### 8. One Transfer saga
 

@@ -216,5 +216,26 @@ def check_authority_ordering(host):
         assert 'projection conflicts with a guild from before the Shard role' in str(error)
     assert host.rows('SELECT name FROM game_guild WHERE guild_id = 33', shard) == [['Legacy Guild']]
     assert not host.rows('SELECT revision FROM game_guild_projection WHERE guild_id = 33', shard)
+
+    def guild_row(guild_id, name):
+        row = struct.pack('<I', guild_id) + string(name.lower()) + string(name) + struct.pack('<QI', guid, 469)
+        return row + string('') + string('') + struct.pack('<IIIIIq', 0, 0, 0, 0, 0, 0)
+
+    def report(revision, guild_id, name, members=()):
+        # A Peer Report, kind 4: no profiles, one guild with no ranks, memberships, an empty Group
+        # part and no invitations.
+        payload = struct.pack('<QI', revision, 0)
+        payload += struct.pack('<IIB', 1, guild_id, 0) + guild_row(guild_id, name) + struct.pack('<I', 0)
+        payload += struct.pack('<I', len(members)) + b''.join(members)
+        payload += struct.pack('<IIIII', 0, 0, 0, 0, 0)
+        host.call('idc_peer_report', [4, list(payload)], database=shard)
+
+    report(52, 33, 'Realm Guild', [membership(52, 33, True)])
+    assert host.rows('SELECT name FROM game_guild WHERE guild_id = 33', shard) == [['Legacy Guild']], \
+        'a report replaced a guild from before the Shard role'
+    assert stored() == [], 'a report projected a membership of a guild from before the Shard role'
+    report(53, 34, 'Legacy Guild')
+    assert not host.rows('SELECT name FROM game_guild WHERE guild_id = 34', shard), \
+        'a report projected a guild with the name of a guild from before the Shard role'
     host.sql('DELETE FROM game_guild WHERE guild_id = 33', shard)
 
