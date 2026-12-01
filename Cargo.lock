@@ -3472,7 +3472,7 @@ checksum = "d3e7f722a488637c33c707dc29de57a12908eba56b3f07db69ee476d1f7f3f8f"
 [[package]]
 name = "wow_world_messages"
 version = "0.3.0"
-source = "git+https://github.com/LyraCoreProject/wow_world_messages?rev=feb868f54c6c70211a5115a209d728ebd2461653#feb868f54c6c70211a5115a209d728ebd2461653"
+source = "git+https://github.com/LyraCoreProject/wow_world_messages?rev=260dc92ee2d2f8a9bf1f2c5f4088124c1efc39c0#260dc92ee2d2f8a9bf1f2c5f4088124c1efc39c0"
 dependencies = [
  "flate2",
  "wow_srp",
