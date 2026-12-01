@@ -1879,6 +1879,35 @@ delays. Every table here belongs to the Shard that simulates the creature, and a
 that Shard's rows, so a split Realm needs nothing more: each World Shard and Instance Shard
 imports the `casts` family as it imports its other world data.
 
+### Pet autocast
+
+The private `game_pet_autocast` (`module/src/creatures/pet_spell.rs`) holds one row per
+Character's pet in the world: `due_micros`, the Unix microsecond from which the creature cycle
+considers the pet's autocast. The pass (`module/src/creatures/cycle/pet_autocast.rs`) runs at
+every cycle firing and follows the autocast block of vmangos `PetAI::UpdateAI`. It reads the rows
+of `by_due` up to the present time and keeps the pets its firing runs, so a firing with no pet due
+reads no entity, no Pet Bar and no spell. The guid slices run a pet every 500 ms, so a pet is
+considered at its first run on or after its due time.
+
+- A build of the pet and each change of its Pet Bar make it due at once, or never
+  (`u64::MAX`) while the bar has no spell switched on.
+- A due pet that is dead, unable to act or casting, or whose owner is dead or has no entity, as an
+  owner between maps has none, casts nothing and stays due. Its bar is not read.
+- Any other due pet reads its bar. A switched-on spell on its own cooldown, its category cooldown
+  or its global cooldown is skipped before a target is sought, as vmangos skips it. When every
+  switched-on spell is skipped so, the pet is due when the first of those cooldowns ends. When a
+  spell is off cooldown and cannot be cast, for want of a victim, a target, range, line of sight
+  or power, the pet stays due and is read again at its next run.
+- One of the spells that can be cast is chosen by a roll from the pet's caster stream
+  (`conformance_rolls::RollStream::Caster`), as vmangos draws `urand(0, n - 1)`. The pet turns to
+  its target and the cast starts. The pet is then due when its cast time or channel ends, at once
+  for an instant spell.
+
+The sense tick still chooses a pet's victim, moves it and despawns it. It also gives a pet with
+no row its due time, which is how a pet that was out at the publish that added the table starts.
+The row goes with the pet's entity (`despawn_creature_entity`). It belongs to the Shard that
+simulates the pet and is rebuilt with the pet after a Transfer, so nothing crosses Shards.
+
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
 One row per enchantment effect. `kind` is the Stat Kind: an append-only code for the effect's
