@@ -300,10 +300,13 @@ removed. Add hosts with gameplay closed and no grouped run left on the map:
    true)` for each host. Register the map owner too if it should keep taking new runs. A World Shard
    that owns the map handles an entry itself unless it has a host row for the map, so every Shard
    needs every row.
-3. Call `operator_report_character_profiles` and `operator_report_realm_guilds` on the Realm. Each
-   new run goes to the accepting host chosen least recently, so disposable solo Characters that
-   enter in turn reach each host. Check their Group and guild projections there, then reopen
-   gameplay.
+3. Wait until `game_peer_report_replay` and `game_peer_report_key` on the Realm are empty. A host
+   that was not a World Shard of the Realm before receives every Group Character, guild,
+   membership, profile and Package invitation through [Peer Reports](architecture.md#peer-reports)
+   once its first host row is set, so `operator_report_character_profiles` and
+   `operator_report_realm_guilds` are no longer needed here. Each new run goes to the accepting
+   host chosen least recently, so disposable solo Characters that enter in turn reach each host.
+   Check their Group and guild projections there, then reopen gameplay.
 
 Solo bindings need no placement: an entry with a binding goes to the bound Shard. Group admission
 carries the Realm snapshot. Preserve captures of leases, bindings, population identities,

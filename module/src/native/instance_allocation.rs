@@ -46,6 +46,8 @@ pub fn operator_set_instance_host(
             if world == ctx.database_identity() || is_peer(ctx, world) => {}
         _ => return Err("Instance host must be a World Shard of this Realm".into()),
     }
+    let new_world =
+        crate::peer::world_shard(ctx).is_some() && !directory::worlds(ctx).contains(&world);
     let hosts = ctx.db.game_instance_host();
     if let Some(mut host) = hosts
         .by_map()
@@ -62,6 +64,9 @@ pub fn operator_set_instance_host(
             accepting,
             last_selected: 0,
         });
+    }
+    if new_world {
+        super::realm_report::report_everything(ctx, world);
     }
     if crate::peer::realm_shard(ctx).is_some() {
         directory::report_characters(ctx);

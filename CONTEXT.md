@@ -107,8 +107,9 @@ _Avoid_: IDC message, envelope, stream (SpacetimeDB's word for one outbox table 
 
 **Peer Report**:
 The latest value of each changed key, such as a Group, a guild or a Character's facts, that one
-Shard sends a Peer Shard in `game_peer_report`. At most one is in flight to each Peer Shard; keys
-that change meanwhile go in the next one. Decided in
+Shard sends a Peer Shard in `game_peer_report`, with the Group events that Peer Shard has not
+accepted. At most one is in flight to each Peer Shard; keys that change meanwhile go in the next
+one. Decided in
 [ADR 0010](docs/adr/0010-peer-call-channel.md).
 _Avoid_: snapshot retry, projection retry
 
