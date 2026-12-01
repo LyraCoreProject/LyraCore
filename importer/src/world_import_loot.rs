@@ -23,8 +23,8 @@ pub(super) struct LootDrop {
 }
 
 impl LootDrop {
-    /// `(id,key,item_entry,chance_bp,count,group_id,quest_only,min_count)`
-    pub(super) fn row(&self, id: u64, key: u64) -> String {
+    /// A loot row keyed to its owner by `key_column`, as pickpocket, gameobject and item loot hold.
+    pub(super) fn row(&self, id: u64, key_column: &'static str, key: u64) -> crate::load::Row {
         let Self {
             item,
             chance_bp,
@@ -34,7 +34,15 @@ impl LootDrop {
             quest_only,
             ..
         } = *self;
-        format!("({id},{key},{item},{chance_bp},{max_count},{group_id},{quest_only},{min_count})")
+        crate::load::Row::new()
+            .with("id", id)
+            .with(key_column, key)
+            .with("item_entry", item)
+            .with("chance_bp", chance_bp)
+            .with("count", max_count)
+            .with("group_id", group_id)
+            .with("quest_only", quest_only)
+            .with("min_count", min_count)
     }
 
     pub(super) fn creature_row(&self, id: u64, creature_entry: u64) -> crate::load::Row {
@@ -63,8 +71,7 @@ impl LootDrop {
             .with("equal_chance", equal_chance)
     }
 
-    /// `(id,key,item_entry,chance_bp,count,group_id,min_count)` for skinning and fishing.
-    pub(super) fn row_without_quest_only(&self, id: u64, key: u64) -> String {
+    pub(super) fn skinning_row(&self, id: u64, skin_loot_id: u64) -> crate::load::Row {
         let Self {
             item,
             chance_bp,
@@ -73,11 +80,17 @@ impl LootDrop {
             group_id,
             ..
         } = *self;
-        format!("({id},{key},{item},{chance_bp},{max_count},{group_id},{min_count})")
+        crate::load::Row::new()
+            .with("id", id)
+            .with("skin_loot_id", skin_loot_id)
+            .with("item_entry", item)
+            .with("chance_bp", chance_bp)
+            .with("count", max_count)
+            .with("group_id", group_id)
+            .with("min_count", min_count)
     }
 
-    /// `row_without_quest_only` followed by `event_entry,event_reversed,equal_chance`, for fishing.
-    pub(super) fn fishing_row(&self, id: u64, key: u64) -> String {
+    pub(super) fn fishing_row(&self, id: u64, zone_id: u64) -> crate::load::Row {
         let Self {
             item,
             chance_bp,
@@ -89,10 +102,17 @@ impl LootDrop {
             ..
         } = *self;
         let (event_entry, event_reversed) = event.unwrap_or_default();
-        format!(
-            "({id},{key},{item},{chance_bp},{max_count},{group_id},{min_count},\
-             {event_entry},{event_reversed},{equal_chance})"
-        )
+        crate::load::Row::new()
+            .with("id", id)
+            .with("zone_id", zone_id)
+            .with("item_entry", item)
+            .with("chance_bp", chance_bp)
+            .with("count", max_count)
+            .with("group_id", group_id)
+            .with("min_count", min_count)
+            .with("event_entry", event_entry)
+            .with("event_reversed", event_reversed)
+            .with("equal_chance", equal_chance)
     }
 }
 

@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{bail, Context, Result};
 
-use crate::dump::{push_insert, TableRows};
+use crate::dump::TableRows;
+use crate::load::{Row as NamedRow, TableLoad};
 use crate::world_source::Row;
 use lyracore_shared::constants::npc_flags;
 use wow_world_base::vanilla::SpellEffect;
@@ -156,22 +157,30 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                     .or_default()
                     .insert(key);
             }
-            rows.push(format!(
-                "({},{entry},{},{},{level},{line},{cap},{},{})",
-                rows.len() + 1,
-                offer.spell,
-                offer.cost,
-                offer.skill,
-                offer.skill_value
-            ));
+            let id = rows.len() + 1;
+            rows.push(
+                NamedRow::new()
+                    .with("id", id)
+                    .with("trainer_entry", entry)
+                    .with("spell_id", offer.spell)
+                    .with("cost", offer.cost)
+                    .with("required_level", level)
+                    .with("learn_skill_line", line)
+                    .with("learn_skill_cap", cap)
+                    .with("required_skill", offer.skill)
+                    .with("required_skill_value", offer.skill_value),
+            );
         }
     }
-    let mut stmts = Vec::new();
-    statements(&mut stmts, &rows);
+    let count = rows.len() as u64;
     let findings = findings.into_iter().map(|(code, keys)| serde_json::json!({"code":code,"classification":"unsupported","occurrences":keys.len()})).collect::<Vec<_>>();
     Ok(DumpPlan {
-        stmts,
-        stamps: vec![(lyracore_package_delta::TRAINER_FAMILY, rows.len() as u64)],
+        loads: vec![TableLoad::new(
+            lyracore_package_delta::TRAINER_FAMILY,
+            "game_trainer_spell",
+            rows,
+        )],
+        stamps: vec![(lyracore_package_delta::TRAINER_FAMILY, count)],
         world_source_manifest: Some(serde_json::to_string_pretty(
             &serde_json::json!({"format_version":1,"source":"vmangos","family":"trainers","patch":crate::source_selection::PATCH,"client_build":crate::source_selection::CLIENT_BUILD,"findings":findings}),
         )?),
@@ -179,24 +188,13 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     })
 }
 
-pub(super) fn statements(stmts: &mut Vec<String>, rows: &[String]) {
-    stmts.push("DELETE FROM game_trainer_spell WHERE id > 0".into());
-    push_insert(
-        stmts,
-        "game_trainer_spell",
-        "id,trainer_entry,spell_id,cost,required_level,learn_skill_line,learn_skill_cap,required_skill,required_skill_value",
-        rows,
-    );
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::world_source::{sqlite_fixture, FixtureTable};
     use rusqlite::types::Value::Integer as N;
 
-    #[test]
-    fn selected_shared_offers_win_and_skill_steps_replace_synthetic_tiers() {
+    fn trainer_source() -> crate::world_source::WorldSource {
         let mut names = spell_columns();
         names.push("build".into());
         names.reverse();
@@ -246,7 +244,7 @@ mod tests {
                 ("build_max", N(last)),
             ]
         };
-        let source = sqlite_fixture(&[
+        sqlite_fixture(&[
             FixtureTable {
                 name: "spell_template",
                 columns: &columns,
@@ -312,7 +310,12 @@ mod tests {
                 rows: &[&offer(7, 700, 30, 0, 5875), &offer(7, 701, 40, 15, 5875)],
             },
         ])
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn selected_shared_offers_win_and_skill_steps_replace_synthetic_tiers() {
+        let source = trainer_source();
         let args = crate::cli::world_import_args([
             "--dump",
             "fixture.sqlite",
@@ -323,7 +326,14 @@ mod tests {
         ]);
         let plan = plan(&source, &args).unwrap();
         assert_eq!(plan.stamps, [("trainers", 3)]);
-        assert_eq!(plan.stmts[1], "INSERT INTO game_trainer_spell (id,trainer_entry,spell_id,cost,required_level,learn_skill_line,learn_skill_cap,required_skill,required_skill_value) VALUES (1,100,700,30,10,0,75,186,50),(2,100,701,40,15,186,150,186,50),(3,101,702,5,20,0,75,186,50)");
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_trainer_spell"),
+            [
+            "id=1,trainer_entry=100,spell_id=700,cost=30,required_level=10,learn_skill_line=0,learn_skill_cap=75,required_skill=186,required_skill_value=50",
+            "id=2,trainer_entry=100,spell_id=701,cost=40,required_level=15,learn_skill_line=186,learn_skill_cap=150,required_skill=186,required_skill_value=50",
+            "id=3,trainer_entry=101,spell_id=702,cost=5,required_level=20,learn_skill_line=0,learn_skill_cap=75,required_skill=186,required_skill_value=50",
+        ]
+        );
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert!(
@@ -334,5 +344,18 @@ mod tests {
                 .any(|row| row["code"] == "trainers.multiple-learn-targets"
                     && row["occurrences"] == 1)
         );
+    }
+
+    /// One load of the table the `trainers` family builds, with rows.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        let args = crate::cli::world_import_args([
+            "--dump",
+            "fixture.sqlite",
+            "--family",
+            "trainers",
+            "--world-profile",
+            "full-world",
+        ]);
+        plan(&trainer_source(), &args).unwrap().loads
     }
 }

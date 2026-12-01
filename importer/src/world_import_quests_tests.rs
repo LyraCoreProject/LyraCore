@@ -235,36 +235,66 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
     )
     .unwrap();
     assert_eq!(quests.entries, HashSet::from([100]));
-    assert!(quests.templates[0].starts_with("(100,5,8,'Snow 雪',0,123,"));
-    assert!(quests.templates[0].ends_with(",185,50,72,3000,76,-3000,250,21,10,47,-5,69,75,0,500)"));
-    assert_eq!(quests.texts, ["(100,'','','NULL','')"]);
-    let mut statements = Vec::new();
-    push_quest_statements(&mut statements, &quests, &[]);
-    assert!(statements.iter().any(|statement| {
-        statement.contains("game_quest_flags") && statement.contains("(100,8)")
-    }));
-    assert_eq!(quests.emotes, ["(100,6,1,2,5,0,0,500,0,0,0)"]);
-    assert!(statements.iter().any(|statement| {
-        statement.contains("game_quest_emote") && statement.contains("(100,6,1,2,5,0,0,500,0,0,0)")
-    }));
-    assert_eq!(quests.reward_mail, ["(100,5,12,0,34)"]);
+    let template = quests.templates[0].text();
+    assert!(
+        template.starts_with(
+            "entry=100,min_level=5,quest_level=8,title='Snow 雪',reward_money=0,reward_xp=123,"
+        ),
+        "{template}"
+    );
+    assert!(
+        template.ends_with(",required_skill=185,required_skill_value=50,required_min_rep_faction=72,required_min_rep_value=3000,required_max_rep_faction=76,required_max_rep_value=-3000,required_money=250,rew_rep_faction_3=21,rew_rep_value_3=10,rew_rep_faction_4=47,rew_rep_value_4=-5,rew_rep_faction_5=69,rew_rep_value_5=75,reward_spell=0,reward_spell_cast=500"),
+        "{template}"
+    );
     assert_eq!(
-        quests.objectives,
+        crate::load::texts(&quests.texts),
         [
-            "(1,100,0,0,200,2)",
-            "(2,100,1,2,300,1)",
-            "(3,100,2,1,900,3)",
-            "(4,100,3,3,400,1)"
+        "quest_entry=100,details='',objectives='',offer_reward_text='NULL',request_items_text=''",
+    ]
+    );
+    assert_eq!(
+        crate::load::texts(&quests.flags),
+        ["quest_entry=100,flags=8"]
+    );
+    assert_eq!(
+        crate::load::texts(&quests.emotes),
+        [
+        "quest_entry=100,incomplete_emote=6,complete_emote=1,offer_reward_emote_1=2,offer_reward_emote_2=5,offer_reward_emote_3=0,offer_reward_emote_4=0,offer_reward_delay_1=500,offer_reward_delay_2=0,offer_reward_delay_3=0,offer_reward_delay_4=0",
+    ]
+    );
+    assert_eq!(
+        crate::load::texts(&quests.reward_mail),
+        ["quest_entry=100,mail_template_id=5,delay_secs=12,sender_creature_entry=0,money=34",]
+    );
+    assert_eq!(
+        crate::load::texts(&quests.objectives),
+        [
+            "id=1,quest_entry=100,obj_index=0,kind=0,target_entry=200,required_count=2",
+            "id=2,quest_entry=100,obj_index=1,kind=2,target_entry=300,required_count=1",
+            "id=3,quest_entry=100,obj_index=2,kind=1,target_entry=900,required_count=3",
+            "id=4,quest_entry=100,obj_index=3,kind=3,target_entry=400,required_count=1",
         ]
     );
-    assert_eq!(quests.cast_objectives, ["(1,100,0,700)"]);
-    assert_eq!(quests.relations, ["(1,200,100,0)", "(2,200,100,1)"]);
-    assert_eq!(quests.availability, ["(100,-7,20)"]);
-    assert!(statements.iter().any(|statement| {
-        statement.contains("game_quest_availability") && statement.contains("(100,-7,20)")
-    }));
+    assert_eq!(
+        crate::load::texts(&quests.cast_objectives),
+        ["id=1,quest_entry=100,obj_index=0,spell_id=700"]
+    );
+    assert_eq!(
+        crate::load::texts(&quests.relations),
+        [
+            "id=1,creature_entry=200,quest_entry=100,role=0",
+            "id=2,creature_entry=200,quest_entry=100,role=1",
+        ]
+    );
+    assert_eq!(
+        crate::load::texts(&quests.availability),
+        ["quest_entry=100,exclusive_group=-7,max_level=20"]
+    );
     let (mail, items) = build_mail_loot(&source, &HashSet::from([5, 6])).unwrap();
-    assert_eq!(mail, ["(5,903,1)"]);
+    assert_eq!(
+        crate::load::texts(&mail),
+        ["mail_template_id=5,item_entry=903,count=1"]
+    );
     assert_eq!(items, HashSet::from([903]));
 }
 
@@ -282,7 +312,10 @@ fn local_givers_do_not_change_the_selected_quest_catalogue() {
     .unwrap();
     assert_eq!(quests.entries, HashSet::from([100]));
     assert!(quests.relations.is_empty());
-    assert_eq!(quests.reward_mail, ["(100,5,12,0,34)"]);
+    assert_eq!(
+        crate::load::texts(&quests.reward_mail),
+        ["quest_entry=100,mail_template_id=5,delay_secs=12,sender_creature_entry=0,money=34"]
+    );
 }
 
 #[test]
@@ -374,31 +407,31 @@ fn emitted_credit_and_classic_script_gates_determine_event_requirements() {
         },
     ])
     .unwrap();
-    assert_eq!(
-        event_requirements(
+    let requirements = |entries: &[u64], credit: &[u32]| {
+        let (rows, without_source) = event_requirements(
             &source,
-            &HashSet::from([100, 101, 102, 103]),
-            &BTreeSet::from([100, 101])
+            &entries.iter().copied().collect(),
+            &credit.iter().copied().collect(),
         )
-        .unwrap(),
-        (vec!["(1,101)".into()], vec![103])
+        .unwrap();
+        (crate::load::texts(&rows), without_source)
+    };
+    assert_eq!(
+        requirements(&[100, 101, 102, 103], &[100, 101]),
+        (vec!["id=1,quest_entry=101".to_owned()], vec![103])
+    );
+    assert_eq!(requirements(&[100, 101, 102], &[]), (vec![], vec![101]));
+    let classic_gates = vec![
+        "id=1,quest_entry=2460".to_owned(),
+        "id=2,quest_entry=2608".to_owned(),
+    ];
+    assert_eq!(
+        requirements(&[2460, 2608], &[]),
+        (classic_gates.clone(), vec![2460, 2608])
     );
     assert_eq!(
-        event_requirements(&source, &HashSet::from([100, 101, 102]), &BTreeSet::new()).unwrap(),
-        (vec![], vec![101])
-    );
-    assert_eq!(
-        event_requirements(&source, &HashSet::from([2460, 2608]), &BTreeSet::new()).unwrap(),
-        (vec!["(1,2460)".into(), "(2,2608)".into()], vec![2460, 2608])
-    );
-    assert_eq!(
-        event_requirements(
-            &source,
-            &HashSet::from([2460, 2608]),
-            &BTreeSet::from([2460])
-        )
-        .unwrap(),
-        (vec!["(1,2460)".into(), "(2,2608)".into()], vec![2608])
+        requirements(&[2460, 2608], &[2460]),
+        (classic_gates, vec![2608])
     );
 }
 
@@ -479,8 +512,11 @@ fn prerequisites_follow_vmangos_prev_quests_from_prev_and_next_quest_ids() {
         "a missing quest unlocks nothing"
     );
     assert_eq!(
-        links.prerequisite_rows(&HashSet::from([12, 13, 14, 16])),
-        ["(1,12,11,true)", "(2,13,11,true)"]
+        crate::load::texts(&links.prerequisite_rows(&HashSet::from([12, 13, 14, 16]))),
+        [
+            "id=1,quest_entry=12,prev_quest_entry=11,must_be_active=true",
+            "id=2,quest_entry=13,prev_quest_entry=11,must_be_active=true",
+        ]
     );
 }
 
@@ -565,4 +601,51 @@ fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
             ("quests.complete-script-gameobject-giver", 1),
         ])
     );
+}
+
+/// One load of every table the `quests` family builds, and the creature-ai family's event
+/// requirements, from the fixtures above.
+pub(crate) fn sample_loads() -> Vec<TableLoad> {
+    let source = source();
+    let connection = source.fixture_connection();
+    connection.pragma_update(None, "query_only", false).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO gameobject_involvedrelation (id,quest,patch_min,patch_max) VALUES (300,100,0,10)",
+        )
+        .unwrap();
+    let quests = build_quests(
+        &source,
+        &HashSet::from([200]),
+        &HashSet::from([300]),
+        &HashSet::from([300]),
+        &HashSet::from([900]),
+        None,
+    )
+    .unwrap();
+    let (mail, _) = build_mail_loot(&source, &HashSet::from([5, 6])).unwrap();
+    let chained = crate::world_source::fixture_sql(
+        "CREATE TABLE quest_template (entry INTEGER, patch INTEGER, PrevQuestId INTEGER,
+            NextQuestId INTEGER, BreadcrumbForQuestId INTEGER, PRIMARY KEY(entry,patch));
+         INSERT INTO quest_template VALUES (11,10,0,0,0),(12,10,-11,0,0);",
+    );
+    let mut quests = quests;
+    quests.prerequisites = QuestLinks::read(&chained.rows("quest_template").unwrap())
+        .unwrap()
+        .prerequisite_rows(&HashSet::from([11, 12]));
+    let gated = crate::world_source::fixture_sql(
+        "CREATE TABLE quest_template (entry INTEGER, patch INTEGER, SpecialFlags INTEGER,
+            PRIMARY KEY(entry,patch));
+         INSERT INTO quest_template VALUES (2460,10,2);
+         CREATE TABLE areatrigger_involvedrelation (id INTEGER PRIMARY KEY, quest INTEGER);",
+    );
+    let (requirements, _) =
+        event_requirements(&gated, &HashSet::from([2460]), &BTreeSet::new()).unwrap();
+    let mut loads = quest_loads(quests, mail);
+    loads.push(TableLoad::new(
+        lyracore_package_delta::CREATURE_AI_FAMILY,
+        "game_quest_event_requirement",
+        requirements,
+    ));
+    loads
 }

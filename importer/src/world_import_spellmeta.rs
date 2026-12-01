@@ -18,7 +18,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
             "spell_chain {id}: missing spell"
         );
         explicit.insert(id);
-        chains.push(format!("({id},{previous},{first},{rank},{required})"));
+        chains.push(spell_chain(id, previous, first, rank, required));
     }
     let mut links = Vec::new();
     let mut missing_ranks = Vec::new();
@@ -57,7 +57,13 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
             inactive.push(format!("{parent}:{learn}"));
         }
         parents.insert(parent);
-        learns.push(format!("({},{parent},{learn})", learns.len() + 1));
+        let id = learns.len() + 1;
+        learns.push(
+            Row::new()
+                .with("id", id)
+                .with("parent_spell", parent)
+                .with("learn_spell", learn),
+        );
     }
     use lyracore_shared::constants::armor_proficiency as armor;
     for (parent, learn) in [
@@ -65,7 +71,13 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         (armor::MAIL_TRAINER_SPELL_ID, armor::MAIL_PASSIVE_SPELL_ID),
     ] {
         if !parents.contains(&parent) && known(parent) && known(learn) {
-            learns.push(format!("({},{parent},{learn})", learns.len() + 1));
+            let id = learns.len() + 1;
+            learns.push(
+                Row::new()
+                    .with("id", id)
+                    .with("parent_spell", parent)
+                    .with("learn_spell", learn),
+            );
         }
     }
 
@@ -79,7 +91,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
             "spell_proc_item_enchant {id}: missing spell"
         );
         anyhow::ensure!(ppm.is_finite(), "spell_proc_item_enchant {id}: invalid PPM");
-        enchant_rates.push(format!("({id},{ppm})"));
+        enchant_rates.push(Row::new().with("spell_id", id).with("ppm_rate", ppm));
     }
     let mut enchant_charges = Vec::new();
     for row in source.rows("spell_enchant_charges")?.iter() {
@@ -89,27 +101,24 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
             id != 0 && known(id),
             "spell_enchant_charges {id}: missing spell"
         );
-        enchant_charges.push(format!("({id},{charges})"));
+        enchant_charges.push(Row::new().with("spell_id", id).with("charges", charges));
     }
     let threats = super::vmangos_spell_threat::rows(source, known)?;
-    let mut statements = Vec::new();
-    for (table,key,columns,rows) in [
-        ("game_spell_chain","spell_id","spell_id,prev_spell,first_spell,rank,req_spell",chains),
-        ("game_spell_learn","id","id,parent_spell,learn_spell",learns),
-        ("game_spell_proc_event","spell_id","spell_id,proc_flags,proc_ex,school_mask,family_name,family_flags,ppm_rate,custom_chance,icd_ms",procs),
-        ("game_enchant_proc_rate","spell_id","spell_id,ppm_rate",enchant_rates),
-        ("game_spell_enchant_charges","spell_id","spell_id,charges",enchant_charges),
-        ("game_spell_threat","spell_id","spell_id,threat,multiplier,inverse_effect_mask",threats),
-    ] {
-        statements.push(if table == "game_spell_proc_event" {format!("DELETE FROM {table} WHERE spell_id < {SYNTHETIC_PROC_EVENT_FLOOR}")}else{format!("DELETE FROM {table} WHERE {key} > 0")});
-        push_insert(&mut statements,table,columns,&rows);
-    }
+    let load = |table, rows| TableLoad::new(lyracore_package_delta::SPELLMETA_FAMILY, table, rows);
+    let loads = vec![
+        load("game_spell_chain", chains),
+        load("game_spell_learn", learns),
+        load("game_spell_proc_event", procs),
+        load("game_enchant_proc_rate", enchant_rates),
+        load("game_spell_enchant_charges", enchant_charges),
+        load("game_spell_threat", threats),
+    ];
     Ok(DumpPlan {
         stamps: vec![(
             lyracore_package_delta::SPELLMETA_FAMILY,
-            insert_row_count(&statements),
+            crate::load::row_count(&loads),
         )],
-        stmts: statements,
+        loads,
         world_source_manifest: Some(serde_json::to_string_pretty(
             &serde_json::json!({"format_version":1,"source":"vmangos","family":"spellmeta","patch":10,"client_build":5875,"findings":[
                 {"code":"spellmeta.inactive-learn","classification":"unsupported","occurrences":inactive.len(),"source_ids":inactive},
@@ -124,7 +133,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
 fn procs(
     source: &impl TableRows,
     catalogue: &spell::SpellCatalogue,
-) -> Result<(Vec<String>, Vec<u32>)> {
+) -> Result<(Vec<Row>, Vec<u32>)> {
     let mut rows = Vec::new();
     let mut unsupported = Vec::new();
     for row in source.rows("spell_proc_event")?.iter() {
@@ -169,15 +178,24 @@ fn procs(
         }
         let mask = masks.first().unwrap();
         let chance = chance.round().clamp(0.0, 100.0) as u8;
-        rows.push(format!(
-            "({id},{flags},{extra},{school},{family},{mask},{ppm},{chance},{cooldown})"
-        ));
+        rows.push(
+            Row::new()
+                .with("spell_id", id)
+                .with("proc_flags", flags)
+                .with("proc_ex", extra)
+                .with("school_mask", school)
+                .with("family_name", family)
+                .with("family_flags", *mask)
+                .with("ppm_rate", ppm)
+                .with("custom_chance", chance)
+                .with("icd_ms", cooldown),
+        );
     }
     Ok((rows, unsupported))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -187,8 +205,15 @@ mod tests {
                 &[(284, 285), (78, 284), (78, 284), (0, 78), (285, 0)],
                 &BTreeSet::new(),
             )
-            .unwrap(),
-            ["(78,0,78,1,0)", "(284,78,78,2,0)", "(285,284,78,3,0)"]
+            .unwrap()
+            .iter()
+            .map(Row::text)
+            .collect::<Vec<_>>(),
+            [
+                "spell_id=78,prev_spell=0,first_spell=78,rank=1,req_spell=0",
+                "spell_id=284,prev_spell=78,first_spell=78,rank=2,req_spell=0",
+                "spell_id=285,prev_spell=284,first_spell=78,rank=3,req_spell=0"
+            ]
         );
     }
 
@@ -200,8 +225,14 @@ mod tests {
             BTreeSet::from([145]),
         ] {
             assert_eq!(
-                derived_spell_rank_rows(&[(133, 143), (143, 145), (78, 284)], &explicit).unwrap(),
-                ["(78,0,78,1,0)", "(284,78,78,2,0)"]
+                crate::load::texts(
+                    &derived_spell_rank_rows(&[(133, 143), (143, 145), (78, 284)], &explicit)
+                        .unwrap()
+                ),
+                [
+                    "spell_id=78,prev_spell=0,first_spell=78,rank=1,req_spell=0",
+                    "spell_id=284,prev_spell=78,first_spell=78,rank=2,req_spell=0"
+                ]
             );
         }
     }
@@ -213,8 +244,14 @@ mod tests {
                 &[(133, 143), (133, 145), (143, 133), (78, 284)],
                 &BTreeSet::from([145]),
             )
-            .unwrap(),
-            ["(78,0,78,1,0)", "(284,78,78,2,0)"]
+            .unwrap()
+            .iter()
+            .map(Row::text)
+            .collect::<Vec<_>>(),
+            [
+                "spell_id=78,prev_spell=0,first_spell=78,rank=1,req_spell=0",
+                "spell_id=284,prev_spell=78,first_spell=78,rank=2,req_spell=0"
+            ]
         );
     }
 
@@ -254,8 +291,14 @@ mod tests {
         let mut links: Vec<_> = (1..255).map(|spell| (spell, spell + 1)).collect();
         let rows = derived_spell_rank_rows(&links, &BTreeSet::new()).unwrap();
         assert_eq!(rows.len(), 255);
-        assert_eq!(rows.first().unwrap(), "(1,0,1,1,0)");
-        assert_eq!(rows.last().unwrap(), "(255,254,1,255,0)");
+        assert_eq!(
+            rows.first().unwrap().text(),
+            "spell_id=1,prev_spell=0,first_spell=1,rank=1,req_spell=0"
+        );
+        assert_eq!(
+            rows.last().unwrap().text(),
+            "spell_id=255,prev_spell=254,first_spell=1,rank=255,req_spell=0"
+        );
         links.push((255, 256));
         assert_eq!(
             derived_spell_rank_rows(&links, &BTreeSet::new())
@@ -289,19 +332,32 @@ mod tests {
     #[test]
     fn source_metadata_selects_builds_derives_missing_ranks_and_uses_the_active_proc_mask() {
         let plan = plan(&fixture()).unwrap();
-        let sql = plan.stmts.join("\n");
-        assert!(sql.contains("(20,10,10,2,0)"));
-        assert!(sql.contains("(30,0,30,1,0),(40,30,30,2,0)"));
-        assert!(sql.contains("(10,64,2,4,3,5,1.5,13,2000)"));
-        assert!(sql.contains("(1,10,20)"));
-        assert!(
-            sql.contains("INSERT INTO game_enchant_proc_rate (spell_id,ppm_rate) VALUES (20,1.6)")
+        let rows = |table| crate::load::loaded_text(&plan.loads, table);
+        let chains = rows("game_spell_chain");
+        for chain in [
+            "spell_id=20,prev_spell=10,first_spell=10,rank=2,req_spell=0",
+            "spell_id=30,prev_spell=0,first_spell=30,rank=1,req_spell=0",
+            "spell_id=40,prev_spell=30,first_spell=30,rank=2,req_spell=0",
+        ] {
+            assert!(chains.iter().any(|row| row == chain), "{chain}: {chains:?}");
+        }
+        assert_eq!(
+            rows("game_spell_proc_event"),
+            ["spell_id=10,proc_flags=64,proc_ex=2,school_mask=4,family_name=3,family_flags=5,ppm_rate=1.5,custom_chance=13,icd_ms=2000"]
         );
-        assert!(sql
-            .contains("INSERT INTO game_spell_enchant_charges (spell_id,charges) VALUES (20,40)"));
-        assert!(plan.stmts.iter().any(|statement| statement
-            == "INSERT INTO game_spell_threat (spell_id,threat,multiplier,inverse_effect_mask) \
-                VALUES (10,20,2.25,2)"));
+        assert_eq!(
+            rows("game_spell_learn"),
+            ["id=1,parent_spell=10,learn_spell=20"]
+        );
+        assert_eq!(rows("game_enchant_proc_rate"), ["spell_id=20,ppm_rate=1.6"]);
+        assert_eq!(
+            rows("game_spell_enchant_charges"),
+            ["spell_id=20,charges=40"]
+        );
+        assert_eq!(
+            rows("game_spell_threat"),
+            ["spell_id=10,threat=20,multiplier=2.25,inverse_effect_mask=2"]
+        );
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert_eq!(
@@ -321,10 +377,7 @@ mod tests {
             )
             .unwrap();
         let plan = plan(&source).unwrap();
-        assert!(!plan
-            .stmts
-            .iter()
-            .any(|s| s.starts_with("INSERT INTO game_spell_proc_event")));
+        assert!(crate::load::loaded_text(&plan.loads, "game_spell_proc_event").is_empty());
         assert!(plan
             .world_source_manifest
             .unwrap()
@@ -339,7 +392,11 @@ mod tests {
             .execute("INSERT INTO skill_line_ability VALUES (2,5875,40,999)", [])
             .unwrap();
         let plan = plan(&source).unwrap();
-        assert!(!plan.stmts.join("\n").contains("999"));
+        assert!(!plan
+            .loads
+            .iter()
+            .flat_map(crate::load::TableLoad::text)
+            .any(|row| row.contains("=999,") || row.ends_with("=999")));
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert_eq!(
@@ -357,5 +414,10 @@ mod tests {
             .unwrap();
         let error = plan(&source).err().unwrap().to_string();
         assert!(error.contains("spell_proc_event.CustomChance"));
+    }
+
+    /// One load of every table the `spellmeta` family builds.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        plan(&fixture()).unwrap().loads
     }
 }

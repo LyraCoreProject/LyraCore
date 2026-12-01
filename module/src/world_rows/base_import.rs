@@ -1,10 +1,12 @@
 use std::fmt::Display;
 
-use lyracore_package_delta::ids::CREATEINFO_START_ITEM_ID_FLOOR;
-use lyracore_package_delta::ids::OPERATOR_TEMPLATE_ID_FLOOR;
+use lyracore_package_delta::ids::{
+    CREATEINFO_START_ITEM_ID_FLOOR, CURATED_RESERVED_ID_FLOOR, OPERATOR_TEMPLATE_ID_FLOOR,
+    SYNTHETIC_PROC_EVENT_ID_FLOOR,
+};
 use lyracore_package_delta::{
-    CAST_FAMILY, DBC_FAMILY, GAMEOBJECT_FAMILY, GLOBALS_FAMILY, GOSSIP_FAMILY, ITEM_FAMILY,
-    QUEST_FAMILY,
+    CAST_FAMILY, CREATURE_AI_FAMILY, DBC_FAMILY, GAMEOBJECT_FAMILY, GLOBALS_FAMILY, GOSSIP_FAMILY,
+    ITEM_FAMILY, LOOT_FAMILY, PET_FAMILY, QUEST_FAMILY, SPELLMETA_FAMILY, TRAINER_FAMILY,
 };
 use lyracore_shared::battleground::IMPORT_FAMILY as BATTLEGROUND_FAMILY;
 use spacetimedb::table::TableInternal;
@@ -15,9 +17,16 @@ use crate::battleground::tables::{
     game_battleground_entrance, game_battleground_spawn, game_battleground_template,
     game_battleground_text, game_battlemaster,
 };
+use crate::creatures::catalogue::{game_pet_create_spell, game_pet_level_stats};
 use crate::gossip::game_gossip_script;
 use crate::items::tables::{game_durability_cost, game_durability_quality, game_vendor_stock};
-use crate::quest::game_quest_script;
+use crate::items::temporary_enchantment::game_spell_enchant_charges;
+use crate::quest::{
+    game_quest_availability, game_quest_emote, game_quest_flags, game_quest_prerequisite,
+    game_quest_script,
+};
+use crate::spell::chance_on_hit::game_enchant_proc_rate;
+use crate::spell::tables::game_spell_threat;
 use crate::stats::game_crit_per_agility;
 use crate::transport::game_transport;
 use crate::{
@@ -30,6 +39,17 @@ use crate::{
     game_map, game_npc_vendor, game_race_info, game_skill_ability, game_skill_availability,
     game_skill_line, game_start_item, game_start_position, game_talent, game_talent_tab,
     game_tavern_area_trigger, game_taxi_node, game_taxi_path, game_taxi_path_node,
+};
+use crate::{
+    game_creature_ai_broadcast_text, game_creature_ai_summon, game_creature_cast,
+    game_creature_quest, game_creature_spell, game_fishing_loot, game_gameobject_loot,
+    game_gameobject_quest, game_gossip_condition, game_gossip_greeting, game_gossip_menu,
+    game_gossip_menu_profile, game_gossip_menu_profile_greeting, game_gossip_menu_profile_option,
+    game_gossip_option, game_item_loot, game_mail_loot, game_npc_text, game_npc_text_slot,
+    game_pickpocket_loot, game_quest_cast_objective, game_quest_event_requirement,
+    game_quest_objective, game_quest_reward_choice, game_quest_reward_item, game_quest_reward_mail,
+    game_quest_template, game_quest_text, game_skinning_loot, game_spell_chain, game_spell_learn,
+    game_spell_proc_event, game_trainer_spell,
 };
 /// One arm: `$table` keyed by `$key`, owning the stored rows `$owned` admits.
 macro_rules! keyed {
@@ -190,10 +210,203 @@ pub(super) fn load(
             keyed!(db, mode, rows, game_transport.entry, |_| true)
         }
         (DBC_FAMILY, table) => whole_dbc_table(db, table, mode, rows),
+        (LOOT_FAMILY, table) => loot_table(db, table, mode, rows),
+        (GOSSIP_FAMILY, table) => gossip_table(db, table, mode, rows),
+        (QUEST_FAMILY, table) => quest_table(db, table, mode, rows),
+        (CREATURE_AI_FAMILY, table) => creature_ai_table(db, table, mode, rows),
+        (SPELLMETA_FAMILY, table) => spellmeta_table(db, table, mode, rows),
+        (TRAINER_FAMILY, "game_trainer_spell") => {
+            keyed!(db, mode, rows, game_trainer_spell.id, |row| row.id > 0)
+        }
+        (CAST_FAMILY, "game_creature_cast") => {
+            keyed!(db, mode, rows, game_creature_cast.creature_entry, |row| {
+                row.creature_entry > 0
+            })
+        }
+        (CAST_FAMILY, "game_creature_spell") => {
+            keyed!(db, mode, rows, game_creature_spell.id, |row| row.id > 0)
+        }
+        (PET_FAMILY, "game_pet_create_spell") => keyed!(
+            db,
+            mode,
+            rows,
+            game_pet_create_spell.creature_entry,
+            |row| { row.creature_entry > 0 }
+        ),
+        (PET_FAMILY, "game_pet_level_stats") => {
+            keyed!(db, mode, rows, game_pet_level_stats.id, |row| row.id > 0)
+        }
         (GLOBALS_FAMILY, table) => whole_globals_table(db, table, mode, rows),
         _ => Err(format!(
             "`{table}` is not a table the `{family}` Import Family loads"
         )),
+    }
+}
+
+fn refused(family: &str, table: &str) -> Result<(), String> {
+    Err(format!(
+        "`{table}` is not a table the `{family}` Import Family loads"
+    ))
+}
+
+fn loot_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    match table {
+        "game_pickpocket_loot" => keyed!(db, mode, rows, game_pickpocket_loot.id, |row| row.id > 0),
+        "game_skinning_loot" => keyed!(db, mode, rows, game_skinning_loot.id, |row| row.id > 0),
+        "game_gameobject_loot" => keyed!(db, mode, rows, game_gameobject_loot.id, |row| row.id > 0),
+        "game_fishing_loot" => keyed!(db, mode, rows, game_fishing_loot.id, |row| row.id > 0),
+        "game_item_loot" => keyed!(db, mode, rows, game_item_loot.id, |row| row.id > 0),
+        _ => refused(LOOT_FAMILY, table),
+    }
+}
+
+/// Gossip menus, npc texts, text slots and options from `CURATED_RESERVED_ID_FLOOR` up, the
+/// curated rows and the Package Gossip Range, survive a gossip reimport.
+fn gossip_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    match table {
+        "game_gossip_condition" => {
+            keyed!(db, mode, rows, game_gossip_condition.condition_id, |row| {
+                row.condition_id > 0
+            })
+        }
+        "game_gossip_menu" => keyed!(db, mode, rows, game_gossip_menu.entry, |row| {
+            row.entry > 0 && row.entry < CURATED_RESERVED_ID_FLOOR
+        }),
+        "game_gossip_greeting" => keyed!(db, mode, rows, game_gossip_greeting.row_id, |row| {
+            row.row_id > 0
+        }),
+        "game_npc_text" => keyed!(db, mode, rows, game_npc_text.text_id, |row| {
+            row.text_id > 0 && row.text_id < CURATED_RESERVED_ID_FLOOR
+        }),
+        "game_npc_text_slot" => keyed!(db, mode, rows, game_npc_text_slot.id, |row| {
+            row.id < u64::from(CURATED_RESERVED_ID_FLOOR)
+        }),
+        "game_gossip_option" => keyed!(db, mode, rows, game_gossip_option.row_id, |row| {
+            row.row_id < CURATED_RESERVED_ID_FLOOR
+        }),
+        "game_gossip_menu_profile" => {
+            keyed!(db, mode, rows, game_gossip_menu_profile.menu_id, |row| {
+                row.menu_id > 0
+            })
+        }
+        "game_gossip_menu_profile_greeting" => {
+            keyed!(
+                db,
+                mode,
+                rows,
+                game_gossip_menu_profile_greeting.row_id,
+                |row| { row.row_id > 0 }
+            )
+        }
+        "game_gossip_menu_profile_option" => {
+            keyed!(
+                db,
+                mode,
+                rows,
+                game_gossip_menu_profile_option.row_id,
+                |row| { row.row_id > 0 }
+            )
+        }
+        _ => refused(GOSSIP_FAMILY, table),
+    }
+}
+
+fn quest_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    match table {
+        "game_quest_template" => keyed!(db, mode, rows, game_quest_template.entry, |row| row.entry
+            > 0),
+        "game_quest_text" => keyed!(db, mode, rows, game_quest_text.quest_entry, |row| {
+            row.quest_entry > 0
+        }),
+        "game_quest_flags" => keyed!(db, mode, rows, game_quest_flags.quest_entry, |row| {
+            row.quest_entry > 0
+        }),
+        "game_quest_emote" => keyed!(db, mode, rows, game_quest_emote.quest_entry, |row| {
+            row.quest_entry > 0
+        }),
+        "game_quest_objective" => keyed!(db, mode, rows, game_quest_objective.id, |row| row.id > 0),
+        "game_quest_cast_objective" => {
+            keyed!(db, mode, rows, game_quest_cast_objective.id, |row| row.id
+                > 0)
+        }
+        "game_quest_reward_item" => {
+            keyed!(db, mode, rows, game_quest_reward_item.id, |row| row.id > 0)
+        }
+        "game_quest_reward_choice" => {
+            keyed!(db, mode, rows, game_quest_reward_choice.id, |row| row.id
+                > 0)
+        }
+        "game_quest_availability" => {
+            keyed!(db, mode, rows, game_quest_availability.quest_entry, |row| {
+                row.quest_entry > 0
+            })
+        }
+        "game_quest_prerequisite" => {
+            keyed!(db, mode, rows, game_quest_prerequisite.id, |row| row.id > 0)
+        }
+        "game_creature_quest" => keyed!(db, mode, rows, game_creature_quest.id, |row| row.id > 0),
+        "game_gameobject_quest" => {
+            keyed!(db, mode, rows, game_gameobject_quest.id, |row| row.id > 0)
+        }
+        "game_quest_reward_mail" => {
+            keyed!(db, mode, rows, game_quest_reward_mail.quest_entry, |row| {
+                row.quest_entry > 0
+            })
+        }
+        "game_mail_loot" => keyed!(db, mode, rows, game_mail_loot.mail_template_id, |row| {
+            row.mail_template_id > 0
+        }),
+        _ => refused(QUEST_FAMILY, table),
+    }
+}
+
+fn creature_ai_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    match table {
+        "game_creature_ai_broadcast_text" => {
+            keyed!(
+                db,
+                mode,
+                rows,
+                game_creature_ai_broadcast_text.id,
+                |row| row.id > 0
+            )
+        }
+        "game_creature_ai_summon" => {
+            keyed!(db, mode, rows, game_creature_ai_summon.id, |row| row.id > 0)
+        }
+        "game_quest_event_requirement" => {
+            keyed!(db, mode, rows, game_quest_event_requirement.id, |row| row
+                .id
+                > 0)
+        }
+        _ => refused(CREATURE_AI_FAMILY, table),
+    }
+}
+
+/// Seeded proc events from `SYNTHETIC_PROC_EVENT_ID_FLOOR` up survive a spellmeta reimport.
+fn spellmeta_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    match table {
+        "game_spell_chain" => keyed!(db, mode, rows, game_spell_chain.spell_id, |row| row
+            .spell_id
+            > 0),
+        "game_spell_learn" => keyed!(db, mode, rows, game_spell_learn.id, |row| row.id > 0),
+        "game_spell_proc_event" => keyed!(db, mode, rows, game_spell_proc_event.spell_id, |row| {
+            row.spell_id < SYNTHETIC_PROC_EVENT_ID_FLOOR
+        }),
+        "game_enchant_proc_rate" => {
+            keyed!(db, mode, rows, game_enchant_proc_rate.spell_id, |row| {
+                row.spell_id > 0
+            })
+        }
+        "game_spell_enchant_charges" => {
+            keyed!(db, mode, rows, game_spell_enchant_charges.spell_id, |row| {
+                row.spell_id > 0
+            })
+        }
+        "game_spell_threat" => keyed!(db, mode, rows, game_spell_threat.spell_id, |row| row
+            .spell_id
+            > 0),
+        _ => refused(SPELLMETA_FAMILY, table),
     }
 }
 

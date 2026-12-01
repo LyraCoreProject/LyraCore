@@ -751,16 +751,10 @@ fn casts(
             slots.insert(list, list_slots);
         }
     }
-    plan.stmts
-        .push("DELETE FROM game_creature_cast WHERE creature_entry > 0".into());
-    plan.stmts
-        .push("DELETE FROM game_creature_spell WHERE id > 0".into());
-    let load = |table, rows| TableLoad {
-        family: lyracore_package_delta::CAST_FAMILY,
-        table,
-        rows,
-    };
+    let load = |table, rows| TableLoad::new(lyracore_package_delta::CAST_FAMILY, table, rows);
     plan.loads.extend([
+        load("game_creature_cast", Vec::new()),
+        load("game_creature_spell", Vec::new()),
         load("game_creature_spell_list", links),
         load(
             "game_creature_spell_list_slot",
@@ -887,7 +881,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::world_source::{Cell, TableBuilder};
 
@@ -1699,12 +1693,13 @@ mod tests {
 
         let (plan, _) = planned_casts(&source);
 
-        assert_eq!(insert_row_count(&plan.stmts), 0, "{:?}", plan.stmts);
-        for cleared in [
-            "DELETE FROM game_creature_cast WHERE creature_entry > 0",
-            "DELETE FROM game_creature_spell WHERE id > 0",
-        ] {
-            assert!(plan.stmts.contains(&cleared.to_owned()), "{cleared}");
+        for cleared in ["game_creature_cast", "game_creature_spell"] {
+            let load = plan
+                .loads
+                .iter()
+                .find(|load| load.table == cleared)
+                .unwrap();
+            assert_eq!((load.family, load.rows.len()), ("casts", 0), "{cleared}");
         }
         assert!(
             loaded(&plan, "game_creature_spell_list_slot")
@@ -1712,5 +1707,15 @@ mod tests {
                 .all(|slot| int(slot, "list_id") == 1000),
             "list 1001 belongs to template 103, which this import does not select"
         );
+    }
+
+    /// The `casts` family's Flat Cast clears, which carry no rows.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        planned_casts(&spell_list_source("spellId_3 = 133"))
+            .0
+            .loads
+            .into_iter()
+            .filter(|load| matches!(load.table, "game_creature_cast" | "game_creature_spell"))
+            .collect()
     }
 }
