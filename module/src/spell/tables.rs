@@ -708,6 +708,7 @@ impl Aura {
             crate::skill::aura_changed(ctx, Some(aura), None);
             crate::native::aura::changed(ctx, Some(aura), None);
             super::area_aura::deleted(ctx, aura);
+            super::ground_area::aura_deleted(ctx, aura.id);
         }
         previous
     }
@@ -886,7 +887,11 @@ crate::character_owned!(transfer, fn sweep_transfer_game_aura(ctx, character_gui
     crate::transfer::move_rows(
         ctx, io,
         || ctx.db.game_aura().by_target().filter(character_guid)
-            .filter(|aura| aura.item_guid(ctx) == 0 && !super::area_aura::is_copy(ctx, aura.id))
+            .filter(|aura| {
+                aura.item_guid(ctx) == 0
+                    && !super::area_aura::is_copy(ctx, aura.id)
+                    && !super::ground_area::gave(ctx, aura.id)
+            })
             .collect(),
         |ctx, mut aura: Aura| { aura.id = 0; aura.insert(ctx); },
     );
@@ -1192,7 +1197,9 @@ pub struct AuraSchedule {
     pub scheduled_at: ScheduleAt,
 }
 
+// docs/schema.md#ground-areas gives the rule; `spell/ground_area.rs` holds the pass.
 #[table(accessor = game_ground_area, index(accessor = by_caster, btree(columns = [caster_guid])))]
+#[derive(Clone)]
 pub struct GroundArea {
     #[primary_key]
     #[auto_inc]
@@ -1205,7 +1212,9 @@ pub struct GroundArea {
     pub y: f32,
     pub z: f32,
     pub radius_yd: f32,
+    // The amount of the Aura the area gives, with the caster's bonus as the cast took it.
     pub amount: i32,
+    // Unread: the area's Aura holds its school, period and next tick.
     pub school_mask: u8,
     pub period_ms: u32,
     pub next_tick_micros: i64,

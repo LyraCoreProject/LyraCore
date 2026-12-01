@@ -541,8 +541,9 @@ fn actual_spell_power_world_plan_scales_flamestrike_ground_ticks() {
         "UPDATE game_world_entity SET faction_template = 14 WHERE guid = {wolf}"
     ));
     for bonus in [false, true] {
-        shard.assert_sql("DELETE FROM game_ground_area");
         if bonus {
+            // The first Flamestrike's 8 s Ground Area ends before the next one lands.
+            shard.assert_call("debug_advance_roll_batch", &["170"]);
             cast(&shard, 1, 23271, 1);
         }
         shard.assert_sql(

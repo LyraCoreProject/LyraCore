@@ -16,6 +16,7 @@ pub(crate) mod bonuses;
 mod control;
 mod effects;
 mod formulas;
+pub(crate) mod ground_area;
 mod immunity_purge;
 pub(crate) use immunity_purge::caster_is_blocked;
 mod leech;
@@ -42,10 +43,10 @@ pub(crate) use cast::{
     apply_spell_auras_with_amount, aura_apply, begin_cast, begin_loaded_cast, cast_aura_triggered,
     cast_triggered, charge_spell_cost, check_cast_start_gates, check_list_cast_gates,
     clear_dead_callback_cast_admission, complete_cast, faction_target_violation, helps_units,
-    place_ground_area, queued_strike_chain, recipe_reagents, record_spell_cooldown,
-    refund_avoided_cost, resolve_cast, revive_amount, select_targets, start_creature_spell,
-    start_list_spell, start_spell_cooldown, CastRequest, CreatureSpellCasterAdmission,
-    CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget, ItemGrantOutcome, LoadedSpell,
+    queued_strike_chain, recipe_reagents, record_spell_cooldown, refund_avoided_cost, resolve_cast,
+    revive_amount, select_targets, start_creature_spell, start_list_spell, start_spell_cooldown,
+    CastRequest, CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode,
+    CreatureSpellTarget, ItemGrantOutcome, LoadedSpell,
 };
 #[cfg(test)]
 pub(crate) use control::cc_blocks;
@@ -81,8 +82,6 @@ pub(crate) use resist::{apply_resistance, resist_magic_damage};
 #[cfg(feature = "debug_reducers")]
 pub(crate) use rolls::magic_miss_bp;
 pub(crate) use rolls::{can_crit, has_crit_effect};
-#[cfg(feature = "debug_reducers")]
-pub(crate) use scheduler::arm_ground_area_tick;
 pub(crate) use scheduler::is_due_for_expiry;
 pub(crate) use scheduler::{
     apply_cast_spell_at, do_cancel_aura, do_cancel_cast, do_cast_spell, do_resurrect_response,
@@ -127,15 +126,15 @@ pub(crate) use lyracore_shared::spell::taxonomy::{
     COMBAT_DMG_DONE, COMBAT_DODGE, COMBAT_HIT, COMBAT_PARRY, COMBAT_THREAT, CRITTER_TYPE,
     E_ADD_COMBO, E_BLINK, E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMOUNT,
     E_DISTRACT, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE,
-    E_HEAL, E_HEAL_MAX_HEALTH, E_INTERRUPT, E_JUDGEMENT, E_LEARN_SPELL, E_NEXT_SWING,
-    E_PERSISTENT_AREA, E_PICKPOCKET, E_POWER_BURN, E_RECALL_HOME, E_REDUCE_THREAT, E_RESURRECT,
-    E_SCRIPTED, E_SELF_RESURRECT, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT,
-    E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_TRIGGER, E_WEAPON_STRIKE,
-    HUMANOID_TYPE, KIND_AURA_BIT, M_FEAR, M_POLY, M_ROOT, M_STUN, P_DISPLAY_ID, P_ENTRY,
-    P_GAMEOBJECT_ENTRY, P_MECHANIC, P_PCT_MAX_POWER, P_POWER_TYPE, P_SPEED_KIND, RESIST_ARMOR,
-    SPEED_MOUNTED, SPEED_MOVE, SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_DAMAGE, SPELL_ATTR_PASSIVE,
-    SPELL_ATTR_USES_RANGED_SLOT, STAT_AGI, STAT_STR, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE,
-    T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_PARTY_AREA, T_RAID_AREA, T_SELF, T_TARGET_ALLY,
+    E_HEAL, E_HEAL_MAX_HEALTH, E_INTERRUPT, E_JUDGEMENT, E_LEARN_SPELL, E_NEXT_SWING, E_PICKPOCKET,
+    E_POWER_BURN, E_RECALL_HOME, E_REDUCE_THREAT, E_RESURRECT, E_SCRIPTED, E_SELF_RESURRECT,
+    E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER,
+    E_TAME_CREATURE, E_TAUNT, E_TRIGGER, E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, M_FEAR,
+    M_POLY, M_ROOT, M_STUN, P_DISPLAY_ID, P_ENTRY, P_GAMEOBJECT_ENTRY, P_MECHANIC, P_PCT_MAX_POWER,
+    P_POWER_TYPE, P_SPEED_KIND, RESIST_ARMOR, SPEED_MOUNTED, SPEED_MOVE, SPELLMOD_OP_CASTING_TIME,
+    SPELLMOD_OP_DAMAGE, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, STAT_AGI, STAT_STR,
+    T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY,
+    T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA, T_SELF, T_TARGET_ALLY,
     T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 #[cfg(test)]

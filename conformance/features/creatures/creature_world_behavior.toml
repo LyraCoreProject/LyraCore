@@ -174,7 +174,7 @@ symbol = "plan"
 evidence = "Compatibility Manifest creatures.static-behavior; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "creatures.template-behavior full-world 5338, alliance-single 1354: extra template behavior is absent"
+description = "creatures.template-behavior full-world 5337, alliance-single 1354: extra template behavior is absent"
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Compatibility Manifest creatures.template-behavior; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."

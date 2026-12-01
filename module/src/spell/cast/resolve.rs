@@ -18,18 +18,18 @@ use crate::{game_item_instance, game_item_template, game_spell_reagent};
 
 use crate::spell::{
     apply_effect, aura_apply, break_channel, break_stealth, cost_gate_blocks, cost_refusal_reason,
-    effect_amount, faction_target_violation, is_stealthed, level_gate_blocks, place_ground_area,
+    effect_amount, faction_target_violation, ground_area, is_stealthed, level_gate_blocks,
     recipe_reagents, select_targets, CastGateRefusal, CastHandle, CastRefusalKind,
     CastRefusalReason, CastStart, FormRefusal, ItemGrantOutcome, SpellCastEventKind, A_FLAG,
     A_MOUNTED, CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_INCAP_OPENER,
     CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER, CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE,
     CAST_FLAG_REQ_STEALTH, CAST_FLAG_STEALTH_SAFE, CAST_FLAG_WEAPON_PROCS, E_BLINK, E_CREATE_ITEM,
     E_DAMAGE, E_DISTRACT, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_FINISHER_DAMAGE, E_INTERRUPT,
-    E_NEXT_SWING, E_PERSISTENT_AREA, E_SCRIPTED, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
-    E_TAME_CREATURE, E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME,
-    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE,
-    T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY,
-    T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    E_NEXT_SWING, E_SCRIPTED, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_TAME_CREATURE,
+    E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME, SPELL_ATTR_PASSIVE,
+    SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET,
+    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA,
+    T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use crate::{
     game_aura, game_global_cooldown, game_pending_cast, game_school_lockout, game_spell,
@@ -1045,9 +1045,9 @@ fn run_spell_effects(
             hdr.max_level,
             draw,
         );
-        if e.kind == E_PERSISTENT_AREA {
+        if ground_area::places_area(e) {
             if targets.may_reach(caster_guid) {
-                place_ground_area(ctx, e, hdr, caster_guid, target_guid, points, dest);
+                ground_area::place(ctx, e, hdr, caster_guid, target_guid, points, dest);
             }
             continue;
         }
@@ -2363,6 +2363,8 @@ fn is_area_effect(effects: &[SpellEffect]) -> bool {
                 | T_RAID_AREA
                 | T_TARGET_SUBGROUP
                 | T_TARGET_GROUP_CLASS
+                | T_GROUND_AREA
+                | T_GROUND_AREA_AT_CASTER
         )
     })
 }
@@ -2663,18 +2665,6 @@ fn check_effect_data(ctx: &ReducerContext, spell: &LoadedSpell) -> Result<(), Ca
             e.effect_index
         )));
     }
-    if let Some(e) = effects
-        .iter()
-        .find(|e| e.kind == E_PERSISTENT_AREA && e.radius_yd <= 0.0)
-    {
-        return Err(CastGateRefusal::other(
-            CastRefusalReason::Unreported,
-            format!(
-            "spell {spell_id} (ground-AoE) effect {} has no radius — area size is unauthored data",
-            e.effect_index
-        ),
-        ));
-    }
     if let Some(e) = effects.iter().find(|e| {
         e.kind == E_SCRIPTED
             && e.script_id != 0
@@ -2770,6 +2760,7 @@ fn targets_unit(target: u8) -> bool {
             | T_TARGET_SUBGROUP
             | T_CHAIN_ALLY
             | T_TARGET_GROUP_CLASS
+            | T_GROUND_AREA
     )
 }
 
@@ -2882,10 +2873,10 @@ fn check_ground_point_los(
     Ok(())
 }
 
-/// A Distract needs a ground point; a ground area is checked only when its cast names one.
+/// A Distract needs a ground point; a Ground Area is checked only when its cast names one.
 fn checks_ground_point(effects: &[SpellEffect], dest: Option<(f32, f32, f32)>) -> bool {
-    let has_effect = |kind| effects.iter().any(|effect| effect.kind == kind);
-    has_effect(E_DISTRACT) || (has_effect(E_PERSISTENT_AREA) && dest.is_some())
+    effects.iter().any(|effect| effect.kind == E_DISTRACT)
+        || (effects.iter().any(ground_area::places_area) && dest.is_some())
 }
 
 fn ground_point(dest: Option<(f32, f32, f32)>) -> Result<(f32, f32, f32), CastGateRefusal> {
@@ -3200,15 +3191,22 @@ mod ground_point_tests {
         vec![effect]
     }
 
+    fn ground_area_effects() -> Vec<SpellEffect> {
+        let mut effect = SpellEffect::blank(1, 0);
+        effect.kind = crate::spell::A_PERIODIC_DAMAGE;
+        effect.target = crate::spell::T_GROUND_AREA;
+        vec![effect]
+    }
+
     #[test]
     fn a_ground_area_cast_at_a_ground_point_takes_the_ground_point_gates() {
         // Blizzard, Flamestrike and the other ground areas a client places.
         assert!(checks_ground_point(
-            &effects(E_PERSISTENT_AREA),
+            &ground_area_effects(),
             Some((0.0, 0.0, 0.0))
         ));
         // A creature's cast at a unit, and Consecration.
-        assert!(!checks_ground_point(&effects(E_PERSISTENT_AREA), None));
+        assert!(!checks_ground_point(&ground_area_effects(), None));
         assert!(checks_ground_point(&effects(E_DISTRACT), None));
         assert!(!checks_ground_point(
             &effects(E_DAMAGE),
@@ -3510,9 +3508,11 @@ mod companion_los_tests {
             T_TARGET_SUBGROUP,
             T_CHAIN_ALLY,
             T_TARGET_GROUP_CLASS,
+            T_GROUND_AREA,
         ] {
             assert!(targets_unit(target));
         }
+        assert!(!targets_unit(T_GROUND_AREA_AT_CASTER));
         assert!(!targets_unit(T_SELF));
         assert!(!targets_unit(T_SCRIPTED));
     }
