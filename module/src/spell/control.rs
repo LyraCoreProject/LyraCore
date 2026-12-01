@@ -741,18 +741,20 @@ fn delay_channel(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
         let expires = expires_at.to_micros_since_unix_epoch();
         expires.saturating_sub(delay).max(now_micros)
     };
-    for mut aura in auras {
-        let expires = shortened(aura.expires_at);
-        aura.expires_at = Timestamp::from_micros_since_unix_epoch(expires);
-        if aura.period_ms > 0 && aura.next_tick_micros != 0 {
-            aura.next_tick_micros = realigned_next_tick(
-                now_micros,
-                expires - now_micros,
-                i64::from(aura.period_ms) * 1000,
-            );
+    crate::native::aura::relay_scope(ctx, || {
+        for mut aura in auras {
+            let expires = shortened(aura.expires_at);
+            aura.expires_at = Timestamp::from_micros_since_unix_epoch(expires);
+            if aura.period_ms > 0 && aura.next_tick_micros != 0 {
+                aura.next_tick_micros = realigned_next_tick(
+                    now_micros,
+                    expires - now_micros,
+                    i64::from(aura.period_ms) * 1000,
+                );
+            }
+            aura.update(ctx);
         }
-        aura.update(ctx);
-    }
+    });
     for mut area in areas {
         area.expires_at = Timestamp::from_micros_since_unix_epoch(shortened(area.expires_at));
         ctx.db.game_ground_area().id().update(area);

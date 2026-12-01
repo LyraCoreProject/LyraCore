@@ -140,7 +140,7 @@ guard_out="$(
     spacetime() {
       case "$3" in
         *game_creature_spawn*|*game_gameobject*) echo " 0" ;;
-        *game_terrain_chunk*|*game_nav_chunk*) : ;;
+        *game_terrain_chunk*|*game_geometry_generation*|*game_nav_chunk*) : ;;
       esac
     }
     echo "fresh_never_imported=$(db_never_imported && echo yes || echo no)"
@@ -149,7 +149,7 @@ guard_out="$(
     # A shard that already imported map 0 also holds map-0 terrain and navigation rows.
     spacetime() {
       case "$3" in
-        *game_creature_spawn*|*game_gameobject*|*game_terrain_chunk*|*game_nav_chunk*) echo " 0" ;;
+        *game_creature_spawn*|*game_gameobject*|*game_terrain_chunk*|*game_geometry_generation*|*game_nav_chunk*) echo " 0" ;;
       esac
     }
     echo "contaminated_never_imported=$(db_never_imported && echo yes || echo no)"
@@ -161,7 +161,7 @@ guard_out="$(
         *"COUNT(*)"*game_creature_spawn*) echo " 113" ;;
         *"COUNT(*)"*game_gameobject*) echo " 0" ;;
         *game_creature_spawn*|*game_gameobject*) echo " 0" ;;
-        *game_terrain_chunk*|*game_nav_chunk*) : ;;
+        *game_terrain_chunk*|*game_geometry_generation*|*game_nav_chunk*) : ;;
       esac
     }
     echo "family_reload_never_imported=$(db_never_imported && echo yes || echo no)"

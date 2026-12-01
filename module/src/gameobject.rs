@@ -12,7 +12,6 @@ use crate::game_world_entity;
 use crate::native::game_native_player;
 use crate::nav::game_nav_chunk;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
-use crate::terrain::game_terrain_chunk;
 
 pub(crate) fn can_gather(learned: u32, required: u32) -> Result<(), String> {
     if learned == 0 {
@@ -531,10 +530,8 @@ impl MapFence {
 }
 
 fn imported_spatial_maps(ctx: &ReducerContext) -> HashSet<u32> {
-    ctx.db
-        .game_terrain_chunk()
-        .iter()
-        .map(|c| c.map_id)
+    crate::terrain::imported_maps(ctx)
+        .into_iter()
         .chain(ctx.db.game_nav_chunk().iter().map(|c| c.map_id))
         .chain(
             ctx.db

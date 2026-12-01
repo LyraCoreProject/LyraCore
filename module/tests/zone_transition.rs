@@ -115,7 +115,7 @@ fn import_areas(standalone: &Standalone) {
 }
 
 fn import_terrain(standalone: &Standalone) {
-    let packed = [
+    let cells: Vec<_> = [
         (IN_GOLDSHIRE, GOLDSHIRE),
         (IN_ELWYNN, ELWYNN),
         (IN_WESTFALL, WESTFALL),
@@ -123,12 +123,10 @@ fn import_terrain(standalone: &Standalone) {
     .iter()
     .map(|((x, y, _), area_id)| {
         let (cell_x, cell_y) = terrain_cell(*x, *y);
-        let heights = vec!["0"; 145].join(":");
-        format!("{MAP_ID},{cell_x},{cell_y},0,0,0,{area_id},{heights}")
+        support::flat_terrain_cell(cell_x, cell_y, 0.0, *area_id)
     })
-    .collect::<Vec<_>>()
-    .join(";");
-    standalone.assert_call("import_terrain_chunks", &[&packed]);
+    .collect();
+    support::put_terrain_cells(standalone, MAP_ID, &cells);
 }
 
 fn move_to(standalone: &Standalone, (x, y, z): (f32, f32, f32), move_time_ms: u32) {
