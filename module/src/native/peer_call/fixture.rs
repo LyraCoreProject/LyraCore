@@ -598,6 +598,43 @@ pub(in crate::native) fn poisoned(ctx: &ReducerContext, guids: impl Iterator<Ite
         .any(|guid| poison.subject().find(guid).is_some())
 }
 
+/// While a row exists, a Peer Report that carries the guild facts of Character `subject` panics on
+/// this Shard; its presence still applies.
+#[table(accessor = game_debug_guild_facts_poison)]
+pub struct GuildFactsPoison {
+    #[primary_key]
+    pub subject: u64,
+}
+
+crate::outside_table_catalog!(game_debug_guild_facts_poison);
+
+#[reducer]
+pub fn debug_poison_guild_facts(
+    ctx: &ReducerContext,
+    guid: u64,
+    poisoned: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    ctx.db
+        .game_debug_guild_facts_poison()
+        .subject()
+        .delete(guid);
+    if poisoned {
+        ctx.db
+            .game_debug_guild_facts_poison()
+            .insert(GuildFactsPoison { subject: guid });
+    }
+    Ok(())
+}
+
+pub(in crate::native) fn guild_facts_poisoned(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_debug_guild_facts_poison()
+        .subject()
+        .find(guid)
+        .is_some()
+}
+
 pub(in crate::native) fn facts_received(ctx: &ReducerContext, facts: usize) {
     ctx.db
         .game_debug_peer_report_received()

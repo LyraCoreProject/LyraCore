@@ -585,13 +585,14 @@ Shard accepted. The report travels in `game_peer_report` to `idc_peer_report(kin
 signature is frozen as `idc_peer_call`'s is, and runs through the same dispatcher and the same
 Refused and Undelivered rules.
 
-Accepted deletes the keys the report carried; a key marked again while the report was in flight
-went to the back of the lane, so it goes after the keys that waited. Refused or Undelivered resets the keys the report carried,
-and the next report waits 1 s after the first failure and twice as long after each later one, up to
-30 s. A World Shard that refuses for an hour therefore holds one due row and one key per changed
-value, not one snapshot per change. Nothing is resent: each attempt is a new report of the current
-state, so no report needs abandoning. When the host deletes a report's outbox row without a result,
-because `peer_report_answered` failed, the ten-minute check counts the report as Undelivered.
+Accepted deletes the keys the report carried; a key marked again while the report was in flight went
+to the back of the lane, so it goes after the keys that waited. Refused or Undelivered resets the
+keys the report carried, and the next report waits 1 s after the first failure and twice as long
+after each later one, up to 30 s. A World Shard that refuses for an hour therefore holds one due row
+and one key per changed value, not one snapshot per change. Nothing is resent: each attempt is a new
+report of the current state, so no report needs abandoning. When the host deletes a report's outbox
+row without a result, because `peer_report_answered` failed, the ten-minute check counts the report
+as Undelivered.
 
 Events go first: a report carries keys only with every pending event, so a report of one key
 carries that key and all pending events. A report carries at most `key_cap` keys and `event_cap`
@@ -602,8 +603,9 @@ not a Peer Shard" blames the report; an outage, a missing receiver or an older M
 nothing. A blamed failure shows the World Shard runs reports, so the next report goes after 1 s;
 other failures wait 1 s doubling to 30 s. Only a report that carried one key blames that key, since
 a key marked again during the flight is no longer counted among the report's keys. A key that
-failed alone is sent only alone, when it is the oldest key that is not held, so it keeps its place
-and the keys behind it wait for it.
+failed alone is sent only alone, when it is the oldest key that is not held, so the keys behind it
+wait for it; marking it again while it waits keeps its place, and marking it again while it is in
+flight sends it to the back.
 
 When a report of one key and pending events fails with blame, the next report carries those events
 alone. If that report is accepted, the key is to blame and counts one failure; if it fails, the
@@ -638,6 +640,10 @@ start with no failures or holds. Before the projected guilds, the replay project
 Realm Shard held from before its Shard role, with a membership record for each member, so a new
 World Shard receives those too. Removing a Peer Shard drops its keys, due row and replay; the result
 of its in-flight report then has no effect.
+
+A report that carries a guild membership also carries that membership's guild, so a key order that
+puts a membership ahead of its guild, after a guild key was marked again in flight, never leaves a
+World Shard with a member of a guild it has not projected.
 
 The receivers keep their revision fences. Group revisions equal to the stored one apply, and older
 or equal Character, guild, membership and profile revisions do not, so a report built before a
@@ -694,11 +700,11 @@ Shard's key; the Character's other part goes on. Guild facts that change no onli
 Session store the guild row without republishing the guild.
 
 A World Shard that cannot reach its Realm Shard keeps one row and one key per part of each Character
-whose facts changed since: its online Characters, which the Member Stats refresh marks again in
-place, and the Characters that left it. Removing the Realm Shard from a World Shard's Peer Shards
-drops these rows. Listing it again reports nothing by itself: a grouped Character reports within
-five seconds, and an ungrouped online Character only at its next presence or guild change, so its
-Realm rows stay as they were until then.
+whose facts changed since: its online Characters, whose waiting keys the Member Stats refresh marks
+again without adding a row, and the Characters that left it. Removing the Realm Shard from a World
+Shard's Peer Shards drops these rows. Listing it again reports nothing by itself: a grouped
+Character reports within five seconds, and an ungrouped online Character only at its next presence
+or guild change, so its Realm rows stay as they were until then.
 
 ### Upgrade Character name reservations
 

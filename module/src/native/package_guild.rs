@@ -201,13 +201,15 @@ pub(crate) fn details_changed(ctx: &ReducerContext, guid: u64) {
 }
 
 /// Records the guild presence of an admitted Package Character. Recording runs no guild action, so
-/// its guild and its invitation are reported again only when the Character signs on or off.
+/// its invitation is reported again only when its presence changed or it reports from another World
+/// Shard, which a Package relocation moves it to without changing its online state.
 pub(super) fn record_presence(
     ctx: &ReducerContext,
     facts: realm_guild::Facts,
 ) -> Result<(), String> {
     let guid = facts.character.guid;
-    if realm_guild::record_presence(ctx, facts)? {
+    let moved = realm_guild::reported_world(ctx, guid) != Some(facts.character.world);
+    if realm_guild::record_presence(ctx, facts)? || moved {
         invitation_changed(ctx, guid);
     }
     Ok(())

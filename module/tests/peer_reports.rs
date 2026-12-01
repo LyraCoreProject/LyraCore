@@ -1377,3 +1377,73 @@ fn keys_marked_again_during_their_flight_go_behind_the_keys_that_waited() {
         realm.names(1000..1300, "After") == 300
     });
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn guild_facts_that_fail_hold_only_their_key_and_the_presence_lands() {
+    let realm = Realm::start("fact-report-guild-held");
+    realm.hold_in_directory(8090, 1, &realm.world);
+    realm.call("debug_poison_guild_facts", &["8090", "true"]);
+    realm.report_facts(&realm.world, 8090, 1, "Split", 10);
+    realm.eventually(
+        60,
+        "the presence did not land while the guild facts failed",
+        || {
+            realm
+                .realm_copy(8090)
+                .is_some_and(|(name, _)| name == "Split")
+        },
+    );
+    let keys = || {
+        realm.rows(
+            &realm.world,
+            "SELECT kind, held_until FROM game_peer_report_key WHERE subject = 8090",
+        )
+    };
+    realm.eventually(60, "the failing guild facts were not held alone", || {
+        let keys = keys();
+        keys.len() == 1 && keys[0]["kind"] == "8" && keys[0]["held_until"] != "0"
+    });
+    assert_eq!(
+        guild_row(&realm, 8090),
+        None,
+        "failing guild facts were applied"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_package_character_reporting_from_another_world_shard_has_its_invitation_reported_there() {
+    let mut realm = Realm::start("fact-report-package-moved");
+    let second = realm.add_world();
+    realm.settles("the second World Shard's first reports did not settle");
+    realm.call("debug_set_package_account", &["1"]);
+    let invitation = |world: &str| {
+        realm.value(
+            world,
+            "SELECT revision FROM game_package_guild_invitation WHERE guid = 8410",
+            "revision",
+        )
+    };
+    let report = |world: &str, authority: &str| {
+        realm.shard.assert_call_database(
+            world,
+            "debug_report_package_guild_facts",
+            &["8410", "10", authority],
+        );
+    };
+    realm.hold_in_directory(8410, 1, &realm.world);
+    report(&realm.world, "1");
+    realm.eventually(
+        30,
+        "the first World Shard did not get the invitation",
+        || invitation(&realm.world).is_some(),
+    );
+    realm.hold_in_directory(8410, 1, &second);
+    report(&second, "2");
+    realm.eventually(
+        30,
+        "the World Shard the Package Character moved to did not get it",
+        || invitation(&second).is_some(),
+    );
+}

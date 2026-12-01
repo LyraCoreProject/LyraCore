@@ -300,8 +300,8 @@ pub(super) fn admit_presence(ctx: &ReducerContext, facts: &Facts) -> Result<bool
     Ok(true)
 }
 
-/// Stores guild presence facts; true when the Character's online state or World Session changed,
-/// which signs it on or off its guild and republishes the guild.
+/// Stores guild presence facts; true when they are the Character's first or change its online state
+/// or World Session. Such facts sign a guild member on or off and republish its guild.
 pub(super) fn record_presence(ctx: &ReducerContext, facts: Facts) -> Result<bool, String> {
     let character = &facts.character;
     let (guid, online, account, name) = (
@@ -330,6 +330,12 @@ pub(super) fn record_presence(ctx: &ReducerContext, facts: Facts) -> Result<bool
         publish(ctx, BTreeSet::from([member.guild_id]));
     }
     Ok(changed)
+}
+
+/// The World Shard whose guild facts of Character `guid` the Realm Shard last stored.
+pub(super) fn reported_world(ctx: &ReducerContext, guid: u64) -> Option<spacetimedb::Identity> {
+    let row = ctx.db.game_guild_character().guid().find(guid)?;
+    Some(row.facts.character.world)
 }
 
 /// Signs a member off when its away World Session ends while its guild row still says online.

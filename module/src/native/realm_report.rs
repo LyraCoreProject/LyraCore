@@ -286,11 +286,19 @@ fn assemble(
             ReportKey::CharacterFacts(_) | ReportKey::CharacterGuildFacts(_) => {}
         }
     }
+    let memberships = realm_guild::reported_memberships(ctx, &memberships);
+    // A membership goes with its guild, so a World Shard never holds a member of a guild it has not
+    // projected, even when the guild's own key waits behind it.
+    let guilds: BTreeSet<_> = (guilds.into_iter())
+        .chain(memberships.iter().map(|record| record.guild_id))
+        .filter(|guild_id| *guild_id != 0)
+        .collect();
+    let guilds: Vec<_> = guilds.into_iter().collect();
     RealmReport {
         revision,
         profiles: directory::reported_profiles(ctx, &profiles),
         guilds: realm_guild::reported_guilds(ctx, &guilds),
-        memberships: realm_guild::reported_memberships(ctx, &memberships),
+        memberships,
         group: realm_party::group_report(ctx, groups, characters, events),
         invitations: package_guild::reported_invitations(ctx, &invitations, revision),
     }
