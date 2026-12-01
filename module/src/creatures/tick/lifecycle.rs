@@ -27,6 +27,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::creatures::drop_summon_expiry(ctx, guid);
     crate::creatures::clear_gossip_menu_override(ctx, guid);
     crate::creatures::clear_live_pet_kind(ctx, guid);
+    crate::creatures::pet_spell::stop_autocast(ctx, guid);
     crate::loot::tag::clear(ctx, guid);
     ctx.db.game_creature_spline().guid().delete(guid);
     crate::encounter::forget_equipment(ctx, guid);

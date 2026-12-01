@@ -2294,6 +2294,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/hunter_pet.rs", "clear_live_pet_kind")],
         ),
         (
+            "game_pet_autocast",
+            &[("module/src/creatures/pet_spell.rs", "stop_autocast")],
+        ),
+        (
             "game_creature_quest_tap",
             &[("module/src/loot/tag.rs", "clear")],
         ),
@@ -2530,14 +2534,16 @@ mod combat_rows_forget_tripwire {
         "aim_at_waypoint",
         "commit_back_off",
         "commit_leg",
+        "drop_autocaster",
         "drop_leg",
         "face",
         "follow_leg",
         "halt",
-        "restage",
         "restore",
+        "set_autocast_due",
         "store_list_timers",
         "teleport",
+        "watch_autocast",
     ];
 
     /// Each `&mut self` method, with whether its body calls `combat_rows.forget()`.

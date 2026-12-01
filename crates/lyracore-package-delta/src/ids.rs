@@ -524,6 +524,10 @@ pub const fn is_operator_spawn_id(id: u32) -> bool {
     id >= OPERATOR_SPAWN_ID_FLOOR && id <= OPERATOR_SPAWN_ID_CEIL
 }
 
+/// `game_start_item` ids below this hold the `dbc` family's `CharStartOutfit` items; the
+/// `globals` family's playercreateinfo extras start here.
+pub const CREATEINFO_START_ITEM_ID_FLOOR: u64 = 1_000_000;
+
 // Template entries are separate from the Operator Spawn Range's spawn identifiers.
 pub const OPERATOR_TEMPLATE_ID_FLOOR: u32 = 5_200_500;
 pub const OPERATOR_TEMPLATE_ID_CEIL: u32 = 5_999_999;

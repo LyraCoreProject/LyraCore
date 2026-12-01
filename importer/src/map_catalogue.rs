@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use anyhow::{ensure, Context, Result};
 use wow_dbc::vanilla_tables::map::Map;
 
-use crate::dump::{push_insert, sql_text, TableRows};
+use crate::dump::TableRows;
+use crate::load::{Row, TableLoad};
 
 pub(crate) fn archive_names(maps: &Map) -> Result<BTreeMap<u32, &str>> {
     let mut names = BTreeMap::new();
@@ -25,10 +26,7 @@ pub(crate) fn archive_names(maps: &Map) -> Result<BTreeMap<u32, &str>> {
     Ok(names)
 }
 
-pub(crate) fn statements(
-    source: &(impl TableRows + ?Sized),
-    maps: &Map,
-) -> Result<(Vec<String>, usize)> {
+pub(crate) fn catalogue(source: &(impl TableRows + ?Sized), maps: &Map) -> Result<TableLoad> {
     let names = archive_names(maps)?;
     let mut values = Vec::new();
     for row in source.rows("map_template")?.iter() {
@@ -42,25 +40,29 @@ pub(crate) fn statements(
             x.is_finite() && y.is_finite(),
             "map_template {id}: non-finite ghost entrance"
         );
-        values.push(format!(
-            "({id},{},{},{},{},{},{},{},{},{x},{y})",
-            sql_text(name),
-            sql_text(row.text("map_name")?),
-            row.number::<u32>("map_type")?,
-            row.number::<u32>("linked_zone")?,
-            row.number::<u32>("parent")?,
-            row.number::<u32>("player_limit")?,
-            row.number::<u32>("reset_delay")?,
-            row.number::<i32>("ghost_entrance_map")?,
-        ));
+        values.push(
+            Row::new()
+                .with("id", id)
+                .with("internal_name", *name)
+                .with("name", row.text("map_name")?)
+                .with("map_type", row.number::<u32>("map_type")?)
+                .with("linked_zone", row.number::<u32>("linked_zone")?)
+                .with("parent", row.number::<u32>("parent")?)
+                .with("player_limit", row.number::<u32>("player_limit")?)
+                .with("reset_delay", row.number::<u32>("reset_delay")?)
+                .with(
+                    "ghost_entrance_map",
+                    row.number::<i32>("ghost_entrance_map")?,
+                )
+                .with("ghost_entrance_x", x)
+                .with("ghost_entrance_y", y),
+        );
     }
-    let mut statements = vec!["DELETE FROM game_map WHERE id >= 0".into()];
-    push_insert(&mut statements, "game_map", "id,internal_name,name,map_type,linked_zone,parent,player_limit,reset_delay,ghost_entrance_map,ghost_entrance_x,ghost_entrance_y", &values);
-    Ok((statements, values.len()))
+    Ok(crate::dbc::catalogue("game_map", values))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::world_source::WorldSource;
     use wow_dbc::vanilla_tables::map::{MapKey, MapRow};
@@ -95,22 +97,22 @@ mod tests {
 
     #[test]
     fn gameplay_uses_selected_source_row_and_archive_name_uses_only_client_id() {
-        let (sql, count) = statements(&source(), &maps()).unwrap();
-        assert_eq!(count, 1);
-        assert!(sql
-            .join("\n")
-            .contains("(36,'DeadminesInstance','Source',2,8,1,10,7,-1,-11,21)"));
+        let load = catalogue(&source(), &maps()).unwrap();
+        assert_eq!(
+            load.text(),
+            ["id=36,internal_name='DeadminesInstance',name='Source',map_type=2,linked_zone=8,parent=1,player_limit=10,reset_delay=7,ghost_entrance_map=-1,ghost_entrance_x=-11,ghost_entrance_y=21"]
+        );
     }
 
     #[test]
     fn missing_or_unsafe_archive_name_refuses_the_map_plan() {
-        assert!(statements(&source(), &Map { rows: vec![] })
+        assert!(catalogue(&source(), &Map { rows: vec![] })
             .unwrap_err()
             .to_string()
             .contains("no map 36"));
         let mut maps = maps();
         maps.rows[0].internal_name = "../Other".into();
-        assert!(statements(&source(), &maps)
+        assert!(catalogue(&source(), &maps)
             .unwrap_err()
             .to_string()
             .contains("unsafe internal name"));
@@ -126,7 +128,7 @@ mod tests {
         let mut dbc = crate::dbc::open_chain(Path::new(&client)).unwrap();
         let maps: Map = crate::dbc::read_table(&mut dbc).unwrap();
         let names = archive_names(&maps).unwrap();
-        let (_, count) = statements(&source, &maps).unwrap();
+        let count = catalogue(&source, &maps).unwrap().rows.len();
         let mut geometry = crate::collision::open_geometry_chain(Path::new(&client)).unwrap();
         let mut checked = 0;
         for row in source.rows("map_template").unwrap().iter() {
@@ -152,5 +154,9 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, count);
+    }
+
+    pub(crate) fn sample_loads() -> Vec<crate::load::TableLoad> {
+        vec![catalogue(&source(), &maps()).unwrap()]
     }
 }
