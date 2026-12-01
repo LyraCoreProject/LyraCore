@@ -396,7 +396,7 @@ to observers. Stand-state changes acknowledge the owner, including forced standi
 GameObject CREATE is followed by all four rotation fields. Later changes send VALUES through the
 object's AOI Grants without replacing the client object or its Grant. Encounter equipment changes
 send virtual item displays through creature AOI, and late entry restores them after CREATE.
-DynamicObjects use a separate AOI layer and a map, Instance and cell index. Ground-area expiry
+DynamicObjects use a separate AOI layer and a map, Instance and cell index. The end of a Ground Area
 removes their Grants and sends DESTROY. Existing rows need the
 [DynamicObject cell backfill](./danger-zones.md#dynamicobject-aoi-migration).
 

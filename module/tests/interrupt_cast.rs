@@ -5,8 +5,8 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_CONTROL, A_MOD_RESISTANCE, A_PERIODIC_DAMAGE, A_PERIODIC_TRIGGER,
-    CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_INTERRUPT, E_PERSISTENT_AREA,
-    M_ROOT, P_MECHANIC, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
+    CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_INTERRUPT, M_ROOT, P_MECHANIC,
+    P_SCHOOL_MASK, T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT;
 use spacetimedb::Timestamp;
@@ -616,8 +616,8 @@ fn insert_area_spell(shard: &Standalone, spell_id: u32, fields: &[Field]) {
         spell_id,
         &spell,
         &[
-            ("kind", &E_PERSISTENT_AREA),
-            ("target", &T_SELF),
+            ("kind", &A_PERIODIC_DAMAGE),
+            ("target", &T_GROUND_AREA_AT_CASTER),
             ("base_points", &10),
             ("period_ms", &PERIOD_MS),
             ("radius_yd", &10.0),
@@ -750,8 +750,8 @@ fn stage(name: &str) -> (Standalone, u64) {
         CHANNELLED_AREA,
         CHANNEL_DURATION_MS,
         &[
-            ("kind", &E_PERSISTENT_AREA),
-            ("target", &T_SELF),
+            ("kind", &A_PERIODIC_DAMAGE),
+            ("target", &T_GROUND_AREA_AT_CASTER),
             ("base_points", &10),
             ("period_ms", &PERIOD_MS),
             ("radius_yd", &10.0),

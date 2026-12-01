@@ -85,7 +85,7 @@ enum GoTargets {
     Unit,
     /// The row's target, and every unit the cast reached as hit or missed.
     Units(Vec<(u64, Option<wow_world_messages::vanilla::SpellMissInfo>)>),
-    /// A persistent area hits the ground, so its GO lists no unit as hit.
+    /// A Ground Area lands on the ground, so its GO lists no unit as hit.
     Area,
     GroundPoint((f32, f32, f32)),
 }
@@ -105,7 +105,7 @@ fn go_targets(
             .game_spell_effect()
             .by_spell()
             .filter(event.spell_id)
-            .any(|effect| effect.kind == crate::spell::E_PERSISTENT_AREA);
+            .any(|effect| crate::spell::ground_area::places_area(&effect));
     if area {
         GoTargets::Area
     } else {

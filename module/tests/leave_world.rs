@@ -4,9 +4,9 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_RESISTANCE, A_MOD_SPEED, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT,
-    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_PERSISTENT_AREA, E_SUMMON_PET, P_ENTRY,
-    P_SCHOOL_MASK, P_SPEED_KIND, SPEED_MOVE, T_SELF, T_TARGET_ENEMY,
+    A_MOD_RESISTANCE, A_MOD_SPEED, A_PERIODIC_DAMAGE, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_SUMMON_PET, P_ENTRY, P_SCHOOL_MASK, P_SPEED_KIND,
+    SPEED_MOVE, T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_shared::spell_custom::SINGLE_TARGET_AURA;
 use support::{number, Field, Standalone};
@@ -232,8 +232,8 @@ fn stage(name: &str) -> (Standalone, u64) {
         PLAIN_AREA,
         &[],
         &[
-            ("kind", &E_PERSISTENT_AREA),
-            ("target", &T_SELF),
+            ("kind", &A_PERIODIC_DAMAGE),
+            ("target", &T_GROUND_AREA_AT_CASTER),
             ("base_points", &TICK_DAMAGE),
             ("period_ms", &PERIOD_MS),
             ("radius_yd", &AREA_RADIUS_YD),

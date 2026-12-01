@@ -104,11 +104,13 @@ Call `debug_repair_after_publish` as the Operator on the Shard. `init` does not 
 auto-migrating publish, so this reducer arms the interval schedules `init` arms
 (`arm_interval_schedules` in `module/src/seed.rs`). It deletes and re-creates the instance reaper,
 the Gateway lease reaper, the weather schedule, the Game Event pass, the Meeting Stone reminder and
-the catch-all creature tick, which discards a cadence set with `debug_rearm_creature_tick`. It creates the event reaper,
-melee, pet care, aura, breath, duel, ground area and honor roll schedules only when missing, the
-away revocation check when a World Session is away and the check is missing, and
+the catch-all creature tick, which discards a cadence set with `debug_rearm_creature_tick`. It also
+re-creates the Ground Area pass, which removes its own row while no Ground Area exists. It creates
+the event reaper, melee, pet care, aura, breath, duel and honor roll schedules only when missing,
+the away revocation check when a World Session is away and the check is missing, and
 a Transport crossing for each Transport without one. It also sheds the Auras of each unit that
-is neither a Character nor in the world, re-freezes Proc profiles, restores
+is neither a Character nor in the world, re-freezes Proc profiles, rewrites each
+`E_PERSISTENT_AREA` spell effect as a [Ground Area](#ground-area-aura-migration) Aura effect, restores
 missing Auction expiries, re-tags legacy auction mail as Auction Mail before the Mail Timer pass
 (so a legacy "Auction won" is deleted, not returned), arms a Mail Timer for each Mail that has
 none, moves each legacy Character GM level onto its Account, empties the tables nothing writes
@@ -749,6 +751,45 @@ existing table, reducer argument or Package band changes, and no Package builds 
 table. A publish alone changes nothing a player sees: with no rows every greeting stays the last
 unconditional text. Reimport the `gossip` family to populate an existing Realm; a rerun writes the
 same rows.
+
+### Ground Area Aura migration
+
+A plain Module publish adds the private `game_ground_area_aura` and `game_ground_area_pass` tables,
+which start empty, and END-appends `game_creature_defense.immune_to_area`, default false.
+`game_ground_area` keeps its columns; `school_mask`, `period_ms` and `next_tick_micros` are now
+unread. Publish through a planned update; development reload requires an unchanged schema. Then run
+`debug_repair_after_publish`. It arms the Ground Area pass at its new 100 ms interval, and it
+rewrites each `game_spell_effect` row of the kind `E_PERSISTENT_AREA` (0x1B) to the periodic damage
+Aura `A_PERIODIC_DAMAGE` with a Ground Area target: `T_SELF` becomes `T_GROUND_AREA_AT_CASTER` (16)
+and any other target `T_GROUND_AREA` (15). A reimport writes the same rows.
+[Ground Areas](schema.md#ground-areas) gives the rule.
+
+The Module reads an `E_PERSISTENT_AREA` row as the row the repair writes, so a damaging area works
+between the publish and the repair: a new cast places its area, and a Ground Area alive at the
+publish keeps its row, gives its Aura with the stored `amount` to the units inside at the next pass
+and ends at its stored expiry. An Aura of an area that is not channelled starts its period at that
+pass, so a unit can lose one tick. Until the repair arms the pass again, a pass that was already
+armed keeps its 500 ms interval.
+
+Reimport `spell` from this revision before play resumes. Every source effect 27 then imports as an
+Aura effect with a Ground Area target, and an effect 27 aimed at enemies makes its spell negative.
+Until the reimport, an effect 27 without periodic damage, such as Hurricane's attack speed slow,
+Frost Trap Aura and Flare, and Explosive Trap Effect keep the old shape: an Aura on each enemy
+inside when the cast lands, and no DynamicObject. A Package Delta emitted from an older Base
+Snapshot writes the old shape; emit it again from a Base Snapshot of this revision. An Operator
+Content edit now accepts effect targets up to 16.
+
+Reimport `creatures` to fill `immune_to_area` from vmangos `creature_template.immunity_flags` bit
+0x01. Until then no creature but a totem is immune to area spells, as before.
+
+These changes apply at publish, without a reimport. The tick of a Ground Area is the tick of an
+Aura on the unit: the client gets SMSG_PERIODICAURALOG in place of SMSG_SPELLNONMELEEDAMAGELOG and
+shows the debuff, and a unit that is immune gets no Aura and no immune log. Two overlapping areas
+of one caster and spell tick a unit once, not twice. A Character's area passes over a unit out of
+line of sight of its centre, and every area passes over a Character in godmode. An area whose
+spell has no threat attribute enters combat with a unit when it reaches the unit, not at its first
+tick. Periodic damage of two ranks of one spell chain from two casters now coexists on a unit, for
+any Aura.
 
 ### Group join reset migration
 

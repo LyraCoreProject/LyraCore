@@ -25,7 +25,8 @@ warning once per Shard and records the first missing class and level in the priv
 `game_missing_crit_catalogue` table. This fallback preserves crit while the reimport is pending;
 it does not provide the source-backed class rates.
 
-The creatures pass stores the no-parry, no-block and no-defense flags in `game_creature_defense`.
+The creatures pass stores the no-parry, no-block and no-defense flags in `game_creature_defense`,
+and `immune_to_area` from vmangos `immunity_flags` bit 0x01 (`CREATURE_IMMUNITY_AOE`).
 White melee reads these flags alongside facing, totem type, casting and stun state. Reimport the
 creatures family to populate them on an existing Realm.
 It also stores `mechanic_immune_mask` on `game_creature_template`, as vmangos stores it: bit

@@ -87,6 +87,11 @@ pub(crate) fn aura_casters_coexist(hdr: &Spell, kind: u8) -> bool {
             || matches!(kind, A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_FLAG))
 }
 
+/// Whether casters share one stacking Aura of the spell on a unit.
+pub(crate) fn stacks_across_casters(hdr: &Spell) -> bool {
+    hdr.custom_flags & custom::ALLOW_STACK_BETWEEN_CASTER != 0 && hdr.max_stacks > 0
+}
+
 pub(crate) fn finish_aura_apply(ctx: &ReducerContext, hdr: &Spell, caster: u64, target: u64) {
     if hdr.custom_flags & custom::SINGLE_TARGET_AURA != 0 {
         let spells = ctx.db.game_spell();

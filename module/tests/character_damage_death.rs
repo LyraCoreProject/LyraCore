@@ -4,8 +4,8 @@ use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_SPEED, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_PERSISTENT_AREA,
-    T_TARGET_ENEMY,
+    A_MOD_SPEED, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
+    T_GROUND_AREA_AT_CASTER, T_TARGET_ENEMY,
 };
 use support::{actor, number, Field, Standalone};
 
@@ -175,7 +175,8 @@ fn a_ground_area_tick_kills_a_character() {
         GROUND_AREA_FIXTURE,
         &[("duration_ms", &10_000)],
         &[
-            ("kind", &E_PERSISTENT_AREA),
+            ("kind", &A_PERIODIC_DAMAGE),
+            ("target", &T_GROUND_AREA_AT_CASTER),
             ("base_points", &LETHAL_DAMAGE),
             ("period_ms", &PERIOD_MS),
             ("radius_yd", &10.0),
@@ -434,6 +435,7 @@ fn insert_spell(shard: &Standalone, spell_id: u32, spell: &[Field], effect: &[Fi
         ("spell_id", &spell_id),
         ("target", &T_TARGET_ENEMY),
     ];
+    effect_row.retain(|(column, _)| !effect.iter().any(|(given, _)| given == column));
     effect_row.extend_from_slice(effect);
     shard.insert_row("game_spell_effect", &effect_row);
 }

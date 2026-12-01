@@ -5,9 +5,9 @@ use crate::{game_world_entity, WorldEntity};
 
 use super::*;
 use crate::{
-    game_aura, game_ground_area, game_ground_area_schedule, game_pending_cast,
-    game_resurrect_request, game_spell, game_spell_effect, Aura, AuraSchedule, GroundArea,
-    GroundAreaSchedule, PendingCast, PendingSpellImpact, ResurrectRequest, SpellCastEvent,
+    game_aura, game_ground_area_schedule, game_pending_cast, game_resurrect_request, game_spell,
+    game_spell_effect, Aura, AuraSchedule, GroundAreaSchedule, PendingCast, PendingSpellImpact,
+    ResurrectRequest, SpellCastEvent,
 };
 
 #[reducer]
@@ -237,6 +237,25 @@ impl TickedSpells {
     }
 }
 
+/// The Aura breaks a tick pass owes its targets, run once the pass has shed its expired Auras.
+#[must_use]
+pub(super) struct TickBreaks {
+    damaged: TickedSpells,
+    absorbed: TickedSpells,
+}
+
+impl TickBreaks {
+    pub(super) fn apply(mut self, ctx: &ReducerContext) {
+        let absorbed_only = self.damaged.merge_absorbed(self.absorbed);
+        for (target_guid, spared_spell) in absorbed_only.into_targets() {
+            break_auras_on_absorbed_hit(ctx, target_guid, 0, true, spared_spell);
+        }
+        for (target_guid, spared_spell) in self.damaged.into_targets() {
+            break_auras_on_damage(ctx, target_guid, 0, true, spared_spell);
+        }
+    }
+}
+
 fn tick_hit(spell_id: u32) -> crate::combat::Hit {
     crate::combat::Hit {
         periodic: true,
@@ -262,7 +281,6 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
 
 // Run periodic effects before expiry so the final tick at the boundary is delivered.
 #[reducer]
-#[allow(clippy::too_many_lines)]
 pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
@@ -270,16 +288,41 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     let auras = ctx.db.game_aura();
-    let entities = ctx.db.game_world_entity();
 
     let mut due: Vec<Aura> = auras
         .by_next_tick()
         .filter(1..=now_micros)
         .filter(|a| a.expires_at >= now && a.period_ms > 0)
+        .filter(|a| !ground_area::gave(ctx, a.id))
         .collect();
+    super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
+    let breaks = tick_due(ctx, due);
+
+    let expired: Vec<Aura> = auras
+        .by_expiry()
+        .filter(..=now)
+        .filter(|a| is_due_for_expiry(a.eff_kind, a.expires_at, now))
+        .filter(|a| !ground_area::gave(ctx, a.id))
+        .collect();
+    log::debug!(
+        "tick_auras: expiry index scan visited {} of {} total aura rows",
+        expired.len(),
+        auras.count()
+    );
+    shed_auras(ctx, expired);
+
+    // Break auras after cadence advancement to avoid advancing or deleting them twice.
+    breaks.apply(ctx);
+    area_aura::spread(ctx);
+}
+
+/// Ticks each due Aura once, commits the deaths and advances each surviving Aura's cadence.
+#[allow(clippy::too_many_lines)]
+pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
+    let auras = ctx.db.game_aura();
+    let entities = ctx.db.game_world_entity();
     // Aura id order determines killing-blow credit when several DoTs share a target.
     due.sort_unstable_by_key(|a| a.id);
-    super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
 
     let mut pending: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
     let mut pending_power: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
@@ -425,6 +468,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
                 );
                 if amount > 0 {
                     dot_damaged.note(a.target_guid, a.spell_id);
+                    crate::honor::damaged(ctx, Some(&caster), &target, amount);
                     if !target.is_player() && caster.is_player() {
                         crate::threat::add_threat(
                             ctx,
@@ -692,27 +736,10 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
         }
     }
 
-    let expired: Vec<Aura> = auras
-        .by_expiry()
-        .filter(..=now)
-        .filter(|a| is_due_for_expiry(a.eff_kind, a.expires_at, now))
-        .collect();
-    log::debug!(
-        "tick_auras: expiry index scan visited {} of {} total aura rows",
-        expired.len(),
-        auras.count()
-    );
-    shed_auras(ctx, expired);
-
-    // Break auras after cadence advancement to avoid advancing or deleting them twice.
-    let absorbed_only = dot_damaged.merge_absorbed(dot_absorbed);
-    for (target_guid, spared_spell) in absorbed_only.into_targets() {
-        break_auras_on_absorbed_hit(ctx, target_guid, 0, true, spared_spell);
+    TickBreaks {
+        damaged: dot_damaged,
+        absorbed: dot_absorbed,
     }
-    for (target_guid, spared_spell) in dot_damaged.into_targets() {
-        break_auras_on_damage(ctx, target_guid, 0, true, spared_spell);
-    }
-    area_aura::spread(ctx);
 }
 
 #[derive(Clone, Copy)]
@@ -764,136 +791,8 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    let now = crate::time::now(ctx);
-    let now_micros = now.to_micros_since_unix_epoch();
-    let areas = ctx.db.game_ground_area();
-    let entities = ctx.db.game_world_entity();
-
-    let mut expired: Vec<GroundArea> = Vec::new();
-    let mut due: Vec<GroundArea> = Vec::new();
-    for a in areas.iter() {
-        let expires_micros = a.expires_at.to_micros_since_unix_epoch();
-        match classify_ground_tick(a.next_tick_micros, a.period_ms, expires_micros, now_micros) {
-            GroundTickStatus::Fire => due.push(a),
-            GroundTickStatus::Reap => expired.push(a),
-            GroundTickStatus::Wait => {}
-        }
-    }
-    for area in &expired {
-        crate::spell::cast::end_ground_area(ctx, area);
-    }
-
-    for a in &due {
-        // A death earlier in this pass may have ended the channel.
-        if areas.id().find(a.id).is_none() {
-            continue;
-        }
-        let caster = entities.guid().find(a.caster_guid);
-        let r2 = a.radius_yd * a.radius_yd;
-        let targets: Vec<WorldEntity> =
-            crate::helpers::area_candidates(ctx, a.map_id, a.instance_id, a.x, a.y, a.radius_yd)
-                .into_iter()
-                .filter(|c| !c.dead && c.guid != a.caster_guid)
-                .filter(|c| !crate::creatures::eventai::movement::returning_home(ctx, c.guid))
-                .filter_map(|c| {
-                    let at = crate::world::position(ctx, &c);
-                    let (dx, dy, dz) = (at.x - a.x, at.y - a.y, at.z - a.z);
-                    if dx * dx + dy * dy + dz * dz > r2 {
-                        return None;
-                    }
-                    caster
-                        .as_ref()
-                        .is_some_and(|caster| crate::combat::area_may_harm(ctx, caster, &c))
-                        .then_some(c)
-                })
-                .collect();
-
-        let source = ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(a.spell_id)
-            .zip(ctx.db.game_spell_effect().id().find(a.effect_id));
-        for target in targets {
-            let t = target.guid;
-            if crate::combat::ground_area_enters_combat(ctx, a.caster_guid, t, a.spell_id) {
-                crate::combat::engage_hit_units(ctx, a.caster_guid, t);
-            }
-            let immune = source.as_ref().map_or_else(
-                || crate::spell::immune_to_school(ctx, &target, a.school_mask),
-                |(header, _)| {
-                    crate::spell::school_refuses_spell(ctx, a.caster_guid, &target, header, true)
-                },
-            );
-            if immune {
-                crate::native::combat::spell_log_miss(
-                    ctx,
-                    a.caster_guid,
-                    t,
-                    a.spell_id,
-                    crate::spell::CAST_MISS_IMMUNE,
-                );
-                continue;
-            }
-            let points = source.as_ref().map_or(a.amount, |(header, effect)| {
-                let damage = bonuses::spell_damage_taken(
-                    ctx,
-                    header,
-                    effect,
-                    a.caster_guid,
-                    t,
-                    a.amount as f32,
-                    1,
-                );
-                bonuses::round_damage(ctx, t, damage)
-            });
-            let resisted = resist_magic_damage(
-                ctx,
-                t,
-                a.school_mask,
-                caster.as_ref().map_or(0, |caster| caster.level),
-                points,
-                a.spell_id,
-                true,
-            );
-            let (dealt, absorbed) = crate::combat::deal_damage(
-                ctx,
-                a.caster_guid,
-                t,
-                resisted,
-                crate::spell::damage_school_mask(a.school_mask),
-                crate::combat::Hit::periodic(),
-            );
-            if dealt > 0 || absorbed > 0 || points > resisted {
-                crate::SpellCastEvent::insert(
-                    ctx,
-                    crate::SpellCastEvent {
-                        target_guid: t,
-                        damage: dealt,
-                        school: crate::spell::school_index(a.school_mask),
-                        resisted: (points.max(0) as u32).saturating_sub(resisted.max(0) as u32),
-                        absorbed,
-                        is_proc_log: true,
-                        ..crate::SpellCastEvent::signal(
-                            ctx,
-                            a.caster_guid,
-                            a.spell_id,
-                            SpellCastEventKind::ProcLog,
-                        )
-                    },
-                );
-            }
-        }
-    }
-
-    for a in &due {
-        if let Some(mut fresh) = areas.id().find(a.id) {
-            fresh.next_tick_micros += (fresh.period_ms as i64) * 1000;
-            areas.id().update(fresh);
-        }
-    }
-
-    if areas.count() == 0 {
+    crate::vmap::with_query_cache(|| crate::nav::with_cell_cache(|| ground_area::run_pass(ctx)));
+    if !ground_area::any_placed(ctx) {
         let schedules = ctx.db.game_ground_area_schedule();
         let ids: Vec<u64> = schedules.iter().map(|s| s.scheduled_id).collect();
         for id in ids {
@@ -910,35 +809,11 @@ pub(crate) fn arm_ground_area_tick(ctx: &ReducerContext) {
         .game_ground_area_schedule()
         .insert(GroundAreaSchedule {
             scheduled_id: 0,
-            scheduled_at: crate::time::schedule_interval(ctx, TimeDuration::from_micros(500_000)),
+            scheduled_at: crate::time::schedule_interval(
+                ctx,
+                TimeDuration::from_micros(ground_area::PASS_MICROS),
+            ),
         });
-}
-
-#[derive(PartialEq, Debug)]
-pub(crate) enum GroundTickStatus {
-    Fire,
-    Reap,
-    Wait,
-}
-
-// Compare scheduled tick time with expiry so late polling still delivers the final tick.
-pub(crate) fn classify_ground_tick(
-    next_tick_micros: i64,
-    period_ms: u32,
-    expires_micros: i64,
-    now_micros: i64,
-) -> GroundTickStatus {
-    if period_ms > 0
-        && next_tick_micros != 0
-        && now_micros >= next_tick_micros
-        && next_tick_micros <= expires_micros
-    {
-        GroundTickStatus::Fire
-    } else if next_tick_micros == 0 || next_tick_micros > expires_micros {
-        GroundTickStatus::Reap
-    } else {
-        GroundTickStatus::Wait
-    }
 }
 
 #[cfg(feature = "conformance_test_fixture")]
@@ -995,66 +870,5 @@ mod expiry_tests {
         assert!(!is_due_for_expiry(A_STEALTH, expires_at, expires_at));
         assert!(!is_due_for_expiry(A_STEALTH, expires_at, long_past));
         assert!(is_due_for_expiry(A_MOD_STAT, expires_at, long_past));
-    }
-}
-
-#[cfg(test)]
-mod ground_tick_tests {
-    use super::*;
-
-    fn simulate(period_ms: u32, duration_ms: u32, poll_ms: i64, phase_us: i64) -> u32 {
-        let period_us = period_ms as i64 * 1000;
-        let expires = duration_ms as i64 * 1000;
-        let mut next_tick = period_us;
-        let mut fires = 0u32;
-        let mut now = phase_us;
-        loop {
-            match classify_ground_tick(next_tick, period_ms, expires, now) {
-                GroundTickStatus::Fire => {
-                    fires += 1;
-                    next_tick += period_us;
-                }
-                GroundTickStatus::Reap => break,
-                GroundTickStatus::Wait => now += poll_ms * 1000,
-            }
-        }
-        fires
-    }
-
-    #[test]
-    fn every_scheduled_tick_fires_regardless_of_poll_phase() {
-        for phase_us in [0, 1, 250_000, 499_999, 500_000, 750_000] {
-            assert_eq!(
-                simulate(1000, 8000, 500, phase_us),
-                8,
-                "phase {phase_us}us dropped/added a tick",
-            );
-        }
-    }
-
-    #[test]
-    fn coarser_poll_than_period_still_lands_all_ticks() {
-        assert_eq!(simulate(2000, 8000, 500, 123_000), 4);
-        assert_eq!(simulate(500, 8000, 700, 40_000), 16);
-    }
-
-    #[test]
-    fn classify_boundaries() {
-        assert_eq!(
-            classify_ground_tick(8000, 1000, 8000, 8000),
-            GroundTickStatus::Fire
-        );
-        assert_eq!(
-            classify_ground_tick(8001, 1000, 8000, 9000),
-            GroundTickStatus::Reap
-        );
-        assert_eq!(
-            classify_ground_tick(2000, 1000, 8000, 1500),
-            GroundTickStatus::Wait
-        );
-        assert_eq!(
-            classify_ground_tick(0, 1000, 8000, 5000),
-            GroundTickStatus::Reap
-        );
     }
 }

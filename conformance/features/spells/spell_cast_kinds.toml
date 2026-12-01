@@ -174,10 +174,10 @@ symbol = "source_standing"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp SetMeleeDamageSchool(cinfo->damage_school), and ThreatContainer::selectNextVictim tests IsImmuneToDamage(GetMeleeDamageSchoolMask())."
 
 [[known_gaps]]
-description = "A creature template's immunity_flags (taunt, stat, cast speed, disease, poison, curse and area-effect immunity) are not imported."
+description = "A creature template's immunity_flags for taunt, stat, cast speed, disease, poison and curse are not imported. Only the area-effect bit is, as game_creature_defense.immune_to_area."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
-evidence = "Source reading, not measured. At d9173eca, Creature.cpp reads CreatureImmunityFlags through HasImmunityFlag, and Creature::IsImmuneToAoe refuses area effects; 457 creature_template entries in the vmangos 4641790 snapshot set the column. The importer reports it as creatures.template-behavior."
+evidence = "Source reading, not measured. At d9173eca, Creature.cpp reads CreatureImmunityFlags through HasImmunityFlag; 457 creature_template entries in the vmangos 4641790 snapshot set the column. The importer reports each bit but CREATURE_IMMUNITY_AOE as creatures.template-behavior."
 
 [[known_gaps]]
 description = "A Follow-up Cast fires when its spell resolves, not when a spell with travel time reaches the unit; no current follow-up spell has travel time."
@@ -242,14 +242,14 @@ evidence = "Source reading, not measured. At d9173eca, Spell.cpp:7069-7076 Spell
 [[known_gaps]]
 description = "A periodic trigger that is not channeled casts from the Aura's applier, so its reagents come from the applier's bags. vmangos casts it from the wearer."
 path = "module/src/spell/scheduler.rs"
-symbol = "tick_auras"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp:1509 Aura::TriggerSpell sets triggerCaster to the Aura's target and changes it only for a channeled spell; tick_auras queues every A_PERIODIC_TRIGGER tick with the Aura's caster_guid."
+symbol = "tick_due"
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp:1509 Aura::TriggerSpell sets triggerCaster to the Aura's target and changes it only for a channeled spell; tick_due queues every A_PERIODIC_TRIGGER tick with the Aura's caster_guid."
 
 [[known_gaps]]
 description = "An Aura's periodic damage tick raises no procs. vmangos raises PROC_FLAG_DEAL_HARMFUL_PERIODIC for the caster and PROC_FLAG_TAKE_HARMFUL_PERIODIC for the target with PROC_EX_NORMAL_HIT, never PROC_EX_ABSORB, and adds PROC_FLAG_TAKEN_ANY_DAMAGE when damage remains after the absorb."
 path = "module/src/spell/scheduler.rs"
-symbol = "tick_auras"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp:5903-5917 Aura::PeriodicTick builds the periodic proc flags and calls ProcDamageAndSpell before DealDamage; module/src/spell/proc.rs defines no periodic proc flag and tick_auras runs no proc pass."
+symbol = "tick_due"
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp:5903-5917 Aura::PeriodicTick builds the periodic proc flags and calls ProcDamageAndSpell before DealDamage; module/src/spell/proc.rs defines no periodic proc flag and tick_due runs no proc pass."
 
 [[known_gaps]]
 description = "A melee swing folds its Seal's holy portion through absorbs as physical damage, so a Mana Shield takes it and a holy absorb does not. vmangos absorbs the Seal's holy damage as its own Spell hit."

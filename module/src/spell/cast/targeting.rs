@@ -22,8 +22,8 @@ use crate::skilldata::game_skill_ability;
 
 use crate::script_binding::game_script;
 use crate::{
-    game_aura, game_ground_area, game_spell, game_spell_effect, game_spell_reagent, Aura,
-    GroundArea, ResurrectRequest, Spell, SpellCastEvent, SpellEffect,
+    game_aura, game_spell, game_spell_effect, game_spell_reagent, Aura, ResurrectRequest, Spell,
+    SpellCastEvent, SpellEffect,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -244,8 +244,8 @@ pub(crate) fn select_targets(
     dest: Option<(f32, f32, f32)>,
     hdr: &Spell,
 ) -> Vec<u64> {
-    // vmangos puts a ground area on the ground, not on a unit: see `place_ground_area`.
-    if e.kind == E_PERSISTENT_AREA {
+    // A Ground Area reaches its units through its own pass: see `spell::ground_area`.
+    if crate::spell::ground_area::places_area(e) {
         return Vec::new();
     }
     let one = if explicit == 0 { caster_guid } else { explicit };
@@ -985,6 +985,47 @@ fn channel_target_guid(
         .unwrap_or(cast_target_guid)
 }
 
+/// Whether an Aura of `hdr` removes `aura` as another rank (docs/schema.md#area-auras).
+pub(crate) fn displaces_other_rank(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    caster_guid: u64,
+    aura: &Aura,
+) -> bool {
+    if aura.spell_id == hdr.spell_id || hdr.name.is_empty() {
+        return false;
+    }
+    let same_chain =
+        crate::spell::first_rank(ctx, aura.spell_id) == crate::spell::first_rank(ctx, hdr.spell_id);
+    let same_name = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(aura.spell_id)
+        .is_some_and(|other| {
+            other.name == hdr.name
+                && (other.attributes & (SPELL_ATTR_PASSIVE | SPELL_ATTR_DO_NOT_DISPLAY) == 0
+                    || same_chain)
+        });
+    same_name
+        && !keeps_other_casters_rank(aura.caster_guid != caster_guid, same_chain, || {
+            ctx.db
+                .game_spell_effect()
+                .by_spell()
+                .filter(&hdr.spell_id)
+                .any(|effect| effect.kind == A_PERIODIC_DAMAGE)
+        })
+}
+
+/// vmangos keeps another caster's rank of one chain when the incoming spell has periodic damage.
+fn keeps_other_casters_rank(
+    other_caster: bool,
+    same_chain: bool,
+    has_periodic_damage: impl FnOnce() -> bool,
+) -> bool {
+    other_caster && same_chain && has_periodic_damage()
+}
+
 /// Puts or refreshes one Aura; false when stacking or a full slot bar refuses it.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn place_aura(
@@ -1038,27 +1079,15 @@ pub(crate) fn place_aura(
         && !crate::ghost::is_ghost_spell(hdr.spell_id)
         && !(source_item != 0 && hdr.equip_passive())
     {
-        let spells = ctx.db.game_spell();
-        let chain = crate::spell::first_rank(ctx, hdr.spell_id);
-        // vmangos RemoveNoStackAurasDueToAuraHolder keeps a passive Aura of another spell chain.
-        let other_rank_ids: std::collections::HashSet<u32> = auras
+        let other_ranks = auras
             .by_target()
             .filter(&target_guid)
-            .filter(|a| a.spell_id != hdr.spell_id)
-            .map(|a| a.spell_id)
-            .filter(|&sp| {
-                spells.spell_id().find(sp).is_some_and(|s| {
-                    s.name == hdr.name
-                        && (s.attributes & (SPELL_ATTR_PASSIVE | SPELL_ATTR_DO_NOT_DISPLAY) == 0
-                            || crate::spell::first_rank(ctx, sp) == chain)
-                })
-            })
+            .filter(|aura| displaces_other_rank(ctx, hdr, caster_guid, aura))
             .collect();
-        displace_auras(ctx, target_guid, &other_rank_ids);
+        shed_auras(ctx, other_ranks);
     }
     let coexist = source_behavior::aura_casters_coexist(hdr, e.kind);
-    let cross_caster_stack =
-        hdr.custom_flags & custom::ALLOW_STACK_BETWEEN_CASTER != 0 && hdr.max_stacks > 0;
+    let cross_caster_stack = source_behavior::stacks_across_casters(hdr);
     if !coexist && !cross_caster_stack && !(source_item != 0 && hdr.equip_passive()) {
         let replaced = auras
             .by_target()
@@ -1353,7 +1382,7 @@ pub(crate) fn apply_effect(
         EffectKind::Charge | EffectKind::Blink | EffectKind::RecallHome | EffectKind::Dismount => {
             apply_reposition_effect(ctx, e, caster_guid, target_guid)
         }
-        // A ground area has no unit target; `place_ground_area` puts it down.
+        // A row from before the publish repair, which `spell::ground_area` reads as its Aura.
         EffectKind::PersistentArea => EffectHit::none(),
         EffectKind::CreateItem | EffectKind::Pickpocket => {
             apply_inventory_effect(ctx, e, caster_guid, target_guid, points)
@@ -2331,134 +2360,6 @@ pub(crate) fn blink_forward(ctx: &ReducerContext, caster_guid: u64, dist_yd: f32
     }
 }
 
-/// A ground point wins; else a `T_SELF` area goes on the caster, any other on the cast's target.
-pub(crate) fn place_ground_area(
-    ctx: &ReducerContext,
-    e: &SpellEffect,
-    hdr: &Spell,
-    caster_guid: u64,
-    cast_target_guid: u64,
-    amount: i32,
-    dest: Option<(f32, f32, f32)>,
-) {
-    let anchor_guid = if e.target == T_SELF || cast_target_guid == 0 {
-        caster_guid
-    } else {
-        cast_target_guid
-    };
-    create_ground_area(ctx, e, hdr, caster_guid, anchor_guid, amount, dest);
-}
-
-/// Places the area at the cast's ground point, else at `anchor_guid` (vmangos `setUnitTarget`).
-fn create_ground_area(
-    ctx: &ReducerContext,
-    e: &SpellEffect,
-    hdr: &Spell,
-    caster_guid: u64,
-    anchor_guid: u64,
-    amount: i32,
-    dest: Option<(f32, f32, f32)>,
-) {
-    let entities = ctx.db.game_world_entity();
-    let (map_id, instance_id, x, y, z) = match dest {
-        Some((dx, dy, dz)) => {
-            let Some(caster) = entities.guid().find(caster_guid) else {
-                return;
-            };
-            (caster.map_id, caster.instance_id, dx, dy, dz)
-        }
-        None => {
-            let Some(anchor) = entities.guid().find(anchor_guid) else {
-                return;
-            };
-            let at = crate::world::position(ctx, &anchor);
-            (anchor.map_id, anchor.instance_id, at.x, at.y, at.z)
-        }
-    };
-    let now = crate::time::now(ctx);
-    if hdr.duration_ms == 0 || hdr.duration_ms == u32::MAX {
-        return;
-    }
-    let Some(expires_at) =
-        now.checked_add(TimeDuration::from_micros((hdr.duration_ms as i64) * 1000))
-    else {
-        return;
-    };
-    let period_ms = if e.period_ms > 0 { e.period_ms } else { 1000 };
-    crate::spell::scheduler::arm_ground_area_tick(ctx);
-    let area = ctx.db.game_ground_area().insert(GroundArea {
-        id: 0,
-        spell_id: e.spell_id,
-        caster_guid,
-        map_id,
-        instance_id,
-        x,
-        y,
-        z,
-        radius_yd: e.radius_yd,
-        amount: bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, amount as f32, true)
-            as i32,
-        school_mask: hdr.school_mask,
-        period_ms,
-        next_tick_micros: now.to_micros_since_unix_epoch() + (period_ms as i64) * 1000,
-        expires_at,
-        effect_id: e.id,
-    });
-    crate::DynamicObject {
-        guid: dynamic_object_guid(area.id),
-        caster_guid,
-        spell_id: e.spell_id,
-        map_id,
-        instance_id,
-        x,
-        y,
-        z,
-        radius_yd: e.radius_yd,
-        cell: 0,
-    }
-    .insert(ctx);
-    // A channel Aura from an earlier effect of the spell has already started the channel bar.
-    let bar_started = ctx
-        .db
-        .game_aura()
-        .by_caster()
-        .filter(caster_guid)
-        .any(|aura| aura.spell_id == e.spell_id);
-    if hdr.cast_flags & CAST_FLAG_CHANNELED != 0 && !bar_started {
-        crate::native::aura::channel_started(ctx, caster_guid, e.spell_id, hdr.duration_ms);
-    }
-}
-
-fn dynamic_object_guid(area_id: u64) -> u64 {
-    lyracore_shared::guid::compose(lyracore_shared::guid::DYNAMIC_OBJECT, area_id)
-}
-
-/// A channelled ground area lasts only as long as its caster's channel (vmangos `Spell::cancel`).
-pub(crate) fn is_channelled_area(ctx: &ReducerContext, area: &GroundArea) -> bool {
-    ctx.db
-        .game_spell()
-        .spell_id()
-        .find(area.spell_id)
-        .is_some_and(|spell| spell.cast_flags & CAST_FLAG_CHANNELED != 0)
-}
-
-pub(crate) fn holds_channelled_area(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) -> bool {
-    ctx.db
-        .game_ground_area()
-        .by_caster()
-        .filter(caster_guid)
-        .any(|area| area.spell_id == spell_id && is_channelled_area(ctx, &area))
-}
-
-/// Removes the area and its DynamicObject; the caster of a channelled area leaves its channel.
-pub(crate) fn end_ground_area(ctx: &ReducerContext, area: &GroundArea) {
-    ctx.db.game_ground_area().id().delete(area.id);
-    crate::DynamicObject::delete(ctx, dynamic_object_guid(area.id));
-    if is_channelled_area(ctx, area) {
-        crate::native::aura::channel_ended(ctx, area.caster_guid);
-    }
-}
-
 fn charge_to_target(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target)) = (
@@ -2842,6 +2743,16 @@ mod effect_handler_tests {
     fn an_area_within_its_cap_keeps_every_unit_in_order() {
         let hits = vec![9, 3, 5];
         assert_eq!(super::keep_affected_targets(hits.clone(), 3, 5, 1), hits);
+    }
+
+    #[test]
+    fn two_casters_ranks_of_one_periodic_damage_chain_coexist_and_unrelated_spells_do_not() {
+        // Two Warlocks' Corruption ranks.
+        assert!(super::keeps_other_casters_rank(true, true, || true));
+        // "Poison" of two chains, one caster's own other rank, and a chain with no periodic damage.
+        assert!(!super::keeps_other_casters_rank(true, false, || true));
+        assert!(!super::keeps_other_casters_rank(false, true, || true));
+        assert!(!super::keeps_other_casters_rank(true, true, || false));
     }
 
     #[test]

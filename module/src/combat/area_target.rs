@@ -1,4 +1,4 @@
-//! The checks of vmangos `IsValidAttackTarget` and `IsImmuneToAoe` for a harmful area spell.
+//! The checks of vmangos `IsValidAttackTarget` and `IsImmuneToAoe` for an area spell.
 
 use lyracore_shared::constants::unit_flags::{NOT_SELECTABLE, TAXI_FLIGHT};
 use lyracore_shared::spell::taxonomy::TOTEM_TYPE;
@@ -24,7 +24,7 @@ const UNTARGETABLE: u32 = UNIT_FLAG_SPAWNING
     | NOT_SELECTABLE
     | TAXI_FLIGHT;
 
-/// Whether a harmful area spell of `caster`, instant or a ground area tick, harms `target`.
+/// Whether a harmful area spell of `caster`, instant or a Ground Area, harms `target`.
 pub(crate) fn area_may_harm(
     ctx: &ReducerContext,
     caster: &WorldEntity,
@@ -35,7 +35,7 @@ pub(crate) fn area_may_harm(
     if !targetable_by(
         (caster.unit_flags, by.is_some()),
         (target.unit_flags, of.is_some()),
-    ) || is_totem(ctx, target)
+    ) || immune_to_area(ctx, target)
     {
         return false;
     }
@@ -96,7 +96,19 @@ fn targetable_by(
         && caster_flags & immune_to(target_player) == 0
 }
 
-/// vmangos `Creature::IsImmuneToAoe`: since patch 1.10 an area spell passes over a totem.
+/// vmangos `Creature::IsImmuneToAoe`: a totem, or a template with `CREATURE_IMMUNITY_AOE`.
+pub(crate) fn immune_to_area(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    use crate::creatures::catalogue::game_creature_defense;
+    !unit.is_player()
+        && (is_totem(ctx, unit)
+            || ctx
+                .db
+                .game_creature_defense()
+                .entry()
+                .find(unit.entry)
+                .is_some_and(|defense| defense.immune_to_area))
+}
+
 pub(crate) fn is_totem(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     !unit.is_player()
         && ctx

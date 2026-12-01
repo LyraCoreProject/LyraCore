@@ -68,9 +68,9 @@ use lyracore_shared::spell::taxonomy::{
     P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_MOUNTED, SPEED_MOVE,
     SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPELL_ATTR_PASSIVE,
     SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY,
-    T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_PARTY_AREA,
-    T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
-    T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA,
+    T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY,
+    T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -211,25 +211,21 @@ const EFFECT_PERSISTENT_AREA_AURA: i32 = 27;
 const EFFECT_APPLY_AREA_AURA_PARTY: i32 = 35;
 const EFFECT_APPLY_AREA_AURA_PET: i32 = 119;
 
-// vmangos `PersistentAreaAura::Update` keeps this spell's Aura on a unit that walks out.
-const SPELL_ATTR_EX3_NO_AVOIDANCE: u32 = 0x40;
-
-/// vmangos `Spell::EffectPersistentAA`: a DynamicObject that damages the units inside it.
-fn is_ground_area_damage(effect_id: i32, aura: AuraMod, attributes_ex3: u32) -> bool {
-    effect_id == EFFECT_PERSISTENT_AREA_AURA
-        && aura == AuraMod::PeriodicDamage
-        && attributes_ex3 & SPELL_ATTR_EX3_NO_AVOIDANCE == 0
-}
-
-// vmangos centres these on the cast's ground point or target; T_SELF puts the rest on the caster.
+/// vmangos centres these Ground Areas on the cast's ground point or target, the rest on the caster.
 fn ground_area_target(target_a: i32) -> u8 {
     const ENEMY_AOE_AT_DEST_LOC: i32 = 16;
     const ENEMY_IN_CONE: i32 = 24;
     const ENEMY_AOE_AT_DYNOBJ_LOC: i32 = 28;
     match target_a {
-        ENEMY_AOE_AT_DEST_LOC | ENEMY_IN_CONE | ENEMY_AOE_AT_DYNOBJ_LOC => T_AREA_ENEMY,
-        _ => T_SELF,
+        ENEMY_AOE_AT_DEST_LOC | ENEMY_IN_CONE | ENEMY_AOE_AT_DYNOBJ_LOC => T_GROUND_AREA,
+        _ => T_GROUND_AREA_AT_CASTER,
     }
+}
+
+/// vmangos `IsPositiveTarget`: an enemy area target makes a persistent area Aura harmful.
+fn aims_ground_area_at_enemies(target_a: i32, target_b: i32) -> bool {
+    const ENEMY_AREA_TARGETS: [i32; 4] = [15, 16, 24, 28];
+    ENEMY_AREA_TARGETS.contains(&target_a) || ENEMY_AREA_TARGETS.contains(&target_b)
 }
 
 fn is_aura_effect(effect_id: i32) -> bool {
@@ -1051,6 +1047,11 @@ fn spell_is_negative(s: &Spell) -> bool {
         if matches!(eff, 2 | 17 | 58 | 121 | 31) {
             is_negative = true;
         }
+        if eff == EFFECT_PERSISTENT_AREA_AURA
+            && aims_ground_area_at_enemies(s.implicit_target_a[i], s.implicit_target_b[i])
+        {
+            is_negative = true;
+        }
         if matches!(
             aura,
             AuraMod::PeriodicDamage
@@ -1268,15 +1269,12 @@ fn spell_bonus_coefficient(s: &Spell, dbc: &SpellTables, index: usize, kind: u8)
     if explicit >= 0.0
         || !matches!(
             kind,
-            E_DAMAGE | E_HEAL | A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | E_PERSISTENT_AREA
+            E_DAMAGE | E_HEAL | A_PERIODIC_DAMAGE | A_PERIODIC_HEAL
         )
     {
         return explicit;
     }
-    let periodic = matches!(
-        kind,
-        A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | E_PERSISTENT_AREA
-    );
+    let periodic = matches!(kind, A_PERIODIC_DAMAGE | A_PERIODIC_HEAL);
     let channeled = is_channeled(s.attributes_ex1, spell_overrides::named(&s.name));
     let duration = dbc
         .durations
@@ -1513,12 +1511,6 @@ fn resolve_effect_kind(
     } else {
         kind
     };
-    let kind =
-        if kind == A_PERIODIC_DAMAGE && is_ground_area_damage(effect_id, aura, s.attributes_ex3) {
-            E_PERSISTENT_AREA
-        } else {
-            kind
-        };
     ResolvedEffect {
         kind,
         p0,
@@ -1535,6 +1527,9 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
     let channeled = header.channeled;
     let target_a = s.implicit_target_a[i];
     let target_b = s.implicit_target_b[i];
+    if s.effect[i] == EFFECT_PERSISTENT_AREA_AURA {
+        return ground_area_target(target_a);
+    }
     let target = if target_a == 0 && target_b == 0 {
         compatible_header_target(s.effect[i], kind, s.targets, is_negative)
             .unwrap_or_else(|| supported_effect_default(s.effect[i], kind, is_negative))
@@ -1546,7 +1541,6 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         E_CHARGE | E_JUDGEMENT | E_PICKPOCKET | E_INTERRUPT | E_NEXT_SWING | E_TAUNT
         | E_TAME_CREATURE => T_TARGET_ENEMY,
         E_RESURRECT => T_TARGET_ALLY,
-        E_PERSISTENT_AREA => ground_area_target(target_a),
         E_REDUCE_THREAT
         | E_BLINK
         | E_SUMMON_PET
@@ -4149,41 +4143,71 @@ mod tests {
     }
 
     #[test]
-    fn a_persistent_area_periodic_damage_imports_as_a_ground_area_at_its_destination() {
+    fn a_persistent_area_aura_imports_as_its_aura_in_a_ground_area_at_its_destination() {
         // Blizzard, Rain of Fire, Volley, Hurricane and Flamestrike aim at TARGET 28.
         let effect = area_aura_effect(27, 3, (28, 0), 0);
         assert_eq!(
             (effect.kind, effect.target, effect.period_ms),
-            (E_PERSISTENT_AREA, T_AREA_ENEMY, 1000)
+            (A_PERIODIC_DAMAGE, T_GROUND_AREA, 1000)
         );
     }
 
     #[test]
-    fn a_persistent_area_periodic_damage_at_the_caster_imports_as_a_ground_area_on_the_caster() {
+    fn a_persistent_area_aura_at_the_caster_imports_as_a_ground_area_on_the_caster() {
         // Consecration aims at TARGET 18 then 16.
         let effect = area_aura_effect(27, 3, (18, 16), 0);
-        assert_eq!((effect.kind, effect.target), (E_PERSISTENT_AREA, T_SELF));
-    }
-
-    #[test]
-    fn a_persistent_area_periodic_damage_that_outlasts_leaving_stays_an_aura_on_each_unit() {
-        // Explosive Trap Effect sets SPELL_ATTR_EX3_NO_AVOIDANCE.
         assert_eq!(
-            area_aura_effect(27, 3, (28, 0), 0x40).kind,
-            A_PERIODIC_DAMAGE
+            (effect.kind, effect.target),
+            (A_PERIODIC_DAMAGE, T_GROUND_AREA_AT_CASTER)
         );
     }
 
     #[test]
-    fn a_persistent_area_aura_without_periodic_damage_keeps_its_aura_kind() {
-        // Hurricane's attack speed slow and Frost Trap Aura's snare.
-        assert_eq!(area_aura_effect(27, 138, (28, 0), 0).kind, A_MOD_SPEED);
-        assert_eq!(area_aura_effect(27, 33, (28, 0), 0).kind, A_MOD_SPEED);
+    fn a_persistent_area_aura_that_outlasts_leaving_imports_as_a_ground_area() {
+        // Explosive Trap Effect sets SPELL_ATTR_EX3_NO_AVOIDANCE, which the Module reads.
+        let effect = area_aura_effect(27, 3, (28, 0), 0x40);
+        assert_eq!(
+            (effect.kind, effect.target),
+            (A_PERIODIC_DAMAGE, T_GROUND_AREA)
+        );
     }
 
     #[test]
-    fn periodic_damage_applied_to_units_in_an_area_stays_an_aura() {
-        assert_eq!(area_aura_effect(6, 3, (28, 0), 0).kind, A_PERIODIC_DAMAGE);
+    fn a_persistent_area_aura_of_any_type_imports_as_a_ground_area() {
+        // Hurricane's attack speed slow, Frost Trap Aura's snare and Manastorm's mana drain.
+        for (aura, kind) in [
+            (138, A_MOD_SPEED),
+            (33, A_MOD_SPEED),
+            (64, A_PERIODIC_ENERGIZE),
+        ] {
+            let effect = area_aura_effect(27, aura, (28, 0), 0);
+            assert_eq!((effect.kind, effect.target), (kind, T_GROUND_AREA));
+        }
+    }
+
+    #[test]
+    fn a_persistent_area_aura_aimed_at_enemies_makes_its_spell_harmful() {
+        let area = |aura: u32, targets: (i32, i32)| Spell {
+            effect: [27, 0, 0],
+            effect_aura: [aura, 0, 0],
+            implicit_target_a: [targets.0, 0, 0],
+            implicit_target_b: [targets.1, 0, 0],
+            ..Default::default()
+        };
+        // Flare's dispel immunity at TARGET 28, and Consecration's TARGET 18 then 16.
+        assert!(spell_is_negative(&area(41, (28, 0))));
+        assert!(spell_is_negative(&area(4, (18, 16))));
+        // Tower Buff's dummy at TARGET 18 then 29.
+        assert!(!spell_is_negative(&area(4, (18, 29))));
+    }
+
+    #[test]
+    fn periodic_damage_applied_to_units_in_an_area_stays_an_aura_on_each_unit() {
+        let effect = area_aura_effect(6, 3, (28, 0), 0);
+        assert_eq!(
+            (effect.kind, effect.target),
+            (A_PERIODIC_DAMAGE, T_AREA_ENEMY)
+        );
     }
 
     #[test]

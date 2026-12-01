@@ -7,7 +7,10 @@ use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, SCENARIO_VENDOR_ENTRY, 
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_protocol::codec::{self, HonorView};
 use lyracore_shared::constants::unit_flags;
-use lyracore_shared::spell::taxonomy::{A_FLAG, E_DAMAGE, T_SELF, T_TARGET_ENEMY};
+use lyracore_shared::spell::taxonomy::{
+    A_FLAG, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, T_GROUND_AREA_AT_CASTER,
+    T_SELF, T_TARGET_ENEMY,
+};
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
 use support::{number, Standalone};
@@ -17,6 +20,7 @@ const HORDE_FACTION: u32 = 5_200_401;
 const STORMWIND_FACTION: u32 = 5_200_402;
 const SMITE: u32 = 5_200_403;
 const GROUP: u64 = 5_200_404;
+const BURNING_GROUND: u32 = 5_200_405;
 // Faction.dbc Stormwind, one of the factions vmangos GetReputationPriceDiscount names.
 const STORMWIND: u32 = 72;
 // vmangos Player::ExecuteTeleportFar casts Honorless Target; its Aura is SPELL_AURA_NO_PVP_CREDIT.
@@ -122,6 +126,32 @@ fn a_second_kill_of_one_victim_on_one_day_is_worth_a_tenth_less() {
     assert_eq!(count(&earned, "today_honorable_kills"), 2);
     // 22.8 for the first kill and 0.9 * 22.8 = 20.5 for the second.
     assert_eq!(count(&earned, "today_honor"), LONE_KILL_HONOR + 20);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_kill_by_the_tick_of_a_ground_areas_aura_is_an_honorable_kill() {
+    let (shard, account) = realm("honor-ground-area-tick");
+    let killer = character(&shard, &account, "Killer", HUMAN);
+    let victim = character(&shard, &account, "Victim", ORC);
+    spawn(&shard, killer);
+    spawn_beside(&shard, victim, killer, 2.0);
+    rivals(&shard, &[killer], &[victim]);
+    // Only a flagged Character's harmful area reaches another Character.
+    flag(&shard, killer);
+    burning_ground_spell(&shard);
+
+    let caster = killer.to_string();
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&caster, &BURNING_GROUND.to_string(), &caster],
+    );
+    shard.assert_call("debug_advance_roll_batch", &["25"]);
+
+    assert!(dead(&shard, victim), "the first tick kills the victim");
+    let earned = honor(&shard, killer).expect("the tick's damage earns the kill");
+    assert_eq!(count(&earned, "today_honorable_kills"), 1);
+    assert_eq!(count(&earned, "today_honor"), LONE_KILL_HONOR);
 }
 
 #[test]
@@ -630,6 +660,36 @@ fn smite_spell(shard: &Standalone) {
             ("kind", &E_DAMAGE),
             ("base_points", &500),
             ("target", &T_TARGET_ENEMY),
+            ("radius_yd", &10.0),
+        ],
+    );
+}
+
+/// A Ground Area on its caster whose Aura ticks 500 damage a second for 6 s.
+fn burning_ground_spell(shard: &Standalone) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &BURNING_GROUND),
+            ("name", &"Honor ground area fixture"),
+            ("school_mask", &4),
+            ("is_negative", &true),
+            ("gcd_ms", &0),
+            ("cooldown_ms", &0),
+            ("spell_level", &1),
+            ("duration_ms", &6_000),
+            ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(BURNING_GROUND, 0)),
+            ("spell_id", &BURNING_GROUND),
+            ("kind", &A_PERIODIC_DAMAGE),
+            ("base_points", &500),
+            ("period_ms", &1_000),
+            ("target", &T_GROUND_AREA_AT_CASTER),
             ("radius_yd", &10.0),
         ],
     );

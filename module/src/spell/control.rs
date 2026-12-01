@@ -644,7 +644,11 @@ fn cast_pushback_micros(delays: u8, remaining_micros: i64, cast_time_micros: i64
 }
 
 /// vmangos `Aura::UpdatePeriodicTimer`: the next tick falls so that the last one ends the channel.
-fn realigned_next_tick(now_micros: i64, remaining_micros: i64, period_micros: i64) -> i64 {
+pub(super) fn realigned_next_tick(
+    now_micros: i64,
+    remaining_micros: i64,
+    period_micros: i64,
+) -> i64 {
     let first = if remaining_micros > period_micros {
         remaining_micros % period_micros
     } else {
@@ -653,7 +657,7 @@ fn realigned_next_tick(now_micros: i64, remaining_micros: i64, period_micros: i6
     now_micros + if first == 0 { period_micros } else { first }
 }
 
-/// vmangos `Spell::DelayedChannel`: shortens the channel's Auras and ground areas, and ends the
+/// vmangos `Spell::DelayedChannel`: shortens the channel's Auras and Ground Areas, and ends the
 /// channel when no time remains.
 fn delay_channel(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
     let spell_id = spell.spell_id;
@@ -707,15 +711,7 @@ fn delay_channel(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
         aura.update(ctx);
     }
     for mut area in areas {
-        let expires = shortened(area.expires_at);
-        area.expires_at = Timestamp::from_micros_since_unix_epoch(expires);
-        if area.period_ms > 0 {
-            area.next_tick_micros = realigned_next_tick(
-                now_micros,
-                expires - now_micros,
-                i64::from(area.period_ms) * 1000,
-            );
-        }
+        area.expires_at = Timestamp::from_micros_since_unix_epoch(shortened(area.expires_at));
         ctx.db.game_ground_area().id().update(area);
     }
     let channel_delays = ctx.db.game_channel_delay();
@@ -835,7 +831,7 @@ fn channelled_areas(
         .game_ground_area()
         .by_caster()
         .filter(caster_guid)
-        .filter(move |area| super::cast::is_channelled_area(ctx, area))
+        .filter(move |area| super::ground_area::is_channelled(ctx, area))
 }
 
 pub(crate) fn break_channel(ctx: &ReducerContext, caster_guid: u64) -> bool {
@@ -892,7 +888,7 @@ pub(super) fn close_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u3
         .delete(caster_guid);
     super::tables::shed_auras_of_ending_channel(ctx, auras);
     for area in &areas {
-        super::cast::end_ground_area(ctx, area);
+        super::ground_area::end(ctx, area);
     }
     if ended {
         log::info!("channel ended: caster {caster_guid}'s spell {spell_id} channel closed");
