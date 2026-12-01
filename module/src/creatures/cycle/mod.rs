@@ -13,7 +13,9 @@ use super::ai::{
 use super::cast_condition;
 use super::eventai::EventAiRequest;
 use super::pet;
-use super::tick::cadence::{TickCadence, TickScope, MOVE_TICK_SECS, SENSE_EVERY_N_TICKS};
+use super::tick::cadence::{
+    TickCadence, TickScope, MOVE_TICK_MICROS, MOVE_TICK_SECS, SENSE_EVERY_N_TICKS,
+};
 use super::tick::TickSweep;
 use crate::combat::reach::{in_melee_reach, MeleeBody, MELEE_REACH_FLOOR_YD};
 use crate::threat::{select_victim, Contender, SourceStanding};
@@ -109,6 +111,48 @@ pub(crate) struct Stop {
     pub heading: Option<f32>,
 }
 
+// The previous advance firing checked the path up to one firing ago. A stretch passed before that
+// is behind the mover, and a halt there would move it back across the obstruction.
+const OBSTRUCTION_LOOKBACK_MICROS: u64 = MOVE_TICK_MICROS as u64;
+
+impl LegInFlight {
+    /// The start of the first segment `clear` refuses on the path this leg covered in the last
+    /// firing, which begins at the point it drew one firing ago.
+    fn first_blocked(
+        &self,
+        now_micros: u64,
+        clear: impl Fn((f32, f32, f32), (f32, f32, f32)) -> bool,
+    ) -> Option<Point> {
+        let since_micros = now_micros.saturating_sub(OBSTRUCTION_LOOKBACK_MICROS);
+        let start = (self.start.x, self.start.y, self.start.z);
+        let (mut from, first) = lyracore_shared::movement_path::sample(
+            start,
+            &self.waypoints,
+            spline_t(since_micros, self.started_micros, self.dur_ms),
+        );
+        let (at, last) = lyracore_shared::movement_path::sample(
+            start,
+            &self.waypoints,
+            spline_t(now_micros, self.started_micros, self.dur_ms),
+        );
+        for to in self.waypoints[first.min(last)..last]
+            .iter()
+            .copied()
+            .chain([at])
+        {
+            if !clear(from, to) {
+                return Some(Point {
+                    x: from.0,
+                    y: from.1,
+                    z: from.2,
+                });
+            }
+            from = to;
+        }
+        None
+    }
+}
+
 pub(crate) fn stop_on_leg(w: &impl MotionSink, leg: &LegInFlight, now_micros: u64) -> Option<Stop> {
     let (at, _) = leg.rendered_at(now_micros);
     if let Some(halted) = w.path_obstruction(leg, now_micros) {
@@ -139,9 +183,11 @@ pub(crate) struct CycleOutcome {
 
 pub(crate) trait MotionSink {
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight>;
+    /// Where `leg`'s mover halts when its path is blocked at `now_micros`.
     fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point>;
     fn movement_suppressed(&self, guid: u64) -> bool;
-    fn commit_position(&mut self, guid: u64, at: Point, moved_ms: u32);
+    /// `leg` has carried its mover to `at`, where it ends when `landed`.
+    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32);
     fn halt(&mut self, leg: &LegInFlight, at: Point);
     fn drop_leg(&mut self, guid: u64);
 }
@@ -720,7 +766,7 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
             w.halt(&leg, at);
             continue;
         }
-        w.commit_position(leg.guid, at, tick.now_ms);
+        w.follow_leg(&leg, at, arrived, tick.now_ms);
         if arrived {
             w.drop_leg(leg.guid);
         }

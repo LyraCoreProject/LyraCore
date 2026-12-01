@@ -59,8 +59,8 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
     let character = crate::helpers::character_by_guid(ctx, e.guid);
     let (main_hand_swing_ms, off_hand_swing_ms) = crate::combat::visible_swing_times(ctx, e);
     let guild = ctx.db.game_guild_member().character_guid().find(e.guid);
-    // A CREATE carries the stored position; the spline Relay then sends the rest of a leg.
-    let stored = crate::world::Position::stored(e);
+    // A CREATE carries where the unit is drawn; the spline Relay then sends the rest of its leg.
+    let at = crate::world::position(ctx, e);
     codec::EntityView {
         guid: e.guid,
         map_id: e.map_id,
@@ -71,10 +71,10 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         } else {
             character.as_ref().map_or(0, |c| c.zone_id)
         },
-        x: stored.x,
-        y: stored.y,
-        z: stored.z,
-        orientation: stored.orientation,
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        orientation: at.orientation,
         last_move_ms: e.last_move_ms,
         movement_flags: e.movement_flags,
         run_speed_mult_bp: e.run_speed_mult_bp,

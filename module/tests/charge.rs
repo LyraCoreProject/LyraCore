@@ -3,7 +3,7 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{E_CHARGE, T_TARGET_ENEMY};
-use support::{number, Row, Standalone};
+use support::{leg, leg_point, number, Row, Standalone};
 
 const PLAYER: u64 = 1;
 const CHARGE: u32 = 5_140_001;
@@ -16,7 +16,7 @@ const PROMPT_MS: u32 = 200;
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_charging_character_reports_no_swing_error_and_swings_once_it_lands() {
-    let (shard, wolf) = stage("charge-first-swing");
+    let (shard, wolf) = stage("charge-first-swing", Advance::Off);
     // The attack is armed before the Charge, as a client that sent CMSG_ATTACKSWING arms it.
     shard.assert_call("debug_engage", &[&PLAYER.to_string(), &wolf.to_string()]);
     shard.assert_call(
@@ -58,7 +58,15 @@ fn a_charging_character_reports_no_swing_error_and_swings_once_it_lands() {
     );
 }
 
-fn stage(name: &str) -> (Standalone, u64) {
+#[derive(PartialEq)]
+enum Advance {
+    /// The creature tick runs on the virtual clock and advances the Charge leg.
+    On,
+    /// The wolf stands, and the Charge leg's row stays after it lands.
+    Off,
+}
+
+fn stage(name: &str, advance: Advance) -> (Standalone, u64) {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
@@ -119,9 +127,115 @@ fn stage(name: &str) -> (Standalone, u64) {
         "debug_start_virtual_clock",
         &[&VIRTUAL_START_MICROS.to_string()],
     );
-    // The wolf stands, and the Charge leg's row stays after it lands.
-    shard.clear_schedule("game_creature_move_schedule");
+    if advance == Advance::Off {
+        shard.clear_schedule("game_creature_move_schedule");
+    }
     (shard, wolf)
+}
+
+fn charge(shard: &Standalone, wolf: u64) -> Row {
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&PLAYER.to_string(), &CHARGE.to_string(), &wolf.to_string()],
+    );
+    leg(shard, &PLAYER.to_string())
+}
+
+/// The Character's stored point, and where its Charge leg drew it when that point was written.
+fn stored_and_drawn(shard: &Standalone, leg: &Row) -> ((f32, f32), (f32, f32)) {
+    let row = shard
+        .query_rows(&format!(
+            "SELECT x, y, last_move_ms FROM game_world_entity WHERE guid = {PLAYER}"
+        ))
+        .remove(0);
+    let started: i64 = number(leg, "start_micros");
+    // `last_move_ms` keeps Realm Clock milliseconds as a wrapping u32.
+    let elapsed_ms = number::<u32>(&row, "last_move_ms").wrapping_sub((started / 1_000) as u32);
+    let (x, y, _) = leg_point(leg, started + i64::from(elapsed_ms) * 1_000);
+    ((number(&row, "x"), number(&row, "y")), (x, y))
+}
+
+fn near(a: (f32, f32), b: (f32, f32)) -> bool {
+    (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.05
+}
+
+fn on_leg(shard: &Standalone) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_creature_spline WHERE guid = {PLAYER}"
+        ))
+        .is_empty()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charging_character_is_stored_where_its_leg_draws_it_at_each_firing_and_at_its_landing() {
+    let (shard, wolf) = stage("charge-stored-rows", Advance::On);
+    let leg = charge(&shard, wolf);
+    let mut stored = vec![stored_and_drawn(&shard, &leg)];
+    for _ in 0..60 {
+        if !on_leg(&shard) {
+            break;
+        }
+        shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
+        let now = stored_and_drawn(&shard, &leg);
+        if stored.last().is_none_or(|last| last.0 != now.0) {
+            stored.push(now);
+        }
+    }
+    assert!(!on_leg(&shard), "the Charge leg lands and its row goes");
+    let (landing, walk) = stored.split_last().unwrap();
+    let destination = (number::<f32>(&leg, "dx"), number::<f32>(&leg, "dy"));
+    assert!(
+        near(landing.0, destination),
+        "the landing stores the destination {destination:?}: {stored:?}"
+    );
+    assert!(
+        walk.len() >= 2,
+        "the Character is stored at its leg's start and again mid-leg: {stored:?}"
+    );
+    for (at, drawn) in walk {
+        assert!(
+            near(*at, *drawn),
+            "each write stores where the leg drew the Character then: {stored:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_logs_out_mid_charge_is_saved_where_its_leg_last_drew_it() {
+    let (shard, wolf) = stage("charge-logout", Advance::On);
+    let leg = charge(&shard, wolf);
+    let start = (number::<f32>(&leg, "sx"), number::<f32>(&leg, "sy"));
+    let mut written = None;
+    for _ in 0..20 {
+        shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
+        let now = stored_and_drawn(&shard, &leg);
+        if !near(now.0, start) {
+            written = Some(now);
+            break;
+        }
+    }
+    let (stored, drawn) = written.expect("a firing writes the charging Character mid-leg");
+    assert!(on_leg(&shard), "the Charge has not landed yet");
+    shard.assert_call("debug_logout_character", &[&PLAYER.to_string()]);
+
+    let saved = shard
+        .query_rows(&format!(
+            "SELECT x, y FROM game_character WHERE guid = {PLAYER}"
+        ))
+        .remove(0);
+    let saved = (number::<f32>(&saved, "x"), number::<f32>(&saved, "y"));
+    assert!(
+        near(saved, stored) && near(saved, drawn),
+        "the save holds the point the leg drew at its last write, {drawn:?}, not {saved:?}"
+    );
+    let destination = (number::<f32>(&leg, "dx"), number::<f32>(&leg, "dy"));
+    assert!(
+        !near(saved, start) && !near(saved, destination),
+        "the save is mid-leg: {saved:?}"
+    );
 }
 
 fn attack(shard: &Standalone) -> Option<Row> {

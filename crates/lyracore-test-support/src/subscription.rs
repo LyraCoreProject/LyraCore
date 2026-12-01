@@ -273,7 +273,8 @@ impl TableSubscription {
         self.rows(table, "deletes")
     }
 
-    pub(crate) fn updates(&self) -> Vec<Value> {
+    /// One `{table: {inserts, deletes}}` per committed transaction, in commit order.
+    pub fn updates(&self) -> Vec<Value> {
         self.updates
             .lock()
             .unwrap()

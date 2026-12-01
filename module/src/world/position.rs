@@ -68,9 +68,9 @@ pub(crate) fn leg_in_flight(
     })
 }
 
-// A zero-length leg (a halt, a park or a facing) stands at the stored position, and a leg in
-// another partition is stale.
-fn moving_leg<'a>(
+/// `leg` when it moves `unit`: a zero-length leg (a halt, a park or a facing) stands at the stored
+/// position, and a leg in another partition is stale.
+pub(crate) fn moving_leg<'a>(
     unit: &WorldEntity,
     leg: Option<&'a CreatureSpline>,
 ) -> Option<&'a CreatureSpline> {

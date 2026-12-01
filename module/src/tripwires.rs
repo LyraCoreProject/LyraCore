@@ -2534,10 +2534,10 @@ mod combat_rows_forget_tripwire {
         "aim_at_waypoint",
         "commit_back_off",
         "commit_leg",
-        "commit_position",
         "drop_autocaster",
         "drop_leg",
         "face",
+        "follow_leg",
         "halt",
         "restore",
         "set_autocast_due",
@@ -2752,15 +2752,14 @@ mod stored_position_tripwire {
     use crate::test_scan::repo_root;
     use lyracore_test_support::source_scan::code_only;
 
+    #[rustfmt::skip]
     const STORED_POSITION_READERS: &[(&str, usize, &str)] = &[
         ("module/src/aoi.rs", 1, "AOI grants from the stored cell"),
         ("module/src/character.rs", 1, "a Character's saved position is its stored position"),
-        ("module/src/combat/inactive_grid.rs", 2, "a grid is active by the stored cells AOI grants from"),
-        ("module/src/creatures/assistance.rs", 1, "a flee leg starts where its mover is stored"),
-        ("module/src/creatures/cycle/ctx.rs", 6, "the advance pass and the legs the cycle starts begin at the stored position; creatures wake by stored cells"),
-        ("module/src/creatures/leg.rs", 1, "the leg writer starts each leg from its mover's stored position"),
+        ("module/src/creatures/cycle/ctx.rs", 1, "a route on stale navigation stops a Character at its stored position"),
+        ("module/src/creatures/leg.rs", 1, "the leg writer moves its mover's stored position to where each leg starts"),
         ("module/src/creatures/spawn.rs", 1, "a spawn places the row it inserts"),
-        ("module/src/creatures/tick/mod.rs", 2, "cells wake by stored position; the advance pass compares the rows it writes"),
+        ("module/src/creatures/tick/mod.rs", 1, "cells wake by the stored positions of Characters"),
         ("module/src/debug/mod.rs", 1, "debug reducers report and stage stored rows"),
         ("module/src/exploration.rs", 1, "a debug reducer stands the unit at a point"),
         ("module/src/go_collider_fixture.rs", 1, "debug fixtures stage stored rows"),
@@ -2770,11 +2769,9 @@ mod stored_position_tripwire {
         ("module/src/native/taxi.rs", 1, "a taxi correction sends the flyer's stored position"),
         ("module/src/native/teleport.rs", 2, "a teleport's origin and acknowledgement are the Character's stored position"),
         ("module/src/native/transport.rs", 1, "a passenger's movement carries its stored position"),
-        ("module/src/native/view.rs", 1, "a CREATE carries the stored position, and the spline Relay then sends the leg"),
         ("module/src/native/world.rs", 1, "a dead Character's echoed movement holds its stored position"),
         ("module/src/quest/fixtures.rs", 1, "debug fixtures stage stored rows"),
         ("module/src/rest.rs", 1, "a debug reducer stands the unit at a point"),
-        ("module/src/spell/cast/targeting.rs", 1, "a charge leg starts where the caster is stored"),
         ("module/src/taxi.rs", 6, "a taxi flight writes and reads its flyer's stored position"),
         ("module/src/terrain.rs", 1, "a debug probe reports the stored position"),
         ("module/src/world.rs", 1, "the world module owns the stored position"),

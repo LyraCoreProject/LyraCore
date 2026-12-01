@@ -1,7 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
-use support::Standalone;
+use support::{drawn_at_virtual_now, Standalone};
 
 // vmangos DBCEnums.h FactionTemplateFlags.
 const RESPONDS: u32 = 0x1;
@@ -249,20 +249,8 @@ fn friendly_faction(shard: &Standalone, id: u32, flags: u32) {
     );
 }
 
-fn x_of(shard: &Standalone, guid: &str) -> f32 {
-    shard.query_rows(&format!(
-        "SELECT x FROM game_world_entity WHERE guid = {guid}"
-    ))[0]["x"]
-        .parse()
-        .unwrap()
-}
-
-fn y_of(shard: &Standalone, guid: &str) -> f32 {
-    shard.query_rows(&format!(
-        "SELECT y FROM game_world_entity WHERE guid = {guid}"
-    ))[0]["y"]
-        .parse()
-        .unwrap()
+fn drawn_x(shard: &Standalone, guid: &str) -> f32 {
+    drawn_at_virtual_now(shard, guid).0
 }
 
 // Idle wander keeps the fleer within 9 yd of the victim, so only a flee reaches 10 yd, on either side.
@@ -315,7 +303,7 @@ fn a_creature_chased_more_than_ten_yards_from_home_calls_a_friendly_creature_in_
     );
     clock.advance(CHASE_SECONDS * 1_000_000);
     assert!(
-        x_of(&shard, &caller) - CALLER_HOME_X > 10.0,
+        drawn_x(&shard, &caller) - CALLER_HOME_X > 10.0,
         "the caller ran more than 10 yards from home"
     );
     assert_eq!(
@@ -334,13 +322,13 @@ fn a_creature_fighting_within_ten_yards_of_home_calls_no_friend_for_help() {
     let mut clock = Clock::new(&shard);
     clock.advance(IMPACT_MICROS + CHASE_SECONDS * 1_000_000);
     assert_eq!(victim_of(&shard, &caller).as_deref(), Some("1"));
-    let from_home = x_of(&shard, &caller) - CALLER_HOME_X;
+    let from_home = drawn_x(&shard, &caller) - CALLER_HOME_X;
     assert!(
         from_home <= 10.0,
         "the caller stayed near home: {from_home}"
     );
     assert!(
-        FRIEND_X - x_of(&shard, &caller) <= CALL_RANGE_YD,
+        FRIEND_X - drawn_x(&shard, &caller) <= CALL_RANGE_YD,
         "the friend is inside the call range"
     );
     assert_eq!(victim_of(&shard, friend), None);
@@ -357,7 +345,7 @@ fn a_creature_with_call_for_help_range_zero_calls_no_friend_for_help() {
     clock.advance(IMPACT_MICROS + CHASE_SECONDS * 1_000_000);
     assert_eq!(victim_of(&shard, &caller).as_deref(), Some("1"));
     assert!(
-        x_of(&shard, &caller) - CALLER_HOME_X > 10.0,
+        drawn_x(&shard, &caller) - CALLER_HOME_X > 10.0,
         "the caller ran more than 10 yards from home"
     );
     assert_eq!(victim_of(&shard, friend), None);
@@ -406,7 +394,8 @@ fn a_friend_that_flees_from_calls_for_help_runs_to_ten_yards_from_a_nearby_victi
             ))
             .first()
             .map(|row| (row["dx"].parse().unwrap(), row["dy"].parse().unwrap()));
-        let position = (x_of(&shard, fleer), y_of(&shard, fleer));
+        let (x, y, _) = drawn_at_virtual_now(&shard, fleer);
+        let position = (x, y);
         reached_flee_point |= [course_end, Some(position)]
             .into_iter()
             .flatten()

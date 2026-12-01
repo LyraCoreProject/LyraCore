@@ -2,12 +2,18 @@ mod support;
 
 use std::time::Duration;
 
+use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
 use support::{
-    distance, event_rows, fence_subscription, leg, leg_destination, lone_wolf, number, poll_until,
-    position, subscribe_with_fence, Row, Standalone, LEG_YD,
+    event_rows, fence_subscription, leg, lone_wolf, number, poll_until, position,
+    subscribe_with_fence, Row, Standalone,
 };
 
-const PERSIST_MAX_DRIFT_YD: f32 = 4.0;
+// The creature tick advances each leg once per 500 ms; the slack covers a late firing.
+const FIRING_MS: f32 = 500.0;
+const FIRING_SLACK_MS: f32 = 250.0;
+// At run speed this keeps the leg in its first cell for several firings.
+const MIN_YD_TO_EDGE: f32 = 15.0;
+const PAST_EDGE_YD: f32 = 3.0;
 
 fn changed_columns(from: &Row, to: &Row) -> Vec<String> {
     from.keys()
@@ -16,13 +22,29 @@ fn changed_columns(from: &Row, to: &Row) -> Vec<String> {
         .collect()
 }
 
+/// The x of the cell edge a leg along x from `x` meets first at least `MIN_YD_TO_EDGE` away, and
+/// the direction it walks.
+fn edge_ahead(x: f32, y: f32) -> (f32, f32) {
+    let (grid_x, _) = grid_cell(x, y);
+    let low = MAP_COORD_MAX - (grid_x + 1) as f32 * GRID_CELL_SIZE;
+    let high = MAP_COORD_MAX - grid_x as f32 * GRID_CELL_SIZE;
+    if high - x >= MIN_YD_TO_EDGE {
+        (high, 1.0)
+    } else {
+        (low, -1.0)
+    }
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_walking_creature_stores_its_position_past_four_yards_and_on_arrival() {
+fn a_walking_creature_stores_its_leg_start_the_cell_it_enters_and_its_landing() {
     let mut shard = Standalone::start("creature-advance-persist");
     let wolf = lone_wolf(&mut shard);
     let guid = wolf["guid"].clone();
-    let (dest_x, y, z) = leg_destination(&wolf);
+    let (x, y, z) = position(&wolf);
+    let (edge_x, direction) = edge_ahead(x, y);
+    let dest_x = edge_x + direction * PAST_EDGE_YD;
+    assert_ne!(grid_cell(dest_x, y), grid_cell(x, y));
 
     shard.assert_call(
         "debug_encounter_move",
@@ -31,19 +53,25 @@ fn a_walking_creature_stores_its_position_past_four_yards_and_on_arrival() {
             &dest_x.to_string(),
             &y.to_string(),
             &z.to_string(),
-            "false",
+            "true",
         ],
     );
-    let dur_ms: u32 = number(&leg(&shard, &guid), "dur_ms");
-    assert!(
-        dur_ms >= 4_000,
-        "a walk must advance under 4 yd per 0.5 s firing, and {LEG_YD} yd took {dur_ms} ms"
+    let row_query = format!("SELECT * FROM game_world_entity WHERE guid = {guid}");
+    let leg = leg(&shard, &guid);
+    let leg_start = (number::<f32>(&leg, "sx"), number::<f32>(&leg, "sy"));
+    let at_start = shard.query_rows(&row_query).remove(0);
+    assert_eq!(
+        (number::<f32>(&at_start, "x"), number::<f32>(&at_start, "y")),
+        leg_start,
+        "the stored row holds the leg's start"
     );
+    let dur_ms: u32 = number(&leg, "dur_ms");
+    let speed_yd_per_ms = (dest_x - leg_start.0).abs() / dur_ms as f32;
 
     let updates = subscribe_with_fence(
         &shard,
         &[
-            &format!("SELECT * FROM game_world_entity WHERE guid = {guid}"),
+            &row_query,
             &format!("SELECT * FROM game_creature_spline WHERE guid = {guid}"),
         ],
     );
@@ -57,36 +85,35 @@ fn a_walking_creature_stores_its_position_past_four_yards_and_on_arrival() {
     let mut stored: Vec<Row> = event_rows(&updates, "game_world_entity");
     stored.dedup();
 
-    let (arrival, walk) = stored.split_last().unwrap();
+    let [crossing, landing] = stored.as_slice() else {
+        panic!(
+            "the walk must write the stored row only on its cell crossing and landing: {stored:?}"
+        );
+    };
+    let moved = changed_columns(crossing, landing);
     assert!(
-        (number::<f32>(arrival, "x") - dest_x).abs() < 0.01
-            && (number::<f32>(arrival, "y") - y).abs() < 0.01,
-        "arrival must store the destination ({dest_x}, {y}): {arrival:?}"
+        moved.iter().all(|column| matches!(
+            column.as_str(),
+            "x" | "y" | "z" | "grid_x" | "grid_y" | "cell" | "last_move_ms"
+        )),
+        "only the walk may change the stored row, but {moved:?} changed"
     );
-    for pair in stored.windows(2) {
-        let moved = changed_columns(&pair[0], &pair[1]);
-        assert!(
-            moved
-                .iter()
-                .all(|column| matches!(column.as_str(), "x" | "y" | "z" | "last_move_ms")),
-            "only the walk may change the stored row, but {moved:?} changed"
-        );
-    }
-    for pair in walk.windows(2) {
-        let step = distance(position(&pair[0]), position(&pair[1]));
-        assert!(
-            step > PERSIST_MAX_DRIFT_YD,
-            "a mid-leg write moved the stored row only {step} yd: {:?} -> {:?}",
-            pair[0],
-            pair[1]
-        );
-    }
-    let between = walk
-        .iter()
-        .filter(|row| (number::<f32>(row, "x") - dest_x).abs() >= 0.01)
-        .count();
+    let crossed_x: f32 = number(crossing, "x");
+    assert_ne!(
+        grid_cell(crossed_x, y),
+        grid_cell(x, y),
+        "the first write is in the next cell: {crossing:?}"
+    );
+    let past_edge_yd = (crossed_x - edge_x) * direction;
+    let one_firing_yd = speed_yd_per_ms * (FIRING_MS + FIRING_SLACK_MS);
     assert!(
-        between >= 2,
-        "the walk must persist positions short of the destination: {stored:?}"
+        (0.0..=one_firing_yd).contains(&past_edge_yd),
+        "the crossing must be stored in the firing after the leg passes the edge at {edge_x}, \
+         within {one_firing_yd} yd, but it was stored {past_edge_yd} yd past it"
+    );
+    assert!(
+        (number::<f32>(landing, "x") - dest_x).abs() < 0.01
+            && (number::<f32>(landing, "y") - y).abs() < 0.01,
+        "the landing must store the destination ({dest_x}, {y}): {landing:?}"
     );
 }

@@ -243,6 +243,44 @@ pub fn position(row: &Row) -> (f32, f32, f32) {
     (number(row, "x"), number(row, "y"), number(row, "z"))
 }
 
+/// Where the client draws the mover of a straight `leg` row at `at_micros`.
+pub fn leg_point(leg: &Row, at_micros: i64) -> (f32, f32, f32) {
+    let started: i64 = number(leg, "start_micros");
+    let dur_ms: u32 = number(leg, "dur_ms");
+    let walked = if dur_ms == 0 {
+        1.0
+    } else {
+        ((at_micros - started) as f32 / (dur_ms as f32 * 1_000.0)).clamp(0.0, 1.0)
+    };
+    let lerp = |from: &str, to: &str| {
+        let (from, to): (f32, f32) = (number(leg, from), number(leg, to));
+        from + (to - from) * walked
+    };
+    (lerp("sx", "dx"), lerp("sy", "dy"), lerp("sz", "dz"))
+}
+
+/// Where the client draws `guid` at the virtual clock's time: along its straight leg while one
+/// moves it, else at its stored position, which a leg writes only at its start, a cell crossing
+/// or its end.
+pub fn drawn_at_virtual_now(shard: &Standalone, guid: &str) -> (f32, f32, f32) {
+    let now: i64 = number(
+        &shard.query_rows("SELECT now_micros FROM game_conformance_clock WHERE id = 0")[0],
+        "now_micros",
+    );
+    let legs = shard.query_rows(&format!(
+        "SELECT sx, sy, sz, dx, dy, dz, start_micros, dur_ms FROM game_creature_spline \
+         WHERE guid = {guid} AND dur_ms > 0 AND facing = false"
+    ));
+    match legs.first() {
+        Some(leg) => leg_point(leg, now),
+        None => position(
+            &shard.query_rows(&format!(
+                "SELECT x, y, z FROM game_world_entity WHERE guid = {guid}"
+            ))[0],
+        ),
+    }
+}
+
 pub fn distance(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
     ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + (a.2 - b.2).powi(2)).sqrt()
 }
