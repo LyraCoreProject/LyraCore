@@ -32,6 +32,7 @@ pub(crate) const MANIFEST_EXCLUDE: &[&str] = &[
     "game_character_relocation",
     "game_combat_check_schedule",
     "game_transport_passenger",
+    "game_transport_boarding",
 ];
 
 #[derive(SpacetimeType, Clone, Debug, PartialEq, Eq)]

@@ -846,6 +846,20 @@ pub fn begin_transfer(
     )
 }
 
+/// The encoded blob a Transfer of `guid` toward `dest` would carry now, read without freezing the
+/// Character, so a Transfer can measure itself before it departs.
+pub(crate) fn current_blob(
+    ctx: &ReducerContext,
+    guid: u64,
+    dest: Destination,
+) -> Result<Vec<u8>, String> {
+    let payload = export_rows(ctx, guid)?;
+    let character = crate::helpers::character_by_guid(ctx, guid)
+        .ok_or_else(|| format!("no such character: {guid}"))?;
+    let blob = build_export_blob(0, &character, dest, payload)?;
+    spacetimedb::sats::bsatn::to_vec(&blob).map_err(|e| e.to_string())
+}
+
 pub(crate) fn apply_begin<S: BeginSink>(
     sink: &mut S,
     transfer_id: u64,

@@ -7,8 +7,8 @@ use lyracore_protocol::{
 };
 use spacetimedb::{ReducerContext, SpacetimeType, Table};
 
-use super::{game_native_player, NativePlayer, NativeWorldConnection};
-use crate::{game_character, game_world_entity, world::TeleportEvent};
+use super::{game_native_player, transfer::Departure, NativePlayer, NativeWorldConnection};
+use crate::{game_character, game_world_entity, peer::OversizedMessage, world::TeleportEvent};
 
 const NEAR_ACK_TIMEOUT_MICROS: i64 = 20_000_000;
 
@@ -192,8 +192,10 @@ pub(super) fn acknowledge(
             finish_near(ctx, player, counter, false).map(|_| ())
         }
         (ClientOpcodeMessage::MSG_MOVE_WORLDPORT_ACK, Some(NativeTeleport::WorldPort)) => {
-            if super::transfer::begin(ctx, &connection, &player)? {
-                return Ok(());
+            match super::transfer::begin(ctx, &connection, &player)? {
+                Departure::Started => return Ok(()),
+                Departure::TooLarge(too_large) => return turn_back(ctx, &player, too_large),
+                Departure::Local => {}
             }
             // Rebuild without a recipient; a Passenger's Transport, then self CREATE, precede AOI.
             ctx.db
@@ -212,6 +214,66 @@ pub(super) fn acknowledge(
         _ => Ok(()),
     }
 }
+
+/// Sends a Character whose Transfer is too large back to where its World Port began, as vmangos
+/// does after a far teleport fails, and says why; a Passenger goes ashore instead. The next
+/// acknowledgement enters it on this Shard.
+fn turn_back(
+    ctx: &ReducerContext,
+    player: &NativePlayer,
+    too_large: OversizedMessage,
+) -> Result<(), String> {
+    let guid = player.character_guid;
+    spacetimedb::log::warn!(
+        "Character {guid} stays on this Shard, its Transfer refused: {too_large}"
+    );
+    let origin = player
+        .teleport_origin
+        .ok_or("a World Port to another Shard has no origin")?;
+    restore_origin(ctx, guid, Some(origin));
+    let mut landing = [origin.x, origin.y, origin.z, origin.orientation];
+    if crate::transport::passenger(ctx, guid).is_some() {
+        crate::transport::leave(ctx, guid);
+        if let (Some(ground), Some(mut character)) = (
+            crate::transport::ashore(ctx, guid, origin.map_id),
+            crate::helpers::character_by_guid(ctx, guid),
+        ) {
+            landing = [ground.x, ground.y, ground.z, ground.o];
+            character.x = ground.x;
+            character.y = ground.y;
+            character.z = ground.z;
+            character.orientation = ground.o;
+            ctx.db.game_character().guid().update(character);
+        }
+    }
+    let [x, y, z, orientation] = landing;
+    let load = codec::build_cross_map_teleport(origin.map_id, x, y, z, orientation, None)
+        .map_err(|error| error.to_string())?;
+    for message in load {
+        super::send(ctx, player.connection_id, message, false)?;
+    }
+    too_large_to_travel(ctx, guid);
+    Ok(())
+}
+
+/// Tells a Character in a World Session that it is too large to move to another Shard.
+pub(crate) fn too_large_to_travel(ctx: &ReducerContext, guid: u64) {
+    let Some(player) = super::world_session(ctx, guid) else {
+        return;
+    };
+    let _ = super::send(ctx, player.connection_id, too_large_notice(), false);
+}
+
+/// The system message that tells a Character it is too large to move to another Shard.
+pub(super) fn too_large_notice() -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(
+        TOO_LARGE_TO_TRAVEL.into(),
+    )))
+}
+
+const TOO_LARGE_TO_TRAVEL: &str =
+    "Unable to travel there: this character holds too much to move to that part of the world. \
+     Deleting mail or items may help.";
 
 fn finish_near(
     ctx: &ReducerContext,

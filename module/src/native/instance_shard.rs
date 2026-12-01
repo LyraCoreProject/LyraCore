@@ -7,6 +7,7 @@ use spacetimedb::{
 use super::{
     directory::{self, game_map_owner},
     realm_party::{self, PartyCharacter},
+    transfer::Departure,
 };
 use crate::{
     game_area_trigger,
@@ -96,6 +97,12 @@ pub(crate) fn enter(
     if ctx.db.game_instance_entry().guid().find(guid).is_some() {
         return true;
     }
+    // Refuse before the Realm allocates an Instance on another Shard.
+    if !super::instance_allocation::hosts(ctx, map, ctx.database_identity())
+        && crate::world::too_large_gate(ctx, guid).is_err()
+    {
+        return true;
+    }
     let id = directory::revision(ctx);
     queue_entry(ctx, realm, id, actor, trigger, map, pose)
         .expect("native admission has no pending entry");
@@ -165,13 +172,14 @@ fn queue_entry(
         guid,
         request: request.clone(),
     });
-    ctx.db
-        .game_realm_instance_entry()
-        .insert(RealmInstanceEntry {
+    crate::peer::queue(
+        ctx.db.game_realm_instance_entry(),
+        RealmInstanceEntry {
             id: 0,
             database: remote::Identity(realm),
             request,
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -229,15 +237,16 @@ pub fn idc_realm_instance_entry(ctx: &ReducerContext, request: Vec<u8>) -> Resul
         snapshot: realm_party::snapshot(ctx, decoded.actor.guid),
     })
     .expect("Instance admission Group encodes");
-    ctx.db
-        .game_world_instance_entry()
-        .insert(WorldInstanceEntry {
+    crate::peer::queue(
+        ctx.db.game_world_instance_entry(),
+        WorldInstanceEntry {
             id: 0,
             database: remote::Identity(world),
             source: remote::Identity(ctx.sender()),
             request,
             party,
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -396,15 +405,16 @@ pub fn idc_world_instance_entry(
         finish(ctx, &request, instance_id, "", Some(source))?;
         return Ok(());
     }
-    ctx.db
-        .game_instance_entry_answer()
-        .insert(InstanceEntryAnswer {
+    crate::peer::queue(
+        ctx.db.game_instance_entry_answer(),
+        InstanceEntryAnswer {
             id: 0,
             database: remote::Identity(source),
             request,
             instance_id,
             error: String::new(),
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -424,15 +434,18 @@ pub fn world_instance_entry_answered(
     result: Result<(), String>,
 ) {
     if let Err(error) = result {
-        ctx.db
-            .game_instance_entry_answer()
-            .insert(InstanceEntryAnswer {
-                id: 0,
-                database: call.source,
-                request: call.request,
-                instance_id: 0,
-                error,
-            });
+        let answer = InstanceEntryAnswer {
+            id: 0,
+            database: call.source,
+            request: call.request,
+            instance_id: 0,
+            error,
+        };
+        if let Err(oversized) = crate::peer::queue(ctx.db.game_instance_entry_answer(), answer) {
+            spacetimedb::log::error!(
+                "an Instance entry refusal waits for admission expiry: {oversized}"
+            );
+        }
     }
 }
 
@@ -703,13 +716,24 @@ pub(crate) fn occupied(ctx: &ReducerContext) -> Vec<u64> {
     entering
 }
 
+/// What a login or World Port entry did about a reaped Instance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReapedReturn {
+    /// The Character stays where it is, or its reaped Instance's fallback is on this Shard.
+    Stays,
+    /// The Character left for another Shard.
+    Departed,
+    /// The Character was too large to leave for another Shard and was placed on this one.
+    Refuge,
+}
+
 pub(super) fn return_from_reaped(
     ctx: &ReducerContext,
     connection: &super::NativeWorldConnection,
     guid: u64,
     entry: crate::character::WorldEntry,
     teleport_counter: u32,
-) -> Result<bool, String> {
+) -> Result<ReapedReturn, String> {
     use crate::game_character;
     let character =
         crate::helpers::character_by_guid(ctx, guid).ok_or("Character no longer exists")?;
@@ -729,7 +753,7 @@ pub(super) fn return_from_reaped(
         && directory::transfer_target(ctx, character.map_id).is_some()
     {
         ctx.db.game_character().guid().update(character);
-        if super::transfer::begin_character(
+        return match super::transfer::begin_character(
             ctx,
             connection,
             character_account,
@@ -738,9 +762,66 @@ pub(super) fn return_from_reaped(
             Some(origin),
             entry == crate::character::WorldEntry::WorldPort,
         )? {
-            return Ok(true);
-        }
-        return Err("Instance return has no destination World Shard".into());
+            Departure::Started => Ok(ReapedReturn::Departed),
+            Departure::Local => Err("Instance return has no destination World Shard".into()),
+            Departure::TooLarge(too_large) => {
+                let mut character = crate::helpers::character_by_guid(ctx, guid)
+                    .ok_or("Character no longer exists")?;
+                let refuge = local_refuge(ctx, &character, &origin).ok_or_else(|| {
+                    format!(
+                        "Character {guid} cannot leave its reaped Instance for another Shard and \
+                         this Shard has no open-world map to hold it: {too_large}"
+                    )
+                })?;
+                spacetimedb::log::warn!(
+                    "Character {guid} leaves its reaped Instance for map {} on this Shard: {too_large}",
+                    refuge.map
+                );
+                character.map_id = refuge.map;
+                character.pending_instance_id = 0;
+                character.x = refuge.x;
+                character.y = refuge.y;
+                character.z = refuge.z;
+                character.orientation = refuge.o;
+                if let Some(zone) = crate::terrain::zone_id_at(ctx, refuge.map, refuge.x, refuge.y)
+                {
+                    character.zone_id = zone;
+                }
+                ctx.db.game_character().guid().update(character);
+                Ok(ReapedReturn::Refuge)
+            }
+        };
     }
-    Ok(false)
+    Ok(ReapedReturn::Stays)
+}
+
+/// Where a Character too large to leave a reaped Instance at `reaped` can always enter on this
+/// Shard: its home bind, or else a graveyard of its team on an open-world map this Shard holds.
+fn local_refuge(
+    ctx: &ReducerContext,
+    character: &crate::character::Character,
+    reaped: &super::teleport::NativeTeleportOrigin,
+) -> Option<crate::graveyard::Graveyard> {
+    let holds = |map: u32| {
+        !lyracore_shared::instance::has_instance_population(map)
+            && directory::owns_map(ctx, map)
+            && directory::transfer_destination(ctx, character.guid, map, 0).is_none()
+    };
+    if holds(character.home_map) {
+        return Some(crate::graveyard::Graveyard {
+            map: character.home_map,
+            x: character.home_x,
+            y: character.home_y,
+            z: character.home_z,
+            o: 0.0,
+        });
+    }
+    crate::graveyard::team_graveyard_held(
+        ctx,
+        reaped.map_id,
+        reaped.x,
+        reaped.y,
+        character.race,
+        holds,
+    )
 }

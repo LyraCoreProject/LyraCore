@@ -114,6 +114,13 @@ pub(super) fn receive(
         }
         C::CMSG_SEND_MAIL(request) => {
             at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
+            if !rules::within_send_limits(
+                &request.subject,
+                &request.body,
+                request.cash_on_delivery_amount,
+            ) {
+                return Err(Rollback::silent(rules::OVER_SEND_LIMITS).into());
+            }
             send_letter(ctx, guid, *request).map_err(|refusal| {
                 Rollback::reply(
                     response(codec::build_mail_send_result(refusal)),

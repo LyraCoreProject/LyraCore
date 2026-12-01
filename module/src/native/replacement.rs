@@ -280,15 +280,17 @@ fn waiting(ctx: &ReducerContext, connection: u128, world: Identity) -> bool {
 }
 
 fn send(ctx: &ReducerContext, world: Identity, connection: u128, account_id: u64) -> u64 {
-    ctx.db
-        .game_world_session_end()
-        .insert(WorldSessionEnd {
+    crate::peer::queue(
+        ctx.db.game_world_session_end(),
+        WorldSessionEnd {
             id: 0,
             database: remote::Identity(world),
             connection,
             account_id,
-        })
-        .id
+        },
+    )
+    .expect("a World Session end has fixed-size fields")
+    .id
 }
 
 /// A Character Transfer moved `connection` from `source` to `target`, where it arrives anew. The

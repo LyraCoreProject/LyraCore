@@ -4,6 +4,7 @@ use spacetimedb::{
     log, reducer, table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration, Timestamp,
 };
 
+use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::gameobject::{
     game_gameobject, game_gameobject_ritual, game_gameobject_template, GameObject,
     GameObjectRitual, RITUAL_BAND,
@@ -575,13 +576,18 @@ pub(crate) fn accept(
     ctx: &ReducerContext,
     target_guid: u64,
     summoner_guid: u64,
-) -> Result<(), String> {
+) -> Result<(), ActionRefusal> {
     let offers = ctx.db.game_summon_offer();
     let offer = offers
         .target_guid()
         .find(target_guid)
         .filter(|offer| offer.summoner_guid == summoner_guid)
-        .ok_or("no Summon Offer from that Character")?;
+        .ok_or_else(|| {
+            ActionRefusal::new(
+                ActionRefusalKind::MissingTarget,
+                "no Summon Offer from that Character",
+            )
+        })?;
     // vmangos SummonIfPossible ignores a lapsed offer; deleting it must not roll back.
     if offer.expires_at < crate::time::now(ctx) {
         offers.target_guid().delete(target_guid);
@@ -589,7 +595,10 @@ pub(crate) fn accept(
     }
     let target = crate::helpers::live_entity(ctx, target_guid)?;
     if target.dead || target.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0 {
-        return Err("a dead Character or one in combat cannot accept a summon".into());
+        return Err(ActionRefusal::new(
+            ActionRefusalKind::CannotAct,
+            "a dead Character or one in combat cannot accept a summon",
+        ));
     }
     offers.target_guid().delete(target_guid);
     crate::world::teleport(
@@ -604,7 +613,6 @@ pub(crate) fn accept(
             crate::world::position(ctx, &target).orientation,
         ],
     )
-    .map_err(String::from)
 }
 
 /// Drops the Character's ritual channel and Summon Offer when it leaves its map or Instance.

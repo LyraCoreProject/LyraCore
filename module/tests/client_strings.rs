@@ -1,6 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS};
+use lyracore_shared::mail::OVER_SEND_LIMITS;
 use serde_json::json;
 use support::{actor, number, ReducerConnection, Row, Standalone};
 
@@ -68,6 +69,7 @@ fn mailroom(name: &str) -> Mailroom {
 }
 
 /// What a `CMSG_SEND_MAIL` carries after its text.
+#[derive(Clone, Copy)]
 struct Enclosure {
     item_guid: u64,
     money: u32,
@@ -94,6 +96,15 @@ impl Mailroom {
     }
 
     fn send(&mut self, subject: &str, body: &str, enclosure: &Enclosure) -> Vec<u16> {
+        self.try_send(subject, body, enclosure).unwrap()
+    }
+
+    fn try_send(
+        &mut self,
+        subject: &str,
+        body: &str,
+        enclosure: &Enclosure,
+    ) -> Result<Vec<u16>, String> {
         let mut request = self.mailbox.to_le_bytes().to_vec();
         for text in ["Other", subject, body] {
             request.extend(text.as_bytes());
@@ -105,11 +116,18 @@ impl Mailroom {
         request.extend(enclosure.money.to_le_bytes());
         request.extend(enclosure.cod.to_le_bytes());
         request.extend([0; 8]);
-        let rows = self
-            .wire
+        self.wire
             .call("native_world_receive", json!([SEND_MAIL, request]))
-            .unwrap();
-        rows.packets().iter().filter_map(|p| p.opcode).collect()
+            .map(|rows| rows.packets().iter().filter_map(|p| p.opcode).collect())
+    }
+
+    fn letters(&self) -> usize {
+        self.shard
+            .query_rows(&format!(
+                "SELECT id FROM game_mail WHERE recipient_guid = {}",
+                self.recipient
+            ))
+            .len()
     }
 
     fn letter(&self, subject: &str) -> Row {
@@ -185,6 +203,65 @@ fn long_letters_carry_their_money_cash_on_delivery_and_item_whole() {
         paid += u64::from(enclosure.money) + POSTAGE;
         assert_eq!(room.money(), SENDER_MONEY - paid, "{body_bytes}");
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_send_over_the_client_limits_is_dropped_unanswered_and_stores_nothing() {
+    const GOLD_10_000: u32 = 100_000_000;
+    let mut room = mailroom("client-strings-limits");
+    let item_guid = room.grant(FIXTURE_JERKY, BACKPACK_SLOT);
+    let plain = Enclosure {
+        item_guid: 0,
+        money: 0,
+        cod: 0,
+    };
+    let priced = |cod| Enclosure {
+        item_guid,
+        money: 0,
+        cod,
+    };
+    for (subject, body, enclosure) in [
+        ("s".repeat(65), String::new(), plain),
+        ("Long body".into(), "b".repeat(501), plain),
+        ("Dear".into(), String::new(), priced(GOLD_10_000 + 1)),
+    ] {
+        assert_eq!(
+            room.try_send(&subject, &body, &enclosure),
+            Err("native_reply:[]".into()),
+            "vmangos answers an oversized send with nothing and keeps the World Session"
+        );
+        assert_eq!(room.letters(), 0, "the refused send stored a Mail");
+        assert_eq!(
+            room.money(),
+            SENDER_MONEY,
+            "the refused send charged postage"
+        );
+    }
+    support::refused(
+        &room.shard,
+        "realm_mail_send",
+        &[
+            &actor(1),
+            &room.recipient,
+            "\"Operator letter\"",
+            &format!("\"{}\"", "b".repeat(501)),
+            "0",
+            "0",
+            "0",
+            "true",
+        ],
+        OVER_SEND_LIMITS,
+    );
+
+    let at_the_limits = "s".repeat(64);
+    let answer = room.send(&at_the_limits, &"b".repeat(500), &priced(GOLD_10_000));
+
+    assert!(answer.contains(&SEND_MAIL_RESULT), "{answer:?}");
+    let letter = room.letter(&at_the_limits);
+    assert_eq!(letter["body"].len(), 500);
+    assert_eq!(number::<u32>(&letter, "cod"), GOLD_10_000);
+    assert_eq!(room.money(), SENDER_MONEY - POSTAGE);
 }
 
 #[test]

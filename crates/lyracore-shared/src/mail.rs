@@ -124,6 +124,16 @@ pub fn postage() -> u32 {
 pub fn total_cost(attached_money: u32) -> u32 {
     postage().saturating_add(attached_money)
 }
+// vmangos HandleSendMail drops, unanswered, a send that exceeds the client's subject and body
+// edit boxes (in bytes) or asks more than 10,000 gold cash on delivery.
+const MAX_SUBJECT_BYTES: usize = 64;
+const MAX_BODY_BYTES: usize = 500;
+const MAX_COD_COPPER: u32 = 100_000_000;
+pub fn within_send_limits(subject: &str, body: &str, cod: u32) -> bool {
+    subject.len() <= MAX_SUBJECT_BYTES && body.len() <= MAX_BODY_BYTES && cod <= MAX_COD_COPPER
+}
+pub const OVER_SEND_LIMITS: &str =
+    "mail: subject, body or cash on delivery exceeds the client's limits";
 pub const NOT_ENOUGH_MONEY: &str = "mail: not enough money for postage";
 pub const COD_NOT_AFFORDABLE: &str = "mail: not enough money for the cash on delivery";
 pub fn cod_at_send(cod: u32, has_attachment: bool) -> u32 {
@@ -197,6 +207,19 @@ pub const COD_MAIL_UNDELETABLE: &str =
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_send_is_within_its_limits_up_to_the_client_edit_boxes_and_ten_thousand_gold() {
+        let (subject, body) = ("s".repeat(64), "b".repeat(500));
+        assert!(within_send_limits(&subject, &body, 100_000_000));
+        assert!(!within_send_limits(&"s".repeat(65), "", 0));
+        assert!(!within_send_limits("", &"b".repeat(501), 0));
+        assert!(!within_send_limits("", "", 100_000_001));
+        assert!(
+            !within_send_limits(&"é".repeat(33), "", 0),
+            "limits count bytes, as vmangos does"
+        );
+    }
+
     #[test]
     fn a_reward_header_is_read_back_from_its_columns() {
         let card = RewardHeader {

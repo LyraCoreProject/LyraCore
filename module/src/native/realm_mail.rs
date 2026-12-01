@@ -6,7 +6,7 @@ use super::directory::{self, game_character_directory, game_character_profile};
 use crate::{
     mail::{self, Mail},
     mail_text::{self, game_item_text},
-    peer::{realm_shard, require_sender, world_shard},
+    peer::{self, realm_shard, require_sender, world_shard, OversizedMessage},
     remote_bindings::peer as remote,
 };
 
@@ -42,12 +42,20 @@ fn encode(parcel: &MailParcel) -> Vec<u8> {
     bsatn::to_vec(parcel).expect("Mail parcel encodes")
 }
 
-fn forward(ctx: &ReducerContext, database: spacetimedb::Identity, parcel: Vec<u8>) {
-    ctx.db.game_mail_forward().insert(MailForward {
-        id: 0,
-        database: remote::Identity(database),
-        parcel,
-    });
+fn forward(
+    ctx: &ReducerContext,
+    database: spacetimedb::Identity,
+    parcel: Vec<u8>,
+) -> Result<(), OversizedMessage> {
+    peer::queue(
+        ctx.db.game_mail_forward(),
+        MailForward {
+            id: 0,
+            database: remote::Identity(database),
+            parcel,
+        },
+    )?;
+    Ok(())
 }
 
 fn later(ctx: &ReducerContext, parcel: Vec<u8>) {
@@ -76,19 +84,26 @@ pub(crate) fn route(ctx: &ReducerContext, row: &Mail) -> bool {
         mail: row.clone(),
         text,
     };
-    if let Some(realm) = realm_shard(ctx) {
-        forward(ctx, realm, encode(&parcel));
-    } else {
-        dispatch(ctx, parcel);
+    let sent = match realm_shard(ctx) {
+        Some(realm) => forward(ctx, realm, encode(&parcel)),
+        None => dispatch(ctx, parcel),
+    };
+    if let Err(oversized) = sent {
+        spacetimedb::log::error!(
+            "Mail {} to Character {} stays on this Shard until it expires: {oversized}",
+            row.id,
+            row.recipient_guid
+        );
+        return false;
     }
     mail_text::drop_letter_text(ctx, row.item_text_id);
     true
 }
 
-fn dispatch(ctx: &ReducerContext, mut parcel: MailParcel) {
+fn dispatch(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), OversizedMessage> {
     let recipient = parcel.mail.recipient_guid;
     if let Some(entry) = ctx.db.game_character_directory().guid().find(recipient) {
-        forward(ctx, entry.world, encode(&parcel));
+        forward(ctx, entry.world, encode(&parcel))?;
     } else if ctx
         .db
         .game_character_profile()
@@ -98,11 +113,12 @@ fn dispatch(ctx: &ReducerContext, mut parcel: MailParcel) {
     {
         if mail::plan_return(Some(&parcel.mail), recipient) == mail::ReturnPlan::Return {
             parcel.mail = mail::returned(parcel.mail, crate::time::now(ctx));
-            dispatch(ctx, parcel);
+            dispatch(ctx, parcel)?;
         }
     } else {
         later(ctx, encode(&parcel));
     }
+    Ok(())
 }
 
 #[reducer]
@@ -112,7 +128,7 @@ pub fn idc_mail_receive(ctx: &ReducerContext, parcel: Vec<u8>) -> Result<(), Str
         dispatch(
             ctx,
             bsatn::from_slice(&parcel).map_err(|error| error.to_string())?,
-        );
+        )?;
         return Ok(());
     }
     require_sender(ctx, realm_shard(ctx))?;
@@ -146,12 +162,12 @@ pub fn retry_mail_forward(ctx: &ReducerContext, retry: MailForwardRetry) -> Resu
         return Err("scheduler only".into());
     }
     if let Some(realm) = realm_shard(ctx) {
-        forward(ctx, realm, retry.parcel);
+        forward(ctx, realm, retry.parcel)?;
     } else if world_shard(ctx).is_some() {
         dispatch(
             ctx,
             bsatn::from_slice(&retry.parcel).map_err(|error| error.to_string())?,
-        );
+        )?;
     } else {
         later(ctx, retry.parcel);
     }

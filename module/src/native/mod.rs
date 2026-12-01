@@ -92,7 +92,8 @@ pub(crate) use realm_party::{
 };
 pub(crate) use teleport::expire_near_teleports_pass;
 pub(crate) use transfer::{
-    arriving_from as transfer_arriving_from, pending_toward as transfer_pending_toward,
+    arriving_from as transfer_arriving_from, forget_measurement as forget_transfer_measurement,
+    measure_transfer, pending_toward as transfer_pending_toward,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use transfer::{game_native_transfer_moved_retry, game_native_transfer_release_retry};

@@ -161,13 +161,15 @@ fn submit(
         return Ok(false);
     };
     let actor = local_participant(ctx, connection).ok_or("Character is not in the world")?;
-    ctx.db
-        .game_realm_communication_request()
-        .insert(RealmCommunicationRequest {
+    crate::peer::queue(
+        ctx.db.game_realm_communication_request(),
+        RealmCommunicationRequest {
             id: 0,
             database: remote::Identity(realm),
             request: encode(&Request { actor, command }),
-        });
+        },
+    )
+    .map_err(String::from)?;
     Ok(true)
 }
 
@@ -237,12 +239,15 @@ pub fn idc_realm_communication(ctx: &ReducerContext, request: Vec<u8>) -> Result
         answers: Vec::new(),
     });
     for world in &query.remaining {
-        ctx.db.game_world_query().insert(WorldQuery {
-            id: 0,
-            database: remote::Identity(*world),
-            query_id: query.id,
-            request: encode(&query.request),
-        });
+        crate::peer::queue(
+            ctx.db.game_world_query(),
+            WorldQuery {
+                id: 0,
+                database: remote::Identity(*world),
+                query_id: query.id,
+                request: encode(&query.request),
+            },
+        )?;
     }
     Ok(())
 }
@@ -317,12 +322,15 @@ pub fn idc_world_query(
             .into_iter()
             .collect(),
     };
-    ctx.db.game_world_query_answer().insert(WorldQueryAnswer {
-        id: 0,
-        database: remote::Identity(ctx.sender()),
-        query_id,
-        characters: encode(&characters),
-    });
+    crate::peer::queue(
+        ctx.db.game_world_query_answer(),
+        WorldQueryAnswer {
+            id: 0,
+            database: remote::Identity(ctx.sender()),
+            query_id,
+            characters: encode(&characters),
+        },
+    )?;
     Ok(())
 }
 
@@ -600,15 +608,18 @@ fn send_delivery(ctx: &ReducerContext, pending: RealmDelivery) {
     if let Some(world) = world
         .filter(|_| ctx.timestamp.to_micros_since_unix_epoch() < pending.delivery.expires_micros)
     {
-        ctx.db.game_world_delivery().insert(WorldDelivery {
+        let delivery = WorldDelivery {
             id: 0,
             database: remote::Identity(world),
             delivery_id: pending.id,
             delivery: encode(&pending.delivery),
-        });
-    } else {
-        ctx.db.game_realm_delivery().id().delete(pending.id);
+        };
+        match crate::peer::queue(ctx.db.game_world_delivery(), delivery) {
+            Ok(_) => return,
+            Err(oversized) => spacetimedb::log::error!("a Realm delivery is dropped: {oversized}"),
+        }
     }
+    ctx.db.game_realm_delivery().id().delete(pending.id);
 }
 
 #[reducer]

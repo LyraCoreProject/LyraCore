@@ -535,7 +535,12 @@ unknown kind or undecodable payload, a receiver without `idc_peer_call`, a signa
 panic or an exhausted budget. The receiver then committed nothing. SpacetimeDB 2.14.0 reports a
 panic as "The instance encountered a fatal error." and an exhausted budget as "Module energy budget
 exhausted.", and neither can start with the prefix. A lost delivery never reaches the Module; the
-host resends the same message.
+host resends the same message. A call larger than the [Message
+Ceiling](danger-zones.md#peer-message-ceiling) is never queued: its sender settles it at once as
+Abandoned, with its size as the reason, so a Package relocation of a Character too large to move
+aborts and restores the source body. A call a kind would resend when abandoned (a relocation Moved
+or Release, a refused creation Complete) cannot be resent, so it logs an error; their payloads are
+fixed in size, so none reaches the ceiling.
 
 A call to resend waits in `game_peer_call_retry`, 1 s after its first failure and twice as long
 after each later one, up to 30 s. A resend goes to the back of the lane. A call is abandoned when a

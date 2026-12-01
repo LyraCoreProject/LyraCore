@@ -115,15 +115,18 @@ fn relay_selection(
         .id()
         .find(account_id)
         .ok_or("Account no longer exists")?;
-    ctx.db.game_selection_request().insert(SelectionRequest {
-        id: 0,
-        database: remote::Identity(world),
-        connection: connection_id.to_u128(),
-        account: blob(&account),
-        opcode,
-        body,
-        selection_id,
-    });
+    crate::peer::queue(
+        ctx.db.game_selection_request(),
+        SelectionRequest {
+            id: 0,
+            database: remote::Identity(world),
+            connection: connection_id.to_u128(),
+            account: blob(&account),
+            opcode,
+            body,
+            selection_id,
+        },
+    )?;
     Ok(())
 }
 
@@ -230,17 +233,21 @@ pub(super) fn enter_world(
         .connection_id()
         .find(connection.connection_id)
         .ok_or("world proof is missing")?;
-    ctx.db.game_world_entry().insert(WorldEntry {
-        id: 0,
-        database: remote::Identity(world),
-        connection: connection.connection_id.to_u128(),
-        server_seed: connection.server_seed,
-        account: blob(&account),
-        session: blob(&session),
-        client_seed: cipher.client_seed,
-        client_proof: cipher.client_proof,
-        character_guid,
-    });
+    crate::peer::queue(
+        ctx.db.game_world_entry(),
+        WorldEntry {
+            id: 0,
+            database: remote::Identity(world),
+            connection: connection.connection_id.to_u128(),
+            server_seed: connection.server_seed,
+            account: blob(&account),
+            session: blob(&session),
+            client_seed: cipher.client_seed,
+            client_proof: cipher.client_proof,
+            character_guid,
+        },
+    )
+    .map_err(String::from)?;
     record_pending(
         ctx,
         connection.connection_id,
@@ -348,12 +355,15 @@ pub(crate) fn account_changed(ctx: &ReducerContext, account_id: u64) {
         return;
     };
     for world in worlds {
-        ctx.db.game_account_update().insert(AccountUpdate {
+        let update = AccountUpdate {
             id: 0,
             database: remote::Identity(world),
             account: blob(&account),
             session: blob(&session),
-        });
+        };
+        if let Err(oversized) = crate::peer::queue(ctx.db.game_account_update(), update) {
+            spacetimedb::log::error!("Account {account_id} is not updated on {world}: {oversized}");
+        }
     }
 }
 
@@ -385,17 +395,20 @@ pub fn idc_selection_request(
         let changes = selection_directory_changes(opcode, &before, &listed(), |guid| {
             crate::transfer::is_in_transit(ctx, guid)
         });
-        ctx.db.game_selection_result().insert(SelectionResult {
-            id: 0,
-            database: remote::Identity(ctx.sender()),
-            connection,
-            opcode: packet.opcode,
-            body: packet.body,
-            selection_id,
-            account_id: account.id,
-            directory_changes: blob(&changes),
-            revision: directory::revision(ctx),
-        });
+        crate::peer::queue(
+            ctx.db.game_selection_result(),
+            SelectionResult {
+                id: 0,
+                database: remote::Identity(ctx.sender()),
+                connection,
+                opcode: packet.opcode,
+                body: packet.body,
+                selection_id,
+                account_id: account.id,
+                directory_changes: blob(&changes),
+                revision: directory::revision(ctx),
+            },
+        )?;
     }
     Ok(())
 }
@@ -543,15 +556,18 @@ pub(super) fn return_to_selection(
     ctx.db
         .game_native_return_pending()
         .insert(NativeReturnPending { connection_id });
-    ctx.db.game_return_to_selection().insert(ReturnToSelection {
-        id: 0,
-        database: remote::Identity(realm),
-        connection: connection_id.to_u128(),
-        server_seed,
-        account_id,
-        client_seed: cipher.client_seed,
-        client_proof: cipher.client_proof,
-    });
+    crate::peer::queue(
+        ctx.db.game_return_to_selection(),
+        ReturnToSelection {
+            id: 0,
+            database: remote::Identity(realm),
+            connection: connection_id.to_u128(),
+            server_seed,
+            account_id,
+            client_seed: cipher.client_seed,
+            client_proof: cipher.client_proof,
+        },
+    )?;
     Ok(())
 }
 
@@ -603,14 +619,16 @@ pub(super) fn report_closed(ctx: &ReducerContext, connection_id: ConnectionId, a
     let Some(realm) = realm_shard(ctx) else {
         return;
     };
-    ctx.db
-        .game_world_session_closed()
-        .insert(WorldSessionClosed {
+    crate::peer::queue(
+        ctx.db.game_world_session_closed(),
+        WorldSessionClosed {
             id: 0,
             database: remote::Identity(realm),
             connection: connection_id.to_u128(),
             account_id,
-        });
+        },
+    )
+    .expect("a World Session close has fixed-size fields");
 }
 
 #[reducer]

@@ -67,9 +67,13 @@ pub(super) fn enter_character(
         return Err("Account cannot log in this Character".into());
     }
     // A reaped Instance sends the Character to a map this Shard may not own.
-    if super::instance_shard::return_from_reaped(ctx, &connection, guid, entry, teleport_counter)? {
+    let reaped =
+        super::instance_shard::return_from_reaped(ctx, &connection, guid, entry, teleport_counter)?;
+    if reaped == super::instance_shard::ReapedReturn::Departed {
         return Ok(());
     }
+    let character =
+        crate::helpers::character_by_guid(ctx, guid).ok_or("Character no longer exists")?;
     if !super::directory::owns_map(ctx, character.map_id) {
         return Err("World Shard does not own the Character map".into());
     }
@@ -230,6 +234,9 @@ pub(super) fn enter_character(
     if let Some(sequence) = cinematic {
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
         super::send_raw(ctx, connection.connection_id, opcode, body, false);
+    }
+    if reaped == super::instance_shard::ReapedReturn::Refuge {
+        super::teleport::too_large_to_travel(ctx, guid);
     }
     Ok(())
 }
