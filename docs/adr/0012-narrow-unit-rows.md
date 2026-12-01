@@ -173,15 +173,16 @@ it does not store its landing as it starts the leg.
 - The advance pass (`creatures/cycle/mod.rs` `advance_legs`) samples each leg and writes the pose
   only on a cell change, a landing, or a halt for an obstruction or a movement block
   (`tick::leg_write_due`). `PERSIST_MAX_DRIFT_YD` is for Characters' client movement.
-- The pass reads every spline in scope in each of the 4 firings per 500 ms
-  (`CtxWorld::legs_in_flight`, `creatures/cycle/ctx.rs`). Step 5 adds a private
-  `game_creature_leg_due` row (guid, due time: the earlier of the arrival and the next cell
-  crossing, indexed by due time) so that the pass seeks due legs.
+- The pass seeks the legs that are due (`CtxWorld::legs_in_flight`, `creatures/cycle/ctx.rs`)
+  through the private `game_creature_leg_due` row of each leg, indexed by due time. A new or
+  replaced leg is due at its first firing. After each look a straight creature leg is due at the
+  earlier of its next cell entry and its landing (`LegInFlight::next_look_micros`); a leg on a
+  path and a Character's leg stay due at every firing.
 - A reader of the stored columns sees the leg's start or its last cell crossing, up to a cell
   diagonal plus one firing behind. The `disallowed_fields` lint and `stored_position_tripwire` keep
   such reads to listed files.
-- `path_obstruction` checks, at every firing, the path a leg on a path covered since the point it
-  drew one firing ago, and halts the mover at the start of the first blocked segment, at most one
+- `path_obstruction` checks, at every firing, the path a leg on a path covered since its slice
+  last checked one (`game_creature_tick_firing`, at most 2 s back), and halts the mover at the start of the first blocked segment, at most one
   firing back. A segment passed before that is behind the mover: a door that shut behind it does
   not halt it.
 - A path planned on other navigation data halts a creature where the client draws it, and a
@@ -214,19 +215,27 @@ Step 4 settled the points that the review of step 3 left:
 - Charge fidelity is a separate change: the vmangos swing delay, arming the attack at landing for
   the selected target, and swing timers that survive a re-arm of the same target.
 
-For step 5:
+Step 5 settled the points that the review of step 4 left:
 
-- Build the set of units on a leg from the due rows, which name every unit on a leg, and keep the
-  obstruction check at every firing for a leg on a path, or a closed door would stop a creature
-  only at a due event.
-- A re-plan writes the mover row only because a straight leg's heading comes from the stored
-  `orientation` (`world/position.rs` `position_on_leg`), and `leg::begin` stamps `leg_ends_ms` and
-  `last_move_ms` there. If `position_on_leg` derived a straight leg's heading from the leg, a
-  re-plan within one cell could skip the write. That is where the remaining saving for chases and
-  walks home is.
-- The obstruction check measures one firing back with `MOVE_TICK_MICROS`. A firing that runs late,
-  or a tick armed at another interval, leaves a stretch unchecked. A real previous-firing time per
-  slice on the tick cursor would close that gap.
+- Units on a leg. The pass no longer reads every leg, so it no longer knows which units are still.
+  A later pass seeks a unit's leg by its primary key, which finds nothing for a still unit. Building
+  that set from the due rows would read every due row at every firing, which is the scan step 5
+  removes.
+- Movement blocks. The pass halts a unit that a root, stun, fear, polymorph or EventAI immobilize
+  holds, but it looks at a straight leg only at its due events. So the Aura that holds the unit,
+  and the immobilize, make the unit's leg due at once, and the next firing halts it, as before. A
+  new leg is due at its first firing, so a leg started for a held unit is halted then.
+- Obstructions. A leg on a path is due at every firing, so a closed door halts it in the firing
+  after it closes, as before. The check covers the path drawn since its slice last checked a path
+  leg, which `game_creature_tick_firing` records per tick row and slice, at most 2 s back. A
+  firing that checks no path leg writes nothing. A late firing no
+  longer leaves a stretch unchecked; a slice with no record checks one period back.
+- Re-plans. A straight leg's heading comes from the leg (`LegInFlight::drawn_heading`), so a
+  stop, a halt and a landing face along the leg without the stored `orientation`. `leg::start`
+  therefore writes no unit row when a creature replaces a leg in flight and only its drawn pose
+  and move time would change in the same cell: a chase, a ranged caster and a walk home inside one
+  cell write their mover only at a cell entry, a landing or a halt. A leg that sets `leg_ends_ms`
+  still writes.
 
 ## 5. Modifiers folded on write
 

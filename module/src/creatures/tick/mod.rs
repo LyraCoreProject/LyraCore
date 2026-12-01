@@ -10,6 +10,7 @@ use super::*;
 use crate::game_creature_template;
 
 pub(crate) mod cadence;
+pub(crate) mod leg_due;
 mod lifecycle;
 
 pub(crate) use lifecycle::{pass_decay, pass_gameobject_respawn, pass_respawn};
@@ -80,6 +81,7 @@ impl CreatureSpline {
         } else {
             table.insert(self)
         };
+        leg_due::stamp(ctx, &row);
         crate::native::creature::spline_changed(ctx, &row);
     }
 }
@@ -129,6 +131,70 @@ pub struct CreatureTickCursor {
 
 crate::outside_table_catalog!(game_creature_tick_cursor);
 
+/// When each slice of a creature tick last checked a path leg, keyed by the tick row's
+/// `instance_id`.
+#[table(accessor = game_creature_tick_firing)]
+pub struct CreatureTickFiring {
+    #[primary_key]
+    pub tick_instance_id: u64,
+    pub fired_micros: Vec<u64>,
+}
+
+crate::outside_table_catalog!(game_creature_tick_firing);
+
+// Past this, the previous firing was before a stall or a restart; the mover passed that stretch.
+const FIRING_LOOKBACK_LIMIT_MICROS: u64 = 4 * MOVE_TICK_MICROS as u64;
+
+/// When `slice` last checked a path leg, within the limit; a slice with no record looks back one
+/// `period_micros`. A path leg is checked at every firing of its slice, so that firing is the
+/// last check of every path leg it holds.
+fn previous_firing(
+    ctx: &ReducerContext,
+    tick_instance_id: u64,
+    slice: TickSlice,
+    period_micros: u64,
+    now_micros: u64,
+) -> u64 {
+    let recorded = ctx
+        .db
+        .game_creature_tick_firing()
+        .tick_instance_id()
+        .find(tick_instance_id)
+        .and_then(|row| row.fired_micros.get(slice.index as usize).copied())
+        .filter(|&fired| fired > 0 && fired <= now_micros);
+    recorded
+        .unwrap_or_else(|| now_micros.saturating_sub(period_micros))
+        .max(now_micros.saturating_sub(FIRING_LOOKBACK_LIMIT_MICROS))
+}
+
+/// Records that this firing of `slice` checked its path legs.
+fn record_firing(ctx: &ReducerContext, tick_instance_id: u64, slice: TickSlice, now_micros: u64) {
+    let firings = ctx.db.game_creature_tick_firing();
+    let index = slice.index as usize;
+    let existing = firings.tick_instance_id().find(tick_instance_id);
+    let found = existing.is_some();
+    let mut row = existing.unwrap_or(CreatureTickFiring {
+        tick_instance_id,
+        fired_micros: Vec::new(),
+    });
+    if row.fired_micros.len() <= index {
+        row.fired_micros.resize(index + 1, 0);
+    }
+    row.fired_micros[index] = now_micros;
+    if found {
+        firings.tick_instance_id().update(row);
+    } else {
+        firings.insert(row);
+    }
+}
+
+pub(crate) fn forget_tick_firings(ctx: &ReducerContext, tick_instance_id: u64) {
+    ctx.db
+        .game_creature_tick_firing()
+        .tick_instance_id()
+        .delete(tick_instance_id);
+}
+
 fn next_tick(ctx: &ReducerContext) -> u64 {
     let cursors = ctx.db.game_creature_tick_cursor();
     match cursors.id().find(0) {
@@ -169,8 +235,16 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
         Some(tick) => TickCadence::of_cycle(tick / u64::from(slice.count), period_micros),
         None => TickCadence::for_interval(now_micros, interval_micros),
     };
+    let previous_firing_micros = previous_firing(
+        ctx,
+        schedule.instance_id,
+        slice,
+        period_micros.max(0) as u64,
+        now_micros.max(0) as u64,
+    );
     let tick = crate::creatures::cycle::TickContext {
         now_micros: now_micros as u64,
+        previous_firing_micros,
         now_ms: (now_micros / 1000) as u32,
         tick_secs: tick_secs_for_interval(period_micros),
         cadence,
@@ -180,6 +254,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     let scope_label = scope_label(&tick.scope);
 
     let outcome = crate::creatures::cycle::run(ctx, tick);
+    if outcome.checked_paths {
+        record_firing(ctx, schedule.instance_id, slice, now_micros.max(0) as u64);
+    }
 
     log_pass_stats(
         ctx,

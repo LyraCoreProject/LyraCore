@@ -1090,6 +1090,10 @@ impl Scenario {
     fn tick_at(&self, cadence: TickCadence, scope: TickScope) -> TickContext {
         TickContext {
             now_micros: self.now_micros.get(),
+            previous_firing_micros: self
+                .now_micros
+                .get()
+                .saturating_sub(crate::creatures::MOVE_TICK_MICROS as u64),
             now_ms: (self.now_micros.get() / 1000) as u32,
             tick_secs: crate::creatures::MOVE_TICK_SECS,
             cadence,
@@ -1103,6 +1107,8 @@ impl Scenario {
         self.now_micros.set(now_micros);
         TickContext {
             now_micros,
+            previous_firing_micros: now_micros
+                .saturating_sub(crate::creatures::MOVE_TICK_MICROS as u64),
             now_ms: (now_micros / 1000) as u32,
             tick_secs: crate::creatures::tick_secs_for_interval(interval_micros),
             cadence: TickCadence::for_interval(now_micros as i64, interval_micros),
@@ -1113,12 +1119,17 @@ impl Scenario {
 }
 
 impl MotionSink for Scenario {
-    fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point> {
+    fn path_obstruction(
+        &self,
+        leg: &LegInFlight,
+        since_micros: u64,
+        now_micros: u64,
+    ) -> Option<Point> {
         if leg.waypoints.is_empty() {
             return None;
         }
         let walls = self.walls.borrow();
-        leg.first_blocked(now_micros, |from, to| {
+        leg.first_blocked(since_micros, now_micros, |from, to| {
             !walls
                 .iter()
                 .any(|&(a, b)| crosses((from.0, from.1), (to.0, to.1), (a.x, a.y), (b.x, b.y)))
@@ -4070,6 +4081,31 @@ fn a_new_obstruction_halts_a_path_where_it_was_drawn_one_firing_ago() {
     advance_legs(&mut w, &tick);
     assert_eq!(w.at(WOLF).at, p(0.5, 0.0, 10.0));
     assert_eq!(w.effects()[0].dest, p(0.5, 0.0, 10.0));
+    assert_eq!(w.effects()[0].dur_ms, 0);
+}
+
+#[test]
+fn only_a_firing_that_checks_a_path_leg_reports_it() {
+    let mut w = Scenario::new(1_000_000)
+        .creature(WOLF, p(0.0, 0.0, 10.0))
+        .flying(WOLF, p(0.0, 0.0, 10.0), p(7.0, 0.0, 10.0), 0, 7_000);
+    let tick = w.tick(false, catch_all());
+    assert!(!advance_legs(&mut w, &tick).checked_paths);
+    let mut w = wolf_turning_up_a_path();
+    let tick = w.tick(false, catch_all());
+    assert!(advance_legs(&mut w, &tick).checked_paths);
+}
+
+#[test]
+fn a_late_firing_checks_the_path_since_its_slice_last_fired() {
+    let mut w = wolf_turning_up_a_path();
+    w.walls
+        .borrow_mut()
+        .push((p(0.0, 0.25, 10.0), p(1.0, 0.25, 10.0)));
+    let mut tick = w.firing(1_500_000, crate::creatures::SLICED_TICK_MICROS, catch_all());
+    tick.previous_firing_micros = 500_000;
+    advance_legs(&mut w, &tick);
+    assert_eq!(w.at(WOLF).at, p(0.5, 0.0, 10.0));
     assert_eq!(w.effects()[0].dur_ms, 0);
 }
 

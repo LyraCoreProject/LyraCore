@@ -639,6 +639,7 @@ impl Aura {
         }
         crate::skill::aura_changed(ctx, None, Some(&aura));
         crate::native::aura::changed(ctx, None, Some(&aura));
+        aura.stop_held_leg(ctx);
         super::area_aura::record_source(ctx, &aura);
         if aura.releases_loot() {
             crate::native::loot::close_window(ctx, aura.target_guid);
@@ -679,7 +680,15 @@ impl Aura {
         }
         crate::skill::aura_changed(ctx, previous.as_ref(), Some(&aura));
         crate::native::aura::changed(ctx, previous.as_ref(), Some(&aura));
+        aura.stop_held_leg(ctx);
         aura
+    }
+
+    /// An Aura that holds its unit makes the unit's leg due, so the next firing halts it.
+    fn stop_held_leg(&self, ctx: &ReducerContext) {
+        if super::control::suppresses_self_movement(self.eff_kind, self.eff_p0) {
+            crate::creatures::tick::leg_due::look_now(ctx, self.target_guid);
+        }
     }
 
     /// Removes one Aura and refreshes what it derived; `shed_auras` removes a batch.

@@ -54,6 +54,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     let area_aura_sources = crate::spell::area_aura::record_existing_sources(ctx);
     let ground_area_effects = crate::spell::ground_area::repair_persistent_area_effects(ctx);
     let retired_rows = empty_retired_tables(ctx);
+    let leg_due_rows = crate::creatures::tick::leg_due::repair(ctx);
 
     let repaired = stealth_remnants
         + absent_unit_auras
@@ -70,7 +71,8 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
         + area_aura_sources
         + ground_area_effects
         + retired_rows
-        + retired_motion_rows;
+        + retired_motion_rows
+        + leg_due_rows;
     crate::import_meta::stamp(ctx, "debug_repair_after_publish", "", "", repaired);
     log::info!(
         "debug_repair_after_publish: {stealth_remnants} Stealth remnant Aura(s), \
@@ -81,7 +83,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
          {proc_profiles} Proc profile(s), {opened_chests} opened chest(s), \
          {area_aura_sources} area Aura source(s), {ground_area_effects} Ground Area effect(s), \
          {retired_rows} retired row(s), \
-         {retired_motion_rows} retired motion row(s)"
+         {retired_motion_rows} retired motion row(s), {leg_due_rows} leg due row(s)"
     );
     Ok(())
 }

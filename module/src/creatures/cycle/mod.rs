@@ -53,6 +53,26 @@ pub(crate) struct LegInFlight {
 }
 
 impl LegInFlight {
+    /// When the advance pass next looks at this leg after it looked at `now_micros`: a straight
+    /// leg when it next enters a cell or lands. A Character's leg and a path stay due at their
+    /// start, so at every firing.
+    pub(crate) fn next_look_micros(&self, every_firing: bool, now_micros: u64) -> u64 {
+        let arrival_micros = self
+            .started_micros
+            .saturating_add(u64::from(self.dur_ms) * 1000);
+        if every_firing || !self.waypoints.is_empty() || now_micros >= arrival_micros {
+            return self.started_micros;
+        }
+        let t = spline_t(now_micros, self.started_micros, self.dur_ms);
+        let next_cell_t =
+            next_cell_entry_t((self.start.x, self.start.y), (self.dest.x, self.dest.y), t);
+        // A look on the edge itself can still sample the old cell; one ms later is past it.
+        let entry_micros = self.started_micros
+            + (f64::from(next_cell_t) * f64::from(self.dur_ms) * 1000.0).ceil() as u64
+            + 1_000;
+        entry_micros.clamp(now_micros + 1, arrival_micros)
+    }
+
     fn rendered_at(&self, now_micros: u64) -> (Point, bool) {
         let t = spline_t(now_micros, self.started_micros, self.dur_ms);
         if !self.waypoints.is_empty() {
@@ -78,9 +98,13 @@ impl LegInFlight {
         (at, t >= 1.0)
     }
 
-    /// The heading the client draws at `now_micros` on a path: toward the next point, and along
-    /// the last segment once the path has landed. `None` on a straight leg.
-    fn drawn_heading_on_path(&self, at: Point, now_micros: u64) -> Option<f32> {
+    /// The heading the client draws at `now_micros`: along a straight leg; on a path toward the
+    /// next point, and along the last segment once the path has landed. `None` on a leg in place.
+    fn drawn_heading(&self, at: Point, now_micros: u64) -> Option<f32> {
+        if self.waypoints.is_empty() {
+            let (dx, dy) = (self.dest.x - self.start.x, self.dest.y - self.start.y);
+            return (dx != 0.0 || dy != 0.0).then(|| dy.atan2(dx));
+        }
         let (_, landed) = self.rendered_at(now_micros);
         if !landed {
             return self.heading_on_path(at, now_micros);
@@ -105,25 +129,49 @@ impl LegInFlight {
     }
 }
 
+/// The first leg fraction after `t` at which a straight leg from `start` to `dest` is in another
+/// cell than at `t`, or 1.0 when it stays in that cell. Read `spatial::grid_cell` for the edges.
+fn next_cell_entry_t(start: (f32, f32), dest: (f32, f32), t: f32) -> f32 {
+    use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
+    let at = (
+        start.0 + (dest.0 - start.0) * t,
+        start.1 + (dest.1 - start.1) * t,
+    );
+    let (gx, gy) = grid_cell(at.0, at.1);
+    let axis = |from: f32, to: f32, cell: i32| -> f32 {
+        let delta = to - from;
+        // A coordinate leaves its cell past the cell's high edge, or on reaching its low edge.
+        let edge = if delta > 0.0 {
+            MAP_COORD_MAX - cell as f32 * GRID_CELL_SIZE
+        } else if delta < 0.0 {
+            MAP_COORD_MAX - (cell + 1) as f32 * GRID_CELL_SIZE
+        } else {
+            return 1.0;
+        };
+        ((edge - from) / delta).clamp(t, 1.0)
+    };
+    axis(start.0, dest.0, gx).min(axis(start.1, dest.1, gy))
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Stop {
     pub at: Point,
     pub heading: Option<f32>,
 }
 
-// The previous advance firing checked the path up to one firing ago. A stretch passed before that
-// is behind the mover, and a halt there would move it back across the obstruction.
+// A stop outside the advance pass checks the path from one firing back. A stretch passed before
+// that is behind the mover, and a halt there would move it back across the obstruction.
 const OBSTRUCTION_LOOKBACK_MICROS: u64 = MOVE_TICK_MICROS as u64;
 
 impl LegInFlight {
-    /// The start of the first segment `clear` refuses on the path this leg covered in the last
-    /// firing, which begins at the point it drew one firing ago.
+    /// The start of the first segment `clear` refuses on the path this leg covered since
+    /// `since_micros`, when the previous firing checked it.
     fn first_blocked(
         &self,
+        since_micros: u64,
         now_micros: u64,
         clear: impl Fn((f32, f32, f32), (f32, f32, f32)) -> bool,
     ) -> Option<Point> {
-        let since_micros = now_micros.saturating_sub(OBSTRUCTION_LOOKBACK_MICROS);
         let start = (self.start.x, self.start.y, self.start.z);
         let (mut from, first) = lyracore_shared::movement_path::sample(
             start,
@@ -155,7 +203,8 @@ impl LegInFlight {
 
 pub(crate) fn stop_on_leg(w: &impl MotionSink, leg: &LegInFlight, now_micros: u64) -> Option<Stop> {
     let (at, _) = leg.rendered_at(now_micros);
-    if let Some(halted) = w.path_obstruction(leg, now_micros) {
+    let since_micros = now_micros.saturating_sub(OBSTRUCTION_LOOKBACK_MICROS);
+    if let Some(halted) = w.path_obstruction(leg, since_micros, now_micros) {
         return Some(Stop {
             at: halted,
             heading: None,
@@ -163,12 +212,14 @@ pub(crate) fn stop_on_leg(w: &impl MotionSink, leg: &LegInFlight, now_micros: u6
     }
     finite_point(at.x, at.y, at.z).then(|| Stop {
         at,
-        heading: leg.drawn_heading_on_path(at, now_micros),
+        heading: leg.drawn_heading(at, now_micros),
     })
 }
 
 pub(crate) struct TickContext {
     pub now_micros: u64,
+    /// When this firing's slice last checked its path legs for an obstruction.
+    pub previous_firing_micros: u64,
     pub now_ms: u32,
     pub tick_secs: f32,
     pub cadence: TickCadence,
@@ -179,12 +230,21 @@ pub(crate) struct TickContext {
 pub(crate) struct CycleOutcome {
     pub awake: usize,
     pub rows_visited: Vec<(&'static str, u64)>,
+    /// Whether the advance pass checked a leg on a path for an obstruction.
+    pub checked_paths: bool,
 }
 
 pub(crate) trait MotionSink {
+    /// The legs in `scope` the pass must look at now: new ones, and those due to cross a cell,
+    /// land or check their path.
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight>;
-    /// Where `leg`'s mover halts when its path is blocked at `now_micros`.
-    fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point>;
+    /// Where `leg`'s mover halts when the path it covered since `since_micros` is blocked.
+    fn path_obstruction(
+        &self,
+        leg: &LegInFlight,
+        since_micros: u64,
+        now_micros: u64,
+    ) -> Option<Point>;
     fn movement_suppressed(&self, guid: u64) -> bool;
     /// `leg` has carried its mover to `at`, where it ends when `landed`.
     fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32);
@@ -630,10 +690,8 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
     let global = tick.scope.runs_global_passes();
     let mut rows: Vec<(&'static str, u64)> = Vec::new();
 
-    rows.push((
-        "advance",
-        timed(w, "advance", |w| advance_legs(w, &tick)) as u64,
-    ));
+    let advanced = timed(w, "advance", |w| advance_legs(w, &tick));
+    rows.push(("advance", advanced.visited as u64));
     rows.push((
         "patrol",
         timed(w, "patrol", |w| patrol(w, &tick, &active)) as u64,
@@ -734,11 +792,18 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
     CycleOutcome {
         awake: active.len(),
         rows_visited: rows,
+        checked_paths: advanced.checked_paths,
     }
 }
 
-fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
+struct Advanced {
+    visited: usize,
+    checked_paths: bool,
+}
+
+fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> Advanced {
     let mut visited = 0usize;
+    let mut checked_paths = false;
     for leg in w.legs_in_flight(&tick.scope) {
         if leg.mover_gone {
             w.drop_leg(leg.guid);
@@ -750,7 +815,10 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
             continue;
         }
         let (at, arrived) = leg.rendered_at(tick.now_micros);
-        if let Some(stopped) = w.path_obstruction(&leg, tick.now_micros) {
+        checked_paths |= !leg.waypoints.is_empty();
+        if let Some(stopped) =
+            w.path_obstruction(&leg, tick.previous_firing_micros, tick.now_micros)
+        {
             w.halt(&leg, stopped);
             continue;
         }
@@ -772,7 +840,10 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
         }
         visited += 1;
     }
-    visited
+    Advanced {
+        visited,
+        checked_paths,
+    }
 }
 
 // The client refuses zero-length legs below the waypoint arrival threshold.
@@ -1736,7 +1807,7 @@ mod drawn_heading_tests {
         let leg = path_leg(vec![(10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]);
         let (at, _) = leg.rendered_at(2_000_000);
         let heading = leg
-            .drawn_heading_on_path(at, 2_000_000)
+            .drawn_heading(at, 2_000_000)
             .expect("a landed path has a heading");
         assert!(
             (heading - std::f32::consts::FRAC_PI_2).abs() < 1e-5,
@@ -1749,7 +1820,7 @@ mod drawn_heading_tests {
         let leg = path_leg(vec![(10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]);
         let (at, _) = leg.rendered_at(250_000);
         let heading = leg
-            .drawn_heading_on_path(at, 250_000)
+            .drawn_heading(at, 250_000)
             .expect("a path in flight has a heading");
         assert!(heading.abs() < 1e-5, "east toward (10, 0): {heading}");
     }
@@ -1878,5 +1949,71 @@ mod chase_leg_tests {
     #[test]
     fn a_veered_heading_forces_a_new_leg() {
         assert!(needs_new_leg(Some(&leg_to(19.0)), (0.0, 1.0), STOP_AT));
+    }
+}
+
+#[cfg(test)]
+mod next_look_tests {
+    use super::*;
+    use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
+
+    // The high-x edge of cell 300; x just below it is in that cell.
+    const EDGE_X: f32 = MAP_COORD_MAX - 300.0 * GRID_CELL_SIZE;
+
+    fn walk(from_x: f32, to_x: f32, dur_ms: u32) -> LegInFlight {
+        LegInFlight {
+            guid: 1,
+            start: Point {
+                x: from_x,
+                y: 0.0,
+                z: 0.0,
+            },
+            dest: Point {
+                x: to_x,
+                y: 0.0,
+                z: 0.0,
+            },
+            started_micros: 0,
+            dur_ms,
+            run: false,
+            map_id: 0,
+            instance_id: 0,
+            mover_gone: false,
+            back_off_from: 0,
+            waypoints: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_straight_leg_is_next_due_just_after_it_enters_the_next_cell() {
+        let leg = walk(EDGE_X - 10.0, EDGE_X + 20.0, 30_000);
+        let due = leg.next_look_micros(false, 500_000);
+        assert!((10_000_000..=10_002_000).contains(&due), "{due}");
+        let (at, _) = leg.rendered_at(due);
+        assert_ne!(grid_cell(at.x, at.y), grid_cell(EDGE_X - 10.0, 0.0));
+    }
+
+    #[test]
+    fn a_leg_toward_lower_x_is_due_as_it_reaches_its_cells_low_edge() {
+        let low_edge = EDGE_X - GRID_CELL_SIZE;
+        let leg = walk(low_edge + 10.0, low_edge - 20.0, 30_000);
+        let due = leg.next_look_micros(false, 500_000);
+        assert!((10_000_000..=10_002_000).contains(&due), "{due}");
+        let (at, _) = leg.rendered_at(due);
+        assert_ne!(grid_cell(at.x, at.y), grid_cell(low_edge + 10.0, 0.0));
+    }
+
+    #[test]
+    fn after_its_last_crossing_a_straight_leg_is_due_at_its_landing() {
+        let leg = walk(EDGE_X - 10.0, EDGE_X + 20.0, 30_000);
+        assert_eq!(leg.next_look_micros(false, 10_500_000), 30_000_000);
+    }
+
+    #[test]
+    fn a_character_and_a_path_are_due_at_every_firing() {
+        let mut leg = walk(EDGE_X - 10.0, EDGE_X + 20.0, 30_000);
+        assert_eq!(leg.next_look_micros(true, 500_000), 0);
+        leg.waypoints = vec![(EDGE_X + 20.0, 0.0, 0.0)];
+        assert_eq!(leg.next_look_micros(false, 500_000), 0);
     }
 }

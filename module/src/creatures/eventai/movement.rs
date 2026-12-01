@@ -151,6 +151,9 @@ pub(crate) fn apply(
         MovementOperation::SetImmobilized(immobilized) => {
             intent.immobilized = immobilized.enabled;
             intent.immobilized_combat_only = immobilized.enabled && immobilized.combat_only;
+            if immobilized.enabled {
+                crate::creatures::tick::leg_due::look_now(ctx, creature_guid);
+            }
         }
         MovementOperation::SetFollowMovement(switch) => {
             intent.follow_movement_active = true;

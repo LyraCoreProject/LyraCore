@@ -288,6 +288,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_creature_spawn",
                 "game_creature_population_member",
                 "game_creature_spline",
+                "game_creature_leg_due",
                 "game_encounter_spawn",
             ],
             "creature-owned spawn or movement state keyed by the creature guid",

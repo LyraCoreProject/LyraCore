@@ -56,11 +56,41 @@ impl Course {
     }
 }
 
-/// Sends the mover on `course` from where the client draws it and writes the mover.
+/// Sends the mover on `course` from where the client draws it and writes the mover, unless the
+/// mover is a creature that replaces a leg in flight within its stored cell.
 pub(crate) fn start(ctx: &ReducerContext, mut mover: WorldEntity, course: Course) {
-    if begin(ctx, &mut mover, course) {
+    let now_micros = crate::time::now_micros(ctx);
+    let replans = !mover.is_player()
+        && ctx
+            .db
+            .game_creature_spline()
+            .guid()
+            .find(mover.guid)
+            .is_some_and(|leg| crate::world::leg_in_flight(&mover, Some(&leg), now_micros));
+    if !begin(ctx, &mut mover, course) {
+        return;
+    }
+    let unchanged = replans
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(mover.guid)
+            .is_some_and(|stored| only_drawn_pose_changed(stored, &mover));
+    if !unchanged {
         mover.update(ctx);
     }
+}
+
+/// Whether `moved` differs from `stored` only in the pose a leg draws and its move time, in the
+/// same cell: the new leg carries that pose, and its landing or next cell entry writes it.
+fn only_drawn_pose_changed(mut stored: WorldEntity, moved: &WorldEntity) -> bool {
+    stored.x = moved.x;
+    stored.y = moved.y;
+    stored.z = moved.z;
+    stored.orientation = moved.orientation;
+    stored.last_move_ms = moved.last_move_ms;
+    stored == *moved
 }
 
 /// Sends the mover on `course` from where the client draws it, which becomes its stored position;

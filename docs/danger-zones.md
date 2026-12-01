@@ -1175,6 +1175,16 @@ Spirit Bond, Soul Link and Master Demonologist. Until that reimport they carry o
 `CAST_FLAG_AREA_AURA` and spread to the owner's Subgroup like a party Aura, instead of reaching the
 owner alone. [Area Auras](schema.md#area-auras) gives the rule.
 
+### Leg due migration
+
+The publish adds the private tables `game_creature_leg_due` and `game_creature_tick_firing`.
+Adding a table disconnects no client. Publish through a planned update; development reload requires
+an unchanged schema. Then run `debug_repair_after_publish`: it gives each `game_creature_spline` row
+without a due row one that is due at once. Until it runs, the advance pass does not look at the legs
+that existed at publish: their cell crossings, landings and halts are not stored, although
+`world::position` still reads where each leg draws its unit. `game_creature_tick_firing` needs no
+repair; a slice with no record checks one period back, as before.
+
 ### Pet autocast migration
 
 `game_pet_autocast` is a new private table that starts empty. No stored column and no reducer

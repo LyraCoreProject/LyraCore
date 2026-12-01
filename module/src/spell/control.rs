@@ -256,6 +256,11 @@ pub(crate) fn is_movement_blocked(ctx: &ReducerContext, unit_guid: u64) -> bool 
     auras_on(ctx, unit_guid).any(|a| crate::modifiers::holds_in_place(a.eff_kind, a.eff_p0))
 }
 
+/// Whether an Aura of `kind` and `mechanic` suppresses its holder's own movement, as `cc_blocks`.
+pub(crate) fn suppresses_self_movement(kind: u8, mechanic: i32) -> bool {
+    kind == A_CONTROL && matches!(mechanic, M_STUN | M_ROOT | M_FEAR | M_POLY)
+}
+
 pub(crate) fn is_self_movement_suppressed(ctx: &ReducerContext, unit_guid: u64) -> bool {
     let mechanics: Vec<i32> = auras_on(ctx, unit_guid)
         .filter(|a| a.eff_kind == A_CONTROL)

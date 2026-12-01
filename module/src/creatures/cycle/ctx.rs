@@ -47,6 +47,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
         return CycleOutcome {
             awake: 0,
             rows_visited: Vec::new(),
+            checked_paths: false,
         };
     }
     let regen_window = crate::combat::RegenWindow::new(
@@ -77,11 +78,8 @@ struct CtxWorld<'a> {
     legs: RefCell<Option<LegsInScope>>,
 }
 
-/// The units the advance pass found on a leg, so later passes seek only their legs.
+/// The rows of the movers the advance pass looks at, read once as it reads their legs.
 struct LegsInScope {
-    scope: TickScope,
-    on_leg: HashSet<u64>,
-    /// The rows of the movers the pass advances, read once by its scan.
     movers: HashMap<u64, WorldEntity>,
 }
 
@@ -196,14 +194,7 @@ impl CtxWorld<'_> {
         }
     }
 
-    /// `unit`'s leg row; `None`, unsought, for a unit the advance pass's scan found on no leg.
     fn leg_of(&self, unit: &WorldEntity) -> Option<CreatureSpline> {
-        let known_still = self.legs.borrow().as_ref().is_some_and(|legs| {
-            legs.scope.covers(unit.instance_id) && !legs.on_leg.contains(&unit.guid)
-        });
-        if known_still {
-            return None;
-        }
         self.ctx.db.game_creature_spline().guid().find(unit.guid)
     }
 
@@ -267,7 +258,7 @@ pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> O
 pub(crate) fn leg_position(leg: &CreatureSpline, now_micros: u64) -> (Point, Option<f32>) {
     let leg = as_leg(leg.clone(), false);
     let (at, _) = leg.rendered_at(now_micros);
-    (at, leg.drawn_heading_on_path(at, now_micros))
+    (at, leg.drawn_heading(at, now_micros))
 }
 
 fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
@@ -326,7 +317,12 @@ fn caster_hold_range_yd(ctx: &ReducerContext, entry: u32) -> f32 {
 }
 
 impl MotionSink for CtxWorld<'_> {
-    fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point> {
+    fn path_obstruction(
+        &self,
+        leg: &LegInFlight,
+        since_micros: u64,
+        now_micros: u64,
+    ) -> Option<Point> {
         if leg.waypoints.is_empty() {
             return None;
         }
@@ -337,40 +333,30 @@ impl MotionSink for CtxWorld<'_> {
         {
             return Some(self.stale_route_halt(leg, now_micros));
         }
-        leg.first_blocked(now_micros, |from, to| {
+        leg.first_blocked(since_micros, now_micros, |from, to| {
             crate::nav::route_segment_clear(self.ctx, leg.map_id, leg.instance_id, from, to)
         })
     }
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight> {
         let entities = self.ctx.db.game_world_entity();
         let splines = self.ctx.db.game_creature_spline();
-        let rows: Box<dyn Iterator<Item = CreatureSpline> + '_> = match scope {
-            TickScope::Only(instance_id) => Box::new(splines.by_instance().filter(instance_id)),
-            TickScope::CatchAll { .. } => Box::new(
-                splines
-                    .iter()
-                    .filter(|spline| scope.covers(spline.instance_id)),
-            ),
-        };
-        let mut on_leg = HashSet::new();
+        let now_micros = crate::time::now_micros(self.ctx);
         let mut movers = HashMap::new();
-        let legs = rows
-            .inspect(|s| {
-                on_leg.insert(s.guid);
-            })
-            .filter(|s| scope.owns(s.guid, s.instance_id))
-            .map(|s| {
-                let mover = entities.guid().find(s.guid);
-                let gone = mover.is_none();
-                movers.extend(mover.map(|mover| (mover.guid, mover)));
-                as_leg(s, gone)
-            })
-            .collect();
-        *self.legs.borrow_mut() = Some(LegsInScope {
-            scope: scope.clone(),
-            on_leg,
-            movers,
-        });
+        let mut legs = Vec::new();
+        for due in tick::leg_due::due_at(self.ctx, now_micros) {
+            if !scope.owns(due.guid, due.instance_id) {
+                continue;
+            }
+            let Some(spline) = splines.guid().find(due.guid) else {
+                tick::leg_due::forget(self.ctx, due.guid);
+                continue;
+            };
+            let mover = entities.guid().find(due.guid);
+            let gone = mover.is_none();
+            movers.extend(mover.map(|mover| (mover.guid, mover)));
+            legs.push(as_leg(spline, gone));
+        }
+        *self.legs.borrow_mut() = Some(LegsInScope { movers });
         legs
     }
     fn movement_suppressed(&self, guid: u64) -> bool {
@@ -383,18 +369,28 @@ impl MotionSink for CtxWorld<'_> {
             .borrow_mut()
             .as_mut()
             .and_then(|legs| legs.movers.remove(&leg.guid));
-        if mover.is_some_and(|mover| tick::leg_write_due(&mover, (at.x, at.y), landed)) {
-            let heading = leg.drawn_heading_on_path(at, crate::time::now_micros(self.ctx));
+        let Some(mover) = mover else {
+            return;
+        };
+        let now_micros = crate::time::now_micros(self.ctx);
+        if tick::leg_write_due(&mover, (at.x, at.y), landed) {
+            let heading = leg.drawn_heading(at, now_micros);
             self.place(leg.guid, at, Some(moved_ms), heading);
+        }
+        if !landed {
+            let next = leg.next_look_micros(mover.is_player(), now_micros);
+            tick::leg_due::postpone(self.ctx, leg.guid, next);
         }
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
-        if let Some(e) = self.place(leg.guid, at, None, None) {
+        let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
+        if let Some(e) = self.place(leg.guid, at, None, heading) {
             leg::halt(self.ctx, &e);
         }
     }
     fn drop_leg(&mut self, guid: u64) {
         self.ctx.db.game_creature_spline().guid().delete(guid);
+        tick::leg_due::forget(self.ctx, guid);
     }
 }
 

@@ -650,6 +650,24 @@ the transaction that applies it, and nothing writes these tables. A schedule row
 fires `publish_motion` once, which deletes it, and `debug_repair_after_publish` empties all three. A
 later release deletes their declarations.
 
+### Creature legs (`module/src/creatures/tick/`)
+
+`game_creature_spline` is the public leg row: one per unit on a leg (a creature, a Package Character
+or a Charging Character). `CreatureSpline::replace` is its only writer of new and changed rows.
+
+`game_creature_leg_due` is private: one row per leg, written by the same `replace`, that says when
+the advance pass next looks at the leg. The pass reads the rows whose `due_micros` has come
+(`by_due`), not every leg. A new or replaced leg is due at its first firing. After that look, a
+straight creature leg is due again as it enters its next cell or lands; a leg on a path and a
+Character's leg stay due at every firing, for the obstruction check and the Character write. An
+Aura that roots, stuns, fears or polymorphs a unit, and an EventAI immobilize, make its leg due at
+once, so the next firing halts it. A due row whose leg is gone is deleted when it comes due. Read
+[ADR 0012](./adr/0012-narrow-unit-rows.md) §4.
+
+`game_creature_tick_firing` is private: per creature tick row (`instance_id`), the time each slice
+last checked a path leg. A firing that checks none writes nothing. A path leg's obstruction check
+covers the path drawn since then, at most 2 s back. A slice with no record looks back one period.
+
 ### Forms (`module/src/form/`)
 
 A Form is data composed from building blocks the Module defines in Rust. `game_form` holds one row

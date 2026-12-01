@@ -1118,6 +1118,7 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
     for id in ticks {
         sched.scheduled_id().delete(id);
     }
+    crate::creatures::tick::forget_tick_firings(ctx, instance_id);
 
     // Remove bindings and the Instance last; population must never outlive its parent row.
     if !delete_row {
