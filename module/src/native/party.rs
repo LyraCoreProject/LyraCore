@@ -351,7 +351,17 @@ fn target_icon(request: MSG_RAID_TARGET_UPDATE_Client) -> GroupAction {
     }
 }
 
-fn send_roster(ctx: &ReducerContext, connection: ConnectionId, guid: u64, roster: &RosterPayload) {
+/// False in a battleground, where the client shows the side's Battleground Raid instead.
+fn shows_own_group(ctx: &ReducerContext, guid: u64) -> bool {
+    crate::battleground::raid_mates(ctx, guid).is_none()
+}
+
+pub(super) fn send_roster(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    roster: &RosterPayload,
+) {
     super::member_stats::start(ctx, connection, guid);
     let list = codec::build_group_list(guid, roster, |member| {
         ctx.db.game_world_entity().guid().find(member).is_some()
@@ -425,11 +435,16 @@ pub(crate) fn roster(ctx: &ReducerContext, guid: u64, all_members: bool) {
         if !all_members && member.guid != guid {
             continue;
         }
-        if let Some(owner) = super::world_session(ctx, member.guid) {
+        if let Some(owner) =
+            super::world_session(ctx, member.guid).filter(|_| shows_own_group(ctx, member.guid))
+        {
             send_roster(ctx, owner.connection_id, member.guid, &roster);
         }
     }
-    if super::has_world_session(ctx, guid) && roster.kind == group::GroupKind::Raid {
+    if super::has_world_session(ctx, guid)
+        && roster.kind == group::GroupKind::Raid
+        && shows_own_group(ctx, guid)
+    {
         let icons = crate::group::target_icons_of(ctx, member.group_id);
         let (opcode, body) = codec::build_target_icon_list_raw(&icons);
         super::send_raw_to_character(ctx, guid, opcode, body);
@@ -459,7 +474,9 @@ pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64,
         }
         event_kind::UNINVITED => Some(S::SMSG_GROUP_UNINVITE),
         event_kind::LIST => {
-            if let Some(roster) = RosterPayload::decode(payload) {
+            if let Some(roster) =
+                RosterPayload::decode(payload).filter(|_| shows_own_group(ctx, guid))
+            {
                 send_roster(ctx, owner.connection_id, guid, &roster);
             }
             return;

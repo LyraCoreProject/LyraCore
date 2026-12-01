@@ -313,12 +313,14 @@ quest_giver_levels_in_band() {
   printf '%s' "$matched"
 }
 verify_caster_spell_catalogue() {
-  local table spell entries missing=0
-  for table in game_creature_cast game_creature_spell; do
+  local pair table owner spell entries missing=0
+  for pair in game_creature_cast:creature_entry game_creature_spell:creature_entry \
+              game_creature_spell_list_slot:list_id; do
+    table="${pair%%:*}" owner="${pair##*:}"
     for spell in $(q_list "SELECT spell_id FROM $table" | sort -u); do
       [ "$(n "SELECT spell_id FROM game_spell WHERE spell_id = $spell")" -gt 0 ] && continue
-      entries="$(q_list "SELECT creature_entry FROM $table WHERE spell_id = $spell" | sort -u | tr '\n' ' ')"
-      echo "  FAIL  caster spell catalogue: $table creature entry/entries ${entries% } reference missing spell $spell"
+      entries="$(q_list "SELECT $owner FROM $table WHERE spell_id = $spell" | sort -u | tr '\n' ' ')"
+      echo "  FAIL  caster spell catalogue: $table $owner ${entries% } reference missing spell $spell"
       missing=1
     done
   done
@@ -505,20 +507,22 @@ chk0 "Sentinel Hill vendor spawned (Quartermaster Lewis 491)" "$FLOOR_SENTINEL_H
 # race_class encodes (race << 8) | class.
 chk "Human start-items (all 6 classes)"   "$FLOOR_START_ITEMS_CLASSES" \
     "$(q_list "SELECT race_class FROM game_start_item WHERE race_class=257 OR race_class=258 OR race_class=260 OR race_class=261 OR race_class=264 OR race_class=265" | sort -u | wc -l)"
-chk "caster-mob cast rows"               "$FLOOR_CASTER_CAST_ROWS" "$(n "SELECT creature_entry FROM game_creature_cast")"
+chk "creature templates with a spell list" "$FLOOR_SPELL_LIST_TEMPLATES" "$(n "SELECT creature_entry FROM game_creature_spell_list")"
 chk "total game_spell rows (vmangos spell catalogue)" "$FLOOR_SPELL_TOTAL" "$(n "SELECT spell_id FROM game_spell")"
 chk "spell chain rows (game_spell_chain) [V]"            "$FLOOR_SPELL_CHAIN" "$(n "SELECT spell_id FROM game_spell_chain")"
 chk "spell auto-learn dependents (game_spell_learn) [V]" "$FLOOR_SPELL_LEARN" "$(n "SELECT id FROM game_spell_learn")"
 chk "proc overlay rows (game_spell_proc_event) [V]"      "$FLOOR_SPELL_PROC_EVENT" "$(n "SELECT spell_id FROM game_spell_proc_event")"
+chk "pet create spells (game_pet_create_spell) [V]"      "$FLOOR_PET_CREATE_SPELLS" "$(n "SELECT creature_entry FROM game_pet_create_spell")"
+chk "pet level stats (game_pet_level_stats) [V]"         "$FLOOR_PET_LEVEL_STATS" "$(n "SELECT id FROM game_pet_level_stats")"
 chk "476 Geomancer cast spell present"    "$FLOOR_GEOMANCER_CAST_SPELL" "$(n "SELECT spell_id FROM game_spell WHERE spell_id=20793")"
 chk "474 Rogue Wizard cast spell present" "$FLOOR_ROGUE_WIZARD_CAST_SPELL" "$(n "SELECT spell_id FROM game_spell WHERE spell_id=13322")"
-chk0 "Imp(416) Firebolt cast row"         "$FLOOR_IMP_FIREBOLT_CAST_ROW" "$(n "SELECT spell_id FROM game_creature_cast WHERE creature_entry=416")"
+chk0 "416 Imp Firebolt list slot"         "$FLOOR_IMP_FIREBOLT_SLOT" "$(n "SELECT id FROM game_creature_spell_list_slot WHERE list_id=4160 AND spell_id=3110")"
 chk "Imp Firebolt(3110) in game_spell"    "$FLOOR_IMP_FIREBOLT_SPELL" "$(n "SELECT spell_id FROM game_spell WHERE spell_id=3110")"
-chk0 "Defias Pillager Fireball cast row" "$FLOOR_DEFIAS_CASTER_CAST_ROW" \
-    "$(n "SELECT creature_entry FROM game_creature_cast WHERE creature_entry=589 AND spell_id=19816")"
-chk0 "rotation rows (game_creature_spell)" "$FLOOR_ROTATION_ROWS" "$(n "SELECT id FROM game_creature_spell")"
-chk0 "476 Geomancer Fireball cast row"     "$FLOOR_GEOMANCER_CAST_ROW" "$(n "SELECT spell_id FROM game_creature_cast WHERE creature_entry=476 AND spell_id=20793")"
-chk0 "449 Knuckleduster Pummel rotation row"    "$FLOOR_KNUCKLEDUSTER_ROTATION" "$(n "SELECT id FROM game_creature_spell WHERE creature_entry=449 AND spell_id=12555")"
+chk0 "589 Defias Pillager Fireball list slot" "$FLOOR_DEFIAS_FIREBALL_SLOT" \
+    "$(n "SELECT id FROM game_creature_spell_list_slot WHERE list_id=5890 AND spell_id=19816")"
+chk0 "spell list slots (game_creature_spell_list_slot)" "$FLOOR_SPELL_LIST_SLOTS" "$(n "SELECT id FROM game_creature_spell_list_slot")"
+chk0 "476 Geomancer Fireball list slot"    "$FLOOR_GEOMANCER_FIREBALL_SLOT" "$(n "SELECT id FROM game_creature_spell_list_slot WHERE list_id=4760 AND spell_id=20793")"
+chk0 "449 Knuckleduster Pummel list slot"       "$FLOOR_KNUCKLEDUSTER_PUMMEL_SLOT" "$(n "SELECT id FROM game_creature_spell_list_slot WHERE list_id=4490 AND spell_id=12555")"
 verify_caster_spell_catalogue
 verify_eventai_catalogue
 

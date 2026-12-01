@@ -1,0 +1,1260 @@
+//! The Spell List pass. Before changing it, read docs/schema.md#creature-spell-lists.
+
+use lyracore_shared::creature_spell_list::{cast_flag, select_flag, SlotTarget, PASS_INTERVAL_MS};
+use lyracore_shared::packing::power_type;
+
+use crate::creatures::TickScope;
+
+// vmangos `GetTargetByType`: the search radius of a friend target whose spell has no range.
+const DEFAULT_FRIEND_RADIUS_YD: u32 = 30;
+// vmangos `GetTargetByType`: the health an injured friend lacks when the slot names no share.
+const DEFAULT_MISSING_HEALTH_PCT: u32 = 50;
+
+const INTERRUPTING: u16 = cast_flag::TRIGGERED | cast_flag::INTERRUPT_PREVIOUS;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ListCaster {
+    pub guid: u64,
+    pub list_id: u32,
+    pub victim: u64,
+    /// Routing or feared: vmangos answers `SPELL_FAILED_FLEEING` and the pass changes nothing.
+    pub fleeing: bool,
+    pub slots: Vec<ListSlot>,
+    /// `None` until the creature's first pass of this Engagement.
+    pub timers: Option<ListTimers>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ListSlot {
+    pub spell_id: u32,
+    pub probability: u8,
+    pub target: SlotTarget,
+    pub cast_flags: u16,
+    pub initial_ms: (u32, u32),
+    pub repeat_ms: (u32, u32),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ListTimers {
+    pub next_pass_ms: u64,
+    /// When each slot may cast next, in slot order.
+    pub ready_ms: Vec<u64>,
+    /// The main ranged spell's last cast started, so the creature neither chases nor swings.
+    pub holds_position: bool,
+    /// The cast-time spell the list last started; 0 when it started none.
+    pub cast_spell_id: u32,
+    /// When that cast ends, counted from its pass's due time.
+    pub cast_ends_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Stance {
+    Friendly,
+    Neutral,
+    Hostile,
+}
+
+/// A unit a slot may cast at, as the caster sees it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ListUnit {
+    pub guid: u64,
+    pub stance: Stance,
+    pub is_character: bool,
+    pub is_game_master: bool,
+    pub is_totem: bool,
+    pub is_pet: bool,
+    /// vmangos keeps a Character's pet out of the grid a creature search visits.
+    pub is_character_pet: bool,
+    pub power_type: u8,
+    pub distance_yd: f32,
+    pub in_melee_reach: bool,
+    pub in_spell_range: bool,
+    pub in_combat: bool,
+    pub selectable: bool,
+    /// `false` for a unit the caster may not harm, whatever its stance.
+    pub attackable: bool,
+    pub missing_health_pct: u32,
+    /// Stunned, confused or fleeing: the part of vmangos `FriendlyCCedInRangeCheck` LyraCore has.
+    pub controlled: bool,
+    pub fights_victim: bool,
+}
+
+pub(crate) trait SpellListSink {
+    /// The fighting creatures whose Spell List pass is due at `now_ms`.
+    fn due_list_casters(&self, scope: &TickScope, now_ms: u64) -> Vec<ListCaster>;
+    fn list_caster_is_casting(&self, guid: u64) -> bool;
+    /// The units on the caster's threat list, highest threat first.
+    fn list_threat(&self, caster: u64, spell_id: u32) -> Vec<ListUnit>;
+    /// Living units within `radius_yd` of the caster, the caster included.
+    fn list_units_near(&self, caster: &ListCaster, radius_yd: u32) -> Vec<ListUnit>;
+    fn list_line_of_sight(&self, caster: u64, target: u64) -> bool;
+    fn list_unit_has_aura(&self, guid: u64, spell_id: u32) -> bool;
+    fn list_owner(&self, guid: u64) -> Option<u64>;
+    fn list_spell_range_yd(&self, spell_id: u32) -> u32;
+    fn list_roll(&self) -> u32;
+    /// vmangos `Creature::TryToCast`: the slot's cast flags and the checks a forced cast skips.
+    fn list_slot_allows(&self, caster: &ListCaster, slot: &ListSlot, target: u64) -> bool;
+    /// Ends the caster's cast or channel, and the global cooldown of the cast it ends.
+    fn interrupt_list_caster(&mut self, guid: u64);
+    /// Every cast Gate, with `pass_ms` as the clock of the cooldown and lockout Gates.
+    fn list_gates_pass(
+        &self,
+        caster: &ListCaster,
+        slot: &ListSlot,
+        target: u64,
+        pass_ms: u64,
+    ) -> bool;
+    /// Starts the cast; returns how long the caster stays in its cast or channel, 0 for neither.
+    fn start_list_cast(
+        &mut self,
+        caster: &ListCaster,
+        slot: &ListSlot,
+        target: u64,
+        pass_ms: u64,
+    ) -> Option<u32>;
+    fn store_list_timers(&mut self, caster: &ListCaster, timers: ListTimers);
+}
+
+pub(super) fn spell_lists<W: SpellListSink>(w: &mut W, scope: &TickScope, now_ms: u64) -> usize {
+    let mut casters = w.due_list_casters(scope, now_ms);
+    casters.sort_unstable_by_key(|c| c.guid);
+    let visited = casters.len();
+    for caster in casters {
+        let mut timers = caster
+            .timers
+            .clone()
+            .unwrap_or_else(|| armed(w, &caster.slots, now_ms));
+        let pass_ms = pass_time(timers.next_pass_ms, now_ms);
+        timers.next_pass_ms = pass_ms + PASS_INTERVAL_MS;
+        if !caster.fleeing {
+            run_pass(w, &caster, &mut timers, PassClock { pass_ms, now_ms });
+        }
+        w.store_list_timers(&caster, timers);
+    }
+    visited
+}
+
+// vmangos counts a full interval at the first pass, so a slot is ready one interval early.
+fn armed<W: SpellListSink>(w: &W, slots: &[ListSlot], now_ms: u64) -> ListTimers {
+    ListTimers {
+        next_pass_ms: now_ms,
+        ready_ms: slots
+            .iter()
+            .map(|slot| now_ms + rolled(w, slot.initial_ms).saturating_sub(PASS_INTERVAL_MS))
+            .collect(),
+        holds_position: false,
+        cast_spell_id: 0,
+        cast_ends_ms: 0,
+    }
+}
+
+/// When a due pass counts as run: at its due time, or now once it is a whole interval late.
+fn pass_time(due_ms: u64, now_ms: u64) -> u64 {
+    if now_ms.saturating_sub(due_ms) < PASS_INTERVAL_MS {
+        due_ms
+    } else {
+        now_ms
+    }
+}
+
+fn rolled<W: SpellListSink>(w: &W, (min_ms, max_ms): (u32, u32)) -> u64 {
+    if max_ms <= min_ms {
+        return u64::from(min_ms);
+    }
+    u64::from(min_ms) + u64::from(w.list_roll()) % (u64::from(max_ms - min_ms) + 1)
+}
+
+// vmangos `Spell::prepare` rolls only a non-zero chance, after every cast check.
+fn chance_passes<W: SpellListSink>(w: &W, probability: u8) -> bool {
+    probability == 0 || probability >= 100 || w.list_roll() % 100 < u32::from(probability)
+}
+
+#[derive(Clone, Copy)]
+struct PassClock {
+    /// The pass's due time, which the timers and the cooldown Gates count from.
+    pass_ms: u64,
+    now_ms: u64,
+}
+
+enum Attempt {
+    Started { busy_ms: u32 },
+    ChanceFailed,
+    Refused,
+}
+
+// A list cast that ended between the pass's due time and this firing was in progress for vmangos.
+fn was_casting<W: SpellListSink>(w: &W, guid: u64, timers: &ListTimers, clock: PassClock) -> bool {
+    w.list_caster_is_casting(guid)
+        || (clock.pass_ms < timers.cast_ends_ms && timers.cast_ends_ms <= clock.now_ms)
+}
+
+fn run_pass<W: SpellListSink>(
+    w: &mut W,
+    caster: &ListCaster,
+    timers: &mut ListTimers,
+    clock: PassClock,
+) {
+    let pass_ms = clock.pass_ms;
+    let mut cast_this_pass = false;
+    for (index, slot) in caster.slots.iter().enumerate() {
+        if timers
+            .ready_ms
+            .get(index)
+            .is_none_or(|ready| *ready > pass_ms)
+        {
+            continue;
+        }
+        if slot.cast_flags & INTERRUPTING == 0
+            && (cast_this_pass || was_casting(w, caster.guid, timers, clock))
+        {
+            continue;
+        }
+        let main_ranged = slot.cast_flags & cast_flag::MAIN_RANGED_SPELL != 0;
+        match attempt(w, caster, slot, timers, pass_ms) {
+            Attempt::Started { busy_ms } => {
+                cast_this_pass = slot.cast_flags & cast_flag::TRIGGERED == 0;
+                timers.ready_ms[index] = pass_ms + rolled(w, slot.repeat_ms);
+                timers.holds_position |= main_ranged;
+                if busy_ms > 0 {
+                    timers.cast_spell_id = slot.spell_id;
+                    timers.cast_ends_ms = pass_ms + u64::from(busy_ms);
+                }
+            }
+            Attempt::ChanceFailed => {
+                timers.ready_ms[index] = pass_ms + rolled(w, slot.repeat_ms);
+                timers.holds_position &= !main_ranged;
+            }
+            Attempt::Refused => timers.holds_position &= !main_ranged,
+        }
+    }
+}
+
+// vmangos order: `TryToCast`'s checks, the interrupt, `Spell::CheckCast`, then the chance roll.
+fn attempt<W: SpellListSink>(
+    w: &mut W,
+    caster: &ListCaster,
+    slot: &ListSlot,
+    timers: &mut ListTimers,
+    pass_ms: u64,
+) -> Attempt {
+    let Some(target) = slot_target(w, caster, slot) else {
+        return Attempt::Refused;
+    };
+    if !w.list_slot_allows(caster, slot, target) {
+        return Attempt::Refused;
+    }
+    if slot.cast_flags & cast_flag::INTERRUPT_PREVIOUS != 0 && w.list_caster_is_casting(caster.guid)
+    {
+        w.interrupt_list_caster(caster.guid);
+        (timers.cast_spell_id, timers.cast_ends_ms) = (0, 0);
+    }
+    if !w.list_gates_pass(caster, slot, target, pass_ms) {
+        return Attempt::Refused;
+    }
+    if !chance_passes(w, slot.probability) {
+        return Attempt::ChanceFailed;
+    }
+    match w.start_list_cast(caster, slot, target, pass_ms) {
+        Some(busy_ms) => Attempt::Started { busy_ms },
+        None => Attempt::Refused,
+    }
+}
+
+fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) -> Option<u64> {
+    let threat = |select_flags: u32, skipped: usize| -> Vec<ListUnit> {
+        w.list_threat(caster.guid, slot.spell_id)
+            .into_iter()
+            .skip(skipped)
+            .filter(|unit| meets_selection(w, caster.guid, unit, select_flags))
+            .collect()
+    };
+    match slot.target {
+        SlotTarget::Caster => Some(caster.guid),
+        SlotTarget::Victim => (caster.victim != 0).then_some(caster.victim),
+        SlotTarget::SecondThreat { select_flags } => threat(select_flags, 1).first().map(guid_of),
+        SlotTarget::LastThreat { select_flags } => threat(select_flags, 0).last().map(guid_of),
+        SlotTarget::RandomThreat { select_flags } => pick(w, &threat(select_flags, 0)),
+        SlotTarget::RandomThreatNotTop { select_flags } => pick(w, &threat(select_flags, 1)),
+        SlotTarget::NearestThreat { select_flags } => threat(select_flags, 0)
+            .into_iter()
+            .min_by(|a, b| a.distance_yd.total_cmp(&b.distance_yd))
+            .map(|unit| unit.guid),
+        // `Iterator::max_by` keeps the last of equal maxima; vmangos keeps the first.
+        SlotTarget::FarthestThreat { select_flags } => threat(select_flags, 0)
+            .into_iter()
+            .rev()
+            .max_by(|a, b| a.distance_yd.total_cmp(&b.distance_yd))
+            .map(|unit| unit.guid),
+        SlotTarget::OwnerOrCaster => Some(w.list_owner(caster.guid).unwrap_or(caster.guid)),
+        SlotTarget::Owner => w.list_owner(caster.guid),
+        SlotTarget::RandomFriend {
+            radius_yd,
+            except_caster,
+        } => {
+            let friends: Vec<ListUnit> = friends(w, caster, slot, radius_yd, except_caster)
+                .filter(|unit| unit.stance == Stance::Friendly && unit.in_combat)
+                .filter(|unit| w.list_line_of_sight(caster.guid, unit.guid))
+                .collect();
+            pick(w, &friends)
+        }
+        SlotTarget::InjuredFriend {
+            radius_yd,
+            missing_health_pct,
+            except_caster,
+        } => {
+            let threshold = if missing_health_pct == 0 {
+                DEFAULT_MISSING_HEALTH_PCT
+            } else {
+                missing_health_pct
+            };
+            friends(w, caster, slot, radius_yd, except_caster)
+                .filter(|unit| unit.stance == Stance::Friendly && unit.fights_victim)
+                .filter(|unit| unit.missing_health_pct > threshold)
+                .max_by_key(|unit| (unit.missing_health_pct, std::cmp::Reverse(unit.guid)))
+                .map(|unit| unit.guid)
+        }
+        SlotTarget::FriendMissingAura {
+            radius_yd,
+            spell_id,
+            except_caster,
+        } => friends(w, caster, slot, radius_yd, except_caster)
+            .filter(in_creature_search)
+            .filter(|unit| unit.in_combat && !w.list_unit_has_aura(unit.guid, spell_id))
+            .map(|unit| unit.guid)
+            .min(),
+        SlotTarget::ControlledFriend { radius_yd } => friends(w, caster, slot, radius_yd, false)
+            .filter(in_creature_search)
+            .filter(|unit| unit.in_combat && unit.controlled)
+            .map(|unit| unit.guid)
+            .min(),
+        SlotTarget::NotAUnit | SlotTarget::Unsupported => None,
+    }
+}
+
+fn guid_of(unit: &ListUnit) -> u64 {
+    unit.guid
+}
+
+// vmangos `Cell::VisitGridObjects` with a creature searcher: no Character and no Character's pet.
+fn in_creature_search(unit: &ListUnit) -> bool {
+    !unit.is_character && !unit.is_character_pet
+}
+
+fn pick<W: SpellListSink>(w: &W, units: &[ListUnit]) -> Option<u64> {
+    (!units.is_empty()).then(|| units[w.list_roll() as usize % units.len()].guid)
+}
+
+/// The selectable units near the caster that are not hostile to it.
+fn friends<'a, W: SpellListSink>(
+    w: &'a W,
+    caster: &'a ListCaster,
+    slot: &ListSlot,
+    radius_yd: u32,
+    except_caster: bool,
+) -> impl Iterator<Item = ListUnit> + 'a {
+    let radius_yd = match (radius_yd, w.list_spell_range_yd(slot.spell_id)) {
+        (0, 0) => DEFAULT_FRIEND_RADIUS_YD,
+        (0, range_yd) => range_yd,
+        (radius_yd, _) => radius_yd,
+    };
+    w.list_units_near(caster, radius_yd)
+        .into_iter()
+        .filter(move |unit| {
+            unit.selectable
+                && unit.stance != Stance::Hostile
+                && !(except_caster && unit.guid == caster.guid)
+        })
+}
+
+/// vmangos `Creature::MeetsSelectAttackingRequirement`.
+fn meets_selection<W: SpellListSink>(w: &W, caster: u64, unit: &ListUnit, flags: u32) -> bool {
+    let excluded = [
+        (select_flag::PLAYER, !unit.is_character),
+        (select_flag::NO_TOTEM, unit.is_totem),
+        (select_flag::POWER_MANA, unit.power_type != power_type::MANA),
+        (
+            select_flag::POWER_NOT_MANA,
+            unit.power_type == power_type::MANA,
+        ),
+        (select_flag::POWER_RAGE, unit.power_type != power_type::RAGE),
+        (
+            select_flag::POWER_ENERGY,
+            unit.power_type != power_type::ENERGY,
+        ),
+        (select_flag::IN_MELEE_RANGE, !unit.in_melee_reach),
+        (select_flag::NOT_IN_MELEE_RANGE, unit.in_melee_reach),
+        (
+            select_flag::PLAYER_NOT_GM,
+            !unit.is_character || unit.is_game_master,
+        ),
+        (select_flag::PET, !unit.is_pet),
+        (select_flag::NOT_PLAYER, unit.is_character),
+    ]
+    .iter()
+    .any(|&(flag, fails)| flags & flag != 0 && fails);
+    !excluded
+        && unit.attackable
+        && unit.in_spell_range
+        && (flags & select_flag::IN_LOS == 0 || w.list_line_of_sight(caster, unit.guid))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::collections::{HashMap, HashSet, VecDeque};
+
+    use super::*;
+    use crate::creatures::TickSlice;
+
+    const CREATURE: u64 = 10;
+    const VICTIM: u64 = 20;
+    const HEALER: u64 = 21;
+    const FRIEND: u64 = 11;
+    const T0: u64 = 100_000;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Step {
+        Gates(u32),
+        Interrupt,
+        Start(u32),
+    }
+
+    #[derive(Default)]
+    struct Fight {
+        casters: Vec<ListCaster>,
+        timers: RefCell<HashMap<u64, ListTimers>>,
+        casting: RefCell<HashSet<u64>>,
+        cast_ms: HashMap<u32, u32>,
+        refused: RefCell<HashSet<u32>>,
+        /// The global cooldown every cast starts, counted from its pass's due time.
+        gcd_ms: u64,
+        gcd_ready_ms: Cell<u64>,
+        steps: RefCell<Vec<Step>>,
+        threat: Vec<ListUnit>,
+        near: Vec<ListUnit>,
+        blind: HashSet<u64>,
+        auras: HashSet<(u64, u32)>,
+        owner: Option<u64>,
+        ranges: HashMap<u32, u32>,
+        searched_radius: Cell<u32>,
+        rolls: RefCell<VecDeque<u32>>,
+        casts: Vec<(u64, u32, u64)>,
+    }
+
+    impl Fight {
+        fn of(slots: Vec<ListSlot>) -> Self {
+            Self {
+                casters: vec![ListCaster {
+                    guid: CREATURE,
+                    list_id: 1,
+                    victim: VICTIM,
+                    fleeing: false,
+                    slots,
+                    timers: None,
+                }],
+                ..Self::default()
+            }
+        }
+
+        fn rolling(self, rolls: impl IntoIterator<Item = u32>) -> Self {
+            self.rolls.borrow_mut().extend(rolls);
+            self
+        }
+
+        fn pass(&mut self, now_ms: u64) {
+            spell_lists(self, &scope(), now_ms);
+        }
+
+        fn passes(&mut self, times_ms: impl IntoIterator<Item = u64>) {
+            for now_ms in times_ms {
+                self.pass(now_ms);
+            }
+        }
+
+        fn timers(&self) -> ListTimers {
+            self.timers.borrow()[&CREATURE].clone()
+        }
+
+        fn cast_spells(&self) -> Vec<u32> {
+            self.casts.iter().map(|&(_, spell, _)| spell).collect()
+        }
+    }
+
+    fn scope() -> TickScope {
+        TickScope::CatchAll {
+            dedicated: HashSet::new(),
+            slice: TickSlice::WHOLE,
+        }
+    }
+
+    impl SpellListSink for Fight {
+        fn due_list_casters(&self, _scope: &TickScope, now_ms: u64) -> Vec<ListCaster> {
+            let timers = self.timers.borrow();
+            self.casters
+                .iter()
+                .map(|caster| ListCaster {
+                    timers: timers.get(&caster.guid).cloned(),
+                    ..caster.clone()
+                })
+                .filter(|caster| {
+                    caster
+                        .timers
+                        .as_ref()
+                        .is_none_or(|timers| timers.next_pass_ms <= now_ms)
+                })
+                .collect()
+        }
+        fn list_caster_is_casting(&self, guid: u64) -> bool {
+            self.casting.borrow().contains(&guid)
+        }
+        fn list_threat(&self, _caster: u64, _spell_id: u32) -> Vec<ListUnit> {
+            self.threat.clone()
+        }
+        fn list_units_near(&self, _caster: &ListCaster, radius_yd: u32) -> Vec<ListUnit> {
+            self.searched_radius.set(radius_yd);
+            self.near
+                .iter()
+                .filter(|unit| unit.distance_yd <= radius_yd as f32)
+                .copied()
+                .collect()
+        }
+        fn list_line_of_sight(&self, _caster: u64, target: u64) -> bool {
+            !self.blind.contains(&target)
+        }
+        fn list_unit_has_aura(&self, guid: u64, spell_id: u32) -> bool {
+            self.auras.contains(&(guid, spell_id))
+        }
+        fn list_owner(&self, _guid: u64) -> Option<u64> {
+            self.owner
+        }
+        fn list_spell_range_yd(&self, spell_id: u32) -> u32 {
+            self.ranges.get(&spell_id).copied().unwrap_or(0)
+        }
+        fn list_roll(&self) -> u32 {
+            self.rolls.borrow_mut().pop_front().unwrap_or(0)
+        }
+        fn list_slot_allows(&self, _caster: &ListCaster, _slot: &ListSlot, _target: u64) -> bool {
+            true
+        }
+        fn interrupt_list_caster(&mut self, guid: u64) {
+            self.steps.borrow_mut().push(Step::Interrupt);
+            self.casting.borrow_mut().remove(&guid);
+            self.gcd_ready_ms.set(0);
+        }
+        fn list_gates_pass(
+            &self,
+            _caster: &ListCaster,
+            slot: &ListSlot,
+            _target: u64,
+            pass_ms: u64,
+        ) -> bool {
+            self.steps.borrow_mut().push(Step::Gates(slot.spell_id));
+            !self.refused.borrow().contains(&slot.spell_id) && pass_ms >= self.gcd_ready_ms.get()
+        }
+        fn start_list_cast(
+            &mut self,
+            caster: &ListCaster,
+            slot: &ListSlot,
+            target: u64,
+            pass_ms: u64,
+        ) -> Option<u32> {
+            self.steps.borrow_mut().push(Step::Start(slot.spell_id));
+            self.casts.push((caster.guid, slot.spell_id, target));
+            self.gcd_ready_ms.set(pass_ms + self.gcd_ms);
+            let cast_ms = self.cast_ms.get(&slot.spell_id).copied().unwrap_or(0);
+            if cast_ms > 0 {
+                self.casting.borrow_mut().insert(caster.guid);
+            }
+            Some(cast_ms)
+        }
+        fn store_list_timers(&mut self, caster: &ListCaster, timers: ListTimers) {
+            self.timers.borrow_mut().insert(caster.guid, timers);
+        }
+    }
+
+    fn slot(spell_id: u32) -> ListSlot {
+        ListSlot {
+            spell_id,
+            probability: 100,
+            target: SlotTarget::Victim,
+            cast_flags: 0,
+            initial_ms: (0, 0),
+            repeat_ms: (10_000, 10_000),
+        }
+    }
+
+    fn unit(guid: u64) -> ListUnit {
+        ListUnit {
+            guid,
+            stance: Stance::Hostile,
+            is_character: true,
+            is_game_master: false,
+            is_totem: false,
+            is_pet: false,
+            is_character_pet: false,
+            power_type: power_type::MANA,
+            distance_yd: 5.0,
+            in_melee_reach: false,
+            in_spell_range: true,
+            in_combat: true,
+            selectable: true,
+            attackable: true,
+            missing_health_pct: 0,
+            controlled: false,
+            fights_victim: true,
+        }
+    }
+
+    fn friend(guid: u64) -> ListUnit {
+        ListUnit {
+            stance: Stance::Friendly,
+            is_character: false,
+            ..unit(guid)
+        }
+    }
+
+    #[test]
+    fn a_slot_without_a_first_delay_casts_on_the_first_pass_and_then_keeps_its_repeat_delay() {
+        let mut fight = Fight::of(vec![slot(133)]);
+
+        fight.passes([T0, T0 + 1_200, T0 + 9_600, T0 + 10_800]);
+
+        assert_eq!(
+            fight.casts,
+            [(CREATURE, 133, VICTIM), (CREATURE, 133, VICTIM)],
+            "the repeat delay of 10 s ends at the pass 10.8 s after the first cast"
+        );
+        assert_eq!(fight.timers().ready_ms, [T0 + 10_800 + 10_000]);
+    }
+
+    #[test]
+    fn a_first_cast_comes_at_the_first_pass_within_one_interval_of_its_rolled_delay() {
+        // vmangos: 5,000 ms loses 1,200 ms a pass and casts at 1,200 ms or less, at 4,800 ms.
+        let mut fight = Fight::of(vec![ListSlot {
+            initial_ms: (4_000, 6_000),
+            ..slot(133)
+        }])
+        .rolling([1_000]);
+
+        fight.passes((0..4).map(|pass| T0 + pass * 1_200));
+        assert!(fight.casts.is_empty(), "3,600 ms is before 5,000 - 1,200");
+
+        fight.pass(T0 + 4_800);
+        assert_eq!(fight.cast_spells(), [133]);
+    }
+
+    #[test]
+    fn a_late_pass_counts_as_run_when_it_was_due_until_it_is_an_interval_behind() {
+        assert_eq!(pass_time(T0, T0), T0);
+        assert_eq!(pass_time(T0, T0 + 300), T0);
+        assert_eq!(pass_time(T0, T0 + 1_199), T0);
+        assert_eq!(pass_time(T0, T0 + 1_200), T0 + 1_200);
+        assert_eq!(pass_time(T0, T0 + 5_000), T0 + 5_000);
+    }
+
+    #[test]
+    fn a_creature_ticked_every_half_second_casts_on_the_rhythm_of_its_due_passes() {
+        // Passes due at 3,600 and 4,800 ms run at 4,000 and 5,000 ms; the slot is ready at 3,800.
+        let mut fight = Fight::of(vec![ListSlot {
+            initial_ms: (5_000, 5_000),
+            ..slot(133)
+        }]);
+
+        fight.passes((0..=8).map(|tick| T0 + tick * 500));
+        assert!(fight.casts.is_empty());
+
+        fight.pass(T0 + 4_500);
+        assert!(fight.casts.is_empty(), "no pass is due at 4,500 ms");
+        fight.pass(T0 + 5_000);
+        assert_eq!(fight.cast_spells(), [133]);
+        assert_eq!(fight.timers().next_pass_ms, T0 + 6_000);
+    }
+
+    #[test]
+    fn a_creature_whose_pass_is_not_due_is_left_alone() {
+        let mut fight = Fight::of(vec![ListSlot {
+            repeat_ms: (0, 0),
+            ..slot(133)
+        }]);
+
+        fight.passes([T0, T0 + 500, T0 + 1_000, T0 + 1_500]);
+
+        assert_eq!(fight.cast_spells(), [133, 133], "passes at 0 and 1,500 ms");
+        assert_eq!(fight.timers().next_pass_ms, T0 + 2_400);
+    }
+
+    #[test]
+    fn one_pass_starts_one_cast_and_the_next_ready_slot_waits_for_the_next_pass() {
+        let mut fight = Fight::of(vec![slot(1), slot(2)]);
+
+        fight.pass(T0);
+        assert_eq!(fight.cast_spells(), [1]);
+
+        fight.pass(T0 + 1_200);
+        assert_eq!(fight.cast_spells(), [1, 2]);
+    }
+
+    #[test]
+    fn a_triggered_slot_casts_beside_another_cast_and_does_not_end_the_pass() {
+        let triggered = ListSlot {
+            cast_flags: cast_flag::TRIGGERED,
+            ..slot(1)
+        };
+        let mut fight = Fight::of(vec![triggered, slot(2), triggered]);
+
+        fight.pass(T0);
+
+        assert_eq!(fight.cast_spells(), [1, 2, 1]);
+    }
+
+    #[test]
+    fn a_slot_stays_ready_while_the_creature_casts_unless_it_interrupts() {
+        let interrupting = ListSlot {
+            cast_flags: cast_flag::INTERRUPT_PREVIOUS,
+            ..slot(3)
+        };
+        let mut fight = Fight::of(vec![slot(1), slot(2), interrupting]);
+        fight.cast_ms.insert(1, 3_000);
+
+        fight.pass(T0);
+        assert_eq!(fight.cast_spells(), [1, 3]);
+
+        fight.pass(T0 + 1_200);
+        assert_eq!(fight.cast_spells(), [1, 3, 2], "slot 2 kept its place");
+    }
+
+    #[test]
+    fn a_second_slot_waits_out_a_global_cooldown_of_1_5_s_until_the_pass_due_at_2_4_s() {
+        let mut fight = Fight::of(vec![slot(1), slot(2)]);
+        fight.gcd_ms = 1_500;
+
+        fight.passes((0..=3).map(|tick| T0 + tick * 500));
+        assert_eq!(
+            fight.cast_spells(),
+            [1],
+            "the pass due at 1,200 ms runs at 1,500 ms and reads the cooldown at 1,200 ms"
+        );
+
+        fight.passes([T0 + 2_000, T0 + 2_500]);
+        assert_eq!(fight.cast_spells(), [1, 2]);
+        assert_eq!(fight.timers().ready_ms[1], T0 + 2_400 + 10_000);
+    }
+
+    #[test]
+    fn a_cast_that_ended_after_the_passs_due_time_holds_the_next_slot_back_one_pass() {
+        let mut fight = Fight::of(vec![slot(1), slot(2)]);
+        fight.cast_ms.insert(1, 1_500);
+
+        fight.pass(T0);
+        fight.casting.borrow_mut().clear();
+        fight.pass(T0 + 1_500);
+        assert_eq!(
+            fight.cast_spells(),
+            [1],
+            "the cast was in progress at 1,200 ms"
+        );
+
+        fight.pass(T0 + 2_500);
+        assert_eq!(fight.cast_spells(), [1, 2]);
+    }
+
+    #[test]
+    fn a_cast_cut_short_before_the_passs_due_time_leaves_the_next_slot_free() {
+        let mut fight = Fight::of(vec![slot(1), slot(2)]);
+        fight.cast_ms.insert(1, 3_000);
+
+        fight.pass(T0);
+        fight.casting.borrow_mut().clear();
+        fight.pass(T0 + 1_200);
+
+        assert_eq!(fight.cast_spells(), [1, 2]);
+    }
+
+    fn bolt_then_interrupt(probability: u8) -> Fight {
+        let interrupting = ListSlot {
+            cast_flags: cast_flag::INTERRUPT_PREVIOUS,
+            initial_ms: (2_400, 2_400),
+            probability,
+            ..slot(2)
+        };
+        let mut fight = Fight::of(vec![slot(1), interrupting]);
+        fight.cast_ms.insert(1, 3_000);
+        fight.gcd_ms = 1_500;
+        fight
+    }
+
+    #[test]
+    fn an_interrupting_slot_ends_the_cast_in_progress_before_its_gates_and_its_cooldown() {
+        let mut fight = bolt_then_interrupt(100);
+
+        fight.passes([T0, T0 + 1_200]);
+
+        assert_eq!(
+            *fight.steps.borrow(),
+            [
+                Step::Gates(1),
+                Step::Start(1),
+                Step::Interrupt,
+                Step::Gates(2),
+                Step::Start(2)
+            ],
+            "the interrupt ended the global cooldown that ran until 1,500 ms"
+        );
+    }
+
+    #[test]
+    fn an_interrupting_slot_that_fails_its_chance_roll_has_ended_the_cast_in_progress() {
+        let mut fight = bolt_then_interrupt(40).rolling([40]);
+
+        fight.passes([T0, T0 + 1_200]);
+
+        assert_eq!(fight.cast_spells(), [1]);
+        assert!(!fight.list_caster_is_casting(CREATURE));
+        assert_eq!(fight.steps.borrow()[2..], [Step::Interrupt, Step::Gates(2)]);
+        assert_eq!(fight.timers().cast_ends_ms, 0);
+    }
+
+    #[test]
+    fn a_failed_chance_roll_starts_the_repeat_delay_and_a_passed_roll_casts() {
+        let mut fight = Fight::of(vec![ListSlot {
+            probability: 40,
+            ..slot(133)
+        }])
+        .rolling([40, 39]);
+
+        fight.pass(T0);
+        assert!(fight.casts.is_empty(), "a roll of 40 fails a chance of 40");
+        assert_eq!(fight.timers().ready_ms, [T0 + 10_000]);
+
+        fight.pass(T0 + 10_800);
+        assert_eq!(fight.cast_spells(), [133], "a roll of 39 passes");
+    }
+
+    #[test]
+    fn a_probability_of_zero_casts_without_a_roll() {
+        let mut fight = Fight::of(vec![ListSlot {
+            probability: 0,
+            ..slot(133)
+        }])
+        .rolling([99]);
+
+        fight.pass(T0);
+
+        assert_eq!(fight.cast_spells(), [133]);
+        assert_eq!(
+            fight.rolls.borrow().front(),
+            Some(&99),
+            "neither the chance nor a fixed delay draws"
+        );
+    }
+
+    #[test]
+    fn a_refused_cast_stays_ready_for_the_next_pass() {
+        let mut fight = Fight::of(vec![slot(1)]);
+        fight.refused.borrow_mut().insert(1);
+
+        fight.pass(T0);
+
+        assert!(fight.casts.is_empty());
+        assert_eq!(fight.timers().ready_ms, [T0]);
+
+        fight.refused.borrow_mut().clear();
+        fight.pass(T0 + 1_200);
+        assert_eq!(fight.cast_spells(), [1]);
+    }
+
+    #[test]
+    fn a_fleeing_creature_keeps_its_timers_and_its_schedule() {
+        let mut fight = Fight::of(vec![slot(133)]);
+        fight.casters[0].fleeing = true;
+
+        fight.pass(T0);
+
+        assert!(fight.casts.is_empty());
+        assert_eq!(fight.timers().ready_ms, [T0]);
+        assert_eq!(fight.timers().next_pass_ms, T0 + 1_200);
+    }
+
+    #[test]
+    fn the_main_ranged_spell_holds_the_creature_while_it_casts_and_frees_it_when_it_cannot() {
+        let main_ranged = ListSlot {
+            cast_flags: cast_flag::MAIN_RANGED_SPELL,
+            repeat_ms: (0, 0),
+            ..slot(133)
+        };
+        let mut fight = Fight::of(vec![main_ranged]);
+
+        fight.pass(T0);
+        assert!(fight.timers().holds_position);
+
+        fight.refused.borrow_mut().insert(133);
+        fight.pass(T0 + 1_200);
+        assert!(
+            !fight.timers().holds_position,
+            "out of mana, range or sight"
+        );
+
+        fight.refused.borrow_mut().clear();
+        fight.pass(T0 + 2_400);
+        assert!(fight.timers().holds_position);
+    }
+
+    #[test]
+    fn the_main_ranged_spell_frees_the_creature_on_a_failed_roll_but_not_while_it_casts() {
+        let main_ranged = ListSlot {
+            cast_flags: cast_flag::MAIN_RANGED_SPELL,
+            probability: 50,
+            repeat_ms: (0, 0),
+            ..slot(133)
+        };
+        let mut fight = Fight::of(vec![main_ranged]).rolling([0, 50]);
+        fight.cast_ms.insert(133, 3_000);
+
+        fight.pass(T0);
+        assert!(fight.timers().holds_position);
+
+        fight.pass(T0 + 1_200);
+        assert!(fight.timers().holds_position, "its cast is in progress");
+
+        fight.casting.borrow_mut().clear();
+        fight.pass(T0 + 3_600);
+        assert!(!fight.timers().holds_position, "the roll of 50 failed");
+    }
+
+    #[test]
+    fn a_slot_aimed_at_the_caster_casts_on_the_caster_and_one_at_a_gameobject_never_casts() {
+        let mut fight = Fight::of(vec![
+            ListSlot {
+                target: SlotTarget::Caster,
+                ..slot(1)
+            },
+            ListSlot {
+                target: SlotTarget::NotAUnit,
+                ..slot(2)
+            },
+        ]);
+
+        fight.passes([T0, T0 + 1_200]);
+
+        assert_eq!(fight.casts, [(CREATURE, 1, CREATURE)]);
+    }
+
+    fn target_of(fight: &Fight, target: SlotTarget) -> Option<u64> {
+        slot_target(
+            fight,
+            &fight.casters[0],
+            &ListSlot {
+                target,
+                ..slot(133)
+            },
+        )
+    }
+
+    #[test]
+    fn threat_targets_pick_by_rank_and_skip_units_the_select_flags_exclude() {
+        let mut fight = Fight::of(Vec::new());
+        let totem = ListUnit {
+            is_totem: true,
+            is_character: false,
+            ..unit(31)
+        };
+        fight.threat = vec![unit(VICTIM), totem, unit(HEALER), unit(33)];
+        let flags = select_flag::NO_TOTEM;
+
+        assert_eq!(
+            target_of(
+                &fight,
+                SlotTarget::SecondThreat {
+                    select_flags: flags
+                }
+            ),
+            Some(HEALER),
+            "the totem in second place is passed over"
+        );
+        assert_eq!(
+            target_of(
+                &fight,
+                SlotTarget::LastThreat {
+                    select_flags: flags
+                }
+            ),
+            Some(33)
+        );
+        fight.rolls.borrow_mut().extend([4, 4]);
+        assert_eq!(
+            target_of(
+                &fight,
+                SlotTarget::RandomThreat {
+                    select_flags: flags
+                }
+            ),
+            Some(HEALER),
+            "roll 4 of three units is the second"
+        );
+        assert_eq!(
+            target_of(
+                &fight,
+                SlotTarget::RandomThreatNotTop {
+                    select_flags: flags
+                }
+            ),
+            Some(HEALER),
+            "roll 4 of the two units below the top is the first"
+        );
+    }
+
+    #[test]
+    fn a_threat_target_must_be_attackable_in_spell_range_and_match_its_power_and_kind() {
+        let mut fight = Fight::of(Vec::new());
+        let rager = ListUnit {
+            power_type: power_type::RAGE,
+            ..unit(30)
+        };
+        let far = ListUnit {
+            in_spell_range: false,
+            ..unit(31)
+        };
+        let friendly = ListUnit {
+            attackable: false,
+            ..unit(32)
+        };
+        let pet = ListUnit {
+            is_character: false,
+            is_pet: true,
+            ..unit(33)
+        };
+        fight.threat = vec![rager, far, friendly, pet, unit(HEALER)];
+        let random = |fight: &Fight, select_flags| {
+            let all = fight.threat.len() as u32;
+            (0..all)
+                .filter_map(|roll| {
+                    fight.rolls.borrow_mut().push_back(roll);
+                    target_of(fight, SlotTarget::RandomThreat { select_flags })
+                })
+                .collect::<HashSet<u64>>()
+        };
+
+        assert_eq!(
+            random(&fight, select_flag::POWER_MANA),
+            HashSet::from([33, HEALER])
+        );
+        assert_eq!(
+            random(&fight, select_flag::PLAYER),
+            HashSet::from([30, HEALER])
+        );
+        assert_eq!(random(&fight, select_flag::PET), HashSet::from([33]));
+        assert_eq!(random(&fight, select_flag::NOT_PLAYER), HashSet::from([33]));
+        assert_eq!(random(&fight, select_flag::POWER_RAGE), HashSet::from([30]));
+
+        fight.blind.insert(HEALER);
+        assert_eq!(
+            random(&fight, select_flag::IN_LOS | select_flag::POWER_MANA),
+            HashSet::from([33])
+        );
+    }
+
+    #[test]
+    fn the_nearest_and_farthest_threat_targets_go_by_distance() {
+        let mut fight = Fight::of(Vec::new());
+        let at = |guid, distance_yd, in_melee_reach| ListUnit {
+            distance_yd,
+            in_melee_reach,
+            ..unit(guid)
+        };
+        fight.threat = vec![at(30, 12.0, false), at(31, 2.0, true), at(32, 28.0, false)];
+        let flags = select_flag::NO_TOTEM;
+
+        assert_eq!(
+            target_of(
+                &fight,
+                SlotTarget::NearestThreat {
+                    select_flags: flags
+                }
+            ),
+            Some(31)
+        );
+        assert_eq!(
+            target_of(
+                &fight,
+                SlotTarget::FarthestThreat {
+                    select_flags: flags
+                }
+            ),
+            Some(32)
+        );
+        assert_eq!(
+            target_of(
+                &fight,
+                SlotTarget::NearestThreat {
+                    select_flags: select_flag::NOT_IN_MELEE_RANGE
+                }
+            ),
+            Some(30)
+        );
+    }
+
+    #[test]
+    fn an_injured_friend_is_the_one_fighting_the_victim_that_lacks_the_most_health() {
+        let mut fight = Fight::of(Vec::new());
+        let hurt = |guid, missing_health_pct| ListUnit {
+            missing_health_pct,
+            ..friend(guid)
+        };
+        let elsewhere = ListUnit {
+            fights_victim: false,
+            ..hurt(12, 90)
+        };
+        fight.near = vec![
+            hurt(CREATURE, 30),
+            hurt(FRIEND, 60),
+            elsewhere,
+            unit(VICTIM),
+        ];
+        let injured = |missing_health_pct, except_caster| SlotTarget::InjuredFriend {
+            radius_yd: 0,
+            missing_health_pct,
+            except_caster,
+        };
+
+        assert_eq!(target_of(&fight, injured(0, false)), Some(FRIEND));
+        assert_eq!(
+            fight.searched_radius.get(),
+            30,
+            "a spell without a range searches 30 yards"
+        );
+        assert_eq!(
+            target_of(&fight, injured(20, false)),
+            Some(FRIEND),
+            "the caster lacks 30% and its friend 60%"
+        );
+        assert_eq!(target_of(&fight, injured(60, false)), None);
+        fight.near[1].missing_health_pct = 25;
+        assert_eq!(target_of(&fight, injured(20, false)), Some(CREATURE));
+        assert_eq!(target_of(&fight, injured(20, true)), Some(FRIEND));
+    }
+
+    #[test]
+    fn a_friend_target_searches_the_slot_radius_or_else_the_range_of_its_spell() {
+        let mut fight = Fight::of(Vec::new());
+        fight.ranges.insert(133, 40);
+        let far = ListUnit {
+            distance_yd: 35.0,
+            missing_health_pct: 80,
+            ..friend(FRIEND)
+        };
+        fight.near = vec![far];
+        let injured = |radius_yd| SlotTarget::InjuredFriend {
+            radius_yd,
+            missing_health_pct: 0,
+            except_caster: false,
+        };
+
+        assert_eq!(target_of(&fight, injured(0)), Some(FRIEND));
+        assert_eq!(fight.searched_radius.get(), 40);
+        assert_eq!(target_of(&fight, injured(20)), None);
+    }
+
+    #[test]
+    fn a_friend_missing_an_aura_or_under_control_is_a_fighting_unit_that_is_not_hostile() {
+        let mut fight = Fight::of(Vec::new());
+        let idle = ListUnit {
+            in_combat: false,
+            ..friend(12)
+        };
+        let neutral = ListUnit {
+            stance: Stance::Neutral,
+            controlled: true,
+            ..friend(13)
+        };
+        let hidden = ListUnit {
+            selectable: false,
+            ..friend(14)
+        };
+        fight.near = vec![friend(CREATURE), friend(FRIEND), idle, neutral, hidden];
+        fight.auras.insert((CREATURE, 600));
+        fight.auras.insert((FRIEND, 600));
+        let missing = |except_caster| SlotTarget::FriendMissingAura {
+            radius_yd: 30,
+            spell_id: 600,
+            except_caster,
+        };
+
+        assert_eq!(target_of(&fight, missing(false)), Some(13));
+        fight.auras.remove(&(CREATURE, 600));
+        assert_eq!(target_of(&fight, missing(false)), Some(CREATURE));
+        assert_eq!(target_of(&fight, missing(true)), Some(13));
+        assert_eq!(
+            target_of(&fight, SlotTarget::ControlledFriend { radius_yd: 30 }),
+            Some(13)
+        );
+    }
+
+    #[test]
+    fn a_friend_missing_an_aura_or_under_control_is_no_character_and_no_characters_pet() {
+        let mut fight = Fight::of(Vec::new());
+        let character = ListUnit {
+            is_character: true,
+            controlled: true,
+            ..friend(5)
+        };
+        let pet = ListUnit {
+            is_pet: true,
+            is_character_pet: true,
+            controlled: true,
+            ..friend(6)
+        };
+        let stunned = ListUnit {
+            controlled: true,
+            ..friend(FRIEND)
+        };
+        fight.near = vec![character, pet, stunned];
+
+        assert_eq!(
+            target_of(
+                &fight,
+                SlotTarget::FriendMissingAura {
+                    radius_yd: 30,
+                    spell_id: 600,
+                    except_caster: false,
+                }
+            ),
+            Some(FRIEND)
+        );
+        assert_eq!(
+            target_of(&fight, SlotTarget::ControlledFriend { radius_yd: 30 }),
+            Some(FRIEND)
+        );
+    }
+
+    #[test]
+    fn a_random_friend_is_a_friendly_unit_in_sight_that_fights() {
+        let mut fight = Fight::of(Vec::new());
+        let idle = ListUnit {
+            in_combat: false,
+            ..friend(12)
+        };
+        fight.near = vec![friend(FRIEND), idle, friend(13), unit(VICTIM)];
+        fight.blind.insert(13);
+        let random = SlotTarget::RandomFriend {
+            radius_yd: 30,
+            except_caster: true,
+        };
+
+        for roll in 0..4 {
+            fight.rolls.borrow_mut().push_back(roll);
+            assert_eq!(target_of(&fight, random), Some(FRIEND));
+        }
+    }
+
+    #[test]
+    fn an_owner_target_is_the_owner_and_the_caster_stands_in_only_where_vmangos_lets_it() {
+        let mut fight = Fight::of(Vec::new());
+
+        assert_eq!(target_of(&fight, SlotTarget::Owner), None);
+        assert_eq!(target_of(&fight, SlotTarget::OwnerOrCaster), Some(CREATURE));
+
+        fight.owner = Some(77);
+        assert_eq!(target_of(&fight, SlotTarget::Owner), Some(77));
+        assert_eq!(target_of(&fight, SlotTarget::OwnerOrCaster), Some(77));
+    }
+}

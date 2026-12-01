@@ -16,6 +16,8 @@ The complete catalogue floors apply to every profile:
 | TAXI_NODES | 1 | 80 | 85 source nodes; exclude the two reserved fixture nodes. |
 | GAMEOBJECT_CHEST_LOOT | 1 | 12,000 | 13,851 expanded rows; chest templates are global. |
 | FISHING_LOOT | 1 | 2,200 | 2,484 rows across all selected fishing zones. |
+| PET_CREATE_SPELLS | none | 330 | 339 pet entries: 332 creature templates whose `pet_spell_list_id` selects one of 315 `pet_spell_data` lists, and 7 `petcreateinfo_spell` rows. The 379 source rows of `pet_spell_data` count every client build. |
+| PET_LEVEL_STATS | none | 470 | 483 `pet_levelstats` rows; without them a demon keeps its template's level. |
 
 The Deadmines checks run only when the profile includes map 36:
 
@@ -39,15 +41,16 @@ floors because the census below does not measure their scope.
 | QUESTS_CHAINED | 1 | 530 | 598 quests with a next quest. |
 | CONTINENT_SPAWNS | 100 | 4,200 | The CLI checks both continents against this floor. Map 0 has 8,663 source spawns and map 1 has 4,664, so the smaller map sets the margin. Runtime population copies are excluded from these counts. |
 | VENDORS | 1 | 3,500 | 4,195 vendor offerings. |
-| CASTER_CAST_ROWS | 1 | 350 | 419 primary cast rows. |
-| ROTATION_ROWS | 20 | 280 | 331 additional spell slots; vmangos puts the first spell in the cast table. |
+| SPELL_LIST_TEMPLATES | 1 | 350 | About 419 templates with a Spell List: one link row for each template that had a primary cast row. It replaces CASTER_CAST_ROWS; the casts family writes no cast row. |
+| SPELL_LIST_SLOTS | none | 500 | About 600 Spell List slots: the 610 slots of the selected templates, less the slots of lists two templates share. It replaces ROTATION_ROWS, which counted the retired rotation translation. |
 | PICKPOCKET_LOOT | 1 | 1,100 | 1,266 rows linked to selected creatures. |
 | SKINNING_LOOT | 1 | 450 | 515 rows linked to selected creatures. |
 
 The single-row Geomancer and Frost Armor rotation checks became a Geomancer
-Fireball cast check (476, spell 20793) and a Knuckleduster Pummel rotation check
-(449, spell 12555). vmangos gives the Geomancer one spell slot and no Frost Armor
-rotation. The Pillager check now requires entry 589 with Fireball 19816.
+Fireball slot check (list 4760, spell 20793) and a Knuckleduster Pummel slot check
+(list 4490, spell 12555). vmangos gives the Geomancer one spell slot and no Frost Armor
+rotation. The Pillager check requires list 5890 with Fireball 19816, and the Imp check
+list 4160 with Firebolt 3110.
 
 The GameObject floors count what the import wrote: static objects plus pool members. A pool roll
 shows only some members, so counting `game_gameobject` alone would fall below the floor.

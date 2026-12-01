@@ -46,6 +46,8 @@ macro_rules! creature_fields {
                     mana: kept.mana,
                     max_level_mana: kept.max_level_mana,
                     unit_class: kept.unit_class,
+                    civilian: kept.civilian,
+                    racial_leader: kept.racial_leader,
                     $($field: self.$field,)*
                 }
             }

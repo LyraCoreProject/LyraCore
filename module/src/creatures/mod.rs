@@ -12,10 +12,13 @@ mod hunter_pet_aura;
 pub(crate) mod leg;
 pub(crate) mod pet;
 pub(crate) mod pet_care;
+pub(crate) mod pet_power;
 mod pet_progression;
+pub(crate) mod pet_spell;
 pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod spawn;
+pub(crate) mod spell_list;
 pub(crate) mod stable;
 
 pub(crate) mod tick;
@@ -30,14 +33,15 @@ pub(crate) use eventai::{
     cancel_relay_runs_for_source, creature_ai_on_aggro, creature_ai_on_creature_death,
     creature_ai_on_creature_spawn, creature_ai_on_unit_death, current_definition_revision,
     drop_summon_expiry, eventai_arrived_home, eventai_on_evade, eventai_on_reached_home,
-    eventai_on_receive_emote, eventai_on_spell_hit, finish_death_dispatch, melee_enabled,
-    place_temporary_summon, react_state, reset_creature_lifecycle, reset_engagement,
-    seed_on_aggro_fixtures, CreatureInstruction, CreatureReactState, SummonLocation,
+    eventai_on_receive_emote, eventai_on_spell_hit, finish_death_dispatch, place_temporary_summon,
+    react_state, reset_creature_lifecycle, reset_engagement, seed_on_aggro_fixtures, start_script,
+    CreatureInstruction, CreatureReactState, SummonLocation,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use eventai::{
     run_relay_arrival, stage_script_failure_policies_for_debug, start_imported_relay,
 };
+pub(crate) use spell_list::melee_enabled;
 pub(crate) use tick::cadence::{
     sense_period_secs_for_interval, tick_secs_for_interval, TickCadence, TickScope, TickSlice,
     GLOBAL_TICK_INSTANCE, MOVE_TICK_MICROS, SLICED_TICK_MICROS,
@@ -48,8 +52,8 @@ pub(crate) use tick::cadence::{MOVE_TICK_SECS, SENSE_EVERY_N_TICKS};
 #[cfg(feature = "debug_reducers")]
 pub(crate) use eventai::{
     mark_summon_origin_for_debug, remove_guardians, replace_definition_for_debug,
-    replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_single_relay_for_debug,
-    verify_summon_expiry_boundaries_for_debug,
+    replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_scripts_for_debug,
+    replace_single_relay_for_debug, verify_summon_expiry_boundaries_for_debug,
 };
 pub(crate) use hostile_summon::{check_hostile_summon, summon_hostile};
 pub use hunter_pet::PetKind;
@@ -89,7 +93,8 @@ pub(crate) use spawn::{
 };
 
 pub(crate) use tick::{
-    despawn_creature_entity, show_spawn_for_events, CREATURE_CORPSE_DECAY_MICROS,
+    corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
+    CREATURE_CORPSE_DECAY_MICROS,
 };
 
 pub(crate) use hunter_pet::{
@@ -102,6 +107,8 @@ pub(crate) use hunter_pet_aura::{
 };
 
 pub(crate) use pet::{sweep_delete_game_pet_command, sweep_transfer_game_pet_command};
+
+pub(crate) use pet_spell::{sweep_delete_game_pet_bar, sweep_transfer_game_pet_bar};
 
 pub(crate) use stable::{sweep_delete_game_character_stable, sweep_transfer_game_character_stable};
 

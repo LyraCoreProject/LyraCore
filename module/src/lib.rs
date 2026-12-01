@@ -143,6 +143,7 @@ mod areatrigger;
 mod auction;
 mod auth;
 mod away;
+mod battleground;
 mod breath;
 mod breath_relay;
 mod bridge;
@@ -182,6 +183,7 @@ mod group;
 pub mod guild;
 mod gw;
 mod helpers;
+mod honor;
 pub mod hooks;
 mod import_meta;
 

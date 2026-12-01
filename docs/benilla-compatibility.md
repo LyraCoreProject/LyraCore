@@ -215,14 +215,13 @@ A Refusal or an empty reply does not establish a working gameplay feature.
 
 | Service | Response |
 | --- | --- |
-| Battlegrounds | Empty instance lists, queue slots, scoreboards and positions; join requests report unavailability |
+| Battlegrounds on a Realm with a Realm Shard, and Arathi Basin and Alterac Valley everywhere | Empty instance lists, queue slots, scoreboards and positions; join requests report unavailability. `module/src/native/battleground.rs` defines these |
 | GM tickets | Disabled service, absent ticket, refused creation and updates |
-| Pet bar editing, autocast and pet spell requests | Specific System Messages, with a cast-failed packet for a pet spell |
 | Item wrapping | Inventory Refusal |
 | Readable pages | A terminal page naming the unavailable text service |
 | Tutorial resets and action-bar display preferences | One unavailable notice per feature per World Session |
 | Tutorial mark-seen requests | No reply; login already reports every tutorial seen |
-| Ammunition and honor queries | Specific System Messages |
+| Ammunition selections | Specific System Messages |
 | Remote cameras, LFG preferences and quest-share confirmations | Specific System Messages |
 | Raid lockout queries | An empty lockout list; instance bindings end with their Instance |
 

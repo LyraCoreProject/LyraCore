@@ -327,6 +327,7 @@ fn disengage_with_combat_check(ctx: &ReducerContext, guid: u64, defer_character_
             crate::loot::tag::clear(ctx, g);
         }
         crate::creatures::reset_engagement(ctx, g);
+        crate::creatures::spell_list::end_engagement(ctx, g);
         if let Some(mut e) = entities.guid().find(g) {
             if e.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0 {
                 if defer_character_exit && g == guid && e.is_player() {

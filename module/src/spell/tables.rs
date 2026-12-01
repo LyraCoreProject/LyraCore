@@ -16,10 +16,12 @@ pub(crate) const SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS: u32 = 0x2000_0000;
 // SPELLCATEGORY_GLOBAL: the StartRecoveryCategory of most spells with a global cooldown.
 const GCD_CATEGORY_GLOBAL: u32 = 133;
 // vmangos SpellDefines.h SpellInterruptFlags, AuraInterruptFlags and SpellPreventionType.
+const INTERRUPT_FLAG_MOVEMENT: u32 = 0x01;
 const INTERRUPT_FLAG_DAMAGE_PUSHBACK: u32 = 0x02;
 const INTERRUPT_FLAG_DAMAGE_CANCELS: u32 = 0x10;
 const CHANNEL_INTERRUPT_DAMAGE_CANCELS: u32 = 0x02;
 const CHANNEL_INTERRUPT_ACTION_CANCELS: u32 = 0x04;
+const CHANNEL_INTERRUPT_MOVING_CANCELS: u32 = 0x08;
 const CHANNEL_INTERRUPT_DAMAGE_DELAYS: u32 = 0x4000;
 const PREVENTION_TYPE_SILENCE: u8 = 1;
 
@@ -147,6 +149,17 @@ impl Spell {
 
     pub(crate) fn channelled(&self) -> bool {
         self.cast_flags & super::CAST_FLAG_CHANNELED != 0
+    }
+
+    /// vmangos `SpellCaster::IsNoMovementSpellCasted`: moving interrupts the spell's cast.
+    pub(crate) fn cast_ends_on_movement(&self) -> bool {
+        self.interrupt_flags & INTERRUPT_FLAG_MOVEMENT != 0
+    }
+
+    /// vmangos `SpellCaster::IsNoMovementSpellCasted`: moving interrupts the spell's channel.
+    pub(crate) fn channel_ends_on_movement(&self) -> bool {
+        self.cast_ends_on_movement()
+            || self.channel_interrupt_flags & CHANNEL_INTERRUPT_MOVING_CANCELS != 0
     }
 
     /// vmangos `Unit::DealDamage` on a cast in progress; a channelled spell's cast is unaffected.
@@ -695,6 +708,8 @@ impl Aura {
             crate::skill::aura_changed(ctx, Some(aura), None);
             crate::native::aura::changed(ctx, Some(aura), None);
             super::area_aura::deleted(ctx, aura);
+            super::ground_area::aura_deleted(ctx, aura.id);
+            crate::battleground::aura_removed(ctx, aura.target_guid, aura.spell_id);
         }
         previous
     }
@@ -873,7 +888,11 @@ crate::character_owned!(transfer, fn sweep_transfer_game_aura(ctx, character_gui
     crate::transfer::move_rows(
         ctx, io,
         || ctx.db.game_aura().by_target().filter(character_guid)
-            .filter(|aura| aura.item_guid(ctx) == 0 && !super::area_aura::is_copy(ctx, aura.id))
+            .filter(|aura| {
+                aura.item_guid(ctx) == 0
+                    && !super::area_aura::is_copy(ctx, aura.id)
+                    && !super::ground_area::gave(ctx, aura.id)
+            })
             .collect(),
         |ctx, mut aura: Aura| { aura.id = 0; aura.insert(ctx); },
     );
@@ -1179,7 +1198,9 @@ pub struct AuraSchedule {
     pub scheduled_at: ScheduleAt,
 }
 
+// docs/schema.md#ground-areas gives the rule; `spell/ground_area.rs` holds the pass.
 #[table(accessor = game_ground_area, index(accessor = by_caster, btree(columns = [caster_guid])))]
+#[derive(Clone)]
 pub struct GroundArea {
     #[primary_key]
     #[auto_inc]
@@ -1192,7 +1213,9 @@ pub struct GroundArea {
     pub y: f32,
     pub z: f32,
     pub radius_yd: f32,
+    // The amount of the Aura the area gives, with the caster's bonus as the cast took it.
     pub amount: i32,
+    // Unread: the area's Aura holds its school, period and next tick.
     pub school_mask: u8,
     pub period_ms: u32,
     pub next_tick_micros: i64,
@@ -1350,6 +1373,7 @@ impl PendingCast {
             item_target: (self.item_target_guid != 0).then_some(self.item_target_guid),
             cast_item: (self.cast_item_guid != 0).then_some(self.cast_item_guid),
             cooldown_category: self.cooldown_category,
+            list_pass_ms: None,
         }
     }
 }

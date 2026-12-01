@@ -7,6 +7,7 @@ pub mod update_object;
 pub mod values_mask;
 
 pub mod auction;
+pub mod battleground;
 pub mod breath;
 pub mod char;
 pub mod combat;
@@ -15,6 +16,7 @@ pub mod duel;
 pub mod entity;
 pub mod gameobject;
 pub mod guild;
+pub mod honor;
 pub mod item;
 pub mod leveling;
 pub mod loot;
@@ -49,6 +51,7 @@ pub use social::{
 };
 
 pub use auction::*;
+pub use battleground::*;
 pub use breath::*;
 pub use char::*;
 pub use combat::*;
@@ -57,6 +60,7 @@ pub use duel::*;
 pub use entity::*;
 pub use gameobject::*;
 pub use guild::*;
+pub use honor::*;
 pub use item::*;
 pub use leveling::*;
 pub use loot::*;

@@ -161,6 +161,37 @@ pub(crate) fn is_non_melee_spell_casting(ctx: &ReducerContext, unit_guid: u64) -
         || channelled_areas(ctx, unit_guid).next().is_some()
 }
 
+/// vmangos `SpellCaster::IsNoMovementSpellCasted`: a cast or channel that moving would interrupt.
+pub(crate) fn is_casting_a_spell_movement_ends(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    let spell = |spell_id: u32| ctx.db.game_spell().spell_id().find(spell_id);
+    ctx.db
+        .game_pending_cast()
+        .by_caster()
+        .filter(&unit_guid)
+        .any(|cast| spell(cast.spell_id).is_some_and(|spell| spell.cast_ends_on_movement()))
+        || channel_auras(ctx, unit_guid)
+            .map(|aura| aura.spell_id)
+            .chain(channelled_areas(ctx, unit_guid).map(|area| area.spell_id))
+            .any(|id| spell(id).is_some_and(|spell| spell.channel_ends_on_movement()))
+}
+
+/// How long the unit's cast in progress lasts in all, or its channel; 0 when it casts nothing.
+pub(crate) fn casting_ms(ctx: &ReducerContext, unit_guid: u64) -> u32 {
+    let cast = ctx.db.game_pending_cast().by_caster().filter(&unit_guid);
+    let channel = || {
+        channel_auras(ctx, unit_guid)
+            .map(|aura| aura.spell_id)
+            .chain(channelled_areas(ctx, unit_guid).map(|area| area.spell_id))
+            .filter_map(|spell_id| ctx.db.game_spell().spell_id().find(spell_id))
+            .map(|spell| spell.duration_ms)
+            .max()
+    };
+    cast.map(|cast| cast.cast_time_ms)
+        .max()
+        .or_else(channel)
+        .unwrap_or(0)
+}
+
 pub(crate) fn is_stunned(ctx: &ReducerContext, unit_guid: u64) -> bool {
     has_control_mechanic(ctx, unit_guid, M_STUN)
 }
@@ -275,6 +306,49 @@ pub(crate) fn break_auras_on_move(ctx: &ReducerContext, mover_guid: u64) {
     break_flagged_auras(ctx, mover_guid, 0, |spell| {
         breaks_on_move(spell.aura_interrupt)
     });
+}
+
+// `game_spell.aura_interrupt` bits 3 to 6: docs/schema.md#aura-interrupt-bits.
+const BREAK_ON_MOUNT: u16 = 0x8;
+const BREAK_ON_LEAVE_WORLD: u16 = 0x10;
+const BREAK_ON_STEALTH: u16 = 0x20;
+const BREAK_ON_INVULNERABILITY: u16 = 0x40;
+
+/// The unit leaves its partition or the world.
+pub(crate) fn break_auras_on_leaving(ctx: &ReducerContext, unit_guid: u64) {
+    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+        spell.aura_interrupt & BREAK_ON_LEAVE_WORLD != 0
+    });
+}
+
+/// A mount, stealth or helpful school immunity Aura that lands ends the Auras that name it.
+pub(crate) fn break_auras_on_aura_landed(
+    ctx: &ReducerContext,
+    spell: &crate::Spell,
+    effect: &crate::SpellEffect,
+    target_guid: u64,
+) {
+    let breaks: fn(&crate::Spell) -> bool =
+        match (effect.kind, effect.p0_kind, effect.p1 & SOURCE_AURA_MASK) {
+            (A_MOUNTED, ..) => |held| held.aura_interrupt & BREAK_ON_MOUNT != 0,
+            (A_STEALTH, ..) => |held| held.aura_interrupt & BREAK_ON_STEALTH != 0,
+            (
+                A_IMMUNITY,
+                lyracore_shared::spell::taxonomy::P_SCHOOL_MASK,
+                super::school_immunity::SOURCE_SCHOOL_IMMUNITY,
+            ) if !spell.negative()
+                && ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(target_guid)
+                    .is_some_and(|unit| unit.is_player()) =>
+            {
+                |held| held.aura_interrupt & BREAK_ON_INVULNERABILITY != 0
+            }
+            _ => return,
+        };
+    break_flagged_auras(ctx, target_guid, spell.spell_id, breaks);
 }
 
 /// `damaging_spell` is the Spell whose own Auras the hit spares, zero for none; `attacker_guid`
@@ -613,7 +687,11 @@ fn cast_pushback_micros(delays: u8, remaining_micros: i64, cast_time_micros: i64
 }
 
 /// vmangos `Aura::UpdatePeriodicTimer`: the next tick falls so that the last one ends the channel.
-fn realigned_next_tick(now_micros: i64, remaining_micros: i64, period_micros: i64) -> i64 {
+pub(super) fn realigned_next_tick(
+    now_micros: i64,
+    remaining_micros: i64,
+    period_micros: i64,
+) -> i64 {
     let first = if remaining_micros > period_micros {
         remaining_micros % period_micros
     } else {
@@ -622,7 +700,7 @@ fn realigned_next_tick(now_micros: i64, remaining_micros: i64, period_micros: i6
     now_micros + if first == 0 { period_micros } else { first }
 }
 
-/// vmangos `Spell::DelayedChannel`: shortens the channel's Auras and ground areas, and ends the
+/// vmangos `Spell::DelayedChannel`: shortens the channel's Auras and Ground Areas, and ends the
 /// channel when no time remains.
 fn delay_channel(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
     let spell_id = spell.spell_id;
@@ -676,15 +754,7 @@ fn delay_channel(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
         aura.update(ctx);
     }
     for mut area in areas {
-        let expires = shortened(area.expires_at);
-        area.expires_at = Timestamp::from_micros_since_unix_epoch(expires);
-        if area.period_ms > 0 {
-            area.next_tick_micros = realigned_next_tick(
-                now_micros,
-                expires - now_micros,
-                i64::from(area.period_ms) * 1000,
-            );
-        }
+        area.expires_at = Timestamp::from_micros_since_unix_epoch(shortened(area.expires_at));
         ctx.db.game_ground_area().id().update(area);
     }
     let channel_delays = ctx.db.game_channel_delay();
@@ -804,7 +874,7 @@ fn channelled_areas(
         .game_ground_area()
         .by_caster()
         .filter(caster_guid)
-        .filter(move |area| super::cast::is_channelled_area(ctx, area))
+        .filter(move |area| super::ground_area::is_channelled(ctx, area))
 }
 
 pub(crate) fn break_channel(ctx: &ReducerContext, caster_guid: u64) -> bool {
@@ -861,7 +931,7 @@ pub(super) fn close_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u3
         .delete(caster_guid);
     super::tables::shed_auras_of_ending_channel(ctx, auras);
     for area in &areas {
-        super::cast::end_ground_area(ctx, area);
+        super::ground_area::end(ctx, area);
     }
     if ended {
         log::info!("channel ended: caster {caster_guid}'s spell {spell_id} channel closed");

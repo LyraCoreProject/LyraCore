@@ -153,6 +153,27 @@ pub(crate) fn move_to_point(
     z: f32,
     run: bool,
 ) -> Result<(), String> {
+    if let Some(PointMover { mover, speed, flat }) = point_mover(ctx, creature_guid, (x, y), run)? {
+        let duration_ms = ((flat / speed) * 1000.0) as u32;
+        start(ctx, mover, Course::straight((x, y, z), duration_ms, run));
+    }
+    Ok(())
+}
+
+struct PointMover {
+    mover: WorldEntity,
+    speed: f32,
+    /// The distance to the point on the map plane.
+    flat: f32,
+}
+
+/// The creature a point move sends, placed where drawn; `None` if it cannot move or is there.
+fn point_mover(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    (x, y): (f32, f32),
+    run: bool,
+) -> Result<Option<PointMover>, String> {
     use lyracore_shared::constants::speeds;
     let Some(mut mover) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return Err(format!("no live entity {creature_guid}"));
@@ -166,19 +187,103 @@ pub(crate) fn move_to_point(
     let base = if run { speeds::RUN } else { speeds::WALK };
     let speed = crate::modifiers::effective_move_speed(ctx, creature_guid, base);
     if speed <= 0.0 {
-        return Ok(());
+        return Ok(None);
     }
     place_where_rendered(ctx, &mut mover);
-    let (dx, dy) = (x - mover.x, y - mover.y);
-    let dist = (dx * dx + dy * dy).sqrt();
-    if dist <= f32::EPSILON {
+    let flat = (x - mover.x).hypot(y - mover.y);
+    if flat <= f32::EPSILON {
         stop(ctx, &mut mover);
         mover.update(ctx);
-        return Ok(());
+        return Ok(None);
     }
-    let duration_ms = ((dist / speed) * 1000.0) as u32;
-    start(ctx, mover, Course::straight((x, y, z), duration_ms, run));
-    Ok(())
+    Ok(Some(PointMover { mover, speed, flat }))
+}
+
+/// A script's move, vmangos `Map::ScriptCommand_MoveTo`; idle passes leave its leg alone.
+pub(crate) struct ScriptedMove {
+    pub to: (f32, f32, f32),
+    pub run: bool,
+    /// How long the straight distance takes; 0 moves at the mover's own speed.
+    pub travel_ms: u32,
+    /// vmangos MOVE_PATHFINDING: follow the Route Path where navigation finds one to the point.
+    pub pathfinding: bool,
+}
+
+impl ScriptedMove {
+    pub(crate) fn start(&self, ctx: &ReducerContext, creature_guid: u64) -> Result<(), String> {
+        use lyracore_shared::movement_path;
+        let (x, y, _) = self.to;
+        let Some(PointMover { mover, speed, flat }) =
+            point_mover(ctx, creature_guid, (x, y), self.run)?
+        else {
+            return Ok(());
+        };
+        let from = (mover.x, mover.y, mover.z);
+        let route = self
+            .pathfinding
+            .then(|| route_to(ctx, &mover, self.to))
+            .flatten();
+        // vmangos turns the travel time into a speed, so a path longer than the line takes longer.
+        let duration_ms = scripted_duration_ms(
+            self.travel_ms,
+            speed,
+            flat,
+            route
+                .as_ref()
+                .map(|points| movement_path::length(from, points)),
+        );
+        let course = match route {
+            Some(points) => {
+                let to = points.last().copied().unwrap_or(self.to);
+                Course {
+                    path: Some(CreaturePath {
+                        navigation: crate::nav::inputs(ctx, mover.map_id),
+                        points: points
+                            .iter()
+                            .map(|&(x, y, z)| CreaturePathPoint { x, y, z })
+                            .collect(),
+                    }),
+                    ..Course::straight(to, duration_ms, self.run)
+                }
+            }
+            None => Course::straight(self.to, duration_ms, self.run),
+        };
+        start(ctx, mover, course.held_until_landed(true));
+        Ok(())
+    }
+}
+
+/// `travel_ms` covers the straight distance `flat`; a longer route takes its share more.
+fn scripted_duration_ms(travel_ms: u32, speed: f32, flat: f32, route_length: Option<f32>) -> u32 {
+    let length = route_length.unwrap_or(flat);
+    let ms = if travel_ms == 0 {
+        length / speed * 1000.0
+    } else {
+        travel_ms as f32 * (length / flat)
+    };
+    ms as u32
+}
+
+/// The Route Path from the mover to `to`, when navigation finds one that arrives there.
+fn route_to(
+    ctx: &ReducerContext,
+    mover: &WorldEntity,
+    to: (f32, f32, f32),
+) -> Option<Vec<(f32, f32, f32)>> {
+    const ARRIVES_YD: f32 = 0.5;
+    let route = crate::nav::route_path(
+        ctx,
+        mover.map_id,
+        mover.instance_id,
+        (mover.x, mover.y, mover.z),
+        to,
+        0.0,
+    );
+    let arrives = route
+        .points
+        .last()
+        .is_some_and(|last| (last.0 - to.0).hypot(last.1 - to.1) <= ARRIVES_YD);
+    (route.step.status == crate::nav::RouteStatus::Complete && arrives).then_some(route.points)
 }
 
 /// Ends the mover's leg where the client draws it. The caller writes the mover.
@@ -344,7 +449,7 @@ impl Origin {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_spline_id, place_stopped};
+    use super::{next_spline_id, place_stopped, scripted_duration_ms};
     use crate::creatures::cycle::{Point, Stop};
     use crate::world::MoveClock;
     use crate::WorldEntity;
@@ -406,5 +511,15 @@ mod tests {
     fn a_stop_in_the_same_millisecond_as_its_leg_still_gets_a_newer_spline_id() {
         assert_eq!(next_spline_id(60_000, 60_000), 60_001);
         assert_eq!(next_spline_id(60_000, 59_000), 60_000);
+    }
+
+    #[test]
+    fn a_scripted_moves_travel_time_covers_the_straight_distance_and_a_route_takes_longer() {
+        // 10 yd in 4 s; a 15 yd route at that speed takes 6 s.
+        assert_eq!(scripted_duration_ms(4_000, 7.0, 10.0, None), 4_000);
+        assert_eq!(scripted_duration_ms(4_000, 7.0, 10.0, Some(15.0)), 6_000);
+        // Without a travel time the mover's own speed sets it.
+        assert_eq!(scripted_duration_ms(0, 2.5, 10.0, None), 4_000);
+        assert_eq!(scripted_duration_ms(0, 2.5, 10.0, Some(15.0)), 6_000);
     }
 }

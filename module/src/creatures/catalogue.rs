@@ -9,6 +9,9 @@ pub struct CreatureDefense {
     pub no_parry: bool,
     pub no_block: bool,
     pub no_defense: bool,
+    // vmangos `immunity_flags` CREATURE_IMMUNITY_AOE: area spells pass over the creature.
+    #[default(false)]
+    pub immune_to_area: bool,
 }
 
 #[table(accessor = game_creature_level_stats, public, index(accessor = by_entry, btree(columns = [entry])))]
@@ -27,6 +30,57 @@ pub struct CreatureLevelStats {
     pub intellect: u32,
     #[default(0u32)]
     pub spirit: u32,
+}
+
+/// The spells a pet of this entry casts from its first tame or summon; zero ends the list.
+#[table(accessor = game_pet_create_spell)]
+pub struct PetCreateSpell {
+    #[primary_key]
+    pub creature_entry: u32,
+    pub spell_1: u32,
+    pub spell_2: u32,
+    pub spell_3: u32,
+    pub spell_4: u32,
+}
+
+impl PetCreateSpell {
+    pub(crate) fn spells(&self) -> impl Iterator<Item = u32> {
+        [self.spell_1, self.spell_2, self.spell_3, self.spell_4]
+            .into_iter()
+            .take_while(|&spell| spell != 0)
+    }
+}
+
+/// A summoned pet's stats at its owner's level, as vmangos `pet_levelstats` holds them.
+#[table(accessor = game_pet_level_stats)]
+pub struct PetLevelStats {
+    /// `entry << 8 | level`.
+    #[primary_key]
+    pub id: u64,
+    pub entry: u32,
+    pub level: u32,
+    pub health: u32,
+    pub mana: u32,
+    pub armor: u32,
+    pub intellect: u32,
+    pub spirit: u32,
+}
+
+crate::outside_table_catalog!(game_pet_create_spell, game_pet_level_stats);
+
+pub(crate) fn pet_level_stats(
+    ctx: &ReducerContext,
+    entry: u32,
+    level: u32,
+) -> Option<PetLevelStats> {
+    (level <= 255)
+        .then(|| {
+            ctx.db
+                .game_pet_level_stats()
+                .id()
+                .find((u64::from(entry) << 8) | u64::from(level))
+        })
+        .flatten()
 }
 
 #[table(accessor = game_creature_display, public, index(accessor = by_entry, btree(columns = [entry])), index(accessor = by_display, btree(columns = [display_id])))]

@@ -1,9 +1,12 @@
+use crate::creatures::pet_spell::{self, PetCastRefusal, PetCastRequest};
 use crate::creatures::{pet_guid_for, PetSummonRefusal, PET_NAME_INVALID};
 use lyracore_protocol::{
     codec,
     messages::vanilla::{
-        opcodes::ServerOpcodeMessage, PetTameFailureReason, SMSG_PET_TAME_FAILURE,
+        opcodes::ServerOpcodeMessage, PetTameFailureReason, CMSG_PET_CAST_SPELL,
+        CMSG_PET_SET_ACTION, SMSG_PET_TAME_FAILURE,
     },
+    world::Packet,
 };
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
@@ -11,7 +14,7 @@ use super::{game_native_player, NativeAoi, Rollback};
 use crate::{
     aoi::{game_aoi_grant, WORLD_ENTITY},
     creatures::PetRenameRefusal,
-    game_creature_cast,
+    game_world_entity,
 };
 use crate::{game_hunter_pet_protocol, HunterPetProtocol};
 
@@ -34,6 +37,200 @@ pub(super) fn rename(
 pub(super) fn abandon(ctx: &ReducerContext, owner: u64, pet: u64) -> Result<(), Rollback> {
     super::actor(ctx, owner)?;
     Ok(crate::creatures::abandon_pet(ctx, owner, pet)?)
+}
+
+/// SMSG_PET_CAST_FAILED for a refused pet cast; none for a request vmangos drops unanswered.
+fn cast_failed(spell: u32, refusal: &PetCastRefusal) -> Option<Packet> {
+    use codec::cast_failure as code;
+    let result = match refusal {
+        PetCastRefusal::Ignored(_) => return None,
+        PetCastRefusal::NotKnown => code::NOT_KNOWN,
+        PetCastRefusal::BadImplicitTargets => code::BAD_IMPLICIT_TARGETS,
+        PetCastRefusal::SpellInProgress => code::SPELL_IN_PROGRESS,
+        PetCastRefusal::Gate(refusal) => super::cast::cast_result(refusal.reason),
+    };
+    Some(Packet {
+        opcode: codec::SMSG_PET_CAST_FAILED_OPCODE,
+        body: codec::build_pet_cast_failed(spell, result),
+    })
+}
+
+/// Answers a refused pet cast; `clears_cooldown` for a request whose cooldown the client started.
+fn refused(
+    ctx: &ReducerContext,
+    pet: u64,
+    spell: u32,
+    refusal: &PetCastRefusal,
+    clears_cooldown: bool,
+) -> Result<(), Rollback> {
+    let Some(failed) = cast_failed(spell, refusal) else {
+        return Ok(());
+    };
+    let mut replies = vec![failed];
+    if clears_cooldown && pet_spell::spell_is_ready(ctx, pet, spell) {
+        replies.push(super::bounded(ServerOpcodeMessage::SMSG_CLEAR_COOLDOWN(
+            Box::new(codec::build_clear_cooldown(spell, pet)),
+        )));
+    }
+    Err(Rollback::replies(replies, refusal.to_string()))
+}
+
+/// The Character's pet a request names; vmangos drops a request for any other unit.
+fn own_pet(ctx: &ReducerContext, owner: u64, pet: u64) -> Option<crate::WorldEntity> {
+    crate::creatures::pet_of(ctx, owner).filter(|live| live.guid == pet)
+}
+
+/// CMSG_PET_ACTION: a spell button casts the spell; a command or reaction button sets the state.
+pub(super) fn action(
+    ctx: &ReducerContext,
+    owner: u64,
+    pet: u64,
+    data: u32,
+    target: u64,
+) -> Result<(), Rollback> {
+    super::actor(ctx, owner)?;
+    if pet_spell::holds_spell(data) {
+        let spell = data & 0x00FF_FFFF;
+        return pet_spell::cast_by_command(ctx, owner, pet, spell, target, PetCastRequest::Button)
+            .or_else(|refusal| refused(ctx, pet, spell, &refusal, false));
+    }
+    // vmangos `HandlePetAction` drops a command for a dead pet.
+    if own_pet(ctx, owner, pet).is_none_or(|live| live.dead) {
+        return Ok(());
+    }
+    Ok(crate::creatures::apply_pet_command(
+        ctx, owner, data, target,
+    )?)
+}
+
+/// CMSG_PET_CAST_SPELL: an empty target mask aims at the pet, as vmangos `PrepareForSpellSystem`.
+pub(super) fn cast_spell(
+    ctx: &ReducerContext,
+    owner: u64,
+    request: &CMSG_PET_CAST_SPELL,
+) -> Result<(), Rollback> {
+    super::actor(ctx, owner)?;
+    let (pet, spell) = (request.guid.guid(), request.id);
+    let flags = &request.targets.target_flags;
+    let target = if flags.is_empty() {
+        pet
+    } else {
+        flags.get_unit().map_or(0, |unit| unit.unit_target.guid())
+    };
+    pet_spell::cast_by_command(ctx, owner, pet, spell, target, PetCastRequest::CastSpell)
+        .or_else(|refusal| refused(ctx, pet, spell, &refusal, true))
+}
+
+/// CMSG_PET_SET_ACTION: one button change, or two that swap. vmangos sends no reply.
+pub(super) fn set_action(
+    ctx: &ReducerContext,
+    owner: u64,
+    request: &CMSG_PET_SET_ACTION,
+) -> Result<(), Rollback> {
+    super::actor(ctx, owner)?;
+    let mut changes = vec![(request.position1, request.data1)];
+    if let Some(extra) = &request.extra {
+        changes.push((extra.position2, extra.data2));
+    }
+    if let Some(pet) = own_pet(ctx, owner, request.guid.guid()) {
+        pet_spell::edit_bar(ctx, &pet, |_, bar| bar.set_actions(&changes));
+    }
+    Ok(())
+}
+
+/// CMSG_PET_SPELL_AUTOCAST for a spell the pet knows and may autocast. vmangos sends no reply.
+pub(super) fn autocast(
+    ctx: &ReducerContext,
+    owner: u64,
+    pet: u64,
+    spell: u32,
+    on: bool,
+) -> Result<(), Rollback> {
+    super::actor(ctx, owner)?;
+    if let Some(pet) = own_pet(ctx, owner, pet) {
+        pet_spell::edit_bar(ctx, &pet, |ctx, bar| {
+            pet_spell::is_autocastable(ctx, spell) && bar.set_autocast(spell, on)
+        });
+    }
+    Ok(())
+}
+
+/// CMSG_PET_STOP_ATTACK: the living pet drops its victim and its attack order.
+pub(super) fn stop_attack(ctx: &ReducerContext, owner: u64, pet: u64) -> Result<(), Rollback> {
+    super::actor(ctx, owner)?;
+    if own_pet(ctx, owner, pet).is_some_and(|live| !live.dead) {
+        crate::creatures::pet::cancel_attack_order(ctx, owner);
+        crate::combat::break_own_attacks(ctx, pet);
+    }
+    Ok(())
+}
+
+/// CMSG_PET_CANCEL_AURA: only an Aura a Character may cancel; pet_commands.toml has the deviation.
+pub(super) fn cancel_aura(
+    ctx: &ReducerContext,
+    owner: u64,
+    pet: u64,
+    spell: u32,
+) -> Result<(), Rollback> {
+    super::actor(ctx, owner)?;
+    if own_pet(ctx, owner, pet).is_none_or(|live| live.dead) {
+        return Ok(());
+    }
+    // An Aura that cannot be cancelled is an expected Refusal, and vmangos sends no reply.
+    let _ = crate::spell::do_cancel_aura(ctx, pet, spell);
+    Ok(())
+}
+
+/// CMSG_REQUEST_PET_INFO: vmangos `HandleRequestPetInfoOpcode` sends the pet's bar again.
+pub(super) fn info(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    owner: u64,
+) -> Result<(), Rollback> {
+    super::actor(ctx, owner)?;
+    match crate::creatures::pet_of(ctx, owner) {
+        Some(pet) => Ok(super::send(ctx, connection, pet_spells(ctx, &pet), false)?),
+        None => Ok(()),
+    }
+}
+
+/// Sends the owner its pet's bar again after the bar or the pet's spells changed.
+pub(crate) fn bar_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
+    if ctx.db.game_native_player().count() == 0
+        || !ctx
+            .db
+            .game_aoi_grant()
+            .by_viewer()
+            .filter(pet.owner_guid)
+            .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == pet.guid)
+    {
+        return;
+    }
+    super::send_to_character(
+        ctx,
+        pet.owner_guid,
+        pet_spells(ctx, pet),
+        super::EncodeFailure::Log,
+    );
+}
+
+fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMessage {
+    use crate::creatures::pet::{pet_command_state, CMD_FOLLOW, CMD_STAY};
+    let (command, react, _) = pet_command_state(ctx, pet.owner_guid);
+    let bar = pet_spell::bar_of(ctx, pet).unwrap_or_default();
+    ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(&codec::PetSpellsView {
+        pet_guid: pet.guid,
+        react,
+        // vmangos keeps an attack order out of the command state: the pet still follows or stays.
+        command: if command == CMD_STAY {
+            CMD_STAY
+        } else {
+            CMD_FOLLOW
+        },
+        buttons: bar.buttons,
+        spells: bar.spells,
+        cooldowns: pet_spell::cooldowns_left(ctx, pet.guid),
+    })))
 }
 
 fn tame_failure(refusal: PetSummonRefusal) -> ServerOpcodeMessage {
@@ -90,7 +287,6 @@ fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
 pub(super) struct PetReplay {
     guid: u64,
     owner: u64,
-    entry: u32,
     protocol: Option<HunterPetProtocol>,
     identity: Option<(u16, Vec<u8>)>,
 }
@@ -109,7 +305,6 @@ pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Op
     Some(PetReplay {
         guid: entity.guid,
         owner: entity.owner_guid,
-        entry: entity.entry,
         identity: protocol.as_ref().map(|pet| values(pet, false)),
         protocol,
     })
@@ -134,22 +329,10 @@ impl PetReplay {
         }
         let (opcode, body) = codec::build_owner_summon_values(viewer, self.guid);
         super::send_raw(ctx, connection, opcode, body, false);
-        let spells: Vec<_> = ctx
-            .db
-            .game_creature_cast()
-            .creature_entry()
-            .find(self.entry)
-            .into_iter()
-            .map(|cast| cast.spell_id)
-            .collect();
-        super::send(
-            ctx,
-            connection,
-            ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(
-                self.guid, &spells,
-            ))),
-            false,
-        )
+        match ctx.db.game_world_entity().guid().find(self.guid) {
+            Some(pet) => super::send(ctx, connection, pet_spells(ctx, &pet), false),
+            None => Ok(()),
+        }
     }
 }
 

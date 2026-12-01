@@ -1,8 +1,10 @@
 pub mod auction;
+pub mod battleground;
 pub mod calendar;
 pub mod channel;
 pub mod chat;
 pub mod constants;
+pub mod creature_spell_list;
 pub mod eventai;
 pub mod faction;
 pub mod form;

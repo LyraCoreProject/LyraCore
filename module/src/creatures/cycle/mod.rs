@@ -21,8 +21,10 @@ use crate::threat::{select_victim, Contender, SourceStanding};
 mod ctx;
 #[cfg(test)]
 mod harness;
+mod spell_list;
 
 pub(crate) use ctx::{character_arrived, leg_position, run, stop_on_stored_leg};
+pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Point {
@@ -364,9 +366,6 @@ pub(crate) struct SpellOption {
 pub(crate) trait CastSink {
     fn casters(&self, scope: &TickScope) -> Vec<Caster>;
     fn rotation_of(&self, guid: u64) -> Vec<SpellOption>;
-    fn creature_spell_list_of(&self, _guid: u64) -> Vec<SpellOption> {
-        Vec::new()
-    }
     fn lone_spell(&self, guid: u64) -> Option<u32>;
     fn carries(&self, guid: u64, spell_id: u32) -> bool;
     fn begin_cast(&mut self, caster: &Caster, spell_id: u32, target: u64) -> bool;
@@ -420,6 +419,10 @@ pub(crate) trait PursuitSink {
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)>;
     fn combat_movement_enabled(&self, _guid: u64) -> bool {
         true
+    }
+    /// Whether the creature's Spell List keeps it where it stands: a hold or a cast moving ends.
+    fn stands_still(&self, _guid: u64) -> bool {
+        false
     }
     fn chase_gait(&self, _guid: u64) -> Gait {
         Gait::Run
@@ -529,6 +532,8 @@ pub(crate) trait PetSink {
     fn stand_down(&mut self, pet: u64);
     fn dismiss(&mut self, pet: u64);
     fn restage(&mut self, pet: u64, at: Point, map_id: u32, instance_id: u64, now_ms: u32);
+    /// Lets a Character's pet cast one of its autocast spells.
+    fn autocast(&mut self, _pet: u64) {}
 }
 
 pub(crate) trait CreatureWorld:
@@ -542,6 +547,7 @@ pub(crate) trait CreatureWorld:
     + FearSink
     + PetSink
     + RegenSink
+    + SpellListSink
 {
     fn awake_creatures(&self, scope: &TickScope, sense: bool) -> TickSweep;
     fn run_due_world_maintenance(&mut self) -> Vec<(&'static str, u64)>;
@@ -603,7 +609,7 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
     } else {
         Vec::new()
     };
-    // A creature pulled between sense ticks opens its spell list in the firing that pulls it.
+    // A creature pulled between sense ticks opens its Flat Cast in the firing that pulls it.
     if !tick.cadence.sense() && !pulled.is_empty() {
         let opened = timed(w, "cast", |w| {
             cast(w, &tick.scope, |guid| pulled.contains(&guid))
@@ -633,6 +639,12 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
             timed(w, "threat_retarget", |w| threat_retarget(w, &tick.scope)) as u64,
         ));
     }
+    rows.push((
+        "spell_list",
+        timed(w, "spell_list", |w| {
+            spell_list::spell_lists(w, &tick.scope, tick.now_micros / 1_000)
+        }) as u64,
+    ));
     rows.push((
         "call_for_help",
         timed(w, "call_for_help", |w| call_for_help(w, &tick)) as u64,
@@ -934,7 +946,8 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
             actions.push((pet.guid, PetAction::StandDown));
             continue;
         }
-        if pet.command == PetOrder::Stay {
+        let together = pet.map_id == owner.map_id && pet.instance_id == owner.instance_id;
+        if pet.command == PetOrder::Stay && together {
             continue;
         }
         if let Some(action) = follow(w, tick, pet, &owner) {
@@ -953,6 +966,9 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
             } => w.restage(guid, at, map_id, instance_id, tick.now_ms),
             PetAction::Follow(leg) => w.commit_leg(guid, leg),
         }
+    }
+    for pet in pets.iter().filter(|pet| !pet.dead && pet.owner.is_some()) {
+        w.autocast(pet.guid);
     }
     visited
 }
@@ -1027,7 +1043,6 @@ fn cast<W: CastSink + EngageSink>(
             continue;
         }
         let mut rotation = w.rotation_of(c.guid);
-        rotation.extend(w.creature_spell_list_of(c.guid));
         let mut candidates: Vec<(u32, u64)> = if rotation.is_empty() {
             match w.lone_spell(c.guid) {
                 Some(spell_id) => vec![(spell_id, c.victim)],
@@ -1199,6 +1214,10 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     let visited = pursuits.len();
     for c in pursuits {
         if c.routing || w.movement_suppressed(c.guid) || !w.combat_movement_enabled(c.guid) {
+            continue;
+        }
+        if w.stands_still(c.guid) {
+            stand_and_face(w, &c);
             continue;
         }
         let back_off_from = c.leg.as_ref().map_or(0, |leg| leg.back_off_from);

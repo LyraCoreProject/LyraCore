@@ -9,6 +9,7 @@ mod encounter;
 mod eventai;
 pub(crate) mod fingerprint;
 mod forms;
+mod honor;
 mod instance;
 mod mail;
 mod meeting_stone;
@@ -24,9 +25,9 @@ use spacetimedb::{log, reducer, ReducerContext, Table, TimeDuration};
 use crate::{
     game_character, game_corpse, game_creature_move_schedule, game_creature_spawn,
     game_creature_spline, game_creature_template, game_dynamic_object, game_gameobject,
-    game_gameobject_pool, game_gameobject_pool_member, game_gameobject_template, game_ground_area,
+    game_gameobject_pool, game_gameobject_pool_member, game_gameobject_template,
     game_item_template, game_melee_attack, game_quest_template, game_spell, game_spell_effect,
-    game_world_entity, CreatureMoveSchedule, CreatureSpawn, GroundArea, ItemInstance,
+    game_world_entity, CreatureMoveSchedule, CreatureSpawn, ItemInstance,
 };
 
 #[reducer]
@@ -48,7 +49,7 @@ pub fn debug_teleport(
     {
         return Err(format!("no live entity for guid {character_guid}"));
     }
-    crate::world::teleport(ctx, character_guid, map_id, 0, [x, y, z, o])
+    crate::world::teleport_as_operator(ctx, character_guid, map_id, [x, y, z, o])
         .map_err(|refusal| refusal.to_string())
 }
 
@@ -334,59 +335,68 @@ pub fn debug_clear_creatures(ctx: &ReducerContext, map_id: u32) -> Result<(), St
     Ok(())
 }
 
+/// Places the spell's first Ground Area at the caster, with no cast.
 #[reducer]
 pub fn debug_spawn_ground_area(
     ctx: &ReducerContext,
     caster_guid: u64,
     spell_id: u32,
 ) -> Result<(), String> {
-    let caster =
-        crate::helpers::live_entity(ctx, caster_guid).map_err(|_| "caster not in world")?;
+    crate::helpers::live_entity(ctx, caster_guid).map_err(|_| "caster not in world")?;
     let hdr = ctx
         .db
         .game_spell()
         .spell_id()
         .find(spell_id)
         .ok_or("unknown spell")?;
-    let eff = ctx
+    let effect = ctx
         .db
         .game_spell_effect()
-        .iter()
-        .find(|e| e.spell_id == spell_id && e.period_ms > 0 && e.radius_yd > 0.0)
-        .ok_or("spell has no periodic-area effect (radius + period)")?;
-    let now = crate::time::now(ctx);
-    let expires_at = now
-        .checked_add(TimeDuration::from_micros(
-            (hdr.duration_ms.max(1) as i64) * 1000,
-        ))
-        .ok_or("duration overflow")?;
-    crate::spell::arm_ground_area_tick(ctx);
-    ctx.db.game_ground_area().insert(GroundArea {
-        id: 0,
-        spell_id,
-        caster_guid,
-        map_id: caster.map_id,
-        instance_id: caster.instance_id,
-        x: caster.x,
-        y: caster.y,
-        z: caster.z,
-        radius_yd: eff.radius_yd,
-        amount: eff.base_points,
-        school_mask: hdr.school_mask,
-        period_ms: eff.period_ms,
-        next_tick_micros: now.to_micros_since_unix_epoch() + (eff.period_ms as i64) * 1000,
-        expires_at,
-        effect_id: eff.id,
-    });
-    log::info!(
-        "debug_spawn_ground_area: {spell_id} at ({:.1},{:.1}) r={} amount={}/{}ms for {}ms",
-        caster.x,
-        caster.y,
-        eff.radius_yd,
-        eff.base_points,
-        eff.period_ms,
-        hdr.duration_ms
+        .by_spell()
+        .filter(&spell_id)
+        .find(crate::spell::ground_area::places_area)
+        .ok_or("spell has no Ground Area effect")?;
+    let points = effect.base_points;
+    crate::spell::ground_area::place(ctx, &effect, &hdr, caster_guid, 0, points, None);
+    Ok(())
+}
+
+/// Raises a nav wall across the unit's nav cell, `ahead_yd` along x; turns nav on and vmap off.
+#[reducer]
+pub fn debug_raise_wall(ctx: &ReducerContext, unit_guid: u64, ahead_yd: f32) -> Result<(), String> {
+    use crate::nav::game_nav_chunk;
+    use lyracore_shared::nav::{obs_raise, sub_index, OBS_BYTES, OBS_DIM, OBS_NONE, WALK_BYTES};
+    use lyracore_shared::terrain::{cell_index, cell_key};
+
+    crate::helpers::require_operator(ctx)?;
+    let unit = crate::helpers::live_entity(ctx, unit_guid).map_err(|_| "unit not in world")?;
+    let wall_x = unit.x + ahead_yd;
+    let (cx, cy) = (
+        cell_index(wall_x).ok_or("wall is off the map")?,
+        cell_index(unit.y).ok_or("unit is off the map")?,
     );
+    let ox = sub_index(wall_x, cx, OBS_DIM).ok_or("wall is off its nav cell")?;
+    let base_z = unit.z - 10.0;
+    let mut obs = vec![OBS_NONE; OBS_BYTES];
+    for oy in 0..OBS_DIM {
+        obs_raise(&mut obs, base_z, ox, oy, unit.z + 50.0);
+    }
+    let key = cell_key(unit.map_id, cx, cy);
+    let chunks = ctx.db.game_nav_chunk();
+    chunks.key().delete(key);
+    chunks.insert(crate::nav::NavChunk {
+        key,
+        map_id: unit.map_id,
+        cell_x: cx,
+        cell_y: cy,
+        base_z,
+        walk: vec![0xFF; WALK_BYTES],
+        obs,
+    });
+    let mut config = crate::config::server_config(ctx);
+    config.nav_enabled = true;
+    config.vmap_enabled = false;
+    crate::config::save_server_config(ctx, config);
     Ok(())
 }
 
@@ -929,7 +939,7 @@ pub fn debug_log_vendor_discount(
     player_guid: u64,
     faction_template_id: u32,
 ) -> Result<(), String> {
-    let pct = crate::reputation::vendor_discount_pct(ctx, player_guid, faction_template_id);
+    let pct = crate::items::vendor_discount_pct(ctx, player_guid, faction_template_id);
     log::info!("debug_log_vendor_discount: player {player_guid} faction_template {faction_template_id} → {pct}% off");
     Ok(())
 }
@@ -1545,14 +1555,16 @@ pub fn debug_disarm_instance_tick(ctx: &ReducerContext, instance_id: u64) -> Res
 // SpacetimeDB 2.14 refuses SQL writes to scheduled tables, so durable tests stop schedules here.
 #[reducer]
 pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), String> {
+    use crate::battleground::tables::game_battleground_tick;
     use crate::game_events::game_event_schedule;
+    use crate::honor::game_honor_roll_schedule;
     use crate::native::package_relocation::game_package_relocation_retry;
     use crate::native::peer_call::game_peer_call_retry;
     use crate::native::{game_native_transfer_moved_retry, game_native_transfer_release_retry};
     use crate::summoning_ritual::game_summoning_ritual_schedule;
     use crate::{
         game_aura_schedule, game_duel_schedule, game_event_reaper_schedule,
-        game_gateway_lease_reaper_schedule, game_melee_schedule,
+        game_gateway_lease_reaper_schedule, game_ground_area_schedule, game_melee_schedule,
     };
     fn clear<T: Table>(table: T) {
         let rows: Vec<_> = table.iter().collect();
@@ -1562,11 +1574,14 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
     }
     match table.as_str() {
         "game_aura_schedule" => clear(ctx.db.game_aura_schedule()),
+        "game_battleground_tick" => clear(ctx.db.game_battleground_tick()),
         "game_creature_move_schedule" => clear(ctx.db.game_creature_move_schedule()),
         "game_duel_schedule" => clear(ctx.db.game_duel_schedule()),
         "game_event_reaper_schedule" => clear(ctx.db.game_event_reaper_schedule()),
         "game_event_schedule" => clear(ctx.db.game_event_schedule()),
         "game_gateway_lease_reaper_schedule" => clear(ctx.db.game_gateway_lease_reaper_schedule()),
+        "game_ground_area_schedule" => clear(ctx.db.game_ground_area_schedule()),
+        "game_honor_roll_schedule" => clear(ctx.db.game_honor_roll_schedule()),
         "game_melee_schedule" => clear(ctx.db.game_melee_schedule()),
         "game_native_transfer_moved_retry" => clear(ctx.db.game_native_transfer_moved_retry()),
         "game_native_transfer_release_retry" => clear(ctx.db.game_native_transfer_release_retry()),

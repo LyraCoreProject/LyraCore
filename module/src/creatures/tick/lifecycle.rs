@@ -35,6 +35,21 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     crate::WorldEntity::delete(ctx, guid);
 }
 
+/// Whether a corpse holds loot a Character still waits on: an open Loot Roll or a withheld item.
+pub(crate) fn corpse_loot_is_open(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_loot_roll()
+        .by_corpse()
+        .filter(&guid)
+        .any(|r| !r.resolved)
+        || ctx
+            .db
+            .game_corpse_loot()
+            .by_corpse()
+            .filter(&guid)
+            .any(|l| l.withheld)
+}
+
 pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
     let now_ts = crate::time::now(ctx);
     let entities = ctx.db.game_world_entity();
@@ -59,19 +74,7 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
         crate::loot::sweep_loot_rolls(ctx);
     }
     for guid in decaying {
-        if ctx
-            .db
-            .game_loot_roll()
-            .by_corpse()
-            .filter(&guid)
-            .any(|r| !r.resolved)
-            || ctx
-                .db
-                .game_corpse_loot()
-                .by_corpse()
-                .filter(&guid)
-                .any(|l| l.withheld)
-        {
+        if corpse_loot_is_open(ctx, guid) {
             continue;
         }
 

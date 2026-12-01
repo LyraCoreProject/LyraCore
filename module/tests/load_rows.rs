@@ -1,6 +1,6 @@
 mod support;
 
-use lyracore_module::CreatureLoot;
+use lyracore_module::{CreatureLoot, CreatureSpellList, CreatureSpellListSlot};
 use spacetimedb::sats::bsatn;
 use support::Standalone;
 
@@ -206,4 +206,86 @@ fn a_vendor_offer_clear_restarts_every_vendors_stock() {
     assert!(shard
         .query_rows("SELECT key FROM game_vendor_stock")
         .is_empty());
+}
+
+fn list_slot(list_id: u32, slot: u8) -> CreatureSpellListSlot {
+    CreatureSpellListSlot {
+        id: u64::from(list_id) * 8 + u64::from(slot) - 1,
+        list_id,
+        slot,
+        spell_id: 133,
+        probability: 100,
+        cast_target: 1,
+        target_param_1: 0,
+        target_param_2: 0,
+        cast_flags: 8,
+        initial_min_ms: 0,
+        initial_max_ms: 0,
+        repeat_min_ms: 2_000,
+        repeat_max_ms: 2_000,
+        script_id: 0,
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_casts_clear_reloads_every_spell_list_row() {
+    let mut shard = Standalone::start("load-rows-spell-lists");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    let load = |table: &str, mode: &str, rows: Vec<u8>| {
+        let args = args("casts", table, mode, &rows);
+        shard.assert_call("load_rows", &args.each_ref().map(String::as_str));
+    };
+    let slots = |rows: Vec<CreatureSpellListSlot>| bsatn::to_vec(&rows).unwrap();
+    let links = |rows: Vec<CreatureSpellList>| bsatn::to_vec(&rows).unwrap();
+    let link = |creature_entry, list_id| CreatureSpellList {
+        creature_entry,
+        list_id,
+    };
+
+    load(
+        "game_creature_spell_list_slot",
+        "clear",
+        slots(vec![list_slot(4760, 1), list_slot(4760, 2)]),
+    );
+    load(
+        "game_creature_spell_list_slot",
+        "insert",
+        slots(vec![list_slot(5890, 1)]),
+    );
+    load(
+        "game_creature_spell_list",
+        "clear",
+        links(vec![link(476, 4760), link(589, 5890)]),
+    );
+    load(
+        "game_creature_spell_list_slot",
+        "clear",
+        slots(vec![list_slot(4740, 3)]),
+    );
+    load(
+        "game_creature_spell_list",
+        "clear",
+        links(vec![link(OPERATOR_ENTRY, 4740)]),
+    );
+
+    let stored_slots =
+        shard.query_rows("SELECT id, list_id, slot FROM game_creature_spell_list_slot");
+    assert_eq!(stored_slots.len(), 1, "{stored_slots:?}");
+    assert_eq!(
+        (
+            stored_slots[0]["id"].as_str(),
+            stored_slots[0]["list_id"].as_str(),
+            stored_slots[0]["slot"].as_str()
+        ),
+        ("37922", "4740", "3")
+    );
+    let stored_links =
+        shard.query_rows("SELECT creature_entry, list_id FROM game_creature_spell_list");
+    assert_eq!(stored_links.len(), 1, "{stored_links:?}");
+    assert_eq!(
+        stored_links[0]["creature_entry"],
+        OPERATOR_ENTRY.to_string()
+    );
 }

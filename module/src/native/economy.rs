@@ -435,6 +435,7 @@ fn buy_result(refusal: &BuyRefusal) -> BuyResult {
         BuyRefusal::CommitFailed(cause) => buy_result(cause),
         BuyRefusal::UnknownItem => BuyResult::CantFindItem,
         BuyRefusal::Reputation => BuyResult::ReputationRequire,
+        BuyRefusal::HonorRank => BuyResult::RankRequire,
         BuyRefusal::Refused(_) | BuyRefusal::Equipment { .. } => BuyResult::CantFindItem,
     }
 }

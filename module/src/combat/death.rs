@@ -230,6 +230,7 @@ fn award_tag_rewards(
     for recipient in recipients {
         crate::quest::on_creature_killed(ctx, *recipient, target.entry);
     }
+    crate::honor::creature_killed(ctx, target, template.as_ref(), recipients);
     let is_critter = template
         .as_ref()
         .map(|t| t.creature_type == crate::spell::CRITTER_TYPE)
@@ -372,7 +373,9 @@ fn kill_character(
     crate::drunk::sober_on_death(&mut victim);
     super::queued_strike::forget(&mut victim);
     victim.combat_until_ms = crate::time::now_ms(ctx);
-    victim.update(ctx);
+    let victim = victim.update(ctx);
+    // Before the death removes the victim's Auras: Honorless Target denies the honor.
+    crate::honor::character_died(ctx, &victim);
     let killer = (killer_guid != 0).then_some(killer_guid);
     crate::creatures::begin_death_dispatch(ctx, victim_guid, killer);
     disengage(ctx, victim_guid);
@@ -382,7 +385,9 @@ fn kill_character(
     crate::spell::remove_auras_on_death(ctx, victim_guid);
     crate::trade::cancel_trade_for(ctx, victim_guid);
     crate::native::loot::close_window(ctx, victim_guid);
+    // vmangos `Unit::Kill` spares the gear of a Character that dies in a battleground.
     if durability_loss == DurabilityLoss::Applied
+        && !crate::battleground::participates(ctx, victim_guid)
         && crate::items::apply_death_durability_loss(ctx, victim_guid)
     {
         crate::group::push_event(
@@ -401,6 +406,7 @@ fn kill_character(
             victim_is_player: true,
         },
     );
+    crate::battleground::character_killed(ctx, victim_guid, killer);
     crate::creatures::finish_death_dispatch(ctx, victim_guid, killer);
     true
 }

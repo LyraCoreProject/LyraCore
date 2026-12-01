@@ -94,47 +94,6 @@ pub(super) fn responses(msg: &ClientOpcodeMessage, notices: &mut u8) -> Option<V
                 )),
             ))
         }
-        ClientOpcodeMessage::CMSG_BATTLEFIELD_LIST(request) => {
-            let mut body = 0u64.to_le_bytes().to_vec();
-            body.extend_from_slice(&request.map.as_int().to_le_bytes());
-            body.extend_from_slice(&[0; 5]);
-            Packet {
-                opcode: SMSG_BATTLEFIELD_LIST_OPCODE,
-                body,
-            }
-        }
-        ClientOpcodeMessage::CMSG_BATTLEFIELD_STATUS
-        | ClientOpcodeMessage::CMSG_LEAVE_BATTLEFIELD(_) => return Some(empty_battlefield_status()),
-        ClientOpcodeMessage::CMSG_BATTLEMASTER_JOIN(_)
-        | ClientOpcodeMessage::CMSG_BATTLEFIELD_PORT(_) => return Some(battlefield_refusal()),
-        ClientOpcodeMessage::CMSG_BATTLEMASTER_HELLO(_)
-        | ClientOpcodeMessage::CMSG_AREA_SPIRIT_HEALER_QUERY(_)
-        | ClientOpcodeMessage::CMSG_AREA_SPIRIT_HEALER_QUEUE(_) => unavailable("Battlegrounds"),
-        ClientOpcodeMessage::MSG_PVP_LOG_DATA => Packet {
-            opcode: MSG_PVP_LOG_DATA_OPCODE,
-            body: vec![0; 5],
-        },
-        ClientOpcodeMessage::MSG_BATTLEGROUND_PLAYER_POSITIONS => Packet {
-            opcode: MSG_BATTLEGROUND_PLAYER_POSITIONS_OPCODE,
-            body: vec![0; 5],
-        },
-        ClientOpcodeMessage::CMSG_PET_SET_ACTION(_) => unavailable("Pet action bar changes"),
-        ClientOpcodeMessage::CMSG_PET_STOP_ATTACK(_) => unavailable("Pet stop-attack requests"),
-        ClientOpcodeMessage::CMSG_PET_CANCEL_AURA(_) => unavailable("Pet aura cancellations"),
-        ClientOpcodeMessage::CMSG_PET_UNLEARN(_) => unavailable("Pet talent resets"),
-        ClientOpcodeMessage::CMSG_PET_SPELL_AUTOCAST(_) => unavailable("Pet autocast changes"),
-        // SMSG_PET_CAST_FAILED: status 2 (failed), reason 0x17 (not reported).
-        ClientOpcodeMessage::CMSG_PET_CAST_SPELL(request) => {
-            let mut body = request.id.to_le_bytes().to_vec();
-            body.extend_from_slice(&[0x02, 0x17]);
-            return Some(vec![
-                Packet {
-                    opcode: SMSG_PET_CAST_FAILED_OPCODE,
-                    body,
-                },
-                unavailable("Pet spell casts"),
-            ]);
-        }
         ClientOpcodeMessage::CMSG_SET_AMMO(_) => unavailable("Ammunition selections"),
         ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
         ClientOpcodeMessage::CMSG_FAR_SIGHT(_) => unavailable("Remote camera requests"),
@@ -145,7 +104,6 @@ pub(super) fn responses(msg: &ClientOpcodeMessage, notices: &mut u8) -> Option<V
         ClientOpcodeMessage::CMSG_REQUEST_RAID_INFO => {
             message(ServerOpcodeMessage::SMSG_RAID_INSTANCE_INFO(Box::default()))
         }
-        ClientOpcodeMessage::MSG_INSPECT_HONOR_STATS(_) => unavailable("Honor statistics"),
         _ => return None,
     };
     Some(vec![response])
@@ -155,25 +113,6 @@ fn unavailable(service: &str) -> Packet {
     message(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
         codec::build_gm_system_message(format!("{service} are not available on this realm.")),
     )))
-}
-
-fn empty_battlefield_status() -> Vec<Packet> {
-    (0u32..3)
-        .map(|slot| {
-            let mut body = slot.to_le_bytes().to_vec();
-            body.extend_from_slice(&0u32.to_le_bytes());
-            Packet {
-                opcode: SMSG_BATTLEFIELD_STATUS_OPCODE,
-                body,
-            }
-        })
-        .collect()
-}
-
-fn battlefield_refusal() -> Vec<Packet> {
-    let mut replies = vec![unavailable("Battlegrounds")];
-    replies.extend(empty_battlefield_status());
-    replies
 }
 
 fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
@@ -194,13 +133,6 @@ fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
                 "invalid CMSG_GMTICKET_UPDATETEXT body"
             );
             Ok(Some(vec![word(SMSG_GMTICKET_UPDATETEXT_OPCODE, 5)]))
-        }
-        CMSG_BATTLEFIELD_JOIN_OPCODE => {
-            anyhow::ensure!(
-                body.len() == 9 && body[8] <= 1,
-                "invalid CMSG_BATTLEFIELD_JOIN body"
-            );
-            Ok(Some(battlefield_refusal()))
         }
         CMSG_OPENING_CINEMATIC_OPCODE => {
             anyhow::ensure!(body.is_empty(), "invalid CMSG_OPENING_CINEMATIC body");
@@ -278,6 +210,5 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
             | ClientOpcodeMessage::CMSG_NEXT_CINEMATIC_CAMERA
             | ClientOpcodeMessage::CMSG_COMPLETE_CINEMATIC
             | ClientOpcodeMessage::CMSG_CANCEL_GROWTH_AURA
-            | ClientOpcodeMessage::CMSG_REQUEST_PET_INFO
     )
 }

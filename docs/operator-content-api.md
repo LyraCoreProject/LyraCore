@@ -595,6 +595,12 @@ An authority Refusal has no edit index.
 | `setCreatureSpells` | `creature_entry: u32, spells: Vec<CreatureSpell>` | Replaces the AI spell list. |
 | `setCreatureCast` | `creature_entry: u32, spell_id: Option<u32>` | Sets the fallback cast; `{"some":133}` sets a spell, `null` removes it. |
 
+`setCreatureSpells` and `setCreatureCast` write the creature's Flat Cast, in `game_creature_spell`
+and `game_creature_cast`. A creature whose entry has a row in either table casts from those rows
+and not from its imported [Spell List](schema.md#creature-spell-lists); removing the rows, with an
+empty `spells` and a `null` cast, returns it to the list. No edit here changes a Spell List, and
+a `casts` reimport clears both tables. A template in the Operator Template Range has no list.
+
 The JSON variant names use camelCase; payload fields use snake_case. Send the array as the
 reducer's sole argument. All fields are required, including zero values. The examples below are
 complete JSON payloads. Use a faction template, items and spells present in the target Realm.
@@ -602,9 +608,10 @@ complete JSON payloads. Use a faction template, items and spells present in the 
 ### Types and examples
 
 `CreatureFields` contains every `game_creature_template` column except `entry`,
-`mechanic_immune_mask`, `call_for_help_range`, `school_immune_mask`, `mana`, `max_level_mana` and
-`unit_class`. A created template has no mechanic or school immunity, a call for help range of 5
-yards, no mana and unit class 0, and an update keeps the template's own. A template copied from an
+`mechanic_immune_mask`, `call_for_help_range`, `school_immune_mask`, `mana`, `max_level_mana`,
+`unit_class`, `civilian` and `racial_leader`. A created template has no mechanic or school
+immunity, a call for help range of 5 yards, no mana and unit class 0, and is neither a civilian nor
+a racial leader, and an update keeps the template's own. A template copied from an
 imported boss, such as Meld's new creature from a base, can therefore be stunned, feared and
 polymorphed. A client that builds `CreatureFields` from a `game_creature_template` row leaves those
 columns out.

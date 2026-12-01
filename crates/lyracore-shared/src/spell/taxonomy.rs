@@ -55,6 +55,7 @@ effect_kinds! {
     E_DISENCHANT => Disenchant = 0x18,
     E_POWER_BURN => PowerBurn = 0x19,
     E_BLINK => Blink = 0x1A,
+    // Legacy: read as a Ground Area Aura until the publish repair rewrites it.
     E_PERSISTENT_AREA => PersistentArea = 0x1B,
     E_FISH => Fish = 0x1C,
     E_OPEN_LOCK => OpenLock = 0x1D,
@@ -217,6 +218,15 @@ pub const T_AREA_NOT_HOSTILE: u8 = 11;
 pub const T_TARGET_SUBGROUP: u8 = 12;
 pub const T_CHAIN_ALLY: u8 = 13;
 pub const T_TARGET_GROUP_CLASS: u8 = 14;
+// Source effect 27: a Ground Area at the cast's ground point, else at its target (docs/schema.md).
+pub const T_GROUND_AREA: u8 = 15;
+// As `T_GROUND_AREA`, placed at the caster when the cast names no ground point.
+pub const T_GROUND_AREA_AT_CASTER: u8 = 16;
+
+/// Whether an effect with this target places a Ground Area.
+pub const fn places_ground_area(target: u8) -> bool {
+    matches!(target, T_GROUND_AREA | T_GROUND_AREA_AT_CASTER)
+}
 pub const COMBAT_ATTACK_POWER: u8 = 0;
 pub const COMBAT_CRIT: u8 = 1;
 pub const COMBAT_HIT: u8 = 2;

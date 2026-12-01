@@ -1760,30 +1760,6 @@ fn an_accepted_eventai_cast_replaces_template_casting_for_its_lifecycle() {
 }
 
 #[test]
-fn an_accepted_eventai_cast_keeps_the_creature_spell_list_independent() {
-    let mut scenario = world()
-        .rotation_line(CREATURE, 120, CastWhen::Always, 20)
-        .creature_spell_list_line(CREATURE, 121, CastWhen::Always, 10)
-        .eventai_row(row(
-            509_01131,
-            509_01131,
-            0,
-            EVENT_CREATURE_HP,
-            ACTION_CAST,
-            REPEAT_ONCE,
-            [0, 100, 0, 0, 0, 0],
-            [113, 0, 0],
-        ));
-
-    fire(&mut scenario);
-
-    assert_eq!(
-        scenario.casts(),
-        vec![(CREATURE, 113, TARGET), (CREATURE, 121, TARGET)]
-    );
-}
-
-#[test]
 fn guid_cast_acceptance_does_not_suppress_an_entry_peer() {
     let peer = CREATURE + 30;
     let mut cast = row(

@@ -4,8 +4,8 @@ use crate::game_npc_vendor;
 
 use super::inventory::is_carried_slot;
 use super::rules::{
-    buy_cost, durability_multiplier_id, repair_bill, repair_cost, repaired_by_repair_all,
-    sell_value, sell_value_after_wear,
+    buy_cost, durability_multiplier_id, meets_required_honor_rank, repair_bill, repair_cost,
+    repaired_by_repair_all, sell_value, sell_value_after_wear,
 };
 use super::tables::{
     game_durability_cost, game_durability_quality, game_item_instance, game_item_template,
@@ -313,6 +313,7 @@ pub(crate) enum BuyRefusal {
     SoldOut,
     UnknownItem,
     Reputation,
+    HonorRank,
     Equipment {
         result: lyracore_protocol::messages::vanilla::InventoryResult,
         required_level: u8,
@@ -370,6 +371,7 @@ impl std::fmt::Display for BuyRefusal {
             Self::Equipment { result, .. } => write!(f, "{result:?}"),
             Self::UnknownItem => f.write_str("unknown purchase item"),
             Self::Reputation => f.write_str("purchase requires reputation"),
+            Self::HonorRank => f.write_str("purchase requires honor rank"),
             Self::Refused(refusal) => refusal.fmt(f),
             Self::CommitFailed(refusal) => refusal.fmt(f),
         }
@@ -382,13 +384,23 @@ impl From<BuyRefusal> for String {
     }
 }
 
+/// vmangos `Player::GetReputationPriceDiscount`: the reputation and Honor Rank discounts add up.
+pub(crate) fn vendor_discount_pct(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    faction_template: u32,
+) -> u32 {
+    crate::reputation::vendor_discount_pct(ctx, character_guid, faction_template)
+        + crate::honor::vendor_discount_pct(ctx, character_guid, faction_template)
+}
+
 pub(crate) fn vendor_purchase_price(
     ctx: &ReducerContext,
     character_guid: u64,
     faction_template: u32,
     price: u32,
 ) -> u32 {
-    let discount = crate::reputation::vendor_discount_pct(ctx, character_guid, faction_template);
+    let discount = vendor_discount_pct(ctx, character_guid, faction_template);
     (price as f32 * (1.0 - discount as f32 / 100.0) + 0.5) as u32
 }
 
@@ -444,6 +456,16 @@ pub(crate) fn apply_buy_item_to(
         if u32::from(crate::reputation::reputation_rank(standing)) < tmpl.required_reputation_rank {
             return Err(BuyRefusal::Reputation);
         }
+    }
+    // vmangos `BuyItemFromVendor`: a rank item needs the rank held now and its required level.
+    if tmpl.required_honor_rank != 0
+        && (character.level < u32::from(tmpl.required_level)
+            || !meets_required_honor_rank(
+                u32::from(crate::honor::current_rank(ctx, character_guid)),
+                tmpl.required_honor_rank,
+            ))
+    {
+        return Err(BuyRefusal::HonorRank);
     }
     let cost = vendor_purchase_price(
         ctx,
@@ -560,8 +582,7 @@ pub(crate) fn apply_player_repair(
     }
     targets.sort_by_key(|inst| inst.slot);
 
-    let discount_pct =
-        crate::reputation::vendor_discount_pct(ctx, player_guid, npc.faction_template);
+    let discount_pct = vendor_discount_pct(ctx, player_guid, npc.faction_template);
     let discount_mod = 1.0 - discount_pct as f32 / 100.0;
     let mut spent = false;
     for mut inst in targets {

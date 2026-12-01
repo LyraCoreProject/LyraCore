@@ -303,6 +303,9 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
     if crate::taxi::is_in_flight(ctx, player_guid) {
         return;
     }
+    if crate::battleground::area_trigger_entered(ctx, player_guid, trigger_id) {
+        return;
+    }
     let teleport_target = ctx
         .db
         .game_areatrigger_teleport()

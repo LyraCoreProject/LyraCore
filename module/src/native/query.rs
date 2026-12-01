@@ -22,6 +22,8 @@ pub(super) fn creature(ctx: &ReducerContext, entry: u32) -> Option<ServerOpcodeM
         creature_family: row.creature_family,
         type_flags: row.type_flags,
         rank: u32::from(row.rank),
+        civilian: row.civilian,
+        racial_leader: row.racial_leader,
     };
     Some(ServerOpcodeMessage::SMSG_CREATURE_QUERY_RESPONSE(Box::new(
         codec::build_creature_query_response(&view),

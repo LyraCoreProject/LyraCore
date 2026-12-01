@@ -2154,6 +2154,14 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_creature_spell_list_state",
+            &[
+                ("module/src/combat/engage.rs", "disengage"),
+                ("module/src/combat/engage.rs", "disengage_with_combat_check"),
+                ("module/src/creatures/spell_list.rs", "end_engagement"),
+            ],
+        ),
+        (
             "game_taunt_lock",
             &[("module/src/threat.rs", "clear_taunt_lock")],
         ),
@@ -2528,6 +2536,7 @@ mod combat_rows_forget_tripwire {
         "halt",
         "restage",
         "restore",
+        "store_list_timers",
         "teleport",
     ];
 

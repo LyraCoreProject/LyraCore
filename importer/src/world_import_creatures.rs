@@ -213,6 +213,8 @@ fn display_reaches(
 // vmangos `ObjectMgr::LoadEquipmentTemplates` keeps items of these inventory types: weapons,
 // shields, held off-hand items, ranged and thrown weapons and relics.
 const HAND_INVENTORY_TYPES: [u32; 10] = [13, 14, 15, 17, 21, 22, 23, 25, 26, 28];
+// vmangos `CreatureImmunityFlags`: area spells pass over the creature.
+const CREATURE_IMMUNITY_AOE: u32 = 0x01;
 
 /// One `creature_equip_template` row: its probability and main hand, off hand and ranged items.
 struct EquipmentChoice {
@@ -348,10 +350,13 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
     if extra & !0x14 != 0 {
         finding(findings, "creatures.template-behavior", entry);
     }
-    for name in ["spawn_spell_id", "totem_spell_id", "immunity_flags"] {
+    for name in ["spawn_spell_id", "totem_spell_id"] {
         if row.number::<u32>(name)? != 0 {
             finding(findings, "creatures.template-behavior", entry);
         }
+    }
+    if row.number::<u32>("immunity_flags")? & !CREATURE_IMMUNITY_AOE != 0 {
+        finding(findings, "creatures.template-behavior", entry);
     }
     Ok(())
 }
@@ -438,7 +443,10 @@ fn templates(
         let no_parry = extra & 4 != 0;
         let no_block = extra & 16 != 0;
         let no_defense = row.number::<u32>("static_flags1")? & 0x4000 != 0;
-        defenses.push(format!("({entry},{no_parry},{no_block},{no_defense})"));
+        let immune_to_area = row.number::<u32>("immunity_flags")? & CREATURE_IMMUNITY_AOE != 0;
+        defenses.push(format!(
+            "({entry},{no_parry},{no_block},{no_defense},{immune_to_area})"
+        ));
         let mut display = 0;
         let mut scale = 1.0;
         let mut display_rows = Vec::new();
@@ -522,13 +530,15 @@ fn templates(
             finding(findings, "creatures.negative-call-for-help-range", entry);
             call_for_help_range = 5.0;
         }
-        templates.push(format!("({entry},{},{},{display},{min},{health},{},{},{unit},{},{},{kind},{},{scale},{},{},{},{max},{max_health},0,{low},{high},{armor},{},{},{},{},{},{call_for_help_range},{},{},{max_level_mana},{unit_class})",
+        let civilian = row.number::<u32>("civilian")? != 0;
+        let racial_leader = row.number::<u32>("racial_leader")? != 0;
+        templates.push(format!("({entry},{},{},{display},{min},{health},{},{},{unit},{},{},{kind},{},{scale},{},{},{},{max},{max_health},0,{low},{high},{armor},{},{},{},{},{},{call_for_help_range},{},{},{max_level_mana},{unit_class},{civilian},{racial_leader})",
             sql_text(row.text("name")?), sql_text(row.optional_text("subname")?.unwrap_or_default()), fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6], fields[7], fields[8], fields[9], fields[10], fields[11], fields[12], fields[13], first.mana));
         template_findings(row, entry, restored, findings)?;
     }
     for (table, key, columns, rows) in [
-        ("game_creature_template", "entry", "entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class", templates),
-        ("game_creature_defense", "entry", "entry,no_parry,no_block,no_defense", defenses),
+        ("game_creature_template", "entry", "entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader", templates),
+        ("game_creature_defense", "entry", "entry,no_parry,no_block,no_defense,immune_to_area", defenses),
         ("game_creature_level_stats", "id", "id,entry,level,health,damage_min,damage_max,armor,mana,intellect,spirit", levels),
         ("game_creature_display", "id", "id,entry,display_id,scale,weight,gender,bounding_radius", displays),
         ("game_creature_equipment", "id", "id,entry,weight,main_hand,off_hand,ranged", equipment),
@@ -623,10 +633,73 @@ fn waypoints(
     Ok(())
 }
 
+/// The slot's `game_creature_spell_list_slot` row; `None` for a slot vmangos skips at load.
+fn spell_list_slot(
+    list: u32,
+    slot: u8,
+    spell: u32,
+    source: &Row,
+    findings: &mut Findings,
+) -> Result<Option<crate::load::Row>> {
+    use lyracore_shared::creature_spell_list::{loaded_probability, select_flag, SlotTarget};
+
+    let field = |name: &str| source.number::<u32>(&format!("{name}_{slot}"));
+    let millis = |name: &str| {
+        field(name)?
+            .checked_mul(1000)
+            .with_context(|| format!("creature_spells {list}: {name}_{slot} overflows"))
+    };
+    let cast_target = u8::try_from(field("castTarget")?)
+        .with_context(|| format!("creature_spells {list}: castTarget_{slot}"))?;
+    let cast_flags = u16::try_from(field("castFlags")?)
+        .with_context(|| format!("creature_spells {list}: castFlags_{slot}"))?;
+    let (param_1, param_2) = (field("targetParam1")?, field("targetParam2")?);
+    let initial = (millis("delayInitialMin")?, millis("delayInitialMax")?);
+    let repeat = (millis("delayRepeatMin")?, millis("delayRepeatMax")?);
+    // vmangos `ScriptMgr::CheckScriptTargets` refuses a threat-list target with unknown flags.
+    let unknown_select_flags = matches!(cast_target, 2..=7) && param_1 & !select_flag::ALL != 0;
+    if unknown_select_flags || initial.0 > initial.1 || repeat.0 > repeat.1 {
+        return Ok(None);
+    }
+    if SlotTarget::of(cast_target, param_1, param_2) == SlotTarget::Unsupported {
+        finding(
+            findings,
+            "creatures.spell-slot-target",
+            format!("{list}:{slot}:{cast_target}"),
+        );
+    }
+    let script: u32 = field("scriptId")?;
+    if script != 0 {
+        finding(
+            findings,
+            "creatures.spell-slot-script",
+            format!("{list}:{slot}:{script}"),
+        );
+    }
+    Ok(Some(
+        crate::load::Row::new()
+            .with("id", u64::from(list) * 8 + u64::from(slot) - 1)
+            .with("list_id", list)
+            .with("slot", slot)
+            .with("spell_id", spell)
+            .with("probability", loaded_probability(field("probability")?))
+            .with("cast_target", cast_target)
+            .with("target_param_1", param_1)
+            .with("target_param_2", param_2)
+            .with("cast_flags", cast_flags)
+            .with("initial_min_ms", initial.0)
+            .with("initial_max_ms", initial.1)
+            .with("repeat_min_ms", repeat.0)
+            .with("repeat_max_ms", repeat.1)
+            .with("script_id", script),
+    ))
+}
+
+// Both Flat Cast tables are cleared and left empty: a row there outranks the entry's Spell List.
 fn casts(
     dump: &impl TableRows,
     entries: &HashSet<u64>,
-    statements: &mut Vec<String>,
+    plan: &mut DumpPlan,
     findings: &mut Findings,
 ) -> Result<()> {
     let ids = dump
@@ -639,8 +712,8 @@ fn casts(
         .iter()
         .map(|r| Ok((r.number::<u32>("entry")?, r)))
         .collect::<Result<BTreeMap<_, _>>>()?;
-    let mut casts = Vec::new();
-    let mut rotations = Vec::new();
+    let mut links = Vec::new();
+    let mut slots = BTreeMap::new();
     for row in dump
         .columns("creature_template", &["entry", "spell_list_id"])?
         .iter()
@@ -653,54 +726,47 @@ fn casts(
         let spells = lists
             .get(&list)
             .with_context(|| format!("creature {entry}: missing spell list {list}"))?;
-        let mut selected = Vec::new();
-        for slot in 1..=8 {
+        let mut list_slots = Vec::new();
+        for slot in 1..=lyracore_shared::creature_spell_list::SLOTS_PER_LIST {
             let spell: u32 = spells.number(&format!("spellId_{slot}"))?;
             if spell == 0 {
                 continue;
             }
-            if ids.contains(&spell) {
-                selected.push(spell);
-            } else {
+            if !ids.contains(&spell) {
                 finding(
                     findings,
                     "creatures.missing-spell",
                     format!("{entry}:{spell}"),
                 );
+                continue;
             }
-            finding(
-                findings,
-                "creatures.spell-slot-detail",
-                format!("{entry}:{list}:{slot}"),
-            );
+            list_slots.extend(spell_list_slot(list, slot, spell, spells, findings)?);
         }
-        if let Some(first) = selected.first() {
-            casts.push(format!("({entry},{first})"));
-            if selected.len() > 1 {
-                for (index, spell) in selected.iter().enumerate() {
-                    let (priority, condition) = if index == 0 { (10, 0) } else { (20, 3) };
-                    rotations.push(format!(
-                        "({},{entry},{spell},{priority},{condition},0)",
-                        rotations.len() + 1
-                    ));
-                }
-            }
+        if !list_slots.is_empty() {
+            links.push(
+                crate::load::Row::new()
+                    .with("creature_entry", entry)
+                    .with("list_id", list),
+            );
+            slots.insert(list, list_slots);
         }
     }
-    statements.push("DELETE FROM game_creature_cast WHERE creature_entry > 0".into());
-    statements.push("DELETE FROM game_creature_spell WHERE id > 0".into());
-    push_insert(
-        statements,
-        "game_creature_cast",
-        "creature_entry,spell_id",
-        &casts,
-    );
-    push_insert(
-        statements,
-        "game_creature_spell",
-        "id,creature_entry,spell_id,priority,condition,condition_value",
-        &rotations,
-    );
+    plan.stmts
+        .push("DELETE FROM game_creature_cast WHERE creature_entry > 0".into());
+    plan.stmts
+        .push("DELETE FROM game_creature_spell WHERE id > 0".into());
+    let load = |table, rows| TableLoad {
+        family: lyracore_package_delta::CAST_FAMILY,
+        table,
+        rows,
+    };
+    plan.loads.extend([
+        load("game_creature_spell_list", links),
+        load(
+            "game_creature_spell_list_slot",
+            slots.into_values().flatten().collect(),
+        ),
+    ]);
     Ok(())
 }
 
@@ -710,7 +776,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let mut plan = DumpPlan::default();
     let mut immunities = BTreeMap::new();
     if args.family.as_deref() == Some("casts") {
-        casts(dump, &entries, &mut plan.stmts, &mut findings)?;
+        casts(dump, &entries, &mut plan, &mut findings)?;
     } else {
         let population = creature_population::collect(dump, &args.scope)?;
         for pool in &population.unsupported_pools {
@@ -807,9 +873,10 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     } else {
         "creatures"
     };
+    let loaded_rows: usize = plan.loads.iter().map(|load| load.rows.len()).sum();
     plan.stamps = vec![(
         family,
-        insert_row_count(&plan.stmts) + plan.spawn_row_count as u64,
+        insert_row_count(&plan.stmts) + (plan.spawn_row_count + loaded_rows) as u64,
     )];
     plan.world_source_manifest = Some(serde_json::to_string_pretty(&serde_json::json!({
         "format_version": 1, "source": "vmangos", "family": family, "patch": 10, "client_build": 5875,
@@ -839,7 +906,7 @@ mod tests {
 
     fn template_source() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
-        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id";
+        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader";
         let columns = fields
             .split_whitespace()
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
@@ -944,7 +1011,31 @@ mod tests {
         )
         .unwrap();
         assert!(statements.iter().any(|sql| sql ==
-            "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense) VALUES (5090042,true,true,true)"));
+            "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense,immune_to_area) VALUES (5090042,true,true,true,false)"));
+    }
+
+    #[test]
+    fn area_immunity_reaches_the_defense_row_and_is_no_finding() {
+        let source = template_source();
+        let connection = source.fixture_connection();
+        connection
+            .execute("UPDATE creature_template SET immunity_flags = 1", [])
+            .unwrap();
+        let mut statements = Vec::new();
+        let mut findings = Findings::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut statements,
+            &mut findings,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(statements.iter().any(|sql| sql ==
+            "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense,immune_to_area) VALUES (5090042,false,false,false,true)"));
+        assert!(!findings.contains_key("creatures.template-behavior"));
     }
 
     #[test]
@@ -976,8 +1067,8 @@ mod tests {
             .unwrap();
         assert!(
             insert.contains(
-                ",trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class) VALUES"
-            ) && insert.ends_with(&format!(",0,0,{stun_and_fear},0,0,0,0,1)")),
+                ",trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader) VALUES"
+            ) && insert.ends_with(&format!(",0,0,{stun_and_fear},0,0,0,0,1,false,false)")),
             "{insert}"
         );
         assert!(
@@ -1014,7 +1105,7 @@ mod tests {
             .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
             .unwrap();
         assert!(
-            insert.ends_with(&format!(",0,0,{fire_and_frost},0,0,1)")),
+            insert.ends_with(&format!(",0,0,{fire_and_frost},0,0,1,false,false)")),
             "{insert}"
         );
         assert!(
@@ -1085,9 +1176,9 @@ mod tests {
             .unwrap();
         assert!(
             insert.contains(
-                ",mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class) VALUES"
+                ",mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader) VALUES"
             )
-                && insert.ends_with(",0,12.5,0,0,0,1)"),
+                && insert.ends_with(",0,12.5,0,0,0,1,false,false)"),
             "{insert}"
         );
     }
@@ -1115,11 +1206,48 @@ mod tests {
             .iter()
             .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
             .unwrap();
-        assert!(insert.ends_with(",0,0,5,0,0,0,1)"), "{insert}");
+        assert!(insert.ends_with(",0,0,5,0,0,0,1,false,false)"), "{insert}");
         assert_eq!(
             findings.get("creatures.negative-call-for-help-range"),
             Some(&BTreeSet::from(["5090042".to_string()]))
         );
+    }
+
+    #[test]
+    fn a_civilian_and_a_racial_leader_reach_the_template() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute("UPDATE creature_template SET civilian = 1", [])
+            .unwrap();
+        let import = |source: &WorldSource| {
+            let mut statements = Vec::new();
+            templates(
+                source,
+                &HashSet::from([5090042]),
+                &HashSet::new(),
+                None,
+                &mut statements,
+                &mut Findings::new(),
+                &BTreeMap::new(),
+            )
+            .unwrap();
+            statements
+                .into_iter()
+                .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
+                .unwrap()
+        };
+        let insert = import(&source);
+        assert!(insert.ends_with(",0,0,0,1,true,false)"), "{insert}");
+        source
+            .fixture_connection()
+            .execute(
+                "UPDATE creature_template SET civilian = 0, racial_leader = 1",
+                [],
+            )
+            .unwrap();
+        let insert = import(&source);
+        assert!(insert.ends_with(",0,0,0,1,false,true)"), "{insert}");
     }
 
     #[test]
@@ -1217,7 +1345,7 @@ mod tests {
                 .clone()
         };
         let template = insert("game_creature_template");
-        assert!(template.ends_with(",600,660,8)"), "{template}");
+        assert!(template.ends_with(",600,660,8,false,false)"), "{template}");
         let levels = insert("game_creature_level_stats");
         assert!(
             levels.contains(",600,70,60)") && levels.contains(",660,74,63)"),
@@ -1400,5 +1528,189 @@ mod tests {
         let models = BTreeMap::from([(59, model(0.9747, 4.05)), (60, model(0.0, 3.75))]);
         let scales = HashMap::from([(59, 1.35)]);
         assert_eq!(display_reaches(&models, &scales), ["(59,4.05,1.35)"]);
+    }
+
+    const SLOT_COLUMNS: [&str; 11] = [
+        "spellId",
+        "probability",
+        "castTarget",
+        "targetParam1",
+        "targetParam2",
+        "castFlags",
+        "delayInitialMin",
+        "delayInitialMax",
+        "delayRepeatMin",
+        "delayRepeatMax",
+        "scriptId",
+    ];
+
+    /// A World Source whose templates 100 and 101 share list 1000; `slots` sets its columns.
+    fn spell_list_source(slots: &str) -> WorldSource {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        let columns = (1..=8)
+            .flat_map(|slot| {
+                SLOT_COLUMNS
+                    .iter()
+                    .map(move |name| format!("{name}_{slot} INTEGER DEFAULT 0"))
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        connection
+            .execute_batch(&format!(
+                "CREATE TABLE spell_template (entry INTEGER, build INTEGER DEFAULT 5875, PRIMARY KEY(entry,build));
+                 INSERT INTO spell_template (entry) VALUES (116),(133),(2136);
+                 CREATE TABLE creature_template (entry INTEGER, patch INTEGER DEFAULT 0, spell_list_id INTEGER DEFAULT 0, PRIMARY KEY(entry,patch));
+                 INSERT INTO creature_template (entry,spell_list_id) VALUES (100,1000),(101,1000),(102,0),(103,1001);
+                 CREATE TABLE creature_spells (entry INTEGER PRIMARY KEY, {columns});
+                 INSERT INTO creature_spells (entry) VALUES (1000),(1001);
+                 UPDATE creature_spells SET spellId_1 = 133 WHERE entry = 1001;
+                 UPDATE creature_spells SET {slots} WHERE entry = 1000;"
+            ))
+            .unwrap();
+        WorldSource::fixture(connection)
+    }
+
+    fn planned_casts(source: &WorldSource) -> (DumpPlan, Findings) {
+        let mut plan = DumpPlan::default();
+        let mut findings = Findings::new();
+        casts(
+            source,
+            &HashSet::from([100, 101, 102]),
+            &mut plan,
+            &mut findings,
+        )
+        .unwrap();
+        (plan, findings)
+    }
+
+    fn loaded<'a>(plan: &'a DumpPlan, table: &str) -> &'a [crate::load::Row] {
+        let load = plan
+            .loads
+            .iter()
+            .find(|load| load.table == table)
+            .unwrap_or_else(|| panic!("the plan loads {table}"));
+        assert_eq!(load.family, "casts");
+        &load.rows
+    }
+
+    fn int(row: &crate::load::Row, column: &str) -> i128 {
+        match row.get(column) {
+            Some(crate::load::Value::Int(value)) => *value,
+            other => panic!("{column} is {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_spell_list_slot_loads_with_its_target_flags_delays_and_script() {
+        let source = spell_list_source(
+            "spellId_2 = 116, probability_2 = 75, castTarget_2 = 17, targetParam1_2 = 40, \
+             targetParam2_2 = 20, castFlags_2 = 33, delayInitialMin_2 = 5, delayInitialMax_2 = 8, \
+             delayRepeatMin_2 = 10, delayRepeatMax_2 = 15, scriptId_2 = 7621",
+        );
+
+        let (plan, findings) = planned_casts(&source);
+
+        let slots = loaded(&plan, "game_creature_spell_list_slot");
+        assert_eq!(slots.len(), 1, "templates 100 and 101 share one list");
+        let expected = [
+            ("id", 1000 * 8 + 1),
+            ("list_id", 1000),
+            ("slot", 2),
+            ("spell_id", 116),
+            ("probability", 75),
+            ("cast_target", 17),
+            ("target_param_1", 40),
+            ("target_param_2", 20),
+            ("cast_flags", 33),
+            ("initial_min_ms", 5_000),
+            ("initial_max_ms", 8_000),
+            ("repeat_min_ms", 10_000),
+            ("repeat_max_ms", 15_000),
+            ("script_id", 7621),
+        ];
+        for (column, value) in expected {
+            assert_eq!(int(&slots[0], column), value, "{column}");
+        }
+        let mut links: Vec<_> = loaded(&plan, "game_creature_spell_list")
+            .iter()
+            .map(|link| (int(link, "creature_entry"), int(link, "list_id")))
+            .collect();
+        links.sort_unstable();
+        assert_eq!(links, [(100, 1000), (101, 1000)]);
+        assert_eq!(
+            findings["creatures.spell-slot-script"],
+            BTreeSet::from(["1000:2:7621".to_owned()]),
+            "no Relay Definition carries a creature_spells_scripts script"
+        );
+        assert!(!findings.contains_key("creatures.spell-slot-detail"));
+    }
+
+    #[test]
+    fn a_spell_list_probability_of_zero_or_above_100_loads_as_100() {
+        let source = spell_list_source(
+            "spellId_1 = 133, probability_1 = 0, spellId_2 = 116, probability_2 = 150",
+        );
+
+        let (plan, _) = planned_casts(&source);
+
+        let probabilities: Vec<_> = loaded(&plan, "game_creature_spell_list_slot")
+            .iter()
+            .map(|slot| int(slot, "probability"))
+            .collect();
+        assert_eq!(probabilities, [100, 100]);
+    }
+
+    #[test]
+    fn slots_vmangos_skips_do_not_load_and_an_unresolved_target_is_a_finding() {
+        let source = spell_list_source(
+            "spellId_1 = 999, \
+             spellId_2 = 133, delayInitialMin_2 = 9, delayInitialMax_2 = 3, \
+             spellId_3 = 133, delayRepeatMin_3 = 9, delayRepeatMax_3 = 3, \
+             spellId_4 = 133, castTarget_4 = 4, targetParam1_4 = 16384, \
+             spellId_5 = 116, castTarget_5 = 12, \
+             spellId_6 = 2136, castTarget_6 = 15",
+        );
+
+        let (plan, findings) = planned_casts(&source);
+
+        let slots: Vec<_> = loaded(&plan, "game_creature_spell_list_slot")
+            .iter()
+            .map(|slot| (int(slot, "slot"), int(slot, "spell_id")))
+            .collect();
+        assert_eq!(
+            slots,
+            [(5, 116), (6, 2136)],
+            "a missing spell, reversed delays and unknown select flags are skipped"
+        );
+        assert_eq!(
+            findings["creatures.missing-spell"],
+            BTreeSet::from(["100:999".to_owned(), "101:999".to_owned()])
+        );
+        assert_eq!(
+            findings["creatures.spell-slot-target"],
+            BTreeSet::from(["1000:5:12".to_owned()]),
+            "a GameObject target never casts in vmangos either, so only type 12 is a finding"
+        );
+    }
+
+    #[test]
+    fn a_list_template_gets_no_flat_cast_row_and_both_flat_cast_tables_are_cleared() {
+        let source = spell_list_source("spellId_3 = 133, spellId_5 = 116");
+
+        let (plan, _) = planned_casts(&source);
+
+        assert_eq!(insert_row_count(&plan.stmts), 0, "{:?}", plan.stmts);
+        for cleared in [
+            "DELETE FROM game_creature_cast WHERE creature_entry > 0",
+            "DELETE FROM game_creature_spell WHERE id > 0",
+        ] {
+            assert!(plan.stmts.contains(&cleared.to_owned()), "{cleared}");
+        }
+        assert!(
+            loaded(&plan, "game_creature_spell_list_slot")
+                .iter()
+                .all(|slot| int(slot, "list_id") == 1000),
+            "list 1001 belongs to template 103, which this import does not select"
+        );
     }
 }

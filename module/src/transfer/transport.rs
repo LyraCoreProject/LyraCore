@@ -528,6 +528,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_buyback_item",
     "game_buyback_state",
     "game_character_away",
+    "game_character_honor",
     "game_character_quest_log",
     "game_character_quest_retake",
     "game_character_regeneration",
@@ -538,12 +539,14 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_group_join_reset",
     "game_group_target_icon",
     "game_guild_fee_hold",
+    "game_honor_damage",
     "game_hunter_pet_aura",
     "game_instance_entry",
     "game_instance_removal",
     "game_item_spell_charges",
     "game_loot_money",
     "game_mail_delivery",
+    "game_pet_bar",
     "game_spell_cd",
 ];
 

@@ -107,7 +107,7 @@ fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
         .filter(is_channel)
         .min_by_key(|row| row.id);
     let holds_area =
-        crate::spell::cast::holds_channelled_area(ctx, aura.caster_guid, aura.spell_id);
+        crate::spell::ground_area::holds_channelled_area(ctx, aura.caster_guid, aura.spell_id);
     let change = channel_bar_change(removed, active.map(|row| row.id), aura.id, holds_area);
     if change == Some(ChannelBar::End) {
         channel_ended(ctx, aura.caster_guid);
