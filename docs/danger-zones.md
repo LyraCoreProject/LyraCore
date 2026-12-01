@@ -2244,6 +2244,16 @@ Module lacks ([superseded generations](operations/vmap-rollout.md#superseded-gen
 clear-first `import_vmap_chunks` and `import_vmap_chunks_append` reducers are gone; nothing called
 them.
 
+### Unit row index migration
+
+`game_world_entity` loses four secondary indexes: `by_map`, `by_grid`, `by_cell_entry` and
+`by_regeneration_type`. Their readers use `by_cell`, whose `(map_id, instance_id)` prefix reads a
+partition, and `by_regeneration_type` had none. The planner removes each index (`RemoveIndex`):
+SpacetimeDB builds nothing, rewrites no row and disconnects no client. Publish through a planned
+update; development reload requires an unchanged schema. Run `debug_repair_after_publish` as after
+every publish; this change needs nothing more. The playerbots and dungeons Packages read `by_cell`
+from the same release, so apply them with this Module.
+
 ## 2. Tooling gotchas
 
 - **`spacetime sql` (2.5):** no `ORDER BY`, no `IN` or subqueries, no `Timestamp` or `Identity`
