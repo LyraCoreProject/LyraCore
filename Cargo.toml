@@ -48,4 +48,4 @@ opt-level = 3
 
 # The fork builds flate2 without C zlib, which macOS cannot archive for wasm32.
 [patch.crates-io]
-wow_world_messages = { git = "https://github.com/LyraCoreProject/wow_world_messages", rev = "d3d1cbd4eb893502a7075c0fb62e575880439e55" }
+wow_world_messages = { git = "https://github.com/LyraCoreProject/wow_world_messages", rev = "feb868f54c6c70211a5115a209d728ebd2461653" }

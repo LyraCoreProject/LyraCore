@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 prerequisites = []
 tests = [
+    { path = "module/tests/client_strings.rs", function = "a_guild_info_text_of_500_characters_is_stored_whole", rung = "durable_module" },
     { path = "module/src/native/realm_party.rs", function = "a_member_reported_online_by_the_shard_it_left_counts_online", rung = "unit" },
     { path = "module/src/native/realm_party.rs", function = "a_member_reported_offline_by_the_shard_it_left_counts_online", rung = "unit" },
     { path = "module/src/native/realm_party.rs", function = "a_member_without_a_world_session_counts_offline_even_when_reported_online", rung = "unit" },

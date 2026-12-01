@@ -1,0 +1,220 @@
+mod support;
+
+use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS};
+use serde_json::json;
+use support::{actor, number, ReducerConnection, Row, Standalone};
+
+const SEND_MAIL: u32 = 0x238;
+const SEND_MAIL_RESULT: u16 = 0x239;
+const GUILD_INFO_TEXT: u32 = 0x2fc;
+const MAILBOX_ENTRY: u32 = 900_238;
+const MAILBOX_GO_TYPE: &str = "19";
+const POSTAGE: u64 = 30;
+const SENDER_MONEY: u64 = 3_000 * 10_000;
+const BACKPACK_SLOT: u8 = 23;
+
+/// A Character logged in through a native World Session beside a mailbox, and a recipient on its
+/// Account.
+struct Mailroom {
+    shard: Standalone,
+    wire: ReducerConnection,
+    mailbox: u64,
+    recipient: String,
+}
+
+fn mailroom(name: &str) -> Mailroom {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call(
+        "create_character",
+        &["1", "\"Other\"", "1", "1", "0", "0", "0", "0", "0", "0"],
+    );
+    let recipient =
+        shard.query_rows("SELECT guid FROM game_character WHERE name = 'Other'")[0]["guid"].clone();
+    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    shard.assert_call("debug_set_money", &["1", &SENDER_MONEY.to_string()]);
+    let at = shard
+        .query_rows("SELECT map_id, x, y, z FROM game_world_entity WHERE guid = 1")
+        .remove(0);
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            &MAILBOX_ENTRY.to_string(),
+            MAILBOX_GO_TYPE,
+            "0",
+            "0",
+            &at["map_id"],
+            &at["x"],
+            &at["y"],
+            &at["z"],
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    Mailroom {
+        shard,
+        wire,
+        mailbox: lyracore_package_delta::packed_gameobject_spawn_guid(MAILBOX_ENTRY),
+        recipient,
+    }
+}
+
+/// What a `CMSG_SEND_MAIL` carries after its text.
+struct Enclosure {
+    item_guid: u64,
+    money: u32,
+    cod: u32,
+}
+
+impl Mailroom {
+    fn grant(&self, entry: u32, slot: u8) -> u64 {
+        self.shard.assert_sql(&format!(
+            "UPDATE game_item_template SET bonding = 0 WHERE entry = {entry}"
+        ));
+        self.shard
+            .assert_call("debug_grant_item", &["1", &entry.to_string(), "1"]);
+        self.shard.assert_sql(&format!(
+            "UPDATE game_item_instance SET slot = {slot}, soulbound = false \
+             WHERE owner_guid = 1 AND entry = {entry}"
+        ));
+        number(
+            &self.shard.query_rows(&format!(
+                "SELECT guid FROM game_item_instance WHERE entry = {entry}"
+            ))[0],
+            "guid",
+        )
+    }
+
+    fn send(&mut self, subject: &str, body: &str, enclosure: &Enclosure) -> Vec<u16> {
+        let mut request = self.mailbox.to_le_bytes().to_vec();
+        for text in ["Other", subject, body] {
+            request.extend(text.as_bytes());
+            request.push(0);
+        }
+        // Two unknown words, the item guid, money, cash on delivery and two more unknown words.
+        request.extend([0; 8]);
+        request.extend(enclosure.item_guid.to_le_bytes());
+        request.extend(enclosure.money.to_le_bytes());
+        request.extend(enclosure.cod.to_le_bytes());
+        request.extend([0; 8]);
+        let rows = self
+            .wire
+            .call("native_world_receive", json!([SEND_MAIL, request]))
+            .unwrap();
+        rows.packets().iter().filter_map(|p| p.opcode).collect()
+    }
+
+    fn letter(&self, subject: &str) -> Row {
+        self.shard
+            .query_rows(&format!(
+                "SELECT * FROM game_mail WHERE recipient_guid = {} AND subject = '{subject}'",
+                self.recipient
+            ))
+            .remove(0)
+    }
+
+    fn money(&self) -> u64 {
+        number(
+            &self
+                .shard
+                .query_rows("SELECT money FROM game_world_entity WHERE guid = 1")[0],
+            "money",
+        )
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_letter_of_257_bytes_carries_the_money_its_sender_attached() {
+    let mut room = mailroom("client-strings-money");
+    let gold_10 = 10 * 10_000;
+    let enclosure = Enclosure {
+        item_guid: 0,
+        money: gold_10,
+        cod: 0,
+    };
+
+    let answer = room.send("Ten gold", &"b".repeat(257), &enclosure);
+
+    assert!(answer.contains(&SEND_MAIL_RESULT), "{answer:?}");
+    let letter = room.letter("Ten gold");
+    assert_eq!(number::<u32>(&letter, "money"), gold_10);
+    assert_eq!(letter["body"].len(), 257);
+    assert_eq!(room.money(), SENDER_MONEY - u64::from(gold_10) - POSTAGE);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn long_letters_carry_their_money_cash_on_delivery_and_item_whole() {
+    let mut room = mailroom("client-strings-letters");
+    let mut paid = 0;
+    for (index, (body_bytes, entry)) in [
+        (257, FIXTURE_BLADE),
+        (300, FIXTURE_JERKY),
+        (500, FIXTURE_REINS),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let enclosure = Enclosure {
+            item_guid: room.grant(entry, BACKPACK_SLOT + index as u8),
+            money: 1_000 + index as u32,
+            cod: 2_000 + index as u32,
+        };
+        let subject = format!("Letter {body_bytes}");
+
+        let answer = room.send(&subject, &"b".repeat(body_bytes), &enclosure);
+
+        assert!(
+            answer.contains(&SEND_MAIL_RESULT),
+            "{body_bytes}: {answer:?}"
+        );
+        let letter = room.letter(&subject);
+        assert_eq!(letter["body"].len(), body_bytes);
+        assert_eq!(number::<u32>(&letter, "money"), enclosure.money);
+        assert_eq!(number::<u32>(&letter, "cod"), enclosure.cod);
+        assert_eq!(number::<u32>(&letter, "item_entry"), entry);
+        paid += u64::from(enclosure.money) + POSTAGE;
+        assert_eq!(room.money(), SENDER_MONEY - paid, "{body_bytes}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_guild_info_text_of_500_characters_is_stored_whole() {
+    let mut room = mailroom("client-strings-guild-info");
+    let leader = room
+        .shard
+        .query_rows("SELECT name FROM game_character WHERE guid = 1")[0]["name"]
+        .clone();
+    room.shard.assert_call(
+        "realm_guild_op",
+        &[
+            &actor(1),
+            &format!(
+                r#"{{"gmCreate":{{"leader_guid":1,"leader_name":"{leader}","leader_team":469,"leader_realm_account":1,"gm_level":1,"name":"Long Info"}}}}"#
+            ),
+        ],
+    );
+    let info = "i".repeat(500);
+    let mut request = info.as_bytes().to_vec();
+    request.push(0);
+
+    room.wire
+        .call("native_world_receive", json!([GUILD_INFO_TEXT, request]))
+        .unwrap();
+
+    let stored = room
+        .shard
+        .query_rows("SELECT info FROM game_guild WHERE name = 'Long Info'")[0]["info"]
+        .clone();
+    assert_eq!(stored, info);
+}
