@@ -2165,6 +2165,7 @@ mod tests {
                     | "game_skill_ability"
                     | "game_skill_availability"
             ) {
+                statements.push(format!("DELETE FROM {}", load.table));
                 statements.extend(load.insert_sql());
             }
         }

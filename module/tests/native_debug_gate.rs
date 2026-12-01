@@ -99,6 +99,7 @@ fn debug_reducers_build_does_not_export_conformance_entry() {
         "game_conformance_spell_random",
         "game_conformance_wear_random",
         "game_conformance_scripted_swing_draw",
+        "game_conformance_held_spell_draw",
         "game_conformance_schedule_revision",
     ] {
         assert!(!schema_section(&schema, "Tables")

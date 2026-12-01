@@ -1,11 +1,19 @@
 use super::*;
 use std::path::Path;
 
+use lyracore_shared::packing::power_type;
+
 fn imported_spells(ids: &[u32]) -> crate::standalone_support::Standalone {
-    imported_spell_fixture(ids, false)
+    imported_spell_fixture(ids, false, power_type::MANA)
 }
 
-fn imported_spell_fixture(ids: &[u32], melee: bool) -> crate::standalone_support::Standalone {
+/// A Shard with `ids` imported and Character 1, a seeded warrior, given a pool of
+/// `caster_power_type`, since a cost needs a pool of its own power type.
+fn imported_spell_fixture(
+    ids: &[u32],
+    melee: bool,
+    caster_power_type: u8,
+) -> crate::standalone_support::Standalone {
     let dbc = std::env::var("LYRACORE_TEST_DBC").expect("set LYRACORE_TEST_DBC");
     let path = std::env::var("LYRACORE_VMANGOS_SQLITE").expect("set LYRACORE_VMANGOS_SQLITE");
     let source = crate::world_source::WorldSource::open(Path::new(&path)).unwrap();
@@ -37,6 +45,14 @@ fn imported_spell_fixture(ids: &[u32], melee: bool) -> crate::standalone_support
         shard.assert_sql(&format!("UPDATE game_world_entity SET x = -8949.95, y = -132.493, z = 83.5312, grid_x = {grid_x}, grid_y = {grid_y}, level = 60, health = 100000, max_health = 100000, power = 100000, max_power = 100000, armor = 0 WHERE guid = {guid}"));
     }
     shard.assert_sql(&format!("INSERT INTO game_conformance_spell_random (character_guid,target_guid,state) VALUES (1,{wolf},0)"));
+    let bytes: u32 = shard.query_rows("SELECT unit_bytes_0 FROM game_world_entity WHERE guid = 1")
+        [0]["unit_bytes_0"]
+        .parse()
+        .unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = {} WHERE guid = 1",
+        (bytes & 0x00FF_FFFF) | u32::from(caster_power_type) << 24
+    ));
     shard
 }
 
@@ -117,6 +133,62 @@ fn fireball(shard: &crate::standalone_support::Standalone, seed: u64) -> u32 {
     100000 - health
 }
 
+/// Makes every spell roll of Character 1 against the wolf, and of the wolf against Character 1,
+/// return `draw`, whatever order a cast rolls in.
+fn hold_spell_draws(shard: &crate::standalone_support::Standalone, draw: u32) {
+    let wolf = (0xf130u64 << 48) | (51000u64 << 24) | 1;
+    shard.assert_sql("DELETE FROM game_conformance_held_spell_draw");
+    shard.assert_sql(&format!(
+        "INSERT INTO game_conformance_held_spell_draw (caster_guid,target_guid,draw) VALUES (1,{wolf},{draw}),({wolf},1,{draw})"
+    ));
+}
+
+/// A held draw that lands every roll here as an ordinary hit: a weapon roll reads it as 5151 of
+/// 10,000 and an integer roll as 9999, past every miss, dodge, parry and crit band, and as a
+/// chance it sits above 99.99%, so only a certain chance succeeds.
+const ORDINARY_HIT_DRAW: u32 = 0xFFFC_270F;
+
+/// The held draw for probe `step`. Its low 14 bits stay 9999, so its integer rolls accept it and
+/// hit; its crit roll succeeds while the crit chance exceeds `100 * draw / 2^32`.
+fn crit_probe_draw(step: u32) -> u32 {
+    (step << 14) | 9999
+}
+
+/// Two crit points in probe steps: 2% of 2^18 is 5242.88, and the float chance may round either way.
+const TWO_CRIT_POINTS_IN_STEPS: std::ops::RangeInclusive<u32> = 5242..=5243;
+
+/// The first probe step at which Character 1's Fireball no longer crits the wolf, which is its
+/// crit chance in steps of 2^14 draws. Each probe compares the Fireball with one that cannot crit
+/// at the same draw.
+fn fireball_crit_steps(shard: &crate::standalone_support::Standalone) -> u32 {
+    let flags: u32 = shard.query_rows("SELECT cast_flags FROM game_spell WHERE spell_id = 133")[0]
+        ["cast_flags"]
+        .parse()
+        .unwrap();
+    let set_flags = |flags: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET cast_flags = {flags} WHERE spell_id = 133"
+        ));
+    };
+    let crits = |step: u32| {
+        hold_spell_draws(shard, crit_probe_draw(step));
+        set_flags(flags | lyracore_shared::spell::taxonomy::CAST_FLAG_CANNOT_CRIT);
+        let plain = fireball(shard, 0);
+        set_flags(flags);
+        fireball(shard, 0) != plain
+    };
+    let (mut low, mut high) = (0u32, 1u32 << 18);
+    while low < high {
+        let step = low + (high - low) / 2;
+        if crits(step) {
+            low = step + 1;
+        } else {
+            high = step;
+        }
+    }
+    low
+}
+
 #[test]
 #[ignore = "requires World Source, client DBCs, SpacetimeDB 2.14.0 and Wasm"]
 fn actual_spell_power_world_plan_scales_cast_and_equipped_damage_once() {
@@ -140,6 +212,9 @@ fn actual_spell_power_world_plan_scales_cast_and_equipped_damage_once() {
         (packed & !0xff00_ff00) | (9 << 8)
     ));
     import_items(&shard, &[25, 50, 51, 52, 6898]);
+    // Ephemeral Power lasts 15 s and each cast here takes 3.05 s, so it is renewed for the item's
+    // checks, whose 4 spell power shows only on top of it, and removed before the elixirs'.
+    cast(&shard, 1, 23271, 1);
     shard.assert_call("debug_grant_item", &["1", "6898", "1"]);
     let item = shard
         .query_rows("SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = 6898");
@@ -152,10 +227,11 @@ fn actual_spell_power_world_plan_scales_cast_and_equipped_damage_once() {
     assert_eq!(fireball(&shard, 0), ordinary + 25);
     shard.assert_call("debug_repair_after_publish", &[]);
     assert_eq!(fireball(&shard, 0), ordinary + 25);
+    shard.assert_sql("DELETE FROM game_aura WHERE spell_id = 23271");
     cast(&shard, 1, 17539, 1);
-    assert!((26..=27).contains(&(fireball(&shard, 0) - ordinary)));
+    assert_eq!(fireball(&shard, 0), ordinary + 5);
     cast(&shard, 1, 11390, 1);
-    assert!((26..=27).contains(&(fireball(&shard, 0) - ordinary)));
+    assert_eq!(fireball(&shard, 0), ordinary + 5);
     let greater = shard.query_rows(
         "SELECT id,applied_at,expires_at FROM game_aura WHERE target_guid = 1 AND spell_id = 17539",
     );
@@ -173,7 +249,7 @@ fn actual_spell_power_world_plan_scales_cast_and_equipped_damage_once() {
         .query_rows("SELECT id FROM game_aura WHERE target_guid = 1 AND spell_id = 11390")
         .is_empty());
     assert_eq!(shard.query_rows("SELECT id,applied_at,expires_at FROM game_aura WHERE target_guid = 1 AND spell_id = 17539"), greater);
-    assert!((26..=27).contains(&(fireball(&shard, 0) - ordinary)));
+    assert_eq!(fireball(&shard, 0), ordinary + 5);
 }
 
 #[test]
@@ -218,15 +294,21 @@ fn actual_spell_power_world_plan_dampen_and_amplify_scale_incoming_damage() {
 
 #[test]
 #[ignore = "requires World Source, client DBCs, SpacetimeDB 2.14.0 and Wasm"]
-fn actual_spell_power_world_plan_school_crit_changes_a_cast_without_spell_power() {
+fn actual_spell_power_world_plan_school_crit_raises_a_fire_spells_crit_chance_by_its_points() {
     let shard = imported_spells(&[133, 5812, 5835, 18382]);
-    let ordinary = fireball(&shard, 88);
-    assert!(ordinary > 0);
+    let ordinary = fireball_crit_steps(&shard);
     cast(&shard, 1, 5812, 1);
-    assert_eq!(fireball(&shard, 88), ordinary);
+    assert_eq!(
+        fireball_crit_steps(&shard),
+        ordinary,
+        "Nature Power raises Fire crit"
+    );
     cast(&shard, 1, 5835, 1);
-    let crit = fireball(&shard, 88);
-    assert_eq!(crit, ordinary * 3 / 2);
+    let fire_power = fireball_crit_steps(&shard) - ordinary;
+    assert!(
+        TWO_CRIT_POINTS_IN_STEPS.contains(&fire_power),
+        "Fire Power: {fire_power}"
+    );
     shard.assert_sql("DELETE FROM game_aura WHERE spell_id = 5835");
     import_items(&shard, &[25, 50, 51, 52, 19145]);
     shard.assert_call("debug_grant_item", &["1", "19145", "1"]);
@@ -239,7 +321,14 @@ fn actual_spell_power_world_plan_school_crit_changes_a_cast_without_spell_power(
     assert_eq!(aura[0]["amount"], "2");
     assert_eq!(aura[0]["eff_p0"], "126");
     assert_eq!(aura[0]["eff_kind"], "210");
-    assert_eq!(fireball(&shard, 88), crit);
+    // The robe's Intellect raises crit too, so the Aura's share is what removing it takes away.
+    let equipped = fireball_crit_steps(&shard);
+    shard.assert_sql("DELETE FROM game_aura WHERE spell_id = 18382");
+    let aura = equipped - fireball_crit_steps(&shard);
+    assert!(
+        TWO_CRIT_POINTS_IN_STEPS.contains(&aura),
+        "Increased Critical Spell: {aura}"
+    );
 }
 
 fn import_items(shard: &crate::standalone_support::Standalone, entries: &[u32]) {
@@ -297,6 +386,11 @@ fn sheet_min(shard: &crate::standalone_support::Standalone) -> u32 {
 fn actual_spell_power_world_plan_curse_enrage_and_weapon_requirements_change_weapon_damage() {
     let shard = imported_spells(&[702, 8599, 4334, 196, 201, 1680, 11708, 2458, 7381]);
     let wolf = (0xf130u64 << 48) | (51000u64 << 24) | 1;
+    // The wolf has no seeded stream, so its curses would roll the node's own random draw and
+    // sometimes miss.
+    shard.assert_sql(&format!(
+        "INSERT INTO game_conformance_held_spell_draw (caster_guid,target_guid,draw) VALUES ({wolf},1,{ORDINARY_HIT_DRAW})"
+    ));
     let ordinary = sheet_min(&shard);
     assert!(ordinary > 3);
     cast(&shard, wolf, 702, 1);
@@ -476,7 +570,7 @@ fn spell_hits(
 #[ignore = "requires World Source, client DBCs, SpacetimeDB 2.14.0 and Wasm"]
 fn actual_spell_power_world_plan_scales_righteousness_with_its_weapon_coefficient() {
     use serde_json::json;
-    let shard = imported_spell_fixture(&[21084, 25742, 11390], true);
+    let shard = imported_spell_fixture(&[21084, 25742, 11390], true, power_type::MANA);
     import_items(&shard, &[25, 50, 51, 52]);
     let wolf = (0xf130u64 << 48) | (51000u64 << 24) | 1;
     shard.assert_sql(
@@ -570,22 +664,19 @@ fn actual_spell_power_world_plan_scales_flamestrike_ground_ticks() {
 #[test]
 #[ignore = "requires World Source, client DBCs, SpacetimeDB 2.14.0 and Wasm"]
 fn actual_spell_power_world_plan_scales_eviscerate_as_nonweapon_damage() {
-    let shard = imported_spells(&[2098, 702, 8599]);
+    let shard = imported_spell_fixture(&[2098, 702, 8599], false, power_type::ENERGY);
     let wolf = (0xf130u64 << 48) | (51000u64 << 24) | 1;
-    shard.assert_sql(
-        "INSERT INTO game_conformance_swing_random (character_guid,state) VALUES (1,1)",
-    );
+    // debug_set_level leaves the seeded warrior's weapon skill at level 1, which misses a level 60
+    // target more often than not. 43 is its starting one-handed sword's skill line, 162 unarmed.
+    for line in ["43", "162"] {
+        shard.assert_call("debug_set_skill", &["1", line, "300"]);
+    }
+    hold_spell_draws(&shard, ORDINARY_HIT_DRAW);
     let eviscerate = || {
         shard.assert_sql("DELETE FROM game_combo_point WHERE owner_guid = 1");
         shard.assert_sql(&format!(
             "INSERT INTO game_combo_point (id,owner_guid,target_guid,points) VALUES (0,1,{wolf},1)"
         ));
-        shard.assert_sql(
-            "UPDATE game_conformance_swing_random SET state = 1 WHERE character_guid = 1",
-        );
-        shard.assert_sql(
-            "UPDATE game_conformance_spell_random SET state = 0 WHERE character_guid = 1",
-        );
         shard.assert_sql("UPDATE game_world_entity SET power = 100000 WHERE guid = 1");
         shard.assert_sql(&format!(
             "UPDATE game_world_entity SET health = 100000 WHERE guid = {wolf}"
@@ -617,7 +708,7 @@ fn actual_spell_power_world_plan_wand_keeps_arcane_school_without_spell_power() 
         Message,
     };
     use serde_json::json;
-    let shard = imported_spell_fixture(&[5019, 11390, 702], true);
+    let shard = imported_spell_fixture(&[5019, 11390, 702], true, power_type::MANA);
     let wolf = (0xf130u64 << 48) | (51000u64 << 24) | 1;
     shard.assert_sql("UPDATE game_character SET class = 8 WHERE guid = 1");
     shard.assert_call("debug_learn_spell", &["1", "5009"]);
