@@ -45,7 +45,7 @@ pub struct TerrainCell {
 
 crate::outside_table_catalog!(game_terrain_cell);
 
-/// Legacy terrain, read only for a map with no active terrain generation. Only a debug fixture
+/// Legacy terrain, read only for a map with no active terrain generation. Only a test fixture
 /// writes it; the importer empties a map's rows once that map has one
 /// (docs/danger-zones.md#legacy-terrain).
 #[table(accessor = game_terrain_chunk, public)]
@@ -384,76 +384,72 @@ pub fn remove_legacy_terrain(
     Ok(())
 }
 
-/// A flat terrain cell for a fixture.
+/// One terrain cell a fixture writes: 145 MCVT heights and the cell's liquid, area and deep water.
 #[cfg(feature = "debug_reducers")]
-#[derive(spacetimedb::SpacetimeType)]
+#[derive(spacetimedb::SpacetimeType, Clone, Debug)]
 pub struct TerrainFixtureCell {
     pub cell_x: u16,
     pub cell_y: u16,
-    pub height: f32,
+    pub heights: Vec<f32>,
     pub liquid_level: f32,
     pub has_liquid: bool,
     pub area_id: u32,
     pub deep_water_tiles: u64,
 }
 
-/// Writes fixture cells into the active terrain generation of `map_id`, which it creates when the
-/// map has none, so a test changes one cell without an import.
+/// Writes `cells` into the fixture terrain generation of `map_id`, replacing a cell it already
+/// holds. Refuses a map with imported terrain and a Shard that still holds legacy terrain.
 #[cfg(feature = "debug_reducers")]
-#[reducer]
-pub fn debug_put_terrain_cells(
+pub(crate) fn put_fixture_cells(
     ctx: &ReducerContext,
     map_id: u32,
     cells: Vec<TerrainFixtureCell>,
 ) -> Result<(), String> {
-    use geometry_generation::{game_geometry_generation, GenerationState, GeometryGeneration};
-    crate::helpers::require_operator(ctx)?;
-    let generations = ctx.db.game_geometry_generation();
-    let mut generation = match geometry_generation::active(ctx, GeometryKind::Terrain, map_id)
-        .and_then(|id| generations.id().find(id))
-    {
-        Some(generation) => generation,
-        None => generations
-            .try_insert(GeometryGeneration {
-                id: u64::MAX - u64::from(map_id),
-                kind: GeometryKind::Terrain,
-                map_id,
-                state: GenerationState::Active,
-                expected_cells: 0,
-                stored_cells: 0,
-                manifest_digest: vec![0; 32],
-                source_identity: "fixture".to_string(),
-            })
-            .map_err(|e| {
-                format!("cannot create the fixture terrain generation of map {map_id}: {e}")
-            })?,
-    };
+    use geometry_generation::game_geometry_generation;
+    let has_legacy_rows = ctx.db.game_terrain_chunk().count() > 0;
+    let mut generation = geometry_generation::fixture_generation(
+        ctx,
+        GeometryKind::Terrain,
+        map_id,
+        has_legacy_rows,
+    )?;
     let rows = ctx.db.game_terrain_cell();
     for fixture in cells {
-        let key = cell_key(map_id, fixture.cell_x, fixture.cell_y);
         let cell = TerrainCell {
             generation_id: generation.id,
-            key,
-            heights: vec![fixture.height; CELL_HEIGHTS],
+            key: cell_key(map_id, fixture.cell_x, fixture.cell_y),
+            heights: fixture.heights,
             liquid_level: fixture.liquid_level,
             has_liquid: fixture.has_liquid,
             area_id: fixture.area_id,
             deep_water_tiles: fixture.deep_water_tiles,
         };
         check_cell(map_id, &cell)?;
-        if rows.by_generation_cell().delete((generation.id, key)) == 0 {
+        if rows.by_generation_cell().delete((generation.id, cell.key)) == 0 {
             generation.stored_cells += 1;
         }
         rows.insert(cell);
     }
     generation.expected_cells = generation.stored_cells;
-    generations.id().update(generation);
+    ctx.db.game_geometry_generation().id().update(generation);
     crate::nav::record_change(ctx)
+}
+
+/// Writes fixture cells into the fixture terrain generation of `map_id`; see `put_fixture_cells`.
+#[cfg(feature = "package_test_fixture")]
+#[reducer]
+pub fn debug_put_terrain_cells(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cells: Vec<TerrainFixtureCell>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    put_fixture_cells(ctx, map_id, cells)
 }
 
 /// Writes fixture cells into the legacy terrain tables, as a Shard imported before Geometry
 /// Generations holds them.
-#[cfg(feature = "debug_reducers")]
+#[cfg(feature = "package_test_fixture")]
 #[reducer]
 pub fn debug_put_legacy_terrain(
     ctx: &ReducerContext,
@@ -470,7 +466,7 @@ pub fn debug_put_legacy_terrain(
             map_id,
             cell_x: fixture.cell_x,
             cell_y: fixture.cell_y,
-            heights: vec![fixture.height; CELL_HEIGHTS],
+            heights: fixture.heights,
             liquid_level: fixture.liquid_level,
             has_liquid: fixture.has_liquid,
             holes: 0,

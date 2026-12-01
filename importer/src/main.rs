@@ -85,6 +85,10 @@ fn main() -> Result<()> {
             scope,
             apply,
         } => vmap::run(&data_dir, &scope, apply, &shard),
+        Command::DiscardGeneration {
+            generation_id,
+            apply,
+        } => geometry_generation::discard(&shard, generation_id, apply),
         Command::VmapStatus { map } => vmap::active_generation_status(&shard, map as u32),
         Command::VmapCoverage {
             generation_id,

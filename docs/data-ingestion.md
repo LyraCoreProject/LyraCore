@@ -657,8 +657,9 @@ For each map in the World Import Scope, the importer:
 1. Derives the generation id from a blake3 digest of the kind, the map, the source identity
    (`scope=<profile>`) and every cell in key order. A rerun with the same client data and profile
    resumes the same generation; different rows stage a new one.
-2. Deletes the map's discarded generations, then calls `stage_geometry_generation`, which records
-   the expected cell count. A repeated stage of the same staging generation is accepted.
+2. Deletes the map's discarded generations, then calls `stage_geometry_generation` with the kind
+   code (0 terrain), which records the expected cell count. A repeated stage of the same staging
+   generation is accepted. The Module refuses a kind code it does not know.
 3. Sends the cells to `append_terrain_cells` as the BSATN of `Vec<TerrainCell>`, encoded by column
    name against the published `game_terrain_cell`, in batches of at most 1,046,528 bytes: 1,696
    cells of 617 bytes. On a resumed generation it first reads the stored keys and skips them; the
@@ -704,11 +705,16 @@ BSATN (36.8 MB as hex), one stage and one activation, and replacing it deletes t
 in 5 discard calls.
 
 A failed or interrupted run leaves the active generation in use. The next run of the same import
-resumes. A run with other rows prints any other staging generation of the map and leaves it:
-it may be an import running now. `discard_geometry_generation <id>` deletes one, in the same
-bounded batches; [the terrain rollout](operations/terrain-rollout.md#after-a-failure) has the
-steps. An import of one map, such as a profile with one bounded slice, touches no other map's
-terrain.
+resumes. A run with other rows prints each other staging generation of the map with its cells and
+size, up to about 650 MB for a full map, and leaves it: it may be an import running now.
+`lyracore-importer --discard-generation <id> --apply` deletes one in the same bounded batches and
+refuses the active generation; [the terrain rollout](operations/terrain-rollout.md#after-a-failure)
+has the steps. An import of one map, such as a profile with one bounded slice, touches no other
+map's terrain.
+
+Tests and Packages write terrain without an import through a map's fixture generation
+([schema](schema.md#terrain-modulesrcgeometry_generationrs-modulesrcterrainrs)). It refuses a map
+with imported terrain, so a fixture never hides or changes what an import loaded.
 
 Before its first write the importer reads the published definition and refuses a Module without
 `stage_geometry_generation`, `activate_geometry_generation`, `discard_geometry_generation`,

@@ -4,18 +4,16 @@ from headless import creates, teleport_ack
 
 
 def check_operator_characters(host):
+    from check import put_terrain_cell
+
     for map_id in [0, 1]:
         host.restore('game_map', f'id = {map_id}')
         if not host.rows(f'SELECT id FROM game_map WHERE id = {map_id}'):
             host.sql(f"INSERT INTO game_map (id,internal_name,name,map_type,linked_zone,parent,player_limit,reset_delay,ghost_entrance_map,ghost_entrance_x,ghost_entrance_y) VALUES ({map_id},'Test','Test',0,0,0,0,0,-1,0,0)")
         cell = int((17066.666 - 100) / (533.3333 / 16))
         key = (map_id << 32) | (cell << 16) | cell
-        host.restore('game_terrain_cell', f'key = {key}')
         if not host.rows(f'SELECT key FROM game_terrain_cell WHERE key = {key}'):
-            host.call('debug_put_terrain_cells', [map_id, [{
-                'cell_x': cell, 'cell_y': cell, 'height': 10, 'liquid_level': 0,
-                'has_liquid': False, 'area_id': 0, 'deep_water_tiles': 0,
-            }]])
+            put_terrain_cell(host, map_id, cell, cell, height=10)
     client = host.enter_world('Meldplayer', at=(0, 20, 0, 0))
     guid = client.guid
     args = ['mELDpLAYER', 0, 100, 100, 10.5, 1.25]

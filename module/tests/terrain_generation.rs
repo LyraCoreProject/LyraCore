@@ -1,6 +1,6 @@
 mod support;
 
-use lyracore_shared::terrain::{cell_index, cell_key};
+use lyracore_shared::terrain::cell_index;
 use serde_json::json;
 use support::{actor, Standalone};
 
@@ -13,6 +13,10 @@ const WESTFALL: u32 = 40;
 
 const NEAR: (f32, f32) = (-8900.0, -132.0);
 const FAR: (f32, f32) = (-9000.0, -132.0);
+
+const OTHER_MAP: u32 = 1;
+const OTHER_MAP_REST_AREA: u32 = 5_099_301;
+const OTHER: (f32, f32) = (100.0, 100.0);
 
 fn cell((x, y): (f32, f32)) -> (u16, u16) {
     (cell_index(x).unwrap(), cell_index(y).unwrap())
@@ -42,59 +46,35 @@ fn shard(name: &str) -> Standalone {
     shard
 }
 
-/// The BSATN of one `game_terrain_cell` row, in its declared column order.
-fn cell_row(generation_id: u64, at: (f32, f32), area_id: u32) -> Vec<u8> {
+fn at(at: (f32, f32), area_id: u32) -> support::TerrainCellRow {
     let (cell_x, cell_y) = cell(at);
-    let mut row = Vec::new();
-    row.extend(generation_id.to_le_bytes());
-    row.extend(cell_key(MAP_ID, cell_x, cell_y).to_le_bytes());
-    row.extend(145u32.to_le_bytes());
-    for _ in 0..145 {
-        row.extend(60.0f32.to_le_bytes());
+    support::TerrainCellRow {
+        map_id: MAP_ID,
+        cell_x,
+        cell_y,
+        height: 60.0,
+        area_id,
     }
-    row.extend(0.0f32.to_le_bytes());
-    row.push(0);
-    row.extend(area_id.to_le_bytes());
-    row.extend(0u64.to_le_bytes());
-    row
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn stage(shard: &Standalone, generation_id: u64, expected_cells: u32) {
-    shard.assert_call(
-        "stage_geometry_generation",
-        &[
-            &generation_id.to_string(),
-            &json!({"terrain": []}).to_string(),
-            &MAP_ID.to_string(),
-            &expected_cells.to_string(),
-            &json!(hex(&[generation_id as u8; 32])).to_string(),
-            "\"test\"",
-        ],
-    );
+    support::stage_terrain_generation(shard, generation_id, MAP_ID, expected_cells);
 }
 
 fn append(shard: &Standalone, generation_id: u64, cells: &[((f32, f32), u32)]) {
-    let mut rows = (cells.len() as u32).to_le_bytes().to_vec();
-    for (at, area_id) in cells {
-        rows.extend(cell_row(generation_id, *at, *area_id));
-    }
-    shard.assert_call(
-        "append_terrain_cells",
-        &[&generation_id.to_string(), &json!(hex(&rows)).to_string()],
-    );
+    let rows: Vec<_> = cells
+        .iter()
+        .map(|(place, area)| at(*place, *area))
+        .collect();
+    support::append_terrain_cells(shard, generation_id, &rows);
 }
 
 fn import(shard: &Standalone, generation_id: u64, cells: &[((f32, f32), u32)]) {
-    stage(shard, generation_id, cells.len() as u32);
-    append(shard, generation_id, cells);
-    shard.assert_call(
-        "activate_geometry_generation",
-        &[&generation_id.to_string()],
-    );
+    let rows: Vec<_> = cells
+        .iter()
+        .map(|(place, area)| at(*place, *area))
+        .collect();
+    support::import_terrain_generation(shard, generation_id, &rows);
 }
 
 fn count(shard: &Standalone, query: &str) -> usize {
@@ -210,31 +190,71 @@ fn a_complete_generation_replaces_the_active_one_in_one_activation_and_an_unfini
         !refusal.status.success(),
         "the active generation cannot be discarded"
     );
+    let (cell_x, cell_y) = cell(NEAR);
+    let fixture = json!([support::flat_terrain_cell(cell_x, cell_y, 60.0, ELWYNN)]).to_string();
+    let refusal = shard.call("debug_put_terrain_cells", &[&MAP_ID.to_string(), &fixture]);
+    assert!(
+        !refusal.status.success(),
+        "a fixture never changes an imported generation"
+    );
+    assert_eq!(zone_at(&shard, FAR, 6000), WESTFALL.to_string());
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn legacy_terrain_stays_read_until_its_map_has_a_generation_and_is_then_removable() {
+fn legacy_terrain_stays_read_per_map_until_that_map_has_a_generation_and_is_then_removable() {
     let shard = shard("terrain-generation-legacy");
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &OTHER_MAP_REST_AREA),
+            ("map_id", &OTHER_MAP),
+            ("area_bit", &3),
+            ("flags", &0x100),
+            ("name", &"Other map capital"),
+        ],
+    );
     let legacy = |at: (f32, f32), area_id: u32| {
         let (cell_x, cell_y) = cell(at);
-        let mut fixture = support::flat_terrain_cell(cell_x, cell_y, 60.0, area_id);
-        fixture["deep_water_tiles"] = json!(1);
-        fixture
+        support::flat_terrain_cell(cell_x, cell_y, 60.0, area_id)
     };
+    let mut deep_water = legacy(NEAR, ELWYNN);
+    deep_water["has_liquid"] = json!(true);
+    deep_water["liquid_level"] = json!(60.0);
+    deep_water["deep_water_tiles"] = json!(u64::MAX);
     shard.assert_call(
         "debug_put_legacy_terrain",
         &[
             &MAP_ID.to_string(),
-            &json!([legacy(NEAR, ELWYNN), legacy(FAR, WESTFALL)]).to_string(),
+            &json!([deep_water, legacy(FAR, WESTFALL)]).to_string(),
+        ],
+    );
+    shard.assert_call(
+        "debug_put_legacy_terrain",
+        &[
+            &OTHER_MAP.to_string(),
+            &json!([legacy(OTHER, OTHER_MAP_REST_AREA)]).to_string(),
         ],
     );
     shard.assert_call("debug_repair_after_publish", &[]);
     assert_eq!(zone_at(&shard, NEAR, 1000), ELWYNN.to_string());
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT in_deep_water FROM game_fatigue_state WHERE entity_guid = {PLAYER_GUID}"
+        ))[0]["in_deep_water"],
+        "true",
+        "legacy deep water is read from its own table"
+    );
     let refusal = shard.call("remove_legacy_terrain", &[&MAP_ID.to_string(), "0"]);
     assert!(
         !refusal.status.success(),
         "legacy terrain without a replacement stays"
+    );
+    let fixture = json!([legacy(FAR, ELWYNN)]).to_string();
+    let refusal = shard.call("debug_put_terrain_cells", &[&MAP_ID.to_string(), &fixture]);
+    assert!(
+        !refusal.status.success(),
+        "a fixture generation would hide the legacy terrain"
     );
 
     import(&shard, 1, &[(NEAR, WESTFALL)]);
@@ -250,7 +270,27 @@ fn legacy_terrain_stays_read_until_its_map_has_a_generation_and_is_then_removabl
             &[&MAP_ID.to_string(), &first_column.to_string()],
         );
     }
-    assert_eq!(count(&shard, "SELECT key FROM game_terrain_chunk"), 0);
+    assert_eq!(
+        count(&shard, "SELECT key FROM game_terrain_chunk"),
+        1,
+        "the other map keeps its legacy row"
+    );
     assert_eq!(count(&shard, "SELECT key FROM game_terrain_deep_water"), 0);
     assert_eq!(cells_of(&shard, 1), 1);
+    shard.assert_call(
+        "debug_check_rest_at",
+        &[
+            &PLAYER_GUID.to_string(),
+            &OTHER_MAP.to_string(),
+            &OTHER.0.to_string(),
+            &OTHER.1.to_string(),
+        ],
+    );
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT resting FROM game_world_entity WHERE guid = {PLAYER_GUID}"
+        ))[0]["resting"],
+        "true",
+        "a map without a generation still reads its legacy area"
+    );
 }

@@ -55,6 +55,10 @@ pub(crate) enum Command {
     VmapStatus {
         map: i64,
     },
+    DiscardGeneration {
+        generation_id: u64,
+        apply: bool,
+    },
     VmapCoverage {
         generation_id: u64,
         apply: bool,
@@ -123,6 +127,7 @@ const FLAGS: &[(&str, Arity)] = &[
     ("--vmap", Arity::Value),
     ("--vmap-status", Arity::Switch),
     ("--vmap-prepare-coverage", Arity::Value),
+    ("--discard-generation", Arity::Value),
     ("--go-models", Arity::Value),
     ("--pack-client", Arity::Value),
     ("--pack-out", Arity::Value),
@@ -164,6 +169,7 @@ const MODES: &[&str] = &[
     "--vmap",
     "--vmap-status",
     "--vmap-prepare-coverage",
+    "--discard-generation",
     "--go-models",
     "--talents",
     "--taxi-mounts",
@@ -477,6 +483,12 @@ fn command(mode: &'static str, flags: &mut Flags, shard: &Shard) -> Result<Comma
             generation_id: flags
                 .parsed(mode)?
                 .context("--vmap-prepare-coverage needs a generation id")?,
+            apply: flags.switch("--apply"),
+        },
+        "--discard-generation" => Command::DiscardGeneration {
+            generation_id: flags
+                .parsed(mode)?
+                .context("--discard-generation needs a generation id")?,
             apply: flags.switch("--apply"),
         },
         "--go-models" => Command::GoModels {

@@ -35,9 +35,27 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    fn variant(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             Self::Terrain => "terrain",
+        }
+    }
+
+    /// The Module's `GeometryKind` code.
+    fn code(self) -> u8 {
+        match self {
+            Self::Terrain => 0,
+        }
+    }
+
+    fn from_code(code: u64) -> Option<Self> {
+        (code == u64::from(Self::Terrain.code())).then_some(Self::Terrain)
+    }
+
+    /// The BSATN size of one row.
+    fn row_bytes(self) -> u64 {
+        match self {
+            Self::Terrain => 617,
         }
     }
 
@@ -96,7 +114,7 @@ impl Plan {
     pub(crate) fn digest_start(kind: Kind, map_id: u32, source_identity: &str) -> blake3::Hasher {
         let mut digest = blake3::Hasher::new();
         digest.update(b"lyracore-geometry-generation-v1");
-        digest.update(kind.variant().as_bytes());
+        digest.update(kind.name().as_bytes());
         digest.update(&map_id.to_le_bytes());
         digest.update(&(source_identity.len() as u32).to_le_bytes());
         digest.update(source_identity.as_bytes());
@@ -155,77 +173,83 @@ pub(crate) fn require_module(shard: &Shard, kind: Kind) -> Result<()> {
     Ok(())
 }
 
+// The Module's generation states.
+const STAGING: u64 = 0;
+const ACTIVE: u64 = 1;
+const DISCARDED: u64 = 2;
+
 #[derive(Debug, Clone, PartialEq)]
 struct Generation {
     id: u64,
-    kind: String,
-    state: String,
+    kind: u64,
+    map_id: u64,
+    state: u64,
     expected_cells: u64,
     stored_cells: u64,
 }
 
-// SQL answers an enum value as `[tag, payload]`; the tag indexes the variants its schema names.
-fn variant(result: &Json, column: &str, value: &Json) -> String {
-    let tag = value.get(0).and_then(Json::as_u64);
-    result
-        .pointer("/schema/elements")
-        .and_then(Json::as_array)
-        .and_then(|elements| {
-            elements
-                .iter()
-                .find(|element| element.pointer("/name/some") == Some(&json!(column)))
-        })
-        .and_then(|element| element.pointer("/algebraic_type/Sum/variants"))
-        .and_then(Json::as_array)
-        .zip(tag)
-        .and_then(|(variants, tag)| variants.get(usize::try_from(tag).ok()?))
-        .and_then(|variant| variant.pointer("/name/some"))
-        .and_then(Json::as_str)
-        .unwrap_or_default()
-        .to_owned()
+impl Generation {
+    /// The cells it holds and their size, as a run prints them.
+    fn size(&self) -> String {
+        format!(
+            "{}/{} cells, about {} MB",
+            self.stored_cells,
+            self.expected_cells,
+            self.stored_cells * Kind::from_code(self.kind).map_or(0, Kind::row_bytes) / 1_000_000
+        )
+    }
 }
 
-fn generations(shard: &Shard, map_id: u32, kind: Kind) -> Result<Vec<Generation>> {
+fn select_generations(shard: &Shard, condition: &str) -> Result<Vec<Generation>> {
     let output = shard.query_json(
         "geometry",
-        &format!("SELECT * FROM game_geometry_generation WHERE map_id = {map_id}"),
+        &format!(
+            "SELECT id, kind, map_id, state, expected_cells, stored_cells FROM game_geometry_generation WHERE {condition}"
+        ),
     )?;
     let value: Json = serde_json::from_str(&output).context("parse geometry generations")?;
-    let result = value.get(0).unwrap_or(&Json::Null);
     sql_column_rows(
         &value,
-        &["id", "kind", "state", "expected_cells", "stored_cells"],
+        &[
+            "id",
+            "kind",
+            "map_id",
+            "state",
+            "expected_cells",
+            "stored_cells",
+        ],
     )
     .into_iter()
     .map(|row| {
+        let number = |at: usize, name: &str| row[at].as_u64().with_context(|| name.to_string());
         Ok(Generation {
-            id: row[0].as_u64().context("generation id")?,
-            kind: variant(result, "kind", row[1]),
-            state: variant(result, "state", row[2]),
-            expected_cells: row[3].as_u64().context("expected_cells")?,
-            stored_cells: row[4].as_u64().context("stored_cells")?,
+            id: number(0, "id")?,
+            kind: number(1, "kind")?,
+            map_id: number(2, "map_id")?,
+            state: number(3, "state")?,
+            expected_cells: number(4, "expected_cells")?,
+            stored_cells: number(5, "stored_cells")?,
         })
     })
-    .collect::<Result<Vec<_>>>()
-    .map(|generations| {
-        generations
-            .into_iter()
-            .filter(|generation| generation.kind == kind.variant())
-            .collect()
-    })
+    .collect()
+}
+
+fn generations(shard: &Shard, map_id: u32, kind: Kind) -> Result<Vec<Generation>> {
+    select_generations(
+        shard,
+        &format!("map_id = {map_id} AND kind = {}", kind.code()),
+    )
 }
 
 /// Whether `map_id` has an active generation of `kind`.
 pub(crate) fn has_active(shard: &Shard, map_id: u32, kind: Kind) -> Result<bool> {
     Ok(generations(shard, map_id, kind)?
         .iter()
-        .any(|generation| generation.state == "active"))
+        .any(|generation| generation.state == ACTIVE))
 }
 
-fn generation(shard: &Shard, map_id: u32, kind: Kind, id: u64) -> Result<Option<Generation>> {
-    Ok(generations(shard, map_id, kind)?
-        .into_iter()
-        .find(|generation| generation.id == id))
+fn generation(shard: &Shard, id: u64) -> Result<Option<Generation>> {
+    Ok(select_generations(shard, &format!("id = {id}"))?.pop())
 }
 
 fn count(shard: &Shard, query: &str) -> Result<u64> {
@@ -249,33 +273,41 @@ pub(crate) fn print_dry_run(shard: &Shard, plan: &Plan) -> Result<()> {
         batches.len()
     );
     for generation in generations(shard, map_id, kind)? {
-        match generation.state.as_str() {
-            "active" if generation.id == plan.generation_id => {
-                println!("-- DRY RUN: map {map_id}: generation {} is already active", generation.id)
+        let (id, size) = (generation.id, generation.size());
+        match generation.state {
+            ACTIVE if id == plan.generation_id => {
+                println!("-- DRY RUN: map {map_id}: generation {id} is already active")
             }
-            "active" => println!(
-                "-- DRY RUN: map {map_id}: would replace active generation {} ({} cells) and delete it",
-                generation.id, generation.stored_cells
+            ACTIVE => println!(
+                "-- DRY RUN: map {map_id}: would replace active generation {id} ({size}) and delete it"
             ),
-            "discarded" => println!(
-                "-- DRY RUN: map {map_id}: would delete discarded generation {} ({} cells)",
-                generation.id, generation.stored_cells
+            DISCARDED => println!(
+                "-- DRY RUN: map {map_id}: would delete discarded generation {id} ({size})"
             ),
-            _ if generation.id == plan.generation_id => println!(
-                "-- DRY RUN: map {map_id}: would resume staging generation {} ({}/{} cells)",
-                generation.id, generation.stored_cells, generation.expected_cells
+            _ if id == plan.generation_id => println!(
+                "-- DRY RUN: map {map_id}: would resume staging generation {id} ({size})"
             ),
-            _ => println!(
-                "-- DRY RUN: map {map_id}: staging generation {} ({}/{} cells) belongs to another import; see docs/data-ingestion.md#geometry-generations",
-                generation.id, generation.stored_cells, generation.expected_cells
-            ),
+            _ => println!("-- DRY RUN: map {map_id}: {}", stale(&generation)),
         }
     }
     let legacy = legacy_rows(shard, plan)?;
     if legacy > 0 {
-        println!("-- DRY RUN: map {map_id}: would delete {legacy} legacy row(s) from {} after activation", kind.legacy().0);
+        println!(
+            "-- DRY RUN: map {map_id}: would delete {legacy} legacy row(s) from {} after activation",
+            kind.legacy().0
+        );
     }
     Ok(())
+}
+
+fn stale(generation: &Generation) -> String {
+    format!(
+        "staging generation {} ({}) is not this run's; once no other import of map {} runs, delete it with --discard-generation {} --apply",
+        generation.id,
+        generation.size(),
+        generation.map_id,
+        generation.id
+    )
 }
 
 fn legacy_rows(shard: &Shard, plan: &Plan) -> Result<u64> {
@@ -299,17 +331,14 @@ pub(crate) fn apply(shard: &Shard, plan: &Plan) -> Result<()> {
     remove_discarded(shard, map_id, kind, &mut requests)?;
     for other in generations(shard, map_id, kind)?
         .into_iter()
-        .filter(|generation| generation.state == "staging" && generation.id != id)
+        .filter(|generation| generation.state == STAGING && generation.id != id)
     {
-        println!(
-            "{kind:?}: map {map_id}: staging generation {} ({}/{} cells) was left by another import; discard it with discard_geometry_generation once no import of map {map_id} runs",
-            other.id, other.stored_cells, other.expected_cells
-        );
+        println!("{kind:?}: map {map_id}: {}", stale(&other));
     }
-    let existing = generation(shard, map_id, kind, id)?;
+    let existing = generation(shard, id)?;
     if existing
         .as_ref()
-        .is_some_and(|generation| generation.state == "active")
+        .is_some_and(|generation| generation.state == ACTIVE)
     {
         println!("{kind:?}: map {map_id}: generation {id} is already active");
     } else {
@@ -317,7 +346,7 @@ pub(crate) fn apply(shard: &Shard, plan: &Plan) -> Result<()> {
             "stage_geometry_generation",
             &[
                 json!(id),
-                json!({ kind.variant(): [] }),
+                json!(kind.code()),
                 json!(map_id),
                 json!(plan.rows.len()),
                 json!(hex_text(&plan.digest)),
@@ -397,20 +426,48 @@ fn stored_keys(shard: &Shard, kind: Kind, id: u64) -> Result<HashSet<u64>> {
 fn remove_discarded(shard: &Shard, map_id: u32, kind: Kind, requests: &mut usize) -> Result<()> {
     for discarded in generations(shard, map_id, kind)?
         .into_iter()
-        .filter(|generation| generation.state == "discarded")
+        .filter(|generation| generation.state == DISCARDED)
     {
-        let calls = drain(
-            discarded.id,
-            || Ok(generation(shard, map_id, kind, discarded.id)?.map(|g| g.stored_cells)),
-            || shard.call_reducer_args("discard_geometry_generation", &[json!(discarded.id)]),
-        )?;
-        *requests += calls;
-        println!(
-            "{kind:?}: map {map_id}: deleted generation {} ({} cells) in {calls} call(s)",
-            discarded.id, discarded.stored_cells
-        );
+        *requests += remove(shard, &discarded)?;
     }
     Ok(())
+}
+
+fn remove(shard: &Shard, generation: &Generation) -> Result<usize> {
+    let id = generation.id;
+    let calls = drain(
+        id,
+        || Ok(self::generation(shard, id)?.map(|g| g.stored_cells)),
+        || shard.call_reducer_args("discard_geometry_generation", &[json!(id)]),
+    )?;
+    println!(
+        "map {}: deleted generation {id} ({}) in {calls} call(s)",
+        generation.map_id,
+        generation.size()
+    );
+    Ok(calls)
+}
+
+/// Deletes the staging or discarded generation `id` that an abandoned import left; refuses the
+/// active one. Without `apply` it prints what it would delete.
+pub(crate) fn discard(shard: &Shard, id: u64, apply: bool) -> Result<()> {
+    let generation = generation(shard, id)?
+        .with_context(|| format!("the Shard holds no geometry generation {id}"))?;
+    if generation.state == ACTIVE {
+        bail!(
+            "geometry generation {id} is the active one of map {}; an import of that map replaces it",
+            generation.map_id
+        );
+    }
+    if !apply {
+        println!(
+            "-- DRY RUN: would delete geometry generation {id} of map {} ({})",
+            generation.map_id,
+            generation.size()
+        );
+        return Ok(());
+    }
+    remove(shard, &generation).map(|_| ())
 }
 
 // Each call deletes rows, or the generation row once no row is left; one that does neither stops.
@@ -512,21 +569,5 @@ mod tests {
             error.to_string().contains("still holds 9 cell(s)"),
             "{error}"
         );
-    }
-
-    #[test]
-    fn a_variant_names_the_tag_the_sql_schema_gives() {
-        let names = |names: &[&str]| -> Vec<Json> {
-            names
-                .iter()
-                .map(|name| json!({"name": {"some": name}, "algebraic_type": {"Product": {"elements": []}}}))
-                .collect()
-        };
-        let result = json!({"schema": {"elements": [
-            {"name": {"some": "state"}, "algebraic_type": {"Sum": {"variants": names(&["staging", "active", "discarded"])}}},
-        ]}});
-        assert_eq!(variant(&result, "state", &json!([1, []])), "active");
-        assert_eq!(variant(&result, "state", &json!([7, []])), "");
-        assert_eq!(variant(&result, "kind", &json!([0, []])), "");
     }
 }

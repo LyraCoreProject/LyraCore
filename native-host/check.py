@@ -74,13 +74,21 @@ def spawn(host, near, entry, distance):
     return spawned.pop()
 
 
-def terrain_chunk(host, cell_x, cell_y, area, liquid_level=0, deep_water_tiles=0):
-    """Replaces the flat terrain cell at (cell_x, cell_y) on map 0; liquid_level 0 means no liquid."""
-    host.restore('game_terrain_cell', f'key = {(cell_x << 16) | cell_y}')
-    host.call('debug_put_terrain_cells', [0, [{
-        'cell_x': cell_x, 'cell_y': cell_y, 'height': 0, 'liquid_level': liquid_level,
+def put_terrain_cell(host, map_id, cell_x, cell_y, height=0, area=0, liquid_level=0, deep_water_tiles=0):
+    """Replaces a flat cell in the fixture terrain of map_id; reset() removes the cell, and the
+    fixture terrain generation when this call created it. liquid_level 0 means no liquid."""
+    host.restore('game_geometry_generation', f'id = {(1 << 64) - 1 - map_id}')
+    host.restore('game_terrain_cell', f'key = {(map_id << 32) | (cell_x << 16) | cell_y}')
+    host.call('debug_put_terrain_cells', [map_id, [{
+        'cell_x': cell_x, 'cell_y': cell_y, 'heights': [height] * 145, 'liquid_level': liquid_level,
         'has_liquid': liquid_level != 0, 'area_id': area, 'deep_water_tiles': deep_water_tiles,
     }]])
+
+
+def terrain_chunk(host, cell_x, cell_y, area, liquid_level=0, deep_water_tiles=0):
+    """Replaces the flat terrain cell at (cell_x, cell_y) on map 0; liquid_level 0 means no liquid."""
+    put_terrain_cell(host, 0, cell_x, cell_y, area=area, liquid_level=liquid_level,
+                     deep_water_tiles=deep_water_tiles)
 
 
 def ignored_requests(client):

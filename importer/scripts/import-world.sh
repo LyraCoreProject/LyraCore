@@ -107,7 +107,9 @@ EXPECTED_MAPS="$(printf '%s\n' $EXPECTED_MAPS | sort -u)"
 db_spatial_probe() {
   for t in game_creature_spawn game_gameobject game_terrain_chunk game_geometry_generation game_nav_chunk; do
     # Offline tests extract these functions without q() or SPACETIME_SERVER.
-    out="$(spacetime sql "$DB" "SELECT map_id FROM $t" --server "${SPACETIME_SERVER:-http://127.0.0.1:3000}" 2>&1)" || { echo "!$t"; continue; }
+    # Readers see only an active generation (state 1), not a staging one a failed run left.
+    where=""; [ "$t" = game_geometry_generation ] && where=" WHERE state = 1"
+    out="$(spacetime sql "$DB" "SELECT map_id FROM $t$where" --server "${SPACETIME_SERVER:-http://127.0.0.1:3000}" 2>&1)" || { echo "!$t"; continue; }
     printf '%s\n' "$out"
   done | grep -oE '^ *[0-9]+ *$|^!.+' | tr -d ' ' | sort -u
 }
@@ -118,7 +120,8 @@ foreign_spatial_maps() { comm -23 <(probe_maps "$1") <(printf '%s\n' "$EXPECTED_
 # init seeds neither terrain nor navigation rows.
 db_imported_probe() {
   for t in game_terrain_chunk game_geometry_generation game_nav_chunk; do
-    out="$(spacetime sql "$DB" "SELECT map_id FROM $t" --server "${SPACETIME_SERVER:-http://127.0.0.1:3000}" 2>&1)" || { echo "!$t"; continue; }
+    where=""; [ "$t" = game_geometry_generation ] && where=" WHERE state = 1"
+    out="$(spacetime sql "$DB" "SELECT map_id FROM $t$where" --server "${SPACETIME_SERVER:-http://127.0.0.1:3000}" 2>&1)" || { echo "!$t"; continue; }
     printf '%s\n' "$out"
   done | grep -oE '^ *[0-9]+ *$|^!.+' | tr -d ' ' | sort -u
 }
@@ -434,7 +437,14 @@ chk0 "Goldshire anchor trainers spawned {328,377,906,913,917,927} (NOT total cov
 chk "class trainer offerings (learn_skill_line=0)"   "$FLOOR_TRAINER_OFFERINGS_CLASS" "$(n "SELECT spell_id FROM game_trainer_spell WHERE learn_skill_line = 0")"
 chk "profession learn offerings (learn_skill_line>0)" "$FLOOR_TRAINER_OFFERINGS_PROFESSION" "$(n "SELECT spell_id FROM game_trainer_spell WHERE learn_skill_line > 0")"
 chk "GameObjects written (static + pool members)"    "$FLOOR_GATHER_NODE_GO" "$(go_written)"
-chk_open_world "terrain cells (ground-z heightmap)" "$FLOOR_TERRAIN_CHUNKS" "$(n "SELECT key FROM game_terrain_cell" '[0-9]')"
+active_terrain_cells() {
+  local id total=0
+  for id in $(q_list "SELECT id FROM game_geometry_generation WHERE kind = 0 AND state = 1"); do
+    total=$((total + $(n "SELECT key FROM game_terrain_cell WHERE generation_id = $id" '[0-9]')))
+  done
+  printf '%s' "$total"
+}
+chk_open_world "terrain cells of active generations (ground-z heightmap)" "$FLOOR_TERRAIN_CHUNKS" "$(active_terrain_cells)"
 chk_open_world "nav chunks (walkability/LoS grid)"   "$FLOOR_NAV_CHUNKS" "$(n "SELECT key FROM game_nav_chunk" '[0-9]')"
 chk0 "innkeeper Farley(295) spawned"      "$FLOOR_INNKEEPER_FARLEY" "$(n "SELECT guid FROM game_world_entity WHERE entry=295 AND owner_guid=0" '[0-9]{6,}')"
 chk "spawn rows on this run's map ($MAP)" "$FLOOR_CONTINENT_SPAWNS" "$(n "SELECT guid FROM game_creature_spawn WHERE map_id = $MAP" '[0-9]')"

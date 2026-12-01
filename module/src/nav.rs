@@ -206,8 +206,8 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-// Only the importer writes nav chunks, coverage and active generations, so a cell or an active
-// generation read once stays valid for the scope.
+// Only another reducer writes nav chunks or coverage or changes the active generation, so a cell
+// or an active generation read once stays valid for the scope.
 pub(crate) fn with_cell_cache<T>(query: impl FnOnce() -> T) -> T {
     struct RestoreCache(Option<HashMap<CellKey, Option<NavCellData>>>);
     impl Drop for RestoreCache {

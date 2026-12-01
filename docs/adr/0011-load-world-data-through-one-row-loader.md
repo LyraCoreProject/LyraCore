@@ -198,10 +198,11 @@ World Editor changes with it (step 9). Without it the two DTOs stay.
    encoded `Vec<u8>`, which at least doubles the body and still needs one request per MiB. If
    that cost shows, the WebSocket `v1.bsatn.spacetimedb` protocol carries them raw
    (`client-api-messages` 2.14, `websocket/v1.rs:24`).
-4. Stage terrain and navigation in Geometry Generations, as vmap already does: stage, append,
-   verify, activate in one transaction. Readers resolve the active generation per map. Activation
-   deletes the generation it replaces, which vmap does not do yet (see the bug below). A failed
-   terrain import then leaves the old terrain active instead of a half-cleared table.
+4. Stage terrain and navigation in Geometry Generations, as vmap already does: stage and append in
+   many transactions, then check the generation and make it active in one. Readers resolve the
+   active generation per map. Activation discards the generation it replaces, and bounded calls
+   after it delete that generation's rows, since one transaction cannot delete a large generation.
+   A failed terrain import then leaves the old terrain active instead of a half-cleared table.
 
 Calls for a full-world import, from the code and the
 [port census](../../conformance/vmangos-port-census/README.md) plan counts:

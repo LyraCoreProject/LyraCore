@@ -3,34 +3,54 @@
 
 use std::cell::RefCell;
 
-use spacetimedb::{reducer, table, ReducerContext, SpacetimeType, Table};
+use spacetimedb::{reducer, table, ReducerContext, Table};
 
-#[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GeometryKind {
+/// The rows a generation holds, stored as its `kind` code so a new kind adds a code, not a
+/// variant of a published type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GeometryKind {
     Terrain,
 }
 
-#[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GenerationState {
-    /// Takes rows; nothing reads it.
-    Staging,
-    /// What readers of its map and kind read; at most one per map and kind.
-    Active,
-    /// Replaced or abandoned; nothing reads it, and removal deletes its rows.
-    Discarded,
+impl GeometryKind {
+    const TERRAIN: u8 = 0;
+
+    pub(crate) fn code(self) -> u8 {
+        match self {
+            Self::Terrain => Self::TERRAIN,
+        }
+    }
+
+    fn from_code(code: u8) -> Result<Self, String> {
+        match code {
+            Self::TERRAIN => Ok(Self::Terrain),
+            _ => Err(format!(
+                "geometry kind {code} is not one this Module stores"
+            )),
+        }
+    }
 }
+
+/// Takes rows; nothing reads it.
+pub(crate) const STAGING: u8 = 0;
+/// What readers of its map and kind read; at most one per map and kind.
+pub(crate) const ACTIVE: u8 = 1;
+/// Replaced or abandoned; nothing reads it, and removal deletes its rows.
+pub(crate) const DISCARDED: u8 = 2;
+
+/// The `source_identity` of a generation a debug fixture creates, which only fixtures write into.
+pub(crate) const FIXTURE_SOURCE: &str = "fixture";
 
 #[table(
     accessor = game_geometry_generation,
-    public,
     index(accessor = by_map, btree(columns = [map_id]))
 )]
 pub struct GeometryGeneration {
     #[primary_key]
     pub id: u64,
-    pub kind: GeometryKind,
+    pub kind: u8,
     pub map_id: u32,
-    pub state: GenerationState,
+    pub state: u8,
     pub expected_cells: u32,
     /// Rows the generation holds now; activation needs it to equal `expected_cells`.
     pub stored_cells: u32,
@@ -45,26 +65,26 @@ type ActiveKey = (u8, u32);
 type Memo = Option<Vec<(ActiveKey, Option<u64>)>>;
 
 thread_local! {
-    static ACTIVE: RefCell<Memo> = const { RefCell::new(None) };
+    static ACTIVE_MEMO: RefCell<Memo> = const { RefCell::new(None) };
 }
 
-/// Runs `query` with each map's active generation read at most once. Only activation changes it,
-/// and activation is its own reducer.
+/// Runs `query` with each map's active generation read at most once. Only another reducer
+/// changes which generation is active.
 pub(crate) fn with_active_generations<T>(query: impl FnOnce() -> T) -> T {
     struct Restore(Memo);
     impl Drop for Restore {
         fn drop(&mut self) {
-            ACTIVE.with(|memo| *memo.borrow_mut() = self.0.take());
+            ACTIVE_MEMO.with(|memo| *memo.borrow_mut() = self.0.take());
         }
     }
-    let _restore = Restore(ACTIVE.with(|memo| memo.replace(Some(Vec::new()))));
+    let _restore = Restore(ACTIVE_MEMO.with(|memo| memo.replace(Some(Vec::new()))));
     query()
 }
 
 /// The active generation of `kind` for `map_id`, if one was ever activated.
 pub(crate) fn active(ctx: &ReducerContext, kind: GeometryKind, map_id: u32) -> Option<u64> {
-    let key = (kind as u8, map_id);
-    if let Some(hit) = ACTIVE.with(|memo| {
+    let key = (kind.code(), map_id);
+    if let Some(hit) = ACTIVE_MEMO.with(|memo| {
         memo.borrow()
             .as_ref()?
             .iter()
@@ -78,9 +98,9 @@ pub(crate) fn active(ctx: &ReducerContext, kind: GeometryKind, map_id: u32) -> O
         .game_geometry_generation()
         .by_map()
         .filter(map_id)
-        .find(|g| g.kind == kind && g.state == GenerationState::Active)
+        .find(|g| g.kind == kind.code() && g.state == ACTIVE)
         .map(|g| g.id);
-    ACTIVE.with(|memo| {
+    ACTIVE_MEMO.with(|memo| {
         if let Some(memo) = memo.borrow_mut().as_mut() {
             memo.push((key, id));
         }
@@ -92,7 +112,7 @@ pub(crate) fn active_maps(ctx: &ReducerContext, kind: GeometryKind) -> Vec<u32> 
     ctx.db
         .game_geometry_generation()
         .iter()
-        .filter(|g| g.kind == kind && g.state == GenerationState::Active)
+        .filter(|g| g.kind == kind.code() && g.state == ACTIVE)
         .map(|g| g.map_id)
         .collect()
 }
@@ -109,15 +129,15 @@ pub(crate) fn staging(
         .id()
         .find(generation_id)
         .ok_or_else(|| format!("unknown geometry generation {generation_id}"))?;
-    if generation.kind != kind {
+    if generation.kind != kind.code() {
         return Err(format!(
-            "geometry generation {generation_id} holds {:?} rows, not {kind:?}",
+            "geometry generation {generation_id} holds kind {} rows, not {kind:?}",
             generation.kind
         ));
     }
-    if generation.state != GenerationState::Staging {
+    if generation.state != STAGING {
         return Err(format!(
-            "geometry generation {generation_id} is {:?}, not staging",
+            "geometry generation {generation_id} is in state {}, not staging",
             generation.state
         ));
     }
@@ -150,21 +170,24 @@ pub(crate) fn record_stored(
 pub fn stage_geometry_generation(
     ctx: &ReducerContext,
     generation_id: u64,
-    kind: GeometryKind,
+    kind: u8,
     map_id: u32,
     expected_cells: u32,
     manifest_digest: Vec<u8>,
     source_identity: String,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    GeometryKind::from_code(kind)?;
     if expected_cells == 0 {
         return Err("a geometry generation needs at least one cell".to_string());
     }
     if manifest_digest.len() != 32 {
         return Err("a geometry generation manifest digest is 32 bytes".to_string());
     }
-    if source_identity.is_empty() {
-        return Err("a geometry generation needs a source identity".to_string());
+    if source_identity.is_empty() || source_identity == FIXTURE_SOURCE {
+        return Err(format!(
+            "a staged geometry generation needs a source identity other than {FIXTURE_SOURCE:?}"
+        ));
     }
     let generations = ctx.db.game_geometry_generation();
     match generations.id().find(generation_id) {
@@ -173,7 +196,7 @@ pub fn stage_geometry_generation(
                 id: generation_id,
                 kind,
                 map_id,
-                state: GenerationState::Staging,
+                state: STAGING,
                 expected_cells,
                 stored_cells: 0,
                 manifest_digest,
@@ -182,7 +205,7 @@ pub fn stage_geometry_generation(
             Ok(())
         }
         Some(row)
-            if row.state == GenerationState::Staging
+            if row.state == STAGING
                 && row.kind == kind
                 && row.map_id == map_id
                 && row.expected_cells == expected_cells
@@ -192,7 +215,7 @@ pub fn stage_geometry_generation(
             Ok(())
         }
         Some(row) => Err(format!(
-            "geometry generation {generation_id} already exists as {:?} {:?} of map {}",
+            "geometry generation {generation_id} already exists in state {} as kind {} of map {}",
             row.state, row.kind, row.map_id
         )),
     }
@@ -212,11 +235,9 @@ pub fn activate_geometry_generation(
         .find(generation_id)
         .ok_or_else(|| format!("unknown geometry generation {generation_id}"))?;
     match generation.state {
-        GenerationState::Active => return Ok(()),
-        GenerationState::Discarded => {
-            return Err(format!("geometry generation {generation_id} is discarded"))
-        }
-        GenerationState::Staging => {}
+        ACTIVE => return Ok(()),
+        STAGING => {}
+        _ => return Err(format!("geometry generation {generation_id} is discarded")),
     }
     if generation.stored_cells != generation.expected_cells {
         return Err(format!(
@@ -227,13 +248,13 @@ pub fn activate_geometry_generation(
     let replaced: Vec<_> = generations
         .by_map()
         .filter(generation.map_id)
-        .filter(|g| g.kind == generation.kind && g.state == GenerationState::Active)
+        .filter(|g| g.kind == generation.kind && g.state == ACTIVE)
         .collect();
     for mut row in replaced {
-        row.state = GenerationState::Discarded;
+        row.state = DISCARDED;
         generations.id().update(row);
     }
-    generation.state = GenerationState::Active;
+    generation.state = ACTIVE;
     generations.id().update(generation);
     crate::nav::record_change(ctx)
 }
@@ -247,13 +268,13 @@ pub fn discard_geometry_generation(ctx: &ReducerContext, generation_id: u64) -> 
     let Some(mut generation) = generations.id().find(generation_id) else {
         return Ok(());
     };
-    if generation.state == GenerationState::Active {
+    if generation.state == ACTIVE {
         return Err(format!(
             "geometry generation {generation_id} is active; activate its replacement instead"
         ));
     }
-    generation.state = GenerationState::Discarded;
-    let removal = match generation.kind {
+    generation.state = DISCARDED;
+    let removal = match GeometryKind::from_code(generation.kind)? {
         GeometryKind::Terrain => crate::terrain::remove_generation_batch(ctx, &generation),
     };
     generation.stored_cells = generation.stored_cells.saturating_sub(removal.removed);
@@ -296,9 +317,62 @@ pub(crate) fn remove_in_bands(
     }
 }
 
+/// The fixture generation of `kind` for `map_id`, which it creates when the map has no imported
+/// rows of that kind. `has_legacy_rows` says whether rows from before generations remain.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn fixture_generation(
+    ctx: &ReducerContext,
+    kind: GeometryKind,
+    map_id: u32,
+    has_legacy_rows: bool,
+) -> Result<GeometryGeneration, String> {
+    let generations = ctx.db.game_geometry_generation();
+    if let Some(active) = active(ctx, kind, map_id).and_then(|id| generations.id().find(id)) {
+        if active.source_identity != FIXTURE_SOURCE {
+            return Err(format!(
+                "map {map_id} has imported {kind:?} generation {}; a fixture does not change it",
+                active.id
+            ));
+        }
+        return Ok(active);
+    }
+    if has_legacy_rows {
+        return Err(format!(
+            "the Shard still holds {kind:?} rows from before Geometry Generations; a fixture generation of map {map_id} would hide them"
+        ));
+    }
+    generations
+        .try_insert(GeometryGeneration {
+            id: fixture_generation_id(map_id),
+            kind: kind.code(),
+            map_id,
+            state: ACTIVE,
+            expected_cells: 0,
+            stored_cells: 0,
+            manifest_digest: vec![0; 32],
+            source_identity: FIXTURE_SOURCE.to_string(),
+        })
+        .map_err(|e| format!("cannot create the fixture generation of map {map_id}: {e}"))
+}
+
+/// The id of a map's fixture generation; an import's ids come from its manifest digest.
+#[cfg(feature = "debug_reducers")]
+fn fixture_generation_id(map_id: u32) -> u64 {
+    u64::MAX - u64::from(map_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kind_code_reads_back_and_an_unknown_code_is_refused() {
+        assert_eq!(
+            GeometryKind::from_code(GeometryKind::Terrain.code()),
+            Ok(GeometryKind::Terrain)
+        );
+        assert!(GeometryKind::from_code(1).is_err());
+    }
 
     #[test]
     fn a_removal_stops_after_the_band_that_reaches_its_budget() {

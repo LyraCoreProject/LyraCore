@@ -14,7 +14,7 @@ pub(crate) fn map_dir(map_id: u32) -> Result<&'static str> {
         1 => Ok("Kalimdor"),
         // A scalar heightmap cannot represent the stacked floors in Deadmines.
         36 => bail!(
-            "map 36 (Deadmines) has stacked instance floors that game_terrain_chunk cannot \
+            "map 36 (Deadmines) has stacked instance floors that a terrain cell cannot \
              represent; terrain import remains unavailable"
         ),
         m => bail!("no terrain map-name mapping for map {m}"),

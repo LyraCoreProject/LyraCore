@@ -102,7 +102,8 @@ pub fn stormwind_area_statement() -> &'static str {
 /// One flat map 0 terrain cell without liquid, as `debug_put_terrain_cells` takes it.
 pub fn terrain_cell(area: u32, (x, y): (u16, u16)) -> String {
     format!(
-        r#"{{"cell_x":{x},"cell_y":{y},"height":0,"liquid_level":0,"has_liquid":false,"area_id":{area},"deep_water_tiles":0}}"#
+        r#"{{"cell_x":{x},"cell_y":{y},"heights":[{heights}],"liquid_level":0,"has_liquid":false,"area_id":{area},"deep_water_tiles":0}}"#,
+        heights = ["0"; 145].join(",")
     )
 }
 
