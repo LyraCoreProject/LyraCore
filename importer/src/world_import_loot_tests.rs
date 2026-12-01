@@ -545,3 +545,42 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
         build_loot_family_rows(&patched_loot_source(), &creatures, &creatures, &[10]).unwrap(),
     )
 }
+
+fn pickpocket(rows: u64) -> TableLoad {
+    TableLoad::new(
+        "loot",
+        "game_pickpocket_loot",
+        (1..=rows).map(|id| Row::new().with("id", id)).collect(),
+    )
+}
+
+#[test]
+fn kept_operator_pickpocket_rows_must_lie_above_the_imported_ids() {
+    assert!(require_kept_pickpocket_ids_clear(&[pickpocket(3)], || Ok(vec![4, 90])).is_ok());
+
+    let refusal =
+        require_kept_pickpocket_ids_clear(&[pickpocket(3)], || Ok(vec![2, 90])).unwrap_err();
+
+    assert!(
+        refusal
+            .to_string()
+            .starts_with("loot reimport: kept pickpocket rows [2] name an Operator template"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_source_pickpocket_row_that_names_an_operator_template_refuses_the_plan() {
+    let creatures = HashMap::from([(5_200_500, 10)]);
+
+    let refusal = build_loot_family_rows(&patched_loot_source(), &creatures, &HashMap::new(), &[])
+        .err()
+        .unwrap();
+
+    assert!(
+        refusal
+            .to_string()
+            .starts_with("pickpocketing_loot_template: creature 5200500 item"),
+        "{refusal}"
+    );
+}

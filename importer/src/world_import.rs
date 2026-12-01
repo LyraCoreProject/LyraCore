@@ -531,8 +531,6 @@ fn derived_spell_rank_rows(
     Ok(rows)
 }
 
-use lyracore_package_delta::ids::SYNTHETIC_PROC_EVENT_ID_FLOOR as SYNTHETIC_PROC_EVENT_FLOOR;
-
 type NpcTextSlot = (String, String, f32);
 
 fn slots_first_nonempty(slots: &[NpcTextSlot; 8]) -> String {
@@ -2026,6 +2024,7 @@ fn build_loot_family_rows(
             continue;
         };
         for drop in drops {
+            below_operator_templates("pickpocketing_loot_template", *creature_entry, drop.item)?;
             pickpocket_rows.push(drop.row(pickpocket_row_id, "creature_entry", *creature_entry));
             pickpocket_row_id += 1;
         }
@@ -2906,6 +2905,33 @@ fn require_weighted_properties(
     Ok(())
 }
 
+/// A loot reimport keeps pickpocket rows that name an Operator template; the importer numbers its
+/// rows from 1, so a kept row's id must lie above them, as the Operator Content API assigns it.
+fn require_kept_pickpocket_ids_clear(
+    loads: &[TableLoad],
+    kept: impl FnOnce() -> Result<Vec<u64>>,
+) -> Result<()> {
+    let Some(imported) = loads
+        .iter()
+        .find(|load| {
+            load.family == lyracore_package_delta::LOOT_FAMILY
+                && load.table == "game_pickpocket_loot"
+        })
+        .map(|load| load.rows.len() as u64)
+    else {
+        return Ok(());
+    };
+    let colliding: Vec<u64> = kept()?
+        .into_iter()
+        .filter(|id| *id != 0 && *id <= imported)
+        .collect();
+    ensure!(
+        colliding.is_empty(),
+        "loot reimport: kept pickpocket rows {colliding:?} name an Operator template and collide with the {imported} imported rows; give them ids above {imported} through the Operator Content API first"
+    );
+    Ok(())
+}
+
 /// Requires a cold import; see docs/danger-zones.md#vendor-stock-migration.
 fn preflight_item_replacement(args: &WorldImportArgs, items: &ItemReplacement) -> Result<()> {
     let shard = &args.shard;
@@ -3039,6 +3065,17 @@ pub(crate) fn emit_plan(
         .map(|[id]| id)
         .collect())
     })?;
+    require_kept_pickpocket_ids_clear(&plan.loads, || {
+        Ok(item_replacement_rows::<[u64; 1]>(
+            &args.shard,
+            &format!(
+                "SELECT id FROM game_pickpocket_loot WHERE creature_entry >= {OPERATOR_TEMPLATE_ID_FLOOR} OR item_entry >= {OPERATOR_TEMPLATE_ID_FLOOR}"
+            ),
+        )?
+        .into_iter()
+        .map(|[id]| id)
+        .collect())
+    })?;
     let loads = args.shard.prepare_loads(&plan.loads)?;
     args.shard.run_sql_statements(&plan.stmts, "creatures")?;
     args.shard.load(&loads)?;
@@ -3087,6 +3124,10 @@ pub(crate) fn world_sample_loads() -> Vec<TableLoad> {
 #[cfg(test)]
 #[path = "world_import_gameobjects_tests.rs"]
 mod gameobjects_tests;
+
+#[cfg(test)]
+#[path = "world_import_reimport_tests.rs"]
+mod reimport_tests;
 
 #[cfg(test)]
 #[path = "world_import_loot_tests.rs"]

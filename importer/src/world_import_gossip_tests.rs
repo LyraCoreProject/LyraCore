@@ -493,7 +493,7 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
         "--world-profile",
         "full-world",
     ]);
-    plan_with_scripts(&source(), &args, &BTreeSet::new())
-        .unwrap()
-        .loads
+    let source = source_with_scripts(&[([900, 2], 40)], &[([900, 69], 42)]);
+    let accepted = BTreeSet::from([40, 42].map(|script| (ScriptTable::Gossip, script)));
+    plan_with_scripts(&source, &args, &accepted).unwrap().loads
 }

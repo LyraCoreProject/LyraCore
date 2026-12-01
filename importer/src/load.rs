@@ -115,6 +115,14 @@ impl Row {
         self
     }
 
+    /// This row with `column` named as `value`, in place of any value it named before.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn set(mut self, column: &'static str, value: impl Into<Value>) -> Self {
+        self.0.retain(|(name, _)| *name != column);
+        self.with(column, value)
+    }
+
     #[cfg(test)]
     pub(crate) fn text(&self) -> String {
         self.0
@@ -568,6 +576,7 @@ pub(crate) fn load_into(node: &lyracore_test_support::Standalone, loads: &[Table
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::collections::BTreeSet;
 
     fn definition(load_rows: Option<(&[&str], &[&str])>) -> Json {
         let column =
@@ -768,10 +777,13 @@ mod tests {
         assert_eq!(hex_bytes("00ab7f"), Some(vec![0, 0xab, 0x7f]));
     }
 
-    /// Every (Import Family, table) ADR 0011 step 5 moved from SQL to `load_rows` so far.
-    const MOVED: [(&str, &str); 83] = [
+    /// Every (Import Family, table) `load_rows` takes for the families ADR 0011 step 5 has moved
+    /// from SQL so far.
+    const LOADED: [(&str, &str); 87] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
+        ("casts", "game_creature_spell_list"),
+        ("casts", "game_creature_spell_list_slot"),
         ("creature-ai", "game_creature_ai_broadcast_text"),
         ("creature-ai", "game_creature_ai_summon"),
         ("creature-ai", "game_quest_event_requirement"),
@@ -819,6 +831,7 @@ mod tests {
         ("gossip", "game_gossip_menu_profile_greeting"),
         ("gossip", "game_gossip_menu_profile_option"),
         ("gossip", "game_gossip_option"),
+        ("gossip", "game_gossip_script"),
         ("gossip", "game_npc_text"),
         ("gossip", "game_npc_text_slot"),
         ("items", "game_creature_loot"),
@@ -844,6 +857,7 @@ mod tests {
         ("quests", "game_quest_reward_choice"),
         ("quests", "game_quest_reward_item"),
         ("quests", "game_quest_reward_mail"),
+        ("quests", "game_quest_script"),
         ("quests", "game_quest_template"),
         ("quests", "game_quest_text"),
         ("spellmeta", "game_enchant_proc_rate"),
@@ -870,10 +884,8 @@ mod tests {
         loads.extend(crate::world_import::source_tests::sample_loads());
         loads.extend(crate::world_import::items_tests::sample_loads());
         loads.extend(crate::world_import::world_sample_loads());
-        loads.retain(|load| MOVED.contains(&(load.family, load.table)));
-        let tables: std::collections::BTreeSet<_> =
-            loads.iter().map(|load| (load.family, load.table)).collect();
-        assert_eq!(tables, MOVED.into_iter().collect());
+        let built: BTreeSet<_> = loads.iter().map(|load| (load.family, load.table)).collect();
+        assert_eq!(built, LOADED.into_iter().collect());
         let empty: Vec<_> = loads
             .iter()
             .filter(|load| load.rows.is_empty() && !CLEAR_ONLY.contains(&load.table))
@@ -885,5 +897,45 @@ mod tests {
         node.assert_call("claim_operator", &[]);
 
         load_into(&node, &loads);
+    }
+
+    #[test]
+    #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+    fn load_rows_takes_exactly_the_listed_tables_for_each_listed_family() {
+        let mut node = lyracore_test_support::Standalone::start("load-rows-accepted-tables");
+        node.publish_module();
+        node.assert_call("claim_operator", &[]);
+        let published = Published::read(&node.describe()).unwrap();
+        let shard = crate::shard::Shard::on(&node);
+        let families: BTreeSet<_> = LOADED.iter().map(|(family, _)| *family).collect();
+        let pairs: Vec<_> = families
+            .iter()
+            .flat_map(|family| {
+                published
+                    .tables
+                    .keys()
+                    .map(move |table| (*family, table.as_str()))
+            })
+            .collect();
+
+        let accepted: BTreeSet<_> = std::thread::scope(|scope| {
+            pairs
+                .chunks(pairs.len().div_ceil(4))
+                .map(|chunk| {
+                    scope.spawn(|| {
+                        chunk
+                            .iter()
+                            .filter(|(family, table)| shard.probe(family, table).is_ok())
+                            .copied()
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .flat_map(|probes| probes.join().unwrap())
+                .collect()
+        });
+
+        assert_eq!(accepted, LOADED.into_iter().collect());
     }
 }

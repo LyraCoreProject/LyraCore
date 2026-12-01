@@ -1,8 +1,8 @@
 use std::fmt::Display;
 
 use lyracore_package_delta::ids::{
-    CREATEINFO_START_ITEM_ID_FLOOR, CURATED_RESERVED_ID_FLOOR, OPERATOR_TEMPLATE_ID_FLOOR,
-    SYNTHETIC_PROC_EVENT_ID_FLOOR,
+    CREATEINFO_START_ITEM_ID_FLOOR, CURATED_RESERVED_ID_FLOOR, FIXTURE_SPELL_ID_FLOOR,
+    OPERATOR_TEMPLATE_ID_FLOOR,
 };
 use lyracore_package_delta::{
     CAST_FAMILY, CREATURE_AI_FAMILY, DBC_FAMILY, GAMEOBJECT_FAMILY, GLOBALS_FAMILY, GOSSIP_FAMILY,
@@ -66,8 +66,8 @@ macro_rules! keyed {
 }
 
 /// Each arm names the stored rows a base import of `family` owns in `table`: a `Clear` deletes
-/// only those, and a batch row outside them is refused. Rows that name an Operator template or a
-/// Package item lie outside them; `docs/data-ingestion.md` lists what a reimport replaces.
+/// only those, and a batch row outside them is refused. `docs/data-ingestion.md` lists, per family,
+/// what a reimport keeps, replaces and clears.
 pub(super) fn load(
     ctx: &ReducerContext,
     family: &str,
@@ -220,11 +220,13 @@ pub(super) fn load(
         }
         (CAST_FAMILY, "game_creature_cast") => {
             keyed!(db, mode, rows, game_creature_cast.creature_entry, |row| {
-                row.creature_entry > 0
+                row.creature_entry > 0 && row.creature_entry < OPERATOR_TEMPLATE_ID_FLOOR
             })
         }
         (CAST_FAMILY, "game_creature_spell") => {
-            keyed!(db, mode, rows, game_creature_spell.id, |row| row.id > 0)
+            keyed!(db, mode, rows, game_creature_spell.id, |row| {
+                row.id > 0 && row.creature_entry < OPERATOR_TEMPLATE_ID_FLOOR
+            })
         }
         (PET_FAMILY, "game_pet_create_spell") => keyed!(
             db,
@@ -251,7 +253,9 @@ fn refused(family: &str, table: &str) -> Result<(), String> {
 
 fn loot_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
     match table {
-        "game_pickpocket_loot" => keyed!(db, mode, rows, game_pickpocket_loot.id, |row| row.id > 0),
+        "game_pickpocket_loot" => keyed!(db, mode, rows, game_pickpocket_loot.id, |row| {
+            row.id > 0 && names_only_base_templates(row.creature_entry, row.item_entry)
+        }),
         "game_skinning_loot" => keyed!(db, mode, rows, game_skinning_loot.id, |row| row.id > 0),
         "game_gameobject_loot" => keyed!(db, mode, rows, game_gameobject_loot.id, |row| row.id > 0),
         "game_fishing_loot" => keyed!(db, mode, rows, game_fishing_loot.id, |row| row.id > 0),
@@ -260,8 +264,8 @@ fn loot_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<()
     }
 }
 
-/// Gossip menus, npc texts, text slots and options from `CURATED_RESERVED_ID_FLOOR` up, the
-/// curated rows and the Package Gossip Range, survive a gossip reimport.
+/// Gossip menus, npc texts, text slots and options from `CURATED_RESERVED_ID_FLOOR` up survive a
+/// gossip reimport: the Fixture-Reserved band and the Package Gossip Range lie there.
 fn gossip_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
     match table {
         "game_gossip_condition" => {
@@ -383,7 +387,8 @@ fn creature_ai_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Re
     }
 }
 
-/// Seeded proc events from `SYNTHETIC_PROC_EVENT_ID_FLOOR` up survive a spellmeta reimport.
+/// Proc events of fixture, Operator and Package spells, all from `FIXTURE_SPELL_ID_FLOOR` up,
+/// survive a spellmeta reimport.
 fn spellmeta_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
     match table {
         "game_spell_chain" => keyed!(db, mode, rows, game_spell_chain.spell_id, |row| row
@@ -391,7 +396,7 @@ fn spellmeta_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resu
             > 0),
         "game_spell_learn" => keyed!(db, mode, rows, game_spell_learn.id, |row| row.id > 0),
         "game_spell_proc_event" => keyed!(db, mode, rows, game_spell_proc_event.spell_id, |row| {
-            row.spell_id < SYNTHETIC_PROC_EVENT_ID_FLOOR
+            row.spell_id < FIXTURE_SPELL_ID_FLOOR
         }),
         "game_enchant_proc_rate" => {
             keyed!(db, mode, rows, game_enchant_proc_rate.spell_id, |row| {

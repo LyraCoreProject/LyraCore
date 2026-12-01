@@ -139,7 +139,9 @@ fn procs(
     for row in source.rows("spell_proc_event")?.iter() {
         let id: u32 = row.number("entry")?;
         anyhow::ensure!(
-            id != 0 && id < SYNTHETIC_PROC_EVENT_FLOOR && catalogue.ids.contains(&u64::from(id)),
+            id != 0
+                && id < lyracore_package_delta::ids::FIXTURE_SPELL_ID_FLOOR
+                && catalogue.ids.contains(&u64::from(id)),
             "spell_proc_event {id}: invalid source spell"
         );
         let school: u8 = row.number("SchoolMask")?;

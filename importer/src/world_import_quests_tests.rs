@@ -529,9 +529,8 @@ fn scripted(entry: i64, start: i64, complete: i64) -> [(&'static str, rusqlite::
     ]
 }
 
-#[test]
-fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
-    let source = sqlite_fixture(&[FixtureTable {
+fn script_source() -> WorldSource {
+    sqlite_fixture(&[FixtureTable {
         name: "quest_template",
         columns: &["entry", "patch", "StartScript", "CompleteScript"].map(|name| (name, "INTEGER")),
         key: &["entry", "patch"],
@@ -542,7 +541,29 @@ fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
             &scripted(4, 41, 0),
         ],
     }])
-    .unwrap();
+    .unwrap()
+}
+
+/// Quest 1's start script reaches its creature giver, and creature 3 ends quest 3.
+fn script_creature_ai() -> crate::eventai::EventAiPlan {
+    crate::eventai::EventAiPlan {
+        scripts: BTreeSet::from([
+            (ScriptTable::QuestStart, 11),
+            (ScriptTable::QuestStart, 21),
+            (ScriptTable::QuestStart, 41),
+            (ScriptTable::QuestEnd, 31),
+        ]),
+        script_credit: BTreeSet::from([
+            (ScriptTable::QuestStart, 11, 1),
+            (ScriptTable::QuestEnd, 31, 3),
+        ]),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
+    let source = script_source();
     let givers = Givers {
         creature: [HashSet::from([1, 4]), HashSet::from([1, 3])],
         gameobject: [HashSet::from([2]), HashSet::from([3])],
@@ -556,21 +577,13 @@ fn a_quest_keeps_the_scripts_a_creature_starts_and_the_import_accepted() {
             (ScriptTable::QuestEnd, 31),
         ])
     );
-    let creature_ai = crate::eventai::EventAiPlan {
-        scripts: BTreeSet::from([
-            (ScriptTable::QuestStart, 11),
-            (ScriptTable::QuestStart, 21),
-            (ScriptTable::QuestStart, 41),
-            (ScriptTable::QuestEnd, 31),
-        ]),
-        script_credit: BTreeSet::from([
-            (ScriptTable::QuestStart, 11, 1),
-            (ScriptTable::QuestEnd, 31, 3),
-        ]),
-        ..Default::default()
-    };
-    let (rows, findings) =
-        script_rows(&source, &givers, &HashSet::from([1, 2, 3]), &creature_ai).unwrap();
+    let (rows, findings) = script_rows(
+        &source,
+        &givers,
+        &HashSet::from([1, 2, 3]),
+        &script_creature_ai(),
+    )
+    .unwrap();
     let kept = rows
         .iter()
         .map(|row| {
@@ -641,7 +654,23 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
     );
     let (requirements, _) =
         event_requirements(&gated, &HashSet::from([2460]), &BTreeSet::new()).unwrap();
+    let givers = Givers {
+        creature: [HashSet::from([1, 4]), HashSet::from([1, 3])],
+        gameobject: [HashSet::from([2]), HashSet::from([3])],
+    };
+    let (scripts, _) = script_rows(
+        &script_source(),
+        &givers,
+        &HashSet::from([1, 2, 3]),
+        &script_creature_ai(),
+    )
+    .unwrap();
     let mut loads = quest_loads(quests, mail);
+    loads.push(TableLoad::new(
+        lyracore_package_delta::QUEST_FAMILY,
+        "game_quest_script",
+        scripts,
+    ));
     loads.push(TableLoad::new(
         lyracore_package_delta::CREATURE_AI_FAMILY,
         "game_quest_event_requirement",

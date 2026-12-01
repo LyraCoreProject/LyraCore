@@ -1709,13 +1709,14 @@ pub(crate) mod tests {
         );
     }
 
-    /// The `casts` family's Flat Cast clears, which carry no rows.
+    /// One load of every table the `casts` family builds: the Spell Lists, and the Flat Cast
+    /// clears, which carry no rows.
     pub(crate) fn sample_loads() -> Vec<TableLoad> {
         planned_casts(&spell_list_source("spellId_3 = 133"))
             .0
             .loads
             .into_iter()
-            .filter(|load| matches!(load.table, "game_creature_cast" | "game_creature_spell"))
+            .filter(|load| load.family == lyracore_package_delta::CAST_FAMILY)
             .collect()
     }
 }
