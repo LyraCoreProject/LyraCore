@@ -48,14 +48,21 @@ pub struct GuildCharacter {
     pub logout_micros: i64,
 }
 
-#[table(accessor = game_guild_projection)]
+#[table(
+    accessor = game_guild_projection,
+    index(accessor = replay_order, btree(columns = [guild_id, revision]))
+)]
 pub struct GuildProjection {
     #[primary_key]
     pub guild_id: u32,
     pub revision: u64,
 }
 
-#[table(accessor = game_guild_membership_projection, index(accessor = by_guild, btree(columns = [guild_id])))]
+#[table(
+    accessor = game_guild_membership_projection,
+    index(accessor = by_guild, btree(columns = [guild_id])),
+    index(accessor = replay_order, btree(columns = [guid, revision]))
+)]
 pub struct GuildMembershipProjection {
     #[primary_key]
     pub guid: u64,
@@ -618,7 +625,15 @@ fn project(ctx: &ReducerContext, snapshot: Snapshot, revision: u64) -> Result<()
         if is_local(ctx, holder.guild_id) {
             return Err("projection's name belongs to a guild from before the Shard role".into());
         }
-        // The Realm Shard renamed or disbanded the holder since; its own projection follows.
+        if projections
+            .guild_id()
+            .find(holder.guild_id)
+            .is_some_and(|held| held.revision > revision)
+        {
+            return Err("projection's name belongs to a newer projected guild".into());
+        }
+        // The Realm Shard renamed or disbanded the holder after this revision; its own projection
+        // follows.
         ctx.db.game_guild().guild_id().delete(holder.guild_id);
     }
     ctx.db.game_guild().guild_id().delete(snapshot.guild_id);

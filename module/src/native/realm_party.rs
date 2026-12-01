@@ -34,7 +34,10 @@ use crate::{
 // Opcode zero carries a Package Group command instead of client packet bytes.
 const PACKAGE_COMMAND: u32 = 0;
 
-#[table(accessor = game_party_character)]
+#[table(
+    accessor = game_party_character,
+    index(accessor = replay_order, btree(columns = [guid, account_id]))
+)]
 #[derive(Clone)]
 pub struct PartyCharacter {
     #[primary_key]
@@ -749,6 +752,24 @@ impl GroupReport {
     pub(super) fn event_ids(&self) -> Vec<u64> {
         self.events.iter().map(|event| event.id).collect()
     }
+
+    #[cfg(feature = "package_test_fixture")]
+    pub(super) fn recipients(&self) -> impl Iterator<Item = u64> + '_ {
+        self.events.iter().map(|event| event.recipient)
+    }
+}
+
+/// Drops the events of `report` at or before `seen`; returns the newest event it keeps.
+pub(super) fn drop_events_through(report: &mut GroupReport, seen: u64) -> Option<u64> {
+    report.events.retain(|event| event.id > seen);
+    report.events.iter().map(|event| event.id).max()
+}
+
+/// The kind, recipient and recipient's Group of stored Group event `id`.
+pub(super) fn reported_event(ctx: &ReducerContext, id: u64) -> Option<(u8, u64, u64)> {
+    let event = ctx.db.game_peer_report_group_event().id().find(id)?;
+    let group = group::group_of(ctx, event.recipient).map_or(0, |member| member.group_id);
+    Some((event.kind, event.recipient, group))
 }
 
 const EVENT_LIFETIME_MICROS: i64 = 15_000_000;
@@ -1031,6 +1052,8 @@ pub(super) fn apply_group(
         {
             continue;
         }
+        #[cfg(feature = "package_test_fixture")]
+        super::peer_call::fixture::event_played(ctx, event.id);
         if super::rollback::connection_holds(
             ctx,
             ConnectionId::from_u128(event.connection),

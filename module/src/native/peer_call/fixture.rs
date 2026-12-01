@@ -146,13 +146,31 @@ pub fn debug_queue_peer_call_before_channel(
     Ok(())
 }
 
-/// One Peer Report this Shard applied, by how many profiles it carried.
+/// One Peer Report this Shard applied, by how many profiles and Group events it carried.
 #[table(accessor = game_debug_peer_report_received)]
 pub struct PeerReportReceived {
     #[primary_key]
     #[auto_inc]
     pub id: u64,
     pub profiles: u32,
+    pub events: u32,
+}
+
+/// One Group event that passed the revision fence of an applied Peer Report.
+#[table(accessor = game_debug_peer_report_played)]
+pub struct PeerReportPlayed {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub event: u64,
+}
+
+crate::outside_table_catalog!(game_debug_peer_report_played);
+
+pub(in crate::native) fn event_played(ctx: &ReducerContext, event: u64) {
+    ctx.db
+        .game_debug_peer_report_played()
+        .insert(PeerReportPlayed { id: 0, event });
 }
 
 /// One Group event that an applied Peer Report carried.
@@ -179,6 +197,7 @@ pub(in crate::native) fn report_received(
         .insert(PeerReportReceived {
             id: 0,
             profiles: profiles as u32,
+            events: group.event_ids().len() as u32,
         });
     for event in group.event_ids() {
         ctx.db
@@ -273,10 +292,16 @@ pub fn debug_list_peer_again_in_flight(
     crate::peer::operator_add_peer_shard(ctx, peer, listed)
 }
 
-/// Stores `count` Group events, with ids from `game_group_event`, for every World Shard's next
-/// Peer Report, as Group commands do.
+/// Stores `count` Group events for `recipient`, with ids from `game_group_event`, for every World
+/// Shard's next Peer Report, as Group commands do. They carry `revision`, or the current directory
+/// revision when it is 0.
 #[reducer]
-pub fn debug_store_group_events(ctx: &ReducerContext, count: u32) -> Result<(), String> {
+pub fn debug_store_group_events(
+    ctx: &ReducerContext,
+    count: u32,
+    recipient: u64,
+    revision: u64,
+) -> Result<(), String> {
     use crate::native::realm_party::{
         event_mark, game_peer_report_group_event, ReportedGroupEvent,
     };
@@ -285,14 +310,17 @@ pub fn debug_store_group_events(ctx: &ReducerContext, count: u32) -> Result<(), 
         super::report::expect(ctx, world);
     }
     let kind = lyracore_shared::group::event_kind::DECLINE;
-    let revision = crate::native::directory::revision(ctx);
+    let revision = match revision {
+        0 => crate::native::directory::revision(ctx),
+        revision => revision,
+    };
     for _ in 0..count {
-        crate::group::push_event(ctx, 0, kind, 0, String::new());
+        crate::group::push_event(ctx, recipient, kind, 0, String::new());
         ctx.db
             .game_peer_report_group_event()
             .insert(ReportedGroupEvent {
                 id: event_mark(ctx),
-                recipient: 0,
+                recipient,
                 connection: 0,
                 kind,
                 other: 0,
@@ -499,8 +527,8 @@ pub fn debug_queue_snapshots_before_reports(
     Ok(())
 }
 
-/// While a row exists, a Peer Report that carries the profile of Character `subject` panics on
-/// this Shard.
+/// While a row exists, a Peer Report that carries the profile of Character `subject`, or a Group
+/// event for it, panics on this Shard.
 #[table(accessor = game_debug_peer_report_poison)]
 pub struct PeerReportPoison {
     #[primary_key]

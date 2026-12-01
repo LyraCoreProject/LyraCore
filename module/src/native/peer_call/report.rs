@@ -47,6 +47,7 @@ impl ReportKey {
     index(accessor = by_age, btree(columns = [peer, id])),
     index(accessor = by_report, btree(columns = [report]))
 )]
+#[derive(Clone)]
 pub struct PeerReportKey {
     #[primary_key]
     #[auto_inc]
@@ -56,10 +57,13 @@ pub struct PeerReportKey {
     pub subject: u64,
     /// The Peer Report in flight that carries this key, or 0 while none does.
     pub report: u64,
-    /// Failed reports that carried this key alone and that the peer blamed on the report. At
-    /// `SKIP_AFTER` the key is skipped: it stays for the Operator to see and sends again once it
-    /// changes again.
+    /// Reports that failed on this key alone since it was last held.
     pub failures: u32,
+    /// How many times this key has been held; each hold lasts twice the one before.
+    pub holds: u32,
+    /// Until when the key waits after its last hold, in microseconds since the Unix epoch; 0 if it
+    /// was never held. The Operator finds keys that have been held with `held_until > 0`.
+    pub held_until: i64,
 }
 
 /// Exists while `peer` has keys or Group events to receive or a report in flight.
@@ -79,18 +83,29 @@ pub struct PeerReportDue {
     pub accepted_event: u64,
     /// The newest Group event the report in flight carries.
     pub report_event: u64,
-    /// How many keys and how many events the next report may carry. A failure halves what the
-    /// failed report carried, and an accepted report doubles it, so one bad key ends up alone.
-    pub cap: u32,
-    /// How many keys and events together the report in flight carries.
-    pub carried: u32,
+    /// How many keys the next report may carry: half the keys of a failed report, twice the cap
+    /// after an accepted one.
+    pub key_cap: u32,
+    /// How many events the next report may carry, halved and doubled as `key_cap` is.
+    pub event_cap: u32,
+    pub carried_keys: u32,
+    pub carried_events: u32,
+    /// A key whose report of that key and the pending events failed. The next report carries only
+    /// the events; the key is blamed when that report is accepted.
+    pub probe: u64,
+    /// Set when a report of events alone failed: reports carry only events until one is accepted.
+    pub events_only: bool,
+    /// Failed reports that carried only the oldest pending event.
+    pub event_failures: u32,
 }
 
 crate::outside_table_catalog!(game_peer_report_key, game_peer_report_due);
 crate::virtual_clock_exempt!(game_peer_report_due);
 
 const MAX_REPORT_ITEMS: u32 = 256;
-const SKIP_AFTER: u32 = 3;
+const FAILURES_BEFORE_HOLD: u32 = 3;
+const FIRST_HOLD_MICROS: i64 = 10_000_000;
+const LAST_HOLD_MICROS: i64 = 600_000_000;
 const FIRST_RESEND_MICROS: i64 = 1_000_000;
 const LAST_RESEND_MICROS: i64 = 30_000_000;
 // The host resends an undelivered message without telling the Module, so only a log shows a stall.
@@ -104,36 +119,51 @@ fn at(ctx: &ReducerContext, micros: i64) -> ScheduleAt {
     (ctx.timestamp + TimeDuration::from_micros(micros)).into()
 }
 
-fn skipped(key: &PeerReportKey) -> bool {
-    key.failures >= SKIP_AFTER
+fn now(ctx: &ReducerContext) -> i64 {
+    ctx.timestamp.to_micros_since_unix_epoch()
 }
 
 /// Marks `keys` changed for `peer`, whose next report carries their values as they stand then. A
-/// pending key keeps its place; a skipped key goes to the back with one failure left.
+/// pending or held key keeps its place and its failures.
 pub(crate) fn mark(ctx: &ReducerContext, peer: Identity, keys: &[ReportKey]) {
+    mark_keys(ctx, peer, keys, false);
+}
+
+/// Marks `keys` as `mark` does, and forgets their failures and holds.
+pub(crate) fn mark_afresh(ctx: &ReducerContext, peer: Identity, keys: &[ReportKey]) {
+    mark_keys(ctx, peer, keys, true);
+}
+
+fn mark_keys(ctx: &ReducerContext, peer: Identity, keys: &[ReportKey], afresh: bool) {
     let table = ctx.db.game_peer_report_key();
     for (kind, subject) in keys.iter().map(|key| key.stored()) {
-        let existing = table.by_peer().filter((peer, kind, subject)).next();
-        let failures = match existing {
-            Some(key) if skipped(&key) => {
-                table.id().delete(key.id);
-                SKIP_AFTER - 1
+        match table.by_peer().filter((peer, kind, subject)).next() {
+            Some(key) if afresh => {
+                table.id().update(PeerReportKey {
+                    report: 0,
+                    failures: 0,
+                    holds: 0,
+                    held_until: 0,
+                    ..key
+                });
             }
-            Some(key) if key.report == 0 => continue,
+            Some(key) if key.report == 0 => {}
             Some(key) => {
                 table.id().update(PeerReportKey { report: 0, ..key });
-                continue;
             }
-            None => 0,
-        };
-        table.insert(PeerReportKey {
-            id: 0,
-            peer,
-            kind,
-            subject,
-            report: 0,
-            failures,
-        });
+            None => {
+                table.insert(PeerReportKey {
+                    id: 0,
+                    peer,
+                    kind,
+                    subject,
+                    report: 0,
+                    failures: 0,
+                    holds: 0,
+                    held_until: 0,
+                });
+            }
+        }
     }
     expect(ctx, peer);
 }
@@ -151,8 +181,13 @@ pub(crate) fn expect(ctx: &ReducerContext, peer: Identity) {
             attempt: 0,
             accepted_event: realm_report::stored_event_mark(ctx),
             report_event: 0,
-            cap: MAX_REPORT_ITEMS,
-            carried: 0,
+            key_cap: MAX_REPORT_ITEMS,
+            event_cap: MAX_REPORT_ITEMS,
+            carried_keys: 0,
+            carried_events: 0,
+            probe: 0,
+            events_only: false,
+            event_failures: 0,
         });
     }
 }
@@ -173,6 +208,7 @@ pub(crate) fn forget(ctx: &ReducerContext, peer: Identity) {
         keys.id().delete(key.id);
     }
     ctx.db.game_peer_report_due().peer().delete(peer);
+    realm_report::forget_replay(ctx, peer);
 }
 
 // A scheduled row whose reducer leaves it unchanged is deleted, so every path rewrites or deletes it.
@@ -219,16 +255,18 @@ pub fn send_peer_report(ctx: &ReducerContext, due: PeerReportDue) {
     send(ctx, due);
 }
 
-/// The keys the next report to `due.peer` may carry: the oldest keys that never failed alone, up to
-/// the cap, or else the oldest key that did, alone.
+/// The keys the next report to `due.peer` may carry: the oldest keys that are not held, up to the
+/// key cap, stopping before a key that failed alone unless that key is the oldest, which then goes
+/// alone.
 fn select(ctx: &ReducerContext, due: &PeerReportDue) -> Vec<(PeerReportKey, ReportKey)> {
     let keys = ctx.db.game_peer_report_key();
-    let (mut selected, mut suspect, mut unknown) = (Vec::new(), None, Vec::new());
+    let now = now(ctx);
+    let (mut selected, mut unknown) = (Vec::new(), Vec::new());
     for key in keys.by_age().filter(due.peer) {
-        if selected.len() >= due.cap as usize {
+        if selected.len() >= due.key_cap as usize {
             break;
         }
-        if skipped(&key) {
+        if key.held_until > now {
             continue;
         }
         let Some(value) = ReportKey::of(key.kind, key.subject) else {
@@ -240,30 +278,64 @@ fn select(ctx: &ReducerContext, due: &PeerReportDue) -> Vec<(PeerReportKey, Repo
             unknown.push(key.id);
             continue;
         };
-        if key.failures == 0 {
-            selected.push((key, value));
-        } else if suspect.is_none() {
-            suspect = Some((key, value));
+        let suspect = key.failures > 0 || key.holds > 0;
+        if suspect && !selected.is_empty() {
+            break;
+        }
+        selected.push((key, value));
+        if suspect {
+            break;
         }
     }
     for id in unknown {
         keys.id().delete(id);
     }
-    if selected.is_empty() {
-        selected.extend(suspect);
-    }
     selected
+}
+
+/// When the next held key of `peer` may be tried again.
+fn next_release(ctx: &ReducerContext, peer: Identity) -> Option<i64> {
+    let now = now(ctx);
+    (ctx.db.game_peer_report_key().by_age().filter(peer))
+        .map(|key| key.held_until)
+        .filter(|until| *until > now)
+        .min()
 }
 
 pub(super) fn send(ctx: &ReducerContext, mut due: PeerReportDue) {
     let dues = ctx.db.game_peer_report_due();
     let keys = ctx.db.game_peer_report_key();
     let built = loop {
-        let pending = select(ctx, &due);
+        let events_pending = realm_report::has_event_after(ctx, due.accepted_event);
+        due.events_only &= events_pending;
+        if due.probe != 0 && !events_pending {
+            // The probe has no events left to blame instead of its key.
+            if let Some(key) = keys.id().find(due.probe) {
+                failed_alone(ctx, key);
+            }
+            due.probe = 0;
+        }
+        let pending = if due.probe != 0 || due.events_only {
+            Vec::new()
+        } else {
+            select(ctx, &due)
+        };
         let values: Vec<_> = pending.iter().map(|(_, value)| *value).collect();
-        match realm_report::build(ctx, &values, due.accepted_event, due.cap as usize) {
+        match realm_report::build(ctx, &values, due.accepted_event, due.event_cap as usize) {
             realm_report::Built::Nothing => {
-                dues.id().delete(due.id);
+                match next_release(ctx, due.peer) {
+                    Some(release) => {
+                        let wait = release - now(ctx);
+                        dues.id().update(PeerReportDue {
+                            scheduled_at: at(ctx, wait),
+                            events_only: false,
+                            ..due
+                        });
+                    }
+                    None => {
+                        dues.id().delete(due.id);
+                    }
+                }
                 return;
             }
             realm_report::Built::Report(built) => break (pending, built),
@@ -271,14 +343,10 @@ pub(super) fn send(ctx: &ReducerContext, mut due: PeerReportDue) {
                 let (key, value) = (pending.into_iter().next())
                     .expect("only a report of one key is oversized by its key");
                 spacetimedb::log::error!(
-                    "Peer Report key {value:?} for {} alone exceeds the report size; it is \
-                     skipped until it changes again",
+                    "Peer Report key {value:?} for {} alone exceeds the report size; it is held",
                     due.peer
                 );
-                keys.id().update(PeerReportKey {
-                    failures: SKIP_AFTER,
-                    ..key
-                });
+                hold(ctx, key);
             }
             realm_report::Built::Oversized(realm_report::Skipped::Event(id)) => {
                 spacetimedb::log::error!(
@@ -306,9 +374,46 @@ pub(super) fn send(ctx: &ReducerContext, mut due: PeerReportDue) {
         scheduled_at: at(ctx, STALLED_MICROS),
         report: report.id,
         report_event: built.last_event.max(due.accepted_event),
-        carried: (built.keys + built.events) as u32,
+        carried_keys: built.keys as u32,
+        carried_events: built.events as u32,
         ..due
     });
+}
+
+/// Holds `key` for twice as long as its previous hold, from ten seconds up to ten minutes.
+fn hold(ctx: &ReducerContext, key: PeerReportKey) {
+    let holds = key.holds.saturating_add(1);
+    let wait = (FIRST_HOLD_MICROS << (holds - 1).min(6)).min(LAST_HOLD_MICROS);
+    spacetimedb::log::error!(
+        "Peer Report key kind {} subject {} for {} failed alone; it waits {} s before it is sent \
+         again",
+        key.kind,
+        key.subject,
+        key.peer,
+        wait / 1_000_000
+    );
+    ctx.db.game_peer_report_key().id().update(PeerReportKey {
+        report: 0,
+        failures: 0,
+        holds,
+        held_until: now(ctx) + wait,
+        ..key
+    });
+}
+
+/// Counts a failure of a report that `key` alone is to blame for. A key fails alone three times
+/// before its first hold, and once before each later one.
+fn failed_alone(ctx: &ReducerContext, key: PeerReportKey) {
+    let failures = key.failures + 1;
+    if failures >= FAILURES_BEFORE_HOLD || key.holds > 0 {
+        hold(ctx, key);
+    } else {
+        ctx.db.game_peer_report_key().id().update(PeerReportKey {
+            report: 0,
+            failures,
+            ..key
+        });
+    }
 }
 
 fn covered(ctx: &ReducerContext, peer: Identity, report: u64) -> Vec<PeerReportKey> {
@@ -335,7 +440,7 @@ pub(super) fn answered(ctx: &ReducerContext, peer: Identity, report: u64, outcom
     let keys = ctx.db.game_peer_report_key();
     let dues = ctx.db.game_peer_report_due();
     let covered = covered(ctx, peer, report);
-    let Some(due) = dues.peer().find(peer).filter(|due| due.report == report) else {
+    let Some(mut due) = dues.peer().find(peer).filter(|due| due.report == report) else {
         if !covered.is_empty() && is_peer(ctx, peer) {
             expect(ctx, peer);
         }
@@ -350,19 +455,37 @@ pub(super) fn answered(ctx: &ReducerContext, peer: Identity, report: u64, outcom
             for key in covered {
                 keys.id().delete(key.id);
             }
+            let probed = due.probe != 0 && due.carried_keys == 0;
+            if probed {
+                if let Some(key) = keys.id().find(due.probe) {
+                    failed_alone(ctx, key);
+                }
+            } else {
+                due.key_cap = due.key_cap.saturating_mul(2).min(MAX_REPORT_ITEMS);
+            }
             let due = PeerReportDue {
                 scheduled_at: at(ctx, 0),
                 report: 0,
                 attempt: 0,
                 accepted_event: due.report_event,
-                cap: due.cap.saturating_mul(2).min(MAX_REPORT_ITEMS),
-                carried: 0,
+                event_cap: due.event_cap.saturating_mul(2).min(MAX_REPORT_ITEMS),
+                carried_keys: 0,
+                carried_events: 0,
+                probe: 0,
+                events_only: false,
+                event_failures: 0,
                 ..due
             };
-            if keys.by_age().filter(peer).any(|key| !skipped(&key))
+            let now = now(ctx);
+            if keys.by_age().filter(peer).any(|key| key.held_until <= now)
                 || realm_report::has_event_after(ctx, due.accepted_event)
             {
                 dues.id().update(due);
+            } else if let Some(release) = next_release(ctx, peer) {
+                dues.id().update(PeerReportDue {
+                    scheduled_at: at(ctx, release - now),
+                    ..due
+                });
             } else {
                 dues.id().delete(due.id);
             }
@@ -373,30 +496,44 @@ pub(super) fn answered(ctx: &ReducerContext, peer: Identity, report: u64, outcom
         Outcome::Abandoned => "abandoned".into(),
     };
     spacetimedb::log::warn!("Peer Report {report} to {peer} waits: {reason}");
-    let alone = covered.len() == 1 && due.carried == 1;
-    for key in covered {
-        let failures = key.failures + u32::from(blamed && alone);
-        if failures >= SKIP_AFTER {
-            spacetimedb::log::error!(
-                "Peer Report key kind {} subject {} for {peer} failed alone {failures} times; it \
-                 is skipped until it changes again",
-                key.kind,
-                key.subject
-            );
+    if due.carried_keys > 0 {
+        due.key_cap = (due.carried_keys / 2).max(1);
+        if let [key] = covered.as_slice() {
+            if blamed && due.carried_events == 0 {
+                failed_alone(ctx, key.clone());
+            } else if blamed {
+                due.probe = key.id;
+            }
         }
-        keys.id().update(PeerReportKey {
-            report: 0,
-            failures,
-            ..key
-        });
+    } else {
+        due.event_cap = (due.carried_events / 2).max(1);
+        due.events_only = true;
+        due.probe = 0;
+        if blamed && due.carried_events == 1 {
+            due.event_failures += 1;
+            if due.event_failures >= FAILURES_BEFORE_HOLD {
+                realm_report::log_dropped_event(ctx, peer, due.report_event);
+                due.accepted_event = due.report_event;
+                due.event_failures = 0;
+            }
+        }
+    }
+    for key in covered {
+        if keys
+            .id()
+            .find(key.id)
+            .is_some_and(|stored| stored.report == report)
+        {
+            keys.id().update(PeerReportKey { report: 0, ..key });
+        }
     }
     let wait = (FIRST_RESEND_MICROS << due.attempt.min(5)).min(LAST_RESEND_MICROS);
     dues.id().update(PeerReportDue {
         scheduled_at: at(ctx, wait),
         report: 0,
         attempt: due.attempt.saturating_add(1),
-        cap: (due.carried / 2).max(1),
-        carried: 0,
+        carried_keys: 0,
+        carried_events: 0,
         ..due
     });
 }

@@ -367,13 +367,19 @@ three Package outboxes and retry tables they replace stay until they drain on ev
 `game_peer_report` is the private outbox of [Peer Reports](architecture.md#peer-reports): a target,
 a kind number and the BSATN payload of that kind. `game_peer_report_key` holds one row per Peer
 Shard and changed key (a Group, a Group Character, a guild, a guild membership, a profile or a
-Package guild invitation), with the id of the report in flight that carries it, or 0, and the
-failures it caused alone; a row with 3 is skipped until the key changes again. The scheduled
+Package guild invitation), with the id of the report in flight that carries it, or 0, its failures
+alone, its holds and `held_until`, the time a held key waits for. The scheduled
 `game_peer_report_due` holds one row per Peer Shard that has keys or Group events to receive or a
-report in flight: that report, its failed sends, how many keys and events the next report may
-carry, and the newest Group event the Peer Shard accepted. `game_peer_report_group_event`, declared in `native/realm_party.rs`, keeps each Group
-event of a Realm Shard until every waiting World Shard accepted it or it expired. All four are
-private, new and start empty, and a Shard without a Shard role writes none of them.
+report in flight: that report, its failed sends, the key and event caps of the next report, a key
+on probe, and the newest Group event the Peer Shard accepted. The scheduled
+`game_peer_report_replay` holds one row per World Shard that receives every key, with the table and
+subject its next batch starts after. `game_peer_report_group_event`, declared in
+`native/realm_party.rs`, keeps each Group event of a Realm Shard until every waiting World Shard
+accepted it or it expired. On a World Shard, `game_peer_report_seen_event` holds the newest Group
+event applied from each Realm Shard. All six are private, new and start empty, and a Shard without
+a Shard role writes none of them. `game_party_character`, `game_character_directory`,
+`game_character_profile`, `game_guild_projection` and `game_guild_membership_projection` gain a
+`replay_order` index; an added index changes no row layout.
 
 ### Package Character creation (`module/src/native/package_creation.rs`)
 

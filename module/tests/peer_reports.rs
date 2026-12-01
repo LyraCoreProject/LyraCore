@@ -105,16 +105,50 @@ impl Realm {
         self.rows(database, &format!("SELECT * FROM {table}")).len()
     }
 
-    // No report due, in flight or waiting; a skipped key may stay.
+    // No key, report or replay waits.
     fn idle(&self) -> bool {
-        self.count(&self.realm, "game_peer_report_due") == 0
-            && self.count(&self.realm, "game_peer_report") == 0
-            && self
-                .rows(
-                    &self.realm,
-                    "SELECT id FROM game_peer_report_key WHERE failures < 3",
-                )
-                .is_empty()
+        [
+            "game_peer_report_due",
+            "game_peer_report",
+            "game_peer_report_key",
+            "game_peer_report_replay",
+        ]
+        .into_iter()
+        .all(|table| self.count(&self.realm, table) == 0)
+    }
+
+    fn store_events(&self, count: u32, recipient: u64, revision: u64) {
+        self.call(
+            "debug_store_group_events",
+            &[
+                &count.to_string(),
+                &recipient.to_string(),
+                &revision.to_string(),
+            ],
+        );
+    }
+
+    fn held(&self, subject: u64) -> bool {
+        self.value(
+            &self.realm,
+            &format!("SELECT held_until FROM game_peer_report_key WHERE subject = {subject}"),
+            "held_until",
+        )
+        .is_some_and(|until| until != "0")
+    }
+
+    fn poison(&self, subject: u64, poisoned: bool) {
+        self.shard.assert_call_database(
+            &self.world,
+            "debug_poison_peer_report",
+            &[&subject.to_string(), &poisoned.to_string()],
+        );
+    }
+
+    fn names(&self, guids: std::ops::Range<u64>, name: &str) -> usize {
+        guids
+            .filter(|guid| self.world_name(*guid).as_deref() == Some(name))
+            .count()
     }
 
     fn refused(&self) -> bool {
@@ -152,14 +186,41 @@ impl Realm {
 
     // The profile count of each report `world` applied, oldest first.
     fn received(&self, world: &str) -> Vec<usize> {
+        self.reports(world)
+            .into_iter()
+            .map(|(profiles, _)| profiles)
+            .collect()
+    }
+
+    // The profile and Group event counts of each report `world` applied, oldest first.
+    fn reports(&self, world: &str) -> Vec<(usize, usize)> {
         let mut rows = self.rows(
             world,
-            "SELECT id, profiles FROM game_debug_peer_report_received",
+            "SELECT id, profiles, events FROM game_debug_peer_report_received",
         );
         rows.sort_by_key(|row| row["id"].parse::<u64>().unwrap());
         rows.iter()
-            .map(|row| row["profiles"].parse().unwrap())
+            .map(|row| {
+                (
+                    row["profiles"].parse().unwrap(),
+                    row["events"].parse().unwrap(),
+                )
+            })
             .collect()
+    }
+
+    // The Group events that passed the World Shard's revision fence, in ascending order.
+    fn played_events(&self) -> Vec<u64> {
+        let mut events: Vec<u64> = self
+            .rows(
+                &self.world,
+                "SELECT event FROM game_debug_peer_report_played",
+            )
+            .iter()
+            .map(|row| row["event"].parse().unwrap())
+            .collect();
+        events.sort_unstable();
+        events
     }
 
     // The Group events of every report `world` applied, in ascending order.
@@ -254,7 +315,7 @@ fn a_key_changed_while_its_report_is_in_flight_survives_that_report() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_group_event_reaches_a_refusing_world_shard_exactly_once() {
     let realm = Realm::start("peer-report-events");
-    let store = |count: u32| realm.call("debug_store_group_events", &[&count.to_string()]);
+    let store = |count: u32| realm.store_events(count, 0, 0);
     let delivered = || realm.delivered_events(&realm.world);
 
     realm.outage(&realm.world, true);
@@ -289,7 +350,7 @@ fn world_shards_at_different_accepted_events_each_receive_every_group_event_once
     let mut realm = Realm::start("peer-report-two-worlds");
     let second = realm.add_world();
     realm.settles("the second World Shard's first reports did not settle");
-    let store = |count: u32| realm.call("debug_store_group_events", &[&count.to_string()]);
+    let store = |count: u32| realm.store_events(count, 0, 0);
 
     realm.outage(&second, true);
     store(3);
@@ -393,47 +454,145 @@ fn keys_go_out_oldest_first_whatever_their_kind() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_key_the_world_shard_cannot_apply_is_isolated_and_skipped() {
+fn a_key_the_world_shard_cannot_apply_is_held_and_the_keys_behind_it_arrive() {
     let realm = Realm::start("peer-report-poison");
-    let poison = |poisoned: bool| {
-        realm.shard.assert_call_database(
-            &realm.world,
-            "debug_poison_peer_report",
-            &["777", &poisoned.to_string()],
-        );
-    };
-    let failures = || {
-        realm.value(
-            &realm.realm,
-            "SELECT failures FROM game_peer_report_key WHERE subject = 777",
-            "failures",
-        )
-    };
-    poison(true);
+    realm.poison(777, true);
     realm.report_profiles(770, 10, "Pois");
-    realm.eventually(120, "the poisoned key was not skipped", || {
-        failures().as_deref() == Some("3")
-    });
-    realm.settles("the other keys did not reach the World Shard");
-    let names: Vec<_> = (770..780).map(|guid| realm.world_name(guid)).collect();
-    assert_eq!(
-        names
-            .iter()
-            .filter(|name| name.as_deref() == Some("Pois"))
-            .count(),
-        9,
-        "every key but the poisoned one should arrive: {names:?}"
+    realm.eventually(60, "the poisoned key was not held", || realm.held(777));
+    realm.eventually(
+        30,
+        "the keys behind the poisoned one did not arrive",
+        || realm.names(770..780, "Pois") == 9,
     );
     assert_eq!(realm.world_name(777), None);
 
-    poison(false);
+    realm.poison(777, false);
     realm.report_profiles(777, 1, "Cured");
-    realm.eventually(
-        60,
-        "the skipped key did not send again after it changed",
-        || realm.world_name(777).as_deref() == Some("Cured"),
+    realm.eventually(60, "the held key was not sent again after its hold", || {
+        realm.world_name(777).as_deref() == Some("Cured")
+    });
+    realm.settles("the delivered key stayed");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_key_the_world_shard_cannot_apply_is_held_while_group_events_keep_coming() {
+    let realm = Realm::start("peer-report-poison-events");
+    realm.poison(787, true);
+    realm.report_profiles(780, 10, "Busy");
+    let started = std::time::Instant::now();
+    while !(realm.held(787) && realm.names(780..790, "Busy") == 9) {
+        assert!(
+            started.elapsed() < Duration::from_secs(90),
+            "the poisoned key was not held, or the keys behind it did not arrive, while Group \
+             events kept coming"
+        );
+        realm.store_events(1, 0, 0);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert_eq!(realm.world_name(787), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_group_event_the_world_shard_cannot_apply_is_dropped_and_the_rest_arrive() {
+    let realm = Realm::start("peer-report-poison-event");
+    realm.poison(4242, true);
+    realm.store_events(3, 0, 0);
+    realm.store_events(1, 4242, 0);
+    realm.store_events(3, 0, 0);
+    realm.eventually(90, "the other Group events did not arrive", || {
+        realm.delivered_events(&realm.world).len() == 6
+    });
+    realm.settles("the lane did not settle after dropping the event");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_group_event_older_than_the_membership_its_world_shard_holds_is_dropped() {
+    let realm = Realm::start("peer-report-event-fence");
+    realm.call("debug_report_group", &["6300", "[7401, 7402]"]);
+    let membership = || {
+        realm.value(
+            &realm.world,
+            "SELECT revision FROM game_party_membership WHERE guid = 7401",
+            "revision",
+        )
+    };
+    realm.eventually(45, "the Group did not reach the World Shard", || {
+        membership().is_some()
+    });
+    realm.settles("the Group report did not settle");
+    let revision: u64 = membership().unwrap().parse().unwrap();
+    realm.store_events(1, 7401, revision - 1);
+    realm.store_events(1, 7401, 0);
+    realm.eventually(30, "the World Shard did not receive both events", || {
+        realm.delivered_events(&realm.world).len() == 2
+    });
+    let delivered = realm.delivered_events(&realm.world);
+    assert_eq!(
+        realm.played_events(),
+        delivered[1..],
+        "only the event newer than the membership should play"
     );
-    realm.eventually(20, "the delivered key stayed", || failures().is_none());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn keys_wait_until_every_pending_group_event_has_gone() {
+    let realm = Realm::start("peer-report-events-first");
+    let before = realm.reports(&realm.world).len();
+    realm.store_events(300, 0, 0);
+    realm.report_profiles(960, 1, "AfterEvents");
+    realm.eventually(45, "the profile did not arrive", || {
+        realm.world_name(960).as_deref() == Some("AfterEvents")
+    });
+    realm.settles("the Realm Shard did not settle its reports");
+    let reports = realm.reports(&realm.world)[before..].to_vec();
+    let carrying = reports
+        .iter()
+        .position(|(profiles, _)| *profiles == 1)
+        .expect("a report carried the profile");
+    let events: usize = reports[..=carrying].iter().map(|(_, events)| events).sum();
+    assert_eq!(
+        events, 300,
+        "the profile went before every event: {reports:?}"
+    );
+    assert!(
+        reports.iter().all(|(_, events)| *events <= 256),
+        "a report carried more than 256 events: {reports:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_change_made_before_a_world_shard_owns_a_map_reaches_it() {
+    let mut realm = Realm::start("peer-report-new-map-owner");
+    let second = format!("{}-second", realm.realm);
+    realm
+        .shard
+        .publish_named_module_bytes(&second, module_bytes());
+    realm
+        .shard
+        .assert_call_database(&second, "claim_operator", &[]);
+    realm.list(&second);
+    realm.join(&second);
+    realm.report_profiles(970, 1, "Window");
+    realm.call("operator_set_map_owner", &["1", &realm.id(&second)]);
+    realm.eventually(
+        45,
+        "the change made before the map owner did not arrive",
+        || {
+            realm
+                .value(
+                    &second,
+                    "SELECT name FROM game_character_profile WHERE guid = 970",
+                    "name",
+                )
+                .as_deref()
+                == Some("Window")
+        },
+    );
 }
 
 #[test]

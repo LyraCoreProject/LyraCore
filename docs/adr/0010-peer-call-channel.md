@@ -343,17 +343,23 @@ Amended in step 3, part 1 (the report lane and the Realm's reports to World Shar
 - A guild whose id or name belongs to a World Shard's guild from before its Shard role is skipped,
   not refused, and so is a membership in or out of such a guild. Before, a name clash made the
   insert panic.
+- Group events go first: a report carries keys only with every pending event, so a report of one
+  key carries all pending events, and the event fence below drops only state from outside the lane.
 - Keys go into reports oldest first, not by kind, so Group keys that the five-second Member Stats
   presence marks again cannot starve guild, profile or invitation keys.
-- Group events go first: a report carries keys only with every pending event, so the event fence
-  below drops only state from outside the lane.
-- A failed report halves what the next one may carry, down to one key without events. A panic, an
-  exhausted budget or a Refusal other than "caller is not a Peer Shard" blames that key; after three
-  such failures alone it is skipped until it changes again. An outage blames nothing.
+- Separate key and event caps. A failure halves the cap of what the failed report carried: its keys
+  if any, otherwise its events. When a report of one key and pending events fails, the next report
+  carries the events alone, and the key is blamed only if that report is accepted. Three blamed
+  failures hold a key for 10 s, doubling up to 10 minutes; after the first hold one failure holds it
+  again. An event that fails alone three times is dropped. A panic, an exhausted budget or a Refusal
+  other than "caller is not a Peer Shard" blames; an outage blames nothing.
 - Each stored Group event carries the revision of its change. A World Shard drops an event whose
   recipient's membership it held at a newer revision before the report arrived, as `main` did for
-  a resent snapshot.
-- Listing a World Shard, and the Realm Shard taking its role, marks every key for it.
+  a resent snapshot, and skips events at or before the newest one it applied from that Realm Shard.
+- A World Shard receives every key when it gets a map or an Instance host, when the Realm Shard
+  takes its role, and when it is listed again while it is a World Shard of the Realm. A scheduled
+  replay marks 512 rows per call through two-column `replay_order` indexes, because 2.14.0 gives a
+  primary key's unique index no range scan and merges a one-column index on it into that index.
 - A report whose result reducer failed has no outbox row left; the due row's ten-minute check counts
   it as Undelivered.
 - Character facts from World Shards, the Package guild presence request and the World-to-Realm
@@ -361,8 +367,8 @@ Amended in step 3, part 1 (the report lane and the Realm's reports to World Shar
 
 For part 2, found in part 1:
 
-- Give the World-to-Realm fact reports the same first-mark order, failure cap and size cap, and give
-  their edges a revision as Group events have.
+- Give the World-to-Realm fact reports the same first-mark order, events-first rule, failure caps,
+  holds and size cap, and give their edges a revision as Group events have.
 - `CharacterProfile`, `PartyCharacter` and `ReportedGroupEvent` are table rows and also part of kind
   4's layout. A column that part 2 adds to any of them needs a new kind number.
 

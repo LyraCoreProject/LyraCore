@@ -74,7 +74,7 @@ pub fn operator_add_peer_shard(
         id: 0,
         database: crate::remote_bindings::peer::Identity(database),
     });
-    if world_shard(ctx).is_some() {
+    if world_shard(ctx).is_some() && crate::native::directory::worlds(ctx).contains(&database) {
         crate::native::realm_report::report_everything(ctx, database);
     }
     Ok(())

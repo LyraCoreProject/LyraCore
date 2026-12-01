@@ -23,7 +23,11 @@ pub struct CharacterStartMap {
     pub map_id: u32,
 }
 
-#[table(accessor = game_character_directory, index(accessor = by_account, btree(columns = [account_id])))]
+#[table(
+    accessor = game_character_directory,
+    index(accessor = by_account, btree(columns = [account_id])),
+    index(accessor = replay_order, btree(columns = [guid, account_id]))
+)]
 pub struct CharacterDirectory {
     #[primary_key]
     pub guid: u64,
@@ -60,8 +64,12 @@ pub fn operator_set_map_owner(
     {
         return Err("moving a map requires a Character Transfer".into());
     }
+    let new_world = world_shard(ctx).is_some() && !worlds(ctx).contains(&world);
     owners.map_id().delete(map_id);
     owners.insert(MapOwner { map_id, world });
+    if new_world {
+        super::realm_report::report_everything(ctx, world);
+    }
     if realm_shard(ctx).is_some() {
         report_characters(ctx);
     }
@@ -399,7 +407,10 @@ pub(super) fn apply(
     Ok(())
 }
 
-#[table(accessor = game_character_profile)]
+#[table(
+    accessor = game_character_profile,
+    index(accessor = replay_order, btree(columns = [guid, revision]))
+)]
 #[derive(Clone)]
 pub struct CharacterProfile {
     #[primary_key]
