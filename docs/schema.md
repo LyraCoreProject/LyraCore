@@ -267,7 +267,7 @@ grep -rEc '^#\[(spacetimedb::)?table\(' module/src --include='*.rs' | grep -v ':
 | Native connections, admission and AOI Grants | `native/mod.rs`, `native/logon.rs`, `native/admission.rs`, `native/member_stats.rs`, `aoi.rs` |
 | Character and per-Character progression | `character.rs`, `skill.rs`, `reputation.rs`, `talent.rs`, `spell/spellbook.rs`, `action_bar.rs`, `combo.rs`, `rest.rs`, `corpse.rs`, `xp.rs`, `exploration.rs`, `breath.rs`, `breath_relay.rs`, `fatigue.rs`, `graveyard.rs` |
 | World entity and movement | `world.rs`, `motion.rs` |
-| Terrain, nav and exact vmap | `terrain.rs`, `nav.rs`, `vmap.rs` |
+| Terrain, nav and exact vmap | `terrain.rs`, `geometry_generation.rs`, `nav.rs`, `vmap.rs` |
 | Chat, social and addon bridge | `chat.rs`, `channel.rs`, `realm_chat.rs`, `away.rs`, `bridge.rs` |
 | Combat, threat, duel and PvP | `combat/engage.rs`, `combat/damage.rs`, `combat/energy.rs`, `threat.rs`, `duel.rs`, `pvp.rs` |
 | Spell and aura | `spell/tables.rs`, `spell/control.rs`, `spell/stacking.rs`, `spell/cast/resolve.rs` |
@@ -2021,6 +2021,23 @@ Queries read only the map's active generation. A discarded row means rows of tha
 remain; `remove_discarded_vmap_generation` and `discard_vmap_generation` delete them in bounded
 batches, and a call that finds no other row left deletes the generation row
 ([superseded generations](./operations/vmap-rollout.md#superseded-generations)).
+
+### Terrain (`module/src/geometry_generation.rs`, `module/src/terrain.rs`)
+
+`game_geometry_generation` holds one row per terrain Geometry Generation of a map: its `kind`,
+`state` (staging, active or discarded), the cell count it expects and the count it holds, the
+importer's manifest digest and its source identity. At most one generation per map and kind is
+active. The id is the start of the manifest digest, so the importer derives the same id from the
+same rows. `game_terrain_cell` holds the cells, keyed by the btree `(generation_id, key)` with
+`key` = `cell_key(map, cell_x, cell_y)`: 145 MCVT heights, the MCLQ liquid level, the area id and a
+deep-water tile mask. It is private and outside the table catalog, as is the generation table;
+Packages read terrain through Core's height and area queries. Readers read only the active
+generation; [data ingestion](data-ingestion.md#geometry-generations) has the lifecycle and costs.
+
+`game_terrain_chunk` (public, in the table catalog) and `game_terrain_deep_water` are the legacy
+terrain tables. A map without an active generation still reads them; nothing writes them
+([legacy terrain](danger-zones.md#legacy-terrain)). `debug_put_terrain_cells` writes fixture cells
+into a map's active generation and creates a fixture generation when the map has none.
 
 ### `game_vmap_indoor_cell` (`module/src/vmap.rs`)
 

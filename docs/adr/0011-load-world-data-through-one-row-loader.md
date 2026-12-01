@@ -235,7 +235,7 @@ before and after counts on a real import.
 | [Operator Content API](../operator-content-api.md) | Every reducer and argument type stays. The World Editor needs no change unless Decision 7 is accepted |
 | [ADR 0001](./0001-ship-tools-not-data.md) | Rows are encoded on the Operator's machine from the Operator's files and sent to the Operator's Shard. Nothing new is stored in git or compiled into the Module |
 | [ADR 0003](./0003-parse-world-data-never-execute.md) | The importer still parses, checks before its first write, and fails on a changed shape. Rows now go through Module Gates instead of SQL, which is closer to "writes them through the Module". A template family still clears and reloads as a unit, and a rerun still repairs it |
-| [ADR 0008](./0008-per-feature-cross-shard-retries.md) | Retired terrain and navigation tables cannot be dropped. They move to `module/src/retired.rs` empty |
+| [ADR 0008](./0008-per-feature-cross-shard-retries.md) | Retired terrain and navigation tables cannot be dropped. They keep their declarations until every Shard has emptied them ([legacy terrain](../danger-zones.md#legacy-terrain)) |
 
 ## 6. Alternatives considered and rejected
 
@@ -263,7 +263,7 @@ before and after counts on a real import.
 | 4 Reflected rows | 370 applier arms; 371 `column(..)` lines and the 74 lines (59 names) of `column_has_default`; 65 `schema.ts` entries; 174 field names from the bodies of four `blank()` constructors | `world_rows.rs`, the catalogue test, generated files, exclusion lists: 114 struct columns across the 45 claimable tables are not claimable today, keys included |
 | 5 `load_rows` | 87 column lists (743 names) and their positional `format!`s; `push_insert`; spawn and model parsers (114 Module lines) and their packers | `load_rows`, an importer row builder, about 400 lines in all |
 | 6 Spell Base Snapshot | `SpellHeaderRow`, `SpellEffectRow` and `columns()` (138 names) | Snapshot rows from the reflected definition |
-| 7 Geometry Generations | Clear-first terrain and navigation reducers and their parsers (102 Module lines) | Generation tables for terrain and navigation |
+| 7 Geometry Generations | Clear-first terrain and navigation reducers and their parsers (153 Module lines: 84 terrain, 69 navigation) | Generation tables for terrain and navigation |
 | 8 Test writers | `import_sql_defaults.txt` (122 lines); defaults in `sql_defaults.py` | Defaults from the published definition in `host.py` |
 | 9 Full-row Operator edits (optional) | `item_fields!` and `creature_fields!` (106 names) | New reducer versions; a paired World Editor change |
 
@@ -317,12 +317,21 @@ Each step is one pull request that merges on its own. The steps that need no des
    `importer/src/spell.rs`. Tests: the snapshot tests in `spell.rs` and the `datascripts` tests.
    Operator: none.
 7. **Geometry Generations for terrain and navigation.** Owns `module/src/terrain.rs`,
-   `module/src/nav.rs`, `module/src/retired.rs`, `importer/src/terrain.rs`, `importer/src/nav.rs`,
-   `import-world.sh` and [danger zones](../danger-zones.md). Tests: terrain and navigation unit
-   tests, `module/tests/zone_transition.rs`, `module/tests/fatigue.rs`,
-   `module/tests/go_collision.rs`. Operator: publish, then reimport terrain and navigation before
-   opening the listeners. Readers find no active generation until then, as on a Shard that never
-   imported terrain.
+   `module/src/nav.rs`, `module/src/geometry_generation.rs`, `importer/src/terrain.rs`,
+   `importer/src/nav.rs`, `import-world.sh` and [danger zones](../danger-zones.md). Tests: terrain
+   and navigation unit tests, `module/tests/terrain_generation.rs`, `module/tests/zone_transition.rs`,
+   `module/tests/fatigue.rs`, `module/tests/go_collision.rs`. Two pull requests, terrain first.
+   The terrain one: one lifecycle for both kinds (`stage_geometry_generation`,
+   `activate_geometry_generation`, `discard_geometry_generation`) and `append_terrain_cells`, which
+   takes BSATN through the importer's HTTP client in `LOAD_BATCH_BYTES` batches. Activation writes
+   three rows whatever the map's size and bumps the navigation revision once; discard deletes in
+   bounded batches. A map with no active terrain generation still reads `game_terrain_chunk`, so a
+   publish without a reimport keeps the Shard's terrain instead of leaving it without any; the
+   terrain import deletes a map's legacy rows once its generation is active, and a later release
+   deletes their declarations ([legacy terrain](../danger-zones.md#legacy-terrain)). Operator:
+   publish; reimport terrain in a maintenance window
+   ([terrain rollout](../operations/terrain-rollout.md)). The navigation one follows the same
+   shape.
 8. **Test writers off the defaults file.** Owns `crates/lyracore-shared/src/import_sql.rs`,
    `import_sql_defaults.txt`, `crates/lyracore-test-support`, `native-host/host.py`,
    `native-host/sql_defaults.py` and danger zones §1 item 2. Tests: every durable test and native

@@ -29,6 +29,30 @@ pub fn database_identity(shard: &Standalone, database: &str) -> String {
 
 pub type Row = BTreeMap<String, String>;
 
+/// A flat terrain cell without liquid, as `debug_put_terrain_cells` takes it.
+pub fn flat_terrain_cell(cell_x: u16, cell_y: u16, height: f32, area_id: u32) -> serde_json::Value {
+    json!({
+        "cell_x": cell_x,
+        "cell_y": cell_y,
+        "height": height,
+        "liquid_level": 0.0,
+        "has_liquid": false,
+        "area_id": area_id,
+        "deep_water_tiles": 0,
+    })
+}
+
+/// Writes `cells` into the active terrain of `map_id`.
+pub fn put_terrain_cells(shard: &Standalone, map_id: u32, cells: &[serde_json::Value]) {
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            &map_id.to_string(),
+            &serde_json::Value::from(cells.to_vec()).to_string(),
+        ],
+    );
+}
+
 const SUBSCRIPTION_MARKER: u64 = 509_9999;
 
 pub fn subscribe_with_fence(shard: &Standalone, queries: &[&str]) -> TableSubscription {

@@ -99,13 +99,15 @@ pub fn stormwind_area_statement() -> &'static str {
      VALUES (1519,0,0,1,312,10,2,'Stormwind City')"
 }
 
-fn terrain_chunk(area: u32, (x, y): (u16, u16)) -> String {
-    let heights = vec!["0"; 145].join(":");
-    format!("0,{x},{y},0,0,0,{area},{heights}")
+/// One flat map 0 terrain cell without liquid, as `debug_put_terrain_cells` takes it.
+pub fn terrain_cell(area: u32, (x, y): (u16, u16)) -> String {
+    format!(
+        r#"{{"cell_x":{x},"cell_y":{y},"height":0,"liquid_level":0,"has_liquid":false,"area_id":{area},"deep_water_tiles":0}}"#
+    )
 }
 
-pub fn stormwind_terrain_chunk() -> String {
-    terrain_chunk(1519, STORMWIND_CELL)
+pub fn stormwind_terrain_cells() -> String {
+    format!("[{}]", terrain_cell(1519, STORMWIND_CELL))
 }
 
 // See conformance/README.md#taxi-data for the route-cell boundary choices.
@@ -218,12 +220,12 @@ const AREA_CELLS: &[(u32, &[(u16, u16)])] = &[
     ),
 ];
 
-pub fn terrain_chunks() -> String {
-    AREA_CELLS
+pub fn terrain_cells() -> String {
+    let cells: Vec<_> = AREA_CELLS
         .iter()
-        .flat_map(|(area, cells)| cells.iter().map(move |cell| terrain_chunk(*area, *cell)))
-        .collect::<Vec<_>>()
-        .join(";")
+        .flat_map(|(area, cells)| cells.iter().map(move |cell| terrain_cell(*area, *cell)))
+        .collect();
+    format!("[{}]", cells.join(","))
 }
 
 pub fn statements(scenario: &wire_client::scenario::Scenario) -> anyhow::Result<Vec<String>> {

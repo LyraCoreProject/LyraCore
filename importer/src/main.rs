@@ -7,6 +7,7 @@ mod dump;
 mod durability;
 mod eventai;
 mod extents;
+mod geometry_generation;
 mod go_model;
 mod gossip_conditions;
 mod instance_vmap;

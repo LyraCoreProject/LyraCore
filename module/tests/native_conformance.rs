@@ -1588,13 +1588,12 @@ fn taxi_crosses_capital_and_zone_boundaries_with_area_data() {
         };
         areas.entry(cell).or_insert(area);
     }
-    let heights = vec!["0"; 145].join(":");
-    let chunks = areas
+    let cells = areas
         .into_iter()
-        .map(|(cell, area)| format!("0,{cell},{y_cell},0,0,0,{area},{heights}"))
+        .map(|(cell, area)| taxi_route::terrain_cell(area, (cell, y_cell)))
         .collect::<Vec<_>>()
-        .join(";");
-    shard.assert_call("import_terrain_chunks", &[&chunks]);
+        .join(",");
+    shard.assert_call("debug_put_terrain_cells", &["0", &format!("[{cells}]")]);
     shard.assert_sql(&format!(
         "UPDATE game_character SET x = 0, y = 0, z = 0, zone_id = 0 WHERE guid = {passenger}"
     ));
@@ -1690,10 +1689,12 @@ fn rest_area_rejects_hostile_characters_in_an_enemy_capital() {
         ],
     );
     let cell = lyracore_shared::terrain::cell_index(0.0).unwrap();
-    let heights = vec!["0"; 145].join(":");
     shard.assert_call(
-        "import_terrain_chunks",
-        &[&format!("0,{cell},{cell},0,0,0,1519,{heights}")],
+        "debug_put_terrain_cells",
+        &[
+            "0",
+            &format!("[{}]", taxi_route::terrain_cell(1519, (cell, cell))),
+        ],
     );
 
     let rest = |guid| {
@@ -1748,16 +1749,15 @@ fn rest_area_rejects_a_flyer_above_the_goldshire_inn() {
         ],
     );
     let y_cell = lyracore_shared::terrain::cell_index(42.0).unwrap();
-    let heights = vec!["0"; 145].join(":");
-    let chunks = (-9500..=-9440)
+    let cells = (-9500..=-9440)
         .step_by(5)
         .map(|x| lyracore_shared::terrain::cell_index(x as f32).unwrap())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .map(|x_cell| format!("0,{x_cell},{y_cell},0,0,0,12,{heights}"))
+        .map(|x_cell| taxi_route::terrain_cell(12, (x_cell, y_cell)))
         .collect::<Vec<_>>()
-        .join(";");
-    shard.assert_call("import_terrain_chunks", &[&chunks]);
+        .join(",");
+    shard.assert_call("debug_put_terrain_cells", &["0", &format!("[{cells}]")]);
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = 0, x = -9500, y = 42, z = 1000 WHERE guid = {passenger}"
     ));
@@ -1865,10 +1865,12 @@ fn neutral_capital_does_not_rest_on_ffa_pvp_realm() {
         ],
     );
     let cell = lyracore_shared::terrain::cell_index(0.0).unwrap();
-    let heights = vec!["0"; 145].join(":");
     shard.assert_call(
-        "import_terrain_chunks",
-        &[&format!("0,{cell},{cell},0,0,0,5090901,{heights}")],
+        "debug_put_terrain_cells",
+        &[
+            "0",
+            &format!("[{}]", taxi_route::terrain_cell(5090901, (cell, cell))),
+        ],
     );
     let _connection = enter(&shard, character);
     shard.assert_call(

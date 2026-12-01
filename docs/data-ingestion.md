@@ -645,6 +645,77 @@ cargo run --release -p lyracore-importer -- --server "$SPACETIME_SERVER" --db "$
 This reloads all standalone DBC catalogues, including taxi nodes, paths and points. It preserves the
 reserved taxi fixture. Flights already active retain their captured mount display until they end.
 
+## Geometry Generations
+
+`--terrain` stages each map's terrain as a Geometry Generation, as `--vmap` does for collision.
+Navigation still loads through `import_nav_chunks`, which clears the whole table first, until the
+navigation half of [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) step 7 lands.
+`module/src/geometry_generation.rs` holds the lifecycle and `module/src/terrain.rs` the rows.
+
+For each map in the World Import Scope, the importer:
+
+1. Derives the generation id from a blake3 digest of the kind, the map, the source identity
+   (`scope=<profile>`) and every cell in key order. A rerun with the same client data and profile
+   resumes the same generation; different rows stage a new one.
+2. Deletes the map's discarded generations, then calls `stage_geometry_generation`, which records
+   the expected cell count. A repeated stage of the same staging generation is accepted.
+3. Sends the cells to `append_terrain_cells` as the BSATN of `Vec<TerrainCell>`, encoded by column
+   name against the published `game_terrain_cell`, in batches of at most 1,046,528 bytes: 1,696
+   cells of 617 bytes. On a resumed generation it first reads the stored keys and skips them; the
+   Module also skips a cell it already holds unchanged and refuses one that differs.
+4. Calls `activate_geometry_generation`. It refuses a generation that holds fewer cells than
+   expected. Otherwise it marks the map's active terrain generation discarded and this one active,
+   and bumps the navigation revision once, in one transaction that writes three rows. Creatures
+   replan their paths once, at activation; staging and appending change nothing they read.
+5. Calls `discard_geometry_generation` on the replaced generation until its row is gone, then
+   deletes the map's legacy rows (below).
+
+Readers resolve the map's active terrain generation, then find the cell by
+`(generation_id, key)`. A map with no active terrain generation reads `game_terrain_chunk` and
+`game_terrain_deep_water`, which a Shard imported before Geometry Generations holds; after a
+generation activates, the importer deletes that map's rows there with 64 `remove_legacy_terrain`
+calls of 16 columns each. [Legacy terrain](danger-zones.md#legacy-terrain) has the removal plan.
+
+| Lookup | Reads before | Reads after |
+| --- | --- | --- |
+| Height, area or liquid at a point | 1 primary-key find | 1 index find, plus the active generation once per map per scope |
+| Deep water at a point | 2 primary-key finds (the chunk and its deep-water row) | Same as height: deep water is a column of the cell |
+| Without a scope | – | 2: the active generation by map, then the cell |
+
+The movement update, the creature cycle, the melee pass and the Ground Area pass are scopes
+(`geometry_generation::with_active_generations`, which `nav::with_cell_cache` enters); a reducer
+that reads terrain once pays the second read.
+
+Costs, for one map:
+
+| Step | Rows in one transaction | Bytes |
+| --- | --- | --- |
+| Append | ≤ 1,696 cells inserted | ≤ 1,046,528 BSATN |
+| Activate | 2 generation rows and the navigation revision | under 1 KB |
+| Discard | Whole bands of 4 map columns until 6,000 cells are gone: at most 10,095 cells | ≤ 6.3 MB |
+| Legacy sweep | 16,384 key probes in each legacy table | ≤ 10.1 MB of chunks (16 full columns) |
+
+A full 64 by 64 tile grid is 1,048,576 cells, about 647 MB of cell rows; a generation of that size
+takes 619 append calls and up to 175 discard calls. Activation's cost does not grow with it.
+While a new generation stages, the map holds both, so terrain memory peaks at twice one map's
+cells. Measured on `starting-eastern` (map 0, 154 tiles, 29,796 cells): the clear-first reducers
+took 1,242 calls carrying about 42.6 MB of JSON; the generation takes 18 append calls of 18.4 MB of
+BSATN (36.8 MB as hex), one stage and one activation, and replacing it deletes the old generation
+in 5 discard calls.
+
+A failed or interrupted run leaves the active generation in use. The next run of the same import
+resumes. A run with other rows prints any other staging generation of the map and leaves it:
+it may be an import running now. `discard_geometry_generation <id>` deletes one, in the same
+bounded batches; [the terrain rollout](operations/terrain-rollout.md#after-a-failure) has the
+steps. An import of one map, such as a profile with one bounded slice, touches no other map's
+terrain.
+
+Before its first write the importer reads the published definition and refuses a Module without
+`stage_geometry_generation`, `activate_geometry_generation`, `discard_geometry_generation`,
+`append_terrain_cells` and `remove_legacy_terrain` with this importer's parameter names, or without
+the `game_terrain_cell` columns it names. An importer from before Geometry Generations calls
+`import_terrain_chunks`, which the Module no longer has, so its first call fails and writes nothing.
+
 ## What the seeded fixture contains
 
 `init` never reads a world-database dump, but not every id in the seeded fixture is invented. The

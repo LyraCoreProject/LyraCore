@@ -201,6 +201,22 @@ Also check these before release N+1:
 - **Upgrade tests.** A test that publishes an old Wasm, writes rows, and then publishes the current
   Module skips release N. It must empty the dropped tables first, as the repair would.
 
+### Legacy terrain
+
+Terrain moved into Geometry Generations ([data ingestion](data-ingestion.md#geometry-generations)).
+`game_terrain_chunk` and `game_terrain_deep_water` keep their declarations, and nothing writes them
+outside the `debug_put_legacy_terrain` fixture. They differ from [Removing a table](#removing-a-table)
+in one way: a map without an active terrain generation still reads them, so a Shard published with
+this change keeps its terrain until the Operator reimports it, and `debug_repair_after_publish`
+does not empty them. The terrain import deletes a map's legacy rows once that map's generation is
+active, through `remove_legacy_terrain`, which refuses a map that has none. A Shard whose legacy
+tables still hold rows for a map nobody reimports keeps reading them.
+
+The release that deletes their declarations, and with them the legacy read in `terrain.rs` and
+`debug_put_legacy_terrain`, follows once every Shard has reimported terrain: both tables must hold
+no row ([the rollout](operations/terrain-rollout.md#upgrade) has the check). A Shard that still
+holds rows makes that publish abort without touching data. The release before it is this one.
+
 ### Vendor stock migration
 
 `game_npc_vendor` end-appends `restock_seconds` and `stock_flags` with typed zero defaults.

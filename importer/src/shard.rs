@@ -206,7 +206,7 @@ impl Shard {
         )
     }
 
-    fn published(&self) -> Result<&Published> {
+    pub(crate) fn published(&self) -> Result<&Published> {
         if let Some(published) = self.published.get() {
             return Ok(published);
         }
