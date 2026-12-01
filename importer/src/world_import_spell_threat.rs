@@ -1,7 +1,7 @@
 use super::*;
 
 /// vmangos `SpellMgr::LoadSpellThreats`. It reads `threat` as a uint16, so a fraction truncates.
-pub(super) fn rows(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<Vec<String>> {
+pub(super) fn rows(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
     for row in source.rows("spell_threat")?.iter() {
         let id: u32 = row.number("entry")?;
@@ -19,10 +19,13 @@ pub(super) fn rows(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Resu
             inverse_effect_mask <= 0b111,
             "spell_threat {id}: inverse_effect_mask names no effect index"
         );
-        rows.push(format!(
-            "({id},{},{multiplier},{inverse_effect_mask})",
-            threat as u16
-        ));
+        rows.push(
+            Row::new()
+                .with("spell_id", id)
+                .with("threat", threat as u16)
+                .with("multiplier", multiplier)
+                .with("inverse_effect_mask", inverse_effect_mask),
+        );
     }
     Ok(rows)
 }

@@ -302,14 +302,17 @@ Each step is one pull request that merges on its own. The steps that need no des
    import a world. The packed-string reducers go in the same pull request. Operator: publish, then
    import with the matching importer; stored rows stay valid, so no reimport is needed.
    Split by family group: the first pull request adds `load_rows` and the row builder and moves
-   the `items` family; the second moves the client catalogues (`dbc`, `--talents`, `globals`); the
-   next move the world families, the spell family and the spawns and models, and the last removes
-   the packed-string reducers. The
-   reducer takes the Import Family as its first argument, `load_rows(family, table, mode, rows)`,
-   because two families load disjoint slices of one table (`game_start_item`: the `dbc` family
-   below id 1,000,000, the `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s
-   variants as `clear` and `insert`. No native check imports a world; `import_sql_defaults.txt` has
-   124 lines, and each still equals its published `#[default]`.
+   the `items` family; the second moves the client catalogues (`dbc`, `--talents`, `globals`);
+   the third moves the world families without composite columns (`loot`, `gossip`, `quests`,
+   `trainers`, `casts`, `spellmeta`, the `creature-ai` tables outside EventAI and `pets`); the
+   next move the creatures, gameobjects and events families, then the spell family, then the
+   spawns and models, which removes the packed-string reducers. The reducer takes the Import
+   Family as its first argument, `load_rows(family, table, mode, rows)`, because two families
+   load disjoint slices of one table (`game_start_item`: the `dbc` family below id 1,000,000, the
+   `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s variants as `clear` and
+   `insert`, and column names in snake case (`value_1`, where the SQL statements wrote `value1`).
+   No native check imports a world; `import_sql_defaults.txt` has 124 lines, and each still
+   equals its published `#[default]`.
 6. **Spell Base Snapshot from reflected rows.** Owns `importer/src/spell_snapshot.rs` and
    `importer/src/spell.rs`. Tests: the snapshot tests in `spell.rs` and the `datascripts` tests.
    Operator: none.

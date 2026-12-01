@@ -85,6 +85,21 @@ fn value_text(value: &Value) -> String {
     }
 }
 
+/// The rows `loads` hold for `table`, each as `Row::text` renders it.
+#[cfg(test)]
+pub(crate) fn loaded_text(loads: &[TableLoad], table: &str) -> Vec<String> {
+    loads
+        .iter()
+        .filter(|load| load.table == table)
+        .flat_map(TableLoad::text)
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn texts(rows: &[Row]) -> Vec<String> {
+    rows.iter().map(Row::text).collect()
+}
+
 /// One row named by column. A column it leaves out takes its published default.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Row(Vec<(&'static str, Value)>);
@@ -100,6 +115,14 @@ impl Row {
         self
     }
 
+    /// This row with `column` named as `value`, in place of any value it named before.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn set(mut self, column: &'static str, value: impl Into<Value>) -> Self {
+        self.0.retain(|(name, _)| *name != column);
+        self.with(column, value)
+    }
+
     #[cfg(test)]
     pub(crate) fn text(&self) -> String {
         self.0
@@ -107,6 +130,13 @@ impl Row {
             .map(|(column, value)| format!("{column}={}", value_text(value)))
             .collect::<Vec<_>>()
             .join(",")
+    }
+
+    /// This row with every column `other` names added.
+    #[must_use]
+    pub(crate) fn and(mut self, other: &Row) -> Self {
+        self.0.extend(other.0.iter().cloned());
+        self
     }
 
     pub(crate) fn get(&self, column: &str) -> Option<&Value> {
@@ -546,6 +576,7 @@ pub(crate) fn load_into(node: &lyracore_test_support::Standalone, loads: &[Table
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::collections::BTreeSet;
 
     fn definition(load_rows: Option<(&[&str], &[&str])>) -> Json {
         let column =
@@ -746,8 +777,16 @@ mod tests {
         assert_eq!(hex_bytes("00ab7f"), Some(vec![0, 0xab, 0x7f]));
     }
 
-    /// Every (Import Family, table) ADR 0011 step 5 moved from SQL to `load_rows` so far.
-    const MOVED: [(&str, &str); 41] = [
+    /// Every (Import Family, table) `load_rows` takes for the families ADR 0011 step 5 has moved
+    /// from SQL so far.
+    const LOADED: [(&str, &str); 87] = [
+        ("casts", "game_creature_cast"),
+        ("casts", "game_creature_spell"),
+        ("casts", "game_creature_spell_list"),
+        ("casts", "game_creature_spell_list_slot"),
+        ("creature-ai", "game_creature_ai_broadcast_text"),
+        ("creature-ai", "game_creature_ai_summon"),
+        ("creature-ai", "game_quest_event_requirement"),
         ("dbc", "game_area"),
         ("dbc", "game_area_trigger"),
         ("dbc", "game_auction_house"),
@@ -785,11 +824,53 @@ mod tests {
         ("globals", "game_start_item"),
         ("globals", "game_start_position"),
         ("globals", "game_tavern_area_trigger"),
+        ("gossip", "game_gossip_condition"),
+        ("gossip", "game_gossip_greeting"),
+        ("gossip", "game_gossip_menu"),
+        ("gossip", "game_gossip_menu_profile"),
+        ("gossip", "game_gossip_menu_profile_greeting"),
+        ("gossip", "game_gossip_menu_profile_option"),
+        ("gossip", "game_gossip_option"),
+        ("gossip", "game_gossip_script"),
+        ("gossip", "game_npc_text"),
+        ("gossip", "game_npc_text_slot"),
         ("items", "game_creature_loot"),
         ("items", "game_item_property_weight"),
         ("items", "game_item_template"),
         ("items", "game_npc_vendor"),
+        ("loot", "game_fishing_loot"),
+        ("loot", "game_gameobject_loot"),
+        ("loot", "game_item_loot"),
+        ("loot", "game_pickpocket_loot"),
+        ("loot", "game_skinning_loot"),
+        ("pets", "game_pet_create_spell"),
+        ("pets", "game_pet_level_stats"),
+        ("quests", "game_creature_quest"),
+        ("quests", "game_gameobject_quest"),
+        ("quests", "game_mail_loot"),
+        ("quests", "game_quest_availability"),
+        ("quests", "game_quest_cast_objective"),
+        ("quests", "game_quest_emote"),
+        ("quests", "game_quest_flags"),
+        ("quests", "game_quest_objective"),
+        ("quests", "game_quest_prerequisite"),
+        ("quests", "game_quest_reward_choice"),
+        ("quests", "game_quest_reward_item"),
+        ("quests", "game_quest_reward_mail"),
+        ("quests", "game_quest_script"),
+        ("quests", "game_quest_template"),
+        ("quests", "game_quest_text"),
+        ("spellmeta", "game_enchant_proc_rate"),
+        ("spellmeta", "game_spell_chain"),
+        ("spellmeta", "game_spell_enchant_charges"),
+        ("spellmeta", "game_spell_learn"),
+        ("spellmeta", "game_spell_proc_event"),
+        ("spellmeta", "game_spell_threat"),
+        ("trainers", "game_trainer_spell"),
     ];
+
+    /// Tables the importer only clears, so their loads carry no rows.
+    const CLEAR_ONLY: [&str; 2] = ["game_creature_cast", "game_creature_spell"];
 
     #[test]
     #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -802,21 +883,59 @@ mod tests {
         loads.extend(crate::transport::tests::sample_loads());
         loads.extend(crate::world_import::source_tests::sample_loads());
         loads.extend(crate::world_import::items_tests::sample_loads());
-        let tables: std::collections::BTreeSet<_> =
-            loads.iter().map(|load| (load.family, load.table)).collect();
-        assert_eq!(tables, MOVED.into_iter().collect());
-        for load in &loads {
-            assert!(
-                !load.rows.is_empty(),
-                "{} {} has no sample row",
-                load.family,
-                load.table
-            );
-        }
+        loads.extend(crate::world_import::world_sample_loads());
+        let built: BTreeSet<_> = loads.iter().map(|load| (load.family, load.table)).collect();
+        assert_eq!(built, LOADED.into_iter().collect());
+        let empty: Vec<_> = loads
+            .iter()
+            .filter(|load| load.rows.is_empty() && !CLEAR_ONLY.contains(&load.table))
+            .map(|load| (load.family, load.table))
+            .collect();
+        assert!(empty.is_empty(), "no sample rows for {empty:?}");
         let mut node = lyracore_test_support::Standalone::start("load-rows-every-table");
         node.publish_module();
         node.assert_call("claim_operator", &[]);
 
         load_into(&node, &loads);
+    }
+
+    #[test]
+    #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+    fn load_rows_takes_exactly_the_listed_tables_for_each_listed_family() {
+        let mut node = lyracore_test_support::Standalone::start("load-rows-accepted-tables");
+        node.publish_module();
+        node.assert_call("claim_operator", &[]);
+        let published = Published::read(&node.describe()).unwrap();
+        let shard = crate::shard::Shard::on(&node);
+        let families: BTreeSet<_> = LOADED.iter().map(|(family, _)| *family).collect();
+        let pairs: Vec<_> = families
+            .iter()
+            .flat_map(|family| {
+                published
+                    .tables
+                    .keys()
+                    .map(move |table| (*family, table.as_str()))
+            })
+            .collect();
+
+        let accepted: BTreeSet<_> = std::thread::scope(|scope| {
+            pairs
+                .chunks(pairs.len().div_ceil(4))
+                .map(|chunk| {
+                    scope.spawn(|| {
+                        chunk
+                            .iter()
+                            .filter(|(family, table)| shard.probe(family, table).is_ok())
+                            .copied()
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .flat_map(|probes| probes.join().unwrap())
+                .collect()
+        });
+
+        assert_eq!(accepted, LOADED.into_iter().collect());
     }
 }

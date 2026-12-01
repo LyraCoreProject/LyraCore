@@ -684,7 +684,7 @@ mod tests {
         source.broadcasts.insert(
             id,
             super::super::Broadcast {
-                encoded: String::new(),
+                row: crate::load::Row::new(),
                 mode: "say",
                 supported: true,
             },

@@ -15,8 +15,8 @@ const FIXTURE_ID_LAST: u32 = 5_099_999;
 pub(crate) struct EventAiPlan {
     pub(crate) definition_rows: Vec<String>,
     pub(crate) definition_batches: Vec<String>,
-    pub(crate) broadcast_rows: Vec<String>,
-    pub(crate) summon_rows: Vec<String>,
+    pub(crate) broadcast_rows: Vec<crate::load::Row>,
+    pub(crate) summon_rows: Vec<crate::load::Row>,
     pub(crate) quest_event_entries: BTreeSet<u32>,
     pub(crate) relay_definition_rows: Vec<String>,
     pub(crate) relay_definition_batches: Vec<String>,

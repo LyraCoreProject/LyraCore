@@ -9,8 +9,8 @@ use crate::world_import_scope::{WorldImportProfile, WorldImportScope};
 
 use super::{
     build_mail_loot, build_quests, collect_gameobject_spawns, creature_drop_item_set,
-    gameobject_loot_item_set, loot_findings, push_quest_statements, vendor_stock_item_set,
-    DumpPlan, QuestEtl, WorldImportArgs,
+    gameobject_loot_item_set, loot_findings, quest_loads, vendor_stock_item_set, DumpPlan,
+    QuestEtl, WorldImportArgs,
 };
 
 #[derive(Clone, Copy)]
@@ -56,7 +56,7 @@ impl QuestLinks {
     }
 
     /// `game_quest_prerequisite` rows: the `prevQuests` entries `prev_quest_id` does not hold.
-    pub(super) fn prerequisite_rows(&self, imported: &HashSet<u64>) -> Vec<String> {
+    pub(super) fn prerequisite_rows(&self, imported: &HashSet<u64>) -> Vec<Row> {
         let mut lists: BTreeMap<u64, Vec<(u64, bool)>> = BTreeMap::new();
         for &entry in self.0.keys().filter(|entry| imported.contains(entry)) {
             if let Some(prev) = self.previous(entry).filter(|prev| *prev < 0) {
@@ -87,7 +87,11 @@ impl QuestLinks {
             })
             .enumerate()
             .map(|(index, (quest, prev, must_be_active))| {
-                format!("({},{quest},{prev},{must_be_active})", index + 1)
+                Row::new()
+                    .with("id", index + 1)
+                    .with("quest_entry", quest)
+                    .with("prev_quest_entry", prev)
+                    .with("must_be_active", must_be_active)
             })
             .collect()
     }
@@ -120,7 +124,7 @@ fn event_requirements(
     dump: &impl TableRows,
     entries: &HashSet<u64>,
     credit_sources: &BTreeSet<u32>,
-) -> Result<(Vec<String>, Vec<u32>)> {
+) -> Result<(Vec<Row>, Vec<u32>)> {
     let explored = dump
         .rows("areatrigger_involvedrelation")?
         .iter()
@@ -137,7 +141,8 @@ fn event_requirements(
             let entry: u32 = row.number("entry")?;
             // Preserve the two script-only quest gates; see conformance/unsupported-vmangos.md for 2608.
             if credit_sources.contains(&entry) || matches!(entry, 2460 | 2608) {
-                rows.push(format!("({},{entry})", rows.len() + 1));
+                let id = rows.len() + 1;
+                rows.push(Row::new().with("id", id).with("quest_entry", entry));
             }
             if !credit_sources.contains(&entry) {
                 without_source.push(entry);
@@ -222,7 +227,7 @@ pub(super) fn event_requirement_rows(
     dump: &impl TableRows,
     args: &WorldImportArgs,
     credit_sources: &BTreeSet<u32>,
-) -> Result<Vec<String>> {
+) -> Result<Vec<Row>> {
     let scope = catalogue_scope(args)?;
     let creatures = catalogue_creatures(dump, args, &scope)?;
     let gameobjects = collect_gameobject_spawns(dump, &scope)?.used_go;
@@ -370,8 +375,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         goober_entries,
     } = catalogue(dump, args)?;
     let (mail, _) = build_mail_loot(dump, &quests.reward_mail_template_ids)?;
-    let mut stmts = Vec::new();
-    push_quest_statements(&mut stmts, &quests, &mail);
+    let template_count = quests.templates.len() as u64;
     let (creature_ai, _) = super::vmangos_creature_ai(dump, args)?;
     let (_, without_source) =
         event_requirements(dump, &quests.entries, &creature_ai.quest_event_entries)?;
@@ -381,25 +385,24 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         &quests.entries,
         &creature_ai,
     )?;
+    let manifest = serde_json::to_string_pretty(&findings(
+        dump,
+        &quests,
+        &obtainable,
+        &goober_entries,
+        &without_source,
+        script_findings,
+    )?)?;
+    let mut loads = quest_loads(quests, mail);
+    loads.push(TableLoad::new(
+        lyracore_package_delta::QUEST_FAMILY,
+        "game_quest_script",
+        scripts,
+    ));
     Ok(DumpPlan {
-        stmts,
-        loads: vec![TableLoad {
-            family: lyracore_package_delta::QUEST_FAMILY,
-            table: "game_quest_script",
-            rows: scripts,
-        }],
-        stamps: vec![(
-            lyracore_package_delta::QUEST_FAMILY,
-            quests.templates.len() as u64,
-        )],
-        world_source_manifest: Some(serde_json::to_string_pretty(&findings(
-            dump,
-            &quests,
-            &obtainable,
-            &goober_entries,
-            &without_source,
-            script_findings,
-        )?)?),
+        loads,
+        stamps: vec![(lyracore_package_delta::QUEST_FAMILY, template_count)],
+        world_source_manifest: Some(manifest),
         ..Default::default()
     })
 }
@@ -468,4 +471,4 @@ fn findings(
 
 #[cfg(test)]
 #[path = "world_import_quests_tests.rs"]
-mod tests;
+pub(crate) mod tests;

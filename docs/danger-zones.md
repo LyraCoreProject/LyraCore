@@ -33,9 +33,10 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
      which reads the published columns and their declared defaults, so a new column needs nothing
      there. When an existing importer or native check INSERT can omit the new column, add its
      default to `crates/lyracore-shared/src/import_sql_defaults.txt`. The importer's SQL families,
-     the native check and the `conformance/support` worlds fill it from there. The `items`, `dbc`
-     and `globals` families load through `load_rows` and take an omitted column's published
-     `#[default]` instead.
+     the native check and the `conformance/support` worlds fill it from there. The families on
+     `load_rows` ([data ingestion](data-ingestion.md#full-source-import) lists them) take an omitted
+     column's published `#[default]` instead, and name each column by its published snake_case
+     name: `in_table_order` accepted `value1` for `value_1`, `load_rows` does not.
    - Change native reducer arguments and their Host calls together. The Host and Module also share
      the BSATN layouts of `game_native_cipher` and `game_native_packet`. Update
      `native-host/src/feed.rs` with `module/src/native/mod.rs`, then run the native protocol check.

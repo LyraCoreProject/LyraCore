@@ -111,23 +111,24 @@ fn creature_ai_alone_owns_event_requirements() {
         args.family = Some("quests".into());
         let quests = build_vmangos_plan(&source, &args).unwrap();
         assert!(!quests
-            .stmts
+            .loads
             .iter()
-            .any(|sql| sql.contains("game_quest_event_requirement")));
+            .any(|load| load.table == "game_quest_event_requirement"));
         args.family = Some("creature-ai".into());
         let ai = build_vmangos_plan(&source, &args).unwrap();
-        assert!(ai
-            .stmts
+        let requirements: Vec<_> = ai
+            .loads
             .iter()
-            .any(|sql| sql.starts_with("DELETE FROM game_quest_event_requirement")));
-        let inserted: Vec<_> = ai
-            .stmts
-            .iter()
-            .filter(|sql| sql.starts_with("INSERT INTO game_quest_event_requirement"))
+            .filter(|load| load.table == "game_quest_event_requirement")
             .collect();
-        assert_eq!(inserted.len(), 1);
-        assert_eq!(inserted[0].contains(",2460)"), profile == "full-world");
-        assert!(inserted[0].contains(",2608)"));
+        assert_eq!(requirements.len(), 1);
+        let rows = requirements[0].text();
+        let has = |quest: u32| {
+            rows.iter()
+                .any(|row| row.ends_with(&format!(",quest_entry={quest}")))
+        };
+        assert_eq!(has(2460), profile == "full-world");
+        assert!(has(2608));
     }
 }
 
@@ -138,9 +139,9 @@ fn full_world_source_loads_every_definition_and_spawn_locally() {
     let plan = build_vmangos_plan(&source, &args).unwrap();
     assert_eq!(plan.spawn_row_count, 65_969);
     assert_eq!(
-        plan.stmts
+        plan.loads
             .iter()
-            .filter(|sql| sql.starts_with("DELETE FROM game_quest_event_requirement"))
+            .filter(|load| load.table == "game_quest_event_requirement")
             .count(),
         1
     );

@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::*;
 
-pub(super) const FAMILY: &str = "pets";
+pub(super) const FAMILY: &str = lyracore_package_delta::PET_FAMILY;
 
 // Spell.dbc SPELL_EFFECT_LEARN_SPELL and SPELL_EFFECT_LEARN_PET_SPELL.
 const LEARN_EFFECTS: [u32; 2] = [36, 57];
 
 /// vmangos `ObjectMgr::LoadPetCreateSpells`: a `pet_spell_data` list wins over the create row.
-fn create_spell_rows(dump: &impl TableRows) -> Result<(Vec<String>, usize)> {
+fn create_spell_rows(dump: &impl TableRows) -> Result<(Vec<Row>, usize)> {
     let mut teaches: HashMap<u32, Option<u32>> = HashMap::new();
     for row in dump
         .columns(
@@ -64,14 +64,21 @@ fn create_spell_rows(dump: &impl TableRows) -> Result<(Vec<String>, usize)> {
         });
         if spells[0] != 0 {
             let [first, second, third, fourth] = spells;
-            rows.push(format!("({entry},{first},{second},{third},{fourth})"));
+            rows.push(
+                Row::new()
+                    .with("creature_entry", entry)
+                    .with("spell_1", first)
+                    .with("spell_2", second)
+                    .with("spell_3", third)
+                    .with("spell_4", fourth),
+            );
         }
     }
     Ok((rows, missing))
 }
 
 /// vmangos `ObjectMgr::LoadPetLevelInfo`: one row per pet entry and level from 1 to 255.
-fn level_stat_rows(dump: &impl TableRows) -> Result<Vec<String>> {
+fn level_stat_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
     let mut rows = BTreeMap::new();
     for row in dump
         .columns(
@@ -95,14 +102,15 @@ fn level_stat_rows(dump: &impl TableRows) -> Result<Vec<String>> {
         let id = (u64::from(entry) << 8) | u64::from(level);
         rows.insert(
             id,
-            format!(
-                "({id},{entry},{level},{},{},{},{},{})",
-                row.number::<u32>("health")?,
-                row.number::<u32>("mana")?,
-                row.number::<u32>("armor")?,
-                row.number::<u32>("intellect")?,
-                row.number::<u32>("spirit")?,
-            ),
+            Row::new()
+                .with("id", id)
+                .with("entry", entry)
+                .with("level", level)
+                .with("health", row.number::<u32>("health")?)
+                .with("mana", row.number::<u32>("mana")?)
+                .with("armor", row.number::<u32>("armor")?)
+                .with("intellect", row.number::<u32>("intellect")?)
+                .with("spirit", row.number::<u32>("spirit")?),
         );
     }
     Ok(rows.into_values().collect())
@@ -111,20 +119,7 @@ fn level_stat_rows(dump: &impl TableRows) -> Result<Vec<String>> {
 pub(super) fn plan(dump: &impl TableRows) -> Result<DumpPlan> {
     let (create_spells, missing_spells) = create_spell_rows(dump)?;
     let level_stats = level_stat_rows(dump)?;
-    let mut stmts = vec!["DELETE FROM game_pet_create_spell WHERE creature_entry > 0".to_string()];
-    push_insert(
-        &mut stmts,
-        "game_pet_create_spell",
-        "creature_entry,spell_1,spell_2,spell_3,spell_4",
-        &create_spells,
-    );
-    stmts.push("DELETE FROM game_pet_level_stats WHERE id > 0".into());
-    push_insert(
-        &mut stmts,
-        "game_pet_level_stats",
-        "id,entry,level,health,mana,armor,intellect,spirit",
-        &level_stats,
-    );
+    let count = (create_spells.len() + level_stats.len()) as u64;
     let manifest = serde_json::json!({
         "format_version": 1,
         "source": "vmangos",
@@ -138,23 +133,25 @@ pub(super) fn plan(dump: &impl TableRows) -> Result<DumpPlan> {
         }],
     });
     Ok(DumpPlan {
-        stmts,
-        stamps: vec![(FAMILY, (create_spells.len() + level_stats.len()) as u64)],
+        loads: vec![
+            TableLoad::new(FAMILY, "game_pet_create_spell", create_spells),
+            TableLoad::new(FAMILY, "game_pet_level_stats", level_stats),
+        ],
+        stamps: vec![(FAMILY, count)],
         world_source_manifest: Some(serde_json::to_string_pretty(&manifest)?),
         ..Default::default()
     })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::world_source::{sqlite_fixture, FixtureTable};
     use rusqlite::types::Value::Integer as N;
 
     const INTEGER: &str = "INTEGER";
 
-    #[test]
-    fn a_pet_takes_its_dbc_list_else_its_create_row_and_a_learn_spell_names_what_it_teaches() {
+    fn pet_source() -> crate::world_source::WorldSource {
         let spell = |entry, effect, trigger| {
             [
                 ("entry", N(entry)),
@@ -202,7 +199,7 @@ mod tests {
                 ("spirit", N(80)),
             ]
         };
-        let source = sqlite_fixture(&[
+        sqlite_fixture(&[
             FixtureTable {
                 name: "spell_template",
                 columns: &[
@@ -283,19 +280,26 @@ mod tests {
                 ],
             },
         ])
-        .unwrap();
+        .unwrap()
+    }
 
+    #[test]
+    fn a_pet_takes_its_dbc_list_else_its_create_row_and_a_learn_spell_names_what_it_teaches() {
+        let source = pet_source();
         let plan = plan(&source).unwrap();
+        // Learn spell 4000 teaches 3110 and unknown 9999 ends the list; 1201 takes its list.
         assert_eq!(
-            plan.stmts,
+            crate::load::loaded_text(&plan.loads, "game_pet_create_spell"),
             [
-                "DELETE FROM game_pet_create_spell WHERE creature_entry > 0",
-                // Learn spell 4000 teaches 3110 and unknown 9999 ends the list; 1201 takes its list.
-                "INSERT INTO game_pet_create_spell (creature_entry,spell_1,spell_2,spell_3,spell_4) \
-                 VALUES (416,3110,0,0,0),(1201,17253,23145,0,0)",
-                "DELETE FROM game_pet_level_stats WHERE id > 0",
-                "INSERT INTO game_pet_level_stats (id,entry,level,health,mana,armor,intellect,spirit) \
-                 VALUES (106516,416,20,400,643,900,70,80),(106517,416,21,400,677,900,70,80)",
+                "creature_entry=416,spell_1=3110,spell_2=0,spell_3=0,spell_4=0",
+                "creature_entry=1201,spell_1=17253,spell_2=23145,spell_3=0,spell_4=0",
+            ]
+        );
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_pet_level_stats"),
+            [
+                "id=106516,entry=416,level=20,health=400,mana=643,armor=900,intellect=70,spirit=80",
+                "id=106517,entry=416,level=21,health=400,mana=677,armor=900,intellect=70,spirit=80",
             ]
         );
         assert_eq!(plan.stamps, [("pets", 4)]);
@@ -303,5 +307,10 @@ mod tests {
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert_eq!(manifest["findings"][0]["code"], "pets.missing-spell");
         assert_eq!(manifest["findings"][0]["occurrences"], 1);
+    }
+
+    /// One load of every table the `pets` family builds, each with rows.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        plan(&pet_source()).unwrap().loads
     }
 }
