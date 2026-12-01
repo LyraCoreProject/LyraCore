@@ -25,7 +25,7 @@ mod pet_autocast;
 mod spell_list;
 
 pub(crate) use ctx::{character_arrived, leg_position, run, stop_on_stored_leg};
-pub(crate) use pet_autocast::{Autocaster, PetAutocastSink};
+pub(crate) use pet_autocast::PetAutocastSink;
 pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -464,7 +464,10 @@ pub(crate) struct Pet {
     pub instance_id: u64,
     pub owner: Option<PetOwner>,
     pub dead: bool,
+    /// Under crowd control: the pet neither decides nor moves.
     pub suppressed: bool,
+    /// In a cast or channel: the pet decides and does not start a follow leg.
+    pub casting: bool,
     pub command: PetOrder,
     pub react: PetReact,
     pub fighting: bool,
@@ -945,8 +948,10 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
         if pet.command == PetOrder::Stay && together {
             continue;
         }
-        if let Some(action) = follow(w, tick, pet, &owner) {
-            actions.push((pet.guid, action));
+        match follow(w, tick, pet, &owner) {
+            Some(PetAction::Follow(_)) if pet.casting => {}
+            Some(action) => actions.push((pet.guid, action)),
+            None => {}
         }
     }
     for (guid, action) in actions {

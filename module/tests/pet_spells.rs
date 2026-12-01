@@ -9,7 +9,7 @@ use lyracore_shared::spell::taxonomy::{
     A_INERT, E_DAMAGE, E_SUMMON_PET, P_ENTRY, T_SELF, T_TARGET_ENEMY,
 };
 use serde_json::json;
-use support::{number, ReducerConnection, Row, Standalone};
+use support::{distance, number, position, ReducerConnection, Row, Standalone};
 
 const BOAR: &str = "51008";
 const TAME: &str = "50300";
@@ -23,6 +23,8 @@ const UNKNOWN: u32 = 5_150_003;
 const SUMMON: u32 = 5_150_004;
 /// A harmful two-second cast at a selected enemy, free and without a cooldown, as Firebolt is.
 const FIREBOLT: u32 = 5_150_005;
+/// A harmful instant at a selected enemy with a 5 s cooldown and a 1.5 s global cooldown.
+const TORMENT: u32 = 5_150_006;
 /// The owner's faction, and one hostile to it that the wolf's template holds, as a demon's does.
 const OWNER_FACTION: u32 = 13_751;
 const ENEMY_FACTION: u32 = 13_752;
@@ -220,10 +222,16 @@ impl Owner {
     }
 
     fn wild_boar(&self) -> u64 {
+        self.wild_boar_at(5)
+    }
+
+    fn wild_boar_at(&self, offset_yd: u32) -> u64 {
         let wild = "SELECT guid FROM game_world_entity WHERE entry = 51008 AND owner_guid = 0";
         let before = self.shard.query_rows(wild);
-        self.shard
-            .assert_call("debug_spawn_at_feet", &[&self.guid.to_string(), BOAR, "5"]);
+        self.shard.assert_call(
+            "debug_spawn_at_feet",
+            &[&self.guid.to_string(), BOAR, &offset_yd.to_string()],
+        );
         let added: Vec<Row> = self
             .shard
             .query_rows(wild)
@@ -283,6 +291,36 @@ impl Owner {
             .into_iter()
             .map(|row| row["began_at_micros"].clone())
             .collect()
+    }
+
+    fn attacking(&self) -> bool {
+        !self
+            .shard
+            .query_rows(&format!(
+                "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {}",
+                self.pet()
+            ))
+            .is_empty()
+    }
+
+    fn stored_position(&self, unit: u64) -> (f32, f32, f32) {
+        position(
+            &self.shard.query_rows(&format!(
+                "SELECT x, y, z FROM game_world_entity WHERE guid = {unit}"
+            ))[0],
+        )
+    }
+
+    /// Where the pet's leg ends, or where the pet stands when it is on none.
+    fn pet_destination(&self) -> (f32, f32, f32) {
+        let legs = self.shard.query_rows(&format!(
+            "SELECT dx, dy, dz FROM game_creature_spline WHERE guid = {}",
+            self.pet()
+        ));
+        match legs.first() {
+            Some(leg) => (number(leg, "dx"), number(leg, "dy"), number(leg, "dz")),
+            None => self.stored_position(self.pet()),
+        }
     }
 
     fn pet_holds(&self, spell: u32) -> bool {
@@ -564,34 +602,43 @@ fn a_pet_autocasts_a_buff_on_itself_out_of_combat_and_an_attack_spell_at_its_vic
     );
 }
 
-/// A Hunter whose pet autocasts the fixture Firebolt at a boar, and when its first cast began.
-fn firebolt_fight(name: &str) -> (Owner, std::collections::BTreeSet<String>) {
+/// A Hunter whose pet has `spell` on autocast and an order to attack a boar 20 yd away.
+fn autocast_fight(name: &str, spell: u32) -> Owner {
     let mut hunter = owner(name);
-    seed_spell(
-        &hunter.shard,
-        FIREBOLT,
-        "Firebolt fixture",
-        &[
-            ("cast_time_ms", &2_000),
-            ("range_yd", &30),
-            ("is_negative", &true),
-        ],
-    );
-    seed_effect(
-        &hunter.shard,
-        FIREBOLT,
-        &[
-            ("kind", &E_DAMAGE),
-            ("target", &T_TARGET_ENEMY),
-            ("base_points", &1),
-        ],
-    );
+    for (spell_id, title, cast_time_ms, cooldown_ms) in [
+        (FIREBOLT, "Firebolt fixture", 2_000, 0),
+        (TORMENT, "Torment fixture", 0, 5_000),
+    ] {
+        seed_spell(
+            &hunter.shard,
+            spell_id,
+            title,
+            &[
+                ("cast_time_ms", &cast_time_ms),
+                ("cooldown_ms", &cooldown_ms),
+                ("range_yd", &30),
+                ("is_negative", &true),
+            ],
+        );
+        seed_effect(
+            &hunter.shard,
+            spell_id,
+            &[
+                ("kind", &E_DAMAGE),
+                ("target", &T_TARGET_ENEMY),
+                ("base_points", &1),
+            ],
+        );
+    }
     hunter.shard.assert_sql(&format!(
-        "UPDATE game_pet_create_spell SET spell_3 = {FIREBOLT} WHERE creature_entry = {BOAR}"
+        "UPDATE game_spell SET gcd_ms = 1500, gcd_category = 133 WHERE spell_id = {TORMENT}"
+    ));
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_pet_create_spell SET spell_3 = {spell} WHERE creature_entry = {BOAR}"
     ));
     hunter.tame();
-    hunter.set_autocast(FIREBOLT, true);
-    let boar = hunter.wild_boar();
+    hunter.set_autocast(spell, true);
+    let boar = hunter.wild_boar_at(20);
     for unit in [boar, hunter.pet()] {
         hunter.shard.assert_sql(&format!(
             "UPDATE game_world_entity SET health = 1000000, max_health = 1000000 \
@@ -601,19 +648,23 @@ fn firebolt_fight(name: &str) -> (Owner, std::collections::BTreeSet<String>) {
     hunter
         .press(button(COMMAND_ATTACK, ACT_COMMAND), boar)
         .expect("the attack order");
+    assert!(
+        hunter.attacking(),
+        "vmangos Unit::HandlePetCommand starts the attack at the order"
+    );
+    hunter
+}
 
-    let mut begun = std::collections::BTreeSet::new();
-    for _ in 0..10 {
-        hunter.advance_seconds(1);
-        begun.extend(hunter.casts_in_progress());
-        if !begun.is_empty() {
-            break;
-        }
-    }
+/// A fight in which the pet autocasts the fixture Firebolt, and when its first cast began.
+fn firebolt_fight(name: &str) -> (Owner, std::collections::BTreeSet<String>) {
+    let hunter = autocast_fight(name, FIREBOLT);
+    hunter.advance_seconds(1);
+    let begun: std::collections::BTreeSet<String> =
+        hunter.casts_in_progress().into_iter().collect();
     assert_eq!(
         begun.len(),
         1,
-        "the pet starts its first cast at its victim"
+        "the pet starts its first cast in the firing after the order"
     );
     (hunter, begun)
 }
@@ -646,13 +697,102 @@ fn a_pet_whose_cast_is_cut_short_casts_again_at_the_next_firing() {
         "the cast is cut short"
     );
 
-    // 250 ms: the cut cast had more than a second left.
+    // 250 ms: the cut cast had a second left.
     hunter.shard.assert_call("debug_advance_roll_batch", &["5"]);
     let next = hunter.casts_in_progress();
     assert!(
         next.len() == 1 && !begun.contains(&next[0]),
         "vmangos PetAI::UpdateAI casts again on the update after an interrupt: {next:?}"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_chain_casting_pet_told_to_follow_drops_its_cast_and_its_victim_and_walks_back() {
+    let (mut hunter, _) = firebolt_fight("pet-spells-autocast-follow");
+    hunter
+        .press(button(COMMAND_FOLLOW, ACT_COMMAND), 0)
+        .expect("the follow order");
+    for second in 0..=6 {
+        assert!(
+            hunter.casts_in_progress().is_empty() && !hunter.attacking(),
+            "vmangos Unit::HandlePetCommand ends the attack and the cast at the order, and the \
+             pet starts neither again ({second} s after it)"
+        );
+        hunter.advance_seconds(1);
+    }
+    let from_owner = distance(
+        hunter.pet_destination(),
+        hunter.stored_position(hunter.guid),
+    );
+    assert!(
+        from_owner < 9.0,
+        "the pet comes back from the boar 20 yd away into its follow band: {from_owner} yd"
+    );
+}
+
+fn micros(row: &Row, column: &str) -> i64 {
+    spacetimedb::Timestamp::parse_from_rfc3339(&row[column])
+        .unwrap_or_else(|_| panic!("{column} is not a timestamp in {row:?}"))
+        .to_micros_since_unix_epoch()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_casts_a_spell_with_a_cooldown_and_a_global_cooldown_each_time_the_cooldown_ends() {
+    let hunter = autocast_fight("pet-spells-autocast-cooldown", TORMENT);
+    let mut ready_at = std::collections::BTreeSet::new();
+    for _ in 0..12 {
+        hunter.advance_seconds(1);
+        ready_at.extend(
+            hunter
+                .shard
+                .query_rows(&format!(
+                    "SELECT ready_at FROM game_spell_cd WHERE caster_guid = {} \
+                     AND spell_id = {TORMENT}",
+                    hunter.pet()
+                ))
+                .iter()
+                .map(|row| micros(row, "ready_at")),
+        );
+    }
+    let ready_at: Vec<i64> = ready_at.into_iter().collect();
+    let intervals: Vec<i64> = ready_at.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert!(
+        intervals.len() >= 2
+            && intervals
+                .iter()
+                .all(|gap| (5_000_000..=5_125_000).contains(gap)),
+        "each cast starts within one 125 ms firing of the 5 s cooldown's end: {intervals:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_without_an_autocast_row_gets_one_at_the_next_sense_tick() {
+    let mut hunter = owner("pet-spells-autocast-watch");
+    hunter.tame();
+    hunter.set_autocast(HOWL, true);
+    let rows = "SELECT due_micros FROM game_pet_autocast WHERE pet_guid";
+    hunter.shard.assert_sql(&format!(
+        "DELETE FROM game_pet_autocast WHERE pet_guid = {}",
+        hunter.pet()
+    ));
+    for _ in 0..5 {
+        hunter.advance_seconds(1);
+        if hunter.pet_holds(HOWL) {
+            break;
+        }
+    }
+    assert_eq!(
+        hunter
+            .shard
+            .query_rows(&format!("{rows} = {}", hunter.pet()))
+            .len(),
+        1,
+        "a pet that was out when the table was added gets its row"
+    );
+    assert!(hunter.pet_holds(HOWL), "and then autocasts");
 }
 
 #[test]

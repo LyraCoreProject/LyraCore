@@ -8,9 +8,9 @@ use lyracore_shared::spell::taxonomy::E_SUMMON_GUARDIANS;
 use spacetimedb::{ReducerContext, Table};
 
 use super::{
-    run_cycle, AggroTarget, Autocaster, CastSink, CastWhen, Caster, Combatant, CreatureWorld,
-    CycleOutcome, EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink,
-    Leg, LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, Pet,
+    run_cycle, AggroTarget, CastSink, CastWhen, Caster, Combatant, CreatureWorld, CycleOutcome,
+    EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink, Leg,
+    LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, Pet,
     PetAutocastSink, PetOrder, PetOwner, PetReact, PetSink, Point, Pull, Pursuit, PursuitSink,
     Recovering, RegenSink, RoutSink, Router, Sensor, SpellListSink, SpellOption, Stance, Stop,
     ThreatSink, TickContext, Waypoint,
@@ -22,7 +22,7 @@ use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingM
 use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
 use crate::creatures::pet;
-use crate::creatures::pet_spell::{self, Autocasts};
+use crate::creatures::pet_spell::{self, AutocastState, Autocasts};
 use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
 use crate::creatures::TickScope;
@@ -1761,9 +1761,9 @@ impl PetSink for CtxWorld<'_> {
                             combat_target: pet::owner_combat_target(self.ctx, &o),
                         }),
                     dead: p.dead,
-                    suppressed: crate::spell::is_self_movement_suppressed(self.ctx, p.guid)
-                        || (crate::creatures::pet_power::is_character_pet(&p)
-                            && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid)),
+                    suppressed: crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
+                    casting: crate::creatures::pet_power::is_character_pet(&p)
+                        && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid),
                     command: PetOrder::of(command, command_target),
                     react: PetReact::of(react),
                     fighting: melee.attacker_guid().find(p.guid).is_some(),
@@ -1785,59 +1785,19 @@ impl PetSink for CtxWorld<'_> {
     }
     fn take_victim(&mut self, guid: u64, victim: u64) {
         self.combat_rows.forget();
-        if eventai::movement::returning_home(self.ctx, victim) {
-            return;
-        }
-        if crate::creatures::guardian::is_guardian(self.ctx, guid)
-            && crate::combat::arm_creature_engagement(self.ctx, guid, victim, true)
-        {
-            return;
-        }
-
-        let melee = self.ctx.db.game_melee_attack();
-        match melee.attacker_guid().find(guid) {
-            Some(mut row) => {
-                if row.target_guid != victim {
-                    row.target_guid = victim;
-                    crate::MeleeAttack::update(self.ctx, row);
-                }
-            }
-            None => {
-                crate::MeleeAttack::insert(
-                    self.ctx,
-                    MeleeAttack {
-                        attacker_guid: guid,
-                        target_guid: victim,
-                        last_swing_ms: 0,
-                        ranged_spell_id: 0,
-                        last_offhand_swing_ms: 0,
-                        rout_ends_ms: 0,
-                        pursuit_ends_ms: 0,
-                        leash_x: 0.0,
-                        leash_y: 0.0,
-                        swing_error: 0,
-                        swing_check_ms: 0,
-                    },
-                );
-            }
-        }
-        let entities = self.ctx.db.game_world_entity();
-        if let Some(mut p) = entities.guid().find(guid) {
-            if p.target_guid != victim {
-                p.target_guid = victim;
-                p.update(self.ctx);
-            }
-        }
+        pet::take_victim(self.ctx, guid, victim);
     }
     fn stand_down(&mut self, guid: u64) {
         self.combat_rows.forget();
-        crate::combat::break_own_attacks(self.ctx, guid);
+        pet::call_off(self.ctx, guid);
     }
     fn dismiss(&mut self, guid: u64) {
         self.combat_rows.forget();
         pet::despawn_pet(self.ctx, guid);
     }
     fn restage(&mut self, guid: u64, at: Point, map_id: u32, instance_id: u64, now_ms: u32) {
+        self.combat_rows.forget();
+        crate::spell::break_channel(self.ctx, guid);
         let entities = self.ctx.db.game_world_entity();
         let Some(mut p) = entities.guid().find(guid) else {
             return;
@@ -1854,17 +1814,20 @@ impl PetSink for CtxWorld<'_> {
 }
 
 impl PetAutocastSink for CtxWorld<'_> {
-    fn due_autocasters(&self, scope: &TickScope, now_micros: u64) -> Vec<Autocaster> {
+    fn due_autocasters(&self, scope: &TickScope, now_micros: u64) -> Vec<u64> {
         let entities = self.ctx.db.game_world_entity();
         pet_spell::due_autocasts(self.ctx, now_micros)
             .into_iter()
-            .filter_map(|guid| entities.guid().find(guid))
-            .filter(|pet| scope.covers(pet.instance_id))
-            .map(|pet| Autocaster {
-                guid: pet.guid,
-                state: pet_spell::autocast_state(self.ctx, &pet),
+            .filter(|guid| {
+                entities
+                    .guid()
+                    .find(guid)
+                    .is_none_or(|pet| scope.covers(pet.instance_id))
             })
             .collect()
+    }
+    fn autocast_state(&self, pet: u64) -> AutocastState {
+        pet_spell::autocast_state(self.ctx, pet)
     }
     fn autocasts(&self, pet: u64) -> Autocasts {
         pet_spell::autocasts(self.ctx, pet)
@@ -1878,6 +1841,9 @@ impl PetAutocastSink for CtxWorld<'_> {
     }
     fn set_autocast_due(&mut self, pet: u64, due_micros: u64) {
         pet_spell::set_autocast_due(self.ctx, pet, due_micros);
+    }
+    fn drop_autocaster(&mut self, pet: u64) {
+        pet_spell::stop_autocast(self.ctx, pet);
     }
 }
 

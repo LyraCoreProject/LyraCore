@@ -14,7 +14,7 @@ use crate::creatures::eventai::{
     SpellStartMode, SpellTargetRole, SummonInstruction, SummonLocation, TargetRangeCondition,
     TimeWindow, WalkingMode,
 };
-use crate::creatures::pet_spell::{AutocastState, Autocasts};
+use crate::creatures::pet_spell::{AutocastState, Autocasts, NEVER_DUE};
 use crate::creatures::rout_window_open;
 use crate::quest::{EventAiQuestCredit, EventAiQuestCreditContext, QuestCreditOutcome};
 use crate::threat::SourceStanding;
@@ -108,12 +108,13 @@ enum PetEffect {
     OrderCleared(u64),
 }
 
-/// A spell a scenario pet has switched on; it is cast at the pet's victim.
+/// A spell a scenario pet has switched on: an attack at its victim, else a buff on itself.
 #[derive(Clone, Copy)]
 struct PetSpell {
     spell_id: u32,
     cast_ms: u32,
     cooldown_ms: u32,
+    attack: bool,
 }
 
 #[derive(Clone, Default)]
@@ -3283,6 +3284,7 @@ impl PetSink for Scenario {
                     owner: self.pet_owner(owner_guid),
                     dead: self.corpses.borrow().contains(guid),
                     suppressed: self.cc(*guid).2,
+                    casting: self.pet_is_casting(*guid),
                     command,
                     react,
                     fighting: self.fights.borrow().iter().any(|f| f.attacker == *guid),
@@ -3332,14 +3334,24 @@ impl PetSink for Scenario {
             .push(PetEffect::Took(pet, victim));
         let instance_id = self.creatures.borrow()[&pet].instance_id;
         let mut fights = self.fights.borrow_mut();
-        match fights.iter_mut().find(|f| f.attacker == pet) {
-            Some(f) => f.victim = victim,
-            None => fights.push(Engagement {
-                attacker: pet,
-                victim,
-                instance_id,
-                player_never_swung: false,
-            }),
+        let previous = match fights.iter_mut().find(|f| f.attacker == pet) {
+            Some(f) => Some(std::mem::replace(&mut f.victim, victim)),
+            None => {
+                fights.push(Engagement {
+                    attacker: pet,
+                    victim,
+                    instance_id,
+                    player_never_swung: false,
+                });
+                None
+            }
+        };
+        if previous != Some(victim) {
+            if let Some(autocast) = self.pet_autocasts.borrow_mut().get_mut(&pet) {
+                if autocast.due_micros == NEVER_DUE {
+                    autocast.due_micros = self.now_micros.get();
+                }
+            }
         }
     }
     fn stand_down(&mut self, pet: u64) {
@@ -3347,6 +3359,7 @@ impl PetSink for Scenario {
             .borrow_mut()
             .push(PetEffect::StoodDown(pet));
         self.fights.borrow_mut().retain(|f| f.attacker != pet);
+        self.cut_cast_short(pet);
     }
     fn dismiss(&mut self, pet: u64) {
         self.pet_effects
@@ -3363,6 +3376,7 @@ impl PetSink for Scenario {
         self.pet_effects
             .borrow_mut()
             .push(PetEffect::Restaged(pet, at, map_id, instance_id));
+        self.cut_cast_short(pet);
         self.place(pet, at, Some(now_ms), None);
         if let Some(c) = self.creatures.borrow_mut().get_mut(&pet) {
             c.map_id = map_id;
@@ -3371,37 +3385,58 @@ impl PetSink for Scenario {
     }
 }
 
+impl Scenario {
+    fn pet_is_casting(&self, pet: u64) -> bool {
+        self.late_cast_completions.borrow().contains(&pet)
+            || self
+                .pet_autocasts
+                .borrow()
+                .get(&pet)
+                .is_some_and(|autocast| autocast.casts_until_micros > self.now_micros.get())
+    }
+
+    fn cut_cast_short(&self, pet: u64) {
+        if let Some(autocast) = self.pet_autocasts.borrow_mut().get_mut(&pet) {
+            autocast.casts_until_micros = 0;
+        }
+    }
+}
+
 impl PetAutocastSink for Scenario {
-    fn due_autocasters(&self, scope: &TickScope, now_micros: u64) -> Vec<Autocaster> {
+    fn due_autocasters(&self, scope: &TickScope, now_micros: u64) -> Vec<u64> {
         let creatures = self.creatures.borrow();
-        let owners = self.pet_owners.borrow();
         self.pet_autocasts
             .borrow()
             .iter()
             .filter(|(_, autocast)| autocast.due_micros <= now_micros)
-            .filter_map(|(guid, autocast)| {
-                let pet = creatures.get(guid)?;
-                let owner_present = owners
+            .filter(|(guid, _)| {
+                creatures
                     .get(guid)
-                    .is_some_and(|owner| self.pet_owner(*owner).is_some());
-                let held = self.corpses.borrow().contains(guid)
-                    || !owner_present
-                    || pet.cannot_act
-                    || self.cc(*guid).0;
-                let casting = autocast.casts_until_micros > now_micros
-                    || self.late_cast_completions.borrow().contains(guid);
-                let state = if held {
-                    AutocastState::Held
-                } else if casting {
-                    AutocastState::Casting(autocast.casts_until_micros)
-                } else {
-                    AutocastState::Free
-                };
-                scope
-                    .covers(pet.instance_id)
-                    .then_some(Autocaster { guid: *guid, state })
+                    .is_none_or(|pet| scope.covers(pet.instance_id))
             })
+            .map(|(guid, _)| *guid)
             .collect()
+    }
+    fn autocast_state(&self, pet: u64) -> AutocastState {
+        let Some(creature) = self.creatures.borrow().get(&pet).copied() else {
+            return AutocastState::Gone;
+        };
+        let owner_present = self
+            .pet_owners
+            .borrow()
+            .get(&pet)
+            .is_some_and(|owner| self.pet_owner(*owner).is_some());
+        if self.corpses.borrow().contains(&pet)
+            || !owner_present
+            || creature.cannot_act
+            || self.cc(pet).0
+        {
+            AutocastState::Held
+        } else if self.pet_is_casting(pet) {
+            AutocastState::Casting(self.pet_autocasts.borrow()[&pet].casts_until_micros)
+        } else {
+            AutocastState::Free
+        }
     }
     fn autocasts(&self, pet: u64) -> Autocasts {
         let now_micros = self.now_micros.get();
@@ -3414,25 +3449,25 @@ impl PetAutocastSink for Scenario {
             .map(|fight| fight.victim);
         let autocasts = self.pet_autocasts.borrow();
         let autocast = &autocasts[&pet];
-        let off_cooldown = |spell: &&PetSpell| {
-            autocast
+        let mut ready = Vec::new();
+        let mut first_cooldown_end: Option<u64> = None;
+        let mut spell_waits = false;
+        for spell in &autocast.spells {
+            let cooldown_end = autocast
                 .cooldown_ends_micros
                 .get(&spell.spell_id)
-                .is_none_or(|end| *end <= now_micros)
-        };
-        let ready: Vec<(u32, u64)> = autocast
-            .spells
-            .iter()
-            .filter(off_cooldown)
-            .filter_map(|spell| Some((spell.spell_id, victim?)))
-            .collect();
-        let first_cooldown_end = autocast
-            .cooldown_ends_micros
-            .values()
-            .copied()
-            .filter(|end| *end > now_micros)
-            .min();
-        let spell_waits = autocast.spells.iter().any(|spell| off_cooldown(&spell));
+                .copied()
+                .filter(|end| *end > now_micros);
+            if let Some(end) = cooldown_end {
+                first_cooldown_end = Some(first_cooldown_end.map_or(end, |first| first.min(end)));
+            } else if spell.attack {
+                ready.extend(victim.map(|victim| (spell.spell_id, victim)));
+            } else if self.auras.borrow().contains(&(pet, spell.spell_id)) {
+                spell_waits = true;
+            } else {
+                ready.push((spell.spell_id, pet));
+            }
+        }
         Autocasts::of(ready, first_cooldown_end, spell_waits)
     }
     fn autocast_roll(&self, _pet: u64) -> u32 {
@@ -3458,6 +3493,9 @@ impl PetAutocastSink for Scenario {
                 .cooldown_ends_micros
                 .insert(spell_id, now_micros + u64::from(spell.cooldown_ms) * 1_000);
         }
+        if !spell.attack {
+            self.auras.borrow_mut().insert((target, spell_id));
+        }
         self.autocasts_started
             .borrow_mut()
             .push((now_micros, (pet, spell_id, target)));
@@ -3467,6 +3505,9 @@ impl PetAutocastSink for Scenario {
         if let Some(autocast) = self.pet_autocasts.borrow_mut().get_mut(&pet) {
             autocast.due_micros = due_micros;
         }
+    }
+    fn drop_autocaster(&mut self, pet: u64) {
+        self.pet_autocasts.borrow_mut().remove(&pet);
     }
 }
 
@@ -6312,11 +6353,19 @@ const FIREBOLT: PetSpell = PetSpell {
     spell_id: 104,
     cast_ms: 2_000,
     cooldown_ms: 0,
+    attack: true,
 };
 const TORMENT: PetSpell = PetSpell {
     spell_id: 105,
     cast_ms: 0,
     cooldown_ms: 5_000,
+    attack: true,
+};
+const BLOOD_PACT: PetSpell = PetSpell {
+    spell_id: 108,
+    cast_ms: 0,
+    cooldown_ms: 0,
+    attack: false,
 };
 const SLICE_FIRING: u64 = crate::creatures::SLICED_TICK_MICROS as u64;
 const AUTOCAST_RETRY: u64 = 500_000;
@@ -6413,8 +6462,30 @@ fn a_pet_whose_spells_are_on_cooldown_is_not_read_again_until_the_first_one_ends
 }
 
 #[test]
-fn a_due_pet_that_finds_no_target_is_not_read_again_for_500_ms() {
-    let mut w = warlock_and_imp(p(0.0, 0.0, 10.0)).autocasting(IMP, &[FIREBOLT]);
+fn a_pet_whose_spells_all_need_a_victim_is_parked_until_it_takes_one() {
+    let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
+        .creature(WOLF, p(20.0, 0.0, 10.0))
+        .autocasting(IMP, &[FIREBOLT]);
+    run_sliced_firings(&mut w, 0..9);
+    assert_eq!(w.pet_bar_reads(), [SETTLED], "one read parks the pet");
+    assert_eq!(w.autocast_due(IMP), NEVER_DUE);
+
+    w = w.attacking(HUNTER, WOLF);
+    run_sliced_firings(&mut w, 9..33);
+    let sensed = SETTLED + 4_000_000;
+    assert_eq!(
+        w.autocasts_started(),
+        [(sensed, (IMP, FIREBOLT.spell_id, WOLF))],
+        "the pet casts in the firing that gives it its owner's foe"
+    );
+    assert_eq!(w.pet_bar_reads(), [SETTLED, sensed]);
+}
+
+#[test]
+fn a_due_pet_with_a_buff_it_cannot_cast_is_not_read_again_for_500_ms() {
+    let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
+        .autocasting(IMP, &[BLOOD_PACT])
+        .carrying(IMP, BLOOD_PACT.spell_id);
     run_sliced_firings(&mut w, 0..9);
 
     assert!(w.autocasts_started().is_empty());
@@ -6431,7 +6502,8 @@ fn a_due_pet_that_finds_no_target_is_not_read_again_for_500_ms() {
 #[test]
 fn a_cooldown_that_ends_inside_the_500_ms_pulls_the_due_time_in() {
     let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
-        .autocasting(IMP, &[TORMENT, FIREBOLT])
+        .autocasting(IMP, &[TORMENT, BLOOD_PACT])
+        .carrying(IMP, BLOOD_PACT.spell_id)
         .cooling_until(IMP, TORMENT, SETTLED + 250_000);
     run_sliced_firings(&mut w, 0..7);
 
@@ -6499,11 +6571,21 @@ fn a_dead_pet_a_helpless_pet_and_a_pet_whose_owner_is_between_maps_cast_nothing(
 }
 
 #[test]
+fn a_due_row_whose_pet_has_no_entity_is_dropped() {
+    let mut w = warlock_and_imp(p(0.0, 0.0, 10.0)).autocasting(ESCORT, &[FIREBOLT]);
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+
+    assert!(!w.pet_autocasts.borrow().contains_key(&ESCORT));
+}
+
+#[test]
 fn a_pet_with_two_ready_spells_casts_one_and_the_roll_names_which() {
     let instant = |spell_id: u32| PetSpell {
         spell_id,
         cast_ms: 0,
         cooldown_ms: 5_000,
+        attack: true,
     };
     for (roll, chosen) in [(0, 106), (1, 107), (2, 106), (7, 107)] {
         let mut w = imp_fighting_the_wolf(&[instant(106), instant(107)]).autocast_rolls([roll]);
@@ -6515,6 +6597,70 @@ fn a_pet_with_two_ready_spells_casts_one_and_the_roll_names_which() {
             [(SETTLED, (IMP, chosen, WOLF))],
             "vmangos picks urand(0, ready - 1) among the ready spells (roll {roll})"
         );
+    }
+}
+
+fn casting_imp(imp_at: Point) -> Scenario {
+    warlock_and_imp(imp_at)
+        .autocasting(IMP, &[FIREBOLT])
+        .casting_until(IMP, SETTLED + 1_000_000)
+}
+
+#[test]
+fn a_casting_pet_takes_a_new_attack_order_at_the_next_sense_tick() {
+    let mut w = casting_imp(p(0.0, 0.0, 10.0))
+        .creature(WOLF, p(20.0, 0.0, 10.0))
+        .creature(PACK_MATE, p(-20.0, 0.0, 10.0))
+        .attacking(IMP, WOLF)
+        .pet_bar(HUNTER, PetOrder::Attack(PACK_MATE), PetReact::Defensive);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    assert_eq!(
+        w.pet_effects(),
+        [PetEffect::Took(IMP, PACK_MATE)],
+        "a cast holds a pet's movement, not its orders"
+    );
+}
+
+#[test]
+fn a_casting_pet_whose_fight_is_over_stands_down() {
+    let mut w = casting_imp(p(0.0, 0.0, 10.0))
+        .creature(WOLF, p(20.0, 0.0, 10.0))
+        .attacking(IMP, WOLF);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    assert_eq!(w.pet_effects(), [PetEffect::StoodDown(IMP)]);
+}
+
+#[test]
+fn a_casting_pet_whose_owner_is_in_another_instance_is_restaged() {
+    let mut w = casting_imp(p(-20.0, 0.0, 10.0)).in_instance(IMP, 7);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    assert_eq!(
+        w.pet_effects(),
+        [PetEffect::Restaged(IMP, p(0.0, 0.0, 10.0), MAP, INSTANCE)],
+        "a pet does not keep casting where its owner no longer is"
+    );
+}
+
+#[test]
+fn a_casting_pet_starts_no_follow_leg_until_its_cast_ends() {
+    for (casting, legs) in [(true, 0), (false, 1)] {
+        let far = p(-20.0, 0.0, 10.0);
+        let mut w = if casting {
+            casting_imp(far)
+        } else {
+            warlock_and_imp(far)
+        };
+        let tick = w.tick(true, catch_all());
+        run_cycle(&mut w, tick);
+
+        assert_eq!(w.effects().len(), legs, "casting: {casting}");
+        assert!(w.pet_effects().is_empty());
     }
 }
 
