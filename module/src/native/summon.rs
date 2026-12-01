@@ -1,7 +1,7 @@
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ClientOpcodeMessage};
 use spacetimedb::ReducerContext;
 
-use super::Unhandled;
+use super::{Rollback, Unhandled};
 use crate::spell::CastRefusalReason;
 use crate::summoning_ritual::{SummonOffer, SUMMON_OFFER_MICROS};
 
@@ -12,13 +12,19 @@ pub(super) fn receive(
 ) -> Result<(), Unhandled> {
     match message {
         // Build 5875 sends this only to accept; a declined offer lapses unanswered.
+        // A refused accept rolls back, so the Summon Offer stays open for another try.
         ClientOpcodeMessage::CMSG_SUMMON_RESPONSE(request) => {
             super::actor(ctx, guid)?;
-            Ok(crate::summoning_ritual::accept(
-                ctx,
-                guid,
-                request.summoner.guid(),
-            )?)
+            crate::summoning_ritual::accept(ctx, guid, request.summoner.guid()).map_err(
+                |refusal| {
+                    if crate::world::is_too_large(&refusal) {
+                        Rollback::reply(super::teleport::too_large_notice(), refusal.detail)
+                    } else {
+                        Rollback::silent(refusal.detail)
+                    }
+                },
+            )?;
+            Ok(())
         }
         other => Err(Unhandled::Declined(other)),
     }

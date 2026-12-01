@@ -631,10 +631,8 @@ fn the_operator_abandons_a_waiting_call_unless_its_kind_resends_until_it_lands()
     stays_idle(&shard, &first, "the abandoned request was resent");
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused() {
-    let (shard, first, second) = mutual_peer_shards("peer-call-abandon-import");
+// A live Package Character on `first`, a World Shard of a Realm Shard that never answers.
+fn package_mover(shard: &Standalone, first: &str) -> String {
     for (reducer, args) in [
         ("install_guid_range", vec!["0"]),
         ("debug_seed_scenario_fixtures", vec![]),
@@ -643,21 +641,102 @@ fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused(
             vec![r#""fixture.relocation""#, r#""Mover""#, "1", "1"],
         ),
     ] {
-        shard.assert_call_database(&first, reducer, &args);
+        shard.assert_call_database(first, reducer, &args);
     }
     let guid = shard.query_database_rows(
-        &first,
+        first,
         "SELECT guid FROM game_character WHERE name = 'Mover'",
     )[0]["guid"]
         .clone();
-    shard.assert_call_database(&first, "debug_spawn_player_entity", &[&guid]);
+    shard.assert_call_database(first, "debug_spawn_player_entity", &[&guid]);
     let realm = format!(r#"{{"__identity__":"0x{}"}}"#, "11".repeat(32));
-    shard.assert_call_database(&first, "operator_add_peer_shard", &[&realm, r#""realm""#]);
+    shard.assert_call_database(first, "operator_add_peer_shard", &[&realm, r#""realm""#]);
     shard.assert_call_database(
-        &first,
+        first,
         "operator_set_shard_role",
         &[&format!(r#"{{"some":{{"world":{realm}}}}}"#)],
     );
+    guid
+}
+
+// Kind 3 is Package relocation; calls to the Realm Shard that never answers do not count.
+fn relocation_calls(shard: &Standalone, database: &str) -> usize {
+    count(shard, database, "game_peer_call_retry")
+        + shard
+            .query_database_rows(database, "SELECT id FROM game_peer_call WHERE kind = 3")
+            .len()
+}
+
+fn relocation_result(shard: &Standalone, database: &str) -> String {
+    shard.query_database_rows(database, "SELECT result FROM game_package_relocation")[0]["result"]
+        .clone()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_relocation_too_large_to_send_is_refused_and_a_smaller_one_still_reaches_its_target() {
+    // A command-line argument holds at most 128 KiB, so ten letters carry the Character past 1 MiB.
+    const LETTERS: usize = 10;
+    const LETTER_BYTES: usize = 120 * 1024;
+    let (shard, first, second) = mutual_peer_shards("peer-call-oversized-import");
+    let guid = package_mover(&shard, &first);
+    let body = format!("\"{}\"", "b".repeat(LETTER_BYTES));
+    for _ in 0..LETTERS {
+        shard.assert_call_database(
+            &first,
+            "debug_seed_mail",
+            &[&guid, "0", r#""Heavy""#, &body, "0"],
+        );
+    }
+    let target = identity(&shard, &second);
+
+    shard.assert_call_database(&first, "debug_begin_package_relocation", &[&target, &guid]);
+    let result = relocation_result(&shard, &first);
+    assert!(
+        result.contains("refused") && result.contains("bytes allowed between Shards"),
+        "the oversized relocation should settle refused with its size: {result}"
+    );
+    let entity = format!("SELECT guid FROM game_world_entity WHERE guid = {guid}");
+    assert_eq!(
+        shard.query_database_rows(&first, &entity).len(),
+        1,
+        "the Character left its source"
+    );
+    assert_eq!(
+        count(&shard, &first, "game_transfer_out"),
+        0,
+        "the Escrow stayed"
+    );
+    assert_eq!(
+        relocation_calls(&shard, &first),
+        0,
+        "the oversized Import was queued"
+    );
+
+    shard.assert_sql_database(
+        &first,
+        &format!("DELETE FROM game_mail WHERE recipient_guid = {guid}"),
+    );
+    shard.assert_sql_database(&first, "DELETE FROM game_package_relocation");
+    shard.assert_call_database(&first, "debug_begin_package_relocation", &[&target, &guid]);
+    assert!(
+        poll_until(Duration::from_secs(20), || relocation_calls(&shard, &first)
+            == 0
+            && relocation_result(&shard, &first) != "(pending = ())"),
+        "the smaller Import never reached its target on the same lane"
+    );
+    let result = relocation_result(&shard, &first);
+    assert!(
+        !result.contains("allowed between Shards"),
+        "the smaller relocation was refused for its size: {result}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused() {
+    let (shard, first, second) = mutual_peer_shards("peer-call-abandon-import");
+    let guid = package_mover(&shard, &first);
     start_outage(&shard, &second);
 
     shard.assert_call_database(
@@ -695,16 +774,13 @@ fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused(
         0,
         "the Escrow stayed"
     );
-    // Calls to the unreachable Realm Shard never return, so only relocation calls must be gone.
-    let relocation_calls = || {
-        count(&shard, &first, "game_peer_call_retry")
-            + shard
-                .query_database_rows(&first, "SELECT id FROM game_peer_call WHERE kind = 3")
-                .len()
-    };
     for _ in 0..12 {
         std::thread::sleep(Duration::from_millis(250));
-        assert_eq!(relocation_calls(), 0, "the abandoned import was resent");
+        assert_eq!(
+            relocation_calls(&shard, &first),
+            0,
+            "the abandoned import was resent"
+        );
     }
 }
 
@@ -834,5 +910,151 @@ fn rows_queued_before_the_channel_settle_and_resend_through_it() {
     assert!(
         poll_until(Duration::from_secs(20), || idle_calls(&shard, &first)),
         "a delivered invitation left a call behind"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_changes() {
+    // Eight letters bring the Character to about 1,000,000 bytes: under the 1 MiB Message Ceiling
+    // but inside the 64 KiB a Transfer keeps free when it measures.
+    const LETTERS: usize = 8;
+    const LETTER_BYTES: usize = 124_000;
+    let (shard, first, second) = mutual_peer_shards("transfer-ceiling-request");
+    for (reducer, args) in [
+        ("install_guid_range", vec!["0"]),
+        ("debug_seed_scenario_fixtures", vec![]),
+        (
+            "create_character",
+            vec!["1", r#""Other""#, "1", "1", "0", "0", "0", "0", "0", "0"],
+        ),
+    ] {
+        shard.assert_call_database(&first, reducer, &args);
+    }
+    let realm = format!(r#"{{"__identity__":"0x{}"}}"#, "11".repeat(32));
+    shard.assert_call_database(&first, "operator_add_peer_shard", &[&realm, r#""realm""#]);
+    shard.assert_call_database(
+        &first,
+        "operator_set_shard_role",
+        &[&format!(r#"{{"some":{{"world":{realm}}}}}"#)],
+    );
+    shard.assert_call_database(
+        &first,
+        "operator_set_map_owner",
+        &["0", &identity(&shard, &first)],
+    );
+    shard.assert_call_database(
+        &first,
+        "operator_set_map_owner",
+        &["1", &identity(&shard, &second)],
+    );
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", serde_json::json!([42]))
+        .unwrap();
+    wire.call("debug_native_enter_world", serde_json::json!([1]))
+        .unwrap();
+    let other = shard.query_database_rows(
+        &first,
+        "SELECT guid FROM game_character WHERE name = 'Other'",
+    )[0]["guid"]
+        .clone();
+    let in_combat = lyracore_shared::constants::unit_flags::IN_COMBAT;
+    shard.assert_sql_database(
+        &first,
+        &format!("UPDATE game_world_entity SET unit_flags = {in_combat} WHERE guid = 1"),
+    );
+    shard.assert_call_database(
+        &first,
+        "debug_stage_meeting_stone_group",
+        &["1", &format!("[{other}]"), "false"],
+    );
+    let body = format!("\"{}\"", "b".repeat(LETTER_BYTES));
+    for _ in 0..LETTERS {
+        shard.assert_call_database(
+            &first,
+            "debug_seed_mail",
+            &["1", "0", r#""Heavy""#, &body, "0"],
+        );
+    }
+    let state = || {
+        [
+            "SELECT map_id FROM game_world_entity WHERE guid = 1".to_string(),
+            format!(
+                "SELECT guid FROM game_world_entity WHERE guid = 1 AND unit_flags = {in_combat}"
+            ),
+            "SELECT character_guid FROM game_group_member".to_string(),
+            "SELECT transfer_id FROM game_transfer_out".to_string(),
+            "SELECT id FROM game_native_transfer".to_string(),
+        ]
+        .map(|query| shard.query_database_rows(&first, &query).len())
+    };
+    let before = state();
+    assert_eq!(
+        before,
+        [1, 1, 2, 0, 0],
+        "the Character is in world, in combat and in a Group"
+    );
+    let toward_second = ["1", "1", "0", "0", "0", "0"];
+
+    let refused = shard.call_database(&first, "debug_teleport", &toward_second);
+
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(
+        !refused.status.success() && text.contains("too large to move"),
+        "the teleport should be refused for its size: {text}"
+    );
+    assert_eq!(
+        state(),
+        before,
+        "the refused teleport changed the Character"
+    );
+
+    shard.assert_call_database(
+        &first,
+        "debug_offer_summon",
+        &["1", &other, "1", "0", "0", "0", "0"],
+    );
+    let summoner: u64 = other.parse().unwrap();
+    let mut accept = || {
+        wire.call(
+            "native_world_receive",
+            serde_json::json!([0x2acu32, summoner.to_le_bytes().to_vec()]),
+        )
+        .map(|_| ())
+    };
+    assert_eq!(
+        accept(),
+        Err("native_reply:[]".into()),
+        "a Character in combat is refused without an answer and keeps its World Session"
+    );
+    shard.assert_sql_database(
+        &first,
+        "UPDATE game_world_entity SET unit_flags = 0 WHERE guid = 1",
+    );
+    let refused = accept().unwrap_err();
+    assert!(
+        refused.starts_with("native_reply:[[150,"),
+        "a summon too large to accept answers with the system message: {refused}"
+    );
+    for kept in ["game_summon_offer", "game_native_player"] {
+        assert_eq!(
+            count(&shard, &first, kept),
+            1,
+            "the refused summon dropped {kept}"
+        );
+    }
+
+    shard.assert_call_database(&first, "operator_delete_oldest_mail", &["1", "1", "false"]);
+    assert_eq!(count(&shard, &first, "game_mail"), LETTERS - 1);
+    shard.assert_call_database(&first, "debug_teleport", &toward_second);
+    assert!(
+        shard
+            .query_database_rows(&first, "SELECT guid FROM game_world_entity WHERE guid = 1")
+            .is_empty(),
+        "the World Port toward the other Shard did not begin"
     );
 }

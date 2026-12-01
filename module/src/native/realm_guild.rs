@@ -138,13 +138,14 @@ pub struct RealmGuildPresence {
 
 pub(super) fn presence(ctx: &ReducerContext, character: PartyCharacter) {
     if let (Some(realm), Some(facts)) = (realm_shard(ctx), facts(ctx, character)) {
-        ctx.db
-            .game_realm_guild_presence()
-            .insert(RealmGuildPresence {
-                id: 0,
-                database: remote::Identity(realm),
-                facts: encode(&facts),
-            });
+        let row = RealmGuildPresence {
+            id: 0,
+            database: remote::Identity(realm),
+            facts: encode(&facts),
+        };
+        if let Err(too_large) = crate::peer::queue(ctx.db.game_realm_guild_presence(), row) {
+            spacetimedb::log::error!("guild presence not reported: {too_large}");
+        }
     }
 }
 
@@ -174,13 +175,16 @@ pub(super) fn queue(
             })
         })
         .ok_or("Character is not owned here")?;
-    Ok(ctx.db.game_realm_guild_command().insert(RealmGuildCommand {
-        id: 0,
-        database: remote::Identity(realm),
-        facts: encode(&facts(ctx, character).ok_or("Character is not owned here")?),
-        opcode,
-        body,
-    }))
+    Ok(crate::peer::queue(
+        ctx.db.game_realm_guild_command(),
+        RealmGuildCommand {
+            id: 0,
+            database: remote::Identity(realm),
+            facts: encode(&facts(ctx, character).ok_or("Character is not owned here")?),
+            opcode,
+            body,
+        },
+    )?)
 }
 
 fn current(ctx: &ReducerContext, facts: &Facts) -> bool {
@@ -345,13 +349,17 @@ pub(super) fn submit(
         return Err("World Session changed".into());
     }
     let (opcode, body) = realm_party::client_frame(message)?;
-    ctx.db.game_realm_guild_command().insert(RealmGuildCommand {
-        id: 0,
-        database: remote::Identity(realm),
-        facts: encode(&facts(ctx, character).ok_or("Character is not owned here")?),
-        opcode,
-        body,
-    });
+    crate::peer::queue(
+        ctx.db.game_realm_guild_command(),
+        RealmGuildCommand {
+            id: 0,
+            database: remote::Identity(realm),
+            facts: encode(&facts(ctx, character).ok_or("Character is not owned here")?),
+            opcode,
+            body,
+        },
+    )
+    .map_err(String::from)?;
     Ok(true)
 }
 
@@ -856,10 +864,14 @@ pub fn world_guild_update_answered(
 #[reducer]
 pub fn retry_guild_projection(ctx: &ReducerContext, retry: GuildProjectionRetry) {
     if crate::time::scheduler_authorized(ctx) && crate::peer::is_peer(ctx, retry.call.database.0) {
-        ctx.db.game_world_guild_update().insert(WorldGuildUpdate {
+        let row = WorldGuildUpdate {
             id: 0,
             ..retry.call
-        });
+        };
+        // A Peer Report carries the current guilds, so dropping this older snapshot loses nothing.
+        if let Err(too_large) = crate::peer::queue(ctx.db.game_world_guild_update(), row) {
+            spacetimedb::log::error!("guild snapshot not resent: {too_large}");
+        }
     }
 }
 
@@ -926,17 +938,21 @@ pub(super) fn dot_command(
     let (leader, name) = super::guild::parse_create(text)
         .ok_or_else(|| gm_refusal("usage: .guild create [<leader>] \"<name>\""))?;
     let character = realm_party::facts(ctx, actor.guid, true).ok_or("Character is not in world")?;
-    ctx.db.game_realm_guild_command().insert(RealmGuildCommand {
-        id: 0,
-        database: remote::Identity(realm),
-        facts: encode(&facts(ctx, character).ok_or("Character is not owned here")?),
-        opcode: CREATE_FOR_LEADER,
-        body: encode(&(
-            leader.map(str::to_owned),
-            actor.target_guid,
-            name.to_string(),
-        )),
-    });
+    crate::peer::queue(
+        ctx.db.game_realm_guild_command(),
+        RealmGuildCommand {
+            id: 0,
+            database: remote::Identity(realm),
+            facts: encode(&facts(ctx, character).ok_or("Character is not owned here")?),
+            opcode: CREATE_FOR_LEADER,
+            body: encode(&(
+                leader.map(str::to_owned),
+                actor.target_guid,
+                name.to_string(),
+            )),
+        },
+    )
+    .map_err(String::from)?;
     Ok(())
 }
 

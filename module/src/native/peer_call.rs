@@ -51,9 +51,27 @@ pub(super) enum Outcome {
     Refused(String),
     /// The target committed nothing: an older Module, a panic or an exhausted budget.
     Undelivered(String),
-    /// The sender gave the call up before it ran: a resend fell due after the Operator removed its
-    /// target from the Peer Shards, or the Operator abandoned it.
-    Abandoned,
+    /// The sender gave the call up before it ran.
+    Abandoned(Abandonment),
+}
+
+/// Why a sender gave a Peer Call up.
+pub(super) enum Abandonment {
+    /// A resend fell due after the Operator removed its target from the Peer Shards, or the
+    /// Operator abandoned it.
+    NeverRan,
+    /// It exceeded the Message Ceiling, so it was never queued.
+    TooLarge(crate::peer::OversizedMessage),
+}
+
+impl Abandonment {
+    /// The reason a kind records; `never_ran` words it for that kind.
+    pub(super) fn reason(&self, never_ran: &str) -> String {
+        match self {
+            Self::NeverRan => never_ran.into(),
+            Self::TooLarge(too_large) => too_large.to_string(),
+        }
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -92,13 +110,43 @@ const FIRST_RESEND_MICROS: i64 = 1_000_000;
 const LAST_RESEND_MICROS: i64 = 30_000_000;
 
 pub(super) fn send<C: Call>(ctx: &ReducerContext, target: Identity, call: &C) {
-    ctx.db.game_peer_call().insert(PeerCall {
-        id: 0,
-        database: remote::Identity(target),
-        kind: C::KIND as u16,
-        payload: bsatn::to_vec(call).expect("a Peer Call payload encodes"),
-        attempt: 0,
-    });
+    queue(
+        ctx,
+        PeerCall {
+            id: 0,
+            database: remote::Identity(target),
+            kind: C::KIND as u16,
+            payload: bsatn::to_vec(call).expect("a Peer Call payload encodes"),
+            attempt: 0,
+        },
+    );
+}
+
+// A call over the Message Ceiling would wedge its target's lane, so it is never queued and its kind
+// settles it as Abandoned.
+fn queue(ctx: &ReducerContext, call: PeerCall) {
+    if let Err(too_large) = crate::peer::check(&ctx.db.game_peer_call(), &call) {
+        spacetimedb::log::warn!(
+            "Peer Call kind {} ({}) to {} abandoned: {too_large}",
+            call.kind,
+            subject(&call),
+            call.database.0
+        );
+        if answered(
+            ctx,
+            &call,
+            Outcome::Abandoned(Abandonment::TooLarge(too_large)),
+        ) == Answer::Resend
+        {
+            spacetimedb::log::error!(
+                "Peer Call kind {} ({}) cannot be sent and resends until it lands; nothing resends it",
+                call.kind,
+                subject(&call)
+            );
+        }
+        return;
+    }
+    crate::peer::queue(ctx.db.game_peer_call(), call).expect("a checked Peer Call fits");
 }
 
 /// Decodes a whole payload; trailing bytes mean a layout this Module does not know.
@@ -156,6 +204,9 @@ pub struct PeerReport {
     pub payload: Vec<u8>,
 }
 
+/// An upper bound on the BSATN bytes of a `game_peer_report` row besides its payload's bytes.
+pub(super) const PEER_REPORT_ROW_OVERHEAD_BYTES: usize = 64;
+
 #[reducer]
 pub fn idc_peer_report(ctx: &ReducerContext, kind: u16, payload: Vec<u8>) -> Result<(), String> {
     #[cfg(feature = "package_test_fixture")]
@@ -202,7 +253,7 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
     };
     let answer = match outcome {
         Outcome::Undelivered(_) => Answer::Resend,
-        Outcome::Accepted | Outcome::Refused(_) | Outcome::Abandoned => Answer::Settled,
+        Outcome::Accepted | Outcome::Refused(_) | Outcome::Abandoned(_) => Answer::Settled,
     };
     spacetimedb::log::error!(
         "Peer Call kind {} to {target} cannot be read here ({unreadable}); {}",
@@ -242,7 +293,7 @@ fn settle(ctx: &ReducerContext, call: PeerCall, outcome: Outcome) {
             "Peer Call kind {kind} ({}) to {target} undelivered: {error}",
             subject(&call)
         ),
-        Outcome::Accepted | Outcome::Abandoned => {}
+        Outcome::Accepted | Outcome::Abandoned(_) => {}
     }
     if answered(ctx, &call, outcome) == Answer::Resend {
         let wait = (FIRST_RESEND_MICROS << call.attempt.min(5)).min(LAST_RESEND_MICROS);
@@ -260,7 +311,8 @@ pub fn peer_call_answered(ctx: &ReducerContext, call: PeerCall, result: Result<(
 }
 
 fn resend(ctx: &ReducerContext, call: PeerCall) {
-    if !is_peer(ctx, call.database.0) && answered(ctx, &call, Outcome::Abandoned) == Answer::Settled
+    if !is_peer(ctx, call.database.0)
+        && answered(ctx, &call, Outcome::Abandoned(Abandonment::NeverRan)) == Answer::Settled
     {
         spacetimedb::log::warn!(
             "Peer Call kind {} ({}) to {} dropped: not a Peer Shard",
@@ -270,11 +322,14 @@ fn resend(ctx: &ReducerContext, call: PeerCall) {
         );
         return;
     }
-    ctx.db.game_peer_call().insert(PeerCall {
-        id: 0,
-        attempt: call.attempt.saturating_add(1),
-        ..call
-    });
+    queue(
+        ctx,
+        PeerCall {
+            id: 0,
+            attempt: call.attempt.saturating_add(1),
+            ..call
+        },
+    );
 }
 
 #[reducer]
@@ -295,7 +350,7 @@ pub fn operator_abandon_peer_call(ctx: &ReducerContext, retry_id: u64) -> Result
         .find(retry_id)
         .ok_or("no Peer Call waits to resend with this id")?;
     retries.id().delete(retry_id);
-    if answered(ctx, &retry.call, Outcome::Abandoned) == Answer::Resend {
+    if answered(ctx, &retry.call, Outcome::Abandoned(Abandonment::NeverRan)) == Answer::Resend {
         return Err(format!(
             "Peer Call kind {} cannot be abandoned: it resends until it lands",
             retry.call.kind
@@ -358,6 +413,20 @@ mod tests {
     use spacetimedb::sats::{typespace::TypespaceBuilder, AlgebraicType};
 
     use super::*;
+
+    #[test]
+    fn a_report_at_its_payload_cap_fits_the_message_ceiling() {
+        let report = PeerReport {
+            id: u64::MAX,
+            database: remote::Identity(Identity::ZERO),
+            kind: u16::MAX,
+            payload: Vec::new(),
+        };
+        let overhead = bsatn::to_len(&report).unwrap();
+        assert!(overhead <= PEER_REPORT_ROW_OVERHEAD_BYTES, "{overhead}");
+        let row = overhead + super::realm_report::MAX_REPORT_BYTES;
+        assert!(row <= crate::peer::MESSAGE_CEILING_BYTES, "{row}");
+    }
 
     struct Inline;
 

@@ -23,9 +23,10 @@ pub struct RealmReport {
     invitations: Vec<PackageGuildInvitation>,
 }
 
-// The host refuses an IDC message over axum's 2 MiB body limit and resends it forever without a
-// result, so a report stays well below it.
-const MAX_REPORT_BYTES: usize = 1 << 20;
+/// The most payload bytes a report holds: the Message Ceiling less the other columns of its
+/// `game_peer_report` row, so `peer::queue` never refuses a report the builder accepted.
+pub(super) const MAX_REPORT_BYTES: usize =
+    crate::peer::MESSAGE_CEILING_BYTES - super::peer_call::PEER_REPORT_ROW_OVERHEAD_BYTES;
 
 pub(super) struct Report {
     pub(super) payload: Vec<u8>,

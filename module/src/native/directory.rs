@@ -307,11 +307,14 @@ fn send_changes(ctx: &ReducerContext, account_id: u64, changes: Vec<(u64, bool)>
     if profiles.is_empty() {
         return;
     }
-    ctx.db.game_character_profiles().insert(CharacterProfiles {
+    let row = CharacterProfiles {
         id: 0,
         database: remote::Identity(realm),
         profiles: bsatn::to_vec(&profiles).expect("Character profiles encode"),
-    });
+    };
+    if let Err(too_large) = crate::peer::queue(ctx.db.game_character_profiles(), row) {
+        spacetimedb::log::error!("profiles of Account {account_id} not reported: {too_large}");
+    }
 }
 
 pub(crate) fn report_characters(ctx: &ReducerContext) {
@@ -349,11 +352,14 @@ pub(crate) fn report_characters(ctx: &ReducerContext) {
                 total: total as u32,
             }),
         };
-        ctx.db.game_character_profiles().insert(CharacterProfiles {
+        let row = CharacterProfiles {
             id: 0,
             database: remote::Identity(realm),
             profiles: bsatn::to_vec(&report).expect("Character profile report encodes"),
-        });
+        };
+        if let Err(too_large) = crate::peer::queue(ctx.db.game_character_profiles(), row) {
+            spacetimedb::log::error!("profile report part {index} not queued: {too_large}");
+        }
     }
 }
 
@@ -599,10 +605,13 @@ pub fn character_profiles_answered(
 #[reducer]
 pub fn retry_character_profiles(ctx: &ReducerContext, retry: CharacterProfilesRetry) {
     if crate::time::scheduler_authorized(ctx) && is_peer(ctx, retry.call.database.0) {
-        ctx.db.game_character_profiles().insert(CharacterProfiles {
+        let row = CharacterProfiles {
             id: 0,
             ..retry.call
-        });
+        };
+        if let Err(too_large) = crate::peer::queue(ctx.db.game_character_profiles(), row) {
+            spacetimedb::log::error!("Character profiles not resent: {too_large}");
+        }
     }
 }
 

@@ -203,16 +203,17 @@ fn queue(
     request: Vec<u8>,
 ) -> Result<(), String> {
     let realm = realm_shard(ctx).ok_or("World Shard has no Realm Shard")?;
-    ctx.db
-        .game_realm_auction_request()
-        .insert(RealmAuctionRequest {
+    crate::peer::queue(
+        ctx.db.game_realm_auction_request(),
+        RealmAuctionRequest {
             id: 0,
             database: remote::Identity(realm),
             operation,
             guid,
             connection,
             request,
-        });
+        },
+    )?;
     Ok(())
 }
 
@@ -631,7 +632,7 @@ pub fn idc_realm_auction_request(
         guid,
         connection,
         encode(&answer),
-    );
+    )?;
     Ok(())
 }
 
@@ -642,17 +643,19 @@ fn deliver(
     guid: u64,
     connection: u128,
     answer: Vec<u8>,
-) {
-    ctx.db
-        .game_world_auction_answer()
-        .insert(WorldAuctionAnswer {
+) -> Result<(), crate::peer::OversizedMessage> {
+    crate::peer::queue(
+        ctx.db.game_world_auction_answer(),
+        WorldAuctionAnswer {
             id: 0,
             database: remote::Identity(database),
             operation,
             guid,
             connection,
             answer,
-        });
+        },
+    )?;
+    Ok(())
 }
 
 fn send(ctx: &ReducerContext, guid: u64, connection: u128, packets: Vec<AuctionPacket>) {
@@ -862,7 +865,7 @@ pub fn retry_auction(ctx: &ReducerContext, retry: AuctionRetry) -> Result<(), St
             guid,
             connection,
             answer,
-        }) => deliver(ctx, database, operation, guid, connection, answer),
+        }) => deliver(ctx, database, operation, guid, connection, answer)?,
     }
     Ok(())
 }

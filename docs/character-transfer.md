@@ -65,6 +65,56 @@ its queued directory update. The target release works without adoption; an aband
 cannot leave the Character permanently fenced. A release for a closed source connection also
 removes the unused target Handoff.
 
+## A Character too large to Transfer
+
+A Transfer message carries the whole Character, so it can exceed the [Message
+Ceiling](danger-zones.md#peer-message-ceiling). Mail is the store a player can grow: returned
+letters reach a full mailbox. A Transfer measures the Character by exporting it as it would for the
+Transfer, and keeps 64 KiB of the ceiling free for the Account, Session and proof it adds and for
+rows the departure writes, such as a despawned pet's state. A verdict that the Character fits
+answers the rest of its transaction, so every Gate of one teleport shares one export
+(`native::measure_transfer`); a verdict that it is too large answers for five seconds, so a client
+that repeats a request cannot make the Shard export it for every packet. A player who deletes
+letters can travel again five seconds later; the Operator's `operator_delete_oldest_mail` drops the
+verdict at once.
+
+- **When the teleport is asked for.** The teleport Gate (`world::travel_gate`) measures any teleport
+  whose destination is on another Shard, and an Instance portal measures before it asks the Realm
+  for an Instance. One too large is refused before anything changes: the Character keeps its place,
+  combat, duel, trade, Group, battleground and channels. A system message tells the player to delete
+  mail or items, and the log names the Character and the size, for example "Character 9 stays on this
+  Shard, its Transfer refused: a game_native_transfer message of 1000000 bytes exceeds the 983040
+  bytes allowed between Shards". An AreaTrigger then answers "Unable to travel there"; an accepted
+  summon is refused with the message, keeps the World Session, and keeps its Summon Offer, so the
+  player can accept again within its lifetime after deleting mail.
+- **When it grew before the acknowledgement.** At acknowledgement the source departs and checks the
+  real Escrow message. One over the ceiling is not sent: the source aborts the Escrow, restores the
+  World Session and sends the Character back to the origin saved at step 1, as vmangos does after a
+  far teleport fails. The turn-back writes the origin into the Character row and sends a new
+  `SMSG_NEW_WORLD`; that acknowledgement enters it on this Shard like any World Port. What the World
+  Port already did stays done, as in vmangos: channels, single-target Auras, combat, duel, trade, a
+  summoning ritual and a battleground are ended.
+- **A Passenger.** A Transport crossing to another Shard goes through the same Gate. A Passenger too
+  large to move leaves the Transport and is put back on the ground it walked aboard from
+  (`game_transport_boarding`). A Passenger that boarded again from aboard, after a login, an arrival
+  or a teleport, has no such ground and goes to a graveyard of its team on that map; with none
+  there it is left behind as any refused crossing leaves a Passenger. A Passenger turned back at acknowledgement lands on the same point. Other
+  refused crossings keep their old behaviour.
+- **A reaped Instance or battleground.** A login, or a turned-back World Port, that must leave a
+  reaped Instance for another Shard has no loading screen to turn back from. A Character too large
+  then enters on this Shard instead: at its home bind if this Shard holds that map, otherwise at a
+  graveyard of its team on an open-world map this Shard holds, and is told why once it is in the
+  world. A Shard that holds only Instance and battleground maps has neither, so the login fails until
+  the Character holds less; the error names it and its size, and the Operator can delete its oldest
+  letters ([a Character too large to move](danger-zones.md#a-character-too-large-to-move)).
+- **Leaving a battleground.** A Character too large to return where it queued is refused that
+  teleport, then sent home; when its home is on another Shard too, it stays in the battleground,
+  already out of its roster, until it leaves by other means or the battleground ends and the rule
+  above places it at its next login.
+
+A Package relocation of a Character too large to move settles `Refused` with the size as the reason
+and restores the source body, as an abandoned Import does; see [Package relocation](#package-relocation).
+
 ## State carried and state dropped
 
 The Transfer uses the existing Character-owned BSATN manifest. Items, skills, spells, quests, Auras

@@ -363,11 +363,14 @@ fn report(ctx: &ReducerContext, guid: u64, online: bool, to_guild: bool) {
         if to_guild {
             super::realm_guild::presence(ctx, character.clone());
         }
-        ctx.db.game_party_presence().insert(PartyPresence {
+        let row = PartyPresence {
             id: 0,
             database: remote::Identity(realm),
             character: encode(&character),
-        });
+        };
+        if let Err(too_large) = crate::peer::queue(ctx.db.game_party_presence(), row) {
+            spacetimedb::log::error!("Group presence not reported: {too_large}");
+        }
     }
 }
 
@@ -510,13 +513,17 @@ pub(super) fn submit_admitted(
     if character.connection != connection.to_u128() {
         return Err("World Session changed".into());
     }
-    ctx.db.game_realm_party_command().insert(RealmPartyCommand {
-        id: 0,
-        database: remote::Identity(realm),
-        character: encode(&character),
-        opcode,
-        body,
-    });
+    crate::peer::queue(
+        ctx.db.game_realm_party_command(),
+        RealmPartyCommand {
+            id: 0,
+            database: remote::Identity(realm),
+            character: encode(&character),
+            opcode,
+            body,
+        },
+    )
+    .map_err(String::from)?;
     Ok(true)
 }
 
@@ -1411,10 +1418,14 @@ pub fn world_party_update_answered(
 #[reducer]
 pub fn retry_party_projection(ctx: &ReducerContext, retry: PartyProjectionRetry) {
     if crate::time::scheduler_authorized(ctx) && crate::peer::is_peer(ctx, retry.call.database.0) {
-        ctx.db.game_world_party_update().insert(WorldPartyUpdate {
+        let row = WorldPartyUpdate {
             id: 0,
             ..retry.call
-        });
+        };
+        // A Peer Report carries the current Groups, so dropping this older snapshot loses nothing.
+        if let Err(too_large) = crate::peer::queue(ctx.db.game_world_party_update(), row) {
+            spacetimedb::log::error!("Group snapshot not resent: {too_large}");
+        }
     }
 }
 

@@ -541,14 +541,14 @@ pub fn idc_package_relocation(ctx: &ReducerContext, message: Vec<u8>) -> Result<
 pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome) -> Answer {
     match (message, outcome) {
         (_, Outcome::Undelivered(_))
-        | (Message::Moved(_) | Message::Release(_), Outcome::Refused(_) | Outcome::Abandoned) => {
+        | (Message::Moved(_) | Message::Release(_), Outcome::Refused(_) | Outcome::Abandoned(_)) => {
             return Answer::Resend
         }
         (Message::Import(import), Outcome::Refused(reason)) => {
             refuse_import(ctx, &import.crossing, reason);
         }
-        (Message::Import(import), Outcome::Abandoned) => {
-            let reason = "the destination never ran the import".to_string();
+        (Message::Import(import), Outcome::Abandoned(abandonment)) => {
+            let reason = abandonment.reason("the destination never ran the import");
             refuse_import(ctx, &import.crossing, reason);
         }
         (Message::Import(import), Outcome::Accepted) => {

@@ -27,7 +27,7 @@ pub struct GraveyardZone {
     pub faction: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Graveyard {
     pub(crate) map: u32,
     pub(crate) x: f32,
@@ -256,8 +256,92 @@ pub(crate) fn resolve_graveyard(
     pick_graveyard(&linked, &all, x, y)
 }
 
+/// A graveyard of `race`'s team on a map `holds` accepts: the one `resolve_graveyard` picks for
+/// (`x`, `y`) on `map_id` when it is such a graveyard, otherwise the nearest such graveyard on
+/// `map_id`, otherwise the lowest-id one.
+pub(crate) fn team_graveyard_held(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    race: u8,
+    holds: impl Fn(u32) -> bool,
+) -> Option<Graveyard> {
+    let team = team_for_race(race);
+    let mut linked: Vec<(u32, Graveyard)> = ctx
+        .db
+        .game_graveyard_zone()
+        .iter()
+        .filter(|gz| gz.faction == 0 || gz.faction == team)
+        .filter_map(|gz| ctx.db.game_graveyard().id().find(gz.safe_loc_id))
+        .filter(|g| holds(g.map_id))
+        .map(|g| (g.id, to_gy(g)))
+        .collect();
+    linked.sort_by_key(|(id, _)| *id);
+    linked.dedup_by_key(|(id, _)| *id);
+    choose_team_graveyard(
+        resolve_graveyard(ctx, map_id, x, y, race),
+        &linked,
+        map_id,
+        x,
+        y,
+    )
+}
+
+fn choose_team_graveyard(
+    resolved: Graveyard,
+    linked: &[(u32, Graveyard)],
+    map_id: u32,
+    x: f32,
+    y: f32,
+) -> Option<Graveyard> {
+    if linked.iter().any(|(_, graveyard)| *graveyard == resolved) {
+        return Some(resolved);
+    }
+    let on_map: Vec<Graveyard> = linked
+        .iter()
+        .map(|(_, graveyard)| *graveyard)
+        .filter(|graveyard| graveyard.map == map_id)
+        .collect();
+    nearest_of(&on_map, x, y).or_else(|| linked.first().map(|(_, graveyard)| *graveyard))
+}
+
 #[cfg(test)]
 mod tests {
+    fn at(map: u32, x: f32) -> Graveyard {
+        Graveyard {
+            map,
+            x,
+            y: 0.0,
+            z: 0.0,
+            o: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_held_team_graveyard_is_chosen_never_the_other_team_or_an_unheld_map() {
+        let linked = [(3, at(1, 100.0)), (7, at(1, 500.0)), (9, at(0, 50.0))];
+        assert_eq!(
+            super::choose_team_graveyard(at(1, 500.0), &linked, 1, 0.0, 0.0),
+            Some(at(1, 500.0)),
+            "the resolver's own pick stands when it is the team's and held"
+        );
+        assert_eq!(
+            super::choose_team_graveyard(at(1, 90.0), &linked, 1, 0.0, 0.0),
+            Some(at(1, 100.0)),
+            "another team's pick gives way to the nearest team graveyard on the map"
+        );
+        assert_eq!(
+            super::choose_team_graveyard(at(2, 0.0), &linked, 2, 0.0, 0.0),
+            Some(at(1, 100.0)),
+            "with none on the map, the lowest id of the held ones"
+        );
+        assert_eq!(
+            super::choose_team_graveyard(at(1, 0.0), &[], 1, 0.0, 0.0),
+            None
+        );
+    }
+
     use super::*;
 
     #[test]
