@@ -16,8 +16,7 @@ fn fixed(item: u64, chance_bp: u32, group_id: u32, quest_only: bool) -> LootDrop
     }
 }
 
-#[test]
-fn vmangos_loot_selects_patch_rows_expands_nested_references_and_excludes_forbidden_items() {
+fn patched_loot_source() -> WorldSource {
     let columns = &[
         ("entry", "INTEGER"),
         ("item", "INTEGER"),
@@ -88,31 +87,48 @@ fn vmangos_loot_selects_patch_rows_expands_nested_references_and_excludes_forbid
             rows: &drop_rows,
         });
     }
-    let source = sqlite_fixture(&tables).unwrap();
+    sqlite_fixture(&tables).unwrap()
+}
+
+#[test]
+fn vmangos_loot_selects_patch_rows_expands_nested_references_and_excludes_forbidden_items() {
+    let source = patched_loot_source();
     let creatures = HashMap::from([(7, 10)]);
     let loot = build_loot_family_rows(&source, &creatures, &creatures, &[10]).unwrap();
     assert_eq!(
-        loot.pickpocket_rows,
-        ["(1,7,100,4000,1,0,false,1)", "(2,7,103,500,1,0,true,1)"]
-    );
-    assert_eq!(
-        loot.skinning_rows,
-        ["(1,10,100,4000,1,0,1)", "(2,10,103,500,1,0,1)"]
-    );
-    assert_eq!(
-        loot.gameobject_loot_rows,
-        ["(1,10,100,4000,1,0,false,1)", "(2,10,103,500,1,0,true,1)"]
-    );
-    assert_eq!(
-        loot.fishing_rows,
+        crate::load::texts(&loot.pickpocket_rows),
         [
-            "(1,10,100,4000,1,0,1,0,false,false)",
-            "(2,10,103,500,1,0,1,0,false,false)"
+            "id=1,creature_entry=7,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1",
+            "id=2,creature_entry=7,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1",
         ]
     );
     assert_eq!(
-        loot.item_loot_rows,
-        ["(1,10,100,4000,1,0,false,1)", "(2,10,103,500,1,0,true,1)"]
+        crate::load::texts(&loot.skinning_rows),
+        [
+            "id=1,skin_loot_id=10,item_entry=100,chance_bp=4000,count=1,group_id=0,min_count=1",
+            "id=2,skin_loot_id=10,item_entry=103,chance_bp=500,count=1,group_id=0,min_count=1",
+        ]
+    );
+    assert_eq!(
+        crate::load::texts(&loot.gameobject_loot_rows),
+        [
+            "id=1,loot_id=10,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1",
+            "id=2,loot_id=10,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1",
+        ]
+    );
+    assert_eq!(
+        crate::load::texts(&loot.fishing_rows),
+        [
+            "id=1,zone_id=10,item_entry=100,chance_bp=4000,count=1,group_id=0,min_count=1,event_entry=0,event_reversed=false,equal_chance=false",
+            "id=2,zone_id=10,item_entry=103,chance_bp=500,count=1,group_id=0,min_count=1,event_entry=0,event_reversed=false,equal_chance=false",
+        ]
+    );
+    assert_eq!(
+        crate::load::texts(&loot.item_loot_rows),
+        [
+            "id=1,lootable_entry=10,item_entry=100,chance_bp=4000,count=1,group_id=0,quest_only=false,min_count=1",
+            "id=2,lootable_entry=10,item_entry=103,chance_bp=500,count=1,group_id=0,quest_only=true,min_count=1",
+        ]
     );
     let creature_loot = parse_creature_drops(&source).unwrap();
     assert_eq!(
@@ -520,4 +536,51 @@ fn a_game_event_condition_stays_on_its_row_and_a_reference_passes_its_own_to_its
     assert_eq!(row.get("event_entry"), Some(&Value::Int(12)));
     assert_eq!(row.get("event_reversed"), Some(&Value::Bool(true)));
     assert_eq!(row.get("equal_chance"), Some(&Value::Bool(false)));
+}
+
+/// One load of every table the `loot` family builds, each with rows.
+pub(crate) fn sample_loads() -> Vec<TableLoad> {
+    let creatures = HashMap::from([(7, 10)]);
+    loot_loads(
+        build_loot_family_rows(&patched_loot_source(), &creatures, &creatures, &[10]).unwrap(),
+    )
+}
+
+fn pickpocket(rows: u64) -> TableLoad {
+    TableLoad::new(
+        "loot",
+        "game_pickpocket_loot",
+        (1..=rows).map(|id| Row::new().with("id", id)).collect(),
+    )
+}
+
+#[test]
+fn kept_operator_pickpocket_rows_must_lie_above_the_imported_ids() {
+    assert!(require_kept_pickpocket_ids_clear(&[pickpocket(3)], || Ok(vec![4, 90])).is_ok());
+
+    let refusal =
+        require_kept_pickpocket_ids_clear(&[pickpocket(3)], || Ok(vec![2, 90])).unwrap_err();
+
+    assert!(
+        refusal
+            .to_string()
+            .starts_with("loot reimport: kept pickpocket rows [2] name an Operator template"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_source_pickpocket_row_that_names_an_operator_template_refuses_the_plan() {
+    let creatures = HashMap::from([(5_200_500, 10)]);
+
+    let refusal = build_loot_family_rows(&patched_loot_source(), &creatures, &HashMap::new(), &[])
+        .err()
+        .unwrap();
+
+    assert!(
+        refusal
+            .to_string()
+            .starts_with("pickpocketing_loot_template: creature 5200500 item"),
+        "{refusal}"
+    );
 }

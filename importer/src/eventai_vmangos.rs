@@ -1,5 +1,5 @@
 use super::{encode_definition, pack_definition_batches, EventAiPlan};
-use crate::dump::{sql_text, TableRows};
+use crate::dump::TableRows;
 use crate::world_source::Row;
 use anyhow::{ensure, Context, Result};
 use lyracore_shared::eventai::ScriptTable;
@@ -43,7 +43,7 @@ struct Compiled {
     ends: Vec<u32>,
     aborts: Vec<u32>,
     texts: BTreeSet<u32>,
-    summons: BTreeMap<u32, String>,
+    summons: BTreeMap<u32, crate::load::Row>,
     templates: BTreeSet<u64>,
     quests: BTreeSet<u32>,
     limitations: BTreeSet<String>,
@@ -77,8 +77,87 @@ pub(crate) struct ScriptWorld {
     pub(crate) gameobject_templates: BTreeSet<u32>,
 }
 
+fn summon_row(
+    id: u32,
+    [x, y, z, o]: [f32; 4],
+    lifetime_ms: impl Into<crate::load::Value>,
+) -> crate::load::Row {
+    crate::load::Row::new()
+        .with("id", id)
+        .with("x", x)
+        .with("y", y)
+        .with("z", z)
+        .with("orientation", o)
+        .with("lifetime_ms", lifetime_ms)
+}
+
+/// A summon and a broadcast built from small source rows, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn sample_rows() -> (crate::load::Row, crate::load::Row) {
+    let source = crate::world_source::fixture_sql(
+        "CREATE TABLE broadcast_text (entry INTEGER PRIMARY KEY, male_text TEXT, female_text TEXT,
+            chat_type INTEGER, language_id INTEGER, sound_id INTEGER, emote_delay1 INTEGER,
+            emote_id1 INTEGER, emote_delay2 INTEGER, emote_id2 INTEGER, emote_delay3 INTEGER,
+            emote_id3 INTEGER);
+         INSERT INTO broadcast_text VALUES (1150,'You''ll pay!','',3,7,4321,0,5,500,6,0,0);",
+    );
+    let rows = source.rows("broadcast_text").unwrap();
+    let (_, broadcast) = broadcast(&rows[0]).unwrap();
+    (
+        summon_row(1, [2.0, 3.0, 4.0, 1.0], 30_000u32),
+        broadcast.row,
+    )
+}
+
+/// A source `broadcast_text` row as the creature-ai family loads and speaks it.
+fn broadcast(row: &crate::world_source::Row) -> Result<(u32, Broadcast)> {
+    let id = row.number("entry")?;
+    let kind: u8 = row.number("chat_type")?;
+    let mode = match kind {
+        0 => "say",
+        1 => "yell",
+        2 => "emote",
+        3 => "boss-emote",
+        4 => "whisper",
+        6 => "zone-yell",
+        7 => "zone-emote",
+        _ => "say",
+    };
+    let language: u8 = row.number("language_id")?;
+    let sound: u32 = row.number("sound_id")?;
+    let emotes: [(u32, u32); 3] = array(|i| {
+        Ok((
+            row.number(&format!("emote_delay{}", i + 1))?,
+            row.number(&format!("emote_id{}", i + 1))?,
+        ))
+    })?;
+    let chat = match kind {
+        3 => lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_EMOTE,
+        4 => lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER,
+        other => other,
+    };
+    let broadcast = Broadcast {
+        row: crate::load::Row::new()
+            .with("id", id)
+            .with("male_text", row.text("male_text")?)
+            .with("female_text", row.text("female_text")?)
+            .with("chat_type", chat)
+            .with("language_id", language)
+            .with("emote_delay_1_ms", emotes[0].0)
+            .with("emote_id_1", emotes[0].1)
+            .with("emote_delay_2_ms", emotes[1].0)
+            .with("emote_id_2", emotes[1].1)
+            .with("emote_delay_3_ms", emotes[2].0)
+            .with("emote_id_3", emotes[2].1)
+            .with("sound_id", sound),
+        mode,
+        supported: !super::fixture_id(id) && matches!(kind, 0..=4 | 6 | 7),
+    };
+    Ok((id, broadcast))
+}
+
 struct Broadcast {
-    encoded: String,
+    row: crate::load::Row,
     mode: &'static str,
     supported: bool,
 }
@@ -302,49 +381,8 @@ impl Source {
         events.sort_by_key(|event| event.id);
         let mut broadcasts = BTreeMap::new();
         for row in source.rows("broadcast_text")?.iter() {
-            let id = row.number("entry")?;
-            let kind: u8 = row.number("chat_type")?;
-            let mode = match kind {
-                0 => "say",
-                1 => "yell",
-                2 => "emote",
-                3 => "boss-emote",
-                4 => "whisper",
-                6 => "zone-yell",
-                7 => "zone-emote",
-                _ => "say",
-            };
-            let language: u8 = row.number("language_id")?;
-            let sound: u32 = row.number("sound_id")?;
-            let emotes: [(u32, u32); 3] = array(|i| {
-                Ok((
-                    row.number(&format!("emote_delay{}", i + 1))?,
-                    row.number(&format!("emote_id{}", i + 1))?,
-                ))
-            })?;
-            let chat = match kind {
-                3 => lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_EMOTE,
-                4 => lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER,
-                other => other,
-            };
-            broadcasts.insert(
-                id,
-                Broadcast {
-                    encoded: format!(
-                        "({id},{},{},{chat},{language},{},{},{},{},{},{},{sound})",
-                        sql_text(row.text("male_text")?),
-                        sql_text(row.text("female_text")?),
-                        emotes[0].0,
-                        emotes[0].1,
-                        emotes[1].0,
-                        emotes[1].1,
-                        emotes[2].0,
-                        emotes[2].1
-                    ),
-                    mode,
-                    supported: !super::fixture_id(id) && matches!(kind, 0..=4 | 6 | 7),
-                },
-            );
+            let (id, broadcast) = broadcast(row)?;
+            broadcasts.insert(id, broadcast);
         }
         let predicates = predicates(source)?;
         let spells = source
@@ -498,7 +536,7 @@ impl Source {
         plan.definition_batches = pack_definition_batches(&plan.definition_rows);
         plan.broadcast_rows = used_texts
             .into_iter()
-            .map(|id| self.broadcasts[&id].encoded.clone())
+            .map(|id| self.broadcasts[&id].row.clone())
             .collect();
         plan.summon_rows = summons.into_values().collect();
         plan.relay_definition_batches = vec![plan.relay_definition_rows.join("\n")];
@@ -935,10 +973,9 @@ fn compile_summon(
         Ok(format!("spawn-at-actor:{entry}:{attack}:{duration}"))
     } else {
         let id = command.order.checked_add(1).ok_or_else(unsupported)?;
-        let [x, y, z, o] = command.position;
         compiled
             .summons
-            .insert(id, format!("({id},{x},{y},{z},{o},{duration})"));
+            .insert(id, summon_row(id, command.position, duration));
         Ok(format!("summon:{entry}:{id}:{attack}"))
     }
 }
@@ -1452,7 +1489,9 @@ mod tests {
         source.broadcasts.insert(
             1150,
             Broadcast {
-                encoded: "(1150,'flee','',2,0,0,0,0,0,0,0)".into(),
+                row: crate::load::Row::new()
+                    .with("id", 1150u32)
+                    .with("male_text", "flee"),
                 mode: "emote",
                 supported: true,
             },
@@ -1481,7 +1520,13 @@ mod tests {
             assert!(plan.definition_rows[0].ends_with(instruction));
             assert_eq!(plan.forced_template_entries, BTreeSet::from([101]));
             if position[0] != 0.0 {
-                assert_eq!(plan.summon_rows, ["(1,2,3,4,1,30000)"]);
+                assert_eq!(
+                    plan.summon_rows
+                        .iter()
+                        .map(crate::load::Row::text)
+                        .collect::<Vec<_>>(),
+                    ["id=1,x=2,y=3,z=4,orientation=1,lifetime_ms=30000"]
+                );
             }
         }
         summon.position = [0.0; 4];

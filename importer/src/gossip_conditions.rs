@@ -74,16 +74,23 @@ pub(super) fn read(dump: &(impl crate::dump::TableRows + ?Sized)) -> anyhow::Res
     Ok(conditions)
 }
 
-pub(super) fn sql_rows(conditions: &Conditions) -> Vec<String> {
+pub(super) fn rows_of(conditions: &Conditions) -> Vec<crate::load::Row> {
     conditions
         .iter()
-        .map(|(id, condition)| {
+        .map(|(&id, condition)| {
             let Condition {
                 kind,
                 values: [a, b, c, d],
                 flags,
-            } = condition;
-            format!("({id},{},{a},{b},{c},{d},{flags})", kind.code())
+            } = *condition;
+            crate::load::Row::new()
+                .with("condition_id", id)
+                .with("kind", kind.code())
+                .with("value_1", a)
+                .with("value_2", b)
+                .with("value_3", c)
+                .with("value_4", d)
+                .with("flags", flags)
         })
         .collect()
 }
@@ -149,7 +156,10 @@ mod tests {
             }
         );
         assert_eq!(rows[&504].values, [1, 128, 0, 0]);
-        assert_eq!(sql_rows(&rows)[0], "(501,-2,502,503,504,505,1)");
+        assert_eq!(
+            rows_of(&rows)[0].text(),
+            "condition_id=501,kind=-2,value_1=502,value_2=503,value_3=504,value_4=505,flags=1"
+        );
     }
 
     #[test]

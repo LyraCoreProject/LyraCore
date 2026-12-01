@@ -132,9 +132,9 @@ template names is not imported. A slot whose target type the Module does not res
 and never casts; the Compatibility Manifest lists it as `creatures.spell-slot-target`.
 `creature_spells_scripts` is none of the [script tables](#script-tables) the Relay compiler
 numbers, so no Relay Definition carries it: a slot with a script casts without it and is
-listed as `creatures.spell-slot-script`. The family clears `game_creature_cast` and
-`game_creature_spell` and writes no row to either: a row in one of them is an authored Flat Cast,
-which outranks the entry's Spell List. The Source Profile approves the slot columns, the nine cast
+listed as `creatures.spell-slot-script`. The family writes no row to `game_creature_cast` or
+`game_creature_spell`: a row in one of them is an authored Flat Cast, which outranks the entry's
+Spell List. It clears both tables except the rows of creatures from the Operator Template Range up. The Source Profile approves the slot columns, the nine cast
 flag bits and the target types at the pin.
 
 Creature health is rounded after the class-level health and template multiplier are multiplied.
@@ -423,11 +423,12 @@ It refuses `https://`: reach a remote node through an SSH tunnel to its loopback
 reads the published Module definition before its first write, and any reply other than 2xx fails
 the run.
 
-The `items`, `dbc`, `globals` and battlegrounds families and the `--talents` pass write their
-rows through the Module's `load_rows` reducer, and so do the `gameobjects` family's transports,
-the quests family's `game_quest_script`, the gossip family's `game_gossip_script` and the casts
-family's Spell List tables. The other tables still take SQL until the rest of step 5 of
-[ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
+The `items`, `dbc`, `globals`, `loot`, `gossip`, `quests`, `trainers`, `casts`, `spellmeta`,
+`creature-ai`, `pets` and battlegrounds families and the `--talents` pass write their rows through
+the Module's `load_rows` reducer, and so do the `gameobjects` family's transports. EventAI
+definitions keep their own reducers. The creatures, gameobjects, events and spell families' other
+tables and the spawn and model reducers still take SQL or packed strings until the rest of step 5
+of [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
 column of a row and encodes it as BSATN against the published definition. A column it leaves out
 takes its published default. Before its first write the importer encodes every batch and sends
 each table an empty `insert`, which commits nothing. It refuses a Module without this importer's
@@ -450,13 +451,21 @@ reimport of each family on `load_rows` does to the rows it does not import:
 | `--talents` | – | `game_talent_tab` and `game_talent` | The talents `seed_talents` writes | – |
 | `globals` | `game_start_item` rows below id 1,000,000, which `dbc` owns | Every row of its tables | The seed and fixture rows in them, such as the seeded start position, crit rate, graveyard zone and createinfo spell | Package rows and claims: the Package Globals range is cleared with the rest |
 | `gameobjects`, with `--dbc` only | – | Every transport, which the DBC pass also loads from the same inputs | – | – |
-| `quests`, `gossip` (scripts) | – | Every `game_quest_script` or `game_gossip_script` row | – | – (no Package writes them) |
-| `casts` (Spell Lists) | – | Every `game_creature_spell_list` and `game_creature_spell_list_slot` row | – | – (no Package writes them) |
+| `loot` | Pickpocket rows that name a creature or item from the Operator Template Range up, Operator-authored and Package rows included. The import refuses to run when such a row's id is one it numbers its own rows with, from 1 | Every other pickpocket row, and every skinning, gameobject, fishing and item loot row | Operator skinning loot is replaced: a skinning row is keyed by `skin_loot_id`, which names no creature, so the bound cannot tell it from a source row | Package loot rows the bound does not keep |
+| `gossip` | Gossip menus, npc texts, text slots and options from `CURATED_RESERVED_ID_FLOOR` (1,000,000) up: the Fixture-Reserved band and the Package Gossip Range lie there | Every other gossip condition, menu, greeting, npc text, slot and option, every menu profile with its greetings and options, and every `game_gossip_script` row | – | Package menu profiles and their options, and Package `update` claims on source gossip rows |
+| `quests` | – | Every quest template, text, flag, emote, objective, cast objective, reward, availability, prerequisite, giver relation, reward mail, mail loot and `game_quest_script` row | The quest rows `debug_seed_scenario_fixtures` writes (ids from 5,090,000) and those the reward-letter and choice-reward debug fixtures stage, until those reducers run again | Package quests and their rows |
+| `trainers` | – | Every trainer offer | The spell family's curated offers (ids 5,200,000 up) and Operator-edited offers, until a spell import with `--trainer` writes the curated ones again; the offers `debug_seed_scenario_fixtures` writes (5,090,012 and 5,090,013) and those the playerbots Package's fixture writes directly (5,098,201 and 5,098,203), until those reducers run again | Package offers |
+| `casts` | Flat Cast rows (`game_creature_cast`, `game_creature_spell`) of creatures from the Operator Template Range up, Operator-authored and Package ones included | Every `game_creature_spell_list` and `game_creature_spell_list_slot` row | Every other Flat Cast row: a Flat Cast row outranks its entry's Spell List, and an Operator edit on a source creature cannot be told from a leftover Flat Cast row | Package Flat Casts on source creatures |
+| `spellmeta` | Proc events from spell id 50,000 up: the seeded fixture ones and those of Package spells | Every spell chain, learn, enchant proc rate, enchant charge and threat row and every other proc event | – | Package chains and learns |
+| `creature-ai` | – | Every broadcast text, summon and quest event requirement | – | Package broadcast texts, summons and requirements |
+| `pets` | – | Every pet create spell and level stat row | – | – (no Package writes them) |
 | battlegrounds | – | Every battleground template, battlemaster, spawn, entrance and text row | – | – |
 
-No Operator Content API writes a `dbc` or `globals` table, so no Operator rows live there. The
-`dbc` family owns the Random Property and enchantment catalogue; the `items` family checks its
-Property Pool weights against the client's catalogue and loads only the weights.
+No Operator Content API writes a `dbc`, `globals`, `gossip`, `quests`, `spellmeta`, `creature-ai` or
+`pets` table. A reimport clears Operator-edited trainer offers, Operator skinning loot and
+Operator Flat Casts on source creatures. The `dbc` family owns the Random Property and
+enchantment catalogue; the `items` family checks its Property Pool weights against the client's
+catalogue and loads only the weights.
 
 Run a base import with play stopped. One batch holds the Shard while it runs: clearing and
 reloading 1.25 M creature loot rows takes about 2.5 s in its first batch, as the SQL `DELETE` did

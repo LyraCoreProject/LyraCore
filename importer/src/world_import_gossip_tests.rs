@@ -331,19 +331,29 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
         "full-world",
     ]);
     let plan = plan_with_scripts(&source(), &args, &BTreeSet::new()).unwrap();
-    let insert = |table| {
-        plan.stmts
-            .iter()
-            .find(|sql| sql.starts_with(&format!("INSERT INTO {table} ")))
-            .unwrap()
+    let rows = |table| crate::load::loaded_text(&plan.loads, table);
+    let tail = |table, count: usize| {
+        let rows = rows(table);
+        rows[rows.len() - count..].to_vec()
     };
-    assert!(insert("game_gossip_menu").ends_with("(100,70)"));
-    assert!(insert("game_gossip_menu_profile").ends_with("(900,70),(901,16777215)"));
-    assert!(insert("game_npc_text_slot").ends_with("(1,70,3,'雪''s greeting','NULL',0.75)"));
-    assert!(insert("game_gossip_option").ends_with(
-        "(1,100,0,0,'123',1,0,7,2,0),(2,100,1,0,'123',1,0,3,0,0),(3,101,0,0,'123',1,0,0,0,0)"
-    ));
-    assert!(insert("game_gossip_menu_profile_option").contains("'雪''s greeting',3,0,7,1,0"));
+    assert_eq!(tail("game_gossip_menu", 1), ["entry=100,text_id=70"]);
+    assert_eq!(
+        tail("game_gossip_menu_profile", 2),
+        ["menu_id=900,text_id=70", "menu_id=901,text_id=16777215"]
+    );
+    assert_eq!(
+        tail("game_npc_text_slot", 1),
+        ["id=1,text_id=70,slot_index=3,text_male='雪''s greeting',text_female='NULL',probability=0.75"]
+    );
+    assert_eq!(
+        tail("game_gossip_option", 3),
+        ["row_id=1,entry=100,option_index=0,icon=0,text='123',action=1,action_menu_id=0,cond_type=7,cond_value_1=2,cond_value_2=0", "row_id=2,entry=100,option_index=1,icon=0,text='123',action=1,action_menu_id=0,cond_type=3,cond_value_1=0,cond_value_2=0", "row_id=3,entry=101,option_index=0,icon=0,text='123',action=1,action_menu_id=0,cond_type=0,cond_value_1=0,cond_value_2=0"]
+    );
+    assert!(rows("game_gossip_menu_profile_option").iter().any(|row| {
+        row.contains(
+        "text='雪''s greeting',action=3,action_menu_id=0,cond_type=7,cond_value_1=1,cond_value_2=0"
+    )
+    }));
     let manifest = plan.world_source_manifest.unwrap();
     for code in [
         "gossip.conditional-greeting",
@@ -365,18 +375,31 @@ fn a_conditional_greeting_row_is_imported_and_a_missing_or_unavailable_condition
         "full-world",
     ]);
     let plan = plan_with_scripts(&source(), &args, &BTreeSet::new()).unwrap();
-    let insert = |table| {
-        plan.stmts
-            .iter()
-            .find(|sql| sql.starts_with(&format!("INSERT INTO {table} ")))
-            .unwrap()
+    let rows = |table| crate::load::loaded_text(&plan.loads, table);
+    let tail = |table, count: usize| {
+        let rows = rows(table);
+        rows[rows.len() - count..].to_vec()
     };
-    assert!(insert("game_gossip_greeting").ends_with("(1,100,71,1),(2,100,72,4)"));
-    assert!(insert("game_gossip_menu_profile_greeting")
-        .ends_with("(1,900,71,1),(2,900,72,4),(3,901,70,7)"));
-    assert!(insert("game_gossip_menu").ends_with("(100,70)"));
-    assert!(insert("game_gossip_menu_profile")
-        .starts_with("INSERT INTO game_gossip_menu_profile (menu_id,text_id) VALUES (899,73),"));
+    assert_eq!(
+        tail("game_gossip_greeting", 2),
+        [
+            "row_id=1,entry=100,text_id=71,condition_id=1",
+            "row_id=2,entry=100,text_id=72,condition_id=4"
+        ]
+    );
+    assert_eq!(
+        tail("game_gossip_menu_profile_greeting", 3),
+        [
+            "row_id=1,menu_id=900,text_id=71,condition_id=1",
+            "row_id=2,menu_id=900,text_id=72,condition_id=4",
+            "row_id=3,menu_id=901,text_id=70,condition_id=7"
+        ]
+    );
+    assert_eq!(tail("game_gossip_menu", 1), ["entry=100,text_id=70"]);
+    assert_eq!(
+        rows("game_gossip_menu_profile")[0],
+        "menu_id=899,text_id=73"
+    );
     let manifest: serde_json::Value =
         serde_json::from_str(&plan.world_source_manifest.unwrap()).unwrap();
     let finding = manifest["findings"]
@@ -410,8 +433,12 @@ fn a_kept_script_writes_its_row_and_a_script_that_cannot_start_is_a_finding() {
     // No creature opens menu 899, so its accepted script 43 cannot start.
     let accepted = BTreeSet::from([40, 42, 43].map(|script| (ScriptTable::Gossip, script)));
     let plan = plan_with_scripts(&source, &args, &accepted).unwrap();
-    let load = &plan.loads[0];
-    assert_eq!((load.family, load.table), ("gossip", "game_gossip_script"));
+    let load = plan
+        .loads
+        .iter()
+        .find(|load| load.table == "game_gossip_script")
+        .unwrap();
+    assert_eq!(load.family, "gossip");
     let rows = load
         .rows
         .iter()
@@ -454,4 +481,19 @@ fn a_kept_script_writes_its_row_and_a_script_that_cannot_start_is_a_finding() {
             .unwrap();
         assert_eq!(finding["occurrences"], 1, "{code}");
     }
+}
+
+/// One load of every table the `gossip` family builds.
+pub(crate) fn sample_loads() -> Vec<TableLoad> {
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let source = source_with_scripts(&[([900, 2], 40)], &[([900, 69], 42)]);
+    let accepted = BTreeSet::from([40, 42].map(|script| (ScriptTable::Gossip, script)));
+    plan_with_scripts(&source, &args, &accepted).unwrap().loads
 }
