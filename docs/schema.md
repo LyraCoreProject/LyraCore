@@ -1884,29 +1884,38 @@ imports the `casts` family as it imports its other world data.
 The private `game_pet_autocast` (`module/src/creatures/pet_spell.rs`) holds one row per
 Character's pet in the world: `due_micros`, the Unix microsecond from which the creature cycle
 considers the pet's autocast. The pass (`module/src/creatures/cycle/pet_autocast.rs`) runs at
-every cycle firing and follows the autocast block of vmangos `PetAI::UpdateAI`. It reads the rows
-of `by_due` up to the present time and keeps the pets its firing runs, so a firing with no pet due
-reads no entity, no Pet Bar and no spell. The guid slices run a pet every 500 ms, so a pet is
-considered at its first run on or after its due time.
+every cycle firing, 125 ms apart, and follows the autocast block of vmangos `PetAI::UpdateAI`. It
+reads the rows of `by_due` up to the present time and visits each of those pets in the firing's
+Instance scope, whatever its guid slice. A firing with no pet due reads no entity, no Pet Bar and
+no spell. Each visit moves the due time:
 
 - A build of the pet and each change of its Pet Bar make it due at once, or never
   (`u64::MAX`) while the bar has no spell switched on.
-- A due pet that is dead, unable to act or casting, or whose owner is dead or has no entity, as an
-  owner between maps has none, casts nothing and stays due. Its bar is not read.
+- A pet in a cast time is due when its pending cast ends, which covers a cast its owner ordered
+  and a cast that damage pushed back. A cast whose end has come and that has not completed yet
+  leaves the pet due, so the next firing finds it free. `interrupt_cast` makes a pet whose cast
+  time is cut short due at once.
+- A pet that is dead, unable to act or channelling, or whose owner is dead or has no entity, as
+  an owner between maps has none, is due again 500 ms later. Its bar is not read.
 - Any other due pet reads its bar. A switched-on spell on its own cooldown, its category cooldown
-  or its global cooldown is skipped before a target is sought, as vmangos skips it. When every
-  switched-on spell is skipped so, the pet is due when the first of those cooldowns ends. When a
-  spell is off cooldown and cannot be cast, for want of a victim, a target, range, line of sight
-  or power, the pet stays due and is read again at its next run.
-- One of the spells that can be cast is chosen by a roll from the pet's caster stream
+  or its global cooldown is skipped before a target is sought, as vmangos skips it. One of the
+  spells that can be cast is chosen by a roll from the pet's caster stream
   (`conformance_rolls::RollStream::Caster`), as vmangos draws `urand(0, n - 1)`. The pet turns to
-  its target and the cast starts. The pet is then due when its cast time or channel ends, at once
-  for an instant spell.
+  its target and the cast starts. The pet is then due when the cast time ends, and at once after
+  an instant spell or the start of a channel.
+- A pet that starts no cast is due when the first cooldown of a switched-on spell ends, or
+  500 ms later when a spell that is off cooldown lacks a victim, a target, range, line of sight
+  or power, whichever comes first. With no spell switched on it is never due.
+
+A firing lists its due pets once, so it visits a pet once. A visit that starts no cast stores a
+due time later than the firing, unless a cast is about to complete, so the firings of the other
+guid slices do not read the pet again: a pet with nothing to cast costs two visits a second.
 
 The sense tick still chooses a pet's victim, moves it and despawns it. It also gives a pet with
 no row its due time, which is how a pet that was out at the publish that added the table starts.
-The row goes with the pet's entity (`despawn_creature_entity`). It belongs to the Shard that
-simulates the pet and is rebuilt with the pet after a Transfer, so nothing crosses Shards.
+The row goes with the pet's entity, at its despawn (`despawn_creature_entity`) and at its death.
+It belongs to the Shard that simulates the pet and is rebuilt with the pet after a Transfer, so
+nothing crosses Shards.
 
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 

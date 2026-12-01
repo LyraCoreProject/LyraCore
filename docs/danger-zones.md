@@ -1047,9 +1047,10 @@ argument changes, and the Native Host does not decode it. No import, repair or
 `debug_repair_after_publish` step is needed: a pet that is out at the publish gets its row at the
 next sense tick of the creature cycle, within 4 s, and every later build of a pet writes one.
 
-From the publish on, a pet considers its autocast each time the creature cycle runs it, every
-500 ms, where it did so once per 4 s sense tick. An Imp casts Firebolt back to back, and Torment
-and Bite go out when their cooldowns end ([schema](schema.md#pet-autocast)).
+From the publish on, a pet considers its autocast at the first creature cycle firing after it
+can cast again, and every 500 ms while it has nothing to cast, where it did so once per 4 s sense
+tick. An Imp casts Firebolt back to back, and Torment and Bite go out when their cooldowns end
+([schema](schema.md#pet-autocast)).
 
 ### Pet learn migration
 
