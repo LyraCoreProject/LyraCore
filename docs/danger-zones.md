@@ -1041,6 +1041,20 @@ Spirit Bond, Soul Link and Master Demonologist. Until that reimport they carry o
 `CAST_FLAG_AREA_AURA` and spread to the owner's Subgroup like a party Aura, instead of reaching the
 owner alone. [Area Auras](schema.md#area-auras) gives the rule.
 
+### Pet autocast migration
+
+`game_pet_autocast` is a new private table that starts empty. No stored column and no reducer
+argument changes, and the Native Host does not decode it. Adding a table disconnects no client.
+No import, repair or `debug_repair_after_publish` step is needed: a pet that is out at the
+publish gets its row at the next sense tick of the creature cycle, within 4 s, and every later
+build of a pet writes one.
+
+From the publish on, a pet considers its autocast at the first creature cycle firing after it
+can cast again, where it did so once per 4 s sense tick. An Imp casts Firebolt back to back, and
+Torment and Bite go out when their cooldowns end. A pet order now acts at the request: Follow and
+Passive end the pet's attack and interrupt its cast, and an Attack order gives the pet its victim
+at once, where each waited for the sense tick ([schema](schema.md#pet-autocast)).
+
 ### Pet learn migration
 
 Spell effect 36 aimed at the caster's pet (implicit target 5: grimoires and the pet spells of Dash,

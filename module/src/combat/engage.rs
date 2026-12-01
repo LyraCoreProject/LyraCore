@@ -593,6 +593,7 @@ impl MeleeAttack {
     pub(crate) fn insert(ctx: &ReducerContext, mut row: Self) -> Self {
         row.swing_check_ms = 0;
         let row = ctx.db.game_melee_attack().insert(row);
+        crate::creatures::pet_spell::victim_taken(ctx, row.attacker_guid);
         crate::native::combat::engagement_changed(ctx, None, Some(&row));
         row
     }
@@ -606,6 +607,9 @@ impl MeleeAttack {
         if let Some(old) = &old {
             if (old.target_guid, old.ranged_spell_id) != (row.target_guid, row.ranged_spell_id) {
                 super::swing_clock::park(ctx, old);
+            }
+            if old.target_guid != row.target_guid {
+                crate::creatures::pet_spell::victim_taken(ctx, row.attacker_guid);
             }
             if old.swing_inputs_differ(&row) {
                 row.swing_check_ms = 0;

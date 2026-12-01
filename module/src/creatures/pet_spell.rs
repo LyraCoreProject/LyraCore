@@ -16,7 +16,7 @@ use crate::combat::reach::{in_melee_reach, MeleeBody};
 use crate::spell::cast::resolve::LoadedSpell;
 use crate::spell::{
     CastGateRefusal, CastRefusalReason, CastRequest, CreatureSpellCasterAdmission, A_CONTROL,
-    A_MOD_SPEED, E_DAMAGE, E_HEAL, KIND_AURA_BIT, M_STUN, SPELL_ATTR_PASSIVE, T_PARTY_AREA,
+    A_MOD_SPEED, E_DAMAGE, E_HEAL, KIND_AURA_BIT, M_POLY, M_STUN, SPELL_ATTR_PASSIVE, T_PARTY_AREA,
     T_RAID_AREA, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
 };
 use crate::{
@@ -58,7 +58,21 @@ pub struct PetBar {
     last_out: bool,
 }
 
-crate::outside_table_catalog!(game_pet_bar);
+/// The autocast due time of a pet in the world; docs/schema.md#pet-autocast says how it moves.
+#[table(
+    accessor = game_pet_autocast,
+    index(accessor = by_due, btree(columns = [due_micros]))
+)]
+pub struct PetAutocast {
+    #[primary_key]
+    pub pet_guid: u64,
+    /// Unix microseconds; `NEVER_DUE` while no switched-on spell can be cast without a victim.
+    pub due_micros: u64,
+}
+
+pub(crate) const NEVER_DUE: u64 = u64::MAX;
+
+crate::outside_table_catalog!(game_pet_bar, game_pet_autocast);
 
 crate::character_owned!(delete, fn sweep_delete_game_pet_bar(ctx, character_guid) {
     let bars: Vec<u64> = ctx
@@ -363,6 +377,104 @@ pub(crate) fn edit_bar(
     let before = bar.clone();
     if change(ctx, &mut bar) && bar != before {
         store(ctx, pet, &bar);
+        consider_autocast(ctx, pet.guid, &bar);
+    }
+}
+
+/// Makes the pet's autocast due now, or never while its bar has no spell switched on.
+fn consider_autocast(ctx: &ReducerContext, pet_guid: u64, bar: &Bar) {
+    let due_micros = if bar.autocast_spells().next().is_some() {
+        crate::time::now_micros(ctx)
+    } else {
+        NEVER_DUE
+    };
+    let autocasts = ctx.db.game_pet_autocast();
+    let row = PetAutocast {
+        pet_guid,
+        due_micros,
+    };
+    if autocasts.pet_guid().find(pet_guid).is_some() {
+        autocasts.pet_guid().update(row);
+    } else {
+        autocasts.insert(row);
+    }
+}
+
+/// Gives a Character's pet in the world the due time it lacks, as a pet out at a publish does.
+pub(crate) fn watch_autocast(ctx: &ReducerContext, pet_guid: u64) {
+    if ctx
+        .db
+        .game_pet_autocast()
+        .pet_guid()
+        .find(pet_guid)
+        .is_some()
+    {
+        return;
+    }
+    let pet = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(pet_guid)
+        .filter(super::pet_power::is_character_pet);
+    if let Some((pet, bar)) = pet.and_then(|pet| bar_of(ctx, &pet).map(|bar| (pet, bar))) {
+        consider_autocast(ctx, pet.guid, &bar);
+    }
+}
+
+pub(crate) fn stop_autocast(ctx: &ReducerContext, pet_guid: u64) {
+    ctx.db.game_pet_autocast().pet_guid().delete(pet_guid);
+}
+
+pub(crate) fn due_autocasts(ctx: &ReducerContext, now_micros: u64) -> Vec<u64> {
+    ctx.db
+        .game_pet_autocast()
+        .by_due()
+        .filter(..=now_micros)
+        .map(|row| row.pet_guid)
+        .collect()
+}
+
+/// A pet whose cast time is cut short is due at once.
+pub(crate) fn cast_cut_short(ctx: &ReducerContext, pet_guid: u64) {
+    let now_micros = crate::time::now_micros(ctx);
+    let autocasts = ctx.db.game_pet_autocast();
+    let waiting = autocasts
+        .pet_guid()
+        .find(pet_guid)
+        .filter(|row| row.due_micros != NEVER_DUE && row.due_micros > now_micros);
+    if let Some(row) = waiting {
+        autocasts.pet_guid().update(PetAutocast {
+            due_micros: now_micros,
+            ..row
+        });
+    }
+}
+
+/// A pet that waits for a victim is due as soon as it takes one.
+pub(crate) fn victim_taken(ctx: &ReducerContext, pet_guid: u64) {
+    let autocasts = ctx.db.game_pet_autocast();
+    let parked = autocasts
+        .pet_guid()
+        .find(pet_guid)
+        .filter(|row| row.due_micros == NEVER_DUE);
+    if let Some(row) = parked {
+        autocasts.pet_guid().update(PetAutocast {
+            due_micros: crate::time::now_micros(ctx),
+            ..row
+        });
+    }
+}
+
+/// Moves the due time of a pet that is still in the world.
+pub(crate) fn set_autocast_due(ctx: &ReducerContext, pet_guid: u64, due_micros: u64) {
+    let autocasts = ctx.db.game_pet_autocast();
+    if let Some(row) = autocasts.pet_guid().find(pet_guid) {
+        if row.due_micros != due_micros {
+            autocasts
+                .pet_guid()
+                .update(PetAutocast { due_micros, ..row });
+        }
     }
 }
 
@@ -436,6 +548,7 @@ pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
     if stored(ctx, pet).is_none_or(|row| bar_from(&row) != bar) {
         store(ctx, pet, &bar);
     }
+    consider_autocast(ctx, pet.guid, &bar);
     take_cooldowns(ctx, pet);
     crate::native::pet::bar_changed(ctx, pet);
     for spell_id in bar.passives() {
@@ -670,6 +783,41 @@ fn waits_for_combat(spell: &LoadedSpell) -> bool {
             .any(|effect| effect.kind == A_MOD_DAMAGE_DONE_FLAT)
 }
 
+/// A spell vmangos autocasts only while the pet has a victim: a harmful one, or a kept buff.
+fn needs_victim(spell: &LoadedSpell) -> bool {
+    let hdr = &spell.header;
+    hdr.negative() || (!hdr.non_combat() && waits_for_combat(spell))
+}
+
+/// vmangos `HasBreakableByDamageCrowdControlAura`: a stun, confuse or transform damage ends.
+fn damage_breaks_its_control(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    crate::spell::auras_on(ctx, unit_guid).any(|aura| {
+        aura.eff_kind == A_CONTROL
+            && matches!(aura.eff_p0, M_STUN | M_POLY)
+            && ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(aura.spell_id)
+                .is_some_and(|spell| crate::spell::breaks_on_damage(spell.aura_interrupt))
+    })
+}
+
+/// vmangos `PetAI::CanAttack`, in part; pet_commands.toml records the rules left out.
+fn can_attack(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+    owner: &WorldEntity,
+    target: &WorldEntity,
+) -> bool {
+    if !super::pet::may_attack(ctx, owner.guid, pet.guid, target.guid) {
+        return false;
+    }
+    let (command, react, _) = super::pet::pet_command_state(ctx, owner.guid);
+    command == CMD_ATTACK
+        || (react != REACT_PASSIVE && !damage_breaks_its_control(ctx, target.guid))
+}
+
 fn within(ctx: &ReducerContext, pet: &WorldEntity, target: &WorldEntity, radius_yd: f32) -> bool {
     crate::world::distance_sq(ctx, pet, target) <= radius_yd * radius_yd
 }
@@ -797,8 +945,10 @@ fn autocast_target(
     let hdr = &spell.header;
     if hdr.negative() {
         let victim = victim?;
-        return (!hdr.non_combat() && can_autocast(ctx, pet, spell, victim, Some(victim)))
-            .then_some(victim.guid);
+        return (!hdr.non_combat()
+            && can_attack(ctx, pet, owner, victim)
+            && can_autocast(ctx, pet, spell, victim, Some(victim)))
+        .then_some(victim.guid);
     }
     if !hdr.non_combat() && waits_for_combat(spell) && victim.is_none() {
         return None;
@@ -811,7 +961,7 @@ fn autocast_target(
     };
     let enemy = victim.or(owner_enemy.as_ref()).filter(|enemy| {
         !enemy.dead
-            && super::pet::may_attack(ctx, owner.guid, pet.guid, enemy.guid)
+            && can_attack(ctx, pet, owner, enemy)
             && can_autocast(ctx, pet, spell, enemy, victim)
     });
     if let Some(enemy) = enemy {
@@ -823,26 +973,95 @@ fn autocast_target(
         .map(|ally| ally.guid)
 }
 
-/// vmangos `PetAI::UpdateAI`: casts one of the pet's ready autocast spells, chosen at random.
-pub(crate) fn autocast(ctx: &ReducerContext, pet_guid: u64) {
-    let entities = ctx.db.game_world_entity();
-    let Some(pet) = entities
-        .guid()
-        .find(pet_guid)
-        .filter(|pet| !pet.dead && super::pet_power::is_character_pet(pet))
-    else {
-        return;
-    };
-    if crate::spell::is_non_melee_spell_casting(ctx, pet.guid)
-        || crate::spell::is_action_blocked(ctx, pet.guid)
-    {
-        return;
+/// What a pet's switched-on spells allow at one creature cycle firing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Autocasts {
+    /// Each spell the pet could cast now with its target, in the order the pet knows them.
+    Ready(Vec<(u32, u64)>),
+    Nothing {
+        /// The Unix microsecond the first switched-on spell on cooldown comes off it.
+        first_cooldown_end: Option<u64>,
+        /// A spell is off cooldown and something other than a missing victim holds it back.
+        spell_waits: bool,
+    },
+}
+
+impl Autocasts {
+    pub(crate) fn of(
+        ready: Vec<(u32, u64)>,
+        first_cooldown_end: Option<u64>,
+        spell_waits: bool,
+    ) -> Self {
+        if ready.is_empty() {
+            Self::Nothing {
+                first_cooldown_end,
+                spell_waits,
+            }
+        } else {
+            Self::Ready(ready)
+        }
     }
-    let Some(owner) = entities.guid().find(pet.owner_guid).filter(|o| !o.dead) else {
-        return;
+}
+
+/// Whether a pet whose autocast is due may start a cast.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutocastState {
+    Free,
+    /// In a cast time that ends at this Unix microsecond.
+    Casting(u64),
+    /// Dead, unable to react or channelling, or its owner is dead or between maps.
+    Held,
+    /// The pet has no entity.
+    Gone,
+}
+
+/// When the pet's cooldowns on `spell` end, its global cooldown included, in Unix microseconds.
+fn cooldown_end_micros(ctx: &ReducerContext, pet: &WorldEntity, spell: &Spell) -> Option<u64> {
+    let global =
+        crate::spell::global_cooldown_end(ctx, pet.guid, spell.gcd_category, crate::time::now(ctx))
+            .map(|end| end.to_micros_since_unix_epoch());
+    let own = crate::items::equip::spell_cooldown_end_micros(
+        ctx,
+        pet.guid,
+        spell.spell_id,
+        spell.category,
+    );
+    global.max(own).and_then(|end| u64::try_from(end).ok())
+}
+
+/// An owner between maps has no entity, so it holds its pet as a dead owner does.
+pub(crate) fn autocast_state(ctx: &ReducerContext, pet_guid: u64) -> AutocastState {
+    let Some(pet) = ctx.db.game_world_entity().guid().find(pet_guid) else {
+        return AutocastState::Gone;
+    };
+    if pet.dead
+        || !super::pet_power::is_character_pet(&pet)
+        || owner_is_dead(ctx, pet.owner_guid)
+        || crate::spell::cannot_react(ctx, pet.guid)
+    {
+        return AutocastState::Held;
+    }
+    if let Some(cast) = crate::spell::pending_cast(ctx, pet.guid) {
+        return AutocastState::Casting(u64::try_from(cast.due_micros).unwrap_or(0));
+    }
+    if crate::spell::is_non_melee_spell_casting(ctx, pet.guid) {
+        return AutocastState::Held;
+    }
+    AutocastState::Free
+}
+
+/// vmangos `PetAI::UpdateAI`: what the switched-on spells of a free pet allow now.
+pub(crate) fn autocasts(ctx: &ReducerContext, pet_guid: u64) -> Autocasts {
+    let entities = ctx.db.game_world_entity();
+    let retry = Autocasts::of(Vec::new(), None, true);
+    let Some(pet) = entities.guid().find(pet_guid) else {
+        return retry;
+    };
+    let Some(owner) = entities.guid().find(pet.owner_guid) else {
+        return retry;
     };
     let Some(bar) = bar_of(ctx, &pet) else {
-        return;
+        return Autocasts::of(Vec::new(), None, false);
     };
     let victim = ctx
         .db
@@ -851,30 +1070,57 @@ pub(crate) fn autocast(ctx: &ReducerContext, pet_guid: u64) {
         .find(pet.guid)
         .and_then(|attack| entities.guid().find(attack.target_guid))
         .filter(|victim| !victim.dead);
-    let mut casts: Vec<(u32, u64)> = Vec::new();
+    let mut ready: Vec<(u32, u64)> = Vec::new();
+    let mut first_cooldown_end: Option<u64> = None;
+    let mut spell_waits = false;
     for spell_id in bar.autocast_spells() {
         let Ok(spell) = LoadedSpell::load(ctx, spell_id) else {
             continue;
         };
-        if !autocastable(&spell.header) {
+        let hdr = &spell.header;
+        // vmangos never autocasts a harmful spell that is cast out of combat only.
+        if !autocastable(hdr) || (hdr.negative() && hdr.non_combat()) {
             continue;
         }
-        if let Some(target) = autocast_target(ctx, &pet, &owner, &spell, victim.as_ref()) {
-            casts.push((spell_id, target));
+        if let Some(end) = cooldown_end_micros(ctx, &pet, hdr) {
+            first_cooldown_end = Some(first_cooldown_end.map_or(end, |first| first.min(end)));
+            continue;
+        }
+        // `victim_taken` makes the pet due again.
+        if victim.is_none() && needs_victim(&spell) {
+            continue;
+        }
+        match autocast_target(ctx, &pet, &owner, &spell, victim.as_ref()) {
+            Some(target) => ready.push((spell_id, target)),
+            None => spell_waits = true,
         }
     }
-    if casts.is_empty() {
-        return;
-    }
-    let (spell_id, target_guid) = casts[ctx.random::<u32>() as usize % casts.len()];
+    Autocasts::of(ready, first_cooldown_end, spell_waits)
+}
+
+/// The Unix microsecond the started cast time ends: the present for an instant or a channel.
+pub(crate) fn start_autocast(
+    ctx: &ReducerContext,
+    pet_guid: u64,
+    spell_id: u32,
+    target_guid: u64,
+) -> Option<u64> {
+    let entities = ctx.db.game_world_entity();
+    let pet = entities.guid().find(pet_guid)?;
     let pet = match entities.guid().find(target_guid) {
         Some(target) => face(ctx, pet, &target),
         None => pet,
     };
     let cast = CastRequest::new(pet.guid, spell_id, pet.level as u8, target_guid);
-    if let Err(refusal) = crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living)
-    {
-        spacetimedb::log::debug!("pet {pet_guid} autocast of {spell_id} did not start: {refusal}");
+    match crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living) {
+        Ok(crate::spell::CastStart::Started(cast)) => u64::try_from(cast.due_micros).ok(),
+        Ok(_) => Some(crate::time::now_micros(ctx)),
+        Err(refusal) => {
+            spacetimedb::log::debug!(
+                "pet {pet_guid} autocast of {spell_id} did not start: {refusal}"
+            );
+            None
+        }
     }
 }
 
@@ -1078,6 +1324,15 @@ mod tests {
             10_000,
             &[A_MOD_DAMAGE_DONE_PCT]
         )));
+    }
+
+    #[test]
+    fn a_harmful_spell_and_a_buff_kept_for_combat_need_a_victim() {
+        let mut bite = spell_with(10_000, 0, &[E_DAMAGE]);
+        bite.header.is_negative = true;
+        assert!(needs_victim(&bite));
+        assert!(needs_victim(&spell_with(30_000, 15_000, &[A_MOD_SPEED])));
+        assert!(!needs_victim(&spell_with(0, 60_000, &[A_MOD_SPEED])));
     }
 
     fn effects_aimed_at(targets: &[u8]) -> Vec<SpellEffect> {

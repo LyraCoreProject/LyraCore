@@ -827,6 +827,7 @@ fn interrupt_cast_with_outcome(
         );
     }
     if interrupted {
+        crate::creatures::pet_spell::cast_cut_short(ctx, caster_guid);
         log::info!("cast interrupted: caster {caster_guid}'s in-progress cast cancelled");
     }
     interrupted
