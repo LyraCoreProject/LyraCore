@@ -11,7 +11,10 @@ use lyracore_shared::spell::taxonomy::{A_MOD_SPEED, A_MOD_STAT, SPEED_MOVE, STAT
 use serde_json::{json, Value};
 use wire_client::decode::{self, Field};
 
-use crate::support::{actor, NativeAudience, NativePacket, ReducerConnection, Standalone};
+use crate::support::{
+    actor, leg, leg_destination, leg_point, number, position, NativeAudience, NativePacket,
+    ReducerConnection, Standalone,
+};
 
 const SMSG_UPDATE_OBJECT: u16 = 0x00A9;
 const SMSG_DESTROY_OBJECT: u16 = 0x00AA;
@@ -588,6 +591,62 @@ fn a_spawned_creature_gives_every_viewer_the_same_new_create() {
         assert_eq!(spawn.create(name).kind, CREATE_OBJECT2, "a spawn is new");
     }
     assert_creates_differ_only_in(&spawn, &NAMES, &BTreeMap::new());
+}
+
+fn create_position(create: &Create) -> (f32, f32, f32) {
+    let Some(Field::Object(at)) = create.movement.get("position") else {
+        panic!("a unit CREATE carries a position: {:?}", create.movement);
+    };
+    let axis = |name: &str| match at.get(name) {
+        Some(Field::Float(value)) => *value as f32,
+        other => panic!("position {name} is {other:?}"),
+    };
+    (axis("x"), axis("y"), axis("z"))
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_walking_creature_is_created_where_the_client_draws_it() {
+    let mut scene = Scene::start("fan-out-walking");
+    let (wolf, _) = wolf(&mut scene);
+    let wolf_id = wolf.to_string();
+    let shard = &scene.shard;
+    let stored_query = format!("SELECT x, y, z FROM game_world_entity WHERE guid = {wolf}");
+    let start = shard.query_rows(&stored_query).remove(0);
+    let (x, y, z) = leg_destination(&start);
+    shard.assert_call(
+        "debug_encounter_move",
+        &[
+            &wolf_id,
+            &x.to_string(),
+            &y.to_string(),
+            &z.to_string(),
+            "false",
+        ],
+    );
+    for _ in 0..20 {
+        shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    }
+    let walk = leg(shard, &wolf_id);
+    let now: i64 = number(
+        &shard.query_rows("SELECT now_micros FROM game_conformance_clock WHERE id = 0")[0],
+        "now_micros",
+    );
+    let drawn = leg_point(&walk, now);
+    let stored = position(&shard.query_rows(&stored_query).remove(0));
+    assert!(
+        (drawn.0 - stored.0).abs() > 1.0,
+        "the wolf must have walked away from its stored leg start, {stored:?}, to {drawn:?}"
+    );
+
+    let shown = scene.regrant(wolf, true);
+    for name in NAMES {
+        let at = create_position(&shown.create(name));
+        assert!(
+            (at.0 - drawn.0).abs() < 0.05 && (at.1 - drawn.1).abs() < 0.05,
+            "{name} must be shown the wolf where its leg draws it, {drawn:?}, not {at:?}"
+        );
+    }
 }
 
 #[test]

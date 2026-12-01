@@ -2750,7 +2750,7 @@ mod stored_position_tripwire {
     const STORED_POSITION_READERS: &[(&str, usize, &str)] = &[
         ("module/src/aoi.rs", 1, "AOI grants from the stored cell"),
         ("module/src/character.rs", 1, "a Character's saved position is its stored position"),
-        ("module/src/creatures/cycle/ctx.rs", 3, "an arriving Character wakes the creatures stored near it, as the sweep wakes stored cells; a route on stale navigation stops at the stored position"),
+        ("module/src/creatures/cycle/ctx.rs", 1, "a route on stale navigation stops a Character at its stored position"),
         ("module/src/creatures/leg.rs", 1, "the leg writer moves its mover's stored position to where each leg starts"),
         ("module/src/creatures/spawn.rs", 1, "a spawn places the row it inserts"),
         ("module/src/creatures/tick/mod.rs", 1, "cells wake by the stored positions of Characters"),

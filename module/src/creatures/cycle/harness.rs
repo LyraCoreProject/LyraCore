@@ -148,7 +148,7 @@ enum ScenarioFacing {
 struct Scenario {
     creatures: RefCell<HashMap<u64, XCreature>>,
     legs: RefCell<Vec<LegInFlight>>,
-    obstructed_paths: RefCell<HashSet<u64>>,
+    walls: RefCell<Vec<(Point, Point)>>,
     frozen: RefCell<HashSet<u64>>,
     fears: RefCell<Vec<(u64, u64)>>,
     engaged: RefCell<HashSet<u64>>,
@@ -1043,16 +1043,16 @@ impl Scenario {
 }
 
 impl MotionSink for Scenario {
-    fn path_obstruction(
-        &self,
-        leg: &LegInFlight,
-        _since_micros: u64,
-        _now_micros: u64,
-    ) -> Option<Point> {
-        self.obstructed_paths
-            .borrow()
-            .contains(&leg.guid)
-            .then(|| self.at(leg.guid).at)
+    fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point> {
+        if leg.waypoints.is_empty() {
+            return None;
+        }
+        let walls = self.walls.borrow();
+        leg.first_blocked(now_micros, |from, to| {
+            !walls
+                .iter()
+                .any(|&(a, b)| crosses((from.0, from.1), (to.0, to.1), (a.x, a.y), (b.x, b.y)))
+        })
     }
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight> {
         self.legs
@@ -1068,8 +1068,16 @@ impl MotionSink for Scenario {
                 .movement_intent(guid)
                 .is_some_and(|intent| intent.immobilized)
     }
-    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, _landed: bool, moved_ms: u32) {
-        self.place(leg.guid, at, Some(moved_ms), None);
+    // As production `tick::leg_write_due`: a leg writes its creature as it lands or enters a cell.
+    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) {
+        let enters_cell = self
+            .creatures
+            .borrow()
+            .get(&leg.guid)
+            .is_some_and(|c| spatial::grid_cell(at.x, at.y) != c.grid);
+        if landed || enters_cell {
+            self.place(leg.guid, at, Some(moved_ms), None);
+        }
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
         let Some(c) = self.place(leg.guid, at, None, None) else {
@@ -1117,7 +1125,11 @@ impl Scenario {
     // As production `eventai_on_evade`: a creature within the leash of home arrives at once.
     fn begin_return(&mut self, guid: u64) {
         let home = self.homes.borrow().get(&guid).map(|home| home.at);
-        let at = self.creatures.borrow().get(&guid).map(|c| c.at);
+        let at = self
+            .creatures
+            .borrow()
+            .get(&guid)
+            .map(|c| self.drawn_of(guid, c));
         let (Some(home), Some(at)) = (home, at) else {
             return;
         };
@@ -1133,6 +1145,25 @@ impl Scenario {
                 self.now_micros.get() / 1_000,
             )),
         );
+    }
+
+    /// Where the client draws `guid`: along its moving leg, else at its stored pose `c.at`.
+    fn drawn_of(&self, guid: u64, c: &XCreature) -> Point {
+        let now = self.now_micros.get();
+        self.legs
+            .borrow()
+            .iter()
+            .find(|leg| {
+                leg.guid == guid
+                    && leg.dur_ms > 0
+                    && (leg.map_id, leg.instance_id) == (c.map_id, c.instance_id)
+            })
+            .map_or(c.at, |leg| leg.rendered_at(now).0)
+    }
+
+    fn drawn(&self, guid: u64) -> Point {
+        let c = self.at(guid);
+        self.drawn_of(guid, &c)
     }
 
     fn place(
@@ -1202,7 +1233,7 @@ impl Scenario {
 
     fn unit(&self, guid: u64) -> Option<(Point, u32)> {
         if let Some(c) = self.creatures.borrow().get(&guid) {
-            return Some((c.at, self.leg_flags(guid)));
+            return Some((self.drawn_of(guid, c), self.leg_flags(guid)));
         }
         let flags = self.player_move_flags.borrow().get(&guid).copied();
         self.players
@@ -1224,7 +1255,7 @@ impl Scenario {
                     .borrow()
                     .get(&guid)
                     .filter(|_| !self.corpses.borrow().contains(&guid))
-                    .map(|c| (c.at, c.map_id, c.instance_id))
+                    .map(|c| (self.drawn_of(guid, c), c.map_id, c.instance_id))
             })?;
         let combat_target = self
             .fights
@@ -1468,12 +1499,13 @@ impl EventAiWorld for Scenario {
 
     fn eventai_unit(&self, guid: u64) -> Option<EventAiUnit> {
         if let Some(c) = self.creatures.borrow().get(&guid) {
+            let at = self.drawn_of(guid, c);
             return Some(EventAiUnit {
                 guid,
                 entry: c.entry,
-                x: c.at.x,
-                y: c.at.y,
-                z: c.at.z,
+                x: at.x,
+                y: at.y,
+                z: at.z,
                 map_id: c.map_id,
                 instance_id: c.instance_id,
                 zone_id: 0,
@@ -1993,7 +2025,7 @@ impl EventAiWorld for Scenario {
                 }
                 intent.idle = Some(idle);
                 intent.anchor = matches!(idle, IdleMovementIntent::RandomAroundCurrentPosition(_))
-                    .then_some(creature.at);
+                    .then(|| self.drawn(creature_guid));
                 intent.patrol_paused = false;
             }
             MovementOperation::SetPatrolPaused(pause) => {
@@ -2352,7 +2384,7 @@ impl IdleSink for Scenario {
             .filter_map(|guid| creatures.get(guid).map(|c| (guid, c)))
             .map(|(guid, c)| IdleCreature {
                 guid: *guid,
-                at: c.at,
+                at: self.drawn_of(*guid, c),
                 leg_ends_ms: c.leg_ends_ms,
                 wp_target: c.wp_target,
                 patrols: match self.movement_intent(*guid).and_then(|intent| intent.idle) {
@@ -2433,7 +2465,7 @@ impl IdleSink for Scenario {
             .filter(|target| {
                 target.map_id == creature.map_id && target.instance_id == creature.instance_id
             })
-            .map(|target| target.at)
+            .map(|target| self.drawn_of(target_guid, target))
     }
     fn pending_facing(&self, guid: u64) -> Option<f32> {
         let creature = self.creatures.borrow().get(&guid).copied()?;
@@ -2446,7 +2478,10 @@ impl IdleSink for Scenario {
                 .filter(|target| {
                     target.map_id == creature.map_id && target.instance_id == creature.instance_id
                 })
-                .map(|target| (target.at.y - creature.at.y).atan2(target.at.x - creature.at.x)),
+                .map(|target| {
+                    let (to, from) = (self.drawn_of(target_guid, target), self.drawn(guid));
+                    (to.y - from.y).atan2(to.x - from.x)
+                }),
             None => None,
         }
     }
@@ -2491,7 +2526,7 @@ impl IdleSink for Scenario {
         }
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
-        let from = self.creatures.borrow()[&guid].at;
+        let from = self.drawn(guid);
         match self.detours.borrow().get(&guid) {
             Some(corner) => chase_step(from.x, from.y, corner.0, corner.1, max_step, 0.0),
             None => chase_step(from.x, from.y, to.0, to.1, max_step, stop_dist),
@@ -2547,8 +2582,12 @@ impl IdleSink for Scenario {
             )),
         );
     }
+    // As production `leg::begin`: the leg starts where the client draws the creature.
     fn commit_leg(&mut self, guid: u64, leg: Leg) {
-        let Some(from) = self.creatures.borrow().get(&guid).copied() else {
+        if !self.creatures.borrow().contains_key(&guid) {
+            return;
+        }
+        let Some(from) = self.place(guid, self.drawn(guid), None, None) else {
             return;
         };
         let now_ms = (self.now_micros.get() / 1000) as u32;
@@ -2620,7 +2659,7 @@ impl EngageSink for Scenario {
             .filter(|(guid, _)| !fights.iter().any(|f| f.attacker == *guid))
             .map(|(guid, c)| Sensor {
                 guid,
-                at: c.at,
+                at: self.drawn_of(guid, c),
                 level: c.level,
                 faction_template: c.faction_template,
                 map_id: c.map_id,
@@ -2646,7 +2685,10 @@ impl EngageSink for Scenario {
             .creatures
             .borrow()
             .iter()
-            .find(|(_, c)| (c.at.x, c.at.y) == (at.x, at.y))
+            .find(|(guid, c)| {
+                let drawn = self.drawn_of(**guid, c);
+                (drawn.x, drawn.y) == (at.x, at.y)
+            })
             .map(|(guid, _)| *guid)
             .or_else(|| {
                 self.players
@@ -3030,7 +3072,7 @@ impl PursuitSink for Scenario {
                 scope.covers(c.instance_id).then_some(Pursuit {
                     guid: f.attacker,
                     victim: f.victim,
-                    at: c.at,
+                    at: self.drawn_of(f.attacker, c),
                     orientation: c.orientation,
                     victim_at,
                     victim_orientation: self
@@ -3100,7 +3142,7 @@ impl PursuitSink for Scenario {
         self.eventai_is_casting(guid)
     }
     fn commit_back_off(&mut self, guid: u64, victim: u64, to: (f32, f32), dur_ms: u32) {
-        let z_fallback = self.at(guid).at.z;
+        let z_fallback = self.drawn(guid).z;
         self.commit_leg(
             guid,
             Leg {
@@ -3150,7 +3192,7 @@ impl RoutSink for Scenario {
                 let c = creatures.get(&f.attacker)?;
                 scope.covers(c.instance_id).then_some(Router {
                     guid: f.attacker,
-                    at: c.at,
+                    at: self.drawn_of(f.attacker, c),
                     victim: f.victim,
                     victim_at: self.unit(f.victim).map(|(at, _)| at),
                     health: c.health,
@@ -3188,7 +3230,7 @@ impl FearSink for Scenario {
                 });
                 scope.covers(c.instance_id).then_some(Panicked {
                     guid: *guid,
-                    at: c.at,
+                    at: self.drawn_of(*guid, c),
                     source_at: source,
                     frozen: self.cc(*guid).1,
                 })
@@ -3213,7 +3255,7 @@ impl PetSink for Scenario {
                     .unwrap_or((PetOrder::Follow, PetReact::Defensive));
                 scope.covers(c.instance_id).then_some(Pet {
                     guid: *guid,
-                    at: c.at,
+                    at: self.drawn_of(*guid, c),
                     map_id: c.map_id,
                     instance_id: c.instance_id,
                     owner: self.pet_owner(owner_guid),
@@ -3246,8 +3288,8 @@ impl PetSink for Scenario {
                     && (c.map_id, c.instance_id) == (pet.map_id, pet.instance_id)
             })
             .min_by(|a, b| {
-                dist_sq(a.1.at, pet.at)
-                    .partial_cmp(&dist_sq(b.1.at, pet.at))
+                dist_sq(self.drawn_of(*a.0, a.1), pet.at)
+                    .partial_cmp(&dist_sq(self.drawn_of(*b.0, b.1), pet.at))
                     .unwrap_or(std::cmp::Ordering::Equal)
                     .then(a.0.cmp(b.0))
             })
@@ -3304,6 +3346,10 @@ impl PetSink for Scenario {
             c.map_id = map_id;
             c.instance_id = instance_id;
         }
+        // As production `leg::halt_at`: a leg the pet had becomes a halt at the restage point.
+        if self.legs.borrow().iter().any(|leg| leg.guid == pet) {
+            self.park_leg(pet, at, map_id, instance_id);
+        }
     }
 }
 
@@ -3327,6 +3373,16 @@ const LEG_MS: u32 = 1000;
 const HALF_WAY: u64 = 500_000;
 const MOVE_FLAG_TURN_LEFT: u32 = 0x10;
 
+/// Whether the segments `a`-`b` and `c`-`d` on the map plane touch.
+fn crosses(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> bool {
+    let side = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    let (d1, d2) = (side(c, d, a), side(c, d, b));
+    let (d3, d4) = (side(a, b, c), side(a, b, d));
+    d1 * d2 <= 0.0 && d3 * d4 <= 0.0
+}
+
 fn p(x: f32, y: f32, z: f32) -> Point {
     Point { x, y, z }
 }
@@ -3349,32 +3405,18 @@ fn idle_wolf(at: Point, wanders: bool) -> Scenario {
 }
 
 #[test]
-fn a_creature_mid_flight_moves_to_the_point_its_client_renders() {
+fn a_creature_mid_flight_is_drawn_on_its_leg_and_keeps_its_stored_start() {
     let mut w = wolf_mid_flight(HALF_WAY);
+    let stored = w.at(WOLF);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
+    assert_eq!(w.drawn(WOLF), p(5.0, 0.0, 10.0));
     let wolf = w.at(WOLF);
     assert_eq!(
-        wolf.at,
-        p(5.0, 0.0, 10.0),
-        "the authoritative position tracks where the leg renders"
-    );
-    assert_eq!(
-        (wolf.grid, wolf.cell),
-        (
-            spatial::grid_cell(5.0, 0.0),
-            spatial::grid_cell_id(
-                spatial::grid_cell(5.0, 0.0).0,
-                spatial::grid_cell(5.0, 0.0).1
-            )
-        ),
-        "grid address and packed cell move with the position"
-    );
-    assert_eq!(
-        wolf.last_move_ms,
-        (HALF_WAY / 1000) as u32,
-        "a creature that travelled must stamp its move clock, or the idle passes treat it as parked"
+        (wolf.at, wolf.grid, wolf.cell, wolf.last_move_ms),
+        (stored.at, stored.grid, stored.cell, stored.last_move_ms),
+        "a leg inside one cell leaves the stored pose at its start"
     );
     assert!(
         w.has_leg(WOLF),
@@ -3383,27 +3425,57 @@ fn a_creature_mid_flight_moves_to_the_point_its_client_renders() {
 }
 
 #[test]
+fn a_leg_writes_its_creature_where_it_enters_another_cell() {
+    // x = 16.67 is a cell edge; at 1 s the 10 yd/s leg is drawn at x = 20.
+    let mut w = Scenario::new(1_000_000)
+        .creature(WOLF, p(10.0, 0.0, 10.0))
+        .flying(WOLF, p(10.0, 0.0, 10.0), p(25.0, 0.0, 10.0), 0, 1_500);
+    let tick = w.tick(false, catch_all());
+    advance_legs(&mut w, &tick);
+    let wolf = w.at(WOLF);
+    assert_eq!(wolf.at, p(20.0, 0.0, 10.0));
+    assert_eq!(wolf.grid, spatial::grid_cell(20.0, 0.0));
+    assert!(w.has_leg(WOLF));
+}
+
+#[test]
+fn a_pet_restaged_mid_leg_does_not_follow_its_old_leg() {
+    let staged = p(100.0, 100.0, 10.0);
+    let mut w = Scenario::new(1_000_000)
+        .creature(WOLF, p(0.0, 0.0, 10.0))
+        .flying(WOLF, p(0.0, 0.0, 10.0), p(10.0, 0.0, 10.0), 0, 1_500);
+    w.restage(WOLF, staged, MAP + 1, INSTANCE, 1_000);
+    w.advance_clock(1_000_000);
+    let tick = w.tick(false, catch_all());
+    advance_legs(&mut w, &tick);
+    assert_eq!(w.at(WOLF).at, staged);
+    assert_eq!(w.drawn(WOLF), staged);
+}
+
+#[test]
 fn a_dedicated_firing_advances_only_its_instance_splines() {
     let start = p(0.0, 0.0, 10.0);
     let dest = p(10.0, 0.0, 10.0);
+    let landed_by = (HALF_WAY / 1000) as u32;
     let mut w = Scenario::new(HALF_WAY)
         .creature(WOLF, start)
         .in_instance(WOLF, DEDICATED)
-        .flying(WOLF, start, dest, 0, LEG_MS)
+        .flying(WOLF, start, dest, 0, landed_by)
         .creature(PACK_MATE, start)
-        .flying(PACK_MATE, start, dest, 0, LEG_MS);
+        .flying(PACK_MATE, start, dest, 0, landed_by);
     let tick = w.tick(false, TickScope::Only(DEDICATED));
     run_cycle(&mut w, tick);
-    assert_eq!(w.at(WOLF).at, p(5.0, 0.0, 10.0));
+    assert_eq!(w.at(WOLF).at, dest);
     assert_eq!(w.at(PACK_MATE).at, start);
+    assert!(w.has_leg(PACK_MATE));
 
     let tick = w.tick(
         false,
         TickScope::from_rows(crate::creatures::GLOBAL_TICK_INSTANCE, [DEDICATED]),
     );
     run_cycle(&mut w, tick);
-    assert_eq!(w.at(WOLF).at, p(5.0, 0.0, 10.0));
-    assert_eq!(w.at(PACK_MATE).at, p(5.0, 0.0, 10.0));
+    assert_eq!(w.at(WOLF).at, dest);
+    assert_eq!(w.at(PACK_MATE).at, dest);
 }
 
 #[test]
@@ -3757,7 +3829,7 @@ fn retained_waypoints_cross_a_short_segment_and_turn_in_one_firing() {
     w.legs.borrow_mut()[0].waypoints = vec![(0.5, 0.0, 10.0), (0.5, 7.0, 10.0)];
     let tick = w.tick(false, catch_all());
     advance_legs(&mut w, &tick);
-    assert_eq!(w.at(WOLF).at, p(0.5, 0.5, 10.0));
+    assert_eq!(w.drawn(WOLF), p(0.5, 0.5, 10.0));
     assert!(w.has_leg(WOLF));
     assert!(
         w.effects().is_empty(),
@@ -3770,18 +3842,39 @@ fn retained_waypoints_cross_a_short_segment_and_turn_in_one_firing() {
     assert!(!w.has_leg(WOLF));
 }
 
-#[test]
-fn a_new_obstruction_stops_a_retained_path_before_committing_the_next_position() {
-    let mut w = Scenario::new(1_000_000)
+// 7.5 yd at 1 yd/s: at 1 s the wolf is drawn at (0.5, 0.5), and one firing ago at (0.5, 0).
+fn wolf_turning_up_a_path() -> Scenario {
+    let w = Scenario::new(1_000_000)
         .creature(WOLF, p(0.0, 0.0, 10.0))
         .flying(WOLF, p(0.0, 0.0, 10.0), p(0.5, 7.0, 10.0), 0, 7_500);
     w.legs.borrow_mut()[0].waypoints = vec![(0.5, 0.0, 10.0), (0.5, 7.0, 10.0)];
-    w.obstructed_paths.borrow_mut().insert(WOLF);
+    w
+}
+
+#[test]
+fn a_new_obstruction_halts_a_path_where_it_was_drawn_one_firing_ago() {
+    let mut w = wolf_turning_up_a_path();
+    w.walls
+        .borrow_mut()
+        .push((p(0.0, 0.25, 10.0), p(1.0, 0.25, 10.0)));
     let tick = w.tick(false, catch_all());
     advance_legs(&mut w, &tick);
-    assert_eq!(w.at(WOLF).at, p(0.0, 0.0, 10.0));
-    assert_eq!(w.effects()[0].dest, p(0.0, 0.0, 10.0));
+    assert_eq!(w.at(WOLF).at, p(0.5, 0.0, 10.0));
+    assert_eq!(w.effects()[0].dest, p(0.5, 0.0, 10.0));
     assert_eq!(w.effects()[0].dur_ms, 0);
+}
+
+#[test]
+fn a_door_that_shut_behind_a_walker_does_not_halt_it() {
+    let mut w = wolf_turning_up_a_path();
+    w.walls
+        .borrow_mut()
+        .push((p(0.25, -1.0, 10.0), p(0.25, 1.0, 10.0)));
+    let tick = w.tick(false, catch_all());
+    advance_legs(&mut w, &tick);
+    assert!(w.effects().is_empty(), "{:?}", w.effects());
+    assert!(w.has_leg(WOLF));
+    assert_eq!(w.drawn(WOLF), p(0.5, 0.5, 10.0));
 }
 
 fn wolf_on_a_route_path(stored: Point) -> Scenario {
@@ -3830,14 +3923,16 @@ fn a_stop_after_the_route_path_ends_holds_its_destination_facing_along_its_last_
 }
 
 #[test]
-fn a_stop_on_an_obstructed_route_path_keeps_the_stored_point() {
+fn a_stop_on_an_obstructed_route_path_halts_at_its_last_clear_point() {
     let w = wolf_on_a_route_path(p(7.5, 0.0, 10.0));
-    w.obstructed_paths.borrow_mut().insert(WOLF);
+    w.walls
+        .borrow_mut()
+        .push((p(9.5, 1.0, 10.0), p(10.5, 1.0, 10.0)));
     let leg = w.legs.borrow()[0].clone();
     assert_eq!(
         stop_on_leg(&w, &leg, 2_300_000),
         Some(Stop {
-            at: p(7.5, 0.0, 10.0),
+            at: p(10.0, 0.0, 10.0),
             heading: None,
         }),
         "a stop must halt where the advance would, never past the obstruction"
@@ -4178,13 +4273,19 @@ fn a_stop_written_this_firing_defers_the_teleport_home_to_the_next_firing() {
         .flying(WOLF, start, p(0.0, 10.0, 10.0), 0, 7_500)
         .detour(WOLF, (0.0, 20.0));
     w.legs.borrow_mut()[0].waypoints = vec![(0.0, 15.0, 10.0), (0.0, 10.0, 10.0)];
-    w.obstructed_paths.borrow_mut().insert(WOLF);
+    w.walls
+        .borrow_mut()
+        .push((p(-1.0, 15.1, 10.0), p(1.0, 15.1, 10.0)));
     run_once(&mut w);
     assert!(
-        w.effects().len() == 1 && w.at(WOLF).at == start,
+        w.effects().len() == 1
+            && w.effects()[0].dur_ms == 0
+            && w.at(WOLF).at == w.effects()[0].dest,
         "the obstruction stop is the one row of the firing: {:?}",
         w.effects()
     );
+    let halted = w.at(WOLF).at;
+    w.detours.borrow_mut().insert(WOLF, (halted.x, halted.y));
 
     w.advance_clock(1_000_000);
     run_once(&mut w);

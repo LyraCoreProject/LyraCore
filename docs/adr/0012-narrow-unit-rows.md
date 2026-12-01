@@ -149,70 +149,84 @@ Architecture Test refuses reads of it, as `retired_owner_identity_tripwire` does
 
 ## 4. Position from the leg
 
-A unit on a leg is already described by its `game_creature_spline` row, and clients interpolate it.
-Legs move creatures, Package Characters (bots) and a Character during a Charge. Today the creature
-tick steps `x`, `y` and `z` every 500 ms, then writes the stored row back when the step was not
-worth keeping (`CtxWorld::settle_advances`, `creatures/cycle/ctx.rs:128`). The 2.14 datastore treats
-the restore as an undelete, so no commit log entry remains. The two writes and their four hook runs
-still happen in the transaction.
+A unit on a leg is described by its `game_creature_spline` row, and clients interpolate it. Legs
+move creatures, Package Characters (bots) and a Character during a Charge. Until step 4 the
+creature tick stepped `x`, `y` and `z` every 500 ms and wrote the stored row back when the step
+was not worth keeping. The 2.14 datastore treated the restore as an undelete, so no commit log
+entry remained, but the two writes and their four hook runs happened in the transaction.
 
 **Decision 4.** Read a unit's position as its Leg Position. A creature's stored pose holds the leg's
 start, which is where the client draws the creature when the leg begins. It is written again only
 when the leg crosses a cell, lands, halts or is replaced. A Character on a leg, a Package Character
-or a Character during a Charge, is written at every advance firing, as before step 4. A Charge
-follows these rules: it no longer stores its landing as it starts the leg.
+or a Character during a Charge, is written at every advance firing. A Charge follows these rules:
+it does not store its landing as it starts the leg.
 
 - `world::position(ctx, &unit)` returns the point and heading that the unit's spline gives at the
   transaction's timestamp, and otherwise the stored pose. It costs one primary-key seek on the
   spline.
 - Callers: combat range, reach and facing (`combat/swing.rs`, `combat/reach.rs`,
   `combat/attack_table.rs`, `combat::refresh_leash`), cast range and line of sight
-  (`spell/cast/targeting.rs`), area targets after `helpers::area_candidates`, the creature cycle's
-  aggro, assistance and threat, interaction range (gossip, vendor, loot, pickpocket, skinning), and
-  Packages through a new `actor` operation. AOI keeps the stored `cell`, which stays exact because
-  a crossing writes it.
-- The advance pass samples each leg and writes the pose only on a cell change, a landing, or a halt
-  for an obstruction or a movement block. `CtxWorld::advances`, `settle_advances` and
-  `tick::advance_needs_persist` go. `PERSIST_MAX_DRIFT_YD` stays for Characters.
-- A private `game_creature_leg_due` row (guid, due time: the earlier of the arrival and the next
-  cell crossing, indexed by due time) lets the pass seek due legs. Today `legs_in_flight` reads
-  every spline in each of the 4 firings per 500 ms (`creatures/cycle/ctx.rs:281`).
-- This changes behaviour. Out of combat a stored position trails by up to 4 yd today, and in combat
-  by up to one 500 ms step. The accessor is exact at the transaction's time. A reader that keeps
-  reading the stored columns sees the leg start, up to a whole leg behind. So the accessor and its
-  callers land before the writes stop (§10 steps 3 and 4).
-- `path_obstruction` checks, at every firing, the segments the leg passed in the last two firings,
-  and halts the mover at the last clear point. Step 5 must keep that check at every firing for a
-  leg on a path, or a closed door would stop a creature only at a due event. A path planned on
-  other navigation data still halts at the stored position, as a playerbots test requires. For a
-  Character that is at most one firing back; for a creature it can be the leg's start. Open.
+  (`spell/cast/targeting.rs`), area targets after `helpers::area_candidates`, Ground Areas, the
+  creature cycle's aggro (arrival aggro included), assistance, threat and Spell Lists, CREATE,
+  interaction range (gossip, vendor, loot, pickpocket, skinning), and Packages through
+  `actor::position`. AOI keeps the stored `cell`, which stays exact because a crossing writes it.
+- The advance pass (`creatures/cycle/mod.rs` `advance_legs`) samples each leg and writes the pose
+  only on a cell change, a landing, or a halt for an obstruction or a movement block
+  (`tick::leg_write_due`). `PERSIST_MAX_DRIFT_YD` is for Characters' client movement.
+- The pass reads every spline in scope in each of the 4 firings per 500 ms
+  (`CtxWorld::legs_in_flight`, `creatures/cycle/ctx.rs`). Step 5 adds a private
+  `game_creature_leg_due` row (guid, due time: the earlier of the arrival and the next cell
+  crossing, indexed by due time) so that the pass seeks due legs.
+- A reader of the stored columns sees the leg's start or its last cell crossing, up to a cell
+  diagonal plus one firing behind. The `disallowed_fields` lint and `stored_position_tripwire` keep
+  such reads to listed files.
+- `path_obstruction` checks, at every firing, the path a leg on a path covered since the point it
+  drew one firing ago, and halts the mover at the start of the first blocked segment, at most one
+  firing back. A segment passed before that is behind the mover: a door that shut behind it does
+  not halt it.
+- A path planned on other navigation data halts a creature where the client draws it, and a
+  Character at its stored position, which a playerbots test requires and which is at most one
+  firing back.
 
 Step 4 settled the points that the review of step 3 left:
 
-- `LegsInScope`. The advance pass still reads every leg in scope at every firing, because it must see
-  each cell crossing and each obstruction no later than before. The cycle therefore still knows from
-  that scan which units are on a leg. Step 5 can build the same set from the due rows, which name
-  every unit on a leg.
+- `LegsInScope`. The advance pass reads every leg in scope at every firing, because it must see
+  each cell crossing and each obstruction no later than before. The cycle therefore knows from
+  that scan which units are on a leg.
 - Leg starts. `leg::begin` and `leg::face` first move the mover to where the client draws it, so
   every leg start, every re-plan and every facing starts there. The cycle's `chase_navigate` and
-  `navigate`, `move_away_from`, the Charge and the back-off plan from the Leg Position. In
-  playerbots, `walk_toward` reads the bot's Leg Position once for its route, timing and `arrived`
-  flag.
-- Saves. `persist_entity`, Transfer's `freeze_live_entity` and logout keep saving the stored
-  position, because a Character's leg is written at every firing. A bot is saved at most one firing
-  behind, as before, and never at its leg's start.
+  `navigate`, `move_away_from`, the Charge and the back-off plan from the Leg Position. A restaged
+  pet's leg becomes a halt at the restage point. In playerbots, `walk_toward` reads the bot's Leg
+  Position once for its route, timing and `arrived` flag.
+- Saves. `persist_entity`, Transfer's `freeze_live_entity` and logout save the stored position,
+  which a Character's leg writes at every firing. A bot or a charging Character is saved at a
+  point its leg drew at most one firing before, never at its leg's start.
 - Landings. A Character's accepted client movement drops a leg that no longer moves it, after the
-  plausibility score that forgives the report ending a server leg. A landed leg can therefore hold a
-  Character only until its client reports, or for one firing at most.
-- The stored cell. The advance pass writes a cell crossing in its first firing after the crossing,
-  as before: the stored cell is at most one firing old, 500 ms plus any delay of that firing. AOI
-  Grants, `helpers::entities_near` and `area_candidates`, and the active-cell sweep read it. A leg
-  never changes partition, so the stored map and Instance are always current.
-- Re-planned legs. A walk home plans a leg one firing long at every firing, and a chase plans a new
-  leg whenever its victim moves off the current one. Each new leg writes its start, so the saving is
-  in legs that outlive a firing: wanders, script moves and paths.
+  plausibility score that forgives the report ending a server leg. A landed leg holds a Character
+  only until its client reports, or for one firing at most.
+- The stored cell. The advance pass writes a cell crossing in its first firing after the crossing:
+  the stored cell is at most one firing old, 500 ms plus any delay of that firing. AOI Grants,
+  `helpers::entities_near` and `area_candidates`, and the active-cell sweep read it. A leg never
+  changes partition, so the stored map and Instance are always current.
+- Re-planned legs. A walk home plans a leg one firing long at every firing, and a chase or a
+  ranged caster plans a new leg whenever its victim moves off the current one. Each new leg writes
+  its start, so the saving is in legs that outlive a firing: wanders, script moves and paths.
 - Charge fidelity is a separate change: the vmangos swing delay, arming the attack at landing for
   the selected target, and swing timers that survive a re-arm of the same target.
+
+For step 5:
+
+- Build the set of units on a leg from the due rows, which name every unit on a leg, and keep the
+  obstruction check at every firing for a leg on a path, or a closed door would stop a creature
+  only at a due event.
+- A re-plan writes the mover row only because a straight leg's heading comes from the stored
+  `orientation` (`world/position.rs` `position_on_leg`), and `leg::begin` stamps `leg_ends_ms` and
+  `last_move_ms` there. If `position_on_leg` derived a straight leg's heading from the leg, a
+  re-plan within one cell could skip the write. That is where the remaining saving for chases and
+  walks home is.
+- The obstruction check measures one firing back with `MOVE_TICK_MICROS`. A firing that runs late,
+  or a tick armed at another interval, leaves a stretch unchecked. A real previous-firing time per
+  slice on the tick cursor would close that gap.
 
 ## 5. Modifiers folded on write
 

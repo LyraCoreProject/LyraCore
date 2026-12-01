@@ -140,20 +140,18 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
     if !super::is_aggro_candidate(target.dead, target.godmode, target.taxi_flying) {
         return;
     }
-    // The creatures awake around a Character, as the sweep finds them by stored position.
     let radius = lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS;
-    let stored = Position::stored(&character);
     let active = crate::helpers::entities_near(
         ctx,
         character.map_id,
         character.instance_id,
-        stored.x,
-        stored.y,
+        at.x,
+        at.y,
         radius,
     )
     .into_iter()
     .filter(|entity| !entity.is_player())
-    .filter(|entity| Position::stored(entity).dist_sq(&stored) <= radius * radius)
+    .filter(|entity| crate::world::position(ctx, entity).dist_sq(&at) <= radius * radius)
     .map(|entity| entity.guid)
     .collect();
     let mut world = CtxWorld {
@@ -174,6 +172,29 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
 }
 
 impl CtxWorld<'_> {
+    /// Where a route planned on other navigation data halts: a creature where the client draws
+    /// it, a Character at its stored position, which its advance firings keep one firing old.
+    fn stale_route_halt(&self, leg: &LegInFlight, now_micros: u64) -> Point {
+        let character = self
+            .ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(leg.guid)
+            .filter(WorldEntity::is_player);
+        match character {
+            Some(character) => {
+                let stored = Position::stored(&character);
+                Point {
+                    x: stored.x,
+                    y: stored.y,
+                    z: stored.z,
+                }
+            }
+            None => leg.rendered_at(now_micros).0,
+        }
+    }
+
     /// `unit`'s leg row; `None`, unsought, for a unit the advance pass's scan found on no leg.
     fn leg_of(&self, unit: &WorldEntity) -> Option<CreatureSpline> {
         let known_still = self.legs.borrow().as_ref().is_some_and(|legs| {
@@ -304,12 +325,7 @@ fn caster_hold_range_yd(ctx: &ReducerContext, entry: u32) -> f32 {
 }
 
 impl MotionSink for CtxWorld<'_> {
-    fn path_obstruction(
-        &self,
-        leg: &LegInFlight,
-        since_micros: u64,
-        now_micros: u64,
-    ) -> Option<Point> {
+    fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point> {
         if leg.waypoints.is_empty() {
             return None;
         }
@@ -318,42 +334,11 @@ impl MotionSink for CtxWorld<'_> {
             .path
             .is_some_and(|path| path.navigation != crate::nav::inputs(self.ctx, leg.map_id))
         {
-            // A route planned on other navigation data stops where its mover was last stored.
-            let mover = self.ctx.db.game_world_entity().guid().find(leg.guid)?;
-            let stored = Position::stored(&mover);
-            return Some(Point {
-                x: stored.x,
-                y: stored.y,
-                z: stored.z,
-            });
+            return Some(self.stale_route_halt(leg, now_micros));
         }
-        let (at, _) = leg.rendered_at(now_micros);
-        let start = (leg.start.x, leg.start.y, leg.start.z);
-        let (mut from, first) = lyracore_shared::movement_path::sample(
-            start,
-            &leg.waypoints,
-            super::spline_t(since_micros, leg.started_micros, leg.dur_ms),
-        );
-        let (_, last) = lyracore_shared::movement_path::sample(
-            start,
-            &leg.waypoints,
-            super::spline_t(now_micros, leg.started_micros, leg.dur_ms),
-        );
-        for to in leg.waypoints[first.min(last)..last]
-            .iter()
-            .copied()
-            .chain([(at.x, at.y, at.z)])
-        {
-            if !crate::nav::route_segment_clear(self.ctx, leg.map_id, leg.instance_id, from, to) {
-                return Some(Point {
-                    x: from.0,
-                    y: from.1,
-                    z: from.2,
-                });
-            }
-            from = to;
-        }
-        None
+        leg.first_blocked(now_micros, |from, to| {
+            crate::nav::route_segment_clear(self.ctx, leg.map_id, leg.instance_id, from, to)
+        })
     }
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight> {
         let entities = self.ctx.db.game_world_entity();
@@ -1820,6 +1805,8 @@ impl PetSink for CtxWorld<'_> {
         p.place(at.x, at.y, at.z, MoveClock::At(now_ms))
             .unexplored();
         p.update(self.ctx);
+        // A leg from before the restage would carry the pet back along it.
+        leg::halt_at(self.ctx, guid, map_id, instance_id, (at.x, at.y, at.z));
     }
     fn autocast(&mut self, guid: u64) {
         self.combat_rows.forget();
