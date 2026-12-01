@@ -717,6 +717,30 @@ mod build_scan_strip_tripwire {
     }
 }
 
+/// Whether the code after a table handle writes a row: an insert, an update or delete through any
+/// index, a whole-row delete, or the handle passed to another function.
+#[cfg(test)]
+fn writes_row(source: &str, offset: usize) -> bool {
+    let tail: String = source[offset..]
+        .chars()
+        .take(96)
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let through_index = tail
+        .strip_prefix('.')
+        .and_then(|rest| rest.split_once("()."))
+        .is_some_and(|(index, call)| {
+            index.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && ["update(", "try_update(", "delete("]
+                    .iter()
+                    .any(|write| call.starts_with(write))
+        });
+    through_index
+        || [".insert(", ".try_insert(", ".delete(", ")", ","]
+            .iter()
+            .any(|write| tail.starts_with(write))
+}
+
 #[cfg(test)]
 mod native_delivery_write_discipline {
     fn raw_writes(source: &str) -> Vec<(usize, &'static str)> {
@@ -763,30 +787,7 @@ mod native_delivery_write_discipline {
                 "game_levelup_event",
                 "game_player_reputation",
             ],
-            |source, offset| {
-                let tail: String = source[offset..]
-                    .chars()
-                    .take(96)
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
-                tail.starts_with(".insert(")
-                    || tail.starts_with(".try_insert(")
-                    || tail.starts_with(".id().update(")
-                    || tail.starts_with(".id().delete(")
-                    || tail.starts_with(".pet_id().update(")
-                    || tail.starts_with(".guid().update(")
-                    || tail.starts_with(".guid().delete(")
-                    || tail.starts_with(".creature_guid().update(")
-                    || tail.starts_with(".creature_guid().delete(")
-                    || tail.starts_with(".scheduled_id().delete(")
-                    || tail.starts_with(".zone_id().update(")
-                    || tail.starts_with(".target_guid().delete(")
-                    || tail.starts_with(".target_guid().update(")
-                    || tail.starts_with(".character_guid().delete(")
-                    || tail.starts_with(".character_guid().update(")
-                    || tail.starts_with(".attacker_guid().update(")
-                    || tail.starts_with(".attacker_guid().delete(")
-            },
+            super::writes_row,
         );
         writes.extend(crate::test_scan::raw_table_reads(
             &source,
@@ -878,6 +879,9 @@ mod native_delivery_write_discipline {
                 ctx.db.game_guild_member().character_guid().update(row);
                 ctx.db.game_resurrect_request().target_guid().delete(7);
                 ctx.db.game_self_resurrect_option().character_guid().update(row);
+                ctx.db.game_aura().delete(row);
+                ctx.db.game_aura().by_target().delete(7);
+                clear_auras(ctx.db.game_aura());
                 let mails = ctx.db.game_mail();
                 mails.insert(row);
                 mails.id().update(row);
@@ -889,7 +893,7 @@ mod native_delivery_write_discipline {
                 ctx.db.game_world_entity().insert(row);
             }
         "#;
-        assert_eq!(raw_writes(source).len(), 54);
+        assert_eq!(raw_writes(source).len(), 57);
     }
 
     #[test]
@@ -2128,6 +2132,7 @@ mod creature_teardown_architecture_test {
             &[
                 ("module/src/spell/tables.rs", "shed_auras"),
                 ("module/src/spell/tables.rs", "shed"),
+                ("module/src/spell/tables.rs", "shed_in_scope"),
                 ("module/src/spell/tables.rs", "delete_row"),
             ],
         ),
@@ -3056,6 +3061,126 @@ fn g(ctx: &ReducerContext) {
              with `crate::peer::queue`, which refuses a row over the Message Ceiling. Read \
              `docs/danger-zones.md#peer-message-ceiling`.",
             violations.join("\n  ")
+        );
+    }
+}
+
+#[cfg(test)]
+mod aura_relay_architecture_test {
+    use lyracore_test_support::source_scan::code_only;
+
+    const AURA_WRITERS: &str = "module/src/spell/tables.rs";
+    /// The only functions that write `game_aura`; each hands every write to the Relay.
+    const WRITERS: &[&str] = &["insert_from_item", "update", "delete_row"];
+    const RELAY: &str = "native::aura::changed(";
+
+    struct Function {
+        name: String,
+        lines: std::ops::RangeInclusive<usize>,
+        relays: bool,
+    }
+
+    fn functions(code: &str) -> Vec<Function> {
+        let mut functions = Vec::new();
+        for (at, _) in code.match_indices("fn ") {
+            let named = code[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            let Some(open) = code[at..].find('{').map(|offset| at + offset) else {
+                continue;
+            };
+            if !named || code[at..open].contains(';') {
+                continue;
+            }
+            let name: String = code[at + 3..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let mut depth = 0usize;
+            for (offset, c) in code[open..].char_indices() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            let body = &code[open..open + offset];
+                            functions.push(Function {
+                                name,
+                                lines: crate::test_scan::line_of(code, at)
+                                    ..=crate::test_scan::line_of(code, open + offset),
+                                relays: body.contains(RELAY),
+                            });
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        functions
+    }
+
+    /// The lines of `game_aura` writes outside a listed writer, or in a writer that never relays.
+    fn unrelayed_writes(source: &str) -> Vec<usize> {
+        let functions = functions(&code_only(source));
+        crate::test_scan::raw_table_reads(source, &["game_aura"], super::writes_row)
+            .into_iter()
+            .map(|(line, _)| line)
+            .filter(|line| {
+                functions
+                    .iter()
+                    .filter(|function| function.lines.contains(line))
+                    .max_by_key(|function| *function.lines.start())
+                    .is_none_or(|function| {
+                        !WRITERS.contains(&function.name.as_str()) || !function.relays
+                    })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_scan_detects_an_aura_write_that_skips_the_relay() {
+        let source = r#"
+            fn insert_from_item(ctx: &ReducerContext, row: Aura) {
+                let aura = ctx.db.game_aura().insert(row);
+                crate::native::aura::changed(ctx, None, Some(&aura));
+            }
+            fn update(ctx: &ReducerContext, row: Aura) {
+                let auras = ctx.db.game_aura();
+                auras.id().update(row);
+                // crate::native::aura::changed(ctx, None, None);
+            }
+            fn delete_row(ctx: &ReducerContext, row: Aura) {
+                ctx.db.game_aura().delete(row);
+            }
+            fn branches(ctx: &ReducerContext, row: Aura, relay: bool) {
+                if relay {
+                    crate::native::aura::changed(ctx, None, Some(&row));
+                } else {
+                    ctx.db.game_aura().by_target().delete(row.target_guid);
+                }
+            }
+            fn hands_on(ctx: &ReducerContext) {
+                clear(ctx.db.game_aura());
+            }
+            #[cfg(test)]
+            fn fixture(ctx: &ReducerContext, row: Aura) {
+                ctx.db.game_aura().insert(row);
+            }
+        "#;
+        assert_eq!(unrelayed_writes(source), [8, 12, 18, 22]);
+    }
+
+    #[test]
+    fn every_aura_write_reaches_the_scope_aware_relay() {
+        let source = std::fs::read_to_string(crate::test_scan::repo_root().join(AURA_WRITERS))
+            .expect("readable Aura writers");
+        let unrelayed = unrelayed_writes(&source);
+        assert!(
+            unrelayed.is_empty(),
+            "{AURA_WRITERS} writes game_aura at lines {unrelayed:?} outside {WRITERS:?} or \
+             without `{RELAY}`; docs/architecture.md#aura-relay"
         );
     }
 }

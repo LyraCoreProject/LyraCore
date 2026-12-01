@@ -1031,93 +1031,96 @@ fn run_spell_effects(
     let mut shield_targets = std::collections::BTreeSet::new();
     let mut slain = std::collections::BTreeSet::new();
     let mut flights = SpellFlights::new(hdr, request, triggered);
-    for e in effects {
-        let draw = crate::conformance_rolls::draw(
-            ctx,
-            crate::conformance_rolls::RollStream::Caster(caster_guid),
-        );
-        let points = effect_amount(
-            e.base_points,
-            e.die_sides,
-            e.per_level,
-            level as u32,
-            hdr.spell_level,
-            hdr.max_level,
-            draw,
-        );
-        if ground_area::places_area(e) {
-            if targets.may_reach(caster_guid) {
-                ground_area::place(ctx, e, hdr, caster_guid, target_guid, points, dest);
-            }
-            continue;
-        }
-        for t in targets.select(e, target_guid, dest) {
-            // vmangos applies a cast's auras before its damage, and the death strips them.
-            let aura_on_slain = e.kind & KIND_AURA_BIT != 0 && slain.contains(&t);
-            if !targets.may_reach(t) || aura_on_slain {
-                continue;
-            }
-            // After the GO and cost, so a miss counts; vmangos assists no unit for a cast an aura triggers.
-            if t != caster_guid && !matches!(origin, CastOrigin::AuraTriggered { .. }) {
-                crate::pvp::spell_targeted(ctx, caster_guid, t, hdr, e);
-            }
-            let Some((roll, immune)) = targets.admit(e, t) else {
-                continue;
-            };
-            targets.answer(t);
-            if roll.refuses_spell() {
-                continue;
-            }
-            if immune {
-                log::info!(
-                    "spell {} effect {} refused: unit {t} is immune to its mechanic",
-                    hdr.spell_id,
-                    e.effect_index
-                );
-                continue;
-            }
-            if e.kind == E_CREATE_ITEM {
-                created_items.push(e.p0.max(0) as u32);
-            }
-            let alive = is_alive(ctx, t);
-            let hit = if let (E_CREATE_ITEM, Some(craft)) = (e.kind, craft.as_mut()) {
-                grant_crafted_item(ctx, &mut craft.plan, e, hdr, points)
-            } else {
-                let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
-                if flights.defer(ctx, e, t, points, targets.weapon_crit(t)) {
-                    EffectHit::default()
-                } else {
-                    apply_effect(
-                        ctx,
-                        e,
-                        hdr,
-                        caster_guid,
-                        t,
-                        target_guid,
-                        level,
-                        points,
-                        dest,
-                        triggered,
-                        targets.weapon_crit(t),
-                        request.item_target,
-                    )
+    crate::native::aura::relay_scope(ctx, || {
+        for e in effects {
+            let draw = crate::conformance_rolls::draw(
+                ctx,
+                crate::conformance_rolls::RollStream::Caster(caster_guid),
+            );
+            let points = effect_amount(
+                e.base_points,
+                e.die_sides,
+                e.per_level,
+                level as u32,
+                hdr.spell_level,
+                hdr.max_level,
+                draw,
+            );
+            if ground_area::places_area(e) {
+                if targets.may_reach(caster_guid) {
+                    ground_area::place(ctx, e, hdr, caster_guid, target_guid, points, dest);
                 }
-            };
-            if alive && !is_alive(ctx, t) {
-                slain.insert(t);
+                continue;
             }
-            match hit.item {
-                ItemGrantOutcome::None => {}
-                ItemGrantOutcome::Granted => item_grants += 1,
-                ItemGrantOutcome::Refused => item_refused = true,
+            for t in targets.select(e, target_guid, dest) {
+                // vmangos applies a cast's auras before its damage, and the death strips them.
+                let aura_on_slain = e.kind & KIND_AURA_BIT != 0 && slain.contains(&t);
+                if !targets.may_reach(t) || aura_on_slain {
+                    continue;
+                }
+                // After the GO and cost, so a miss counts; vmangos assists no unit for a cast an aura triggers.
+                if t != caster_guid && !matches!(origin, CastOrigin::AuraTriggered { .. }) {
+                    crate::pvp::spell_targeted(ctx, caster_guid, t, hdr, e);
+                }
+                let Some((roll, immune)) = targets.admit(e, t) else {
+                    continue;
+                };
+                targets.answer(t);
+                if roll.refuses_spell() {
+                    continue;
+                }
+                if immune {
+                    log::info!(
+                        "spell {} effect {} refused: unit {t} is immune to its mechanic",
+                        hdr.spell_id,
+                        e.effect_index
+                    );
+                    continue;
+                }
+                if e.kind == E_CREATE_ITEM {
+                    created_items.push(e.p0.max(0) as u32);
+                }
+                let alive = is_alive(ctx, t);
+                let hit = if let (E_CREATE_ITEM, Some(craft)) = (e.kind, craft.as_mut()) {
+                    grant_crafted_item(ctx, &mut craft.plan, e, hdr, points)
+                } else {
+                    let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
+                    if flights.defer(ctx, e, t, points, targets.weapon_crit(t)) {
+                        EffectHit::default()
+                    } else {
+                        apply_effect(
+                            ctx,
+                            e,
+                            hdr,
+                            caster_guid,
+                            t,
+                            target_guid,
+                            level,
+                            points,
+                            dest,
+                            triggered,
+                            targets.weapon_crit(t),
+                            request.item_target,
+                        )
+                    }
+                };
+                if alive && !is_alive(ctx, t) {
+                    slain.insert(t);
+                }
+                match hit.item {
+                    ItemGrantOutcome::None => {}
+                    ItemGrantOutcome::Granted => item_grants += 1,
+                    ItemGrantOutcome::Refused => item_refused = true,
+                }
+                if t != caster_guid && hit.dealt > 0 && hdr.cast_flags & CAST_FLAG_WEAPON_PROCS != 0
+                {
+                    shield_targets.insert(t);
+                }
+                remember_landed_effect(&mut landed, t, e.effect_index);
+                unit_logs.add(t, &hit);
             }
-            if t != caster_guid && hit.dealt > 0 && hdr.cast_flags & CAST_FLAG_WEAPON_PROCS != 0 {
-                shield_targets.insert(t);
-            }
-            remember_landed_effect(&mut landed, t, e.effect_index);
-            unit_logs.add(t, &hit);
         }
-    }
+    });
     let in_flight = flights.launch(ctx);
     targets.answer_rest();
     targets.refund_avoided_cost();
@@ -3596,23 +3599,25 @@ fn place_spell_auras(
         );
         return;
     }
-    for e in effects {
-        let (t, l) = (target_guid, level);
-        match first_effect_amount.filter(|_| e.effect_index == 0) {
-            Some(amount) => aura_apply_amount(ctx, &e, &hdr, t, t, t, l, amount, 0),
-            None => aura_apply(
-                ctx,
-                &e,
-                &hdr,
-                t,
-                t,
-                t,
-                l,
-                i32::from(rank) * e.base_points,
-                0,
-            ),
+    crate::native::aura::relay_scope(ctx, || {
+        for e in effects {
+            let (t, l) = (target_guid, level);
+            match first_effect_amount.filter(|_| e.effect_index == 0) {
+                Some(amount) => aura_apply_amount(ctx, &e, &hdr, t, t, t, l, amount, 0),
+                None => aura_apply(
+                    ctx,
+                    &e,
+                    &hdr,
+                    t,
+                    t,
+                    t,
+                    l,
+                    i32::from(rank) * e.base_points,
+                    0,
+                ),
+            }
         }
-    }
+    });
 }
 
 pub(crate) fn apply_item_auras(
@@ -3628,33 +3633,35 @@ pub(crate) fn apply_item_auras(
     } else if header.duration_ms < 200 {
         header.duration_ms = 300;
     }
-    for effect in ctx
-        .db
-        .game_spell_effect()
-        .by_spell()
-        .filter(header.spell_id)
-        .filter(|effect| effect.equip_supported && passive_applies_effect_kind(effect.kind))
-    {
-        if ctx
+    crate::native::aura::relay_scope(ctx, || {
+        for effect in ctx
             .db
-            .game_aura()
-            .by_target()
-            .filter(guid)
-            .any(|aura| aura.effect_id == effect.id && aura.item_guid(ctx) == item)
+            .game_spell_effect()
+            .by_spell()
+            .filter(header.spell_id)
+            .filter(|effect| effect.equip_supported && passive_applies_effect_kind(effect.kind))
         {
-            continue;
+            if ctx
+                .db
+                .game_aura()
+                .by_target()
+                .filter(guid)
+                .any(|aura| aura.effect_id == effect.id && aura.item_guid(ctx) == item)
+            {
+                continue;
+            }
+            let points = effect_amount(
+                effect.base_points,
+                effect.die_sides,
+                effect.per_level,
+                level as u32,
+                header.spell_level,
+                header.max_level,
+                ctx.random::<u32>(),
+            );
+            aura_apply(ctx, &effect, &header, guid, guid, guid, level, points, item);
         }
-        let points = effect_amount(
-            effect.base_points,
-            effect.die_sides,
-            effect.per_level,
-            level as u32,
-            header.spell_level,
-            header.max_level,
-            ctx.random::<u32>(),
-        );
-        aura_apply(ctx, &effect, &header, guid, guid, guid, level, points, item);
-    }
+    });
 }
 
 #[cfg(test)]

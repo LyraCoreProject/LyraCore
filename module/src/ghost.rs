@@ -209,21 +209,23 @@ pub(crate) fn do_spirit_healer_res(ctx: &ReducerContext, guid: u64) -> Result<()
     let Some(sickness_micros) = resurrection_sickness_micros(player_level) else {
         return Ok(());
     };
-    crate::spell::apply_spell_auras(ctx, RESURRECTION_SICKNESS_SPELL, guid, 1, 1);
-    let expires_at = spacetimedb::Timestamp::from_micros_since_unix_epoch(
-        crate::time::now(ctx).to_micros_since_unix_epoch() + sickness_micros,
-    );
-    let sickness: Vec<_> = ctx
-        .db
-        .game_aura()
-        .by_target()
-        .filter(&guid)
-        .filter(|aura| aura.spell_id == RESURRECTION_SICKNESS_SPELL)
-        .collect();
-    for mut aura in sickness {
-        aura.expires_at = expires_at;
-        aura.update(ctx);
-    }
+    crate::native::aura::relay_scope(ctx, || {
+        crate::spell::apply_spell_auras(ctx, RESURRECTION_SICKNESS_SPELL, guid, 1, 1);
+        let expires_at = spacetimedb::Timestamp::from_micros_since_unix_epoch(
+            crate::time::now(ctx).to_micros_since_unix_epoch() + sickness_micros,
+        );
+        let sickness: Vec<_> = ctx
+            .db
+            .game_aura()
+            .by_target()
+            .filter(&guid)
+            .filter(|aura| aura.spell_id == RESURRECTION_SICKNESS_SPELL)
+            .collect();
+        for mut aura in sickness {
+            aura.expires_at = expires_at;
+            aura.update(ctx);
+        }
+    });
     Ok(())
 }
 
