@@ -662,6 +662,7 @@ impl Aura {
                 ))
     }
 
+    /// No caller moves an Aura to another unit today; if one does, both units' held rows drop.
     pub(crate) fn update(self, ctx: &ReducerContext) -> Self {
         let auras = ctx.db.game_aura();
         let previous = auras.id().find(self.id);

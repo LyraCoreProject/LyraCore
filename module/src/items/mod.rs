@@ -40,7 +40,7 @@ pub(crate) use economy::{
     apply_item_sell_count, apply_player_repair, vendor_offers, vendor_purchase_price,
     BankSlotRefusal, BuyRefusal, BuybackRefusal, SellRefusal, MAX_BANK_BAG_SLOTS,
 };
-pub(crate) use equipped::{equipped_in_slot, EquippedSummary};
+pub(crate) use equipped::{equipped_in_slot, forget as forget_equipped_summary, EquippedSummary};
 pub(crate) use exchange::{exchange_items, ItemStoragePlan};
 pub(crate) use guids::{allocate_item_guids, item_guid_exists, next_item_guid};
 pub(crate) use inventory::{

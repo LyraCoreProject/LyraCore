@@ -999,16 +999,21 @@ mod equipped_summary_tripwire {
 
     fn ends_function(line: &str) -> bool {
         let line = line.trim_start();
-        [
-            "fn ",
-            "pub fn ",
-            "pub(crate) fn ",
-            "pub(super) fn ",
-            "#[reducer]",
-            "crate::character_owned!",
-        ]
-        .iter()
-        .any(|start| line.starts_with(start))
+        if line.starts_with("#[reducer]") || line.starts_with("crate::character_owned!") {
+            return true;
+        }
+        let mut rest = line;
+        if let Some(public) = rest.strip_prefix("pub") {
+            rest = match public.strip_prefix('(') {
+                Some(scope) => scope.split_once(')').map_or("", |(_, after)| after),
+                None => public,
+            }
+            .trim_start();
+        }
+        for qualifier in ["const ", "async ", "unsafe "] {
+            rest = rest.strip_prefix(qualifier).unwrap_or(rest);
+        }
+        rest.starts_with("fn ")
     }
 
     fn function_at<'a>(lines: &[&'a str], line: usize) -> Option<&'a str> {
@@ -1020,7 +1025,9 @@ mod equipped_summary_tripwire {
         })
     }
 
-    /// Raw writes no `equipped::forget`, `forget_owner(s)` or `forget_auras` follows; lexical.
+    /// Raw writes no `equipped::forget`, `forget_owner(s)` or `forget_auras` follows; lexical, so
+    /// any owner passes. It does not see a write through a macro that names the table only as a
+    /// parameter, nor a handle passed into another function and written there.
     fn unforgotten_writes(source: &str, table: &'static str) -> Vec<usize> {
         let code = lyracore_test_support::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
@@ -1126,23 +1133,42 @@ mod equipped_summary_tripwire {
         assert!(violations.is_empty(), "{}", violations.join(", "));
     }
 
-    #[test]
-    fn auras_are_written_only_by_the_writers_that_clear_the_pass() {
-        let source = std::fs::read_to_string(crate::test_scan::repo_root().join(AURA_TABLES))
-            .expect("readable Module source");
-        let code = lyracore_test_support::source_scan::code_only(&source);
+    fn aura_writers(source: &str) -> Vec<String> {
+        let code = lyracore_test_support::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
-        let mut writers: Vec<&str> =
+        let mut writers: Vec<String> =
             crate::test_scan::raw_table_reads(&code, &["game_aura"], super::writes_row)
                 .into_iter()
-                .filter_map(|(line, _)| function_at(&lines, line))
+                .map(|(line, _)| function_at(&lines, line).unwrap_or("?").to_string())
                 .collect();
+        if code.contains("table = game_aura") {
+            writers.push("character_owned! table = game_aura".to_string());
+        }
         writers.sort();
         writers.dedup();
+        writers
+    }
+
+    #[test]
+    fn auras_are_written_only_by_the_writers_that_clear_the_pass() {
+        let root = crate::test_scan::repo_root();
+        let source =
+            std::fs::read_to_string(root.join(AURA_TABLES)).expect("readable Module source");
         assert_eq!(
-            writers, AURA_WRITERS,
+            aura_writers(&source),
+            AURA_WRITERS,
             "a new game_aura writer needs its clear"
         );
+        for file in super::character_owned_tripwire::scanned_files() {
+            let code = lyracore_test_support::source_scan::code_only(
+                &std::fs::read_to_string(&file).expect("readable Module source"),
+            );
+            assert!(
+                !code.contains("table = game_aura"),
+                "{} sweeps game_aura through the generic macro, which writes past the clears",
+                file.display()
+            );
+        }
         let pass = std::fs::read_to_string(crate::test_scan::repo_root().join(PASS))
             .expect("readable Module source");
         let pass = lyracore_test_support::source_scan::code_only(&pass);
@@ -1189,6 +1215,25 @@ mod equipped_summary_tripwire {
             unforgotten_writes(source, "game_temporary_enchantment"),
             vec![17]
         );
+        let auras = r#"
+            fn cleared(ctx: &ReducerContext) {
+                let aura = ctx.db.game_aura().insert(self);
+                crate::pass::forget_auras(aura.target_guid);
+            }
+            pub(in crate::spell) fn scoped(ctx: &ReducerContext) {
+                let auras = &ctx.db.game_aura();
+                auras.id().delete(id);
+            }
+            const fn constant(ctx: &ReducerContext) {
+                let db = &ctx.db;
+                let auras = db.game_aura();
+                auras.id().update(row);
+            }
+        "#;
+        assert_eq!(unforgotten_writes(auras, "game_aura"), vec![8, 13]);
+        assert_eq!(aura_writers(auras), ["cleared", "constant", "scoped"]);
+        let swept = "crate::character_owned!(transfer, fn sweep(ctx, guid, io) {\n    table = game_aura,\n});";
+        assert!(aura_writers(swept).contains(&"character_owned! table = game_aura".to_string()));
     }
 }
 

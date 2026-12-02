@@ -320,8 +320,11 @@ Step 6 measured the folds before building the projection (`main` at `64c383248`,
   718 µs with the creature attacking the Character, against 55 µs for units without the outfit.
   With Items and no Auras a pass costs 334 and 587 µs; with Auras and no Items, 149 and 144 µs. At
   about 2 swings per `tick_melee` firing, the swing-input folds alone are about 1.2 ms of each
-  outfitted firing.
-- Counted on the scratch branch for one white swing by an outfitted Character: 43 Aura scans,
+  outfitted firing. That swing count halved the combat events a second on the assumption of two
+  events per swing; the span count after 6a found one event per swing and about 4.1 swings per
+  firing (41.6 events a second over about 10 firings), which doubles the 1.2 ms.
+- Counted on the scratch branch for one white swing by an outfitted Character (one Character's
+  swing, not an average over both sides): 43 Aura scans,
   about 19 equipped-Item seeks and 9 `equipped_stat_bonus` calls, each of which looks up the
   template, temporary enchantment, enchantments and random property of all 17 Items. The
   projection would remove 22 of the Aura scans and all the Item reads; the rest stays folded on
@@ -342,7 +345,8 @@ property of all 17 Items: about 765 reads per swing. Step 6 therefore goes in th
   after 6a shows the remaining folds among the three largest costs. The gate was met (below).
 - **The Stat Projection row**, its builder, staleness hooks, audit reducer and Architecture Test,
   and the `sheet_*` retirement. Held until a `--outfit` measurement after 6b shows the remaining
-  folds among the three largest costs. Withdrawn after that measurement (below).
+  folds among the three largest costs. Withdrawn on cost against benefit (below); no breakdown
+  was taken after 6b, and the gate is probably met.
 
 **Why combat folds on read and keeps no stored totals (decided 2026-12-02).** vmangos keeps running
 totals: an equip, an enchantment or an Aura adds or subtracts its amount (`HandleStatModifier`),
@@ -393,6 +397,11 @@ they have three guards:
 - In conformance fixture builds each memo read is compared with the rows as they are at that
   moment, row for row and in order for Auras, and a difference traps.
 
+The held rows cost memory for as long as a pass lasts: about 128 bytes an Aura row, and a summary
+holds an Item row and a template row for each equipped Item; WASM memory never shrinks. Regeneration in `tick_melee` reads every due Character, so
+it drops each Character's summary and rows once its own folds are done; at 1,000 Characters under
+32 Auras, keeping them would hold about 4 MB of Aura rows until the firing ended.
+
 What a fold reads with the Aura rows stays read on each fold: the spell and effect definitions,
 holder state kept in other tables, and expiry against the clock (`power_regen_rate` skips an Aura
 past expiry before the sweep removes it). Scans by caster, slot or spell across units are not held.
@@ -434,21 +443,38 @@ at 17 to 33% of an outfitted firing, inside its two largest sections, so the 6b 
 fixed, results `native-host/results/unit-cost/2026-12-02-*-lazy-audit-*.json` and
 `-aura-read-once-*.json`):
 
-- Aura scans per white swing fall from 41.5 to 3.7: one held read per unit per pass, and
-  `channel_auras`, which scans by caster. A critting Fireball falls from 20 to 3. With a charged
-  proc on every hit and an absorb shield, a swing writes 1.1 Auras and scans 7.4 times, against
-  43.9 before.
-- One fold pass costs 94 to 114 µs, against 189 to 204 µs.
+- Aura scans per white swing, averaged over both sides' swings, fall from 41.5 to 3.7: one held
+  read per unit per pass, and `channel_auras`, which scans by caster. A critting Fireball falls
+  from 20 to 3 (one accepted cast per build, the cast reducer only). With a charged proc on every
+  hit and an absorb shield, a swing writes 1.1 Auras and scans 7.4 times, against 43.9 before
+  (counted, not timed).
+- One fold pass costs 94 to 114 µs, against 189 to 204 µs (two runs each).
 - `tick_melee` CPU per firing in the `combat` phase falls from 2.61 and 2.69 ms to 1.94 and
-  1.93 ms with `--outfit` (−27%), and from 3.23 to 2.07 ms with `--raid`, 32 buffs on each
-  Character and 16 debuffs on its creature (−36%).
+  1.93 ms with `--outfit` (−27%, two runs each), and from 3.23 to 2.07 ms with `--raid`, 32 buffs
+  on each Character and 16 debuffs on its creature (−36%, one run per build).
 
-**The Stat Projection row is withdrawn.** After 6b an outfitted firing costs 1.93 ms against about
-1.4 ms for a plain one, and part of that difference is the outfitted fight itself (slower weapons,
-blocks, level 60 creatures). The folds that remain read held rows in memory: an outfitted fold pass
-costs about 100 µs against about 21 µs plain. A stored row could remove only part of that, and it
-would add a row write at every Aura and equipment change and the staleness §5 describes. The
-`sheet_*` columns stay as they are, folded from the same reads as combat.
+**The Stat Projection row is withdrawn (maintainer's decision, 2026-12-02).** No cost breakdown was
+taken after 6b, and the folds are probably still among the three largest costs, so the gate is
+probably met. The row is withdrawn all the same, on cost against benefit:
+
+- *What the folds still cost.* About 4.1 swings a firing times a fold pass of 94 to 114 µs is
+  about 0.43 ms, some 22% of a 1.93 ms outfitted firing. After 6a, regeneration took at most
+  0.36 ms, damage application 0.31 ms and the leash pass 0.26 ms.
+- *What a row could remove.* A plain fold pass costs about 21 µs (27 to 31 µs before 6b), so about
+  80 µs of an outfitted pass is the outfit's folds. A row removes only the part that reads
+  storable values: Forms, crowd control, procs, absorbs and swing-specific Auras stay folded, as
+  they read 21 of 43 Aura scans before 6a. At most 80 µs × 4.1 ≈ 0.33 ms a firing, and likely about
+  half of that.
+- *What a row costs.* A rebuild and a row write at every Aura and equipment change, from about 20
+  call sites (the 19 `recompute_sheet` sites and creature spawn), and outcomes that change when one
+  is missed, where a missed sheet recompute today shows a stale sheet.
+- *The plain figure.* The 1.4 ms plain firing was measured before 6b; the plain fold pass has since
+  fallen from 27 to 31 µs to 21 µs.
+
+The decision reopens if a `--outfit` or `--raid` measurement shows the folds' storable part above
+0.5 ms a firing, or as the largest cost of a firing, or if Aura and equipment changes are measured
+to be rare against swings in a realistic fight. The `sheet_*` columns stay as they are, folded from
+the same reads as combat.
 
 ## 6. Aura Holder as a table
 
@@ -515,7 +541,8 @@ Migration per kind of step, from the 2.14 auto-migration planner (`spacetimedb-s
 
 ## 9. Costs and counts
 
-Counted from the code, not measured. "Unit row" is `game_world_entity`. Bytes are the logged row
+Counted from the code, not measured, except the Aura scans and Item walks, which step 6 counted on
+a scratch branch. "Unit row" is `game_world_entity`. Bytes are the logged row
 payloads: an update logs the old and the new row. Index entries are changed at commit.
 
 | Case | Count | Today | After step | After |
@@ -529,7 +556,7 @@ payloads: an update logs the old and the new row. Index entries are changed at c
 | | Committed writes | 0.25 (one per 4 yd at 2.5 yd/s) | 4 | 0.025 (a 50 yd cell every 20 s) |
 | | Bytes logged | 204 | 4, 7 | 20, then 3 |
 | White hit by a Character warrior on a creature, no Aura breaks | Unit-row reads | ≥ 15 counted | | Unchanged in number, narrower after 7 and 8 |
-| | Aura scans | 43 counted at step 6 | 6 | 3.7: one held read per unit per pass, and the scan by caster |
+| | Aura scans | 43 counted at step 6 for one Character's swing | 6 | 3.7 averaged over both sides' swings: one held read per unit per pass, and the scan by caster |
 | | Item walks | About 9 counted at step 6 | 1, 5, 6 | One per unit per pass |
 | | Writes | 2, and 2 more at most every 3 s | 8 | 2 vitals writes, and 2 unit-row writes at most every 3 s |
 | | Bytes logged | 1,628, and 1,628 every 3 s | 8 | 140, and 1,628 every 3 s |
@@ -538,7 +565,7 @@ payloads: an update logs the old and the new row. Index entries are changed at c
 | | Writes | 1 | 7 | 1 pose write |
 | | Bytes logged | 814 | 7 | 104 |
 | | Index entries | 24 | 5, 7 | 18, then 4 |
-| | Hooks | AOI, and visibility with 20 sheet compares | 6, 7 | AOI only |
+| | Hooks | AOI, and visibility with 20 sheet compares | 7 | AOI only |
 
 The review counted 13 unit-row reads for an idle creature per 500 ms. The 4 reads by the sweep are
 confirmed: each firing reads every entity in every active cell and only then keeps its quarter.

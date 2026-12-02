@@ -544,27 +544,57 @@ fn a_pass_reads_the_equipped_summary_a_direct_fold_reads_after_each_item_change(
     audit("equip", 23, 0);
     audit("break", 16, 0);
     audit("set_random_property", 15, 0);
+    // Each trap must come from the audit: its message lands in the module log. A path nests the
+    // reads of another (an equipped stat folds each Item's stat), so any audit message counts.
+    let message = "stale pass memo for ";
+    let audit_traps = |reducer: &str, args: &[&str]| {
+        let logs = || String::from_utf8_lossy(&shard.module_logs(100_000).stdout).into_owned();
+        let logged = || logs().matches(message).count();
+        let before = logged();
+        let output = shard.call(reducer, args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains("fatal error"),
+            "{reducer} {args:?} must trap: {stderr}"
+        );
+        assert!(
+            logged() > before,
+            "{reducer} {args:?} trapped without the audit's message; the log ends: {}",
+            logs()
+                .lines()
+                .rev()
+                .take(12)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        );
+    };
     for path in [
         "equipped_stat",
         "resistance_items",
         "equipped_in_slot",
         "item_stat",
     ] {
-        let output = shard.call("debug_audit_missing_clear", &["1", path, "15"]);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            !output.status.success() && stderr.contains("fatal error"),
-            "a stale read through {path} must trap the audit: {stderr}"
-        );
+        audit_traps("debug_audit_missing_clear", &["1", path, "15"]);
     }
     shard.assert_call("debug_fill_aura_slots", &["1", "1", "false", "3"]);
     for writer in ["insert", "insert_from_item", "update", "delete"] {
-        let output = shard.call("debug_audit_missing_aura_clear", &["1", writer]);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            !output.status.success() && stderr.contains("fatal error"),
-            "an Aura {writer} without its clear must trap the audit: {stderr}"
-        );
+        audit_traps("debug_audit_missing_aura_clear", &["1", writer]);
     }
+    // A refused writer name must leave every clear on: the reads below would trap otherwise.
+    let output = shard.call("debug_audit_missing_aura_clear", &["1", "no_such_writer"]);
+    assert!(!output.status.success(), "an unknown writer is refused");
+    shard.assert_sql("UPDATE game_aura SET proc_charges = 3 WHERE target_guid = 1");
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "1"],
+    );
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND dead = false"
+        ))
+        .pop()
+        .unwrap()["guid"]
+        .clone();
+    shard.assert_call("debug_audit_aura_writes", &["1", &wolf]);
     support::assert_sheets_fresh(&shard);
 }

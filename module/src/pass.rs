@@ -131,7 +131,7 @@ impl<S: Iterator<Item = Aura>> Iterator for Rows<S> {
     }
 }
 
-/// The unit's Aura rows in `by_target` order: read once per pass, and scanned outside a pass.
+/// The unit's Aura rows in `by_target` order: read once per pass and again after a write to them.
 pub(crate) fn auras_on(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
     match unit_auras(ctx, unit_guid) {
         Some(rows) => Rows::Held(rows, 0),
@@ -161,42 +161,100 @@ mod fixture {
         unit_guid: u64,
         writer: String,
     ) -> Result<(), String> {
+        let write: fn(&ReducerContext, Aura) = match writer.as_str() {
+            "insert" => |ctx, aura| {
+                Aura {
+                    id: 0,
+                    slot: aura.slot.wrapping_add(1),
+                    ..aura
+                }
+                .insert(ctx);
+            },
+            "insert_from_item" => |ctx, aura| {
+                Aura {
+                    id: 0,
+                    slot: aura.slot.wrapping_add(1),
+                    ..aura
+                }
+                .insert_from_item(ctx, 0);
+            },
+            "update" => |ctx, aura| {
+                Aura {
+                    amount: aura.amount + 1,
+                    ..aura
+                }
+                .update(ctx);
+            },
+            "delete" => |ctx, aura| {
+                Aura::delete(ctx, aura.id);
+            },
+            _ => return Err(format!("unknown writer {writer}")),
+        };
+        struct KeepStale;
+        impl Drop for KeepStale {
+            fn drop(&mut self) {
+                super::KEEP_STALE_AURAS.with(|keep| keep.set(false));
+            }
+        }
         super::run(ctx, || {
             let held: Vec<Aura> = super::auras_on(ctx, unit_guid).collect();
             let aura = held.last().cloned().ok_or("the unit holds no Aura")?;
-            super::KEEP_STALE_AURAS.with(|keep| keep.set(true));
-            match writer.as_str() {
-                "insert" => {
+            {
+                super::KEEP_STALE_AURAS.with(|keep| keep.set(true));
+                let _reset = KeepStale;
+                write(ctx, aura);
+            }
+            let _ = super::auras_on(ctx, unit_guid).count();
+            Err(format!("the audit missed a stale read after {writer}"))
+        })
+    }
+
+    /// Refuses unless a pass's reads see charges spent while iterating and an Aura moved away.
+    #[reducer]
+    pub fn debug_audit_aura_writes(
+        ctx: &ReducerContext,
+        unit_guid: u64,
+        other_guid: u64,
+    ) -> Result<(), String> {
+        super::run(ctx, || {
+            let charged = |guid: u64| -> Vec<u8> {
+                super::auras_on(ctx, guid)
+                    .filter(|aura| aura.proc_charges > 0)
+                    .map(|aura| aura.proc_charges)
+                    .collect()
+            };
+            let before = charged(unit_guid);
+            if before.is_empty() {
+                return Err("the unit holds no charged Aura".to_string());
+            }
+            for aura in super::auras_on(ctx, unit_guid) {
+                if aura.proc_charges > 0 {
                     Aura {
-                        id: 0,
-                        slot: aura.slot.wrapping_add(1),
-                        ..aura
-                    }
-                    .insert(ctx);
-                }
-                "insert_from_item" => {
-                    Aura {
-                        id: 0,
-                        slot: aura.slot.wrapping_add(1),
-                        ..aura
-                    }
-                    .insert_from_item(ctx, 0);
-                }
-                "update" => {
-                    Aura {
-                        amount: aura.amount + 1,
+                        proc_charges: aura.proc_charges - 1,
                         ..aura
                     }
                     .update(ctx);
                 }
-                "delete" => {
-                    Aura::delete(ctx, aura.id);
-                }
-                _ => return Err(format!("unknown writer {writer}")),
             }
-            super::KEEP_STALE_AURAS.with(|keep| keep.set(false));
-            let _ = super::auras_on(ctx, unit_guid).count();
-            Err(format!("the audit missed a stale read after {writer}"))
+            let spent: Vec<u8> = before.iter().map(|charges| charges - 1).collect();
+            if charged(unit_guid) != spent.into_iter().filter(|&c| c > 0).collect::<Vec<_>>() {
+                return Err("a read after spending charges missed a spend".to_string());
+            }
+            let other_before = super::auras_on(ctx, other_guid).count();
+            let moved = super::auras_on(ctx, unit_guid)
+                .last()
+                .ok_or("the unit holds no Aura")?;
+            Aura {
+                target_guid: other_guid,
+                ..moved
+            }
+            .update(ctx);
+            if super::auras_on(ctx, other_guid).count() != other_before + 1
+                || super::auras_on(ctx, unit_guid).any(|aura| aura.id == moved.id)
+            {
+                return Err("a read after moving an Aura saw the old target".to_string());
+            }
+            Ok(())
         })
     }
 }
