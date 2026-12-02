@@ -168,6 +168,7 @@ pub fn operator_add_peer_shard(
 /// Peer Shard work that removal would strand. Only rows on this Shard count; see
 /// `docs/character-transfer.md#removing-a-peer-shard`.
 struct PendingToward {
+    transfer_departures: usize,
     transfer_messages: usize,
     transfer_arrivals: usize,
     package_relocation_messages: usize,
@@ -177,8 +178,12 @@ struct PendingToward {
 
 impl PendingToward {
     fn of(ctx: &ReducerContext, shard: Identity) -> Self {
-        use crate::native::{package_relocation, transfer_arriving_from, transfer_pending_toward};
+        use crate::native::{
+            package_relocation, transfer_arriving_from, transfer_departures_toward,
+            transfer_pending_toward,
+        };
         Self {
+            transfer_departures: transfer_departures_toward(ctx, shard),
             transfer_messages: transfer_pending_toward(ctx, shard),
             transfer_arrivals: transfer_arriving_from(ctx, shard),
             package_relocation_messages: package_relocation::pending_toward(ctx, shard),
@@ -189,6 +194,7 @@ impl PendingToward {
 
     fn counts(&self) -> [(usize, &'static str); 5] {
         [
+            (self.transfer_departures, "Transfer departure(s)"),
             (self.transfer_messages, "Transfer message(s)"),
             (self.transfer_arrivals, "Transfer arrival(s)"),
             (

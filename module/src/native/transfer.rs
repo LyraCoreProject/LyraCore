@@ -28,9 +28,9 @@ pub struct NativeTransferPending {
     pub connection_id: ConnectionId,
 }
 
-/// What the source of a cross-Shard Transfer needs to settle it without its message: written with
-/// its Escrow and deleted with it, for both passengers. See
-/// `docs/character-transfer.md#a-stuck-transfer`.
+/// What the source of a cross-Shard Transfer needs to settle it without its message. It is written
+/// with the source fence (`game_transfer_out`), and the ledger deletes it wherever it deletes that
+/// fence. See `docs/character-transfer.md#a-stuck-transfer`.
 #[table(accessor = game_transfer_departure)]
 pub struct TransferDeparture {
     #[primary_key]
@@ -38,12 +38,14 @@ pub struct TransferDeparture {
     pub character_guid: u64,
     pub target: Identity,
     pub passenger: DeparturePassenger,
+    pub created_micros: i64,
 }
 
-#[derive(SpacetimeType, Clone, Copy)]
+#[derive(SpacetimeType, Clone)]
 pub enum DeparturePassenger {
     WorldSession(WorldSessionDeparture),
-    Package,
+    /// The crossing as the Import carried it, which the target stored and its Release must match.
+    Package(super::package_relocation::Crossing),
 }
 
 #[derive(SpacetimeType, Clone, Copy)]
@@ -76,10 +78,12 @@ pub(super) fn depart(
         character_guid,
         target,
         passenger,
+        created_micros: ctx.timestamp.to_micros_since_unix_epoch(),
     });
 }
 
-pub(super) fn departed(ctx: &ReducerContext, transfer_id: u64) {
+/// Deletes the departure of `transfer_id`; the ledger calls it with each deletion of a source fence.
+pub(crate) fn departed(ctx: &ReducerContext, transfer_id: u64) {
     ctx.db
         .game_transfer_departure()
         .transfer_id()
@@ -519,9 +523,7 @@ pub struct NativeTransferMoved {
     pub revision: u64,
 }
 
-// Never fails after the host's check: a failed result reducer loses its call, and with it the only
-// record of where the Transfer stands. A step that cannot run logs and keeps the Escrow for
-// `operator_resolve_transfer`.
+// Never fails after the host's check; see `docs/character-transfer.md#a-stuck-transfer`.
 #[reducer(on_result(game_native_transfer))]
 pub fn native_transfer_answered(
     ctx: &ReducerContext,
@@ -590,11 +592,22 @@ pub(super) fn abort(
     origin: Option<NativeTeleportOrigin>,
     connection: u128,
 ) {
-    if let Err(error) = transfer::apply_abort(&mut CtxShard { ctx }, transfer_id) {
-        spacetimedb::log::error!("Transfer {transfer_id} keeps its Escrow: {error}");
+    if ctx
+        .db
+        .game_transfer_out()
+        .transfer_id()
+        .find(transfer_id)
+        .is_none()
+    {
+        spacetimedb::log::error!(
+            "Transfer {transfer_id} has no source fence here to abort; Character {guid} is left as it is"
+        );
         return;
     }
-    departed(ctx, transfer_id);
+    if let Err(error) = transfer::apply_abort(&mut CtxShard { ctx }, transfer_id) {
+        spacetimedb::log::error!("Transfer {transfer_id} keeps its source fence: {error}");
+        return;
+    }
     clear_pending_playtest(ctx, guid);
     if origin.is_none() {
         spacetimedb::log::error!(
@@ -606,6 +619,7 @@ pub(super) fn abort(
 }
 
 /// Settles a Transfer its target imported: the source copy goes and the Realm Shard is told.
+/// `revision` need only be newer than the Realm Shard's for this Character; the target stores none.
 pub(super) fn roll_forward(
     ctx: &ReducerContext,
     transfer_id: u64,
@@ -623,7 +637,7 @@ pub(super) fn roll_forward(
         .map(|character| character.account_id)
     else {
         spacetimedb::log::error!(
-            "Transfer {transfer_id} was imported but Character {guid} is missing here; it keeps its Escrow"
+            "Transfer {transfer_id} was imported but Character {guid} is missing here; it keeps its source fence"
         );
         return;
     };
@@ -635,7 +649,6 @@ pub(super) fn roll_forward(
         );
         return;
     }
-    departed(ctx, transfer_id);
     crate::peer::queue(
         ctx.db.game_native_transfer_moved(),
         NativeTransferMoved {
@@ -834,6 +847,15 @@ pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
             .iter()
             .filter(|retry| retry.call.database.0 == shard)
             .count()
+}
+
+/// Counts the departures whose target is `shard`: Transfers that only asking `shard` can settle.
+pub(crate) fn departures_toward(ctx: &ReducerContext, shard: Identity) -> usize {
+    ctx.db
+        .game_transfer_departure()
+        .iter()
+        .filter(|departure| departure.target == shard)
+        .count()
 }
 
 /// Counts the Handoffs that a Transfer from `shard` still fences, until its release.

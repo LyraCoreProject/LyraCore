@@ -415,7 +415,9 @@ channel. These four tables are private. See [Package relocation ordering](charac
 ### Stuck Transfers (`module/src/native/transfer.rs`)
 
 `game_transfer_departure` holds, on a Transfer's source, its target and Character, and for a World
-Session the connection and origin. It is written and deleted with the cross-Shard Escrow it belongs to.
+Session the connection and origin, for a Package the crossing its Import carried, and when it was
+written. It is written with the source fence (`game_transfer_out`), and the ledger deletes it
+wherever it deletes that fence.
 `game_transfer_refusal` holds, on a target, each Transfer it told its source it never imported, and
 refuses that Transfer's Import for good. Both are private. See
 [a stuck Transfer](character-transfer.md#a-stuck-transfer).

@@ -73,7 +73,7 @@ From the `spacetimedb-*-2.14.0` crates under `~/.cargo/registry/src/`:
 Checked again for step 2 at `b0585a9df` (the request, reply and saga rows; the other tables are as
 checked at `66def171d`). Fate refers to the steps. "Error policy" is what the sender does with `Err` today. R is the Realm
 Shard and W a World Shard. Lines refer to `module/src/native/`; a bare `:line` is in the file named
-first in its row.
+first in its row. The Ownership moves rows give lines as of step 4.1.
 
 ### Request, apply, reply
 
@@ -119,10 +119,10 @@ until it lands. The other three answer a request that a deadline settles.
 
 | Outbox | Direction | Receiver | `on_result` | Retry | Fate |
 | --- | --- | --- | --- | --- | --- |
-| `game_native_transfer` `transfer.rs:38` | W to W | `:278` | `:387` | none: abort and disconnect | Call, step 4 |
-| `game_native_transfer_moved` `transfer.rs:371` | W to R | `:454` | `:715` | `game_native_transfer_moved_retry` `:502`, 30 s | Call, step 4 |
-| `game_native_transfer_release` `transfer.rs:558` | W to W | `:750` | `:821` | `game_native_transfer_release_retry` `:530`, 30 s | Call, step 4 |
-| `game_package_relocation_delivery` `package_relocation.rs:97` | W to W, W to R | `:531` | `:603` | `game_package_relocation_retry` `:107` | Kind 3 since step 1, which keeps this outbox only to drain; one saga in step 4 |
+| `game_native_transfer` `transfer.rs:160` | W to W | `:417` | `:528` | none: abort and disconnect | Call, step 4 |
+| `game_native_transfer_moved` `transfer.rs:511` | W to R | `:699` | `:971` | `game_native_transfer_moved_retry` `:747`, 30 s | Call, step 4 |
+| `game_native_transfer_release` `transfer.rs:803` | W to W | `:1009` | `:1080` | `game_native_transfer_release_retry` `:775`, 30 s | Call, step 4 |
+| `game_package_relocation_delivery` `package_relocation.rs:98` | W to W, W to R | `:559` | `:677` | `game_package_relocation_retry` `:108` | Kind 3 since step 1, which keeps this outbox only to drain; one saga in step 4 |
 
 ### Session control
 
@@ -491,9 +491,13 @@ Found in 4.1, on the pinned Host (`7c3ee551`), with two World Shards and a Realm
   queued, and its relocation arrived after 39, 45 and 89 ms. Forty Imports of 400 KB queued at once
   took about 30 ms each; a small call behind them was answered after 1.37 s, the first relocation
   arrived after 1.39 s and the last after 2.02 s. With Imports on a lane of their own, the first would
-  arrive about 0.23 s and the last about 1.4 s after the batch, from the same numbers.
-- A Transfer stuck in Escrow is settled by asking its target (Peer Call kind 14,
+  arrive about 0.23 s and the last about 1.4 s after the batch, from the same numbers. Accepted: one
+  lane carries Imports and Releases. A Realm whose Shards run on different hosts must measure again
+  before it relies on these numbers.
+- A Transfer stuck behind its source fence is settled by asking its target (Peer Call kind 14,
   `operator_resolve_transfer`); see [a stuck Transfer](../character-transfer.md#a-stuck-transfer).
+  The source keeps a departure record with the fence, and for a Package the crossing its Import
+  carried, because the target compares every field of the Release with the crossing it stored.
 
 ### 9. Character facts: one report, three tables
 
@@ -643,8 +647,8 @@ Found in step 1; not done there.
   trip stays under 1 / B: about 2.7 ms for the 369 above. The `/who` term grows with N, so the
   threshold falls as World Shards are added. That is a floor for Shards on one host: a Realm with
   Shards on different hosts must measure its round trip before it relies on one lane, and needs a
-  second command lane when its round trip exceeds 1 / B for its own N and P. Step 4.1 measured large calls (Transfer
-  Imports of up to 975 KB) on one node; see [decision 8](#8-one-transfer-saga).
+  second command lane when its round trip exceeds 1 / B for its own N and P. Step 4.1 measured large
+  calls (Transfer Imports of up to 975 KB) on one node; see [decision 8](#8-one-transfer-saga).
 - Whether dropping an outbox table removes its `st_outbound_stream` rows.
 - Row counts of the old tables on the production Shard. This proposal read no production state.
 - The pinned Host revision. `native-host/prepare-host.py` pins `7c3ee551`. The local Host checkout

@@ -277,44 +277,77 @@ they land.
 
 ## A stuck Transfer
 
-A Transfer is stuck when a Character waits in Escrow or behind an arrival fence and no message will
-move it. No step trusts the Operator's word about the other Shard: a reducer that settles an Escrow
-asks the Shard that would hold the other copy, and a step no Shard can check is done by hand with
-gameplay closed.
+A Transfer is stuck when its Character waits behind the source fence (`game_transfer_out`) or the
+arrival fence (`game_transfer_in`) and no message will move it. No step trusts the Operator's word
+about another Shard: a reducer that settles a source fence asks the Shard that would hold the other
+copy, and a hand step edits only routing, never a copy.
 
-The source writes `game_transfer_departure` with its Escrow: the target, the Character, and for a
-World Session its connection and origin. It deletes the row with the Escrow. The Transfer's result
-reducers never fail after the host's check (`crate::peer::require_host_result`): a step that cannot
-run logs an error with the Transfer id and keeps the Escrow, because a failed result reducer loses
-its call, and with it the only message that would settle the Transfer.
+The source writes `game_transfer_departure` with its fence: the target, the Character, the time,
+and for a World Session its connection and origin, for a Package the crossing its Import carried.
+The ledger deletes the departure wherever it deletes the fence. The Transfer's result reducers never
+fail after the host's check (`crate::peer::require_host_result`): a failed result reducer would
+lose its call, so a step that cannot run logs an error with the Transfer id and keeps the fence and
+the departure for the Operator.
 
-`operator_resolve_transfer(transfer_id)` runs on the source. It refuses unless the source holds a
-cross-Shard Escrow and its departure row, no message of the Transfer may still run on the target
-(the native Import in `game_native_transfer`, a Package Import in `game_peer_call` or its retry
-table, or an earlier question), and the target is a Peer Shard. It then asks the target over Peer
-Call kind 14, and the target answers in the same transaction as it decides:
+### Noticing one
 
-- **Held**: the target holds the Transfer's arrival (`game_transfer_in`). The source confirms and
-  finishes the Transfer, deletes its copy and sends the directory move; the Transfer goes on as if
-  its Import had answered.
+A Transfer settles in well under a second (89 ms for a Character near the Message Ceiling, 2 s for
+forty at once). On each World Shard, list the departures older than a minute (`<now>` is the current
+time in microseconds since the Unix epoch):
+
+```sql
+SELECT transfer_id, character_guid, target, created_micros FROM game_transfer_departure WHERE created_micros < <now> - 60000000;
+```
+
+For each one, its message, if any, is in `game_native_transfer` (`WHERE transfer_id = N`) or, for a
+Package, among `SELECT id, kind, payload FROM game_peer_call` and `game_peer_call_retry`. After the
+source has finished, the Transfer waits in `game_native_transfer_moved_retry` or
+`game_native_transfer_release_retry`, or as a kind 3 Moved or Release in `game_peer_call_retry`,
+and the source logs "directory update waits" or "release waits" with the reason.
+
+### Asking the target
+
+`operator_resolve_transfer(transfer_id)` runs on the source. It refuses unless the source holds the
+fence and its departure, no message of the Transfer may still run on the target (the native Import
+in `game_native_transfer`, a Package Import in `game_peer_call`, its retry table or the tables from
+before the channel, or an earlier question), and the target is a Peer Shard. It asks the target
+over Peer Call kind 14, and the target answers in the same transaction as it decides:
+
+- **Held**: the target holds the arrival (`game_transfer_in`) for that Character, and its Handoff or
+  Package arrival names the asking Shard as the source. The source confirms and finishes, deletes
+  its copy and sends the directory move; a Package's Moved and Release carry the stored crossing,
+  so the target's arrival accepts the Release.
 - **Never**: the target holds neither the arrival nor any copy of the Character. It writes
-  `game_transfer_refusal` for the Transfer id, and from then on refuses that Transfer's Import, so
-  the answer stays true. The source aborts the Escrow and turns the Character back: a World Session
-  to its origin and closed, a Package Character to its body with the relocation `Refused`. Transfer
-  ids come from the source's GUID range and are never reused, so the refusal row never expires.
-- **Neither**: the target holds the Character outside this Transfer, or the arrival names another
-  Character. It refuses the question and the source logs it. Settle that by hand.
+  `game_transfer_refusal` for the Transfer id, which refuses that Transfer's Import from then on,
+  so the answer stays true. The source then turns the Character back: a World Session to its origin
+  and closed, a Package Character to its body with the relocation `Refused`. Transfer ids come from
+  the source's GUID range and are never reused, so the refusal row never expires.
+- **Neither**: the target refuses the question, and the source keeps its fence and logs the reason.
+  See the last row of the table.
+
+A question or an answer the other Shard cannot run resends with the channel's backoff; one that is
+refused is only logged, and asking again gets the same answer. Peer Calls of kind 14 do not block
+removing a Peer Shard, but a departure whose target is the Shard does.
+
+### What settles each state
+
+Every hand step runs with gameplay closed, and every procedure ends with the check below.
 
 | Stuck state | How the Operator sees it | What settles it |
 | --- | --- | --- |
-| The source holds an Escrow, and no message of the Transfer waits | On the source: a row in `game_transfer_out` with `cross_database = true` and its `game_transfer_departure` row, and none in `game_native_transfer`; for a Package, no kind 3 Import in `game_peer_call` or `game_peer_call_retry` | `operator_resolve_transfer(transfer_id)` on the source |
-| The source holds an Escrow, and its Import waits for a target that is down | The same rows, and the Import still queued | Bring the target back; a Package Import that waits to resend can be abandoned ([Abandoning a Peer Call](#abandoning-a-peer-call)) |
-| The source holds an Escrow without a departure row | A Transfer that began before this release; no split Realm ran one | By hand: on the target, look for `game_transfer_in` and `game_character` of the guid. If it holds the arrival, run `confirm_import` and `finish_transfer` on the source, then settle the directory as in the next row. If it holds nothing, delete the source's `game_transfer_out` row and move the Character with the Operator reducers |
-| The Realm Shard refuses the directory move | The source logs "Transfer N directory update waits: reason" and keeps a `game_native_transfer_moved_retry` row, or a kind 3 Moved in `game_peer_call_retry`; the source holds no copy, the target holds a fenced arrival, the directory names the source | For "Transfer target is not another Peer World Shard": add the target back on the Realm Shard ([removing a Peer Shard](#removing-a-peer-shard)). For any other reason, by hand: check that the target holds the arrival and the source holds no copy, then on the Realm Shard set the Character's `game_character_directory.world` and `game_character_directory_version.world` to the target. The next resend then answers as already applied, and the release follows |
-| The target refuses the release | The source logs "Transfer N release waits: reason" and keeps a `game_native_transfer_release_retry` row, or a kind 3 Release in `game_peer_call_retry`; the directory names the target, the target holds a fenced arrival | By hand: check that the directory names the target and the source holds no copy, then on the target run `release_transfer(transfer_id, {"guid":0,"ownership":null})` and delete the Transfer's `game_native_handoff` row. The next resend then finds the Transfer released and answers Ok |
+| The source holds its fence and departure, and no message of the Transfer waits | The departure, and no message for it on the source | `operator_resolve_transfer(transfer_id)` on the source |
+| The source holds its fence, and its Import waits for a target that is down | The departure and its Import | Bring the target back. A Package Import waiting in `game_peer_call_retry` can be abandoned ([Abandoning a Peer Call](#abandoning-a-peer-call)) |
+| The source holds a cross-Shard fence with no departure | `SELECT transfer_id FROM game_transfer_out WHERE cross_database = true` lists an id that `game_transfer_departure` lacks. Only a Transfer begun before this release has none, and no split Realm ran one | Nothing: leave the fence, which keeps the source copy whole, and report it. The source cannot know its target, and asking the wrong Shard would make it answer "never" for a Transfer another Shard holds |
+| The Realm Shard refuses the directory move: "Transfer target is not another Peer World Shard" | The source logs the reason and keeps its resend; the source holds no copy, the target holds the arrival, the directory names the source | List the target again on the Realm Shard ([removing a Peer Shard](#removing-a-peer-shard)); the next resend lands |
+| The Realm Shard refuses it for any other reason | The same, with another reason. Only a hand edit of the Realm Shard's directory reaches this | By hand: (1) on the source, `SELECT guid FROM game_character WHERE guid = G` and `SELECT transfer_id FROM game_transfer_out WHERE character_guid = G` return nothing; (2) on the target, `SELECT character_guid FROM game_transfer_in WHERE transfer_id = N` returns G; (3) on the Realm Shard, make the directory name the source again with the Account A that the waiting move carries (the source's resend row shows it), so the resend applies in full: `UPDATE game_character_directory SET world = <source>, account_id = A WHERE guid = G` and `UPDATE game_character_directory_version SET world = <source>, revision = 0 WHERE guid = G`, or insert both rows when they are missing; (4) wait for the next resend: the directory names the target, and the release follows. Naming the target by hand instead would skip the World Session and Group updates the move makes |
+| The target refuses the release | The source logs "release waits" with the reason; the directory names the target, the target holds the arrival | The target no longer lists the source or names another Realm Shard: list them again, and the source's resend, which carries the stored Transfer, lands. No other refusal is reachable without a hand edit of the target's tables: the arrival, its Handoff or Package arrival, and the fence are written together and only the release deletes them. Do not release a fence by hand |
+| The target answers neither | The source logs "question about Transfer N … refused" with the reason | Only a bug or a hand edit reaches this, because a Character leaves the target only through the target's finish, which deletes its copy. Two copies then exist. Keep gameplay closed, leave the source fence as it is, record the rows below on all three Shards and report it; removing either copy by hand is what this table never does |
 
-Peer Calls of kind 14 do not block removing a Peer Shard: a question or answer that never runs
-changes nothing, and asking again gives the same answer.
+The check, on every World Shard, for Character G: `SELECT guid FROM game_character WHERE guid = G`,
+`SELECT transfer_id FROM game_transfer_out WHERE character_guid = G` and
+`SELECT transfer_id FROM game_transfer_in WHERE character_guid = G`. Exactly one Shard returns the
+Character, no Shard returns a fence, and on the Realm Shard
+`SELECT world FROM game_character_directory WHERE guid = G` names that Shard.
 
 ## Manifest discipline
 

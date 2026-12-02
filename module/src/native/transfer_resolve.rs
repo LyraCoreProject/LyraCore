@@ -1,8 +1,9 @@
-//! Settles a Transfer whose source holds an Escrow that no message will settle, by asking its
-//! target. See `docs/character-transfer.md#a-stuck-transfer`.
+//! Settles a Transfer whose source fence no message will settle, by asking its target. See
+//! `docs/character-transfer.md#a-stuck-transfer`.
 
 use spacetimedb::{reducer, Identity, ReducerContext, SpacetimeType, Table};
 
+use super::handoff::game_native_handoff;
 use super::peer_call::{self, Answer, Outcome};
 use super::transfer::{
     game_native_transfer, game_transfer_departure, game_transfer_refusal, DeparturePassenger,
@@ -50,7 +51,7 @@ impl peer_call::Call for Message {
 }
 
 /// Asks the target of Transfer `transfer_id` whether it imported the Character, and settles the
-/// source's Escrow by the answer. Read `docs/character-transfer.md#a-stuck-transfer` first.
+/// source fence by the answer. Read `docs/character-transfer.md#a-stuck-transfer` first.
 #[reducer]
 pub fn operator_resolve_transfer(ctx: &ReducerContext, transfer_id: u64) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
@@ -59,13 +60,13 @@ pub fn operator_resolve_transfer(ctx: &ReducerContext, transfer_id: u64) -> Resu
         .transfer_id()
         .find(transfer_id)
         .filter(|escrow| escrow.cross_database)
-        .ok_or("this Shard holds no cross-Shard Escrow for that Transfer")?;
+        .ok_or("this Shard holds no cross-Shard source fence for that Transfer")?;
     let departure = ctx
         .db
         .game_transfer_departure()
         .transfer_id()
         .find(transfer_id)
-        .ok_or("this Transfer has no departure record; settle it by hand")?;
+        .ok_or("this Transfer has no departure record; leave its fence and report it")?;
     if unsettled(ctx, transfer_id) {
         return Err("a message of this Transfer may still run on its target; wait for it".into());
     }
@@ -127,11 +128,16 @@ fn held(ctx: &ReducerContext, transfer_id: u64, guid: u64) -> Result<bool, Strin
                 arrival.character_guid
             ));
         }
+        if arrival_source(ctx, transfer_id) != Some(ctx.sender()) {
+            return Err(format!(
+                "Transfer {transfer_id} did not arrive here from the Shard that asks"
+            ));
+        }
         return Ok(true);
     }
     if ctx.db.game_character().guid().find(guid).is_some() {
         return Err(format!(
-            "this Shard holds Character {guid} outside Transfer {transfer_id}; settle it by hand"
+            "this Shard holds Character {guid} outside Transfer {transfer_id}; report it"
         ));
     }
     ctx.db.game_transfer_refusal().insert(TransferRefusal {
@@ -140,6 +146,17 @@ fn held(ctx: &ReducerContext, transfer_id: u64, guid: u64) -> Result<bool, Strin
         character_guid: guid,
     });
     Ok(false)
+}
+
+/// The Shard an arrival came from: a Package arrival names it, a World Session's Handoff names it.
+fn arrival_source(ctx: &ReducerContext, transfer_id: u64) -> Option<Identity> {
+    super::package_relocation::arrival_source(ctx, transfer_id).or_else(|| {
+        ctx.db
+            .game_native_handoff()
+            .iter()
+            .find(|handoff| handoff.transfer_id == transfer_id)
+            .and_then(|handoff| handoff.transfer_source)
+    })
 }
 
 fn settle(ctx: &ReducerContext, transfer_id: u64, held: bool) -> Result<(), String> {
@@ -179,8 +196,8 @@ fn settle(ctx: &ReducerContext, transfer_id: u64, held: bool) -> Result<(), Stri
         (DeparturePassenger::WorldSession(session), false) => {
             super::transfer::abort(ctx, transfer_id, guid, session.origin, session.connection);
         }
-        (DeparturePassenger::Package, held) => {
-            super::package_relocation::resolved(ctx, transfer_id, departure.target, held);
+        (DeparturePassenger::Package(crossing), held) => {
+            super::package_relocation::resolved(ctx, crossing, held);
         }
     }
     spacetimedb::log::warn!(
@@ -194,7 +211,8 @@ fn settle(ctx: &ReducerContext, transfer_id: u64, held: bool) -> Result<(), Stri
     Ok(())
 }
 
-// A question that never ran can be asked again; an answer that never ran is asked for again.
+// Either message resends while its target cannot run it, and a refused one is only logged: the
+// Operator asks again, and the target answers as before.
 pub(super) fn answered(target: Identity, message: Message, outcome: Outcome) -> Answer {
     match outcome {
         Outcome::Undelivered(_) => Answer::Resend,

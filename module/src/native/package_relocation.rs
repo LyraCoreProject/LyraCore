@@ -38,7 +38,7 @@ pub struct PackageRelocation {
 }
 
 #[derive(SpacetimeType, Clone, PartialEq, Eq)]
-pub(super) struct Crossing {
+pub(crate) struct Crossing {
     id: u64,
     guid: u64,
     account_id: u64,
@@ -378,8 +378,12 @@ fn begin(
         request.id,
         request.guid,
         target,
-        super::transfer::DeparturePassenger::Package,
+        super::transfer::DeparturePassenger::Package(crossing.clone()),
     );
+    #[cfg(feature = "package_test_fixture")]
+    if super::transfer::fault(ctx) == Some(super::transfer::TransferFault::LoseImport) {
+        return Ok(());
+    }
     send(
         ctx,
         target,
@@ -575,7 +579,17 @@ pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome)
             let reason = abandonment.reason("the destination never ran the import");
             refuse_import(ctx, &import.crossing, reason);
         }
-        (Message::Import(import), Outcome::Accepted) => roll_forward(ctx, import.crossing),
+        (Message::Import(import), Outcome::Accepted) => {
+            #[cfg(feature = "package_test_fixture")]
+            if super::transfer::fault(ctx) == Some(super::transfer::TransferFault::LoseResult) {
+                spacetimedb::log::warn!(
+                    "Package relocation {} result dropped by a test fault",
+                    import.crossing.id
+                );
+                return Answer::Settled;
+            }
+            roll_forward(ctx, import.crossing)
+        }
         (Message::Moved(crossing), Outcome::Accepted) => {
             send(ctx, crossing.target, Message::Release(crossing));
         }
@@ -591,55 +605,30 @@ fn roll_forward(ctx: &ReducerContext, crossing: Crossing) {
     match transfer::apply_confirm(&mut CtxShard { ctx }, id)
         .and_then(|()| transfer::apply_finish_step(&mut CtxShard { ctx }, id))
     {
-        Ok(()) => {
-            super::transfer::departed(ctx, id);
-            send(ctx, crossing.realm, Message::Moved(crossing));
-        }
+        Ok(()) => send(ctx, crossing.realm, Message::Moved(crossing)),
         Err(error) => spacetimedb::log::error!(
             "Package relocation {id} was imported but its source cannot confirm: {error}"
         ),
     }
 }
 
-/// Settles relocation `id` by its target's answer to `operator_resolve_transfer`.
-pub(super) fn resolved(ctx: &ReducerContext, id: u64, target: Identity, held: bool) {
-    let Some(request) = ctx.db.game_package_relocation().id().find(id) else {
-        spacetimedb::log::error!(
-            "Package relocation {id} has no request here; it keeps its Escrow"
-        );
-        return;
-    };
-    let Some(realm) = realm_shard(ctx) else {
-        spacetimedb::log::error!("Package relocation {id} has no Realm Shard; it keeps its Escrow");
-        return;
-    };
-    let Some(account_id) = ctx
-        .db
-        .game_character()
-        .guid()
-        .find(request.guid)
-        .map(|character| character.account_id)
-    else {
-        spacetimedb::log::error!(
-            "Package relocation {id} keeps its Escrow: its Character {} is missing",
-            request.guid
-        );
-        return;
-    };
-    let crossing = Crossing {
-        id,
-        guid: request.guid,
-        account_id,
-        package: request.package_name,
-        realm,
-        target,
-        revision: directory::revision(ctx),
-    };
+/// Settles a relocation by its target's answer to `operator_resolve_transfer`, with the crossing
+/// its Import carried: the target's arrival compares every field of the Release with it.
+pub(super) fn resolved(ctx: &ReducerContext, crossing: Crossing, held: bool) {
     if held {
         roll_forward(ctx, crossing);
     } else {
         refuse_import(ctx, &crossing, "the destination never imported it".into());
     }
+}
+
+/// The Shard relocation `id` arrived from, while its body waits for the release.
+pub(super) fn arrival_source(ctx: &ReducerContext, id: u64) -> Option<Identity> {
+    ctx.db
+        .game_package_arrival()
+        .id()
+        .find(id)
+        .map(|arrival| arrival.source)
 }
 
 /// Whether an Import of relocation `id` may still run on its target: queued, or waiting to resend.
@@ -674,7 +663,6 @@ fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) {
         );
         return;
     }
-    super::transfer::departed(ctx, crossing.id);
     if crate::actor::restore_sessionless_body(ctx, crossing.guid).is_none() {
         spacetimedb::log::error!(
             "Package relocation {} was refused, but its Character {} has no body",

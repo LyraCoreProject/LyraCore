@@ -1,10 +1,11 @@
-"""A native Transfer whose directory move the Realm Shard refuses, whose result is lost, or whose
-Import is lost settles with one copy of its Character."""
+"""A Transfer whose directory move the Realm Shard refuses, whose result is lost, or whose Import is
+lost settles with one copy of its Character, for a World Session and for a Package Character."""
 
 import struct
 import time
 
 from headless import creates
+from package_groups import package_character
 
 ORIGIN_MAP, DESTINATION_MAP = 0, 1
 
@@ -49,8 +50,8 @@ def enter(host, client, guid, shard):
 
 
 def copies(host, shards, guid):
-    """Per World Shard: whether it holds the Character row and whether an Escrow or arrival fences it;
-    and the World Shard the Realm directory names."""
+    """Per World Shard: whether it holds the Character row and whether a source or arrival fence
+    holds it; and the World Shard the Realm directory names."""
     held = {}
     for shard in shards:
         row = bool(host.rows(f'SELECT guid FROM game_character WHERE guid = {guid}', shard))
@@ -63,17 +64,31 @@ def copies(host, shards, guid):
     return held, owner
 
 
-def one_copy(host, shards, guid):
-    """Fails on two unfenced copies, or on no copy at all; returns what it saw."""
-    held, owner = copies(host, shards, guid)
+def violation(held):
+    """What breaks the Transfer invariant: an unfenced copy beside any other copy, which could be
+    released into a second live Character, or no copy at all. No state of the saga allows either."""
+    copies_held = [shard for shard, (row, _) in held.items() if row]
     live = [shard for shard, (row, fenced) in held.items() if row and not fenced]
-    assert len(live) <= 1, f'two live copies of {guid}: {held}'
-    assert any(row for row, _ in held.values()), f'no copy of {guid}: {held}'
-    return held, owner
+    if not copies_held:
+        return 'no copy'
+    if live and len(copies_held) > 1:
+        return 'an unfenced copy beside another copy'
+    return None
+
+
+def one_copy(host, shards, guid):
+    """Fails when two looks in a row break the invariant: one look reads the Shards one after another,
+    so a transaction between its reads can show a state no Shard was in; returns the second look."""
+    seen = copies(host, shards, guid)
+    if violation(seen[0]):
+        again = copies(host, shards, guid)
+        assert not violation(again[0]), f'{violation(again[0])} of {guid}: {seen} then {again}'
+        seen = again
+    return seen
 
 
 def watch(host, shards, guid, condition, message, timeout=60):
-    """Waits for `condition`, checking that the Character has exactly one copy at every look."""
+    """Waits for `condition`, checking the invariant at every look."""
     deadline = time.monotonic() + timeout
     while True:
         seen = one_copy(host, shards, guid)
@@ -81,7 +96,7 @@ def watch(host, shards, guid, condition, message, timeout=60):
             return seen
         if time.monotonic() > deadline:
             raise AssertionError(f'{message}: {seen}')
-        time.sleep(0.1)
+        time.sleep(0.02)
 
 
 def teleport(host, client, guid, source, map_id):
@@ -117,7 +132,7 @@ def check(host):
     while time.monotonic() < stop:
         held, owner = one_copy(host, shards, guid)
         assert held[kalimdor] == (True, True) and owner == eastern, held
-        time.sleep(0.2)
+        time.sleep(0.02)
     assert host.rows('SELECT scheduled_id FROM game_native_transfer_moved_retry', eastern), 'the refused move was not kept'
     host.call('operator_add_peer_shard', [host.identity(kalimdor), 'kalimdor'])
     watch(host, shards, guid, lambda held, owner: held[kalimdor] == (True, False) and owner == kalimdor,
@@ -159,8 +174,61 @@ def check(host):
         host.call('operator_resolve_transfer', [transfer], database=eastern)
         raise AssertionError('a settled Transfer was resolved again')
     except RuntimeError as error:
-        assert 'no cross-Shard Escrow' in str(error), error
+        assert 'no cross-Shard source fence' in str(error), error
     client = host.connect('RECOVERY')
     assert client.read()[0] == 0x1ee
     enter(host, client, guid, eastern)
     one_copy(host, shards, guid)
+
+    check_package(host, eastern, kalimdor)
+
+
+def relocation(host, shard, id):
+    rows = host.rows(f'SELECT result FROM game_package_relocation WHERE id = {id}', shard)
+    return rows[0][0][0] if rows else None
+
+
+def relocate(host, shard, guid, trigger):
+    host.call('debug_request_package_relocation', ['test_fixture', guid, trigger], database=shard)
+    return host.rows(f'SELECT id FROM game_package_relocation WHERE guid = {guid}', shard)[-1][0]
+
+
+def check_package(host, eastern, kalimdor):
+    """A Package relocation that "held" rolls forward with the crossing its Import carried, so the
+    target accepts its Release; one that "never" ran turns back."""
+    shards = (eastern, kalimdor)
+    forward, backward = 5090670, 5090671
+    for world in shards:
+        for trigger, origin, target in ((forward, ORIGIN_MAP, DESTINATION_MAP), (backward, DESTINATION_MAP, ORIGIN_MAP)):
+            host.sql(f'INSERT INTO game_area_trigger (id,map_id,x,y,z,radius,box_length,box_width,box_height,box_yaw) '
+                     f'VALUES ({trigger},{origin},0,0,0,5,0,0,0,0)', world)
+            host.sql(f"INSERT INTO game_areatrigger_teleport (trigger_id,target_map,x,y,z,o,name) "
+                     f"VALUES ({trigger},{target},0,0,0,0,'Recovery')", world)
+    guid = package_character(host, eastern, 'Porter', 'test_fixture')
+
+    fault(host, eastern, 'loseResult')
+    held = relocate(host, eastern, guid, forward)
+    watch(host, shards, guid, lambda held_, owner: held_[eastern] == (True, True) and held_[kalimdor] == (True, True),
+          'the lost relocation result left no stuck Transfer')
+    fault(host, eastern, None)
+    host.call('operator_resolve_transfer', [held], database=eastern)
+    watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, False) and held_[eastern] == (False, False)
+          and owner == kalimdor and relocation(host, eastern, held) == 1,
+          'the held relocation did not arrive')
+    assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}', kalimdor) == [[guid]]
+    assert not host.rows(f'SELECT id FROM game_package_arrival WHERE id = {held}', kalimdor)
+    assert not host.rows('SELECT id FROM game_peer_call_retry', eastern), 'a leg of the held relocation kept resending'
+    host.call('debug_take_package_relocation', ['test_fixture', held], database=eastern)
+
+    fault(host, kalimdor, 'loseImport')
+    never = relocate(host, kalimdor, guid, backward)
+    watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, True) and held_[eastern] == (False, False),
+          'the lost relocation Import left no source fence')
+    fault(host, kalimdor, None)
+    host.call('operator_resolve_transfer', [never], database=kalimdor)
+    watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, False) and held_[eastern] == (False, False)
+          and owner == kalimdor and relocation(host, kalimdor, never) == 2,
+          'the never-imported relocation did not turn back')
+    assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}', kalimdor) == [[guid]]
+    assert host.rows('SELECT transfer_id FROM game_transfer_refusal', eastern) == [[never]]
+    assert not host.rows('SELECT transfer_id FROM game_transfer_departure', kalimdor)
