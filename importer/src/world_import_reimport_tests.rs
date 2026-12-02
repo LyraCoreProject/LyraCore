@@ -578,3 +578,79 @@ fn a_gameobject_pool_reload_empties_the_members_and_links_until_they_reload() {
         pools[0].rows.len()
     );
 }
+
+/// A scoped table's bound: a stored row of `owned` is in the load's scope and replaced, one of
+/// `kept` lies outside every listed scope and survives. `game_form` and `game_spell_group_rule`
+/// are keyed by their scope, so the sample writes the replaced key again; their arms share this
+/// path with `game_form_spell` and `game_spell_group`.
+const fn scoped_on(
+    table: &'static str,
+    key: &'static str,
+    column: &'static str,
+    owned: u64,
+    kept: u64,
+    outside: Option<u64>,
+) -> Bound {
+    Bound {
+        table,
+        key,
+        column,
+        owned,
+        kept: Some(kept),
+        outside,
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spell_reimport_replaces_spells_below_50_000_the_curated_offers_and_the_forms_and_groups_it_names(
+) {
+    let floor = FIXTURE_SPELL_ID_FLOOR;
+    let package_form = u64::from(lyracore_package_delta::ids::PACKAGE_FORM_ID_FLOOR);
+    // The Module seeds fixture spells from 50,000, so a kept spell row sits above them.
+    let past_fixtures = |table, key| Bound {
+        table,
+        key,
+        column: key,
+        owned: u64::from(floor) - 1,
+        kept: Some(4_999_999),
+        outside: Some(u64::from(floor)),
+    };
+    reimport(
+        "spell",
+        &[
+            past_fixtures("game_spell", "spell_id"),
+            below_on("game_spell_effect", "id", "spell_id", floor),
+            below_on("game_spell_reagent", "id", "spell_id", floor),
+            past_fixtures("game_creature_ai_spell_metadata", "spell_id"),
+            past_fixtures("game_spell_follow_up", "spell_id"),
+            below_on("game_spell_form", "id", "spell_id", floor),
+            Bound {
+                table: "game_trainer_spell",
+                key: "id",
+                column: "id",
+                owned: 5_200_499,
+                kept: Some(5_200_500),
+                outside: Some(5_200_500),
+            },
+            Bound {
+                table: "game_trainer_spell",
+                key: "id",
+                column: "id",
+                owned: 5_200_001,
+                kept: Some(5_199_999),
+                outside: Some(5_199_999),
+            },
+            scoped_on(
+                "game_form_spell",
+                "id",
+                "form_id",
+                17,
+                18,
+                Some(package_form),
+            ),
+            scoped_on("game_spell_group", "id", "group_id", 1007, 1008, None),
+        ],
+        none,
+    );
+}

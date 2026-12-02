@@ -2111,11 +2111,7 @@ fn build_loot_family_rows(
 }
 
 fn item_loads(items: ItemRows) -> Vec<TableLoad> {
-    let load = |table, rows| TableLoad {
-        family: lyracore_package_delta::ITEM_FAMILY,
-        table,
-        rows,
-    };
+    let load = |table, rows| TableLoad::new(lyracore_package_delta::ITEM_FAMILY, table, rows);
     vec![
         load("game_item_template", items.templates),
         load("game_creature_loot", items.loot),
@@ -3097,6 +3093,7 @@ pub(crate) fn world_sample_loads() -> Vec<TableLoad> {
     loads.extend(vmangos_creatures::tests::creature_sample_loads());
     loads.extend(gameobjects_tests::sample_loads());
     loads.extend(game_events::tests::sample_loads());
+    loads.extend(crate::spell::tests::sample_loads());
     let (summon, broadcast) = crate::eventai::vmangos::sample_rows();
     let creature_ai =
         |table, row| TableLoad::new(lyracore_package_delta::CREATURE_AI_FAMILY, table, vec![row]);

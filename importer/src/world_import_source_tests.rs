@@ -52,11 +52,7 @@ fn a_creature_ai_import_brings_the_quests_and_gossip_families() {
     ] {
         plan.absorb(DumpPlan {
             stmts: vec![format!("DELETE FROM {table}")],
-            loads: vec![crate::load::TableLoad {
-                family,
-                table,
-                rows: Vec::new(),
-            }],
+            loads: vec![crate::load::TableLoad::new(family, table, Vec::new())],
             stamps: vec![(family, 2)],
             world_source_manifest: manifest(family),
             ..Default::default()

@@ -26,7 +26,7 @@ use wow_dbc::{DbcTable, Indexable};
 use wow_world_base::vanilla::AuraMod;
 
 use crate::dbc::{open_chain, read_table};
-use crate::dump::push_insert;
+use crate::load::{Row, TableLoad};
 use crate::spell_snapshot::{
     write_snapshot, AiMetadataRow, ReagentRow, SpellEffectRow, SpellHeaderRow, SpellRows,
     TrainerRow,
@@ -38,7 +38,6 @@ use lyracore_importer::spell_kind::{
 use lyracore_importer::spell_overrides::{self, NamedSpell};
 use std::path::Path;
 
-use lyracore_package_delta::ids::PACKAGE_FORM_ID_FLOOR;
 use lyracore_shared::packing::power_type;
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_CONTROL, A_DAMAGE_SHIELD, A_FLAG, A_FORM_ENTRY_CHANCE, A_FORM_POWER_RETAINED,
@@ -1640,153 +1639,88 @@ fn fishing_marker_rows() -> Vec<SpellEffectRow> {
         .collect()
 }
 
-fn assemble_spell_sql(
-    rows: &SpellRows,
-    only: &[u32],
-    curated_trainers_requested: bool,
-) -> Vec<String> {
-    let mut stmts: Vec<String> = spell_delete_statements(only);
-    push_insert(
-        &mut stmts,
-        "game_spell",
-        "spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative,cast_flags,stances,family_name,family_flags,proc_flags,proc_chance,proc_charges,max_duration_ms,custom_flags,min_target_level,single_target_key,form_mask,form_exclude,attributes_ex_2,visual_id,duration_index,category,category_cooldown_ms,equipped_item_class,equipped_item_subclass_mask,equipped_item_inventory_mask,attributes_ex_3,attributes_ex_4,damage_class,gcd_category,interrupt_flags,channel_interrupt_flags,prevention_type,max_affected_targets,speed_yps,attributes_ex,cost_per_second",
-        &rows.headers.iter().map(SpellHeaderRow::sql_values).collect::<Vec<_>>(),
-    );
-    push_insert(
-        &mut stmts,
-        "game_spell_effect",
-        "id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported",
-        &rows.effects.iter().map(SpellEffectRow::sql_values).collect::<Vec<_>>(),
-    );
-    push_insert(
-        &mut stmts,
-        "game_spell_reagent",
-        "id,spell_id,item_entry,count",
-        &rows
-            .reagents
-            .iter()
-            .map(ReagentRow::sql_values)
-            .collect::<Vec<_>>(),
-    );
-    push_insert(
-        &mut stmts,
-        "game_creature_ai_spell_metadata",
-        "spell_id,exclude_caster",
-        &rows
-            .eventai_metadata
-            .iter()
-            .map(AiMetadataRow::sql_values)
-            .collect::<Vec<_>>(),
-    );
-    push_insert(
-        &mut stmts,
-        "game_spell_follow_up",
-        "spell_id,follow_up_spell_id",
-        &rows
-            .follow_ups
-            .iter()
-            .map(|(spell, follow_up)| format!("({spell},{follow_up})"))
-            .collect::<Vec<_>>(),
-    );
-
-    crate::spell_form::push_form_sql(&mut stmts, &rows.forms);
-    push_insert(
-        &mut stmts,
-        "game_spell_form",
-        "id,spell_id,form_id,excluded",
-        &rows
-            .headers
-            .iter()
-            .flat_map(|header| {
-                crate::spell_form::dbc_form_set(header.form_mask, header.form_exclude).map(
-                    move |(form_id, excluded)| {
-                        format!(
-                            "({},{},{form_id},{excluded})",
-                            lyracore_package_delta::packed_spell_form_id(header.spell_id, form_id),
-                            header.spell_id
-                        )
-                    },
-                )
-            })
-            .collect::<Vec<_>>(),
-    );
-
-    for row in &rows.fishing {
-        stmts.push(format!(
-            "DELETE FROM game_spell_effect WHERE id = {}",
-            row.row_id()
-        ));
-        stmts.push(format!(
-            "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported) VALUES {}",
-            row.sql_values()
-        ));
-    }
-
-    if curated_trainers_requested {
-        for n in 0..CURATED_TRAINER_ID_SPAN {
-            stmts.push(format!(
-                "DELETE FROM game_trainer_spell WHERE id = {}",
-                CURATED_TRAINER_ID_BASE + n
-            ));
+/// The spell family's loads. A full import replaces every spell below `FIXTURE_SPELL_ID_FLOOR`;
+/// an `--only` import replaces only the spells it names, and writes a fishing marker only for a
+/// named spell. Forms and spell groups replace the ones they name.
+fn spell_loads(rows: &SpellRows, only: &[u32], curated_trainers_requested: bool) -> Vec<TableLoad> {
+    let family = lyracore_package_delta::SPELL_FAMILY;
+    let load = |table, rows: Vec<Row>| {
+        if only.is_empty() {
+            TableLoad::new(family, table, rows)
+        } else {
+            TableLoad::scoped(family, table, rows, only.iter().copied().map(u64::from))
         }
-        push_insert(
-            &mut stmts,
-            "game_trainer_spell",
-            "id,trainer_entry,spell_id,cost,required_level,learn_skill_line,learn_skill_cap,required_skill,required_skill_value",
-            &rows
-                .trainers
+    };
+    let effects = rows
+        .effects
+        .iter()
+        .chain(
+            rows.fishing
                 .iter()
-                .map(TrainerRow::sql_values)
-                .collect::<Vec<_>>(),
-        );
+                .filter(|row| only.is_empty() || only.contains(&row.spell_id)),
+        )
+        .map(SpellEffectRow::load_row)
+        .collect();
+    let forms = rows.headers.iter().flat_map(|header| {
+        crate::spell_form::dbc_form_set(header.form_mask, header.form_exclude).map(
+            move |(form_id, excluded)| {
+                Row::new()
+                    .with(
+                        "id",
+                        lyracore_package_delta::packed_spell_form_id(header.spell_id, form_id),
+                    )
+                    .with("spell_id", header.spell_id)
+                    .with("form_id", form_id)
+                    .with("excluded", excluded)
+            },
+        )
+    });
+    let mut loads = vec![
+        load(
+            "game_spell",
+            rows.headers.iter().map(SpellHeaderRow::load_row).collect(),
+        ),
+        load("game_spell_effect", effects),
+        load(
+            "game_spell_reagent",
+            rows.reagents.iter().map(ReagentRow::load_row).collect(),
+        ),
+        load(
+            "game_creature_ai_spell_metadata",
+            rows.eventai_metadata
+                .iter()
+                .map(AiMetadataRow::load_row)
+                .collect(),
+        ),
+        load(
+            "game_spell_follow_up",
+            rows.follow_ups
+                .iter()
+                .map(|&(spell, follow_up)| {
+                    Row::new()
+                        .with("spell_id", spell)
+                        .with("follow_up_spell_id", follow_up)
+                })
+                .collect(),
+        ),
+        load("game_spell_form", forms.collect()),
+        load("game_operator_spell_source", Vec::new()),
+    ];
+    loads.extend(crate::spell_form::form_loads(&rows.forms));
+    if curated_trainers_requested {
+        loads.push(TableLoad::new(
+            family,
+            "game_trainer_spell",
+            rows.trainers.iter().map(TrainerRow::load_row).collect(),
+        ));
     }
-
-    stmts
+    loads
 }
 
-pub(crate) const CURATED_TRAINER_ID_BASE: u64 = 5_200_000;
-pub(crate) const CURATED_TRAINER_ID_SPAN: u64 = 500;
-
-const SYNTHETIC_SPELL_ID_FLOOR: u32 = 50_000;
-
-// A Form Set row for a Package Form belongs to Package Deltas.
-fn spell_delete_statements(only: &[u32]) -> Vec<String> {
-    if only.is_empty() {
-        return vec![
-            format!("DELETE FROM game_spell WHERE spell_id < {SYNTHETIC_SPELL_ID_FLOOR}"),
-            format!("DELETE FROM game_spell_effect WHERE spell_id < {SYNTHETIC_SPELL_ID_FLOOR}"),
-            format!("DELETE FROM game_spell_reagent WHERE spell_id < {SYNTHETIC_SPELL_ID_FLOOR}"),
-            format!("DELETE FROM game_creature_ai_spell_metadata WHERE spell_id < {SYNTHETIC_SPELL_ID_FLOOR}"),
-            format!("DELETE FROM game_spell_follow_up WHERE spell_id < {SYNTHETIC_SPELL_ID_FLOOR}"),
-            format!(
-                "DELETE FROM game_spell_form WHERE spell_id < {SYNTHETIC_SPELL_ID_FLOOR} AND form_id < {PACKAGE_FORM_ID_FLOOR}"
-            ),
-        ];
-    }
-    let mut ids: Vec<u32> = only.to_vec();
-    ids.sort_unstable();
-    ids.dedup();
-    let mut dels = Vec::with_capacity(ids.len() * 6);
-    for id in ids {
-        dels.push(format!("DELETE FROM game_spell WHERE spell_id = {id}"));
-        dels.push(format!(
-            "DELETE FROM game_spell_effect WHERE spell_id = {id}"
-        ));
-        dels.push(format!(
-            "DELETE FROM game_spell_reagent WHERE spell_id = {id}"
-        ));
-        dels.push(format!(
-            "DELETE FROM game_creature_ai_spell_metadata WHERE spell_id = {id}"
-        ));
-        dels.push(format!(
-            "DELETE FROM game_spell_follow_up WHERE spell_id = {id}"
-        ));
-        dels.push(format!(
-            "DELETE FROM game_spell_form WHERE spell_id = {id} AND form_id < {PACKAGE_FORM_ID_FLOOR}"
-        ));
-    }
-    dels
-}
+pub(crate) const CURATED_TRAINER_ID_BASE: u64 =
+    lyracore_package_delta::ids::CURATED_TRAINER_ID_FLOOR;
+pub(crate) const CURATED_TRAINER_ID_SPAN: u64 =
+    lyracore_package_delta::ids::CURATED_TRAINER_ID_CEIL - CURATED_TRAINER_ID_BASE;
 
 fn trainer_cost(required_level: u8) -> u32 {
     (required_level.max(1) as u32) * 50
@@ -1924,20 +1858,11 @@ pub(crate) fn selected_world_plan(
         rows.fishing.iter().map(SpellEffectRow::row_id).collect();
     rows.effects
         .retain(|effect| !replaced.contains(&effect.row_id()));
-    let mut stmts = assemble_spell_sql(&rows, only, !trainers.is_empty());
-    groups::append(source, &tables.spells, &rows, &mut stmts)?;
-    if only.is_empty() {
-        stmts.push("DELETE FROM game_operator_spell_source WHERE spell_id < 50000".into());
-    } else {
-        for id in only {
-            stmts.push(format!(
-                "DELETE FROM game_operator_spell_source WHERE spell_id = {id}"
-            ));
-        }
-    }
+    let mut loads = spell_loads(&rows, only, !trainers.is_empty());
+    loads.extend(groups::loads(source, &tables.spells, &rows)?);
 
     Ok(crate::world_import::DumpPlan {
-        stmts,
+        loads,
         stamps: vec![(lyracore_package_delta::SPELL_FAMILY, cov.spells as u64)],
         world_source_manifest: manifest,
         ..Default::default()
@@ -1965,8 +1890,93 @@ fn save_snapshot(rows: &SpellRows, cov: &Coverage, path: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// One load of every table the spell family builds, each with rows but the cleared
+    /// Operator spell sources: Fireball with a Form Set, a reagent, EventAI metadata, a follow-up
+    /// and a curated trainer offer, Battle Stance, and spell group 1007.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        let mut fireball = crate::spell_snapshot::tests::header(133, "Fireball");
+        fireball.form_mask = 1 << (17 - 1);
+        let rows = SpellRows {
+            headers: vec![fireball],
+            effects: vec![blank_effect(133, 0)],
+            reagents: vec![ReagentRow {
+                id: 133 << 3,
+                spell_id: 133,
+                item_entry: 25,
+                count: 1,
+            }],
+            eventai_metadata: vec![AiMetadataRow {
+                spell_id: 133,
+                exclude_caster: true,
+            }],
+            follow_ups: vec![(133, 116)],
+            trainers: vec![TrainerRow {
+                id: CURATED_TRAINER_ID_BASE,
+                trainer_entry: 5_090_042,
+                spell_id: 133,
+                cost: 100,
+                required_level: 1,
+                learn_skill_line: 0,
+                learn_skill_cap: 0,
+                required_skill: 0,
+                required_skill_value: 0,
+            }],
+            forms: crate::spell_form::form_rows(&crate::spell_form::tests::build_5875_rows()[1..2]),
+            ..Default::default()
+        };
+        let mut loads = spell_loads(&rows, &[], true);
+        let groups = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_group (group_id INTEGER, group_spell_id INTEGER, spell_id INTEGER,
+                 build_min INTEGER, build_max INTEGER, PRIMARY KEY (group_id, group_spell_id, spell_id));
+             INSERT INTO spell_group VALUES (1007, 0, 20911, 0, 5875);
+             CREATE TABLE spell_group_stack_rules (group_id INTEGER, build INTEGER, stack_rule INTEGER,
+                 PRIMARY KEY (group_id, build));
+             INSERT INTO spell_group_stack_rules VALUES (1007, 0, 1);",
+        );
+        let grouped = SpellRows {
+            effects: vec![SpellEffectRow {
+                kind: A_MOD_DAMAGE_TAKEN_FLAT,
+                ..blank_effect(20911, 0)
+            }],
+            ..Default::default()
+        };
+        loads.extend(groups::loads(&groups, &[], &grouped).unwrap());
+        loads
+    }
+
+    use lyracore_package_delta::ids::PACKAGE_FORM_ID_FLOOR;
+
+    /// The spell loads as the SQL a Shard or SQLite fixture runs: each load's delete, as its
+    /// first batch deletes, then its rows.
+    pub(crate) fn spell_load_sql(loads: &[TableLoad]) -> Vec<String> {
+        let mut sql = Vec::new();
+        for load in loads {
+            let scope_column = match load.table {
+                "game_form" | "game_form_spell" => "form_id",
+                "game_spell_group" | "game_spell_group_rule" => "group_id",
+                _ => "spell_id",
+            };
+            match (&load.scope, load.table) {
+                (Some(keys), table) => sql.extend(
+                    keys.iter()
+                        .map(|key| format!("DELETE FROM {table} WHERE {scope_column} = {key}")),
+                ),
+                (None, "game_trainer_spell") => sql.push(format!(
+                    "DELETE FROM game_trainer_spell WHERE id >= {CURATED_TRAINER_ID_BASE} AND id < {}",
+                    CURATED_TRAINER_ID_BASE + CURATED_TRAINER_ID_SPAN
+                )),
+                (None, "game_spell_form") => sql.push(format!(
+                    "DELETE FROM game_spell_form WHERE spell_id < 50000 AND form_id < {PACKAGE_FORM_ID_FLOOR}"
+                )),
+                (None, table) => sql.push(format!("DELETE FROM {table} WHERE spell_id < 50000")),
+            }
+            sql.extend(load.insert_sql());
+        }
+        sql
+    }
     use lyracore_shared::spell::taxonomy::{A_STEALTH, E_DISMOUNT};
 
     fn source_spell_fixture() -> Vec<u8> {
@@ -2115,13 +2125,14 @@ mod tests {
         .unwrap();
         let plan = world_plan(&source, &std::env::var("LYRACORE_TEST_DBC").unwrap()).unwrap();
         let db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
+        db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p_0,p_0_kind,p_1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
         for sql in plan
-            .stmts
+            .loads
             .iter()
-            .filter(|sql| sql.contains("game_spell_effect"))
+            .filter(|load| load.table == "game_spell_effect")
+            .flat_map(TableLoad::insert_sql)
         {
-            db.execute_batch(&lyracore_shared::import_sql::insert_defaults(sql))
+            db.execute_batch(&lyracore_shared::import_sql::insert_defaults(&sql))
                 .unwrap();
         }
         for (spell, index, points, line, permanent) in [
@@ -2137,7 +2148,7 @@ mod tests {
             (7038, 0, -100, 43, 0),
         ] {
             let actual = db.query_row(
-                "SELECT kind,base_points,p0,p0_kind,p1,equip_supported FROM game_spell_effect WHERE spell_id = ?1 AND effect_index = ?2",
+                "SELECT kind,base_points,p_0,p_0_kind,p_1,equip_supported FROM game_spell_effect WHERE spell_id = ?1 AND effect_index = ?2",
                 [spell, index],
                 |row| Ok((row.get::<_, u8>(0)?, row.get::<_, i32>(1)?, row.get::<_, i32>(2)?, row.get::<_, u8>(3)?, row.get::<_, i32>(4)?, row.get::<_, bool>(5)?)),
             ).unwrap();
@@ -2149,7 +2160,7 @@ mod tests {
         }
         let path =
             std::env::temp_dir().join(format!("skill-spell-plan-{}.json", std::process::id()));
-        let mut statements = plan.stmts;
+        let mut statements = spell_load_sql(&plan.loads);
         let client = std::env::var("LYRACORE_TEST_DBC").unwrap();
         let globals = crate::world_import::globals_loads(&source, Some(&client)).unwrap();
         let dbc = crate::dbc::replacement_plan(&source, &client)
@@ -2233,14 +2244,15 @@ mod tests {
         std::fs::remove_dir_all(path).unwrap();
         for plan in plans {
             let db = rusqlite::Connection::open_in_memory().unwrap();
-            db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
+            db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p_0,p_0_kind,p_1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
             for sql in plan
                 .unwrap()
-                .stmts
+                .loads
                 .iter()
-                .filter(|sql| sql.contains("game_spell_effect"))
+                .filter(|load| load.table == "game_spell_effect")
+                .flat_map(TableLoad::insert_sql)
             {
-                db.execute_batch(&lyracore_shared::import_sql::insert_defaults(sql))
+                db.execute_batch(&lyracore_shared::import_sql::insert_defaults(&sql))
                     .unwrap();
             }
             let supported: bool = db
@@ -2537,10 +2549,22 @@ mod tests {
         assert_eq!(snapshot["game_spell"][0]["cast_time_ms"], 1500);
         assert_eq!(snapshot["game_spell_effect"][0]["base_points"], 20);
         assert_eq!(snapshot["game_spell_effect"][0]["per_level"], 1.25);
-        let sql = assemble_spell_sql(&rows, &[], false).join("\n");
-        assert!(sql.contains("'Selected'"));
-        assert!(sql.contains("(80,10,123,2)"));
-        assert!(sql.contains(&rows.effects[0].sql_values()));
+        let loads = spell_loads(&rows, &[], false);
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_spell")[0]
+                .split(",name=")
+                .nth(1)
+                .map(|rest| rest.starts_with("'Selected'")),
+            Some(true)
+        );
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_spell_reagent"),
+            ["id=80,spell_id=10,item_entry=123,count=2"]
+        );
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_spell_effect")[0],
+            rows.effects[0].load_row().text()
+        );
     }
 
     #[test]
@@ -2872,13 +2896,14 @@ mod tests {
         let source = crate::world_source::WorldSource::open(Path::new(&path)).unwrap();
         let plan = selected_world_plan(&source, &client, &[18378, 12956, 430], &[]).unwrap();
         let db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
+        db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p_0,p_0_kind,p_1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
         for sql in plan
-            .stmts
+            .loads
             .iter()
-            .filter(|sql| sql.contains("game_spell_effect"))
+            .filter(|load| load.table == "game_spell_effect")
+            .flat_map(TableLoad::insert_sql)
         {
-            db.execute_batch(&lyracore_shared::import_sql::insert_defaults(sql))
+            db.execute_batch(&lyracore_shared::import_sql::insert_defaults(&sql))
                 .unwrap();
         }
         let effect = |spell, index| {
@@ -2897,9 +2922,8 @@ mod tests {
         let (rows, _, _) = build_spell_rows(Path::new(&dir), ids, &[]).unwrap();
         let mut shard = crate::standalone_support::Standalone::start("imported-spell-columns");
         shard.publish_module();
-        for sql in assemble_spell_sql(&rows, ids, false) {
-            shard.assert_sql(&sql);
-        }
+        shard.assert_call("claim_operator", &[]);
+        crate::load::load_into(&shard, &spell_loads(&rows, ids, false));
         shard.clear_schedule("game_creature_move_schedule");
         shard.clear_schedule("game_melee_schedule");
         shard.assert_call("debug_spawn_player_entity", &["1"]);
@@ -3015,9 +3039,8 @@ mod tests {
             "INSERT INTO game_spell_follow_up (spell_id,follow_up_spell_id) VALUES (642,6000001)",
         );
 
-        for sql in assemble_spell_sql(&rows, &ids, false) {
-            shard.assert_sql(&sql);
-        }
+        shard.assert_call("claim_operator", &[]);
+        crate::load::load_into(&shard, &spell_loads(&rows, &ids, false));
         let follow_ups =
             shard.query_rows("SELECT * FROM game_spell_follow_up WHERE spell_id = 642");
         assert_eq!(follow_ups.len(), 1);
@@ -3961,19 +3984,12 @@ mod tests {
             ..aura_spell(72, "Shield Bash", 0, 0)
         }];
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
-        let statements = assemble_spell_sql(&rows, &[], false);
-        let insert = statements
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_spell_form"))
-            .expect("a Form Set insert");
         assert_eq!(
-            insert,
-            &format!(
-                "INSERT INTO game_spell_form (id,spell_id,form_id,excluded) VALUES ({},72,17,false),({},72,18,false),({},72,19,true)",
-                (72u64 << 32) | 17,
-                (72u64 << 32) | 18,
-                (72u64 << 32) | 19
-            )
+            crate::load::loaded_text(&spell_loads(&rows, &[], false), "game_spell_form"),
+            [(17, false), (18, false), (19, true)].map(|(form, excluded)| format!(
+                "id={},spell_id=72,form_id={form},excluded={excluded}",
+                (72u64 << 32) | form
+            ))
         );
     }
 
@@ -4019,7 +4035,7 @@ mod tests {
             ))
             .unwrap();
 
-        for sql in assemble_spell_sql(&rows, &[], false) {
+        for sql in spell_load_sql(&spell_loads(&rows, &[], false)) {
             let table = sql.split_whitespace().nth(2).unwrap_or_default();
             if matches!(table, "game_form" | "game_form_spell" | "game_spell_form") {
                 shard.execute_batch(&sql).unwrap();
@@ -5352,43 +5368,28 @@ mod tests {
     }
 
     #[test]
-    fn delete_statements_are_wholesale_or_surgical() {
-        let sorted = |mut statements: Vec<String>| {
-            statements.sort();
-            statements
-        };
-        let tables = [
-            ("game_spell", ""),
-            ("game_spell_effect", ""),
-            ("game_spell_reagent", ""),
-            ("game_creature_ai_spell_metadata", ""),
-            ("game_spell_follow_up", ""),
-            ("game_spell_form", " AND form_id < 18000000"),
+    fn a_full_spell_import_clears_and_an_only_import_is_scoped_to_its_spells() {
+        let rows = SpellRows::default();
+        let spell_tables = [
+            "game_spell",
+            "game_spell_effect",
+            "game_spell_reagent",
+            "game_creature_ai_spell_metadata",
+            "game_spell_follow_up",
+            "game_spell_form",
+            "game_operator_spell_source",
         ];
+        let scopes = |only: &[u32]| {
+            spell_loads(&rows, only, false)
+                .into_iter()
+                .map(|load| (load.table, load.scope))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(scopes(&[]), spell_tables.map(|table| (table, None)));
         assert_eq!(
-            sorted(spell_delete_statements(&[])),
-            sorted(
-                tables
-                    .iter()
-                    .map(|(table, forms)| format!(
-                        "DELETE FROM {table} WHERE spell_id < 50000{forms}"
-                    ))
-                    .collect()
-            )
-        );
-        assert_eq!(
-            sorted(spell_delete_statements(&[7386, 78, 78])),
-            sorted(
-                [78, 7386]
-                    .iter()
-                    .flat_map(|id| {
-                        tables.iter().map(move |(table, forms)| {
-                            format!("DELETE FROM {table} WHERE spell_id = {id}{forms}")
-                        })
-                    })
-                    .collect()
-            ),
-            "two ids across five tables, with the duplicate removed"
+            scopes(&[7386, 78, 78]),
+            spell_tables.map(|table| (table, Some(vec![78, 7386]))),
+            "two spells in every spell table, with the duplicate removed"
         );
     }
 

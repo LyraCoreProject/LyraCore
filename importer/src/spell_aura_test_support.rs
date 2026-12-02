@@ -18,9 +18,7 @@ impl Character {
         shard.publish_module();
         shard.assert_call("claim_operator", &[]);
         shard.assert_call("install_guid_range", &["0"]);
-        for sql in plan.stmts {
-            shard.assert_sql(&sql);
-        }
+        crate::load::load_into(&shard, &plan.loads);
         shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
         shard.assert_call("debug_advance_roll_batch", &["40"]);
         let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();

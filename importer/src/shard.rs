@@ -404,6 +404,7 @@ mod tests {
                 {"Sum": {"variants": [
                     {"name": {"some": "clear"}, "algebraic_type": {"Product": {"elements": []}}},
                     {"name": {"some": "insert"}, "algebraic_type": {"Product": {"elements": []}}},
+                    {"name": {"some": "scoped"}, "algebraic_type": {"Array": {"U64": []}}},
                 ]}},
             ]}},
             {"Tables": [{"source_name": "game_faction", "product_type_ref": 1}]},
@@ -644,14 +645,14 @@ mod tests {
     }
 
     fn faction_load() -> TableLoad {
-        TableLoad {
-            family: "dbc",
-            table: "game_faction",
-            rows: vec![Row::new()
+        TableLoad::new(
+            "dbc",
+            "game_faction",
+            vec![Row::new()
                 .with("base_race_mask_1", 2u32)
                 .with("faction_id", 1u32)
                 .with("base_standing", 5u32)],
-        }
+        )
     }
 
     #[test]

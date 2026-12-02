@@ -170,12 +170,14 @@ impl Row {
 }
 
 /// Every row a base import of `family` stores in `table`. Its first batch clears the rows the
-/// family owns there, so the table reloads as a unit and a rerun repairs a partial load.
+/// family owns there, or only those of the listed `scope` keys, so the table reloads as a unit
+/// and a rerun repairs a partial load.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TableLoad {
     pub(crate) family: &'static str,
     pub(crate) table: &'static str,
     pub(crate) rows: Vec<Row>,
+    pub(crate) scope: Option<Vec<u64>>,
 }
 
 /// The rows a plan loads, for its Import Family stamp.
@@ -189,6 +191,24 @@ impl TableLoad {
             family,
             table,
             rows,
+            scope: None,
+        }
+    }
+
+    /// A load whose first batch replaces only the stored rows of the `scope` keys, such as the
+    /// spells an `--only` import names; the table's `load_rows` arm names what a key is.
+    pub(crate) fn scoped(
+        family: &'static str,
+        table: &'static str,
+        rows: Vec<Row>,
+        scope: impl IntoIterator<Item = u64>,
+    ) -> Self {
+        let mut scope: Vec<u64> = scope.into_iter().collect();
+        scope.sort_unstable();
+        scope.dedup();
+        Self {
+            scope: Some(scope),
+            ..Self::new(family, table, rows)
         }
     }
 
@@ -232,21 +252,22 @@ pub(crate) struct Batch {
 }
 
 /// The Module's `LoadMode`; SpacetimeDB 2.14 publishes its variant names in snake case.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Mode {
     Clear,
     Insert,
+    Scoped(Vec<u64>),
 }
 
 impl Mode {
-    const VARIANTS: [&str; 2] = ["clear", "insert"];
+    const VARIANTS: [&str; 3] = ["clear", "insert", "scoped"];
 
-    pub(crate) fn json(self) -> Json {
-        let name = match self {
-            Self::Clear => Self::VARIANTS[0],
-            Self::Insert => Self::VARIANTS[1],
-        };
-        serde_json::json!({ name: [] })
+    pub(crate) fn json(&self) -> Json {
+        match self {
+            Self::Clear => serde_json::json!({ Self::VARIANTS[0]: [] }),
+            Self::Insert => serde_json::json!({ Self::VARIANTS[1]: [] }),
+            Self::Scoped(keys) => serde_json::json!({ Self::VARIANTS[2]: keys }),
+        }
     }
 }
 
@@ -378,9 +399,10 @@ impl Published {
             return Ok(());
         }
         bail!(
-            "the Shard's Module has no {name}({}) reducer with modes {}, so it does not match this importer: publish the Module from this importer's checkout, then import",
+            "the Shard's Module has no {name}({}) reducer with modes {} and {}, so it does not match this importer: publish the Module from this importer's checkout, then import",
             params.join(", "),
-            Mode::VARIANTS.join(" and ")
+            Mode::VARIANTS[..Mode::VARIANTS.len() - 1].join(", "),
+            Mode::VARIANTS[Mode::VARIANTS.len() - 1]
         )
     }
 
@@ -391,12 +413,14 @@ impl Published {
             family,
             table,
             rows,
+            scope,
         } = load;
         let columns = self.tables.get(*table).with_context(|| {
             format!("the Shard's Module has no table {table}: publish the Module from this importer's checkout, then import")
         })?;
         let mut batches: Vec<Batch> = Vec::new();
-        let mut open = Batch::new(family, table, Mode::Clear);
+        let first = scope.clone().map_or(Mode::Clear, Mode::Scoped);
+        let mut open = Batch::new(family, table, first);
         for row in rows {
             let encoded = encode_row(table, columns, row)?;
             if 4 + encoded.len() > batch_bytes {
@@ -715,11 +739,23 @@ mod tests {
     }
 
     fn demo(rows: Vec<Row>) -> TableLoad {
-        TableLoad {
-            family: "items",
-            table: "game_demo",
-            rows,
-        }
+        TableLoad::new("items", "game_demo", rows)
+    }
+
+    #[test]
+    fn a_scoped_load_lists_its_keys_on_the_first_batch_only() {
+        let load = TableLoad::scoped("spell", "game_demo", vec![named(7), named(8)], [9, 7, 9]);
+
+        let row_bytes = published().batches(&demo(vec![named(1)]), 1 << 20).unwrap()[0]
+            .rows
+            .len()
+            - 4;
+
+        let batches = published().batches(&load, 4 + row_bytes).unwrap();
+
+        assert_eq!(batches[0].mode, Mode::Scoped(vec![7, 9]));
+        assert_eq!(batches[0].mode.json(), json!({"scoped": [7, 9]}));
+        assert!(batches[1..].iter().all(|batch| batch.mode == Mode::Insert));
     }
 
     fn named(entry: u32) -> Row {
@@ -742,7 +778,10 @@ mod tests {
         expected.push(0xfe);
         expected.push(0);
         assert_eq!(batches.len(), 1);
-        assert_eq!((batches[0].mode, batches[0].row_count), (Mode::Clear, 1));
+        assert_eq!(
+            (batches[0].mode.clone(), batches[0].row_count),
+            (Mode::Clear, 1)
+        );
         assert_eq!(batches[0].rows, expected);
     }
 
@@ -755,7 +794,7 @@ mod tests {
 
         let shape: Vec<_> = batches
             .iter()
-            .map(|batch| (batch.mode, batch.row_count, batch.rows.len()))
+            .map(|batch| (batch.mode.clone(), batch.row_count, batch.rows.len()))
             .collect();
         assert_eq!(
             shape,
@@ -773,7 +812,10 @@ mod tests {
         let batches = published().batches(&demo(Vec::new()), 1024).unwrap();
 
         assert_eq!(batches.len(), 1);
-        assert_eq!((batches[0].mode, batches[0].row_count), (Mode::Clear, 0));
+        assert_eq!(
+            (batches[0].mode.clone(), batches[0].row_count),
+            (Mode::Clear, 0)
+        );
         assert_eq!(batches[0].rows, [0, 0, 0, 0]);
     }
 
@@ -839,13 +881,18 @@ mod tests {
             &Mode::VARIANTS,
         ))))
         .unwrap();
-        let other_modes =
-            Published::read(&definition(Some((&LOAD_ROWS.1, &["Clear", "Insert"])))).unwrap();
+        let other_modes = Published::read(&definition(Some((
+            &LOAD_ROWS.1,
+            &["Clear", "Insert", "Scoped"],
+        ))))
+        .unwrap();
+        let without_scoped =
+            Published::read(&definition(Some((&LOAD_ROWS.1, &["clear", "insert"])))).unwrap();
 
-        for module in [older, other_params, other_modes] {
+        for module in [older, other_params, other_modes, without_scoped] {
             assert_eq!(
                 module.require_load_rows().unwrap_err().to_string(),
-                "the Shard's Module has no load_rows(family, table, mode, rows) reducer with modes clear and insert, so it does not match this importer: publish the Module from this importer's checkout, then import"
+                "the Shard's Module has no load_rows(family, table, mode, rows) reducer with modes clear, insert and scoped, so it does not match this importer: publish the Module from this importer's checkout, then import"
             );
         }
         assert!(published().require_load_rows().is_ok());
@@ -866,7 +913,7 @@ mod tests {
 
     /// Every (Import Family, table) `load_rows` takes for the families ADR 0011 step 5 has moved
     /// from SQL so far.
-    const LOADED: [(&str, &str); 112] = [
+    const LOADED: [(&str, &str); 124] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -972,6 +1019,18 @@ mod tests {
         ("quests", "game_quest_script"),
         ("quests", "game_quest_template"),
         ("quests", "game_quest_text"),
+        ("spell", "game_creature_ai_spell_metadata"),
+        ("spell", "game_form"),
+        ("spell", "game_form_spell"),
+        ("spell", "game_operator_spell_source"),
+        ("spell", "game_spell"),
+        ("spell", "game_spell_effect"),
+        ("spell", "game_spell_follow_up"),
+        ("spell", "game_spell_form"),
+        ("spell", "game_spell_group"),
+        ("spell", "game_spell_group_rule"),
+        ("spell", "game_spell_reagent"),
+        ("spell", "game_trainer_spell"),
         ("spellmeta", "game_enchant_proc_rate"),
         ("spellmeta", "game_spell_chain"),
         ("spellmeta", "game_spell_enchant_charges"),
@@ -982,11 +1041,12 @@ mod tests {
     ];
 
     /// Tables the importer only clears, so their loads carry no rows.
-    const CLEAR_ONLY: [&str; 4] = [
+    const CLEAR_ONLY: [&str; 5] = [
         "game_creature_cast",
         "game_creature_spell",
         "game_creature_population_selection",
         "game_event_status",
+        "game_operator_spell_source",
     ];
 
     #[test]

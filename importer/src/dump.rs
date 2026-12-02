@@ -320,30 +320,6 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> Result<String> {
     Ok(digest.to_string())
 }
 
-pub(crate) fn push_insert(stmts: &mut Vec<String>, table: &str, cols: &str, rows: &[String]) {
-    const MAX_BYTES: usize = 32 * 1024;
-    let mut batch: Vec<&str> = Vec::new();
-    let mut bytes = 0usize;
-    let flush = |batch: &mut Vec<&str>, stmts: &mut Vec<String>| {
-        if !batch.is_empty() {
-            stmts.push(format!(
-                "INSERT INTO {table} ({cols}) VALUES {}",
-                batch.join(",")
-            ));
-            batch.clear();
-        }
-    };
-    for row in rows {
-        if !batch.is_empty() && (batch.len() >= 500 || bytes + row.len() + 1 > MAX_BYTES) {
-            flush(&mut batch, stmts);
-            bytes = 0;
-        }
-        batch.push(row);
-        bytes += row.len() + 1;
-    }
-    flush(&mut batch, stmts);
-}
-
 pub(crate) fn sql_text(s: &str) -> String {
     sql_str(s)
 }

@@ -3,7 +3,7 @@
 use lyracore_package_delta::packed_form_spell_id;
 use lyracore_shared::form::{FormPassive, DBC_MASK_FORMS, FORM_FACTS};
 
-use crate::dump::{push_insert, sql_str};
+use crate::load::{Row, TableLoad};
 
 // SpellShapeshiftForm.dbc flags, vmangos SHAPESHIFT_FLAG_STANCE (spells treat the form as
 // unshifted) and SHAPESHIFT_FLAG_AGILITY_ATTACK_BONUS (Cat Form).
@@ -114,26 +114,24 @@ pub(crate) struct FormRow {
 }
 
 impl FormRow {
-    fn sql_values(&self) -> String {
-        format!(
-            "({},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:?})",
-            self.form_id,
-            sql_str(&self.name),
-            self.spell_id,
-            self.acts_as_shapeshifted,
-            self.power_type,
-            self.power_on_entry,
-            self.default_for_class,
-            self.client_form,
-            self.natural_attack_ms,
-            self.attack_power_from_agility,
-            self.clears_snares,
-            self.entry_chance_spell,
-            self.blocks_mounting,
-            self.alliance_display_id,
-            self.horde_display_id,
-            self.display_scale
-        )
+    fn load_row(&self) -> Row {
+        Row::new()
+            .with("form_id", self.form_id)
+            .with("name", self.name.as_str())
+            .with("spell_id", self.spell_id)
+            .with("acts_as_shapeshifted", self.acts_as_shapeshifted)
+            .with("power_type", self.power_type)
+            .with("power_on_entry", self.power_on_entry)
+            .with("default_for_class", self.default_for_class)
+            .with("client_form", self.client_form)
+            .with("natural_attack_ms", self.natural_attack_ms)
+            .with("attack_power_from_agility", self.attack_power_from_agility)
+            .with("clears_snares", self.clears_snares)
+            .with("entry_chance_spell", self.entry_chance_spell)
+            .with("blocks_mounting", self.blocks_mounting)
+            .with("alliance_display_id", self.alliance_display_id)
+            .with("horde_display_id", self.horde_display_id)
+            .with("display_scale", self.display_scale)
     }
 }
 
@@ -179,50 +177,52 @@ pub(crate) fn form_rows(dbc: &[ShapeshiftFormEntry]) -> FormRows {
     rows
 }
 
-pub(crate) fn push_form_sql(stmts: &mut Vec<String>, rows: &FormRows) {
-    for form in &rows.forms {
-        stmts.push(format!(
-            "DELETE FROM game_form WHERE form_id = {}",
-            form.form_id
-        ));
-        stmts.push(format!(
-            "DELETE FROM game_form_spell WHERE form_id = {}",
-            form.form_id
-        ));
+/// The Forms the import writes and their passives, each load replacing only those Forms, so a
+/// Package Form and a seeded one survive. Without Forms it writes no load.
+pub(crate) fn form_loads(rows: &FormRows) -> Vec<TableLoad> {
+    if rows.forms.is_empty() {
+        return Vec::new();
     }
-    push_insert(
-        stmts,
-        "game_form",
-        "form_id,name,spell_id,acts_as_shapeshifted,power_type,power_on_entry,default_for_class,client_form,natural_attack_ms,attack_power_from_agility,clears_snares,entry_chance_spell,blocks_mounting,alliance_display_id,horde_display_id,display_scale",
-        &rows.forms.iter().map(FormRow::sql_values).collect::<Vec<_>>(),
-    );
-    push_insert(
-        stmts,
-        "game_form_spell",
-        "id,form_id,spell_id,required_spell,amount_spell",
-        &rows
-            .passives
-            .iter()
-            .map(|&(form, passive)| {
-                format!(
-                    "({},{form},{},{},{})",
-                    packed_form_spell_id(form, passive.spell_id),
-                    passive.spell_id,
-                    passive.required_spell,
-                    passive.amount_spell
-                )
-            })
-            .collect::<Vec<_>>(),
-    );
+    let forms: Vec<u64> = rows
+        .forms
+        .iter()
+        .map(|form| u64::from(form.form_id))
+        .collect();
+    let passives = rows
+        .passives
+        .iter()
+        .map(|&(form, passive)| {
+            Row::new()
+                .with("id", packed_form_spell_id(form, passive.spell_id))
+                .with("form_id", form)
+                .with("spell_id", passive.spell_id)
+                .with("required_spell", passive.required_spell)
+                .with("amount_spell", passive.amount_spell)
+        })
+        .collect();
+    vec![
+        TableLoad::scoped(
+            lyracore_package_delta::SPELL_FAMILY,
+            "game_form",
+            rows.forms.iter().map(FormRow::load_row).collect(),
+            forms.clone(),
+        ),
+        TableLoad::scoped(
+            lyracore_package_delta::SPELL_FAMILY,
+            "game_form_spell",
+            passives,
+            forms,
+        ),
+    ]
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use lyracore_shared::form::PowerOnEntry;
     use lyracore_shared::packing::power_type;
 
-    fn build_5875_rows() -> Vec<ShapeshiftFormEntry> {
+    pub(crate) fn build_5875_rows() -> Vec<ShapeshiftFormEntry> {
         [
             (1, "Cat Form", 0x70),
             (17, "Battle Stance", 0x7),
@@ -493,20 +493,29 @@ mod tests {
     }
 
     #[test]
-    fn form_sql_replaces_only_the_forms_it_writes() {
-        let mut stmts = Vec::new();
-        push_form_sql(&mut stmts, &form_rows(&build_5875_rows()[1..2]));
+    fn form_loads_replace_only_the_forms_they_write() {
+        let loads = form_loads(&form_rows(&build_5875_rows()[1..2]));
         assert_eq!(
-            stmts,
-            vec![
-                "DELETE FROM game_form WHERE form_id = 17".to_string(),
-                "DELETE FROM game_form_spell WHERE form_id = 17".to_string(),
-                "INSERT INTO game_form (form_id,name,spell_id,acts_as_shapeshifted,power_type,power_on_entry,default_for_class,client_form,natural_attack_ms,attack_power_from_agility,clears_snares,entry_chance_spell,blocks_mounting,alliance_display_id,horde_display_id,display_scale) VALUES (17,'Battle Stance',2457,false,1,2,1,17,0,false,false,0,false,0,0,1.0)".to_string(),
-                format!("INSERT INTO game_form_spell (id,form_id,spell_id,required_spell,amount_spell) VALUES ({},17,21156,0,0)", (17u64 << 32) | 21156),
+            loads
+                .iter()
+                .map(|load| (load.table, load.scope.clone()))
+                .collect::<Vec<_>>(),
+            [
+                ("game_form", Some(vec![17])),
+                ("game_form_spell", Some(vec![17]))
             ]
         );
-        let mut empty = Vec::new();
-        push_form_sql(&mut empty, &FormRows::default());
-        assert!(empty.is_empty());
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_form"),
+            ["form_id=17,name='Battle Stance',spell_id=2457,acts_as_shapeshifted=false,power_type=1,power_on_entry=2,default_for_class=1,client_form=17,natural_attack_ms=0,attack_power_from_agility=false,clears_snares=false,entry_chance_spell=0,blocks_mounting=false,alliance_display_id=0,horde_display_id=0,display_scale=1"]
+        );
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_form_spell"),
+            [format!(
+                "id={},form_id=17,spell_id=21156,required_spell=0,amount_spell=0",
+                (17u64 << 32) | 21156
+            )]
+        );
+        assert!(form_loads(&FormRows::default()).is_empty());
     }
 }

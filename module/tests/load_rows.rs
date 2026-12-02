@@ -343,3 +343,89 @@ fn a_casts_clear_reloads_every_spell_list_row() {
         OPERATOR_ENTRY.to_string()
     );
 }
+
+fn scoped_call(
+    shard: &Standalone,
+    table: &str,
+    scopes: &[u64],
+    rows: &[(u32, u32)],
+) -> std::process::Output {
+    let rows = bsatn::to_vec(&rows.to_vec()).unwrap();
+    let args = [
+        "\"spell\"".to_string(),
+        format!("{table:?}"),
+        format!("{{\"scoped\":{scopes:?}}}"),
+        format!("\"{}\"", hex(&rows)),
+    ];
+    shard.call("load_rows", &args.each_ref().map(String::as_str))
+}
+
+fn follow_ups(shard: &Standalone) -> Vec<(String, String)> {
+    let mut rows: Vec<_> = shard
+        .query_rows("SELECT spell_id, follow_up_spell_id FROM game_spell_follow_up")
+        .into_iter()
+        .map(|row| (row["spell_id"].clone(), row["follow_up_spell_id"].clone()))
+        .collect();
+    rows.sort();
+    rows
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_scoped_load_replaces_only_its_listed_scopes_and_refuses_a_row_outside_them() {
+    let mut shard = Standalone::start("load-rows-scoped");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_sql("DELETE FROM game_spell_follow_up");
+    for (spell, follow_up) in [(10u32, 1u32), (20, 2), (60_000, 3)] {
+        shard.insert_row(
+            "game_spell_follow_up",
+            &[("spell_id", &spell), ("follow_up_spell_id", &follow_up)],
+        );
+    }
+
+    let output = scoped_call(&shard, "game_spell_follow_up", &[10, 60_000], &[(10, 7)]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        follow_ups(&shard),
+        [("10", "7"), ("20", "2"), ("60000", "3")].map(|(a, b)| (a.to_string(), b.to_string())),
+        "spell 20 is not listed and spell 60,000 lies past the family's spells"
+    );
+
+    for (table, scopes, rows, refusal) in [
+        (
+            "game_spell_follow_up",
+            &[10u64][..],
+            &[(20u32, 8u32)][..],
+            "`game_spell_follow_up` row 20: lies outside the scopes its load lists",
+        ),
+        (
+            "game_spell_follow_up",
+            &[60_000][..],
+            &[(60_000, 8)][..],
+            "`game_spell_follow_up` row 60000: lies outside the rows a base import owns",
+        ),
+    ] {
+        let output = scoped_call(&shard, table, scopes, rows);
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(text.contains(refusal), "{text}");
+    }
+    let rows = bsatn::to_vec(&Vec::<CreatureLoot>::new()).unwrap();
+    let args = [
+        "\"items\"".to_string(),
+        "\"game_creature_loot\"".to_string(),
+        "{\"scoped\":[1]}".to_string(),
+        format!("\"{}\"", hex(&rows)),
+    ];
+    let output = shard.call("load_rows", &args.each_ref().map(String::as_str));
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        text.contains("`game_creature_loot` takes no scoped load"),
+        "{text}"
+    );
+    assert_eq!(follow_ups(&shard).len(), 3);
+}
