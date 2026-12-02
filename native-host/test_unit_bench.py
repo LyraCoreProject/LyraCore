@@ -174,6 +174,12 @@ class OutfitTest(unittest.TestCase):
         self.assertEqual(len(kinds), len(OUTFIT_CHARACTER_AURAS) + len(OUTFIT_CREATURE_AURAS))
         self.assertIn('WHERE target_guid = 9 AND slot = 32', kinds[len(OUTFIT_CHARACTER_AURAS)])
 
+    def test_a_raid_outfit_fills_32_buffs_and_16_debuffs(self):
+        host = RecordingHost()
+        outfit(host, [7], [9], list(range(100, 100 + len(OUTFIT_ITEMS))), raid=True)
+        self.assertIn(('debug_fill_aura_slots', [7, 7, False, 32]), host.calls)
+        self.assertIn(('debug_fill_aura_slots', [9, 7, True, 16]), host.calls)
+
 
 if __name__ == '__main__':
     unittest.main()

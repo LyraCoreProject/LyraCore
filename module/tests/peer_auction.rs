@@ -1,0 +1,719 @@
+mod support;
+
+use std::time::Duration;
+
+use support::{database_identity, module_bytes, poll_until, Standalone};
+
+// The fixture Characters; each starts with 1,000 copper.
+const BUYER: u64 = 9_800;
+const SELLER: u64 = 9_801;
+const RIVAL: u64 = 9_803;
+const ITEM: u32 = 2_589;
+const START: u64 = 1_000;
+// The Worn Shortsword every new Module holds, which a test lists from the seller's bags at a 15
+// copper deposit.
+const SWORD: u32 = 25;
+const DEPOSIT: u64 = 15;
+
+struct Realm {
+    shard: Standalone,
+    realm: String,
+    // The default World Shard, where the buyer plays.
+    first: String,
+    // The World Shard where the seller plays.
+    second: String,
+}
+
+impl Realm {
+    fn start(name: &str) -> Self {
+        let mut shard = Standalone::start_persistent(name);
+        shard.publish_module();
+        let realm = shard.shard_name().to_owned();
+        let first = format!("{realm}-first");
+        let second = format!("{realm}-second");
+        for world in [&first, &second] {
+            shard.publish_named_module_bytes(world, module_bytes());
+        }
+        let realm = Self {
+            shard,
+            realm,
+            first,
+            second,
+        };
+        for database in [&realm.realm, &realm.first, &realm.second] {
+            realm.call(database, "claim_operator", &[]);
+        }
+        // Auction operations take their ids from the World Shard's GUID range.
+        realm.call(&realm.first, "install_guid_range", &["1000000000"]);
+        realm.call(&realm.second, "install_guid_range", &["2000000000"]);
+        // A new Module holds the Characters every Shard starts with; two World Shards holding the
+        // same ones would refuse each other's profiles for good.
+        for world in [&realm.first, &realm.second] {
+            for row in realm
+                .shard
+                .query_database_rows(world, "SELECT guid FROM game_character")
+            {
+                realm.call(world, "debug_delete_character", &[&row["guid"]]);
+            }
+        }
+        for world in [&realm.first, &realm.second] {
+            realm.call(
+                &realm.realm,
+                "operator_add_peer_shard",
+                &[&realm.id(world), r#""world""#],
+            );
+        }
+        realm.call(
+            &realm.realm,
+            "operator_set_shard_role",
+            &[&format!(
+                r#"{{"some":{{"realm":{}}}}}"#,
+                realm.id(&realm.first)
+            )],
+        );
+        realm.call(
+            &realm.realm,
+            "operator_set_map_owner",
+            &["1", &realm.id(&realm.second)],
+        );
+        for world in [&realm.first, &realm.second] {
+            realm.call(
+                world,
+                "operator_add_peer_shard",
+                &[&realm.id(&realm.realm), r#""realm""#],
+            );
+            realm.call(
+                world,
+                "operator_set_shard_role",
+                &[&format!(
+                    r#"{{"some":{{"world":{}}}}}"#,
+                    realm.id(&realm.realm)
+                )],
+            );
+        }
+        realm.resident(BUYER, "Buyer", &realm.first.clone());
+        realm.resident(SELLER, "Seller", &realm.second.clone());
+        realm
+    }
+
+    fn id(&self, database: &str) -> String {
+        database_identity(&self.shard, database)
+    }
+
+    fn call(&self, database: &str, reducer: &str, args: &[&str]) {
+        self.shard.assert_call_database(database, reducer, args);
+    }
+
+    fn count(&self, database: &str, query: &str) -> usize {
+        self.shard.query_database_rows(database, query).len()
+    }
+
+    fn value(&self, database: &str, query: &str, column: &str) -> Option<String> {
+        self.shard
+            .query_database_rows(database, query)
+            .first()
+            .map(|row| row[column].clone())
+    }
+
+    // Character `guid` lives on `world` with 1,000 copper and is online there for the Realm Shard.
+    fn resident(&self, guid: u64, name: &str, world: &str) {
+        self.shard.insert_row_database(
+            world,
+            "game_character",
+            &[
+                ("guid", &guid),
+                ("account_id", &guid),
+                ("name", &name),
+                ("owner_identity", &format!("0x{}", "00".repeat(32))),
+                ("money", &START),
+            ],
+        );
+        self.call(
+            &self.realm,
+            "debug_seat_on_world",
+            &[&guid.to_string(), "1", &self.id(world)],
+        );
+    }
+
+    // Character `guid` enters the world on `world`, its copper now in its World Entity, with one
+    // Worn Shortsword in its bags; returns the Item's guid.
+    fn in_world_with_sword(&self, world: &str, guid: u64) -> String {
+        self.call(world, "debug_spawn_player_entity", &[&guid.to_string()]);
+        self.shard.assert_sql_database(
+            world,
+            &format!(
+                "UPDATE game_item_template SET bonding = 0, sell_price = 100 WHERE entry = {SWORD}"
+            ),
+        );
+        self.call(
+            world,
+            "debug_grant_item",
+            &[&guid.to_string(), &SWORD.to_string(), "1"],
+        );
+        let item = format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = {SWORD}"
+        );
+        let item = self
+            .value(world, &item, "guid")
+            .expect("the sword is in the bags");
+        self.shard.assert_sql_database(
+            world,
+            &format!("UPDATE game_item_instance SET soulbound = false WHERE guid = {item}"),
+        );
+        item
+    }
+
+    fn sword_in_bags(&self, world: &str, guid: u64) -> usize {
+        self.count(
+            world,
+            &format!(
+                "SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = {SWORD}"
+            ),
+        )
+    }
+
+    fn mail(&self, world: &str, guid: u64, condition: &str) -> usize {
+        self.count(
+            world,
+            &format!("SELECT id FROM game_mail WHERE recipient_guid = {guid} AND {condition}"),
+        )
+    }
+
+    fn live_money(&self, world: &str, guid: u64) -> u64 {
+        self.value(
+            world,
+            &format!("SELECT money FROM game_world_entity WHERE guid = {guid}"),
+            "money",
+        )
+        .unwrap()
+        .parse()
+        .unwrap()
+    }
+
+    // Lists the sword of in-world `seller` on `world` at a start bid of 100.
+    fn list_sword(&self, world: &str, seller: u64, item: &str) {
+        self.call(
+            world,
+            "debug_auction_list_from_bags",
+            &[&seller.to_string(), item, "100", "0"],
+        );
+    }
+
+    fn listing(&self) -> Option<String> {
+        self.value(&self.realm, "SELECT id FROM game_auction", "id")
+    }
+
+    fn highest_bid(&self) -> Option<String> {
+        self.value(
+            &self.realm,
+            "SELECT highest_bid FROM game_auction",
+            "highest_bid",
+        )
+    }
+
+    fn money(&self, world: &str, guid: u64) -> u64 {
+        self.value(
+            world,
+            &format!("SELECT money FROM game_character WHERE guid = {guid}"),
+            "money",
+        )
+        .unwrap()
+        .parse()
+        .unwrap()
+    }
+
+    fn outage(&self, database: &str, outage: bool) {
+        self.call(
+            database,
+            "debug_set_peer_call_outage",
+            &[&outage.to_string()],
+        );
+    }
+
+    fn list(&self, world: &str, seller: u64, buyout: u32, before_calls: bool) -> String {
+        self.call(
+            world,
+            "debug_auction_list",
+            &[
+                &seller.to_string(),
+                &ITEM.to_string(),
+                "100",
+                &buyout.to_string(),
+                "10",
+                &before_calls.to_string(),
+            ],
+        );
+        self.eventually("the Listing did not reach the Realm Shard", || {
+            self.count(&self.realm, "SELECT id FROM game_auction") == 1
+        });
+        self.value(&self.realm, "SELECT id FROM game_auction", "id")
+            .unwrap()
+    }
+
+    fn bid(&self, listing: &str, offer: u32, before_calls: bool) {
+        self.bid_as(BUYER, listing, offer, before_calls);
+    }
+
+    fn bid_as(&self, bidder: u64, listing: &str, offer: u32, before_calls: bool) {
+        self.call(
+            &self.first,
+            "debug_auction_bid",
+            &[
+                &bidder.to_string(),
+                listing,
+                &offer.to_string(),
+                &before_calls.to_string(),
+            ],
+        );
+    }
+
+    fn eventually(&self, failure: &str, condition: impl FnMut() -> bool) {
+        assert!(poll_until(Duration::from_secs(30), condition), "{failure}");
+    }
+
+    fn open(&self, world: &str) -> usize {
+        self.count(world, "SELECT operation FROM game_auction_transaction")
+    }
+
+    // No Shard holds an auction transaction, list request, auction retry, kind 10 call or Peer Call
+    // retry of any kind.
+    fn settled(&self) {
+        self.eventually("auction work was left behind", || {
+            [&self.realm, &self.first, &self.second]
+                .iter()
+                .all(|database| {
+                    self.open(database) == 0
+                        && self.count(database, "SELECT connection FROM game_auction_browse") == 0
+                        && self.count(database, "SELECT id FROM game_auction_retry") == 0
+                        && self.count(database, "SELECT id FROM game_peer_call WHERE kind = 10")
+                            == 0
+                        && self.count(database, "SELECT id FROM game_peer_call_retry") == 0
+                })
+        });
+    }
+
+    fn removal_refused(&self, database: &str, removed: &str) {
+        let output = self
+            .shard
+            .call_database(database, "operator_remove_peer_shard", &[removed]);
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            !output.status.success() && text.contains("auction transaction(s) or answer(s)"),
+            "removal did not wait for auction work: {text}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_bid_the_realm_shard_cannot_run_refunds_exactly_once() {
+    let realm = Realm::start("auction-bid-undelivered");
+    let listing = realm.list(&realm.second.clone(), SELLER, 0, false);
+    realm.settled();
+    realm.outage(&realm.realm, true);
+    realm.bid(&listing, 150, false);
+    realm.settled();
+    realm.outage(&realm.realm, false);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(
+        realm.money(&realm.first, BUYER),
+        START,
+        "the bid was not refunded once"
+    );
+    assert_eq!(
+        realm.value(
+            &realm.realm,
+            "SELECT highest_bid FROM game_auction",
+            "highest_bid"
+        ),
+        Some("0".into()),
+        "the Realm Shard took a bid it never ran"
+    );
+    assert_eq!(realm.money(&realm.second, SELLER), START - 10);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_listing_the_realm_shard_refuses_returns_its_item_and_deposit() {
+    let realm = Realm::start("auction-list-refused");
+    // The Realm Shard's directory names the first World Shard for nobody but the buyer, so it
+    // refuses a listing from the first World Shard for the seller placed there.
+    realm.shard.insert_row_database(
+        &realm.first,
+        "game_character",
+        &[
+            ("guid", &9_802u64),
+            ("account_id", &9_802u64),
+            ("name", &"Stranger"),
+            ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ("money", &START),
+        ],
+    );
+    let sword = realm.in_world_with_sword(&realm.first.clone(), 9_802);
+    realm.list_sword(&realm.first.clone(), 9_802, &sword);
+    realm.settled();
+    assert_eq!(
+        realm.live_money(&realm.first, 9_802),
+        START,
+        "the deposit was not refunded"
+    );
+    assert_eq!(
+        realm.sword_in_bags(&realm.first, 9_802),
+        0,
+        "the listing did not take the Item from the bags"
+    );
+    assert_eq!(
+        realm.mail(&realm.first, 9_802, &format!("item_entry = {SWORD}")),
+        1,
+        "the Item did not come back by Mail once"
+    );
+    assert_eq!(realm.count(&realm.realm, "SELECT id FROM game_auction"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_answer_the_world_shard_cannot_run_resends_settles_once_and_a_duplicate_changes_nothing() {
+    let realm = Realm::start("auction-answer-resent");
+    let listing = realm.list(&realm.second.clone(), SELLER, 0, false);
+    realm.settled();
+    realm.outage(&realm.first, true);
+    realm.bid(&listing, 150, false);
+    realm.eventually("the answer did not wait to resend", || {
+        realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry") > 0
+    });
+    let operation = realm
+        .value(
+            &realm.first,
+            "SELECT operation FROM game_auction_transaction",
+            "operation",
+        )
+        .expect("the bid's transaction is open");
+    // Removal waits for the open transaction and for the answer on its way.
+    realm.removal_refused(&realm.first, &realm.id(&realm.realm));
+    realm.removal_refused(&realm.realm, &realm.id(&realm.first));
+    realm.outage(&realm.first, false);
+    realm.settled();
+    assert_eq!(realm.money(&realm.first, BUYER), START - 150);
+    // A duplicate of the answer, and an answer for an operation that never existed, are accepted
+    // and change nothing.
+    for operation in [operation.as_str(), "424242"] {
+        realm.call(
+            &realm.realm,
+            "debug_auction_answer",
+            &[
+                &realm.id(&realm.first),
+                operation,
+                &BUYER.to_string(),
+                "150",
+                "false",
+            ],
+        );
+    }
+    realm.settled();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(
+        realm.money(&realm.first, BUYER),
+        START - 150,
+        "a duplicate answer charged again"
+    );
+    assert_eq!(
+        realm.value(
+            &realm.realm,
+            "SELECT highest_bid FROM game_auction",
+            "highest_bid"
+        ),
+        Some("150".into())
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_buyout_pays_its_seller_on_another_shard_once_while_the_buyers_answer_waits() {
+    let realm = Realm::start("auction-buyout");
+    let listing = realm.list(&realm.second.clone(), SELLER, 500, false);
+    realm.settled();
+    realm.outage(&realm.first, true);
+    realm.bid(&listing, 500, false);
+    realm.eventually(
+        "the seller was not paid while the buyer's answer waited",
+        || {
+            realm.count(
+                &realm.second,
+                &format!("SELECT id FROM game_mail WHERE recipient_guid = {SELLER} AND money > 0"),
+            ) == 1
+        },
+    );
+    realm.outage(&realm.first, false);
+    realm.settled();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(realm.money(&realm.first, BUYER), START - 500);
+    // Proceeds: the price less the 5% cut, with the deposit back.
+    assert_eq!(
+        realm.value(
+            &realm.second,
+            &format!("SELECT money FROM game_mail WHERE recipient_guid = {SELLER} AND money > 0"),
+            "money"
+        ),
+        Some("485".into())
+    );
+    assert_eq!(
+        realm.count(
+            &realm.second,
+            &format!("SELECT id FROM game_mail WHERE recipient_guid = {SELLER}"),
+        ),
+        1,
+        "the seller was paid more than once"
+    );
+    realm.eventually("the buyer did not get the Item once", || {
+        realm.count(
+            &realm.first,
+            &format!(
+                "SELECT id FROM game_mail WHERE recipient_guid = {BUYER} AND item_entry = {ITEM}"
+            ),
+        ) == 1
+    });
+    assert_eq!(realm.count(&realm.realm, "SELECT id FROM game_auction"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_request_and_an_answer_queued_before_peer_calls_still_complete() {
+    let realm = Realm::start("auction-before-calls");
+    let listing = realm.list(&realm.second.clone(), SELLER, 0, true);
+    realm.settled();
+    assert_eq!(realm.money(&realm.second, SELLER), START - 10);
+    // The bid's own answer waits behind an outage; an answer from before Peer Calls settles it
+    // first, and the resent one then changes nothing.
+    realm.outage(&realm.first, true);
+    realm.bid(&listing, 150, false);
+    realm.eventually("the answer did not wait to resend", || {
+        realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry") > 0
+    });
+    let operation = realm
+        .value(
+            &realm.first,
+            "SELECT operation FROM game_auction_transaction",
+            "operation",
+        )
+        .expect("the bid's transaction is open");
+    realm.call(
+        &realm.realm,
+        "debug_auction_answer",
+        &[
+            &realm.id(&realm.first),
+            &operation,
+            &BUYER.to_string(),
+            "150",
+            "true",
+        ],
+    );
+    realm.eventually(
+        "the answer from before Peer Calls did not settle the bid",
+        || realm.open(&realm.first) == 0,
+    );
+    realm.outage(&realm.first, false);
+    realm.settled();
+    assert_eq!(realm.money(&realm.first, BUYER), START - 150);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quote_then_a_cancel_charges_the_cut_once_and_ends_the_listing() {
+    let realm = Realm::start("auction-cancel");
+    let second = realm.second.clone();
+    let sword = realm.in_world_with_sword(&second, SELLER);
+    realm.list_sword(&second, SELLER, &sword);
+    realm.settled();
+    let listing = realm.listing().expect("the sword is listed");
+    assert_eq!(realm.sword_in_bags(&second, SELLER), 0);
+    realm.bid(&listing, 150, false);
+    realm.settled();
+    realm.call(
+        &second,
+        "debug_auction_cancel",
+        &[&SELLER.to_string(), &listing],
+    );
+    realm.settled();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(realm.listing(), None, "the Listing is still active");
+    // The seller paid the deposit and the 5% cut of the 150 bid, once.
+    assert_eq!(realm.live_money(&second, SELLER), START - DEPOSIT - 7);
+    assert_eq!(
+        realm.mail(&second, SELLER, &format!("item_entry = {SWORD}")),
+        1
+    );
+    // The bidder's 150 comes back by Mail.
+    assert_eq!(realm.money(&realm.first, BUYER), START - 150);
+    assert_eq!(realm.mail(&realm.first, BUYER, "money = 150"), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_cancel_refused_because_a_new_bid_changed_the_cut_refunds_it_and_the_seller_can_retry() {
+    let realm = Realm::start("auction-cancel-changed");
+    let (first, second) = (realm.first.clone(), realm.second.clone());
+    realm.resident(RIVAL, "Rival", &first);
+    let sword = realm.in_world_with_sword(&second, SELLER);
+    realm.list_sword(&second, SELLER, &sword);
+    realm.settled();
+    let listing = realm.listing().expect("the sword is listed");
+    realm.bid(&listing, 150, false);
+    realm.settled();
+    // The quote of a 7 copper cut waits for the seller's Shard while a rival bids 300.
+    realm.outage(&second, true);
+    realm.call(
+        &second,
+        "debug_auction_cancel",
+        &[&SELLER.to_string(), &listing],
+    );
+    realm.eventually("the quote did not wait to resend", || {
+        realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry") > 0
+    });
+    realm.bid_as(RIVAL, &listing, 300, false);
+    realm.eventually("the rival's bid did not land", || {
+        realm.highest_bid() == Some("300".into()) && realm.open(&first) == 0
+    });
+    realm.outage(&second, false);
+    realm.settled();
+    assert_eq!(
+        realm.highest_bid(),
+        Some("300".into()),
+        "the Listing was cancelled"
+    );
+    assert_eq!(
+        realm.live_money(&second, SELLER),
+        START - DEPOSIT,
+        "the 7 copper cut was not refunded"
+    );
+    // The seller retries at the new cut, 5% of 300.
+    realm.call(
+        &second,
+        "debug_auction_cancel",
+        &[&SELLER.to_string(), &listing],
+    );
+    realm.settled();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(
+        realm.listing(),
+        None,
+        "the retried cancel did not end the Listing"
+    );
+    assert_eq!(realm.live_money(&second, SELLER), START - DEPOSIT - 15);
+    assert_eq!(
+        realm.mail(&second, SELLER, &format!("item_entry = {SWORD}")),
+        1
+    );
+    assert_eq!(realm.money(&first, BUYER), START - 150);
+    assert_eq!(realm.mail(&first, BUYER, "money = 150"), 1);
+    assert_eq!(realm.money(&first, RIVAL), START - 300);
+    assert_eq!(realm.mail(&first, RIVAL, "money = 300"), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_answer_the_world_shard_refuses_resends_and_settles_once_it_lists_the_realm_shard_again() {
+    let realm = Realm::start("auction-answer-refused");
+    let first = realm.first.clone();
+    let listing = realm.list(&realm.second.clone(), SELLER, 0, false);
+    realm.settled();
+    realm.outage(&first, true);
+    realm.bid(&listing, 150, false);
+    realm.eventually("the answer did not wait to resend", || {
+        realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry") > 0
+    });
+    // The buyer's Shard stops listing the Realm Shard, so it refuses the answer as
+    // "peer_refusal:caller is not a Peer Shard" rather than leaving it Undelivered.
+    realm.call(
+        &first,
+        "debug_forget_peer_shard",
+        &[&realm.id(&realm.realm)],
+    );
+    realm.outage(&first, false);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(realm.open(&first), 1, "the refused answer settled the bid");
+    assert!(
+        realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry")
+            + realm.count(
+                &realm.realm,
+                "SELECT id FROM game_peer_call WHERE kind = 10"
+            )
+            > 0,
+        "the Realm Shard stopped resending a refused answer"
+    );
+    realm.call(
+        &first,
+        "operator_add_peer_shard",
+        &[&realm.id(&realm.realm), r#""realm""#],
+    );
+    realm.settled();
+    assert_eq!(realm.money(&first, BUYER), START - 150);
+    assert_eq!(realm.highest_bid(), Some("150".into()));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_session_has_one_list_request_in_flight() {
+    let realm = Realm::start("auction-one-list");
+    let first = realm.first.clone();
+    realm.call(&first, "debug_spawn_player_entity", &[&BUYER.to_string()]);
+    let owner_page = |realm: &Realm| {
+        realm.call(
+            &first,
+            "debug_auction_query",
+            &[&BUYER.to_string(), "1", "[0,0,0,0]"],
+        );
+    };
+    let in_flight = |realm: &Realm| {
+        realm.value(
+            &first,
+            "SELECT operation FROM game_auction_browse",
+            "operation",
+        )
+    };
+    // The page is lost on its way back and not resent, so the list request stays in flight.
+    let lost_page = |realm: &Realm| {
+        realm.eventually("the lost page was not settled", || {
+            realm.count(&first, "SELECT id FROM game_peer_call WHERE kind = 10") == 0
+                && realm.count(
+                    &realm.realm,
+                    "SELECT id FROM game_peer_call WHERE kind = 10",
+                ) == 0
+                && realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry") == 0
+        });
+    };
+    realm.outage(&first, true);
+    owner_page(&realm);
+    let request = in_flight(&realm).expect("the list request is in flight");
+    lost_page(&realm);
+    realm.outage(&first, false);
+    owner_page(&realm);
+    assert_eq!(
+        in_flight(&realm),
+        Some(request.clone()),
+        "a second list request went out while one was in flight"
+    );
+    // Its page arrives, and the next request goes out.
+    let page = |realm: &Realm, request: &str| {
+        realm.call(
+            &realm.realm,
+            "debug_auction_page",
+            &[&realm.id(&first), request, &BUYER.to_string()],
+        );
+    };
+    page(&realm, &request);
+    realm.eventually("the page did not end the list request", || {
+        in_flight(&realm).is_none()
+    });
+    realm.outage(&first, true);
+    owner_page(&realm);
+    let next = in_flight(&realm).expect("the list request after the page did not go out");
+    assert_ne!(next, request);
+    lost_page(&realm);
+    realm.outage(&first, false);
+    page(&realm, &next);
+    realm.settled();
+}

@@ -1,0 +1,260 @@
+//! A pass reads each unit's equipped Items and Aura rows once: ADR 0012 §5, steps 6a and 6b.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use spacetimedb::{ReducerContext, Timestamp};
+
+use crate::items::EquippedSummary;
+use crate::{game_aura, Aura};
+
+// Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
+pub(crate) struct Pass {
+    depth: u32,
+    opened_at: Timestamp,
+    pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
+    auras: HashMap<u64, Rc<[Aura]>>,
+}
+
+thread_local! {
+    static PASS: RefCell<Option<Pass>> = const { RefCell::new(None) };
+}
+
+#[cfg(feature = "conformance_test_fixture")]
+thread_local! {
+    static KEEP_STALE_AURAS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `body` as a pass, or inside the pass already open in this reducer call.
+pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
+    struct Exit;
+    impl Drop for Exit {
+        fn drop(&mut self) {
+            PASS.with(|pass| {
+                let mut pass = pass.borrow_mut();
+                if let Some(open) = pass.as_mut() {
+                    open.depth -= 1;
+                    if open.depth == 0 {
+                        *pass = None;
+                    }
+                }
+            });
+        }
+    }
+    PASS.with(|pass| {
+        let mut pass = pass.borrow_mut();
+        match pass.as_mut() {
+            Some(open) if open.opened_at == ctx.timestamp => open.depth += 1,
+            _ => {
+                *pass = Some(Pass {
+                    depth: 1,
+                    opened_at: ctx.timestamp,
+                    equipped: HashMap::new(),
+                    auras: HashMap::new(),
+                })
+            }
+        }
+    });
+    let _exit = Exit;
+    body()
+}
+
+/// Runs `f` on the open pass; `None` outside a pass.
+pub(crate) fn with_open<T>(f: impl FnOnce(&mut Pass) -> T) -> Option<T> {
+    PASS.with(|pass| pass.borrow_mut().as_mut().map(f))
+}
+
+/// Conformance fixture builds compare a memo read with the rows now; other builds evaluate neither.
+#[cfg_attr(
+    not(feature = "conformance_test_fixture"),
+    allow(unused_variables, clippy::extra_unused_type_parameters)
+)]
+pub(crate) fn audit<T: PartialEq + std::fmt::Debug>(
+    what: &str,
+    held: impl FnOnce() -> T,
+    fresh: impl FnOnce() -> T,
+) {
+    #[cfg(feature = "conformance_test_fixture")]
+    {
+        let (held, fresh) = (held(), fresh());
+        assert!(
+            held == fresh,
+            "stale pass memo for {what}: {held:?}, the rows read {fresh:?}"
+        );
+    }
+}
+
+fn scan(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
+    ctx.db.game_aura().by_target().filter(unit_guid)
+}
+
+fn unit_auras(ctx: &ReducerContext, unit_guid: u64) -> Option<Rc<[Aura]>> {
+    let held = with_open(|pass| pass.auras.get(&unit_guid).cloned())?;
+    let rows = held.unwrap_or_else(|| {
+        let rows: Rc<[Aura]> = scan(ctx, unit_guid).collect();
+        with_open(|pass| pass.auras.insert(unit_guid, rows.clone()));
+        rows
+    });
+    let encoded = |rows: &mut dyn Iterator<Item = &Aura>| -> Vec<Vec<u8>> {
+        rows.map(|aura| spacetimedb::sats::bsatn::to_vec(aura).unwrap_or_default())
+            .collect()
+    };
+    audit(
+        "a unit's Aura rows",
+        || encoded(&mut rows.iter()),
+        || {
+            let fresh: Vec<Aura> = scan(ctx, unit_guid).collect();
+            encoded(&mut fresh.iter())
+        },
+    );
+    Some(rows)
+}
+
+enum Rows<S> {
+    Held(Rc<[Aura]>, usize),
+    Scanned(S),
+}
+
+impl<S: Iterator<Item = Aura>> Iterator for Rows<S> {
+    type Item = Aura;
+
+    fn next(&mut self) -> Option<Aura> {
+        match self {
+            Self::Held(rows, next) => {
+                let aura = rows.get(*next).cloned();
+                *next += 1;
+                aura
+            }
+            Self::Scanned(scan) => scan.next(),
+        }
+    }
+}
+
+/// The unit's Aura rows in `by_target` order: read once per pass and again after a write to them.
+pub(crate) fn auras_on(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
+    match unit_auras(ctx, unit_guid) {
+        Some(rows) => Rows::Held(rows, 0),
+        None => Rows::Scanned(scan(ctx, unit_guid)),
+    }
+}
+
+/// Drops the held Aura rows of a unit whose Aura rows changed.
+pub(crate) fn forget_auras(unit_guid: u64) {
+    #[cfg(feature = "conformance_test_fixture")]
+    if KEEP_STALE_AURAS.with(std::cell::Cell::get) {
+        return;
+    }
+    with_open(|pass| pass.auras.remove(&unit_guid));
+}
+
+#[cfg(feature = "conformance_test_fixture")]
+mod fixture {
+    use spacetimedb::{reducer, ReducerContext};
+
+    use crate::Aura;
+
+    /// Must trap: reads a unit's Auras, writes one through `writer` without its clear, reads again.
+    #[reducer]
+    pub fn debug_audit_missing_aura_clear(
+        ctx: &ReducerContext,
+        unit_guid: u64,
+        writer: String,
+    ) -> Result<(), String> {
+        let write: fn(&ReducerContext, Aura) = match writer.as_str() {
+            "insert" => |ctx, aura| {
+                Aura {
+                    id: 0,
+                    slot: aura.slot.wrapping_add(1),
+                    ..aura
+                }
+                .insert(ctx);
+            },
+            "insert_from_item" => |ctx, aura| {
+                Aura {
+                    id: 0,
+                    slot: aura.slot.wrapping_add(1),
+                    ..aura
+                }
+                .insert_from_item(ctx, 0);
+            },
+            "update" => |ctx, aura| {
+                Aura {
+                    amount: aura.amount + 1,
+                    ..aura
+                }
+                .update(ctx);
+            },
+            "delete" => |ctx, aura| {
+                Aura::delete(ctx, aura.id);
+            },
+            _ => return Err(format!("unknown writer {writer}")),
+        };
+        struct KeepStale;
+        impl Drop for KeepStale {
+            fn drop(&mut self) {
+                super::KEEP_STALE_AURAS.with(|keep| keep.set(false));
+            }
+        }
+        super::run(ctx, || {
+            let held: Vec<Aura> = super::auras_on(ctx, unit_guid).collect();
+            let aura = held.last().cloned().ok_or("the unit holds no Aura")?;
+            {
+                super::KEEP_STALE_AURAS.with(|keep| keep.set(true));
+                let _reset = KeepStale;
+                write(ctx, aura);
+            }
+            let _ = super::auras_on(ctx, unit_guid).count();
+            Err(format!("the audit missed a stale read after {writer}"))
+        })
+    }
+
+    /// Refuses unless a pass's reads see charges spent while iterating and an Aura moved away.
+    #[reducer]
+    pub fn debug_audit_aura_writes(
+        ctx: &ReducerContext,
+        unit_guid: u64,
+        other_guid: u64,
+    ) -> Result<(), String> {
+        super::run(ctx, || {
+            let charged = |guid: u64| -> Vec<u8> {
+                super::auras_on(ctx, guid)
+                    .filter(|aura| aura.proc_charges > 0)
+                    .map(|aura| aura.proc_charges)
+                    .collect()
+            };
+            let before = charged(unit_guid);
+            if before.is_empty() {
+                return Err("the unit holds no charged Aura".to_string());
+            }
+            for aura in super::auras_on(ctx, unit_guid) {
+                if aura.proc_charges > 0 {
+                    Aura {
+                        proc_charges: aura.proc_charges - 1,
+                        ..aura
+                    }
+                    .update(ctx);
+                }
+            }
+            let spent: Vec<u8> = before.iter().map(|charges| charges - 1).collect();
+            if charged(unit_guid) != spent.into_iter().filter(|&c| c > 0).collect::<Vec<_>>() {
+                return Err("a read after spending charges missed a spend".to_string());
+            }
+            let other_before = super::auras_on(ctx, other_guid).count();
+            let moved = super::auras_on(ctx, unit_guid)
+                .last()
+                .ok_or("the unit holds no Aura")?;
+            Aura {
+                target_guid: other_guid,
+                ..moved
+            }
+            .update(ctx);
+            if super::auras_on(ctx, other_guid).count() != other_before + 1
+                || super::auras_on(ctx, unit_guid).any(|aura| aura.id == moved.id)
+            {
+                return Err("a read after moving an Aura saw the old target".to_string());
+            }
+            Ok(())
+        })
+    }
+}

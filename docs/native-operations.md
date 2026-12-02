@@ -86,6 +86,8 @@ proven recovery path.
 
 Restoring a backup can discard writes made after it. A production restore requires the Operator's
 explicit decision about those writes. Publishing an older Module is not proof of schema rollback.
+On a split Realm, restoring one Shard breaks its delivery streams to every Peer Shard; see
+[Restoring a Shard of a split Realm](danger-zones.md#restoring-a-shard-of-a-split-realm).
 
 ## Publish and restart
 

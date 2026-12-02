@@ -237,9 +237,13 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .game_character_regeneration()
             .character_guid()
             .update(row);
+        let guid = e.guid;
         if before != (e.health, e.power, e.reserve_power) {
             e.update(ctx);
         }
+        // Its folds are done; held rows of every regenerated Character would pile up in the firing.
+        crate::pass::forget_auras(guid);
+        crate::items::forget_equipped_summary(guid);
     }
 }
 

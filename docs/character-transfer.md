@@ -224,8 +224,15 @@ The reducer counts these rows on the Shard where it runs:
 - Transfer departures: `game_transfer_departure` rows whose target is the Shard. Each is a source
   fence that only that Shard can settle, by answering `operator_resolve_transfer`.
 
+- Auction work: on a World Shard, every open `game_auction_transaction` when the Shard is its Realm
+  Shard, and the auction requests to it (Peer Calls of the Auction kind and rows of
+  `game_realm_auction_request`); on the Realm Shard, the auction answers to it (Peer Calls of the
+  Auction kind, rows of `game_world_auction_answer`, and `Deliver` rows of `game_auction_retry`).
+  An open transaction holds a Character's copper or a listed Item and lands only through the
+  Realm Shard.
+
 Transfer and relocation messages start only on World Shards, so the Realm Shard has none to
-count; it counts only Mail Parcels. Yet the Realm Shard checks `is_peer` for the World Shard when a
+count; it counts only Mail Parcels and auction answers. Yet the Realm Shard checks `is_peer` for the World Shard when a
 directory move arrives (`idc_native_transfer_moved`, which the relocation `Moved` message also
 calls), and it refuses the move of a Transfer whose target it no longer lists. Remove a World Shard
 from every other World Shard first and from the Realm Shard last. If the Realm Shard lists the
