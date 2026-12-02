@@ -2032,28 +2032,36 @@ remain; `remove_discarded_vmap_generation` and `discard_vmap_generation` delete 
 batches, and a call that finds no other row left deletes the generation row
 ([superseded generations](./operations/vmap-rollout.md#superseded-generations)).
 
-### Terrain (`module/src/geometry_generation.rs`, `module/src/terrain.rs`)
+### Terrain and navigation (`module/src/geometry_generation.rs`, `module/src/terrain.rs`, `module/src/nav.rs`)
 
-`game_geometry_generation` holds one row per terrain Geometry Generation of a map: its `kind` (0
-terrain), `state` (0 staging, 1 active, 2 discarded), the cell count it expects and the count it
+`game_geometry_generation` holds one row per terrain or navigation Geometry Generation of a map:
+its `kind` (0 terrain, 1 navigation), `state` (0 staging, 1 active, 2 discarded), the cell count it expects and the count it
 holds, the importer's manifest digest and its source identity. Both codes are `u8`, so a new kind
 or state adds a code and changes no published type. At most one generation per map and kind is
 active. An import's id is the start of its manifest digest, so the importer derives the same id
 from the same rows. `game_terrain_cell` holds the cells, keyed by the btree
 `(generation_id, key)` with `key` = `cell_key(map, cell_x, cell_y)`: 145 MCVT heights, the MCLQ
-liquid level, the area id and a deep-water tile mask. Both tables are private and outside the table
-catalog; the importer reads them by SQL as the Operator, and Packages read terrain through Core's
-height and area queries. Readers read only the active generation;
+liquid level, the area id and a deep-water tile mask. `game_navigation_cell` holds navigation
+cells under the same key: the lowest height, the walkability bits (`WALK_BYTES`) and the
+obstruction grid, empty when nothing obstructs the cell. All three tables are private and outside
+the table catalog; the importer reads them by SQL as the Operator, and Packages read them through
+Core's height, area and route queries and the navigation fixture operations. Readers read only the
+active generation;
 [data ingestion](data-ingestion.md#geometry-generations) has the lifecycle and costs.
 
-A fixture generation (source identity `fixture`, id `u64::MAX - map`) holds the cells
-`debug_put_terrain_cells` and `package::fixture::put_terrain_cells` write. They write nowhere
-else, and refuse a map whose active generation an import staged and any map while a legacy row
-remains.
+A fixture generation (source identity `fixture`, id `u64::MAX - (kind << 32 | map)`) holds the cells
+`debug_put_terrain_cells`, `debug_put_navigation_cells`, `debug_raise_wall` and the
+`package::fixture` terrain and navigation operations write. They write nowhere else, and refuse
+while the Shard holds any imported generation or legacy row of their kind
+([legacy terrain](danger-zones.md#legacy-terrain)). A terrain activation marks the map's
+`game_vmap_nav_coverage_manifest` rows incomplete, so readers stop merging coverage built on the
+old heights until it is derived again.
 
-`game_terrain_chunk` (public, in the table catalog) and `game_terrain_deep_water` are the legacy
-terrain tables. A map without an active generation still reads them; nothing but the
-`debug_put_legacy_terrain` test fixture writes them ([legacy terrain](danger-zones.md#legacy-terrain)).
+`game_terrain_chunk`, `game_nav_chunk` (both public, in the table catalog) and
+`game_terrain_deep_water` are the legacy tables. A map without an active generation of their kind
+still reads them; nothing but the `debug_put_legacy_terrain` and `debug_put_legacy_navigation` test
+fixtures writes them ([legacy terrain](danger-zones.md#legacy-terrain),
+[legacy navigation](danger-zones.md#legacy-navigation)).
 
 ### `game_vmap_indoor_cell` (`module/src/vmap.rs`)
 

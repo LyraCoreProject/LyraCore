@@ -647,80 +647,151 @@ reserved taxi fixture. Flights already active retain their captured mount displa
 
 ## Geometry Generations
 
-`--terrain` stages each map's terrain as a Geometry Generation, as `--vmap` does for collision.
-Navigation still loads through `import_nav_chunks`, which clears the whole table first, until the
-navigation half of [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) step 7 lands.
-`module/src/geometry_generation.rs` holds the lifecycle and `module/src/terrain.rs` the rows.
+`--terrain` and `--nav` stage each map's rows as a Geometry Generation, as `--vmap` does for
+collision. `module/src/geometry_generation.rs` holds the lifecycle, `module/src/terrain.rs` and
+`module/src/nav.rs` the rows. A generation has a kind code: 0 terrain, 1 navigation.
 
 For each map in the World Import Scope, the importer:
 
 1. Derives the generation id from a blake3 digest of the kind, the map, the source identity
    (`scope=<profile>`) and every cell in key order. A rerun with the same client data and profile
    resumes the same generation; different rows stage a new one.
-2. Deletes the map's discarded generations, then calls `stage_geometry_generation` with the kind
-   code (0 terrain), which records the expected cell count. A repeated stage of the same staging
+2. Deletes the map's discarded generations of that kind, then calls `stage_geometry_generation`
+   with the kind code, which records the expected cell count. A repeated stage of the same staging
    generation is accepted. The Module refuses a kind code it does not know.
-3. Sends the cells to `append_terrain_cells` as the BSATN of `Vec<TerrainCell>`, encoded by column
-   name against the published `game_terrain_cell`, in batches of at most 1,046,528 bytes: 1,696
-   cells of 617 bytes. On a resumed generation it first reads the stored keys and skips them; the
-   Module also skips a cell it already holds unchanged and refuses one that differs.
+3. Sends the cells to `append_terrain_cells` or `append_navigation_cells` as the BSATN of
+   `Vec<TerrainCell>` or `Vec<NavigationCell>`, encoded by column name against the published
+   table, in batches of at most 1,046,528 bytes. A terrain cell is 617 bytes, so 1,696 cells a
+   batch. A navigation cell is 1,564 bytes with an obstruction grid and 540 without, so 669 to
+   1,938 cells a batch; a cell whose grid holds no obstruction stores an empty `obs`, as
+   `game_nav_chunk` did. On a resumed generation the importer first reads the stored keys and
+   skips them; the Module also skips a cell it already holds unchanged and refuses one that
+   differs.
 4. Calls `activate_geometry_generation`. It refuses a generation that holds fewer cells than
-   expected. Otherwise it marks the map's active terrain generation discarded and this one active,
-   and bumps the navigation revision once, in one transaction that writes three rows. Creatures
-   replan their paths once, at activation; staging and appending change nothing they read.
+   expected. Otherwise it marks the map's active generation of that kind discarded and this one
+   active, and bumps the navigation revision once, in one transaction that writes three rows.
 5. Calls `discard_geometry_generation` on the replaced generation until its row is gone, then
    deletes the map's legacy rows (below).
 
-Readers resolve the map's active terrain generation, then find the cell by
-`(generation_id, key)`. A map with no active terrain generation reads `game_terrain_chunk` and
-`game_terrain_deep_water`, which a Shard imported before Geometry Generations holds; after a
-generation activates, the importer deletes that map's rows there with 64 `remove_legacy_terrain`
-calls of 16 columns each. [Legacy terrain](danger-zones.md#legacy-terrain) has the removal plan.
+### What activation does to movement
+
+Staging and appending change nothing that readers or moving units see. Each activation, of a
+terrain or a navigation generation, bumps the navigation revision once. The revision is one
+counter for the Shard, so every leg planned on a Route Path on any map sees its navigation inputs
+change at its next advance pass: a creature halts where its client draws it, and a Character or a
+bot on a leg halts at its stored point
+([merged #1483](https://github.com/LyraCoreProject/LyraCore/pull/1483)). Each halt is one stop
+leg, sent once; a unit halts once per activation it is walking a planned path through, and an
+import of a profile with N maps activates N times. A leg with no waypoints is not checked and walks
+on. An import used to halt them on every batch.
+
+What moves a halted unit next is its own logic, which this change leaves as it was: a patrol
+starts its next leg from its idle pass, a chasing creature steps again on its next chase step, and
+a Package bot moves as its runner decides. A scripted move with pathfinding (`move:…:path`, vmangos
+`SCRIPT_COMMAND_MOVE_TO`, `ScriptedMove` in `module/src/creatures/leg.rs`) does not: the script's
+next command runs at its own delay, and the creature stays where it halted until the script moves
+it again, so a quest or escort script's last move stops short of its point. A dynamic move with an
+arrival relay walks a straight leg, which is not checked. Import with play stopped when quest
+scripts may be running; a scripted move that plans again after a navigation change is a follow-up.
+
+### Readers
+
+Readers resolve the map's active generation of the kind, then find the cell by
+`(generation_id, key)`. A map with no active generation of a kind reads that kind's legacy table:
+`game_terrain_chunk` and `game_terrain_deep_water`, or `game_nav_chunk`, which a Shard imported
+before Geometry Generations holds. After a generation activates, the importer deletes that map's
+legacy rows of its kind: 64 `remove_legacy_terrain` calls of 16 columns, or 256
+`remove_legacy_navigation` calls of 4 columns. [Legacy terrain](danger-zones.md#legacy-terrain)
+and [legacy navigation](danger-zones.md#legacy-navigation) have the removal plans.
 
 | Lookup | Reads before | Reads after |
 | --- | --- | --- |
-| Height, area or liquid at a point | 1 primary-key find | 1 index find, plus the active generation once per map per scope |
+| Height, area or liquid at a point | 1 primary-key find | 1 index find, plus the active terrain generation once per map per scope |
 | Deep water at a point | 2 primary-key finds (the chunk and its deep-water row) | Same as height: deep water is a column of the cell |
-| Without a scope | – | 2: the active generation by map, then the cell |
+| Walkability or obstruction of a cell | 1 primary-key find, plus 1 Navigation Coverage find while coverage is on | 1 index find, plus the coverage find, plus the active navigation generation once per map per scope |
+| Without a scope | – | One more find per lookup: the active generation by map |
 
 The movement update, the creature cycle, the melee pass and the Ground Area pass are scopes
-(`geometry_generation::with_active_generations`, which `nav::with_cell_cache` enters); a reducer
-that reads terrain once pays the second read.
+(`geometry_generation::with_active_generations`, which `nav::with_cell_cache` enters); leg
+planning, line of sight and route steps run inside them, and their nav cell cache already reads a
+cell once per scope.
 
-Costs, for one map:
+### Navigation Coverage
+
+`prepare_vmap_nav_coverage` derives a vmap generation's Navigation Coverage from its staged
+triangles and the terrain heights active when it runs, and skips a cell that already has coverage.
+The vmap generation id is a digest of the model triangles only, so a terrain import that changes
+heights leaves the same vmap generation active. A navigation activation changes nothing here:
+coverage reads no navigation row.
+
+A terrain activation marks the coverage manifests of its map's verified and active vmap
+generations incomplete, in the same transaction; a discarded generation's coverage is never read
+and goes with its generation. Nothing else marks a manifest incomplete, so an incomplete manifest
+means stale coverage. From then on readers merge no coverage on that map: walkability and
+obstruction read the navigation generation alone, as they do with `nav_coverage_enabled` off.
+`prepare_vmap_nav_coverage` and `finalize_vmap_nav_coverage` refuse stale coverage, so stale rows
+can never be marked complete again. `clear_vmap_nav_coverage` deletes them in bounded calls and its
+last call deletes the incomplete manifest; a preparation then starts as a first one does, with rows
+and no manifest until it finalizes.
+
+`lyracore-importer --vmap-prepare-coverage <id> --apply` clears stale coverage first, then derives
+and finalizes every cell from the active heights. The terrain import runs it for each stale verified
+or active vmap generation of the map after activation, so an interrupted refresh is finished by the
+next terrain import of the map or by that command. Planned paths record whether coverage was
+merged, so on such a map the activation halts them once and the coverage becoming complete again
+halts them once more.
+
+Do not run a coverage preparation and a terrain import of the same map at the same time. A
+preparation that has not finalized has no manifest for the activation to mark, so its finalize
+would mark complete cells derived partly from the replaced heights.
+
+### Costs
+
+For one map:
 
 | Step | Rows in one transaction | Bytes |
 | --- | --- | --- |
-| Append | ≤ 1,696 cells inserted | ≤ 1,046,528 BSATN |
-| Activate | 2 generation rows and the navigation revision | under 1 KB |
-| Discard | Whole bands of 4 map columns until 6,000 cells are gone: at most 10,095 cells | ≤ 6.3 MB |
-| Legacy sweep | 16,384 key probes in each legacy table | ≤ 10.1 MB of chunks (16 full columns) |
+| Append | ≤ 1,696 terrain or ≤ 1,938 navigation cells inserted | ≤ 1,046,528 BSATN |
+| Activate | 2 generation rows and the navigation revision; a terrain activation also updates the map's coverage manifests | under 1 KB |
+| Discard, terrain | Whole bands of 4 map columns until 6,000 cells are gone: at most 10,095 cells | ≤ 6.3 MB |
+| Discard, navigation | Whole bands of 4 map columns until 2,500 cells are gone: at most 6,595 cells | ≤ 10.3 MB |
+| Legacy sweep, terrain | 16,384 key probes in each legacy table | ≤ 10.1 MB of chunks (16 full columns) |
+| Legacy sweep, navigation | 4,096 key probes | ≤ 6.4 MB (4 full columns) |
 
-A full 64 by 64 tile grid is 1,048,576 cells, about 647 MB of cell rows; a generation of that size
-takes 619 append calls and up to 175 discard calls. Activation's cost does not grow with it.
-While a new generation stages, the map holds both, so terrain memory peaks at twice one map's
-cells. Measured on `starting-eastern` (map 0, 154 tiles, 29,796 cells): the clear-first reducers
-took 1,242 calls carrying about 42.6 MB of JSON; the generation takes 18 append calls of 18.4 MB of
-BSATN (36.8 MB as hex), one stage and one activation, and replacing it deletes the old generation
-in 5 discard calls.
+A full 64 by 64 tile grid is 1,048,576 cells, about 647 MB of terrain rows; a terrain generation
+of that size takes 619 append calls and up to 175 discard calls. Navigation holds a row only for a
+cell that is not plain walkable ground: a steep or holed terrain quad, or a model in reach.
+Activation's cost does not grow with either. While a new generation stages, the map holds both,
+so that kind's memory peaks at twice one map's rows. Measured on `starting-eastern` (map 0, 154
+tiles, 29,796 cells): the clear-first terrain reducers took 1,242 calls carrying about 42.6 MB of
+JSON; the terrain generation takes 18 append calls of 18.4 MB of BSATN (36.8 MB as hex), one stage
+and one activation, and replacing it deletes the old generation in 5 discard calls.
+Navigation on the same profile (24,557 rows, 1,314 with an obstruction grid): the clear-first
+reducers took 1,050 calls carrying about 28.4 MB of JSON; the navigation generation takes 14
+append calls of 14.6 MB of BSATN (29.2 MB as hex), one stage and one activation, and replacing it
+deletes the old generation in 10 discard calls. The bytes stay about the same because the text
+format left out the walk grid of a cell that is all walkable, and a generation row always holds
+it.
+
+### Failures, partial imports and fixtures
 
 A failed or interrupted run leaves the active generation in use. The next run of the same import
 resumes. A run with other rows prints each other staging generation of the map with its cells and
-size, up to about 650 MB for a full map, and leaves it: it may be an import running now.
+size, up to about 650 MB for a full terrain map, and leaves it: it may be an import running now.
 `lyracore-importer --discard-generation <id> --apply` deletes one in the same bounded batches and
-refuses the active generation; [the terrain rollout](operations/terrain-rollout.md#after-a-failure)
-has the steps. An import of one map, such as a profile with one bounded slice, touches no other
-map's terrain.
+refuses an active generation; [the rollout](operations/terrain-rollout.md#after-a-failure) has the
+steps. An import of one map, such as a profile with one bounded slice, touches no other map.
 
-Tests and Packages write terrain without an import through a map's fixture generation
-([schema](schema.md#terrain-modulesrcgeometry_generationrs-modulesrcterrainrs)). It refuses a map
-with imported terrain, so a fixture never hides or changes what an import loaded.
+Tests and Packages write terrain and navigation without an import through a map's fixture
+generation ([schema](schema.md#terrain-and-navigation-modulesrcgeometry_generationrs-modulesrcterrainrs-modulesrcnavrs)).
+It refuses while the Shard holds any imported generation or legacy row of its kind, on any map, so a
+fixture never hides or changes what an import loaded on that Shard.
 
 Before its first write the importer reads the published definition and refuses a Module without
-`stage_geometry_generation`, `activate_geometry_generation`, `discard_geometry_generation`,
-`append_terrain_cells` and `remove_legacy_terrain` with this importer's parameter names, or without
-the `game_terrain_cell` columns it names. An importer from before Geometry Generations calls
-`import_terrain_chunks`, which the Module no longer has, so its first call fails and writes nothing.
+`stage_geometry_generation`, `activate_geometry_generation`, `discard_geometry_generation`, the
+kind's append and legacy removal reducers with this importer's parameter names, or without the
+table columns it names. An importer from before Geometry Generations calls `import_terrain_chunks`
+or `import_nav_chunks`, which the Module no longer has, so its first call fails and writes nothing.
 
 ## What the seeded fixture contains
 

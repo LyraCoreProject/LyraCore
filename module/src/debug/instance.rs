@@ -2,7 +2,6 @@ use lyracore_package_delta::packed_creature_spawn_guid;
 use spacetimedb::{log, reducer, ReducerContext, Table};
 
 use crate::creatures::build_creature_entity;
-use crate::nav::game_nav_chunk;
 use crate::vmap::game_vmap_chunk;
 use crate::{
     game_config, game_creature_spawn, game_creature_template, game_gameobject, game_instance,
@@ -605,6 +604,7 @@ pub fn debug_assert_chase_stops_at_column(
     Ok(())
 }
 
+#[cfg(feature = "package_test_fixture")]
 #[reducer]
 pub fn debug_assert_unreachable_goal_stops_at_wall(
     ctx: &ReducerContext,
@@ -613,7 +613,7 @@ pub fn debug_assert_unreachable_goal_stops_at_wall(
     use lyracore_shared::nav::{
         obs_raise, sub_center, walk_set, OBS_BYTES, OBS_DIM, OBS_NONE, WALK_BYTES, WALK_DIM,
     };
-    use lyracore_shared::terrain::{cell_index, cell_key};
+    use lyracore_shared::terrain::cell_index;
 
     crate::helpers::require_operator(ctx)?;
     let start = ctx
@@ -641,24 +641,18 @@ pub fn debug_assert_unreachable_goal_stops_at_wall(
         obs_raise(&mut obs, 0.0, 16, oy, 2.5);
     }
 
-    let key = cell_key(map_id, cx, cy);
-    let nav_chunks = ctx.db.game_nav_chunk();
-    let prior_row = nav_chunks
-        .key()
-        .find(key)
-        .map(|r| (r.base_z, r.walk.clone(), r.obs.clone()));
-    if prior_row.is_some() {
-        nav_chunks.key().delete(key);
-    }
-    nav_chunks.insert(crate::nav::NavChunk {
-        key,
+    let prior_cell = crate::nav::fixture_cell(ctx, map_id, cx, cy);
+    crate::nav::put_fixture_cells(
+        ctx,
         map_id,
-        cell_x: cx,
-        cell_y: cy,
-        base_z: 0.0,
-        walk,
-        obs,
-    });
+        vec![crate::nav::NavigationFixtureCell {
+            cell_x: cx,
+            cell_y: cy,
+            base_z: 0.0,
+            walk,
+            obs,
+        }],
+    )?;
 
     let prior_flags = ctx
         .db
@@ -673,17 +667,9 @@ pub fn debug_assert_unreachable_goal_stops_at_wall(
 
     let stepped = crate::nav::nav_step(ctx, map_id, start.instance_id, cur, dest, 100.0, 0.0, 0.0);
 
-    nav_chunks.key().delete(key);
-    if let Some((base_z, walk, obs)) = prior_row {
-        nav_chunks.insert(crate::nav::NavChunk {
-            key,
-            map_id,
-            cell_x: cx,
-            cell_y: cy,
-            base_z,
-            walk,
-            obs,
-        });
+    match prior_cell {
+        Some(prior) => crate::nav::put_fixture_cells(ctx, map_id, vec![prior])?,
+        None => crate::nav::remove_fixture_cells(ctx, map_id, &[(cx, cy)])?,
     }
     if let Some((nav, vmap)) = prior_flags {
         if let Some(mut c) = ctx.db.game_config().id().find(0) {

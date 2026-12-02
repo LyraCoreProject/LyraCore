@@ -1,3 +1,4 @@
+use crate::geometry_generation::{self, GeometryKind};
 use lyracore_shared::movement_path::chase_step;
 #[cfg(feature = "debug_reducers")]
 use lyracore_shared::nav::OBS_DIM;
@@ -7,6 +8,25 @@ use spacetimedb::{reducer, table, ReducerContext, Table};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+/// Walkability and obstruction of one cell in a navigation Geometry Generation. `key` is
+/// `cell_key(map, x, y)`; `walk` holds `WALK_BYTES`, and `obs` is empty or holds `OBS_BYTES`.
+#[table(
+    accessor = game_navigation_cell,
+    index(accessor = by_generation_cell, btree(columns = [generation_id, key]))
+)]
+pub struct NavigationCell {
+    pub generation_id: u64,
+    pub key: u64,
+    pub base_z: f32,
+    pub walk: Vec<u8>,
+    pub obs: Vec<u8>,
+}
+
+crate::outside_table_catalog!(game_navigation_cell);
+
+/// Legacy navigation, read only for a map with no active navigation generation. Only a test
+/// fixture writes it; the importer empties a map's rows once that map has one
+/// (docs/danger-zones.md#legacy-navigation).
 #[table(accessor = game_nav_chunk, public)]
 pub struct NavChunk {
     #[primary_key]
@@ -66,14 +86,51 @@ pub(crate) fn record_change(ctx: &ReducerContext) -> Result<(), String> {
     Ok(())
 }
 
-// Missing chunks mean unimported or fully clear terrain, so they do not prove coverage.
+/// The navigation cell readers see: the active generation's, or the legacy row while the map has
+/// none.
+fn stored_cell(ctx: &ReducerContext, map_id: u32, cx: u16, cy: u16) -> Option<NavCellData> {
+    let key = cell_key(map_id, cx, cy);
+    match geometry_generation::active(ctx, GeometryKind::Navigation, map_id) {
+        Some(generation_id) => ctx
+            .db
+            .game_navigation_cell()
+            .by_generation_cell()
+            .filter((generation_id, key))
+            .next()
+            .map(|cell| NavCellData {
+                base_z: cell.base_z,
+                walk: cell.walk,
+                obs: cell.obs,
+            }),
+        None => ctx
+            .db
+            .game_nav_chunk()
+            .key()
+            .find(key)
+            .map(|chunk| NavCellData {
+                base_z: chunk.base_z,
+                walk: chunk.walk,
+                obs: chunk.obs,
+            }),
+    }
+}
+
+pub(crate) fn has_navigation_cell(ctx: &ReducerContext, map_id: u32, cx: u16, cy: u16) -> bool {
+    stored_cell(ctx, map_id, cx, cy).is_some()
+}
+
+/// The maps whose navigation readers find rows: an active generation or legacy rows.
+pub(crate) fn imported_maps(ctx: &ReducerContext) -> std::collections::HashSet<u32> {
+    geometry_generation::active_maps(ctx, GeometryKind::Navigation)
+        .into_iter()
+        .chain(ctx.db.game_nav_chunk().iter().map(|chunk| chunk.map_id))
+        .collect()
+}
+
+// A missing cell means unimported or fully clear terrain, so it does not prove coverage.
 pub(crate) fn walkable(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<bool> {
     let (cx, cy) = (cell_index(x)?, cell_index(y)?);
-    let chunk = ctx
-        .db
-        .game_nav_chunk()
-        .key()
-        .find(cell_key(map_id, cx, cy))?;
+    let chunk = stored_cell(ctx, map_id, cx, cy)?;
     let (nx, ny) = (
         nav::sub_index(x, cx, WALK_DIM)?,
         nav::sub_index(y, cy, WALK_DIM)?,
@@ -84,11 +141,7 @@ pub(crate) fn walkable(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Opt
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn obstruction_top(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
     let (cx, cy) = (cell_index(x)?, cell_index(y)?);
-    let chunk = ctx
-        .db
-        .game_nav_chunk()
-        .key()
-        .find(cell_key(map_id, cx, cy))?;
+    let chunk = stored_cell(ctx, map_id, cx, cy)?;
     let (ox, oy) = (
         nav::sub_index(x, cx, OBS_DIM)?,
         nav::sub_index(y, cy, OBS_DIM)?,
@@ -96,77 +149,270 @@ pub(crate) fn obstruction_top(ctx: &ReducerContext, map_id: u32, x: f32, y: f32)
     nav::obs_top(&chunk.obs, chunk.base_z, ox, oy)
 }
 
-fn load_nav_batch(ctx: &ReducerContext, packed: &str) -> Result<u32, String> {
-    let chunks = ctx.db.game_nav_chunk();
-    let mut loaded = 0u32;
-    for row in packed.split(';').filter(|r| !r.is_empty()) {
-        let f: Vec<&str> = row.split(',').collect();
-        if f.len() != 6 {
-            return Err(format!("nav row needs 6 fields, got {}", f.len()));
-        }
-        let map_id = f[0]
-            .parse::<u32>()
-            .map_err(|_| format!("bad u32: {}", f[0]))?;
-        let cell_x = f[1]
-            .parse::<u16>()
-            .map_err(|_| format!("bad u16: {}", f[1]))?;
-        let cell_y = f[2]
-            .parse::<u16>()
-            .map_err(|_| format!("bad u16: {}", f[2]))?;
-        let base_z = f[3]
-            .parse::<f32>()
-            .map_err(|_| format!("bad f32: {}", f[3]))?;
-        let walk = if f[4].is_empty() {
-            vec![0xFF; WALK_BYTES]
-        } else {
-            hex_decode(f[4])?
-        };
-        let obs = hex_decode(f[5])?;
-        if walk.len() != WALK_BYTES || !(obs.is_empty() || obs.len() == OBS_BYTES) {
-            return Err(format!(
-                "nav row blob sizes wrong: walk={} obs={}",
-                walk.len(),
-                obs.len()
-            ));
-        }
-        chunks.insert(NavChunk {
-            key: cell_key(map_id, cell_x, cell_y),
-            map_id,
-            cell_x,
-            cell_y,
-            base_z,
-            walk,
-            obs,
-        });
-        loaded += 1;
-    }
-    Ok(loaded)
+fn same_cell(a: &NavigationCell, b: &NavigationCell) -> bool {
+    a.base_z.to_bits() == b.base_z.to_bits() && a.walk == b.walk && a.obs == b.obs
 }
 
-#[reducer]
-pub fn import_nav_chunks(ctx: &ReducerContext, packed: String) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    let chunks = ctx.db.game_nav_chunk();
-    let keys: Vec<u64> = chunks.iter().map(|c| c.key).collect();
-    for k in keys {
-        chunks.key().delete(k);
-    }
-    if load_nav_batch(ctx, &packed)? == 0 {
-        return Err("nav import payload was empty".to_string());
-    }
-    record_change(ctx)
-}
-
-#[reducer]
-pub fn import_nav_chunks_append(ctx: &ReducerContext, packed: String) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    if load_nav_batch(ctx, &packed)? > 0 {
-        record_change(ctx)?;
+fn check_cell(map_id: u32, key: u64, walk: &[u8], obs: &[u8]) -> Result<(), String> {
+    geometry_generation::check_cell_key(GeometryKind::Navigation, map_id, key)?;
+    if walk.len() != WALK_BYTES || !(obs.is_empty() || obs.len() == OBS_BYTES) {
+        return Err(format!(
+            "navigation cell {key} has walk {} and obs {} bytes, not {WALK_BYTES} and 0 or {OBS_BYTES}",
+            walk.len(),
+            obs.len()
+        ));
     }
     Ok(())
 }
 
-use crate::vmap::{game_vmap_nav_coverage, hex_decode};
+/// Stages navigation cells: `rows` is the BSATN of `Vec<NavigationCell>` for generation
+/// `generation_id`. A cell the generation already holds unchanged is a resumed batch and skipped.
+#[reducer]
+pub fn append_navigation_cells(
+    ctx: &ReducerContext,
+    generation_id: u64,
+    rows: Vec<u8>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let generation = geometry_generation::staging(ctx, generation_id, GeometryKind::Navigation)?;
+    let cells = ctx.db.game_navigation_cell();
+    let mut added = 0u32;
+    for cell in geometry_generation::decode_rows::<NavigationCell>(&rows)? {
+        if cell.generation_id != generation_id {
+            return Err(format!(
+                "navigation cell {} names generation {}, not {generation_id}",
+                cell.key, cell.generation_id
+            ));
+        }
+        check_cell(generation.map_id, cell.key, &cell.walk, &cell.obs)?;
+        match cells
+            .by_generation_cell()
+            .filter((generation_id, cell.key))
+            .next()
+        {
+            Some(stored) if same_cell(&stored, &cell) => {}
+            Some(_) => {
+                return Err(format!(
+                "navigation cell {} differs from the one generation {generation_id} already holds",
+                cell.key
+            ))
+            }
+            None => {
+                cells.insert(cell);
+                added += 1;
+            }
+        }
+    }
+    geometry_generation::record_stored(ctx, generation, added)
+}
+
+// A full cell is about 1.6 KB, so about 3.9 MB; a call ends with the band that reaches it, so at
+// most 10.3 MB.
+const REMOVAL_BUDGET_CELLS: u32 = 2_500;
+
+pub(crate) fn remove_generation_batch(
+    ctx: &ReducerContext,
+    generation: &geometry_generation::GeometryGeneration,
+) -> geometry_generation::Removal {
+    let cells = ctx.db.game_navigation_cell().by_generation_cell();
+    geometry_generation::remove_in_bands(REMOVAL_BUDGET_CELLS, |first, last| {
+        let range = cell_key(generation.map_id, first, 0)..=cell_key(generation.map_id, last, 1023);
+        cells.delete((generation.id, range)) as u32
+    })
+}
+
+// Four full columns of legacy rows are about 6.4 MB.
+const LEGACY_SWEEP_COLUMNS: u16 = 4;
+
+/// Deletes the legacy navigation rows of `map_id` in columns `first_column..first_column + 4`,
+/// once the map has an active imported navigation generation that replaces them.
+#[reducer]
+pub fn remove_legacy_navigation(
+    ctx: &ReducerContext,
+    map_id: u32,
+    first_column: u16,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    if !geometry_generation::imported_active(ctx, GeometryKind::Navigation, map_id) {
+        return Err(format!(
+            "map {map_id} has no active imported navigation generation, so its legacy navigation is still read"
+        ));
+    }
+    let chunks = ctx.db.game_nav_chunk();
+    let last_column = first_column.saturating_add(LEGACY_SWEEP_COLUMNS).min(1024);
+    for cell_x in first_column..last_column {
+        for cell_y in 0..1024 {
+            chunks.key().delete(cell_key(map_id, cell_x, cell_y));
+        }
+    }
+    Ok(())
+}
+
+/// One navigation cell a fixture writes or reads: `walk` holds `WALK_BYTES`, and `obs` is empty
+/// or holds `OBS_BYTES`.
+#[cfg(feature = "debug_reducers")]
+#[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
+pub struct NavigationFixtureCell {
+    pub cell_x: u16,
+    pub cell_y: u16,
+    pub base_z: f32,
+    pub walk: Vec<u8>,
+    pub obs: Vec<u8>,
+}
+
+/// The navigation cell readers of `map_id` see at (`cell_x`, `cell_y`).
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn fixture_cell(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cell_x: u16,
+    cell_y: u16,
+) -> Option<NavigationFixtureCell> {
+    stored_cell(ctx, map_id, cell_x, cell_y).map(|cell| NavigationFixtureCell {
+        cell_x,
+        cell_y,
+        base_z: cell.base_z,
+        walk: cell.walk,
+        obs: cell.obs,
+    })
+}
+
+#[cfg(feature = "debug_reducers")]
+fn fixture_generation(
+    ctx: &ReducerContext,
+    map_id: u32,
+) -> Result<geometry_generation::GeometryGeneration, String> {
+    let has_legacy_rows = ctx.db.game_nav_chunk().count() > 0;
+    geometry_generation::fixture_generation(ctx, GeometryKind::Navigation, map_id, has_legacy_rows)
+}
+
+/// Writes `cells` into the fixture navigation generation of `map_id`, replacing a cell it already
+/// holds, and leaves the navigation revision to the caller. Refuses a Shard that imported
+/// navigation or still holds legacy navigation.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn put_fixture_cells(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cells: Vec<NavigationFixtureCell>,
+) -> Result<(), String> {
+    use geometry_generation::game_geometry_generation;
+    if cells.is_empty() {
+        return Ok(());
+    }
+    let mut generation = fixture_generation(ctx, map_id)?;
+    let rows = ctx.db.game_navigation_cell();
+    for fixture in cells {
+        let key = cell_key(map_id, fixture.cell_x, fixture.cell_y);
+        check_cell(map_id, key, &fixture.walk, &fixture.obs)?;
+        if rows.by_generation_cell().delete((generation.id, key)) == 0 {
+            generation.stored_cells += 1;
+        }
+        rows.insert(NavigationCell {
+            generation_id: generation.id,
+            key,
+            base_z: fixture.base_z,
+            walk: fixture.walk,
+            obs: fixture.obs,
+        });
+    }
+    generation.expected_cells = generation.stored_cells;
+    ctx.db.game_geometry_generation().id().update(generation);
+    Ok(())
+}
+
+/// Deletes `cells` from the fixture navigation generation of `map_id`, and the generation once it
+/// holds none, so the map reads as one without navigation; leaves the navigation revision to the
+/// caller. Refuses as `put_fixture_cells` does.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn remove_fixture_cells(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cells: &[(u16, u16)],
+) -> Result<(), String> {
+    use geometry_generation::game_geometry_generation;
+    let mut generation = fixture_generation(ctx, map_id)?;
+    let rows = ctx.db.game_navigation_cell();
+    for &(cell_x, cell_y) in cells {
+        let key = cell_key(map_id, cell_x, cell_y);
+        let removed = rows.by_generation_cell().delete((generation.id, key)) as u32;
+        generation.stored_cells = generation.stored_cells.saturating_sub(removed);
+    }
+    generation.expected_cells = generation.stored_cells;
+    if generation.stored_cells == 0 {
+        ctx.db.game_geometry_generation().id().delete(generation.id);
+    } else {
+        ctx.db.game_geometry_generation().id().update(generation);
+    }
+    Ok(())
+}
+
+/// Deletes every cell of the fixture navigation generation of `map_id`, and the generation, so the
+/// map reads as one without navigation; leaves the navigation revision to the caller. Refuses as
+/// `put_fixture_cells` does.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn clear_fixture_cells(ctx: &ReducerContext, map_id: u32) -> Result<(), String> {
+    use geometry_generation::game_geometry_generation;
+    let generation = fixture_generation(ctx, map_id)?;
+    ctx.db
+        .game_navigation_cell()
+        .by_generation_cell()
+        .delete(generation.id);
+    ctx.db.game_geometry_generation().id().delete(generation.id);
+    Ok(())
+}
+
+/// Clears the fixture navigation of `map_id` and changes the navigation revision once; see
+/// `clear_fixture_cells`.
+#[cfg(feature = "package_test_fixture")]
+#[reducer]
+pub fn debug_clear_navigation_cells(ctx: &ReducerContext, map_id: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    clear_fixture_cells(ctx, map_id)?;
+    record_change(ctx)
+}
+
+/// Writes fixture cells into the fixture navigation generation of `map_id` and changes the
+/// navigation revision once; see `put_fixture_cells`.
+#[cfg(feature = "package_test_fixture")]
+#[reducer]
+pub fn debug_put_navigation_cells(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cells: Vec<NavigationFixtureCell>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    put_fixture_cells(ctx, map_id, cells)?;
+    record_change(ctx)
+}
+
+/// Writes fixture cells into the legacy navigation table, as a Shard imported before Geometry
+/// Generations holds them.
+#[cfg(feature = "package_test_fixture")]
+#[reducer]
+pub fn debug_put_legacy_navigation(
+    ctx: &ReducerContext,
+    map_id: u32,
+    cells: Vec<NavigationFixtureCell>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    for fixture in cells {
+        let key = cell_key(map_id, fixture.cell_x, fixture.cell_y);
+        check_cell(map_id, key, &fixture.walk, &fixture.obs)?;
+        ctx.db.game_nav_chunk().key().delete(key);
+        ctx.db.game_nav_chunk().insert(NavChunk {
+            key,
+            map_id,
+            cell_x: fixture.cell_x,
+            cell_y: fixture.cell_y,
+            base_z: fixture.base_z,
+            walk: fixture.walk,
+            obs: fixture.obs,
+        });
+    }
+    Ok(())
+}
+
+use crate::vmap::game_vmap_nav_coverage;
 use lyracore_shared::nav::NavCellData;
 
 pub(crate) fn nav_enabled(ctx: &ReducerContext) -> bool {
@@ -206,8 +452,8 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-// Only another reducer writes nav chunks or coverage or changes the active generation, so a cell
-// or an active generation read once stays valid for the scope.
+// Only another reducer writes navigation cells or coverage or changes the active generation, so a
+// cell or an active generation read once stays valid for the scope.
 pub(crate) fn with_cell_cache<T>(query: impl FnOnce() -> T) -> T {
     struct RestoreCache(Option<HashMap<CellKey, Option<NavCellData>>>);
     impl Drop for RestoreCache {
@@ -250,16 +496,7 @@ fn fetch_cell(
     cy: u16,
 ) -> (Option<NavCellData>, bool) {
     let key = cell_key(map_id, cx, cy);
-    let terrain = ctx
-        .db
-        .game_nav_chunk()
-        .key()
-        .find(key)
-        .map(|c| NavCellData {
-            base_z: c.base_z,
-            walk: c.walk,
-            obs: c.obs,
-        });
+    let terrain = stored_cell(ctx, map_id, cx, cy);
     let coverage = generation.and_then(|generation_id| {
         ctx.db
             .game_vmap_nav_coverage()

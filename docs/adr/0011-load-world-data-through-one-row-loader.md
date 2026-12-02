@@ -321,7 +321,9 @@ Each step is one pull request that merges on its own. The steps that need no des
    `module/src/nav.rs`, `module/src/geometry_generation.rs`, `importer/src/terrain.rs`,
    `importer/src/nav.rs`, `import-world.sh` and [danger zones](../danger-zones.md). Tests: terrain
    and navigation unit tests, `module/tests/terrain_generation.rs`, `module/tests/zone_transition.rs`,
-   `module/tests/fatigue.rs`, `module/tests/go_collision.rs`. Two pull requests, terrain first.
+   `module/tests/fatigue.rs`, `module/tests/go_collision.rs`, `module/tests/navigation_generation.rs`.
+   Done in two pull requests, terrain first: [#1492](https://github.com/LyraCoreProject/LyraCore/pull/1492)
+   and [#1495](https://github.com/LyraCoreProject/LyraCore/pull/1495).
    The terrain one: one lifecycle for both kinds (`stage_geometry_generation`,
    `activate_geometry_generation`, `discard_geometry_generation`) and `append_terrain_cells`, which
    takes BSATN through the importer's HTTP client in `LOAD_BATCH_BYTES` batches. Activation writes
@@ -331,8 +333,12 @@ Each step is one pull request that merges on its own. The steps that need no des
    terrain import deletes a map's legacy rows once its generation is active, and a later release
    deletes their declarations ([legacy terrain](../danger-zones.md#legacy-terrain)). Operator:
    publish; reimport terrain in a maintenance window
-   ([terrain rollout](../operations/terrain-rollout.md)). The navigation one follows the same
-   shape.
+   ([terrain rollout](../operations/terrain-rollout.md)). The navigation one adds kind code 1,
+   `append_navigation_cells` and `remove_legacy_navigation` on the same lifecycle, with the same
+   legacy read of `game_nav_chunk` ([legacy navigation](../danger-zones.md#legacy-navigation)).
+   Each activation is a moment running units see navigation change, once per map. A terrain
+   activation marks the map's Navigation Coverage stale, and the terrain import derives it again
+   from the new heights ([data ingestion](../data-ingestion.md#navigation-coverage)).
 8. **Test writers off the defaults file.** Owns `crates/lyracore-shared/src/import_sql.rs`,
    `import_sql_defaults.txt`, `crates/lyracore-test-support`, `native-host/host.py`,
    `native-host/sql_defaults.py` and danger zones §1 item 2. Tests: every durable test and native

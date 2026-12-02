@@ -60,6 +60,74 @@ fn assert_saved_taxi_flight_upgrade(baseline: &[u8]) {
         .is_empty());
 }
 
+// Navigation the baseline imports through its clear-first reducer stays read after the upgrade,
+// per map, until a generation of that map replaces it.
+fn assert_legacy_navigation_upgrade(baseline: &[u8]) {
+    use lyracore_shared::terrain::cell_index;
+    let (cell_x, cell_y) = (cell_index(100.0).unwrap(), cell_index(200.0).unwrap());
+    let mut shard = Standalone::start("navigation-legacy-upgrade");
+    shard.publish_module_bytes(baseline);
+    shard.assert_call("claim_operator", &[]);
+    let blocked = "00".repeat(lyracore_shared::nav::WALK_BYTES);
+    let legacy = [0, 1]
+        .map(|map| format!("{map},{cell_x},{cell_y},0,{blocked},"))
+        .join(";");
+    shard.assert_call(
+        "import_nav_chunks",
+        &[&serde_json::to_string(&legacy).unwrap()],
+    );
+    let chunks = "SELECT * FROM game_nav_chunk";
+    let before = shard.query_rows(chunks);
+    assert_eq!(before.len(), 2);
+
+    shard.publish_module_bytes(module_bytes());
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert_eq!(
+        shard.query_rows(chunks),
+        before,
+        "the publish keeps legacy navigation"
+    );
+    let walkable = |map: u32| {
+        shard.assert_call("debug_nav_probe", &[&map.to_string(), "100", "200"]);
+        let logs = String::from_utf8_lossy(&shard.module_logs(50).stdout).into_owned();
+        let probe = format!("nav probe (100.0,200.0) map {map}: walkable=");
+        logs.lines()
+            .rev()
+            .find_map(|line| line.split_once(&probe).map(|(_, rest)| rest.to_owned()))
+            .and_then(|rest| rest.split_whitespace().next().map(str::to_owned))
+            .expect("the probe logs its answer")
+    };
+    assert_eq!(walkable(0), "Some(false)");
+    assert_eq!(walkable(1), "Some(false)");
+
+    support::import_navigation_generation(
+        &shard,
+        7,
+        &[support::NavigationCellRow {
+            map_id: 0,
+            cell_x,
+            cell_y,
+            base_z: 0.0,
+            walkable: true,
+        }],
+    );
+    for first_column in (0..1024).step_by(4) {
+        shard.assert_call(
+            "remove_legacy_navigation",
+            &["0", &first_column.to_string()],
+        );
+    }
+    let left = shard.query_rows(chunks);
+    assert_eq!(left.len(), 1, "the reimported map's legacy rows are gone");
+    assert_eq!(left[0]["map_id"], "1");
+    assert_eq!(walkable(0), "Some(true)", "map 0 reads its generation");
+    assert_eq!(
+        walkable(1),
+        "Some(false)",
+        "map 1 still reads its legacy row"
+    );
+}
+
 // Terrain the baseline imports through its clear-first reducer stays read after the upgrade, per
 // map, until a generation of that map replaces it.
 fn assert_legacy_terrain_upgrade(baseline: &[u8]) {
@@ -153,6 +221,7 @@ fn populated_old_module_upgrades_without_clearing() {
     assert!(baseline.starts_with(b"\0asm"), "baseline is not Wasm");
     assert_saved_taxi_flight_upgrade(&baseline);
     assert_legacy_terrain_upgrade(&baseline);
+    assert_legacy_navigation_upgrade(&baseline);
     let current = module_bytes();
     let mut shard = populated_old_module(&baseline);
     let character_before = character(&shard);

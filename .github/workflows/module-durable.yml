@@ -72,6 +72,10 @@ jobs:
         if: matrix.shard == 0
         run: cargo test -p lyracore-importer --test items_reimport -- --ignored --test-threads=1
 
+      - name: Check coverage preparation after a terrain change
+        if: matrix.shard == 0
+        run: cargo test -p lyracore-importer --test vmap_coverage -- --ignored --test-threads=1
+
       # The first publish compiles the Module into the shared Wasm cache; do it once here.
       - name: Warm the Module compile caches
         run: cargo test -p lyracore-module --test gm_level -- --ignored

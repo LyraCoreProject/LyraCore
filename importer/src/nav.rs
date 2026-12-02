@@ -11,12 +11,13 @@ use std::path::Path;
 use wow_mpq::PatchChain;
 
 use crate::collision::{offset_to_index, resolve_name};
+use crate::geometry_generation::{require_module, Kind, Plan};
+use crate::load::Row;
 
 // ADT placement origin offset in yards.
 const PLACE_K: f32 = 32.0 * ADT_SIZE;
 // A 50-degree slope rises about 4.97 yards over one 4.17-yard terrain quad.
 const MAX_QUAD_RISE: f32 = 4.97;
-const BATCH_BYTES: usize = 28_000;
 
 pub(crate) type Tri = [[f32; 3]; 3];
 
@@ -307,23 +308,63 @@ struct NavRow {
 }
 
 impl NavRow {
-    fn packed(&self) -> String {
-        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
-        let walk = if self.walk.iter().all(|&b| b == 0xFF) {
-            String::new()
-        } else {
-            hex(&self.walk)
-        };
-        let obs = if self.obs.iter().all(|&b| b == OBS_NONE) {
-            String::new()
-        } else {
-            hex(&self.obs)
-        };
-        format!(
-            "{},{},{},{},{},{}",
-            self.map_id, self.cell_x, self.cell_y, self.base_z, walk, obs
-        )
+    fn key(&self) -> u64 {
+        cell_key(self.map_id, self.cell_x, self.cell_y)
     }
+
+    /// The stored obstruction grid: empty when no cell of it is obstructed.
+    fn stored_obs(&self) -> &[u8] {
+        if self.obs.iter().all(|&b| b == OBS_NONE) {
+            &[]
+        } else {
+            &self.obs
+        }
+    }
+
+    fn digest(&self, digest: &mut blake3::Hasher) {
+        digest.update(&self.key().to_le_bytes());
+        digest.update(&self.base_z.to_le_bytes());
+        digest.update(&self.walk);
+        digest.update(&(self.stored_obs().len() as u32).to_le_bytes());
+        digest.update(self.stored_obs());
+    }
+
+    fn into_row(self) -> (u64, Row) {
+        let key = self.key();
+        let obs = self.stored_obs().to_vec();
+        let row = Row::new()
+            .with("key", key)
+            .with("base_z", self.base_z)
+            .with("walk", self.walk)
+            .with("obs", obs);
+        (key, row)
+    }
+}
+
+/// One generation plan per map, rows in key order.
+fn plans(rows: Vec<NavRow>, source_identity: &str) -> Vec<Plan> {
+    let mut by_map: BTreeMap<u32, Vec<NavRow>> = BTreeMap::new();
+    for row in rows {
+        by_map.entry(row.map_id).or_default().push(row);
+    }
+    by_map
+        .into_iter()
+        .map(|(map_id, mut rows)| {
+            rows.sort_by_key(NavRow::key);
+            let mut digest = Plan::digest_start(Kind::Navigation, map_id, source_identity);
+            for row in &rows {
+                row.digest(&mut digest);
+            }
+            let rows = rows.into_iter().map(NavRow::into_row).collect();
+            Plan::new(
+                Kind::Navigation,
+                map_id,
+                digest,
+                source_identity.to_owned(),
+                rows,
+            )
+        })
+        .collect()
 }
 
 // MCNK hole rows follow world X, matching the first heightmap index.
@@ -647,31 +688,24 @@ pub(crate) fn run(
         })?);
     }
     let rows = dedup_rows(slice_rows);
-    let batches = batches(&rows);
+    let cells = rows.len();
+    let plans = plans(rows, &format!("scope={}", scope.name()));
     println!(
-        "nav: {} unique rows in scope {} → {} reducer batch(es)",
-        rows.len(),
+        "nav: {cells} unique rows in scope {} → {} map generation(s)",
         scope.name(),
-        batches.len()
+        plans.len()
     );
-    if !apply {
-        println!(
-            "-- DRY RUN: would call import_nav_chunks (batch 0, clears) + {} × import_nav_chunks_append",
-            batches.len().saturating_sub(1)
-        );
-        return Ok(());
+    require_module(shard, Kind::Navigation)?;
+    for plan in &plans {
+        if apply {
+            crate::geometry_generation::apply(shard, plan)?;
+        } else {
+            crate::geometry_generation::print_dry_run(shard, plan)?;
+        }
     }
-    for (i, batch) in batches.iter().enumerate() {
-        shard.call_reducer(
-            if i == 0 {
-                "import_nav_chunks"
-            } else {
-                "import_nav_chunks_append"
-            },
-            batch,
-        )?;
+    if apply {
+        println!("nav: applied.");
     }
-    println!("nav: applied.");
     Ok(())
 }
 
@@ -864,25 +898,6 @@ fn dedup_rows(slice_rows: Vec<Vec<NavRow>>) -> Vec<NavRow> {
     rows.into_values().collect()
 }
 
-fn batches(rows: &[NavRow]) -> Vec<String> {
-    let mut batches: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    for r in rows {
-        let p = r.packed();
-        if !cur.is_empty() && cur.len() + p.len() + 1 > BATCH_BYTES {
-            batches.push(std::mem::take(&mut cur));
-        }
-        if !cur.is_empty() {
-            cur.push(';');
-        }
-        cur.push_str(&p);
-    }
-    if !cur.is_empty() {
-        batches.push(cur);
-    }
-    batches
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1051,6 +1066,45 @@ mod tests {
         let error =
             retain_placement(&mut placements, &mut seen, conflicting_m2, "second.adt").unwrap_err();
         assert!(error.to_string().contains("conflicting archive data"));
+    }
+
+    #[test]
+    fn each_map_plans_one_generation_in_key_order_with_an_empty_obstruction_grid_when_clear() {
+        let row = |map_id, cell_x, obstructed: bool| NavRow {
+            map_id,
+            cell_x,
+            cell_y: 20,
+            base_z: 1.5,
+            walk: vec![0xFF; WALK_BYTES],
+            obs: vec![if obstructed { 7 } else { OBS_NONE }; OBS_BYTES],
+        };
+        let plans = plans(
+            vec![row(1, 10, false), row(0, 12, true), row(0, 11, false)],
+            "scope=test",
+        );
+        assert_eq!(
+            plans.iter().map(|plan| plan.map_id).collect::<Vec<_>>(),
+            vec![0, 1]
+        );
+        let map0 = &plans[0];
+        assert_eq!(
+            map0.rows.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
+            vec![cell_key(0, 11, 20), cell_key(0, 12, 20)]
+        );
+        let obs = |at: usize| map0.rows[at].1.get("obs").cloned();
+        assert_eq!(obs(0), Some(crate::load::Value::Bytes(Vec::new())));
+        assert_eq!(obs(1), Some(crate::load::Value::Bytes(vec![7; OBS_BYTES])));
+        let again = plans_of(vec![row(0, 11, false), row(0, 12, true)]);
+        assert_eq!(
+            again, map0.generation_id,
+            "the same rows derive the same generation"
+        );
+        let changed = plans_of(vec![row(0, 11, true), row(0, 12, true)]);
+        assert_ne!(changed, map0.generation_id);
+    }
+
+    fn plans_of(rows: Vec<NavRow>) -> u64 {
+        plans(rows, "scope=test")[0].generation_id
     }
 
     #[test]

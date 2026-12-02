@@ -10,7 +10,6 @@ use crate::game_gameobject_loot;
 use crate::game_map;
 use crate::game_world_entity;
 use crate::native::game_native_player;
-use crate::nav::game_nav_chunk;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 
 pub(crate) fn can_gather(learned: u32, required: u32) -> Result<(), String> {
@@ -532,7 +531,7 @@ impl MapFence {
 fn imported_spatial_maps(ctx: &ReducerContext) -> HashSet<u32> {
     crate::terrain::imported_maps(ctx)
         .into_iter()
-        .chain(ctx.db.game_nav_chunk().iter().map(|c| c.map_id))
+        .chain(crate::nav::imported_maps(ctx))
         .chain(
             ctx.db
                 .game_creature_spawn_map()
