@@ -109,6 +109,7 @@ crate::character_owned!(delete, fn sweep_delete_game_transfer_out(ctx, character
     let ids: Vec<u64> = rows.into_iter().map(|r| r.transfer_id).collect();
     for id in ids {
         out.transfer_id().delete(id);
+        crate::native::forget_transfer_departure(ctx, id);
     }
     let inb = ctx.db.game_transfer_in();
     let ids: Vec<u64> = inb.by_character().filter(character_guid).map(|r| r.transfer_id).collect();
@@ -667,6 +668,7 @@ impl ShardLedger for CtxShard<'_> {
             .game_transfer_out()
             .transfer_id()
             .delete(transfer_id);
+        crate::native::forget_transfer_departure(self.ctx, transfer_id);
         if let Some(row) = row {
             crate::mail_timer::resume(self.ctx, row.character_guid);
         }
