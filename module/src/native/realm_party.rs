@@ -950,7 +950,7 @@ pub fn idc_world_party_update(ctx: &ReducerContext, update: Vec<u8>) -> Result<(
 }
 
 pub(super) fn apply_snapshot(ctx: &ReducerContext, update: &[u8]) -> Result<(), String> {
-    let update: Update = bsatn::from_slice(update).map_err(|error| error.to_string())?;
+    let update: Update = super::peer_call::decode(update)?;
     let expires_micros = update.events_expire_micros;
     let events = update
         .events
