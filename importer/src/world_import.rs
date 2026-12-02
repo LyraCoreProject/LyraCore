@@ -31,8 +31,7 @@ use lyracore_package_delta::{
 };
 
 use crate::dump::{
-    ai, at, cls, go, got, insert_row_count, it, lvl, mlt, nv, parse_table, pc, pca, pci, pcs,
-    push_insert, qr, qt, sql_text, TableRows,
+    ai, at, cls, go, got, it, lvl, mlt, nv, parse_table, pc, pca, pci, pcs, qr, qt, TableRows,
 };
 use crate::load::{Row, TableLoad, Value};
 use crate::shard::Shard;
@@ -106,7 +105,7 @@ pub(crate) fn classify_go_type(entry: u64, raw_type: u32) -> Option<u8> {
     }
 }
 
-fn go_template_row(entry: u64, meta: &GoMeta, chest_respawn_secs: u32) -> (String, Option<u32>) {
+fn go_template_row(entry: u64, meta: &GoMeta, chest_respawn_secs: u32) -> Row {
     let GoMeta {
         stored_type,
         disp,
@@ -116,42 +115,32 @@ fn go_template_row(entry: u64, meta: &GoMeta, chest_respawn_secs: u32) -> (Strin
         money: (money_min, money_max),
         ..
     } = *meta;
-    let n = sql_text(&meta.name);
-    let (row, loot_id) = match stored_type {
+    let (stored_data0, stored_data1, skill, respawn_secs, gray, lock_id) = match stored_type {
         GO_GATHER => {
             let (skill, item, req, gray) = gather_node(entry)
                 .expect("classify_go_type only returns GO_GATHER for a GATHER_NODES entry");
-            (format!("({entry},{GO_GATHER},{disp},{n},{item},{req},{skill},{GATHER_RESPAWN_SECS},{gray},0,{size}"), None)
+            (item, req, skill, GATHER_RESPAWN_SECS, gray, 0)
         }
-        GO_CHEST => {
-            let loot_id = data1;
-            (
-                format!("({entry},{GO_CHEST},{disp},{n},0,{loot_id},0,{chest_respawn_secs},0,{data0},{size}"),
-                (loot_id != 0).then_some(loot_id),
-            )
-        }
-        GO_GOOBER => (
-            format!("({entry},{GO_GOOBER},{disp},{n},0,0,0,0,0,{data0},{size}"),
-            None,
-        ),
-        GO_DOOR => (
-            format!("({entry},{GO_DOOR},{disp},{n},0,0,0,0,0,{data1},{size}"),
-            None,
-        ),
-        GO_BUTTON => (
-            format!("({entry},{GO_BUTTON},{disp},{n},0,0,0,0,0,{data1},{size}"),
-            None,
-        ),
-        8 => (
-            format!("({entry},8,{disp},{n},{data0},{data1},0,0,0,0,{size}"),
-            None,
-        ),
-        other => (
-            format!("({entry},{other},{disp},{n},0,0,0,0,0,0,{size}"),
-            None,
-        ),
+        GO_CHEST => (0, data1, 0, chest_respawn_secs, 0, data0),
+        GO_GOOBER => (0, 0, 0, 0, 0, data0),
+        GO_DOOR | GO_BUTTON => (0, 0, 0, 0, 0, data1),
+        8 => (data0, data1, 0, 0, 0, 0),
+        _ => (0, 0, 0, 0, 0, 0),
     };
-    (format!("{row},{money_min},{money_max})"), loot_id)
+    Row::new()
+        .with("entry", entry)
+        .with("type_id", stored_type)
+        .with("display_id", disp)
+        .with("name", meta.name.as_str())
+        .with("data_0", stored_data0)
+        .with("data_1", stored_data1)
+        .with("gather_skill_line", skill)
+        .with("respawn_secs", respawn_secs)
+        .with("gather_gray", gray)
+        .with("lock_id", lock_id)
+        .with("size", size)
+        .with("money_min", money_min)
+        .with("money_max", money_max)
 }
 
 // -1 means every playable class or race.
@@ -1913,10 +1902,10 @@ fn gameobject_template_rows(
         respawn_secs,
         ..
     } = spawns;
-    let mut go_template_rows: Vec<String> = Vec::new();
-    let mut go_trap_rows: Vec<String> = Vec::new();
-    let mut go_meeting_stone_rows: Vec<String> = Vec::new();
-    let mut go_ritual_rows: Vec<String> = Vec::new();
+    let mut go_template_rows: Vec<Row> = Vec::new();
+    let mut go_trap_rows: Vec<Row> = Vec::new();
+    let mut go_meeting_stone_rows: Vec<Row> = Vec::new();
+    let mut go_ritual_rows: Vec<Row> = Vec::new();
     let mut go_type_histogram: std::collections::BTreeMap<u8, u32> =
         std::collections::BTreeMap::new();
     for entry in required_entries {
@@ -1930,29 +1919,34 @@ fn gameobject_template_rows(
         let meta = &go_meta[&entry];
         *go_type_histogram.entry(meta.stored_type).or_insert(0) += 1;
         let chest_respawn_secs = respawn_secs.get(&entry).copied().unwrap_or(0);
-        let (row, _loot_id_used) = go_template_row(entry, meta, chest_respawn_secs);
-        go_template_rows.push(row);
+        go_template_rows.push(go_template_row(entry, meta, chest_respawn_secs));
         if meta.trap_spell_id != 0 {
-            go_trap_rows.push(format!(
-                "({entry},{},{})",
-                meta.trap_spell_id, meta.trap_cooldown_secs
-            ));
+            go_trap_rows.push(
+                Row::new()
+                    .with("entry", entry)
+                    .with("spell_id", meta.trap_spell_id)
+                    .with("cooldown_secs", meta.trap_cooldown_secs),
+            );
         }
         if meta.stored_type == GO_MEETINGSTONE {
-            go_meeting_stone_rows.push(format!(
-                "({entry},{},{},{})",
-                meta.data0, meta.data1, meta.meeting_stone_area_id
-            ));
+            go_meeting_stone_rows.push(
+                Row::new()
+                    .with("entry", entry)
+                    .with("min_level", meta.data0)
+                    .with("max_level", meta.data1)
+                    .with("area_id", meta.meeting_stone_area_id),
+            );
         }
         if let Some(ritual) = &meta.ritual {
-            go_ritual_rows.push(format!(
-                "({entry},{},{},{},{},{})",
-                ritual.required_participants,
-                ritual.spell_id,
-                ritual.anim_spell_id,
-                ritual.persistent,
-                ritual.casters_grouped
-            ));
+            go_ritual_rows.push(
+                Row::new()
+                    .with("entry", entry)
+                    .with("required_participants", ritual.required_participants)
+                    .with("spell_id", ritual.spell_id)
+                    .with("anim_spell_id", ritual.anim_spell_id)
+                    .with("persistent", ritual.persistent)
+                    .with("casters_grouped", ritual.casters_grouped),
+            );
         }
     }
     const GO_LIVE_TYPE_NAMES: &[(u8, &str)] = &[
@@ -2161,30 +2155,14 @@ fn gossip_loads(gossip: GossipEtl) -> Vec<TableLoad> {
     ]
 }
 
-fn push_gameobject_statements(stmts: &mut Vec<String>, templates: &GameobjectTemplateRows) {
-    stmts.push("DELETE FROM game_gameobject_trap WHERE entry > 0".into());
-    stmts.push("DELETE FROM game_meeting_stone WHERE entry > 0".into());
-    stmts.push("DELETE FROM game_gameobject_ritual WHERE entry > 0".into());
-    stmts.push("DELETE FROM game_gameobject_template WHERE entry > 0".into());
-    push_insert(stmts, "game_gameobject_template", "entry,type_id,display_id,name,data0,data1,gather_skill_line,respawn_secs,gather_gray,lock_id,size,money_min,money_max", &templates.templates);
-    push_insert(
-        stmts,
-        "game_gameobject_trap",
-        "entry,spell_id,cooldown_secs",
-        &templates.traps,
-    );
-    push_insert(
-        stmts,
-        "game_meeting_stone",
-        "entry,min_level,max_level,area_id",
-        &templates.meeting_stones,
-    );
-    push_insert(
-        stmts,
-        "game_gameobject_ritual",
-        "entry,required_participants,spell_id,anim_spell_id,persistent,casters_grouped",
-        &templates.rituals,
-    );
+fn gameobject_loads(templates: GameobjectTemplateRows) -> Vec<TableLoad> {
+    let load = |table, rows| TableLoad::new(lyracore_package_delta::GAMEOBJECT_FAMILY, table, rows);
+    vec![
+        load("game_gameobject_template", templates.templates),
+        load("game_gameobject_trap", templates.traps),
+        load("game_meeting_stone", templates.meeting_stones),
+        load("game_gameobject_ritual", templates.rituals),
+    ]
 }
 
 fn quest_loads(quests: QuestEtl, mail_loot: Vec<Row>) -> Vec<TableLoad> {
@@ -2495,20 +2473,16 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
     let spawns = collect_gameobject_spawns(dump, &args.scope)?;
     let pools = gameobject_pools::collect(dump, &spawns.placements)?;
     let templates = gameobject_template_rows(&spawns, &Default::default())?;
-    let mut stmts = Vec::new();
-    push_gameobject_statements(&mut stmts, &templates);
-    pools.push_statements(&mut stmts);
-    let loads: Vec<TableLoad> = transport_load(dump, args.dbc.as_deref())?
-        .into_iter()
-        .collect();
+    let mut loads = gameobject_loads(templates);
+    loads.extend(pools.loads());
+    loads.extend(transport_load(dump, args.dbc.as_deref())?);
     let static_rows: Vec<String> = spawns
         .placements
         .iter()
         .filter(|placement| !pools.owns(placement.db_guid))
         .map(GoPlacement::packed_row)
         .collect();
-    let count =
-        insert_row_count(&stmts) + crate::load::row_count(&loads) + static_rows.len() as u64;
+    let count = crate::load::row_count(&loads) + static_rows.len() as u64;
     let mut go_batches: Vec<String> = static_rows
         .chunks(SPAWN_BATCH)
         .map(|rows| rows.join(";"))
@@ -2518,7 +2492,6 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
         go_batches.push(String::new());
     }
     Ok(DumpPlan {
-        stmts,
         loads,
         go_row_count: static_rows.len(),
         go_batches,
@@ -3076,8 +3049,16 @@ pub(crate) fn emit_plan(
         .map(|[id]| id)
         .collect())
     })?;
+    vmangos_creatures::require_kept_display_ids_clear(&plan.loads, || {
+        item_replacement_rows::<(u64, u32)>(
+            &args.shard,
+            &format!(
+                "SELECT id, entry FROM game_creature_display WHERE entry >= {OPERATOR_TEMPLATE_ID_FLOOR}"
+            ),
+        )
+    })?;
     let loads = args.shard.prepare_loads(&plan.loads)?;
-    args.shard.run_sql_statements(&plan.stmts, "creatures")?;
+    args.shard.run_sql_statements(&plan.stmts, "spell")?;
     args.shard.load(&loads)?;
     for (reducer, batch) in plan.reducer_batches(args)? {
         args.shard
@@ -3113,6 +3094,9 @@ pub(crate) fn world_sample_loads() -> Vec<TableLoad> {
     loads.extend(vmangos_spellmeta::tests::sample_loads());
     loads.extend(vmangos_pets::tests::sample_loads());
     loads.extend(vmangos_creatures::tests::sample_loads());
+    loads.extend(vmangos_creatures::tests::creature_sample_loads());
+    loads.extend(gameobjects_tests::sample_loads());
+    loads.extend(game_events::tests::sample_loads());
     let (summon, broadcast) = crate::eventai::vmangos::sample_rows();
     let creature_ai =
         |table, row| TableLoad::new(lyracore_package_delta::CREATURE_AI_FAMILY, table, vec![row]);
@@ -3123,7 +3107,7 @@ pub(crate) fn world_sample_loads() -> Vec<TableLoad> {
 
 #[cfg(test)]
 #[path = "world_import_gameobjects_tests.rs"]
-mod gameobjects_tests;
+pub(crate) mod gameobjects_tests;
 
 #[cfg(test)]
 #[path = "world_import_reimport_tests.rs"]
@@ -3138,10 +3122,10 @@ pub(crate) mod loot_tests;
 pub(crate) mod items_tests;
 
 struct GameobjectTemplateRows {
-    templates: Vec<String>,
-    traps: Vec<String>,
-    meeting_stones: Vec<String>,
-    rituals: Vec<String>,
+    templates: Vec<Row>,
+    traps: Vec<Row>,
+    meeting_stones: Vec<Row>,
+    rituals: Vec<Row>,
 }
 
 #[cfg(test)]

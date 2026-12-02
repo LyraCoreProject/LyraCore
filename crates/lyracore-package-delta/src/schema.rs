@@ -30,6 +30,10 @@ pub const DBC_FAMILY: &str = "dbc";
 /// The family the importer stamps for pet create spells and level stats; no Package claims it.
 pub const PET_FAMILY: &str = "pets";
 
+/// The family the importer stamps for Game Events and the spawns, pools, quests, vendor items,
+/// creature data and mails they switch; no Package claims it.
+pub const EVENT_FAMILY: &str = "events";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Table {
     Spell,

@@ -278,11 +278,16 @@ impl RowBand {
         match self {
             Self::Loot if is_package_loot_id(next) => next = PACKAGE_LOOT_ID_CEIL + 1,
             Self::Cast if is_package_cast_id(next) => next = PACKAGE_CAST_ID_CEIL + 1,
+            // A source display row is `entry << 3 | slot` with its entry below the Operator Template
+            // Range, so an Operator display numbered from here never meets one an import writes.
+            Self::Display => next = next.max(OPERATOR_DISPLAY_ID_FLOOR),
             _ => {}
         }
         Ok(next)
     }
 }
+
+const OPERATOR_DISPLAY_ID_FLOOR: u64 = (OPERATOR_TEMPLATE_ID_FLOOR as u64) << 3;
 
 #[derive(Default)]
 struct CreatureIds {
@@ -926,6 +931,22 @@ mod tests {
             Ok(43)
         );
         assert_eq!(next_row_id(&mut cursor, RowBand::Loot, Vec::new), Ok(44));
+    }
+
+    #[test]
+    fn an_operator_display_row_is_numbered_above_every_source_display_id() {
+        let last_source = (u64::from(OPERATOR_TEMPLATE_ID_FLOOR - 1) << 3) | 7;
+        assert_eq!(RowBand::Display.next(145_600), Ok(last_source + 1));
+        assert_eq!(RowBand::Display.next(last_source + 5), Ok(last_source + 6));
+        let mut cursor = None;
+        assert_eq!(
+            next_row_id(&mut cursor, RowBand::Display, || vec![145_599, 145_600]),
+            Ok(41_604_000)
+        );
+        assert_eq!(
+            next_row_id(&mut cursor, RowBand::Display, Vec::new),
+            Ok(41_604_001)
+        );
     }
 
     #[test]

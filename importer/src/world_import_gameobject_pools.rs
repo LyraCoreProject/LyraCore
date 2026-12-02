@@ -6,7 +6,8 @@ use anyhow::{bail, Result};
 
 use super::GoPlacement;
 use crate::creature_population::{chance_bp, pool_limits, pool_parents};
-use crate::dump::{parse_table, push_insert, TableRows};
+use crate::dump::{parse_table, TableRows};
+use crate::load::{Row, TableLoad};
 
 // Imported points sit far above the ids the member table's own sequence hands out.
 const IMPORTED_POINT_BAND: u64 = 1 << 40;
@@ -18,9 +19,9 @@ pub(super) struct GameobjectPools {
     owned: HashSet<u32>,
     // The top-level pool of each owned placement whose pool spawns.
     roots: BTreeMap<u32, u64>,
-    pool_rows: Vec<String>,
-    member_rows: Vec<String>,
-    link_rows: Vec<String>,
+    pool_rows: Vec<Row>,
+    member_rows: Vec<Row>,
+    link_rows: Vec<Row>,
     /// `arm_pools` payloads: top-level pool ids, grouped by the objects they can bring up.
     pub(super) roll_batches: Vec<String>,
 }
@@ -36,29 +37,28 @@ impl GameobjectPools {
         self.roots.get(&db_guid).copied()
     }
 
-    pub(super) fn push_statements(&self, stmts: &mut Vec<String>) {
-        stmts.push("DELETE FROM game_gameobject_pool_link WHERE pool_id >= 0".into());
-        stmts.push("DELETE FROM game_gameobject_pool_member WHERE point_id >= 0".into());
-        stmts.push("DELETE FROM game_gameobject_pool WHERE pool_id >= 0".into());
-        push_insert(
-            stmts,
-            "game_gameobject_pool",
-            "pool_id,max_active,in_place",
-            &self.pool_rows,
-        );
-        push_insert(
-            stmts,
-            "game_gameobject_pool_member",
-            "point_id,pool_id,template_entry,map_id,x,y,z,orientation,weight,rotation_0,rotation_1,rotation_2,rotation_3,respawn_min_secs,respawn_max_secs",
-            &self.member_rows,
-        );
-        push_insert(
-            stmts,
-            "game_gameobject_pool_link",
-            "pool_id,parent_pool_id,weight,map_id",
-            &self.link_rows,
-        );
+    pub(super) fn loads(&self) -> Vec<TableLoad> {
+        let load = |table, rows: &Vec<Row>| {
+            TableLoad::new(
+                lyracore_package_delta::GAMEOBJECT_FAMILY,
+                table,
+                rows.clone(),
+            )
+        };
+        vec![
+            load("game_gameobject_pool", &self.pool_rows),
+            load("game_gameobject_pool_member", &self.member_rows),
+            load("game_gameobject_pool_link", &self.link_rows),
+        ]
     }
+}
+
+fn pool_link(pool: u64, parent: u64, weight: u32, map: i64) -> Row {
+    Row::new()
+        .with("pool_id", pool)
+        .with("parent_pool_id", parent)
+        .with("weight", weight)
+        .with("map_id", map)
 }
 
 /// Roll weights for one pool's members or child pools, in source order, as vmangos
@@ -245,17 +245,24 @@ pub(super) fn collect(
     let mut pool_rows = Vec::new();
     let mut link_rows = Vec::new();
     for (&pool, &root) in &root_of {
-        pool_rows.push(format!("({pool},{},false)", limits[&pool]));
+        pool_rows.push(
+            Row::new()
+                .with("pool_id", pool)
+                .with("max_active", limits[&pool])
+                .with("in_place", false),
+        );
         if pool == root {
-            link_rows.push(format!("({pool},0,0,{})", root_maps[&root]));
+            link_rows.push(pool_link(pool, 0, 0, root_maps[&root]));
         }
     }
     for (&parent, kids) in &children {
         let chances: Vec<u32> = kids.iter().map(|&(_, chance)| chance).collect();
         for (&(child, _), weight) in kids.iter().zip(pool_weights(limits[&parent], &chances)) {
-            link_rows.push(format!(
-                "({child},{parent},{weight},{})",
-                root_maps[&root_of[&child]]
+            link_rows.push(pool_link(
+                child,
+                parent,
+                weight,
+                root_maps[&root_of[&child]],
             ));
         }
     }
@@ -267,12 +274,24 @@ pub(super) fn collect(
             let [x, y, z, o] = placement.position;
             let [rot0, rot1, rot2, rot3] = placement.rotation;
             let (respawn_min, respawn_max) = placement.respawn;
-            member_rows.push(format!(
-                "({point},{pool},{entry},{map},{x},{y},{z},{o},{weight},{rot0},{rot1},{rot2},{rot3},{respawn_min},{respawn_max})",
-                point = IMPORTED_POINT_BAND | u64::from(guid),
-                entry = placement.entry,
-                map = placement.map,
-            ));
+            member_rows.push(
+                Row::new()
+                    .with("point_id", IMPORTED_POINT_BAND | u64::from(guid))
+                    .with("pool_id", pool)
+                    .with("template_entry", placement.entry)
+                    .with("map_id", placement.map)
+                    .with("x", x)
+                    .with("y", y)
+                    .with("z", z)
+                    .with("orientation", o)
+                    .with("weight", weight)
+                    .with("rotation_0", rot0)
+                    .with("rotation_1", rot1)
+                    .with("rotation_2", rot2)
+                    .with("rotation_3", rot3)
+                    .with("respawn_min_secs", respawn_min)
+                    .with("respawn_max_secs", respawn_max),
+            );
         }
     }
     let roots: BTreeSet<u64> = root_of.values().copied().collect();
