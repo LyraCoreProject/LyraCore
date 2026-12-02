@@ -424,11 +424,11 @@ reads the published Module definition before its first write, and any reply othe
 the run.
 
 The `items`, `dbc`, `globals`, `loot`, `gossip`, `quests`, `trainers`, `casts`, `spellmeta`,
-`creature-ai`, `pets`, `creatures`, `gameobjects`, `events` and battlegrounds families and the
-`--talents` pass write their rows through the Module's `load_rows` reducer. EventAI definitions keep
-their own reducers. The spell family's tables and the creature spawn, gameobject spawn and model
-reducers still take SQL or packed strings until the rest of step 5 of
-[ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
+`creature-ai`, `pets`, `creatures`, `gameobjects`, `events`, `spell` and battlegrounds families and
+the `--talents` pass write their rows through the Module's `load_rows` reducer. EventAI definitions
+keep their own reducers. The creature spawn, gameobject spawn and model reducers still take packed
+strings until the rest of step 5 of [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md)
+lands. The importer names each
 column of a row and encodes it as BSATN against the published definition. A column it leaves out
 takes its published default. Before its first write the importer encodes every batch and sends
 each table an empty `insert`, which commits nothing. It refuses a Module without this importer's
@@ -438,7 +438,8 @@ checkout, then rerun. A batch holds at most 1,046,528 bytes of rows, because the
 JSON only and the rows travel as hex under the node's 2 MiB body limit.
 
 Each batch is one transaction. A table's first batch deletes the rows its Import Family owns there,
-then inserts. The Module holds those bounds and refuses a batch row outside them. Package replay
+then inserts. A `scoped` first batch deletes only the owned rows of the keys it lists, such as the
+spells an `--only` import names or the Forms and spell groups a spell import writes. The Module holds those bounds and refuses a batch row outside them. Package replay
 runs as the last stage of the import when `--packages` is given. A failure after a table's first
 batch leaves it partly loaded; rerunning the same import clears it again and repairs it. What a
 reimport of each family on `load_rows` does to the rows it does not import:
@@ -453,6 +454,8 @@ reimport of each family on `load_rows` does to the rows it does not import:
 | `creatures` | Creature templates from the Operator Template Range up, the Operator's and the Packages', with their defense, level stat, display and equipment rows. The import refuses to run when a kept display row's id is one it gives an imported display | Every other creature template, defense, level stat, display and equipment row, and every display combat reach, waypoint, population and population member | Every population selection, so each population rolls again; the Operator's patrol waypoints; Operator edits to source creatures' templates and displays, which the bound cannot tell from source rows | Package `update` claims on source creature templates |
 | `gameobjects` | – | Every gameobject template, trap, meeting stone, ritual, pool, pool member and pool link, and with `--dbc` every transport, which the DBC pass also loads from the same inputs | Operator edits to pool members, such as a moved herb node | Package gameobject templates and traps, and Package `update` claims on source ones |
 | `events` | – | Every Game Event, event link, event pool, event quest, event vendor item, event creature data and event mail row | Every Game Event status, so the next event pass brings every link to its state again | – (no Package writes them) |
+| `spell` (`--spells`, or `--family spell`) | Spells from 50,000 up, the fixture, Operator and Package ones, with their effects, reagents, EventAI metadata, follow-ups and Form Sets; Form Set rows for Package Forms; Forms and spell groups the import does not name; every trainer offer outside 5,200,000–5,200,499 | Every spell below 50,000 with its effects, reagents, EventAI metadata, follow-ups and Form Sets; the Forms and spell groups it names, with their passives and rules; with `--trainer`, the curated offers 5,200,000–5,200,499 | The Operator's edit records of source spells (`game_operator_spell_source`) | Package `update` claims on source spells |
+| `--spells --only` | Every spell it does not name, and the fishing markers of spells it does not name | The named spells and their rows, the Forms and spell groups it names, and with `--trainer` the curated offers | The Operator's edit records of the named spells | Package `update` claims on the named spells |
 | `loot` | Pickpocket rows that name a creature or item from the Operator Template Range up, Operator-authored and Package rows included. The import refuses to run when such a row's id is one it numbers its own rows with, from 1 | Every other pickpocket row, and every skinning, gameobject, fishing and item loot row | Operator skinning loot is replaced: a skinning row is keyed by `skin_loot_id`, which names no creature, so the bound cannot tell it from a source row | Package loot rows the bound does not keep |
 | `gossip` | Gossip menus, npc texts, text slots and options from `CURATED_RESERVED_ID_FLOOR` (1,000,000) up: the Fixture-Reserved band and the Package Gossip Range lie there | Every other gossip condition, menu, greeting, npc text, slot and option, every menu profile with its greetings and options, and every `game_gossip_script` row | – | Package menu profiles and their options, and Package `update` claims on source gossip rows |
 | `quests` | – | Every quest template, text, flag, emote, objective, cast objective, reward, availability, prerequisite, giver relation, reward mail, mail loot and `game_quest_script` row | The quest rows `debug_seed_scenario_fixtures` writes (ids from 5,090,000) and those the reward-letter and choice-reward debug fixtures stage, until those reducers run again | Package quests and their rows |
@@ -588,11 +591,10 @@ After import, `import-world.sh` verifies that native definition subjects are wel
 The Compatibility Manifest remains the authority for source values and dependency paths. Real-client
 Verification should cover one source-backed rule and one creature with no native definition.
 
-The SQL apply path of the families not yet on `load_rows` checks every generated INSERT's column
-and value counts after adding shared migration defaults, before its first write. A malformed plan
-therefore cannot clear spell effects and then fail on an INSERT arity error. SQL statements still
-commit separately. Runtime constraints or a transport failure can leave a partial import; stop play
-and rerun the same import before calling publish repair and resuming play.
+An import encodes every `load_rows` batch against the published Module and probes each table before
+its first write, so a row the Module cannot hold refuses the run before it clears anything. Each
+batch still commits on its own. Runtime constraints or a transport failure can leave a partial
+import; stop play and rerun the same import before calling publish repair and resuming play.
 
 ## Client catalogues and Transports
 

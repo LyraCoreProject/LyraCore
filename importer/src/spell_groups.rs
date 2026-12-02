@@ -3,15 +3,18 @@ use std::collections::BTreeSet;
 use anyhow::Result;
 
 use super::*;
+use crate::load::{Row, TableLoad};
 
 const MAGIC_TAKEN_GROUP: u32 = 0x4000_0003;
 
-pub(super) fn append(
+/// The spell groups the selected spells' auras belong to, each load replacing only the groups it
+/// names, so a seeded group it does not name survives. Without groups it writes no load.
+pub(super) fn loads(
     source: &impl crate::dump::TableRows,
     spells: &[Spell],
     rows: &SpellRows,
-    statements: &mut Vec<String>,
-) -> Result<()> {
+) -> Result<Vec<TableLoad>> {
+    let mut groups_written = Groups::default();
     let selected: BTreeSet<_> = rows
         .effects
         .iter()
@@ -28,7 +31,7 @@ pub(super) fn append(
         .map(|effect| effect.spell_id)
         .collect();
     if selected.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let memberships = source.rows("spell_group")?;
     let mut groups = BTreeSet::new();
@@ -54,7 +57,7 @@ pub(super) fn append(
                 rule = row.number::<u8>("stack_rule")?;
             }
         }
-        write_group(statements, group, rule, &members);
+        groups_written.add(group, rule, &members);
     }
     let magic_taken: Vec<_> = spells
         .iter()
@@ -71,25 +74,48 @@ pub(super) fn append(
         .iter()
         .any(|(spell, _)| selected.contains(spell))
     {
-        write_group(statements, MAGIC_TAKEN_GROUP, 1, &magic_taken);
+        groups_written.add(MAGIC_TAKEN_GROUP, 1, &magic_taken);
     }
-    Ok(())
+    Ok(groups_written.loads())
 }
 
-fn write_group(statements: &mut Vec<String>, group: u32, rule: u8, members: &[(u32, u32)]) {
-    statements.push(format!(
-        "DELETE FROM game_spell_group WHERE group_id = {group}"
-    ));
-    statements.push(format!(
-        "DELETE FROM game_spell_group_rule WHERE group_id = {group}"
-    ));
-    for (spell, power_rank) in members {
-        let id = (u64::from(group) << 32) | u64::from(*spell);
-        statements.push(format!(
-            "INSERT INTO game_spell_group (id,group_id,spell_id,power_rank) VALUES ({id},{group},{spell},{power_rank})"
-        ));
+#[derive(Default)]
+struct Groups {
+    ids: Vec<u64>,
+    members: Vec<Row>,
+    rules: Vec<Row>,
+}
+
+impl Groups {
+    fn add(&mut self, group: u32, rule: u8, members: &[(u32, u32)]) {
+        self.ids.push(u64::from(group));
+        for (spell, power_rank) in members {
+            self.members.push(
+                Row::new()
+                    .with("id", (u64::from(group) << 32) | u64::from(*spell))
+                    .with("group_id", group)
+                    .with("spell_id", *spell)
+                    .with("power_rank", *power_rank),
+            );
+        }
+        self.rules.push(
+            Row::new()
+                .with("group_id", group)
+                .with("rule", rule)
+                .with("rank_is_comparable", false),
+        );
     }
-    statements.push(format!("INSERT INTO game_spell_group_rule (group_id,rule,rank_is_comparable) VALUES ({group},{rule},false)"));
+
+    fn loads(self) -> Vec<TableLoad> {
+        if self.ids.is_empty() {
+            return Vec::new();
+        }
+        let family = lyracore_package_delta::SPELL_FAMILY;
+        vec![
+            TableLoad::scoped(family, "game_spell_group", self.members, self.ids.clone()),
+            TableLoad::scoped(family, "game_spell_group_rule", self.rules, self.ids),
+        ]
+    }
 }
 
 #[cfg(test)]
@@ -116,15 +142,20 @@ mod tests {
                 .into(),
             ..Default::default()
         };
-        let mut statements = Vec::new();
-        append(&source, &[], &rows, &mut statements).unwrap();
-        let membership_deletes: Vec<_> = statements
-            .iter()
-            .filter(|sql| sql.starts_with("DELETE FROM game_spell_group "))
-            .collect();
+        let loads = loads(&source, &[], &rows).unwrap();
         assert_eq!(
-            membership_deletes,
-            ["DELETE FROM game_spell_group WHERE group_id = 1007"]
+            loads
+                .iter()
+                .map(|load| (load.table, load.scope.clone()))
+                .collect::<Vec<_>>(),
+            [
+                ("game_spell_group", Some(vec![1007])),
+                ("game_spell_group_rule", Some(vec![1007]))
+            ]
+        );
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_spell_group_rule"),
+            ["group_id=1007,rule=1,rank_is_comparable=false"]
         );
     }
 }

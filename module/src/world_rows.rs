@@ -24,12 +24,16 @@ mod base_import;
 mod catalogue;
 
 /// How one `load_rows` batch meets the rows its Import Family already stored in the table.
-#[derive(SpacetimeType, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(SpacetimeType, Debug, Clone, PartialEq, Eq)]
 pub enum LoadMode {
     /// Deletes the stored rows the family owns in the table, then inserts the batch.
     Clear,
     /// Inserts the batch; a stored row with the same key refuses it.
     Insert,
+    /// Deletes the stored rows the family owns in the table whose scope key is listed, then inserts
+    /// the batch, each row of which must fall in a listed scope. The table's arm names its scope
+    /// key, such as a spell id; a table without one refuses the load.
+    Scoped(Vec<u64>),
 }
 
 /// The base import's write path: one batch of `table` for the Import Family `family`, as the

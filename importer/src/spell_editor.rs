@@ -4,6 +4,7 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context, Result};
+use lyracore_package_delta::ids::{CURATED_TRAINER_ID_CEIL, CURATED_TRAINER_ID_FLOOR};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use wow_dbc::{DbcTable, Indexable};
@@ -151,11 +152,8 @@ fn compile(
     let (spells, manifest) = crate::vmangos_spell::read(&source_rows(&source)?)?;
     let ids = check_spells(&spells, &tables)?;
     tables.spells = spells;
-    let curated = |row: &&TrainerRow| {
-        (crate::spell::CURATED_TRAINER_ID_BASE
-            ..crate::spell::CURATED_TRAINER_ID_BASE + crate::spell::CURATED_TRAINER_ID_SPAN)
-            .contains(&row.id)
-    };
+    let curated =
+        |row: &&TrainerRow| (CURATED_TRAINER_ID_FLOOR..=CURATED_TRAINER_ID_CEIL).contains(&row.id);
     let offerings = trainers
         .iter()
         .filter(curated)
