@@ -3,7 +3,7 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_shared::guid;
 use std::time::{Duration, Instant};
-use support::{event_rows, poll_until, Standalone, POLL_TIMEOUT};
+use support::{event_rows, load_spawns, poll_until, world_spawn, Standalone, POLL_TIMEOUT};
 
 const CREATURE: u64 = guid::creature(TEST_WOLF_ENTRY, 1);
 
@@ -162,9 +162,17 @@ fn instance_copies_inherit_the_source_guid_spawn_rule() {
             &subject, rules,
         )],
     );
-    shard.assert_call(
-        "import_creature_spawns",
-        &[&format!("{source},{TEST_WOLF_ENTRY},36,10,20,30,0,0,300")],
+    load_spawns(
+        &shard,
+        "clear",
+        &[world_spawn(
+            source,
+            TEST_WOLF_ENTRY,
+            36,
+            [10.0, 20.0, 30.0],
+            0,
+            300,
+        )],
     );
     for instance in [901, 902] {
         shard.assert_call(

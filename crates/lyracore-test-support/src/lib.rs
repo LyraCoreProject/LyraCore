@@ -458,6 +458,20 @@ impl Standalone {
         self.assert_ok(&self.call(reducer, args));
     }
 
+    /// Sends one `load_rows` batch; `rows` is the BSATN of the table's `Vec<Row>`.
+    pub fn assert_load_rows(&self, family: &str, table: &str, mode: &str, rows: &[u8]) {
+        let hex: String = rows.iter().map(|byte| format!("{byte:02x}")).collect();
+        self.assert_call(
+            "load_rows",
+            &[
+                &format!("{family:?}"),
+                &format!("{table:?}"),
+                &format!("{{\"{mode}\":[]}}"),
+                &format!("\"{hex}\""),
+            ],
+        );
+    }
+
     pub fn assert_call_database(&self, database: &str, reducer: &str, args: &[&str]) {
         self.assert_ok(&self.call_database(database, reducer, args));
     }

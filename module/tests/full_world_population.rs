@@ -5,7 +5,7 @@ use std::time::Duration;
 use lyracore_package_delta::fixture_ids::{PROFESSION_TRAINER_ENTRY, TEST_WOLF_ENTRY};
 use lyracore_shared::guid;
 use lyracore_shared::instance::{BATTLEGROUND_MAPS, DUNGEON_MAPS};
-use support::{actor, poll_until, Standalone};
+use support::{actor, load_spawns, poll_until, world_spawn, Standalone};
 
 fn source_guid(map_id: u32) -> u64 {
     guid::creature(TEST_WOLF_ENTRY, 1_000_000 + map_id)
@@ -18,7 +18,7 @@ fn legacy_pools_choose_one_position_and_keep_instance_lives_independent() {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
-    let mut packed = Vec::new();
+    let mut spawns = Vec::new();
     for (pool, map, count, event) in [
         (1069, 0, 8, None),
         (46330, 230, 4, None),
@@ -53,10 +53,17 @@ fn legacy_pools_choose_one_position_and_keep_instance_lives_independent() {
                     ],
                 );
             }
-            packed.push(format!("{guid},{TEST_WOLF_ENTRY},{map},10,20,30,0,0,1"));
+            spawns.push(world_spawn(
+                guid,
+                TEST_WOLF_ENTRY,
+                map,
+                [10.0, 20.0, 30.0],
+                0,
+                1,
+            ));
         }
     }
-    shard.assert_call("import_creature_spawns", &[&packed.join(";")]);
+    load_spawns(&shard, "clear", &spawns);
     assert_eq!(
         shard
             .query_rows("SELECT guid FROM game_creature_spawn WHERE source_guid = 0")
@@ -127,20 +134,20 @@ fn all_dungeon_populations_have_independent_spawn_and_patrol_lifecycles() {
         .copied()
         .chain([0, 1, 369, 449, 450])
         .collect();
-    let packed = maps
+    let spawns: Vec<_> = maps
         .iter()
         .map(|&map_id| {
-            format!(
-                "{},{TEST_WOLF_ENTRY},{map_id},10,20,30,0,2,1",
-                source_guid(map_id)
+            world_spawn(
+                source_guid(map_id),
+                TEST_WOLF_ENTRY,
+                map_id,
+                [10.0, 20.0, 30.0],
+                2,
+                1,
             )
         })
-        .collect::<Vec<_>>()
-        .join(";");
-    shard.assert_call(
-        "import_creature_spawns",
-        &[&serde_json::to_string(&packed).unwrap()],
-    );
+        .collect();
+    load_spawns(&shard, "clear", &spawns);
     let mut imported_maps: Vec<u32> = shard
         .query_rows("SELECT map_id FROM game_creature_spawn_map")
         .iter()
@@ -358,10 +365,16 @@ fn a_selected_world_entry_keeps_its_source_and_uses_its_own_guid_and_patrol() {
             ("z", &30),
         ],
     );
-    let packed =
-        serde_json::to_string(&format!("{source},{TEST_WOLF_ENTRY},0,10,20,30,0,2,1")).unwrap();
+    let spawns = [world_spawn(
+        source,
+        TEST_WOLF_ENTRY,
+        0,
+        [10.0, 20.0, 30.0],
+        2,
+        1,
+    )];
     for _ in 0..2 {
-        shard.assert_call("import_creature_spawns", &[&packed]);
+        load_spawns(&shard, "clear", &spawns);
         assert!(poll_until(Duration::from_secs(10), || {
             !shard
                 .query_rows(&format!(
@@ -404,12 +417,15 @@ fn a_selected_world_entry_keeps_its_source_and_uses_its_own_guid_and_patrol() {
             1
         );
     }
-    let extra = serde_json::to_string(&format!(
-        "{},{TEST_WOLF_ENTRY},533,10,20,30,0,0,1",
-        source_guid(533)
-    ))
-    .unwrap();
-    shard.assert_call("import_creature_spawns_append", &[&extra]);
+    let extra = world_spawn(
+        source_guid(533),
+        TEST_WOLF_ENTRY,
+        533,
+        [10.0, 20.0, 30.0],
+        0,
+        1,
+    );
+    load_spawns(&shard, "insert", &[extra]);
     let mut maps: Vec<u32> = shard
         .query_rows("SELECT map_id FROM game_creature_spawn_map")
         .iter()
@@ -417,7 +433,7 @@ fn a_selected_world_entry_keeps_its_source_and_uses_its_own_guid_and_patrol() {
         .collect();
     maps.sort_unstable();
     assert_eq!(maps, [0, 533]);
-    shard.assert_call("import_creature_spawns", &[&packed]);
+    load_spawns(&shard, "clear", &spawns);
     let maps = shard.query_rows("SELECT map_id FROM game_creature_spawn_map");
     assert_eq!(maps.len(), 1);
     assert_eq!(maps[0]["map_id"], "0");

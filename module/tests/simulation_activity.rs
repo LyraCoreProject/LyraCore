@@ -3,8 +3,8 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_shared::guid;
 use support::{
-    event_rows, fence_subscription, lone_wolf, number, poll_until, subscribe_with_fence,
-    Standalone, POLL_TIMEOUT,
+    event_rows, fence_subscription, load_spawns, lone_wolf, number, poll_until,
+    subscribe_with_fence, world_spawn, Standalone, POLL_TIMEOUT,
 };
 
 #[test]
@@ -86,20 +86,14 @@ fn backfill_recovers_combat_flags_without_restarting_the_combat_deadline() {
 fn backfill_batches_pause_regeneration_until_every_entity_is_indexed() {
     let mut shard = Standalone::start("simulation-batched-backfill");
     let wolf = lone_wolf(&mut shard);
-    let packed = (1..=512)
+    let at = [number(&wolf, "x"), number(&wolf, "y"), number(&wolf, "z")];
+    let spawns: Vec<_> = (1..=512)
         .map(|index| {
             let guid = guid::creature(TEST_WOLF_ENTRY, 1_000_000 + index);
-            format!(
-                "{guid},{TEST_WOLF_ENTRY},{},{},{},{},0,0",
-                wolf["map_id"], wolf["x"], wolf["y"], wolf["z"]
-            )
+            world_spawn(guid, TEST_WOLF_ENTRY, number(&wolf, "map_id"), at, 0, 0)
         })
-        .collect::<Vec<_>>()
-        .join(";");
-    shard.assert_call(
-        "import_creature_spawns_append",
-        &[&serde_json::to_string(&packed).unwrap()],
-    );
+        .collect();
+    load_spawns(&shard, "insert", &spawns);
     assert!(poll_until(POLL_TIMEOUT, || {
         shard
             .query_rows(&format!(

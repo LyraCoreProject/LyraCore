@@ -34,6 +34,9 @@ pub const PET_FAMILY: &str = "pets";
 /// creature data and mails they switch; no Package claims it.
 pub const EVENT_FAMILY: &str = "events";
 
+/// The family of the door and button collision models `--go-models` loads.
+pub const GO_MODEL_FAMILY: &str = "go-models";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Table {
     Spell,

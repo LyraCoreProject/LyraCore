@@ -6,7 +6,10 @@ use crate::gameobject::game_gameobject;
 use crate::go_collider::game_go_collider;
 use crate::go_model::game_go_model;
 use lyracore_shared::vmap::{encode, TriClass, VmapTri};
-use spacetimedb::{reducer, ReducerContext, Table};
+use spacetimedb::sats::bsatn;
+use spacetimedb::{reducer, ReducerContext, Table, Timestamp};
+
+use crate::world_rows::LoadMode;
 
 const MAP: u32 = 36;
 const ENTRY: u32 = 509_113;
@@ -179,14 +182,45 @@ fn package_lifecycle(ctx: &ReducerContext) -> Result<(), String> {
     )
 }
 
-fn packed_model(entry: u32, scale: f32) -> String {
+fn load_model(ctx: &ReducerContext, mode: LoadMode, entry: u32, scale: f32) -> Result<(), String> {
     let tris = [VmapTri {
         verts: [[1.0, -2.0, -2.0], [1.0, 2.0, -2.0], [1.0, 0.0, 2.0]],
         class: TriClass::M2,
     }];
-    let blob = encode(&tris);
-    let hex: String = blob.iter().map(|b| format!("{b:02x}")).collect();
-    format!("{entry},{scale},0.01,{hex}")
+    let model = crate::go_model::GoModel {
+        entry,
+        scale,
+        radius: 0.01,
+        blob: encode(&tris),
+    };
+    crate::go_model::load_models(ctx, mode, &bsatn::to_vec(&vec![model]).unwrap())
+}
+
+fn load_placement(ctx: &ReducerContext, mode: LoadMode, guid: u64, x: f32) -> Result<(), String> {
+    let placement = crate::gameobject::GameObject {
+        guid,
+        template_entry: ENTRY,
+        map_id: MAP,
+        x,
+        y: 0.0,
+        z: 0.0,
+        orientation: 0.0,
+        state: 0,
+        created_at: Timestamp::UNIX_EPOCH,
+        respawn_at_micros: 0,
+        instance_id: 0,
+        grid_x: 0,
+        grid_y: 0,
+        cell: 0,
+        rotation_0: 0.0,
+        rotation_1: 0.0,
+        rotation_2: 0.0,
+        rotation_3: 0.0,
+        respawn_min_secs: 0,
+        respawn_max_secs: 0,
+        despawned: false,
+    };
+    crate::gameobject::load_placements(ctx, mode, &bsatn::to_vec(&vec![placement]).unwrap())
 }
 
 fn walking_support(ctx: &ReducerContext) -> Result<(), String> {
@@ -316,7 +350,7 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
         "fixture requires no active static generation on map 36",
     )?;
     set_rays_enabled(ctx, true);
-    crate::go_model::import_go_models(ctx, packed_model(ENTRY, 1.0))?;
+    load_model(ctx, LoadMode::Clear, ENTRY, 1.0)?;
     spawn_door(ctx, ENTRY, 0);
     rays(ctx, 0, Some(1.0))?;
     crate::go_collider::rebuild_go_colliders(ctx)?;
@@ -344,10 +378,7 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
     set_rays_enabled(ctx, true);
 
     let nearer_guid = crate::gameobject::gameobject_guid(u64::from(ENTRY + 99));
-    crate::gameobject::import_gameobjects_append(
-        ctx,
-        format!("{nearer_guid},{ENTRY},{MAP},-2,0,0,0,0,0,0,0,0"),
-    )?;
+    load_placement(ctx, LoadMode::Insert, nearer_guid, -2.0)?;
     rays(ctx, 0, Some(-1.0))?;
     for hit in [
         crate::vmap::los_ray(ctx, MAP, 0, B, A),
@@ -432,7 +463,8 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
         ctx.db.game_vmap_generation().id().delete(generation_id);
     }
 
-    crate::go_model::import_go_models_append(ctx, packed_model(ENTRY, 2.0))?;
+    ctx.db.game_go_model().entry().delete(ENTRY);
+    load_model(ctx, LoadMode::Insert, ENTRY, 2.0)?;
     rays(ctx, first, Some(2.0))?;
     rays(ctx, sibling, Some(2.0))?;
     let removed = door(ctx, first)?.guid;
@@ -488,7 +520,7 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
 
     for (entry, type_id, expected) in [(ENTRY + 1, 1, true), (ENTRY + 2, 3, false)] {
         spawn_door(ctx, entry, type_id);
-        crate::go_model::import_go_models_append(ctx, packed_model(entry, 1.0))?;
+        load_model(ctx, LoadMode::Insert, entry, 1.0)?;
         let guid = crate::gameobject::gameobject_guid(u64::from(entry));
         require(
             ctx.db.game_go_collider().go_guid().find(guid).is_some() == expected,
@@ -498,10 +530,7 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
         ctx.db.game_go_model().entry().delete(entry);
     }
     let imported_guid = crate::gameobject::gameobject_guid(u64::from(ENTRY));
-    crate::gameobject::import_gameobjects(
-        ctx,
-        format!("{imported_guid},{ENTRY},{MAP},0,0,0,0,0,0,0,0,0"),
-    )?;
+    load_placement(ctx, LoadMode::Clear, imported_guid, 0.0)?;
     rays(ctx, 0, Some(2.0))?;
     crate::gameobject::despawn_from_relay(ctx, imported_guid)?;
     ctx.db.game_go_model().entry().delete(ENTRY);

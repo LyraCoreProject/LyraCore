@@ -441,11 +441,27 @@ fn seed_taxi_single_hop_world(
         ],
     );
     let guid = lyracore_shared::guid::creature(990002, 1);
-    shard.assert_call(
-        "import_creature_spawns_append",
-        &[&format!(
-            "{guid},990002,0,-9451.3798828125,386.5201721191406,56.9287109375,0,0,0"
-        )],
+    let spawn = lyracore_module::CreatureSpawn {
+        guid,
+        entry: 990002,
+        map_id: 0,
+        x: -9451.38,
+        y: 386.52017,
+        z: 56.92871,
+        orientation: 0.0,
+        respawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
+        despawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
+        movement_type: 0,
+        respawn_secs: 0,
+        life_seq: 0,
+        source_guid: 0,
+        instance_id: 0,
+    };
+    shard.assert_load_rows(
+        "creatures",
+        "game_creature_spawn",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![spawn]).unwrap(),
     );
     Ok(())
 }

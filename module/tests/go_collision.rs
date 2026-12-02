@@ -9,13 +9,17 @@ fn closed_doors_block_only_their_own_instance() {
     fixture.assert_call("debug_spawn_player_entity", &["1"]);
     fixture.assert_call("debug_assert_unreachable_goal_stops_at_wall", &["1"]);
 
-    let model_hex = lyracore_shared::vmap::encode(&[])
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    fixture.assert_call(
-        "import_go_models_append",
-        &[&serde_json::to_string(&format!("709113,1,0,{model_hex}")).unwrap()],
+    let model = lyracore_module::GoModel {
+        entry: 709_113,
+        scale: 1.0,
+        radius: 0.0,
+        blob: lyracore_shared::vmap::encode(&[]),
+    };
+    fixture.assert_load_rows(
+        "go-models",
+        "game_go_model",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![model]).unwrap(),
     );
     let templates = fixture.query_rows("SELECT entry, type_id FROM game_gameobject_template");
     let template = templates.first().expect("a seeded GameObject template");

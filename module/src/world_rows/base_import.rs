@@ -7,8 +7,8 @@ use lyracore_package_delta::ids::{
 };
 use lyracore_package_delta::{
     CAST_FAMILY, CREATURE_AI_FAMILY, CREATURE_FAMILY, DBC_FAMILY, EVENT_FAMILY, GAMEOBJECT_FAMILY,
-    GLOBALS_FAMILY, GOSSIP_FAMILY, ITEM_FAMILY, LOOT_FAMILY, PET_FAMILY, QUEST_FAMILY,
-    SPELLMETA_FAMILY, SPELL_FAMILY, TRAINER_FAMILY,
+    GLOBALS_FAMILY, GOSSIP_FAMILY, GO_MODEL_FAMILY, ITEM_FAMILY, LOOT_FAMILY, PET_FAMILY,
+    QUEST_FAMILY, SPELLMETA_FAMILY, SPELL_FAMILY, TRAINER_FAMILY,
 };
 use lyracore_shared::battleground::IMPORT_FAMILY as BATTLEGROUND_FAMILY;
 use spacetimedb::table::TableInternal;
@@ -281,6 +281,13 @@ pub(super) fn load(
             keyed!(db, mode, rows, game_pet_level_stats.id, |row| row.id > 0)
         }
         (GLOBALS_FAMILY, table) => whole_globals_table(db, table, mode, rows),
+        (CREATURE_FAMILY, "game_creature_spawn") => {
+            crate::creatures::spawn::load_spawns(ctx, mode, rows)
+        }
+        (GAMEOBJECT_FAMILY, "game_gameobject") => {
+            crate::gameobject::load_placements(ctx, mode, rows)
+        }
+        (GO_MODEL_FAMILY, "game_go_model") => crate::go_model::load_models(ctx, mode, rows),
         (CREATURE_FAMILY, table) => creature_table(db, table, mode, rows),
         (GAMEOBJECT_FAMILY, table) => gameobject_table(db, table, mode, rows),
         (EVENT_FAMILY, table) => event_table(db, table, mode, rows),

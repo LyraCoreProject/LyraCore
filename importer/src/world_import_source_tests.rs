@@ -2,6 +2,28 @@ use super::*;
 use crate::standalone_support;
 
 #[test]
+fn two_families_spawns_load_as_one_table() {
+    let load = |guid: u64| {
+        Some(TableLoad::new(
+            "creatures",
+            "game_creature_spawn",
+            vec![Row::new().with("guid", guid)],
+        ))
+    };
+    let mut combined = None;
+    for more in [load(1), None, load(2)] {
+        append_rows(&mut combined, more);
+    }
+    let guids: Vec<_> = combined
+        .unwrap()
+        .rows
+        .iter()
+        .map(|row| row.get("guid").cloned())
+        .collect();
+    assert_eq!(guids, [Some(Value::Int(1)), Some(Value::Int(2))]);
+}
+
+#[test]
 fn tavern_import_selects_patch_and_replaces_rows() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     connection.execute_batch("CREATE TABLE areatrigger_tavern (id INTEGER, patch_min INTEGER, PRIMARY KEY (id, patch_min)); INSERT INTO areatrigger_tavern VALUES (71,0),(71,10),(72,10),(73,11)").unwrap();
@@ -123,7 +145,7 @@ fn creature_ai_alone_owns_event_requirements() {
 fn full_world_source_loads_every_definition_and_spawn_locally() {
     let (source, args) = source_args("full-world");
     let plan = build_vmangos_plan(&source, &args).unwrap();
-    assert_eq!(plan.spawn_row_count, 65_969);
+    assert_eq!(plan.spawns.as_ref().unwrap().rows.len(), 65_969);
     assert_eq!(
         plan.loads
             .iter()
@@ -136,11 +158,16 @@ fn full_world_source_loads_every_definition_and_spawn_locally() {
     node.assert_call("claim_operator", &[]);
     node.assert_call("install_guid_range", &["0"]);
     crate::load::load_into(&node, &plan.loads);
-    for (index, (reducer, batch)) in plan.reducer_batches(&args).unwrap().iter().enumerate() {
-        if index % 50 == 0 {
-            eprintln!("full-world reducer batch {index}: {reducer}");
+    for (index, step) in plan.steps(&args).unwrap().into_iter().enumerate() {
+        match step {
+            Step::Load(load) => crate::load::load_into(&node, std::slice::from_ref(load)),
+            Step::Call(reducer, batch) => {
+                if index % 50 == 0 {
+                    eprintln!("full-world reducer batch {index}: {reducer}");
+                }
+                node.assert_call(reducer, &[&serde_json::to_string(batch).unwrap()]);
+            }
         }
-        node.assert_call(reducer, &[&serde_json::to_string(batch).unwrap()]);
     }
     assert_eq!(
         node.query_rows("SELECT entry FROM game_creature_template")
@@ -179,14 +206,7 @@ fn full_world_source_loads_every_definition_and_spawn_locally() {
         }),
         "continent populations did not materialize within three minutes"
     );
-    for (index, batch) in plan.spawn_batches.iter().enumerate() {
-        let reducer = if index == 0 {
-            "import_creature_spawns"
-        } else {
-            "import_creature_spawns_append"
-        };
-        node.assert_call(reducer, &[&serde_json::to_string(batch).unwrap()]);
-    }
+    crate::load::load_into(&node, plan.spawns.as_slice());
     assert_eq!(
         node.query_rows(
             "SELECT guid FROM game_creature_spawn WHERE source_guid = 0 AND instance_id = 0"

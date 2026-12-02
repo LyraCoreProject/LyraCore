@@ -43,12 +43,10 @@ runs before power is charged. Its typed Refusal is `TargetLevelTooLow`; the nati
 client result 0x2b and confirms that refusal leaves power and auras unchanged.
 
 Classic spell SQL keeps its prior bytes. The creature DELETE changes the full import output as
-recorded in [the revised classic baseline](classic-baseline-m3.md). At the SQL execution boundary, the importer fills
-only missing appended fields with their defaults because SpacetimeDB SQL requires all columns.
-The importer and Rust test support call one shared rewriter. Python fixtures derive defaults from
-`crates/lyracore-shared/src/import_sql_defaults.txt`, the same list the Rust rewriter reads.
-The pinned `lyracore` CLI invokes the importer with `--apply`, so it reaches that rewriter. Hand-running legacy SQL with the SpacetimeDB
-CLI requires those appended fields. Old Package Deltas remain valid without rewriting their
+recorded in [the revised classic baseline](classic-baseline-m3.md). The importer now names every column through `load_rows`, and the
+test writers take each omitted column's default from the published Module ([ADR
+0011](../../docs/adr/0011-load-world-data-through-one-row-loader.md)). Hand-running legacy SQL with
+the SpacetimeDB CLI requires those appended fields. Old Package Deltas remain valid without rewriting their
 bytes. New Datascript clones carry the extra fields. The Fire Nova fixture changed only by
 adding the four defaults to its claims; its source hash and all earlier claims are unchanged.
 

@@ -2146,8 +2146,7 @@ pub(crate) mod tests {
             .filter(|load| load.table == "game_spell_effect")
             .flat_map(TableLoad::insert_sql)
         {
-            db.execute_batch(&lyracore_shared::import_sql::insert_defaults(&sql))
-                .unwrap();
+            db.execute_batch(&sql).unwrap();
         }
         for (spell, index, points, line, permanent) in [
             (7515, 0, 3, 95, 0),
@@ -2222,7 +2221,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn equip_review_vmangos_spell_plans_execute_with_import_defaults() {
+    fn equip_review_vmangos_spell_plans_execute_in_sqlite() {
         let path = std::env::temp_dir().join(format!("equip-spell-plan-{}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         let tables = fixture_tables();
@@ -2266,8 +2265,7 @@ pub(crate) mod tests {
                 .filter(|load| load.table == "game_spell_effect")
                 .flat_map(TableLoad::insert_sql)
             {
-                db.execute_batch(&lyracore_shared::import_sql::insert_defaults(&sql))
-                    .unwrap();
+                db.execute_batch(&sql).unwrap();
             }
             let supported: bool = db
                 .query_row(
@@ -2909,8 +2907,7 @@ pub(crate) mod tests {
             .filter(|load| load.table == "game_spell_effect")
             .flat_map(TableLoad::insert_sql)
         {
-            db.execute_batch(&lyracore_shared::import_sql::insert_defaults(&sql))
-                .unwrap();
+            db.execute_batch(&sql).unwrap();
         }
         let effect = |spell, index| {
             db.query_row("SELECT kind,base_points,period_ms,equip_supported FROM game_spell_effect WHERE spell_id=?1 AND effect_index=?2", [spell,index], |row| Ok((row.get::<_,u8>(0)?,row.get::<_,i32>(1)?,row.get::<_,u32>(2)?,row.get::<_,bool>(3)?))).unwrap()
