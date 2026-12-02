@@ -601,6 +601,9 @@ decides what happens:
 | Package relocation Moved and Release | Resend | Resend | Resend |
 | Character profiles | Resends | Resends | Settles; its deletions stay in `game_unconfirmed_deletion` for the next full report |
 | Mail Parcel | Routes again after 1 s to 30 s | As refused | As refused |
+| Realm communication request | Tells the player unavailable | As refused | As refused |
+| Realm communication query | The World Shard drops out of the query | As refused | As refused |
+| Realm communication answer | Settles; the query's 15 s deadline goes on without it | As refused | As refused |
 
 A [Mail Parcel](../CONTEXT.md#mail) is never resent to the same Shard: its recipient may have
 moved, so the sender keeps the parcel in `game_mail_forward_retry` and routes it again, a World
@@ -795,12 +798,23 @@ arrival fence before the source writes the Handoff marker. Adoption enters with 
 saved teleport counter, on the same connection. A refused import restores the source position and
 closes the World Session. See [Character Transfer](character-transfer.md) for crash recovery.
 
-Whispers and `/who` route through the Realm Shard. It asks each configured World Shard for the
-current matches, then checks the replies against the Character directory and away World Session.
-`/who` keeps the existing faction, name, level, guild, class, race and zone filters and 49-entry
-limit. A refused query or a missing reply after 15 seconds sends an unavailable notification; it
-does not report a partial list or an offline whisper target. Ambiguous online names also return
-unavailable. Character Name Reservations prevent new duplicate names across World Shards.
+Whispers and `/who` route through the Realm Shard as [Peer Calls](#peer-calls) of the
+Communication kind. A `/who` asks each configured World Shard for the current matches. A whisper
+asks only the World Shard where the Realm Shard's Character names and away World Sessions place its
+target; a target they know to be offline gets "no player named" at once, and a name that a World
+Shard has not reported yet asks every World Shard. The Realm Shard checks the replies against the
+Character directory and away World Session. `/who` keeps the existing faction, name, level, guild,
+class, race and zone filters and 49-entry limit. Each World Shard lists at most 49 matches and
+counts the rest; the Realm Shard sums the counts, takes each Shard's matches in turn, each Shard's
+by name, and lists 49 with the total. A World Shard that cannot run its part (Refused or
+Undelivered) drops out at once, and one that has not answered after 15 seconds drops out then. The
+reply comes from the Shards that answered: a `/who` lists and counts what they found, and a
+whisper whose target no answering Shard holds gets "no player named", never a delivery. A query
+that no World Shard answered gets the unavailable notification, and so does a whisper routed to
+its target's Shard when that Shard does not answer: the Realm Shard knows the target is online.
+Ambiguous online names return unavailable. Character Name Reservations prevent new duplicate names
+across World Shards. A whisper the Realm Shard would refuse (an empty line or the Addon language)
+is refused on its World Shard before it leaves.
 
 Replies carry the original Account, Character guid and connection id. Delivery uses the current
 World Shard and repeats the recipient and ignore Gates there. A refused delivery retries every

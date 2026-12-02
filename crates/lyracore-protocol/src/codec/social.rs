@@ -18,12 +18,18 @@ pub struct WhoPlayerView {
 
 pub const SMSG_WHO_OPCODE: u16 = 0x0063;
 
-/// Build 5875 uses u32 class/race/zone and no party_status; gtker's row is two bytes short.
-pub fn build_who_response_raw(players: &[WhoPlayerView]) -> (u16, Vec<u8>) {
-    let listed = &players[..players.len().min(49)];
+/// The most players one Who reply lists. vmangos stops at 49 in `WhoListClientQueryTask::operator()`
+/// (`src/game/Handlers/MiscHandler.cpp:215-216` at `d9173eca`); the client shows up to 50.
+pub const WHO_LISTED: usize = 49;
+
+/// A Who reply that lists the first [`WHO_LISTED`] of `players` and counts `matched` in all, which
+/// can include matches that were never listed. Build 5875 uses u32 class/race/zone and no
+/// party_status; gtker's row is two bytes short.
+pub fn build_who_response_counted(players: &[WhoPlayerView], matched: u32) -> (u16, Vec<u8>) {
+    let listed = &players[..players.len().min(WHO_LISTED)];
     let mut body = Vec::with_capacity(8 + listed.len() * 20);
     body.extend_from_slice(&(listed.len() as u32).to_le_bytes());
-    body.extend_from_slice(&(players.len() as u32).to_le_bytes());
+    body.extend_from_slice(&matched.max(listed.len() as u32).to_le_bytes());
     for p in listed {
         super::push_cstr(&mut body, &p.name);
         super::push_cstr(&mut body, &p.guild);
@@ -931,7 +937,31 @@ mod party_tests {
     use super::*;
 
     #[test]
-    fn who_response_raw_caps_listed_rows_at_49_but_reports_the_full_match_count() {
+    fn a_counted_who_response_shows_matches_beyond_its_list_and_never_fewer_than_it_lists() {
+        let players: Vec<WhoPlayerView> = (0..60)
+            .map(|i| WhoPlayerView {
+                name: format!("P{i}"),
+                guild: String::new(),
+                level: 10,
+                class: 1,
+                race: 1,
+                zone_id: 12,
+            })
+            .collect();
+        let counts = |players: &[WhoPlayerView], matched: u32| {
+            let (_, body) = build_who_response_counted(players, matched);
+            (
+                u32::from_le_bytes(body[0..4].try_into().unwrap()),
+                u32::from_le_bytes(body[4..8].try_into().unwrap()),
+            )
+        };
+        assert_eq!(counts(&players, 120), (49, 120));
+        assert_eq!(counts(&players[..3], 3), (3, 3));
+        assert_eq!(counts(&players[..3], 0), (3, 3));
+    }
+
+    #[test]
+    fn who_response_caps_listed_rows_at_49_but_reports_the_full_match_count() {
         let players: Vec<WhoPlayerView> = (0..51)
             .map(|i| WhoPlayerView {
                 name: format!("P{i}"),
@@ -942,7 +972,7 @@ mod party_tests {
                 zone_id: 12,
             })
             .collect();
-        let (opcode, body) = build_who_response_raw(&players);
+        let (opcode, body) = build_who_response_counted(&players, players.len() as u32);
         assert_eq!(opcode, SMSG_WHO_OPCODE);
         let listed_players = u32::from_le_bytes(body[0..4].try_into().unwrap());
         let online_players = u32::from_le_bytes(body[4..8].try_into().unwrap());
@@ -962,7 +992,7 @@ mod party_tests {
     }
 
     #[test]
-    fn who_response_raw_matches_the_cmangos_byte_layout() {
+    fn who_response_matches_the_cmangos_byte_layout() {
         let players = [
             WhoPlayerView {
                 name: "Ginger".into(),
@@ -981,7 +1011,7 @@ mod party_tests {
                 zone_id: 1,
             },
         ];
-        let (opcode, body) = build_who_response_raw(&players);
+        let (opcode, body) = build_who_response_counted(&players, players.len() as u32);
         assert_eq!(opcode, SMSG_WHO_OPCODE);
         let mut expected = Vec::new();
         expected.extend_from_slice(&2u32.to_le_bytes());

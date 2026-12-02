@@ -1056,6 +1056,35 @@ A parcel that waits with that log line already has two causes:
   most 500 bytes of body and its Letter Copy text, so this comes from a fixture or a defect. Report
   it with the row; nothing sends it, and nothing deletes it.
 
+### Realm communication outbox removal
+
+Whispers and `/who` travel as [Peer Calls](architecture.md#peer-calls) of the Communication kind
+(9). This release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for `game_realm_communication_request`,
+`game_world_query` and `game_world_query_answer`: it writes nothing new to them and keeps
+`idc_realm_communication`, `idc_world_query`, `idc_world_query_answer`,
+`realm_communication_answered` and `world_query_answered`, so a request, query or answer queued
+before the publish still completes. The publish adds the private table `game_realm_query_tally` and
+changes no existing table, so it disconnects no client.
+
+On a split Realm, a Shard on publish A sends requests, queries and answers with a kind that a Shard
+on the older Module cannot decode. A request to an older Realm Shard is Undelivered and the player
+sees the unavailable notification; a query to an older World Shard leaves that Shard out of the
+reply; an answer to an older Realm Shard is lost, and that Shard's query fails at its deadline. Publish
+the Realm Shard and its World Shards together.
+
+Publish B deletes the three outboxes and their five reducers. Before it, run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_realm_communication_request;
+SELECT COUNT(*) AS n FROM game_world_query;
+SELECT COUNT(*) AS n FROM game_world_query_answer;
+```
+
+Each must return 0, and every Shard must already run publish A. On a Shard that ever held a Shard
+role, also check the outboxes' delivery streams as [Removing a table](#removing-a-table) says.
+Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
+
 ### Dismiss Pet migration
 
 Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F), and a power drain of

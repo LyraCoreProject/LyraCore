@@ -80,9 +80,6 @@ def check(host):
         body += struct.pack('<III', 0xffffffff, 0xffffffff, len(zones))
         body += b''.join(struct.pack('<I', zone) for zone in zones) + struct.pack('<I', 0)
         client.send(0x62, body)
-        if expected is None:
-            assert received(client, 0x1cb) == [(0x1cb, b'Unable to complete that request. Please try again.\0')]
-            return
         [(_, response)] = received(client, 0x63)
         listed, total = struct.unpack_from('<II', response)
         assert listed == total == len(expected), (listed, total, expected)
@@ -120,6 +117,16 @@ def check(host):
     send(client, 6, 'Universal whisper', language=1, target='Western')
     assert received(client, 0x96) == [line(7, peer_guid, 'Universal whisper')]
     assert received(peer, 0x96) == [line(6, guid, 'Universal whisper')]
+
+    # A World Shard that refuses its part drops out: a /who lists the Shards that answered, and a
+    # whisper routed to a Character online there is unavailable and never reaches it.
+    host.call('operator_remove_peer_shard', [host.identity()], database=western)
+    who(['Eastern'])
+    send(client, 6, 'unavailable World Shard', target='Western')
+    assert received(client, 0x1cb) == [(0x1cb, b'Unable to complete that request. Please try again.\0')]
+    assert not any(opcode == 0x96 for opcode, _ in peer.collect())
+    host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=western)
+    who(['Eastern', 'Western'])
 
     send(peer, 20, 'Back soon')
     peer.collect()
@@ -171,12 +178,6 @@ def check(host):
     assert received(client, 0x219) == [(0x219, b'')]
     assert not any(opcode == 0x96 for opcode, _ in peer.collect())
 
-    host.call('operator_remove_peer_shard', [host.identity()], database=western)
-    who(None)
-    send(client, 6, 'unavailable World Shard', target='Western')
-    assert received(client, 0x1cb) == [(0x1cb, b'Unable to complete that request. Please try again.\0')]
-    assert not any(opcode == 0x96 for opcode, _ in peer.collect())
-    host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=western)
     for reducer, args, shard in (
         ('idc_character_profiles', [[]], None),
         ('idc_character_profiles', [[]], eastern),
@@ -191,8 +192,9 @@ def check(host):
             assert 'Peer Shard' in str(error), str(error)
         else:
             raise AssertionError(f'{reducer} admitted a non-Peer Shard')
-    # Under the 15 s request lifetime, whose expiry also empties both tables.
+    # Under the 15 s request lifetime, whose expiry also empties these tables.
     host.wait_until(lambda: not host.rows('SELECT id FROM game_realm_query')
+        and not host.rows('SELECT query_id FROM game_realm_query_tally')
         and not host.rows('SELECT id FROM game_realm_delivery'), 'Realm communication retained completed work', timeout=12)
 
     # The IDC test caller substitutes for the Realm Shard; native connections stay real.
