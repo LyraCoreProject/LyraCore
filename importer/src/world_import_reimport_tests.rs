@@ -726,6 +726,24 @@ fn a_creature_spawn_reimport_replaces_every_spawn_and_starts_each_from_the_realm
             .len(),
         spawns.rows.len() + 1
     );
+    let guid = row_keys(spawns, "guid").remove(0);
+    let scales = || {
+        node.query_rows(&format!(
+            "SELECT scale_x FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .into_iter()
+        .map(|row| row["scale_x"].clone())
+        .collect::<Vec<_>>()
+    };
+    assert!(
+        lyracore_test_support::poll_until(std::time::Duration::from_secs(30), || !scales()
+            .is_empty()),
+        "the imported spawn comes up"
+    );
+    // A creature the clear failed to despawn would keep this scale.
+    node.assert_sql(&format!(
+        "UPDATE game_world_entity SET scale_x = 3.5 WHERE guid = {guid}"
+    ));
 
     let stored = load_and_list(
         &node,
@@ -744,16 +762,12 @@ fn a_creature_spawn_reimport_replaces_every_spawn_and_starts_each_from_the_realm
             .len(),
         1
     );
-    let guid = row_keys(spawns, "guid").remove(0);
     assert!(
         lyracore_test_support::poll_until(std::time::Duration::from_secs(30), || {
-            !node
-                .query_rows(&format!(
-                    "SELECT guid FROM game_world_entity WHERE guid = {guid}"
-                ))
-                .is_empty()
+            scales().first().is_some_and(|scale| scale != "3.5")
         }),
-        "a reloaded spawn's respawn timer starts now"
+        "the reimport despawns the creature and its reloaded spawn's timer starts now: {:?}",
+        scales()
     );
     let text = refusal(&node, spawns, "respawn_at", Value::Int(1));
     assert!(

@@ -9,7 +9,7 @@ pub struct GoModel {
     pub blob: Vec<u8>,
 }
 
-/// Each batch rebuilds every gameobject collider.
+/// Each batch with rows rebuilds every gameobject collider.
 pub(crate) fn load_models(
     ctx: &ReducerContext,
     mode: crate::world_rows::LoadMode,

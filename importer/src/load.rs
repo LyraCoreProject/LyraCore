@@ -183,6 +183,9 @@ pub(crate) struct TableLoad {
     pub(crate) table: &'static str,
     pub(crate) rows: Vec<Row>,
     pub(crate) scope: Option<Vec<u64>>,
+    /// The most rows one call carries, below the byte budget, for a table whose rows are slow
+    /// to insert.
+    pub(crate) rows_per_call: Option<usize>,
 }
 
 /// The rows a plan loads, for its Import Family stamp.
@@ -197,6 +200,15 @@ impl TableLoad {
             table,
             rows,
             scope: None,
+            rows_per_call: None,
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn at_most(self, rows_per_call: usize) -> Self {
+        Self {
+            rows_per_call: Some(rows_per_call),
+            ..self
         }
     }
 
@@ -442,7 +454,9 @@ impl Published {
             table,
             rows,
             scope,
+            rows_per_call,
         } = load;
+        let rows_per_call = rows_per_call.unwrap_or(usize::MAX);
         let columns = self.tables.get(*table).with_context(|| {
             format!("the Shard's Module has no table {table}: publish the Module from this importer's checkout, then import")
         })?;
@@ -467,7 +481,7 @@ impl Published {
                 );
             }
             // Only a scoped batch can go out empty, when its keys leave no room for the row.
-            if open.rows.len() + encoded.len() > budget {
+            if open.rows.len() + encoded.len() > budget || open.row_count == rows_per_call {
                 batches.push(open.finish());
                 open = Batch::new(family, table, Mode::Insert);
                 budget = batch_bytes;
@@ -890,6 +904,17 @@ mod tests {
     }
 
     #[test]
+    fn a_capped_load_splits_at_its_row_count_under_the_byte_budget() {
+        let load = demo((1..=5).map(named).collect()).at_most(2);
+
+        let batches = published().batches(&load, 1 << 20).unwrap();
+
+        let counts: Vec<_> = batches.iter().map(|batch| batch.row_count).collect();
+        assert_eq!(counts, [2, 2, 1]);
+        assert_eq!(batches[0].mode, Mode::Clear);
+    }
+
+    #[test]
     fn a_load_without_rows_still_clears_the_family_rows() {
         let batches = published().batches(&demo(Vec::new()), 1024).unwrap();
 
@@ -1091,7 +1116,6 @@ mod tests {
         ("gameobjects", "game_meeting_stone"),
         ("gameobjects", "game_transport"),
         ("globals", "game_areatrigger_teleport"),
-        ("go-models", "game_go_model"),
         ("globals", "game_class_level_stats"),
         ("globals", "game_createinfo_action"),
         ("globals", "game_createinfo_spell"),
@@ -1101,6 +1125,7 @@ mod tests {
         ("globals", "game_start_item"),
         ("globals", "game_start_position"),
         ("globals", "game_tavern_area_trigger"),
+        ("go-models", "game_go_model"),
         ("gossip", "game_gossip_condition"),
         ("gossip", "game_gossip_greeting"),
         ("gossip", "game_gossip_menu"),

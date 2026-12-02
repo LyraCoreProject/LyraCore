@@ -1732,7 +1732,13 @@ fn spawn_load(spawns: &[CreatureSpawnRow]) -> TableLoad {
         "game_creature_spawn",
         rows,
     )
+    .at_most(SPAWNS_PER_CALL)
 }
+
+// About 12 µs a spawn and 32 µs a placement (AOI and collider) on 2026-12-02's laptop, so one
+// call inserts for under 70 ms; a reimport's first call also clears, as `main`'s did.
+const SPAWNS_PER_CALL: usize = 5_000;
+const PLACEMENTS_PER_CALL: usize = 2_000;
 
 fn collect_gameobject_spawns(
     dump: &(impl crate::dump::TableRows + ?Sized),
@@ -2497,7 +2503,8 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
             .filter(|placement| !pools.owns(placement.db_guid))
             .map(GoPlacement::load_row)
             .collect(),
-    );
+    )
+    .at_most(PLACEMENTS_PER_CALL);
     let count = crate::load::row_count(&loads) + placements.rows.len() as u64;
     Ok(DumpPlan {
         loads,
@@ -2730,8 +2737,8 @@ fn combined_vmangos_plan(source: &impl TableRows, args: &WorldImportArgs) -> Res
         }
         combined.loads.extend(plan.loads);
         combined.stamps.extend(plan.stamps);
-        combined.spawns = combined.spawns.or(plan.spawns);
-        combined.placements = combined.placements.or(plan.placements);
+        append_rows(&mut combined.spawns, plan.spawns);
+        append_rows(&mut combined.placements, plan.placements);
         combined.pool_roll_batches.extend(plan.pool_roll_batches);
         combined
             .eventai_definition_batches
@@ -2748,6 +2755,15 @@ fn combined_vmangos_plan(source: &impl TableRows, args: &WorldImportArgs) -> Res
     }
     combined.world_source_manifest = Some(serde_json::to_string_pretty(&manifests)?);
     Ok(combined)
+}
+
+/// Adds `from`'s rows to `into`, so two families' spawns load as one table, first batch clearing.
+fn append_rows(into: &mut Option<TableLoad>, from: Option<TableLoad>) {
+    match (into.as_mut(), from) {
+        (Some(load), Some(more)) => load.rows.extend(more.rows),
+        (None, more) => *into = more,
+        (Some(_), None) => {}
+    }
 }
 
 pub(crate) fn globals_findings(dump: &impl TableRows) -> Result<serde_json::Value> {

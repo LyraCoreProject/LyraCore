@@ -20,9 +20,11 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
      auto-migrate. A column anywhere else makes the publish abort.
    - SpacetimeDB SQL INSERT needs every column, and it matches values to columns by position, not by
      the names it lists. It never checks those names. No import writes SQL: every base import table
-     loads through `load_rows` ([data ingestion](data-ingestion.md#full-source-import)), which
-     names each column by its published snake_case name (`value_1`; it refuses `value1`) and takes
-     an omitted column's published `#[default]`. The SQL writers left are the test writers.
+     loads through `load_rows` ([data ingestion](data-ingestion.md#full-source-import)) but the
+     EventAI definitions and relay definitions, whose packed reducers stay ([ADR
+     0011](adr/0011-load-world-data-through-one-row-loader.md) §3). `load_rows` names each column by
+     its published snake_case name (`value_1`; it refuses `value1`) and takes an omitted column's
+     published `#[default]`. The SQL writers left are the test writers.
      `Standalone::assert_sql` and the Native Host's `host.sql` pass each statement through an
      `in_table_order` (`lyracore_shared::import_sql`, or `native-host/sql_defaults.py` for the Native
      Host). That writes every published column in published order. It takes each value from the

@@ -158,9 +158,9 @@ SQL today, moved from text to typed values.
 
 Packed-string reducers for spawns and models become `load_rows` tables. Terrain and navigation
 rows go as BSATN into Geometry Generations instead (step 7). A table whose rows carry runtime
-columns keeps a hook that fills them, and the importer leaves them out:
-a spawn's `respawn_at`, `despawn_at` and `life_seq` are set in the Module today
-(`creatures/spawn.rs:602`). EventAI definitions keep their own reducers: their rows are nested
+columns keeps a hook that fills them. The importer names those columns as zero, because a
+`Timestamp` such as a spawn's `respawn_at` has no published default, and the hook refuses any
+other value before it sets them (`load_spawns` in `creatures/spawn.rs`). EventAI definitions keep their own reducers: their rows are nested
 payloads the Package Delta format already keeps out of scope.
 
 What happens to [danger zones](../danger-zones.md) §1 item 2:
@@ -317,8 +317,9 @@ Each step is one pull request that merges on its own. The steps that need no des
    variants as `clear`, `insert` and `scoped`, and column names in snake case (`value_1`, where the SQL
    statements wrote `value1`). A spawn's runtime columns, its timers among them, travel as zero,
    and the spawn arms set them from the Realm Clock as the packed reducers did; the encoder sends a
-   `Timestamp` as its microseconds. With the last positional writer gone, `import_sql_defaults.txt`
-   went too. No native check imports a world. Done in
+   `Timestamp` as its microseconds. With the last SQL writer gone, `import_sql_defaults.txt` went
+   too. The EventAI definition and relay definition reducers keep their packed strings, as §3
+   decides. No native check imports a world. Done in
    [#1473](https://github.com/LyraCoreProject/LyraCore/pull/1473),
    [#1474](https://github.com/LyraCoreProject/LyraCore/pull/1474),
    [#1486](https://github.com/LyraCoreProject/LyraCore/pull/1486),

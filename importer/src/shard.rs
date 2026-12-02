@@ -137,8 +137,9 @@ impl Shard {
                     .iter()
                     .take_while(|batch| batch.family == table.family && batch.table == table.table)
                     .count();
-            let (mut rows, mut bytes) = (0, 0);
+            let (mut rows, mut bytes, mut longest) = (0, 0, 0.0_f64);
             for (index, batch) in batches[at..end].iter().enumerate() {
+                let call = Instant::now();
                 self.call_reducer_args(
                     LOAD_ROWS.0,
                     &[
@@ -159,13 +160,15 @@ impl Shard {
                 })?;
                 rows += batch.row_count;
                 bytes += batch.rows.len();
+                longest = longest.max(call.elapsed().as_secs_f64());
             }
             eprintln!(
-                "{} {}: {rows} rows in {} load_rows calls, {bytes} BSATN bytes, {:.2}s",
+                "{} {}: {rows} rows in {} load_rows calls, {bytes} BSATN bytes, {:.2}s, longest call {:.0} ms",
                 table.family,
                 table.table,
                 end - at,
-                started.elapsed().as_secs_f64()
+                started.elapsed().as_secs_f64(),
+                longest * 1000.0
             );
             at = end;
         }

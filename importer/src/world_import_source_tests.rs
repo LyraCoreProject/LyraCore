@@ -2,6 +2,28 @@ use super::*;
 use crate::standalone_support;
 
 #[test]
+fn two_families_spawns_load_as_one_table() {
+    let load = |guid: u64| {
+        Some(TableLoad::new(
+            "creatures",
+            "game_creature_spawn",
+            vec![Row::new().with("guid", guid)],
+        ))
+    };
+    let mut combined = None;
+    for more in [load(1), None, load(2)] {
+        append_rows(&mut combined, more);
+    }
+    let guids: Vec<_> = combined
+        .unwrap()
+        .rows
+        .iter()
+        .map(|row| row.get("guid").cloned())
+        .collect();
+    assert_eq!(guids, [Some(Value::Int(1)), Some(Value::Int(2))]);
+}
+
+#[test]
 fn tavern_import_selects_patch_and_replaces_rows() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     connection.execute_batch("CREATE TABLE areatrigger_tavern (id INTEGER, patch_min INTEGER, PRIMARY KEY (id, patch_min)); INSERT INTO areatrigger_tavern VALUES (71,0),(71,10),(72,10),(73,11)").unwrap();

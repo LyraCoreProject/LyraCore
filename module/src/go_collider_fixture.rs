@@ -196,7 +196,6 @@ fn load_model(ctx: &ReducerContext, mode: LoadMode, entry: u32, scale: f32) -> R
     crate::go_model::load_models(ctx, mode, &bsatn::to_vec(&vec![model]).unwrap())
 }
 
-/// Loads one world placement of `ENTRY` on `MAP` at `x` with the `gameobjects` family.
 fn load_placement(ctx: &ReducerContext, mode: LoadMode, guid: u64, x: f32) -> Result<(), String> {
     let placement = crate::gameobject::GameObject {
         guid,
