@@ -1,43 +1,51 @@
 import re
 import unittest
-import unittest.mock
 
-from sql_defaults import canonical, in_table_order, insert_defaults
+from sql_defaults import canonical, in_table_order, published_columns
 
 
-class SpellDefaultsTest(unittest.TestCase):
-    def test_older_broadcasts_are_silent_without_overwriting_explicit_sound(self):
-        query = "INSERT INTO game_creature_ai_broadcast_text (id,male_text) VALUES (1,'Greeting')"
-        self.assertEqual(insert_defaults(query), "INSERT INTO game_creature_ai_broadcast_text (id,male_text,sound_id) VALUES (1,'Greeting',0)")
-        explicit = "INSERT INTO game_creature_ai_broadcast_text (id,sound_id) VALUES (1,42)"
-        self.assertEqual(insert_defaults(explicit), explicit)
+def definition():
+    column = lambda name, kind: {'name': {'some': name}, 'algebraic_type': kind}
+    identity = {'Product': {'elements': [column('__identity__', {'U256': []})]}}
+    option = {'Sum': {'variants': [column('some', {'U32': []}), column('none', {'Product': {'elements': []}})]}}
+    return {'sections': [
+        {'Typespace': {'types': [{'Product': {'elements': [
+            column('id', {'U32': []}), column('hostile', {'Bool': []}), column('radius', {'F32': []}),
+            column('class', {'I32': []}), column('owner', identity), column('label', {'String': []}),
+            column('cap', option), column('ppm', {'F32': []}),
+        ]}}]}},
+        {'Tables': [{'source_name': 'game_fixture', 'product_type_ref': 0, 'default_values': [
+            {'col_id': 1, 'value': '01'}, {'col_id': 2, 'value': '022bc73e'}, {'col_id': 3, 'value': 'ffffffff'},
+            {'col_id': 4, 'value': '01' + '00' * 31}, {'col_id': 5, 'value': '050000004f27426f62'},
+            {'col_id': 6, 'value': '01'},
+        ]}]},
+    ]}
 
-    def test_every_row_of_a_batch_gets_the_defaults_and_quoted_delimiters_survive(self):
-        query = "INSERT INTO game_creature_ai_broadcast_text (id,male_text) VALUES (1,'a); ''b'),(2,'c');\nSELECT * FROM game_spell"
-        expected = "INSERT INTO game_creature_ai_broadcast_text (id,male_text,sound_id) VALUES (1,'a); ''b',0),(2,'c',0);\nSELECT * FROM game_spell"
-        self.assertEqual(insert_defaults(query), expected)
-        self.assertEqual(insert_defaults(expected), expected)
 
-    def test_a_column_named_in_source_spelling_is_not_defaulted_again(self):
-        defaults = {'game_x': [('value_1', '0'), ('value_2', '0')]}
-        query = "INSERT INTO game_x (id,value1) VALUES (1,5)"
-        with unittest.mock.patch.dict('sql_defaults.DEFAULTS', defaults):
-            self.assertEqual(insert_defaults(query), "INSERT INTO game_x (id,value1,value_2) VALUES (1,5,0)")
+class PublishedColumnsTest(unittest.TestCase):
+    def test_each_declared_default_reads_as_its_sql_literal(self):
+        self.assertEqual(published_columns(definition())['game_fixture'], [
+            ('id', None), ('hostile', 'true'), ('radius', '0.389'), ('class', '-1'),
+            ('owner', '0x' + '0' * 62 + '01'), ('label', "'O''Bob'"), ('cap', None), ('ppm', None),
+        ])
 
-    def test_unrelated_statements_are_unchanged(self):
-        for query in ["DELETE FROM game_spell", "INSERT INTO game_spell_chain (spell_id) VALUES (1)", "SELECT ';' FROM game_spell"]:
-            self.assertEqual(insert_defaults(query), query)
+    def test_omitted_columns_take_their_published_default(self):
+        columns = published_columns(definition())['game_fixture']
+        query = "INSERT INTO game_fixture (ppm,id,cap) VALUES (0.0,7,0);SELECT ';' FROM game_fixture"
+        self.assertEqual(in_table_order(query, lambda table: columns),
+                         "INSERT INTO game_fixture (id,hostile,radius,class,owner,label,cap,ppm) "
+                         f"VALUES (7,true,0.389,-1,0x{'0' * 62}01,'O''Bob',0,0.0);SELECT ';' FROM game_fixture")
 
-    def test_legacy_creature_catalogues_get_silent_sound_and_male_gender_defaults(self):
-        query = "INSERT INTO game_creature_ai_broadcast_text (id,male_text) VALUES (1,'Greeting');INSERT INTO game_creature_display (id,display_id) VALUES (2,100)"
-        expected = "INSERT INTO game_creature_ai_broadcast_text (id,male_text,sound_id) VALUES (1,'Greeting',0);INSERT INTO game_creature_display (id,display_id,gender,bounding_radius) VALUES (2,100,0,0.389)"
-        self.assertEqual(insert_defaults(query), expected)
+    def test_an_omitted_column_without_a_default_is_refused(self):
+        columns = published_columns(definition())['game_fixture']
+        with self.assertRaisesRegex(ValueError, r'^game_fixture\.ppm has no value and no default$'):
+            in_table_order("INSERT INTO game_fixture (id,cap) VALUES (7,0)", lambda table: columns)
 
 
 class TableOrderTest(unittest.TestCase):
     ORDER = {
-        'game_faction': ['faction_id', 'base_standing', 'base_standing_2', 'base_race_mask_1'],
-        'game_gossip_condition': ['condition_id', 'value_1', 'value_2'],
+        'game_faction': [('faction_id', None), ('base_standing', None), ('base_standing_2', None), ('base_race_mask_1', None)],
+        'game_gossip_condition': [('condition_id', None), ('value_1', None), ('value_2', None)],
     }
 
     def order(self, query):
@@ -53,7 +61,7 @@ class TableOrderTest(unittest.TestCase):
 
     def test_ordered_and_unrelated_statements_are_unchanged(self):
         for query in [
-            "INSERT INTO game_faction (faction_id,base_standing) VALUES (1,2)",
+            "INSERT INTO game_gossip_condition (condition_id,value_1,value_2) VALUES (1,2,3)",
             "SELECT * FROM game_faction",
         ]:
             self.assertEqual(self.order(query), query)
@@ -74,3 +82,7 @@ class TableOrderTest(unittest.TestCase):
                                   ('HTTPServer', 'http_server'), ('a__b', 'a_b'), ('_x1', 'x_1'), ('9lives', '9_lives'),
                                   ('ABC1', 'abc_1'), ('IDs', 'i_ds')]:
             self.assertEqual(canonical(source), published)
+
+
+if __name__ == '__main__':
+    unittest.main()

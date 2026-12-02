@@ -342,7 +342,10 @@ Each step is one pull request that merges on its own. The steps that need no des
 8. **Test writers off the defaults file.** Owns `crates/lyracore-shared/src/import_sql.rs`,
    `import_sql_defaults.txt`, `crates/lyracore-test-support`, `native-host/host.py`,
    `native-host/sql_defaults.py` and danger zones §1 item 2. Tests: every durable test and native
-   check that writes fixture rows. Operator: none.
+   check that writes fixture rows. Operator: none. Done: `assert_sql`, `insert_row` and `host.sql`
+   read defaults from the published definition, once per database. The file (133 lines) and its
+   importer reader stay for the SQL families not yet on `load_rows`, and go with step 5's last pull
+   request.
 9. **Optional: full-row Operator item and creature edits.** Owns
    `module/src/operator_content/items.rs`, `creatures.rs` and `docs/operator-content-api.md`, paired
    with a World Editor branch. New reducers sit beside the old ones until the `.lyracore-editor-rev`

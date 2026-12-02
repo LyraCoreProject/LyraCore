@@ -1,5 +1,5 @@
 from collections import namedtuple
-from sql_defaults import in_table_order, insert_defaults
+from sql_defaults import in_table_order, published_columns
 
 import json
 import os
@@ -48,6 +48,7 @@ class Host:
         self.databases = []
         self.process = None
         self.token = None
+        self.schemas = {}
 
     def __enter__(self):
         self.directory = tempfile.TemporaryDirectory(prefix='lyracore-native-check-')
@@ -178,6 +179,7 @@ class Host:
 
     def publish(self, wasm, database=None):
         started = time.monotonic()
+        self.schemas.pop(database or self.database, None)
         response = self.request(f'/v1/database/{database or self.database}?host_type=Wasm', wasm, 'PUT', 'application/wasm', timeout=PUBLISH_SECONDS)
         if time.monotonic() - started > 60:
             print(f'Module publish took {time.monotonic() - started:.0f} s', flush=True)
@@ -203,13 +205,17 @@ class Host:
 
     def sql(self, query, database=None):
         database = database or self.database
-        query = in_table_order(insert_defaults(query), lambda table: self.columns(table, database))
+        query = in_table_order(query, lambda table: self.columns(table, database))
         return json.loads(self.request(f'/v1/database/{database}/sql', query.encode(), 'POST', 'text/plain'))
 
     def columns(self, table, database):
-        result = json.loads(self.request(f'/v1/database/{database}/sql', f'SELECT * FROM {table} LIMIT 1'.encode(),
-            'POST', 'text/plain'))
-        return [column['name']['some'] for column in result[0]['schema']['elements']]
+        """The published (name, default) columns of `table`, read once per database and publish."""
+        if database not in self.schemas:
+            definition = json.loads(self.request(f'/v1/database/{database}/schema?version=10'))
+            self.schemas[database] = published_columns(definition)
+        if table not in self.schemas[database]:
+            raise ValueError(f'the published Module has no table `{table}`')
+        return self.schemas[database][table]
 
     def rows(self, query, database=None):
         return self.sql(query, database)[0]['rows']
