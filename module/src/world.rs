@@ -104,15 +104,10 @@ pub(crate) fn clear_relay_world_states_for_instance(ctx: &ReducerContext, instan
 #[table(
     accessor = game_world_entity,
     public,
-    index(accessor = by_map, btree(columns = [map_id])),
-    index(accessor = by_grid, btree(columns = [map_id, instance_id, grid_x, grid_y])),
-    // SpacetimeDB 2.14.0 serves this subscription only with three equality-indexed columns.
     index(accessor = by_cell, btree(columns = [map_id, instance_id, cell])),
-    index(accessor = by_cell_entry, btree(columns = [map_id, instance_id, cell, entry])),
     index(accessor = by_entry, btree(columns = [entry])),
     index(accessor = by_owner_guid, btree(columns = [owner_guid])),
     index(accessor = by_regeneration_pending, btree(columns = [regeneration_pending])),
-    index(accessor = by_regeneration_type, btree(columns = [type_mask, regeneration_pending])),
     index(accessor = by_combat_active, btree(columns = [combat_active])),
     index(accessor = by_simulation_indexed, btree(columns = [simulation_indexed]))
 )]
@@ -839,6 +834,18 @@ pub(crate) fn movement_is_accepted(
 /// `relay_body` is the MovementInfo the motion Relay sends to observers unchanged; None when the
 /// Native Host already relayed it.
 pub(crate) fn apply_movement_update(
+    ctx: &ReducerContext,
+    mover: WorldEntity,
+    opcode: u16,
+    movement: &ClientMovement,
+    relay_body: Option<&[u8]>,
+) -> Result<(), String> {
+    crate::geometry_generation::with_active_generations(|| {
+        apply_movement(ctx, mover, opcode, movement, relay_body)
+    })
+}
+
+fn apply_movement(
     ctx: &ReducerContext,
     mut mover: WorldEntity,
     opcode: u16,

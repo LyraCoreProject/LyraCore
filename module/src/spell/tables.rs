@@ -478,6 +478,7 @@ pub struct SpellProcEvent {
     pub icd_ms: u32,
 }
 
+#[derive(Clone)]
 #[table(
     accessor = game_aura,
     public,
@@ -783,6 +784,12 @@ pub(super) fn shed_auras_of_ending_channel(ctx: &ReducerContext, auras: Vec<Aura
 }
 
 fn shed(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end_channels: bool) {
+    crate::native::aura::relay_scope(ctx, || {
+        shed_in_scope(ctx, auras, project_form, end_channels);
+    });
+}
+
+fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end_channels: bool) {
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     let mut touched = std::collections::BTreeMap::<u64, AuraProjections>::new();
@@ -880,12 +887,14 @@ pub(crate) fn remove_seal_auras(ctx: &ReducerContext, unit_guid: u64) -> u32 {
 crate::character_owned!(delete, fn sweep_delete_game_aura(ctx, character_guid) {
     let auras = ctx.db.game_aura();
     let ids: Vec<u64> = auras.by_target().filter(&character_guid).map(|a| a.id).collect();
-    for id in ids {
-        Aura::delete_row(ctx, id);
-    }
+    crate::native::aura::relay_scope(ctx, || {
+        for id in ids {
+            Aura::delete_row(ctx, id);
+        }
+    });
 });
 crate::character_owned!(transfer, fn sweep_transfer_game_aura(ctx, character_guid, io) {
-    crate::transfer::move_rows(
+    crate::native::aura::relay_scope(ctx, || crate::transfer::move_rows(
         ctx, io,
         || ctx.db.game_aura().by_target().filter(character_guid)
             .filter(|aura| {
@@ -895,7 +904,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_aura(ctx, character_gui
             })
             .collect(),
         |ctx, mut aura: Aura| { aura.id = 0; aura.insert(ctx); },
-    );
+    ));
 });
 
 pub const CAST_FAIL_NONE: u8 = 0;

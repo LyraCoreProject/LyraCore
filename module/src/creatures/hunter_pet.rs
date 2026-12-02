@@ -235,6 +235,10 @@ pub(crate) fn publish_hunter_pet_protocol(
     crate::native::pet::changed(ctx, previous.as_ref(), &row);
 }
 
+pub(crate) fn forget_hunter_pet_protocol(ctx: &ReducerContext, pet_id: u64) {
+    ctx.db.game_hunter_pet_protocol().pet_id().delete(pet_id);
+}
+
 pub(crate) fn live_pet_kind(ctx: &ReducerContext, pet_guid: u64) -> PetKind {
     classify_pet_kind(
         ctx.db
@@ -391,10 +395,7 @@ fn revive_pet_imported(ctx: &ReducerContext) -> bool {
 fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(pet) = hunter_pet_for_owner(ctx, owner_guid) {
         ctx.db.game_hunter_pet().pet_id().delete(pet.pet_id);
-        ctx.db
-            .game_hunter_pet_protocol()
-            .pet_id()
-            .delete(pet.pet_id);
+        forget_hunter_pet_protocol(ctx, pet.pet_id);
         super::hunter_pet_aura::forget(ctx, pet.pet_id);
         super::pet_spell::forget_hunter_pet(ctx, owner_guid, pet.pet_id);
     }

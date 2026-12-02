@@ -74,13 +74,21 @@ def spawn(host, near, entry, distance):
     return spawned.pop()
 
 
-def terrain_chunk(host, cell_x, cell_y, area, liquid_level=0):
-    """Replaces the flat terrain chunk at (cell_x, cell_y) on map 0; liquid_level 0 means no liquid."""
-    cell = f'map_id = 0 AND cell_x = {cell_x} AND cell_y = {cell_y}'
-    host.restore('game_terrain_chunk', cell)
-    host.sql(f'DELETE FROM game_terrain_chunk WHERE {cell}')
-    liquid = f'{liquid_level},1' if liquid_level else '0,0'
-    host.call('import_terrain_chunks_append', [f'0,{cell_x},{cell_y},{liquid},0,{area},' + ':'.join(['0'] * 145)])
+def put_terrain_cell(host, map_id, cell_x, cell_y, height=0, area=0, liquid_level=0, deep_water_tiles=0):
+    """Replaces a flat cell in the fixture terrain of map_id; reset() removes the cell, and the
+    fixture terrain generation when this call created it. liquid_level 0 means no liquid."""
+    host.restore('game_geometry_generation', f'id = {(1 << 64) - 1 - map_id}')
+    host.restore('game_terrain_cell', f'key = {(map_id << 32) | (cell_x << 16) | cell_y}')
+    host.call('debug_put_terrain_cells', [map_id, [{
+        'cell_x': cell_x, 'cell_y': cell_y, 'heights': [height] * 145, 'liquid_level': liquid_level,
+        'has_liquid': liquid_level != 0, 'area_id': area, 'deep_water_tiles': deep_water_tiles,
+    }]])
+
+
+def terrain_chunk(host, cell_x, cell_y, area, liquid_level=0, deep_water_tiles=0):
+    """Replaces the flat terrain cell at (cell_x, cell_y) on map 0; liquid_level 0 means no liquid."""
+    put_terrain_cell(host, 0, cell_x, cell_y, area=area, liquid_level=liquid_level,
+                     deep_water_tiles=deep_water_tiles)
 
 
 def ignored_requests(client):
@@ -546,9 +554,7 @@ def check_fatigue(host):
     guid = client.guid
     health, level = host.rows(f'SELECT max_health, level FROM game_world_entity WHERE guid = {guid}')[0]
     host.call('debug_set_health', [guid, health])
-    terrain_chunk(host, 512, 512, 40, liquid_level=10)
-    host.restore('game_terrain_deep_water', f'key = {(512 << 16) | 512}')
-    host.sql(f'INSERT INTO game_terrain_deep_water (key,tiles) VALUES ({(512 << 16) | 512},{(1 << 64) - 1})')
+    terrain_chunk(host, 512, 512, 40, liquid_level=10, deep_water_tiles=(1 << 64) - 1)
     host.call('debug_teleport', [guid, 0, -31, -1, 0, 0])
     client.collect()
     peer.collect()
@@ -567,7 +573,7 @@ def check_fatigue(host):
     assert all(log[:2] == (guid, 0) and health // 5 <= log[2] < health // 5 + max(level, 1) for log in logs)
     assert logs and values(exhausted, guid)[22] < health
     assert not any(opcode in (0x1d9, 0x1db, 0x1fc) for opcode, _ in peer.collect())
-    host.sql(f'DELETE FROM game_terrain_deep_water WHERE key = {(512 << 16) | 512}')
+    terrain_chunk(host, 512, 512, 40, liquid_level=10)
     client.send(0xb7, struct.pack('<IIffffI', 0, timestamp + 2000, -31, -1, 0, 0, 0))
     recovering = [struct.unpack('<IIIIBI', body) for opcode, body in client.collect() if opcode == 0x1d9]
     assert [(timer, duration, scale) for timer, _, duration, scale, _, _ in recovering] == [(0, 60000, 10)]

@@ -171,6 +171,7 @@ mod game_events;
 mod gameobject;
 mod gc;
 mod geometry;
+mod geometry_generation;
 mod gm;
 
 mod go_collider;

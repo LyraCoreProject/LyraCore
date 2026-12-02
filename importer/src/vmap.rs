@@ -229,7 +229,7 @@ fn sql_has_map(sql_output: &str, map_id: u32) -> Result<bool> {
         .any(|row| row[0].as_u64() == Some(map_id as u64)))
 }
 
-fn sql_column_rows<'a>(
+pub(crate) fn sql_column_rows<'a>(
     value: &'a serde_json::Value,
     columns: &[&str],
 ) -> Vec<Vec<&'a serde_json::Value>> {
@@ -322,9 +322,14 @@ fn preflight_map_ownership(shard: &Shard, map_id: u32) -> Result<()> {
             .query_json("vmap", &format!("SELECT map_id FROM {table}"))
             .with_context(|| format!("query {table} map ownership"))
     };
-    let terrain = query("game_terrain_chunk")?;
+    let legacy_terrain = query("game_terrain_chunk")?;
+    let terrain = crate::geometry_generation::has_active(
+        shard,
+        map_id,
+        crate::geometry_generation::Kind::Terrain,
+    )? || sql_has_map(&legacy_terrain, map_id)?;
     let nav = query("game_nav_chunk")?;
-    if sql_has_map(&terrain, map_id)? && sql_has_map(&nav, map_id)? {
+    if terrain && sql_has_map(&nav, map_id)? {
         Ok(())
     } else {
         bail!("target database {} does not own complete spatial map {map_id} (terrain and nav ownership are both required)", shard.db)

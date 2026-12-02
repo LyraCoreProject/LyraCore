@@ -21,6 +21,11 @@ Version 5 also adds `actor::position` (Action observations). A unit on a leg wil
 stored position as it moves ([ADR 0012](adr/0012-narrow-unit-rows.md) §4), so a Package that asks
 where a unit is reads `actor::position` instead of `WorldEntity`'s `x`, `y`, `z` and `orientation`.
 
+Version 5 also drops the `game_world_entity` indexes `by_map`, `by_grid`, `by_cell_entry` and
+`by_regeneration_type` (ADR 0012 §1). A Package reads a partition with
+`by_cell().filter((map_id, instance_id))` and a cell with `by_cell().filter((map_id, instance_id,
+cell))`, and filters by `entry` in memory.
+
 The Package API is the part of the Module a Package may name. A Package compiles into the Module
 wasm and can reach any `crate::` path the compiler resolves. This document says which of those paths
 core will keep working, and `cargo test -p lyracore-module --test package_api_lint` reports paths
@@ -538,6 +543,7 @@ observation steps a Package's own debug fixtures need. A release build has no su
 | `record_completed_transfer(ctx, character_guid, map_id, instance_id)` | records a finished Transfer in the `game_character_shard` index |
 | `declare_next_movement_tick(ctx, delay)` | makes the next creature movement tick fire once, `delay` from now; refuses unless the catch-all tick is the only movement schedule |
 | `emit_move_spline(ctx, guid, start, destination, duration_ms, run, spline_id, map_id, instance_id, grid)` | emits a straight creature movement segment with the existing ten-argument fixture contract |
+| `put_terrain_cells(ctx, map_id, cells)` | writes `TerrainFixtureCell`s (145 heights, liquid, area and deep water each) into the map's fixture terrain generation, replacing a cell it holds, and changes the navigation revision once; refuses a map whose terrain an import loaded and any map while legacy `game_terrain_chunk` rows remain |
 
 The root also re-exports Core setup steps such as `grant_item`, `remove_items`, `grant_xp`,
 `learn_spell`, `forget_spell`, `apply_hit`, `kill_creature`, `sync_group_mirror` and

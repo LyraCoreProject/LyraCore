@@ -13,7 +13,7 @@ entry in both files.
 
 ## Index
 
-**A** [Account](CORE_TERMS.md#account) · [Account Character Owner](#retired-terms) · [Account Claim](#retired-terms) · [Account Fence](#retired-terms) · [Action Outcome](#procs) · [Actor](CORE_TERMS.md#actor) · [Alpha Test Tools](#accounts-characters-and-sessions) · [AOI](CORE_TERMS.md#aoi) · [AOI Grant](CORE_TERMS.md#aoi-grant) · [Architecture Test](CORE_TERMS.md#architecture-test) · [Area Aura](#area-auras) · [Assistant](#groups) · [Attack Table](#procs) · [Auction Cut](#auctions) · [Auction House](#auctions) · [Auction Mail](#auctions) · [Auction Market](#auctions) · [Auction Notice](#auctions) · [Aura Holder](#procs) · [Authored Casting](#creature-ai) · [Authored Combat](#creature-ai) · [Authored Flee](#creature-ai) · [Authored Spawn](#requests-and-delivery) · [Authoring Library](#packages) · [Auto-Reply](#chat) · [Away Status](#chat)
+**A** [Account](CORE_TERMS.md#account) · [Account Character Owner](#retired-terms) · [Account Claim](#retired-terms) · [Account Fence](#retired-terms) · [Action Outcome](#procs) · [Actor](CORE_TERMS.md#actor) · [Alpha Test Tools](#accounts-characters-and-sessions) · [AOI](CORE_TERMS.md#aoi) · [AOI Grant](CORE_TERMS.md#aoi-grant) · [Architecture Test](CORE_TERMS.md#architecture-test) · [Area Aura](#area-auras) · [Assistant](#groups) · [Attack Table](#procs) · [Auction Cut](#auctions) · [Auction House](#auctions) · [Auction Mail](#auctions) · [Auction Market](#auctions) · [Auction Notice](#auctions) · [Aura Holder](#procs) · [Aura Relay](#requests-and-delivery) · [Aura Relay Scope](#requests-and-delivery) · [Authored Casting](#creature-ai) · [Authored Combat](#creature-ai) · [Authored Flee](#creature-ai) · [Authored Spawn](#requests-and-delivery) · [Authoring Library](#packages) · [Auto-Reply](#chat) · [Away Status](#chat)
 
 **B** [Base Snapshot](#packages) · [Baseline](#client-content) · [Battleground Event](#pvp) · [Battleground Queue](#pvp) · [Battleground Raid](#pvp) · [Behavior](#conformance) · [Bot Capacity Lease](#bots) · [Bot Controller](#bots) · [Bounded Map Slice](#realm-topology) · [Build Identity](#packages)
 
@@ -163,8 +163,8 @@ _Avoid_: bulk loader, SQL loader, import reducer (for the shared path)
 **Geometry Generation**:
 One complete set of terrain, navigation or vmap rows for one map. It is staged beside the active
 set, checked, and made active in one transaction, so a failed import leaves the old set in use.
-Vmap uses them today; [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md) moves
-terrain and navigation onto them.
+Vmap and terrain use them; [ADR 0011](docs/adr/0011-load-world-data-through-one-row-loader.md)
+moves navigation onto them next.
 _Avoid_: version, snapshot, epoch
 
 **Source Profile**:
@@ -254,6 +254,17 @@ stopping, jumping and other discrete movement is never coalesced.
 **Motion Permit**:
 The Module's leave for the Native Host to relay one World Session's own movement. It holds while the
 Character moves freely on foot. Without it, the Module relays that movement.
+
+**Aura Relay**:
+The packets that tell clients how a unit's Auras changed: one Aura VALUES to its viewers, and root,
+speed, modifier and duration packets. A write outside every Aura Relay Scope relays at once.
+[Aura Relay](docs/architecture.md#aura-relay) gives the rule.
+_Avoid_: aura sync, aura broadcast
+
+**Aura Relay Scope**:
+A stretch of one reducer, such as a cast's effects or an Aura tick, whose Aura writes the Aura Relay
+sends once for each unit they change, from its final Auras, when the outermost scope ends.
+_Avoid_: aura batch, dirty set
 
 **Proficiency**:
 What a Character may wield and wear. A weapon type needs its weapon proficiency spell, and misc

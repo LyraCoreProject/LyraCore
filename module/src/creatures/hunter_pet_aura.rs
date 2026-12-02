@@ -85,35 +85,38 @@ pub(super) fn restore(ctx: &ReducerContext, pet_id: u64, pet_guid: u64) {
         .collect();
     forget(ctx, pet_id);
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    for row in saved {
-        let aura = match bsatn::from_slice::<Aura>(&row.aura) {
-            Ok(aura) => aura,
-            Err(error) => {
-                spacetimedb::log::warn!(
-                    "Hunter pet {pet_id}: saved Aura {} no longer decodes and is dropped: {error}",
-                    row.id
-                );
+    crate::native::aura::relay_scope(ctx, || {
+        for row in saved {
+            let aura = match bsatn::from_slice::<Aura>(&row.aura) {
+                Ok(aura) => aura,
+                Err(error) => {
+                    spacetimedb::log::warn!(
+                        "Hunter pet {pet_id}: saved Aura {} no longer decodes and is dropped: {error}",
+                        row.id
+                    );
+                    continue;
+                }
+            };
+            let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
                 continue;
-            }
-        };
-        let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
-            continue;
-        };
-        let held: Vec<(u8, u32)> = crate::spell::auras_on(ctx, pet_guid)
-            .map(|held| (held.slot, held.spell_id))
-            .collect();
-        let Some(slot) = restored_slot(aura.slot, aura.spell_id, &held) else {
-            continue;
-        };
-        let saved_at = row.saved_at.to_micros_since_unix_epoch();
-        let Some(aura) = restored(aura, pet_guid, slot, !spell.negative(), saved_at, now) else {
-            continue;
-        };
-        let projections =
-            crate::spell::AuraProjections::of(aura.spell_id, aura.eff_kind, aura.eff_p0);
-        aura.insert(ctx);
-        projections.refresh(ctx, pet_guid);
-    }
+            };
+            let held: Vec<(u8, u32)> = crate::spell::auras_on(ctx, pet_guid)
+                .map(|held| (held.slot, held.spell_id))
+                .collect();
+            let Some(slot) = restored_slot(aura.slot, aura.spell_id, &held) else {
+                continue;
+            };
+            let saved_at = row.saved_at.to_micros_since_unix_epoch();
+            let Some(aura) = restored(aura, pet_guid, slot, !spell.negative(), saved_at, now)
+            else {
+                continue;
+            };
+            let projections =
+                crate::spell::AuraProjections::of(aura.spell_id, aura.eff_kind, aura.eff_p0);
+            aura.insert(ctx);
+            projections.refresh(ctx, pet_guid);
+        }
+    });
 }
 
 pub(super) fn forget(ctx: &ReducerContext, pet_id: u64) {
