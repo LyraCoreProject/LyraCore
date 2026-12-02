@@ -170,6 +170,16 @@ fn resolve_loaded_cast(
     phase: CastPhase,
     began_at: Timestamp,
 ) -> Result<(), CastGateRefusal> {
+    crate::items::with_equipped_summaries(|| resolve_in_pass(ctx, request, spell, phase, began_at))
+}
+
+fn resolve_in_pass(
+    ctx: &ReducerContext,
+    request: &CastRequest,
+    spell: &LoadedSpell,
+    phase: CastPhase,
+    began_at: Timestamp,
+) -> Result<(), CastGateRefusal> {
     let CastRequest {
         caster_guid,
         spell_id,

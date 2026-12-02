@@ -959,6 +959,120 @@ mod native_delivery_write_discipline {
     }
 }
 
+// ADR 0012 step 6a: a write that can change equipped stats must drop the unit's held summary.
+#[cfg(test)]
+mod equipped_summary_tripwire {
+    const ITEM_TABLES: &str = "module/src/items/tables.rs";
+    const TEMPORARY: &str = "module/src/items/temporary_enchantment.rs";
+    const SCOPES: [&str; 4] = [
+        "module/src/combat/swing.rs",
+        "module/src/spell/cast/resolve.rs",
+        "module/src/spell/effects.rs",
+        "module/src/spell/scheduler.rs",
+    ];
+
+    fn ends_function(line: &str) -> bool {
+        let line = line.trim_start();
+        [
+            "fn ",
+            "pub fn ",
+            "pub(crate) fn ",
+            "pub(super) fn ",
+            "#[reducer]",
+            "crate::character_owned!",
+        ]
+        .iter()
+        .any(|start| line.starts_with(start))
+    }
+
+    /// Raw writes that no `equipped::forget` call follows before the function ends.
+    fn unforgotten_writes(source: &str, table: &'static str) -> Vec<usize> {
+        let code = lyracore_test_support::source_scan::code_only(source);
+        let lines: Vec<&str> = code.lines().collect();
+        crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
+            .into_iter()
+            .map(|(line, _)| line)
+            .filter(|&line| {
+                !lines[line..]
+                    .iter()
+                    .take_while(|rest| !ends_function(rest))
+                    .any(|rest| {
+                        rest.contains("equipped::forget") || rest.contains("forget_owners(")
+                    })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn item_writes_forget_the_equipped_summary() {
+        let root = crate::test_scan::repo_root();
+        let mut violations = Vec::new();
+        for (file, table) in [
+            (ITEM_TABLES, "game_item_instance"),
+            (TEMPORARY, "game_temporary_enchantment"),
+        ] {
+            let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
+            violations.extend(
+                unforgotten_writes(&source, table)
+                    .into_iter()
+                    .map(|line| format!("{file}:{line}")),
+            );
+        }
+        assert!(
+            violations.is_empty(),
+            "an Item write must drop the equipped summary it changes: {}",
+            violations.join(", ")
+        );
+    }
+
+    #[test]
+    fn temporary_enchantments_and_summary_scopes_stay_where_the_tripwire_looks() {
+        let root = crate::test_scan::repo_root();
+        let mut violations = Vec::new();
+        for file in super::character_owned_tripwire::scanned_files() {
+            let relative = file.strip_prefix(&root).unwrap_or(&file);
+            let path = relative.to_string_lossy();
+            let source = std::fs::read_to_string(&file).expect("readable Module source");
+            let code = lyracore_test_support::source_scan::code_only(&source);
+            if path != TEMPORARY
+                && !crate::test_scan::raw_table_reads(
+                    &code,
+                    &["game_temporary_enchantment"],
+                    super::writes_row,
+                )
+                .is_empty()
+            {
+                violations.push(format!("{path} writes game_temporary_enchantment"));
+            }
+            if !SCOPES.contains(&path.as_ref())
+                && path != "module/src/items/equipped.rs"
+                && path != "module/src/items/mod.rs"
+                && code.contains("with_equipped_summaries(")
+            {
+                violations.push(format!("{path} opens an equipped summary scope"));
+            }
+        }
+        assert!(violations.is_empty(), "{}", violations.join(", "));
+    }
+
+    #[test]
+    fn the_scan_finds_a_write_without_a_forget() {
+        let source = r#"
+            fn kept(ctx: &ReducerContext) {
+                let row = ctx.db.game_item_instance().insert(row);
+                super::equipped::forget(row.owner_guid);
+            }
+            fn dropped(ctx: &ReducerContext) {
+                ctx.db.game_item_instance().guid().delete(guid);
+            }
+            fn later(ctx: &ReducerContext) {
+                super::equipped::forget(1);
+            }
+        "#;
+        assert_eq!(unforgotten_writes(source, "game_item_instance"), vec![7]);
+    }
+}
+
 #[cfg(test)]
 mod partition_discipline_tripwire {
     use crate::test_scan::repo_root;

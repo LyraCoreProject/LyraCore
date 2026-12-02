@@ -1,6 +1,7 @@
 mod buyback;
 mod economy;
 pub(crate) mod equip;
+mod equipped;
 mod exchange;
 mod guids;
 mod inventory;
@@ -39,6 +40,7 @@ pub(crate) use economy::{
     apply_item_sell_count, apply_player_repair, vendor_offers, vendor_purchase_price,
     BankSlotRefusal, BuyRefusal, BuybackRefusal, SellRefusal, MAX_BANK_BAG_SLOTS,
 };
+pub(crate) use equipped::{equipped_in_slot, with_equipped_summaries};
 pub(crate) use exchange::{exchange_items, ItemStoragePlan};
 pub(crate) use guids::{allocate_item_guids, item_guid_exists, next_item_guid};
 pub(crate) use inventory::{
@@ -51,9 +53,8 @@ pub(crate) use ops::{
     apply_death_durability_loss, apply_item_use, apply_item_use_on,
     apply_spirit_healer_durability_loss, destroy_all_copies, equipped_school_stat_bonus,
     equipped_stat_bonus, grant_item, grant_item_property, grant_letter_item, grant_starter_item,
-    has_free_slot, item_count, item_stat_bonus, remove_items, request_grant_item,
-    request_profile_item, resistance_items, store_instance_state, use_up_one, ItemSnapshot,
-    ItemUseTarget, StoreRefusal,
+    has_free_slot, item_count, remove_items, request_grant_item, request_profile_item,
+    resistance_items, store_instance_state, use_up_one, ItemSnapshot, ItemUseTarget, StoreRefusal,
 };
 pub(crate) use properties::{
     enchant_stat, enchant_stat_for_school, is_known_enchant, property_stat,

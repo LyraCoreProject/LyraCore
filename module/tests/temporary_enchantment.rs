@@ -66,6 +66,7 @@ fn a_poison_coats_the_weapon_and_each_proc_spends_a_charge() {
             .is_some_and(|row| charges(&row) < INSTANT_POISON_CHARGES)),
         "a proc spends a charge"
     );
+    support::assert_sheets_fresh(&standalone);
 }
 
 #[test]
@@ -84,6 +85,7 @@ fn a_temporary_enchantment_falls_off_when_its_time_runs_out() {
         poll_until(POLL_TIMEOUT, || coating(&standalone, blade).is_none()),
         "a one-second enchantment must leave the weapon"
     );
+    support::assert_sheets_fresh(&standalone);
 }
 
 #[test]
@@ -106,6 +108,7 @@ fn a_poison_without_an_item_target_is_refused_and_not_spent() {
         "1",
         "a refused poison stays in the bag"
     );
+    support::assert_sheets_fresh(&standalone);
 }
 
 fn stage(standalone: &mut Standalone, seconds: i32) -> u64 {

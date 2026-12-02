@@ -78,6 +78,7 @@ pub(crate) fn resume(ctx: &ReducerContext, item: &ItemInstance, paused: &PausedE
             expires_at,
             charges: paused.charges,
         });
+    super::equipped::forget_all();
     changed(ctx, item);
 }
 
@@ -108,6 +109,7 @@ pub(crate) fn enchant_item_temporarily(
         expires_at,
         charges,
     });
+    super::equipped::forget_all();
     changed(ctx, item);
 }
 
@@ -132,6 +134,7 @@ pub(crate) fn spend_charge(ctx: &ReducerContext, item_guid: u64) {
                 .update(row);
         }
     }
+    super::equipped::forget_all();
     if let Some(item) = ctx.db.game_item_instance().guid().find(item_guid) {
         changed(ctx, &item);
     }
@@ -142,6 +145,7 @@ pub(crate) fn forget_item(ctx: &ReducerContext, item_guid: u64) {
         .game_temporary_enchantment()
         .item_guid()
         .delete(item_guid);
+    super::equipped::forget_all();
 }
 
 #[reducer]
@@ -153,6 +157,7 @@ pub(crate) fn expire_temporary_enchantment(ctx: &ReducerContext, row: TemporaryE
         .game_temporary_enchantment()
         .scheduled_id()
         .delete(row.scheduled_id);
+    super::equipped::forget_all();
     if let Some(item) = ctx.db.game_item_instance().guid().find(row.item_guid) {
         changed(ctx, &item);
     }
