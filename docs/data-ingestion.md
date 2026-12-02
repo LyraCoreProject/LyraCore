@@ -404,8 +404,9 @@ This prints the plan. Add `--apply --server <local-node> --db <database>` to loa
 load the client reference catalogues from the same dump and client inputs, including taxi mount
 models. They do not require a separate `--taxi-mounts` argument. A complete import with `--dbc`
 loads the full Spell catalogue before world content on every profile, because the Module refuses
-EventAI relay definitions that name a missing spell. The script also loads talents, terrain and
-navigation:
+EventAI relay definitions that name a missing spell. The script also loads talents, terrain,
+navigation and the door and button collision models (`--go-models`). It does not pass `--packages`,
+so it does not reapply Package Deltas, and the world import warns once per family:
 
 ```sh
 WORLD_PROFILE=full-world DBC=/path/to/client/Data \

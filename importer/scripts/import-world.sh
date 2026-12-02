@@ -165,7 +165,7 @@ if [ -n "${PRE_FOREIGN// /}" ]; then
   echo "        The ETL is clear+reload per family with WHOLESALE clears, so continuing would REPLACE"
   echo "        that continent's terrain/nav/spawns with this one's — not merge them. One continent per"
   echo "        database is the one-continent-per-database invariant; publish a separate database for this map:"
-  echo "          spacetime publish -s local -p module --build-options='--features=debug_reducers' <db>"
+  echo "          spacetime publish --server \"$SPACETIME_SERVER\" -p module <db>"
   echo "          spacetime call --server \"$SPACETIME_SERVER\" \"$DB\" claim_operator"
   echo "        Deliberately overwriting this database anyway: re-run with ALLOW_MAP_SWITCH=1."
   [ "${ALLOW_MAP_SWITCH:-0}" = 1 ] || exit 1
@@ -178,7 +178,7 @@ else
   echo "[world] ETL  --map $MAP  --box $BOX  include-maps [${INCLUDE_MAPS:-none}]  include-creatures [${INCLUDE_CREATURES:-none}]  → $DB"
 fi
 run_checked_step "world content for $WORLD_PROFILE into $DB" \
-  "filter:|mapped|applied|error|abort|WARNING" 12 \
+  "import applied|error|abort|WARNING" 20 \
   ./target/release/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
   --dump "$DUMP" --dbc "$DBC" "${SCOPE_FLAGS[@]}" \
   --source-sha "$SOURCE_SHA" --apply || exit 1
@@ -203,6 +203,11 @@ else
     ./target/release/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
     --nav "$DBC" "${SCOPE_FLAGS[@]}" --apply || exit 1
 fi
+# Door and button colliders need the gameobjects the world content loaded.
+echo "[world] door and button collision models"
+run_checked_step "door and button models into $DB" "resolved|applied|error|abort" 2 \
+  ./target/release/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
+  --go-models "$DBC" --dump "$DUMP" --apply || exit 1
 case "$WORLD_PROFILE" in
   full-*) echo "[world] client catalogues loaded with the world content" ;;
   *)
@@ -217,7 +222,7 @@ run_checked_step "talents into $DB" "loaded [0-9]+ tabs|error|abort" 2 \
   --dbc "$DBC" --talents --apply || exit 1
 # An unexported DB shell variable does not reach the child without env.
 echo "[world] curated spell-import (functional 1-20 trainer offerings + castable ranks) → $DB"
-run_checked_step "curated class spells into $DB" "imported [0-9]|error" 1 \
+run_checked_step "curated class spells into $DB" "import applied|error|abort" 1 \
   env DB="$DB" SPACETIME_SERVER="$SPACETIME_SERVER" \
   importer/scripts/import-class-spells.sh "$DBC" || exit 1
 echo "[world] repair (re-arm creature tick + re-seed fixtures/schedules)"
@@ -554,7 +559,7 @@ if [ -n "$GRAVEYARD_ZONE" ]; then
   done
   chk "zone-$GRAVEYARD_ZONE graveyard_zone links resolve to a real game_graveyard row" "$FLOOR_GRAVEYARD_ZONE_RESOLVE" "$zone_resolved"
 else
-  echo "  ..    graveyard_zone resolve check SKIPPED — set GRAVEYARD_ZONE=<a zone id inside your box> to enable it"
+  echo "  ..    graveyard_zone resolve check SKIPPED — set GRAVEYARD_ZONE=<a zone id inside this run's scope> to enable it"
 fi
 
 chk "areatrigger_teleport portals imported (game_areatrigger_teleport) [V]" "$FLOOR_AREATRIGGER_TELEPORTS" \
