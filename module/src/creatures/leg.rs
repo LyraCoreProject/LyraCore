@@ -56,11 +56,44 @@ impl Course {
     }
 }
 
-/// Sends the mover on `course` from where the client draws it and writes the mover.
+/// Sends the mover on `course` from where the client draws it and writes the mover, unless the
+/// mover is a creature that replaces a leg in flight and only its pose and move time change, in its
+/// stored cell.
 pub(crate) fn start(ctx: &ReducerContext, mut mover: WorldEntity, course: Course) {
-    if begin(ctx, &mut mover, course) {
+    let now_micros = crate::time::now_micros(ctx);
+    let replans = !mover.is_player()
+        && ctx
+            .db
+            .game_creature_spline()
+            .guid()
+            .find(mover.guid)
+            .is_some_and(|leg| crate::world::leg_in_flight(&mover, Some(&leg), now_micros));
+    if !begin(ctx, &mut mover, course) {
+        return;
+    }
+    let unchanged = replans
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(mover.guid)
+            .is_some_and(|stored| only_drawn_pose_changed(stored, &mover));
+    if !unchanged {
         mover.update(ctx);
     }
+}
+
+/// Whether `moved` differs from `stored` only in its pose (`x`, `y`, `z`, `orientation`) and its
+/// move time, in the same cell. The new leg draws that pose and its heading. The move time stays
+/// stale until the leg is stored again: at a cell entry or a landing, or by a stop or a halt that
+/// ends it, each of which stamps the time it stopped moving.
+fn only_drawn_pose_changed(mut stored: WorldEntity, moved: &WorldEntity) -> bool {
+    stored.x = moved.x;
+    stored.y = moved.y;
+    stored.z = moved.z;
+    stored.orientation = moved.orientation;
+    stored.last_move_ms = moved.last_move_ms;
+    stored == *moved
 }
 
 /// Sends the mover on `course` from where the client draws it, which becomes its stored position;
@@ -366,14 +399,21 @@ pub(crate) fn drop_finished(ctx: &ReducerContext, mover: &WorldEntity) {
     }
 }
 
-/// Moves the mover to where the client draws it on its current leg; false when it has no leg row.
+/// Moves the mover to where the client draws it on its current leg, and stamps its move time when
+/// that leg is still in flight; false when it has no leg row.
 pub(crate) fn place_where_rendered(ctx: &ReducerContext, mover: &mut WorldEntity) -> bool {
     let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
         return false;
     };
     if crate::world::moving_leg(mover, Some(&leg)).is_some() {
+        let clock = if crate::world::leg_in_flight(mover, Some(&leg), crate::time::now_micros(ctx))
+        {
+            MoveClock::realm(ctx, mover, crate::time::now_ms_u32(ctx))
+        } else {
+            MoveClock::Unchanged
+        };
         if let Some(stop) = super::cycle::stop_on_stored_leg(ctx, leg) {
-            place_stopped(mover, stop, MoveClock::Unchanged);
+            place_stopped(mover, stop, clock);
         }
     }
     true

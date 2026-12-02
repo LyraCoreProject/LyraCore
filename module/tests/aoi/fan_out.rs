@@ -649,6 +649,71 @@ fn a_walking_creature_is_created_where_the_client_draws_it() {
     }
 }
 
+fn create_orientation(create: &Create) -> f32 {
+    match create.movement.get("orientation") {
+        Some(Field::Float(value)) => *value as f32,
+        other => panic!("a unit CREATE carries an orientation, not {other:?}"),
+    }
+}
+
+fn turn_between(a: f32, b: f32) -> f32 {
+    let turn = (a - b).rem_euclid(std::f32::consts::TAU);
+    turn.min(std::f32::consts::TAU - turn)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_replanned_within_its_cell_is_created_facing_its_new_leg() {
+    let mut scene = Scene::start("fan-out-replanned");
+    let (wolf, _) = wolf(&mut scene);
+    let wolf_id = wolf.to_string();
+    let shard = &scene.shard;
+    let stored_query =
+        format!("SELECT x, y, z, orientation FROM game_world_entity WHERE guid = {wolf}");
+    let start = shard.query_rows(&stored_query).remove(0);
+    let (home_x, home_y, z) = position(&start);
+    let (away_x, away_y, _) = leg_destination(&start);
+    let walk_to = |x: f32, y: f32| {
+        shard.assert_call(
+            "debug_encounter_move",
+            &[
+                &wolf_id,
+                &x.to_string(),
+                &y.to_string(),
+                &z.to_string(),
+                "false",
+            ],
+        );
+    };
+    let advance = |steps: u32| {
+        for _ in 0..steps {
+            shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+        }
+    };
+    walk_to(away_x, away_y);
+    advance(20);
+    walk_to(home_x, home_y);
+    let back = leg(shard, &wolf_id);
+    let heading = (number::<f32>(&back, "dy") - number::<f32>(&back, "sy"))
+        .atan2(number::<f32>(&back, "dx") - number::<f32>(&back, "sx"));
+    let stored: f32 = number(&shard.query_rows(&stored_query)[0], "orientation");
+    assert!(
+        turn_between(stored, heading) > 3.0,
+        "the re-plan within the cell must leave the stored row facing the first leg, {stored}, \
+         not the new one, {heading}"
+    );
+    advance(4);
+
+    let shown = scene.regrant(wolf, true);
+    for name in NAMES {
+        let facing = create_orientation(&shown.create(name));
+        assert!(
+            turn_between(facing, heading) < 0.01,
+            "{name} must be shown the wolf facing along its new leg, {heading}, not {facing}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_loot_tag_party_sees_the_tap_and_the_victim_gets_no_attack_start() {
