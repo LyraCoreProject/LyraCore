@@ -1,5 +1,8 @@
-pub const fn is_carried_slot(slot: u8) -> bool {
-    slot <= 38 || (slot >= 81 && slot <= 112) || (slot >= 120 && slot <= 191)
+/// Equipment, bags, backpack, keyring and bag contents: the slots a Character carries.
+pub const CARRIED_SLOTS: [std::ops::RangeInclusive<u8>; 3] = [0..=38, 81..=112, 120..=191];
+
+pub fn is_carried_slot(slot: u8) -> bool {
+    CARRIED_SLOTS.iter().any(|slots| slots.contains(&slot))
 }
 
 pub fn carried_quantity(entry: u32, items: impl IntoIterator<Item = (u8, u32, u32)>) -> u32 {

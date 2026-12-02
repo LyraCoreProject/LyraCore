@@ -1180,6 +1180,13 @@ spending a charge updates the words it changes. An older client session sees the
 its next login. The importer sets a `required_spell` that names no imported spell to 0, as vmangos
 does.
 
+### Item slot index migration
+
+`game_item_instance` gains a `by_owner_slot` index on `owner_guid` and `slot`. The planner adds it
+(`AddIndex`): SpacetimeDB builds it over the existing rows during the publish, rewrites no row and
+disconnects no client. Publish through a planned update; development reload requires an unchanged
+schema. No repair or reimport is needed beyond `debug_repair_after_publish`.
+
 ### Melee swing check migration
 
 `game_melee_attack` gains the END-appended column `swing_check_ms`, default 0, and a
@@ -2298,6 +2305,16 @@ Module before that import: the importer calls `remove_discarded_vmap_generation`
 Module lacks ([superseded generations](operations/vmap-rollout.md#superseded-generations)). The
 clear-first `import_vmap_chunks` and `import_vmap_chunks_append` reducers are gone; nothing called
 them.
+
+### Unit row index migration
+
+`game_world_entity` loses four secondary indexes: `by_map`, `by_grid`, `by_cell_entry` and
+`by_regeneration_type`. Their readers use `by_cell`, whose `(map_id, instance_id)` prefix reads a
+partition, and `by_regeneration_type` had none. The planner removes each index (`RemoveIndex`):
+SpacetimeDB builds nothing, rewrites no row and disconnects no client. Publish through a planned
+update; development reload requires an unchanged schema. Run `debug_repair_after_publish` as after
+every publish; this change needs nothing more. The playerbots and dungeons Packages read `by_cell`
+from the same release, so apply them with this Module.
 
 ## 2. Tooling gotchas
 
