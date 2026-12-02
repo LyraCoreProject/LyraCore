@@ -250,6 +250,10 @@ Package Teardown. `operator_abandon_peer_call(retry_id)` gives such a call up.
    - A creation Created settles `Created` on the World, but the Realm has no directory entry for the
      Character; run `operator_report_character_profiles` on the World once the Realm can run calls.
    - A guild Invitation is dropped; the next invitation change sends the Character's state again.
+   - A World Shard's Character profiles call (kind 6) settles. Its deletions stay in
+     `game_unconfirmed_deletion`; run `operator_report_character_profiles` on the World Shard once
+     the Realm can run calls, and its full report carries them with the World Shard's Characters.
+     The log names the deleted guids a call carries.
 
 Only a row of `game_peer_call_retry` qualifies. Its last send failed, so its target committed
 nothing of it. A call in `game_peer_call` may be running on its target, so it cannot be abandoned;

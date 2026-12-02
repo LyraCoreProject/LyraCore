@@ -144,6 +144,9 @@ pub fn debug_queue_peer_call_before_channel(
         (CallKind::RealmReport | CallKind::CharacterFacts, _) => {
             return Err("Peer Reports had no outbox before".into())
         }
+        (CallKind::CharacterProfiles, _) => {
+            return Err("profile changes went in game_character_profiles before".into())
+        }
     }
     Ok(())
 }
@@ -863,5 +866,84 @@ pub fn debug_set_directory_entries(
             world,
         });
     }
+    Ok(())
+}
+
+/// Reports Character `guid` of Account 1 deleted, as a World Shard does when it deletes one.
+#[reducer]
+pub fn debug_report_character_deleted(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::directory::changed(ctx, 1, guid, false);
+    Ok(())
+}
+
+/// Queues Character `guid`'s profile as `name` at `revision` as a bare list in the outbox from before
+/// profile changes were Peer Calls, as a World Shard did before publish A.
+#[reducer]
+pub fn debug_queue_profile_before_calls(
+    ctx: &ReducerContext,
+    target: Identity,
+    guid: u64,
+    name: String,
+    revision: u64,
+) -> Result<(), String> {
+    use crate::native::directory::{game_character_profiles, CharacterProfile, CharacterProfiles};
+    crate::helpers::require_operator(ctx)?;
+    let profile = CharacterProfile {
+        guid,
+        account_id: 1,
+        world: ctx.database_identity(),
+        revision,
+        name,
+        race: 1,
+        class: 1,
+        gender: 0,
+        deleted: false,
+    };
+    let row = CharacterProfiles {
+        id: 0,
+        database: remote::Identity(target),
+        profiles: spacetimedb::sats::bsatn::to_vec(&vec![profile]).map_err(|e| e.to_string())?,
+    };
+    crate::peer::queue(ctx.db.game_character_profiles(), row)?;
+    Ok(())
+}
+
+/// Queues a resend in `game_character_profiles_retry`, due in an hour, that reports Character
+/// `guid` deleted to `target`: a stuck resend from before profile changes were Peer Calls.
+#[reducer]
+pub fn debug_queue_stuck_profiles_retry(
+    ctx: &ReducerContext,
+    target: Identity,
+    guid: u64,
+) -> Result<(), String> {
+    use crate::native::directory::{
+        game_character_profiles_retry, CharacterProfile, CharacterProfiles, CharacterProfilesRetry,
+    };
+    crate::helpers::require_operator(ctx)?;
+    let profile = CharacterProfile {
+        guid,
+        account_id: 1,
+        world: ctx.database_identity(),
+        revision: 1,
+        name: String::new(),
+        race: 0,
+        class: 0,
+        gender: 0,
+        deleted: true,
+    };
+    let call = CharacterProfiles {
+        id: 0,
+        database: remote::Identity(target),
+        profiles: spacetimedb::sats::bsatn::to_vec(&vec![profile]).map_err(|e| e.to_string())?,
+    };
+    let due = ctx.timestamp + spacetimedb::TimeDuration::from_micros(3_600_000_000);
+    ctx.db
+        .game_character_profiles_retry()
+        .insert(CharacterProfilesRetry {
+            id: 0,
+            scheduled_at: due.into(),
+            call,
+        });
     Ok(())
 }
