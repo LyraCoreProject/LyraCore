@@ -869,8 +869,8 @@ decision 6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for the tab
 nothing new to them and keeps `idc_world_party_update`, `idc_world_guild_update`, their result
 reducers and their retry reducers, so rows queued before the publish still deliver and resend as
 before. A resent snapshot is older than the reports that followed it, and the receivers' revision
-fences ignore what it would undo. `game_character_profiles` and its retry table stay live: World
-Shards still send their profile changes through them.
+fences ignore what it would undo. `game_character_profiles` and its retry table carried World
+Shards' profile changes too until [Profile outbox removal](#profile-outbox-removal).
 
 On a split Realm, a Realm Shard on publish A reports to a World Shard on the older Module through
 `idc_peer_report`, which that Module lacks. Each report is Undelivered and is rebuilt every 30
@@ -939,6 +939,58 @@ role, also check the delivery streams of the two outboxes as [Removing a table](
 says. Publish B is client-breaking: publish it as a planned update with gameplay closed. A Shard that
 never held a Shard role never wrote these tables, so there publish A and publish B may be one
 publish.
+
+### Profile outbox removal
+
+World Shards send their Character profile changes, and the profiles of a full report with its
+completeness marker, as [Peer Calls](architecture.md#peer-calls) of the Character profiles kind.
+Since Peer Reports, the Realm Shard no longer sends profiles through `game_character_profiles`, so
+this release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for that outbox and its retry table in
+both directions. It writes nothing new to them and keeps `idc_character_profiles`, its bare-list
+decode, `character_profiles_answered` and `retry_character_profiles`, so rows queued before the
+publish still deliver and resend as before. A refused or undelivered profile call resends 1 s after
+its first failure, doubling to 30 s, while its target is a Peer Shard; before, it resent every
+second. The publish adds the private table `game_unconfirmed_deletion` and changes no existing
+table, so it disconnects no client.
+
+On a split Realm, a World Shard on publish A sends profile changes through `idc_peer_call` with a
+kind the Realm Shard on the older Module cannot decode, so they are Undelivered and resend until
+the Realm Shard is published. Creation and deletion from the character-select screen do not wait:
+they reach the Realm Shard through `idc_selection_result`'s directory changes. What waits is the
+profile itself: cross-Shard lookups of new or deleted Characters (whispers, invites and mail by
+name), a creation whose character-select request timed out, a newly added World Shard's names
+becoming ready, and names freed by deletions outside the character-select screen. Publish the Realm
+Shard and its World Shards together.
+
+A World Shard keeps each deletion it reports in `game_unconfirmed_deletion` until the Realm Shard
+accepts it, and every full report (`operator_report_character_profiles` on the World Shard)
+carries those deletions again, so an abandoned profile call loses none.
+
+Publish B deletes the outbox, its retry table, its receiver with the bare-list decode, and the two
+reducers. Before it, run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_character_profiles;
+SELECT COUNT(*) AS n FROM game_character_profiles_retry;
+```
+
+Each must return 0, and every Shard must already run publish A of this release and of [Realm
+projection outbox removal](#realm-projection-outbox-removal). A row of
+`game_character_profiles_retry` that a refusal will never let land, such as a profile whose name
+conflicts, resends the same payload every second: fixing the name does not change it. List the
+waiting resends on each World Shard:
+
+```sql
+SELECT id, scheduled_at FROM game_character_profiles_retry;
+```
+
+Give one up with `operator_abandon_profiles_retry(id)` on its World Shard, which keeps its deletions
+in `game_unconfirmed_deletion`, then run `operator_report_character_profiles` there to send the
+current profiles. A Realm Shard refuses it, since only a World Shard's full report sends kept
+deletions again. On a Shard that ever held a Shard role, also check the outbox's delivery streams as
+[Removing a table](#removing-a-table) says. Publish B is client-breaking: publish it as a planned
+update with gameplay closed.
 
 ### Dismiss Pet migration
 

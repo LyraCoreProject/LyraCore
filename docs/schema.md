@@ -80,7 +80,10 @@ for the ledger and Handoff ordering.
 
 `game_character_profile` is a new private directory projection. Its revision orders name and faction
 facts and deletion tombstones independently of delivery order. World Shards send their changes in
-`game_character_profiles` and retry them from `game_character_profiles_retry`; the Realm Shard sends
+[Peer Calls](architecture.md#peer-calls) of the Character profiles kind, and
+`game_character_profiles` and `game_character_profiles_retry` only drain rows queued before. A World
+Shard keeps each deletion it reported in the private `game_unconfirmed_deletion` until its Realm
+Shard accepts it, for its next full report; the Realm Shard sends
 profiles to World Shards as [Peer Reports](architecture.md#peer-reports). Existing contact and presence
 row layouts are unchanged. Populate profiles on an existing Realm before opening gameplay; see
 [contacts across World Shards](architecture.md#contacts-across-world-shards).

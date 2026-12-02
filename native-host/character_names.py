@@ -91,7 +91,7 @@ def check(host):
     create(two, 'Pendingcapacity', 0x34)
     host.call('operator_add_peer_shard', [host.identity(western), western])
     host.wait_until(lambda: host.rows("SELECT guid FROM game_character_name WHERE name = 'aftertimeout'")[0][0] != 0,
-                    'replayed profile did not complete the reservation', timeout=15)
+                    'replayed profile did not complete the reservation', timeout=45)
     two.send(0x37)
     opcode, body = two.read()
     assert opcode == 0x3b and b'Aftertimeout\0' in body
@@ -107,7 +107,7 @@ def check(host):
     host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=added)
     host.call('operator_set_map_owner', [2, host.identity(added)])
     host.call('operator_set_shard_role', [{'some': {'world': host.identity()}}], database=added)
-    host.wait_until(lambda: host.rows('SELECT id FROM game_character_profiles_retry', added),
+    host.wait_until(lambda: host.rows('SELECT id FROM game_peer_call_retry', added),
                     'conflicting existing names were not refused')
     create(one, 'Importblocked', 0x2f)
     assert len(host.rows('SELECT world FROM game_character_names_ready')) == 2
