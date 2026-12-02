@@ -537,10 +537,11 @@ saves only that leg.
 Public. One row per Character in the world and per spawned creature. Login creates it; disconnect
 deletes it. It is the visibility source and the descriptor source for `SMSG_UPDATE_OBJECT`.
 
-- `by_grid` has four columns, `(map_id, instance_id, grid_x, grid_y)`. `instance_id` is in the key
-  because an Instance is its own spatial partition.
-- `by_cell` serves AOI. SpacetimeDB 2.7.1 serves that subscription only with three
-  equality-indexed columns, `(map_id, instance_id, cell)`.
+- `by_cell`, `(map_id, instance_id, cell)`, is the one spatial index. `cell` is
+  `grid_cell_id(grid_x, grid_y)`, so a lookup per cell, a read of one partition by its
+  `(map_id, instance_id)` prefix and AOI all use it. `instance_id` is in the key because an
+  Instance is its own spatial partition. The table has no map-only, grid or entry-per-cell index:
+  each index adds an entry change to every row update.
 
 Never `.iter()` this table or the other spatial tables; see [danger zones](./danger-zones.md) §1.7.
 `game_creature_spline` carries the same grid and cell keys.
@@ -1644,7 +1645,8 @@ within 40 + 10 yd per jump of the caster. A Subgroup spell cast by a creature th
 reaches nobody.
 
 An area wider than 100 grid cells (a radius above about 225 yd, up to 50,000 yd in the source
-data) reads its map partition through the `by_map` index instead of one lookup per cell.
+data) reads its partition through the `(map_id, instance_id)` prefix of `by_cell` instead of one
+lookup per cell.
 
 The default, 0, means no cap. A row written before the reimport, a test fixture and a Package Delta
 that omit the field reach every unit the area selects, as vmangos does for a spell without the
