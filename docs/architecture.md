@@ -625,13 +625,14 @@ Shard accepted. The report travels in `game_peer_report` to `idc_peer_report(kin
 signature is frozen as `idc_peer_call`'s is, and runs through the same dispatcher and the same
 Refused and Undelivered rules.
 
-Accepted deletes the keys the report carried; a key marked again while the report was in flight
-was reset and goes in the next report. Refused or Undelivered resets the keys the report carried,
-and the next report waits 1 s after the first failure and twice as long after each later one, up to
-30 s. A World Shard that refuses for an hour therefore holds one due row and one key per changed
-value, not one snapshot per change. Nothing is resent: each attempt is a new report of the current
-state, so no report needs abandoning. When the host deletes a report's outbox row without a result,
-because `peer_report_answered` failed, the ten-minute check counts the report as Undelivered.
+Accepted deletes the keys the report carried; a key marked again while the report was in flight went
+to the back of the lane, so it goes after the keys that waited. Refused or Undelivered resets the
+keys the report carried, and the next report waits 1 s after the first failure and twice as long
+after each later one, up to 30 s. A World Shard that refuses for an hour therefore holds one due row
+and one key per changed value, not one snapshot per change. Nothing is resent: each attempt is a new
+report of the current state, so no report needs abandoning. When the host deletes a report's outbox
+row without a result, because `peer_report_answered` failed, the ten-minute check counts the report
+as Undelivered.
 
 Events go first: a report carries keys only with every pending event, so a report of one key
 carries that key and all pending events. A report carries at most `key_cap` keys and `event_cap`
@@ -642,8 +643,9 @@ not a Peer Shard" blames the report; an outage, a missing receiver or an older M
 nothing. A blamed failure shows the World Shard runs reports, so the next report goes after 1 s;
 other failures wait 1 s doubling to 30 s. Only a report that carried one key blames that key, since
 a key marked again during the flight is no longer counted among the report's keys. A key that
-failed alone is sent only alone, when it is the oldest key that is not held, so it keeps its place
-and the keys behind it wait for it.
+failed alone is sent only alone, when it is the oldest key that is not held, so the keys behind it
+wait for it; marking it again while it waits keeps its place, and marking it again while it is in
+flight sends it to the back.
 
 When a report of one key and pending events fails with blame, the next report carries those events
 alone. If that report is accepted, the key is to blame and counts one failure; if it fails, the
@@ -679,6 +681,10 @@ Realm Shard held from before its Shard role, with a membership record for each m
 World Shard receives those too. Removing a Peer Shard drops its keys, due row and replay; the result
 of its in-flight report then has no effect.
 
+A report that carries a guild membership also carries that membership's guild, so a key order that
+puts a membership ahead of its guild, after a guild key was marked again in flight, never leaves a
+World Shard with a member of a guild it has not projected.
+
 The receivers keep their revision fences. Group revisions equal to the stored one apply, and older
 or equal Character, guild, membership and profile revisions do not, so a report built before a
 Transfer or a Realm restart cannot undo a newer value. A guild whose id or name belongs to a World
@@ -705,6 +711,40 @@ roster after the events it raised. A flood of more events than the cap within th
 back until those events are delivered or expire. A client may then see, for example, some of the
 1,600 answers of a 40-member ready check before the roster that names their senders, or a roster
 refresh between two of them.
+
+World Shards report their Characters to the Realm Shard the same way, as `CharacterFacts` values:
+a Character's Group presence, or its guild facts, with the Package authority its actions go under
+for a Package Character. A World Shard keeps the latest unsent presence of each Character in
+`game_character_fact_report` and the latest unsent guild facts in
+`game_character_guild_fact_report`, by value, because a Transfer's source no longer holds the
+Character when its departure goes out. Each has its own key, `CharacterFacts` or
+`CharacterGuildFacts`, for the Realm Shard. A newer value replaces an unsent one, so the five-second
+Member Stats refresh of a grouped Character costs one row and one key per part, not two IDC
+messages. A Transfer's departure reports presence alone: it signs nobody off the guild, and guild
+facts still waiting go out with their own Character snapshot. A Package Character's five-second
+refresh reports presence alone, as it did before. `native::fact_report` builds these reports as
+kind 5 and applies them on the Realm Shard through the same lane machinery: oldest keys first,
+caps, holds, the 1 MiB size cap and the wake on a new mark. A World Shard carries no Group events.
+The builder follows the report's peer: a World Shard builds facts for its Realm Shard, and a Realm
+Shard builds its state for every other peer.
+
+The Realm Shard checks that the calling World Shard holds the Character (its directory entry,
+Account and World Shard; online facts also need the current World Session; a Package Character's
+facts need its Package authority) and then stores the Group row or the guild row; the three Realm
+tables of Character facts stay apart. Facts that fail this check, such as a departure that arrives
+after the Character moved to another World Shard, change nothing and hold back no other Character:
+the report is still accepted. The revision fences of the Group and guild rows then order a
+departure and an arrival from two World Shards as they did when each was its own message. Any other
+error refuses the report, so the lane isolates that part's key and holds it, as it holds a Realm
+Shard's key; the Character's other part goes on. Guild facts that change no online state or World
+Session store the guild row without republishing the guild.
+
+A World Shard that cannot reach its Realm Shard keeps one row and one key per part of each Character
+whose facts changed since: its online Characters, whose waiting keys the Member Stats refresh marks
+again without adding a row, and the Characters that left it. Removing the Realm Shard from a World
+Shard's Peer Shards drops these rows. Listing it again reports nothing by itself: a grouped
+Character reports within five seconds, and an ungrouped online Character only at its next presence
+or guild change, so its Realm rows stay as they were until then.
 
 ### Upgrade Character name reservations
 
@@ -808,7 +848,8 @@ Character ownership and the current World Session before applying membership, ra
 MOTD, information and note rules. Guild and officer chat use the same Realm delivery path as group
 chat. Roster replies filter officer notes using authoritative rank rights.
 
-World Shards report guild presence and ignore lists as private, versioned facts. The Realm refuses
+World Shards report guild presence and ignore lists as private, versioned facts, in the Character
+facts of their [Peer Reports](#peer-reports). The Realm refuses
 reports from former Character owners and old connections cannot take a replacement connection
 offline. Invite admission uses the latest accepted target facts, then delivery repeats the ignore
 Gate on the recipient's World Shard. These are asynchronous facts, not a simultaneous Realm
@@ -908,7 +949,8 @@ Character import; membership itself does not move in the Transfer manifest.
 
 Presence carries Character names, faction, class and Member Stats. World entry and departure
 publish presence; the existing five-second Member Stats schedule refreshes grouped members and
-their roster projections. A World Shard change counts as new presence. Group projections reach World
+their roster projections. Presence reaches the Realm Shard as Character facts in a World Shard's
+[Peer Reports](#peer-reports). A World Shard change counts as new presence. Group projections reach World
 Shards as [Peer Reports](#peer-reports). Applying a snapshot compares
 the visible roster before and after the change, so a newer presence snapshot also repairs missed
 client roster notifications. Transient Group events expire after fifteen seconds.

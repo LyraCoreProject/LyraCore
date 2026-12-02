@@ -192,30 +192,27 @@ pub(super) fn project_invitations(
     }
 }
 
-pub(super) fn presence(
-    ctx: &ReducerContext,
-    character: PartyCharacter,
-    authority: package_actor::PackagePartyAuthority,
-) {
-    if let (Some(realm), Some(facts)) = (realm_shard(ctx), realm_guild::facts(ctx, character)) {
-        send(
-            ctx,
-            realm,
-            Message::Request(Box::new(Request {
-                facts,
-                authority,
-                action: None,
-            })),
-        );
-    }
-}
-
 pub(crate) fn details_changed(ctx: &ReducerContext, guid: u64) {
     if realm_shard(ctx).is_some() {
         if let Ok((character, authority)) = package_actor::local(ctx, guid) {
-            presence(ctx, character, authority);
+            super::fact_report::report_package_guild(ctx, &character, authority);
         }
     }
+}
+
+/// Records the guild presence of an admitted Package Character. Recording runs no guild action, so
+/// its invitation is reported again only when its presence changed or it reports from another World
+/// Shard, which a Package relocation moves it to without changing its online state.
+pub(super) fn record_presence(
+    ctx: &ReducerContext,
+    facts: realm_guild::Facts,
+) -> Result<(), String> {
+    let guid = facts.character.guid;
+    let moved = realm_guild::reported_world(ctx, guid) != Some(facts.character.world);
+    if realm_guild::record_presence(ctx, facts)? || moved {
+        invitation_changed(ctx, guid);
+    }
+    Ok(())
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]

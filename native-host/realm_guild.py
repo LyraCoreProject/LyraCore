@@ -40,7 +40,7 @@ def check(host, worlds, character, received):
 
     def settled(shard):
         host.wait_until(lambda: not host.rows('SELECT id FROM game_realm_guild_command', shard)
-            and not host.rows('SELECT id FROM game_realm_guild_presence', shard),
+            and not host.rows('SELECT guid FROM game_character_fact_report', shard),
             'guild requests did not settle')
 
     def command(kind, name, result):

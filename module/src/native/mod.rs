@@ -22,6 +22,7 @@ pub(crate) mod duel;
 pub(crate) mod economy;
 pub(crate) mod environment;
 mod equipment_display;
+pub(crate) mod fact_report;
 mod gossip;
 pub(crate) mod guild;
 mod handoff;

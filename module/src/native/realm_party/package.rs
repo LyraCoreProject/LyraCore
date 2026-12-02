@@ -66,20 +66,11 @@ pub fn refresh_package_party(ctx: &ReducerContext, refresh: PackagePartyRefresh)
         ctx.db.game_package_party_refresh().id().delete(refresh.id);
         return;
     }
-    // Optional statistics wait for outstanding Package commands instead of growing the outbox.
-    if ctx
-        .db
-        .game_realm_party_command()
-        .iter()
-        .any(|call| call.opcode == super::PACKAGE_COMMAND)
-    {
-        return;
-    }
     for authority in grouped {
         if crate::sessionless::group_action_gate(ctx, authority.guid).is_err() {
             presence(ctx, authority.guid);
         } else if let Some(character) = facts(ctx, authority.guid, true) {
-            queue(ctx, character, authority, Action::Presence);
+            super::super::fact_report::report_package_presence(ctx, character, authority);
         }
     }
 }
@@ -134,8 +125,42 @@ pub(crate) fn presence(ctx: &ReducerContext, guid: u64) {
         return;
     };
     membership_changed(ctx, guid);
-    queue(ctx, character.clone(), authority.clone(), Action::Presence);
-    super::super::package_guild::presence(ctx, character, authority);
+    super::super::fact_report::report_package_guild(ctx, &character, authority.clone());
+    super::super::fact_report::report_package_presence(ctx, character, authority);
+}
+
+/// Stores the presence of an admitted Package Character and reports what it changed.
+pub(in crate::native) fn record_presence(ctx: &ReducerContext, character: PartyCharacter) {
+    let guid = character.guid;
+    let mark = super::event_mark(ctx);
+    let presence_changed = ctx
+        .db
+        .game_party_character()
+        .guid()
+        .find(guid)
+        .is_none_or(|previous| {
+            previous.online != character.online
+                || previous.world != character.world
+                || previous.connection != character.connection
+        });
+    super::store_character(ctx, character);
+    if presence_changed {
+        if let Some(member) = group::group_of(ctx, guid) {
+            group::push_list_to_all(ctx, member.group_id);
+        }
+    }
+    if super::online(ctx, guid) {
+        if let Some(invite) = ctx.db.game_group_invite().by_target().filter(guid).next() {
+            group::push_event(
+                ctx,
+                guid,
+                lyracore_shared::group::event_kind::INVITE,
+                invite.inviter_guid,
+                String::new(),
+            );
+        }
+    }
+    super::publish(ctx, Default::default(), &[guid], mark);
 }
 
 pub(crate) fn submit(ctx: &ReducerContext, guid: u64, action: Action) -> Result<bool, String> {
@@ -154,41 +179,15 @@ pub(super) fn apply(
 ) -> Result<(), String> {
     let command: Command = bsatn::from_slice(body).map_err(|error| error.to_string())?;
     super::super::package_actor::admit(ctx, &character, command.authority)?;
+    if let Action::Presence = command.action {
+        record_presence(ctx, character);
+        return Ok(());
+    }
     let guid = character.guid;
     let mark = super::event_mark(ctx);
     let class = character.class;
     let race = character.race;
-    let presence_changed = ctx
-        .db
-        .game_party_character()
-        .guid()
-        .find(guid)
-        .is_none_or(|previous| {
-            previous.online != character.online
-                || previous.world != character.world
-                || previous.connection != character.connection
-        });
     super::store_character(ctx, character);
-    if let Action::Presence = command.action {
-        if presence_changed {
-            if let Some(member) = group::group_of(ctx, guid) {
-                group::push_list_to_all(ctx, member.group_id);
-            }
-        }
-        if super::online(ctx, guid) {
-            if let Some(invite) = ctx.db.game_group_invite().by_target().filter(guid).next() {
-                group::push_event(
-                    ctx,
-                    guid,
-                    lyracore_shared::group::event_kind::INVITE,
-                    invite.inviter_guid,
-                    String::new(),
-                );
-            }
-        }
-        super::publish(ctx, Default::default(), &[guid], mark);
-        return Ok(());
-    }
     if !super::online(ctx, guid) {
         return Err("Package Character is not active".into());
     }
