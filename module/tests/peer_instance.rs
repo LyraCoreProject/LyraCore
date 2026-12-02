@@ -100,15 +100,46 @@ impl Realm {
     }
 
     fn enter(&self, before_calls: bool) {
+        self.enter_as(1, before_calls, 60, false);
+    }
+
+    // Starts entry `id`, which expires after `lifetime` seconds, as a Package Character's when
+    // `package`.
+    fn enter_as(&self, id: u64, before_calls: bool, lifetime: u32, package: bool) {
         self.call(
             &self.first,
             "debug_queue_instance_entry",
             &[
-                "1",
+                &id.to_string(),
                 &DELVER.to_string(),
                 &DEADMINES.to_string(),
                 &before_calls.to_string(),
+                &lifetime.to_string(),
+                &package.to_string(),
             ],
+        );
+    }
+
+    fn leases(&self) -> usize {
+        self.shard
+            .query_database_rows(
+                &self.second,
+                &format!("SELECT id FROM game_instance_entry_lease WHERE guid = {DELVER}"),
+            )
+            .len()
+    }
+
+    // A refused entry leaves no lease on the Instance host and no Instance call on the Realm Shard.
+    fn nothing_held(&self) {
+        assert_eq!(
+            self.leases(),
+            0,
+            "the Instance host holds a lease for a refused entry"
+        );
+        assert_eq!(
+            self.in_flight(&self.realm),
+            0,
+            "an Instance call is left on the Realm Shard"
         );
     }
 
@@ -185,6 +216,7 @@ fn an_entry_the_realm_shard_cannot_run_is_refused_at_once() {
     realm.outage(&realm.realm);
     realm.enter(false);
     realm.settles(&["refused"]);
+    realm.nothing_held();
 }
 
 #[test]
@@ -204,6 +236,98 @@ fn an_entry_its_instance_host_refuses_is_refused_at_once() {
     );
     realm.enter(false);
     realm.settles(&["refused"]);
+    realm.nothing_held();
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_admission_its_instance_host_cannot_run_is_refused_at_once() {
+    let realm = Realm::start("instance-entry-host-undelivered");
+    realm.outage(&realm.second);
+    realm.enter(false);
+    realm.settles(&["refused"]);
+    realm.nothing_held();
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_lost_entry_answer_leaves_its_lease_to_expire_and_a_second_entry_is_admitted() {
+    let realm = Realm::start("instance-entry-answer-lost");
+    // The host admits the entry, but its answer cannot reach the Character's Shard and is not
+    // resent: the entry ends at its deadline and the host's lease at the entry's expiry.
+    realm.outage(&realm.first);
+    realm.enter_as(1, false, 5, false);
+    assert!(
+        poll_until(Duration::from_secs(10), || realm.leases() == 1),
+        "the Instance host did not admit the entry"
+    );
+    assert!(
+        poll_until(Duration::from_secs(15), || realm.settled() == ["expired"]
+            && realm.leases() == 0),
+        "the entry did not expire with its lease: {:?}",
+        realm.settled()
+    );
+    realm.call(&realm.first, "debug_set_peer_call_outage", &["false"]);
+    realm.enter_as(2, false, 60, false);
+    realm.settles(&["admitted", "expired"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_package_entry_the_realm_shard_cannot_run_reaches_its_relocation_refused_at_once() {
+    let realm = Realm::start("instance-entry-package");
+    realm.outage(&realm.realm);
+    realm.enter_as(1, false, 60, true);
+    realm.settles(&["package refused"]);
+    realm.nothing_held();
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn kept_result_reducers_settle_a_failed_admission_and_a_failed_reset_through_kind_11() {
+    let realm = Realm::start("instance-kept-results");
+    // An admission from before Peer Calls that its host refuses, then a reset from before them
+    // that its target refuses as expired: each result reducer answers through kind 11.
+    realm.shard.insert_row_database(
+        &realm.second,
+        "game_character",
+        &[
+            ("guid", &DELVER),
+            ("account_id", &DELVER),
+            ("name", &"Doubled"),
+            ("owner_identity", &format!("0x{}", "00".repeat(32))),
+        ],
+    );
+    let expires = expires();
+    realm.call(
+        &realm.first,
+        "debug_hold_instance_entry",
+        &["7", &DELVER.to_string(), &DEADMINES.to_string(), &expires],
+    );
+    realm.call(
+        &realm.realm,
+        "debug_admit_before_calls",
+        &[
+            &realm.id(&realm.first),
+            &realm.id(&realm.second),
+            "7",
+            &DELVER.to_string(),
+            &DEADMINES.to_string(),
+            &expires,
+        ],
+    );
+    realm.settles(&["refused"]);
+    realm.call(
+        &realm.realm,
+        "debug_expired_reset_before_calls",
+        &[
+            &DELVER.to_string(),
+            &realm.id(&realm.first),
+            &realm.id(&realm.second),
+            &DEADMINES.to_string(),
+        ],
+    );
+    realm.settles(&["refused", "reset unavailable"]);
 }
 
 #[test]
@@ -213,11 +337,7 @@ fn an_admission_over_the_message_ceiling_is_refused_and_never_sent() {
     realm.call(&realm.realm, "debug_set_admission_padding", &["1100000"]);
     realm.enter(false);
     realm.settles(&["refused"]);
-    assert_eq!(
-        realm.in_flight(&realm.realm),
-        0,
-        "an oversized admission was queued"
-    );
+    realm.nothing_held();
 }
 
 #[test]

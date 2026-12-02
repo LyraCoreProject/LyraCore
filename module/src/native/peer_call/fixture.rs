@@ -1404,6 +1404,9 @@ pub fn debug_set_names_ready(
         ctx.db
             .game_character_names_ready()
             .insert(CharacterNamesReady { world });
+    }
+    Ok(())
+}
 
 /// What each Instance entry or Instance reset settled for its Character.
 #[table(accessor = game_debug_instance_settled)]
@@ -1453,8 +1456,9 @@ pub fn debug_set_admission_padding(ctx: &ReducerContext, bytes: u32) -> Result<(
     Ok(())
 }
 
-/// On a World Shard, starts entry `id` of fixture Character `guid` to dungeon `map`, through the
-/// outbox from before Peer Calls when `before_calls`.
+/// On a World Shard, starts entry `id` of fixture Character `guid` to dungeon `map`, which expires
+/// after `lifetime_seconds`, through the outbox from before Peer Calls when `before_calls`, and as
+/// a Package Character's when `package`.
 #[reducer]
 pub fn debug_queue_instance_entry(
     ctx: &ReducerContext,
@@ -1462,15 +1466,19 @@ pub fn debug_queue_instance_entry(
     guid: u64,
     map: u32,
     before_calls: bool,
+    lifetime_seconds: u32,
+    package: bool,
 ) -> Result<(), String> {
     use crate::native::instance_shard::{
         fixture_parts, game_realm_instance_entry, RealmInstanceEntry,
     };
     crate::helpers::require_operator(ctx)?;
     let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
-    let expires = ctx.timestamp.to_micros_since_unix_epoch() + 60_000_000;
-    let request = fixture_parts::admission(id, guid, ctx.database_identity(), map, expires);
-    fixture_parts::hold(ctx, id, guid, request.clone());
+    let expires =
+        ctx.timestamp.to_micros_since_unix_epoch() + i64::from(lifetime_seconds) * 1_000_000;
+    let request =
+        fixture_parts::admission(id, guid, ctx.database_identity(), map, expires, package);
+    fixture_parts::hold(ctx, id, guid, request.clone(), expires);
     if before_calls {
         crate::peer::queue(
             ctx.db.game_realm_instance_entry(),
@@ -1497,8 +1505,8 @@ pub fn debug_hold_instance_entry(
 ) -> Result<(), String> {
     use crate::native::instance_shard::fixture_parts;
     crate::helpers::require_operator(ctx)?;
-    let request = fixture_parts::admission(id, guid, ctx.database_identity(), map, expires);
-    fixture_parts::hold(ctx, id, guid, request);
+    let request = fixture_parts::admission(id, guid, ctx.database_identity(), map, expires, false);
+    fixture_parts::hold(ctx, id, guid, request, expires);
     Ok(())
 }
 
@@ -1524,7 +1532,7 @@ pub fn debug_admit_before_calls(
             id: 0,
             database: remote::Identity(host),
             source: remote::Identity(source),
-            request: fixture_parts::admission(id, guid, source, map, expires),
+            request: fixture_parts::admission(id, guid, source, map, expires, false),
             party: fixture_parts::party(ctx, guid),
         },
     )?;
@@ -1551,7 +1559,7 @@ pub fn debug_refuse_entry_before_calls(
         InstanceEntryAnswer {
             id: 0,
             database: remote::Identity(source),
-            request: fixture_parts::admission(id, guid, source, map, expires),
+            request: fixture_parts::admission(id, guid, source, map, expires, false),
             instance_id: 0,
             error: "fixture refusal".into(),
         },
@@ -1636,5 +1644,37 @@ pub fn debug_reset_before_calls(
             },
         )?;
     }
+    Ok(())
+}
+
+/// On the Realm Shard, sends a reset of fixture Character `actor` of `world` to `target` that has
+/// already expired, through the outbox from before Peer Calls, so `target` refuses it.
+#[reducer]
+pub fn debug_expired_reset_before_calls(
+    ctx: &ReducerContext,
+    actor: u64,
+    world: Identity,
+    target: Identity,
+    map: u32,
+) -> Result<(), String> {
+    use crate::native::instance_reset::{
+        fixture_reset, game_world_instance_reset, WorldInstanceReset,
+    };
+    use crate::native::instance_shard::fixture_parts;
+    crate::helpers::require_operator(ctx)?;
+    let expired = ctx.timestamp.to_micros_since_unix_epoch() - 1;
+    crate::peer::queue(
+        ctx.db.game_world_instance_reset(),
+        WorldInstanceReset {
+            id: 0,
+            database: remote::Identity(target),
+            request: fixture_reset(
+                fixture_parts::actor(actor, world),
+                &[(map, target)],
+                expired,
+            ),
+            party: crate::native::realm_party::snapshot(ctx, actor),
+        },
+    )?;
     Ok(())
 }

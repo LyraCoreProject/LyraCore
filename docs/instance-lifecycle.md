@@ -215,15 +215,15 @@ Existing multi-Shard data needs the reviewed migration described in [danger zone
 
 For a remote dungeon, `native::instance_shard::enter` queues admission before teleport. Entry,
 admission and their answer travel as [Peer Calls](architecture.md#peer-calls) of the Instance kind
-(11). The Realm checks the source World Session and supplies its current Group snapshot. The destination applies
-that snapshot, checks party capacity, resolves the party lease or personal binding, and creates
-population there when needed. A sixty-second admission reservation keeps the lease occupied until
-Transfer import. Admission refusal leaves the Character on its source Shard. A Realm Shard or an
-Instance host that refuses the call, or cannot run it, ends the entry refused at once with "Unable
-to enter that dungeon", not at the sixty-second deadline. A raid's Group snapshot is tens of KB; an
-admission over the [Message Ceiling](danger-zones.md#peer-message-ceiling) is refused the same
-way. A reply must match the
-pending request and connection, and the Character must still be inside the entrance Area Trigger.
+(11). The Realm checks the source World Session and supplies its current Group snapshot. The
+destination applies that snapshot, checks party capacity, resolves the party lease or personal
+binding, and creates population there when needed. A sixty-second admission reservation keeps the
+lease occupied until Transfer import. Admission refusal leaves the Character on its source Shard. A
+Realm Shard or an Instance host that refuses the call, or cannot run it, ends the entry refused at
+once with "Unable to enter that dungeon", not at the sixty-second deadline. A raid's Group snapshot
+is tens of KB; an admission over the [Message Ceiling](danger-zones.md#peer-message-ceiling) is
+refused the same way. A reply must match the pending request and connection, and the Character must
+still be inside the entrance Area Trigger.
 
 Package relocation uses the same allocator and admission reservations without a World Session. The
 Realm checks Package authority and directory ownership; the source checks its saved consent revision

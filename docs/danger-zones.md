@@ -1098,8 +1098,11 @@ The publish adds and removes no table and changes no column, so it disconnects n
 
 On a split Realm, a Shard on publish A sends Instance calls with a kind that a Shard on the older
 Module cannot decode. An entry to an older Realm Shard is refused at once, an admission to an older
-Instance host is refused, and a reset to an older target answers unavailable. Publish the Realm
-Shard and its World Shards together.
+Instance host is refused, and a reset to an older target answers unavailable. The other way, a
+newer Realm Shard and Instance host with an older World Shard: the admission's answer is
+Undelivered and not resent, so the Character waits for the 60 s deadline and the host holds a lease
+until the entry expires, and reset results to that World Shard are lost. Publish the Realm Shard
+and its World Shards together.
 
 Publish B deletes the five outboxes, their receivers and result reducers. Before it, run on every
 Shard:

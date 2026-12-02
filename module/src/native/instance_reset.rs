@@ -155,8 +155,8 @@ pub(super) fn dispatch(
     Ok(())
 }
 
-/// The outboxes of resets and their results from before Peer Calls. Nothing writes them; their
-/// receivers and result reducer stay until their rows drain (ADR 0010 decision 6).
+/// The outboxes of resets and their results from before Peer Calls. No production path writes
+/// them; their receivers and result reducer stay until their rows drain (ADR 0010 decision 6).
 #[table(accessor = game_world_instance_reset, outbox(remote::idc_world_instance_reset))]
 pub struct WorldInstanceReset {
     #[primary_key]

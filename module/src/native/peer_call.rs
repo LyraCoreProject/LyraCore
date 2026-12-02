@@ -595,7 +595,7 @@ mod tests {
             (
                 CallKind::Instance,
                 layout::<instance_shard::Message>(),
-                "<Entry:(request:[U8])|Admit:(source:(__identity__:U256),request:[U8],party:[U8])|Answer:(request:[U8],instance_id:U64,error:String)|Reset:(request:[U8],party:[U8])|ResetResult:(request:[U8],result:<some:[(map:U32,failure:<some:<Occupied:()|Offline:()>|none:()>)]|none:()>)>",
+                "<Entry:(request:[U8])|Admit:(source:(__identity__:U256),request:[U8],party:[U8])|Answer:(request:[U8],admitted:<Instance:U64|Refused:String>)|Reset:(request:[U8],party:[U8])|ResetResult:(request:[U8],result:<some:[(map:U32,failure:<some:<Occupied:()|Offline:()>|none:()>)]|none:()>)>",
             ),
             (
                 CallKind::Mail,

@@ -70,8 +70,8 @@ crate::character_owned!(delete, fn sweep_delete_game_instance_entry(ctx, charact
 // Admission requests settle on the source Shard before Transfer.
 crate::character_owned!(not_transported, fn sweep_transfer_game_instance_entry());
 
-/// Peer Call kind 11: Instance entry and Instance reset between Shards. Nothing is resent: a player
-/// waits on each, and a deadline or the request's expiry settles what does not come back.
+/// Peer Call kind 11: Instance entry and Instance reset between Shards. Nothing is resent: a World
+/// Session waits on each, and a deadline or the request's expiry settles what does not come back.
 #[derive(SpacetimeType)]
 pub(crate) enum Message {
     /// A Character's entry, from its World Shard to the Realm Shard.
@@ -103,9 +103,35 @@ pub(crate) struct AdmitCall {
 #[derive(SpacetimeType)]
 pub(crate) struct AnswerCall {
     pub request: Vec<u8>,
-    /// 0 when the admission was refused.
-    pub instance_id: u64,
-    pub error: String,
+    pub admitted: Admitted,
+}
+
+/// What became of an admission.
+#[derive(SpacetimeType, Clone)]
+pub(crate) enum Admitted {
+    /// The Instance host holds a lease on this Instance for the Character.
+    Instance(u64),
+    /// The Realm Shard or the Instance host did not admit the entry, for this reason.
+    Refused(String),
+}
+
+impl Admitted {
+    fn refused(reason: &str) -> Self {
+        Self::Refused(if reason.is_empty() {
+            "Instance admission refused with no reason".into()
+        } else {
+            reason.into()
+        })
+    }
+
+    // An answer from before Peer Calls refused with Instance 0 or a reason.
+    fn before_calls(instance_id: u64, error: String) -> Self {
+        if instance_id != 0 && error.is_empty() {
+            Self::Instance(instance_id)
+        } else {
+            Self::refused(&error)
+        }
+    }
 }
 
 impl peer_call::Call for Message {
@@ -137,7 +163,7 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
     match message {
         Message::Entry(call) => request_entry(ctx, call.request),
         Message::Admit(call) => admit(ctx, call.source, call.request, call.party),
-        Message::Answer(call) => answer(ctx, call.request, call.instance_id, call.error),
+        Message::Answer(call) => answer(ctx, call.request, call.admitted),
         Message::Reset(call) => instance_reset::reset(ctx, call.request, call.party),
         Message::ResetResult(call) => instance_reset::reset_result(ctx, call.request, call.result),
     }
@@ -158,7 +184,7 @@ pub(super) fn answered(
         Outcome::Abandoned(abandonment) => abandonment.reason("not a Peer Shard"),
     };
     let settled = match message {
-        Message::Entry(call) => finish(ctx, &call.request, 0, &reason, None),
+        Message::Entry(call) => finish(ctx, &call.request, &Admitted::refused(&reason), None),
         Message::Admit(call) => {
             refuse_admission(ctx, call.source, call.request, reason);
             Ok(())
@@ -173,8 +199,8 @@ pub(super) fn answered(
 }
 
 /// The outbox of entries from before Peer Calls, like `game_world_instance_entry` and
-/// `game_instance_entry_answer`. Nothing writes them; their receivers and result reducers stay
-/// until their rows drain (ADR 0010 decision 6).
+/// `game_instance_entry_answer`. No production path writes them; their receivers and result
+/// reducers stay until their rows drain (ADR 0010 decision 6).
 #[table(accessor = game_realm_instance_entry, outbox(remote::idc_realm_instance_entry))]
 pub struct RealmInstanceEntry {
     #[primary_key]
@@ -346,7 +372,7 @@ fn request_entry(ctx: &ReducerContext, request: Vec<u8>) -> Result<(), String> {
     })
     .expect("Instance admission Group encodes");
     // A raid's snapshot is tens of KB. One over the Message Ceiling refuses the entry, so its
-    // source tells the player at once.
+    // source refuses the entry at once.
     let call = AdmitCall {
         source: ctx.sender(),
         request,
@@ -516,15 +542,12 @@ fn admit(
             map_id: decoded.map,
             expires: decoded.expires,
         });
+    let admitted = Admitted::Instance(instance_id);
     if source == ctx.database_identity() {
-        finish(ctx, &request, instance_id, "", Some(source))?;
+        finish(ctx, &request, &admitted, Some(source))?;
         return Ok(());
     }
-    let answer = AnswerCall {
-        request,
-        instance_id,
-        error: String::new(),
-    };
+    let answer = AnswerCall { request, admitted };
     peer_call::try_send(ctx, source, &Message::Answer(answer))?;
     Ok(())
 }
@@ -549,12 +572,11 @@ pub fn world_instance_entry_answered(
     }
 }
 
-// Tells an admission's source that its Instance host refused it.
-fn refuse_admission(ctx: &ReducerContext, source: Identity, request: Vec<u8>, error: String) {
+// The Instance host did not admit the entry or could not run it; its source hears why.
+fn refuse_admission(ctx: &ReducerContext, source: Identity, request: Vec<u8>, reason: String) {
     let answer = AnswerCall {
         request,
-        instance_id: 0,
-        error,
+        admitted: Admitted::refused(&reason),
     };
     if let Err(oversized) = peer_call::try_send(ctx, source, &Message::Answer(answer)) {
         spacetimedb::log::error!(
@@ -570,7 +592,7 @@ pub fn realm_instance_entry_answered(
     result: Result<(), String>,
 ) -> Result<(), String> {
     if let Err(error) = result {
-        finish(ctx, &call.request, 0, &error, None)?;
+        finish(ctx, &call.request, &Admitted::refused(&error), None)?;
     }
     Ok(())
 }
@@ -582,38 +604,36 @@ pub fn idc_instance_entry_answer(
     instance_id: u64,
     error: String,
 ) -> Result<(), String> {
-    answer(ctx, request, instance_id, error)
+    answer(ctx, request, Admitted::before_calls(instance_id, error))
 }
 
-fn answer(
-    ctx: &ReducerContext,
-    request: Vec<u8>,
-    instance_id: u64,
-    error: String,
-) -> Result<(), String> {
+fn answer(ctx: &ReducerContext, request: Vec<u8>, admitted: Admitted) -> Result<(), String> {
     if !crate::peer::is_peer(ctx, ctx.sender()) || realm_shard(ctx).is_none() {
         return Err("caller is not a Peer Shard".into());
     }
     let decoded = admission(&request)?.request;
-    if instance_id == 0 {
-        require_sender(ctx, realm_shard(ctx))?;
-    } else if !super::instance_allocation::hosts(ctx, decoded.map, ctx.sender()) {
-        return Err("Instance reply is from another map's Shard".into());
+    match admitted {
+        Admitted::Refused(_) => require_sender(ctx, realm_shard(ctx))?,
+        Admitted::Instance(_)
+            if !super::instance_allocation::hosts(ctx, decoded.map, ctx.sender()) =>
+        {
+            return Err("Instance reply is from another map's Shard".into());
+        }
+        Admitted::Instance(_) => {}
     }
-    finish(ctx, &request, instance_id, &error, Some(ctx.sender()))?;
+    finish(ctx, &request, &admitted, Some(ctx.sender()))?;
     Ok(())
 }
 
 fn finish(
     ctx: &ReducerContext,
     request: &[u8],
-    instance_id: u64,
-    error: &str,
+    admitted: &Admitted,
     world: Option<Identity>,
 ) -> Result<(), String> {
     let decoded = admission(request)?.request;
     if decoded.actor.connection != 0 {
-        finish_native(ctx, request, instance_id, error, world);
+        finish_native(ctx, request, admitted, world);
     } else if ctx
         .db
         .game_instance_entry()
@@ -624,7 +644,24 @@ fn finish(
         if ctx.timestamp.to_micros_since_unix_epoch() >= decoded.expires {
             super::package_relocation::expired(ctx, decoded.id);
         } else {
-            super::package_relocation::admitted(ctx, decoded.id, world, instance_id, error)?;
+            let (instance, reason) = match admitted {
+                Admitted::Instance(instance) => (*instance, ""),
+                Admitted::Refused(reason) => (0, reason.as_str()),
+            };
+            #[cfg(feature = "package_test_fixture")]
+            super::peer_call::fixture::instance_settled(
+                ctx,
+                decoded.actor.guid,
+                &format!(
+                    "package {}",
+                    if reason.is_empty() {
+                        "admitted"
+                    } else {
+                        "refused"
+                    }
+                ),
+            );
+            super::package_relocation::admitted(ctx, decoded.id, world, instance, reason)?;
         }
         ctx.db.game_instance_entry().id().delete(decoded.id);
     }
@@ -634,10 +671,13 @@ fn finish(
 fn finish_native(
     ctx: &ReducerContext,
     request: &[u8],
-    instance_id: u64,
-    error: &str,
+    admitted: &Admitted,
     world: Option<Identity>,
 ) {
+    let (instance_id, refused) = match admitted {
+        Admitted::Instance(instance) => (*instance, false),
+        Admitted::Refused(_) => (0, true),
+    };
     let Ok(decoded) = decode(ctx, request) else {
         return;
     };
@@ -656,11 +696,7 @@ fn finish_native(
     super::peer_call::fixture::instance_settled(
         ctx,
         pending.guid,
-        if error.is_empty() {
-            "admitted"
-        } else {
-            "refused"
-        },
+        if refused { "refused" } else { "admitted" },
     );
     let connection = ConnectionId::from_u128(decoded.actor.connection);
     if !super::rollback::connection_holds(ctx, connection, pending.guid)
@@ -669,7 +705,7 @@ fn finish_native(
         return;
     }
     let remote = world.filter(|world| *world != ctx.database_identity());
-    if !error.is_empty()
+    if refused
         || remote.is_some_and(|world| !crate::peer::is_peer(ctx, world))
         || crate::taxi::is_in_flight(ctx, pending.guid)
         || super::payment_pending(ctx, pending.guid)
@@ -743,6 +779,8 @@ pub fn expire_instance_entry(ctx: &ReducerContext, entry: InstanceEntry) {
     }
     if let Some(pending) = ctx.db.game_instance_entry().id().find(entry.id) {
         ctx.db.game_instance_entry().id().delete(entry.id);
+        #[cfg(feature = "package_test_fixture")]
+        super::peer_call::fixture::instance_settled(ctx, pending.guid, "expired");
         if let Ok(admission) = admission(&pending.request) {
             let request = admission.request;
             if request.actor.connection == 0 {
@@ -960,7 +998,8 @@ fn local_refuge(
 }
 
 /// Builds entries for `peer_call::fixture`, which drives Instance entry without World Sessions; a
-/// fixture Character `guid` has Account `guid` and connection `guid`.
+/// fixture Character `guid` has Account `guid` and connection `guid`, or connection 0 as a Package
+/// Character.
 #[cfg(feature = "package_test_fixture")]
 pub(super) mod fixture_parts {
     use super::*;
@@ -989,11 +1028,16 @@ pub(super) mod fixture_parts {
         world: Identity,
         map: u32,
         expires: i64,
+        package: bool,
     ) -> Vec<u8> {
+        let mut actor = actor(guid, world);
+        if package {
+            actor.connection = 0;
+        }
         bsatn::to_vec(&Admission {
             request: Request {
                 id,
-                actor: actor(guid, world),
+                actor,
                 map,
                 binding: 0,
                 trigger: 0,
@@ -1009,11 +1053,18 @@ pub(super) mod fixture_parts {
         .expect("Instance entry encodes")
     }
 
-    pub(in crate::native) fn hold(ctx: &ReducerContext, id: u64, guid: u64, request: Vec<u8>) {
+    /// Holds the entry as pending until `expires`, when its deadline settles it.
+    pub(in crate::native) fn hold(
+        ctx: &ReducerContext,
+        id: u64,
+        guid: u64,
+        request: Vec<u8>,
+        expires: i64,
+    ) {
         ctx.db.game_instance_entry().guid().delete(guid);
         ctx.db.game_instance_entry().insert(InstanceEntry {
             id,
-            scheduled_at: (ctx.timestamp + TimeDuration::from_micros(ADMISSION_MICROS)).into(),
+            scheduled_at: spacetimedb::Timestamp::from_micros_since_unix_epoch(expires).into(),
             guid,
             request,
         });

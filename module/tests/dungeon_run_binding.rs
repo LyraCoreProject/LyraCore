@@ -571,7 +571,7 @@ fn a_member_who_joined_before_its_transfer_keeps_its_groups_run() {
     );
 }
 
-fn admit(shard: &Standalone, realm: &str, joiner: u64, solo: &str, queued_group: u64) {
+fn admit(shard: &Standalone, realm: Identity, joiner: u64, solo: &str, queued_group: u64) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -609,13 +609,8 @@ fn admit(shard: &Standalone, realm: &str, joiner: u64, solo: &str, queued_group:
         group: GROUP,
         snapshot: spacetimedb::sats::bsatn::to_vec(&roster_naming(joiner)).unwrap(),
     };
-    let operator = realm
-        .split('"')
-        .nth(3)
-        .expect("the Realm Shard's identity")
-        .trim_start_matches("0x");
     let call = InstanceCall::Admit(AdmitCall {
-        source: Identity::from_hex(operator).expect("a hex identity"),
+        source: realm,
         request: spacetimedb::sats::bsatn::to_vec(&request).unwrap(),
         party: spacetimedb::sats::bsatn::to_vec(&party).unwrap(),
     });
@@ -629,13 +624,16 @@ fn admitted_run(shard: &Standalone, joiner: u64) -> String {
         .clone()
 }
 
-/// An Instance Shard holding a solo run whose binding a joiner from another Shard carries.
-fn instance_shard(name: &str) -> (Standalone, String, String) {
+/// An Instance Shard holding a solo run whose binding a joiner from another Shard carries, with the
+/// test's Operator as its Realm Shard.
+fn instance_shard(name: &str) -> (Standalone, Identity, String) {
     let shard = realm(name);
     let other = create_character(&shard, "Other");
     let solo = enter(&shard, other);
     walk_out(&shard, other);
-    let realm = serve_the_operator_realm(&shard);
+    serve_the_operator_realm(&shard);
+    let operator = shard.query_rows("SELECT identity FROM game_operator")[0]["identity"].clone();
+    let realm = Identity::from_hex(operator.trim_start_matches("0x")).expect("a hex identity");
     shard.assert_call(
         "operator_set_map_owner",
         &[&DEADMINES.to_string(), &database_identity(&shard)],
@@ -650,7 +648,7 @@ const ARRIVING_JOINER: u64 = 5_272_300;
 fn a_member_who_joins_during_its_dungeon_admission_does_not_bring_its_solo_run() {
     let (shard, realm, solo) = instance_shard("dungeon-run-join-during-admission");
 
-    admit(&shard, &realm, ARRIVING_JOINER, &solo, 0);
+    admit(&shard, realm, ARRIVING_JOINER, &solo, 0);
 
     assert_ne!(admitted_run(&shard, ARRIVING_JOINER), solo);
     assert_eq!(
@@ -665,7 +663,7 @@ fn a_member_who_joins_during_its_dungeon_admission_does_not_bring_its_solo_run()
 fn a_member_already_in_its_group_when_it_queued_brings_its_solo_run() {
     let (shard, realm, solo) = instance_shard("dungeon-run-member-admission");
 
-    admit(&shard, &realm, ARRIVING_JOINER, &solo, GROUP);
+    admit(&shard, realm, ARRIVING_JOINER, &solo, GROUP);
 
     assert_eq!(admitted_run(&shard, ARRIVING_JOINER), solo);
     assert_eq!(owner_of(&shard, &solo), GROUP.to_string());
