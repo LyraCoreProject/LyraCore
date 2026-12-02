@@ -18,12 +18,22 @@ pub struct WhoPlayerView {
 
 pub const SMSG_WHO_OPCODE: u16 = 0x0063;
 
+/// The most players one Who reply lists, as vmangos's `HandleWhoOpcode` stops at 49
+/// (`src/game/Handlers/MiscHandler.cpp:215-216` on `development`).
+pub const WHO_LISTED: usize = 49;
+
 /// Build 5875 uses u32 class/race/zone and no party_status; gtker's row is two bytes short.
 pub fn build_who_response_raw(players: &[WhoPlayerView]) -> (u16, Vec<u8>) {
-    let listed = &players[..players.len().min(49)];
+    build_who_response_counted(players, players.len() as u32)
+}
+
+/// A Who reply that lists the first [`WHO_LISTED`] of `players` and counts `matched` in all, which
+/// can include matches that were never listed.
+pub fn build_who_response_counted(players: &[WhoPlayerView], matched: u32) -> (u16, Vec<u8>) {
+    let listed = &players[..players.len().min(WHO_LISTED)];
     let mut body = Vec::with_capacity(8 + listed.len() * 20);
     body.extend_from_slice(&(listed.len() as u32).to_le_bytes());
-    body.extend_from_slice(&(players.len() as u32).to_le_bytes());
+    body.extend_from_slice(&matched.max(listed.len() as u32).to_le_bytes());
     for p in listed {
         super::push_cstr(&mut body, &p.name);
         super::push_cstr(&mut body, &p.guild);

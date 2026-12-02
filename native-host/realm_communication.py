@@ -80,9 +80,6 @@ def check(host):
         body += struct.pack('<III', 0xffffffff, 0xffffffff, len(zones))
         body += b''.join(struct.pack('<I', zone) for zone in zones) + struct.pack('<I', 0)
         client.send(0x62, body)
-        if expected is None:
-            assert received(client, 0x1cb) == [(0x1cb, b'Unable to complete that request. Please try again.\0')]
-            return
         [(_, response)] = received(client, 0x63)
         listed, total = struct.unpack_from('<II', response)
         assert listed == total == len(expected), (listed, total, expected)
@@ -171,10 +168,12 @@ def check(host):
     assert received(client, 0x219) == [(0x219, b'')]
     assert not any(opcode == 0x96 for opcode, _ in peer.collect())
 
+    # A World Shard that refuses its part drops out: the reply comes from the Shards that answered.
+    # Western plays on the eastern Shard for the opposing faction, so the whisper still meets it.
     host.call('operator_remove_peer_shard', [host.identity()], database=western)
-    who(None)
+    who(['Eastern'])
     send(client, 6, 'unavailable World Shard', target='Western')
-    assert received(client, 0x1cb) == [(0x1cb, b'Unable to complete that request. Please try again.\0')]
+    assert received(client, 0x219) == [(0x219, b'')]
     assert not any(opcode == 0x96 for opcode, _ in peer.collect())
     host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=western)
     for reducer, args, shard in (
