@@ -135,7 +135,7 @@ mod tests {
         );
         let rows = SpellRows {
             effects: [20911, 25899]
-                .map(|spell| SpellEffectRow {
+                .map(|spell| GameSpellEffect {
                     kind: A_MOD_DAMAGE_TAKEN_FLAT,
                     ..blank_effect(spell, 0)
                 })

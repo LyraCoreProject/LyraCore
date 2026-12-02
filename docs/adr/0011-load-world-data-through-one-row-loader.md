@@ -121,7 +121,7 @@ a short list of the columns a Package may *not* claim on each table, kept beside
 | `import_sql_defaults.txt` (after step 8) | The `#[default]` on each struct, the one statement of a default |
 | The hand-written column maps in `schema.ts` (generated instead) | `schema.ts` key names and the camelCase mapping the generated typings need |
 | The bodies of `ItemTemplate::blank`, `Spell::blank`, `SpellEffect::blank` and `CreatureTemplate::blank`; the names stay and call `world_rows::defaulted::<T>(key)`. Each body shrinks to the fields that differ from the declared default or that `defaulted` cannot know: `name`, `Spell::blank`'s `gcd_ms` 1500 and `gcd_category` 133, and `SpellEffect::blank`'s `spell_id` and `effect_index` | The `item_fields!` and `creature_fields!` DTOs, unless Decision 7 moves them |
-| Base Snapshot structs `SpellHeaderRow` and `SpellEffectRow`, and their `columns()` | The Base Snapshot file format |
+| Base Snapshot structs `SpellHeaderRow` and `SpellEffectRow`, and their `columns()` (generated instead) | The Base Snapshot file format |
 
 **Decision 2:** option C, with option A as the fallback if the spike fails.
 
@@ -263,7 +263,7 @@ before and after counts on a real import.
 | 3 One HTTP connection | `spacetime` invocations in `shard.rs` (239 lines; about 120 change) | An HTTP client, about 100 lines, shared with test support |
 | 4 Reflected rows | 370 applier arms; 371 `column(..)` lines and the 74 lines (59 names) of `column_has_default`; 65 `schema.ts` entries; 174 field names from the bodies of four `blank()` constructors | `world_rows.rs`, the catalogue test, generated files, exclusion lists: 114 struct columns across the 45 claimable tables are not claimable today, keys included |
 | 5 `load_rows` | 87 column lists (743 names) and their positional `format!`s; `push_insert`; spawn and model parsers (114 Module lines) and their packers | `load_rows`, an importer row builder, about 400 lines in all |
-| 6 Spell Base Snapshot | `SpellHeaderRow`, `SpellEffectRow` and `columns()` (138 names) | Snapshot rows from the reflected definition |
+| 6 Spell Base Snapshot | `SpellHeaderRow`, `SpellEffectRow` and `columns()` (138 names) | Generated spell row structs; one exception, the packed effect `id` |
 | 7 Geometry Generations | Clear-first terrain and navigation reducers and their parsers (153 Module lines: 84 terrain, 69 navigation) | Generation tables for terrain and navigation |
 | 8 Test writers | `import_sql_defaults.txt` (122 lines); defaults in `sql_defaults.py` | Defaults from the published definition in `host.py` |
 | 9 Full-row Operator edits (optional) | `item_fields!` and `creature_fields!` (106 names) | New reducer versions; a paired World Editor change |
@@ -328,7 +328,13 @@ Each step is one pull request that merges on its own. The steps that need no des
    [#1503](https://github.com/LyraCoreProject/LyraCore/pull/1503).
 6. **Spell Base Snapshot from reflected rows.** Owns `importer/src/spell_snapshot.rs` and
    `importer/src/spell.rs`. Tests: the snapshot tests in `spell.rs` and the `datascripts` tests.
-   Operator: none.
+   Operator: none. The catalogue test that writes `claim_columns.rs` also writes
+   `importer/src/spell_rows.rs`: the `game_spell` and `game_spell_effect` rows as typed structs
+   with every reflected column, less the effect's packed `id`, which the importer derives from the
+   spell and the index. The Base Snapshot writes their claimable columns, so it names exactly what
+   `claim-columns.json` lists, and `load_rows` gets every column. A new column stops the importer
+   from building until the spell import sets it. The snapshot from the pinned World Source did not
+   change by one byte. Done in [#1507](https://github.com/LyraCoreProject/LyraCore/pull/1507).
 7. **Geometry Generations for terrain and navigation.** Owns `module/src/terrain.rs`,
    `module/src/nav.rs`, `module/src/geometry_generation.rs`, `importer/src/terrain.rs`,
    `importer/src/nav.rs`, `import-world.sh` and [danger zones](../danger-zones.md). Tests: terrain

@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 
-use lyracore_package_delta::{packed_spell_effect_id, FieldValue};
+use lyracore_package_delta::{packed_spell_effect_id, FieldValue, Table};
 
 use lyracore_shared::import_sql::canonical;
 
 use crate::load::{Row, Value};
+pub(crate) use crate::spell_rows::{GameSpell, GameSpellEffect};
 
 /// `columns` named as one `load_rows` row. The Base Snapshot keeps the Rust field names, such as
 /// `p0`, which SpacetimeDB 2.14 publishes as `p_0`.
@@ -29,224 +30,21 @@ fn field_value(value: FieldValue) -> Value {
 
 const SNAPSHOT_VERSION: u32 = 1;
 
-#[derive(serde::Serialize)]
-pub(crate) struct SpellHeaderRow {
-    pub(crate) spell_id: u32,
-    pub(crate) name: String,
-    pub(crate) power_type: u8,
-    pub(crate) cost: u32,
-    pub(crate) cast_time_ms: u32,
-    pub(crate) gcd_ms: u32,
-    pub(crate) cooldown_ms: u32,
-    pub(crate) range_yd: u32,
-    pub(crate) duration_ms: u32,
-    pub(crate) school_mask: u8,
-    pub(crate) dispel_type: u8,
-    pub(crate) mechanic: u8,
-    pub(crate) max_stacks: u8,
-    pub(crate) aura_interrupt: u16,
-    pub(crate) attributes: u32,
-    pub(crate) spell_level: u8,
-    pub(crate) max_level: u8,
-    pub(crate) is_negative: bool,
-    pub(crate) cast_flags: u32,
-    pub(crate) stances: u8,
-    pub(crate) family_name: u8,
-    pub(crate) family_flags: u64,
-    pub(crate) proc_flags: u32,
-    pub(crate) proc_chance: u8,
-    pub(crate) proc_charges: u8,
-    pub(crate) max_duration_ms: u32,
-    pub(crate) custom_flags: u32,
-    pub(crate) min_target_level: u32,
-    pub(crate) single_target_key: u64,
-    pub(crate) form_mask: u32,
-    pub(crate) form_exclude: u32,
-    pub(crate) attributes_ex_2: u32,
-    pub(crate) visual_id: u32,
-    pub(crate) duration_index: u32,
-    pub(crate) category: u32,
-    pub(crate) category_cooldown_ms: u32,
-    pub(crate) equipped_item_class: i32,
-    pub(crate) equipped_item_subclass_mask: u32,
-    pub(crate) equipped_item_inventory_mask: u32,
-    pub(crate) attributes_ex_3: u32,
-    pub(crate) attributes_ex_4: u32,
-    pub(crate) damage_class: u8,
-    pub(crate) gcd_category: u32,
-    pub(crate) interrupt_flags: u32,
-    pub(crate) channel_interrupt_flags: u32,
-    pub(crate) prevention_type: u8,
-    pub(crate) max_affected_targets: u32,
-    pub(crate) speed_yps: f32,
-    pub(crate) attributes_ex: u32,
-    pub(crate) cost_per_second: u32,
-}
-
-impl SpellHeaderRow {
-    fn columns(&self) -> Vec<(&'static str, FieldValue)> {
-        vec![
-            ("spell_id", FieldValue::U32(self.spell_id)),
-            ("name", FieldValue::Str(self.name.clone())),
-            ("power_type", FieldValue::U8(self.power_type)),
-            ("cost", FieldValue::U32(self.cost)),
-            ("cast_time_ms", FieldValue::U32(self.cast_time_ms)),
-            ("gcd_ms", FieldValue::U32(self.gcd_ms)),
-            ("cooldown_ms", FieldValue::U32(self.cooldown_ms)),
-            ("range_yd", FieldValue::U32(self.range_yd)),
-            ("duration_ms", FieldValue::U32(self.duration_ms)),
-            ("school_mask", FieldValue::U8(self.school_mask)),
-            ("dispel_type", FieldValue::U8(self.dispel_type)),
-            ("mechanic", FieldValue::U8(self.mechanic)),
-            ("max_stacks", FieldValue::U8(self.max_stacks)),
-            ("aura_interrupt", FieldValue::U16(self.aura_interrupt)),
-            ("attributes", FieldValue::U32(self.attributes)),
-            ("spell_level", FieldValue::U8(self.spell_level)),
-            ("max_level", FieldValue::U8(self.max_level)),
-            ("is_negative", FieldValue::Bool(self.is_negative)),
-            ("cast_flags", FieldValue::U32(self.cast_flags)),
-            ("stances", FieldValue::U8(self.stances)),
-            ("family_name", FieldValue::U8(self.family_name)),
-            ("family_flags", FieldValue::U64(self.family_flags)),
-            ("proc_flags", FieldValue::U32(self.proc_flags)),
-            ("proc_chance", FieldValue::U8(self.proc_chance)),
-            ("proc_charges", FieldValue::U8(self.proc_charges)),
-            ("custom_flags", FieldValue::U32(self.custom_flags)),
-            ("min_target_level", FieldValue::U32(self.min_target_level)),
-            ("single_target_key", FieldValue::U64(self.single_target_key)),
-            ("form_mask", FieldValue::U32(self.form_mask)),
-            ("form_exclude", FieldValue::U32(self.form_exclude)),
-            ("attributes_ex_2", FieldValue::U32(self.attributes_ex_2)),
-            ("visual_id", FieldValue::U32(self.visual_id)),
-            ("duration_index", FieldValue::U32(self.duration_index)),
-            ("category", FieldValue::U32(self.category)),
-            (
-                "category_cooldown_ms",
-                FieldValue::U32(self.category_cooldown_ms),
-            ),
-            (
-                "equipped_item_class",
-                FieldValue::I32(self.equipped_item_class),
-            ),
-            (
-                "equipped_item_subclass_mask",
-                FieldValue::U32(self.equipped_item_subclass_mask),
-            ),
-            (
-                "equipped_item_inventory_mask",
-                FieldValue::U32(self.equipped_item_inventory_mask),
-            ),
-            ("attributes_ex_3", FieldValue::U32(self.attributes_ex_3)),
-            ("attributes_ex_4", FieldValue::U32(self.attributes_ex_4)),
-            ("damage_class", FieldValue::U8(self.damage_class)),
-            ("gcd_category", FieldValue::U32(self.gcd_category)),
-            ("interrupt_flags", FieldValue::U32(self.interrupt_flags)),
-            (
-                "channel_interrupt_flags",
-                FieldValue::U32(self.channel_interrupt_flags),
-            ),
-            ("prevention_type", FieldValue::U8(self.prevention_type)),
-            (
-                "max_affected_targets",
-                FieldValue::U32(self.max_affected_targets),
-            ),
-            ("speed_yps", FieldValue::F32(self.speed_yps)),
-            ("attributes_ex", FieldValue::U32(self.attributes_ex)),
-            ("cost_per_second", FieldValue::U32(self.cost_per_second)),
-        ]
-    }
-
+impl GameSpell {
     /// The `game_spell` row this header stores.
     pub(crate) fn load_row(&self) -> Row {
-        named_row(self.stored_columns())
-    }
-
-    /// Every stored column in published order; the Base Snapshot omits the maximum duration.
-    fn stored_columns(&self) -> Vec<(&'static str, FieldValue)> {
-        let mut columns = self.columns();
-        let position = columns
-            .iter()
-            .position(|(name, _)| *name == "custom_flags")
-            .expect("spell headers contain custom_flags");
-        columns.insert(
-            position,
-            ("max_duration_ms", FieldValue::U32(self.max_duration_ms)),
-        );
-        columns
+        named_row(self.columns())
     }
 }
 
-#[derive(serde::Serialize)]
-pub(crate) struct SpellEffectRow {
-    pub(crate) spell_id: u32,
-    pub(crate) effect_index: u8,
-    pub(crate) kind: u8,
-    pub(crate) base_points: i32,
-    pub(crate) die_sides: i32,
-    pub(crate) per_level: f32,
-    pub(crate) period_ms: u32,
-    pub(crate) target: u8,
-    pub(crate) radius_yd: f32,
-    pub(crate) chain_targets: u8,
-    pub(crate) trigger_spell: u32,
-    pub(crate) effect_mechanic: u8,
-    pub(crate) p0: i32,
-    pub(crate) p0_kind: u8,
-    pub(crate) p1: i32,
-    pub(crate) script_id: u32,
-    pub(crate) enters_combat: bool,
-    pub(crate) points_per_combo: f32,
-    pub(crate) bonus_coefficient: f32,
-    pub(crate) equip_supported: bool,
-}
-
-impl SpellEffectRow {
+impl GameSpellEffect {
     pub(crate) fn row_id(&self) -> u64 {
         packed_spell_effect_id(self.spell_id, self.effect_index)
     }
 
-    fn columns(&self) -> Vec<(&'static str, FieldValue)> {
-        vec![
-            ("spell_id", FieldValue::U32(self.spell_id)),
-            ("effect_index", FieldValue::U8(self.effect_index)),
-            ("kind", FieldValue::U8(self.kind)),
-            ("base_points", FieldValue::I32(self.base_points)),
-            ("die_sides", FieldValue::I32(self.die_sides)),
-            ("per_level", FieldValue::F32(self.per_level)),
-            ("period_ms", FieldValue::U32(self.period_ms)),
-            ("target", FieldValue::U8(self.target)),
-            ("radius_yd", FieldValue::F32(self.radius_yd)),
-            ("chain_targets", FieldValue::U8(self.chain_targets)),
-            ("trigger_spell", FieldValue::U32(self.trigger_spell)),
-            ("effect_mechanic", FieldValue::U8(self.effect_mechanic)),
-            ("p0", FieldValue::I32(self.p0)),
-            ("p0_kind", FieldValue::U8(self.p0_kind)),
-            ("p1", FieldValue::I32(self.p1)),
-            ("script_id", FieldValue::U32(self.script_id)),
-            ("enters_combat", FieldValue::Bool(self.enters_combat)),
-            ("bonus_coefficient", FieldValue::F32(self.bonus_coefficient)),
-            ("equip_supported", FieldValue::Bool(self.equip_supported)),
-        ]
-    }
-
     /// The `game_spell_effect` row this effect stores.
     pub(crate) fn load_row(&self) -> Row {
-        named_row(self.stored_columns())
-    }
-
-    /// Every stored column in published order; the Base Snapshot omits the id and combo scaling.
-    fn stored_columns(&self) -> Vec<(&'static str, FieldValue)> {
-        let mut columns = self.columns();
-        columns.insert(0, ("id", FieldValue::U64(self.row_id())));
-        let position = columns
-            .iter()
-            .position(|(name, _)| *name == "bonus_coefficient")
-            .expect("spell effects contain bonus_coefficient");
-        columns.insert(
-            position,
-            ("points_per_combo", FieldValue::F32(self.points_per_combo)),
-        );
-        columns
+        named_row(self.columns()).with("id", self.row_id())
     }
 }
 
@@ -315,10 +113,10 @@ impl TrainerRow {
 
 #[derive(Default)]
 pub(crate) struct SpellRows {
-    pub(crate) headers: Vec<SpellHeaderRow>,
-    pub(crate) effects: Vec<SpellEffectRow>,
+    pub(crate) headers: Vec<GameSpell>,
+    pub(crate) effects: Vec<GameSpellEffect>,
     // Fishing markers replace the source effects at the same id, which the plan drops.
-    pub(crate) fishing: Vec<SpellEffectRow>,
+    pub(crate) fishing: Vec<GameSpellEffect>,
     pub(crate) reagents: Vec<ReagentRow>,
     pub(crate) eventai_metadata: Vec<AiMetadataRow>,
     pub(crate) follow_ups: Vec<(u32, u32)>,
@@ -327,7 +125,7 @@ pub(crate) struct SpellRows {
 }
 
 impl SpellRows {
-    fn resolved_effects(&self) -> BTreeMap<u64, &SpellEffectRow> {
+    fn resolved_effects(&self) -> BTreeMap<u64, &GameSpellEffect> {
         let mut resolved = BTreeMap::new();
         for row in self.effects.iter().chain(&self.fishing) {
             resolved.insert(row.row_id(), row);
@@ -335,7 +133,7 @@ impl SpellRows {
         resolved
     }
 
-    fn resolved_headers(&self) -> BTreeMap<u32, &SpellHeaderRow> {
+    fn resolved_headers(&self) -> BTreeMap<u32, &GameSpell> {
         self.headers.iter().map(|row| (row.spell_id, row)).collect()
     }
 }
@@ -346,22 +144,32 @@ pub(crate) fn write_snapshot(rows: &SpellRows) -> String {
         if index > 0 {
             out.push(',');
         }
-        write_row(&mut out, &header.columns());
+        write_row(&mut out, Table::Spell, header.columns());
     }
     out.push_str("],\"game_spell_effect\":[");
     for (index, effect) in rows.resolved_effects().values().enumerate() {
         if index > 0 {
             out.push(',');
         }
-        write_row(&mut out, &effect.columns());
+        write_row(&mut out, Table::SpellEffect, effect.columns());
     }
     out.push_str("]}");
     out
 }
 
-fn write_row(out: &mut String, columns: &[(&'static str, FieldValue)]) {
+/// The columns a Datascript may claim, with the keys that name the row.
+fn snapshot_columns(
+    table: Table,
+    columns: Vec<(&'static str, FieldValue)>,
+) -> impl Iterator<Item = (&'static str, FieldValue)> {
+    columns
+        .into_iter()
+        .filter(move |(name, _)| !table.unclaimable_columns().contains(name))
+}
+
+fn write_row(out: &mut String, table: Table, columns: Vec<(&'static str, FieldValue)>) {
     out.push('{');
-    for (index, (name, value)) in columns.iter().enumerate() {
+    for (index, (name, value)) in snapshot_columns(table, columns).enumerate() {
         if index > 0 {
             out.push(',');
         }
@@ -377,100 +185,57 @@ fn write_row(out: &mut String, columns: &[(&'static str, FieldValue)]) {
 pub(crate) mod tests {
     use super::*;
 
-    use lyracore_package_delta::Table;
-
-    pub(crate) fn header(spell_id: u32, name: &str) -> SpellHeaderRow {
-        SpellHeaderRow {
+    pub(crate) fn header(spell_id: u32, name: &str) -> GameSpell {
+        GameSpell {
             spell_id,
             name: name.to_owned(),
-            power_type: 0,
             cost: 30,
             cast_time_ms: 2500,
             gcd_ms: 1500,
-            cooldown_ms: 0,
             range_yd: 35,
             duration_ms: 8000,
             school_mask: 4,
             dispel_type: 1,
-            mechanic: 0,
-            max_stacks: 0,
             aura_interrupt: 1,
-            attributes: 0,
             spell_level: 1,
-            max_level: 0,
             is_negative: true,
-            cast_flags: 0,
-            stances: 0,
             family_name: 3,
             family_flags: 18_446_744_073_709_551_615,
-            proc_flags: 0,
-            proc_chance: 0,
-            proc_charges: 0,
             max_duration_ms: 8000,
-            custom_flags: 0,
-            min_target_level: 0,
-            single_target_key: 0,
-            form_mask: 0,
-            form_exclude: 0,
-            attributes_ex_2: 0,
-            visual_id: 0,
-            duration_index: 0,
-            category: 0,
-            category_cooldown_ms: 0,
             equipped_item_class: -1,
-            equipped_item_subclass_mask: 0,
-            equipped_item_inventory_mask: 0,
-            attributes_ex_3: 0,
-            attributes_ex_4: 0,
-            damage_class: 0,
             gcd_category: 133,
             interrupt_flags: 0x0F,
-            channel_interrupt_flags: 0,
             prevention_type: 1,
             max_affected_targets: 5,
             speed_yps: 24.0,
-            attributes_ex: 0,
-            cost_per_second: 0,
+            ..Default::default()
         }
     }
 
-    fn effect(spell_id: u32, effect_index: u8) -> SpellEffectRow {
-        SpellEffectRow {
+    fn effect(spell_id: u32, effect_index: u8) -> GameSpellEffect {
+        GameSpellEffect {
             spell_id,
             effect_index,
             kind: 2,
             base_points: 14,
             die_sides: 4,
-            per_level: 0.0,
-            period_ms: 0,
             target: 1,
             radius_yd: 12.5,
-            chain_targets: 0,
-            trigger_spell: 0,
-            effect_mechanic: 0,
-            p0: 0,
             p0_kind: 255,
-            p1: 0,
-            script_id: 0,
-            enters_combat: false,
-            points_per_combo: 0.0,
             bonus_coefficient: -1.0,
-            equip_supported: false,
+            ..Default::default()
         }
     }
 
     #[test]
     fn the_snapshot_names_every_claimable_column_of_both_tables() {
-        let header_names: Vec<&str> = header(133, "Fireball")
-            .columns()
-            .iter()
-            .map(|(name, _)| *name)
-            .collect();
-        let effect_names: Vec<&str> = effect(133, 0)
-            .columns()
-            .iter()
-            .map(|(name, _)| *name)
-            .collect();
+        let names = |table, columns| {
+            snapshot_columns(table, columns)
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>()
+        };
+        let header_names = names(Table::Spell, header(133, "Fireball").columns());
+        let effect_names = names(Table::SpellEffect, effect(133, 0).columns());
 
         let mut expected_header = vec!["spell_id"];
         expected_header.extend(Table::Spell.columns().iter().map(|c| c.name));
