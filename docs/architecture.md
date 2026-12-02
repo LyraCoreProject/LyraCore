@@ -611,7 +611,8 @@ decides what happens:
 | Instance entry answer, reset result | Settles; the entry's 60 s deadline or the reset's expiry covers it | As refused | As refused |
 | Instance reset | Answers the actor's Shard that this target could not reset | As refused | As refused |
 | Guild command and `.guild create` | Replays the Refusal, or "Guild request unavailable" | As refused | As refused |
-| Guild Payment, TurnIn or emblem | Refunds; a refused charter purchase deletes its charter | As refused | As refused |
+| Guild Payment (charter or emblem) | Refunds; a refused charter purchase deletes its charter | As refused | As refused |
+| Guild TurnIn | Keeps the charter | As refused | As refused |
 | Guild Close or Reconcile | Resends while the Realm Shard is a Peer Shard | Resends | Settles; the Realm's Petition stays open |
 | Guild Verify | A charter the Realm has no Petition for is deleted | Settles | Settles |
 | Auction request | Refunds its transaction and replays the Refusal; a list request ends | As refused | As refused |
@@ -928,9 +929,11 @@ before queuing its durable request. `game_guild_transaction` records that reques
 settles. Requests travel as [Peer Calls](#peer-calls) of the Guild kind, and only to a Realm that is
 a Peer Shard. Each transaction step carries an id that its `game_guild_transaction` row stores, and
 its result settles only the open row with that id, so a resent Close or Reconcile settles once.
-Realm refusal returns the copper and removes the provisional charter; acceptance keeps the charge.
-A call the Realm could not run committed nothing there, so it refunds the same way. Founding
-consumes the charter only after Realm acceptance. A repeated result cannot charge, refund or
+Realm refusal returns a payment's copper and removes a provisional charter; acceptance keeps the
+charge. A call the Realm could not run committed nothing there, so it settles the same way. A
+refused turn-in keeps its charter; founding consumes it only after Realm acceptance. A charter
+cannot be sold while its purchase or turn-in waits, so the settlement finds it in the bags. A
+Close of a charter whose Petition another Character owns closes nothing. A repeated result cannot charge, refund or
 consume again.
 
 Refunds update the live purse or the stored Character after logout. If the purse has filled while

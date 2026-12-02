@@ -648,6 +648,16 @@ pub fn realm_guild_command_answered(
     ctx: &ReducerContext,
     call: RealmGuildCommand,
     result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    realm_guild_command_result(ctx, call, result);
+    Ok(())
+}
+
+fn realm_guild_command_result(
+    ctx: &ReducerContext,
+    call: RealmGuildCommand,
+    result: Result<(), String>,
 ) {
     let facts: Facts = match peer_call::decode(&call.facts) {
         Ok(facts) => facts,
@@ -1000,6 +1010,16 @@ pub fn world_guild_update_answered(
     ctx: &ReducerContext,
     call: WorldGuildUpdate,
     result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    world_guild_update_result(ctx, call, result);
+    Ok(())
+}
+
+fn world_guild_update_result(
+    ctx: &ReducerContext,
+    call: WorldGuildUpdate,
+    result: Result<(), String>,
 ) {
     if let Err(error) = result {
         spacetimedb::log::warn!("Guild projection to {} waits: {error}", call.database.0);
@@ -1101,8 +1121,9 @@ pub(super) fn dot_command(
     Ok(())
 }
 
-// Without a name the leader is the GM's selection, or the GM with none, as vmangos's
-// `ExtractPlayerTarget` reads `GetSelectedPlayer`; a selection that is not a Character is refused.
+// The leader is the named Character, or without a name the GM's selection, or the GM with none, and
+// must be online, as vmangos's `ExtractPlayerTarget` finds only an online player (a Package
+// Character online by its Package counts).
 fn create(
     ctx: &ReducerContext,
     actor: &super::guild::Actor,
@@ -1122,6 +1143,7 @@ fn create(
             .filter(|profile| !profile.deleted && profile.name.eq_ignore_ascii_case(&name));
         let leader = found
             .next()
+            .filter(|leader| realm_party::online(ctx, leader.guid))
             .ok_or_else(|| gm_refusal(format!("no player named {name}")))?;
         if found.next().is_some() {
             return Err(gm_refusal("Character name is ambiguous"));
@@ -1138,7 +1160,7 @@ fn create(
         let leader = profiles
             .guid()
             .find(target)
-            .filter(|profile| !profile.deleted)
+            .filter(|profile| !profile.deleted && realm_party::online(ctx, profile.guid))
             .ok_or_else(|| gm_refusal("no player selected"))?;
         Some(super::guild::Actor {
             guid: leader.guid,

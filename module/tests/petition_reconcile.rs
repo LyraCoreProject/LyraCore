@@ -25,6 +25,12 @@ const CMSG_AREATRIGGER: u32 = 0xb4;
 const CMSG_LOGOUT_REQUEST: u32 = 0x4b;
 const CMSG_PETITION_BUY: u32 = 0x1bd;
 const CMSG_MESSAGECHAT: u32 = 0x95;
+const CMSG_TURN_IN_PETITION: u32 = 0x1c4;
+const MSG_SAVE_GUILD_EMBLEM: u32 = 0x1f1;
+const SMSG_MESSAGECHAT: u16 = 0x96;
+const SMSG_SELL_ITEM: u16 = 0x1a1;
+const EMBLEM: [u32; 5] = [3, 4, 5, 6, 7];
+const EMBLEM_COST: u32 = 100_000;
 const CMSG_SELL_ITEM: u32 = 0x1a0;
 const CHARTER_VENDOR: &str = "51004";
 const VENDOR_PETITIONER_AND_TABARD_DESIGNER: u32 = 0x4 | 0x200 | 0x400;
@@ -221,26 +227,7 @@ impl Realm {
     }
 
     fn charter_vendor(&self) -> u64 {
-        let shard = &self.world.shard;
-        shard.assert_sql(&format!(
-            "UPDATE game_item_template SET entry = {GUILD_CHARTER}, sell_price = 13 WHERE entry = {FIXTURE_BLADE}"
-        ));
-        shard.assert_call(
-            "debug_spawn_at_feet",
-            &[&self.world.character.to_string(), CHARTER_VENDOR, "1"],
-        );
-        let vendor = shard.query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {CHARTER_VENDOR}"
-        ))[0]["guid"]
-            .clone();
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET npc_flags = {VENDOR_PETITIONER_AND_TABARD_DESIGNER} WHERE guid = {vendor}"
-        ));
-        shard.assert_call(
-            "debug_set_money",
-            &[&self.world.character.to_string(), "150000"],
-        );
-        vendor.parse().unwrap()
+        self.world.charter_vendor()
     }
 
     fn buy_charter(&self, wire: &mut ReducerConnection, vendor: u64, name: &str) {
@@ -249,13 +236,7 @@ impl Realm {
     }
 
     fn send_purchase(&self, wire: &mut ReducerConnection, vendor: u64, name: &str) {
-        let mut body = vendor.to_le_bytes().to_vec();
-        body.extend(0u32.to_le_bytes());
-        body.extend(0u64.to_le_bytes());
-        body.extend(name.as_bytes());
-        body.push(0);
-        body.extend([0u8; 51]);
-        send(wire, CMSG_PETITION_BUY, body);
+        self.world.send_purchase(wire, vendor, name);
     }
 
     fn settle(&self) {
@@ -306,12 +287,89 @@ impl Realm {
     }
 
     fn charters(&self) -> usize {
+        self.world.charters()
+    }
+
+    fn realm_rows(&self, query: &str) -> Vec<support::Row> {
+        self.world.shard.query_database_rows(&self.database, query)
+    }
+
+    fn realm_sql(&self, query: &str) {
+        self.world.shard.assert_sql_database(&self.database, query);
+    }
+
+    // Makes the Character a Game Master on the Realm Shard and founds its own guild.
+    fn found_guild(&self, wire: &mut ReducerConnection) {
+        self.realm_sql("UPDATE game_account SET gm_level = 3 WHERE username = 'CONFORMANCE'");
+        self.say(wire, ".guild create \"Emblem Guild\"");
+        self.settled_everywhere();
+        assert!(
+            poll_until(Duration::from_secs(30), || !self
+                .world
+                .shard
+                .query_rows(&format!(
+                    "SELECT guild_id FROM game_guild_member WHERE character_guid = {}",
+                    self.world.character
+                ))
+                .is_empty()),
+            "the guild did not reach the World Shard"
+        );
+    }
+
+    fn emblems(&self, database: &str) -> Vec<support::Row> {
+        self.world.shard.query_database_rows(
+            database,
+            "SELECT emblem_style, emblem_color, border_style, border_color, background_color FROM game_guild",
+        )
+    }
+
+    fn save_emblem(&self, wire: &mut ReducerConnection, vendor: u64) {
+        let mut body = vendor.to_le_bytes().to_vec();
+        for part in EMBLEM {
+            body.extend(part.to_le_bytes());
+        }
+        send(wire, MSG_SAVE_GUILD_EMBLEM, body);
+    }
+
+    // Gives the Character's Petition the signatures a turn-in needs.
+    fn sign_petition(&self) {
+        let petition = number::<u32>(
+            &self.realm_rows(&format!(
+                "SELECT petition_id FROM game_guild_petition WHERE owner_guid = {}",
+                self.world.character
+            ))[0],
+            "petition_id",
+        );
+        for signer in 1..=9u64 {
+            self.world.shard.insert_row_database(
+                &self.database,
+                "game_guild_petition_signature",
+                &[
+                    ("signature_key", &(900_000 + signer)),
+                    ("petition_id", &petition),
+                    ("signer_guid", &(70_000 + signer)),
+                    ("signer_name", &format!("Signer{signer}")),
+                    ("signer_realm_account", &(80_000 + signer)),
+                    ("signed_micros", &0i64),
+                ],
+            );
+        }
+    }
+
+    fn turn_in(&self, wire: &mut ReducerConnection, charter: u64) {
+        send(wire, CMSG_TURN_IN_PETITION, charter.to_le_bytes().to_vec());
+    }
+
+    fn guilds_led(&self, database: &str) -> usize {
         self.world
             .shard
-            .query_rows(&format!(
-                "SELECT guid FROM game_item_instance WHERE owner_guid = {} AND entry = {GUILD_CHARTER}",
-                self.world.character
-            ))
+            .query_database_rows(
+                database,
+                &format!(
+                    "SELECT guild_id FROM game_guild WHERE leader_guid = {}",
+                    self.world.character
+                ),
+            )
             .len()
     }
 
@@ -360,6 +418,45 @@ impl Realm {
 }
 
 impl World {
+    fn charter_vendor(&self) -> u64 {
+        let shard = &self.shard;
+        shard.assert_sql(&format!(
+            "UPDATE game_item_template SET entry = {GUILD_CHARTER}, sell_price = 13 WHERE entry = {FIXTURE_BLADE}"
+        ));
+        shard.assert_call(
+            "debug_spawn_at_feet",
+            &[&self.character.to_string(), CHARTER_VENDOR, "1"],
+        );
+        let vendor = shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {CHARTER_VENDOR}"
+        ))[0]["guid"]
+            .clone();
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET npc_flags = {VENDOR_PETITIONER_AND_TABARD_DESIGNER} WHERE guid = {vendor}"
+        ));
+        shard.assert_call("debug_set_money", &[&self.character.to_string(), "150000"]);
+        vendor.parse().unwrap()
+    }
+
+    fn send_purchase(&self, wire: &mut ReducerConnection, vendor: u64, name: &str) {
+        let mut body = vendor.to_le_bytes().to_vec();
+        body.extend(0u32.to_le_bytes());
+        body.extend(0u64.to_le_bytes());
+        body.extend(name.as_bytes());
+        body.push(0);
+        body.extend([0u8; 51]);
+        send(wire, CMSG_PETITION_BUY, body);
+    }
+
+    fn charters(&self) -> usize {
+        self.shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_item_instance WHERE owner_guid = {} AND entry = {GUILD_CHARTER}",
+                self.character
+            ))
+            .len()
+    }
+
     fn entity(&self) -> support::Row {
         self.shard
             .query_rows(&format!(
@@ -470,6 +567,37 @@ fn send(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> Vec<u16> {
         .into_iter()
         .filter_map(|packet| packet.opcode)
         .collect()
+}
+
+/// Sends a packet the World Shard refuses, and returns the refusal's reducer error.
+fn send_refused(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> String {
+    wire.call("native_world_receive", json!([opcode, body]))
+        .expect_err("the packet was not refused")
+}
+
+/// Whether a refusal envelope replies with packet `opcode` whose body holds `text`.
+fn replies_with(error: &str, opcode: u16, text: &[u8]) -> bool {
+    let bytes: Vec<String> = text.iter().map(u8::to_string).collect();
+    error.starts_with("native_reply:")
+        && error.contains(&format!("[{opcode}, ["))
+        && error.contains(&bytes.join(", "))
+}
+
+/// Whether a packet with `opcode` whose body holds `text` reaches `wire` within 20 s.
+fn receives(wire: &mut ReducerConnection, opcode: u16, text: &[u8]) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while std::time::Instant::now() < deadline {
+        let packets = wire
+            .wait_for_packets(Duration::from_secs(1))
+            .unwrap_or_default();
+        if packets.iter().any(|packet| {
+            packet.opcode == Some(opcode)
+                && packet.body.windows(text.len()).any(|window| window == text)
+        }) {
+            return true;
+        }
+    }
+    false
 }
 
 fn enter_trigger(wire: &mut ReducerConnection, trigger: u32) -> Vec<u16> {
@@ -664,6 +792,12 @@ fn a_charter_close_resends_until_the_realm_shard_runs_it() {
     realm.outage(false);
     realm.settled_everywhere();
     assert_eq!(realm.petition_charter(), None, "the Petition stayed open");
+    assert_eq!(realm.charters(), 0);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT item_guid FROM game_buyback_item WHERE item_guid = {charter}"
+        ))
+        .is_empty());
     let stored = format!(
         "SELECT money FROM game_character WHERE guid = {}",
         realm.world.character
@@ -692,7 +826,13 @@ fn charter_closes_from_before_peer_calls_still_settle() {
     let vendor = realm.charter_vendor();
     let character = realm.world.character.to_string();
     for (name, refused) in [("Old Founders", false), ("Refused Founders", true)] {
+        let money = realm.money();
         realm.buy_charter(&mut wire, vendor, name);
+        assert_eq!(
+            realm.money(),
+            money - 1000,
+            "the charter cost other than 1000 copper"
+        );
         let charter = realm
             .petition_charter()
             .expect("the charter purchase opens a Petition");
@@ -708,19 +848,33 @@ fn charter_closes_from_before_peer_calls_still_settle() {
             "the charter of a closed Petition was kept"
         );
         realm.settled_everywhere();
+        assert_eq!(
+            realm.money(),
+            money - 1000,
+            "closing the Petition moved copper"
+        );
     }
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn guild_create_refuses_a_selection_that_is_not_a_character() {
+fn guild_create_refuses_a_selection_that_is_not_a_character_or_a_named_character_offline() {
     let realm = realm_and_world("guild-create-selection");
     let mut wire = realm.log_in();
     let vendor = realm.charter_vendor();
     let shard = &realm.world.shard;
-    shard.assert_sql_database(
+    realm.realm_sql("UPDATE game_account SET gm_level = 3 WHERE username = 'CONFORMANCE'");
+    // The Realm Shard knows Absentee's profile but holds no World Session for it.
+    shard.insert_row_database(
         &realm.database,
-        "UPDATE game_account SET gm_level = 3 WHERE username = 'CONFORMANCE'",
+        "game_character_profile",
+        &[
+            ("guid", &424_242u64),
+            ("account_id", &424_242u64),
+            ("world", &format!("0x{}", "44".repeat(32))),
+            ("revision", &1u64),
+            ("name", &"Absentee"),
+        ],
     );
     let select = |target: u64| {
         shard.assert_sql(&format!(
@@ -729,13 +883,28 @@ fn guild_create_refuses_a_selection_that_is_not_a_character() {
         ));
     };
     select(vendor);
+    wire.drain_packets();
     realm.say(&mut wire, ".guild create \"Vendor Guild\"");
+    assert!(
+        receives(&mut wire, SMSG_MESSAGECHAT, b"no player selected"),
+        "the Game Master did not hear the refusal"
+    );
     realm.settled_everywhere();
     assert!(
         realm.guilds().is_empty(),
         "the Game Master led a guild for a vendor"
     );
     select(0);
+    realm.say(&mut wire, ".guild create Absentee \"Absent Guild\"");
+    assert!(
+        receives(&mut wire, SMSG_MESSAGECHAT, b"no player named Absentee"),
+        "the Game Master did not hear that the leader is offline"
+    );
+    realm.settled_everywhere();
+    assert!(
+        realm.guilds().is_empty(),
+        "an offline Character leads a guild"
+    );
     realm.say(&mut wire, ".guild create \"Master Guild\"");
     realm.settled_everywhere();
     let guilds = realm.guilds();
@@ -743,5 +912,288 @@ fn guild_create_refuses_a_selection_that_is_not_a_character() {
     assert_eq!(
         number::<u64>(&guilds[0], "leader_guid"),
         realm.world.character
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn guild_create_on_one_shard_refuses_a_named_character_offline() {
+    let mut shard = Standalone::start("guild-create-one-shard");
+    shard.publish_module();
+    let world = with_character(shard);
+    let shard = &world.shard;
+    shard.assert_sql("UPDATE game_account SET gm_level = 3 WHERE username = 'CONFORMANCE'");
+    shard.assert_call(
+        "create_character",
+        &[
+            &world.account,
+            "\"Absentee\"",
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let mut wire = world.log_in();
+    wire.drain_packets();
+    let mut body = 0u32.to_le_bytes().to_vec();
+    body.extend(7u32.to_le_bytes());
+    body.extend(b".guild create Absentee \"Absent Guild\"\0");
+    let refusal = send_refused(&mut wire, CMSG_MESSAGECHAT, body);
+    assert!(
+        replies_with(&refusal, SMSG_MESSAGECHAT, b"no player named Absentee"),
+        "the Game Master did not hear that the leader is offline: {refusal}"
+    );
+    assert!(shard
+        .query_rows("SELECT guild_id FROM game_guild")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_accepted_emblem_charges_once_and_applies_its_design() {
+    let realm = realm_and_world("guild-emblem-accepted");
+    let mut wire = realm.log_in();
+    let vendor = realm.charter_vendor();
+    realm.found_guild(&mut wire);
+    let money = realm.money();
+    realm.save_emblem(&mut wire, vendor);
+    realm.settled_everywhere();
+    assert_eq!(realm.money(), money - EMBLEM_COST);
+    let design: Vec<String> = EMBLEM.iter().map(u32::to_string).collect();
+    let applied = |database: &str| {
+        realm.emblems(database).iter().all(|row| {
+            [
+                "emblem_style",
+                "emblem_color",
+                "border_style",
+                "border_color",
+                "background_color",
+            ]
+            .iter()
+            .zip(&design)
+            .all(|(column, value)| &row[*column] == value)
+        })
+    };
+    assert!(
+        applied(&realm.database),
+        "the Realm Shard did not apply the emblem"
+    );
+    assert!(
+        poll_until(Duration::from_secs(30), || applied(
+            realm.world.shard.shard_name()
+        )),
+        "the emblem did not reach the World Shard"
+    );
+    assert_eq!(realm.guilds_led(&realm.database), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_emblem_the_realm_shard_refuses_refunds_and_leaves_the_guild() {
+    let realm = realm_and_world("guild-emblem-refused");
+    let mut wire = realm.log_in();
+    let vendor = realm.charter_vendor();
+    realm.found_guild(&mut wire);
+    let before = realm.emblems(&realm.database);
+    // The Realm Shard no longer counts the Character as leader, so it refuses the emblem.
+    realm.realm_sql("UPDATE game_guild SET leader_guid = 424242");
+    let money = realm.money();
+    realm.save_emblem(&mut wire, vendor);
+    realm.settled_everywhere();
+    assert_eq!(realm.money(), money, "the emblem's copper was not refunded");
+    assert_eq!(realm.emblems(&realm.database), before);
+    assert_eq!(realm.emblems(realm.world.shard.shard_name()), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_emblem_the_realm_shard_cannot_run_refunds_and_leaves_the_guild() {
+    let realm = realm_and_world("guild-emblem-undelivered");
+    let mut wire = realm.log_in();
+    let vendor = realm.charter_vendor();
+    realm.found_guild(&mut wire);
+    let before = realm.emblems(&realm.database);
+    let money = realm.money();
+    realm.outage(true);
+    realm.save_emblem(&mut wire, vendor);
+    assert!(
+        poll_until(Duration::from_secs(30), || realm.money() == money),
+        "the emblem's copper was not refunded"
+    );
+    realm.outage(false);
+    realm.settled_everywhere();
+    assert_eq!(realm.money(), money);
+    assert_eq!(realm.emblems(&realm.database), before);
+    assert_eq!(realm.emblems(realm.world.shard.shard_name()), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_accepted_turn_in_founds_the_guild_and_consumes_the_charter() {
+    let realm = realm_and_world("guild-turn-in-accepted");
+    let mut wire = realm.log_in();
+    let vendor = realm.charter_vendor();
+    realm.buy_charter(&mut wire, vendor, "Signed Founders");
+    let charter = realm
+        .petition_charter()
+        .expect("the purchase opens a Petition");
+    realm.sign_petition();
+    let money = realm.money();
+    realm.turn_in(&mut wire, charter);
+    realm.settled_everywhere();
+    assert_eq!(realm.money(), money, "a turn-in moved copper");
+    assert_eq!(realm.charters(), 0, "the charter was kept");
+    assert_eq!(realm.petition_charter(), None);
+    assert_eq!(realm.guilds_led(&realm.database), 1);
+    assert!(
+        poll_until(Duration::from_secs(30), || realm
+            .guilds_led(realm.world.shard.shard_name())
+            == 1),
+        "the guild did not reach the World Shard"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_turn_in_the_realm_shard_refuses_keeps_the_charter_and_the_petition() {
+    let realm = realm_and_world("guild-turn-in-refused");
+    let mut wire = realm.log_in();
+    let vendor = realm.charter_vendor();
+    realm.buy_charter(&mut wire, vendor, "Unsigned Founders");
+    let charter = realm
+        .petition_charter()
+        .expect("the purchase opens a Petition");
+    let money = realm.money();
+    // No signatures: the Realm Shard refuses with "need more signatures".
+    realm.turn_in(&mut wire, charter);
+    realm.settled_everywhere();
+    assert_eq!(realm.money(), money);
+    assert_eq!(realm.charters(), 1, "the charter was not kept");
+    assert_eq!(realm.petition_charter(), Some(charter));
+    assert_eq!(realm.guilds_led(&realm.database), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_turn_in_the_realm_shard_cannot_run_keeps_the_charter_and_the_petition() {
+    let realm = realm_and_world("guild-turn-in-undelivered");
+    let mut wire = realm.log_in();
+    let vendor = realm.charter_vendor();
+    realm.buy_charter(&mut wire, vendor, "Unheard Signers");
+    let charter = realm
+        .petition_charter()
+        .expect("the purchase opens a Petition");
+    realm.sign_petition();
+    let money = realm.money();
+    realm.outage(true);
+    realm.turn_in(&mut wire, charter);
+    let shard = &realm.world.shard;
+    assert!(
+        poll_until(Duration::from_secs(30), || shard
+            .query_rows("SELECT operation FROM game_guild_transaction")
+            .iter()
+            .all(|row| !row["operation"].contains("turn_in"))),
+        "the turn-in did not settle"
+    );
+    realm.outage(false);
+    realm.settled_everywhere();
+    assert_eq!(realm.money(), money);
+    assert_eq!(realm.charters(), 1, "the charter was not kept");
+    assert_eq!(realm.petition_charter(), Some(charter));
+    assert_eq!(realm.guilds_led(&realm.database), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charter_cannot_be_sold_while_its_purchase_awaits_the_realm_shard() {
+    let world = world_shard("guild-charter-sale-held");
+    let mut wire = world.log_in();
+    let vendor = world.charter_vendor();
+    let money = number::<u32>(&world.entity(), "money");
+    world.send_purchase(&mut wire, vendor, "Held Founders");
+    assert_eq!(world.charters(), 1);
+    let charter = number::<u64>(
+        &world.shard.query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE entry = {GUILD_CHARTER}"
+        ))[0],
+        "guid",
+    );
+    let mut body = vendor.to_le_bytes().to_vec();
+    body.extend(charter.to_le_bytes());
+    body.push(0);
+    let refusal = send_refused(&mut wire, CMSG_SELL_ITEM, body);
+    assert!(
+        replies_with(&refusal, SMSG_SELL_ITEM, &charter.to_le_bytes()),
+        "the sale was not refused with SMSG_SELL_ITEM: {refusal}"
+    );
+    assert_eq!(world.charters(), 1, "the charter left the bags");
+    assert!(world
+        .shard
+        .query_rows("SELECT item_guid FROM game_buyback_item")
+        .is_empty());
+    assert_eq!(number::<u32>(&world.entity(), "money"), money - 1000);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_close_of_a_charter_whose_petition_another_owns_settles() {
+    let realm = realm_and_world("guild-close-not-owner");
+    let mut wire = realm.log_in();
+    let vendor = realm.charter_vendor();
+    realm.buy_charter(&mut wire, vendor, "Borrowed Founders");
+    let charter = realm
+        .petition_charter()
+        .expect("the purchase opens a Petition");
+    realm.realm_sql("UPDATE game_guild_petition SET owner_guid = 424242");
+    realm.sell_and_log_out(&mut wire, vendor, charter);
+    realm.settled_everywhere();
+    assert_eq!(
+        realm
+            .realm_rows("SELECT owner_guid FROM game_guild_petition")
+            .len(),
+        1,
+        "the Close touched a Petition the Character does not own"
+    );
+    assert_eq!(realm.charters(), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_abandoned_close_settles_and_the_next_reconcile_closes_the_petition() {
+    let realm = realm_and_world("guild-close-abandoned");
+    let mut wire = realm.log_in();
+    let vendor = realm.charter_vendor();
+    realm.buy_charter(&mut wire, vendor, "Abandoned Founders");
+    let charter = realm
+        .petition_charter()
+        .expect("the purchase opens a Petition");
+    realm.outage(true);
+    realm.sell_and_log_out(&mut wire, vendor, charter);
+    let shard = &realm.world.shard;
+    assert!(
+        poll_until(Duration::from_secs(30), || !shard
+            .query_rows("SELECT id FROM game_peer_call_retry")
+            .is_empty()),
+        "the charter's Close did not wait to resend"
+    );
+    let retry = shard.query_rows("SELECT id FROM game_peer_call_retry")[0]["id"].clone();
+    shard.assert_call("operator_abandon_peer_call", &[&retry]);
+    // The Close settles; the Reconcile that follows it waits for the Realm Shard instead.
+    assert!(shard
+        .query_rows("SELECT operation FROM game_guild_transaction")
+        .iter()
+        .all(|row| !row["operation"].contains("close")));
+    assert_eq!(realm.petition_charter(), Some(charter));
+    realm.outage(false);
+    realm.settled_everywhere();
+    assert_eq!(
+        realm.petition_charter(),
+        None,
+        "the Reconcile did not close the Petition"
     );
 }

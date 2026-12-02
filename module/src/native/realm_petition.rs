@@ -34,7 +34,8 @@ use crate::guild::{
     GuildOp,
 };
 
-// Opcode one is private to Realm guild commands; client opcodes start above it in this path.
+// In the outbox from before Peer Calls, opcode one carries a guild transaction step instead of
+// client packet bytes.
 pub(super) const TRANSACTION: u32 = 1;
 const ABSENT: &str = "guild charter has no Realm petition";
 
@@ -295,12 +296,15 @@ pub(super) fn apply(
             realm_guild::deliver(ctx, actor.guid, vec![(packet.opcode, packet.body)], None);
             Ok(Some(wire::turn_in_result(PetitionResult::Ok)))
         }
+        // A charter whose Petition another Character owns closes nothing, as Verify finds nothing;
+        // `petition::close` would refuse it for good.
         Operation::Close(charter) => {
             if let Some(row) = ctx
                 .db
                 .game_guild_petition()
                 .charter_item_guid()
                 .find(charter)
+                .filter(|row| row.owner_guid == actor.guid)
             {
                 petition::close(ctx, actor.guid, row.petition_id)
                     .map_err(|error| error.as_tag().to_string())?;
@@ -333,8 +337,10 @@ pub(super) fn apply(
     }
 }
 
-// A Payment, TurnIn or emblem that was not Accepted refunds, as a refusal does: the Realm Shard
-// committed nothing. A Close or Reconcile resends while the Realm Shard is a Peer Shard.
+// A step that was not Accepted committed nothing on the Realm Shard, so it settles as refused: a
+// Payment (a charter or an emblem) refunds and a refused charter purchase deletes its charter; a
+// TurnIn keeps its charter. A Refused or Undelivered Close or Reconcile resends while the Realm Shard
+// is a Peer Shard; an abandoned one settles.
 pub(super) fn answered(
     ctx: &ReducerContext,
     target: Identity,

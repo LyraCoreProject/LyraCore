@@ -779,7 +779,17 @@ pub fn idc_world_query_answer(
 }
 
 #[reducer(on_result(game_world_query))]
-pub fn world_query_answered(ctx: &ReducerContext, call: WorldQuery, result: Result<(), String>) {
+pub fn world_query_answered(
+    ctx: &ReducerContext,
+    call: WorldQuery,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    world_query_result(ctx, call, result);
+    Ok(())
+}
+
+fn world_query_result(ctx: &ReducerContext, call: WorldQuery, result: Result<(), String>) {
     if result.is_err() {
         shard_failed(ctx, call.query_id, call.database.0);
     }
@@ -787,6 +797,16 @@ pub fn world_query_answered(ctx: &ReducerContext, call: WorldQuery, result: Resu
 
 #[reducer(on_result(game_realm_communication_request))]
 pub fn realm_communication_answered(
+    ctx: &ReducerContext,
+    call: RealmCommunicationRequest,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    realm_communication_result(ctx, call, result);
+    Ok(())
+}
+
+fn realm_communication_result(
     ctx: &ReducerContext,
     call: RealmCommunicationRequest,
     result: Result<(), String>,

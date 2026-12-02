@@ -410,11 +410,14 @@ fn settle(ctx: &ReducerContext, call: PeerCall, outcome: Outcome) {
 }
 
 #[reducer(on_result(game_peer_call))]
-pub fn peer_call_answered(ctx: &ReducerContext, call: PeerCall, result: Result<(), String>) {
-    if crate::peer::require_host_result(ctx).is_err() {
-        return;
-    }
+pub fn peer_call_answered(
+    ctx: &ReducerContext,
+    call: PeerCall,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
     settle(ctx, call, classify(result));
+    Ok(())
 }
 
 fn resend(ctx: &ReducerContext, call: PeerCall) {

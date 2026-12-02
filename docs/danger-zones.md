@@ -1141,8 +1141,11 @@ Guild and petition commands travel as [Peer Calls](architecture.md#peer-calls) o
 6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for `game_realm_guild_command`: it
 writes nothing new to it and keeps `idc_realm_guild_command` and its result reducer, so a command or
 transaction queued before the publish still completes. A charter Close or Reconcile from before
-the publish that the Realm Shard refused, waiting in `game_guild_transaction_retry`, goes again as a
-Guild call. No table or column is added or removed, so the publish disconnects no client.
+the publish that the Realm Shard refused, waiting in `game_guild_transaction_retry`, is sent again
+as a Guild call. If that send fails (the Realm Shard is not a Peer Shard, or the Character's facts
+are gone), the row is deleted with an error log, and the Petition stays open on the Realm Shard
+until the Character's next login reconciles its charters. No table or column is added or removed,
+so the publish disconnects no client.
 
 On a split Realm, a World Shard on publish A sends commands with a kind that a Realm Shard on the
 older Module cannot decode: a command answers unavailable, a charter purchase or emblem refunds at

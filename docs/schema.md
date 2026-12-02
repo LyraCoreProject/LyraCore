@@ -1147,7 +1147,8 @@ using these tables on an existing Realm.
 `game_guild_transaction` records one unsettled World request per Character, the id its call
 carries (`call_id`; the outbox row's id for a request from before Peer Calls), operation, debited
 copper and optional result. `game_guild_transaction_retry` schedules remaining-refund retries; a
-closure or reconciliation row there from before Peer Calls goes again as a Guild call. Transfer
+closure or reconciliation row there from before Peer Calls is sent again as a Guild call, or deleted
+when it cannot be sent, leaving the Petition to the next login's reconciliation. Transfer
 and deletion refuse while this state exists; it never travels in a Character export. Successful
 settlement deletes it.
 

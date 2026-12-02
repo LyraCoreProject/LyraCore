@@ -301,10 +301,11 @@ Amended for step 2 (accepted 2026-12-02):
   or listing mismatch that a publish cures. A page commits nothing and is not resent, and a World
   Session has one list request in flight. `game_auction_retry` keeps only `Settle`; its
   `Deliver` variant stays until publish B. Auction work toward a Shard refuses its removal.
-- A guild command (step 2.5) is never resent, nor is a Payment, TurnIn or emblem: one that is not
-  Accepted refunds, and a charter purchase deletes its charter. A charter's Close or Reconcile
-  resends on the channel's backoff while the Realm Shard is a Peer Shard, and an abandoned one
-  settles. Each transaction step carries the id its row stores, never an outbox row id.
+- A guild command (step 2.5) is never resent, nor is a Payment or a TurnIn: one that is not
+  Accepted committed nothing on the Realm Shard, so a Payment (a charter or an emblem) refunds and
+  a charter purchase deletes its charter, and a TurnIn keeps its charter. A charter's Close or
+  Reconcile that is Refused or Undelivered resends on the channel's backoff while the Realm Shard is
+  a Peer Shard; an abandoned one settles. Each transaction step carries the id its row stores, never an outbox row id.
   `game_guild_transaction_retry` keeps only refunds into a full purse. Guild work toward a Shard
   refuses its removal.
 - Instance entry and reset (step 2.3) resend nothing: a player waits on each, so a call that is
