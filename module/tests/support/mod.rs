@@ -74,9 +74,43 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-pub fn stage_terrain_generation(
+/// A navigation cell staged through the real import reducers: all walkable or all blocked, with
+/// no obstruction grid.
+pub struct NavigationCellRow {
+    pub map_id: u32,
+    pub cell_x: u16,
+    pub cell_y: u16,
+    pub base_z: f32,
+    pub walkable: bool,
+}
+
+impl NavigationCellRow {
+    /// The BSATN of its `game_navigation_cell` row, in the declared column order.
+    fn bsatn(&self, generation_id: u64) -> Vec<u8> {
+        let key = lyracore_shared::terrain::cell_key(self.map_id, self.cell_x, self.cell_y);
+        let mut row = Vec::new();
+        row.extend(generation_id.to_le_bytes());
+        row.extend(key.to_le_bytes());
+        row.extend(self.base_z.to_le_bytes());
+        let walk_bytes = lyracore_shared::nav::WALK_BYTES;
+        row.extend((walk_bytes as u32).to_le_bytes());
+        row.extend(std::iter::repeat_n(
+            if self.walkable { 0xff } else { 0 },
+            walk_bytes,
+        ));
+        row.extend(0u32.to_le_bytes());
+        row
+    }
+}
+
+/// The `kind` codes `stage_geometry_generation` takes.
+pub const TERRAIN: u8 = 0;
+pub const NAVIGATION: u8 = 1;
+
+pub fn stage_geometry_generation(
     shard: &Standalone,
     generation_id: u64,
+    kind: u8,
     map_id: u32,
     expected_cells: u32,
 ) {
@@ -84,7 +118,7 @@ pub fn stage_terrain_generation(
         "stage_geometry_generation",
         &[
             &generation_id.to_string(),
-            "0",
+            &kind.to_string(),
             &map_id.to_string(),
             &expected_cells.to_string(),
             &json!(hex(&[generation_id as u8; 32])).to_string(),
@@ -104,9 +138,40 @@ pub fn append_terrain_cells(shard: &Standalone, generation_id: u64, cells: &[Ter
     );
 }
 
+pub fn append_navigation_cells(
+    shard: &Standalone,
+    generation_id: u64,
+    cells: &[NavigationCellRow],
+) {
+    let mut rows = (cells.len() as u32).to_le_bytes().to_vec();
+    for cell in cells {
+        rows.extend(cell.bsatn(generation_id));
+    }
+    shard.assert_call(
+        "append_navigation_cells",
+        &[&generation_id.to_string(), &json!(hex(&rows)).to_string()],
+    );
+}
+
+/// Stages, fills and activates navigation generation `generation_id` of the cells' one map.
+pub fn import_navigation_generation(
+    shard: &Standalone,
+    generation_id: u64,
+    cells: &[NavigationCellRow],
+) {
+    let map_id = cells[0].map_id;
+    stage_geometry_generation(shard, generation_id, NAVIGATION, map_id, cells.len() as u32);
+    append_navigation_cells(shard, generation_id, cells);
+    shard.assert_call(
+        "activate_geometry_generation",
+        &[&generation_id.to_string()],
+    );
+}
+
 /// Stages, fills and activates terrain generation `generation_id` of the cells' one map.
 pub fn import_terrain_generation(shard: &Standalone, generation_id: u64, cells: &[TerrainCellRow]) {
-    stage_terrain_generation(shard, generation_id, cells[0].map_id, cells.len() as u32);
+    let map_id = cells[0].map_id;
+    stage_geometry_generation(shard, generation_id, TERRAIN, map_id, cells.len() as u32);
     append_terrain_cells(shard, generation_id, cells);
     shard.assert_call(
         "activate_geometry_generation",

@@ -58,7 +58,13 @@ fn at(at: (f32, f32), area_id: u32) -> support::TerrainCellRow {
 }
 
 fn stage(shard: &Standalone, generation_id: u64, expected_cells: u32) {
-    support::stage_terrain_generation(shard, generation_id, MAP_ID, expected_cells);
+    support::stage_geometry_generation(
+        shard,
+        generation_id,
+        support::TERRAIN,
+        MAP_ID,
+        expected_cells,
+    );
 }
 
 fn append(shard: &Standalone, generation_id: u64, cells: &[((f32, f32), u32)]) {

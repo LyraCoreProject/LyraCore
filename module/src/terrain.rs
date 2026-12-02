@@ -268,17 +268,7 @@ fn same_cell(a: &TerrainCell, b: &TerrainCell) -> bool {
 }
 
 fn check_cell(map_id: u32, cell: &TerrainCell) -> Result<(), String> {
-    let (cell_map, cell_x, cell_y) = (
-        (cell.key >> 32) as u32,
-        (cell.key >> 16) as u16,
-        cell.key as u16,
-    );
-    if cell_map != map_id || cell_x >= 1024 || cell_y >= 1024 {
-        return Err(format!(
-            "terrain cell key {} is not a cell of map {map_id}",
-            cell.key
-        ));
-    }
+    geometry_generation::check_cell_key(GeometryKind::Terrain, map_id, cell.key)?;
     if cell.heights.len() != CELL_HEIGHTS {
         return Err(format!(
             "terrain cell {} has {} heights, not {CELL_HEIGHTS}",
@@ -301,7 +291,7 @@ pub fn append_terrain_cells(
     let generation = geometry_generation::staging(ctx, generation_id, GeometryKind::Terrain)?;
     let cells = ctx.db.game_terrain_cell();
     let mut added = 0u32;
-    for cell in decode_rows::<TerrainCell>(&rows)? {
+    for cell in geometry_generation::decode_rows::<TerrainCell>(&rows)? {
         if cell.generation_id != generation_id {
             return Err(format!(
                 "terrain cell {} names generation {}, not {generation_id}",
@@ -328,17 +318,6 @@ pub fn append_terrain_cells(
         }
     }
     geometry_generation::record_stored(ctx, generation, added)
-}
-
-/// Decodes the BSATN of `Vec<R>` and refuses bytes after the last row.
-fn decode_rows<R: spacetimedb::DeserializeOwned>(bytes: &[u8]) -> Result<Vec<R>, String> {
-    let mut reader = bytes;
-    let rows = spacetimedb::sats::bsatn::from_reader(&mut reader)
-        .map_err(|e| format!("the rows do not decode: {e}"))?;
-    if !reader.is_empty() {
-        return Err(format!("{} bytes follow the last row", reader.len()));
-    }
-    Ok(rows)
 }
 
 // About 3.7 MB; a call ends with the band that reaches it, so it deletes at most 6.3 MB.

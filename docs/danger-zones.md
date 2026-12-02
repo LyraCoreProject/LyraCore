@@ -232,6 +232,29 @@ whose active terrain generation an import staged, and any map while a legacy ter
 The reducer exists only in a Module built with `package_test_fixture`, which no Realm publish
 enables.
 
+### Legacy navigation
+
+Navigation moved into Geometry Generations as terrain did, and `game_nav_chunk` follows the
+[legacy terrain](#legacy-terrain) plan: it keeps its declaration, only the
+`debug_put_legacy_navigation` test fixture writes it, a map without an active navigation
+generation still reads it, `debug_repair_after_publish` does not empty it, and the navigation
+import deletes a map's rows through `remove_legacy_navigation` once that map's generation is
+active.
+
+The release that deletes its declaration, with the legacy read in `nav.rs` and
+`debug_put_legacy_navigation`, waits for every Shard to hold no row in it
+([the rollout](operations/terrain-rollout.md#navigation) lists the maps left), for the Package API
+to drop its `NavChunk` and `game_nav_chunk` exports (`module/tests/package_api/contract.rs`), and
+for no Package to name the table. The playerbots fixtures write through
+`package::fixture::put_navigation_cells` and `remove_navigation_cells` since this release; its
+transfer upgrade test still imports through the pinned predecessor Module's `import_nav_chunks`,
+which writes the legacy table before the upgrade it tests.
+
+The navigation fixtures follow the terrain fixture rules: `debug_put_navigation_cells`,
+`debug_raise_wall`, `debug_assert_unreachable_goal_stops_at_wall` and the `package::fixture`
+navigation operations write only into a map's fixture generation and refuse a map with imported
+or legacy navigation. The reducers exist only in a Module built with `package_test_fixture`.
+
 ### Vendor stock migration
 
 `game_npc_vendor` end-appends `restock_seconds` and `stock_flags` with typed zero defaults.

@@ -537,6 +537,9 @@ observation steps a Package's own debug fixtures need. A release build has no su
 | `declare_next_movement_tick(ctx, delay)` | makes the next creature movement tick fire once, `delay` from now; refuses unless the catch-all tick is the only movement schedule |
 | `emit_move_spline(ctx, guid, start, destination, duration_ms, run, spline_id, map_id, instance_id, grid)` | emits a straight creature movement segment with the existing ten-argument fixture contract |
 | `put_terrain_cells(ctx, map_id, cells)` | writes `TerrainFixtureCell`s (145 heights, liquid, area and deep water each) into the map's fixture terrain generation, replacing a cell it holds, and changes the navigation revision once; refuses a map whose terrain an import loaded and any map while legacy `game_terrain_chunk` rows remain |
+| `put_navigation_cells(ctx, map_id, cells)` | writes `NavigationFixtureCell`s (`walk` of `WALK_BYTES`, `obs` empty or `OBS_BYTES`) into the map's fixture navigation generation, replacing a cell it holds; leaves the navigation revision to `record_navigation_change`, so a fixture that wants running units to see the change calls it; refuses a map whose navigation an import loaded and any map while legacy `game_nav_chunk` rows remain |
+| `remove_navigation_cells(ctx, map_id, cells)` | deletes the listed `(cell_x, cell_y)` cells from the map's fixture navigation generation, with the same refusals |
+| `navigation_cell(ctx, map_id, cell_x, cell_y)` | the navigation cell readers see there, as a `NavigationFixtureCell` |
 
 The root also re-exports Core setup steps such as `grant_item`, `remove_items`, `grant_xp`,
 `learn_spell`, `forget_spell`, `apply_hit`, `kill_creature`, `sync_group_mirror` and

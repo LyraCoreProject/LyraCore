@@ -1,4 +1,4 @@
-//! Geometry Generations for terrain. The lifecycle and its costs are in
+//! Geometry Generations for terrain and navigation. The lifecycle and its costs are in
 //! docs/data-ingestion.md#geometry-generations; read it before changing a state or a reducer.
 
 use std::cell::RefCell;
@@ -10,20 +10,24 @@ use spacetimedb::{reducer, table, ReducerContext, Table};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GeometryKind {
     Terrain,
+    Navigation,
 }
 
 impl GeometryKind {
     const TERRAIN: u8 = 0;
+    const NAVIGATION: u8 = 1;
 
     pub(crate) fn code(self) -> u8 {
         match self {
             Self::Terrain => Self::TERRAIN,
+            Self::Navigation => Self::NAVIGATION,
         }
     }
 
     fn from_code(code: u8) -> Result<Self, String> {
         match code {
             Self::TERRAIN => Ok(Self::Terrain),
+            Self::NAVIGATION => Ok(Self::Navigation),
             _ => Err(format!(
                 "geometry kind {code} is not one this Module stores"
             )),
@@ -276,12 +280,37 @@ pub fn discard_geometry_generation(ctx: &ReducerContext, generation_id: u64) -> 
     generation.state = DISCARDED;
     let removal = match GeometryKind::from_code(generation.kind)? {
         GeometryKind::Terrain => crate::terrain::remove_generation_batch(ctx, &generation),
+        GeometryKind::Navigation => crate::nav::remove_generation_batch(ctx, &generation),
     };
     generation.stored_cells = generation.stored_cells.saturating_sub(removal.removed);
     if removal.finished {
         generations.id().delete(generation_id);
     } else {
         generations.id().update(generation);
+    }
+    Ok(())
+}
+
+/// Decodes the BSATN of `Vec<R>` and refuses bytes after the last row.
+pub(crate) fn decode_rows<R: spacetimedb::DeserializeOwned>(
+    bytes: &[u8],
+) -> Result<Vec<R>, String> {
+    let mut reader = bytes;
+    let rows = spacetimedb::sats::bsatn::from_reader(&mut reader)
+        .map_err(|e| format!("the rows do not decode: {e}"))?;
+    if !reader.is_empty() {
+        return Err(format!("{} bytes follow the last row", reader.len()));
+    }
+    Ok(rows)
+}
+
+/// Refuses a key that is not `cell_key(map_id, x, y)` of a cell on the map grid.
+pub(crate) fn check_cell_key(kind: GeometryKind, map_id: u32, key: u64) -> Result<(), String> {
+    let (cell_map, cell_x, cell_y) = ((key >> 32) as u32, (key >> 16) as u16, key as u16);
+    if cell_map != map_id || cell_x >= 1024 || cell_y >= 1024 {
+        return Err(format!(
+            "{kind:?} cell key {key} is not a cell of map {map_id}"
+        ));
     }
     Ok(())
 }
@@ -343,7 +372,7 @@ pub(crate) fn fixture_generation(
     }
     generations
         .try_insert(GeometryGeneration {
-            id: fixture_generation_id(map_id),
+            id: fixture_generation_id(kind, map_id),
             kind: kind.code(),
             map_id,
             state: ACTIVE,
@@ -355,10 +384,11 @@ pub(crate) fn fixture_generation(
         .map_err(|e| format!("cannot create the fixture generation of map {map_id}: {e}"))
 }
 
-/// The id of a map's fixture generation; an import's ids come from its manifest digest.
+/// The id of a map's fixture generation of `kind`: `u64::MAX - (kind << 32 | map)`. An import's
+/// ids come from its manifest digest.
 #[cfg(feature = "debug_reducers")]
-fn fixture_generation_id(map_id: u32) -> u64 {
-    u64::MAX - u64::from(map_id)
+fn fixture_generation_id(kind: GeometryKind, map_id: u32) -> u64 {
+    u64::MAX - (u64::from(kind.code()) << 32 | u64::from(map_id))
 }
 
 #[cfg(test)]
@@ -371,7 +401,11 @@ mod tests {
             GeometryKind::from_code(GeometryKind::Terrain.code()),
             Ok(GeometryKind::Terrain)
         );
-        assert!(GeometryKind::from_code(1).is_err());
+        assert_eq!(
+            GeometryKind::from_code(GeometryKind::Navigation.code()),
+            Ok(GeometryKind::Navigation)
+        );
+        assert!(GeometryKind::from_code(2).is_err());
     }
 
     #[test]

@@ -322,14 +322,11 @@ fn preflight_map_ownership(shard: &Shard, map_id: u32) -> Result<()> {
             .query_json("vmap", &format!("SELECT map_id FROM {table}"))
             .with_context(|| format!("query {table} map ownership"))
     };
-    let legacy_terrain = query("game_terrain_chunk")?;
-    let terrain = crate::geometry_generation::has_active(
-        shard,
-        map_id,
-        crate::geometry_generation::Kind::Terrain,
-    )? || sql_has_map(&legacy_terrain, map_id)?;
-    let nav = query("game_nav_chunk")?;
-    if terrain && sql_has_map(&nav, map_id)? {
+    use crate::geometry_generation::{has_active, Kind};
+    let owns = |kind: Kind, legacy: &str| -> Result<bool> {
+        Ok(has_active(shard, map_id, kind)? || sql_has_map(&query(legacy)?, map_id)?)
+    };
+    if owns(Kind::Terrain, "game_terrain_chunk")? && owns(Kind::Navigation, "game_nav_chunk")? {
         Ok(())
     } else {
         bail!("target database {} does not own complete spatial map {map_id} (terrain and nav ownership are both required)", shard.db)

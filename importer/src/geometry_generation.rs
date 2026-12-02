@@ -32,12 +32,14 @@ const LIFECYCLE: [(&str, &[&str]); 3] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Terrain,
+    Navigation,
 }
 
 impl Kind {
     fn name(self) -> &'static str {
         match self {
             Self::Terrain => "terrain",
+            Self::Navigation => "navigation",
         }
     }
 
@@ -45,35 +47,51 @@ impl Kind {
     fn code(self) -> u8 {
         match self {
             Self::Terrain => 0,
+            Self::Navigation => 1,
         }
     }
 
     fn from_code(code: u64) -> Option<Self> {
-        (code == u64::from(Self::Terrain.code())).then_some(Self::Terrain)
+        [Self::Terrain, Self::Navigation]
+            .into_iter()
+            .find(|kind| u64::from(kind.code()) == code)
     }
 
-    /// The BSATN size of one row.
+    /// The largest BSATN size of one row; a navigation row without obstruction is 1,024 bytes
+    /// shorter.
     fn row_bytes(self) -> u64 {
         match self {
             Self::Terrain => 617,
+            Self::Navigation => 1_564,
         }
     }
 
     fn table(self) -> &'static str {
         match self {
             Self::Terrain => "game_terrain_cell",
+            Self::Navigation => "game_navigation_cell",
         }
     }
 
     fn append(self) -> &'static str {
         match self {
             Self::Terrain => "append_terrain_cells",
+            Self::Navigation => "append_navigation_cells",
+        }
+    }
+
+    /// The Module's `LEGACY_SWEEP_COLUMNS` of each kind.
+    fn legacy_sweep_columns(self) -> usize {
+        match self {
+            Self::Terrain => 16,
+            Self::Navigation => 4,
         }
     }
 
     fn legacy(self) -> (&'static str, &'static str) {
         match self {
             Self::Terrain => ("game_terrain_chunk", "remove_legacy_terrain"),
+            Self::Navigation => ("game_nav_chunk", "remove_legacy_navigation"),
         }
     }
 }
@@ -189,10 +207,10 @@ struct Generation {
 }
 
 impl Generation {
-    /// The cells it holds and their size, as a run prints them.
+    /// The cells it holds and the most they can weigh, as a run prints them.
     fn size(&self) -> String {
         format!(
-            "{}/{} cells, about {} MB",
+            "{}/{} cells, at most {} MB",
             self.stored_cells,
             self.expected_cells,
             self.stored_cells * Kind::from_code(self.kind).map_or(0, Kind::row_bytes) / 1_000_000
@@ -385,7 +403,7 @@ pub(crate) fn apply(shard: &Shard, plan: &Plan) -> Result<()> {
     let legacy = legacy_rows(shard, plan)?;
     if legacy > 0 {
         let reducer = kind.legacy().1;
-        for first_column in (0..1024u16).step_by(LEGACY_SWEEP_COLUMNS) {
+        for first_column in (0..1024u16).step_by(kind.legacy_sweep_columns()) {
             shard.call_reducer_args(reducer, &[json!(map_id), json!(first_column)])?;
             requests += 1;
         }
@@ -404,9 +422,6 @@ pub(crate) fn apply(shard: &Shard, plan: &Plan) -> Result<()> {
     );
     Ok(())
 }
-
-// The Module's `LEGACY_SWEEP_COLUMNS`.
-const LEGACY_SWEEP_COLUMNS: usize = 16;
 
 fn stored_keys(shard: &Shard, kind: Kind, id: u64) -> Result<HashSet<u64>> {
     let output = shard.query_json(
