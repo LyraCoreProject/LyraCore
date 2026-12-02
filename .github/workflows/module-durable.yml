@@ -79,7 +79,10 @@ jobs:
       # The importer's own durable tests that need no World Source or client files.
       - name: Check load_rows tables and world reimports
         if: matrix.shard == 0
-        run: cargo test -p lyracore-importer --bin lyracore-importer -- --ignored --test-threads=1 load::tests:: world_import::reimport_tests:: world_import::gameobjects_tests::imported_open_chest_can_be_looted
+        run: >-
+          cargo test -p lyracore-importer --bin lyracore-importer -- --ignored --test-threads=1
+          load::tests:: world_import::reimport_tests::
+          world_import::gameobjects_tests::imported_open_chest_can_be_looted
 
       # The first publish compiles the Module into the shared Wasm cache; do it once here.
       - name: Warm the Module compile caches
