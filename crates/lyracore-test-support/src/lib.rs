@@ -489,7 +489,8 @@ impl Standalone {
         self.assert_sql_database(&self.database, query);
     }
 
-    /// Writes each named INSERT with every published column in published order first.
+    /// Writes each named INSERT with every published column in published order first; an omitted
+    /// column takes its published default.
     pub fn assert_sql_database(&self, database: &str, query: &str) {
         let query = lyracore_shared::import_sql::in_table_order(query, |table| {
             self.published_schema(database).fixture.columns(table)

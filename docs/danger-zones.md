@@ -19,24 +19,28 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
    - A new column goes at the END of the struct with a `#[default(...)]`. That is an additive
      auto-migrate. A column anywhere else makes the publish abort.
    - SpacetimeDB SQL INSERT needs every column, and it matches values to columns by position, not by
-     the names it lists. It never checks those names. The importer's SQL families and
-     `Standalone::assert_sql` read the published columns from the Module definition and pass each
-     statement through `lyracore_shared::import_sql::in_table_order`. That writes every published
-     column in published order. It takes each value from the statement or else from
-     `import_sql_defaults.txt`, and refuses a name the table lacks or a column with neither, before
-     any statement of the batch runs. The Native Host's `host.sql` reorders the same way through
-     `native-host/sql_defaults.py`. `spacetime describe` and `SELECT *` report the published
-     snake_case names (`value1` as `value_1`), SQL accepts either name, and both writers convert the
-     statement's names before they compare. Both `canonical` ports follow SpacetimeDB 2.14's
-     convert_case 0.6 naming; recheck them when SpacetimeDB is upgraded. Any other SQL writer must
-     name columns in table order. Durable tests write fixture rows with `Standalone::insert_row`,
-     which reads the published columns and their declared defaults, so a new column needs nothing
-     there. When an existing importer or native check INSERT can omit the new column, add its
-     default to `crates/lyracore-shared/src/import_sql_defaults.txt`. The importer's SQL families,
-     the native check and the `conformance/support` worlds fill it from there. The families on
-     `load_rows` ([data ingestion](data-ingestion.md#full-source-import) lists them) take an omitted
-     column's published `#[default]` instead, and name each column by its published snake_case
-     name: `in_table_order` accepted `value1` for `value_1`, `load_rows` does not.
+     the names it lists. It never checks those names. The importer's SQL families,
+     `Standalone::assert_sql` and the Native Host's `host.sql` pass each statement through an
+     `in_table_order` (`lyracore_shared::import_sql`, or `native-host/sql_defaults.py` for the Native
+     Host). That writes every published column in published order. It takes each value from the
+     statement or else from the column's default, and refuses a name the table lacks or a column
+     with neither, before any statement of the batch runs. The test writers (`assert_sql`,
+     `Standalone::insert_row` and `host.sql`) read each column's default from the published Module
+     definition, the struct's `#[default]`, once per database and publish, so a new column needs
+     nothing there. The importer's SQL families still take it from
+     `crates/lyracore-shared/src/import_sql_defaults.txt`: when one of their INSERTs can omit a new
+     column, add its default there. The file goes with ADR 0011 step 5's last pull request.
+     `spacetime describe` and `SELECT *` report the published snake_case names (`value1` as
+     `value_1`), SQL accepts either name, and the `in_table_order` writers convert the statement's
+     names before they compare; `insert_row` takes only the published name and names it when given
+     the Rust spelling. Both `canonical` ports follow SpacetimeDB 2.14's convert_case 0.6 naming;
+     recheck them when SpacetimeDB is upgraded. Any other SQL writer must name columns in table
+     order. `insert_row` fills a column with neither a value nor a default with its type's zero, the
+     zero Identity included. SpacetimeDB 2.14 SQL has no literal for a Timestamp, an Option, an enum
+     or a Vec other than bytes, so a fixture writes a table with one of those through a reducer. The
+     families on `load_rows` ([data ingestion](data-ingestion.md#full-source-import) lists them) take
+     an omitted column's published `#[default]` instead, and name each column by its published
+     snake_case name: `in_table_order` accepted `value1` for `value_1`, `load_rows` does not.
    - Change native reducer arguments and their Host calls together. The Host and Module also share
      the BSATN layouts of `game_native_cipher` and `game_native_packet`. Update
      `native-host/src/feed.rs` with `module/src/native/mod.rs`, then run the native protocol check.

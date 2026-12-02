@@ -1,12 +1,18 @@
 //! SpacetimeDB SQL INSERT needs every column, and assigns values by column position, not by name.
 
+/// A published column, with its declared default as an SQL literal when it has one.
+pub struct PublishedColumn {
+    pub name: String,
+    pub default: Option<String>,
+}
+
 /// Writes each named INSERT with every published column in published order; see
 /// docs/danger-zones.md §1 item 2. Errs when an INSERT is unreadable, names a table or column the
 /// Module lacks or a column twice, has a row of the wrong length, or leaves a published column with
 /// no value and no default.
 pub fn in_table_order(
     sql: &str,
-    published_columns: impl Fn(&str) -> Option<Vec<String>>,
+    published_columns: impl Fn(&str) -> Option<Vec<PublishedColumn>>,
 ) -> Result<String, String> {
     let statements = statements(sql)
         .into_iter()
@@ -22,7 +28,7 @@ enum Cell<'a> {
 
 fn ordered(
     statement: &str,
-    published_columns: &impl Fn(&str) -> Option<Vec<String>>,
+    published_columns: &impl Fn(&str) -> Option<Vec<PublishedColumn>>,
 ) -> Result<String, String> {
     let Some(insert) = NamedInsert::parse(statement)? else {
         return Ok(statement.to_owned());
@@ -32,25 +38,25 @@ fn ordered(
         .ok_or_else(|| format!("the published Module has no table `{table}`"))?;
     let named: Vec<String> = insert.columns.iter().map(|name| canonical(name)).collect();
     for (at, name) in insert.columns.iter().enumerate() {
-        if !published.contains(&named[at]) {
+        if !published.iter().any(|column| column.name == named[at]) {
             return Err(format!("{table} has no column `{name}`"));
         }
         if named[..at].contains(&named[at]) {
             return Err(format!("{table}.{name} is named twice"));
         }
     }
-    let cells = published
-        .iter()
-        .map(
-            |column| match named.iter().position(|name| name == column) {
-                Some(at) => Ok(Cell::Named(at)),
-                None => migration_defaults(table)
-                    .find(|(name, _)| canonical(name) == *column)
-                    .map(|(_, value)| Cell::Default(value))
-                    .ok_or_else(|| format!("{table}.{column} has no value and no default")),
-            },
-        )
-        .collect::<Result<Vec<_>, _>>()?;
+    let cells =
+        published
+            .iter()
+            .map(
+                |column| match named.iter().position(|name| *name == column.name) {
+                    Some(at) => Ok(Cell::Named(at)),
+                    None => column.default.as_deref().map(Cell::Default).ok_or_else(|| {
+                        format!("{table}.{} has no value and no default", column.name)
+                    }),
+                },
+            )
+            .collect::<Result<Vec<_>, _>>()?;
     let rows = value_rows(insert.values)
         .ok_or_else(|| format!("{table}: malformed VALUES"))?
         .iter()
@@ -75,7 +81,11 @@ fn ordered(
     Ok(format!(
         "{}INSERT INTO {table} ({}) VALUES {}",
         insert.indent,
-        published.join(","),
+        published
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>()
+            .join(","),
         rows.join(",")
     ))
 }
@@ -120,7 +130,7 @@ impl<'a> NamedInsert<'a> {
 }
 
 // Ports SpacetimeDB 2.14's convert_case 0.6 Case::Snake column naming (value1 → value_1).
-fn canonical(name: &str) -> String {
+pub fn canonical(name: &str) -> String {
     let chars: Vec<char> = name.chars().collect();
     let mut words: Vec<String> = vec![String::new()];
     for (at, &c) in chars.iter().enumerate() {
@@ -155,6 +165,14 @@ fn keyword<'a>(text: &'a str, word: &str) -> Option<&'a str> {
     let rest = text.get(word.len()..)?;
     let continues = rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
     (text[..word.len()].eq_ignore_ascii_case(word) && !continues).then_some(rest)
+}
+
+/// The importer's default for a column its SQL families leave out; the defaults file goes with
+/// ADR 0011 step 5's last pull request.
+pub fn migration_default(table: &str, column: &str) -> Option<&'static str> {
+    migration_defaults(table)
+        .find(|(name, _)| canonical(name) == column)
+        .map(|(_, value)| value)
 }
 
 fn migration_defaults(table: &str) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
@@ -303,7 +321,7 @@ fn append_statement(output: &mut String, sql: &str) {
 mod tests {
     use super::*;
 
-    fn published(table: &str) -> Option<Vec<String>> {
+    fn published(table: &str) -> Option<Vec<PublishedColumn>> {
         let columns: &[&str] = match table {
             "game_faction" => &[
                 "faction_id",
@@ -325,7 +343,21 @@ mod tests {
             "game_gossip_condition" => &["condition_id", "value_1", "value_2"],
             _ => return None,
         };
-        Some(columns.iter().map(|&column| column.to_owned()).collect())
+        let default = |column: &str| match column {
+            "required_skill_value" => Some("-1"),
+            "required_min_rep_faction" | "required_min_rep_value" => Some("0"),
+            "required_max_rep_faction" | "required_max_rep_value" => Some("0"),
+            _ => None,
+        };
+        Some(
+            columns
+                .iter()
+                .map(|&column| PublishedColumn {
+                    name: column.to_owned(),
+                    default: default(column).map(str::to_owned),
+                })
+                .collect(),
+        )
     }
 
     #[test]
@@ -340,13 +372,26 @@ mod tests {
     }
 
     #[test]
-    fn unnamed_published_columns_take_their_default_and_unpublished_defaults_are_ignored() {
+    fn unnamed_columns_take_the_default_their_caller_publishes() {
         let sql = "INSERT INTO game_quest_template (entry,required_skill) VALUES (1,129)";
         assert_eq!(
             in_table_order(sql, published).unwrap(),
             "INSERT INTO game_quest_template (entry,required_skill,required_skill_value,required_min_rep_faction,required_min_rep_value,required_max_rep_faction,required_max_rep_value) \
-             VALUES (1,129,0,0,0,0,0)"
+             VALUES (1,129,-1,0,0,0,0)"
         );
+    }
+
+    #[test]
+    fn the_importer_default_of_a_column_matches_its_published_name() {
+        assert_eq!(
+            migration_default("game_item_template", "spellppmrate_1"),
+            Some("0.0")
+        );
+        assert_eq!(
+            migration_default("game_creature_display", "bounding_radius"),
+            Some("0.389")
+        );
+        assert_eq!(migration_default("game_creature_display", "id"), None);
     }
 
     #[test]

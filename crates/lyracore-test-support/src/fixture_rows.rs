@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Display;
 
+use lyracore_shared::import_sql::{canonical, PublishedColumn};
+
 pub type Field<'a> = (&'a str, &'a dyn Display);
 
 pub(crate) struct FixtureSchema {
@@ -10,7 +12,8 @@ pub(crate) struct FixtureSchema {
 struct Column {
     name: String,
     quoted: bool,
-    fill: Result<String, String>,
+    declared: Option<String>,
+    zero: Result<String, String>,
 }
 
 impl FixtureSchema {
@@ -47,16 +50,26 @@ impl FixtureSchema {
                     .enumerate()
                     .map(|(index, element)| {
                         let kind = &element["algebraic_type"];
+                        let name = element["name"]["some"].as_str().expect("column name");
+                        let declared = defaults.get(&(index as u64)).map(|bytes| {
+                            declared_default(kind, bytes).unwrap_or_else(|| {
+                                panic!(
+                                    "the declared default of {} is not readable as {}",
+                                    name,
+                                    type_name(kind)
+                                )
+                            })
+                        });
                         Column {
-                            name: element["name"]["some"]
-                                .as_str()
-                                .expect("column name")
-                                .to_owned(),
+                            name: name.to_owned(),
                             quoted: kind.get("String").is_some(),
-                            fill: match defaults.get(&(index as u64)) {
-                                Some(bytes) => declared_default(kind, bytes),
-                                None => zero(kind),
+                            zero: match declared {
+                                Some(None) => {
+                                    Err(format!("{} with a declared default", type_name(kind)))
+                                }
+                                _ => zero(kind).ok_or_else(|| type_name(kind)),
                             },
+                            declared: declared.flatten(),
                         }
                     })
                     .collect();
@@ -66,9 +79,17 @@ impl FixtureSchema {
         Self { tables }
     }
 
-    pub(crate) fn columns(&self, table: &str) -> Option<Vec<String>> {
+    pub(crate) fn columns(&self, table: &str) -> Option<Vec<PublishedColumn>> {
         let columns = self.tables.get(table)?;
-        Some(columns.iter().map(|column| column.name.clone()).collect())
+        Some(
+            columns
+                .iter()
+                .map(|column| PublishedColumn {
+                    name: column.name.clone(),
+                    default: column.declared.clone(),
+                })
+                .collect(),
+        )
     }
 
     pub(crate) fn insert(&self, table: &str, rows: &[&[Field]]) -> String {
@@ -85,12 +106,7 @@ impl FixtureSchema {
                     let column = columns
                         .iter()
                         .find(|column| column.name == *name)
-                        .unwrap_or_else(|| {
-                            panic!(
-                                "{table} has no column `{name}`; its columns are {}",
-                                column_list(columns)
-                            )
-                        });
+                        .unwrap_or_else(|| panic!("{}", unknown_column(table, name, columns)));
                     let text = value.to_string();
                     let literal = if column.quoted {
                         format!("'{}'", text.replace('\'', "''"))
@@ -106,12 +122,14 @@ impl FixtureSchema {
                     .iter()
                     .map(|column| match named.get(column.name.as_str()) {
                         Some(literal) => literal.as_str(),
-                        None => column.fill.as_deref().unwrap_or_else(|kind| {
-                            panic!(
+                        None => match (&column.declared, &column.zero) {
+                            (Some(default), _) => default.as_str(),
+                            (None, Ok(zero)) => zero.as_str(),
+                            (None, Err(kind)) => panic!(
                                 "{table}.{} is {kind}, which has no SQL zero; name its value",
                                 column.name
-                            )
-                        }),
+                            ),
+                        },
                     })
                     .collect();
                 format!("({})", cells.join(","))
@@ -125,6 +143,17 @@ impl FixtureSchema {
     }
 }
 
+fn unknown_column(table: &str, name: &str, columns: &[Column]) -> String {
+    let published = canonical(name);
+    if columns.iter().any(|column| column.name == published) {
+        return format!("{table} has no column `{name}`; its published name is `{published}`");
+    }
+    format!(
+        "{table} has no column `{name}`; its columns are {}",
+        column_list(columns)
+    )
+}
+
 fn column_list(columns: &[Column]) -> String {
     columns
         .iter()
@@ -133,45 +162,87 @@ fn column_list(columns: &[Column]) -> String {
         .join(",")
 }
 
-fn zero(kind: &serde_json::Value) -> Result<String, String> {
-    let name = primitive(kind);
-    Ok(match name.as_deref() {
-        Some("Bool") => "false".into(),
-        Some("String") => "''".into(),
-        Some("F32" | "F64") => "0.0".into(),
-        Some("U8" | "U16" | "U32" | "U64" | "U128" | "I8" | "I16" | "I32" | "I64" | "I128") => {
-            "0".into()
-        }
-        _ => return Err(kind.to_string()),
+fn zero(kind: &serde_json::Value) -> Option<String> {
+    if is_identity(kind) {
+        return Some(format!("0x{}", "0".repeat(64)));
+    }
+    Some(match primitive(kind)?.as_str() {
+        "Bool" => "false".into(),
+        "String" => "''".into(),
+        "F32" | "F64" => "0.0".into(),
+        "U8" | "U16" | "U32" | "U64" | "U128" | "I8" | "I16" | "I32" | "I64" | "I128" => "0".into(),
+        _ => return None,
     })
 }
 
-// SpacetimeDB stores a declared `#[default(..)]` as the value's little-endian BSATN bytes.
-fn declared_default(kind: &serde_json::Value, hex: &str) -> Result<String, String> {
+// SpacetimeDB stores a declared `#[default(..)]` as the value's little-endian BSATN bytes. The
+// inner `None` is a type SQL INSERT has no literal for, such as an Option or an enum.
+fn declared_default(kind: &serde_json::Value, hex: &str) -> Option<Option<String>> {
     let bytes: Vec<u8> = (0..hex.len())
         .step_by(2)
-        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).expect("default value is hex"))
-        .collect();
-    fn array<const N: usize>(bytes: &[u8]) -> [u8; N] {
-        bytes
-            .try_into()
-            .expect("default value width matches its type")
+        .map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok())
+        .collect::<Option<_>>()?;
+    fn array<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
+        bytes.try_into().ok()
     }
-    let name = primitive(kind);
-    Ok(match name.as_deref() {
-        Some("Bool") => (array::<1>(&bytes)[0] != 0).to_string(),
-        Some("U8") => u8::from_le_bytes(array(&bytes)).to_string(),
-        Some("U16") => u16::from_le_bytes(array(&bytes)).to_string(),
-        Some("U32") => u32::from_le_bytes(array(&bytes)).to_string(),
-        Some("U64") => u64::from_le_bytes(array(&bytes)).to_string(),
-        Some("I8") => i8::from_le_bytes(array(&bytes)).to_string(),
-        Some("I16") => i16::from_le_bytes(array(&bytes)).to_string(),
-        Some("I32") => i32::from_le_bytes(array(&bytes)).to_string(),
-        Some("I64") => i64::from_le_bytes(array(&bytes)).to_string(),
-        Some("F32") => format!("{:?}", f32::from_le_bytes(array(&bytes))),
-        Some("F64") => format!("{:?}", f64::from_le_bytes(array(&bytes))),
-        _ => return Err(format!("{kind} with a declared default")),
-    })
+    if is_identity(kind) {
+        let big_endian: String = array::<32>(&bytes)?
+            .iter()
+            .rev()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        return Some(Some(format!("0x{big_endian}")));
+    }
+    let Some(name) = primitive(kind) else {
+        return Some(None);
+    };
+    Some(Some(match name.as_str() {
+        "Bool" => (array::<1>(&bytes)?[0] != 0).to_string(),
+        "U8" => u8::from_le_bytes(array(&bytes)?).to_string(),
+        "U16" => u16::from_le_bytes(array(&bytes)?).to_string(),
+        "U32" => u32::from_le_bytes(array(&bytes)?).to_string(),
+        "U64" => u64::from_le_bytes(array(&bytes)?).to_string(),
+        "U128" => u128::from_le_bytes(array(&bytes)?).to_string(),
+        "I8" => i8::from_le_bytes(array(&bytes)?).to_string(),
+        "I16" => i16::from_le_bytes(array(&bytes)?).to_string(),
+        "I32" => i32::from_le_bytes(array(&bytes)?).to_string(),
+        "I64" => i64::from_le_bytes(array(&bytes)?).to_string(),
+        "I128" => i128::from_le_bytes(array(&bytes)?).to_string(),
+        "F32" => format!("{:?}", f32::from_le_bytes(array(&bytes)?)),
+        "F64" => format!("{:?}", f64::from_le_bytes(array(&bytes)?)),
+        "String" => {
+            let length = u32::from_le_bytes(array(bytes.get(..4)?)?) as usize;
+            let text = std::str::from_utf8(bytes.get(4..)?).ok()?;
+            if text.len() != length {
+                return None;
+            }
+            format!("'{}'", text.replace('\'', "''"))
+        }
+        _ => return Some(None),
+    }))
+}
+
+fn is_identity(kind: &serde_json::Value) -> bool {
+    kind["Product"]["elements"]
+        .as_array()
+        .is_some_and(|elements| {
+            elements.len() == 1 && elements[0]["name"]["some"] == "__identity__"
+        })
+}
+
+fn type_name(kind: &serde_json::Value) -> String {
+    if is_identity(kind) {
+        return "an Identity".into();
+    }
+    let special = kind["Product"]["elements"][0]["name"]["some"].as_str();
+    match (primitive(kind), special) {
+        (Some(name), _) => name,
+        (None, Some("__timestamp_micros_since_unix_epoch__")) => "a Timestamp".into(),
+        (None, Some("__time_duration_micros__")) => "a TimeDuration".into(),
+        _ if kind.get("Array").is_some() => "a Vec".into(),
+        _ if kind.get("Sum").is_some() || kind.get("Ref").is_some() => "an Option or enum".into(),
+        _ => kind.to_string(),
+    }
 }
 
 fn primitive(kind: &serde_json::Value) -> Option<String> {
@@ -251,5 +322,102 @@ mod tests {
     #[should_panic(expected = "game_fixture.owner is")]
     fn a_column_without_a_sql_zero_must_be_named() {
         schema().insert("game_fixture", &[&[("id", &1)]]);
+    }
+
+    fn published_types() -> FixtureSchema {
+        let column = |name: &str, kind: serde_json::Value| json!({"name": {"some": name}, "algebraic_type": kind});
+        let identity = json!({"Product": {"elements": [
+            {"name": {"some": "__identity__"}, "algebraic_type": {"U256": []}},
+        ]}});
+        let option = json!({"Sum": {"variants": [
+            {"name": {"some": "some"}, "algebraic_type": {"U32": []}},
+            {"name": {"some": "none"}, "algebraic_type": {"Product": {"elements": []}}},
+        ]}});
+        FixtureSchema::from_describe(&json!({"sections": [
+            {"Typespace": {"types": [
+                {"Product": {"elements": [
+                    column("value_1", json!({"U32": []})),
+                    column("owner", identity.clone()),
+                    column("source", identity),
+                    column("label", json!({"String": []})),
+                ]}},
+                {"Product": {"elements": [
+                    column("id", json!({"U32": []})),
+                    column("cap", option),
+                ]}},
+            ]}},
+            {"Tables": [
+                {
+                    "source_name": "game_fixture",
+                    "product_type_ref": 0,
+                    "default_values": [
+                        {"col_id": 2, "value": format!("01{}", "00".repeat(31))},
+                        {"col_id": 3, "value": "050000004f27426f62"},
+                    ],
+                },
+                {
+                    "source_name": "game_capped",
+                    "product_type_ref": 1,
+                    "default_values": [{"col_id": 1, "value": "01"}],
+                },
+            ]},
+        ]}))
+    }
+
+    #[test]
+    fn an_identity_takes_its_declared_default_or_the_zero_identity_and_a_string_its_default() {
+        let sql = published_types().insert("game_fixture", &[&[("value_1", &1)]]);
+        let zero = "0".repeat(64);
+        let source = format!("{}01", "0".repeat(62));
+        assert_eq!(
+            sql,
+            format!(
+                "INSERT INTO game_fixture (value_1,owner,source,label) \
+                 VALUES (1,0x{zero},0x{source},'O''Bob')"
+            )
+        );
+    }
+
+    #[test]
+    fn a_sql_writer_gets_each_declared_default_it_can_write() {
+        let schema = published_types();
+        let defaults = |table| -> Vec<(String, Option<String>)> {
+            schema
+                .columns(table)
+                .unwrap()
+                .into_iter()
+                .map(|column| (column.name, column.default))
+                .collect()
+        };
+        let source = format!("0x{}01", "0".repeat(62));
+        assert_eq!(
+            defaults("game_fixture"),
+            [
+                ("value_1".into(), None),
+                ("owner".into(), None),
+                ("source".into(), Some(source)),
+                ("label".into(), Some("'O''Bob'".into())),
+            ]
+        );
+        assert_eq!(
+            defaults("game_capped"),
+            [("id".into(), None), ("cap".into(), None)]
+        );
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "game_fixture has no column `value1`; its published name is `value_1`"
+    )]
+    fn a_rust_field_name_points_at_the_published_name() {
+        published_types().insert("game_fixture", &[&[("value1", &1)]]);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "game_capped.cap is an Option or enum with a declared default, which has no SQL zero"
+    )]
+    fn a_declared_default_sql_cannot_write_must_be_named() {
+        published_types().insert("game_capped", &[&[("id", &1)]]);
     }
 }

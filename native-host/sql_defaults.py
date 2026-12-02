@@ -1,12 +1,56 @@
-"""Materialize migration defaults for older SQL INSERT statements."""
+"""Write SQL INSERTs the way SpacetimeDB 2.14 reads them: every published column, in published order,
+an omitted column taking its published default; see docs/danger-zones.md §1 item 2."""
 
 import re
-from pathlib import Path
+import struct
 
-DEFAULTS = {}
-for declaration in (Path(__file__).resolve().parents[1] / 'crates/lyracore-shared/src/import_sql_defaults.txt').read_text().splitlines():
-    table, column, value = declaration.split()
-    DEFAULTS.setdefault(table, []).append((column, value))
+INTEGERS = {f'{sign}{bits}': sign == 'I' for sign in 'UI' for bits in (8, 16, 32, 64, 128)}
+
+
+def section(definition, kind):
+    return next(part[kind] for part in definition['sections'] if kind in part)
+
+
+def published_columns(definition):
+    """Each table's published columns in stored order, as (name, default) pairs; the default is the
+    declared default as an SQL literal, or None when there is none or SQL has no literal for its type."""
+    types = section(definition, 'Typespace')['types']
+    tables = {}
+    for table in section(definition, 'Tables'):
+        defaults = {default['col_id']: default['value'] for default in table.get('default_values') or []}
+        elements = types[table['product_type_ref']]['Product']['elements']
+        tables[table['source_name']] = [
+            (element['name']['some'], literal(element['algebraic_type'], bytes.fromhex(defaults[at])) if at in defaults else None)
+            for at, element in enumerate(elements)]
+    return tables
+
+
+def literal(kind, value):
+    """The SQL literal of a declared default's little-endian BSATN bytes."""
+    name = next(iter(kind)) if len(kind) == 1 and kind[next(iter(kind))] == [] else None
+    elements = kind.get('Product', {}).get('elements', [])
+    if len(elements) == 1 and elements[0]['name'].get('some') == '__identity__':
+        return '0x' + value[::-1].hex()
+    if name == 'Bool':
+        return 'true' if value[0] else 'false'
+    if name in INTEGERS:
+        return str(int.from_bytes(value, 'little', signed=INTEGERS[name]))
+    if name == 'F64':
+        return repr(struct.unpack('<d', value)[0])
+    if name == 'F32':
+        return shortest_f32(struct.unpack('<f', value)[0])
+    if name == 'String':
+        return "'" + value[4:].decode().replace("'", "''") + "'"
+    return None
+
+
+def shortest_f32(number):
+    """The shortest text that reads back as the same F32, as Rust's `{:?}` writes it (0.389, -1.0)."""
+    for digits in range(1, 10):
+        text = repr(float(f'{number:.{digits}g}'))
+        if struct.unpack('<f', struct.pack('<f', float(text)))[0] == number:
+            return text
+    return repr(number)
 
 
 def canonical(name):
@@ -28,35 +72,6 @@ def canonical(name):
 
 def statements_of(query):
     return re.split(r"(;)(?=(?:[^']*'[^']*')*[^']*$)", query)
-
-
-def insert_defaults(query):
-    statements = statements_of(query)
-    for index, statement in enumerate(statements):
-        match = re.match(r'\s*INSERT INTO (\w+)\s*\(([^)]*)\)\s*VALUES', statement)
-        if not match or match[1] not in DEFAULTS:
-            continue
-        columns = [column.strip() for column in match[2].split(',')]
-        named = {canonical(column) for column in columns}
-        missing = [(name, value) for name, value in DEFAULTS[match[1]] if canonical(name) not in named]
-        if not missing:
-            continue
-        close = statement.index(')', match.start(2))
-        output = [statement[:close], ''.join(',' + name for name, _ in missing), statement[close:match.end()]]
-        depth, quoted = 0, False
-        for char in statement[match.end():]:
-            if char == "'":
-                quoted = not quoted
-            if not quoted:
-                if char == '(':
-                    depth += 1
-                elif char == ')':
-                    depth -= 1
-                    if depth == 0:
-                        output.append(''.join(',' + value for _, value in missing))
-            output.append(char)
-        statements[index] = ''.join(output)
-    return ''.join(statements)
 
 
 def value_rows(text):
@@ -87,10 +102,11 @@ def value_rows(text):
 
 
 def in_table_order(query, columns_of):
-    """SpacetimeDB SQL assigns INSERT values by table position, so write named columns in that order.
+    """Writes each named INSERT with every published column in published order. `columns_of(table)`
+    gives the (name, default) pairs of `published_columns`.
 
-    Raises ValueError for a column the table lacks, a column named twice, unreadable VALUES or a row of
-    the wrong length.
+    Raises ValueError for a column the table lacks, a column named twice, unreadable VALUES, a row of
+    the wrong length or an omitted column with no default.
     """
     statements = statements_of(query)
     for index, statement in enumerate(statements):
@@ -100,7 +116,8 @@ def in_table_order(query, columns_of):
         table = match[2]
         columns = [column.strip() for column in match[3].split(',')]
         named = [canonical(column) for column in columns]
-        order = columns_of(table)
+        published = columns_of(table)
+        order = [name for name, _ in published]
         for at, column in enumerate(columns):
             if named[at] not in order:
                 raise ValueError(f'{table} has no column `{column}`')
@@ -112,8 +129,10 @@ def in_table_order(query, columns_of):
         for row in rows:
             if len(row) != len(columns):
                 raise ValueError(f'{table}: {len(row)} values for {len(columns)} columns')
-        ordered = [column for column in order if column in named]
-        positions = [named.index(column) for column in ordered]
-        values = ','.join('(' + ','.join(row[position] for position in positions) + ')' for row in rows)
-        statements[index] = f"{match[1]}({','.join(ordered)}){match[4]}{values}"
+        for name, default in published:
+            if name not in named and default is None:
+                raise ValueError(f'{table}.{name} has no value and no default')
+        values = ','.join('(' + ','.join(row[named.index(name)] if name in named else default
+                                         for name, default in published) + ')' for row in rows)
+        statements[index] = f"{match[1]}({','.join(order)}){match[4]}{values}"
     return ''.join(statements)

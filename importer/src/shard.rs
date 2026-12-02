@@ -362,12 +362,21 @@ const NODE_BODY_LIMIT: usize = 2 * 1024 * 1024;
 pub(crate) const LOAD_BATCH_BYTES: usize = (NODE_BODY_LIMIT - 4096) / 2;
 
 fn in_published_order(stmts: &[String], published: &Published) -> Result<Vec<String>> {
+    use lyracore_shared::import_sql::{migration_default, PublishedColumn};
     stmts
         .iter()
         .map(|sql| {
             lyracore_shared::import_sql::in_table_order(sql, |table| {
                 let columns = published.tables.get(table)?;
-                Some(columns.iter().map(|column| column.name.clone()).collect())
+                Some(
+                    columns
+                        .iter()
+                        .map(|column| PublishedColumn {
+                            name: column.name.clone(),
+                            default: migration_default(table, &column.name).map(str::to_owned),
+                        })
+                        .collect(),
+                )
             })
             .map_err(anyhow::Error::msg)
         })
