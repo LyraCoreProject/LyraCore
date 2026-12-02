@@ -118,7 +118,7 @@ def check(host):
     assert cross(member, member_guid, continent, leave) == 0
     leader.send(0x31d)
     assert received(leader, 0x31e) == [struct.pack('<I', 36)]
-    host.wait_until(lambda: not host.rows('SELECT id FROM game_world_instance_reset'),
+    host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 11'),
                     'the reset did not reach every Instance Shard')
     later.send(0x6e, b'Allocmember\0')
     assert received(later, 0x7f) == [struct.pack('<I', 0) + b'Allocmember\0' + struct.pack('<I', 4)]

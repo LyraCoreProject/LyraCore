@@ -215,8 +215,9 @@ the Character has held, and a vendor's sale the rank it holds now ([Honor](#hono
 source fields committed with an Operator spell edit. See [spell edits](operator-content-api.md#spell-edits)
 for replacement and import rules. Existing spell table layouts stay unchanged.
 
-`game_world_instance_reset` and `game_instance_reset_result` are new private outboxes for manual
-Instance resets. They start empty; no existing columns or IDC signatures change. Reset state uses
+`game_world_instance_reset` and `game_instance_reset_result` were the private outboxes for manual
+Instance resets; resets now travel as Peer Calls of the Instance kind, and the two outboxes stay
+until their rows drain ([Instance outbox removal](danger-zones.md#instance-outbox-removal)). Reset state uses
 the existing `game_instance.reset_requested` field. See [Instance lifecycle](instance-lifecycle.md#manual-resets).
 
 `game_instance.holder_guid` is end-appended with 0, which means a run without a holder. See the
