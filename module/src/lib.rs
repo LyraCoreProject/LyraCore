@@ -214,6 +214,7 @@ mod mount;
 mod nav;
 mod npc_interaction;
 mod online;
+mod pass;
 
 mod operations;
 mod operator_content;

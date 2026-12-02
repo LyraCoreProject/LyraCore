@@ -963,12 +963,15 @@ mod native_delivery_write_discipline {
     }
 }
 
-// ADR 0012 §5, step 6a: a write that can change equipped stats must drop the unit's summary.
+// ADR 0012 §5, steps 6a and 6b: a write that can change what a pass holds must drop it.
 #[cfg(test)]
 mod equipped_summary_tripwire {
     const ITEM_TABLES: &str = "module/src/items/tables.rs";
     const TEMPORARY: &str = "module/src/items/temporary_enchantment.rs";
     const SUMMARY: &str = "module/src/items/equipped.rs";
+    const PASS: &str = "module/src/pass.rs";
+    const AURA_TABLES: &str = "module/src/spell/tables.rs";
+    const AURA_WRITERS: [&str; 3] = ["delete_row", "insert_from_item", "update"];
     // Writes that change only a temporary enchantment's charges, which no summary reads.
     const CHARGE_ONLY: [&str; 1] = ["spend_one_of_several"];
     // What the summary reads; a new table or helper needs clears on its writers and an audit first.
@@ -1017,7 +1020,7 @@ mod equipped_summary_tripwire {
         })
     }
 
-    /// Raw writes no `equipped::forget` or `forget_owner(s)` follows; lexical, so any owner passes.
+    /// Raw writes no `equipped::forget`, `forget_owner(s)` or `forget_auras` follows; lexical.
     fn unforgotten_writes(source: &str, table: &'static str) -> Vec<usize> {
         let code = lyracore_test_support::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
@@ -1035,6 +1038,7 @@ mod equipped_summary_tripwire {
                         rest.contains("equipped::forget")
                             || rest.contains("forget_owners(")
                             || rest.contains("forget_owner(")
+                            || rest.contains("pass::forget_auras(")
                     })
             })
             .collect()
@@ -1080,6 +1084,7 @@ mod equipped_summary_tripwire {
         for (file, table) in [
             (ITEM_TABLES, "game_item_instance"),
             (TEMPORARY, "game_temporary_enchantment"),
+            (AURA_TABLES, "game_aura"),
         ] {
             let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
             violations.extend(
@@ -1090,7 +1095,7 @@ mod equipped_summary_tripwire {
         }
         assert!(
             violations.is_empty(),
-            "an Item write must drop the equipped summary it changes: {}",
+            "an Item or Aura write must drop the pass memo it changes: {}",
             violations.join(", ")
         );
     }
@@ -1114,15 +1119,45 @@ mod equipped_summary_tripwire {
             {
                 violations.push(format!("{path} writes game_temporary_enchantment"));
             }
-            if !SCOPES.contains(&path.as_ref())
-                && path != "module/src/items/equipped.rs"
-                && path != "module/src/items/mod.rs"
-                && code.contains("with_equipped_summaries(")
-            {
-                violations.push(format!("{path} opens an equipped summary scope"));
+            if !SCOPES.contains(&path.as_ref()) && path != SUMMARY && code.contains("pass::run(") {
+                violations.push(format!("{path} opens a pass"));
             }
         }
         assert!(violations.is_empty(), "{}", violations.join(", "));
+    }
+
+    #[test]
+    fn auras_are_written_only_by_the_writers_that_clear_the_pass() {
+        let source = std::fs::read_to_string(crate::test_scan::repo_root().join(AURA_TABLES))
+            .expect("readable Module source");
+        let code = lyracore_test_support::source_scan::code_only(&source);
+        let lines: Vec<&str> = code.lines().collect();
+        let mut writers: Vec<&str> =
+            crate::test_scan::raw_table_reads(&code, &["game_aura"], super::writes_row)
+                .into_iter()
+                .filter_map(|(line, _)| function_at(&lines, line))
+                .collect();
+        writers.sort();
+        writers.dedup();
+        assert_eq!(
+            writers, AURA_WRITERS,
+            "a new game_aura writer needs its clear"
+        );
+        let pass = std::fs::read_to_string(crate::test_scan::repo_root().join(PASS))
+            .expect("readable Module source");
+        let pass = lyracore_test_support::source_scan::code_only(&pass);
+        let pass = pass.split("mod fixture {").next().expect("the pass source");
+        let mut tables: Vec<&str> = pass
+            .match_indices("game_")
+            .filter_map(|(at, _)| {
+                let name = &pass[at..];
+                let end = name.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
+                name[end..].starts_with("()").then(|| &name[..end])
+            })
+            .collect();
+        tables.sort();
+        tables.dedup();
+        assert_eq!(tables, ["game_aura"], "the pass memo reads a new table");
     }
 
     #[test]

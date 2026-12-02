@@ -557,5 +557,14 @@ fn a_pass_reads_the_equipped_summary_a_direct_fold_reads_after_each_item_change(
             "a stale read through {path} must trap the audit: {stderr}"
         );
     }
+    shard.assert_call("debug_fill_aura_slots", &["1", "1", "false", "3"]);
+    for writer in ["insert", "insert_from_item", "update", "delete"] {
+        let output = shard.call("debug_audit_missing_aura_clear", &["1", writer]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains("fatal error"),
+            "an Aura {writer} without its clear must trap the audit: {stderr}"
+        );
+    }
     support::assert_sheets_fresh(&shard);
 }
