@@ -1648,14 +1648,16 @@ fn a_profile_change_refused_for_a_while_lands_once_the_refusal_ends() {
     realm
         .shard
         .assert_call_database(&realm.world, "debug_report_character_deleted", &["8205"]);
+    // The call moves between the two tables, and two reads are not one snapshot: a call that was
+    // refused between them is in the retry table by the third read.
+    let waiting = || {
+        realm.count(&realm.world, "game_peer_call_retry") > 0
+            || realm.count(&realm.world, "game_peer_call") > 0
+            || realm.count(&realm.world, "game_peer_call_retry") > 0
+    };
     for _ in 0..10 {
         std::thread::sleep(Duration::from_secs(1));
-        assert!(
-            realm.count(&realm.world, "game_peer_call_retry")
-                + realm.count(&realm.world, "game_peer_call")
-                > 0,
-            "the refused profile change was dropped"
-        );
+        assert!(waiting(), "the refused profile change was dropped");
     }
     realm.list(&realm.world);
     realm.eventually(
