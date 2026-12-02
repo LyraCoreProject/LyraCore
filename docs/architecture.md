@@ -557,8 +557,9 @@ that World configuration. A report made during Character Transfer does not estab
 
 ### Peer Calls
 
-Package Character creation, Package guild requests and invitations, and Package relocation travel
-as Peer Calls ([ADR 0010](adr/0010-peer-call-channel.md)). `native::peer_call` owns their one
+Package Character creation, Package guild requests and invitations, Package relocation, a World
+Shard's Character profile changes to its Realm Shard, and Mail between Shards travel as Peer Calls
+([ADR 0010](adr/0010-peer-call-channel.md)). `native::peer_call` owns their one
 outbox, `game_peer_call`. Its receiver, `idc_peer_call(kind, payload, attempt)`, decodes the payload
 as that kind's own type and runs the kind's Gates. `attempt` counts earlier failed sends; the
 receiver ignores it. The receiver's signature never changes: SpacetimeDB 2.14.0 calls it by a hash
@@ -598,6 +599,18 @@ decides what happens:
 | Package guild Invitation | Resends | Resends | Drops; the next change sends it again |
 | Package relocation Import | Aborts, restores the source body, settles `Refused` | Resends | As refused |
 | Package relocation Moved and Release | Resend | Resend | Resend |
+| Character profiles | Resends | Resends | Settles; its deletions stay in `game_unconfirmed_deletion` for the next full report |
+| Mail Parcel | Routes again after 1 s to 30 s | As refused | As refused |
+
+A [Mail Parcel](../CONTEXT.md#mail) is never resent to the same Shard: its recipient may have
+moved, so the sender keeps the parcel in `game_mail_forward_retry` and routes it again, a World
+Shard through its Realm Shard and the Realm Shard by its directory. It waits an eighth of its
+Mail's age, at least 1 s and at most 30 s, so a recipient that refuses for minutes costs one
+attempt every 30 s on the lane. A parcel is never sent to a Shard that is not a Peer Shard; it
+waits instead. The target committed nothing of a call that was not Accepted, so a parcel lands
+once. A parcel too large to send stays as Mail on its Shard until it expires, and a parcel waiting
+to route that cannot be read or sent is kept and logged every minute, because it holds the Mail's
+money and Item ([Mail layout changes](danger-zones.md#mail-layout-changes)).
 
 The result reducer and the retry reducer never fail, because the host deletes a call whose result
 reducer fails, and the scheduler deletes a retry row whose reducer fails. A result that cannot
@@ -609,8 +622,9 @@ another Module version still releases its name.
 
 An outbox table is one ordered lane to each target, with one message in flight. These kinds share
 the lane, so each call waits for the round trips of the calls queued ahead of it. No World Session
-waits on them: a Package polls their results. Package relocation calls toward a Shard refuse its
-removal ([Removing a Peer Shard](character-transfer.md#removing-a-peer-shard)).
+waits on them: a Package polls their results, and a Mail waits in its recipient's mailbox anyway.
+Package relocation calls and Mail Parcels toward a Shard refuse its removal
+([Removing a Peer Shard](character-transfer.md#removing-a-peer-shard)).
 
 ### Peer Reports
 
@@ -836,10 +850,11 @@ contact rows, including ignores used by whisper delivery, retain their existing 
 
 For an existing Realm, publish the Module to all Shards with gameplay closed, then call
 `operator_report_character_profiles` on every World Shard. Wait for the Realm profiles to match the
-Character directory and for profile outboxes and retries to drain. Call the same reducer on the Realm
-Shard to replay all retained profiles, including deletion tombstones, and wait until its
-`game_peer_report_key` is empty before reopening gameplay. Login repopulates online presence. Repeat the profile replay when adding
-a World Shard. No contact rows move during this upgrade.
+Character directory and for `game_peer_call` and `game_peer_call_retry` to drain. Call the same
+reducer on the Realm Shard to replay all retained profiles, including deletion tombstones, and wait
+until its `game_peer_report_key` is empty before reopening gameplay. Login repopulates online
+presence. Repeat the profile replay when adding a World Shard. No contact rows move during this
+upgrade.
 
 ### Guilds across World Shards
 
@@ -914,15 +929,16 @@ single-Shard purchases and petitions retain their local atomic transaction.
 
 The sending World checks the mailbox, resolves the recipient from Realm Character profiles, and
 commits postage, attached copper and removal of the attached item with the Mail. A local recipient
-receives it in that transaction. Otherwise `native::realm_mail` moves the complete letter into a
-durable IDC outbox addressed to the Realm. It preserves the creation time, Delivery Delay, sender
+receives it in that transaction. Otherwise `native::realm_mail` sends the complete letter to the
+Realm as a [Peer Call](#peer-calls) of the Mail kind. It preserves the creation time, Delivery Delay, sender
 kind, COD price, item state and any attached Letter Copy's text. This path also carries returns,
 COD payments, Reward Letters and Auction Mail.
 
 The Realm routes each letter through the Character directory. The receiving World requires a
 resident Character with no Transfer fence, then commits the Mail, Item Text and Mail Timer together.
-IDC executes each call once. A refused destination rolls back and retains the letter in a scheduled
-retry; the Realm consults the directory again before every attempt. Transport delay does not refund
+IDC executes each call once. A destination that refuses or cannot run the call commits nothing, and
+the sender retains the letter in a scheduled retry; the Realm consults the directory again before
+every attempt. Transport delay does not refund
 or duplicate value. An absent directory entry waits for a profile; a deletion tombstone returns a
 Character's letter once, or discards a letter that cannot be returned.
 

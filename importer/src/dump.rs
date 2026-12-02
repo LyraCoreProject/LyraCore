@@ -320,14 +320,6 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> Result<String> {
     Ok(digest.to_string())
 }
 
-pub(crate) fn insert_row_count(stmts: &[String]) -> u64 {
-    stmts
-        .iter()
-        .filter(|s| s.starts_with("INSERT"))
-        .map(|s| s.matches("),(").count() as u64 + 1)
-        .sum()
-}
-
 pub(crate) fn push_insert(stmts: &mut Vec<String>, table: &str, cols: &str, rows: &[String]) {
     const MAX_BYTES: usize = 32 * 1024;
     let mut batch: Vec<&str> = Vec::new();

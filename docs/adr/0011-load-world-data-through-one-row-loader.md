@@ -306,12 +306,14 @@ Each step is one pull request that merges on its own. The steps that need no des
    the `items` family; the second moves the client catalogues (`dbc`, `--talents`, `globals`);
    the third moves the world families without composite columns (`loot`, `gossip`, `quests`,
    `trainers`, `casts`, `spellmeta`, the `creature-ai` tables outside EventAI and `pets`); the
-   next move the creatures, gameobjects and events families, then the spell family, then the
-   spawns and models, which removes the packed-string reducers. The reducer takes the Import
-   Family as its first argument, `load_rows(family, table, mode, rows)`, because two families
-   load disjoint slices of one table (`game_start_item`: the `dbc` family below id 1,000,000, the
-   `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s variants as `clear` and
-   `insert`, and column names in snake case (`value_1`, where the SQL statements wrote `value1`).
+   fourth moves the `creatures`, `gameobjects` and `events` families, whose population selections
+   and Game Event statuses the importer only clears, so no row needs array or enum encoding; then
+   the spell family, then the spawns and models, which removes the packed-string reducers. The
+   reducer takes the Import Family as its first argument, `load_rows(family, table, mode, rows)`,
+   because two families load disjoint slices of one table (`game_start_item`: the `dbc` family
+   below id 1,000,000, the `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s
+   variants as `clear` and `insert`, and column names in snake case (`value_1`, where the SQL
+   statements wrote `value1`).
    No native check imports a world; `import_sql_defaults.txt` has 124 lines, and each still
    equals its published `#[default]`.
 6. **Spell Base Snapshot from reflected rows.** Owns `importer/src/spell_snapshot.rs` and
@@ -342,7 +344,10 @@ Each step is one pull request that merges on its own. The steps that need no des
 8. **Test writers off the defaults file.** Owns `crates/lyracore-shared/src/import_sql.rs`,
    `import_sql_defaults.txt`, `crates/lyracore-test-support`, `native-host/host.py`,
    `native-host/sql_defaults.py` and danger zones §1 item 2. Tests: every durable test and native
-   check that writes fixture rows. Operator: none.
+   check that writes fixture rows. Operator: none. Done: `assert_sql`, `insert_row` and `host.sql`
+   read defaults from the published definition, once per database. The file (133 lines) and its
+   importer reader stay for the SQL families not yet on `load_rows`, and go with step 5's last pull
+   request.
 9. **Optional: full-row Operator item and creature edits.** Owns
    `module/src/operator_content/items.rs`, `creatures.rs` and `docs/operator-content-api.md`, paired
    with a World Editor branch. New reducers sit beside the old ones until the `.lyracore-editor-rev`

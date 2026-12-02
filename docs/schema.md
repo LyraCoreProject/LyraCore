@@ -80,7 +80,10 @@ for the ledger and Handoff ordering.
 
 `game_character_profile` is a new private directory projection. Its revision orders name and faction
 facts and deletion tombstones independently of delivery order. World Shards send their changes in
-`game_character_profiles` and retry them from `game_character_profiles_retry`; the Realm Shard sends
+[Peer Calls](architecture.md#peer-calls) of the Character profiles kind, and
+`game_character_profiles` and `game_character_profiles_retry` only drain rows queued before. A World
+Shard keeps each deletion it reported in the private `game_unconfirmed_deletion` until its Realm
+Shard accepts it, for its next full report; the Realm Shard sends
 profiles to World Shards as [Peer Reports](architecture.md#peer-reports). Existing contact and presence
 row layouts are unchanged. Populate profiles on an existing Realm before opening gameplay; see
 [contacts across World Shards](architecture.md#contacts-across-world-shards).
@@ -1028,9 +1031,12 @@ buyback releases its reference. A sale retains the reference until the Item is r
 `game_item_instance.item_text_id` is 0 for every item that is not a copied letter, and
 every item snapshot (mail, trade, auction) keeps it.
 
-`game_mail_forward` carries a letter and its attachment text through IDC; `game_mail_forward_retry`
-retains refused deliveries and resolves the recipient's current World again on the Realm. Both are
-private and survive Character logout, deletion and Transfer. Resident inboxes use `game_mail`.
+A letter and its attachment text travel between Shards as a Peer Call of the Mail kind in
+`game_peer_call`. `game_mail_forward`, the outbox from before Peer Calls, is written no more; it stays
+until its rows drain ([Mail outbox removal](danger-zones.md#mail-outbox-removal)).
+`game_mail_forward_retry` retains every parcel that was not accepted and routes it again, resolving
+the recipient's current World on the Realm. Both are private and survive Character logout, deletion
+and Transfer. Resident inboxes use `game_mail`.
 
 `game_mail_escrow` and `game_mail_delivery` hold legacy cross-Shard Mail value. Only Character
 Transfer still writes `game_mail_escrow`, carrying the rows a source Shard holds; the repair after

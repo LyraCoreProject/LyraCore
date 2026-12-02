@@ -379,7 +379,7 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
                 return Err("Package Character does not match its creation request".into());
             }
             let guid = profile.guid;
-            directory::idc_character_profiles(ctx, encode(&vec![profile]))?;
+            directory::apply_profiles(ctx, directory::ProfileReport::changes(vec![profile]))?;
             send(
                 ctx,
                 ctx.sender(),

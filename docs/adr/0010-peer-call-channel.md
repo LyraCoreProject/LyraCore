@@ -37,7 +37,7 @@ instance_allocation, character_names}.rs`.
 | Transfer and Package relocation implement Import, Moved, Release twice | Confirmed. `package_relocation.rs:474` calls `idc_native_transfer_moved` as a plain function |
 | `game_character_directory_update` and `game_selection_reply` have no inserter | Confirmed: nothing inserts either, and no test or script names their receivers |
 | The legacy profile decode is migration-only | Wrong, found in step 0. The bare `Vec<CharacterProfile>` decode in `idc_character_profiles` is live: `send_changes` (`directory.rs:304`) and `publish_profiles` (`:534`) still send that layout, and only `report_characters` sends a `ProfileReport`. A second fallback exists: `instance_shard.rs:43-71` decoded two older admission layouts, and the party leg decoded a bare snapshot, three in all |
-| The Operator migration reducers serve split Realms that do not exist | Partly wrong. They also split a populated single-Shard Realm in place. Native Host checks call them: `operator_import_guild` in `realm_guild.py` and as a fixture in `package_deletion.py`, plus `realm_auction.py:107`, `realm_petition.py:66` and `instance_allocation.py:91` |
+| The Operator migration reducers serve split Realms that do not exist | Partly wrong. They also split a populated single-Shard Realm in place. Native Host checks call them: `operator_import_guild` in `realm_guild.py` and as a fixture in `package_deletion.py`, plus `realm_petition.py:66` and `instance_allocation.py:91`. `realm_auction.py:107` called one at `66def171d`; it no longer does |
 | 12 `#[default]` columns for rows from before | Confirmed: `transfer.rs:57`, `realm_shard.rs:34-40,99`, `replacement.rs:63-66`, `handoff.rs:27-35`. The newest came in `41de8ceb0`, on 2026-11-25 |
 | The Realm keeps per-Character facts in three tables fed by three separate outboxes | Confirmed: `game_character_profile`, `game_party_character`, `game_guild_character`. The guild row embeds the Group row's `PartyCharacter` |
 | `game_auction_transaction` and `game_guild_transaction` share the payment-saga shape | Confirmed in shape. Their keys, answers and after-settlement work differ ([decision 10](#10-no-shared-payment-saga)) |
@@ -70,7 +70,8 @@ From the `spacetimedb-*-2.14.0` crates under `~/.cargo/registry/src/`:
 
 ## Inventory
 
-Fate refers to the steps. "Error policy" is what the sender does with `Err` today. R is the Realm
+Checked again for step 2 at `b0585a9df` (the request, reply and saga rows; the other tables are as
+checked at `66def171d`). Fate refers to the steps. "Error policy" is what the sender does with `Err` today. R is the Realm
 Shard and W a World Shard. Lines refer to `module/src/native/`; a bare `:line` is in the file named
 first in its row.
 
@@ -78,27 +79,30 @@ first in its row.
 
 | Outbox | Receiver | `on_result` | Error policy | Retry or deadline | Fate |
 | --- | --- | --- | --- | --- | --- |
-| `game_realm_party_command` `realm_party.rs:460` | `:520` | `:625` | Replay the refusal to the player | none | Call, step 2 |
-| `game_realm_guild_command` `realm_guild.rs:339` | `:413` | `:507` | Replay the refusal; a petition transaction settles | `game_guild_transaction_retry` `realm_petition.rs:75` | Call, step 2 |
-| `game_realm_communication_request` `realm_communication.rs:174` | `:225` | `:501` | Tell the player unavailable | deadline `game_realm_query` `:184` | Call, step 2 |
-| `game_world_query` `realm_communication.rs:202` | `:278` | `:492` | Fail the query | same deadline | Call, step 2 |
-| `game_realm_auction_request` `realm_auction.rs:114` | `:496` | `:759` | Refund and replay the refusal | `game_auction_retry` `:146`, Settle | Call, step 2 |
-| `game_realm_instance_entry` `instance_shard.rs:91` | `:228` | `:464` | Finish the entry refused | deadline `game_instance_entry` `:74` | Call, step 2 |
-| `game_world_instance_entry` `instance_shard.rs:215` | `:302` | `:445` | Answer the source with the error | none | Call, step 2 |
-| `game_world_instance_reset` `instance_reset.rs:140` | `:165` | `:215` | Answer the source with no result | none | Call, step 2 |
-| `game_mail_forward` `realm_mail.rs:19` | `:109` | `:135` | Route again after 1 s | `game_mail_forward_retry` `:29` | Call, step 2 |
+| `game_realm_party_command` `realm_party.rs:478` | `:542` | `:647` | Replay the refusal, or "Party request unavailable", while the connection still holds the Character; on success, Invite and Raid Convert send the Success packet; a Package command only logs. The lane also carries Realm chat (party, raid, guild and officer), Meeting Stones, the first leg of an Instance reset and Package Group commands | none | Call, step 2 |
+| `game_realm_guild_command` `realm_guild.rs:364` | `:442` | `:536` | Replay the refusal. A guild transaction settles: a refused Payment refunds and deletes its charter, a refused Close or Reconcile resends every 1 s with no end and no Peer Shard check, and a Verify refused `ABSENT` deletes the charter | `game_guild_transaction_retry` `realm_petition.rs:76` | Call, step 2 |
+| `game_realm_communication_request` `realm_communication.rs:176` | `:227` | `:509` | Tell the player unavailable | deadline `game_realm_query` `:186`, 15 s | Call, step 2 |
+| `game_world_query` `realm_communication.rs:204`, to every World Shard | `:283` | `:500` | Fail the query | same deadline | Call, step 2 |
+| `game_realm_auction_request` `realm_auction.rs:113` | `:496` | `:741` | Refund, return a listed Item by Mail, and replay the refusal | `game_auction_retry` `:145`, Settle | Call, step 2 |
+| `game_realm_instance_entry` `instance_shard.rs:71` | `:215` | `:452` | Finish the entry refused | deadline `game_instance_entry` `:54`, 60 s | Call, step 2 |
+| `game_world_instance_entry` `instance_shard.rs:202` | `:290` | `:430` | Answer the source with the error | none | Call, step 2 |
+| `game_world_instance_reset` `instance_reset.rs:141` | `:166` | `:217` | Answer the source with no result | none | Call, step 2 |
+| `game_mail_forward` `realm_mail.rs:19`, World to Realm and Realm to World, with no reply | `:125` | `:151` | Route again after 1 s, with no end. The Realm drops a letter to a deleted recipient that no Character sent, with what it carries | `game_mail_forward_retry` `:29` | Call, step 2.1 |
 | `game_package_creation_delivery` `package_creation.rs:70` | `:285` | `:394` | Request and Grant refuse; Created and Complete resend after 1 s | `game_package_creation_retry` `:80` | Call, step 1 |
 | `game_package_guild_delivery` `package_guild.rs:53` | `:273` | `:317` | Request logs; Invitation resends after 1 s | `game_package_guild_retry` `:63` | Call, step 1 |
-| `game_world_delivery` `realm_communication.rs:542` | `:615` | `:654` | Route again after a delay until the deadline | deadline `game_realm_delivery` `:532`, `game_realm_delivery_retry` `:553` | Stays |
+| `game_world_delivery` `realm_communication.rs:550` | `:626` | `:665` | Route again after a delay until the deadline. Guild replies and auction notices ride it | deadline `game_realm_delivery` `:540`, `game_realm_delivery_retry` `:561` | Stays |
 
 ### Saga answer legs
 
+Only the auction answer carries value: the auction transaction on the World Shard holds the copper
+until it lands. The other three answer a request that a deadline settles.
+
 | Outbox | Receiver | `on_result` | Error policy | Fate |
 | --- | --- | --- | --- | --- |
-| `game_world_auction_answer` `realm_auction.rs:127` | `:689` | `:869` | Resend after 1 s through `game_auction_retry` | Call, step 2 |
-| `game_instance_entry_answer` `instance_shard.rs:281` | `:477` | none | none | Call, step 2 |
-| `game_instance_reset_result` `instance_reset.rs:151` | `:230` | none | none | Call, step 2 |
-| `game_world_query_answer` `realm_communication.rs:213` | `:330` | none | none | Call, step 2 |
+| `game_world_auction_answer` `realm_auction.rs:126` | `:671` | `:830` | Resend every 1 s through `game_auction_retry`, with no end, also for a refusal that always recurs. A Quote answer queues a second request, the Cancel, under the same operation | Call, step 2 |
+| `game_instance_entry_answer` `instance_shard.rs:269` | `:465` | none | none | Call, step 2 |
+| `game_instance_reset_result` `instance_reset.rs:152` | `:232` | none | none | Call, step 2 |
+| `game_world_query_answer` `realm_communication.rs:215` | `:338` | none | none. Its list of Who matches has no bound | Call, step 2 |
 
 ### Versioned reports and projections
 
@@ -270,6 +274,28 @@ A lost delivery never reaches the Module, because the host resends it.
 `operator_remove_peer_shard` counts channel and retry rows by kind, as it counts Transfer and
 Package relocation rows today (`peer.rs:80-148`).
 
+Amended for step 2 (accepted 2026-12-02):
+
+- Each feature is one kind with a message enum. The numbers are fixed: 7 Party, 8 Guild,
+  9 Communication, 10 Auction, 11 Instance, 12 Mail.
+- `operator_remove_peer_shard` counts only the work that removal would strand, per kind: Package
+  relocation calls (step 1), Mail Parcels toward the Shard (step 2.1: unsettled kind 12 calls, rows
+  of `game_mail_forward` addressed to it, and parcels in `game_mail_forward_retry` that would route
+  to it), auction transactions (step 2.4) and guild transactions (step 2.5). Every other kind
+  settles by its own rule. Before step 2.1 it counted Transfer and Package relocation work only.
+- A Mail Parcel is never resent to the same Shard, because its recipient may have moved: every
+  outcome but Accepted puts it back in `game_mail_forward_retry`, which routes it again after an
+  eighth of its Mail's age, at least 1 s and at most 30 s. The age needs no column, so a waiting
+  parcel costs the shared lane one attempt every 30 s at most once its Mail is four minutes old. A
+  parcel is never sent to a Shard that is not a Peer Shard. That retry reducer never fails on a
+  stored parcel; one it cannot read or send is kept and logged every minute.
+- The auction answer resends on Refused as well as Undelivered, and `operator_abandon_peer_call`
+  refuses it. The World Shard accepts every answer it can decode, a duplicate or one whose
+  transaction has settled included, so a call that resends forever is a layout mismatch that a
+  publish cures.
+- A World Shard's Who answer holds at most one client reply's worth of matches and the total count,
+  and the Realm Shard sums the counts.
+
 ### 6. Upgrade: keep, drain, drop
 
 For a split Realm, each step ships in two publishes.
@@ -387,12 +413,26 @@ Amended in step 3, part 2a (Character facts from World Shards):
   directions, so keys that change every round trip cannot keep the front.
 - World-to-Realm profile changes are part 2b.
 
+Amended in step 3, part 2b (World-to-Realm profile changes):
+
+- A World Shard's profile changes and its full report with the completeness marker travel as Peer
+  Call kind 6, `CharacterProfiles`, whose payload is the `ProfileReport` that the full report
+  already used, decoded strictly. Kind 5 is part 2a's Character facts report. A refused or
+  undelivered profile call resends until it lands, as today's retry did every second. An abandoned
+  one settles; a World Shard keeps the deletions it reported in `game_unconfirmed_deletion` until
+  the Realm Shard accepts them, and its next full report carries them again, because a deletion
+  lives only in the message.
+- The bare-list decode cannot go in this publish: rows that a World Shard or a Realm Shard on an
+  older Module queued in `game_character_profiles` are bare lists, and decision 6 keeps their
+  receiver until they drain. It goes with `idc_character_profiles` in publish B.
+
 For part 2, found in part 1:
 
 - Give the World-to-Realm fact reports the same first-mark order, events-first rule, failure caps,
   holds and size cap, and give their edges a revision as Group events have.
 - `CharacterProfile`, `PartyCharacter` and `ReportedGroupEvent` are table rows and also part of kind
-  4's layout. A column that part 2 adds to any of them needs a new kind number.
+  4's layout, and `CharacterProfile` and `NameReport` are part of kind 6's. A column added to any of
+  them needs a new kind number.
 - Carry blame and holds to the fact reports only as part 1 ended with them: a parked due row wakes
   on a new mark, only a report of one key blames a key, and a lone event's failure count belongs to
   that event.
@@ -452,7 +492,7 @@ change. `game_auction_retry` keeps only `Settle` after step 2.
 | `game_character_directory_update` and `idc_character_directory` (`directory.rs:240-250,413-422`) | Always: nothing inserts a row, so the table is empty on every Shard |
 | `game_selection_reply` and `idc_selection_reply` (`realm_shard.rs:1106-1116,1131-1144`), and its sentence in `docs/schema.md:283` | Always, for the same reason |
 | The legacy profile decode, `directory.rs:461-468` | Not in step 0: it is the live decode for `send_changes` and `publish_profiles`, which still send a bare `Vec<CharacterProfile>`. Step 3 replaces those senders and the decode |
-| The three older admission layouts, `instance_shard.rs:43-71` and the bare-snapshot party leg | No World Shard runs a Module older than `Admission` and `AdmissionParty`. With no split Realm, this always holds |
+| The three older admission layouts, `instance_shard.rs:43-71` and the bare-snapshot party leg | No World Shard runs a Module older than `Admission` and `AdmissionParty`. With no split Realm, this always holds. Done in [#1463](https://github.com/LyraCoreProject/LyraCore/pull/1463): `instance_shard.rs:36-52` holds only `Admission` and `AdmissionParty` |
 | The 12 `#[default]` attributes above | Deferred until the upgrade floor reaches `41de8ceb0` (2026-11-25). `auto_migrate.rs:921` reads a default only for an added column, so removing an attribute changes no stored layout. But a Shard on a Module older than `41de8ceb0` lacks some of these columns, and its publish to a Module without the attributes refuses with "Adding a column … requires a default value annotation". Remove them when no Realm, a contributor's local Realm included, can still run a Module older than `41de8ceb0` |
 | `operator_import_guild`, `operator_report_guild_characters`, `operator_route_auctions`, `operator_report_guild_petitions`, `operator_route_mail`, `operator_adopt_instance_placement`, and their import paths: about 480 Rust lines, 762 lines with their checks and documents | The maintainer rules out splitting a populated Realm in place, so a future split gets its own reviewed migration, as [migrating to the Native Host](../migrating-to-native-host.md#multi-shard-realms) already requires. `operator_set_shard_role` refuses a World role to a Shard that holds guilds, guild petitions or Listings. `operator_adopt_instance_placement` also served adding the first Instance host to a running split Realm; the closed-gameplay procedure in [Instance lifecycle](../instance-lifecycle.md#add-instance-hosts) replaces it. The reducers' Native Host checks and the `package_deletion.py` guild fixture are rewritten in the same change. The `ListingImport` and `Operation::Import` variants stay, because removing `Operation::Import` renumbers a typed column |
 
@@ -504,8 +544,8 @@ Each step is one independently mergeable pull request. The `.py` checks run thro
 | --- | --- | --- | --- | --- |
 | 0. Deletions | 11 | `native/directory.rs`, `native/realm_shard.rs`, `native/instance_shard.rs`, `native/handoff.rs`, `native/replacement.rs`, `native/transfer.rs`, `remote_bindings/`, `docs/schema.md`. With the Operator reducers: `native/realm_guild.rs`, `native/realm_auction.rs`, `native/realm_petition.rs`, `native/realm_mail.rs`, `native/instance_allocation.rs`, the matching `native-host/*.py` and `docs/architecture.md`, `docs/instance-lifecycle.md` | `peer_shards.rs`; `realm_shard`, `handoff`, `character-names`, `instance-shard` in `check.py`. `additive_upgrade.rs` cannot reach these tables: its baseline `859c7257` has none of them. With the Operator reducers: `realm_guild.py`, `realm_auction.py`, `realm_petition.py`, `instance_allocation.py`, `package_deletion.py` | One client-breaking publish with gameplay closed; the dead tables are empty everywhere |
 | 1. Channel and Package kinds. Publish A done in [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471); publish B open | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
-| 2. Requests and answers | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`; `realm_guild.py`, `realm_petition.py`, `realm_communication.py`, `realm_auction.py`, `realm_mail.py`, `realm_meeting_stone.py`, `instance_shard.py`, `instance_allocation.py`, `instance_reset.py`, `package_groups.py`, the Group checks in `check.py` | Decision 6. It may split into Realm commands and Instance plus Mail |
-| 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_character_profiles_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
+| 2. Requests and answers, one pull request per kind: 2.1 Mail, 2.2 Communication, 2.3 Instance, 2.4 Auction, 2.5 Guild, 2.6 Party | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs`; each adds its kind to `native/peer_call.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`, `peer_mail.rs`; the `check.py` checks `realm-communication` (which runs `realm_guild.py`, `realm_petition.py`, `realm_mail.py`, `realm_auction.py` and `realm_meeting_stone.py`), `instance-shard`, `instance-allocation`, `package-groups` and `package-deletion`. The shared `instance-resets` check runs on one Shard and reaches no outbox | Decision 6, per kind |
+| 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_peer_call_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
 | 4. One Transfer saga | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs` removal tests; `package_transfer.py`, `package_relocation.py`, the Transfer and teleport checks in `check.py` | Decision 6, with no Transfer in flight: `game_transfer_out` and `game_transfer_in` empty |
 
 ### Notes for later steps
@@ -517,7 +557,7 @@ Found in step 1; not done there.
   Account sent to a newer one fails the decode, which is a permanent Refused. Decision 5 meant to
   remove that for an older peer. Give the Account its own layout rule before Accounts change.
 - Guild presence requests (one per `details_changed`) must become Peer Reports before step 2 puts
-  player commands on the call lane, or they delay those commands.
+  player commands on the call lane, or they delay those commands. Done in step 3, part 2a.
 - A refused Package guild invitation keeps its own retry row, which resends every 30 s with no end,
   until step 3 makes it a Peer Report.
 

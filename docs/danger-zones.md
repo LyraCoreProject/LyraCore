@@ -19,24 +19,28 @@ Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
    - A new column goes at the END of the struct with a `#[default(...)]`. That is an additive
      auto-migrate. A column anywhere else makes the publish abort.
    - SpacetimeDB SQL INSERT needs every column, and it matches values to columns by position, not by
-     the names it lists. It never checks those names. The importer's SQL families and
-     `Standalone::assert_sql` read the published columns from the Module definition and pass each
-     statement through `lyracore_shared::import_sql::in_table_order`. That writes every published
-     column in published order. It takes each value from the statement or else from
-     `import_sql_defaults.txt`, and refuses a name the table lacks or a column with neither, before
-     any statement of the batch runs. The Native Host's `host.sql` reorders the same way through
-     `native-host/sql_defaults.py`. `spacetime describe` and `SELECT *` report the published
-     snake_case names (`value1` as `value_1`), SQL accepts either name, and both writers convert the
-     statement's names before they compare. Both `canonical` ports follow SpacetimeDB 2.14's
-     convert_case 0.6 naming; recheck them when SpacetimeDB is upgraded. Any other SQL writer must
-     name columns in table order. Durable tests write fixture rows with `Standalone::insert_row`,
-     which reads the published columns and their declared defaults, so a new column needs nothing
-     there. When an existing importer or native check INSERT can omit the new column, add its
-     default to `crates/lyracore-shared/src/import_sql_defaults.txt`. The importer's SQL families,
-     the native check and the `conformance/support` worlds fill it from there. The families on
-     `load_rows` ([data ingestion](data-ingestion.md#full-source-import) lists them) take an omitted
-     column's published `#[default]` instead, and name each column by its published snake_case
-     name: `in_table_order` accepted `value1` for `value_1`, `load_rows` does not.
+     the names it lists. It never checks those names. The importer's SQL families,
+     `Standalone::assert_sql` and the Native Host's `host.sql` pass each statement through an
+     `in_table_order` (`lyracore_shared::import_sql`, or `native-host/sql_defaults.py` for the Native
+     Host). That writes every published column in published order. It takes each value from the
+     statement or else from the column's default, and refuses a name the table lacks or a column
+     with neither, before any statement of the batch runs. The test writers (`assert_sql`,
+     `Standalone::insert_row` and `host.sql`) read each column's default from the published Module
+     definition, the struct's `#[default]`, once per database and publish, so a new column needs
+     nothing there. The importer's SQL families still take it from
+     `crates/lyracore-shared/src/import_sql_defaults.txt`: when one of their INSERTs can omit a new
+     column, add its default there. The file goes with ADR 0011 step 5's last pull request.
+     `spacetime describe` and `SELECT *` report the published snake_case names (`value1` as
+     `value_1`), SQL accepts either name, and the `in_table_order` writers convert the statement's
+     names before they compare; `insert_row` takes only the published name and names it when given
+     the Rust spelling. Both `canonical` ports follow SpacetimeDB 2.14's convert_case 0.6 naming;
+     recheck them when SpacetimeDB is upgraded. Any other SQL writer must name columns in table
+     order. `insert_row` fills a column with neither a value nor a default with its type's zero, the
+     zero Identity included. SpacetimeDB 2.14 SQL has no literal for a Timestamp, an Option, an enum
+     or a Vec other than bytes, so a fixture writes a table with one of those through a reducer. The
+     families on `load_rows` ([data ingestion](data-ingestion.md#full-source-import) lists them) take
+     an omitted column's published `#[default]` instead, and name each column by its published
+     snake_case name: `in_table_order` accepted `value1` for `value_1`, `load_rows` does not.
    - Change native reducer arguments and their Host calls together. The Host and Module also share
      the BSATN layouts of `game_native_cipher` and `game_native_packet`. Update
      `native-host/src/feed.rs` with `module/src/native/mod.rs`, then run the native protocol check.
@@ -798,7 +802,7 @@ A refused message commits nothing on its lane. What else happens depends on the 
 | --- | --- |
 | Character Transfer (`game_native_transfer`) | Measured with a 64 KiB margin when the teleport is asked for, and checked again at departure; refused, or the Escrow aborted and the Character turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
 | Peer Calls (`game_peer_call`) | Settled at once as Abandoned by its kind's rule, with the size as the reason ([Peer Calls](architecture.md#peer-calls)) |
-| Mail forwarding (`game_mail_forward`) | The letter stays on the sending Shard until its Mail Expiry; an error names it |
+| Mail Parcels (Peer Call kind 12) | Sent with `peer_call::try_send`, which returns the size instead of settling the call. A new letter stays on the sending Shard until its Mail Expiry; a parcel waiting to route stays in `game_mail_forward_retry`. An error names it |
 | Account updates, Realm deliveries, Package party commands, Instance entry refusals | Dropped with an error in the log |
 | Peer Reports (`game_peer_report`) | Never reached: a report is built under the ceiling less its row's other columns, and a single key or Group event too large alone is held or dropped; a refusal at the queue would reschedule the report |
 | Old Group and guild snapshots (`game_world_party_update`, `game_world_guild_update`) | Only their kept retry reducers still write them, resending a snapshot queued before Peer Reports that already reached its target once, so under the host's 2 MiB; one over the ceiling is dropped with an error, since a Peer Report carries the current state |
@@ -869,8 +873,8 @@ decision 6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for the tab
 nothing new to them and keeps `idc_world_party_update`, `idc_world_guild_update`, their result
 reducers and their retry reducers, so rows queued before the publish still deliver and resend as
 before. A resent snapshot is older than the reports that followed it, and the receivers' revision
-fences ignore what it would undo. `game_character_profiles` and its retry table stay live: World
-Shards still send their profile changes through them.
+fences ignore what it would undo. `game_character_profiles` and its retry table carried World
+Shards' profile changes too until [Profile outbox removal](#profile-outbox-removal).
 
 On a split Realm, a Realm Shard on publish A reports to a World Shard on the older Module through
 `idc_peer_report`, which that Module lacks. Each report is Undelivered and is rebuilt every 30
@@ -939,6 +943,118 @@ role, also check the delivery streams of the two outboxes as [Removing a table](
 says. Publish B is client-breaking: publish it as a planned update with gameplay closed. A Shard that
 never held a Shard role never wrote these tables, so there publish A and publish B may be one
 publish.
+
+### Profile outbox removal
+
+World Shards send their Character profile changes, and the profiles of a full report with its
+completeness marker, as [Peer Calls](architecture.md#peer-calls) of the Character profiles kind.
+Since Peer Reports, the Realm Shard no longer sends profiles through `game_character_profiles`, so
+this release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for that outbox and its retry table in
+both directions. It writes nothing new to them and keeps `idc_character_profiles`, its bare-list
+decode, `character_profiles_answered` and `retry_character_profiles`, so rows queued before the
+publish still deliver and resend as before. A refused or undelivered profile call resends 1 s after
+its first failure, doubling to 30 s, while its target is a Peer Shard; before, it resent every
+second. The publish adds the private table `game_unconfirmed_deletion` and changes no existing
+table, so it disconnects no client.
+
+On a split Realm, a World Shard on publish A sends profile changes through `idc_peer_call` with a
+kind the Realm Shard on the older Module cannot decode, so they are Undelivered and resend until
+the Realm Shard is published. Creation and deletion from the character-select screen do not wait:
+they reach the Realm Shard through `idc_selection_result`'s directory changes. What waits is the
+profile itself: cross-Shard lookups of new or deleted Characters (whispers, invites and mail by
+name), a creation whose character-select request timed out, a newly added World Shard's names
+becoming ready, and names freed by deletions outside the character-select screen. Publish the Realm
+Shard and its World Shards together.
+
+A World Shard keeps each deletion it reports in `game_unconfirmed_deletion` until the Realm Shard
+accepts it, and every full report (`operator_report_character_profiles` on the World Shard)
+carries those deletions again, so an abandoned profile call loses none.
+
+Publish B deletes the outbox, its retry table, its receiver with the bare-list decode, and the two
+reducers. Before it, run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_character_profiles;
+SELECT COUNT(*) AS n FROM game_character_profiles_retry;
+```
+
+Each must return 0, and every Shard must already run publish A of this release and of [Realm
+projection outbox removal](#realm-projection-outbox-removal). A row of
+`game_character_profiles_retry` that a refusal will never let land, such as a profile whose name
+conflicts, resends the same payload every second: fixing the name does not change it. List the
+waiting resends on each World Shard:
+
+```sql
+SELECT id, scheduled_at FROM game_character_profiles_retry;
+```
+
+Give one up with `operator_abandon_profiles_retry(id)` on its World Shard, which keeps its deletions
+in `game_unconfirmed_deletion`, then run `operator_report_character_profiles` there to send the
+current profiles. A Realm Shard refuses it, since only a World Shard's full report sends kept
+deletions again. On a Shard that ever held a Shard role, also check the outbox's delivery streams as
+[Removing a table](#removing-a-table) says. Publish B is client-breaking: publish it as a planned
+update with gameplay closed.
+
+### Mail outbox removal
+
+Mail between Shards travels as [Peer Calls](architecture.md#peer-calls) of the Mail kind (12).
+This release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for `game_mail_forward`: it writes
+nothing new to it and keeps `idc_mail_receive` and `mail_forward_answered`, so a parcel queued
+before the publish still delivers, and a refused one waits in `game_mail_forward_retry` and routes
+again through the channel. That retry table stays: it is where a parcel waits to route. The publish
+adds and removes no table and changes no column, so it disconnects no client.
+
+On a split Realm, a Shard on publish A sends parcels with a kind that a Shard on the older Module
+cannot decode, so they are Undelivered and wait in `game_mail_forward_retry`, routing again every
+1 s to 30 s until that Shard is published. No Mail is lost or duplicated, but Mail between Shards waits
+until every Shard runs publish A. Publish the Realm Shard and its World Shards together.
+
+Publish B deletes `game_mail_forward`, `idc_mail_receive` and `mail_forward_answered`. Before it,
+run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_mail_forward;
+```
+
+It must return 0, and every Shard must already run publish A. On a Shard that ever held a Shard
+role, also check the outbox's delivery streams as [Removing a table](#removing-a-table) says.
+Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
+
+Do not publish a Module from before this release while a Shard holds Peer Calls of the Mail kind:
+
+```sql
+SELECT COUNT(*) AS n FROM game_peer_call WHERE kind = 12;
+SELECT id, call FROM game_peer_call_retry;
+```
+
+An older Module does not know kind 12. When such a call is refused, the older Module settles it with
+no effect, and the parcel is lost with its money and Item.
+
+### Mail layout changes
+
+A Mail Parcel stores the whole `game_mail` row, in a Peer Call of kind 12 and in
+`game_mail_forward_retry`. A publish that adds a column to `game_mail` or changes one makes every
+waiting parcel unreadable to the new Module: it keeps the parcel and logs "Mail parcel N cannot be
+read and waits" every minute, and the parcel blocks removing its Peer Shard. The unit test
+`each_kind_keeps_the_payload_layout_its_number_names` fails on such a change. Such a change also
+needs a new kind number for Mail. Before the publish, close Mail between Shards with gameplay closed
+and wait until each query returns 0 on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_mail_forward_retry;
+SELECT COUNT(*) AS n FROM game_peer_call WHERE kind = 12;
+SELECT COUNT(*) AS n FROM game_mail_forward;
+```
+
+A parcel that waits with that log line already has two causes:
+
+- "cannot be read": the parcel was written by a Module with another `game_mail` layout. Publish the
+  Module that wrote it again, let the parcel land, then publish the new Module.
+- "cannot be sent": the parcel exceeds the [Message Ceiling](#peer-message-ceiling). A Mail holds at
+  most 500 bytes of body and its Letter Copy text, so this comes from a fixture or a defect. Report
+  it with the row; nothing sends it, and nothing deletes it.
 
 ### Dismiss Pet migration
 

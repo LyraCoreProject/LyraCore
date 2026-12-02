@@ -88,6 +88,17 @@ database `spacetime_num_rows_scanned_total`, `spacetime_num_index_seeks_total` a
   faction, so none aggroes, 200 per group within 60 yd of its Characters, so in active cells. Half
   can wander and half stand. K = 40 engaged pairs through `debug_engage` both ways. The seeded
   world has no navigation data, so legs are straight lines.
+- **Outfit** (`--outfit`, added in step 6). By default a Character carries no Aura and one Item
+  with no stats, the starting weapon, and a creature carries nothing, so the folds of §5 scan
+  nothing. With `--outfit` each Character is a level 60 with its skills at 300, wears 17 Items with
+  stats, armor and resistances (every equipment slot but shirt and tabard), and holds 20 Auras: 12
+  that the melee folds read (strength, agility, stamina, all stats percent, attack power, crit, hit,
+  attack power percent, physical damage done, armor, fire resistance, physical crit) and 8 they
+  scan past. Each of the K creatures holds 5 debuffs from its Character (armor, attack power,
+  physical damage taken, 2 scanned past), and the template is a level 60 with level 60 damage. The
+  Items are Operator Item edits granted with `debug_grant_item` and moved into their slots by SQL;
+  the Auras are `debug_fill_aura_slots` rows given their kind, parameter and amount by SQL, which is
+  all a fold reads of an Aura. A result records `outfit` only when it is set.
 - **Phases,** in this order. Each phase adds only its own activity.
   - `idle`: nobody moves or fights.
   - `wander`: the wanderers wander.
@@ -251,9 +262,10 @@ Step 5 settled the points that the review of step 4 left:
 `recompute_sheet` already folds crit, attack power and the damage range at the `AuraProjections`
 seam (`spell/tables.rs:765`), but only for Characters and only for the wire. Combat folds the same
 values again on every swing: `combat_field_bonus`, `effective_stat`, `school_crit` and
-`WeaponDamageTaken::of` each scan the unit's Auras, and `equipped_stat_bonus` walks every Item the
-unit owns, bags and bank included, and finds each Item's template before it checks the slot
-(`items/ops.rs:725`).
+`WeaponDamageTaken::of` each scan the unit's Auras. When this record was accepted,
+`equipped_stat_bonus` walked every Item the unit owns, bags and bank included, and found each
+Item's template before it checked the slot (`items/ops.rs:725`); step 5 (#1493) made that walk a
+seek over the equipment slots, but each fold that needs an equipped stat still walks them again.
 
 **Decision 5a.** Filter by equipped slot before the template lookup, and give `game_item_instance`
 a `by_owner_slot (owner_guid, slot)` index. `item_in_slot` becomes a point seek and the equipped
@@ -294,6 +306,72 @@ Staleness:
 The `sheet_*` columns become the Character part of the row and retire as in §3. `native/view.rs`
 reads the row, and the sheet VALUES Relay moves to the builder, so a movement write no longer
 compares sheet values.
+
+Step 6 measured the folds before building the projection (`main` at `64c383248`, results
+`native-host/results/unit-cost/2026-12-02-64c383248-*.json`):
+
+- In the `combat` phase, `tick_melee` CPU per firing is 1.62 and 1.55 ms without `--outfit` and
+  5.45 and 4.49 ms with it (spread between identical runs 4% and 18%): 3.4 ms more per firing,
+  +214%. Rows scanned rise by 41,700 a second. `tick_creatures` rose 21% and 4% in the two pairs,
+  within its own spread.
+- A throwaway reducer on a scratch branch ran the swing-input folds (`swing_range_ctx`,
+  `attack_table_for`, `WeaponDamageTaken::of`, `effective_armor`, `defender_block_value`) 200
+  times per call. One pass costs 442 µs with an outfitted Character attacking its creature and
+  718 µs with the creature attacking the Character, against 55 µs for units without the outfit.
+  With Items and no Auras a pass costs 334 and 587 µs; with Auras and no Items, 149 and 144 µs. At
+  about 2 swings per `tick_melee` firing, the swing-input folds alone are about 1.2 ms of each
+  outfitted firing.
+- Counted on the scratch branch for one white swing by an outfitted Character: 43 Aura scans,
+  about 19 equipped-Item seeks and 9 `equipped_stat_bonus` calls, each of which looks up the
+  template, temporary enchantment, enchantments and random property of all 17 Items. The
+  projection would remove 22 of the Aura scans and all the Item reads; the rest stays folded on
+  read (Forms, crowd control, swing speed, weapon-class damage, procs, channels, immunity, stealth,
+  absorbs and seals). A creature's swing at that Character counts 35 Aura scans (19 removed), and a
+  critting Fireball 20 (9 removed) and 3 Item seeks (all removed).
+
+**Decision 5b, narrowed (step 6).** The measurement shows the folds worth taking, but not as one
+row. With `--outfit`, `tick_melee` CPU per firing in the `combat` phase rises 214%, and Items
+carry about three quarters of a fold pass (above). A white swing walks the equipped Items about 9
+times, and each walk reads the template, temporary enchantment, two enchantments and random
+property of all 17 Items: about 765 reads per swing. Step 6 therefore goes in three gated parts:
+
+- **6a, equipped-stat summary.** A swing or a cast reads a unit's equipped Items once, and every
+  fold takes its stat, armor, resistance, weapon and enchantment values from that one summary.
+  Values stay bit for bit what the folds compute today.
+- **6b, an Aura read cache**, one Aura read per unit per pass. Held until a `--outfit` measurement
+  after 6a shows the remaining folds among the three largest costs.
+- **The Stat Projection row**, its builder, staleness hooks, audit reducer and Architecture Test,
+  and the `sheet_*` retirement. Held until a `--outfit` measurement after 6b shows the remaining
+  folds among the three largest costs.
+
+**Why combat folds on read and keeps no stored totals (decided 2026-12-02).** vmangos keeps running
+totals: an equip, an enchantment or an Aura adds or subtracts its amount (`HandleStatModifier`),
+the dependent values are recomputed into the unit's fields, and a swing reads those fields. This
+record first proposed the same shape as a row rebuilt from source. The measurement above decides
+against it for now:
+
+- **The cost is repetition, not folding.** Items add about 280 µs to a fold pass (334 µs against
+  55 µs) because a swing walks them about 9 times. One walk per swing leaves about a ninth of
+  that, some 30 µs, so a stored row could save at most that much more of a 442 µs pass. Both
+  figures are divided out of the table above, not measured; the `--outfit` run after 6a measures
+  them.
+- **A stored row is no better on Auras.** It removes 22 of a swing's 43 Aura scans. The other 21
+  read what cannot be stored (Forms, crowd control, procs, absorbs). One Aura read per unit (6b)
+  serves all 43.
+- **A stored row pays at every change.** Each Aura applied, removed or restacked and each
+  equipment change would rebuild the row and write it. How often a unit's Auras change in a fight
+  against how often it is swung at was not measured.
+- **A missed rebuild would change outcomes.** `recompute_sheet` already folds on change at 19 call
+  sites, because the client must be sent the Character's sheet values. A call site missed there
+  shows a stale sheet. If combat read stored totals, the same miss would change hit chances and
+  damage until the next rebuild. vmangos's add and subtract pairs drift for good when one side is
+  missed; a rebuild from source does not drift, but it can still be late. A fold on read cannot be
+  either.
+- **The effect is the same.** What a player can observe is that a swing uses the stats its unit has
+  at that moment. A fold on read gives that by construction.
+
+The sheet values stay stored, since they are what the client is sent, and they come from the same
+folds as combat.
 
 ## 6. Aura Holder as a table
 
@@ -402,7 +480,7 @@ Each step is one pull request that merges alone. Steps 1 to 4 change no schema.
 | 3 | `world::position` and its callers; the Package `actor` operation (§4) | `module/src/world/`, the §4 callers, `docs/package-api.md` | `melee_reach`, `creature_reaction`, `creature_assistance`, `instant_area_spell_targets`, `white_melee`; paired Packages branch | Publish, repair |
 | 4 | The advance pass stops stepping and restoring | `module/src/creatures/cycle/ctx.rs`, `module/src/creatures/cycle/mod.rs`, `module/src/creatures/tick/mod.rs`, `module/src/creatures/leg.rs` | `creature_advance_persist` rewritten for leg start, crossing and landing; `creature_path_renewal`, `encounter_move`, `creature_death_stop`, `aoi`, the native check | Publish, repair |
 | 5 | Drop four unit-row indexes (5A); add `by_owner_slot` (5B); a straight leg's heading from the leg, and no unit-row write for a re-plan within one cell (5C). `game_creature_leg_due` was measured and not adopted (§4) | `module/src/world.rs`, `module/src/helpers.rs`, `module/src/creatures/tick/mod.rs`, `module/src/items/tables.rs`, `module/src/items/ops.rs`, `module/src/creatures/leg.rs`, `module/src/creatures/cycle/`, `docs/schema.md`, `docs/danger-zones.md` | `aoi`, `instant_area_spell_targets`, `selected_unit_spell_targets`, `full_world_population`, `additive_upgrade`, the Item targets, `creature_advance_persist`, `creature_path_renewal`, `creature_chase_replan` | 5A and 5B: planned update, index changes only. 5C: code only |
-| 6 | Stat Projection (§5); `sheet_*` retire | `module/src/modifiers/`, `module/src/spell/tables.rs`, `module/src/spell/effects.rs`, `module/src/items/equip.rs`, `module/src/combat/`, `module/src/native/view.rs`, `module/src/native/visibility.rs`, `module/src/tripwires.rs`, `module/src/world.rs`, `docs/schema.md`, `docs/danger-zones.md` | `white_melee`, `spell_hit_table`, `spell_roll_inputs`, `forms`, `random_property_stats`, `combat_durability`, `native_conformance`, the audit reducer; rerun the white melee Roll Conformance | Planned update. Repair builds the rows before the listeners open |
+| 6 | Measure the folds with `--outfit` (§2, §5), then 6a: one equipped-stat summary per unit per swing or cast (§5, decision 5b narrowed). 6b (an Aura read cache) and the Stat Projection row with the `sheet_*` retirement are each held until a `--outfit` measurement after the previous part shows the remaining folds among the three largest costs | `native-host/unit_bench.py`; for 6a `module/src/items/`, the swing and cast entry points in `module/src/combat/` and `module/src/spell/` | `white_melee`, `weapon_strike`, `weapon_proficiency`, `random_property_stats`, `combat_durability`, `melee_strike_block`; Tier 1 `white_melee_outcomes`. The held parts add `spell_hit_table`, `spell_roll_inputs`, `forms`, `native_conformance` and `spell_direct_damage_outcomes` | 6a: code only. The row, if built: planned update, repair builds the rows before the listeners open |
 | 7 | `game_unit_pose`, if §3's gate passes | `module/src/world.rs`, `module/src/world/`, `module/src/aoi.rs`, every pose reader, durable-test SQL | The durable suite, the native check, `additive_upgrade`, the Package tests | Planned update. Repair builds the rows before the listeners open. Paired Packages branch |
 | 8 | `game_unit_vitals`, if §3's gate passes | `module/src/world.rs`, `module/src/combat/`, `module/src/combat/regeneration.rs`, `module/src/combat/energy.rs`, every vitals reader, durable-test SQL | As step 7, and `character_regeneration`, `energy_regen` | As step 7 |
 

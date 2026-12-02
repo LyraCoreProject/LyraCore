@@ -139,6 +139,13 @@ impl Row {
         self.with(column, value)
     }
 
+    /// The row's values in naming order, as one SQL `VALUES` tuple renders them.
+    #[cfg(test)]
+    pub(crate) fn values_text(&self) -> String {
+        let values: Vec<_> = self.0.iter().map(|(_, value)| value_text(value)).collect();
+        format!("({})", values.join(","))
+    }
+
     #[cfg(test)]
     pub(crate) fn text(&self) -> String {
         self.0
@@ -859,7 +866,7 @@ mod tests {
 
     /// Every (Import Family, table) `load_rows` takes for the families ADR 0011 step 5 has moved
     /// from SQL so far.
-    const LOADED: [(&str, &str); 87] = [
+    const LOADED: [(&str, &str); 112] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -867,6 +874,16 @@ mod tests {
         ("creature-ai", "game_creature_ai_broadcast_text"),
         ("creature-ai", "game_creature_ai_summon"),
         ("creature-ai", "game_quest_event_requirement"),
+        ("creatures", "game_creature_defense"),
+        ("creatures", "game_creature_display"),
+        ("creatures", "game_creature_equipment"),
+        ("creatures", "game_creature_level_stats"),
+        ("creatures", "game_creature_population"),
+        ("creatures", "game_creature_population_member"),
+        ("creatures", "game_creature_population_selection"),
+        ("creatures", "game_creature_template"),
+        ("creatures", "game_creature_waypoint"),
+        ("creatures", "game_display_combat_reach"),
         ("dbc", "game_area"),
         ("dbc", "game_area_trigger"),
         ("dbc", "game_auction_house"),
@@ -893,6 +910,21 @@ mod tests {
         ("dbc", "game_taxi_path"),
         ("dbc", "game_taxi_path_node"),
         ("dbc", "game_transport"),
+        ("events", "game_event"),
+        ("events", "game_event_creature_data"),
+        ("events", "game_event_link"),
+        ("events", "game_event_mail"),
+        ("events", "game_event_pool"),
+        ("events", "game_event_quest"),
+        ("events", "game_event_status"),
+        ("events", "game_event_vendor_item"),
+        ("gameobjects", "game_gameobject_pool"),
+        ("gameobjects", "game_gameobject_pool_link"),
+        ("gameobjects", "game_gameobject_pool_member"),
+        ("gameobjects", "game_gameobject_ritual"),
+        ("gameobjects", "game_gameobject_template"),
+        ("gameobjects", "game_gameobject_trap"),
+        ("gameobjects", "game_meeting_stone"),
         ("gameobjects", "game_transport"),
         ("globals", "game_areatrigger_teleport"),
         ("globals", "game_class_level_stats"),
@@ -950,7 +982,12 @@ mod tests {
     ];
 
     /// Tables the importer only clears, so their loads carry no rows.
-    const CLEAR_ONLY: [&str; 2] = ["game_creature_cast", "game_creature_spell"];
+    const CLEAR_ONLY: [&str; 4] = [
+        "game_creature_cast",
+        "game_creature_spell",
+        "game_creature_population_selection",
+        "game_event_status",
+    ];
 
     #[test]
     #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]

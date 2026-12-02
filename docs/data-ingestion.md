@@ -424,11 +424,11 @@ reads the published Module definition before its first write, and any reply othe
 the run.
 
 The `items`, `dbc`, `globals`, `loot`, `gossip`, `quests`, `trainers`, `casts`, `spellmeta`,
-`creature-ai`, `pets` and battlegrounds families and the `--talents` pass write their rows through
-the Module's `load_rows` reducer, and so do the `gameobjects` family's transports. EventAI
-definitions keep their own reducers. The creatures, gameobjects, events and spell families' other
-tables and the spawn and model reducers still take SQL or packed strings until the rest of step 5
-of [ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
+`creature-ai`, `pets`, `creatures`, `gameobjects`, `events` and battlegrounds families and the
+`--talents` pass write their rows through the Module's `load_rows` reducer. EventAI definitions keep
+their own reducers. The spell family's tables and the creature spawn, gameobject spawn and model
+reducers still take SQL or packed strings until the rest of step 5 of
+[ADR 0011](./adr/0011-load-world-data-through-one-row-loader.md) lands. The importer names each
 column of a row and encodes it as BSATN against the published definition. A column it leaves out
 takes its published default. Before its first write the importer encodes every batch and sends
 each table an empty `insert`, which commits nothing. It refuses a Module without this importer's
@@ -450,7 +450,9 @@ reimport of each family on `load_rows` does to the rows it does not import:
 | `--family dbc` | Every other client catalogue | `game_faction`, `game_faction_template`, `game_area`, `game_area_trigger`, `game_skill_ability`, `game_map` and `game_taxi_node` | The seed and fixture rows in those seven tables, the reserved taxi nodes included, which this pass writes again | – |
 | `--talents` | – | `game_talent_tab` and `game_talent` | The talents `seed_talents` writes | – |
 | `globals` | `game_start_item` rows below id 1,000,000, which `dbc` owns | Every row of its tables | The seed and fixture rows in them, such as the seeded start position, crit rate, graveyard zone and createinfo spell | Package rows and claims: the Package Globals range is cleared with the rest |
-| `gameobjects`, with `--dbc` only | – | Every transport, which the DBC pass also loads from the same inputs | – | – |
+| `creatures` | Creature templates from the Operator Template Range up, the Operator's and the Packages', with their defense, level stat, display and equipment rows. The import refuses to run when a kept display row's id is one it gives an imported display | Every other creature template, defense, level stat, display and equipment row, and every display combat reach, waypoint, population and population member | Every population selection, so each population rolls again; the Operator's patrol waypoints; Operator edits to source creatures' templates and displays, which the bound cannot tell from source rows | Package `update` claims on source creature templates |
+| `gameobjects` | – | Every gameobject template, trap, meeting stone, ritual, pool, pool member and pool link, and with `--dbc` every transport, which the DBC pass also loads from the same inputs | Operator edits to pool members, such as a moved herb node | Package gameobject templates and traps, and Package `update` claims on source ones |
+| `events` | – | Every Game Event, event link, event pool, event quest, event vendor item, event creature data and event mail row | Every Game Event status, so the next event pass brings every link to its state again | – (no Package writes them) |
 | `loot` | Pickpocket rows that name a creature or item from the Operator Template Range up, Operator-authored and Package rows included. The import refuses to run when such a row's id is one it numbers its own rows with, from 1 | Every other pickpocket row, and every skinning, gameobject, fishing and item loot row | Operator skinning loot is replaced: a skinning row is keyed by `skin_loot_id`, which names no creature, so the bound cannot tell it from a source row | Package loot rows the bound does not keep |
 | `gossip` | Gossip menus, npc texts, text slots and options from `CURATED_RESERVED_ID_FLOOR` (1,000,000) up: the Fixture-Reserved band and the Package Gossip Range lie there | Every other gossip condition, menu, greeting, npc text, slot and option, every menu profile with its greetings and options, and every `game_gossip_script` row | – | Package menu profiles and their options, and Package `update` claims on source gossip rows |
 | `quests` | – | Every quest template, text, flag, emote, objective, cast objective, reward, availability, prerequisite, giver relation, reward mail, mail loot and `game_quest_script` row | The quest rows `debug_seed_scenario_fixtures` writes (ids from 5,090,000) and those the reward-letter and choice-reward debug fixtures stage, until those reducers run again | Package quests and their rows |
@@ -461,9 +463,10 @@ reimport of each family on `load_rows` does to the rows it does not import:
 | `pets` | – | Every pet create spell and level stat row | – | – (no Package writes them) |
 | battlegrounds | – | Every battleground template, battlemaster, spawn, entrance and text row | – | – |
 
-No Operator Content API writes a `dbc`, `globals`, `gossip`, `quests`, `spellmeta`, `creature-ai` or
-`pets` table. A reimport clears Operator-edited trainer offers, Operator skinning loot and
-Operator Flat Casts on source creatures. The `dbc` family owns the Random Property and
+No Operator Content API writes a `dbc`, `globals`, `gossip`, `quests`, `spellmeta`, `creature-ai`,
+`pets` or `events` table. A reimport clears Operator-edited trainer offers, Operator skinning loot,
+Operator edits to gameobject pool members, and the Operator's edits to source creatures: their
+templates, displays and Flat Casts. The `dbc` family owns the Random Property and
 enchantment catalogue; the `items` family checks its Property Pool weights against the client's
 catalogue and loads only the weights.
 

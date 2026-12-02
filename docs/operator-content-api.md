@@ -571,9 +571,11 @@ value. Vendor edits log the old and new ordered offer lists. String values escap
 ## Item edit durability
 
 These rows survive a restart and a plain Module publish. `lyracore import` with the `items` Import
-Family clears and reloads `game_item_template` and `game_npc_vendor`, so it wipes these edits,
-including Operator-created items. Save authored content outside the Realm before that import.
-Item instances can remain after their template disappears. This API adds no import reconciliation
+Family keeps item templates from the Operator Template Range up, Operator-created items among
+them, and the creature loot and vendor offers that name such an item or creature. It replaces
+every other item template, loot row and offer, so an edit to a source item or to a source
+vendor's offers is lost, and it restarts every vendor's stock. Save those edits outside the Realm
+before that import. Item instances can remain after their template disappears. This API adds no import reconciliation
 and no item deletion or reference repair.
 
 ## Creature templates
@@ -758,7 +760,9 @@ Every list replacement allocates explicit nonzero ids before deleting old rows. 
 the highest existing id outside that table's protected bands, then advances a transaction-local
 cursor. Allocation skips the general fixture band 5,090,000 through 5,099,999. Pickpocket and
 skinning ids also skip the Package Loot Range 9,000,000 through 9,999,999. Spell row ids skip the
-Package Cast Range 10,000,000 through 10,999,999. Creature-loot rows are not Package-claimable;
+Package Cast Range 10,000,000 through 10,999,999. Display ids start no lower than 41,604,000
+(`OPERATOR_TEMPLATE_ID_FLOOR << 3`), above every source display id, which is `entry << 3 | slot`
+of an entry below the Operator Template Range. Creature-loot rows are not Package-claimable;
 displays use their entry's ownership. Exhausted ids refuse the batch. Replacement refuses a list
 that contains protected rows, so it cannot delete someone else's rows to make space. Fallback
 cast keys in the Package Cast Range are also refused. Imported explicit ids never require an
@@ -770,18 +774,23 @@ batch writes no successful edit log.
 
 ### Durability
 
-Plain publish preserves these rows. Operator edits do not survive a `lyracore import` of the
-owning Import Family:
+Plain publish preserves these rows. A `lyracore import` of the owning Import Family keeps the rows
+of creatures from the Operator Template Range up, 5,200,500, and replaces the Operator's edits to
+source creatures, which it cannot tell from source rows:
 
-| Import Family | Replaced rows |
-| --- | --- |
-| `creatures` | Templates, level stats and displays |
-| `items` | Creature death loot |
-| `loot` | Pickpocket and skinning loot |
-| `casts` | Creature casts and spell lists |
+| Import Family | Kept | Replaced |
+| --- | --- | --- |
+| `creatures` | Templates, defense, level stats, displays and equipment of creatures from 5,200,500 up | Edits to source creatures' templates and displays; every patrol waypoint |
+| `items` | Death loot rows that name a creature or item from 5,200,500 up | Every other death loot row |
+| `loot` | Pickpocket rows that name a creature or item from 5,200,500 up | Every other pickpocket row, and all skinning loot, which a skin loot id names rather than a creature |
+| `casts` | Spell rows and fallback casts of creatures from 5,200,500 up | Those of source creatures |
 
-The creature importer refuses source templates in the Operator Template Range. That reservation
-prevents source allocation conflicts; it does not preserve Operator rows across an import.
+The creature spawn import deletes every creature spawn, the Operator's included, until ADR 0011
+step 5 moves the spawns. The creature importer refuses source templates in the Operator Template
+Range, so an imported template never takes an Operator entry. A display row numbered before the
+display id floor above can share an id with a display row a later import writes; the creatures
+import then refuses to run, names the creatures, and asks for their displays to be emptied for the
+import and set again after it.
 
 ### Respawn measurements
 

@@ -144,6 +144,14 @@ pub fn debug_queue_peer_call_before_channel(
         (CallKind::RealmReport | CallKind::CharacterFacts, _) => {
             return Err("Peer Reports had no outbox before".into())
         }
+        (CallKind::CharacterProfiles, _) => {
+            return Err("profile changes went in game_character_profiles before".into())
+        }
+        (CallKind::Mail, _) => {
+            return Err(
+                "Mail went in game_mail_forward before; use debug_queue_mail_before_calls".into(),
+            )
+        }
     }
     Ok(())
 }
@@ -863,5 +871,188 @@ pub fn debug_set_directory_entries(
             world,
         });
     }
+    Ok(())
+}
+
+/// Reports Character `guid` of Account 1 deleted, as a World Shard does when it deletes one.
+#[reducer]
+pub fn debug_report_character_deleted(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::directory::changed(ctx, 1, guid, false);
+    Ok(())
+}
+
+/// Queues Character `guid`'s profile as `name` at `revision` as a bare list in the outbox from before
+/// profile changes were Peer Calls, as a World Shard did before publish A.
+#[reducer]
+pub fn debug_queue_profile_before_calls(
+    ctx: &ReducerContext,
+    target: Identity,
+    guid: u64,
+    name: String,
+    revision: u64,
+) -> Result<(), String> {
+    use crate::native::directory::{game_character_profiles, CharacterProfile, CharacterProfiles};
+    crate::helpers::require_operator(ctx)?;
+    let profile = CharacterProfile {
+        guid,
+        account_id: 1,
+        world: ctx.database_identity(),
+        revision,
+        name,
+        race: 1,
+        class: 1,
+        gender: 0,
+        deleted: false,
+    };
+    let row = CharacterProfiles {
+        id: 0,
+        database: remote::Identity(target),
+        profiles: spacetimedb::sats::bsatn::to_vec(&vec![profile]).map_err(|e| e.to_string())?,
+    };
+    crate::peer::queue(ctx.db.game_character_profiles(), row)?;
+    Ok(())
+}
+
+/// Queues a resend in `game_character_profiles_retry`, due in an hour, that reports Character
+/// `guid` deleted to `target`: a stuck resend from before profile changes were Peer Calls.
+#[reducer]
+pub fn debug_queue_stuck_profiles_retry(
+    ctx: &ReducerContext,
+    target: Identity,
+    guid: u64,
+) -> Result<(), String> {
+    use crate::native::directory::{
+        game_character_profiles_retry, CharacterProfile, CharacterProfiles, CharacterProfilesRetry,
+    };
+    crate::helpers::require_operator(ctx)?;
+    let profile = CharacterProfile {
+        guid,
+        account_id: 1,
+        world: ctx.database_identity(),
+        revision: 1,
+        name: String::new(),
+        race: 0,
+        class: 0,
+        gender: 0,
+        deleted: true,
+    };
+    let call = CharacterProfiles {
+        id: 0,
+        database: remote::Identity(target),
+        profiles: spacetimedb::sats::bsatn::to_vec(&vec![profile]).map_err(|e| e.to_string())?,
+    };
+    let due = ctx.timestamp + spacetimedb::TimeDuration::from_micros(3_600_000_000);
+    ctx.db
+        .game_character_profiles_retry()
+        .insert(CharacterProfilesRetry {
+            id: 0,
+            scheduled_at: due.into(),
+            call,
+        });
+    Ok(())
+}
+
+fn fixture_mail(
+    ctx: &ReducerContext,
+    recipient: u64,
+    money: u32,
+    subject: String,
+) -> crate::mail::Mail {
+    crate::mail::Mail {
+        id: 0,
+        recipient_guid: recipient,
+        sender_guid: 9_000_001,
+        subject,
+        body: String::new(),
+        item_entry: 0,
+        item_stack_count: 0,
+        item_durability: 0,
+        item_enchant_id: 0,
+        item_soulbound: false,
+        money,
+        cod: 0,
+        was_read: false,
+        created_at: ctx.timestamp,
+        random_property_id: 0,
+        sender_kind: 0,
+        sender_entry: 0,
+        check_flags: 0,
+        mail_template_id: 0,
+        deliver_micros: 0,
+        item_text_id: 0,
+    }
+}
+
+/// Sends a Mail with `money` copper to Character `recipient` from this Shard, as a player's letter.
+#[reducer]
+pub fn debug_send_mail_parcel(
+    ctx: &ReducerContext,
+    recipient: u64,
+    money: u32,
+    subject: String,
+) -> Result<(), String> {
+    use crate::mail::game_mail;
+    crate::helpers::require_operator(ctx)?;
+    let mail = ctx
+        .db
+        .game_mail()
+        .insert(fixture_mail(ctx, recipient, money, subject));
+    crate::mail::deliver_or_route(ctx, &mail);
+    Ok(())
+}
+
+/// Queues a Mail to `recipient` in the outbox from before Peer Calls, as a Shard did before
+/// publish A.
+#[reducer]
+pub fn debug_queue_mail_before_calls(
+    ctx: &ReducerContext,
+    target: Identity,
+    recipient: u64,
+    money: u32,
+    subject: String,
+) -> Result<(), String> {
+    use crate::native::realm_mail::{game_mail_forward, MailForward, MailParcel};
+    crate::helpers::require_operator(ctx)?;
+    let parcel = MailParcel {
+        mail: fixture_mail(ctx, recipient, money, subject),
+        text: None,
+    };
+    crate::peer::queue(
+        ctx.db.game_mail_forward(),
+        MailForward {
+            id: 0,
+            database: remote::Identity(target),
+            parcel: spacetimedb::sats::bsatn::to_vec(&parcel).map_err(|e| e.to_string())?,
+        },
+    )?;
+    Ok(())
+}
+
+/// Puts a parcel to `recipient` in `game_mail_forward_retry`, due in 2 s: with `money` copper and
+/// `text_bytes` of Letter Copy text when `readable`, else bytes no Module can read.
+#[reducer]
+pub fn debug_queue_mail_retry(
+    ctx: &ReducerContext,
+    recipient: u64,
+    money: u32,
+    text_bytes: u32,
+    readable: bool,
+) -> Result<(), String> {
+    use crate::native::realm_mail::{game_mail_forward_retry, MailForwardRetry, MailParcel};
+    crate::helpers::require_operator(ctx)?;
+    let parcel = if readable {
+        let mut mail = fixture_mail(ctx, recipient, money, "stuck".into());
+        mail.item_text_id = u32::from(text_bytes > 0);
+        let text = (text_bytes > 0).then(|| "x".repeat(text_bytes as usize));
+        spacetimedb::sats::bsatn::to_vec(&MailParcel { mail, text }).map_err(|e| e.to_string())?
+    } else {
+        vec![0xff; 8]
+    };
+    ctx.db.game_mail_forward_retry().insert(MailForwardRetry {
+        id: 0,
+        scheduled_at: (ctx.timestamp + spacetimedb::TimeDuration::from_micros(2_000_000)).into(),
+        parcel,
+    });
     Ok(())
 }
