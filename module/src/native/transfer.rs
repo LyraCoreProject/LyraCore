@@ -686,6 +686,19 @@ pub fn operator_rearm_character_directory(ctx: &ReducerContext, guid: u64) -> Re
         .filter(|profile| !profile.deleted)
         .ok_or("this Realm Shard has no live profile of that Character")?;
     let directory = ctx.db.game_character_directory();
+    if let Some(entry) = directory
+        .guid()
+        .find(guid)
+        .filter(|entry| entry.world != profile.world)
+        .filter(|entry| is_peer(ctx, entry.world) && directory::worlds(ctx).contains(&entry.world))
+    {
+        return Err(format!(
+            "the directory names {}, a World Shard of this Realm, where the profile names {}: the \
+             Character's move may have finished before its profile came; see \
+             docs/character-transfer.md#a-stuck-transfer",
+            entry.world, profile.world
+        ));
+    }
     directory.guid().delete(guid);
     directory.insert(CharacterDirectory {
         guid,

@@ -192,7 +192,7 @@ impl PendingToward {
         }
     }
 
-    fn counts(&self) -> [(usize, &'static str); 5] {
+    fn counts(&self) -> [(usize, &'static str); 6] {
         [
             (self.transfer_departures, "Transfer departure(s)"),
             (self.transfer_messages, "Transfer message(s)"),

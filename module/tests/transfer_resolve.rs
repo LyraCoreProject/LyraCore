@@ -713,4 +713,32 @@ fn the_realm_shard_rearms_a_directory_row_from_its_own_profile_so_the_waiting_mo
         &shard.call("operator_rearm_character_directory", &["78"]),
         "no live profile",
     );
+
+    // A finished move whose profile has not come yet: the directory names a World Shard of this
+    // Realm other than the one the profile still names.
+    shard.assert_call("operator_set_map_owner", &["1", &identity_json(&target)]);
+    shard.insert_row(
+        "game_character_profile",
+        &[
+            ("guid", &79),
+            ("account_id", &5),
+            ("world", &source),
+            ("revision", &9),
+            ("name", &"Arrived"),
+        ],
+    );
+    shard.insert_row(
+        "game_character_directory",
+        &[("guid", &79), ("account_id", &5), ("world", &target)],
+    );
+    shard.insert_row(
+        "game_character_directory_version",
+        &[("guid", &79), ("revision", &60), ("world", &target)],
+    );
+    refused(
+        &shard.call("operator_rearm_character_directory", &["79"]),
+        "may have finished",
+    );
+    let kept = shard.query_rows("SELECT world FROM game_character_directory WHERE guid = 79");
+    assert!(kept[0]["world"].contains(&target[2..]), "{kept:?}");
 }
