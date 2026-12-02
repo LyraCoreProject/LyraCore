@@ -29,8 +29,7 @@ use wow_world_base::vanilla::AuraMod;
 use crate::dbc::{open_chain, read_table};
 use crate::load::{Row, TableLoad};
 use crate::spell_snapshot::{
-    write_snapshot, AiMetadataRow, ReagentRow, SpellEffectRow, SpellHeaderRow, SpellRows,
-    TrainerRow,
+    write_snapshot, AiMetadataRow, GameSpell, GameSpellEffect, ReagentRow, SpellRows, TrainerRow,
 };
 use lyracore_importer::spell_kind::{
     aura_mod_to_kind, correct_script_effect_kind, effect_kind_by_misc_value, equip_aura_supported,
@@ -290,8 +289,8 @@ fn is_ranged_auto_repeat(attributes_ex2: u32, overrides: Option<&NamedSpell>) ->
         || overrides.is_some_and(|spell| spell.ranged_auto_repeat)
 }
 
-fn blank_effect(spell_id: u32, effect_index: u8) -> SpellEffectRow {
-    SpellEffectRow {
+fn blank_effect(spell_id: u32, effect_index: u8) -> GameSpellEffect {
+    GameSpellEffect {
         spell_id,
         effect_index,
         kind: 0,
@@ -315,9 +314,9 @@ fn blank_effect(spell_id: u32, effect_index: u8) -> SpellEffectRow {
     }
 }
 
-fn synthetic_seal_effect(spell_id: u32, name: &str, used_index: u8) -> Option<SpellEffectRow> {
+fn synthetic_seal_effect(spell_id: u32, name: &str, used_index: u8) -> Option<GameSpellEffect> {
     let damage = spell_overrides::by_id(spell_id, name)?.seal_damage?;
-    Some(SpellEffectRow {
+    Some(GameSpellEffect {
         kind: A_SEAL,
         base_points: damage,
         ..blank_effect(spell_id, used_index)
@@ -785,8 +784,8 @@ fn open_spell_tables(data_dir: &Path, spells: Vec<Spell>) -> Result<SpellTables>
 #[derive(Default)]
 struct SpellAccumulator {
     cov: Coverage,
-    spell_rows: Vec<SpellHeaderRow>,
-    effect_rows: Vec<SpellEffectRow>,
+    spell_rows: Vec<GameSpell>,
+    effect_rows: Vec<GameSpellEffect>,
     reagent_rows: Vec<ReagentRow>,
     eventai_metadata_rows: Vec<AiMetadataRow>,
     follow_up_rows: Vec<(u32, u32)>,
@@ -940,7 +939,7 @@ fn push_spell_header_row(
     let family_flags = s.family_flags | collapsed_child_family_flags(overrides, &dbc.spells);
     let (proc_flags, proc_chance, proc_charges) =
         proc_header_fields(s.proc_flags, s.proc_chance, s.proc_charges);
-    spell_rows.push(SpellHeaderRow {
+    spell_rows.push(GameSpell {
         spell_id,
         name: name.clone(),
         power_type,
@@ -1208,7 +1207,7 @@ fn push_spell_effect_rows(
         let script_id = 0u32;
         let enters_combat = header.overrides.is_some_and(|spell| spell.enters_combat);
 
-        effect_rows.push(SpellEffectRow {
+        effect_rows.push(GameSpellEffect {
             spell_id,
             effect_index,
             kind,
@@ -1638,10 +1637,10 @@ fn trainer_offering_rows(
     Ok(trainer_rows)
 }
 
-fn fishing_marker_rows() -> Vec<SpellEffectRow> {
+fn fishing_marker_rows() -> Vec<GameSpellEffect> {
     spell_overrides::FISHING_MARKERS
         .iter()
-        .map(|&spell_id| SpellEffectRow {
+        .map(|&spell_id| GameSpellEffect {
             kind: E_FISH,
             p0_kind: 255,
             ..blank_effect(spell_id, 0)
@@ -1669,7 +1668,7 @@ fn spell_loads(rows: &SpellRows, only: &[u32], curated_trainers_requested: bool)
                 .iter()
                 .filter(|row| only.is_empty() || only.contains(&row.spell_id)),
         )
-        .map(SpellEffectRow::load_row)
+        .map(GameSpellEffect::load_row)
         .collect();
     let forms = rows.headers.iter().flat_map(|header| {
         crate::spell_form::dbc_form_set(header.form_mask, header.form_exclude).map(
@@ -1688,7 +1687,7 @@ fn spell_loads(rows: &SpellRows, only: &[u32], curated_trainers_requested: bool)
     let mut loads = vec![
         load(
             "game_spell",
-            rows.headers.iter().map(SpellHeaderRow::load_row).collect(),
+            rows.headers.iter().map(GameSpell::load_row).collect(),
         ),
         load("game_spell_effect", effects),
         load(
@@ -1860,7 +1859,7 @@ pub(crate) fn selected_world_plan(
     let tables = open_spell_tables(Path::new(data_dir), spells)?;
     let (mut rows, cov, _) = derive_spell_rows(&tables, only, trainers)?;
     let replaced: std::collections::HashSet<_> =
-        rows.fishing.iter().map(SpellEffectRow::row_id).collect();
+        rows.fishing.iter().map(GameSpellEffect::row_id).collect();
     rows.effects
         .retain(|effect| !replaced.contains(&effect.row_id()));
     let mut loads = spell_loads(&rows, only, !trainers.is_empty());
@@ -1942,7 +1941,7 @@ pub(crate) mod tests {
              INSERT INTO spell_group_stack_rules VALUES (1007, 0, 1);",
         );
         let grouped = SpellRows {
-            effects: vec![SpellEffectRow {
+            effects: vec![GameSpellEffect {
                 kind: A_MOD_DAMAGE_TAKEN_FLAT,
                 ..blank_effect(20911, 0)
             }],
@@ -2438,7 +2437,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn temporary_enchantment_effect(update: &str) -> SpellEffectRow {
+    fn temporary_enchantment_effect(update: &str) -> GameSpellEffect {
         let source = crate::vmangos_spell::fixture();
         let connection = source.fixture_connection();
         connection.execute_batch(update).unwrap();
@@ -4096,7 +4095,7 @@ pub(crate) mod tests {
         assert_eq!(first_effect(&rows, 9999).kind, A_INERT);
     }
 
-    fn first_effect(rows: &SpellRows, spell_id: u32) -> &SpellEffectRow {
+    fn first_effect(rows: &SpellRows, spell_id: u32) -> &GameSpellEffect {
         rows.effects
             .iter()
             .find(|effect| effect.spell_id == spell_id)
@@ -4109,7 +4108,7 @@ pub(crate) mod tests {
         raw_points: i32,
         misc: u32,
         shape: (i32, i32, i32),
-    ) -> SpellEffectRow {
+    ) -> GameSpellEffect {
         let mut dbc = fixture_tables();
         dbc.spells = vec![Spell {
             id: spell_id,
@@ -4135,7 +4134,7 @@ pub(crate) mod tests {
         aura: u32,
         (target_a, target_b): (i32, i32),
         attributes_ex3: u32,
-    ) -> SpellEffectRow {
+    ) -> GameSpellEffect {
         let mut dbc = fixture_tables();
         dbc.spells = vec![Spell {
             id: 10,

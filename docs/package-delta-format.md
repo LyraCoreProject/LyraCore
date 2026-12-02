@@ -64,9 +64,12 @@ Module test `world_rows::catalogue::the_claim_column_catalogue_matches_the_refle
 each claimable table's row as SpacetimeDB reflects it (the Row Loader,
 [ADR 0011](adr/0011-load-world-data-through-one-row-loader.md)) and writes
 `crates/lyracore-package-delta/src/claim_columns.rs` and `datascripts/lib/claim-columns.json`. It
-fails when either checked-in file differs from the Module and rewrites both when
-`LYRACORE_BLESS=1` is set; nobody edits them. A new column on a claimable table becomes claimable,
-with its declared default, once the files are blessed.
+also writes `importer/src/spell_rows.rs`, the `game_spell` and `game_spell_effect` rows the spell
+import builds; the Base Snapshot holds their claimable columns. It fails when a checked-in file
+differs from the Module and rewrites them when `LYRACORE_BLESS=1` is set; nobody edits them. A
+new column on a claimable table becomes claimable, with its declared default, once the files are
+blessed. A new `game_spell` or `game_spell_effect` column also stops the importer from building
+until the spell import sets it, and the next Base Snapshot carries it.
 Since [#1470](https://github.com/LyraCoreProject/LyraCore/pull/1470), 31 more columns are claimable
 and an insert may omit any column with a declared default. An artifact that claims one of those
 columns, or omits a column that became defaulted, needs a Module and a `lyracore-delta-check` built

@@ -74,7 +74,7 @@ To add a claimable table, add its `Table` variant and its arms in
 its applier in `module/src/package_import/`. `claim_columns::columns` is an exhaustive match in a
 generated file, so the crate does not compile until you add `Table::<Variant> => &[],` to
 `claim_columns.rs` by hand. Then run the catalogue test with `LYRACORE_BLESS=1`, which writes the
-table's real columns into both generated files.
+table's real columns into the generated files.
 
 `datascripts/runtime-scripts/events.json` supplies the event catalogue. The build uses it to
 emit `hook_dispatch.rs`, including payload aliases, each `fire_*` function and the Runtime Script
