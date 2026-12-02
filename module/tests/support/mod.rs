@@ -524,3 +524,10 @@ pub fn assert_near(actual: (f32, f32, f32), expected: (f32, f32, f32), what: &st
         "{what}: expected {expected:?}, got {actual:?}"
     );
 }
+
+/// Refuses when a Character's stored sheet differs from a fresh fold.
+pub fn assert_sheets_fresh(shard: &Standalone) {
+    for row in shard.query_rows("SELECT guid FROM game_character") {
+        shard.assert_call("debug_audit_sheet", &[&row["guid"]]);
+    }
+}

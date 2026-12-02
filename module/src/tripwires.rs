@@ -963,6 +963,200 @@ mod native_delivery_write_discipline {
     }
 }
 
+// ADR 0012 §5, step 6a: a write that can change equipped stats must drop the unit's summary.
+#[cfg(test)]
+mod equipped_summary_tripwire {
+    const ITEM_TABLES: &str = "module/src/items/tables.rs";
+    const TEMPORARY: &str = "module/src/items/temporary_enchantment.rs";
+    const SUMMARY: &str = "module/src/items/equipped.rs";
+    // Writes that change only a temporary enchantment's charges, which no summary reads.
+    const CHARGE_ONLY: [&str; 1] = ["spend_one_of_several"];
+    // What the summary reads; a new table or helper needs clears on its writers and an audit first.
+    const SUMMARY_TABLES: [&str; 4] = [
+        "game_item_enchantment",
+        "game_item_instance",
+        "game_item_random_property",
+        "game_item_template",
+    ];
+    const SUMMARY_HELPERS: [&str; 7] = [
+        "equipped_items",
+        "item_in_slot",
+        "ops::fresh_equipped_stat_bonus",
+        "ops::fresh_resistance_items",
+        "ops::item_stat_bonus_for_school",
+        "ops::resistance_template",
+        "temporary_enchant_id",
+    ];
+    const SCOPES: [&str; 4] = [
+        "module/src/combat/swing.rs",
+        "module/src/spell/cast/resolve.rs",
+        "module/src/spell/effects.rs",
+        "module/src/spell/scheduler.rs",
+    ];
+
+    fn ends_function(line: &str) -> bool {
+        let line = line.trim_start();
+        [
+            "fn ",
+            "pub fn ",
+            "pub(crate) fn ",
+            "pub(super) fn ",
+            "#[reducer]",
+            "crate::character_owned!",
+        ]
+        .iter()
+        .any(|start| line.starts_with(start))
+    }
+
+    fn function_at<'a>(lines: &[&'a str], line: usize) -> Option<&'a str> {
+        lines[..line].iter().rev().find_map(|text| {
+            let (_, after) = text.split_once("fn ")?;
+            after.split('(').next().filter(|name| {
+                ends_function(text) && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+            })
+        })
+    }
+
+    /// Raw writes no `equipped::forget` or `forget_owner(s)` follows; lexical, so any owner passes.
+    fn unforgotten_writes(source: &str, table: &'static str) -> Vec<usize> {
+        let code = lyracore_test_support::source_scan::code_only(source);
+        let lines: Vec<&str> = code.lines().collect();
+        crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
+            .into_iter()
+            .map(|(line, _)| line)
+            .filter(|&line| {
+                !function_at(&lines, line).is_some_and(|name| CHARGE_ONLY.contains(&name))
+            })
+            .filter(|&line| {
+                !lines[line..]
+                    .iter()
+                    .take_while(|rest| !ends_function(rest))
+                    .any(|rest| {
+                        rest.contains("equipped::forget")
+                            || rest.contains("forget_owners(")
+                            || rest.contains("forget_owner(")
+                    })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_summary_reads_only_the_tables_and_helpers_whose_writers_clear_it() {
+        let source = std::fs::read_to_string(crate::test_scan::repo_root().join(SUMMARY))
+            .expect("readable Module source");
+        let code = lyracore_test_support::source_scan::code_only(&source);
+        let summary = code
+            .split("mod fixture {")
+            .next()
+            .expect("the summary source");
+        let mut tables: Vec<&str> = summary
+            .match_indices("game_")
+            .filter_map(|(at, _)| {
+                let name = &summary[at..];
+                let end = name.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
+                name[end..].starts_with("()").then(|| &name[..end])
+            })
+            .collect();
+        tables.sort();
+        tables.dedup();
+        assert_eq!(tables, SUMMARY_TABLES, "the summary reads a new table");
+        let mut helpers: Vec<&str> = summary
+            .match_indices("super::")
+            .filter_map(|(at, prefix)| {
+                let name = &summary[at + prefix.len()..];
+                let end = name.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))?;
+                name[end..].starts_with('(').then(|| &name[..end])
+            })
+            .collect();
+        helpers.sort();
+        helpers.dedup();
+        assert_eq!(helpers, SUMMARY_HELPERS, "the summary calls a new helper");
+    }
+
+    #[test]
+    fn item_writes_forget_the_equipped_summary() {
+        let root = crate::test_scan::repo_root();
+        let mut violations = Vec::new();
+        for (file, table) in [
+            (ITEM_TABLES, "game_item_instance"),
+            (TEMPORARY, "game_temporary_enchantment"),
+        ] {
+            let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
+            violations.extend(
+                unforgotten_writes(&source, table)
+                    .into_iter()
+                    .map(|line| format!("{file}:{line}")),
+            );
+        }
+        assert!(
+            violations.is_empty(),
+            "an Item write must drop the equipped summary it changes: {}",
+            violations.join(", ")
+        );
+    }
+
+    #[test]
+    fn temporary_enchantments_and_summary_scopes_stay_where_the_tripwire_looks() {
+        let root = crate::test_scan::repo_root();
+        let mut violations = Vec::new();
+        for file in super::character_owned_tripwire::scanned_files() {
+            let relative = file.strip_prefix(&root).unwrap_or(&file);
+            let path = relative.to_string_lossy();
+            let source = std::fs::read_to_string(&file).expect("readable Module source");
+            let code = lyracore_test_support::source_scan::code_only(&source);
+            if path != TEMPORARY
+                && !crate::test_scan::raw_table_reads(
+                    &code,
+                    &["game_temporary_enchantment"],
+                    super::writes_row,
+                )
+                .is_empty()
+            {
+                violations.push(format!("{path} writes game_temporary_enchantment"));
+            }
+            if !SCOPES.contains(&path.as_ref())
+                && path != "module/src/items/equipped.rs"
+                && path != "module/src/items/mod.rs"
+                && code.contains("with_equipped_summaries(")
+            {
+                violations.push(format!("{path} opens an equipped summary scope"));
+            }
+        }
+        assert!(violations.is_empty(), "{}", violations.join(", "));
+    }
+
+    #[test]
+    fn the_scan_finds_a_write_without_a_forget() {
+        let source = r#"
+            fn kept(ctx: &ReducerContext) {
+                let row = ctx.db.game_item_instance().insert(row);
+                super::equipped::forget(row.owner_guid);
+            }
+            fn dropped(ctx: &ReducerContext) {
+                ctx.db.game_item_instance().guid().delete(guid);
+            }
+            fn later(ctx: &ReducerContext) {
+                super::equipped::forget(1);
+                ctx.db.game_item_instance().guid().delete(guid);
+            }
+            fn spend_one_of_several(ctx: &ReducerContext, row: TemporaryEnchantment) {
+                ctx.db.game_temporary_enchantment().scheduled_id().update(row);
+            }
+            fn spend_last(ctx: &ReducerContext, row: TemporaryEnchantment) {
+                ctx.db.game_temporary_enchantment().scheduled_id().delete(row.scheduled_id);
+            }
+        "#;
+        assert_eq!(
+            unforgotten_writes(source, "game_item_instance"),
+            vec![7, 11]
+        );
+        assert_eq!(
+            unforgotten_writes(source, "game_temporary_enchantment"),
+            vec![17]
+        );
+    }
+}
+
 #[cfg(test)]
 mod partition_discipline_tripwire {
     use crate::test_scan::repo_root;
