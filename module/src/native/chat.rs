@@ -279,6 +279,13 @@ pub(super) fn refusal_packet(
     Some(packet(response))
 }
 
+fn whisper_refusal(message: &str, race: u8, language: u32) -> Option<ChatRefusal> {
+    crate::chat::normalized_message(message)
+        .ok_or(ChatRefusal::EmptyMessage)
+        .and_then(|_| lyracore_shared::chat::speakable_language(chat_kind::WHISPER, race, language))
+        .err()
+}
+
 pub(super) fn ignores(ctx: &ReducerContext, listener: u64, speaker: u64) -> bool {
     ctx.db
         .game_character_contact()
@@ -296,6 +303,17 @@ fn whisper(
     message: String,
     target_name: String,
 ) -> Result<(), Rollback> {
+    // A whisper the Realm Shard would refuse never leaves this Shard.
+    if let Some(refusal) = whisper_refusal(&message, speaker.race, language) {
+        return refused(
+            ctx,
+            connection,
+            guid,
+            chat_kind::WHISPER,
+            String::new(),
+            refusal,
+        );
+    }
     if super::realm_communication::whisper(
         ctx,
         connection,
@@ -608,5 +626,26 @@ pub(crate) fn creature_sound(ctx: &ReducerContext, source_guid: u64, sound_id: u
                 packet.body.clone(),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::whisper_refusal;
+    use lyracore_shared::chat::{language, ChatRefusal};
+
+    #[test]
+    fn a_whisper_the_realm_shard_would_refuse_is_refused_before_it_leaves() {
+        assert_eq!(
+            whisper_refusal("hi", 1, language::ADDON),
+            Some(ChatRefusal::UnsupportedKind)
+        );
+        assert_eq!(
+            whisper_refusal("   ", 1, language::COMMON),
+            Some(ChatRefusal::EmptyMessage)
+        );
+        // A whisper reaches its target in Universal whatever language its speaker chose.
+        assert_eq!(whisper_refusal("hi", 1, language::ORCISH), None);
+        assert_eq!(whisper_refusal("hi", 1, language::COMMON), None);
     }
 }

@@ -297,7 +297,10 @@ Amended for step 2 (accepted 2026-12-02):
   and the Realm Shard sums the counts.
 - Realm communication (step 2.2) resends nothing: each of its messages is a read. A World Shard
   whose query is Refused or Undelivered drops out at once, and the reply comes from the Shards that
-  answered; only a query that no Shard answered tells the player it failed.
+  answered; only a `/who` that no Shard answered tells the player it failed. A whisper goes to the
+  one World Shard where the Realm Shard's Character names and World Sessions place its target; a
+  target they know offline gets "no player named" with no query, and only a name not reported yet
+  asks every World Shard.
 
 ### 6. Upgrade: keep, drain, drop
 
@@ -580,19 +583,32 @@ Found in step 1; not done there.
   under way should answer this.
 - Whether `spacetime publish --yes`, as `./lyracore` runs it, acknowledges a client-breaking plan.
 - Whether two outbox tables may name the same remote reducer.
-- Round-trip time of one IDC message between hosts. Measured in step 2 on one standalone Host with
-  a Realm Shard and one World Shard: about 610 calls/s with 100 B or 2 KB payloads (round trip
+- Round-trip time of one Peer Call between hosts. Measured in step 2 on one standalone Host with a
+  Realm Shard and one World Shard: about 610 calls/s with 100 B or 2 KB payloads (round trip
   1.6 ms mean, 3.2 ms p99), 456 calls/s with 64 KiB (2.2 ms). Calls queued at once arrive one round
   trip apart, so a lane sends one at a time. A call Undelivered once does not stall the lane: the
   calls behind it land at once, and it lands on its resend 1 s later, behind them. A delivery lost
   in transport was not measured; the host then resends it with a backoff from 100 ms to 30 s and
-  blocks the lane. Estimated peak demand from one World Shard, assuming per player per second 0.02
-  party, raid and guild chat lines, 0.005 Group commands, 0.01 whispers, 0.002 Who queries, 0.0033
-  auction requests and 0.003 guild commands and Mail: about 22 calls/s at 500 players and 90 at
-  2,000, about 270 at 2,000 with a threefold burst, without Package traffic. One lane carries that
-  while a round trip stays under about 3 ms. That is a floor for Shards on one host: a Realm with
-  Shards on different hosts must measure its round trip before it relies on one lane, and needs a
-  second command lane if the round trip exceeds about 3 ms at 2,000 players per World Shard.
+  blocks the lane.
+
+  Estimated peak demand on one World Shard's lane to the Realm Shard, assuming per player per
+  second 0.02 party, raid and guild chat lines, 0.005 Group commands, 0.01 whispers, 0.002 Who
+  queries, 0.0033 auction requests and 0.003 guild commands and Mail, without Package traffic:
+  - The Shard's own players: about 22 calls/s at 500 players and 90 at 2,000.
+  - The fan-out: each `/who` in the whole Realm puts one answer on every World Shard's lane to the
+    Realm Shard, and its query on every lane back. That load grows with the Realm's population, not
+    the Shard's. With 4 World Shards of 2,000 players at 0.002 Who per player per second it is 16
+    answers a second per lane. Whispers would add 80 more, at 0.01 per player per second, if each
+    asked every World Shard; since step 2.2 a whisper to a Character the Realm Shard knows goes to
+    that Character's World Shard alone.
+  - Together, 4 Shards of 2,000 players: about 106 calls/s per lane, about 320 with a threefold
+    burst, against the measured 610.
+
+  One lane carries that while a round trip stays under about 3 ms at 4 World Shards of 2,000
+  players. The threshold falls as World Shards are added, because the `/who` fan-out grows with
+  their number. That is a floor for Shards on one host: a Realm with Shards on different hosts must
+  measure its round trip before it relies on one lane, and needs a second command lane when its
+  round trip and its number of World Shards put the burst above what one lane sends.
 - Whether dropping an outbox table removes its `st_outbound_stream` rows.
 - Row counts of the old tables on the production Shard. This proposal read no production state.
 - The pinned Host revision. `native-host/prepare-host.py` pins `7c3ee551`. The local Host checkout

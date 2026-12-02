@@ -18,3 +18,9 @@ symbol = "WorldSession::HandleWhoOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A who reply that lists 49 Characters shows another total than vmangos. vmangos shows the number of Characters online on the server once more than 49 are online, whatever the filters matched. LyraCore shows the number of Characters that matched the filters, on one Shard and on a split Realm alike."
+path = "crates/lyracore-protocol/src/codec/social.rs"
+symbol = "build_who_response_counted"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp#L218-L222"

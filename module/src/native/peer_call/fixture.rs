@@ -1074,19 +1074,45 @@ pub struct WhoCrowd {
     pub count: u32,
 }
 
-/// What each Who or whisper the Realm Shard settled replied to its player.
+/// What each Who or whisper the Realm Shard settled replied to its player; for a Who, the counts
+/// and names read from the reply it built.
 #[table(accessor = game_debug_query_settled)]
 pub struct QuerySettled {
     #[primary_key]
     #[auto_inc]
     pub id: u64,
+    pub query_id: u64,
     pub actor: u64,
     pub outcome: String,
     pub listed: u32,
     pub matched: u32,
+    pub names: String,
 }
 
-crate::outside_table_catalog!(game_debug_who_crowd, game_debug_query_settled);
+/// Each World Shard answer the Realm Shard folded into a query, as it arrived.
+#[table(accessor = game_debug_query_answer)]
+pub struct QueryAnswerFolded {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub query_id: u64,
+    pub listed: u32,
+    pub matched: u32,
+}
+
+/// While a row exists, this World Shard runs its part of every query and answers nothing.
+#[table(accessor = game_debug_withheld_answers)]
+pub struct WithheldAnswers {
+    #[primary_key]
+    pub id: u8,
+}
+
+crate::outside_table_catalog!(
+    game_debug_who_crowd,
+    game_debug_query_settled,
+    game_debug_query_answer,
+    game_debug_withheld_answers
+);
 
 #[reducer]
 pub fn debug_set_who_crowd(ctx: &ReducerContext, first: u64, count: u32) -> Result<(), String> {
@@ -1113,6 +1139,7 @@ pub(in crate::native) fn who_crowd(
 
 pub(in crate::native) fn query_settled(
     ctx: &ReducerContext,
+    query_id: u64,
     actor: u64,
     outcome: &str,
     listed: u32,
@@ -1120,11 +1147,106 @@ pub(in crate::native) fn query_settled(
 ) {
     ctx.db.game_debug_query_settled().insert(QuerySettled {
         id: 0,
+        query_id,
         actor,
         outcome: outcome.into(),
         listed,
         matched,
+        names: String::new(),
     });
+}
+
+/// Records a Who reply from the body that goes to the player: its two counts and listed names.
+pub(in crate::native) fn who_settled(ctx: &ReducerContext, query_id: u64, actor: u64, body: &[u8]) {
+    let count = |at: usize| u32::from_le_bytes(body[at..at + 4].try_into().expect("four bytes"));
+    let (listed, matched) = (count(0), count(4));
+    let mut names = Vec::new();
+    let mut rest = &body[8..];
+    for _ in 0..listed {
+        let cstr = |bytes: &[u8]| {
+            bytes
+                .iter()
+                .position(|byte| *byte == 0)
+                .expect("a C string")
+        };
+        let name_end = cstr(rest);
+        names.push(String::from_utf8_lossy(&rest[..name_end]).into_owned());
+        let guild_end = name_end + 1 + cstr(&rest[name_end + 1..]);
+        rest = &rest[guild_end + 1 + 16..];
+    }
+    ctx.db.game_debug_query_settled().insert(QuerySettled {
+        id: 0,
+        query_id,
+        actor,
+        outcome: "who".into(),
+        listed,
+        matched,
+        names: names.join(","),
+    });
+}
+
+pub(in crate::native) fn answer_folded(
+    ctx: &ReducerContext,
+    query_id: u64,
+    listed: u32,
+    matched: u32,
+) {
+    ctx.db.game_debug_query_answer().insert(QueryAnswerFolded {
+        id: 0,
+        query_id,
+        listed,
+        matched,
+    });
+}
+
+pub(in crate::native) fn answers_withheld(ctx: &ReducerContext) -> bool {
+    ctx.db.game_debug_withheld_answers().id().find(0).is_some()
+}
+
+#[reducer]
+pub fn debug_withhold_answers(ctx: &ReducerContext, withheld: bool) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    ctx.db.game_debug_withheld_answers().id().delete(0);
+    if withheld {
+        ctx.db
+            .game_debug_withheld_answers()
+            .insert(WithheldAnswers { id: 0 });
+    }
+    Ok(())
+}
+
+/// Answers Realm query `query_id` from this World Shard with no Characters and `matched` counted,
+/// whenever it is called, as an answer that arrives late.
+#[reducer]
+pub fn debug_answer_late(ctx: &ReducerContext, query_id: u64, matched: u32) -> Result<(), String> {
+    use crate::native::realm_communication::{Message, WorldAnswerCall};
+    crate::helpers::require_operator(ctx)?;
+    let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
+    let answer = WorldAnswerCall {
+        query_id,
+        characters: Vec::new(),
+        matched,
+    };
+    super::try_send(ctx, realm, &Message::Answer(answer))?;
+    Ok(())
+}
+
+/// On the Realm Shard, names fixture Character `guid` `name`, as a created Character's name.
+#[reducer]
+pub fn debug_name_character(ctx: &ReducerContext, guid: u64, name: String) -> Result<(), String> {
+    use crate::native::character_names::{game_character_name, CharacterName};
+    crate::helpers::require_operator(ctx)?;
+    let world = crate::peer::world_shard(ctx).ok_or("not the Realm Shard")?;
+    let name = name.to_lowercase();
+    ctx.db.game_character_name().name().delete(&name);
+    ctx.db.game_character_name().insert(CharacterName {
+        name,
+        account_id: guid,
+        world,
+        selection_id: 0,
+        guid,
+    });
+    Ok(())
 }
 
 /// On the Realm Shard, gives fixture Characters `first..first + count` an away World Session on

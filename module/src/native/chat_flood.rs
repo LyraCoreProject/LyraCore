@@ -22,6 +22,12 @@ enum Rule {
 
 fn rule(message: &ClientOpcodeMessage, race: u8) -> Rule {
     match message {
+        // A whisper is counted in any language: on a split Realm it is a Peer Call.
+        ClientOpcodeMessage::CMSG_MESSAGECHAT(chat)
+            if matches!(chat.chat_type, CMSG_MESSAGECHAT_ChatType::Whisper { .. }) =>
+        {
+            Rule::Counted
+        }
         ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) => {
             if matches!(
                 chat.chat_type,
@@ -106,6 +112,23 @@ pub(super) fn judge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lyracore_protocol::messages::vanilla::CMSG_MESSAGECHAT;
+
+    #[test]
+    fn a_whisper_counts_toward_the_flood_limit_in_any_language() {
+        let whisper = |language| {
+            ClientOpcodeMessage::CMSG_MESSAGECHAT(Box::new(CMSG_MESSAGECHAT {
+                chat_type: CMSG_MESSAGECHAT_ChatType::Whisper {
+                    target_player: "Target".into(),
+                },
+                language,
+                message: "hi".into(),
+            }))
+        };
+        assert!(rule(&whisper(Language::Addon), 1) == Rule::Counted);
+        assert!(rule(&whisper(Language::Orcish), 1) == Rule::Counted);
+        assert!(rule(&whisper(Language::Common), 1) == Rule::Counted);
+    }
 
     #[test]
     fn eleventh_fast_line_arms_ten_seconds_without_refusing_that_line() {

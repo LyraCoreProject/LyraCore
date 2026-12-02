@@ -105,40 +105,98 @@ impl Realm {
         self.call(world, "debug_set_peer_call_outage", &["true"]);
     }
 
-    // The reply the Realm Shard settled for the actor: outcome, listed and matched.
-    fn settled(&self) -> Option<(String, u32, u32)> {
+    // Every reply the Realm Shard settled for the actor: outcome, listed, matched and names.
+    fn settled(&self) -> Vec<(String, u32, u32, String)> {
         self.shard
             .query_database_rows(
                 &self.realm,
                 &format!(
-                    "SELECT outcome, listed, matched FROM game_debug_query_settled WHERE actor = {ACTOR}"
+                    "SELECT outcome, listed, matched, names FROM game_debug_query_settled WHERE actor = {ACTOR}"
                 ),
             )
-            .first()
+            .into_iter()
             .map(|row| {
                 (
                     row["outcome"].trim_matches('"').to_owned(),
                     row["listed"].parse().unwrap(),
                     row["matched"].parse().unwrap(),
+                    row["names"].trim_matches('"').to_owned(),
                 )
             })
+            .collect()
     }
 
-    // The query settles well before its 15 s deadline, with this reply.
-    fn settles(&self, expected: (&str, u32, u32)) {
+    // The query settles within `seconds` with this one reply, and leaves no query or tally row.
+    fn settles_within(&self, seconds: u64, expected: (&str, u32, u32)) -> String {
         assert!(
-            poll_until(Duration::from_secs(10), || self.settled().is_some()),
-            "the query did not settle before its deadline"
+            poll_until(Duration::from_secs(seconds), || !self.settled().is_empty()),
+            "the query did not settle in time"
         );
-        let (outcome, listed, matched) = self.settled().unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        let settled = self.settled();
+        assert_eq!(
+            settled.len(),
+            1,
+            "the query settled more than once: {settled:?}"
+        );
+        let (outcome, listed, matched, names) = settled[0].clone();
         assert_eq!(
             (outcome.as_str(), listed, matched),
             expected,
             "the query settled with another reply"
         );
+        for table in ["game_realm_query", "game_realm_query_tally"] {
+            assert!(
+                self.shard
+                    .query_database_rows(&self.realm, &format!("SELECT * FROM {table}"))
+                    .is_empty(),
+                "the settled query left a row in {table}"
+            );
+        }
+        names
+    }
+
+    // The query settles well before its 15 s deadline.
+    fn settles(&self, expected: (&str, u32, u32)) -> String {
+        self.settles_within(10, expected)
+    }
+
+    // What each World Shard answer listed and counted, as the Realm Shard folded it.
+    fn answers(&self) -> Vec<(u32, u32)> {
+        let mut answers: Vec<_> = self
+            .shard
+            .query_database_rows(
+                &self.realm,
+                "SELECT listed, matched FROM game_debug_query_answer",
+            )
+            .into_iter()
+            .map(|row| {
+                (
+                    row["listed"].parse().unwrap(),
+                    row["matched"].parse().unwrap(),
+                )
+            })
+            .collect();
+        answers.sort();
+        answers
+    }
+
+    fn who(&self) {
+        self.call(
+            &self.first,
+            "debug_submit_who",
+            &[&ACTOR.to_string(), "false"],
+        );
     }
 
     fn query_id(&self) -> String {
+        assert!(
+            poll_until(Duration::from_secs(10), || !self
+                .shard
+                .query_database_rows(&self.realm, "SELECT id FROM game_realm_query")
+                .is_empty()),
+            "the Realm Shard opened no query"
+        );
         self.shard
             .query_database_rows(&self.realm, "SELECT id FROM game_realm_query")[0]["id"]
             .clone()
@@ -162,16 +220,26 @@ fn a_who_lists_the_world_shards_that_answer_when_one_cannot_run_it() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_who_with_more_matches_than_one_reply_lists_holds_counts_them_all() {
+fn a_who_with_more_matches_than_one_reply_lists_holds_counts_them_all_and_lists_both_shards() {
     let realm = Realm::start("who-cap");
     realm.crowd(&realm.first.clone(), 9_400, 60);
     realm.crowd(&realm.second.clone(), 9_500, 60);
-    realm.call(
-        &realm.first,
-        "debug_submit_who",
-        &[&ACTOR.to_string(), "false"],
+    realm.who();
+    let names = realm.settles(("who", 49, 120));
+    // Each World Shard answered one reply's worth and counted the rest.
+    assert_eq!(realm.answers(), [(49, 60), (49, 60)]);
+    let from = |prefix: &str| {
+        names
+            .split(',')
+            .filter(|name| name.starts_with(prefix))
+            .count()
+    };
+    let (first, second) = (from("Crowd94"), from("Crowd95"));
+    assert_eq!(first + second, 49);
+    assert!(
+        first >= 24 && second >= 24,
+        "a capped /who listed one Shard over the other: {first} and {second}"
     );
-    realm.settles(("who", 49, 120));
 }
 
 #[test]
@@ -232,4 +300,82 @@ fn an_answer_queued_before_peer_calls_still_settles_its_query() {
     let query = realm.query_id();
     realm.call(&realm.first, "debug_answer_before_calls", &[&query]);
     realm.settles(("who", 0, 0));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_who_settles_at_its_deadline_from_the_shards_that_answered_and_ignores_a_late_answer() {
+    let realm = Realm::start("who-deadline");
+    realm.crowd(&realm.first.clone(), 9_400, 4);
+    realm.crowd(&realm.second.clone(), 9_500, 3);
+    realm.call(&realm.second, "debug_withhold_answers", &["true"]);
+    realm.who();
+    let query = realm.query_id();
+    std::thread::sleep(Duration::from_secs(10));
+    assert!(
+        realm.settled().is_empty(),
+        "the query settled before its deadline"
+    );
+    realm.settles_within(10, ("who", 4, 4));
+    realm.call(&realm.second, "debug_answer_late", &[&query, "50"]);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(
+        realm.settled().len(),
+        1,
+        "a late answer settled the query again"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_whisper_goes_only_to_the_shard_of_its_known_target_and_finds_nobody_when_it_cannot_run() {
+    let realm = Realm::start("whisper-routed");
+    let target = 9_700;
+    realm.seat(target, 1, &realm.second.clone());
+    realm.call(
+        &realm.realm,
+        "debug_name_character",
+        &[&target.to_string(), r#""Faraway""#],
+    );
+    realm.outage(&realm.second);
+    realm.call(
+        &realm.first,
+        "debug_submit_whisper",
+        &[&ACTOR.to_string(), r#""Faraway""#],
+    );
+    realm.settles(("not found", 0, 0));
+    // The query went to the target's Shard alone: the first World Shard answered nothing.
+    assert!(
+        realm.answers().is_empty(),
+        "the whisper asked every World Shard"
+    );
+    // The one delivery is the reply to the actor; nothing went toward the target.
+    assert_eq!(
+        realm
+            .shard
+            .query_database_rows(&realm.realm, "SELECT id FROM game_realm_delivery")
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_whisper_to_a_known_character_that_is_offline_asks_no_world_shard() {
+    let realm = Realm::start("whisper-offline");
+    realm.call(
+        &realm.realm,
+        "debug_name_character",
+        &["9701", r#""Sleeper""#],
+    );
+    realm.call(
+        &realm.first,
+        "debug_submit_whisper",
+        &[&ACTOR.to_string(), r#""Sleeper""#],
+    );
+    realm.settles(("not found", 0, 0));
+    assert!(
+        realm.answers().is_empty(),
+        "an offline target's whisper asked a World Shard"
+    );
 }
