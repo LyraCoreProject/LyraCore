@@ -5,12 +5,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use lyracore_shared::item_property as kind;
-use spacetimedb::ReducerContext;
+use spacetimedb::{ReducerContext, Timestamp};
 
 use super::rules::template_stat;
 use super::tables::{ItemInstance, ItemTemplate};
 use super::EquipStat;
-use crate::{game_item_enchantment, game_item_random_property, game_item_template};
+use crate::modifiers::ResistanceItem;
+use crate::{
+    game_item_enchantment, game_item_instance, game_item_random_property, game_item_template,
+};
 
 type Effects = Vec<(u8, i32, u32)>;
 
@@ -63,6 +66,21 @@ impl ItemEffects {
             property,
         }
     }
+
+    /// The effects of `enchant_id`, which is the Item's permanent enchantment or a property's.
+    fn of(&self, item: &ItemInstance, enchant_id: u32) -> &[(u8, i32, u32)] {
+        if enchant_id == item.enchant_id {
+            return &self.enchant;
+        }
+        self.property
+            .as_ref()
+            .and_then(|(ids, effects)| {
+                ids.iter()
+                    .position(|&id| id == enchant_id)
+                    .map(|index| effects[index].as_slice())
+            })
+            .unwrap_or(&[])
+    }
 }
 
 impl EquippedItem {
@@ -108,30 +126,46 @@ impl EquippedItem {
             })
         });
         let value = kind::item_stat(template_stat(&self.template, which), enchant, property);
-        audit("an Item stat", &value, || {
-            super::ops::item_stat_bonus_for_school(
+        audit("an Item stat", &Some(value), || {
+            let item = ctx.db.game_item_instance().guid().find(self.item.guid)?;
+            let template = ctx.db.game_item_template().entry().find(item.entry)?;
+            Some(super::ops::item_stat_bonus_for_school(
                 ctx,
-                &self.item,
-                &self.template,
+                &item,
+                &template,
                 which,
                 school_mask,
-            )
+            ))
         });
         value
     }
 
-    /// The random property's three enchantments, as `resistance_items` reports them.
-    pub(crate) fn property_enchants(&self, ctx: &ReducerContext) -> [u32; 3] {
-        self.effects(ctx)
-            .property
-            .as_ref()
-            .map_or([0; 3], |(ids, _)| *ids)
+    fn resistance(&self, ctx: &ReducerContext) -> ResistanceItem {
+        let effects = self.effects(ctx);
+        ResistanceItem::new(
+            (
+                self.item.slot,
+                self.template.max_durability,
+                self.item.durability,
+            ),
+            super::ops::resistance_template(&self.template),
+            self.item.enchant_id,
+            effects.property.as_ref().map_or([0; 3], |(ids, _)| *ids),
+            |id, stat_kind| {
+                kind::enchant_stat(
+                    stat_kind,
+                    u32::MAX,
+                    effects.of(&self.item, id).iter().copied(),
+                )
+            },
+        )
     }
 }
 
 /// The Items in a unit's equipment slots, in slot order.
 struct EquippedSummary {
     items: Vec<Rc<EquippedItem>>,
+    resistance: OnceCell<Vec<ResistanceItem>>,
 }
 
 impl EquippedSummary {
@@ -141,6 +175,7 @@ impl EquippedSummary {
                 .filter_map(|item| EquippedItem::read(ctx, item))
                 .map(Rc::new)
                 .collect(),
+            resistance: OnceCell::new(),
         }
     }
 }
@@ -148,6 +183,7 @@ impl EquippedSummary {
 // Nested passes share the outermost map; a trap replaces the instance, so no map outlives a call.
 struct Scope {
     depth: u32,
+    opened_at: Timestamp,
     units: HashMap<u64, Rc<EquippedSummary>>,
 }
 
@@ -156,7 +192,7 @@ thread_local! {
 }
 
 /// Runs `pass` reading each unit's equipped Items once; outside a pass every read folds the rows.
-pub(crate) fn with_equipped_summaries<T>(pass: impl FnOnce() -> T) -> T {
+pub(crate) fn with_equipped_summaries<T>(ctx: &ReducerContext, pass: impl FnOnce() -> T) -> T {
     struct Exit;
     impl Drop for Exit {
         fn drop(&mut self) {
@@ -174,10 +210,11 @@ pub(crate) fn with_equipped_summaries<T>(pass: impl FnOnce() -> T) -> T {
     SCOPE.with(|scope| {
         let mut scope = scope.borrow_mut();
         match scope.as_mut() {
-            Some(open) => open.depth += 1,
-            None => {
+            Some(open) if open.opened_at == ctx.timestamp => open.depth += 1,
+            _ => {
                 *scope = Some(Scope {
                     depth: 1,
+                    opened_at: ctx.timestamp,
                     units: HashMap::new(),
                 })
             }
@@ -215,16 +252,7 @@ pub(crate) fn forget(owner_guid: u64) {
     });
 }
 
-/// Drops every summary; a temporary enchantment names its Item, not the Item's owner.
-pub(crate) fn forget_all() {
-    SCOPE.with(|scope| {
-        if let Some(open) = scope.borrow_mut().as_mut() {
-            open.units.clear();
-        }
-    });
-}
-
-/// In conformance fixture builds every summary read is checked against a fresh fold.
+/// Conformance fixture builds compare each summary read with a fold of the rows as they are now.
 #[cfg_attr(
     not(feature = "conformance_test_fixture"),
     allow(unused_variables, clippy::extra_unused_type_parameters)
@@ -270,9 +298,26 @@ pub(super) fn stat(
     Some(value)
 }
 
-/// The unit's equipped Items from the pass's summary, or `None` outside a pass.
-pub(super) fn items(ctx: &ReducerContext, owner_guid: u64) -> Option<Vec<Rc<EquippedItem>>> {
-    summary(ctx, owner_guid).map(|summary| summary.items.clone())
+/// `resistance_items` from the pass's summary of the unit, or `None` outside a pass.
+pub(super) fn resistance_items(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+) -> Option<Vec<ResistanceItem>> {
+    let summary = summary(ctx, owner_guid)?;
+    let items = summary
+        .resistance
+        .get_or_init(|| {
+            summary
+                .items
+                .iter()
+                .map(|equipped| equipped.resistance(ctx))
+                .collect()
+        })
+        .clone();
+    audit("the resistance Items", &items, || {
+        super::ops::fresh_resistance_items(ctx, owner_guid)
+    });
+    Some(items)
 }
 
 /// The Item in one equipment slot with its template; one seek outside a pass.
@@ -293,33 +338,21 @@ pub(crate) fn equipped_in_slot(
         .iter()
         .find(|equipped| equipped.item.slot == slot)
         .cloned();
-    let shape = |item: Option<&ItemInstance>| {
-        item.map(|item| {
-            (
-                item.guid,
-                item.entry,
-                item.slot,
-                item.durability,
-                item.enchant_id,
-                item.random_property_id,
-            )
-        })
+    let rows = |item: &ItemInstance, template: &ItemTemplate| {
+        (
+            spacetimedb::sats::bsatn::to_vec(item).unwrap_or_default(),
+            spacetimedb::sats::bsatn::to_vec(template).unwrap_or_default(),
+        )
     };
     audit(
         "an equipment slot",
-        &shape(held.as_ref().map(|equipped| &equipped.item)),
+        &held
+            .as_ref()
+            .map(|equipped| rows(&equipped.item, &equipped.template)),
         || {
-            shape(
-                super::item_in_slot(ctx, owner_guid, slot)
-                    .filter(|item| {
-                        ctx.db
-                            .game_item_template()
-                            .entry()
-                            .find(item.entry)
-                            .is_some()
-                    })
-                    .as_ref(),
-            )
+            let item = super::item_in_slot(ctx, owner_guid, slot)?;
+            let template = ctx.db.game_item_template().entry().find(item.entry)?;
+            Some(rows(&item, &template))
         },
     );
     held
@@ -330,7 +363,7 @@ mod fixture {
     use spacetimedb::{reducer, ReducerContext};
 
     use super::super::{equip_slot, EquipStat};
-    use crate::{game_world_entity, ItemInstance};
+    use crate::{game_item_template, game_world_entity, ItemInstance};
 
     const STATS: [EquipStat; 25] = [
         EquipStat::Strength,
@@ -383,8 +416,8 @@ mod fixture {
                 i64::from(item.durability),
             ]);
             out.extend(item.template.map(i64::from));
-            out.push(item.enchant_id.into());
-            out.extend(item.property_enchants.map(i64::from));
+            out.extend(item.enchant.map(i64::from));
+            out.extend(item.property.map(i64::from));
         }
         for slot in 0..=equip_slot::END {
             let Some(equipped) = super::equipped_in_slot(ctx, owner_guid, slot) else {
@@ -409,7 +442,7 @@ mod fixture {
     fn change_item(
         ctx: &ReducerContext,
         owner_guid: u64,
-        change: u8,
+        change: &str,
         slot: u8,
         value: u32,
     ) -> Result<(), String> {
@@ -418,11 +451,11 @@ mod fixture {
                 .ok_or_else(|| format!("no Item in slot {slot}"))
         };
         match change {
-            1 => super::super::apply_equip_item(ctx, owner_guid, slot)
+            "equip" => super::super::apply_equip_item(ctx, owner_guid, slot)
                 .map_err(super::super::refused)?,
-            2 => super::super::apply_unequip_item(ctx, owner_guid, slot)
+            "unequip" => super::super::apply_unequip_item(ctx, owner_guid, slot)
                 .map_err(super::super::refused)?,
-            3 => {
+            "break" => {
                 ItemInstance::update(
                     ItemInstance {
                         durability: 0,
@@ -431,8 +464,10 @@ mod fixture {
                     ctx,
                 );
             }
-            4 => super::super::enchant_item_temporarily(ctx, &item()?, 0, value, 60_000),
-            5 => {
+            "enchant_temporarily" => {
+                super::super::enchant_item_temporarily(ctx, &item()?, 0, value, 60_000)
+            }
+            "set_random_property" => {
                 ItemInstance::update(
                     ItemInstance {
                         random_property_id: value,
@@ -444,6 +479,46 @@ mod fixture {
             _ => return Err(format!("unknown change {change}")),
         }
         Ok(())
+    }
+
+    /// Must trap: reads `path`, changes the slot's template (no clear), then reads `path` again.
+    #[reducer]
+    pub fn debug_audit_missing_clear(
+        ctx: &ReducerContext,
+        owner_guid: u64,
+        path: String,
+        slot: u8,
+    ) -> Result<(), String> {
+        super::with_equipped_summaries(ctx, || {
+            let held = super::equipped_in_slot(ctx, owner_guid, slot)
+                .ok_or_else(|| format!("no Item in slot {slot}"))?;
+            let read = || match path.as_str() {
+                "equipped_stat" => {
+                    super::super::equipped_stat_bonus(ctx, owner_guid, EquipStat::Armor);
+                }
+                "resistance_items" => {
+                    super::super::resistance_items(ctx, owner_guid);
+                }
+                "equipped_in_slot" => {
+                    super::equipped_in_slot(ctx, owner_guid, slot);
+                }
+                _ => {
+                    held.stat(ctx, EquipStat::Armor, u32::MAX);
+                }
+            };
+            read();
+            let templates = ctx.db.game_item_template();
+            let template = templates
+                .entry()
+                .find(held.item().entry)
+                .ok_or("no template")?;
+            templates.entry().update(crate::ItemTemplate {
+                stat_armor: template.stat_armor + 1,
+                ..template
+            });
+            read();
+            Err(format!("the audit missed a stale read through {path}"))
+        })
     }
 
     /// Refuses when recomputing a Character's sheet would change its stored sheet values.
@@ -496,13 +571,13 @@ mod fixture {
     pub fn debug_audit_equipped_summary(
         ctx: &ReducerContext,
         owner_guid: u64,
-        change: u8,
+        change: String,
         slot: u8,
         value: u32,
     ) -> Result<(), String> {
-        let (before, after) = super::with_equipped_summaries(|| {
+        let (before, after) = super::with_equipped_summaries(ctx, || {
             let before = readings(ctx, owner_guid);
-            change_item(ctx, owner_guid, change, slot, value)?;
+            change_item(ctx, owner_guid, &change, slot, value)?;
             Ok::<_, String>((before, readings(ctx, owner_guid)))
         })?;
         let direct = readings(ctx, owner_guid);

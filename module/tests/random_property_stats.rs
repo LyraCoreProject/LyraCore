@@ -533,22 +533,29 @@ fn a_pass_reads_the_equipped_summary_a_direct_fold_reads_after_each_item_change(
     grant_and_equip(&shard);
     shard.assert_call("debug_equip_offhand", &["1", &BATTERED_BUCKLER.to_string()]);
 
-    let audit = |change: u8, slot: u8, value: u32| {
+    let audit = |change: &str, slot: u8, value: u32| {
         shard.assert_call(
             "debug_audit_equipped_summary",
-            &[
-                "1",
-                &change.to_string(),
-                &slot.to_string(),
-                &value.to_string(),
-            ],
+            &["1", change, &slot.to_string(), &value.to_string()],
         );
     };
-    // Temporary enchantment, unequip, equip, broken Item, random property removed.
-    audit(4, 15, TEMPORARY);
-    audit(2, 16, 0);
-    audit(1, 23, 0);
-    audit(3, 16, 0);
-    audit(5, 15, 0);
+    audit("enchant_temporarily", 15, TEMPORARY);
+    audit("unequip", 16, 0);
+    audit("equip", 23, 0);
+    audit("break", 16, 0);
+    audit("set_random_property", 15, 0);
+    for path in [
+        "equipped_stat",
+        "resistance_items",
+        "equipped_in_slot",
+        "item_stat",
+    ] {
+        let output = shard.call("debug_audit_missing_clear", &["1", path, "15"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains("fatal error"),
+            "a stale read through {path} must trap the audit: {stderr}"
+        );
+    }
     support::assert_sheets_fresh(&shard);
 }

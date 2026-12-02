@@ -963,11 +963,30 @@ mod native_delivery_write_discipline {
     }
 }
 
-// ADR 0012 step 6a: a write that can change equipped stats must drop the unit's held summary.
+// ADR 0012 §5, step 6a: a write that can change equipped stats must drop the unit's summary.
 #[cfg(test)]
 mod equipped_summary_tripwire {
     const ITEM_TABLES: &str = "module/src/items/tables.rs";
     const TEMPORARY: &str = "module/src/items/temporary_enchantment.rs";
+    const SUMMARY: &str = "module/src/items/equipped.rs";
+    // Writes that change only a temporary enchantment's charges, which no summary reads.
+    const CHARGE_ONLY: [&str; 1] = ["spend_one_of_several"];
+    // What the summary reads; a new table or helper needs clears on its writers and an audit first.
+    const SUMMARY_TABLES: [&str; 4] = [
+        "game_item_enchantment",
+        "game_item_instance",
+        "game_item_random_property",
+        "game_item_template",
+    ];
+    const SUMMARY_HELPERS: [&str; 7] = [
+        "equipped_items",
+        "item_in_slot",
+        "ops::fresh_equipped_stat_bonus",
+        "ops::fresh_resistance_items",
+        "ops::item_stat_bonus_for_school",
+        "ops::resistance_template",
+        "temporary_enchant_id",
+    ];
     const SCOPES: [&str; 4] = [
         "module/src/combat/swing.rs",
         "module/src/spell/cast/resolve.rs",
@@ -989,7 +1008,16 @@ mod equipped_summary_tripwire {
         .any(|start| line.starts_with(start))
     }
 
-    /// Raw writes that no `equipped::forget` call follows before the function ends.
+    fn function_at<'a>(lines: &[&'a str], line: usize) -> Option<&'a str> {
+        lines[..line].iter().rev().find_map(|text| {
+            let (_, after) = text.split_once("fn ")?;
+            after.split('(').next().filter(|name| {
+                ends_function(text) && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+            })
+        })
+    }
+
+    /// Raw writes no `equipped::forget` or `forget_owner(s)` follows; lexical, so any owner passes.
     fn unforgotten_writes(source: &str, table: &'static str) -> Vec<usize> {
         let code = lyracore_test_support::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
@@ -997,14 +1025,52 @@ mod equipped_summary_tripwire {
             .into_iter()
             .map(|(line, _)| line)
             .filter(|&line| {
+                !function_at(&lines, line).is_some_and(|name| CHARGE_ONLY.contains(&name))
+            })
+            .filter(|&line| {
                 !lines[line..]
                     .iter()
                     .take_while(|rest| !ends_function(rest))
                     .any(|rest| {
-                        rest.contains("equipped::forget") || rest.contains("forget_owners(")
+                        rest.contains("equipped::forget")
+                            || rest.contains("forget_owners(")
+                            || rest.contains("forget_owner(")
                     })
             })
             .collect()
+    }
+
+    #[test]
+    fn the_summary_reads_only_the_tables_and_helpers_whose_writers_clear_it() {
+        let source = std::fs::read_to_string(crate::test_scan::repo_root().join(SUMMARY))
+            .expect("readable Module source");
+        let code = lyracore_test_support::source_scan::code_only(&source);
+        let summary = code
+            .split("mod fixture {")
+            .next()
+            .expect("the summary source");
+        let mut tables: Vec<&str> = summary
+            .match_indices("game_")
+            .filter_map(|(at, _)| {
+                let name = &summary[at..];
+                let end = name.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
+                name[end..].starts_with("()").then(|| &name[..end])
+            })
+            .collect();
+        tables.sort();
+        tables.dedup();
+        assert_eq!(tables, SUMMARY_TABLES, "the summary reads a new table");
+        let mut helpers: Vec<&str> = summary
+            .match_indices("super::")
+            .filter_map(|(at, prefix)| {
+                let name = &summary[at + prefix.len()..];
+                let end = name.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))?;
+                name[end..].starts_with('(').then(|| &name[..end])
+            })
+            .collect();
+        helpers.sort();
+        helpers.dedup();
+        assert_eq!(helpers, SUMMARY_HELPERS, "the summary calls a new helper");
     }
 
     #[test]
@@ -1071,9 +1137,23 @@ mod equipped_summary_tripwire {
             }
             fn later(ctx: &ReducerContext) {
                 super::equipped::forget(1);
+                ctx.db.game_item_instance().guid().delete(guid);
+            }
+            fn spend_one_of_several(ctx: &ReducerContext, row: TemporaryEnchantment) {
+                ctx.db.game_temporary_enchantment().scheduled_id().update(row);
+            }
+            fn spend_last(ctx: &ReducerContext, row: TemporaryEnchantment) {
+                ctx.db.game_temporary_enchantment().scheduled_id().delete(row.scheduled_id);
             }
         "#;
-        assert_eq!(unforgotten_writes(source, "game_item_instance"), vec![7]);
+        assert_eq!(
+            unforgotten_writes(source, "game_item_instance"),
+            vec![7, 11]
+        );
+        assert_eq!(
+            unforgotten_writes(source, "game_temporary_enchantment"),
+            vec![17]
+        );
     }
 }
 

@@ -72,7 +72,7 @@ pub(crate) fn dispel_target(
 }
 
 pub(crate) fn recompute_vitals(ctx: &ReducerContext, unit_guid: u64) {
-    crate::items::with_equipped_summaries(|| write_vitals(ctx, unit_guid));
+    crate::items::with_equipped_summaries(ctx, || write_vitals(ctx, unit_guid));
 }
 
 fn write_vitals(ctx: &ReducerContext, unit_guid: u64) {
@@ -127,7 +127,7 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64) {
 }
 
 pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {
-    crate::items::with_equipped_summaries(|| write_sheet(ctx, unit_guid));
+    crate::items::with_equipped_summaries(ctx, || write_sheet(ctx, unit_guid));
 }
 
 fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
