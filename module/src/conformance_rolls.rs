@@ -57,6 +57,18 @@ mod fixture {
         pub state: u64,
     }
 
+    /// One draw that every Caster draw of `caster_guid` and every Target draw against
+    /// `target_guid` return in place of their seeded streams, so a test places a roll against a
+    /// chance whatever order a cast rolls in.
+    #[table(accessor = game_conformance_held_spell_draw)]
+    pub struct HeldSpellDraw {
+        #[primary_key]
+        pub caster_guid: u64,
+        #[unique]
+        pub target_guid: u64,
+        pub draw: u32,
+    }
+
     /// Exact swing draws, oldest id first, that a forced-outcome test takes before the seeded ones.
     #[table(accessor = game_conformance_scripted_swing_draw)]
     pub struct ScriptedSwingDraw {
@@ -72,7 +84,8 @@ mod fixture {
         game_conformance_swing_random,
         game_conformance_spell_random,
         game_conformance_wear_random,
-        game_conformance_scripted_swing_draw
+        game_conformance_scripted_swing_draw,
+        game_conformance_held_spell_draw
     );
 
     fn next(state: &mut u64) -> u32 {
@@ -93,6 +106,15 @@ mod fixture {
     }
 
     pub(super) fn draw(ctx: &ReducerContext, stream: RollStream) -> Option<u32> {
+        let held = ctx.db.game_conformance_held_spell_draw();
+        let held = match stream {
+            RollStream::Caster(guid) => held.caster_guid().find(guid),
+            RollStream::Target(guid) => held.target_guid().find(guid),
+            RollStream::Swing(_) | RollStream::Wear(_) => None,
+        };
+        if let Some(held) = held {
+            return Some(held.draw);
+        }
         let spells = ctx.db.game_conformance_spell_random();
         match stream {
             RollStream::Caster(guid) => spells
