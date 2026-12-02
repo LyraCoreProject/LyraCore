@@ -447,9 +447,13 @@ world entry, or reconnect. This prevents replies reaching a different Character 
 connection. A planned update closes existing World Sessions; development reload cannot add this
 column.
 
-`game_realm_communication_request`, `game_world_query`, `game_world_query_answer` and
-`game_world_delivery` are IDC outboxes. `game_realm_query` joins replies from the configured World
-Shards and expires after 15 seconds. `game_realm_delivery` holds a reply batch for one Account,
+Requests, queries and answers travel as Peer Calls of the Communication kind in `game_peer_call`.
+`game_realm_communication_request`, `game_world_query` and `game_world_query_answer`, the outboxes
+from before Peer Calls, are written no more and stay until their rows drain ([Realm communication
+outbox removal](danger-zones.md#realm-communication-outbox-removal)). `game_world_delivery` is an
+IDC outbox. `game_realm_query` joins replies from the configured World Shards and expires after 15
+seconds; `game_realm_query_tally` counts the World Shards that answered a query and the matches
+they counted but did not list. `game_realm_delivery` holds a reply batch for one Account,
 Character and connection, with a 15-second expiry; `game_realm_delivery_retry` schedules another
 attempt only after a refused IDC. Successful delivery removes the pending batch. These tables
 belong to the Realm communication flow and do not follow Character Transfer or deletion sweeps.

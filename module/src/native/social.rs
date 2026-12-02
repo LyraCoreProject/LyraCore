@@ -468,7 +468,7 @@ fn who(
         .into_iter()
         .map(|(_, view)| view)
         .collect::<Vec<_>>();
-    let (opcode, body) = codec::build_who_response_raw(&matches);
+    let (opcode, body) = codec::build_who_response_counted(&matches, matches.len() as u32);
     super::send_raw(ctx, connection, opcode, body, false);
     Ok(())
 }

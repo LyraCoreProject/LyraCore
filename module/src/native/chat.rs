@@ -296,6 +296,17 @@ fn whisper(
     message: String,
     target_name: String,
 ) -> Result<(), Rollback> {
+    // A whisper the Realm Shard would refuse never leaves this Shard.
+    if let Err(refusal) = crate::realm_chat::whisper_text(&message, speaker.race, language) {
+        return refused(
+            ctx,
+            connection,
+            guid,
+            chat_kind::WHISPER,
+            String::new(),
+            refusal,
+        );
+    }
     if super::realm_communication::whisper(
         ctx,
         connection,

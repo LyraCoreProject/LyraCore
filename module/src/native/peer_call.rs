@@ -4,8 +4,8 @@ use spacetimedb::{
 };
 
 use super::{
-    directory, fact_report, package_creation, package_guild, package_relocation, realm_mail,
-    realm_report,
+    directory, fact_report, package_creation, package_guild, package_relocation,
+    realm_communication, realm_mail, realm_report,
 };
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
@@ -28,21 +28,24 @@ pub(crate) enum CallKind {
     CharacterFacts = 5,
     /// A World Shard's Character profile changes to its Realm Shard.
     CharacterProfiles = 6,
-    // 7 to 11 are reserved for the Party, Guild, Communication, Auction and Instance kinds of ADR
-    // 0010 step 2.
+    // 7, 8, 10 and 11 are reserved for the Party, Guild, Auction and Instance kinds of ADR 0010
+    // step 2.
+    /// A Who or a whisper: the request, the Realm Shard's query of each World Shard, and its answer.
+    Communication = 9,
     /// A Mail on its way to its recipient: to the Realm Shard, which routes it on, or from the Realm
     /// Shard to the World Shard that holds the recipient.
     Mail = 12,
 }
 
 impl CallKind {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
         Self::RealmReport,
         Self::CharacterFacts,
         Self::CharacterProfiles,
+        Self::Communication,
         Self::Mail,
     ];
 
@@ -200,6 +203,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::RealmReport => realm_report::apply(ctx, decode(payload)?),
         CallKind::CharacterFacts => fact_report::apply(ctx, decode(payload)?),
         CallKind::CharacterProfiles => directory::apply_profiles(ctx, decode(payload)?),
+        CallKind::Communication => realm_communication::apply(ctx, decode(payload)?),
         CallKind::Mail => realm_mail::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
@@ -282,6 +286,10 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(report) => return directory::answered(ctx, target, report, outcome),
             Err(error) => error,
         },
+        Some(CallKind::Communication) => match decode(&call.payload) {
+            Ok(message) => return realm_communication::answered(ctx, target, message, outcome),
+            Err(error) => error,
+        },
         Some(CallKind::Mail) => match decode(&call.payload) {
             Ok(message) => return realm_mail::answered(ctx, target, message, outcome),
             Err(error) => error,
@@ -319,6 +327,9 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::CharacterProfiles) => {
             decode::<directory::ProfileReport>(&call.payload).map(|report| report.subject())
+        }
+        Some(CallKind::Communication) => {
+            decode::<realm_communication::Message>(&call.payload).map(|message| message.subject())
         }
         Some(CallKind::Mail) => {
             decode::<realm_mail::Message>(&call.payload).map(|message| message.subject())
@@ -542,6 +553,11 @@ mod tests {
                 CallKind::CharacterProfiles,
                 layout::<directory::ProfileReport>(),
                 "(profiles:[(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool)],snapshot:<some:(revision:U64,index:U32,total:U32)|none:()>)",
+            ),
+            (
+                CallKind::Communication,
+                layout::<realm_communication::Message>(),
+                "<Request:(actor:(account_id:U64,connection:U128,guid:U64),command:<Who:(team:U32,min_level:U8,max_level:U8,name:String,guild:String,races:U32,classes:U32,zones:[U32],search:[String])|Whisper:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String)>)|Query:(query_id:U64,request:(actor:(account_id:U64,connection:U128,guid:U64),command:<Who:(team:U32,min_level:U8,max_level:U8,name:String,guild:String,races:U32,classes:U32,zones:[U32],search:[String])|Whisper:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String)>))|Answer:(query_id:U64,characters:[(participant:(account_id:U64,connection:U128,guid:U64),name:String,guild:String,race:U8,class:U8,level:U8,zone:U32,ignores_speaker:Bool,away_kind:U8,away_message:String)],matched:U32)>",
             ),
             (
                 CallKind::Mail,

@@ -13,6 +13,7 @@ use spacetimedb::{
     Table, TimeDuration,
 };
 
+use super::peer_call::{self, Answer, Outcome};
 use super::{
     directory, game_native_player, game_native_world_connection, who::WhoFilter, NativeActive,
     NativeWorldState, Rollback,
@@ -161,18 +162,53 @@ fn submit(
         return Ok(false);
     };
     let actor = local_participant(ctx, connection).ok_or("Character is not in the world")?;
-    crate::peer::queue(
-        ctx.db.game_realm_communication_request(),
-        RealmCommunicationRequest {
-            id: 0,
-            database: remote::Identity(realm),
-            request: encode(&Request { actor, command }),
-        },
-    )
-    .map_err(String::from)?;
+    peer_call::try_send(ctx, realm, &Message::Request(Request { actor, command }))
+        .map_err(String::from)?;
     Ok(true)
 }
 
+/// Peer Call kind 9. Every message is a read, so none is resent: a request that fails tells the
+/// player at once, and a World Shard's part that fails leaves the query to the Shards that answer.
+#[derive(SpacetimeType)]
+pub enum Message {
+    /// A Who or a whisper from a player, from its World Shard to the Realm Shard.
+    Request(Request),
+    /// The Realm Shard asks one World Shard for its part of a Who or a whisper.
+    Query(WorldQueryCall),
+    /// One World Shard's part, back to the Realm Shard.
+    Answer(WorldAnswerCall),
+}
+
+#[derive(SpacetimeType)]
+pub struct WorldQueryCall {
+    pub query_id: u64,
+    pub request: Request,
+}
+
+#[derive(SpacetimeType)]
+pub struct WorldAnswerCall {
+    pub query_id: u64,
+    /// At most one Who reply's worth of matches.
+    pub characters: Vec<OnlineCharacter>,
+    /// Every match on the World Shard, listed or not.
+    pub matched: u32,
+}
+
+impl peer_call::Call for Message {
+    const KIND: peer_call::CallKind = peer_call::CallKind::Communication;
+
+    fn subject(&self) -> String {
+        match self {
+            Self::Request(request) => format!("request of Character {}", request.actor.guid),
+            Self::Query(call) => format!("query {}", call.query_id),
+            Self::Answer(call) => format!("answer to query {}", call.query_id),
+        }
+    }
+}
+
+/// The outbox of requests from before Peer Calls. Nothing writes it; its receiver and result
+/// reducer stay until its rows drain (ADR 0010 decision 6), as for `game_world_query` and
+/// `game_world_query_answer`.
 #[table(accessor = game_realm_communication_request, outbox(remote::idc_realm_communication))]
 pub struct RealmCommunicationRequest {
     #[primary_key]
@@ -194,6 +230,16 @@ pub struct RealmQuery {
     pub answers: Vec<WorldAnswer>,
 }
 crate::virtual_clock_exempt!(game_realm_query);
+
+/// How many World Shards answered query `query_id`, and the matches they counted but did not list.
+/// It is a table of its own: `docs/danger-zones.md#realm-communication-outbox-removal`.
+#[table(accessor = game_realm_query_tally)]
+pub struct RealmQueryTally {
+    #[primary_key]
+    pub query_id: u64,
+    pub answered: u32,
+    pub unlisted: u32,
+}
 
 #[derive(SpacetimeType, Clone)]
 pub struct WorldAnswer {
@@ -223,33 +269,125 @@ pub struct WorldQueryAnswer {
     pub characters: Vec<u8>,
 }
 
-#[reducer]
-pub fn idc_realm_communication(ctx: &ReducerContext, request: Vec<u8>) -> Result<(), String> {
+pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
+    match message {
+        Message::Request(request) => start_query(ctx, request),
+        Message::Query(call) => answer_query(ctx, call.query_id, call.request),
+        Message::Answer(call) => fold_answer(ctx, call.query_id, call.characters, call.matched),
+    }
+}
+
+pub(super) fn answered(
+    ctx: &ReducerContext,
+    target: Identity,
+    message: Message,
+    outcome: Outcome,
+) -> Answer {
+    // `peer_call::settle` logs a failed call.
+    if matches!(outcome, Outcome::Accepted) {
+        return Answer::Settled;
+    }
+    match message {
+        Message::Request(request) => tell_unavailable(ctx, &request.actor),
+        Message::Query(call) => shard_failed(ctx, call.query_id, target),
+        // The Realm Shard's deadline settles the query without this part.
+        Message::Answer(_) => {}
+    }
+    Answer::Settled
+}
+
+fn start_query(ctx: &ReducerContext, request: Request) -> Result<(), String> {
     directory::require_world(ctx)?;
-    let request: Request = bsatn::from_slice(&request).map_err(|error| error.to_string())?;
     if current_world(ctx, &request.actor) != Some(ctx.sender()) {
         return Err("World Shard no longer holds this Character's World Session".into());
     }
-    let worlds = directory::worlds(ctx);
+    // A query goes only to Peer Shards: a call to another Shard could wait in the outbox for ever.
+    let every_world = || {
+        directory::worlds(ctx)
+            .into_iter()
+            .filter(|world| crate::peer::is_peer(ctx, *world))
+            .collect::<Vec<_>>()
+    };
+    let remaining = match &request.command {
+        Command::Who(_) => every_world(),
+        Command::Whisper(whisper) => match whereabouts(ctx, &whisper.target_name) {
+            Whereabouts::On(world) => vec![world],
+            Whereabouts::Nowhere => {
+                not_found(ctx, 0, request.actor, whisper.target_name.clone());
+                return Ok(());
+            }
+            Whereabouts::Unknown => every_world(),
+        },
+    };
     let query = ctx.db.game_realm_query().insert(RealmQuery {
         id: 0,
         scheduled_at: (ctx.timestamp + TimeDuration::from_micros(REQUEST_LIFETIME_MICROS)).into(),
         request,
-        remaining: worlds.into_iter().collect(),
+        remaining,
         answers: Vec::new(),
     });
+    if query.remaining.is_empty() {
+        settle(ctx, query);
+        return Ok(());
+    }
     for world in &query.remaining {
-        crate::peer::queue(
-            ctx.db.game_world_query(),
-            WorldQuery {
-                id: 0,
-                database: remote::Identity(*world),
-                query_id: query.id,
-                request: encode(&query.request),
-            },
-        )?;
+        let call = WorldQueryCall {
+            query_id: query.id,
+            request: query.request.clone(),
+        };
+        peer_call::try_send(ctx, *world, &Message::Query(call))?;
     }
     Ok(())
+}
+
+enum Whereabouts {
+    /// Online on this World Shard, which is a Peer Shard.
+    On(Identity),
+    /// Not online anywhere the Realm Shard can reach, or no such Character.
+    Nowhere,
+    /// The Realm Shard does not know the name yet: some World Shard has not reported its names.
+    Unknown,
+}
+
+/// Where the Character named `name` is online, from the Realm Shard's Character names and World
+/// Sessions, so a whisper asks one World Shard instead of all of them.
+fn whereabouts(ctx: &ReducerContext, name: &str) -> Whereabouts {
+    use super::character_names::{game_character_name, game_character_names_ready};
+    use super::realm_shard::game_native_away;
+    let Some(entry) = ctx
+        .db
+        .game_character_name()
+        .name()
+        .find(name.to_lowercase())
+    else {
+        let complete = directory::worlds(ctx).iter().all(|world| {
+            ctx.db
+                .game_character_names_ready()
+                .world()
+                .find(*world)
+                .is_some()
+        });
+        return if complete {
+            Whereabouts::Nowhere
+        } else {
+            Whereabouts::Unknown
+        };
+    };
+    ctx.db
+        .game_native_away()
+        .account_id()
+        .find(entry.account_id)
+        .filter(|away| away.character_guid == entry.guid && entry.guid != 0)
+        .and_then(|away| {
+            directory::current_world(
+                ctx,
+                entry.account_id,
+                entry.guid,
+                away.connection_id.to_u128(),
+            )
+        })
+        .filter(|world| crate::peer::is_peer(ctx, *world))
+        .map_or(Whereabouts::Nowhere, Whereabouts::On)
 }
 
 fn candidate(
@@ -279,19 +417,17 @@ fn candidate(
     })
 }
 
-#[reducer]
-pub fn idc_world_query(
-    ctx: &ReducerContext,
-    query_id: u64,
-    request: Vec<u8>,
-) -> Result<(), String> {
+fn answer_query(ctx: &ReducerContext, query_id: u64, request: Request) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
-    let request: Request = bsatn::from_slice(&request).map_err(|error| error.to_string())?;
-    let characters = match request.command {
-        Command::Who(query) => super::social::who_matches(ctx, &query.filter())
-            .into_iter()
-            .filter_map(|(guid, view)| candidate(ctx, guid, view))
-            .collect::<Vec<_>>(),
+    let mut characters = match request.command {
+        Command::Who(query) => {
+            let matches = super::social::who_matches(ctx, &query.filter())
+                .into_iter()
+                .filter_map(|(guid, view)| candidate(ctx, guid, view));
+            #[cfg(feature = "package_test_fixture")]
+            let matches = matches.chain(super::peer_call::fixture::who_crowd(ctx));
+            matches.collect::<Vec<_>>()
+        }
         Command::Whisper(query) => crate::helpers::character_by_name(ctx, &query.target_name)
             .and_then(|character| {
                 let mut target = candidate(
@@ -322,34 +458,44 @@ pub fn idc_world_query(
             .into_iter()
             .collect(),
     };
-    crate::peer::queue(
-        ctx.db.game_world_query_answer(),
-        WorldQueryAnswer {
-            id: 0,
-            database: remote::Identity(ctx.sender()),
-            query_id,
-            characters: encode(&characters),
-        },
-    )?;
+    #[cfg(feature = "package_test_fixture")]
+    if super::peer_call::fixture::answers_withheld(ctx) {
+        return Ok(());
+    }
+    let matched = u32::try_from(characters.len()).unwrap_or(u32::MAX);
+    // One Who reply's worth keeps an answer far under the Message Ceiling.
+    characters.truncate(codec::WHO_LISTED);
+    let answer = WorldAnswerCall {
+        query_id,
+        characters,
+        matched,
+    };
+    peer_call::try_send(ctx, ctx.sender(), &Message::Answer(answer))?;
     Ok(())
 }
 
-#[reducer]
-pub fn idc_world_query_answer(
+fn fold_answer(
     ctx: &ReducerContext,
     query_id: u64,
-    characters: Vec<u8>,
+    characters: Vec<OnlineCharacter>,
+    matched: u32,
 ) -> Result<(), String> {
     directory::require_world(ctx)?;
-    let queries = ctx.db.game_realm_query();
-    let Some(mut query) = queries.id().find(query_id) else {
+    let Some(mut query) = ctx.db.game_realm_query().id().find(query_id) else {
         return Ok(());
     };
     if !query.remaining.contains(&ctx.sender()) {
         return Ok(());
     }
-    let characters: Vec<OnlineCharacter> =
-        bsatn::from_slice(&characters).map_err(|error| error.to_string())?;
+    #[cfg(feature = "package_test_fixture")]
+    super::peer_call::fixture::answer_folded(ctx, query_id, characters.len() as u32, matched);
+    let mut tally = tally(ctx, query_id);
+    tally.answered += 1;
+    tally.unlisted = tally
+        .unlisted
+        .saturating_add(matched.saturating_sub(characters.len() as u32));
+    ctx.db.game_realm_query_tally().query_id().delete(query_id);
+    ctx.db.game_realm_query_tally().insert(tally);
     query
         .answers
         .extend(characters.into_iter().map(|character| WorldAnswer {
@@ -357,30 +503,72 @@ pub fn idc_world_query_answer(
             character,
         }));
     query.remaining.retain(|world| *world != ctx.sender());
-    if query.remaining.is_empty() {
-        queries.id().delete(query.id);
-        finish(ctx, query);
-    } else {
-        queries.id().update(query);
-    }
+    settle_if_complete(ctx, query);
     Ok(())
 }
 
-fn finish(ctx: &ReducerContext, query: RealmQuery) {
+fn tally(ctx: &ReducerContext, query_id: u64) -> RealmQueryTally {
+    ctx.db
+        .game_realm_query_tally()
+        .query_id()
+        .find(query_id)
+        .unwrap_or(RealmQueryTally {
+            query_id,
+            answered: 0,
+            unlisted: 0,
+        })
+}
+
+fn shard_failed(ctx: &ReducerContext, query_id: u64, world: Identity) {
+    let Some(mut query) = ctx.db.game_realm_query().id().find(query_id) else {
+        return;
+    };
+    if !query.remaining.contains(&world) {
+        return;
+    }
+    query.remaining.retain(|remaining| *remaining != world);
+    settle_if_complete(ctx, query);
+}
+
+fn settle_if_complete(ctx: &ReducerContext, query: RealmQuery) {
+    if query.remaining.is_empty() {
+        settle(ctx, query);
+    } else {
+        ctx.db.game_realm_query().id().update(query);
+    }
+}
+
+// The reply rules: docs/architecture.md#world-sessions-and-communication.
+fn settle(ctx: &ReducerContext, query: RealmQuery) {
+    ctx.db.game_realm_query().id().delete(query.id);
+    let tally = tally(ctx, query.id);
+    ctx.db.game_realm_query_tally().query_id().delete(query.id);
+    if tally.answered == 0 {
+        fail_query(ctx, query);
+    } else {
+        finish(ctx, query, tally.unlisted);
+    }
+}
+
+fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
+    let query_id = query.id;
     let actor = query.request.actor;
     if current_world(ctx, &actor).is_none() {
         return;
     }
-    let mut characters = BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut by_world: BTreeMap<Identity, Vec<OnlineCharacter>> = BTreeMap::new();
     for WorldAnswer { world, character } in query.answers {
-        if current_world(ctx, &character.participant) == Some(world) {
-            characters.insert(character.participant.guid, character);
+        if current_world(ctx, &character.participant) == Some(world)
+            && seen.insert(character.participant.guid)
+        {
+            by_world.entry(world).or_default().push(character);
         }
     }
     match query.request.command {
         Command::Who(_) => {
-            let views = characters
-                .into_values()
+            let views = fair_list(by_world)
+                .into_iter()
                 .map(|character| codec::WhoPlayerView {
                     name: character.name,
                     guild: character.guild,
@@ -390,24 +578,24 @@ fn finish(ctx: &ReducerContext, query: RealmQuery) {
                     zone_id: character.zone,
                 })
                 .collect::<Vec<_>>();
-            let (opcode, body) = codec::build_who_response_raw(&views);
+            let matched = (views.len() as u32).saturating_add(unlisted);
+            let (opcode, body) = codec::build_who_response_counted(&views, matched);
+            #[cfg(feature = "package_test_fixture")]
+            super::peer_call::fixture::who_settled(ctx, query_id, actor.guid, &body);
             deliver(ctx, actor, vec![(opcode, body)], None);
         }
         Command::Whisper(request) => {
+            let mut characters: Vec<_> = by_world.into_values().flatten().collect();
             if characters.len() != 1 {
-                let message = if characters.is_empty() {
-                    ServerOpcodeMessage::SMSG_CHAT_PLAYER_NOT_FOUND(Box::new(
-                        SMSG_CHAT_PLAYER_NOT_FOUND {
-                            name: request.target_name,
-                        },
-                    ))
+                if characters.is_empty() {
+                    not_found(ctx, query_id, actor, request.target_name);
                 } else {
-                    unavailable()
-                };
-                deliver_message(ctx, actor, message);
+                    record(ctx, query_id, actor.guid, "unavailable");
+                    deliver_message(ctx, actor, unavailable());
+                }
                 return;
             }
-            let target = characters.into_values().next().expect("one whisper target");
+            let target = characters.pop().expect("one whisper target");
             let lines = crate::realm_chat::whisper_lines(
                 actor.guid,
                 WhisperRequest {
@@ -423,6 +611,12 @@ fn finish(ctx: &ReducerContext, query: RealmQuery) {
                         away_message: target.away_message,
                     },
                 },
+            );
+            record(
+                ctx,
+                query_id,
+                actor.guid,
+                if lines.is_ok() { "whisper" } else { "refused" },
             );
             match lines {
                 Ok(lines) => {
@@ -468,6 +662,36 @@ fn finish(ctx: &ReducerContext, query: RealmQuery) {
     }
 }
 
+// Takes the World Shards in turn, so a capped `/who` shows every Shard that answered.
+fn fair_list(by_world: BTreeMap<Identity, Vec<OnlineCharacter>>) -> Vec<OnlineCharacter> {
+    let mut lists: Vec<_> = by_world
+        .into_values()
+        .map(|mut characters| {
+            characters.sort_by(|a, b| a.name.cmp(&b.name));
+            characters.into_iter()
+        })
+        .collect();
+    let mut fair = Vec::new();
+    loop {
+        let before = fair.len();
+        for list in &mut lists {
+            fair.extend(list.next());
+        }
+        if fair.len() == before {
+            return fair;
+        }
+    }
+}
+
+fn not_found(ctx: &ReducerContext, query_id: u64, actor: Participant, name: String) {
+    record(ctx, query_id, actor.guid, "not found");
+    let message =
+        ServerOpcodeMessage::SMSG_CHAT_PLAYER_NOT_FOUND(Box::new(SMSG_CHAT_PLAYER_NOT_FOUND {
+            name,
+        }));
+    deliver_message(ctx, actor, message);
+}
+
 fn unavailable() -> ServerOpcodeMessage {
     ServerOpcodeMessage::SMSG_NOTIFICATION(Box::new(SMSG_NOTIFICATION {
         notification: "Unable to complete that request. Please try again.".into(),
@@ -485,24 +709,79 @@ fn deliver_message(ctx: &ReducerContext, actor: Participant, message: ServerOpco
 
 fn fail_query(ctx: &ReducerContext, query: RealmQuery) {
     ctx.db.game_realm_query().id().delete(query.id);
+    ctx.db.game_realm_query_tally().query_id().delete(query.id);
+    record(ctx, query.id, query.request.actor.guid, "unavailable");
     deliver_message(ctx, query.request.actor, unavailable());
 }
 
+#[cfg(feature = "package_test_fixture")]
+fn record(ctx: &ReducerContext, query_id: u64, actor: u64, outcome: &str) {
+    super::peer_call::fixture::query_settled(ctx, query_id, actor, outcome, 0, 0);
+}
+
+#[cfg(not(feature = "package_test_fixture"))]
+fn record(_: &ReducerContext, _: u64, _: u64, _: &str) {}
+
+fn tell_unavailable(ctx: &ReducerContext, actor: &Participant) {
+    let connection = ConnectionId::from_u128(actor.connection);
+    if super::rollback::connection_holds(ctx, connection, actor.guid) {
+        if let Err(error) = super::send(ctx, connection, unavailable(), false) {
+            spacetimedb::log::warn!("Realm communication refusal not sent: {error}");
+        }
+    }
+}
+
+/// Settles a query at its deadline from the World Shards that answered, or fails it when none did.
 #[reducer]
 pub fn expire_realm_query(ctx: &ReducerContext, query: RealmQuery) -> Result<(), String> {
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    fail_query(ctx, query);
+    settle(ctx, query);
     Ok(())
+}
+
+#[reducer]
+pub fn idc_realm_communication(ctx: &ReducerContext, request: Vec<u8>) -> Result<(), String> {
+    directory::require_world(ctx)?;
+    start_query(
+        ctx,
+        bsatn::from_slice(&request).map_err(|error| error.to_string())?,
+    )
+}
+
+#[reducer]
+pub fn idc_world_query(
+    ctx: &ReducerContext,
+    query_id: u64,
+    request: Vec<u8>,
+) -> Result<(), String> {
+    require_sender(ctx, realm_shard(ctx))?;
+    answer_query(
+        ctx,
+        query_id,
+        bsatn::from_slice(&request).map_err(|error| error.to_string())?,
+    )
+}
+
+#[reducer]
+pub fn idc_world_query_answer(
+    ctx: &ReducerContext,
+    query_id: u64,
+    characters: Vec<u8>,
+) -> Result<(), String> {
+    directory::require_world(ctx)?;
+    let characters: Vec<OnlineCharacter> =
+        bsatn::from_slice(&characters).map_err(|error| error.to_string())?;
+    // A World Shard on an older Module listed every match.
+    let matched = u32::try_from(characters.len()).unwrap_or(u32::MAX);
+    fold_answer(ctx, query_id, characters, matched)
 }
 
 #[reducer(on_result(game_world_query))]
 pub fn world_query_answered(ctx: &ReducerContext, call: WorldQuery, result: Result<(), String>) {
     if result.is_err() {
-        if let Some(query) = ctx.db.game_realm_query().id().find(call.query_id) {
-            fail_query(ctx, query);
-        }
+        shard_failed(ctx, call.query_id, call.database.0);
     }
 }
 
@@ -511,16 +790,15 @@ pub fn realm_communication_answered(
     ctx: &ReducerContext,
     call: RealmCommunicationRequest,
     result: Result<(), String>,
-) -> Result<(), String> {
+) {
     if result.is_err() {
-        let request: Request =
-            bsatn::from_slice(&call.request).map_err(|error| error.to_string())?;
-        let connection = ConnectionId::from_u128(request.actor.connection);
-        if super::rollback::connection_holds(ctx, connection, request.actor.guid) {
-            super::send(ctx, connection, unavailable(), false)?;
+        match bsatn::from_slice::<Request>(&call.request) {
+            Ok(request) => tell_unavailable(ctx, &request.actor),
+            Err(error) => {
+                spacetimedb::log::warn!("a Realm communication request is unreadable: {error}")
+            }
         }
     }
-    Ok(())
 }
 
 #[derive(SpacetimeType, Clone)]
@@ -570,6 +848,7 @@ pub struct RealmDeliveryRetry {
 crate::outside_table_catalog!(
     game_realm_communication_request,
     game_realm_query,
+    game_realm_query_tally,
     game_world_query,
     game_world_query_answer,
     game_realm_delivery,
@@ -702,4 +981,66 @@ pub fn expire_realm_delivery(ctx: &ReducerContext, pending: RealmDelivery) -> Re
     }
     ctx.db.game_realm_delivery().id().delete(pending.id);
     Ok(())
+}
+
+/// Builds the requests and Characters that `peer_call::fixture` uses to drive Realm communication
+/// without World Sessions; a fixture Character `guid` has Account `guid` and connection `guid`.
+#[cfg(feature = "package_test_fixture")]
+pub(super) mod fixture_parts {
+    use super::{Command, OnlineCharacter, Participant, Request, Whisper, Who};
+
+    fn participant(guid: u64) -> Participant {
+        Participant {
+            account_id: guid,
+            connection: u128::from(guid),
+            guid,
+        }
+    }
+
+    pub(in crate::native) fn who(actor: u64) -> Request {
+        Request {
+            actor: participant(actor),
+            command: Command::Who(Who {
+                team: 0,
+                min_level: 0,
+                max_level: u8::MAX,
+                name: String::new(),
+                guild: String::new(),
+                races: u32::MAX,
+                classes: u32::MAX,
+                zones: Vec::new(),
+                search: Vec::new(),
+            }),
+        }
+    }
+
+    pub(in crate::native) fn whisper(actor: u64, target_name: String) -> Request {
+        Request {
+            actor: participant(actor),
+            command: Command::Whisper(Whisper {
+                speaker: crate::realm_chat::SpeakerFacts {
+                    race: 1,
+                    chat_tag: 0,
+                },
+                language: 7,
+                message: "hello".into(),
+                target_name,
+            }),
+        }
+    }
+
+    pub(in crate::native) fn crowd(guid: u64) -> OnlineCharacter {
+        OnlineCharacter {
+            participant: participant(guid),
+            name: format!("Crowd{guid}"),
+            guild: String::new(),
+            race: 1,
+            class: 1,
+            level: 10,
+            zone: 12,
+            ignores_speaker: false,
+            away_kind: 0,
+            away_message: String::new(),
+        }
+    }
 }
