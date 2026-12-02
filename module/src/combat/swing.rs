@@ -19,8 +19,10 @@ pub fn tick_melee(ctx: &ReducerContext, _schedule: MeleeSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    super::regeneration::regenerate_characters(ctx);
-    crate::vmap::with_query_cache(|| crate::nav::with_cell_cache(|| melee_pass(ctx)));
+    crate::items::with_equipped_summaries(ctx, || {
+        super::regeneration::regenerate_characters(ctx);
+        crate::vmap::with_query_cache(|| crate::nav::with_cell_cache(|| melee_pass(ctx)));
+    });
 }
 
 fn melee_pass(ctx: &ReducerContext) {

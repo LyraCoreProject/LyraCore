@@ -373,6 +373,20 @@ against it for now:
 The sheet values stay stored, since they are what the client is sent, and they come from the same
 folds as combat.
 
+**How 6a reads each Item once.** A *pass* is one run of `tick_melee`, `resolve_loaded_cast`,
+`fire_spell_impact`, `recompute_sheet` or `recompute_vitals`; passes open only at those five
+entries, and one opened inside another shares its map. A *summary* is a unit's equipped Items with
+their templates and enchantment effects, read on first use in a pass and kept until the pass ends
+(`items/equipped.rs`). This is a memo, a smaller form of the risk this section turns down for a
+stored row, so it has three guards. It exists only inside a pass and starts empty at the outermost
+entry. Every write to `game_item_instance` or `game_temporary_enchantment` drops the summary of the
+Item's owner before anything reads it again, and two tripwires hold the writes to the files that do
+this and pin the tables the summary reads. In conformance fixture builds, each read of a summary is
+compared with a fold of the rows as they are at that moment, and a difference traps. A summary is
+not passed as a value because the folds sit under spell effect handlers and proc paths: 19 call
+sites read the equipped Items, under 34 calls of the stat, armor, resistance, swing range and skill
+folds, and each would take a new parameter.
+
 ## 6. Aura Holder as a table
 
 The Aura Holder exists everywhere except the schema. Each `game_aura` effect row (131 bytes) copies

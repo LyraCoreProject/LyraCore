@@ -23,14 +23,39 @@ const STAT_KINDS: [u8; 7] = [
     stat::ARCANE_RESISTANCE,
 ];
 
-#[derive(Clone, Copy, Debug)]
+/// An equipped Item's armor and resistances, each array in `STAT_KINDS` order.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ResistanceItem {
     pub(crate) slot: u8,
     pub(crate) max_durability: u32,
     pub(crate) durability: u32,
     pub(crate) template: [i32; 7],
-    pub(crate) enchant_id: u32,
-    pub(crate) property_enchants: [u32; 3],
+    pub(crate) enchant: [i32; 7],
+    pub(crate) property: [i32; 7],
+}
+
+impl ResistanceItem {
+    /// `enchant_stat` answers one enchantment's amount of one Stat Kind.
+    pub(crate) fn new(
+        (slot, max_durability, durability): (u8, u32, u32),
+        template: [i32; 7],
+        enchant_id: u32,
+        property_enchants: [u32; 3],
+        mut enchant_stat: impl FnMut(u32, u8) -> i32,
+    ) -> Self {
+        let mut of = |id: u32, kind: u8| if id == 0 { 0 } else { enchant_stat(id, kind) };
+        let enchant = STAT_KINDS.map(|kind| of(enchant_id, kind));
+        let property =
+            STAT_KINDS.map(|kind| stat::property_stat(property_enchants, |id| of(id, kind)));
+        Self {
+            slot,
+            max_durability,
+            durability,
+            template,
+            enchant,
+            property,
+        }
+    }
 }
 
 /// vmangos GetTotalResistanceValue: (((create + base) * base_pct) + total) * total_pct, in f32.
@@ -130,11 +155,7 @@ fn percent_factor(percent: i32) -> f32 {
     (100.0 + percent) / 100.0
 }
 
-fn gear_terms(
-    school_mask: u8,
-    items: impl IntoIterator<Item = ResistanceItem>,
-    mut enchant_stat: impl FnMut(u32, u8) -> i32,
-) -> ResistanceTerms {
+fn gear_terms(school_mask: u8, items: impl IntoIterator<Item = ResistanceItem>) -> ResistanceTerms {
     let mut terms = ResistanceTerms {
         base: 0,
         base_pct: 1.0,
@@ -148,7 +169,6 @@ fn gear_terms(
     let Some(index) = school_index(school_mask) else {
         return terms;
     };
-    let kind = STAT_KINDS[index];
     for item in items.into_iter().filter(|item| {
         lyracore_shared::item::grants_equipped_stats(
             item.slot,
@@ -157,31 +177,17 @@ fn gear_terms(
         )
     }) {
         terms.base = terms.base.saturating_add(item.template[index]);
-        let enchant = if item.enchant_id == 0 {
-            0
-        } else {
-            enchant_stat(item.enchant_id, kind)
-        };
-        let property = stat::property_stat(item.property_enchants, |id| {
-            if id == 0 {
-                0
-            } else {
-                enchant_stat(id, kind)
-            }
-        });
-        terms.total = terms
-            .total
-            .saturating_add(stat::item_stat(0, enchant, property));
+        terms.total = terms.total.saturating_add(stat::item_stat(
+            0,
+            item.enchant[index],
+            item.property[index],
+        ));
     }
     terms
 }
 
 fn unit_gear_terms(ctx: &ReducerContext, unit_guid: u64, school_mask: u8) -> ResistanceTerms {
-    gear_terms(
-        school_mask,
-        crate::items::resistance_items(ctx, unit_guid),
-        |id, kind| crate::items::enchant_stat(ctx, id, kind),
-    )
+    gear_terms(school_mask, crate::items::resistance_items(ctx, unit_guid))
 }
 
 /// The signed Aura and gear resistance of a school, before any floor at zero.
@@ -283,14 +289,13 @@ mod tests {
     use super::*;
 
     fn chest() -> ResistanceItem {
-        ResistanceItem {
-            slot: 4,
-            max_durability: 100,
-            durability: 100,
-            template: [120, 1, 2, 3, 4, 5, 6],
-            enchant_id: 1,
-            property_enchants: [2, 3, 0],
-        }
+        ResistanceItem::new(
+            (4, 100, 100),
+            [120, 1, 2, 3, 4, 5, 6],
+            1,
+            [2, 3, 0],
+            enchants,
+        )
     }
 
     fn aura(parameter: i32, amount: i32, stacks: u8, p1: i32) -> AuraAmount {
@@ -304,7 +309,7 @@ mod tests {
     }
 
     fn recorded_with(item: ResistanceItem, school_mask: u8, auras: &[AuraAmount]) -> (f32, f32) {
-        let gear = gear_terms(school_mask, [item], enchants);
+        let gear = gear_terms(school_mask, [item]);
         recorded_changes(auras, school_mask, |held| {
             gear.with_auras(school_mask, held.iter().copied())
                 .value(EntityArmor::None)
@@ -334,7 +339,7 @@ mod tests {
         auras: impl IntoIterator<Item = AuraAmount>,
         items: impl IntoIterator<Item = ResistanceItem>,
     ) -> ResistanceTerms {
-        gear_terms(school_mask, items, enchants).with_auras(school_mask, auras)
+        gear_terms(school_mask, items).with_auras(school_mask, auras)
     }
 
     #[test]
@@ -361,8 +366,8 @@ mod tests {
                 slot: 18,
                 max_durability: 0,
                 durability: 0,
-                enchant_id: 0,
-                property_enchants: [0; 3],
+                enchant: [0; 7],
+                property: [0; 7],
                 template: [5; 7],
             },
         ];
@@ -397,8 +402,8 @@ mod tests {
     fn a_percent_multiplies_the_flat_aura_held_before_it_and_the_changes_add_to_the_total() {
         let item = ResistanceItem {
             template: [2000, 0, 0, 0, 0, 0, 0],
-            enchant_id: 0,
-            property_enchants: [0; 3],
+            enchant: [0; 7],
+            property: [0; 7],
             ..chest()
         };
         let flat = aura(1, 735, 1, RESISTANCE_TOTAL_VALUE);
@@ -453,8 +458,8 @@ mod tests {
     #[test]
     fn base_percents_compound_and_a_negative_hundred_percent_leaves_the_total_value() {
         let item = ResistanceItem {
-            enchant_id: 0,
-            property_enchants: [0; 3],
+            enchant: [0; 7],
+            property: [0; 7],
             ..chest()
         };
         let compounded = [
@@ -507,8 +512,8 @@ mod tests {
     #[test]
     fn a_total_percent_multiplies_the_whole_value_including_flat_terms() {
         let item = ResistanceItem {
-            enchant_id: 0,
-            property_enchants: [0; 3],
+            enchant: [0; 7],
+            property: [0; 7],
             ..chest()
         };
         let inspiration = [

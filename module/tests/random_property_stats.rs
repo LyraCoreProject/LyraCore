@@ -312,6 +312,7 @@ fn defenses_and_each_magic_resistance_reach_combat_callers() {
     );
     shard.assert_call("debug_compute_spell", &[&wolf, "1", "5090211"]);
     assert_eq!(readout(&shard, "spell")["spell_hit_normal"], "100");
+    support::assert_sheets_fresh(&shard);
 }
 
 #[test]
@@ -493,4 +494,68 @@ fn weapon_damage_uses_the_selected_main_off_and_ranged_item() {
         after, before,
         "a broken off-hand must not advance its swing clock"
     );
+    support::assert_sheets_fresh(&shard);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pass_reads_the_equipped_summary_a_direct_fold_reads_after_each_item_change() {
+    const TEMPORARY: u32 = 5090203;
+    let shard = fixture("equipped-summary", 1);
+    enchantments(&shard, &[(6, 25, 0), (14, 80, 0), (9, 8, 4), (23, 200, 0)]);
+    shard.insert_rows(
+        "game_item_enchantment",
+        &[
+            &[
+                ("id", &(u64::from(TEMPORARY) * 256)),
+                ("enchant_id", &TEMPORARY),
+                ("effect_index", &0),
+                ("kind", &14),
+                ("amount", &50),
+                ("school_mask", &0),
+            ],
+            &[
+                ("id", &(u64::from(TEMPORARY) * 256 + 1)),
+                ("enchant_id", &TEMPORARY),
+                ("effect_index", &1),
+                ("kind", &1),
+                ("amount", &7),
+                ("school_mask", &0),
+            ],
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET random_property = {POOL}, stat_strength = 9, stat_armor = 30, fire_res = 4 WHERE entry = {ITEM}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET stat_armor = 920, stat_agility = 5, frost_res = 3 WHERE entry = {BATTERED_BUCKLER}"
+    ));
+    grant_and_equip(&shard);
+    shard.assert_call("debug_equip_offhand", &["1", &BATTERED_BUCKLER.to_string()]);
+
+    let audit = |change: &str, slot: u8, value: u32| {
+        shard.assert_call(
+            "debug_audit_equipped_summary",
+            &["1", change, &slot.to_string(), &value.to_string()],
+        );
+    };
+    audit("enchant_temporarily", 15, TEMPORARY);
+    audit("unequip", 16, 0);
+    audit("equip", 23, 0);
+    audit("break", 16, 0);
+    audit("set_random_property", 15, 0);
+    for path in [
+        "equipped_stat",
+        "resistance_items",
+        "equipped_in_slot",
+        "item_stat",
+    ] {
+        let output = shard.call("debug_audit_missing_clear", &["1", path, "15"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains("fatal error"),
+            "a stale read through {path} must trap the audit: {stderr}"
+        );
+    }
+    support::assert_sheets_fresh(&shard);
 }

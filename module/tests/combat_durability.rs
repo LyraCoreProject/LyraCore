@@ -72,6 +72,7 @@ fn a_landed_hit_wears_the_equipment_slot_the_roll_picks_and_a_failed_roll_wears_
         BLADE_DURABILITY - 1
     );
     assert_eq!(durability(&standalone, HEAD_SLOT), HEAD_DURABILITY - 1);
+    support::assert_sheets_fresh(&standalone);
 }
 
 #[test]
@@ -89,6 +90,7 @@ fn a_hit_taken_wears_the_victims_armour_slot_the_roll_picks() {
 
     assert_eq!(durability(&standalone, HEAD_SLOT), HEAD_DURABILITY - 1);
     assert_eq!(durability(&standalone, MAIN_HAND_SLOT), BLADE_DURABILITY);
+    support::assert_sheets_fresh(&standalone);
 }
 
 #[test]
@@ -129,6 +131,7 @@ fn a_missed_swing_never_wears_even_when_the_roll_would_pick_the_weapon() {
         SEED_PICKING_MAIN_HAND,
         "an avoided swing draws no wear roll"
     );
+    support::assert_sheets_fresh(&standalone);
 }
 
 #[test]
@@ -158,6 +161,7 @@ fn wear_that_breaks_a_helm_removes_its_stamina() {
 
     assert_eq!(durability(&standalone, HEAD_SLOT), 0);
     assert_eq!(max_health(&standalone), unequipped_health);
+    support::assert_sheets_fresh(&standalone);
 }
 
 #[test]
@@ -195,6 +199,7 @@ fn a_killing_blow_wears_nothing() {
         SEED_PICKING_MAIN_HAND,
         "a killing blow draws no wear roll"
     );
+    support::assert_sheets_fresh(&standalone);
 }
 
 #[test]
@@ -284,6 +289,7 @@ fn a_duel_ending_hit_wears_like_any_other_damaging_hit() {
         durability(&standalone, MAIN_HAND_SLOT),
         BLADE_DURABILITY - 1
     );
+    support::assert_sheets_fresh(&standalone);
 }
 
 #[test]
@@ -326,6 +332,7 @@ fn a_damaging_fall_rolls_wear_twice_and_a_harmless_or_lethal_landing_rolls_none(
         after_fall,
         "a lethal fall rolls no wear; Character death applies its own loss"
     );
+    support::assert_sheets_fresh(&standalone);
 }
 
 fn land(standalone: &Standalone, fall_time_ms: u32, time_ms: u32) {

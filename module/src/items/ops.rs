@@ -627,41 +627,53 @@ pub(crate) fn apply_item_use_on(
 pub(crate) fn resistance_items(
     ctx: &ReducerContext,
     owner_guid: u64,
-) -> impl Iterator<Item = crate::modifiers::ResistanceItem> + '_ {
-    use crate::game_item_random_property;
-    use crate::modifiers::ResistanceItem;
-    super::equipped_items(ctx, owner_guid).filter_map(|item| {
-        let tmpl = ctx.db.game_item_template().entry().find(item.entry)?;
-        let property = (item.random_property_id != 0)
-            .then(|| {
-                ctx.db
-                    .game_item_random_property()
-                    .property_id()
-                    .find(item.random_property_id)
-            })
-            .flatten();
-        Some(ResistanceItem {
-            slot: item.slot,
-            max_durability: tmpl.max_durability,
-            durability: item.durability,
-            template: [
-                EquipStat::Armor,
-                EquipStat::HolyResistance,
-                EquipStat::FireResistance,
-                EquipStat::NatureResistance,
-                EquipStat::FrostResistance,
-                EquipStat::ShadowResistance,
-                EquipStat::ArcaneResistance,
-            ]
-            .map(|which| template_stat(&tmpl, which)),
-            enchant_id: item.enchant_id,
-            property_enchants: property
-                .map_or([0; 3], |p| [p.enchant_id_1, p.enchant_id_2, p.enchant_id_3]),
-        })
-    })
+) -> Vec<crate::modifiers::ResistanceItem> {
+    super::equipped::resistance_items(ctx, owner_guid)
+        .unwrap_or_else(|| fresh_resistance_items(ctx, owner_guid))
 }
 
-fn item_stat_bonus_for_school(
+pub(super) fn fresh_resistance_items(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+) -> Vec<crate::modifiers::ResistanceItem> {
+    use crate::game_item_random_property;
+    super::equipped_items(ctx, owner_guid)
+        .filter_map(|item| {
+            let tmpl = ctx.db.game_item_template().entry().find(item.entry)?;
+            let property = (item.random_property_id != 0)
+                .then(|| {
+                    ctx.db
+                        .game_item_random_property()
+                        .property_id()
+                        .find(item.random_property_id)
+                })
+                .flatten()
+                .map_or([0; 3], |p| [p.enchant_id_1, p.enchant_id_2, p.enchant_id_3]);
+            Some(crate::modifiers::ResistanceItem::new(
+                (item.slot, tmpl.max_durability, item.durability),
+                resistance_template(&tmpl),
+                item.enchant_id,
+                property,
+                |id, kind| super::enchant_stat(ctx, id, kind),
+            ))
+        })
+        .collect()
+}
+
+pub(super) fn resistance_template(tmpl: &ItemTemplate) -> [i32; 7] {
+    [
+        EquipStat::Armor,
+        EquipStat::HolyResistance,
+        EquipStat::FireResistance,
+        EquipStat::NatureResistance,
+        EquipStat::FrostResistance,
+        EquipStat::ShadowResistance,
+        EquipStat::ArcaneResistance,
+    ]
+    .map(|which| template_stat(tmpl, which))
+}
+
+pub(super) fn item_stat_bonus_for_school(
     ctx: &ReducerContext,
     item: &ItemInstance,
     tmpl: &ItemTemplate,
@@ -695,16 +707,17 @@ fn item_stat_bonus_for_school(
     lyracore_shared::item_property::item_stat(template_stat(tmpl, which), enchant, property)
 }
 
-pub(crate) fn item_stat_bonus(
+fn equipped_stat_bonus_for_school(
     ctx: &ReducerContext,
-    item: &ItemInstance,
-    tmpl: &ItemTemplate,
+    owner_guid: u64,
     which: EquipStat,
+    school_mask: u32,
 ) -> i32 {
-    item_stat_bonus_for_school(ctx, item, tmpl, which, u32::MAX)
+    super::equipped::stat(ctx, owner_guid, which, school_mask)
+        .unwrap_or_else(|| fresh_equipped_stat_bonus(ctx, owner_guid, which, school_mask))
 }
 
-fn equipped_stat_bonus_for_school(
+pub(super) fn fresh_equipped_stat_bonus(
     ctx: &ReducerContext,
     owner_guid: u64,
     which: EquipStat,

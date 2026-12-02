@@ -133,16 +133,14 @@ pub(crate) fn arm_react(ctx: &ReducerContext, guid: u64, kind: ReactKind) {
 }
 
 fn effective_block_value(ctx: &ReducerContext, defender: &WorldEntity) -> u32 {
-    let Some(inst) =
-        crate::items::item_in_slot(ctx, defender.guid, crate::items::equip_slot::OFFHAND)
+    let Some(equipped) =
+        crate::items::equipped_in_slot(ctx, defender.guid, crate::items::equip_slot::OFFHAND)
     else {
         return 0;
     };
-    let Some(tmpl) = ctx.db.game_item_template().entry().find(inst.entry) else {
-        return 0;
-    };
+    let (inst, tmpl) = (equipped.item(), equipped.template());
     if tmpl.inventory_type != crate::items::invtype::SHIELD
-        || crate::items::item_is_broken(&tmpl, &inst)
+        || crate::items::item_is_broken(tmpl, inst)
     {
         return 0;
     }
@@ -281,16 +279,15 @@ fn weapon_profile_in_slot(
     player_guid: u64,
     slot: u8,
 ) -> Option<(u32, u32, u32, u8)> {
-    let inst = crate::items::item_in_slot(ctx, player_guid, slot)?;
-    let tmpl = ctx.db.game_item_template().entry().find(inst.entry)?;
+    let equipped = crate::items::equipped_in_slot(ctx, player_guid, slot)?;
+    let (inst, tmpl) = (equipped.item(), equipped.template());
     if tmpl.class != lyracore_shared::constants::starter_item::CLASS_WEAPON {
         return None;
     }
-    if crate::items::item_is_broken(&tmpl, &inst) {
+    if crate::items::item_is_broken(tmpl, inst) {
         return None;
     }
-    let bonus =
-        crate::items::item_stat_bonus(ctx, &inst, &tmpl, crate::items::EquipStat::WeaponDamage);
+    let bonus = equipped.stat(ctx, crate::items::EquipStat::WeaponDamage, u32::MAX);
     Some((
         add_weapon_damage(tmpl.damage_min, bonus),
         add_weapon_damage(tmpl.damage_max, bonus),

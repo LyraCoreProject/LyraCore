@@ -5,9 +5,7 @@ use lyracore_shared::race_class::{mask_admits, ZeroMask};
 use lyracore_shared::spell::taxonomy::A_MOD_SKILL;
 
 use crate::skilldata::{game_skill_ability, game_skill_availability, SkillAbility};
-use crate::{
-    game_aura, game_item_template, game_player_spell, game_world_entity, Aura, WorldEntity,
-};
+use crate::{game_aura, game_player_spell, game_world_entity, Aura, WorldEntity};
 
 mod unlearn;
 pub(crate) use unlearn::unlearn_skill;
@@ -270,9 +268,9 @@ fn equipped_weapon_skill_line(ctx: &ReducerContext, guid: u64) -> u32 {
 }
 
 fn equipped_weapon_skill_line_at(ctx: &ReducerContext, guid: u64, slot: u8) -> Option<u32> {
-    let inst = crate::items::item_in_slot(ctx, guid, slot)?;
-    let tmpl = ctx.db.game_item_template().entry().find(inst.entry)?;
-    (tmpl.class == starter_item::CLASS_WEAPON && !crate::items::item_is_broken(&tmpl, &inst))
+    let equipped = crate::items::equipped_in_slot(ctx, guid, slot)?;
+    let (inst, tmpl) = (equipped.item(), equipped.template());
+    (tmpl.class == starter_item::CLASS_WEAPON && !crate::items::item_is_broken(tmpl, inst))
         .then(|| weapon_subclass_to_skill_line(tmpl.subclass))
 }
 

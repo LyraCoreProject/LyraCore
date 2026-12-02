@@ -249,6 +249,7 @@ impl ItemInstance {
 
     pub(super) fn insert_as(ctx: &ReducerContext, row: Self, source: Option<ItemPush>) -> Self {
         let row = ctx.db.game_item_instance().insert(row);
+        super::equipped::forget(row.owner_guid);
         crate::native::inventory::item_changed(ctx, None, Some(&row), source);
         written(ctx, None, Some(&row));
         row
@@ -267,6 +268,7 @@ impl ItemInstance {
         let items = ctx.db.game_item_instance();
         let previous = items.guid().find(self.guid);
         let row = items.guid().update(self);
+        forget_owners(previous.as_ref(), &row);
         crate::native::inventory::item_changed(ctx, previous.as_ref(), Some(&row), source);
         written(ctx, previous.as_ref(), Some(&row));
         row
@@ -281,8 +283,10 @@ impl ItemInstance {
     ) {
         if let Some(remaining) = &remaining {
             ctx.db.game_item_instance().guid().update(remaining.clone());
+            forget_owners(Some(&self), remaining);
         } else {
             ctx.db.game_item_instance().guid().delete(self.guid);
+            super::equipped::forget(self.owner_guid);
             release_cast_item(ctx, &self);
         }
         // Sale preserves Petitions and pauses enchantments; see docs/schema.md when changing buyback.
@@ -292,6 +296,7 @@ impl ItemInstance {
 
     pub(super) fn insert_restored(self, ctx: &ReducerContext) {
         let row = ctx.db.game_item_instance().insert(self);
+        super::equipped::forget(row.owner_guid);
         crate::native::inventory::item_restored(ctx, &row, true);
         written(ctx, None, Some(&row));
     }
@@ -299,6 +304,7 @@ impl ItemInstance {
     pub(super) fn update_restored(self, ctx: &ReducerContext) {
         let previous = ctx.db.game_item_instance().guid().find(self.guid);
         let row = ctx.db.game_item_instance().guid().update(self);
+        forget_owners(previous.as_ref(), &row);
         crate::native::inventory::item_restored(ctx, &row, false);
         written(ctx, previous.as_ref(), Some(&row));
     }
@@ -308,6 +314,9 @@ impl ItemInstance {
         let items = ctx.db.game_item_instance();
         let previous = items.guid().find(guid);
         let removed = items.guid().delete(guid);
+        if let Some(row) = &previous {
+            super::equipped::forget(row.owner_guid);
+        }
         super::forget_temporary_enchantment(ctx, guid);
         super::spell_charges::forget_item(ctx, guid);
         crate::loot::forget_item_loot(ctx, guid);
@@ -319,6 +328,14 @@ impl ItemInstance {
         }
         removed
     }
+}
+
+// A row write drops the equipped summaries of the Item's owners before anything reads them.
+fn forget_owners(previous: Option<&ItemInstance>, current: &ItemInstance) {
+    if let Some(previous) = previous {
+        super::equipped::forget(previous.owner_guid);
+    }
+    super::equipped::forget(current.owner_guid);
 }
 
 fn written(ctx: &ReducerContext, previous: Option<&ItemInstance>, current: Option<&ItemInstance>) {
@@ -363,9 +380,15 @@ crate::character_owned!(delete, fn sweep_delete_game_item_instance(ctx, characte
 });
 // Transfer preserves item GUIDs; legacy formats still need collision checks.
 crate::character_owned!(transfer, fn sweep_transfer_game_item_instance(ctx, character_guid, io) {
-    table = game_item_instance,
-    by = by_owner_guid,
-    keep_key,
+    crate::transfer::move_rows(
+        ctx,
+        io,
+        || ctx.db.game_item_instance().by_owner_guid().filter(&character_guid).collect::<Vec<_>>(),
+        |ctx: &ReducerContext, row: ItemInstance| {
+            let row = ctx.db.game_item_instance().insert(row);
+            super::equipped::forget(row.owner_guid);
+        },
+    );
 });
 
 pub(crate) fn item_in_slot(
