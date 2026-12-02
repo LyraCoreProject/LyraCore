@@ -177,7 +177,12 @@ impl ItemTemplate {
     }
 }
 
-#[table(accessor = game_item_instance, public, index(accessor = by_owner_guid, btree(columns = [owner_guid])))]
+#[table(
+    accessor = game_item_instance,
+    public,
+    index(accessor = by_owner_guid, btree(columns = [owner_guid])),
+    index(accessor = by_owner_slot, btree(columns = [owner_guid, slot]))
+)]
 #[derive(Clone)]
 pub struct ItemInstance {
     #[primary_key]
@@ -370,17 +375,32 @@ pub(crate) fn item_in_slot(
 ) -> Option<ItemInstance> {
     ctx.db
         .game_item_instance()
-        .by_owner_guid()
-        .filter(&owner_guid)
-        .find(|i| i.slot == slot)
+        .by_owner_slot()
+        .filter((owner_guid, slot))
+        .next()
 }
 
 pub(crate) fn slot_occupied(ctx: &ReducerContext, owner_guid: u64, slot: u8) -> bool {
+    item_in_slot(ctx, owner_guid, slot).is_some()
+}
+
+pub(crate) fn items_in_slots(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    slots: std::ops::RangeInclusive<u8>,
+) -> impl Iterator<Item = ItemInstance> + '_ {
     ctx.db
         .game_item_instance()
-        .by_owner_guid()
-        .filter(&owner_guid)
-        .any(|i| i.slot == slot)
+        .by_owner_slot()
+        .filter((owner_guid, slots))
+}
+
+/// The Items in `owner_guid`'s equipment slots, 0 to 18.
+pub(crate) fn equipped_items(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+) -> impl Iterator<Item = ItemInstance> + '_ {
+    items_in_slots(ctx, owner_guid, 0..=super::equip_slot::END)
 }
 
 pub(crate) fn item_is_broken(tmpl: &ItemTemplate, inst: &ItemInstance) -> bool {

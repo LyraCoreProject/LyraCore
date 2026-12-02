@@ -10,7 +10,7 @@ use lyracore_protocol::messages::vanilla::{
 use spacetimedb::{reducer, ReducerContext, SpacetimeType, Table};
 
 use crate::{game_creature_template, game_spell};
-use crate::{game_item_instance, game_item_template, game_npc_vendor, ItemTemplate, NpcVendor};
+use crate::{game_item_template, game_npc_vendor, ItemTemplate, NpcVendor};
 
 const MAX_ITEM_EDITS: usize = 64;
 const MAX_VENDOR_OFFERS: usize = 128;
@@ -161,15 +161,7 @@ pub fn operator_apply_item_edits(ctx: &ReducerContext, edits: Vec<ItemEdit>) -> 
     }
     if !updated.is_empty() {
         for guid in crate::native::world_session_characters(ctx) {
-            if ctx
-                .db
-                .game_item_instance()
-                .by_owner_guid()
-                .filter(guid)
-                .any(|item| {
-                    item.slot <= crate::items::equip_slot::END && updated.contains(&item.entry)
-                })
-            {
+            if crate::items::equipped_items(ctx, guid).any(|item| updated.contains(&item.entry)) {
                 crate::spell::recompute_vitals(ctx, guid);
                 crate::spell::recompute_sheet(ctx, guid);
             }
