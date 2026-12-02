@@ -156,7 +156,9 @@ This does not grant a Package guild creation or GM rights. No World Session is c
 Guild presence shares the Group authority revision and consent fence. Body and consent changes
 publish presence; level and zone changes refresh roster details without advancing that fence.
 Expired, declined and disbanded invitations clear the World's projection. A retained revision keeps
-a delayed invitation from restoring a cleared one. Pending delivery survives a Host restart.
+a delayed invitation from restoring a cleared one. Pending delivery survives a Host restart. A
+pending invitation follows its Character: when guild presence first arrives from another World
+Shard, as after a Package relocation, the Realm Shard reports the invitation to that Shard.
 
 Publish all Shards before using the guild verbs, then call `operator_report_package_groups` on each
 World that already has live Package Characters. The report now publishes both Group and guild

@@ -1,11 +1,15 @@
 use std::collections::BTreeSet;
 
-use spacetimedb::{sats::bsatn, table, Identity, ReducerContext, ScheduleAt, SpacetimeType, Table};
+use spacetimedb::{table, Identity, ReducerContext, ScheduleAt, SpacetimeType, Table};
 
 use super::{
     directory::{self, CharacterProfile},
     package_guild::{self, PackageGuildInvitation},
-    peer_call::{self, report::ReportKey},
+    peer_call::{
+        self,
+        report::{self, Built, ReportKey},
+        CallKind,
+    },
     realm_guild::{self, GuildMembershipProjection},
     realm_party::{self, ReportedGroupEvent},
 };
@@ -21,33 +25,6 @@ pub struct RealmReport {
     memberships: Vec<GuildMembershipProjection>,
     group: realm_party::GroupReport,
     invitations: Vec<PackageGuildInvitation>,
-}
-
-/// The most payload bytes a report holds: the Message Ceiling less the other columns of its
-/// `game_peer_report` row, so `peer::queue` never refuses a report the builder accepted.
-pub(super) const MAX_REPORT_BYTES: usize =
-    crate::peer::MESSAGE_CEILING_BYTES - super::peer_call::PEER_REPORT_ROW_OVERHEAD_BYTES;
-
-pub(super) struct Report {
-    pub(super) payload: Vec<u8>,
-    /// How many of the keys, in order, the report carries.
-    pub(super) keys: usize,
-    /// How many Group events the report carries.
-    pub(super) events: usize,
-    /// The newest Group event the report carries, or 0.
-    pub(super) last_event: u64,
-}
-
-/// What alone exceeds the report size, which the sender drops instead of blocking its lane.
-pub(super) enum Skipped {
-    Key,
-    Event(u64),
-}
-
-pub(super) enum Built {
-    Nothing,
-    Report(Report),
-    Oversized(Skipped),
 }
 
 /// Marks `keys` changed for every World Shard and forgets their failures and holds, so an Operator
@@ -260,43 +237,29 @@ pub(super) fn build(
     event_cap: usize,
 ) -> Built {
     let events = realm_party::reported_events_after(ctx, accepted_event);
-    let (mut key_count, mut event_count) = (keys.len(), events.len().min(event_cap));
-    if key_count == 0 && event_count == 0 {
+    let event_ids: Vec<_> = events
+        .iter()
+        .take(event_cap)
+        .map(|event| event.id)
+        .collect();
+    if keys.is_empty() && event_ids.is_empty() {
         return Built::Nothing;
     }
     let revision = directory::revision(ctx);
-    loop {
-        if event_count < events.len() {
-            key_count = 0;
-        }
-        let report = assemble(
-            ctx,
-            revision,
-            &keys[..key_count],
-            events[..event_count].to_vec(),
-        );
-        let payload = match bsatn::to_vec(&report) {
-            Ok(payload) => payload,
-            Err(error) => {
-                spacetimedb::log::error!("a Peer Report does not encode: {error}");
-                return Built::Nothing;
-            }
-        };
-        if payload.len() <= MAX_REPORT_BYTES {
-            return Built::Report(Report {
-                payload,
-                keys: key_count,
-                events: event_count,
-                last_event: events[..event_count].last().map_or(0, |event| event.id),
-            });
-        }
-        match (key_count, event_count) {
-            (1, 0) => return Built::Oversized(Skipped::Key),
-            (0, 1) => return Built::Oversized(Skipped::Event(events[0].id)),
-            (0, _) => event_count /= 2,
-            _ => key_count /= 2,
-        }
-    }
+    report::fit(
+        CallKind::RealmReport,
+        keys.len(),
+        &event_ids,
+        events.len(),
+        |key_count, event_count| {
+            assemble(
+                ctx,
+                revision,
+                &keys[..key_count],
+                events[..event_count].to_vec(),
+            )
+        },
+    )
 }
 
 fn assemble(
@@ -320,13 +283,22 @@ fn assemble(
             ReportKey::GuildMembership(guid) => memberships.push(guid),
             ReportKey::Profile(guid) => profiles.push(guid),
             ReportKey::PackageGuildInvitation(guid) => invitations.push(guid),
+            ReportKey::CharacterFacts(_) | ReportKey::CharacterGuildFacts(_) => {}
         }
     }
+    let memberships = realm_guild::reported_memberships(ctx, &memberships);
+    // A membership goes with its guild, so a World Shard never holds a member of a guild it has not
+    // projected, even when the guild's own key waits behind it.
+    let guilds: BTreeSet<_> = (guilds.into_iter())
+        .chain(memberships.iter().map(|record| record.guild_id))
+        .filter(|guild_id| *guild_id != 0)
+        .collect();
+    let guilds: Vec<_> = guilds.into_iter().collect();
     RealmReport {
         revision,
         profiles: directory::reported_profiles(ctx, &profiles),
         guilds: realm_guild::reported_guilds(ctx, &guilds),
-        memberships: realm_guild::reported_memberships(ctx, &memberships),
+        memberships,
         group: realm_party::group_report(ctx, groups, characters, events),
         invitations: package_guild::reported_invitations(ctx, &invitations, revision),
     }

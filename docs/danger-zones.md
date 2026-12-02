@@ -905,6 +905,41 @@ outboxes as [Removing a table](#removing-a-table) says. Publish B is client-brea
 planned update with gameplay closed. A Shard that never held a Shard role never wrote these tables,
 so there publish A and publish B may be one publish.
 
+### Presence outbox removal
+
+World Shards report Character presence, guild facts and Package presence to the Realm Shard as
+Character facts in [Peer Reports](architecture.md#peer-reports). This release is publish A of [ADR
+0010 decision 6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for
+`game_party_presence` and `game_realm_guild_presence`. It writes nothing new to them and keeps
+`idc_party_presence` and `idc_realm_guild_presence`, so rows queued before the publish still
+deliver; neither outbox has a result reducer or a retry table. It also stops sending the Package
+Group presence command (opcode zero, `Action::Presence`, in `game_realm_party_command`) and the
+Package guild Request without an action (in `game_peer_call`); the Realm Shard keeps applying both,
+so queued ones still land. Their handling can go in a release after every Shard runs this one and
+neither queue holds such a row: `SELECT COUNT(*) AS n FROM game_realm_party_command` and `SELECT
+COUNT(*) AS n FROM game_peer_call` return 0 on every World Shard, and `game_peer_call_retry` holds
+no Package guild call. The `Action::Presence` variant stays, because removing it renumbers the
+variants after it. The publish adds `game_character_fact_report` and
+`game_character_guild_fact_report`, which disconnect no client.
+
+On a split Realm, a World Shard on publish A reports to a Realm Shard on the older Module through
+the report kind `CharacterFacts`, which that Module cannot decode. Each report is Undelivered and is
+rebuilt every 30 seconds at most, so the Realm Shard sees no presence from that World Shard until it
+is published. Publish all Shards together.
+
+Publish B deletes the two outboxes and their receivers. Before it, run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_party_presence;
+SELECT COUNT(*) AS n FROM game_realm_guild_presence;
+```
+
+Each must return 0, and every Shard must already run publish A. On a Shard that ever held a Shard
+role, also check the delivery streams of the two outboxes as [Removing a table](#removing-a-table)
+says. Publish B is client-breaking: publish it as a planned update with gameplay closed. A Shard that
+never held a Shard role never wrote these tables, so there publish A and publish B may be one
+publish.
+
 ### Dismiss Pet migration
 
 Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F), and a power drain of

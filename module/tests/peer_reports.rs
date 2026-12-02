@@ -927,3 +927,523 @@ fn a_world_shard_that_only_hosts_instances_receives_the_state() {
             == Some("Host")
     });
 }
+
+impl Realm {
+    fn report_facts(&self, world: &str, first: u64, count: u32, name: &str, level: u8) {
+        self.report_online_facts(world, first, count, name, level, 0);
+    }
+
+    // Facts of Characters online on World Session `connection`, or offline when it is 0.
+    fn report_online_facts(
+        &self,
+        world: &str,
+        first: u64,
+        count: u32,
+        name: &str,
+        level: u8,
+        connection: u128,
+    ) {
+        self.shard.assert_call_database(
+            world,
+            "debug_report_character_facts",
+            &[
+                &first.to_string(),
+                &count.to_string(),
+                &format!("{name:?}"),
+                &level.to_string(),
+                &connection.to_string(),
+            ],
+        );
+    }
+
+    fn hold_in_directory(&self, first: u64, count: u32, world: &str) {
+        self.call(
+            "debug_set_directory_entries",
+            &[&first.to_string(), &count.to_string(), &self.id(world)],
+        );
+    }
+
+    // The name and World Shard of the Realm Shard's Group copy of Character `guid`.
+    fn realm_copy(&self, guid: u64) -> Option<(String, String)> {
+        self.rows(
+            &self.realm,
+            &format!("SELECT name, world FROM game_party_character WHERE guid = {guid}"),
+        )
+        .first()
+        .map(|row| {
+            (
+                row["name"].trim_matches('"').to_owned(),
+                row["world"].clone(),
+            )
+        })
+    }
+
+    // The facts count of each report the Realm Shard applied, oldest first.
+    fn facts_received(&self) -> Vec<usize> {
+        let mut rows = self.rows(
+            &self.realm,
+            "SELECT id, facts FROM game_debug_peer_report_received",
+        );
+        rows.sort_by_key(|row| row["id"].parse::<u64>().unwrap());
+        rows.iter()
+            .map(|row| row["facts"].parse().unwrap())
+            .collect()
+    }
+
+    // No fact, key or report of `world` waits.
+    fn world_idle(&self, world: &str) -> bool {
+        [
+            "game_peer_report_due",
+            "game_peer_report",
+            "game_peer_report_key",
+            "game_character_fact_report",
+            "game_character_guild_fact_report",
+        ]
+        .into_iter()
+        .all(|table| self.count(world, table) == 0)
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_holds_one_fact_row_per_character_while_its_realm_shard_refuses() {
+    let realm = Realm::start("fact-report-refused");
+    realm.hold_in_directory(8001, 1, &realm.world);
+    realm.outage(&realm.realm, true);
+    realm.report_facts(&realm.world, 8001, 1, "First", 10);
+    realm.eventually(20, "the undelivered facts were not scheduled again", || {
+        realm
+            .rows(&realm.world, "SELECT attempt FROM game_peer_report_due")
+            .iter()
+            .any(|row| row["attempt"] != "0")
+    });
+    realm.report_facts(&realm.world, 8001, 1, "Second", 11);
+    realm.report_facts(&realm.world, 8001, 1, "Third", 12);
+    assert_eq!(realm.count(&realm.world, "game_character_fact_report"), 1);
+    assert_eq!(
+        realm.count(&realm.world, "game_character_guild_fact_report"),
+        1
+    );
+    assert_eq!(
+        realm.count(&realm.world, "game_peer_report_key"),
+        2,
+        "three changes of one Character should hold one presence key and one guild key"
+    );
+
+    let before = realm.facts_received().len();
+    realm.outage(&realm.realm, false);
+    realm.eventually(
+        45,
+        "the Realm Shard did not receive the latest facts",
+        || {
+            realm
+                .realm_copy(8001)
+                .is_some_and(|(name, _)| name == "Third")
+        },
+    );
+    assert_eq!(
+        realm
+            .value(
+                &realm.realm,
+                "SELECT level FROM game_guild_character WHERE guid = 8001",
+                "level"
+            )
+            .as_deref(),
+        Some("12"),
+        "the guild facts did not arrive with the Group facts"
+    );
+    realm.eventually(20, "the World Shard kept its facts", || {
+        realm.world_idle(&realm.world)
+    });
+    let received: Vec<_> = realm.facts_received()[before..]
+        .iter()
+        .copied()
+        .filter(|facts| *facts > 0)
+        .collect();
+    assert_eq!(
+        received.iter().sum::<usize>(),
+        2,
+        "the latest presence and guild facts should arrive once: {received:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn facts_from_a_world_shard_that_no_longer_holds_the_character_change_nothing() {
+    let mut realm = Realm::start("fact-report-departure");
+    let second = realm.add_world();
+    realm.settles("the second World Shard's first reports did not settle");
+
+    // The departure reaches the Realm Shard after the Character arrived on the second World Shard.
+    realm.hold_in_directory(8002, 1, &second);
+    realm.report_facts(&second, 8002, 1, "Arrived", 0);
+    realm.eventually(30, "the arrival's facts did not arrive", || {
+        realm
+            .realm_copy(8002)
+            .is_some_and(|(name, _)| name == "Arrived")
+    });
+    realm.report_facts(&realm.world, 8002, 1, "Departed", 0);
+    realm.eventually(30, "the stale departure held back its World Shard", || {
+        realm.world_idle(&realm.world)
+    });
+    assert_eq!(
+        realm.realm_copy(8002).map(|(name, _)| name).as_deref(),
+        Some("Arrived"),
+        "a departure from the World Shard the Character left undid its arrival"
+    );
+
+    // The departure reaches the Realm Shard first; the arrival's newer revision replaces it.
+    realm.hold_in_directory(8003, 1, &realm.world);
+    realm.report_facts(&realm.world, 8003, 1, "Departed", 0);
+    realm.eventually(30, "the departure did not arrive", || {
+        realm
+            .realm_copy(8003)
+            .is_some_and(|(name, _)| name == "Departed")
+    });
+    realm.hold_in_directory(8003, 1, &second);
+    realm.report_facts(&second, 8003, 1, "Arrived", 0);
+    realm.eventually(30, "the arrival did not replace the departure", || {
+        realm
+            .realm_copy(8003)
+            .is_some_and(|(name, _)| name == "Arrived")
+    });
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn many_characters_facts_arrive_in_reports_of_at_most_256() {
+    let realm = Realm::start("fact-report-chunks");
+    realm.hold_in_directory(9000, 600, &realm.world);
+    let before = realm.facts_received().len();
+    realm.report_facts(&realm.world, 9000, 600, "Many", 0);
+    realm.eventually(
+        60,
+        "the Realm Shard did not receive every Character's facts",
+        || {
+            realm
+                .rows(
+                    &realm.realm,
+                    "SELECT guid FROM game_party_character WHERE name = 'Many'",
+                )
+                .len()
+                == 600
+        },
+    );
+    let received: Vec<_> = realm.facts_received()[before..]
+        .iter()
+        .copied()
+        .filter(|facts| *facts > 0)
+        .collect();
+    assert_eq!(
+        received,
+        [256, 256, 88],
+        "the facts were not split by key count"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn facts_the_realm_shard_cannot_apply_are_held_and_the_rest_arrive() {
+    let realm = Realm::start("fact-report-poison");
+    realm.hold_in_directory(8070, 10, &realm.world);
+    realm
+        .shard
+        .assert_call_database(&realm.realm, "debug_poison_peer_report", &["8077", "true"]);
+    realm.report_facts(&realm.world, 8070, 10, "Pois", 0);
+    realm.eventually(60, "the other Characters' facts did not arrive", || {
+        realm
+            .rows(
+                &realm.realm,
+                "SELECT guid FROM game_party_character WHERE name = 'Pois'",
+            )
+            .len()
+            == 9
+    });
+    realm.eventually(30, "the poisoned facts were not held", || {
+        realm
+            .value(
+                &realm.world,
+                "SELECT held_until FROM game_peer_report_key WHERE subject = 8077",
+                "held_until",
+            )
+            .is_some_and(|until| until != "0")
+    });
+    assert_eq!(realm.realm_copy(8077), None);
+
+    realm
+        .shard
+        .assert_call_database(&realm.realm, "debug_poison_peer_report", &["8077", "false"]);
+    realm.eventually(
+        60,
+        "the held Character's facts did not land after the fault cleared",
+        || realm.realm_copy(8077).is_some(),
+    );
+    realm.eventually(20, "the World Shard kept the recovered facts", || {
+        realm.world_idle(&realm.world)
+    });
+}
+
+fn guild_row(realm: &Realm, guid: u64) -> Option<String> {
+    realm.value(
+        &realm.realm,
+        &format!("SELECT facts FROM game_guild_character WHERE guid = {guid}"),
+        "facts",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn online_facts_need_the_current_world_session_and_a_departure_signs_nobody_off() {
+    let realm = Realm::start("fact-report-online");
+    realm.hold_in_directory(8300, 1, &realm.world);
+    realm.call("debug_set_away", &["8300", "77", &realm.id(&realm.world)]);
+    realm.report_online_facts(&realm.world, 8300, 1, "Online", 5, 77);
+    realm.eventually(30, "the online facts did not land", || {
+        realm
+            .realm_copy(8300)
+            .is_some_and(|(name, _)| name == "Online")
+            && guild_row(&realm, 8300).is_some_and(|facts| facts.contains("online = true"))
+    });
+    realm.report_online_facts(&realm.world, 8300, 1, "Replaced", 6, 78);
+    realm.eventually(
+        30,
+        "the World Shard kept facts of an old World Session",
+        || realm.world_idle(&realm.world),
+    );
+    assert_eq!(
+        realm.realm_copy(8300).map(|(name, _)| name).as_deref(),
+        Some("Online"),
+        "facts of a World Session that is not current were applied"
+    );
+
+    // A departure reports presence alone, which is no guild sign-off.
+    realm.report_facts(&realm.world, 8300, 1, "Departed", 0);
+    realm.eventually(30, "the departure did not land", || {
+        realm
+            .realm_copy(8300)
+            .is_some_and(|(name, _)| name == "Departed")
+    });
+    assert!(
+        guild_row(&realm, 8300).is_some_and(|facts| facts.contains("online = true")),
+        "a departure signed the Character off its guild"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn package_facts_go_under_their_authority_and_an_older_authority_is_skipped() {
+    let realm = Realm::start("fact-report-package");
+    realm.call("debug_set_package_account", &["1"]);
+    realm.hold_in_directory(8400, 1, &realm.world);
+    let report = |name: &str, authority: u64| {
+        realm.shard.assert_call_database(
+            &realm.world,
+            "debug_report_package_facts",
+            &["8400", &format!("{name:?}"), &authority.to_string()],
+        );
+    };
+    report("Bot", 2);
+    realm.eventually(30, "the Package Character's facts did not land", || {
+        realm
+            .realm_copy(8400)
+            .is_some_and(|(name, _)| name == "Bot")
+    });
+    report("Stale", 1);
+    realm.eventually(
+        30,
+        "facts under an older authority held back the World Shard",
+        || realm.world_idle(&realm.world),
+    );
+    assert_eq!(
+        realm.realm_copy(8400).map(|(name, _)| name).as_deref(),
+        Some("Bot"),
+        "facts under an older Package authority were applied"
+    );
+    report("Newer", 3);
+    realm.eventually(30, "facts under a newer authority did not land", || {
+        realm
+            .realm_copy(8400)
+            .is_some_and(|(name, _)| name == "Newer")
+    });
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn package_guild_facts_republish_the_guild_only_when_presence_changes() {
+    let realm = Realm::start("fact-report-package-guild");
+    realm.call("debug_set_package_account", &["1"]);
+    realm.hold_in_directory(8401, 1, &realm.world);
+    realm.call("debug_report_guild", &["91", r#""Botguild""#, "8401"]);
+    let report = |level: u8| {
+        realm.shard.assert_call_database(
+            &realm.world,
+            "debug_report_package_guild_facts",
+            &["8401", &level.to_string(), "1"],
+        );
+    };
+    let projection = || {
+        realm.value(
+            &realm.realm,
+            "SELECT revision FROM game_guild_projection WHERE guild_id = 91",
+            "revision",
+        )
+    };
+    report(10);
+    realm.eventually(
+        30,
+        "the Package Character's guild facts did not land",
+        || guild_row(&realm, 8401).is_some() && realm.world_idle(&realm.world),
+    );
+    realm.settles("the first guild facts did not settle");
+    let published = projection();
+    for level in [11, 12] {
+        report(level);
+        realm.eventually(30, "the guild facts did not land", || {
+            guild_row(&realm, 8401).is_some_and(|facts| facts.contains(&format!("level = {level}")))
+        });
+    }
+    realm.stays_idle("guild facts that changed no presence marked keys for the World Shards");
+    assert_eq!(
+        projection(),
+        published,
+        "guild facts that changed no presence republished the guild"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn presence_from_before_reports_does_not_undo_newer_facts() {
+    let realm = Realm::start("fact-report-old-presence");
+    realm.hold_in_directory(8500, 1, &realm.world);
+    realm.report_facts(&realm.world, 8500, 1, "Newer", 0);
+    realm.eventually(30, "the facts did not land", || {
+        realm
+            .realm_copy(8500)
+            .is_some_and(|(name, _)| name == "Newer")
+    });
+    realm.shard.assert_call_database(
+        &realm.world,
+        "debug_queue_presence_before_reports",
+        &[&realm.id(&realm.realm), "8500", r#""Older""#, "1"],
+    );
+    realm.eventually(
+        30,
+        "the presence from before reports was not delivered",
+        || realm.count(&realm.world, "game_party_presence") == 0,
+    );
+    assert_eq!(
+        realm.realm_copy(8500).map(|(name, _)| name).as_deref(),
+        Some("Newer"),
+        "an older presence undid newer facts"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn keys_marked_again_during_their_flight_go_behind_the_keys_that_waited() {
+    let realm = Realm::start("peer-report-remarked");
+    realm.outage(&realm.world, true);
+    realm.call(
+        "debug_change_profiles_in_flight",
+        &[
+            &realm.id(&realm.world),
+            "1000",
+            "300",
+            r#""Before""#,
+            r#""After""#,
+        ],
+    );
+    let ids = |subjects: std::ops::Range<u64>| -> Vec<u64> {
+        realm
+            .rows(
+                &realm.realm,
+                &format!(
+                    "SELECT id FROM game_peer_report_key WHERE subject >= {} AND subject < {}",
+                    subjects.start, subjects.end
+                ),
+            )
+            .iter()
+            .map(|row| row["id"].parse().unwrap())
+            .collect()
+    };
+    let (waited, remarked) = (ids(1256..1300), ids(1000..1256));
+    assert_eq!((waited.len(), remarked.len()), (44, 256));
+    assert!(
+        waited.iter().max() < remarked.iter().min(),
+        "keys marked again during their flight kept their place ahead of the keys that waited"
+    );
+    realm.outage(&realm.world, false);
+    realm.eventually(60, "the profiles did not arrive", || {
+        realm.names(1000..1300, "After") == 300
+    });
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn guild_facts_that_fail_hold_only_their_key_and_the_presence_lands() {
+    let realm = Realm::start("fact-report-guild-held");
+    realm.hold_in_directory(8090, 1, &realm.world);
+    realm.call("debug_poison_guild_facts", &["8090", "true"]);
+    realm.report_facts(&realm.world, 8090, 1, "Split", 10);
+    realm.eventually(
+        60,
+        "the presence did not land while the guild facts failed",
+        || {
+            realm
+                .realm_copy(8090)
+                .is_some_and(|(name, _)| name == "Split")
+        },
+    );
+    let keys = || {
+        realm.rows(
+            &realm.world,
+            "SELECT kind, held_until FROM game_peer_report_key WHERE subject = 8090",
+        )
+    };
+    realm.eventually(60, "the failing guild facts were not held alone", || {
+        let keys = keys();
+        keys.len() == 1 && keys[0]["kind"] == "8" && keys[0]["held_until"] != "0"
+    });
+    assert_eq!(
+        guild_row(&realm, 8090),
+        None,
+        "failing guild facts were applied"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_package_character_reporting_from_another_world_shard_has_its_invitation_reported_there() {
+    let mut realm = Realm::start("fact-report-package-moved");
+    let second = realm.add_world();
+    realm.settles("the second World Shard's first reports did not settle");
+    realm.call("debug_set_package_account", &["1"]);
+    let invitation = |world: &str| {
+        realm.value(
+            world,
+            "SELECT revision FROM game_package_guild_invitation WHERE guid = 8410",
+            "revision",
+        )
+    };
+    let report = |world: &str, authority: &str| {
+        realm.shard.assert_call_database(
+            world,
+            "debug_report_package_guild_facts",
+            &["8410", "10", authority],
+        );
+    };
+    realm.hold_in_directory(8410, 1, &realm.world);
+    report(&realm.world, "1");
+    realm.eventually(
+        30,
+        "the first World Shard did not get the invitation",
+        || invitation(&realm.world).is_some(),
+    );
+    realm.hold_in_directory(8410, 1, &second);
+    report(&second, "2");
+    realm.eventually(
+        30,
+        "the World Shard the Package Character moved to did not get it",
+        || invitation(&second).is_some(),
+    );
+}
