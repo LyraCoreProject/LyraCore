@@ -980,7 +980,7 @@ mod partition_discipline_tripwire {
         ("module/src/debug/instance.rs", 3, "Debug fixture setup and floor validation inspect template populations and guid allocation."),
         ("module/src/creatures/spawn.rs", 3, "World import replaces authored spawns and entities; timer normalization scans all spawns."),
         ("module/src/go_collider.rs", 1, "Operator reconciliation rebuilds derived colliders for every hosted partition"),
-        ("module/src/gameobject.rs", 2, "`import_gameobjects` drops every gameobject row before reloading the world; `debug_pick_lock_entry` finds any spawn of one entry"),
+        ("module/src/gameobject.rs", 2, "a base import `game_gameobject` Clear drops every gameobject row before reloading the world; `debug_pick_lock_entry` finds any spawn of one entry"),
         ("module/src/package_import/creatures.rs", 1, "a Package Delta apply clears the whole Package creature range before it writes, so a Package that left the enabled set takes its spawns with it — realm-wide reconciliation, and the band has no index"),
         ("module/src/package_import/gameobjects.rs", 1, "the same whole-band clear for the Package gameobject range"),
         ("module/src/instance.rs", 7, "instance population spawn/teardown + the reaper's occupied-instance census — classifying every partition at once is the job"),

@@ -1529,8 +1529,6 @@ pub(crate) const FAMILIES: &[&str] = &[
     battlegrounds::FAMILY,
 ];
 
-const SPAWN_BATCH: usize = 250;
-
 pub(crate) fn family_active(args: &WorldImportArgs, name: &str) -> bool {
     match &args.family {
         None => true,
@@ -1560,10 +1558,10 @@ fn run_package_stage(args: &WorldImportArgs, family: &str) -> Result<()> {
 #[derive(Default)]
 pub(crate) struct DumpPlan {
     pub(crate) loads: Vec<TableLoad>,
-    pub(crate) spawn_batches: Vec<String>,
-    pub(crate) spawn_row_count: usize,
-    pub(crate) go_batches: Vec<String>,
-    pub(crate) go_row_count: usize,
+    /// The creature spawns, which load after the EventAI definitions their spawn events run.
+    pub(crate) spawns: Option<TableLoad>,
+    /// The static gameobject placements, which load before the pool rolls.
+    pub(crate) placements: Option<TableLoad>,
     pub(crate) pool_roll_batches: Vec<String>,
     pub(crate) eventai_definition_batches: Vec<String>,
     pub(crate) eventai_relay_definition_batches: Vec<String>,
@@ -1575,26 +1573,20 @@ pub(crate) struct DumpPlan {
     pub(crate) item_replacement: Option<ItemReplacement>,
 }
 
+/// One write of an import after its plain loads, in the order the import makes it.
+pub(crate) enum Step<'a> {
+    Load(&'a TableLoad),
+    Call(&'static str, &'a str),
+}
+
 impl DumpPlan {
     // Load GameObject dependencies before AI, then creatures whose spawn events can invoke AI.
-    fn reducer_batches<'a>(
-        &'a self,
-        args: &WorldImportArgs,
-    ) -> Result<Vec<(&'static str, &'a str)>> {
-        let mut batches = Vec::new();
+    pub(crate) fn steps<'a>(&'a self, args: &WorldImportArgs) -> Result<Vec<Step<'a>>> {
+        let mut steps = Vec::new();
         if family_active(args, "gameobjects") {
-            for (index, batch) in self.go_batches.iter().enumerate() {
-                batches.push((
-                    if index == 0 {
-                        "import_gameobjects"
-                    } else {
-                        "import_gameobjects_append"
-                    },
-                    batch.as_str(),
-                ));
-            }
+            steps.extend(self.placements.iter().map(Step::Load));
             for batch in &self.pool_roll_batches {
-                batches.push(("arm_pools", batch.as_str()));
+                steps.push(Step::Call("arm_pools", batch.as_str()));
             }
         }
         if family_active(args, "creature-ai") {
@@ -1602,9 +1594,12 @@ impl DumpPlan {
                 .eventai_relay_definition_batches
                 .first()
                 .context("EventAI relay plan has no atomic catalogue")?;
-            batches.push(("import_creature_ai_relay_definitions", catalogue.as_str()));
+            steps.push(Step::Call(
+                "import_creature_ai_relay_definitions",
+                catalogue.as_str(),
+            ));
             for (index, batch) in self.eventai_definition_batches.iter().enumerate() {
-                batches.push((
+                steps.push(Step::Call(
                     if index == 0 {
                         "import_creature_ai_definitions"
                     } else {
@@ -1615,18 +1610,9 @@ impl DumpPlan {
             }
         }
         if family_active(args, "creatures") {
-            for (index, batch) in self.spawn_batches.iter().enumerate() {
-                batches.push((
-                    if index == 0 {
-                        "import_creature_spawns"
-                    } else {
-                        "import_creature_spawns_append"
-                    },
-                    batch.as_str(),
-                ));
-            }
+            steps.extend(self.spawns.iter().map(Step::Load));
         }
-        Ok(batches)
+        Ok(steps)
     }
 }
 
@@ -1667,18 +1653,33 @@ struct GoPlacement {
 }
 
 impl GoPlacement {
-    /// The `import_gameobjects` row of a static spawn.
-    fn packed_row(&self) -> String {
-        let [x, y, z, o] = self.position;
-        let [rot0, rot1, rot2, rot3] = self.rotation;
-        let (respawn_min, respawn_max) = self.respawn;
-        format!(
-            "{g},{id},{m},{x},{y},{z},{o},{state},{rot0},{rot1},{rot2},{rot3},{respawn_min},{respawn_max}",
-            g = go_guid(self.db_guid),
-            id = self.entry,
-            m = self.map,
-            state = self.initial_state
-        )
+    /// The `game_gameobject` row of a static spawn, its runtime columns zero.
+    fn load_row(&self) -> Row {
+        let [x, y, z, orientation] = self.position;
+        let [rotation_0, rotation_1, rotation_2, rotation_3] = self.rotation;
+        let (respawn_min_secs, respawn_max_secs) = self.respawn;
+        Row::new()
+            .with("guid", go_guid(self.db_guid))
+            .with("template_entry", self.entry)
+            .with("map_id", self.map)
+            .with("x", x)
+            .with("y", y)
+            .with("z", z)
+            .with("orientation", orientation)
+            .with("state", self.initial_state)
+            .with("created_at", 0u64)
+            .with("respawn_at_micros", 0u64)
+            .with("instance_id", 0u64)
+            .with("grid_x", 0u64)
+            .with("grid_y", 0u64)
+            .with("cell", 0u64)
+            .with("rotation_0", rotation_0)
+            .with("rotation_1", rotation_1)
+            .with("rotation_2", rotation_2)
+            .with("rotation_3", rotation_3)
+            .with("respawn_min_secs", respawn_min_secs)
+            .with("respawn_max_secs", respawn_max_secs)
+            .with("despawned", false)
     }
 }
 
@@ -1702,21 +1703,42 @@ fn spawn_respawn_range(min_secs: i64, max_secs: i64) -> (u32, u32) {
     (secs(min_secs), secs(max_secs.max(min_secs)))
 }
 
-fn build_packed_spawn_payload(spawns: &[CreatureSpawnRow]) -> String {
-    // Timestamp columns require reducer imports because SpacetimeDB SQL cannot write them.
-    let packed_spawns: String = spawns
+/// The `game_creature_spawn` load of the world spawns, each row's runtime columns zero.
+fn spawn_load(spawns: &[CreatureSpawnRow]) -> TableLoad {
+    let rows = spawns
         .iter()
-        .map(|(db_guid, entry, x, y, z, o, mt, respawn_secs, map)| {
-            format!(
-                "{g},{entry},{map},{x},{y},{z},{o},{mt},{respawn_secs}",
-                g = world_guid(*entry, *db_guid),
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(";");
-
-    packed_spawns
+        .map(
+            |&(db_guid, entry, x, y, z, orientation, movement_type, respawn_secs, map)| {
+                Row::new()
+                    .with("guid", world_guid(entry, db_guid))
+                    .with("entry", entry)
+                    .with("map_id", map)
+                    .with("x", x)
+                    .with("y", y)
+                    .with("z", z)
+                    .with("orientation", orientation)
+                    .with("respawn_at", 0u64)
+                    .with("despawn_at", 0u64)
+                    .with("movement_type", movement_type)
+                    .with("respawn_secs", respawn_secs)
+                    .with("life_seq", 0u64)
+                    .with("instance_id", 0u64)
+                    .with("source_guid", 0u64)
+            },
+        )
+        .collect();
+    TableLoad::new(
+        lyracore_package_delta::CREATURE_FAMILY,
+        "game_creature_spawn",
+        rows,
+    )
+    .at_most(SPAWNS_PER_CALL)
 }
+
+// About 12 µs a spawn and 32 µs a placement (AOI and collider) on 2026-12-02's laptop, so one
+// call inserts for under 70 ms; a reimport's first call also clears, as `main`'s did.
+const SPAWNS_PER_CALL: usize = 5_000;
+const PLACEMENTS_PER_CALL: usize = 2_000;
 
 fn collect_gameobject_spawns(
     dump: &(impl crate::dump::TableRows + ?Sized),
@@ -2471,25 +2493,22 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
     let mut loads = gameobject_loads(templates);
     loads.extend(pools.loads());
     loads.extend(transport_load(dump, args.dbc.as_deref())?);
-    let static_rows: Vec<String> = spawns
-        .placements
-        .iter()
-        .filter(|placement| !pools.owns(placement.db_guid))
-        .map(GoPlacement::packed_row)
-        .collect();
-    let count = crate::load::row_count(&loads) + static_rows.len() as u64;
-    let mut go_batches: Vec<String> = static_rows
-        .chunks(SPAWN_BATCH)
-        .map(|rows| rows.join(";"))
-        .collect();
-    // The first batch clears the old objects, so it runs even when every placement is pooled.
-    if go_batches.is_empty() {
-        go_batches.push(String::new());
-    }
+    // The first batch clears the old objects, so it goes even when every placement is pooled.
+    let placements = TableLoad::new(
+        lyracore_package_delta::GAMEOBJECT_FAMILY,
+        "game_gameobject",
+        spawns
+            .placements
+            .iter()
+            .filter(|placement| !pools.owns(placement.db_guid))
+            .map(GoPlacement::load_row)
+            .collect(),
+    )
+    .at_most(PLACEMENTS_PER_CALL);
+    let count = crate::load::row_count(&loads) + placements.rows.len() as u64;
     Ok(DumpPlan {
         loads,
-        go_row_count: static_rows.len(),
-        go_batches,
+        placements: Some(placements),
         pool_roll_batches: pools.roll_batches,
         stamps: vec![(lyracore_package_delta::GAMEOBJECT_FAMILY, count)],
         world_source_manifest: Some(serde_json::to_string_pretty(&gameobject_findings(
@@ -2718,10 +2737,8 @@ fn combined_vmangos_plan(source: &impl TableRows, args: &WorldImportArgs) -> Res
         }
         combined.loads.extend(plan.loads);
         combined.stamps.extend(plan.stamps);
-        combined.spawn_batches.extend(plan.spawn_batches);
-        combined.spawn_row_count += plan.spawn_row_count;
-        combined.go_batches.extend(plan.go_batches);
-        combined.go_row_count += plan.go_row_count;
+        append_rows(&mut combined.spawns, plan.spawns);
+        append_rows(&mut combined.placements, plan.placements);
         combined.pool_roll_batches.extend(plan.pool_roll_batches);
         combined
             .eventai_definition_batches
@@ -2738,6 +2755,15 @@ fn combined_vmangos_plan(source: &impl TableRows, args: &WorldImportArgs) -> Res
     }
     combined.world_source_manifest = Some(serde_json::to_string_pretty(&manifests)?);
     Ok(combined)
+}
+
+/// Adds `from`'s rows to `into`, so two families' spawns load as one table, first batch clearing.
+fn append_rows(into: &mut Option<TableLoad>, from: Option<TableLoad>) {
+    match (into.as_mut(), from) {
+        (Some(load), Some(more)) => load.rows.extend(more.rows),
+        (None, more) => *into = more,
+        (Some(_), None) => {}
+    }
 }
 
 pub(crate) fn globals_findings(dump: &impl TableRows) -> Result<serde_json::Value> {
@@ -2947,6 +2973,12 @@ fn preflight_item_replacement(args: &WorldImportArgs, items: &ItemReplacement) -
     Ok(())
 }
 
+/// A `Step` whose load is encoded and probed, so no write starts before every load can.
+enum Ready<'a> {
+    Load(Vec<crate::load::Batch>),
+    Call(&'static str, &'a str),
+}
+
 pub(crate) fn emit_plan(
     dump: &impl TableRows,
     args: &WorldImportArgs,
@@ -2963,18 +2995,19 @@ pub(crate) fn emit_plan(
     }
     if !args.apply {
         println!(
-            "-- DRY RUN: {} EventAI definition batch(es) for {} definitions and {} instructions, {} relay definition batch(es) for {} definitions, {} creature-spawn batch(es) for {} spawns, and {} gameobject batch(es) for {} spawns (of {SPAWN_BATCH}).\n",
+            "-- DRY RUN: {} EventAI definition batch(es) for {} definitions and {} instructions, and {} relay definition batch(es) for {} definitions.\n",
             plan.eventai_definition_batches.len(),
             plan.eventai_definition_count,
             plan.eventai_instruction_count,
             plan.eventai_relay_definition_batches.len(),
             plan.eventai_relay_definition_count,
-            plan.spawn_batches.len(),
-            plan.spawn_row_count,
-            plan.go_batches.len(),
-            plan.go_row_count
         );
-        for load in &plan.loads {
+        for load in plan
+            .loads
+            .iter()
+            .chain(&plan.placements)
+            .chain(&plan.spawns)
+        {
             println!("{}\n", load.dry_run_line());
         }
         if family_active(args, "creature-ai") {
@@ -2993,10 +3026,6 @@ pub(crate) fn emit_plan(
                 args.shard.db,
             );
         }
-        println!(
-            "-- load spawns via reducer: batch 0 = import_creature_spawns (clears+loads), the rest = import_creature_spawns_append (load only).\n  e.g. spacetime call -s {} {} import_creature_spawns '<batch>'\n  (sample row: {})",
-            args.shard.server, args.shard.db, plan.spawn_batches.first().and_then(|b| b.split(';').next()).unwrap_or("")
-        );
         for family in FAMILIES {
             run_package_stage(args, family)?;
         }
@@ -3006,7 +3035,9 @@ pub(crate) fn emit_plan(
         return Ok(());
     }
 
-    if family_active(args, "creatures") && plan.spawn_batches.is_empty() {
+    if family_active(args, "creatures")
+        && plan.spawns.as_ref().is_none_or(|load| load.rows.is_empty())
+    {
         bail!("no spawns matched the filter — check --box / --radius / --center");
     }
 
@@ -3042,11 +3073,25 @@ pub(crate) fn emit_plan(
         )
     })?;
     let loads = args.shard.prepare_loads(&plan.loads)?;
+    let steps = plan
+        .steps(args)?
+        .into_iter()
+        .map(|step| match step {
+            Step::Load(load) => Ok(Ready::Load(
+                args.shard.prepare_loads(std::slice::from_ref(load))?,
+            )),
+            Step::Call(reducer, batch) => Ok(Ready::Call(reducer, batch)),
+        })
+        .collect::<Result<Vec<_>>>()?;
     args.shard.load(&loads)?;
-    for (reducer, batch) in plan.reducer_batches(args)? {
-        args.shard
-            .call_reducer(reducer, batch)
-            .with_context(|| format!("{reducer} batch"))?;
+    for step in steps {
+        match step {
+            Ready::Load(batches) => args.shard.load(&batches)?,
+            Ready::Call(reducer, batch) => args
+                .shard
+                .call_reducer(reducer, batch)
+                .with_context(|| format!("{reducer} batch"))?,
+        }
     }
     eprintln!("import applied.");
 

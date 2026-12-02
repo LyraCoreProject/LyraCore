@@ -167,26 +167,6 @@ fn keyword<'a>(text: &'a str, word: &str) -> Option<&'a str> {
     (text[..word.len()].eq_ignore_ascii_case(word) && !continues).then_some(rest)
 }
 
-/// The importer's default for a column its SQL families leave out; the defaults file goes with
-/// ADR 0011 step 5's last pull request.
-pub fn migration_default(table: &str, column: &str) -> Option<&'static str> {
-    migration_defaults(table)
-        .find(|(name, _)| canonical(name) == column)
-        .map(|(_, value)| value)
-}
-
-fn migration_defaults(table: &str) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
-    include_str!("import_sql_defaults.txt")
-        .lines()
-        .filter_map(move |line| {
-            let mut fields = line.split_whitespace();
-            let source_table = fields.next()?;
-            let column = fields.next()?;
-            let value = fields.next()?;
-            (source_table == table).then_some((column, value))
-        })
-}
-
 fn value_rows(text: &str) -> Option<Vec<Vec<&str>>> {
     let mut rows = Vec::new();
     let mut row = Vec::new();
@@ -247,74 +227,6 @@ fn statements(sql: &str) -> Vec<&str> {
     }
     statements.push(&sql[start..]);
     statements
-}
-
-#[must_use]
-pub fn insert_defaults(sql: &str) -> String {
-    let mut output = String::with_capacity(sql.len());
-    for (index, statement) in statements(sql).into_iter().enumerate() {
-        if index > 0 {
-            output.push(';');
-        }
-        append_statement(&mut output, statement);
-    }
-    output
-}
-
-fn append_statement(output: &mut String, sql: &str) {
-    let trimmed = sql.trim_start();
-    let Some(rest) = trimmed.strip_prefix("INSERT INTO ") else {
-        output.push_str(sql);
-        return;
-    };
-    let Some(open) = rest.find('(') else {
-        output.push_str(sql);
-        return;
-    };
-    let table = rest[..open].trim();
-    let defaults: Vec<_> = migration_defaults(table).collect();
-    let Some(close) = rest.find(')') else {
-        output.push_str(sql);
-        return;
-    };
-    let columns: Vec<_> = rest[open + 1..close].split(',').map(str::trim).collect();
-    let missing: Vec<_> = defaults
-        .iter()
-        .filter(|(name, _)| !columns.contains(name))
-        .collect();
-    if missing.is_empty() || !rest[close + 1..].trim_start().starts_with("VALUES") {
-        output.push_str(sql);
-        return;
-    }
-    let close = sql.len() - rest.len() + close;
-    output.push_str(&sql[..close]);
-    for (name, _) in &missing {
-        output.push(',');
-        output.push_str(name);
-    }
-    output.push(')');
-    let mut quoted = false;
-    let mut depth = 0u32;
-    for c in sql[close + 1..].chars() {
-        if c == '\'' {
-            quoted = !quoted;
-        }
-        if !quoted {
-            if c == '(' {
-                depth += 1;
-            }
-            if c == ')' {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    for (_, value) in &missing {
-                        output.push(',');
-                        output.push_str(value);
-                    }
-                }
-            }
-        }
-        output.push(c);
-    }
 }
 
 #[cfg(test)]
@@ -379,19 +291,6 @@ mod tests {
             "INSERT INTO game_quest_template (entry,required_skill,required_skill_value,required_min_rep_faction,required_min_rep_value,required_max_rep_faction,required_max_rep_value) \
              VALUES (1,129,-1,0,0,0,0)"
         );
-    }
-
-    #[test]
-    fn the_importer_default_of_a_column_matches_its_published_name() {
-        assert_eq!(
-            migration_default("game_item_template", "spellppmrate_1"),
-            Some("0.0")
-        );
-        assert_eq!(
-            migration_default("game_creature_display", "bounding_radius"),
-            Some("0.389")
-        );
-        assert_eq!(migration_default("game_creature_display", "id"), None);
     }
 
     #[test]
@@ -472,39 +371,5 @@ mod tests {
         ] {
             assert_eq!(in_table_order(sql, published).unwrap_err(), error);
         }
-    }
-
-    #[test]
-    fn every_row_of_a_batch_gets_the_defaults_and_quoted_delimiters_survive() {
-        let sql = "INSERT INTO game_creature_ai_broadcast_text (id,male_text) VALUES (1,'a); ''b'),(2,'c');\nSELECT * FROM game_spell";
-        let expected = "INSERT INTO game_creature_ai_broadcast_text (id,male_text,sound_id) VALUES (1,'a); ''b',0),(2,'c',0);\nSELECT * FROM game_spell";
-        assert_eq!(insert_defaults(sql), expected);
-        assert_eq!(insert_defaults(expected), expected);
-    }
-
-    #[test]
-    fn unrelated_statements_are_unchanged() {
-        for sql in [
-            "DELETE FROM game_spell",
-            "INSERT INTO game_spell_chain (spell_id) VALUES (1)",
-            "SELECT ';' FROM game_spell",
-        ] {
-            assert_eq!(insert_defaults(sql), sql);
-        }
-    }
-
-    #[test]
-    fn older_broadcast_rows_are_silent_unless_they_supply_a_sound() {
-        let silent =
-            "INSERT INTO game_creature_ai_broadcast_text (id,male_text) VALUES (1,'Greeting')";
-        assert_eq!(insert_defaults(silent), "INSERT INTO game_creature_ai_broadcast_text (id,male_text,sound_id) VALUES (1,'Greeting',0)");
-        let audible = "INSERT INTO game_creature_ai_broadcast_text (id,sound_id) VALUES (1,42)";
-        assert_eq!(insert_defaults(audible), audible);
-    }
-
-    #[test]
-    fn legacy_creature_catalogues_get_silent_sound_and_male_gender_defaults() {
-        let sql = "INSERT INTO game_creature_ai_broadcast_text (id,male_text) VALUES (1,'Greeting');INSERT INTO game_creature_display (id,display_id) VALUES (2,100)";
-        assert_eq!(insert_defaults(sql), "INSERT INTO game_creature_ai_broadcast_text (id,male_text,sound_id) VALUES (1,'Greeting',0);INSERT INTO game_creature_display (id,display_id,gender,bounding_radius) VALUES (2,100,0,0.389)");
     }
 }

@@ -195,24 +195,20 @@ fn gameobject_plan(source: &WorldSource) -> DumpPlan {
 fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_states() {
     let source = gameobject_source();
     let plan = gameobject_plan(&source);
-    assert_eq!(plan.go_row_count, 5);
-    let rows = plan.go_batches[0].split(';').collect::<Vec<_>>();
-    assert_eq!(
-        rows[0],
-        format!("{},7,0,0,0,0,0,0,0,0,0,0,300,300", go_guid(1))
-    );
-    assert_eq!(
-        rows[1],
-        format!("{},7,0,0,0,0,0,1,0,0,0,0,300,300", go_guid(2))
-    );
-    assert_eq!(
-        rows[2],
-        format!("{},1731,0,0,0,0,0,0,0,0,0,0,300,300", go_guid(6))
-    );
-    assert_eq!(
-        rows[3],
-        format!("{},7,0,0,0,0,0,2,0,0,0,0,300,300", go_guid(7))
-    );
+    let rows: Vec<_> = plan
+        .placements
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .map(placement)
+        .collect();
+    assert_eq!(rows.len(), 5);
+    let guid = |db_guid| i128::from(go_guid(db_guid));
+    assert_eq!(rows[0], [guid(1), 7, 0, 0, 300, 300]);
+    assert_eq!(rows[1], [guid(2), 7, 0, 1, 300, 300]);
+    assert_eq!(rows[2], [guid(6), 1731, 0, 0, 300, 300]);
+    assert_eq!(rows[3], [guid(7), 7, 0, 2, 300, 300]);
     let sql = loaded_tuples(&plan);
     assert!(!sql.contains("Old door"));
     assert!(!sql.contains("Fishing hole"));
@@ -258,17 +254,34 @@ fn a_chest_template_takes_the_smallest_positive_spawn_time_of_its_entry() {
     );
 }
 
-fn packed_spawn_row(source: &WorldSource, db_guid: u32) -> String {
+/// A placement row's guid, template, map, state and respawn range.
+fn placement(row: &Row) -> [i128; 6] {
+    [
+        "guid",
+        "template_entry",
+        "map_id",
+        "state",
+        "respawn_min_secs",
+        "respawn_max_secs",
+    ]
+    .map(|column| match row.get(column) {
+        Some(Value::Int(n)) => *n,
+        other => panic!("{column} holds {other:?}"),
+    })
+}
+
+fn respawn_range(source: &WorldSource, db_guid: u32) -> [i128; 2] {
     let scope =
         WorldImportScope::canonical(WorldImportProfile::parse("full-world").unwrap()).unwrap();
-    let prefix = format!("{},", go_guid(db_guid));
-    collect_gameobject_spawns(source, &scope)
+    let row = collect_gameobject_spawns(source, &scope)
         .unwrap()
         .placements
         .iter()
-        .map(GoPlacement::packed_row)
-        .find(|row| row.starts_with(&prefix))
-        .unwrap()
+        .map(|placement| placement.load_row())
+        .map(|row| placement(&row))
+        .find(|row| row[0] == i128::from(go_guid(db_guid)))
+        .unwrap();
+    [row[4], row[5]]
 }
 
 #[test]
@@ -282,10 +295,11 @@ fn each_chest_spawn_carries_its_own_respawn_range() {
          SELECT 5090039,id,map,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3,state,spawn_flags,patch_min,patch_max,visibility_mod,-1,-1,animprogress FROM gameobject WHERE guid = 5090040",
     );
 
-    assert!(packed_spawn_row(&source, 5090040).ends_with(",300,300"));
-    assert!(packed_spawn_row(&source, 5090041).ends_with(",120,600"));
-    assert!(
-        packed_spawn_row(&source, 5090039).ends_with(",0,0"),
+    assert_eq!(respawn_range(&source, 5090040), [300, 300]);
+    assert_eq!(respawn_range(&source, 5090041), [120, 600]);
+    assert_eq!(
+        respawn_range(&source, 5090039),
+        [0, 0],
         "a summoned spawn has no range of its own"
     );
 }
@@ -338,16 +352,7 @@ fn imported_open_chest_can_be_looted() {
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_call("debug_teleport", &["1", "0", "0", "0", "0", "0"]);
     crate::load::load_into(&shard, &plan.loads);
-    for (index, batch) in plan.go_batches.into_iter().enumerate() {
-        shard.assert_call(
-            if index == 0 {
-                "import_gameobjects"
-            } else {
-                "import_gameobjects_append"
-            },
-            &[&serde_json::to_string(&batch).unwrap()],
-        );
-    }
+    crate::load::load_into(&shard, plan.placements.as_slice());
     shard.assert_sql("INSERT INTO game_gameobject_loot (id,loot_id,item_entry,chance_bp,count,group_id,quest_only,min_count) VALUES (5090040,5090042,25,10000,1,0,false,0)");
     let guid = go_guid(5090040).to_string();
     shard.assert_call(
@@ -434,10 +439,10 @@ fn loaded_tuples(plan: &DumpPlan) -> String {
 }
 
 fn static_guids(plan: &DumpPlan) -> Vec<u64> {
-    plan.go_batches
+    plan.placements
         .iter()
-        .flat_map(|batch| batch.split(';'))
-        .map(|row| row.split(',').next().unwrap().parse().unwrap())
+        .flat_map(|load| &load.rows)
+        .map(|row| u64::try_from(placement(row)[0]).unwrap())
         .collect()
 }
 
@@ -533,8 +538,7 @@ fn a_slice_of_only_pooled_placements_still_sends_the_batch_that_clears_old_objec
     );
     let plan = gameobject_plan(&source);
 
-    assert_eq!(plan.go_row_count, 0);
-    assert_eq!(plan.go_batches, [String::new()]);
+    assert!(plan.placements.unwrap().rows.is_empty());
 }
 
 #[test]
@@ -669,5 +673,6 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
          VALUES (5090060,5090060,0,0,0,0,0,0,0,0,0,1,0,0,10,0,300,300,100),
                 (5090061,5090061,0,0,0,0,0,0,0,0,0,1,0,0,10,0,300,300,100)",
     );
-    gameobject_plan(&source).loads
+    let plan = gameobject_plan(&source);
+    plan.loads.into_iter().chain(plan.placements).collect()
 }

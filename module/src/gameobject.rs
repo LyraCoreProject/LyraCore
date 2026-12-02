@@ -1760,11 +1760,52 @@ pub fn debug_pick_lock_entry(
     Ok(apply_pick_lock(ctx, character_guid, go.guid)?)
 }
 
-#[reducer]
-pub fn import_gameobjects(ctx: &ReducerContext, packed: String) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    let gos = ctx.db.game_gameobject();
-    let guids: Vec<u64> = gos.iter().map(|g| g.guid).collect();
+/// A row names its runtime columns as zero; `docs/data-ingestion.md` says what a clear removes.
+pub(crate) fn load_placements(
+    ctx: &ReducerContext,
+    mode: crate::world_rows::LoadMode,
+    bytes: &[u8],
+) -> Result<(), String> {
+    use crate::world_rows::LoadMode;
+    let rows: Vec<GameObject> =
+        crate::world_rows::decode_rows(bytes).map_err(|e| format!("`game_gameobject`: {e}"))?;
+    if let Some(row) = rows.iter().find(|row| {
+        row.created_at != Timestamp::UNIX_EPOCH
+            || row.respawn_at_micros != 0
+            || row.instance_id != 0
+            || (row.grid_x, row.grid_y, row.cell) != (0, 0, 0)
+            || row.despawned
+    }) {
+        return Err(format!(
+            "`game_gameobject` row {}: a world placement names its runtime columns as zero",
+            row.guid
+        ));
+    }
+    match mode {
+        LoadMode::Clear => {
+            // A slice of only pooled placements sends an empty first batch to clear old objects.
+            if rows.is_empty() && ctx.db.game_gameobject_pool_member().count() == 0 {
+                return Err("`game_gameobject`: the import names no placement".to_string());
+            }
+            clear_placements(ctx);
+        }
+        LoadMode::Insert => {}
+        LoadMode::Scoped(_) => return Err("`game_gameobject` takes no scoped load".to_string()),
+    }
+    let now = crate::time::now(ctx);
+    for mut object in rows {
+        let guid = object.guid;
+        object.created_at = now;
+        object.despawned = !crate::game_events::spawn_shows(ctx, guid);
+        object
+            .try_insert(ctx)
+            .map_err(|e| format!("`game_gameobject` row {guid}: {e}"))?;
+    }
+    Ok(())
+}
+
+fn clear_placements(ctx: &ReducerContext) {
+    let guids: Vec<u64> = ctx.db.game_gameobject().iter().map(|g| g.guid).collect();
     for g in guids {
         crate::GameObject::delete(ctx, g);
     }
@@ -1778,69 +1819,6 @@ pub fn import_gameobjects(ctx: &ReducerContext, packed: String) -> Result<(), St
     for copy_id in copy_ids {
         pool_copies.copy_id().delete(copy_id);
     }
-    // A slice whose every placement is pooled sends an empty first batch to clear the old objects.
-    if load_go_batch(ctx, &packed)? == 0 && ctx.db.game_gameobject_pool_member().count() == 0 {
-        return Err("import payload was empty".to_string());
-    }
-    Ok(())
-}
-
-#[reducer]
-pub fn import_gameobjects_append(ctx: &ReducerContext, packed: String) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    load_go_batch(ctx, &packed)?;
-    Ok(())
-}
-
-fn load_go_batch(ctx: &ReducerContext, packed: &str) -> Result<u32, String> {
-    let now = crate::time::now(ctx);
-    let mut loaded = 0u32;
-    for row in packed.split(';').filter(|r| !r.is_empty()) {
-        let f: Vec<&str> = row.split(',').collect();
-        if f.len() != 12 && f.len() != 14 {
-            return Err(format!(
-                "gameobject import row needs 12 or 14 fields, got {}: {row}",
-                f.len()
-            ));
-        }
-        let pu64 = |s: &str| s.parse::<u64>().map_err(|_| format!("bad u64: {s}"));
-        let pu32 = |s: &str| s.parse::<u32>().map_err(|_| format!("bad u32: {s}"));
-        let pf32 = |s: &str| s.parse::<f32>().map_err(|_| format!("bad f32: {s}"));
-        let pu8 = |s: &str| s.parse::<u8>().map_err(|_| format!("bad u8 state: {s}"));
-        let (respawn_min_secs, respawn_max_secs) = match f.get(12..14) {
-            Some([min, max]) => (pu32(min)?, pu32(max)?),
-            _ => (0, 0),
-        };
-        let guid = pu64(f[0])?;
-
-        GameObject {
-            guid,
-            template_entry: pu32(f[1])?,
-            map_id: pu32(f[2])?,
-            x: pf32(f[3])?,
-            y: pf32(f[4])?,
-            z: pf32(f[5])?,
-            orientation: pf32(f[6])?,
-            state: pu8(f[7])?,
-            created_at: now,
-            respawn_at_micros: 0,
-            instance_id: 0,
-            grid_x: 0,
-            grid_y: 0,
-            cell: 0,
-            rotation_0: pf32(f[8])?,
-            rotation_1: pf32(f[9])?,
-            rotation_2: pf32(f[10])?,
-            rotation_3: pf32(f[11])?,
-            respawn_min_secs,
-            respawn_max_secs,
-            despawned: !crate::game_events::spawn_shows(ctx, guid),
-        }
-        .try_insert(ctx)
-        .map_err(|e| format!("gameobject insert failed (dup guid?): {e}"))?;
-        loaded += 1;
-    }
-    Ok(loaded)
 }
 
 #[cfg(test)]

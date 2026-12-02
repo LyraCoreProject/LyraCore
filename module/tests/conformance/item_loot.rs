@@ -1043,11 +1043,34 @@ fn a_gameobject_reimport_clears_every_picked_lock() {
         .shard
         .insert_row("game_gameobject_unlocked", &[("go_guid", &chest)]);
 
-    stage.shard.assert_call(
-        "import_gameobjects",
-        &[&format!(
-            "\"{chest},{RESPAWNING_CHEST},0,0,0,0,0,0,0,0,0,0\""
-        )],
+    let placement = lyracore_module::GameObject {
+        guid: chest,
+        template_entry: RESPAWNING_CHEST,
+        map_id: 0,
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        orientation: 0.0,
+        state: 0,
+        created_at: spacetimedb::Timestamp::UNIX_EPOCH,
+        respawn_at_micros: 0,
+        instance_id: 0,
+        grid_x: 0,
+        grid_y: 0,
+        cell: 0,
+        rotation_0: 0.0,
+        rotation_1: 0.0,
+        rotation_2: 0.0,
+        rotation_3: 0.0,
+        respawn_min_secs: 0,
+        respawn_max_secs: 0,
+        despawned: false,
+    };
+    stage.shard.assert_load_rows(
+        "gameobjects",
+        "game_gameobject",
+        "clear",
+        &spacetimedb::sats::bsatn::to_vec(&vec![placement]).unwrap(),
     );
 
     assert!(stage

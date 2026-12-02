@@ -785,8 +785,10 @@ source creatures, which it cannot tell from source rows:
 | `loot` | Pickpocket rows that name a creature or item from 5,200,500 up | Every other pickpocket row, and all skinning loot, which a skin loot id names rather than a creature |
 | `casts` | Spell rows and fallback casts of creatures from 5,200,500 up | Those of source creatures |
 
-The creature spawn import deletes every creature spawn, the Operator's included, until ADR 0011
-step 5 moves the spawns. The creature importer refuses source templates in the Operator Template
+A `creatures` import deletes every creature spawn, the ones `operator_create_creature_spawn` made
+included, and a `gameobjects` import deletes every placement, the ones `operator_create_gameobject`
+made included; [the reimport table](data-ingestion.md#full-source-import) lists the rest. The
+creature importer refuses source templates in the Operator Template
 Range, so an imported template never takes an Operator entry. A display row numbered before the
 display id floor above can share an id with a display row a later import writes; the creatures
 import then refuses to run, names the creatures, and asks for their displays to be emptied for the

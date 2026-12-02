@@ -52,7 +52,7 @@ pub fn load_rows(
 
 /// Decodes the BSATN of `Vec<R>` and refuses bytes left after the last row, which
 /// `bsatn::from_slice` would ignore.
-fn decode_rows<R: DeserializeOwned>(bytes: &[u8]) -> Result<Vec<R>, String> {
+pub(crate) fn decode_rows<R: DeserializeOwned>(bytes: &[u8]) -> Result<Vec<R>, String> {
     let mut reader = bytes;
     let rows =
         bsatn::from_reader(&mut reader).map_err(|e| format!("the rows do not decode: {e}"))?;

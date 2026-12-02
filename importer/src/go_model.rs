@@ -7,6 +7,7 @@ use wow_dbc::vanilla_tables::game_object_display_info::{
 use wow_dbc::Indexable;
 
 use crate::dump::{got, parse_table};
+use crate::load::{Row, TableLoad};
 use crate::nav::Tri;
 use crate::world_import::{GO_BUTTON, GO_DOOR};
 
@@ -95,12 +96,11 @@ fn door_templates(
         .collect::<anyhow::Result<_>>()
 }
 
-const BATCH_BYTES: usize = 28_000;
-
-pub(crate) fn packed_rows(
+/// The `game_go_model` row of each door and button template whose model resolves.
+pub(crate) fn model_rows(
     data_dir: &Path,
     dump: &(impl crate::dump::TableRows + ?Sized),
-) -> Result<Vec<String>> {
+) -> Result<Vec<Row>> {
     let templates = door_templates(dump)?;
     if templates.is_empty() {
         eprintln!("go-models: no DOOR/BUTTON gameobject_template rows in this dump");
@@ -111,7 +111,7 @@ pub(crate) fn packed_rows(
     let display_info: GameObjectDisplayInfo = crate::dbc::read_table(&mut dbc_chain)?;
     let mut geo_chain = crate::collision::open_geometry_chain(data_dir)?;
 
-    let mut rows: Vec<String> = Vec::new();
+    let mut rows: Vec<Row> = Vec::new();
     let (mut skipped_missing_display, mut skipped_wmo, mut skipped_empty) = (0u32, 0u32, 0u32);
     for t in &templates {
         let Some(display) = display_info.get(GameObjectDisplayInfoKey::new(t.display_id)) else {
@@ -149,8 +149,13 @@ pub(crate) fn packed_rows(
             t.entry,
             shuffled.len()
         );
-        let hex: String = blob.iter().map(|b| format!("{b:02x}")).collect();
-        rows.push(format!("{},{},{radius},{hex}", t.entry, t.size));
+        rows.push(
+            Row::new()
+                .with("entry", t.entry)
+                .with("scale", t.size)
+                .with("radius", radius)
+                .with("blob", blob),
+        );
     }
 
     eprintln!(
@@ -171,7 +176,7 @@ pub(crate) fn run(
 ) -> Result<()> {
     let data_dir = Path::new(data_dir);
     let dump = crate::world_source::WorldSource::open(Path::new(dump_path))?;
-    let rows = packed_rows(data_dir, &dump)?;
+    let rows = model_rows(data_dir, &dump)?;
     if rows.is_empty() && door_templates(&dump)?.is_empty() {
         return Ok(());
     }
@@ -187,39 +192,36 @@ pub(crate) fn run(
         bail!("go-models: nothing resolved to import — check the warnings above");
     }
 
-    let mut batches: Vec<String> = Vec::new();
-    let mut current = String::new();
-    for row in &rows {
-        if !current.is_empty() && current.len() + row.len() + 1 > BATCH_BYTES {
-            batches.push(std::mem::take(&mut current));
-        }
-        if !current.is_empty() {
-            current.push(';');
-        }
-        current.push_str(row);
-    }
-    if !current.is_empty() {
-        batches.push(current);
-    }
-    for (i, batch) in batches.iter().enumerate() {
-        let reducer = if i == 0 {
-            "import_go_models"
-        } else {
-            "import_go_models_append"
-        };
-        shard.call_reducer(reducer, batch)?;
-    }
+    let count = rows.len();
+    let batches = shard.prepare_loads(&[model_load(rows)])?;
+    shard.load(&batches)?;
     println!(
-        "go-models: applied {} row(s) across {} batch(es).",
-        rows.len(),
+        "go-models: applied {count} row(s) across {} batch(es).",
         batches.len()
     );
     Ok(())
 }
 
+fn model_load(rows: Vec<Row>) -> TableLoad {
+    TableLoad::new(
+        lyracore_package_delta::GO_MODEL_FAMILY,
+        "game_go_model",
+        rows,
+    )
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        let blob = encode_capped(1, "door.m2", &cube(1.0, 0.0)).unwrap();
+        vec![model_load(vec![Row::new()
+            .with("entry", 5_090_042u32)
+            .with("scale", 1.0f32)
+            .with("radius", 1.5f32)
+            .with("blob", blob)])]
+    }
 
     fn cube(half: f32, z: f32) -> Vec<Tri> {
         vec![
