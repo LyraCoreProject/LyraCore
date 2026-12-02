@@ -802,7 +802,7 @@ A refused message commits nothing on its lane. What else happens depends on the 
 | --- | --- |
 | Character Transfer (`game_native_transfer`) | Measured with a 64 KiB margin when the teleport is asked for, and checked again at departure; refused, or the Escrow aborted and the Character turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
 | Peer Calls (`game_peer_call`) | Settled at once as Abandoned by its kind's rule, with the size as the reason ([Peer Calls](architecture.md#peer-calls)) |
-| Mail parcels (Peer Call kind 12) | Sent with `peer_call::try_send`, which returns the size instead of settling the call. A new letter stays on the sending Shard until its Mail Expiry; a parcel waiting to route stays in `game_mail_forward_retry`. An error names it |
+| Mail Parcels (Peer Call kind 12) | Sent with `peer_call::try_send`, which returns the size instead of settling the call. A new letter stays on the sending Shard until its Mail Expiry; a parcel waiting to route stays in `game_mail_forward_retry`. An error names it |
 | Account updates, Realm deliveries, Package party commands, Instance entry refusals | Dropped with an error in the log |
 | Peer Reports (`game_peer_report`) | Never reached: a report is built under the ceiling less its row's other columns, and a single key or Group event too large alone is held or dropped; a refusal at the queue would reschedule the report |
 | Old Group and guild snapshots (`game_world_party_update`, `game_world_guild_update`) | Only their kept retry reducers still write them, resending a snapshot queued before Peer Reports that already reached its target once, so under the host's 2 MiB; one over the ceiling is dropped with an error, since a Peer Report carries the current state |
@@ -1008,7 +1008,7 @@ adds and removes no table and changes no column, so it disconnects no client.
 
 On a split Realm, a Shard on publish A sends parcels with a kind that a Shard on the older Module
 cannot decode, so they are Undelivered and wait in `game_mail_forward_retry`, routing again every
-second until that Shard is published. No Mail is lost or duplicated, but Mail between Shards waits
+1 s to 30 s until that Shard is published. No Mail is lost or duplicated, but Mail between Shards waits
 until every Shard runs publish A. Publish the Realm Shard and its World Shards together.
 
 Publish B deletes `game_mail_forward`, `idc_mail_receive` and `mail_forward_answered`. Before it,
@@ -1021,6 +1021,40 @@ SELECT COUNT(*) AS n FROM game_mail_forward;
 It must return 0, and every Shard must already run publish A. On a Shard that ever held a Shard
 role, also check the outbox's delivery streams as [Removing a table](#removing-a-table) says.
 Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
+
+Do not publish a Module from before this release while a Shard holds Peer Calls of the Mail kind:
+
+```sql
+SELECT COUNT(*) AS n FROM game_peer_call WHERE kind = 12;
+SELECT id, call FROM game_peer_call_retry;
+```
+
+An older Module does not know kind 12. When such a call is refused, the older Module settles it with
+no effect, and the parcel is lost with its money and Item.
+
+### Mail layout changes
+
+A Mail Parcel stores the whole `game_mail` row, in a Peer Call of kind 12 and in
+`game_mail_forward_retry`. A publish that adds a column to `game_mail` or changes one makes every
+waiting parcel unreadable to the new Module: it keeps the parcel and logs "Mail parcel N cannot be
+read and waits" every minute, and the parcel blocks removing its Peer Shard. The unit test
+`each_kind_keeps_the_payload_layout_its_number_names` fails on such a change. Such a change also
+needs a new kind number for Mail. Before the publish, close Mail between Shards with gameplay closed
+and wait until each query returns 0 on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_mail_forward_retry;
+SELECT COUNT(*) AS n FROM game_peer_call WHERE kind = 12;
+SELECT COUNT(*) AS n FROM game_mail_forward;
+```
+
+A parcel that waits with that log line already has two causes:
+
+- "cannot be read": the parcel was written by a Module with another `game_mail` layout. Publish the
+  Module that wrote it again, let the parcel land, then publish the new Module.
+- "cannot be sent": the parcel exceeds the [Message Ceiling](#peer-message-ceiling). A Mail holds at
+  most 500 bytes of body and its Letter Copy text, so this comes from a fixture or a defect. Report
+  it with the row; nothing sends it, and nothing deletes it.
 
 ### Dismiss Pet migration
 

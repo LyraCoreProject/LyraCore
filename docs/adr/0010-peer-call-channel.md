@@ -279,12 +279,16 @@ Amended for step 2 (accepted 2026-12-02):
 - Each feature is one kind with a message enum. The numbers are fixed: 7 Party, 8 Guild,
   9 Communication, 10 Auction, 11 Instance, 12 Mail.
 - `operator_remove_peer_shard` counts only the work that removal would strand, per kind: Package
-  relocation calls (step 1), Mail parcels waiting to route toward the Shard (step 2.1), auction
-  transactions (step 2.4) and guild transactions (step 2.5). Every other kind settles by its own rule.
-  Before step 2.1 it counted Transfer and Package relocation work only.
-- A Mail parcel is never resent to the same Shard, because its recipient may have moved: every
-  outcome but Accepted puts it back in `game_mail_forward_retry`, which routes it again. That retry
-  reducer never fails on a stored parcel; one it cannot read or send is kept and logged.
+  relocation calls (step 1), Mail Parcels toward the Shard (step 2.1: unsettled kind 12 calls, rows
+  of `game_mail_forward` addressed to it, and parcels in `game_mail_forward_retry` that would route
+  to it), auction transactions (step 2.4) and guild transactions (step 2.5). Every other kind
+  settles by its own rule. Before step 2.1 it counted Transfer and Package relocation work only.
+- A Mail Parcel is never resent to the same Shard, because its recipient may have moved: every
+  outcome but Accepted puts it back in `game_mail_forward_retry`, which routes it again after an
+  eighth of its Mail's age, at least 1 s and at most 30 s. The age needs no column, so a waiting
+  parcel costs the shared lane one attempt every 30 s at most once its Mail is four minutes old. A
+  parcel is never sent to a Shard that is not a Peer Shard. That retry reducer never fails on a
+  stored parcel; one it cannot read or send is kept and logged every minute.
 - The auction answer resends on Refused as well as Undelivered, and `operator_abandon_peer_call`
   refuses it. The World Shard accepts every answer it can decode, a duplicate or one whose
   transaction has settled included, so a call that resends forever is a layout mismatch that a

@@ -173,7 +173,7 @@ impl PendingToward {
             transfer_arrivals: transfer_arriving_from(ctx, shard),
             package_relocation_messages: package_relocation::pending_toward(ctx, shard),
             package_relocation_arrivals: package_relocation::arriving_from(ctx, shard),
-            mail_parcels: crate::native::realm_mail::waiting_toward(ctx, shard),
+            mail_parcels: crate::native::realm_mail::pending_toward(ctx, shard),
         }
     }
 
@@ -189,7 +189,7 @@ impl PendingToward {
                 self.package_relocation_arrivals,
                 "Package relocation arrival(s)",
             ),
-            (self.mail_parcels, "Mail parcel(s) waiting to route"),
+            (self.mail_parcels, "Mail parcel(s)"),
         ]
     }
 

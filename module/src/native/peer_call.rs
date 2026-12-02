@@ -28,9 +28,10 @@ pub(crate) enum CallKind {
     CharacterFacts = 5,
     /// A World Shard's Character profile changes to its Realm Shard.
     CharacterProfiles = 6,
-    // 7 to 11 are taken by the Party, Guild, Communication, Auction and Instance kinds of ADR 0010
-    // step 2.
-    /// A Mail on its way to its recipient's World Shard, in either direction.
+    // 7 to 11 are reserved for the Party, Guild, Communication, Auction and Instance kinds of ADR
+    // 0010 step 2.
+    /// A Mail on its way to its recipient: to the Realm Shard, which routes it on, or from the Realm
+    /// Shard to the World Shard that holds the recipient.
     Mail = 12,
 }
 
@@ -127,8 +128,8 @@ pub(super) fn send<C: Call>(ctx: &ReducerContext, target: Identity, call: &C) {
     queue(ctx, first_send(target, call));
 }
 
-/// Sends `call`, or returns it over the Message Ceiling without settling it, for a kind whose
-/// sender keeps what the call carries when it cannot go.
+/// Sends `call`, or returns the size of a call over the Message Ceiling without settling it, for a
+/// kind whose sender keeps what the call carries when it cannot go.
 pub(super) fn try_send<C: Call>(
     ctx: &ReducerContext,
     target: Identity,
@@ -557,7 +558,9 @@ mod tests {
                 layout, pinned,
                 "the payload layout of Peer Call kind {kind:?} changed. A variant appended to its \
                  message enum, or a pure rename, is harmless on the wire: pin the new layout. Any \
-                 other change needs a new kind number (ADR 0010 decision 4)."
+                 other change needs a new kind number (ADR 0010 decision 4). Kind 12 carries a \
+                 `game_mail` row, which waiting Mail parcels store too: drain them first, as \
+                 docs/danger-zones.md#mail-layout-changes says."
             );
         }
     }

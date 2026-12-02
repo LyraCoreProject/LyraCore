@@ -600,14 +600,17 @@ decides what happens:
 | Package relocation Import | Aborts, restores the source body, settles `Refused` | Resends | As refused |
 | Package relocation Moved and Release | Resend | Resend | Resend |
 | Character profiles | Resends | Resends | Settles; its deletions stay in `game_unconfirmed_deletion` for the next full report |
-| Mail parcel | Routes again after 1 s | Routes again after 1 s | Routes again after 1 s |
+| Mail Parcel | Routes again after 1 s to 30 s | As refused | As refused |
 
-A Mail parcel is never resent to the same Shard: its recipient may have moved, so the sender keeps
-the parcel in `game_mail_forward_retry` and routes it again, a World Shard through its Realm Shard
-and the Realm Shard by its directory. The target committed nothing of a call that was not
-Accepted, so a parcel lands once. A parcel too large to send stays as Mail on its Shard until it
-expires, and a parcel waiting to route that cannot be read or sent is kept and logged every minute,
-because it holds the Mail's money and Item.
+A [Mail Parcel](../CONTEXT.md#mail) is never resent to the same Shard: its recipient may have
+moved, so the sender keeps the parcel in `game_mail_forward_retry` and routes it again, a World
+Shard through its Realm Shard and the Realm Shard by its directory. It waits an eighth of its
+Mail's age, at least 1 s and at most 30 s, so a recipient that refuses for minutes costs one
+attempt every 30 s on the lane. A parcel is never sent to a Shard that is not a Peer Shard; it
+waits instead. The target committed nothing of a call that was not Accepted, so a parcel lands
+once. A parcel too large to send stays as Mail on its Shard until it expires, and a parcel waiting
+to route that cannot be read or sent is kept and logged every minute, because it holds the Mail's
+money and Item ([Mail layout changes](danger-zones.md#mail-layout-changes)).
 
 The result reducer and the retry reducer never fail, because the host deletes a call whose result
 reducer fails, and the scheduler deletes a retry row whose reducer fails. A result that cannot
@@ -620,7 +623,7 @@ another Module version still releases its name.
 An outbox table is one ordered lane to each target, with one message in flight. These kinds share
 the lane, so each call waits for the round trips of the calls queued ahead of it. No World Session
 waits on them: a Package polls their results, and a Mail waits in its recipient's mailbox anyway.
-Package relocation calls and Mail parcels waiting to route toward a Shard refuse its removal
+Package relocation calls and Mail Parcels toward a Shard refuse its removal
 ([Removing a Peer Shard](character-transfer.md#removing-a-peer-shard)).
 
 ### Peer Reports
