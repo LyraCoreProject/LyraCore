@@ -291,11 +291,7 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
     let row_count =
         (templates.len() + battlemasters.len() + spawns.len() + entrances.len() + texts.len())
             as u64;
-    let load = |table, rows| TableLoad {
-        family: FAMILY,
-        table,
-        rows,
-    };
+    let load = |table, rows| TableLoad::new(FAMILY, table, rows);
     Ok(DumpPlan {
         loads: vec![
             load("game_battleground_template", templates),

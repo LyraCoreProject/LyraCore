@@ -307,12 +307,14 @@ Each step is one pull request that merges on its own. The steps that need no des
    the third moves the world families without composite columns (`loot`, `gossip`, `quests`,
    `trainers`, `casts`, `spellmeta`, the `creature-ai` tables outside EventAI and `pets`); the
    fourth moves the `creatures`, `gameobjects` and `events` families, whose population selections
-   and Game Event statuses the importer only clears, so no row needs array or enum encoding; then
-   the spell family, then the spawns and models, which removes the packed-string reducers. The
+   and Game Event statuses the importer only clears, so no row needs array or enum encoding; the
+   fifth moves the `spell` family and adds the `scoped` `LoadMode`, whose first batch deletes only
+   the owned rows of the keys it lists, for `--only` spells, Forms and spell groups; then the
+   spawns and models, which removes the packed-string reducers. The
    reducer takes the Import Family as its first argument, `load_rows(family, table, mode, rows)`,
    because two families load disjoint slices of one table (`game_start_item`: the `dbc` family
    below id 1,000,000, the `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s
-   variants as `clear` and `insert`, and column names in snake case (`value_1`, where the SQL
+   variants as `clear`, `insert` and `scoped`, and column names in snake case (`value_1`, where the SQL
    statements wrote `value1`).
    No native check imports a world; `import_sql_defaults.txt` has 124 lines, and each still
    equals its published `#[default]`.

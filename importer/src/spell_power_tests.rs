@@ -23,9 +23,7 @@ fn imported_spell_fixture(
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_start_virtual_clock", &["10000000"]);
-    for sql in plan.stmts {
-        shard.assert_sql(&sql);
-    }
+    crate::load::load_into(&shard, &plan.loads);
     let factions: Vec<TableLoad> = crate::dbc::replacement_plan(&source, &dbc)
         .unwrap()
         .loads
@@ -353,11 +351,11 @@ fn import_items(shard: &crate::standalone_support::Standalone, entries: &[u32]) 
         .collect::<Vec<_>>();
     crate::load::load_into(
         shard,
-        &[TableLoad {
-            family: lyracore_package_delta::ITEM_FAMILY,
-            table: "game_item_template",
-            rows: templates,
-        }],
+        &[TableLoad::new(
+            lyracore_package_delta::ITEM_FAMILY,
+            "game_item_template",
+            templates,
+        )],
     );
 }
 
