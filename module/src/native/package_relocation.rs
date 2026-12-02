@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     auth::game_account,
+    game_character,
     package_account::game_package_account,
     peer::{is_peer, realm_shard, world_shard},
     remote_bindings::peer as remote,
@@ -372,6 +373,13 @@ fn begin(
         target,
         revision: directory::revision(ctx),
     };
+    super::transfer::depart(
+        ctx,
+        request.id,
+        request.guid,
+        target,
+        super::transfer::DeparturePassenger::Package,
+    );
     send(
         ctx,
         target,
@@ -399,6 +407,7 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
         Message::Import(import) => {
             let crossing = import.crossing;
             require_source(ctx, &crossing)?;
+            super::transfer::require_not_refused(ctx, crossing.id)?;
             if !crate::package_teardown::runs(ctx, &crossing.package) {
                 return Err("Package is stopped on destination".into());
             }
@@ -500,6 +509,21 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
         }
         Message::Release(crossing) => {
             require_source(ctx, &crossing)?;
+            if ctx
+                .db
+                .game_package_arrival()
+                .id()
+                .find(crossing.id)
+                .is_none()
+                && ctx
+                    .db
+                    .game_transfer_in()
+                    .transfer_id()
+                    .find(crossing.id)
+                    .is_none()
+            {
+                return Ok(());
+            }
             let arrival = ctx
                 .db
                 .game_package_arrival()
@@ -551,17 +575,7 @@ pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome)
             let reason = abandonment.reason("the destination never ran the import");
             refuse_import(ctx, &import.crossing, reason);
         }
-        (Message::Import(import), Outcome::Accepted) => {
-            let id = import.crossing.id;
-            match transfer::apply_confirm(&mut CtxShard { ctx }, id)
-                .and_then(|()| transfer::apply_finish_step(&mut CtxShard { ctx }, id))
-            {
-                Ok(()) => send(ctx, import.crossing.realm, Message::Moved(import.crossing)),
-                Err(error) => spacetimedb::log::error!(
-                    "Package relocation {id} was imported but its source cannot confirm: {error}"
-                ),
-            }
-        }
+        (Message::Import(import), Outcome::Accepted) => roll_forward(ctx, import.crossing),
         (Message::Moved(crossing), Outcome::Accepted) => {
             send(ctx, crossing.target, Message::Release(crossing));
         }
@@ -572,8 +586,79 @@ pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome)
     Answer::Settled
 }
 
+fn roll_forward(ctx: &ReducerContext, crossing: Crossing) {
+    let id = crossing.id;
+    match transfer::apply_confirm(&mut CtxShard { ctx }, id)
+        .and_then(|()| transfer::apply_finish_step(&mut CtxShard { ctx }, id))
+    {
+        Ok(()) => {
+            super::transfer::departed(ctx, id);
+            send(ctx, crossing.realm, Message::Moved(crossing));
+        }
+        Err(error) => spacetimedb::log::error!(
+            "Package relocation {id} was imported but its source cannot confirm: {error}"
+        ),
+    }
+}
+
+/// Settles relocation `id` by its target's answer to `operator_resolve_transfer`.
+pub(super) fn resolved(ctx: &ReducerContext, id: u64, target: Identity, held: bool) {
+    let Some(request) = ctx.db.game_package_relocation().id().find(id) else {
+        spacetimedb::log::error!(
+            "Package relocation {id} has no request here; it keeps its Escrow"
+        );
+        return;
+    };
+    let Some(realm) = realm_shard(ctx) else {
+        spacetimedb::log::error!("Package relocation {id} has no Realm Shard; it keeps its Escrow");
+        return;
+    };
+    let Some(account_id) = ctx
+        .db
+        .game_character()
+        .guid()
+        .find(request.guid)
+        .map(|character| character.account_id)
+    else {
+        spacetimedb::log::error!(
+            "Package relocation {id} keeps its Escrow: its Character {} is missing",
+            request.guid
+        );
+        return;
+    };
+    let crossing = Crossing {
+        id,
+        guid: request.guid,
+        account_id,
+        package: request.package_name,
+        realm,
+        target,
+        revision: directory::revision(ctx),
+    };
+    if held {
+        roll_forward(ctx, crossing);
+    } else {
+        refuse_import(ctx, &crossing, "the destination never imported it".into());
+    }
+}
+
+/// Whether an Import of relocation `id` may still run on its target: queued, or waiting to resend.
+pub(super) fn import_pending(ctx: &ReducerContext, id: u64) -> bool {
+    let is_import =
+        |message: Message| matches!(message, Message::Import(import) if import.crossing.id == id);
+    let deliveries = ctx.db.game_package_relocation_delivery();
+    let retries = ctx.db.game_package_relocation_retry();
+    deliveries
+        .iter()
+        .chain(retries.iter().map(|retry| retry.call))
+        .filter_map(|call| peer_call::decode::<Message>(&call.message).ok())
+        .any(is_import)
+        || peer_call::unsettled::<Message>(ctx)
+            .into_iter()
+            .any(|(_, message)| is_import(message))
+}
+
 fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) {
-    use crate::game_character;
     if ctx.db.game_character().guid().find(crossing.guid).is_none() {
         spacetimedb::log::error!(
             "Package relocation {} keeps its Escrow: its Character {} is missing",
@@ -589,6 +674,7 @@ fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) {
         );
         return;
     }
+    super::transfer::departed(ctx, crossing.id);
     if crate::actor::restore_sessionless_body(ctx, crossing.guid).is_none() {
         spacetimedb::log::error!(
             "Package relocation {} was refused, but its Character {} has no body",
@@ -605,6 +691,9 @@ pub fn package_relocation_answered(
     call: RelocationDelivery,
     result: Result<(), String>,
 ) {
+    if crate::peer::require_host_result(ctx).is_err() {
+        return;
+    }
     peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }
 

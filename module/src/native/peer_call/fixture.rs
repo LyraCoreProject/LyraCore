@@ -141,8 +141,8 @@ pub fn debug_queue_peer_call_before_channel(
             };
             ctx.db.game_package_relocation_retry().insert(retry);
         }
-        (CallKind::RealmReport | CallKind::CharacterFacts, _) => {
-            return Err("Peer Reports had no outbox before".into())
+        (CallKind::RealmReport | CallKind::CharacterFacts | CallKind::TransferResolve, _) => {
+            return Err("this kind had no outbox before the channel".into())
         }
         (CallKind::CharacterProfiles, _) => {
             return Err("profile changes went in game_character_profiles before".into())

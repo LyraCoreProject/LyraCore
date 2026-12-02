@@ -71,6 +71,7 @@ pub(crate) mod teleport;
 pub(crate) mod trade;
 mod trainer;
 mod transfer;
+mod transfer_resolve;
 mod transport;
 mod unavailable;
 mod view;

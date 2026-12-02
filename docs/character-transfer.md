@@ -33,7 +33,11 @@ outboxes and results resume on restart. A timeout alone never releases cross-Sha
    A committed target is fenced and cannot enter the world yet; the source remains fenced too.
 4. On IDC success, the source records the import attestation and runs the existing finish cascade.
    Deleting its Character and queuing the Realm Shard update commit together. On IDC refusal, it
-   releases only unconfirmed source Escrow, restores the origin and closes the World Session.
+   releases only unconfirmed source Escrow, restores the origin and closes the World Session. The
+   host saves the target's answer before it runs this result reducer, and a host that stops in
+   between resends the same message, which the target answers from its stored outcome without
+   importing again. A result reducer that cannot run a step keeps the Escrow ([a stuck
+   Transfer](#a-stuck-transfer)).
    The target then has no copy. Source failure never assumes that a missing local receipt proves
    that the target failed.
 5. The Realm Shard accepts an owner change only from the current directory owner, with a newer
@@ -270,6 +274,47 @@ nothing of it. A call in `game_peer_call` may be running on its target, so it ca
 wait for it to fail and appear in the retry table. A relocation Moved or Release, and a refused
 creation Complete, refuse abandonment: they follow a step that committed, so they resend until
 they land.
+
+## A stuck Transfer
+
+A Transfer is stuck when a Character waits in Escrow or behind an arrival fence and no message will
+move it. No step trusts the Operator's word about the other Shard: a reducer that settles an Escrow
+asks the Shard that would hold the other copy, and a step no Shard can check is done by hand with
+gameplay closed.
+
+The source writes `game_transfer_departure` with its Escrow: the target, the Character, and for a
+World Session its connection and origin. It deletes the row with the Escrow. The Transfer's result
+reducers never fail after the host's check (`crate::peer::require_host_result`): a step that cannot
+run logs an error with the Transfer id and keeps the Escrow, because a failed result reducer loses
+its call, and with it the only message that would settle the Transfer.
+
+`operator_resolve_transfer(transfer_id)` runs on the source. It refuses unless the source holds a
+cross-Shard Escrow and its departure row, no message of the Transfer may still run on the target
+(the native Import in `game_native_transfer`, a Package Import in `game_peer_call` or its retry
+table, or an earlier question), and the target is a Peer Shard. It then asks the target over Peer
+Call kind 14, and the target answers in the same transaction as it decides:
+
+- **Held**: the target holds the Transfer's arrival (`game_transfer_in`). The source confirms and
+  finishes the Transfer, deletes its copy and sends the directory move; the Transfer goes on as if
+  its Import had answered.
+- **Never**: the target holds neither the arrival nor any copy of the Character. It writes
+  `game_transfer_refusal` for the Transfer id, and from then on refuses that Transfer's Import, so
+  the answer stays true. The source aborts the Escrow and turns the Character back: a World Session
+  to its origin and closed, a Package Character to its body with the relocation `Refused`. Transfer
+  ids come from the source's GUID range and are never reused, so the refusal row never expires.
+- **Neither**: the target holds the Character outside this Transfer, or the arrival names another
+  Character. It refuses the question and the source logs it. Settle that by hand.
+
+| Stuck state | How the Operator sees it | What settles it |
+| --- | --- | --- |
+| The source holds an Escrow, and no message of the Transfer waits | On the source: a row in `game_transfer_out` with `cross_database = true` and its `game_transfer_departure` row, and none in `game_native_transfer`; for a Package, no kind 3 Import in `game_peer_call` or `game_peer_call_retry` | `operator_resolve_transfer(transfer_id)` on the source |
+| The source holds an Escrow, and its Import waits for a target that is down | The same rows, and the Import still queued | Bring the target back; a Package Import that waits to resend can be abandoned ([Abandoning a Peer Call](#abandoning-a-peer-call)) |
+| The source holds an Escrow without a departure row | A Transfer that began before this release; no split Realm ran one | By hand: on the target, look for `game_transfer_in` and `game_character` of the guid. If it holds the arrival, run `confirm_import` and `finish_transfer` on the source, then settle the directory as in the next row. If it holds nothing, delete the source's `game_transfer_out` row and move the Character with the Operator reducers |
+| The Realm Shard refuses the directory move | The source logs "Transfer N directory update waits: reason" and keeps a `game_native_transfer_moved_retry` row, or a kind 3 Moved in `game_peer_call_retry`; the source holds no copy, the target holds a fenced arrival, the directory names the source | For "Transfer target is not another Peer World Shard": add the target back on the Realm Shard ([removing a Peer Shard](#removing-a-peer-shard)). For any other reason, by hand: check that the target holds the arrival and the source holds no copy, then on the Realm Shard set the Character's `game_character_directory.world` and `game_character_directory_version.world` to the target. The next resend then answers as already applied, and the release follows |
+| The target refuses the release | The source logs "Transfer N release waits: reason" and keeps a `game_native_transfer_release_retry` row, or a kind 3 Release in `game_peer_call_retry`; the directory names the target, the target holds a fenced arrival | By hand: check that the directory names the target and the source holds no copy, then on the target run `release_transfer(transfer_id, {"guid":0,"ownership":null})` and delete the Transfer's `game_native_handoff` row. The next resend then finds the Transfer released and answers Ok |
+
+Peer Calls of kind 14 do not block removing a Peer Shard: a question or answer that never runs
+changes nothing, and asking again gives the same answer.
 
 ## Manifest discipline
 

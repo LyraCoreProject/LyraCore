@@ -1,7 +1,8 @@
 use lyracore_protocol::codec::{CMSG_PLAYER_LOGIN_OPCODE, MSG_MOVE_WORLDPORT_ACK_OPCODE};
 use spacetimedb::sats::bsatn;
 use spacetimedb::{
-    reducer, table, ConnectionId, Identity, ReducerContext, ScheduleAt, Table, TimeDuration,
+    reducer, table, ConnectionId, Identity, ReducerContext, ScheduleAt, SpacetimeType, Table,
+    TimeDuration,
 };
 
 use super::directory::{
@@ -25,6 +26,123 @@ use crate::{game_account, game_character, game_session};
 pub struct NativeTransferPending {
     #[primary_key]
     pub connection_id: ConnectionId,
+}
+
+/// What the source of a cross-Shard Transfer needs to settle it without its message: written with
+/// its Escrow and deleted with it, for both passengers. See
+/// `docs/character-transfer.md#a-stuck-transfer`.
+#[table(accessor = game_transfer_departure)]
+pub struct TransferDeparture {
+    #[primary_key]
+    pub transfer_id: u64,
+    pub character_guid: u64,
+    pub target: Identity,
+    pub passenger: DeparturePassenger,
+}
+
+#[derive(SpacetimeType, Clone, Copy)]
+pub enum DeparturePassenger {
+    WorldSession(WorldSessionDeparture),
+    Package,
+}
+
+#[derive(SpacetimeType, Clone, Copy)]
+pub struct WorldSessionDeparture {
+    pub connection: u128,
+    pub origin: Option<NativeTeleportOrigin>,
+}
+
+/// A Transfer this Shard told its source it never imported. It refuses that Transfer's Import for
+/// good; transfer ids come from the source's GUID range and are never reused, so it never expires.
+#[table(accessor = game_transfer_refusal)]
+pub struct TransferRefusal {
+    #[primary_key]
+    pub transfer_id: u64,
+    pub source: Identity,
+    pub character_guid: u64,
+}
+
+pub(super) fn depart(
+    ctx: &ReducerContext,
+    transfer_id: u64,
+    character_guid: u64,
+    target: Identity,
+    passenger: DeparturePassenger,
+) {
+    let departures = ctx.db.game_transfer_departure();
+    departures.transfer_id().delete(transfer_id);
+    departures.insert(TransferDeparture {
+        transfer_id,
+        character_guid,
+        target,
+        passenger,
+    });
+}
+
+pub(super) fn departed(ctx: &ReducerContext, transfer_id: u64) {
+    ctx.db
+        .game_transfer_departure()
+        .transfer_id()
+        .delete(transfer_id);
+}
+
+pub(super) fn require_not_refused(ctx: &ReducerContext, transfer_id: u64) -> Result<(), String> {
+    match ctx
+        .db
+        .game_transfer_refusal()
+        .transfer_id()
+        .find(transfer_id)
+    {
+        Some(_) => Err(format!(
+            "Transfer {transfer_id} was answered as never imported here"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// A message loss a test makes a Transfer suffer, as a failed result reducer or a lost row would.
+#[cfg(feature = "package_test_fixture")]
+#[derive(SpacetimeType, Clone, Copy, PartialEq, Eq)]
+pub enum TransferFault {
+    /// The Import is never sent, as if its outbox row were lost before delivery.
+    LoseImport,
+    /// The Import's result reducer does nothing, as if it had failed and the host dropped the call.
+    LoseResult,
+}
+
+#[cfg(feature = "package_test_fixture")]
+#[table(accessor = game_debug_transfer_fault)]
+pub struct TransferFaultRow {
+    #[primary_key]
+    pub id: u8,
+    pub fault: TransferFault,
+}
+
+#[cfg(feature = "package_test_fixture")]
+crate::outside_table_catalog!(game_debug_transfer_fault);
+
+#[cfg(feature = "package_test_fixture")]
+pub(super) fn fault(ctx: &ReducerContext) -> Option<TransferFault> {
+    ctx.db
+        .game_debug_transfer_fault()
+        .id()
+        .find(0)
+        .map(|row| row.fault)
+}
+
+#[cfg(feature = "package_test_fixture")]
+#[reducer]
+pub fn debug_set_transfer_fault(
+    ctx: &ReducerContext,
+    fault: Option<TransferFault>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let faults = ctx.db.game_debug_transfer_fault();
+    faults.id().delete(0);
+    if let Some(fault) = fault {
+        faults.insert(TransferFaultRow { id: 0, fault });
+    }
+    Ok(())
 }
 
 pub(super) fn pending(ctx: &ReducerContext, connection_id: ConnectionId) -> bool {
@@ -192,7 +310,24 @@ pub(super) fn begin_character(
         .insert(NativeTransferPending {
             connection_id: connection.connection_id,
         });
-    crate::peer::queue(ctx.db.game_native_transfer(), message).expect("a checked Transfer fits");
+    #[cfg(feature = "package_test_fixture")]
+    let lost = fault(ctx) == Some(TransferFault::LoseImport);
+    #[cfg(not(feature = "package_test_fixture"))]
+    let lost = false;
+    if !lost {
+        crate::peer::queue(ctx.db.game_native_transfer(), message)
+            .expect("a checked Transfer fits");
+    }
+    depart(
+        ctx,
+        transfer_id,
+        guid,
+        target,
+        DeparturePassenger::WorldSession(WorldSessionDeparture {
+            connection: connection.connection_id.to_u128(),
+            origin,
+        }),
+    );
     Ok(Departure::Started)
 }
 
@@ -293,6 +428,7 @@ pub fn idc_native_transfer(
     world_port: bool,
 ) -> Result<(), String> {
     require_world_peer(ctx, realm)?;
+    require_not_refused(ctx, transfer_id)?;
     let _ = origin;
     let decoded = transfer::decode_blob(transfer_id, &blob)?;
     let character = transfer::decode_character_row(transfer_id, &decoded.character_row)?;
@@ -383,41 +519,137 @@ pub struct NativeTransferMoved {
     pub revision: u64,
 }
 
+// Never fails after the host's check: a failed result reducer loses its call, and with it the only
+// record of where the Transfer stands. A step that cannot run logs and keeps the Escrow for
+// `operator_resolve_transfer`.
 #[reducer(on_result(game_native_transfer))]
 pub fn native_transfer_answered(
     ctx: &ReducerContext,
     call: NativeTransfer,
     result: Result<(), String>,
 ) -> Result<(), String> {
-    let connection_id = ConnectionId::from_u128(call.connection);
-    if let Err(error) = result {
-        spacetimedb::log::warn!("Transfer {} refused: {error}", call.transfer_id);
-        transfer::apply_abort(&mut CtxShard { ctx }, call.transfer_id)?;
-        clear_pending_playtest(ctx, call.character_guid);
-        let origin: Option<NativeTeleportOrigin> =
-            bsatn::from_slice(&call.origin).map_err(|error| error.to_string())?;
-        super::teleport::restore_origin(ctx, call.character_guid, origin);
-        super::disconnect(ctx, connection_id);
+    crate::peer::require_host_result(ctx)?;
+    #[cfg(feature = "package_test_fixture")]
+    if fault(ctx) == Some(TransferFault::LoseResult) {
+        spacetimedb::log::warn!(
+            "Transfer {} result dropped by a test fault",
+            call.transfer_id
+        );
         return Ok(());
     }
-    transfer::apply_confirm(&mut CtxShard { ctx }, call.transfer_id)?;
-    transfer::apply_finish_step(&mut CtxShard { ctx }, call.transfer_id)?;
-    let account: crate::auth::Account =
-        bsatn::from_slice(&call.account).map_err(|error| error.to_string())?;
+    match result {
+        Err(error) => {
+            spacetimedb::log::warn!("Transfer {} refused: {error}", call.transfer_id);
+            let origin = bsatn::from_slice(&call.origin).unwrap_or_else(|error| {
+                spacetimedb::log::error!(
+                    "Transfer {} carries an unreadable origin ({error}); its departure record names it",
+                    call.transfer_id
+                );
+                departure_origin(ctx, call.transfer_id)
+            });
+            abort(
+                ctx,
+                call.transfer_id,
+                call.character_guid,
+                origin,
+                call.connection,
+            );
+        }
+        Ok(()) => roll_forward(
+            ctx,
+            call.transfer_id,
+            call.character_guid,
+            call.realm,
+            call.database,
+            call.connection,
+            call.revision,
+        ),
+    }
+    Ok(())
+}
+
+fn departure_origin(ctx: &ReducerContext, transfer_id: u64) -> Option<NativeTeleportOrigin> {
+    match ctx
+        .db
+        .game_transfer_departure()
+        .transfer_id()
+        .find(transfer_id)
+        .map(|departure| departure.passenger)
+    {
+        Some(DeparturePassenger::WorldSession(departure)) => departure.origin,
+        _ => None,
+    }
+}
+
+/// Settles a Transfer its target never imported: the Character returns to its origin on this Shard
+/// and its World Session ends.
+pub(super) fn abort(
+    ctx: &ReducerContext,
+    transfer_id: u64,
+    guid: u64,
+    origin: Option<NativeTeleportOrigin>,
+    connection: u128,
+) {
+    if let Err(error) = transfer::apply_abort(&mut CtxShard { ctx }, transfer_id) {
+        spacetimedb::log::error!("Transfer {transfer_id} keeps its Escrow: {error}");
+        return;
+    }
+    departed(ctx, transfer_id);
+    clear_pending_playtest(ctx, guid);
+    if origin.is_none() {
+        spacetimedb::log::error!(
+            "Transfer {transfer_id} aborted without an origin: Character {guid} stays at its destination"
+        );
+    }
+    super::teleport::restore_origin(ctx, guid, origin);
+    super::disconnect(ctx, ConnectionId::from_u128(connection));
+}
+
+/// Settles a Transfer its target imported: the source copy goes and the Realm Shard is told.
+pub(super) fn roll_forward(
+    ctx: &ReducerContext,
+    transfer_id: u64,
+    guid: u64,
+    realm: remote::Identity,
+    target: remote::Identity,
+    connection: u128,
+    revision: u64,
+) {
+    let Some(account_id) = ctx
+        .db
+        .game_character()
+        .guid()
+        .find(guid)
+        .map(|character| character.account_id)
+    else {
+        spacetimedb::log::error!(
+            "Transfer {transfer_id} was imported but Character {guid} is missing here; it keeps its Escrow"
+        );
+        return;
+    };
+    if let Err(error) = transfer::apply_confirm(&mut CtxShard { ctx }, transfer_id)
+        .and_then(|()| transfer::apply_finish_step(&mut CtxShard { ctx }, transfer_id))
+    {
+        spacetimedb::log::error!(
+            "Transfer {transfer_id} was imported but its source cannot finish: {error}"
+        );
+        return;
+    }
+    departed(ctx, transfer_id);
     crate::peer::queue(
         ctx.db.game_native_transfer_moved(),
         NativeTransferMoved {
             id: 0,
-            database: call.realm,
-            world: call.database,
-            transfer_id: call.transfer_id,
-            character_guid: call.character_guid,
-            account_id: account.id,
-            connection: call.connection,
-            revision: call.revision,
+            database: realm,
+            world: target,
+            transfer_id,
+            character_guid: guid,
+            account_id,
+            connection,
+            revision,
         },
-    )?;
-    Ok(())
+    )
+    .expect("a Transfer directory update has fixed-size fields");
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -703,6 +935,8 @@ pub fn debug_insert_native_transfer_arrival(
 }
 
 crate::outside_table_catalog!(
+    game_transfer_departure,
+    game_transfer_refusal,
     game_native_transfer_pending,
     game_native_transfer,
     game_native_transfer_moved,
@@ -717,6 +951,9 @@ pub fn native_transfer_moved_answered(
     call: NativeTransferMoved,
     result: Result<(), String>,
 ) {
+    if crate::peer::require_host_result(ctx).is_err() {
+        return;
+    }
     if let Err(error) = result {
         spacetimedb::log::error!(
             "Transfer {} directory update waits: {error}",
@@ -823,6 +1060,9 @@ pub fn native_transfer_release_answered(
     mut call: NativeTransferRelease,
     result: Result<(), String>,
 ) {
+    if crate::peer::require_host_result(ctx).is_err() {
+        return;
+    }
     if let Err(error) = result {
         spacetimedb::log::error!("Transfer {} release waits: {error}", call.transfer_id);
         ctx.db

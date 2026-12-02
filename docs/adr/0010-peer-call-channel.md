@@ -119,10 +119,10 @@ until it lands. The other three answer a request that a deadline settles.
 
 | Outbox | Direction | Receiver | `on_result` | Retry | Fate |
 | --- | --- | --- | --- | --- | --- |
-| `game_native_transfer` `transfer.rs:37` | W to W | `:177` | `:285` | none: abort and disconnect | Call, step 4 |
-| `game_native_transfer_moved` `transfer.rs:270` | W to R | `:352` | `:608` | `game_native_transfer_moved_retry` `:400`, 30 s | Call, step 4 |
-| `game_native_transfer_release` `transfer.rs:454` | W to W | `:642` | `:712` | `game_native_transfer_release_retry` `:427`, 30 s | Call, step 4 |
-| `game_package_relocation_delivery` `package_relocation.rs:81` | W to W, W to R | `:387` | `:524` | `game_package_relocation_retry` `:91`, 1 s | Call, step 1; one saga in step 4 |
+| `game_native_transfer` `transfer.rs:38` | W to W | `:278` | `:387` | none: abort and disconnect | Call, step 4 |
+| `game_native_transfer_moved` `transfer.rs:371` | W to R | `:454` | `:715` | `game_native_transfer_moved_retry` `:502`, 30 s | Call, step 4 |
+| `game_native_transfer_release` `transfer.rs:558` | W to W | `:750` | `:821` | `game_native_transfer_release_retry` `:530`, 30 s | Call, step 4 |
+| `game_package_relocation_delivery` `package_relocation.rs:97` | W to W, W to R | `:531` | `:603` | `game_package_relocation_retry` `:107` | Kind 3 since step 1, which keeps this outbox only to drain; one saga in step 4 |
 
 ### Session control
 
@@ -450,8 +450,8 @@ For part 2, found in part 1:
 
 Transfer and Package relocation move a Character by the same three legs. Import goes to the target,
 and an accepted Import confirms the source's Transfer fence. Moved goes to the Realm, which applies
-`plan_move`. Release goes to the target. Today the two copies hold about 800 lines
-(`transfer.rs:77-749`, `package_relocation.rs:291-601`).
+`plan_move`. Release goes to the target. Today the two copies hold about 950 lines without their
+debug fixtures (`transfer.rs:72-858`, `package_relocation.rs:302-616`; lines at `2374d2b8f`).
 
 Proposed: one `Transfer` call kind with `Import`, `Moved` and `Release` messages and a passenger.
 `Passenger::WorldSession` carries the connection, seeds, proof, Session, teleport counter, origin
@@ -462,6 +462,38 @@ both passengers.
 
 This is the riskiest step, so it comes last. Rejecting it leaves Transfer in its own tables and
 Package relocation on the call lane. Nothing earlier depends on it.
+
+Amended for step 4, accepted 2026-12-02: kind 13 `Transfer` carries `Import`, `Moved` and `Release`
+with a `Crossing` (`account_id` a plain field) and a `Passenger`; a World Session Import that is
+Undelivered aborts, a Package Import resends; Moved resends with the channel's backoff. It ships in
+four pull requests: 4.1 hardening without a protocol change, 4.2 Package relocation on kind 13, 4.3
+the World Session on kind 13, and 4.4 publish B with step 2's.
+
+Found in 4.1, on the pinned Host (`7c3ee551`), with two World Shards and a Realm Shard on one node:
+
+- A host stopped after the target committed an Import, while the source could not yet record the
+  answer (a reducer held its write lock), resent the Import after restart. The target answered from
+  its stored outcome without importing again, and the source's result reducer then ran with `Ok` 6.8
+  s after the kill. A host stopped while the source's result reducer ran resumed the same way. Both
+  ended with one copy of the Character, on the target.
+- A target whose Import trapped after writing its rows, or ran out of its budget (about 11 to 16 s of
+  wall time), rolled back; the source aborted and kept the only copy.
+- A source does not resend while its first request waits: a 12 s receiver drew no transport error
+  (`retry_count` 0), so no duplicate delivery of one sequence was provoked.
+- The source saves the answer before its result reducer and reuses it after a restart
+  (`idc_actor.rs`, `run_idc_loop`); a failed result reducer still deletes its call.
+- 2.14 makes an `on_result` reducer private, so only the database's owner can call it besides the
+  host, which calls it as `Identity::ZERO` (`idc_actor.rs`, `callback_params`). The Transfer and
+  Peer Call result reducers now refuse any other caller, so the Operator cannot forge a result; the
+  other result reducers are left to their steps.
+- One `game_peer_call` lane, measured with Package relocations, whose Import and Release already
+  share it: an Import of 150 KB, 400 KB and 975 KB committed on its target 7, 8 and 32 ms after it was
+  queued, and its relocation arrived after 39, 45 and 89 ms. Forty Imports of 400 KB queued at once
+  took about 30 ms each; a small call behind them was answered after 1.37 s, the first relocation
+  arrived after 1.39 s and the last after 2.02 s. With Imports on a lane of their own, the first would
+  arrive about 0.23 s and the last about 1.4 s after the batch, from the same numbers.
+- A Transfer stuck in Escrow is settled by asking its target (Peer Call kind 14,
+  `operator_resolve_transfer`); see [a stuck Transfer](../character-transfer.md#a-stuck-transfer).
 
 ### 9. Character facts: one report, three tables
 
@@ -552,7 +584,7 @@ Each step is one independently mergeable pull request. The `.py` checks run thro
 | 1. Channel and Package kinds. Publish A done in [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471); publish B open | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
 | 2. Requests and answers, one pull request per kind: 2.1 Mail, 2.2 Communication, 2.3 Instance, 2.4 Auction, 2.5 Guild, 2.6 Party | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs`; each adds its kind to `native/peer_call.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`, `peer_mail.rs`, `peer_communication.rs`; the `check.py` checks `realm-communication` (which runs `realm_guild.py`, `realm_petition.py`, `realm_mail.py`, `realm_auction.py` and `realm_meeting_stone.py`), `instance-shard`, `instance-allocation`, `package-groups` and `package-deletion`. The shared `instance-resets` check runs on one Shard and reaches no outbox | Decision 6, per kind |
 | 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_peer_call_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
-| 4. One Transfer saga | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs` removal tests; `package_transfer.py`, `package_relocation.py`, the Transfer and teleport checks in `check.py` | Decision 6, with no Transfer in flight: `game_transfer_out` and `game_transfer_in` empty |
+| 4. One Transfer saga. 4.1, hardening, open | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md`; 4.1 adds `native/transfer_resolve.rs` | `peer_shards.rs` removal tests; `transfer_resolve.rs`; `package_transfer.py`, `package_relocation.py`, `transfer_recovery.py`, the Transfer and teleport checks in `check.py` | Decision 6. Publish A keeps the old receivers, so a Transfer in flight finishes; publish B needs the old Transfer outboxes and retry tables empty, not the Escrow ledger |
 
 ### Notes for later steps
 
@@ -611,7 +643,8 @@ Found in step 1; not done there.
   trip stays under 1 / B: about 2.7 ms for the 369 above. The `/who` term grows with N, so the
   threshold falls as World Shards are added. That is a floor for Shards on one host: a Realm with
   Shards on different hosts must measure its round trip before it relies on one lane, and needs a
-  second command lane when its round trip exceeds 1 / B for its own N and P.
+  second command lane when its round trip exceeds 1 / B for its own N and P. Step 4.1 measured large calls (Transfer
+  Imports of up to 975 KB) on one node; see [decision 8](#8-one-transfer-saga).
 - Whether dropping an outbox table removes its `st_outbound_stream` rows.
 - Row counts of the old tables on the production Shard. This proposal read no production state.
 - The pinned Host revision. `native-host/prepare-host.py` pins `7c3ee551`. The local Host checkout

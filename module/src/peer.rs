@@ -38,6 +38,16 @@ pub fn idc_peer_hello(ctx: &ReducerContext) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuses a caller other than the host. SpacetimeDB 2.14 lets a database's owner call an
+/// `on_result` reducer, which the host calls as `Identity::ZERO`, so the Operator could forge a result.
+pub(crate) fn require_host_result(ctx: &ReducerContext) -> Result<(), String> {
+    if ctx.sender() == Identity::ZERO {
+        Ok(())
+    } else {
+        Err("only the host delivers a call's result".into())
+    }
+}
+
 /// The most BSATN bytes one outbox row may hold. Read `docs/danger-zones.md#peer-message-ceiling`
 /// before raising it.
 pub(crate) const MESSAGE_CEILING_BYTES: usize = 1 << 20;
