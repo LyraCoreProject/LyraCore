@@ -78,9 +78,13 @@ impl LegInFlight {
         (at, t >= 1.0)
     }
 
-    /// The heading the client draws at `now_micros` on a path: toward the next point, and along
-    /// the last segment once the path has landed. `None` on a straight leg.
-    fn drawn_heading_on_path(&self, at: Point, now_micros: u64) -> Option<f32> {
+    /// The heading the client draws at `now_micros`: along a straight leg; on a path toward the
+    /// next point, and along the last segment once the path has landed. `None` on a leg in place.
+    fn drawn_heading(&self, at: Point, now_micros: u64) -> Option<f32> {
+        if self.waypoints.is_empty() {
+            let (dx, dy) = (self.dest.x - self.start.x, self.dest.y - self.start.y);
+            return (dx != 0.0 || dy != 0.0).then(|| dy.atan2(dx));
+        }
         let (_, landed) = self.rendered_at(now_micros);
         if !landed {
             return self.heading_on_path(at, now_micros);
@@ -163,7 +167,7 @@ pub(crate) fn stop_on_leg(w: &impl MotionSink, leg: &LegInFlight, now_micros: u6
     }
     finite_point(at.x, at.y, at.z).then(|| Stop {
         at,
-        heading: leg.drawn_heading_on_path(at, now_micros),
+        heading: leg.drawn_heading(at, now_micros),
     })
 }
 
@@ -1736,7 +1740,7 @@ mod drawn_heading_tests {
         let leg = path_leg(vec![(10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]);
         let (at, _) = leg.rendered_at(2_000_000);
         let heading = leg
-            .drawn_heading_on_path(at, 2_000_000)
+            .drawn_heading(at, 2_000_000)
             .expect("a landed path has a heading");
         assert!(
             (heading - std::f32::consts::FRAC_PI_2).abs() < 1e-5,
@@ -1749,7 +1753,7 @@ mod drawn_heading_tests {
         let leg = path_leg(vec![(10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]);
         let (at, _) = leg.rendered_at(250_000);
         let heading = leg
-            .drawn_heading_on_path(at, 250_000)
+            .drawn_heading(at, 250_000)
             .expect("a path in flight has a heading");
         assert!(heading.abs() < 1e-5, "east toward (10, 0): {heading}");
     }

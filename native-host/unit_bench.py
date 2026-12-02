@@ -39,12 +39,13 @@ DATABASE_COUNTERS = {
     'spacetime_num_bytes_written_total': 'bytes_written',
 }
 ADR_METRICS = (DURATION, *WRITES, *DATABASE_COUNTERS)
-PHASES = ('idle', 'wander', 'motion', 'combat', 'idle_end')
+PHASES = ('idle', 'wander', 'motion', 'combat', 'chase', 'idle_end')
 # Per phase, the activity a window must show, as (table, reducer) inserts per second.
 ACTIVITY = {
     'wander': ('game_creature_spline', 'tick_creatures'),
     'motion': ('game_world_entity', 'native_world_motion'),
     'combat': ('game_combat_event_live', 'tick_melee'),
+    'chase': ('game_creature_spline', 'tick_creatures'),
 }
 NOTES = [
     'Firings are the count of spacetime_reducer_plus_query_duration_sec. spacetime_num_txns_total counts '
@@ -70,6 +71,8 @@ SPAWN_BATCH = 256
 START_FORWARD, STOP, HEARTBEAT, ATTACK_STOP = 0xb5, 0xb7, 0xee, 0x142
 MOVEFLAG_FORWARD = 0x1
 FACING_CREATURE = math.pi / 2
+# One client clock for every movement the benchmark sends; the Module drops a movement older than the last.
+CLIENT_CLOCK = time.monotonic()
 
 # A Prometheus text sample: name, optional {labels}, value. Label values escape \\, \" and \n.
 SAMPLE = re.compile(r'^([A-Za-z_:][A-Za-z0-9_:]*)(?:\{(.*)\})?\s+(\S+)')
@@ -422,12 +425,11 @@ class Runs:
 
     def __init__(self, clients, speed, length, hz):
         self.clients, self.speed, self.length, self.hz = clients, speed, length, hz
-        self.clock = time.monotonic()
         self.stopping = asyncio.Event()
         self.task = asyncio.create_task(self.run())
 
     async def send(self, opcode, flags, offset, orientation):
-        timestamp = int((time.monotonic() - self.clock) * 1000) + 1
+        timestamp = int((time.monotonic() - CLIENT_CLOCK) * 1000) + 1
         for client in self.clients:
             x, y, z, _ = client.place
             client.send(opcode, struct.pack('<IIffffI', flags, timestamp, x + offset, y, z, orientation, 0))
@@ -459,6 +461,47 @@ class Runs:
         await asyncio.gather(*(client.fence() for client in self.clients))
 
     async def stop(self):
+        self.stopping.set()
+        await self.task
+
+
+class Circles:
+    """Moves every Character as a client does around a circle of `radius` yd that starts and ends at
+    its place, at `speed` yd/s with heartbeats at `hz`, so its chasing creature re-plans within one
+    cell. `stop()` finishes the lap and turns each Character back to face its creature."""
+
+    def __init__(self, clients, speed, radius, hz):
+        self.clients, self.speed, self.radius, self.hz = clients, speed, radius, hz
+        self.stopping = asyncio.Event()
+        self.task = asyncio.create_task(self.run())
+
+    async def send(self, opcode, flags, angle, facing=None):
+        timestamp = int((time.monotonic() - CLIENT_CLOCK) * 1000) + 1
+        orientation = (angle + math.pi / 2) % (2 * math.pi) if facing is None else facing
+        for client in self.clients:
+            x, y, z, _ = client.place
+            at_x = x - self.radius + self.radius * math.cos(angle)
+            at_y = y + self.radius * math.sin(angle)
+            client.send(opcode, struct.pack('<IIffffI', flags, timestamp, at_x, at_y, z, orientation, 0))
+        await asyncio.gather(*(client.writer.drain() for client in self.clients))
+
+    async def run(self):
+        await self.send(START_FORWARD, MOVEFLAG_FORWARD, 0.0)
+        self.began = time.monotonic()
+        while True:
+            await asyncio.sleep(1 / self.hz)
+            angle = self.speed * (time.monotonic() - self.began) / self.radius
+            if self.stopping.is_set() and angle >= self.end:
+                break
+            await self.send(HEARTBEAT, MOVEFLAG_FORWARD, angle)
+        await self.send(STOP, 0, self.end)
+        await self.send(STOP, 0, self.end, FACING_CREATURE)
+        await asyncio.gather(*(client.fence() for client in self.clients))
+
+    async def stop(self):
+        lap = 2 * math.pi
+        angle = self.speed * (time.monotonic() - self.began) / self.radius
+        self.end = (math.floor(angle / lap) + 1) * lap
         self.stopping.set()
         await self.task
 
@@ -520,6 +563,10 @@ async def run(host, args):
                 for client, creature in zip(clients[:args.pairs], creatures):
                     host.call('debug_engage', [client.guid, creature])
                     host.call('debug_engage', [creature, client.guid])
+            elif name == 'chase':
+                for client, creature in zip(clients[:args.pairs], creatures):
+                    host.call('debug_engage', [creature, client.guid])
+                runs = Circles(clients[:args.pairs], args.speed, args.circle_radius, args.hz)
             await asyncio.sleep(args.warmup)
             print(f'measuring {name} for {args.repeat} x {args.seconds / args.repeat:g} s', file=sys.stderr, flush=True)
             windows, samples = await measure(host, database, clients, args.seconds / args.repeat, args.repeat)
@@ -534,6 +581,9 @@ async def run(host, args):
                 set_wandering(host, entry, False)
             elif name == 'motion':
                 await runs.stop()
+            elif name == 'chase':
+                await runs.stop()
+                await end_combat(host, clients)
             elif name == 'combat':
                 phase['wounded'], failed = wounds(host, paired)
                 if phase['wounded'] != len(paired) or failed:
@@ -621,6 +671,7 @@ def main():
     parser.add_argument('--hz', type=float, default=2, help='heartbeats per second of a running Character')
     parser.add_argument('--speed', type=float, default=7, help='yards per second of a running Character')
     parser.add_argument('--run-length', type=float, default=40, help='yards of each run before a Character turns')
+    parser.add_argument('--circle-radius', type=float, default=8, help='yards of the circle a chased Character runs')
     parser.add_argument('--quick', action='store_true', help='5 s warm-up and 15 s phases; writes no result unless --output')
     parser.add_argument('--timeout', type=int, default=900, help='seconds before the run stops its Host and fails')
     args = parser.parse_args()

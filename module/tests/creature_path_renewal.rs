@@ -72,7 +72,7 @@ fn a_path_renewed_mid_leg_starts_where_the_client_renders_the_mover() {
     );
     assert_near(
         position(&shard.query_rows(&row_query)[0]),
-        start,
-        "the stored row must hold the renewed path's start",
+        stored_before,
+        "a renewal within the wolf's cell writes no row, so the stored row keeps its earlier point",
     );
 }

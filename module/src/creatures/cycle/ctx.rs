@@ -267,7 +267,7 @@ pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> O
 pub(crate) fn leg_position(leg: &CreatureSpline, now_micros: u64) -> (Point, Option<f32>) {
     let leg = as_leg(leg.clone(), false);
     let (at, _) = leg.rendered_at(now_micros);
-    (at, leg.drawn_heading_on_path(at, now_micros))
+    (at, leg.drawn_heading(at, now_micros))
 }
 
 fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
@@ -384,12 +384,14 @@ impl MotionSink for CtxWorld<'_> {
             .as_mut()
             .and_then(|legs| legs.movers.remove(&leg.guid));
         if mover.is_some_and(|mover| tick::leg_write_due(&mover, (at.x, at.y), landed)) {
-            let heading = leg.drawn_heading_on_path(at, crate::time::now_micros(self.ctx));
+            let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
             self.place(leg.guid, at, Some(moved_ms), heading);
         }
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
-        if let Some(e) = self.place(leg.guid, at, None, None) {
+        let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
+        let stopped_ms = crate::time::now_ms_u32(self.ctx);
+        if let Some(e) = self.place(leg.guid, at, Some(stopped_ms), heading) {
             leg::halt(self.ctx, &e);
         }
     }

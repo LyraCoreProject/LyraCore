@@ -37,7 +37,9 @@ Each `WorldEntity::update` also reads the old row again, stamps the work-set fla
 money and stand state on every write, movement samples included.
 
 SpacetimeDB 2.14 counts index work per row version as the number of indexes, here the primary key
-and 11 secondary indexes. One committed update changes 24 index entries.
+and 11 secondary indexes. One committed update changes 24 index entries. By step 5 the
+`owner_identity` retirement (#1467) had removed `by_owner`: 10 secondary indexes and 22 entries
+per update. Step 5 left 6, so an update changes 14.
 
 | Index | Readers | Can go |
 | --- | --- | --- |
@@ -49,13 +51,17 @@ and 11 secondary indexes. One committed update changes 24 index entries.
 | `by_entry` | Template edits, EventAI, and the sweep, which lists Characters as entry 0 | No |
 | `by_owner_guid` | Pets, guardians, PvP, the health Relay | No |
 | `by_regeneration_pending` | `combat/energy.rs:62`, creature recovery | Moves with the vitals (§3) |
-| `by_regeneration_type` | `combat/regeneration.rs:160`, on every melee tick | Moves with the vitals (§3) |
+| `by_regeneration_type` | `combat/regeneration.rs:160`, on every melee tick. None since #1442, whose melee tick reads only due deadlines | Dropped in step 5 |
 | `by_combat_active` | The creature sweep | No |
 | `by_simulation_indexed` | `world::backfill_simulation`, which each creature tick runs first. 84 durable-test SQL edits set the flag false so that the backfill stamps the work-set flags again | No, unless those tests change |
 
 **Decision 1.** Drop `by_cell_entry`, `by_map` and `by_grid`. Their readers use `by_cell`. A
 committed update then changes 18 index entries instead of 24. Dropping `by_cell_entry` needs a
 same-named `LyraCoreProject/packages` branch that moves playerbots off it.
+
+Step 5 dropped those three and `by_regeneration_type`, which had no reader. The dungeons and
+playerbots Packages also read `by_map`, in `deadmines_verify.rs` and two playerbots fixtures; the
+paired Packages branch moved them to the `(map_id, instance_id)` prefix of `by_cell`.
 
 ## 2. Measure first
 
@@ -87,8 +93,11 @@ database `spacetime_num_rows_scanned_total`, `spacetime_num_index_seeks_total` a
   - `wander`: the wanderers wander.
   - `motion`: the Characters move as a client does. They run at 7 yd/s along a 40 yd line and
     back, with a start and a stop at each turn and heartbeats at 2 Hz.
-  - `combat`: the K pairs fight. It comes last of the activities, so nothing has to stop a fight
-    while another activity runs.
+  - `combat`: the K pairs fight. It comes after the other activities, so nothing has to stop a
+    fight while another activity runs.
+  - `chase` (added in step 5): after the fight is cleared, each of the K creatures is engaged on
+    its Character, which runs laps of an 8 yd circle at 7 yd/s and does not fight back. The
+    creatures chase and re-plan, mostly within one cell. The fight is cleared again at its end.
   - `idle_end`: after the Characters stop attacking and the fight is cleared, a second idle phase
     shows drift over the run.
 
@@ -106,7 +115,7 @@ database `spacetime_num_rows_scanned_total`, `spacetime_num_index_seeks_total` a
 - **Costs.** Reducer busy time ranks the largest costs. Rows and index entries are supporting
   detail: SpacetimeDB derives them at commit, with index entries as row versions times the
   indexes of the table, and an update equal to the committed row counts nothing.
-- **Bound.** About 6 minutes with the defaults, and `--quick` runs 15 s phases. It starts one
+- **Bound.** About 7 minutes with the defaults, and `--quick` runs 15 s phases. It starts one
   Host and stops `spacetimedb-standalone` on every exit path. All counts are arguments.
 - **Where.** Results go to `native-host/results/unit-cost/<date>-<commit>.json`. Each later step's
   pull request commits a result from the same machine as its baseline and quotes both, with
@@ -174,9 +183,8 @@ it does not store its landing as it starts the leg.
   only on a cell change, a landing, or a halt for an obstruction or a movement block
   (`tick::leg_write_due`). `PERSIST_MAX_DRIFT_YD` is for Characters' client movement.
 - The pass reads every spline in scope in each of the 4 firings per 500 ms
-  (`CtxWorld::legs_in_flight`, `creatures/cycle/ctx.rs`). Step 5 adds a private
-  `game_creature_leg_due` row (guid, due time: the earlier of the arrival and the next cell
-  crossing, indexed by due time) so that the pass seeks due legs.
+  (`CtxWorld::legs_in_flight`, `creatures/cycle/ctx.rs`). Step 5 measured a private
+  `game_creature_leg_due` row that would let it seek due legs, and did not adopt it (below).
 - A reader of the stored columns sees the leg's start or its last cell crossing, up to a cell
   diagonal plus one firing behind. The `disallowed_fields` lint and `stored_position_tripwire` keep
   such reads to listed files.
@@ -214,19 +222,29 @@ Step 4 settled the points that the review of step 3 left:
 - Charge fidelity is a separate change: the vmangos swing delay, arming the attack at landing for
   the selected target, and swing timers that survive a re-arm of the same target.
 
-For step 5:
+Step 5 settled the points that the review of step 4 left:
 
-- Build the set of units on a leg from the due rows, which name every unit on a leg, and keep the
-  obstruction check at every firing for a leg on a path, or a closed door would stop a creature
-  only at a due event.
-- A re-plan writes the mover row only because a straight leg's heading comes from the stored
-  `orientation` (`world/position.rs` `position_on_leg`), and `leg::begin` stamps `leg_ends_ms` and
-  `last_move_ms` there. If `position_on_leg` derived a straight leg's heading from the leg, a
-  re-plan within one cell could skip the write. That is where the remaining saving for chases and
-  walks home is.
-- The obstruction check measures one firing back with `MOVE_TICK_MICROS`. A firing that runs late,
-  or a tick armed at another interval, leaves a stretch unchecked. A real previous-firing time per
-  slice on the tick cursor would close that gap.
+- Re-plans. A straight leg's heading comes from the leg (`LegInFlight::drawn_heading`), so
+  `world::position`, a landing, a halt and a stop face along it without the stored `orientation`.
+  `leg::start` writes no unit row when a creature replaces a leg in flight and only its pose and
+  move time would change, in the same cell. A stop or a halt that ends a leg in flight stamps the
+  move time, because the back-off reads it to wait 2 s after a creature stops; a re-plan that wrote
+  nothing has left it at the last stored leg start. A leg that sets `leg_ends_ms` still writes.
+  The benchmark gained a `chase` phase to measure this (§2). There it cut `tick_creatures`
+  unit-row writes about 7% (14.7 to 13.6 per firing), with no busy-time change beyond the spread:
+  most chase writes are landings and turns to face, because the chased Character's stored
+  position moves about once a second, so a chaser often reaches it before it re-plans.
+- The due table. A private `game_creature_leg_due` row per leg, indexed by due time, let the pass
+  read only the legs due to enter a cell, land or check their path (#1494, held as a draft). The
+  unit cost benchmark (§2) with steps 5A, 5B and 5C together showed no `tick_creatures` busy-time
+  change beyond the spread of identical runs (wander +6.1% against a 13.7% spread). Its wanderers
+  keep about 45 legs in flight, so the scan it removed was about 350 rows a second, while
+  `leg_of`, no longer able to skip a still unit, made about 4,100 more index seeks a second
+  (+6.4%) and each leg added three due-row writes. It also obliged every source that holds a unit
+  mid-leg to make the leg due. It is held until a benchmark with hundreds of long legs in flight
+  shows a gain.
+- `LegsInScope` and the obstruction lookback stay as step 4 left them: the pass reads every leg in
+  scope, and a path is checked from the point it drew one firing ago.
 
 ## 5. Modifiers folded on write
 
@@ -383,7 +401,7 @@ Each step is one pull request that merges alone. Steps 1 to 4 change no schema.
 | 2 | Aura Relay batched per unit per scope (§6) | `module/src/native/aura.rs`, `module/src/spell/tables.rs`, `module/src/spell/cast/resolve.rs`, `module/src/spell/cast/impact.rs`, `module/src/spell/proc.rs`, `module/src/spell/scheduler.rs`, `module/src/spell/control.rs`, `module/src/spell/spell_modifier.rs`, `module/src/ghost.rs`, `module/src/creatures/hunter_pet_aura.rs`, `module/src/talent.rs`, `module/src/character.rs`, `module/src/form/mod.rs`, `module/src/items/equip.rs`, `module/src/tripwires.rs` | `native_conformance`, `aura_tick`, `aura_charges`, `party_area_auras`, `forms`, `mount`, the native check | Publish, repair |
 | 3 | `world::position` and its callers; the Package `actor` operation (§4) | `module/src/world/`, the §4 callers, `docs/package-api.md` | `melee_reach`, `creature_reaction`, `creature_assistance`, `instant_area_spell_targets`, `white_melee`; paired Packages branch | Publish, repair |
 | 4 | The advance pass stops stepping and restoring | `module/src/creatures/cycle/ctx.rs`, `module/src/creatures/cycle/mod.rs`, `module/src/creatures/tick/mod.rs`, `module/src/creatures/leg.rs` | `creature_advance_persist` rewritten for leg start, crossing and landing; `creature_path_renewal`, `encounter_move`, `creature_death_stop`, `aoi`, the native check | Publish, repair |
-| 5 | Drop three unit-row indexes; add `by_owner_slot`; add `game_creature_leg_due` | `module/src/world.rs`, `module/src/helpers.rs`, `module/src/creatures/tick/mod.rs`, `module/src/items/tables.rs`, `module/src/items/ops.rs`, `docs/schema.md`, `docs/danger-zones.md` | `aoi`, `instant_area_spell_targets`, `selected_unit_spell_targets`, `full_world_population`, `additive_upgrade` | Planned update. A leg with no due row gets one at the next pass |
+| 5 | Drop four unit-row indexes (5A); add `by_owner_slot` (5B); a straight leg's heading from the leg, and no unit-row write for a re-plan within one cell (5C). `game_creature_leg_due` was measured and not adopted (§4) | `module/src/world.rs`, `module/src/helpers.rs`, `module/src/creatures/tick/mod.rs`, `module/src/items/tables.rs`, `module/src/items/ops.rs`, `module/src/creatures/leg.rs`, `module/src/creatures/cycle/`, `docs/schema.md`, `docs/danger-zones.md` | `aoi`, `instant_area_spell_targets`, `selected_unit_spell_targets`, `full_world_population`, `additive_upgrade`, the Item targets, `creature_advance_persist`, `creature_path_renewal`, `creature_chase_replan` | 5A and 5B: planned update, index changes only. 5C: code only |
 | 6 | Stat Projection (§5); `sheet_*` retire | `module/src/modifiers/`, `module/src/spell/tables.rs`, `module/src/spell/effects.rs`, `module/src/items/equip.rs`, `module/src/combat/`, `module/src/native/view.rs`, `module/src/native/visibility.rs`, `module/src/tripwires.rs`, `module/src/world.rs`, `docs/schema.md`, `docs/danger-zones.md` | `white_melee`, `spell_hit_table`, `spell_roll_inputs`, `forms`, `random_property_stats`, `combat_durability`, `native_conformance`, the audit reducer; rerun the white melee Roll Conformance | Planned update. Repair builds the rows before the listeners open |
 | 7 | `game_unit_pose`, if §3's gate passes | `module/src/world.rs`, `module/src/world/`, `module/src/aoi.rs`, every pose reader, durable-test SQL | The durable suite, the native check, `additive_upgrade`, the Package tests | Planned update. Repair builds the rows before the listeners open. Paired Packages branch |
 | 8 | `game_unit_vitals`, if §3's gate passes | `module/src/world.rs`, `module/src/combat/`, `module/src/combat/regeneration.rs`, `module/src/combat/energy.rs`, every vitals reader, durable-test SQL | As step 7, and `character_regeneration`, `energy_regen` | As step 7 |
