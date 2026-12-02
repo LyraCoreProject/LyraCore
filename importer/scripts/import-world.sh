@@ -172,6 +172,7 @@ if [ -n "${PRE_FOREIGN// /}" ]; then
   echo "[world] ALLOW_MAP_SWITCH=1 — overwriting '$DB' with map(s) $(echo "$EXPECTED_MAPS" | tr '\n' ' ') anyway"
 fi
 
+echo "[world] a base import holds the Shard for seconds at a time; run it with play stopped (docs/data-ingestion.md#full-source-import)"
 if [ -n "$WORLD_PROFILE" ]; then
   echo "[world] ETL  --world-profile $WORLD_PROFILE  → $DB"
 else

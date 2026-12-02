@@ -414,6 +414,10 @@ WORLD_PROFILE=full-world DBC=/path/to/client/Data \
   bash importer/scripts/import-world.sh
 ```
 
+Run a base import with play stopped. On a populated Shard the first creature-spawn call of a
+reimport holds the Shard for about 3 s, because it despawns every live creature, and the first
+creature-loot call for about 2 s; the batch paragraph below has the detail.
+
 The importer reaches the node over plain HTTP as the Operator and does not run the `spacetime` CLI.
 `--server` takes an `http://<host>:<port>` URL or a server nickname saved in the SpacetimeDB CLI
 configuration; it defaults to `local`. The importer reads the nickname and the Operator's
@@ -477,9 +481,11 @@ templates, displays and Flat Casts. The `dbc` family owns the Random Property an
 enchantment catalogue; the `items` family checks its Property Pool weights against the client's
 catalogue and loads only the weights.
 
-Run a base import with play stopped. One batch holds the Shard while it runs: clearing and
-reloading 1.25 M creature loot rows takes about 2.5 s in its first batch, as the SQL `DELETE` did
-before.
+Run a base import with play stopped. One batch holds the Shard while it runs. The first
+creature-loot batch clears 1.25 M rows and reloads its own, about 2 to 2.5 s. The first
+creature-spawn batch of a reimport despawns every live creature and deletes every spawn, about 3 s
+on a full-world Shard (measured 2026-12-02). The SQL `DELETE` and the packed spawn import before
+`load_rows` held the Shard as long.
 
 The script reads the profile's primary map with `--print-primary-map`. Without a profile on map 0,
 it reads the default slice, forced creatures and Deadmines map from `--print-legacy-defaults`.

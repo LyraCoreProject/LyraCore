@@ -388,7 +388,8 @@ itself when a Character queues.
 A Realm with a Realm Shard keeps every old answer on every Shard, after the import too; see
 [Battlegrounds](instance-lifecycle.md#battlegrounds).
 
-Then, with play stopped as for any base import and with the updated importer:
+Then, with play stopped as for any base import (its first batches hold the Shard for seconds, see
+[data ingestion](data-ingestion.md#full-source-import)) and with the updated importer:
 
 1. Publish the Module first: the `battlegrounds` Import Family loads through the Row Loader, which
    refuses a Module without its tables.
