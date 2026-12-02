@@ -5,7 +5,7 @@ use spacetimedb::{
 
 use super::{
     directory, fact_report, package_creation, package_guild, package_relocation,
-    realm_communication, realm_mail, realm_report,
+    realm_communication, realm_mail, realm_report, transfer_resolve,
 };
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
@@ -35,10 +35,13 @@ pub(crate) enum CallKind {
     /// A Mail on its way to its recipient: to the Realm Shard, which routes it on, or from the Realm
     /// Shard to the World Shard that holds the recipient.
     Mail = 12,
+    /// A source's question to a Transfer's target, and its answer. 13 is reserved for the Transfer
+    /// saga.
+    TransferResolve = 14,
 }
 
 impl CallKind {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -47,6 +50,7 @@ impl CallKind {
         Self::CharacterProfiles,
         Self::Communication,
         Self::Mail,
+        Self::TransferResolve,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -205,6 +209,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::CharacterProfiles => directory::apply_profiles(ctx, decode(payload)?),
         CallKind::Communication => realm_communication::apply(ctx, decode(payload)?),
         CallKind::Mail => realm_mail::apply(ctx, decode(payload)?),
+        CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
 }
@@ -252,6 +257,9 @@ pub fn idc_peer_report(ctx: &ReducerContext, kind: u16, payload: Vec<u8>) -> Res
 
 #[reducer(on_result(game_peer_report))]
 pub fn peer_report_answered(ctx: &ReducerContext, report: PeerReport, result: Result<(), String>) {
+    if crate::peer::require_host_result(ctx).is_err() {
+        return;
+    }
     let outcome = classify(result);
     report::answered(ctx, report.database.0, report.id, outcome);
 }
@@ -294,6 +302,10 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return realm_mail::answered(ctx, target, message, outcome),
             Err(error) => error,
         },
+        Some(CallKind::TransferResolve) => match decode(&call.payload) {
+            Ok(message) => return transfer_resolve::answered(ctx, target, message, outcome),
+            Err(error) => error,
+        },
         Some(CallKind::RealmReport | CallKind::CharacterFacts) => {
             "a Peer Report kind on the Peer Call lane".into()
         }
@@ -334,6 +346,9 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::Mail) => {
             decode::<realm_mail::Message>(&call.payload).map(|message| message.subject())
         }
+        Some(CallKind::TransferResolve) => {
+            decode::<transfer_resolve::Message>(&call.payload).map(|message| message.subject())
+        }
         Some(CallKind::RealmReport | CallKind::CharacterFacts) | None => Err(String::new()),
     };
     subject.unwrap_or_else(|_| "unreadable".into())
@@ -364,6 +379,9 @@ fn settle(ctx: &ReducerContext, call: PeerCall, outcome: Outcome) {
 
 #[reducer(on_result(game_peer_call))]
 pub fn peer_call_answered(ctx: &ReducerContext, call: PeerCall, result: Result<(), String>) {
+    if crate::peer::require_host_result(ctx).is_err() {
+        return;
+    }
     settle(ctx, call, classify(result));
 }
 
@@ -543,6 +561,11 @@ mod tests {
                 CallKind::PackageRelocation,
                 layout::<package_relocation::Message>(),
                 "<Import:(crossing:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),account:[U8],blob:[U8])|Moved:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)|Release:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)>",
+            ),
+            (
+                CallKind::TransferResolve,
+                layout::<transfer_resolve::Message>(),
+                "<Ask:(transfer_id:U64,guid:U64)|Answer:(transfer_id:U64,held:Bool)>",
             ),
             (
                 CallKind::CharacterFacts,

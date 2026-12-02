@@ -412,6 +412,17 @@ deleted with successful release. Import, Moved and Release travel as Peer Calls.
 `game_package_relocation_delivery` and its retry table only drain rows queued before the Peer Call
 channel. These four tables are private. See [Package relocation ordering](character-transfer.md#package-relocation).
 
+### Stuck Transfers (`module/src/native/transfer.rs`)
+
+`game_transfer_departure` holds, on a Transfer's source, its target and Character, and for a World
+Session the connection, origin and the directory revision its Import carried, for a Package the
+crossing its Import carried, when it was written, and when the Operator last asked its target. It
+is written with the source fence (`game_transfer_out`), and the ledger deletes it wherever it
+deletes that fence.
+`game_transfer_refusal` holds, on a target, each Transfer it told its source it never imported, and
+refuses that Transfer's Import for good. Both are private. See
+[a stuck Transfer](character-transfer.md#a-stuck-transfer).
+
 ### Package Groups (`module/src/native/realm_party/package.rs`)
 
 `game_package_party_authority`, declared in `native/package_actor.rs`, is a private table on the

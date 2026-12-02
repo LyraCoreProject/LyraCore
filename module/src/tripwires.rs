@@ -86,6 +86,10 @@ pub(crate) mod character_owned_tripwire {
             "pending World Session routing, settled by Handoff adoption or IDC results",
         ),
         (
+            &["game_transfer_departure", "game_transfer_refusal"],
+            "Transfer saga state keyed by Transfer id: a departure is deleted with its source fence, and a refusal records an answer that must outlive the Character",
+        ),
+        (
             &[
                 "game_native_conformance_projection",
                 "game_native_conformance_cache",
@@ -1413,6 +1417,8 @@ mod character_fence_tripwire {
         ("module/src/native/directory.rs", 1, "FENCED: the Operator directory census skips Characters behind the Transfer Gate"),
         ("module/src/native/instance_shard.rs", 1, "the occupancy census reads the Instance of a Character imported behind the Transfer Gate that has not entered the world; no write"),
         ("module/src/native/package_relocation.rs", 1, "a refused Package relocation Import checks that its escrowed Character row, which the Transfer Gate hides, still exists before it aborts the Escrow; no write"),
+        ("module/src/native/transfer.rs", 1, "a Transfer's result reads the Account of its escrowed Character, which the Transfer Gate hides, before it confirms; no write"),
+        ("module/src/native/transfer_resolve.rs", 1, "a target asked about a Transfer looks for any copy of its Character, fenced ones included, before it answers never; no write"),
         ("module/src/helpers.rs", 2, "`character_by_guid` and `characters_by_name` apply the Transfer Gate to raw Character reads"),
         ("module/src/transfer/mod.rs", 4, "Transfer reads the fenced Character for export, destination materialization, durability checks, and the in-transit Instance census."),
         ("module/src/world.rs", 1, "`teleport` takes a guid already resolved through a fenced live entity"),

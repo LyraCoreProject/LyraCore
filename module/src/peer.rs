@@ -38,6 +38,16 @@ pub fn idc_peer_hello(ctx: &ReducerContext) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuses a caller other than the host. SpacetimeDB 2.14 lets a database's owner call an
+/// `on_result` reducer, which the host calls as `Identity::ZERO`, so the Operator could forge a result.
+pub(crate) fn require_host_result(ctx: &ReducerContext) -> Result<(), String> {
+    if ctx.sender() == Identity::ZERO {
+        Ok(())
+    } else {
+        Err("only the host delivers a call's result".into())
+    }
+}
+
 /// The most BSATN bytes one outbox row may hold. Read `docs/danger-zones.md#peer-message-ceiling`
 /// before raising it.
 pub(crate) const MESSAGE_CEILING_BYTES: usize = 1 << 20;
@@ -158,6 +168,7 @@ pub fn operator_add_peer_shard(
 /// Peer Shard work that removal would strand. Only rows on this Shard count; see
 /// `docs/character-transfer.md#removing-a-peer-shard`.
 struct PendingToward {
+    transfer_departures: usize,
     transfer_messages: usize,
     transfer_arrivals: usize,
     package_relocation_messages: usize,
@@ -167,8 +178,12 @@ struct PendingToward {
 
 impl PendingToward {
     fn of(ctx: &ReducerContext, shard: Identity) -> Self {
-        use crate::native::{package_relocation, transfer_arriving_from, transfer_pending_toward};
+        use crate::native::{
+            package_relocation, transfer_arriving_from, transfer_departures_toward,
+            transfer_pending_toward,
+        };
         Self {
+            transfer_departures: transfer_departures_toward(ctx, shard),
             transfer_messages: transfer_pending_toward(ctx, shard),
             transfer_arrivals: transfer_arriving_from(ctx, shard),
             package_relocation_messages: package_relocation::pending_toward(ctx, shard),
@@ -177,8 +192,9 @@ impl PendingToward {
         }
     }
 
-    fn counts(&self) -> [(usize, &'static str); 5] {
+    fn counts(&self) -> [(usize, &'static str); 6] {
         [
+            (self.transfer_departures, "Transfer departure(s)"),
             (self.transfer_messages, "Transfer message(s)"),
             (self.transfer_arrivals, "Transfer arrival(s)"),
             (
