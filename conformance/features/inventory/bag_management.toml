@@ -169,7 +169,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "importer/src/spell_power_tests.rs"
-function = "actual_spell_power_world_plan_school_crit_changes_a_cast_without_spell_power"
+function = "actual_spell_power_world_plan_school_crit_raises_a_fire_spells_crit_chance_by_its_points"
 rung = "durable_module"
 
 [[tests]]
