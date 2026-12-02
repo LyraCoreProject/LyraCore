@@ -276,7 +276,7 @@ fn count(shard: &Standalone, query: &str) -> usize {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn the_source_settles_its_escrow_by_its_targets_answer() {
+fn the_source_settles_its_fence_by_its_targets_answer() {
     let shard = world_after("transfer-resolve-source", |shard| {
         package_character(shard);
     });
@@ -529,7 +529,7 @@ fn the_source_keeps_its_fence_when_the_target_answers_neither() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_second_question_while_the_first_answer_waits_settles_the_transfer_once() {
+fn a_second_question_while_the_first_answer_is_on_its_way_is_refused() {
     let (shard, source, target, guid) = pair("transfer-resolve-twice");
     let both = [source.as_str(), target.as_str()];
     let id = stuck_relocation(&shard, &source, &target, &guid);
@@ -549,11 +549,11 @@ fn a_second_question_while_the_first_answer_waits_settles_the_transfer_once() {
     );
     one_copy(&shard, &both, &guid);
     assert!(holds_fence(&shard, &source, &id));
-    shard.assert_call_database(&source, "operator_resolve_transfer", &[&id]);
-    assert!(
-        poll_until(Duration::from_secs(20), || answers_waiting() == 2),
-        "the second question was not answered"
+    refused(
+        &shard.call_database(&source, "operator_resolve_transfer", &[&id]),
+        "may still be on its way",
     );
+    assert_eq!(answers_waiting(), 1, "a second question was sent");
     assert_eq!(
         rows(
             &shard,
@@ -643,5 +643,74 @@ fn a_question_its_target_cannot_run_resends_and_can_be_abandoned() {
             "SELECT transfer_id FROM game_transfer_refusal"
         ),
         1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_realm_shard_rearms_a_directory_row_from_its_own_profile_so_the_waiting_move_applies() {
+    let mut shard = Standalone::start("transfer-rearm-directory");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    let source = operator_hex(&shard);
+    let target = format!("0x{}", "22".repeat(32));
+    for peer in [&source, &target] {
+        shard.assert_call(
+            "operator_add_peer_shard",
+            &[&identity_json(peer), r#""peer""#],
+        );
+    }
+    shard.assert_call(
+        "operator_set_shard_role",
+        &[&format!(
+            r#"{{"some":{{"realm":{}}}}}"#,
+            identity_json(&source)
+        )],
+    );
+    let elsewhere = format!("0x{}", "33".repeat(32));
+    shard.insert_row(
+        "game_character_profile",
+        &[
+            ("guid", &77),
+            ("account_id", &5),
+            ("world", &source),
+            ("revision", &9),
+            ("name", &"Mover"),
+        ],
+    );
+    shard.insert_row(
+        "game_character_directory",
+        &[("guid", &77), ("account_id", &5), ("world", &elsewhere)],
+    );
+    shard.insert_row(
+        "game_character_directory_version",
+        &[("guid", &77), ("revision", &99), ("world", &elsewhere)],
+    );
+    let move_to_target = || {
+        shard.call(
+            "idc_native_transfer_moved",
+            &[&identity_json(&target), "5", "77", "5", "0", "50"],
+        )
+    };
+    refused(&move_to_target(), "only the current World Shard");
+
+    shard.assert_call("operator_rearm_character_directory", &["77"]);
+    let entry =
+        shard.query_rows("SELECT account_id, world FROM game_character_directory WHERE guid = 77");
+    assert_eq!(entry[0]["account_id"], "5");
+    assert!(entry[0]["world"].contains(&source[2..]), "{entry:?}");
+    let version =
+        shard.query_rows("SELECT revision FROM game_character_directory_version WHERE guid = 77");
+    assert_eq!(version[0]["revision"], "0");
+
+    assert!(
+        move_to_target().status.success(),
+        "the re-armed move was refused"
+    );
+    let moved = shard.query_rows("SELECT world FROM game_character_directory WHERE guid = 77");
+    assert!(moved[0]["world"].contains(&target[2..]), "{moved:?}");
+    refused(
+        &shard.call("operator_rearm_character_directory", &["78"]),
+        "no live profile",
     );
 }

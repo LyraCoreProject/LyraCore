@@ -28,9 +28,7 @@ pub struct NativeTransferPending {
     pub connection_id: ConnectionId,
 }
 
-/// What the source of a cross-Shard Transfer needs to settle it without its message. It is written
-/// with the source fence (`game_transfer_out`), and the ledger deletes it wherever it deletes that
-/// fence. See `docs/character-transfer.md#a-stuck-transfer`.
+/// A source fence's departure record; see `docs/character-transfer.md#a-stuck-transfer`.
 #[table(accessor = game_transfer_departure)]
 pub struct TransferDeparture {
     #[primary_key]
@@ -39,6 +37,8 @@ pub struct TransferDeparture {
     pub target: Identity,
     pub passenger: DeparturePassenger,
     pub created_micros: i64,
+    /// When `operator_resolve_transfer` last asked the target, or 0.
+    pub asked_micros: i64,
 }
 
 #[derive(SpacetimeType, Clone)]
@@ -52,6 +52,8 @@ pub enum DeparturePassenger {
 pub struct WorldSessionDeparture {
     pub connection: u128,
     pub origin: Option<NativeTeleportOrigin>,
+    /// The directory revision the Import carried, which the target observed.
+    pub revision: u64,
 }
 
 /// A Transfer this Shard told its source it never imported. It refuses that Transfer's Import for
@@ -79,6 +81,7 @@ pub(super) fn depart(
         target,
         passenger,
         created_micros: ctx.timestamp.to_micros_since_unix_epoch(),
+        asked_micros: 0,
     });
 }
 
@@ -262,6 +265,7 @@ pub(super) fn begin_character(
         .game_native_player()
         .connection_id()
         .find(connection.connection_id);
+    let revision = directory::revision(ctx);
     let aboard = crate::transport::passenger(ctx, guid);
     let transfer_id = *crate::auth::reserve_guids(ctx, 1, u64::MAX)?.start();
     super::world::leave(
@@ -294,7 +298,7 @@ pub(super) fn begin_character(
         character_guid: guid,
         teleport_counter,
         blob: escrow.blob,
-        revision: directory::revision(ctx),
+        revision,
         origin: origin_bytes,
         world_port,
     };
@@ -330,6 +334,7 @@ pub(super) fn begin_character(
         DeparturePassenger::WorldSession(WorldSessionDeparture {
             connection: connection.connection_id.to_u128(),
             origin,
+            revision,
         }),
     );
     Ok(Departure::Started)
@@ -592,29 +597,27 @@ pub(super) fn abort(
     origin: Option<NativeTeleportOrigin>,
     connection: u128,
 ) {
-    if ctx
+    let fenced = ctx
         .db
         .game_transfer_out()
         .transfer_id()
         .find(transfer_id)
-        .is_none()
-    {
+        .is_some();
+    if !fenced {
         spacetimedb::log::error!(
             "Transfer {transfer_id} has no source fence here to abort; Character {guid} is left as it is"
         );
-        return;
-    }
-    if let Err(error) = transfer::apply_abort(&mut CtxShard { ctx }, transfer_id) {
+    } else if let Err(error) = transfer::apply_abort(&mut CtxShard { ctx }, transfer_id) {
         spacetimedb::log::error!("Transfer {transfer_id} keeps its source fence: {error}");
-        return;
+    } else {
+        clear_pending_playtest(ctx, guid);
+        if origin.is_none() {
+            spacetimedb::log::error!(
+                "Transfer {transfer_id} aborted without an origin: Character {guid} stays at its destination"
+            );
+        }
+        super::teleport::restore_origin(ctx, guid, origin);
     }
-    clear_pending_playtest(ctx, guid);
-    if origin.is_none() {
-        spacetimedb::log::error!(
-            "Transfer {transfer_id} aborted without an origin: Character {guid} stays at its destination"
-        );
-    }
-    super::teleport::restore_origin(ctx, guid, origin);
     super::disconnect(ctx, ConnectionId::from_u128(connection));
 }
 
@@ -663,6 +666,44 @@ pub(super) fn roll_forward(
         },
     )
     .expect("a Transfer directory update has fixed-size fields");
+}
+
+/// Makes this Realm Shard's directory name the World Shard and Account its own profile row of `guid`
+/// names, at revision 0, so that World Shard's waiting directory move applies in full. It writes
+/// only routing; see `docs/character-transfer.md#a-stuck-transfer`.
+#[reducer]
+pub fn operator_rearm_character_directory(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    use super::directory::game_character_profile;
+    crate::helpers::require_operator(ctx)?;
+    if crate::peer::world_shard(ctx).is_none() {
+        return Err("only a Realm Shard keeps the Character directory".into());
+    }
+    let profile = ctx
+        .db
+        .game_character_profile()
+        .guid()
+        .find(guid)
+        .filter(|profile| !profile.deleted)
+        .ok_or("this Realm Shard has no live profile of that Character")?;
+    let directory = ctx.db.game_character_directory();
+    directory.guid().delete(guid);
+    directory.insert(CharacterDirectory {
+        guid,
+        account_id: profile.account_id,
+        world: profile.world,
+    });
+    let versions = ctx.db.game_character_directory_version();
+    versions.guid().delete(guid);
+    versions.insert(CharacterDirectoryVersion {
+        guid,
+        revision: 0,
+        world: profile.world,
+    });
+    spacetimedb::log::warn!(
+        "Operator re-armed the directory of Character {guid} to name {}",
+        profile.world
+    );
+    Ok(())
 }
 
 #[derive(Debug, PartialEq, Eq)]

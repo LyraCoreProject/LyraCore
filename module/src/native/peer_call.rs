@@ -303,7 +303,7 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Err(error) => error,
         },
         Some(CallKind::TransferResolve) => match decode(&call.payload) {
-            Ok(message) => return transfer_resolve::answered(target, message, outcome),
+            Ok(message) => return transfer_resolve::answered(ctx, target, message, outcome),
             Err(error) => error,
         },
         Some(CallKind::RealmReport | CallKind::CharacterFacts) => {

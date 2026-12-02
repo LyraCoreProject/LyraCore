@@ -7,7 +7,7 @@ use super::handoff::game_native_handoff;
 use super::peer_call::{self, Answer, Outcome};
 use super::transfer::{
     game_native_transfer, game_transfer_departure, game_transfer_refusal, DeparturePassenger,
-    TransferRefusal,
+    TransferDeparture, TransferRefusal,
 };
 use crate::game_character;
 use crate::peer::{is_peer, realm_shard};
@@ -59,7 +59,7 @@ pub fn operator_resolve_transfer(ctx: &ReducerContext, transfer_id: u64) -> Resu
         .game_transfer_out()
         .transfer_id()
         .find(transfer_id)
-        .filter(|escrow| escrow.cross_database)
+        .filter(|fence| fence.cross_database)
         .ok_or("this Shard holds no cross-Shard source fence for that Transfer")?;
     let departure = ctx
         .db
@@ -70,19 +70,31 @@ pub fn operator_resolve_transfer(ctx: &ReducerContext, transfer_id: u64) -> Resu
     if unsettled(ctx, transfer_id) {
         return Err("a message of this Transfer may still run on its target; wait for it".into());
     }
+    let now = ctx.timestamp.to_micros_since_unix_epoch();
+    if departure.asked_micros != 0 && now - departure.asked_micros < ANSWER_WAIT_MICROS {
+        return Err(
+            "the target's answer may still be on its way; ask again after five minutes".into(),
+        );
+    }
     if !is_peer(ctx, departure.target) {
         return Err("the Transfer's target is not a Peer Shard".into());
     }
-    peer_call::send(
-        ctx,
-        departure.target,
-        &Message::Ask(Question {
-            transfer_id,
-            guid: departure.character_guid,
-        }),
-    );
+    let target = departure.target;
+    let guid = departure.character_guid;
+    ctx.db
+        .game_transfer_departure()
+        .transfer_id()
+        .update(TransferDeparture {
+            asked_micros: now,
+            ..departure
+        });
+    peer_call::send(ctx, target, &Message::Ask(Question { transfer_id, guid }));
     Ok(())
 }
+
+/// How long a question that its target accepted bars another. The target resends an answer it
+/// cannot deliver at most 30 s apart; past this, an answer the target gave up is asked for again.
+const ANSWER_WAIT_MICROS: i64 = 300_000_000;
 
 fn unsettled(ctx: &ReducerContext, transfer_id: u64) -> bool {
     ctx.db
@@ -190,7 +202,7 @@ fn settle(ctx: &ReducerContext, transfer_id: u64, held: bool) -> Result<(), Stri
                 remote::Identity(realm),
                 remote::Identity(departure.target),
                 session.connection,
-                super::directory::revision(ctx),
+                session.revision,
             );
         }
         (DeparturePassenger::WorldSession(session), false) => {
@@ -211,19 +223,60 @@ fn settle(ctx: &ReducerContext, transfer_id: u64, held: bool) -> Result<(), Stri
     Ok(())
 }
 
-// Either message resends while its target cannot run it, and a refused one is only logged: the
-// Operator asks again, and the target answers as before.
-pub(super) fn answered(target: Identity, message: Message, outcome: Outcome) -> Answer {
-    match outcome {
-        Outcome::Undelivered(_) => Answer::Resend,
-        Outcome::Accepted => Answer::Settled,
-        Outcome::Refused(reason) => {
-            spacetimedb::log::error!(
-                "{} to {target} refused: {reason}",
-                peer_call::Call::subject(&message)
-            );
-            Answer::Settled
+// Either message resends while its target cannot run it. A refused or abandoned question lets the
+// Operator ask again; a refused one after its Transfer settled is expected and only noted.
+pub(super) fn answered(
+    ctx: &ReducerContext,
+    target: Identity,
+    message: Message,
+    outcome: Outcome,
+) -> Answer {
+    let subject = peer_call::Call::subject(&message);
+    match (message, outcome) {
+        (_, Outcome::Undelivered(_)) => return Answer::Resend,
+        (_, Outcome::Accepted) => {}
+        (Message::Ask(question), Outcome::Refused(reason)) => {
+            match ctx
+                .db
+                .game_transfer_departure()
+                .transfer_id()
+                .find(question.transfer_id)
+            {
+                Some(departure) => {
+                    spacetimedb::log::error!("{subject} to {target} refused: {reason}");
+                    ctx.db
+                        .game_transfer_departure()
+                        .transfer_id()
+                        .update(TransferDeparture {
+                            asked_micros: 0,
+                            ..departure
+                        });
+                }
+                None => spacetimedb::log::info!(
+                    "{subject} to {target} refused after the Transfer settled: {reason}"
+                ),
+            }
         }
-        Outcome::Abandoned(_) => Answer::Settled,
+        (Message::Ask(question), Outcome::Abandoned(_)) => {
+            if let Some(departure) = ctx
+                .db
+                .game_transfer_departure()
+                .transfer_id()
+                .find(question.transfer_id)
+            {
+                ctx.db
+                    .game_transfer_departure()
+                    .transfer_id()
+                    .update(TransferDeparture {
+                        asked_micros: 0,
+                        ..departure
+                    });
+            }
+        }
+        (Message::Answer(_), Outcome::Refused(reason)) => {
+            spacetimedb::log::error!("{subject} to {target} refused: {reason}");
+        }
+        (Message::Answer(_), Outcome::Abandoned(_)) => {}
     }
+    Answer::Settled
 }

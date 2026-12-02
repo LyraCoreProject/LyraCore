@@ -119,9 +119,9 @@ until it lands. The other three answer a request that a deadline settles.
 
 | Outbox | Direction | Receiver | `on_result` | Retry | Fate |
 | --- | --- | --- | --- | --- | --- |
-| `game_native_transfer` `transfer.rs:160` | W to W | `:417` | `:528` | none: abort and disconnect | Call, step 4 |
-| `game_native_transfer_moved` `transfer.rs:511` | W to R | `:699` | `:971` | `game_native_transfer_moved_retry` `:747`, 30 s | Call, step 4 |
-| `game_native_transfer_release` `transfer.rs:803` | W to W | `:1009` | `:1080` | `game_native_transfer_release_retry` `:775`, 30 s | Call, step 4 |
+| `game_native_transfer` `transfer.rs:163` | W to W | `:422` | `:533` | none: abort and disconnect | Call, step 4 |
+| `game_native_transfer_moved` `transfer.rs:516` | W to R | `:740` | `:1012` | `game_native_transfer_moved_retry` `:788`, 30 s | Call, step 4 |
+| `game_native_transfer_release` `transfer.rs:844` | W to W | `:1050` | `:1121` | `game_native_transfer_release_retry` `:816`, 30 s | Call, step 4 |
 | `game_package_relocation_delivery` `package_relocation.rs:98` | W to W, W to R | `:559` | `:677` | `game_package_relocation_retry` `:108` | Kind 3 since step 1, which keeps this outbox only to drain; one saga in step 4 |
 
 ### Session control
@@ -588,7 +588,7 @@ Each step is one independently mergeable pull request. The `.py` checks run thro
 | 1. Channel and Package kinds. Publish A done in [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471); publish B open | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
 | 2. Requests and answers, one pull request per kind: 2.1 Mail, 2.2 Communication, 2.3 Instance, 2.4 Auction, 2.5 Guild, 2.6 Party | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs`; each adds its kind to `native/peer_call.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`, `peer_mail.rs`, `peer_communication.rs`; the `check.py` checks `realm-communication` (which runs `realm_guild.py`, `realm_petition.py`, `realm_mail.py`, `realm_auction.py` and `realm_meeting_stone.py`), `instance-shard`, `instance-allocation`, `package-groups` and `package-deletion`. The shared `instance-resets` check runs on one Shard and reaches no outbox | Decision 6, per kind |
 | 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_peer_call_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
-| 4. One Transfer saga. 4.1, hardening, open | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md`; 4.1 adds `native/transfer_resolve.rs` | `peer_shards.rs` removal tests; `transfer_resolve.rs`; `package_transfer.py`, `package_relocation.py`, `transfer_recovery.py`, the Transfer and teleport checks in `check.py` | Decision 6. Publish A keeps the old receivers, so a Transfer in flight finishes; publish B needs the old Transfer outboxes and retry tables empty, not the Escrow ledger |
+| 4. One Transfer saga. 4.1, hardening, open | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md`; 4.1 adds `native/transfer_resolve.rs` | `peer_shards.rs` removal tests; `transfer_resolve.rs`; `package_transfer.py`, `package_relocation.py`, `transfer_recovery.py`, the Transfer and teleport checks in `check.py` | Decision 6. Publish A keeps the old receivers, so a Transfer in flight finishes; publish B needs the old Transfer outboxes and retry tables empty, not the source and arrival fences |
 
 ### Notes for later steps
 
@@ -602,6 +602,21 @@ Found in step 1; not done there.
   player commands on the call lane, or they delay those commands. Done in step 3, part 2a.
 - A refused Package guild invitation keeps its own retry row, which resends every 30 s with no end,
   until step 3 makes it a Peer Report.
+
+Found in step 4.1; not done there.
+
+- A Transfer whose target is lost for good stays stuck: the source fence and departure keep the
+  Character unplayable, `operator_resolve_transfer`'s question never runs, and
+  `operator_remove_peer_shard` refuses that target for its departure. Consider an explicit Operator
+  reducer that declares a Peer Shard gone for good: it turns back every departure toward that Shard
+  and bars its identity from ever being listed or heard again here, so a copy it might still hold
+  behind an arrival fence can never be released into the Realm. It needs its own design and review.
+- `begin_transfer` and its companions (`import_character_blob`, `confirm_import`,
+  `finish_transfer`, `release_transfer`) are Operator reducers with no production caller; durable
+  tests drive the ledger with them. A cross-Shard fence they make has no departure, so resolve
+  refuses it. Consider moving them behind `debug_reducers`.
+- The other result reducers outside the Transfer and the Peer Call channel do not check that the
+  host calls them; their steps own them.
 
 ## What this does not change
 

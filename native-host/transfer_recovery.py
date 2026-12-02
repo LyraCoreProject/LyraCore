@@ -139,7 +139,7 @@ def check(host):
           'the resent move never settled', timeout=60)
     arrived(host, client, guid, kalimdor)
 
-    # The source's result reducer loses the Import's result: the source keeps its Escrow, the
+    # The source's result reducer loses the Import's result: the source keeps its fence, the
     # target its fenced arrival. Asking the target finds the arrival and rolls the Transfer forward.
     fault(host, kalimdor, 'loseResult')
     teleport(host, client, guid, kalimdor, ORIGIN_MAP)
@@ -153,6 +153,33 @@ def check(host):
     arrived(host, client, guid, eastern)
     assert not host.rows('SELECT transfer_id FROM game_transfer_refusal', eastern)
     assert not host.rows('SELECT transfer_id FROM game_transfer_departure', kalimdor)
+    # The move carried the revision the Import did, which the target observed, so the target's own
+    # later directory changes for the Character stay newer than the Realm Shard's.
+    stored = host.rows(f'SELECT revision FROM game_character_directory_version WHERE guid = {guid}')[0][0]
+    assert host.rows('SELECT revision FROM game_directory_clock', eastern)[0][0] >= stored
+
+    # A held Transfer whose World Session closed while it was stuck releases the Character resident
+    # and offline on its target, which reports the World Session closed; the next login enters there.
+    fault(host, eastern, 'loseResult')
+    teleport(host, client, guid, eastern, DESTINATION_MAP)
+    watch(host, shards, guid, lambda held, owner: held[eastern] == (True, True) and held[kalimdor] == (True, True),
+          'the lost result left no stuck Transfer')
+    fault(host, eastern, None)
+    client.close()
+    host.wait_until(lambda: not host.rows('SELECT connection_id FROM game_native_world_connection', eastern),
+                    'the source kept the closed connection')
+    transfer = host.rows('SELECT transfer_id FROM game_transfer_out', eastern)[0][0]
+    host.call('operator_resolve_transfer', [transfer], database=eastern)
+    watch(host, shards, guid, lambda held, owner: held[kalimdor] == (True, False) and held[eastern] == (False, False)
+          and owner == kalimdor and not host.rows('SELECT connection_id FROM game_native_handoff', kalimdor)
+          and not host.rows('SELECT account_id FROM game_native_away'),
+          'the held Transfer of a closed World Session did not settle on its target')
+    assert host.rows(f'SELECT online FROM game_character WHERE guid = {guid}', kalimdor) == [[False]]
+    client = host.connect('RECOVERY')
+    assert client.read()[0] == 0x1ee
+    enter(host, client, guid, kalimdor)
+    teleport(host, client, guid, kalimdor, ORIGIN_MAP)
+    arrived(host, client, guid, eastern)
 
     # The source loses the Import before its target runs it. Asking the target finds nothing and
     # marks the Transfer refused there; the source then turns the Character back.
@@ -160,7 +187,7 @@ def check(host):
     fault(host, eastern, 'loseImport')
     teleport(host, client, guid, eastern, DESTINATION_MAP)
     watch(host, shards, guid, lambda held, owner: held[eastern] == (True, True) and held[kalimdor] == (False, False),
-          'the lost Import left no Escrow')
+          'the lost Import left no source fence')
     fault(host, eastern, None)
     transfer = host.rows('SELECT transfer_id FROM game_transfer_out', eastern)[0][0]
     host.call('operator_resolve_transfer', [transfer], database=eastern)
