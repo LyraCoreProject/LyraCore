@@ -2,14 +2,14 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use anyhow::{bail, Context, Result};
 
-use crate::dump::{cr, parse_table, sql_str};
+use crate::dump::{cr, parse_table};
 use crate::world_import::{creature_row_kept_in_scope, world_guid, CreatureSpawnRow};
 use crate::world_import_scope::WorldImportScope;
 
 pub(crate) struct PopulationPlan {
     pub(crate) spawns: Vec<CreatureSpawnRow>,
-    pub(crate) definition_rows: Vec<String>,
-    pub(crate) membership_rows: Vec<String>,
+    pub(crate) definition_rows: Vec<crate::load::Row>,
+    pub(crate) membership_rows: Vec<crate::load::Row>,
     pub(crate) referenced_entries: HashSet<u64>,
     pub(crate) conditional_spawns: usize,
     pub(crate) event_spawns: usize,
@@ -20,23 +20,21 @@ pub(crate) struct PopulationPlan {
 }
 
 impl PopulationPlan {
-    pub(crate) fn append_statements(&self, statements: &mut Vec<String>) {
-        statements
-            .push("DELETE FROM game_creature_population_selection WHERE population_id > 0".into());
-        statements.push("DELETE FROM game_creature_population_member WHERE source_guid > 0".into());
-        statements.push("DELETE FROM game_creature_population WHERE population_id > 0".into());
-        crate::dump::push_insert(
-            statements,
-            "game_creature_population",
-            "population_id,max_count,world_state_condition,world_state_expression,flags,entries,is_pool",
-            &self.definition_rows,
-        );
-        crate::dump::push_insert(
-            statements,
-            "game_creature_population_member",
-            "source_guid,population_id,entry,choices,chance_bp,event_ids",
-            &self.membership_rows,
-        );
+    /// The selections, cleared and left empty so each population rolls again, then the
+    /// populations and their members.
+    pub(crate) fn loads(&self) -> Vec<crate::load::TableLoad> {
+        let load = |table, rows: &Vec<crate::load::Row>| {
+            crate::load::TableLoad::new(
+                lyracore_package_delta::CREATURE_FAMILY,
+                table,
+                rows.clone(),
+            )
+        };
+        vec![
+            load("game_creature_population_selection", &Vec::new()),
+            load("game_creature_population", &self.definition_rows),
+            load("game_creature_population_member", &self.membership_rows),
+        ]
     }
 }
 
@@ -462,11 +460,15 @@ pub(crate) fn collect(
                     .join(",")
             })
             .unwrap_or_default();
-        plan.membership_rows.push(format!(
-            "({},{population_id},{raw_entry},{},{chance},'')",
-            world_guid(entry, guid),
-            sql_str(&choices),
-        ));
+        plan.membership_rows.push(
+            crate::load::Row::new()
+                .with("source_guid", world_guid(entry, guid))
+                .with("population_id", population_id)
+                .with("entry", raw_entry)
+                .with("choices", choices)
+                .with("chance_bp", chance)
+                .with("event_ids", ""),
+        );
     }
     for id in used_groups {
         let (max, condition, expression, flags, entries, is_pool) =
@@ -487,17 +489,23 @@ pub(crate) fn collect(
             } else {
                 (1, 0, 0, 0, String::new(), false)
             };
-        plan.definition_rows.push(format!(
-            "({id},{max},{condition},{expression},{flags},{},{is_pool})",
-            sql_str(&entries)
-        ));
+        plan.definition_rows.push(
+            crate::load::Row::new()
+                .with("population_id", id)
+                .with("max_count", max)
+                .with("world_state_condition", condition)
+                .with("world_state_expression", expression)
+                .with("flags", flags)
+                .with("entries", entries)
+                .with("is_pool", is_pool),
+        );
     }
     eprintln!("creature populations: {} source positions retained, {} groups or random/event slots; {} positions require world-state conditions; {} positions have positive game-event membership", plan.spawns.len(), plan.definition_rows.len(), plan.conditional_spawns, plan.event_spawns);
     Ok(plan)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn full_scope() -> WorldImportScope {
@@ -531,9 +539,9 @@ mod tests {
         assert_eq!(plan.spawns.len(), 1);
         assert_eq!(plan.referenced_entries, HashSet::from([10, 20]));
         assert_eq!(
-            plan.membership_rows,
+            crate::load::texts(&plan.membership_rows),
             [format!(
-                "({},4294967297,10,'10,20',0,'')",
+                "source_guid={},population_id=4294967297,entry=10,choices='10,20',chance_bp=0,event_ids=''",
                 world_guid(10, 1)
             )]
         );
@@ -586,8 +594,14 @@ mod tests {
         assert_eq!(plan.unsupported_pools, [1]);
         assert_eq!(plan.conditional_spawns, 1);
         assert_eq!(
-            plan.definition_rows,
-            ["(8589934593,1,4294967295,0,0,'',true)"]
+            crate::load::texts(&plan.definition_rows),
+            ["population_id=8589934593,max_count=1,world_state_condition=4294967295,world_state_expression=0,flags=0,entries='',is_pool=true"]
         );
+    }
+
+    /// The `creatures` family's population loads of the fixture: the cleared selections, one
+    /// population and its member.
+    pub(crate) fn sample_loads() -> Vec<crate::load::TableLoad> {
+        collect(&vmangos_source(), &full_scope()).unwrap().loads()
     }
 }

@@ -213,7 +213,7 @@ fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_st
         rows[3],
         format!("{},7,0,0,0,0,0,2,0,0,0,0,300,300", go_guid(7))
     );
-    let sql = plan.stmts.join(";");
+    let sql = loaded_tuples(&plan);
     assert!(!sql.contains("Old door"));
     assert!(!sql.contains("Fishing hole"));
     assert!(sql.contains("(5090043,10,1,'Fixture goober',0,0,0,0,0,0,1,0,0)"));
@@ -228,7 +228,8 @@ fn chest_template_row(source: &WorldSource) -> String {
     gameobject_template_rows(&spawns, &Default::default())
         .unwrap()
         .templates
-        .into_iter()
+        .iter()
+        .map(Row::values_text)
         .find(|row| row.starts_with("(5090042,"))
         .unwrap()
 }
@@ -318,11 +319,12 @@ fn a_chest_template_with_no_positive_spawn_time_never_respawns() {
 
 #[test]
 fn a_summoning_ritual_template_imports_its_participants_spells_and_grouping() {
-    let sql = gameobject_plan(&gameobject_source()).stmts.join(";");
-    assert!(sql.contains("(36727,18,1,'Summoning Portal',0,0,0,0,0,0,1,0,0)"));
-    assert!(sql.contains(
-        "INSERT INTO game_gameobject_ritual (entry,required_participants,spell_id,anim_spell_id,persistent,casters_grouped) VALUES (36727,3,7720,698,false,true)"
-    ));
+    let plan = gameobject_plan(&gameobject_source());
+    assert!(loaded_tuples(&plan).contains("(36727,18,1,'Summoning Portal',0,0,0,0,0,0,1,0,0)"));
+    assert_eq!(
+        crate::load::loaded_text(&plan.loads, "game_gameobject_ritual"),
+        ["entry=36727,required_participants=3,spell_id=7720,anim_spell_id=698,persistent=false,casters_grouped=true"]
+    );
 }
 
 #[test]
@@ -335,9 +337,7 @@ fn imported_open_chest_can_be_looted() {
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_call("debug_teleport", &["1", "0", "0", "0", "0", "0"]);
-    for statement in plan.stmts {
-        shard.assert_sql(&statement);
-    }
+    crate::load::load_into(&shard, &plan.loads);
     for (index, batch) in plan.go_batches.into_iter().enumerate() {
         shard.assert_call(
             if index == 0 {
@@ -414,11 +414,21 @@ fn pool_member_row(guid: u32, pool: u32, weight: u32) -> String {
     )
 }
 
+/// The rows the plan loads into `table`, as one SQL `VALUES` list renders them.
 fn inserted_rows(plan: &DumpPlan, table: &str) -> String {
-    plan.stmts
+    plan.loads
         .iter()
-        .filter(|sql| sql.starts_with(&format!("INSERT INTO {table} (")))
-        .map(|sql| sql.split_once(" VALUES ").unwrap().1)
+        .filter(|load| load.table == table)
+        .flat_map(|load| load.rows.iter().map(Row::values_text))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Every row the plan loads, as SQL `VALUES` tuples.
+fn loaded_tuples(plan: &DumpPlan) -> String {
+    plan.loads
+        .iter()
+        .flat_map(|load| load.rows.iter().map(Row::values_text))
         .collect::<Vec<_>>()
         .join(",")
 }
@@ -614,41 +624,50 @@ fn a_template_pool_takes_every_placement_of_its_entry() {
 }
 
 #[test]
-fn a_gameobject_reimport_replaces_every_pool_row_before_it_writes_any() {
+fn a_gameobject_reimport_reloads_each_pool_table_and_a_rerun_plans_the_same_rows() {
     let source = pooled_chest_source(
         "INSERT INTO pool_template VALUES (900,1,0,0,10);
          INSERT INTO pool_gameobject VALUES (5090050,900,0,0,0,10)",
     );
     let plan = gameobject_plan(&source);
 
-    let position = |prefix: &str| {
-        plan.stmts
-            .iter()
-            .position(|sql| sql.starts_with(prefix))
-            .unwrap_or_else(|| panic!("no statement starts with {prefix}"))
-    };
-    let first_insert = [
-        "game_gameobject_pool",
-        "game_gameobject_pool_member",
-        "game_gameobject_pool_link",
-    ]
-    .map(|table| position(&format!("INSERT INTO {table} (")))
-    .into_iter()
-    .min()
-    .unwrap();
-    for table in [
-        "game_gameobject_pool",
-        "game_gameobject_pool_member",
-        "game_gameobject_pool_link",
-    ] {
-        assert!(
-            position(&format!("DELETE FROM {table} WHERE")) < first_insert,
-            "{table}"
-        );
-    }
+    let tables: Vec<_> = plan
+        .loads
+        .iter()
+        .map(|load| (load.family, load.table))
+        .filter(|(_, table)| table.starts_with("game_gameobject_pool"))
+        .collect();
     assert_eq!(
-        gameobject_plan(&source).stmts,
-        plan.stmts,
+        tables,
+        [
+            ("gameobjects", "game_gameobject_pool"),
+            ("gameobjects", "game_gameobject_pool_member"),
+            ("gameobjects", "game_gameobject_pool_link"),
+        ]
+    );
+    assert_eq!(
+        gameobject_plan(&source).loads,
+        plan.loads,
         "a re-run plans the same rows"
     );
+}
+
+/// One load of every table the `gameobjects` family builds from its fixtures, nested pools, a
+/// trap and a meeting stone included.
+pub(crate) fn sample_loads() -> Vec<TableLoad> {
+    let source = pooled_chest_source(
+        "INSERT INTO pool_template VALUES (910,1,0,0,10),(911,1,0,0,10),(912,2,0,0,10);
+         INSERT INTO pool_pool VALUES (911,910,30,0),(912,910,0,0);
+         INSERT INTO pool_gameobject VALUES (5090053,911,0,0,0,10),(5090054,912,0,0,0,10),(5090055,912,0,0,0,10)",
+    );
+    edit_gameobject_source(
+        &source,
+        "INSERT INTO gameobject_template (entry,patch,type,displayId,name,data0,data1,data2,data3,data5,data6,size,script_name,mingold,maxgold)
+         VALUES (5090060,0,6,1,'Fixture trap',0,0,0,1234,5,0,1,'',0,0),
+                (5090061,0,23,1,'Fixture stone',15,25,1581,0,0,0,1,'',0,0);
+         INSERT INTO gameobject (guid,id,map,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3,state,spawn_flags,patch_min,patch_max,visibility_mod,spawntimesecsmin,spawntimesecsmax,animprogress)
+         VALUES (5090060,5090060,0,0,0,0,0,0,0,0,0,1,0,0,10,0,300,300,100),
+                (5090061,5090061,0,0,0,0,0,0,0,0,0,1,0,0,10,0,300,300,100)",
+    );
+    gameobject_plan(&source).loads
 }
