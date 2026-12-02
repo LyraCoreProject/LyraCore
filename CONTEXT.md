@@ -33,7 +33,7 @@ entry in both files.
 
 **L** [Land Mount](#mounts) · [Leg Position](#creature-ai) · [Lethal Damage Floor](#creature-ai) · [Letter Copy](#mail) · [Listing](#auctions) · [Login Queue](#accounts-characters-and-sessions) · [Logon Limiter](#accounts-characters-and-sessions) · [Loot Release](#loot) · [Loot Roll](#loot) · [Loot Roll Promotion](#retired-terms) · [Loot Roll Promotion Receipt](#retired-terms) · [Loot Source](#loot) · [Loot Tag](#loot) · [Loot Window](#loot) · [Low-Priority Source](#creature-ai)
 
-**M** [Mail](#mail) · [Mail Arrival](#mail) · [Mail Expiry](#mail) · [Mail Limit](#mail) · [Mail Sender](#mail) · [Mail Template](#mail) · [Mail Timer](#mail) · [Meeting Stone](#meeting-stones) · [Meeting Stone Queue](#meeting-stones) · [Melee Reach](#procs) · [Member Stats](#groups) · [Message Ceiling](#realm-topology) · [Migration Source](#accounts-characters-and-sessions) · [Module](CORE_TERMS.md#module) · [Motion Permit](#requests-and-delivery) · [Mount Projection](#mounts) · [Movement Intent](#creature-ai)
+**M** [Mail](#mail) · [Mail Arrival](#mail) · [Mail Expiry](#mail) · [Mail Limit](#mail) · [Mail Parcel](#mail) · [Mail Sender](#mail) · [Mail Template](#mail) · [Mail Timer](#mail) · [Meeting Stone](#meeting-stones) · [Meeting Stone Queue](#meeting-stones) · [Melee Reach](#procs) · [Member Stats](#groups) · [Message Ceiling](#realm-topology) · [Migration Source](#accounts-characters-and-sessions) · [Module](CORE_TERMS.md#module) · [Motion Permit](#requests-and-delivery) · [Mount Projection](#mounts) · [Movement Intent](#creature-ai)
 
 **N** [Native Host](CORE_TERMS.md#native-host) · [Navigation Inputs](#bots)
 
@@ -1076,6 +1076,12 @@ A Character's send is refused when the recipient's mailbox already holds more th
 Mail row counts, delivered or not. The refusal comes after the postage check and before the team, trade
 and attachment checks, and charges nothing. Auction Mail, COD payments and returns at Mail Expiry still
 arrive at a fuller mailbox.
+
+**Mail Parcel**:
+A Mail on its way between Shards with its Item Text, as a Peer Call of the Mail kind or a row of
+`game_mail_forward_retry` that waits to route again. It carries the Mail's copper and item, so a
+parcel lands once or waits; removing a Peer Shard waits for the parcels toward it.
+_Avoid_: mail forward, forwarded letter
 
 **Mail Sender**:
 Who a Mail is from, as the client names it in the inbox: a Character, an Auction House, a Creature

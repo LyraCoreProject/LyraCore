@@ -38,3 +38,9 @@ description = "A send asking more than 10,000 gold cash on delivery is dropped u
 path = "module/src/native/mail.rs"
 symbol = "receive"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L161-L166"
+
+[[known_gaps]]
+description = "A deleted Character's Mail is not treated as vmangos treats it. vmangos returns to its sender each player's Mail that carries an item and a cash on delivery price, drops a Mail that no player sent with its items, and deletes every other Mail of the Character with its copper and items. LyraCore deletes every Mail a deleted Character holds and returns none. On a split Realm, a Mail still on its way when its recipient was deleted goes back to its sender when a Character sent it and it was not returned before, whatever it carries; any other is dropped with what it carries."
+path = "module/src/mail.rs"
+symbol = "sweep_delete_game_mail"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4362-L4476"
