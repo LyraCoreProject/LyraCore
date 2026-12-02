@@ -57,7 +57,8 @@ impl Course {
 }
 
 /// Sends the mover on `course` from where the client draws it and writes the mover, unless the
-/// mover is a creature that replaces a leg in flight within its stored cell.
+/// mover is a creature that replaces a leg in flight and only its pose and move time change, in its
+/// stored cell.
 pub(crate) fn start(ctx: &ReducerContext, mut mover: WorldEntity, course: Course) {
     let now_micros = crate::time::now_micros(ctx);
     let replans = !mover.is_player()

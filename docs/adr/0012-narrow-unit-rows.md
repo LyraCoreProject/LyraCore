@@ -230,6 +230,10 @@ Step 5 settled the points that the review of step 4 left:
   move time would change, in the same cell. A stop or a halt that ends a leg in flight stamps the
   move time, because the back-off reads it to wait 2 s after a creature stops; a re-plan that wrote
   nothing has left it at the last stored leg start. A leg that sets `leg_ends_ms` still writes.
+  The benchmark gained a `chase` phase to measure this (§2). There it cut `tick_creatures`
+  unit-row writes about 7% (14.7 to 13.6 per firing), with no busy-time change beyond the spread:
+  most chase writes are landings and turns to face, because the chased Character's stored
+  position moves about once a second, so a chaser often reaches it before it re-plans.
 - The due table. A private `game_creature_leg_due` row per leg, indexed by due time, let the pass
   read only the legs due to enter a cell, land or check their path (#1494, held as a draft). The
   unit cost benchmark (§2) with steps 5A, 5B and 5C together showed no `tick_creatures` busy-time

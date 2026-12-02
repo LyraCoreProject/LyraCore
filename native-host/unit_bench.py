@@ -71,6 +71,8 @@ SPAWN_BATCH = 256
 START_FORWARD, STOP, HEARTBEAT, ATTACK_STOP = 0xb5, 0xb7, 0xee, 0x142
 MOVEFLAG_FORWARD = 0x1
 FACING_CREATURE = math.pi / 2
+# One client clock for every movement the benchmark sends; the Module drops a movement older than the last.
+CLIENT_CLOCK = time.monotonic()
 
 # A Prometheus text sample: name, optional {labels}, value. Label values escape \\, \" and \n.
 SAMPLE = re.compile(r'^([A-Za-z_:][A-Za-z0-9_:]*)(?:\{(.*)\})?\s+(\S+)')
@@ -423,12 +425,11 @@ class Runs:
 
     def __init__(self, clients, speed, length, hz):
         self.clients, self.speed, self.length, self.hz = clients, speed, length, hz
-        self.clock = time.monotonic()
         self.stopping = asyncio.Event()
         self.task = asyncio.create_task(self.run())
 
     async def send(self, opcode, flags, offset, orientation):
-        timestamp = int((time.monotonic() - self.clock) * 1000) + 1
+        timestamp = int((time.monotonic() - CLIENT_CLOCK) * 1000) + 1
         for client in self.clients:
             x, y, z, _ = client.place
             client.send(opcode, struct.pack('<IIffffI', flags, timestamp, x + offset, y, z, orientation, 0))
@@ -471,12 +472,11 @@ class Circles:
 
     def __init__(self, clients, speed, radius, hz):
         self.clients, self.speed, self.radius, self.hz = clients, speed, radius, hz
-        self.clock = time.monotonic()
         self.stopping = asyncio.Event()
         self.task = asyncio.create_task(self.run())
 
     async def send(self, opcode, flags, angle, facing=None):
-        timestamp = int((time.monotonic() - self.clock) * 1000) + 1
+        timestamp = int((time.monotonic() - CLIENT_CLOCK) * 1000) + 1
         orientation = (angle + math.pi / 2) % (2 * math.pi) if facing is None else facing
         for client in self.clients:
             x, y, z, _ = client.place
