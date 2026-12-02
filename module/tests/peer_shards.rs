@@ -1087,3 +1087,32 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
         "the World Port toward the other Shard did not begin"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_transfer_departure_toward_a_peer_shard_blocks_removing_it() {
+    let (shard, first, second) = mutual_peer_shards("peer-shards-departure");
+    let guid = package_mover(&shard, &first);
+    shard.assert_call_database(
+        &first,
+        "debug_set_transfer_fault",
+        &[r#"{"some":{"loseImport":[]}}"#],
+    );
+    shard.assert_call_database(
+        &first,
+        "debug_begin_package_relocation",
+        &[&identity(&shard, &second), &guid],
+    );
+    assert_eq!(
+        relocation_calls(&shard, &first),
+        0,
+        "the lost Import was queued"
+    );
+
+    assert_removal_refused(
+        &shard,
+        &first,
+        (&second, "second"),
+        "1 Transfer departure(s)",
+    );
+}

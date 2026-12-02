@@ -160,7 +160,7 @@ jobs:
             "Login Queue and development reload|admission-wait reload"
             "recovery|retention recovery slow-readers"
             "Handoff|handoff realm-shard"
-            "continent Shards|continent-shards realm-communication instance-shard instance-allocation character-names package-creation package-deletion package-groups package-guilds package-relocation package-transfer"
+            "continent Shards|continent-shards realm-communication instance-shard instance-allocation character-names package-creation package-deletion package-groups package-guilds package-relocation package-transfer transfer-recovery"
           )
           pids=()
           for index in "${!groups[@]}"; do

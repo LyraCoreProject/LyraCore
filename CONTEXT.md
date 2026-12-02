@@ -127,9 +127,10 @@ them confirms the pair.
 _Avoid_: remote database, sibling Shard
 
 **Transfer**:
-Moving a Character's durable state between World Shards of one Realm. Escrow fences the source
-until the target import commits, then the source copy is deleted. The Character directory moves
-before the target is released. A native teleport hands the World Session over by Handoff behind
+Moving a Character's durable state between World Shards of one Realm. A source fence
+(`game_transfer_out`) freezes the source copy until the target's import commits, then the source
+copy is deleted; an arrival fence (`game_transfer_in`) holds the target copy until its release. The
+Character directory moves before the target is released. A native teleport hands the World Session over by Handoff behind
 the loading screen. See [Character Transfer](docs/character-transfer.md).
 
 **World Source**:

@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     auth::game_account,
+    game_character,
     package_account::game_package_account,
     peer::{is_peer, realm_shard, world_shard},
     remote_bindings::peer as remote,
@@ -37,7 +38,7 @@ pub struct PackageRelocation {
 }
 
 #[derive(SpacetimeType, Clone, PartialEq, Eq)]
-pub(super) struct Crossing {
+pub(crate) struct Crossing {
     id: u64,
     guid: u64,
     account_id: u64,
@@ -372,6 +373,17 @@ fn begin(
         target,
         revision: directory::revision(ctx),
     };
+    super::transfer::depart(
+        ctx,
+        request.id,
+        request.guid,
+        target,
+        super::transfer::DeparturePassenger::Package(crossing.clone()),
+    );
+    #[cfg(feature = "package_test_fixture")]
+    if super::transfer::fault(ctx) == Some(super::transfer::TransferFault::LoseImport) {
+        return Ok(());
+    }
     send(
         ctx,
         target,
@@ -399,6 +411,7 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
         Message::Import(import) => {
             let crossing = import.crossing;
             require_source(ctx, &crossing)?;
+            super::transfer::require_not_refused(ctx, crossing.id)?;
             if !crate::package_teardown::runs(ctx, &crossing.package) {
                 return Err("Package is stopped on destination".into());
             }
@@ -500,6 +513,21 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
         }
         Message::Release(crossing) => {
             require_source(ctx, &crossing)?;
+            if ctx
+                .db
+                .game_package_arrival()
+                .id()
+                .find(crossing.id)
+                .is_none()
+                && ctx
+                    .db
+                    .game_transfer_in()
+                    .transfer_id()
+                    .find(crossing.id)
+                    .is_none()
+            {
+                return Ok(());
+            }
             let arrival = ctx
                 .db
                 .game_package_arrival()
@@ -552,15 +580,15 @@ pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome)
             refuse_import(ctx, &import.crossing, reason);
         }
         (Message::Import(import), Outcome::Accepted) => {
-            let id = import.crossing.id;
-            match transfer::apply_confirm(&mut CtxShard { ctx }, id)
-                .and_then(|()| transfer::apply_finish_step(&mut CtxShard { ctx }, id))
-            {
-                Ok(()) => send(ctx, import.crossing.realm, Message::Moved(import.crossing)),
-                Err(error) => spacetimedb::log::error!(
-                    "Package relocation {id} was imported but its source cannot confirm: {error}"
-                ),
+            #[cfg(feature = "package_test_fixture")]
+            if super::transfer::fault(ctx) == Some(super::transfer::TransferFault::LoseResult) {
+                spacetimedb::log::warn!(
+                    "Package relocation {} result dropped by a test fault",
+                    import.crossing.id
+                );
+                return Answer::Settled;
             }
+            roll_forward(ctx, import.crossing)
         }
         (Message::Moved(crossing), Outcome::Accepted) => {
             send(ctx, crossing.target, Message::Release(crossing));
@@ -572,8 +600,54 @@ pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome)
     Answer::Settled
 }
 
+fn roll_forward(ctx: &ReducerContext, crossing: Crossing) {
+    let id = crossing.id;
+    match transfer::apply_confirm(&mut CtxShard { ctx }, id)
+        .and_then(|()| transfer::apply_finish_step(&mut CtxShard { ctx }, id))
+    {
+        Ok(()) => send(ctx, crossing.realm, Message::Moved(crossing)),
+        Err(error) => spacetimedb::log::error!(
+            "Package relocation {id} was imported but its source cannot confirm: {error}"
+        ),
+    }
+}
+
+/// Settles a relocation by its target's answer to `operator_resolve_transfer`, with the crossing
+/// its Import carried: the target's arrival compares every field of the Release with it.
+pub(super) fn resolved(ctx: &ReducerContext, crossing: Crossing, held: bool) {
+    if held {
+        roll_forward(ctx, crossing);
+    } else {
+        refuse_import(ctx, &crossing, "the destination never imported it".into());
+    }
+}
+
+/// The Shard relocation `id` arrived from, while its body waits for the release.
+pub(super) fn arrival_source(ctx: &ReducerContext, id: u64) -> Option<Identity> {
+    ctx.db
+        .game_package_arrival()
+        .id()
+        .find(id)
+        .map(|arrival| arrival.source)
+}
+
+/// Whether an Import of relocation `id` may still run on its target: queued, or waiting to resend.
+pub(super) fn import_pending(ctx: &ReducerContext, id: u64) -> bool {
+    let is_import =
+        |message: Message| matches!(message, Message::Import(import) if import.crossing.id == id);
+    let deliveries = ctx.db.game_package_relocation_delivery();
+    let retries = ctx.db.game_package_relocation_retry();
+    deliveries
+        .iter()
+        .chain(retries.iter().map(|retry| retry.call))
+        .filter_map(|call| peer_call::decode::<Message>(&call.message).ok())
+        .any(is_import)
+        || peer_call::unsettled::<Message>(ctx)
+            .into_iter()
+            .any(|(_, message)| is_import(message))
+}
+
 fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) {
-    use crate::game_character;
     if ctx.db.game_character().guid().find(crossing.guid).is_none() {
         spacetimedb::log::error!(
             "Package relocation {} keeps its Escrow: its Character {} is missing",
@@ -605,6 +679,9 @@ pub fn package_relocation_answered(
     call: RelocationDelivery,
     result: Result<(), String>,
 ) {
+    if crate::peer::require_host_result(ctx).is_err() {
+        return;
+    }
     peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }
 

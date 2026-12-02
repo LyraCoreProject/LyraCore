@@ -31,6 +31,7 @@ import package_groups
 import package_guilds
 import package_relocation
 import package_transfer
+import transfer_recovery
 from instance_reset import check_instance_resets
 import retention
 from spell_source import check_spell_source_behavior
@@ -5924,6 +5925,7 @@ ALONE = {
     'package-guilds': (package_guilds.check, {'seeded': True}),
     'package-relocation': (package_relocation.check, {'seeded': True}),
     'package-transfer': (package_transfer.check, {'seeded': True}),
+    'transfer-recovery': (transfer_recovery.check, {'seeded': True}),
 }
 
 
