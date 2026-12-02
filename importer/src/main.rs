@@ -25,6 +25,7 @@ mod spell_dbc;
 mod spell_editor;
 mod spell_form;
 mod spell_polarity;
+mod spell_rows;
 mod spell_snapshot;
 mod talent;
 mod terrain;
