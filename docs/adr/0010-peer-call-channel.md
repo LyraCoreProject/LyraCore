@@ -308,6 +308,12 @@ Amended for step 2 (accepted 2026-12-02):
   a Peer Shard; an abandoned one settles. Each transaction step carries the id its row stores, never an outbox row id.
   `game_guild_transaction_retry` keeps only refunds into a full purse. Guild work toward a Shard
   refuses its removal.
+- Group requests, Realm chat lines, Meeting Stone requests, the first leg of an Instance reset and
+  Package Group commands (step 2.6) are never resent: a resent command could overtake a later one.
+  Accepted sends the Success packet of an Invite or a Raid Convert; Refused replays the Refusal;
+  Undelivered gives the kind's unavailable notice; a Package command logs and drops. Chat stays on
+  the shared lane, in order with Group commands. A Group member who is not its leader resets
+  nothing and hears nothing, as in vmangos (`MiscHandler.cpp:1157`).
 - Instance entry and reset (step 2.3) resend nothing: a player waits on each, so a call that is
   not Accepted ends the entry refused, answers the admission's source with the reason, or answers a
   reset target unavailable at once; an entry answer or a reset result is left to its deadline.
@@ -658,12 +664,15 @@ Found in step 4.1; not done there.
   in transport was not measured; the host then resends it with a backoff from 100 ms to 30 s and
   blocks the lane.
 
-  Estimated peak demand on one World Shard's lane to the Realm Shard, for a Realm of N World Shards
-  of P players each, assuming per player per second 0.02 party, raid and guild chat lines, 0.005
-  Group commands, 0.01 whispers, 0.002 Who queries, 0.0033 auction requests and 0.003 guild
-  commands and Mail, without Package traffic:
-  - The Shard's own players' requests: 0.0433 × P, so about 22 calls/s at 500 players and 86.6 at
-    2,000.
+  Estimated peak demand on one World Shard's lane to the Realm Shard once step 2 is done, for a
+  Realm of N World Shards of P players each. Every request of step 2 rides this lane: Mail (kind
+  12), Who and whisper requests and answers (9), Instance entries and their answers (11), auction
+  requests (10), guild commands (8), and Group requests, Realm chat and Meeting Stone requests (7).
+  Per player per second, without Package traffic:
+  - Party, raid and guild chat lines 0.02, Group commands 0.005, whispers 0.01, Who queries 0.002,
+    auction requests and pages 0.0033, guild commands and Mail 0.003, Meeting Stone, reset and
+    Instance entry requests under 0.001. The Shard's own players' requests: 0.0433 × P, so about 22
+    calls/s at 500 players and 86.6 at 2,000.
   - `/who` answers: each `/who` in the whole Realm asks every World Shard, so each lane carries
     0.002 × N × P answers, and the lane back the same number of queries. That grows with the Realm's
     population, not the Shard's: 16 a second at N = 4, P = 2,000.
@@ -671,8 +680,6 @@ Found in step 4.1; not done there.
     Character's World Shard, which answers on its own lane, so each lane carries 0.01 × N × P / N =
     0.01 × P answers: 20 a second at P = 2,000. A whisper that asked every World Shard would make
     this 0.01 × N × P, 80 a second at N = 4.
-  - Together, N = 4, P = 2,000: 86.6 + 16 + 20 ≈ 123 calls/s per lane, about 369 with a threefold
-    burst, against the measured 610.
   - Auction pages are part of the auction term, and a client sets their rate. A World Session has
     one list request in flight (step 2.4), so a session that browses as fast as it can holds one
     call in each direction at a time and waits a round trip of both lanes between pages: that
@@ -680,13 +687,22 @@ Found in step 4.1; not done there.
     per-session rate limit stays a follow-up. A request carries the Character's learned spells,
     4 bytes each, only for the usable-items filter, so most requests are about 100 bytes; the
     measured rate is the same at 100 B and 2 KB.
+  - Chat: a line holds at most 255 characters, at most 1,020 bytes of UTF-8, beside the speaker's
+    facts (about 0.3 to 1 KB with auras and pet), so a chat call is under 2.1 KB, 0.2% of the
+    1 MiB Message Ceiling. The World Shard's flood limit runs before the send.
+  - Together: P × (0.0533 + 0.002 × N) calls/s per lane. N = 4, P = 2,000: 86.6 + 16 + 20 ≈ 123
+    calls/s, about 369 with a threefold burst, against the measured 610.
 
   One lane sends one call per round trip, so it carries a burst of B calls a second while a round
-  trip stays under 1 / B: about 2.7 ms for the 369 above. The `/who` term grows with N, so the
-  threshold falls as World Shards are added. That is a floor for Shards on one host: a Realm with
-  Shards on different hosts must measure its round trip before it relies on one lane, and needs a
-  second command lane when its round trip exceeds 1 / B for its own N and P. Step 4.1 measured large
-  calls (Transfer Imports of up to 975 KB) on one node; see [decision 8](#8-one-transfer-saga).
+  trip stays under 1 / B: about 2.7 ms for the 369 above. With the measured 1.64 ms round trip on
+  one host (610 calls/s), one lane is enough while 3 × P × (0.0533 + 0.002 × N) ≤ 610: P up to
+  about 3,300 at N = 4, 2,900 at N = 8, 2,400 at N = 16 and 1,700 at N = 32. On separate hosts a
+  round trip of 2.5 ms (400 calls/s) brings N = 4 down to about 2,200. The `/who` term is the only
+  one that grows with N and the only one ordered with nothing else, so it is the first to split
+  off, onto a lane of its own, when a Realm passes these numbers; Realm chat would be next, at the
+  cost of its order with Group commands. Neither is built: this is a recorded follow-up. A Realm
+  with Shards on different hosts must measure its round trip before it relies on one lane. Step 4.1
+  measured large calls (Transfer Imports of up to 975 KB) on one node; see [decision 8](#8-one-transfer-saga).
 - Whether dropping an outbox table removes its `st_outbound_stream` rows.
 - Row counts of the old tables on the production Shard. This proposal read no production state.
 - The pinned Host revision. `native-host/prepare-host.py` pins `7c3ee551`. The local Host checkout

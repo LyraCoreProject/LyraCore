@@ -147,6 +147,13 @@ pub fn debug_queue_peer_call_before_channel(
         (CallKind::CharacterProfiles, _) => {
             return Err("profile changes went in game_character_profiles before".into())
         }
+        (CallKind::Party, _) => {
+            return Err(
+                "Group requests went in game_realm_party_command before; use \
+                        debug_party_before_calls"
+                    .into(),
+            )
+        }
         (CallKind::Guild, _) => {
             return Err("guild commands went in game_realm_guild_command before".into())
         }
@@ -1604,8 +1611,12 @@ pub fn debug_reset_instances(
             world: Some(second),
         },
     ];
-    let body = spacetimedb::sats::bsatn::to_vec(&(bindings, expires)).map_err(|e| e.to_string())?;
-    crate::native::instance_reset::dispatch(ctx, fixture_parts::actor(actor, world), &body)
+    crate::native::instance_reset::dispatch(
+        ctx,
+        fixture_parts::actor(actor, world),
+        bindings,
+        expires,
+    )
 }
 
 /// On the Realm Shard, sends a reset of fixture Character `actor` of `world` to `target`, or its
@@ -1818,4 +1829,96 @@ pub fn debug_close_charter_before_calls(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::native::realm_petition::fixture_parts::close_before_calls(ctx, guid, charter, refused)
+}
+
+/// What each kind 7 call of a fixture Character settled as on its World Shard.
+#[table(accessor = game_debug_party_settled)]
+pub struct PartySettled {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub actor: u64,
+    pub call: String,
+    pub outcome: String,
+}
+
+crate::outside_table_catalog!(game_debug_party_settled);
+
+pub(in crate::native) fn party_settled(
+    ctx: &ReducerContext,
+    actor: u64,
+    call: String,
+    outcome: &str,
+) {
+    ctx.db.game_debug_party_settled().insert(PartySettled {
+        id: 0,
+        actor,
+        call,
+        outcome: outcome.into(),
+    });
+}
+
+/// On a World Shard, sends client packet `opcode` with `body` as a Group request of fixture
+/// Character `guid`, whose World Session is its guid.
+#[reducer]
+pub fn debug_party_command(
+    ctx: &ReducerContext,
+    guid: u64,
+    opcode: u32,
+    body: Vec<u8>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_party::fixture_parts::command(ctx, guid, opcode, body)
+}
+
+/// On a World Shard, sends a Realm chat line of fixture Character `guid`, or records the Refusal
+/// that stops it here.
+#[reducer]
+pub fn debug_party_chat(
+    ctx: &ReducerContext,
+    guid: u64,
+    kind: u8,
+    language: u32,
+    message: String,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_party::fixture_parts::chat(ctx, guid, kind, language, message)
+}
+
+/// On a World Shard, sends Meeting Stone request `request` (0 join `area`, 1 leave, 2 info) of
+/// fixture Character `guid`.
+#[reducer]
+pub fn debug_meeting_stone(
+    ctx: &ReducerContext,
+    guid: u64,
+    request: u8,
+    area: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_party::fixture_parts::stone(ctx, guid, request, area)
+}
+
+/// On a World Shard, sends a Package Group invite of `guid` to `target` under an authority the
+/// Realm Shard never admitted.
+#[reducer]
+pub fn debug_package_party_invite(
+    ctx: &ReducerContext,
+    guid: u64,
+    target: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_party::fixture_parts::package_invite(ctx, guid, target)
+}
+
+/// On a World Shard, queues client packet `opcode` with `body` of fixture Character `guid` in the
+/// outbox from before Peer Calls.
+#[reducer]
+pub fn debug_party_before_calls(
+    ctx: &ReducerContext,
+    guid: u64,
+    opcode: u32,
+    body: Vec<u8>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_party::fixture_parts::before_calls(ctx, guid, opcode, body)
 }

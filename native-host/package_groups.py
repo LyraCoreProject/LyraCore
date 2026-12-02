@@ -82,7 +82,7 @@ def check(host):
     host.wait_until(lambda: host.rows(f'SELECT active FROM game_package_party_authority WHERE guid = {beta}') == [[False]],
                     'revoked consent did not reach Realm')
     invite(east, alpha, beta)
-    host.wait_until(lambda: not host.rows('SELECT id FROM game_realm_party_command', east), 'refused invite did not settle')
+    host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 7', east), 'refused invite did not settle')
     assert members([])
     assert not host.rows('SELECT id FROM game_group_invite')
     host.call('debug_set_sessionless_action_consent', [beta, True], database=west)

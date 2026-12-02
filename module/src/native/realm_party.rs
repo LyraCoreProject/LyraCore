@@ -475,16 +475,112 @@ pub(super) fn record_presence(
     Ok(())
 }
 
-#[table(accessor = game_realm_party_command, outbox(remote::idc_realm_party_command))]
-pub struct RealmPartyCommand {
-    #[primary_key]
-    #[auto_inc]
-    pub id: u64,
-    #[target]
-    pub database: remote::Identity,
-    pub character: Vec<u8>,
+/// Peer Call kind 7: a Character's Group request, Realm chat line, Meeting Stone request, the
+/// first leg of its Instance reset or a Package Group command, from its World Shard to the Realm
+/// Shard. Nothing is resent, because a resent command could overtake a later one; see
+/// `docs/architecture.md#peer-calls`.
+#[derive(SpacetimeType)]
+pub(crate) enum Message {
+    /// A Group request.
+    Command(CommandCall),
+    /// A party, raid, raid leader, raid warning, guild or officer line.
+    Chat(ChatCall),
+    /// A Meeting Stone request.
+    MeetingStone(StoneCall),
+    /// The first leg of an Instance reset.
+    Reset(ResetCall),
+    /// A Package Group command.
+    Package(package::PackageCall),
+}
+
+/// `body` holds the client packet's wire bytes after its opcode.
+#[derive(SpacetimeType)]
+pub(crate) struct CommandCall {
+    pub character: PartyCharacter,
     pub opcode: u32,
     pub body: Vec<u8>,
+}
+
+/// `message` and `language` passed `realm_chat::line_text` on the World Shard.
+#[derive(SpacetimeType)]
+pub(crate) struct ChatCall {
+    pub character: PartyCharacter,
+    pub kind: u8,
+    pub language: u32,
+    pub message: String,
+}
+
+#[derive(SpacetimeType)]
+pub(crate) struct StoneCall {
+    pub character: PartyCharacter,
+    pub request: StoneRequest,
+}
+
+#[derive(SpacetimeType, Clone, Copy)]
+pub(crate) enum StoneRequest {
+    /// The admitted area.
+    Join(u32),
+    Leave,
+    Info,
+}
+
+impl StoneRequest {
+    fn frame(self) -> (u32, Vec<u8>) {
+        match self {
+            Self::Join(area) => (
+                codec::CMSG_MEETINGSTONE_JOIN_OPCODE,
+                area.to_le_bytes().to_vec(),
+            ),
+            Self::Leave => (codec::CMSG_MEETINGSTONE_LEAVE_OPCODE, Vec::new()),
+            Self::Info => (codec::CMSG_MEETINGSTONE_INFO_OPCODE, Vec::new()),
+        }
+    }
+}
+
+#[derive(SpacetimeType)]
+pub(crate) struct ResetCall {
+    pub character: PartyCharacter,
+    pub bindings: Vec<crate::instance::ResetBinding>,
+    pub expires: i64,
+}
+
+impl Message {
+    fn character(&self) -> &PartyCharacter {
+        match self {
+            Self::Command(call) => &call.character,
+            Self::Chat(call) => &call.character,
+            Self::MeetingStone(call) => &call.character,
+            Self::Reset(call) => &call.character,
+            Self::Package(call) => &call.character,
+        }
+    }
+
+    /// The notice a player gets when the Realm Shard cannot run the call.
+    fn unavailable(&self) -> ServerOpcodeMessage {
+        match self {
+            Self::Reset(_) => super::instance_reset::unavailable(),
+            Self::MeetingStone(_) => super::rollback::unavailable("Meeting Stone"),
+            Self::Chat(call) if matches!(call.kind, chat_kind::GUILD | chat_kind::OFFICER) => {
+                super::rollback::unavailable("Guild")
+            }
+            _ => super::rollback::unavailable("Party"),
+        }
+    }
+}
+
+impl super::peer_call::Call for Message {
+    const KIND: super::peer_call::CallKind = super::peer_call::CallKind::Party;
+
+    fn subject(&self) -> String {
+        let guid = self.character().guid;
+        match self {
+            Self::Command(call) => format!("Group request {} of Character {guid}", call.opcode),
+            Self::Chat(call) => format!("Realm chat line ({}) of Character {guid}", call.kind),
+            Self::MeetingStone(_) => format!("Meeting Stone request of Character {guid}"),
+            Self::Reset(_) => format!("Instance reset of Character {guid}"),
+            Self::Package(_) => format!("Package Group command of Character {guid}"),
+        }
+    }
 }
 
 pub(super) fn submit(
@@ -496,8 +592,103 @@ pub(super) fn submit(
     if realm_shard(ctx).is_none() {
         return Ok(false);
     }
+    if let ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) = message {
+        let kind = super::chat::kind(&chat.chat_type)
+            .filter(|kind| is_realm_chat(*kind))
+            .ok_or("not a Realm chat request")?;
+        let character = sender(ctx, connection, guid)?;
+        // The Realm Shard would refuse this line, so it is refused here before it leaves.
+        let (message, language) = crate::realm_chat::line_text(
+            kind,
+            character.race,
+            chat.language.as_int(),
+            &chat.message,
+        )
+        .map_err(|refusal| {
+            Rollback::replies(
+                super::chat::refusal_packet(guid, kind, String::new(), refusal)
+                    .into_iter()
+                    .collect(),
+                "Realm chat refused",
+            )
+        })?;
+        return send(
+            ctx,
+            Message::Chat(ChatCall {
+                character,
+                kind,
+                language,
+                message,
+            }),
+        );
+    }
     let (opcode, body) = client_frame(message)?;
-    submit_admitted(ctx, connection, guid, opcode, body)
+    let character = sender(ctx, connection, guid)?;
+    send(
+        ctx,
+        Message::Command(CommandCall {
+            character,
+            opcode,
+            body,
+        }),
+    )
+}
+
+/// Sends a Meeting Stone request; false on a Shard that holds the whole Realm.
+pub(super) fn submit_stone(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    request: StoneRequest,
+) -> Result<bool, Rollback> {
+    if realm_shard(ctx).is_none() {
+        return Ok(false);
+    }
+    let character = sender(ctx, connection, guid)?;
+    send(ctx, Message::MeetingStone(StoneCall { character, request }))
+}
+
+/// Sends the first leg of an Instance reset to the Realm Shard.
+pub(super) fn submit_reset(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    bindings: Vec<crate::instance::ResetBinding>,
+    expires: i64,
+) -> Result<bool, Rollback> {
+    if realm_shard(ctx).is_none() {
+        return Ok(false);
+    }
+    let character = sender(ctx, connection, guid)?;
+    send(
+        ctx,
+        Message::Reset(ResetCall {
+            character,
+            bindings,
+            expires,
+        }),
+    )
+}
+
+fn sender(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+) -> Result<PartyCharacter, Rollback> {
+    let character = facts(ctx, guid, true).ok_or("Character is not in world")?;
+    if character.connection != connection.to_u128() {
+        return Err("World Session changed".into());
+    }
+    Ok(character)
+}
+
+// A kind 7 call holds no value, so it goes to the Realm Shard as the outbox did, Peer Shard or
+// not: the Realm Shard runs it while it lists this World Shard.
+fn send(ctx: &ReducerContext, message: Message) -> Result<bool, Rollback> {
+    let realm = realm_shard(ctx).ok_or("World Shard has no Realm Shard")?;
+    super::peer_call::try_send(ctx, realm, &message)
+        .map_err(|oversized| Rollback::reply(message.unavailable(), oversized.to_string()))?;
+    Ok(true)
 }
 
 /// The opcode and body a client message has in its unencrypted world frame.
@@ -510,32 +701,71 @@ pub(super) fn client_frame(message: &ClientOpcodeMessage) -> Result<(u32, Vec<u8
     Ok((opcode, frame[6..].to_vec()))
 }
 
-pub(super) fn submit_admitted(
-    ctx: &ReducerContext,
-    connection: ConnectionId,
-    guid: u64,
-    opcode: u32,
-    body: Vec<u8>,
-) -> Result<bool, Rollback> {
-    let Some(realm) = realm_shard(ctx) else {
-        return Ok(false);
-    };
-    let character = facts(ctx, guid, true).ok_or("Character is not in world")?;
-    if character.connection != connection.to_u128() {
-        return Err("World Session changed".into());
+/// The outbox from before Peer Calls. No production path writes it; its receiver and result
+/// reducer stay until its rows drain (ADR 0010 decision 6).
+#[table(accessor = game_realm_party_command, outbox(remote::idc_realm_party_command))]
+pub struct RealmPartyCommand {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    #[target]
+    pub database: remote::Identity,
+    pub character: Vec<u8>,
+    pub opcode: u32,
+    pub body: Vec<u8>,
+}
+
+impl RealmPartyCommand {
+    /// The kind 7 message this row from before Peer Calls carries.
+    fn message(&self) -> Result<Message, String> {
+        let character: PartyCharacter = super::peer_call::decode(&self.character)?;
+        Ok(match self.opcode {
+            PACKAGE_COMMAND => Message::Package(package::PackageCall::before_calls(
+                character,
+                super::peer_call::decode(&self.body)?,
+            )),
+            codec::CMSG_RESET_INSTANCES_OPCODE => {
+                let (bindings, expires) = super::peer_call::decode(&self.body)?;
+                Message::Reset(ResetCall {
+                    character,
+                    bindings,
+                    expires,
+                })
+            }
+            codec::CMSG_MEETINGSTONE_JOIN_OPCODE => Message::MeetingStone(StoneCall {
+                character,
+                request: StoneRequest::Join(u32::from_le_bytes(
+                    self.body
+                        .as_slice()
+                        .try_into()
+                        .map_err(|_| "invalid admitted Meeting Stone area")?,
+                )),
+            }),
+            codec::CMSG_MEETINGSTONE_LEAVE_OPCODE => Message::MeetingStone(StoneCall {
+                character,
+                request: StoneRequest::Leave,
+            }),
+            codec::CMSG_MEETINGSTONE_INFO_OPCODE => Message::MeetingStone(StoneCall {
+                character,
+                request: StoneRequest::Info,
+            }),
+            opcode => match lyracore_protocol::world::decode(opcode, &self.body) {
+                Ok(ClientOpcodeMessage::CMSG_MESSAGECHAT(chat)) => Message::Chat(ChatCall {
+                    character,
+                    kind: super::chat::kind(&chat.chat_type)
+                        .filter(|kind| is_realm_chat(*kind))
+                        .ok_or("not a Realm chat request")?,
+                    language: chat.language.as_int(),
+                    message: chat.message,
+                }),
+                _ => Message::Command(CommandCall {
+                    character,
+                    opcode,
+                    body: self.body.clone(),
+                }),
+            },
+        })
     }
-    crate::peer::queue(
-        ctx.db.game_realm_party_command(),
-        RealmPartyCommand {
-            id: 0,
-            database: remote::Identity(realm),
-            character: encode(&character),
-            opcode,
-            body,
-        },
-    )
-    .map_err(String::from)?;
-    Ok(true)
 }
 
 #[reducer]
@@ -546,41 +776,50 @@ pub fn idc_realm_party_command(
     body: Vec<u8>,
 ) -> Result<(), String> {
     directory::require_world(ctx)?;
-    let actor: PartyCharacter = bsatn::from_slice(&character).map_err(|error| error.to_string())?;
-    if opcode == PACKAGE_COMMAND {
-        return package::apply(ctx, actor, &body);
+    let row = RealmPartyCommand {
+        id: 0,
+        database: remote::Identity(ctx.sender()),
+        character,
+        opcode,
+        body,
+    };
+    apply(ctx, row.message()?)
+}
+
+pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
+    directory::require_world(ctx)?;
+    if let Message::Package(call) = message {
+        return package::apply(ctx, call);
     }
+    let actor = message.character().clone();
     if actor.connection == 0 || current(ctx, &actor) != Some(ctx.sender()) {
         return Err("World Session changed".into());
     }
     let guid = actor.guid;
     let class = actor.class;
     store_character(ctx, actor.clone());
-    if opcode == codec::CMSG_RESET_INSTANCES_OPCODE {
-        return super::instance_reset::dispatch(ctx, actor, &body);
-    }
-    if super::meeting_stone::is_realm_request(opcode) {
-        let mark = event_mark(ctx);
-        super::meeting_stone::apply_realm(ctx, guid, opcode, &body)
-            .map_err(Rollback::into_reducer_error)?;
-        publish(ctx, BTreeSet::new(), &[guid], mark);
-        return Ok(());
-    }
-    let message =
-        lyracore_protocol::world::decode(opcode, &body).map_err(|error| error.to_string())?;
-    if let ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) = message {
-        let kind = super::chat::kind(&chat.chat_type)
-            .filter(|kind| is_realm_chat(*kind))
-            .ok_or("not a Realm chat request")?;
-        return crate::realm_chat::apply_chat(
+    match message {
+        Message::Package(_) => unreachable!("a Package command returned above"),
+        Message::Reset(call) => {
+            super::instance_reset::dispatch(ctx, call.character, call.bindings, call.expires)
+        }
+        Message::MeetingStone(call) => {
+            let (opcode, body) = call.request.frame();
+            let mark = event_mark(ctx);
+            super::meeting_stone::apply_realm(ctx, guid, opcode, &body)
+                .map_err(Rollback::into_reducer_error)?;
+            publish(ctx, BTreeSet::new(), &[guid], mark);
+            Ok(())
+        }
+        Message::Chat(call) => crate::realm_chat::apply_chat(
             ctx,
             guid,
             crate::realm_chat::RealmChatRequest {
-                kind,
-                language: chat.language.as_int(),
+                kind: call.kind,
+                language: call.language,
                 channel_name: String::new(),
                 target_guid: 0,
-                message: chat.message,
+                message: call.message,
                 speaker: crate::realm_chat::SpeakerFacts {
                     race: actor.race,
                     chat_tag: actor.chat_tag,
@@ -589,14 +828,27 @@ pub fn idc_realm_party_command(
         )
         .map_err(|refusal| {
             Rollback::replies(
-                super::chat::refusal_packet(guid, kind, String::new(), refusal)
+                super::chat::refusal_packet(guid, call.kind, String::new(), refusal)
                     .into_iter()
                     .collect(),
-                "party chat refused",
+                "Realm chat refused",
             )
             .into_reducer_error()
-        });
+        }),
+        Message::Command(call) => group_command(ctx, &actor, guid, class, call.opcode, &call.body),
     }
+}
+
+fn group_command(
+    ctx: &ReducerContext,
+    actor: &PartyCharacter,
+    guid: u64,
+    class: u8,
+    opcode: u32,
+    body: &[u8],
+) -> Result<(), String> {
+    let message =
+        lyracore_protocol::world::decode(opcode, body).map_err(|error| error.to_string())?;
     let request =
         super::party::PartyRequest::of(&message).ok_or("opcode is not a party or raid request")?;
     let Some((action, reply)) =
@@ -644,57 +896,105 @@ pub fn idc_realm_party_command(
     Ok(())
 }
 
+pub(super) fn answered(
+    ctx: &ReducerContext,
+    _target: Identity,
+    message: Message,
+    outcome: super::peer_call::Outcome,
+) -> super::peer_call::Answer {
+    use super::peer_call::Outcome;
+    #[cfg(feature = "package_test_fixture")]
+    super::peer_call::fixture::party_settled(
+        ctx,
+        message.character().guid,
+        super::peer_call::Call::subject(&message),
+        match &outcome {
+            Outcome::Accepted => "accepted",
+            Outcome::Refused(_) => "refused",
+            Outcome::Undelivered(_) => "undelivered",
+            Outcome::Abandoned(_) => "abandoned",
+        },
+    );
+    let result = match outcome {
+        Outcome::Accepted => Ok(()),
+        Outcome::Refused(reason) | Outcome::Undelivered(reason) => Err(reason),
+        Outcome::Abandoned(abandonment) => Err(abandonment.reason("not a Peer Shard")),
+    };
+    settled(ctx, message, result);
+    super::peer_call::Answer::Settled
+}
+
+// Accepted sends the Success packet of an Invite or a Raid Convert; anything else replays the
+// Refusal, or the kind's unavailable notice, to the connection that still holds the Character.
+fn settled(ctx: &ReducerContext, message: Message, result: Result<(), String>) {
+    if let Message::Package(call) = &message {
+        if let Err(error) = result {
+            spacetimedb::log::warn!(
+                "Package Group request for {} refused: {error}",
+                call.character.guid
+            );
+        }
+        return;
+    }
+    let actor = message.character();
+    let connection = ConnectionId::from_u128(actor.connection);
+    if !super::rollback::connection_holds(ctx, connection, actor.guid) {
+        return;
+    }
+    match result {
+        Ok(()) => {
+            let Message::Command(call) = &message else {
+                return;
+            };
+            // Resolve the reply from the request, even if its named target moved meanwhile.
+            let reply = match lyracore_protocol::world::decode(call.opcode, &call.body) {
+                Ok(ClientOpcodeMessage::CMSG_GROUP_INVITE(request)) => {
+                    super::party::CommandReply::Invite(request.name)
+                }
+                Ok(ClientOpcodeMessage::CMSG_GROUP_RAID_CONVERT) => {
+                    super::party::CommandReply::Convert
+                }
+                _ => super::party::CommandReply::Silent,
+            };
+            if let Some(packet) = reply.packet(PartyResult::Success) {
+                if let Err(error) = super::send(ctx, connection, packet, false) {
+                    spacetimedb::log::error!("Group reply not sent: {error:?}");
+                }
+            }
+        }
+        Err(error) => {
+            super::rollback::replay_refusal(ctx, connection, &error, message.unavailable());
+        }
+    }
+}
+
+// Never fails on the stored call: a result reducer that fails loses it.
 #[reducer(on_result(game_realm_party_command))]
 pub fn realm_party_command_answered(
     ctx: &ReducerContext,
     call: RealmPartyCommand,
     result: Result<(), String>,
 ) -> Result<(), String> {
-    let actor: PartyCharacter =
-        bsatn::from_slice(&call.character).map_err(|error| error.to_string())?;
-    if call.opcode == PACKAGE_COMMAND {
-        if let Err(error) = result {
-            spacetimedb::log::warn!("Package Group request for {} refused: {error}", actor.guid);
-        }
-        return Ok(());
-    }
-    let connection = ConnectionId::from_u128(actor.connection);
-    if !super::rollback::connection_holds(ctx, connection, actor.guid) {
-        return Ok(());
-    }
-    match result {
-        Ok(()) => {
-            if call.opcode == codec::CMSG_RESET_INSTANCES_OPCODE
-                || super::meeting_stone::is_realm_request(call.opcode)
-            {
-                return Ok(());
-            }
-            let message = lyracore_protocol::world::decode(call.opcode, &call.body)
-                .map_err(|error| error.to_string())?;
-            // Resolve the reply from the request, even if its named target moved during IDC.
-            let reply = match message {
-                ClientOpcodeMessage::CMSG_GROUP_INVITE(request) => {
-                    super::party::CommandReply::Invite(request.name)
-                }
-                ClientOpcodeMessage::CMSG_GROUP_RAID_CONVERT => super::party::CommandReply::Convert,
-                _ => super::party::CommandReply::Silent,
-            };
-            if let Some(message) = reply.packet(PartyResult::Success) {
-                super::send(ctx, connection, message, false)?;
-            }
-        }
-        Err(error) => {
-            let unavailable = if call.opcode == codec::CMSG_RESET_INSTANCES_OPCODE {
-                super::instance_reset::unavailable()
-            } else if super::meeting_stone::is_realm_request(call.opcode) {
-                super::rollback::unavailable("Meeting Stone")
-            } else {
-                super::rollback::unavailable("Party")
-            };
-            super::rollback::replay_refusal(ctx, connection, &error, unavailable);
-        }
+    crate::peer::require_host_result(ctx)?;
+    match call.message() {
+        Ok(message) => settled(ctx, message, result),
+        Err(error) => spacetimedb::log::error!("Group request {} is unreadable: {error}", call.id),
     }
     Ok(())
+}
+
+/// Party work that removing `shard` would strand: kind 7 calls to it and rows from before them.
+pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
+    super::peer_call::unsettled::<Message>(ctx)
+        .into_iter()
+        .filter(|(target, _)| *target == shard)
+        .count()
+        + ctx
+            .db
+            .game_realm_party_command()
+            .iter()
+            .filter(|row| row.database.0 == shard)
+            .count()
 }
 
 #[table(accessor = game_world_party_update, outbox(remote::idc_world_party_update))]
@@ -1413,6 +1713,16 @@ pub fn world_party_update_answered(
     ctx: &ReducerContext,
     call: WorldPartyUpdate,
     result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    world_party_update_result(ctx, call, result);
+    Ok(())
+}
+
+fn world_party_update_result(
+    ctx: &ReducerContext,
+    call: WorldPartyUpdate,
+    result: Result<(), String>,
 ) {
     if let Err(error) = result {
         spacetimedb::log::warn!("Group projection to {} waits: {error}", call.database.0);
@@ -1560,5 +1870,139 @@ mod tests {
         );
         assert!(!copy.online);
         assert_eq!(copy.revision, 100);
+    }
+}
+
+/// Sends kind 7 calls for fixture Characters without World Sessions: a fixture Character's World
+/// Session is its guid, which `debug_seat_on_world` gives it on the Realm Shard.
+#[cfg(feature = "package_test_fixture")]
+pub(super) mod fixture_parts {
+    use super::*;
+
+    fn character(ctx: &ReducerContext, guid: u64) -> Result<PartyCharacter, String> {
+        let stored = crate::helpers::character_by_guid(ctx, guid).ok_or("no fixture Character")?;
+        Ok(PartyCharacter {
+            guid,
+            account_id: stored.account_id,
+            connection: u128::from(guid),
+            world: ctx.database_identity(),
+            name: stored.name,
+            race: stored.race,
+            class: stored.class,
+            chat_tag: 0,
+            identity: crate::tables::RETIRED_OWNER_IDENTITY,
+            online: true,
+            stats: None,
+            revision: directory::revision(ctx),
+        })
+    }
+
+    fn call(ctx: &ReducerContext, message: Message) -> Result<(), String> {
+        let realm = realm_shard(ctx).ok_or("not a World Shard")?;
+        super::super::peer_call::try_send(ctx, realm, &message)?;
+        Ok(())
+    }
+
+    pub(in crate::native) fn command(
+        ctx: &ReducerContext,
+        guid: u64,
+        opcode: u32,
+        body: Vec<u8>,
+    ) -> Result<(), String> {
+        let character = character(ctx, guid)?;
+        call(
+            ctx,
+            Message::Command(CommandCall {
+                character,
+                opcode,
+                body,
+            }),
+        )
+    }
+
+    pub(in crate::native) fn chat(
+        ctx: &ReducerContext,
+        guid: u64,
+        kind: u8,
+        language: u32,
+        message: String,
+    ) -> Result<(), String> {
+        let character = character(ctx, guid)?;
+        match crate::realm_chat::line_text(kind, character.race, language, &message) {
+            Ok((message, language)) => call(
+                ctx,
+                Message::Chat(ChatCall {
+                    character,
+                    kind,
+                    language,
+                    message,
+                }),
+            ),
+            Err(refusal) => {
+                super::super::peer_call::fixture::party_settled(
+                    ctx,
+                    guid,
+                    format!("Realm chat line ({kind}) of Character {guid}"),
+                    refusal.as_tag(),
+                );
+                Ok(())
+            }
+        }
+    }
+
+    pub(in crate::native) fn stone(
+        ctx: &ReducerContext,
+        guid: u64,
+        request: u8,
+        area: u32,
+    ) -> Result<(), String> {
+        let request = match request {
+            0 => StoneRequest::Join(area),
+            1 => StoneRequest::Leave,
+            _ => StoneRequest::Info,
+        };
+        let character = character(ctx, guid)?;
+        call(ctx, Message::MeetingStone(StoneCall { character, request }))
+    }
+
+    pub(in crate::native) fn package_invite(
+        ctx: &ReducerContext,
+        guid: u64,
+        target: u64,
+    ) -> Result<(), String> {
+        let character = character(ctx, guid)?;
+        call(
+            ctx,
+            Message::Package(package::PackageCall {
+                character,
+                authority: super::super::package_actor::PackagePartyAuthority {
+                    guid,
+                    world: ctx.database_identity(),
+                    revision: 1,
+                    active: true,
+                },
+                action: package::Action::Invite(target),
+            }),
+        )
+    }
+
+    pub(in crate::native) fn before_calls(
+        ctx: &ReducerContext,
+        guid: u64,
+        opcode: u32,
+        body: Vec<u8>,
+    ) -> Result<(), String> {
+        let realm = realm_shard(ctx).ok_or("not a World Shard")?;
+        crate::peer::queue(
+            ctx.db.game_realm_party_command(),
+            RealmPartyCommand {
+                id: 0,
+                database: remote::Identity(realm),
+                character: encode(&character(ctx, guid)?),
+                opcode,
+                body,
+            },
+        )?;
+        Ok(())
     }
 }

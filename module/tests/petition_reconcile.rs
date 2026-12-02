@@ -25,6 +25,7 @@ const CMSG_AREATRIGGER: u32 = 0xb4;
 const CMSG_LOGOUT_REQUEST: u32 = 0x4b;
 const CMSG_PETITION_BUY: u32 = 0x1bd;
 const CMSG_MESSAGECHAT: u32 = 0x95;
+const CMSG_GROUP_INVITE: u32 = 0x6e;
 const CMSG_TURN_IN_PETITION: u32 = 0x1c4;
 const MSG_SAVE_GUILD_EMBLEM: u32 = 0x1f1;
 const SMSG_MESSAGECHAT: u16 = 0x96;
@@ -1195,5 +1196,32 @@ fn an_abandoned_close_settles_and_the_next_reconcile_closes_the_petition() {
         realm.petition_charter(),
         None,
         "the Reconcile did not close the Petition"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_group_request_waiting_for_its_realm_shard_blocks_removing_it() {
+    let world = world_shard("party-request-blocks-removal");
+    let mut wire = world.log_in();
+    send(&mut wire, CMSG_GROUP_INVITE, b"Nobody\0".to_vec());
+    assert_eq!(
+        world
+            .shard
+            .query_rows("SELECT id FROM game_peer_call WHERE kind = 7")
+            .len(),
+        1,
+        "the invite is not waiting for the Realm Shard"
+    );
+    let output = world.shard.call_database(
+        world.shard.shard_name(),
+        "operator_remove_peer_shard",
+        &[&peer("11")],
+    );
+    let text = String::from_utf8_lossy(&output.stderr).into_owned()
+        + &String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !output.status.success() && text.contains("Group request(s) or Realm chat line(s)"),
+        "removing the Realm Shard did not wait for the invite: {text}"
     );
 }
