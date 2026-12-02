@@ -2,7 +2,7 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
-use lyracore_shared::spatial::grid_cell;
+use lyracore_shared::spatial::{grid_cell, grid_cell_id};
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_IMMUNITY, A_MOD_SPEED, A_MOD_STAT, A_PERIODIC_DAMAGE, CAST_FLAG_ALWAYS_HIT,
     CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, P_SCHOOL_MASK, P_SPEED_KIND,
@@ -1245,12 +1245,13 @@ fn cast_area_at(shard: &Standalone, spell_id: u32, (x, y, z): (f32, f32, f32)) {
     );
 }
 
-// The tick finds units by their grid cell, so a move must update it with the position.
+// The tick finds units by their packed cell, so a move must update it with the position.
 fn move_unit(shard: &Standalone, guid: u64, (x, y): (f32, f32)) {
     let (grid_x, grid_y) = grid_cell(x, y);
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {x}, y = {y}, grid_x = {grid_x}, grid_y = {grid_y} \
-         WHERE guid = {guid}"
+        "UPDATE game_world_entity SET x = {x}, y = {y}, grid_x = {grid_x}, grid_y = {grid_y}, \
+         cell = {} WHERE guid = {guid}",
+        grid_cell_id(grid_x, grid_y)
     ));
 }
 

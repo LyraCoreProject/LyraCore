@@ -21,6 +21,11 @@ Version 5 also adds `actor::position` (Action observations). A unit on a leg wil
 stored position as it moves ([ADR 0012](adr/0012-narrow-unit-rows.md) §4), so a Package that asks
 where a unit is reads `actor::position` instead of `WorldEntity`'s `x`, `y`, `z` and `orientation`.
 
+Version 5 also drops the `game_world_entity` indexes `by_map`, `by_grid`, `by_cell_entry` and
+`by_regeneration_type` (ADR 0012 §1). A Package reads a partition with
+`by_cell().filter((map_id, instance_id))` and a cell with `by_cell().filter((map_id, instance_id,
+cell))`, and filters by `entry` in memory.
+
 The Package API is the part of the Module a Package may name. A Package compiles into the Module
 wasm and can reach any `crate::` path the compiler resolves. This document says which of those paths
 core will keep working, and `cargo test -p lyracore-module --test package_api_lint` reports paths
