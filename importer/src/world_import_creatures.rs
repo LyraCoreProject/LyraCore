@@ -195,7 +195,7 @@ fn model_attributes(dump: &impl TableRows) -> Result<BTreeMap<u32, ModelAttribut
 fn display_reaches(
     models: &BTreeMap<u32, ModelAttributes>,
     scales: &HashMap<u32, f32>,
-) -> Vec<String> {
+) -> Vec<crate::load::Row> {
     models
         .iter()
         .filter(|(_, model)| model.bounding_radius > 0.0)
@@ -205,7 +205,10 @@ fn display_reaches(
                 .copied()
                 .filter(|s| *s > 0.0)
                 .unwrap_or(1.0);
-            format!("({display},{},{scale})", model.combat_reach)
+            crate::load::Row::new()
+                .with("display_id", *display)
+                .with("combat_reach", model.combat_reach)
+                .with("display_scale", scale)
         })
         .collect()
 }
@@ -256,7 +259,7 @@ fn equipment_choices(dump: &impl TableRows) -> Result<EquipmentChoices> {
 
 /// A template's `game_creature_equipment` rows, one for each choice. A choice of probability 0
 /// stays, so a template whose choices all weigh 0 keeps a creature's current slots.
-fn equipment_rows(entry: u64, choices: &[EquipmentChoice]) -> Result<Vec<String>> {
+fn equipment_rows(entry: u64, choices: &[EquipmentChoice]) -> Result<Vec<crate::load::Row>> {
     choices
         .iter()
         .zip(0u64..)
@@ -266,11 +269,13 @@ fn equipment_rows(entry: u64, choices: &[EquipmentChoice]) -> Result<Vec<String>
                 "creature {entry}: more than 256 equipment choices"
             );
             let [main_hand, off_hand, ranged] = choice.items;
-            Ok(format!(
-                "({},{entry},{},{main_hand},{off_hand},{ranged})",
-                (entry << 8) | index,
-                choice.probability
-            ))
+            Ok(crate::load::Row::new()
+                .with("id", (entry << 8) | index)
+                .with("entry", entry)
+                .with("weight", choice.probability)
+                .with("main_hand", main_hand)
+                .with("off_hand", off_hand)
+                .with("ranged", ranged))
         })
         .collect()
 }
@@ -361,12 +366,86 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
     Ok(())
 }
 
+/// The template's `game_creature_display` rows, one for each source display slot, and the first
+/// slot's model and scale for the template row.
+fn template_displays(
+    row: &Row,
+    entry: u64,
+    models: &BTreeMap<u32, ModelAttributes>,
+    scales: &HashMap<u32, f32>,
+    findings: &mut Findings,
+) -> Result<(u32, f32, Vec<crate::load::Row>)> {
+    let mut display = 0;
+    let mut scale = 1.0;
+    let mut display_rows = Vec::new();
+    let total: u32 = row.number("display_total_probability")?;
+    let mut weight_sum = 0_u64;
+    let mut contiguous = true;
+    for slot in 1..=4 {
+        let model: u32 = row.number(&format!("display_id{slot}"))?;
+        let weight: u32 = row.number(&format!("display_probability{slot}"))?;
+        let model_scale: f32 = row.number(&format!("display_scale{slot}"))?;
+        anyhow::ensure!(
+            model_scale.is_finite() && model_scale >= 0.0,
+            "creature {entry}: invalid display scale"
+        );
+        if model == 0 {
+            contiguous = false;
+            continue;
+        }
+        let model_scale = if model_scale > 0.0 {
+            model_scale
+        } else {
+            scales
+                .get(&model)
+                .copied()
+                .filter(|n| *n > 0.0)
+                .unwrap_or(1.0)
+        };
+        if display == 0 {
+            display = model;
+            scale = model_scale;
+        }
+        let weight = if total == 0 {
+            u32::from(contiguous)
+        } else {
+            weight
+        };
+        weight_sum += u64::from(weight);
+        let id = (entry << 3) | slot;
+        let (gender, alternate, radius) = models.get(&model).map_or((0, 0, 0.389), |m| {
+            (m.gender, m.alternate, m.bounding_radius)
+        });
+        if !models.contains_key(&model) {
+            finding(findings, "creatures.missing-model-gender", entry);
+        }
+        if alternate != 0 {
+            finding(findings, "creatures.alternate-gender-model", entry);
+        }
+        display_rows.push(
+            crate::load::Row::new()
+                .with("id", id)
+                .with("entry", entry)
+                .with("display_id", model)
+                .with("scale", model_scale)
+                .with("weight", weight)
+                .with("gender", gender)
+                .with("bounding_radius", radius),
+        );
+    }
+    anyhow::ensure!(
+        total == 0 || weight_sum == u64::from(total),
+        "creature {entry}: display probability total differs from slots"
+    );
+    Ok((display, scale, display_rows))
+}
+
 fn templates(
     dump: &impl TableRows,
     entries: &HashSet<u64>,
     spawned: &HashSet<u64>,
     client: Option<&str>,
-    statements: &mut Vec<String>,
+    loads: &mut Vec<TableLoad>,
     findings: &mut Findings,
     immunities: &BTreeMap<u64, u32>,
 ) -> Result<()> {
@@ -424,9 +503,19 @@ fn templates(
                 intellect,
                 spirit,
             } = level_stats;
-            levels.push(format!(
-                "({id},{entry},{level},{health},{damage_min},{damage_max},{armor},{mana},{intellect},{spirit})"
-            ));
+            levels.push(
+                crate::load::Row::new()
+                    .with("id", id)
+                    .with("entry", entry)
+                    .with("level", level)
+                    .with("health", *health)
+                    .with("damage_min", *damage_min)
+                    .with("damage_max", *damage_max)
+                    .with("armor", *armor)
+                    .with("mana", *mana)
+                    .with("intellect", *intellect)
+                    .with("spirit", *spirit),
+            );
         }
         let first = stats[0];
         let (health, low, high, armor) = (
@@ -444,64 +533,16 @@ fn templates(
         let no_block = extra & 16 != 0;
         let no_defense = row.number::<u32>("static_flags1")? & 0x4000 != 0;
         let immune_to_area = row.number::<u32>("immunity_flags")? & CREATURE_IMMUNITY_AOE != 0;
-        defenses.push(format!(
-            "({entry},{no_parry},{no_block},{no_defense},{immune_to_area})"
-        ));
-        let mut display = 0;
-        let mut scale = 1.0;
-        let mut display_rows = Vec::new();
-        let total: u32 = row.number("display_total_probability")?;
-        let mut weight_sum = 0_u64;
-        let mut contiguous = true;
-        for slot in 1..=4 {
-            let model: u32 = row.number(&format!("display_id{slot}"))?;
-            let weight: u32 = row.number(&format!("display_probability{slot}"))?;
-            let model_scale: f32 = row.number(&format!("display_scale{slot}"))?;
-            anyhow::ensure!(
-                model_scale.is_finite() && model_scale >= 0.0,
-                "creature {entry}: invalid display scale"
-            );
-            if model == 0 {
-                contiguous = false;
-                continue;
-            }
-            let model_scale = if model_scale > 0.0 {
-                model_scale
-            } else {
-                scales
-                    .get(&model)
-                    .copied()
-                    .filter(|n| *n > 0.0)
-                    .unwrap_or(1.0)
-            };
-            if display == 0 {
-                display = model;
-                scale = model_scale;
-            }
-            let weight = if total == 0 {
-                u32::from(contiguous)
-            } else {
-                weight
-            };
-            weight_sum += u64::from(weight);
-            let id = (entry << 3) | slot;
-            let (gender, alternate, radius) = models.get(&model).map_or((0, 0, 0.389), |m| {
-                (m.gender, m.alternate, m.bounding_radius)
-            });
-            if !models.contains_key(&model) {
-                finding(findings, "creatures.missing-model-gender", entry);
-            }
-            if alternate != 0 {
-                finding(findings, "creatures.alternate-gender-model", entry);
-            }
-            display_rows.push(format!(
-                "({id},{entry},{model},{model_scale},{weight},{gender},{radius})"
-            ));
-        }
-        anyhow::ensure!(
-            total == 0 || weight_sum == u64::from(total),
-            "creature {entry}: display probability total differs from slots"
+        defenses.push(
+            crate::load::Row::new()
+                .with("entry", entry)
+                .with("no_parry", no_parry)
+                .with("no_block", no_block)
+                .with("no_defense", no_defense)
+                .with("immune_to_area", immune_to_area),
         );
+        let (display, scale, display_rows) =
+            template_displays(row, entry, &models, &scales, findings)?;
         displays.extend(display_rows);
         if let Some(choices) = choices.get(&row.number("equipment_id")?) {
             equipment.extend(equipment_rows(entry, choices)?);
@@ -532,28 +573,70 @@ fn templates(
         }
         let civilian = row.number::<u32>("civilian")? != 0;
         let racial_leader = row.number::<u32>("racial_leader")? != 0;
-        templates.push(format!("({entry},{},{},{display},{min},{health},{},{},{unit},{},{},{kind},{},{scale},{},{},{},{max},{max_health},0,{low},{high},{armor},{},{},{},{},{},{call_for_help_range},{},{},{max_level_mana},{unit_class},{civilian},{racial_leader})",
-            sql_text(row.text("name")?), sql_text(row.optional_text("subname")?.unwrap_or_default()), fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6], fields[7], fields[8], fields[9], fields[10], fields[11], fields[12], fields[13], first.mana));
+        let [faction, npc_flags, creature_type, creature_family, rank, base_attack_time, gold_min, gold_max, pickpocket, skin, trainer_type, trainer_class, mechanic_immune, school_immune] =
+            fields[..]
+        else {
+            unreachable!("fields names 14 columns")
+        };
+        templates.push(
+            crate::load::Row::new()
+                .with("entry", entry)
+                .with("name", row.text("name")?)
+                .with("subname", row.optional_text("subname")?.unwrap_or_default())
+                .with("display_id", display)
+                .with("level", min)
+                .with("health", health)
+                .with("faction_template", faction)
+                .with("npc_flags", npc_flags)
+                .with("unit_flags", unit)
+                .with("creature_type", creature_type)
+                .with("creature_family", creature_family)
+                .with("type_flags", kind)
+                .with("rank", rank)
+                .with("scale", scale)
+                .with("base_attack_time_ms", base_attack_time)
+                .with("money_min", gold_min)
+                .with("money_max", gold_max)
+                .with("max_level", max)
+                .with("max_level_health", max_health)
+                .with("aggro_range", 0u32)
+                .with("damage_min", low)
+                .with("damage_max", high)
+                .with("armor", armor)
+                .with("pickpocket_loot_id", pickpocket)
+                .with("skin_loot_id", skin)
+                .with("trainer_type", trainer_type)
+                .with("trainer_class", trainer_class)
+                .with("mechanic_immune_mask", mechanic_immune)
+                .with("call_for_help_range", call_for_help_range)
+                .with("school_immune_mask", school_immune)
+                .with("mana", first.mana)
+                .with("max_level_mana", max_level_mana)
+                .with("unit_class", unit_class)
+                .with("civilian", civilian)
+                .with("racial_leader", racial_leader),
+        );
         template_findings(row, entry, restored, findings)?;
     }
-    for (table, key, columns, rows) in [
-        ("game_creature_template", "entry", "entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader", templates),
-        ("game_creature_defense", "entry", "entry,no_parry,no_block,no_defense,immune_to_area", defenses),
-        ("game_creature_level_stats", "id", "id,entry,level,health,damage_min,damage_max,armor,mana,intellect,spirit", levels),
-        ("game_creature_display", "id", "id,entry,display_id,scale,weight,gender,bounding_radius", displays),
-        ("game_creature_equipment", "id", "id,entry,weight,main_hand,off_hand,ranged", equipment),
-        ("game_display_combat_reach", "display_id", "display_id,combat_reach,display_scale", display_reaches(&models, &scales)),
-    ] {
-        statements.push(format!("DELETE FROM {table} WHERE {key} > 0"));
-        push_insert(statements, table, columns, &rows);
-    }
+    let load = |table, rows| TableLoad::new(lyracore_package_delta::CREATURE_FAMILY, table, rows);
+    loads.extend([
+        load("game_creature_template", templates),
+        load("game_creature_defense", defenses),
+        load("game_creature_level_stats", levels),
+        load("game_creature_display", displays),
+        load("game_creature_equipment", equipment),
+        load(
+            "game_display_combat_reach",
+            display_reaches(&models, &scales),
+        ),
+    ]);
     Ok(())
 }
 
 fn waypoints(
     dump: &impl TableRows,
     spawns: &[CreatureSpawnRow],
-    statements: &mut Vec<String>,
+    loads: &mut Vec<TableLoad>,
     findings: &mut Findings,
 ) -> Result<()> {
     let mut paths = [
@@ -615,21 +698,22 @@ fn waypoints(
         let path = paths[0].get(&guid).or_else(|| paths[1].get(&entry));
         if let Some(path) = path {
             for &(x, y, z) in path.values() {
-                rows.push(format!(
-                    "({},{},{x},{y},{z})",
-                    rows.len() + 1,
-                    world_guid(entry, guid)
-                ));
+                rows.push(
+                    crate::load::Row::new()
+                        .with("id", rows.len() + 1)
+                        .with("creature_guid", world_guid(entry, guid))
+                        .with("x", x)
+                        .with("y", y)
+                        .with("z", z),
+                );
             }
         }
     }
-    statements.push("DELETE FROM game_creature_waypoint WHERE id > 0".into());
-    push_insert(
-        statements,
+    loads.push(TableLoad::new(
+        lyracore_package_delta::CREATURE_FAMILY,
         "game_creature_waypoint",
-        "id,creature_guid,x,y,z",
-        &rows,
-    );
+        rows,
+    ));
     Ok(())
 }
 
@@ -764,6 +848,38 @@ fn casts(
     Ok(())
 }
 
+/// A creatures reimport keeps the display rows of Operator templates. The Operator Content API
+/// numbers a new display row above the highest stored id, so a later import that adds creatures
+/// can reach a kept id; the import then refuses to run before its first write.
+pub(super) fn require_kept_display_ids_clear(
+    loads: &[TableLoad],
+    kept: impl FnOnce() -> Result<Vec<u64>>,
+) -> Result<()> {
+    let Some(imported) = loads.iter().find(|load| {
+        load.family == lyracore_package_delta::CREATURE_FAMILY
+            && load.table == "game_creature_display"
+    }) else {
+        return Ok(());
+    };
+    let imported: HashSet<i128> = imported
+        .rows
+        .iter()
+        .filter_map(|row| match row.get("id") {
+            Some(crate::load::Value::Int(id)) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let colliding: Vec<u64> = kept()?
+        .into_iter()
+        .filter(|id| imported.contains(&i128::from(*id)))
+        .collect();
+    anyhow::ensure!(
+        colliding.is_empty(),
+        "creatures reimport: kept display rows {colliding:?} of Operator templates share ids with imported display rows; give those displays new ids through the Operator Content API first"
+    );
+    Ok(())
+}
+
 pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let mut findings = Findings::new();
     let entries = vmangos_creature_entries(dump, args)?;
@@ -782,12 +898,12 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             &entries,
             &population.referenced_entries,
             args.dbc.as_deref(),
-            &mut plan.stmts,
+            &mut plan.loads,
             &mut findings,
             &immunities,
         )?;
-        waypoints(dump, &population.spawns, &mut plan.stmts, &mut findings)?;
-        population.append_statements(&mut plan.stmts);
+        waypoints(dump, &population.spawns, &mut plan.loads, &mut findings)?;
+        plan.loads.extend(population.loads());
         let payload = build_packed_spawn_payload(&population.spawns);
         plan.spawn_batches = payload
             .split(';')
@@ -993,19 +1109,21 @@ pub(crate) mod tests {
                 [],
             )
             .unwrap();
-        let mut statements = Vec::new();
+        let mut loads = Vec::new();
         templates(
             &source,
             &HashSet::from([5090042]),
             &HashSet::new(),
             None,
-            &mut statements,
+            &mut loads,
             &mut Findings::new(),
             &BTreeMap::new(),
         )
         .unwrap();
-        assert!(statements.iter().any(|sql| sql ==
-            "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense,immune_to_area) VALUES (5090042,true,true,true,false)"));
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_creature_defense"),
+            ["entry=5090042,no_parry=true,no_block=true,no_defense=true,immune_to_area=false"]
+        );
     }
 
     #[test]
@@ -1015,20 +1133,22 @@ pub(crate) mod tests {
         connection
             .execute("UPDATE creature_template SET immunity_flags = 1", [])
             .unwrap();
-        let mut statements = Vec::new();
+        let mut loads = Vec::new();
         let mut findings = Findings::new();
         templates(
             &source,
             &HashSet::from([5090042]),
             &HashSet::new(),
             None,
-            &mut statements,
+            &mut loads,
             &mut findings,
             &BTreeMap::new(),
         )
         .unwrap();
-        assert!(statements.iter().any(|sql| sql ==
-            "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense,immune_to_area) VALUES (5090042,false,false,false,true)"));
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_creature_defense"),
+            ["entry=5090042,no_parry=false,no_block=false,no_defense=false,immune_to_area=true"]
+        );
         assert!(!findings.contains_key("creatures.template-behavior"));
     }
 
@@ -1043,27 +1163,21 @@ pub(crate) mod tests {
                 [stun_and_fear],
             )
             .unwrap();
-        let mut statements = Vec::new();
+        let mut loads = Vec::new();
         let mut findings = Findings::new();
         templates(
             &source,
             &HashSet::from([5090042]),
             &HashSet::new(),
             None,
-            &mut statements,
+            &mut loads,
             &mut findings,
             &BTreeMap::new(),
         )
         .unwrap();
-        let insert = statements
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
-            .unwrap();
-        assert!(
-            insert.contains(
-                ",trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader) VALUES"
-            ) && insert.ends_with(&format!(",0,0,{stun_and_fear},0,0,0,0,1,false,false)")),
-            "{insert}"
+        assert_eq!(
+            template_value(&loads, "mechanic_immune_mask"),
+            Value::from(stun_and_fear)
         );
         assert!(
             !findings.contains_key("creatures.template-behavior"),
@@ -1082,25 +1196,21 @@ pub(crate) mod tests {
                 [fire_and_frost],
             )
             .unwrap();
-        let mut statements = Vec::new();
+        let mut loads = Vec::new();
         let mut findings = Findings::new();
         templates(
             &source,
             &HashSet::from([5090042]),
             &HashSet::new(),
             None,
-            &mut statements,
+            &mut loads,
             &mut findings,
             &BTreeMap::new(),
         )
         .unwrap();
-        let insert = statements
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
-            .unwrap();
-        assert!(
-            insert.ends_with(&format!(",0,0,{fire_and_frost},0,0,1,false,false)")),
-            "{insert}"
+        assert_eq!(
+            template_value(&loads, "school_immune_mask"),
+            Value::from(fire_and_frost)
         );
         assert!(
             !findings.contains_key("creatures.template-behavior"),
@@ -1120,26 +1230,31 @@ pub(crate) mod tests {
                     (7,3,2488,2129,0),(7,0,2488,0,0),(7,1,6256,0,9999),(8,1,2488,0,0);",
             )
             .unwrap();
-        let mut statements = Vec::new();
+        let mut loads = Vec::new();
         templates(
             &source,
             &HashSet::from([5090042]),
             &HashSet::new(),
             None,
-            &mut statements,
+            &mut loads,
             &mut Findings::new(),
             &BTreeMap::new(),
         )
         .unwrap();
         let first = 5090042u64 << 8;
-        assert!(
-            statements.iter().any(|sql| sql
-                == &format!(
-                    "INSERT INTO game_creature_equipment (id,entry,weight,main_hand,off_hand,ranged) VALUES ({first},5090042,3,2488,2129,0),({},5090042,0,2488,0,0),({},5090042,1,0,0,0)",
-                    first + 1,
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_creature_equipment"),
+            [
+                format!("id={first},entry=5090042,weight=3,main_hand=2488,off_hand=2129,ranged=0"),
+                format!(
+                    "id={},entry=5090042,weight=0,main_hand=2488,off_hand=0,ranged=0",
+                    first + 1
+                ),
+                format!(
+                    "id={},entry=5090042,weight=1,main_hand=0,off_hand=0,ranged=0",
                     first + 2
-                )),
-            "{statements:?}"
+                ),
+            ]
         );
     }
 
@@ -1153,27 +1268,20 @@ pub(crate) mod tests {
                 [],
             )
             .unwrap();
-        let mut statements = Vec::new();
+        let mut loads = Vec::new();
         templates(
             &source,
             &HashSet::from([5090042]),
             &HashSet::new(),
             None,
-            &mut statements,
+            &mut loads,
             &mut Findings::new(),
             &BTreeMap::new(),
         )
         .unwrap();
-        let insert = statements
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
-            .unwrap();
-        assert!(
-            insert.contains(
-                ",mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader) VALUES"
-            )
-                && insert.ends_with(",0,12.5,0,0,0,1,false,false)"),
-            "{insert}"
+        assert_eq!(
+            template_value(&loads, "call_for_help_range"),
+            Value::from(12.5f32)
         );
     }
 
@@ -1184,23 +1292,22 @@ pub(crate) mod tests {
             .fixture_connection()
             .execute("UPDATE creature_template SET call_for_help_range = -1", [])
             .unwrap();
-        let mut statements = Vec::new();
+        let mut loads = Vec::new();
         let mut findings = Findings::new();
         templates(
             &source,
             &HashSet::from([5090042]),
             &HashSet::new(),
             None,
-            &mut statements,
+            &mut loads,
             &mut findings,
             &BTreeMap::new(),
         )
         .unwrap();
-        let insert = statements
-            .iter()
-            .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
-            .unwrap();
-        assert!(insert.ends_with(",0,0,5,0,0,0,1,false,false)"), "{insert}");
+        assert_eq!(
+            template_value(&loads, "call_for_help_range"),
+            Value::from(5.0f32)
+        );
         assert_eq!(
             findings.get("creatures.negative-call-for-help-range"),
             Some(&BTreeSet::from(["5090042".to_string()]))
@@ -1215,24 +1322,23 @@ pub(crate) mod tests {
             .execute("UPDATE creature_template SET civilian = 1", [])
             .unwrap();
         let import = |source: &WorldSource| {
-            let mut statements = Vec::new();
+            let mut loads = Vec::new();
             templates(
                 source,
                 &HashSet::from([5090042]),
                 &HashSet::new(),
                 None,
-                &mut statements,
+                &mut loads,
                 &mut Findings::new(),
                 &BTreeMap::new(),
             )
             .unwrap();
-            statements
-                .into_iter()
-                .find(|sql| sql.starts_with("INSERT INTO game_creature_template "))
-                .unwrap()
+            (
+                template_value(&loads, "civilian"),
+                template_value(&loads, "racial_leader"),
+            )
         };
-        let insert = import(&source);
-        assert!(insert.ends_with(",0,0,0,1,true,false)"), "{insert}");
+        assert_eq!(import(&source), (Value::Bool(true), Value::Bool(false)));
         source
             .fixture_connection()
             .execute(
@@ -1240,8 +1346,7 @@ pub(crate) mod tests {
                 [],
             )
             .unwrap();
-        let insert = import(&source);
-        assert!(insert.ends_with(",0,0,0,1,false,true)"), "{insert}");
+        assert_eq!(import(&source), (Value::Bool(false), Value::Bool(true)));
     }
 
     #[test]
@@ -1320,30 +1425,36 @@ pub(crate) mod tests {
                 INSERT INTO creature_classlevelstats VALUES (8,10,90,15,40,300,70,60),(8,11,99,16,44,330,74,63);",
             )
             .unwrap();
-        let mut statements = Vec::new();
+        let mut loads = Vec::new();
         templates(
             &source,
             &HashSet::from([5090042]),
             &HashSet::new(),
             None,
-            &mut statements,
+            &mut loads,
             &mut Findings::new(),
             &BTreeMap::new(),
         )
         .unwrap();
-        let insert = |table: &str| {
-            statements
-                .iter()
-                .find(|sql| sql.starts_with(&format!("INSERT INTO {table} ")))
-                .unwrap()
-                .clone()
-        };
-        let template = insert("game_creature_template");
-        assert!(template.ends_with(",600,660,8,false,false)"), "{template}");
-        let levels = insert("game_creature_level_stats");
-        assert!(
-            levels.contains(",600,70,60)") && levels.contains(",660,74,63)"),
-            "{levels}"
+        for (column, value) in [("mana", 600u32), ("max_level_mana", 660), ("unit_class", 8)] {
+            assert_eq!(
+                template_value(&loads, column),
+                Value::from(value),
+                "{column}"
+            );
+        }
+        let levels: Vec<_> = loads
+            .iter()
+            .find(|load| load.table == "game_creature_level_stats")
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| ["mana", "intellect", "spirit"].map(|column| row.get(column).cloned()))
+            .collect();
+        let int = |value: u32| Some(Value::from(value));
+        assert_eq!(
+            levels,
+            [[int(600), int(70), int(60)], [int(660), int(74), int(63)]]
         );
     }
 
@@ -1367,15 +1478,19 @@ pub(crate) mod tests {
                 (1, 10, 0.0, 0.0, 0.0, 0.0, movement, 60, 0),
                 (2, 10, 0.0, 0.0, 0.0, 0.0, movement, 60, 0),
             ];
-            let mut statements = Vec::new();
-            waypoints(&source, &spawns, &mut statements, &mut Findings::new()).unwrap();
+            let mut loads = Vec::new();
+            waypoints(&source, &spawns, &mut loads, &mut Findings::new()).unwrap();
+            let rows = crate::load::loaded_text(&loads, "game_creature_waypoint");
             if movement == 2 {
-                assert_eq!(insert_row_count(&statements), 2);
-                let sql = statements.join("\n");
-                assert!(sql.contains(&format!("(1,{},10,20,30)", world_guid(10, 1))));
-                assert!(sql.contains(&format!("(2,{},40,50,60)", world_guid(10, 2))));
+                assert_eq!(
+                    rows,
+                    [
+                        format!("id=1,creature_guid={},x=10,y=20,z=30", world_guid(10, 1)),
+                        format!("id=2,creature_guid={},x=40,y=50,z=60", world_guid(10, 2)),
+                    ]
+                );
             } else {
-                assert_eq!(insert_row_count(&statements), 0);
+                assert!(rows.is_empty());
             }
         }
     }
@@ -1489,25 +1604,28 @@ pub(crate) mod tests {
         let source = template_source();
         let connection = source.fixture_connection();
         connection.execute_batch("INSERT INTO creature_display_info_addon VALUES (100,4222,0,0,0.5,1.5),(100,5875,1,0,0.75,4.05),(100,6000,2,0,1.0,1.5);").unwrap();
-        let mut statements = Vec::new();
+        let mut loads = Vec::new();
         templates(
             &source,
             &HashSet::from([5090042]),
             &HashSet::new(),
             None,
-            &mut statements,
+            &mut loads,
             &mut Findings::new(),
             &BTreeMap::new(),
         )
         .unwrap();
-        let display = statements
-            .iter()
-            .find(|s| s.starts_with("INSERT INTO game_creature_display "))
-            .unwrap();
-        assert!(display.contains("(id,entry,display_id,scale,weight,gender,bounding_radius)"));
-        assert!(display.ends_with(",5090042,100,1,1,1,0.75)"));
-        assert!(statements.iter().any(|s| s
-            == "INSERT INTO game_display_combat_reach (display_id,combat_reach,display_scale) VALUES (100,4.05,1)"));
+        let displays = crate::load::loaded_text(&loads, "game_creature_display");
+        assert!(
+            displays.last().unwrap().ends_with(
+                ",entry=5090042,display_id=100,scale=1,weight=1,gender=1,bounding_radius=0.75"
+            ),
+            "{displays:?}"
+        );
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_display_combat_reach"),
+            ["display_id=100,combat_reach=4.05,display_scale=1"]
+        );
     }
 
     #[test]
@@ -1521,7 +1639,10 @@ pub(crate) mod tests {
         // vmangos tauren male display 59 and a model with no radius.
         let models = BTreeMap::from([(59, model(0.9747, 4.05)), (60, model(0.0, 3.75))]);
         let scales = HashMap::from([(59, 1.35)]);
-        assert_eq!(display_reaches(&models, &scales), ["(59,4.05,1.35)"]);
+        assert_eq!(
+            crate::load::texts(&display_reaches(&models, &scales)),
+            ["display_id=59,combat_reach=4.05,display_scale=1.35"]
+        );
     }
 
     const SLOT_COLUMNS: [&str; 11] = [
@@ -1575,6 +1696,15 @@ pub(crate) mod tests {
         )
         .unwrap();
         (plan, findings)
+    }
+
+    /// The value of `column` in the creature template `templates` loads.
+    fn template_value(loads: &[TableLoad], column: &str) -> Value {
+        let load = loads
+            .iter()
+            .find(|load| load.table == "game_creature_template")
+            .unwrap();
+        load.rows[0].get(column).unwrap().clone()
     }
 
     fn loaded<'a>(plan: &'a DumpPlan, table: &str) -> &'a [crate::load::Row] {
@@ -1718,5 +1848,58 @@ pub(crate) mod tests {
             .into_iter()
             .filter(|load| load.family == lyracore_package_delta::CAST_FAMILY)
             .collect()
+    }
+
+    /// One load of every table the `creatures` family builds, each with rows but the cleared
+    /// population selections.
+    pub(crate) fn creature_sample_loads() -> Vec<TableLoad> {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "UPDATE creature_template SET equipment_id = 7;
+                INSERT INTO item_template (entry,inventory_type) VALUES (2488,13);
+                INSERT INTO creature_equip_template (entry,probability,item1,item2,item3) VALUES (7,1,2488,0,0);
+                INSERT INTO creature_display_info_addon VALUES (100,4222,0,0,0.5,1.5);",
+            )
+            .unwrap();
+        let mut loads = Vec::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut Findings::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch("CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            INSERT INTO creature_movement VALUES (1,1,0,10,20,30,0,0,0,0);
+            CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);").unwrap();
+        let paths = crate::world_source::WorldSource::fixture(connection);
+        let spawns = [(1, 5090042, 0.0, 0.0, 0.0, 0.0, 2, 60, 0)];
+        waypoints(&paths, &spawns, &mut loads, &mut Findings::new()).unwrap();
+        loads.extend(crate::creature_population::tests::sample_loads());
+        loads
+    }
+
+    #[test]
+    fn a_kept_operator_display_must_not_share_an_id_with_an_imported_one() {
+        let loads = creature_sample_loads();
+        let imported = 5090042u64 << 3;
+        assert!(require_kept_display_ids_clear(&loads, || Ok(vec![41_600_000])).is_ok());
+
+        let refusal = require_kept_display_ids_clear(&loads, || Ok(vec![imported | 1, 41_600_000]))
+            .unwrap_err();
+
+        assert!(
+            refusal.to_string().starts_with(&format!(
+                "creatures reimport: kept display rows [{}]",
+                imported | 1
+            )),
+            "{refusal}"
+        );
     }
 }

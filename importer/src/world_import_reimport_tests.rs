@@ -19,6 +19,9 @@ struct Bound {
     owned: u64,
     /// The first stored value past the bound, when the bound keeps any: its row survives.
     kept: Option<u64>,
+    /// A value past the bound that a batch row is refused for; `None` when the family owns every
+    /// row of the table.
+    outside: Option<u64>,
 }
 
 const fn over(table: &'static str, key: &'static str, owned: u64) -> Bound {
@@ -28,6 +31,19 @@ const fn over(table: &'static str, key: &'static str, owned: u64) -> Bound {
         column: key,
         owned,
         kept: None,
+        outside: Some(0),
+    }
+}
+
+/// A table the family owns whole: every stored row goes.
+const fn whole(table: &'static str, key: &'static str, owned: u64) -> Bound {
+    Bound {
+        table,
+        key,
+        column: key,
+        owned,
+        kept: None,
+        outside: None,
     }
 }
 
@@ -38,6 +54,7 @@ const fn below(table: &'static str, key: &'static str, floor: u32) -> Bound {
         column: key,
         owned: floor as u64 - 1,
         kept: Some(floor as u64),
+        outside: Some(floor as u64),
     }
 }
 
@@ -53,6 +70,7 @@ const fn below_on(
         column,
         owned: floor as u64 - 1,
         kept: Some(floor as u64),
+        outside: Some(floor as u64),
     }
 }
 
@@ -147,7 +165,9 @@ fn reimport(family: &str, bounds: &[Bound], outside: impl Fn(&Bound) -> Option<R
             );
         }
 
-        let past = bound.kept.unwrap_or(0);
+        let Some(past) = bound.outside else {
+            continue;
+        };
         let row = load
             .rows
             .first()
@@ -333,4 +353,192 @@ fn a_pets_reimport_replaces_every_pet_create_spell_and_level_stat() {
         ],
         none,
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creatures_reimport_replaces_source_creatures_and_keeps_every_row_of_an_operator_template() {
+    reimport(
+        "creatures",
+        &[
+            below(
+                "game_creature_template",
+                "entry",
+                OPERATOR_TEMPLATE_ID_FLOOR,
+            ),
+            below("game_creature_defense", "entry", OPERATOR_TEMPLATE_ID_FLOOR),
+            below_on(
+                "game_creature_level_stats",
+                "id",
+                "entry",
+                OPERATOR_TEMPLATE_ID_FLOOR,
+            ),
+            below_on(
+                "game_creature_display",
+                "id",
+                "entry",
+                OPERATOR_TEMPLATE_ID_FLOOR,
+            ),
+            below_on(
+                "game_creature_equipment",
+                "id",
+                "entry",
+                OPERATOR_TEMPLATE_ID_FLOOR,
+            ),
+            over("game_display_combat_reach", "display_id", 900_101),
+            over("game_creature_waypoint", "id", 900_101),
+            over("game_creature_population", "population_id", 900_101),
+            over("game_creature_population_member", "source_guid", 900_101),
+        ],
+        none,
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_gameobjects_reimport_replaces_every_template_and_pool_row() {
+    reimport(
+        "gameobjects",
+        &[
+            over("game_gameobject_template", "entry", 900_101),
+            over("game_gameobject_trap", "entry", 900_101),
+            over("game_meeting_stone", "entry", 900_101),
+            over("game_gameobject_ritual", "entry", 900_101),
+            whole("game_gameobject_pool", "pool_id", 900_101),
+            whole("game_gameobject_pool_member", "point_id", 900_101),
+            whole("game_gameobject_pool_link", "pool_id", 900_101),
+        ],
+        none,
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_events_reimport_replaces_every_game_event_row() {
+    reimport(
+        "events",
+        &[
+            whole("game_event", "event_entry", 900_101),
+            whole("game_event_link", "link_id", 900_101),
+            whole("game_event_pool", "pool_id", 900_101),
+            whole("game_event_quest", "quest_entry", 900_101),
+            whole("game_event_vendor_item", "id", 900_101),
+            whole("game_event_creature_data", "data_id", 900_101),
+            whole("game_event_mail", "id", 900_101),
+        ],
+        none,
+    );
+}
+
+/// Creature 620's seeded template as the Operator Content API takes a new creature's fields.
+fn operator_creature_fields(node: &Standalone) -> serde_json::Value {
+    let template = node
+        .query_rows("SELECT * FROM game_creature_template WHERE entry = 620")
+        .remove(0);
+    let mut fields: serde_json::Map<String, serde_json::Value> = template
+        .into_iter()
+        .filter(|(column, _)| {
+            ![
+                "entry",
+                "mechanic_immune_mask",
+                "call_for_help_range",
+                "school_immune_mask",
+                "mana",
+                "max_level_mana",
+                "unit_class",
+                "civilian",
+                "racial_leader",
+            ]
+            .contains(&column.as_str())
+        })
+        .map(|(column, value)| {
+            let value = if column == "name" || column == "subname" {
+                serde_json::json!(value)
+            } else {
+                serde_json::from_str(&value).unwrap()
+            };
+            (column, value)
+        })
+        .collect();
+    fields.insert("faction_template".into(), serde_json::json!(50909));
+    fields.insert("max_level".into(), fields["level"].clone());
+    fields.insert("max_level_health".into(), fields["health"].clone());
+    serde_json::Value::Object(fields)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_operator_creature_authored_after_an_import_keeps_its_rows_through_a_reimport() {
+    let mut node = Standalone::start("world-reimport-operator-creature");
+    node.publish_module();
+    node.assert_call("claim_operator", &[]);
+    node.insert_row("game_faction_template", &[("id", &50909)]);
+    // The creatures import replaces seeded creature 620, so its fields are read first.
+    let fields = operator_creature_fields(&node);
+    let mut loads = super::items_tests::sample_loads();
+    loads.extend(
+        world_sample_loads()
+            .into_iter()
+            .filter(|load| matches!(load.family, "creatures" | "loot" | "casts")),
+    );
+    let shard = Shard::on(&node);
+    shard.load(&shard.prepare_loads(&loads).unwrap()).unwrap();
+    let entry = OPERATOR_TEMPLATE_ID_FLOOR;
+    let item = loads
+        .iter()
+        .find(|load| load.table == "game_item_template")
+        .and_then(|load| load.rows.first())
+        .map(|row| int(row.get("entry").unwrap()))
+        .unwrap();
+    let loot = serde_json::json!({"item_entry": item.parse::<u32>().unwrap(), "chance_bp": 7500, "min_count": 1, "count": 2, "group_id": 1, "quest_only": false});
+    let edits = serde_json::json!([
+        {"createCreature": {"fields": fields}},
+        {"setCreatureDisplays": {"entry": entry, "displays": [
+            {"display_id": 100, "scale": 1.0, "weight": 1, "gender": 0, "bounding_radius": 0.5}
+        ]}},
+        {"setCreatureLoot": {"creature_entry": entry, "rows": [loot.clone()]}},
+        {"setPickpocketLoot": {"creature_entry": entry, "rows": [loot]}},
+        {"setCreatureSpells": {"creature_entry": entry, "spells": [
+            {"spell_id": 133, "priority": 7, "condition": 0, "condition_value": 0}
+        ]}},
+        {"setCreatureCast": {"creature_entry": entry, "spell_id": {"some": 133}}}
+    ]);
+    node.assert_call("operator_apply_creature_edits", &[&edits.to_string()]);
+    let tables = [
+        ("game_creature_template", "entry"),
+        ("game_creature_display", "entry"),
+        ("game_creature_loot", "creature_entry"),
+        ("game_pickpocket_loot", "creature_entry"),
+        ("game_creature_spell", "creature_entry"),
+        ("game_creature_cast", "creature_entry"),
+    ];
+    let authored = || {
+        tables.map(|(table, column)| {
+            node.query_rows(&format!("SELECT * FROM {table} WHERE {column} = {entry}"))
+        })
+    };
+    let before = authored();
+    for (rows, (table, _)) in before.iter().zip(tables) {
+        assert_eq!(rows.len(), 1, "{table}");
+    }
+    let kept = |table: &str, column: &str| {
+        node.query_rows(&format!(
+            "SELECT id FROM {table} WHERE {column} >= {OPERATOR_TEMPLATE_ID_FLOOR}"
+        ))
+        .into_iter()
+        .map(|row| row["id"].parse().unwrap())
+        .collect::<Vec<u64>>()
+    };
+    super::require_kept_pickpocket_ids_clear(&loads, || {
+        Ok(kept("game_pickpocket_loot", "creature_entry"))
+    })
+    .unwrap();
+    super::vmangos_creatures::require_kept_display_ids_clear(&loads, || {
+        Ok(kept("game_creature_display", "entry"))
+    })
+    .unwrap();
+
+    shard.load(&shard.prepare_loads(&loads).unwrap()).unwrap();
+
+    assert_eq!(authored(), before);
 }

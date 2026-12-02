@@ -5,8 +5,9 @@ use lyracore_package_delta::ids::{
     OPERATOR_TEMPLATE_ID_FLOOR,
 };
 use lyracore_package_delta::{
-    CAST_FAMILY, CREATURE_AI_FAMILY, DBC_FAMILY, GAMEOBJECT_FAMILY, GLOBALS_FAMILY, GOSSIP_FAMILY,
-    ITEM_FAMILY, LOOT_FAMILY, PET_FAMILY, QUEST_FAMILY, SPELLMETA_FAMILY, TRAINER_FAMILY,
+    CAST_FAMILY, CREATURE_AI_FAMILY, CREATURE_FAMILY, DBC_FAMILY, EVENT_FAMILY, GAMEOBJECT_FAMILY,
+    GLOBALS_FAMILY, GOSSIP_FAMILY, ITEM_FAMILY, LOOT_FAMILY, PET_FAMILY, QUEST_FAMILY,
+    SPELLMETA_FAMILY, TRAINER_FAMILY,
 };
 use lyracore_shared::battleground::IMPORT_FAMILY as BATTLEGROUND_FAMILY;
 use spacetimedb::table::TableInternal;
@@ -17,10 +18,27 @@ use crate::battleground::tables::{
     game_battleground_entrance, game_battleground_spawn, game_battleground_template,
     game_battleground_text, game_battlemaster,
 };
-use crate::creatures::catalogue::{game_pet_create_spell, game_pet_level_stats};
+use crate::creatures::catalogue::{
+    game_creature_defense, game_creature_display, game_creature_equipment,
+    game_creature_level_stats, game_display_combat_reach, game_pet_create_spell,
+    game_pet_level_stats,
+};
+use crate::creatures::population::{
+    game_creature_population, game_creature_population_member, game_creature_population_selection,
+};
+use crate::game_events::mail::game_event_mail;
+use crate::game_events::{
+    game_event, game_event_creature_data, game_event_link, game_event_pool, game_event_quest,
+    game_event_status, game_event_vendor_item,
+};
+use crate::gameobject::{
+    game_gameobject_pool, game_gameobject_pool_link, game_gameobject_pool_member,
+    game_gameobject_ritual, game_gameobject_template, game_gameobject_trap,
+};
 use crate::gossip::game_gossip_script;
 use crate::items::tables::{game_durability_cost, game_durability_quality, game_vendor_stock};
 use crate::items::temporary_enchantment::game_spell_enchant_charges;
+use crate::meeting_stone::game_meeting_stone;
 use crate::quest::{
     game_quest_availability, game_quest_emote, game_quest_flags, game_quest_prerequisite,
     game_quest_script,
@@ -51,6 +69,7 @@ use crate::{
     game_quest_template, game_quest_text, game_skinning_loot, game_spell_chain, game_spell_learn,
     game_spell_proc_event, game_trainer_spell,
 };
+use crate::{game_creature_template, game_creature_waypoint};
 /// One arm: `$table` keyed by `$key`, owning the stored rows `$owned` admits.
 macro_rules! keyed {
     ($db:ident, $mode:ident, $rows:ident, $table:ident . $key:ident, |$row:pat_param| $owned:expr) => {
@@ -239,6 +258,9 @@ pub(super) fn load(
             keyed!(db, mode, rows, game_pet_level_stats.id, |row| row.id > 0)
         }
         (GLOBALS_FAMILY, table) => whole_globals_table(db, table, mode, rows),
+        (CREATURE_FAMILY, table) => creature_table(db, table, mode, rows),
+        (GAMEOBJECT_FAMILY, table) => gameobject_table(db, table, mode, rows),
+        (EVENT_FAMILY, table) => event_table(db, table, mode, rows),
         _ => Err(format!(
             "`{table}` is not a table the `{family}` Import Family loads"
         )),
@@ -477,6 +499,121 @@ fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> 
     }
 }
 
+/// Creature templates and every row keyed by their entry from `OPERATOR_TEMPLATE_ID_FLOOR` up, the
+/// Operator's and the Packages', survive a creatures reimport.
+fn creature_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    match table {
+        "game_creature_template" => keyed!(db, mode, rows, game_creature_template.entry, |row| {
+            base_creature(row.entry)
+        }),
+        "game_creature_defense" => keyed!(db, mode, rows, game_creature_defense.entry, |row| {
+            base_creature(row.entry)
+        }),
+        "game_creature_level_stats" => {
+            keyed!(db, mode, rows, game_creature_level_stats.id, |row| {
+                row.id > 0 && base_creature(row.entry)
+            })
+        }
+        "game_creature_display" => keyed!(db, mode, rows, game_creature_display.id, |row| {
+            row.id > 0 && base_creature(row.entry)
+        }),
+        "game_creature_equipment" => keyed!(db, mode, rows, game_creature_equipment.id, |row| {
+            row.id > 0 && base_creature(row.entry)
+        }),
+        "game_display_combat_reach" => {
+            keyed!(
+                db,
+                mode,
+                rows,
+                game_display_combat_reach.display_id,
+                |row| { row.display_id > 0 }
+            )
+        }
+        "game_creature_waypoint" => {
+            keyed!(db, mode, rows, game_creature_waypoint.id, |row| row.id > 0)
+        }
+        "game_creature_population" => {
+            keyed!(
+                db,
+                mode,
+                rows,
+                game_creature_population.population_id,
+                |row| { row.population_id > 0 }
+            )
+        }
+        "game_creature_population_member" => {
+            keyed!(
+                db,
+                mode,
+                rows,
+                game_creature_population_member.source_guid,
+                |row| { row.source_guid > 0 }
+            )
+        }
+        "game_creature_population_selection" => write(
+            db.game_creature_population_selection(),
+            mode,
+            rows,
+            |row| row.population_id > 0,
+            |row| row.id.clone(),
+            |key| db.game_creature_population_selection().id().delete(key),
+        ),
+        _ => refused(CREATURE_FAMILY, table),
+    }
+}
+
+fn base_creature(entry: u32) -> bool {
+    entry > 0 && entry < OPERATOR_TEMPLATE_ID_FLOOR
+}
+
+fn gameobject_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    match table {
+        "game_gameobject_template" => {
+            keyed!(db, mode, rows, game_gameobject_template.entry, |row| row
+                .entry
+                > 0)
+        }
+        "game_gameobject_trap" => keyed!(db, mode, rows, game_gameobject_trap.entry, |row| row
+            .entry
+            > 0),
+        "game_meeting_stone" => keyed!(db, mode, rows, game_meeting_stone.entry, |row| row.entry
+            > 0),
+        "game_gameobject_ritual" => {
+            keyed!(db, mode, rows, game_gameobject_ritual.entry, |row| row
+                .entry
+                > 0)
+        }
+        "game_gameobject_pool" => keyed!(db, mode, rows, game_gameobject_pool.pool_id, |_| true),
+        "game_gameobject_pool_member" => {
+            keyed!(db, mode, rows, game_gameobject_pool_member.point_id, |_| {
+                true
+            })
+        }
+        "game_gameobject_pool_link" => {
+            keyed!(db, mode, rows, game_gameobject_pool_link.pool_id, |_| true)
+        }
+        _ => refused(GAMEOBJECT_FAMILY, table),
+    }
+}
+
+/// The `events` family owns every Game Event row. It loads no status, so clearing
+/// `game_event_status` makes the next event pass bring every link to its state again.
+fn event_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    match table {
+        "game_event" => keyed!(db, mode, rows, game_event.event_entry, |_| true),
+        "game_event_status" => keyed!(db, mode, rows, game_event_status.event_entry, |_| true),
+        "game_event_link" => keyed!(db, mode, rows, game_event_link.link_id, |_| true),
+        "game_event_pool" => keyed!(db, mode, rows, game_event_pool.pool_id, |_| true),
+        "game_event_quest" => keyed!(db, mode, rows, game_event_quest.quest_entry, |_| true),
+        "game_event_vendor_item" => keyed!(db, mode, rows, game_event_vendor_item.id, |_| true),
+        "game_event_creature_data" => {
+            keyed!(db, mode, rows, game_event_creature_data.data_id, |_| true)
+        }
+        "game_event_mail" => keyed!(db, mode, rows, game_event_mail.id, |_| true),
+        _ => refused(EVENT_FAMILY, table),
+    }
+}
+
 fn names_only_base_templates(creature_entry: u32, item_entry: u32) -> bool {
     creature_entry < OPERATOR_TEMPLATE_ID_FLOOR && item_entry < OPERATOR_TEMPLATE_ID_FLOOR
 }
@@ -495,7 +632,7 @@ fn clear_vendor_stock(db: &Local) {
     }
 }
 
-fn write<T: Table, K: Copy + Display>(
+fn write<T: Table, K: Display>(
     table: T,
     mode: LoadMode,
     bytes: &[u8],

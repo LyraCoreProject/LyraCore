@@ -11,9 +11,10 @@ use super::{
     ALL_PLAYABLE_RACE_MASK,
 };
 use crate::creature_population;
-use crate::dump::{insert_row_count, parse_table, push_insert, sql_str, TableRows};
+use crate::dump::{parse_table, TableRows};
+use crate::load::{Row, TableLoad};
 
-pub(crate) const FAMILY: &str = "events";
+pub(crate) const FAMILY: &str = lyracore_package_delta::EVENT_FAMILY;
 
 const DAY_SECS: i64 = 86_400;
 
@@ -99,7 +100,7 @@ fn calendar_secs(text: &str) -> Option<i64> {
 }
 
 /// `game_event` rows by entry. Entry 0 is reserved in vmangos and skipped.
-fn definitions(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, String>> {
+fn definitions(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Row>> {
     let mut rows = BTreeMap::new();
     for row in parse_table(dump, "game_event")?.iter() {
         let entry: u32 = row.number("entry")?;
@@ -113,15 +114,41 @@ fn definitions(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, String>
         let scripted = row.number::<u8>("hardcoded")? != 0;
         let disabled = row.number::<u8>("disabled")? != 0;
         let description = row.optional_text("description")?.unwrap_or_default();
-        let definition = format!(
-            "({entry},{start},{end},{occurrence},{length},{scripted},{disabled},{})",
-            sql_str(description.trim())
+        let row = definition(
+            entry,
+            (start, end),
+            occurrence,
+            length,
+            scripted,
+            disabled,
+            description.trim(),
         );
-        if rows.insert(entry, definition).is_some() {
+        if rows.insert(entry, row).is_some() {
             bail!("game_event {entry}: duplicate entry");
         }
     }
     Ok(rows)
+}
+
+/// One `game_event` row; its start and end are Realm Clock seconds.
+fn definition(
+    entry: u32,
+    (start, end): (i64, i64),
+    occurrence: u32,
+    length: u32,
+    scripted: bool,
+    disabled: bool,
+    description: &str,
+) -> Row {
+    Row::new()
+        .with("event_entry", entry)
+        .with("start_secs", start)
+        .with("end_secs", end)
+        .with("occurrence_mins", occurrence)
+        .with("length_mins", length)
+        .with("scripted", scripted)
+        .with("disabled", disabled)
+        .with("description", description)
 }
 
 fn signed_links(dump: &(impl TableRows + ?Sized), table: &str) -> Result<Vec<(u32, i32)>> {
@@ -447,7 +474,7 @@ fn unscripted_events(scripted: Vec<u32>) -> Vec<u32> {
 }
 
 pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> Result<DumpPlan> {
-    let mut definitions = definitions(dump)?;
+    let definitions = definitions(dump)?;
     let creatures = creature_population::collect(dump, &args.scope)?;
     let objects = collect_gameobject_spawns(dump, &args.scope)?;
     let pools = gameobject_pools::collect(dump, &objects.placements)?;
@@ -495,131 +522,30 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         event_mails(source_mails, &mail_sources(dump, creature_templates)?)
     };
 
-    // An event the World Source leaves out for patch 1.12 is disabled, as vmangos disables it, so
-    // its spawns stay hidden and its quests and vendor items are not offered.
-    let linked = links
-        .spawns
-        .iter()
-        .map(|&(_, event, _)| event)
-        .chain(links.pools.values().copied())
-        .chain(quests.values().copied())
-        .chain(vendor_items.values().copied())
-        .chain(event_creatures.rows.iter().map(|data| data.event));
-    for event in linked {
-        definitions
-            .entry(event)
-            .or_insert_with(|| format!("({event},0,0,0,0,false,true,'')"));
-    }
-
-    let mut stmts = vec![
-        "DELETE FROM game_event_status WHERE event_entry >= 0".to_string(),
-        "DELETE FROM game_event_link WHERE link_id >= 0".to_string(),
-        "DELETE FROM game_event_pool WHERE pool_id >= 0".to_string(),
-        "DELETE FROM game_event_quest WHERE quest_entry >= 0".to_string(),
-        "DELETE FROM game_event_vendor_item WHERE id >= 0".to_string(),
-        "DELETE FROM game_event_creature_data WHERE data_id >= 0".to_string(),
-        "DELETE FROM game_event_mail WHERE id >= 0".to_string(),
-        "DELETE FROM game_event WHERE event_entry >= 0".to_string(),
-    ];
-    push_insert(
-        &mut stmts,
-        "game_event",
-        "event_entry,start_secs,end_secs,occurrence_mins,length_mins,scripted,disabled,description",
-        &definitions.into_values().collect::<Vec<_>>(),
+    let loads = event_loads(
+        definitions,
+        &links,
+        &quests,
+        &vendor_items,
+        &event_creatures,
+        &mails,
     );
-    let link_rows: Vec<String> = links
-        .spawns
-        .iter()
-        .zip(1u64..)
-        .map(|(&(spawn_guid, event, while_inactive), link_id)| {
-            format!("({link_id},{spawn_guid},{event},{while_inactive})")
-        })
-        .collect();
-    push_insert(
-        &mut stmts,
-        "game_event_link",
-        "link_id,spawn_guid,event_entry,while_inactive",
-        &link_rows,
-    );
-    let pool_rows: Vec<String> = links
-        .pools
-        .iter()
-        .map(|(pool, event)| format!("({pool},{event})"))
-        .collect();
-    push_insert(
-        &mut stmts,
-        "game_event_pool",
-        "pool_id,event_entry",
-        &pool_rows,
-    );
-    let quest_rows: Vec<String> = quests
-        .iter()
-        .map(|(quest, event)| format!("({quest},{event})"))
-        .collect();
-    push_insert(
-        &mut stmts,
-        "game_event_quest",
-        "quest_entry,event_entry",
-        &quest_rows,
-    );
-    let vendor_rows: Vec<String> = vendor_items
-        .iter()
-        .zip(1u64..)
-        .map(|(((creature, item), event), id)| format!("({id},{creature},{item},{event})"))
-        .collect();
-    push_insert(
-        &mut stmts,
-        "game_event_vendor_item",
-        "id,creature_entry,item_entry,event_entry",
-        &vendor_rows,
-    );
-    let creature_data_rows: Vec<String> = event_creatures
-        .rows
-        .iter()
-        .zip(1u64..)
-        .map(|(data, data_id)| {
-            let [main_hand, off_hand, ranged] = data.equipment;
-            format!(
-                "({data_id},{},{},{},{main_hand},{off_hand},{ranged},{},{})",
-                data.spawn_guid, data.event, data.entry, data.start_spell, data.end_spell
-            )
-        })
-        .collect();
-    push_insert(
-        &mut stmts,
-        "game_event_creature_data",
-        "data_id,spawn_guid,event_entry,creature_entry,main_hand,off_hand,ranged,start_spell,end_spell",
-        &creature_data_rows,
-    );
-    let mail_rows: Vec<String> = mails
-        .iter()
-        .zip(1u64..)
-        .map(|(mail, id)| {
-            format!(
-                "({id},{},{},{},{},{})",
-                mail.event, mail.race_mask, mail.quest, mail.mail_template, mail.sender
-            )
-        })
-        .collect();
-    push_insert(
-        &mut stmts,
-        "game_event_mail",
-        "id,event_entry,race_mask,quest_entry,mail_template_id,sender_entry",
-        &mail_rows,
-    );
-    // Each statement commits alone, so a pass that ran part way through the import settled on a
-    // partial link set. Dropping the statuses last makes the next pass walk every link again.
-    stmts.push("DELETE FROM game_event_status WHERE event_entry >= 0".to_string());
+    let rows = |table: &str| {
+        loads
+            .iter()
+            .find(|load| load.table == table)
+            .map_or(0, |load| load.rows.len())
+    };
     eprintln!(
         "game events: {} links, {} event pools, {} event quests, {} event vendor items, {} \
          creature data rows and {} event mails; {} links and {} creature data rows name a spawn \
          the import leaves out, {} negative links on pooled placements are unsupported",
-        link_rows.len(),
-        pool_rows.len(),
-        quest_rows.len(),
-        vendor_rows.len(),
-        creature_data_rows.len(),
-        mail_rows.len(),
+        rows("game_event_link"),
+        rows("game_event_pool"),
+        rows("game_event_quest"),
+        rows("game_event_vendor_item"),
+        rows("game_event_creature_data"),
+        rows("game_event_mail"),
         links.absent,
         event_creatures.absent,
         links.pooled_absences
@@ -646,15 +572,123 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         ],
     });
     Ok(DumpPlan {
-        stamps: vec![(FAMILY, insert_row_count(&stmts))],
-        stmts,
+        stamps: vec![(FAMILY, crate::load::row_count(&loads))],
+        loads,
         world_source_manifest: Some(serde_json::to_string_pretty(&manifest)?),
         ..Default::default()
     })
 }
 
+/// The family's loads: definitions, links, event pools, quests, vendor items, creature data and
+/// mails, then the cleared statuses.
+fn event_loads(
+    mut definitions: BTreeMap<u32, Row>,
+    links: &Links,
+    quests: &BTreeMap<u32, u32>,
+    vendor_items: &BTreeMap<(u32, u32), u32>,
+    event_creatures: &CreatureDataPlan,
+    mails: &[EventMail],
+) -> Vec<TableLoad> {
+    // An event the World Source leaves out for patch 1.12 is disabled, as vmangos disables it, so
+    // its spawns stay hidden and its quests and vendor items are not offered.
+    let linked = links
+        .spawns
+        .iter()
+        .map(|&(_, event, _)| event)
+        .chain(links.pools.values().copied())
+        .chain(quests.values().copied())
+        .chain(vendor_items.values().copied())
+        .chain(event_creatures.rows.iter().map(|data| data.event));
+    for event in linked {
+        definitions
+            .entry(event)
+            .or_insert_with(|| definition(event, (0, 0), 0, 0, false, true, ""));
+    }
+
+    let link_rows: Vec<Row> = links
+        .spawns
+        .iter()
+        .zip(1u64..)
+        .map(|(&(spawn_guid, event, while_inactive), link_id)| {
+            Row::new()
+                .with("link_id", link_id)
+                .with("spawn_guid", spawn_guid)
+                .with("event_entry", event)
+                .with("while_inactive", while_inactive)
+        })
+        .collect();
+    let pool_rows: Vec<Row> = links
+        .pools
+        .iter()
+        .map(|(&pool, &event)| Row::new().with("pool_id", pool).with("event_entry", event))
+        .collect();
+    let quest_rows: Vec<Row> = quests
+        .iter()
+        .map(|(&quest, &event)| {
+            Row::new()
+                .with("quest_entry", quest)
+                .with("event_entry", event)
+        })
+        .collect();
+    let vendor_rows: Vec<Row> = vendor_items
+        .iter()
+        .zip(1u64..)
+        .map(|(((creature, item), event), id)| {
+            Row::new()
+                .with("id", id)
+                .with("creature_entry", *creature)
+                .with("item_entry", *item)
+                .with("event_entry", *event)
+        })
+        .collect();
+    let creature_data_rows: Vec<Row> = event_creatures
+        .rows
+        .iter()
+        .zip(1u64..)
+        .map(|(data, data_id)| {
+            let [main_hand, off_hand, ranged] = data.equipment;
+            Row::new()
+                .with("data_id", data_id)
+                .with("spawn_guid", data.spawn_guid)
+                .with("event_entry", data.event)
+                .with("creature_entry", data.entry)
+                .with("main_hand", main_hand)
+                .with("off_hand", off_hand)
+                .with("ranged", ranged)
+                .with("start_spell", data.start_spell)
+                .with("end_spell", data.end_spell)
+        })
+        .collect();
+    let mail_rows: Vec<Row> = mails
+        .iter()
+        .zip(1u64..)
+        .map(|(mail, id)| {
+            Row::new()
+                .with("id", id)
+                .with("event_entry", mail.event)
+                .with("race_mask", mail.race_mask)
+                .with("quest_entry", mail.quest)
+                .with("mail_template_id", mail.mail_template)
+                .with("sender_entry", mail.sender)
+        })
+        .collect();
+    let load = |table, rows| TableLoad::new(FAMILY, table, rows);
+    // A pass that stopped part way leaves a partial link set behind; clearing the statuses last
+    // makes the next event pass walk every link again.
+    vec![
+        load("game_event", definitions.into_values().collect()),
+        load("game_event_link", link_rows),
+        load("game_event_pool", pool_rows),
+        load("game_event_quest", quest_rows),
+        load("game_event_vendor_item", vendor_rows),
+        load("game_event_creature_data", creature_data_rows),
+        load("game_event_mail", mail_rows),
+        load("game_event_status", Vec::new()),
+    ]
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn resolved(rows: &[(u32, i32)], placement: impl Fn(u32) -> Placement) -> Links {
@@ -861,5 +895,38 @@ mod tests {
         ] {
             assert!(source_time_secs(text).is_err(), "{text}");
         }
+    }
+
+    /// One load of every table the `events` family builds, each with rows but the cleared
+    /// statuses. Quest 101 links event 8, which the World Source leaves out, so `game_event` also
+    /// holds its disabled row.
+    pub(crate) fn sample_loads() -> Vec<TableLoad> {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE game_event (entry INTEGER, start_time TEXT, end_time TEXT,
+                occurence INTEGER, length INTEGER, hardcoded INTEGER, disabled INTEGER,
+                description TEXT, patch_min INTEGER, patch_max INTEGER);
+             INSERT INTO game_event VALUES
+                (7,'2006-01-01 06:00:00','2030-12-31 06:00:00',10080,240,0,0,'Fishing Extravaganza',0,10);",
+        );
+        let mut links = resolved(&[(5, 7), (6, 7)], |guid| match guid {
+            5 => Placement::Static,
+            _ => Placement::Pooled { root: 900 },
+        });
+        links.add(world_guid(15_724, 77), 7);
+        let mails = [EventMail {
+            event: 7,
+            race_mask: 1,
+            quest: 100,
+            mail_template: 5,
+            sender: 15_724,
+        }];
+        event_loads(
+            definitions(&source).unwrap(),
+            &links,
+            &event_quests([(100, 7), (101, 8)]),
+            &BTreeMap::from([((15_724, 25), 7)]),
+            &creature_data_of(&[source_row(77, 7, 15_724, 0, 26_115)]),
+            &mails,
+        )
     }
 }

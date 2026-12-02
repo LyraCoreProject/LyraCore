@@ -306,8 +306,9 @@ Each step is one pull request that merges on its own. The steps that need no des
    the `items` family; the second moves the client catalogues (`dbc`, `--talents`, `globals`);
    the third moves the world families without composite columns (`loot`, `gossip`, `quests`,
    `trainers`, `casts`, `spellmeta`, the `creature-ai` tables outside EventAI and `pets`); the
-   next move the creatures, gameobjects and events families, then the spell family, then the
-   spawns and models, which removes the packed-string reducers. The reducer takes the Import
+   fourth moves the `creatures`, `gameobjects` and `events` families, whose population selections
+   and Game Event statuses the importer only clears, so no row needs array or enum encoding; then
+   the spell family, then the spawns and models, which removes the packed-string reducers. The reducer takes the Import
    Family as its first argument, `load_rows(family, table, mode, rows)`, because two families
    load disjoint slices of one table (`game_start_item`: the `dbc` family below id 1,000,000, the
    `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s variants as `clear` and

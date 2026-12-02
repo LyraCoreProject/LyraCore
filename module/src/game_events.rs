@@ -8,7 +8,7 @@ use spacetimedb::{
 };
 
 mod darkmoon_faire;
-mod mail;
+pub(crate) mod mail;
 
 /// One vmangos `game_event` row: its calendar on the Realm Clock.
 #[table(accessor = game_event)]
