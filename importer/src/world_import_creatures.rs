@@ -366,8 +366,8 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
     Ok(())
 }
 
-/// The template's `game_creature_display` rows, one for each source display slot, and the first
-/// slot's model and scale for the template row.
+/// The template's `game_creature_display` rows, one for each filled source display slot, and the
+/// first filled slot's model and scale for the template row.
 fn template_displays(
     row: &Row,
     entry: u64,
@@ -848,12 +848,13 @@ fn casts(
     Ok(())
 }
 
-/// A creatures reimport keeps the display rows of Operator templates. The Operator Content API
-/// numbers a new display row above the highest stored id, so a later import that adds creatures
-/// can reach a kept id; the import then refuses to run before its first write.
+/// A creatures reimport keeps the display rows of Operator templates. Before this importer, the
+/// Operator Content API numbered a new display row just above the highest stored id, so an import
+/// that adds creatures can reach a kept `(id, entry)`; the import then refuses to run before its
+/// first write and names the creatures whose displays must move.
 pub(super) fn require_kept_display_ids_clear(
     loads: &[TableLoad],
-    kept: impl FnOnce() -> Result<Vec<u64>>,
+    kept: impl FnOnce() -> Result<Vec<(u64, u32)>>,
 ) -> Result<()> {
     let Some(imported) = loads.iter().find(|load| {
         load.family == lyracore_package_delta::CREATURE_FAMILY
@@ -869,13 +870,14 @@ pub(super) fn require_kept_display_ids_clear(
             _ => None,
         })
         .collect();
-    let colliding: Vec<u64> = kept()?
+    let creatures: BTreeSet<u32> = kept()?
         .into_iter()
-        .filter(|id| imported.contains(&i128::from(*id)))
+        .filter(|(id, _)| imported.contains(&i128::from(*id)))
+        .map(|(_, entry)| entry)
         .collect();
     anyhow::ensure!(
-        colliding.is_empty(),
-        "creatures reimport: kept display rows {colliding:?} of Operator templates share ids with imported display rows; give those displays new ids through the Operator Content API first"
+        creatures.is_empty(),
+        "creatures reimport: display rows of Operator creatures {creatures:?} share ids with display rows this import writes. Set each creature's displays to an empty list with setCreatureDisplays, run this import, then set its displays again: the Operator Content API now numbers them above every imported id"
     );
     Ok(())
 }
@@ -983,10 +985,9 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     } else {
         "creatures"
     };
-    let loaded_rows: usize = plan.loads.iter().map(|load| load.rows.len()).sum();
     plan.stamps = vec![(
         family,
-        insert_row_count(&plan.stmts) + (plan.spawn_row_count + loaded_rows) as u64,
+        plan.spawn_row_count as u64 + crate::load::row_count(&plan.loads),
     )];
     plan.world_source_manifest = Some(serde_json::to_string_pretty(&serde_json::json!({
         "format_version": 1, "source": "vmangos", "family": family, "patch": 10, "client_build": 5875,
@@ -1886,20 +1887,31 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_kept_operator_display_must_not_share_an_id_with_an_imported_one() {
+    fn a_kept_operator_display_that_shares_an_imported_id_names_its_creature_and_the_way_out() {
         let loads = creature_sample_loads();
         let imported = 5090042u64 << 3;
-        assert!(require_kept_display_ids_clear(&loads, || Ok(vec![41_600_000])).is_ok());
+        assert!(
+            require_kept_display_ids_clear(&loads, || Ok(vec![(41_604_000, 5_200_501)])).is_ok()
+        );
 
-        let refusal = require_kept_display_ids_clear(&loads, || Ok(vec![imported | 1, 41_600_000]))
-            .unwrap_err();
+        let refusal = require_kept_display_ids_clear(&loads, || {
+            Ok(vec![(imported | 1, 5_200_501), (41_604_000, 5_200_502)])
+        })
+        .unwrap_err()
+        .to_string();
 
         assert!(
-            refusal.to_string().starts_with(&format!(
-                "creatures reimport: kept display rows [{}]",
-                imported | 1
-            )),
+            refusal.starts_with(
+                "creatures reimport: display rows of Operator creatures {5200501} share ids"
+            ),
             "{refusal}"
         );
+        for step in [
+            "displays to an empty list with setCreatureDisplays",
+            "run this import",
+            "then set its displays again",
+        ] {
+            assert!(refusal.contains(step), "{step}: {refusal}");
+        }
     }
 }

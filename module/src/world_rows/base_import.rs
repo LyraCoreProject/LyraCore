@@ -499,8 +499,8 @@ fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> 
     }
 }
 
-/// Creature templates and every row keyed by their entry from `OPERATOR_TEMPLATE_ID_FLOOR` up, the
-/// Operator's and the Packages', survive a creatures reimport.
+/// Creature templates from `OPERATOR_TEMPLATE_ID_FLOOR` up, the Operator's and the Packages', and
+/// every row that names their entry survive a creatures reimport.
 fn creature_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
     match table {
         "game_creature_template" => keyed!(db, mode, rows, game_creature_template.entry, |row| {
@@ -583,7 +583,12 @@ fn gameobject_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Res
                 .entry
                 > 0)
         }
-        "game_gameobject_pool" => keyed!(db, mode, rows, game_gameobject_pool.pool_id, |_| true),
+        "game_gameobject_pool" => {
+            if mode == LoadMode::Clear {
+                clear_pool_members_and_links(db);
+            }
+            keyed!(db, mode, rows, game_gameobject_pool.pool_id, |_| true)
+        }
         "game_gameobject_pool_member" => {
             keyed!(db, mode, rows, game_gameobject_pool_member.point_id, |_| {
                 true
@@ -596,11 +601,17 @@ fn gameobject_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Res
     }
 }
 
-/// The `events` family owns every Game Event row. It loads no status, so clearing
-/// `game_event_status` makes the next event pass bring every link to its state again.
+/// The `events` family owns every Game Event row and loads no status. Statuses are cleared with
+/// the definitions and again last, so an event pass that runs while the links reload finds no
+/// status to keep, and the next pass brings every link to its state again.
 fn event_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
     match table {
-        "game_event" => keyed!(db, mode, rows, game_event.event_entry, |_| true),
+        "game_event" => {
+            if mode == LoadMode::Clear {
+                clear_event_statuses(db);
+            }
+            keyed!(db, mode, rows, game_event.event_entry, |_| true)
+        }
         "game_event_status" => keyed!(db, mode, rows, game_event_status.event_entry, |_| true),
         "game_event_link" => keyed!(db, mode, rows, game_event_link.link_id, |_| true),
         "game_event_pool" => keyed!(db, mode, rows, game_event_pool.pool_id, |_| true),
@@ -611,6 +622,30 @@ fn event_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
         }
         "game_event_mail" => keyed!(db, mode, rows, game_event_mail.id, |_| true),
         _ => refused(EVENT_FAMILY, table),
+    }
+}
+
+/// A pool reload starts with no members or links, so a pool roll between its transactions finds
+/// no root, as it found no pool when every pool table was deleted first.
+fn clear_pool_members_and_links(db: &Local) {
+    let members = db.game_gameobject_pool_member();
+    for point in members.iter().map(|row| row.point_id).collect::<Vec<_>>() {
+        members.point_id().delete(point);
+    }
+    let links = db.game_gameobject_pool_link();
+    for pool in links.iter().map(|row| row.pool_id).collect::<Vec<_>>() {
+        links.pool_id().delete(pool);
+    }
+}
+
+fn clear_event_statuses(db: &Local) {
+    let statuses = db.game_event_status();
+    for event in statuses
+        .iter()
+        .map(|row| row.event_entry)
+        .collect::<Vec<_>>()
+    {
+        statuses.event_entry().delete(event);
     }
 }
 

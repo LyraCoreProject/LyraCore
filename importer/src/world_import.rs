@@ -31,8 +31,7 @@ use lyracore_package_delta::{
 };
 
 use crate::dump::{
-    ai, at, cls, go, got, insert_row_count, it, lvl, mlt, nv, parse_table, pc, pca, pci, pcs, qr,
-    qt, TableRows,
+    ai, at, cls, go, got, it, lvl, mlt, nv, parse_table, pc, pca, pci, pcs, qr, qt, TableRows,
 };
 use crate::load::{Row, TableLoad, Value};
 use crate::shard::Shard;
@@ -116,7 +115,6 @@ fn go_template_row(entry: u64, meta: &GoMeta, chest_respawn_secs: u32) -> Row {
         money: (money_min, money_max),
         ..
     } = *meta;
-    // (data0, data1, gather_skill_line, respawn_secs, gather_gray, lock_id) as each type stores them.
     let (stored_data0, stored_data1, skill, respawn_secs, gray, lock_id) = match stored_type {
         GO_GATHER => {
             let (skill, item, req, gray) = gather_node(entry)
@@ -3052,18 +3050,15 @@ pub(crate) fn emit_plan(
         .collect())
     })?;
     vmangos_creatures::require_kept_display_ids_clear(&plan.loads, || {
-        Ok(item_replacement_rows::<[u64; 1]>(
+        item_replacement_rows::<(u64, u32)>(
             &args.shard,
             &format!(
-                "SELECT id FROM game_creature_display WHERE entry >= {OPERATOR_TEMPLATE_ID_FLOOR}"
+                "SELECT id, entry FROM game_creature_display WHERE entry >= {OPERATOR_TEMPLATE_ID_FLOOR}"
             ),
-        )?
-        .into_iter()
-        .map(|[id]| id)
-        .collect())
+        )
     })?;
     let loads = args.shard.prepare_loads(&plan.loads)?;
-    args.shard.run_sql_statements(&plan.stmts, "creatures")?;
+    args.shard.run_sql_statements(&plan.stmts, "spell")?;
     args.shard.load(&loads)?;
     for (reducer, batch) in plan.reducer_batches(args)? {
         args.shard

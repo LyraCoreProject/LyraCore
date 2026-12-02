@@ -534,11 +534,47 @@ fn an_operator_creature_authored_after_an_import_keeps_its_rows_through_a_reimpo
     })
     .unwrap();
     super::vmangos_creatures::require_kept_display_ids_clear(&loads, || {
-        Ok(kept("game_creature_display", "entry"))
+        Ok(kept("game_creature_display", "entry")
+            .into_iter()
+            .map(|id| (id, entry))
+            .collect())
     })
     .unwrap();
 
     shard.load(&shard.prepare_loads(&loads).unwrap()).unwrap();
 
     assert_eq!(authored(), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_gameobject_pool_reload_empties_the_members_and_links_until_they_reload() {
+    let mut node = Standalone::start("world-reimport-pool-window");
+    node.publish_module();
+    node.assert_call("claim_operator", &[]);
+    node.insert_row(
+        "game_gameobject_pool_member",
+        &[("point_id", &900_001u64), ("pool_id", &900u32)],
+    );
+    node.insert_row("game_gameobject_pool_link", &[("pool_id", &900u32)]);
+    let pools: Vec<TableLoad> = world_sample_loads()
+        .into_iter()
+        .filter(|load| load.table == "game_gameobject_pool")
+        .collect();
+    let shard = Shard::on(&node);
+
+    shard.load(&shard.prepare_loads(&pools).unwrap()).unwrap();
+
+    for table in ["game_gameobject_pool_member", "game_gameobject_pool_link"] {
+        assert!(
+            node.query_rows(&format!("SELECT pool_id FROM {table}"))
+                .is_empty(),
+            "{table}"
+        );
+    }
+    assert_eq!(
+        node.query_rows("SELECT pool_id FROM game_gameobject_pool")
+            .len(),
+        pools[0].rows.len()
+    );
 }

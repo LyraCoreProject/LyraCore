@@ -673,8 +673,9 @@ fn event_loads(
         })
         .collect();
     let load = |table, rows| TableLoad::new(FAMILY, table, rows);
-    // A pass that stopped part way leaves a partial link set behind; clearing the statuses last
-    // makes the next event pass walk every link again.
+    // An event pass that runs while the links reload settles on a partial link set. The
+    // definitions' load clears the statuses first and this load clears them again last, so the
+    // next pass walks every link again.
     vec![
         load("game_event", definitions.into_values().collect()),
         load("game_event_link", link_rows),
