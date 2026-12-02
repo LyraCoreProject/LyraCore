@@ -236,6 +236,7 @@ for profile in full-world full-eastern full-kalimdor full-instances; do
     check "$profile skips the duplicate standalone spell catalogue pass" test "$plain_spell_passes" -eq 0
     check "$profile keeps curated spell and trainer overlays" grep -q -- 'lyracore-importer .*--dbc .*--spells --only .*--trainer ' "$stub_log"
     check "$profile keeps the talent pass" grep -q -- 'lyracore-importer .*--dbc .*--talents --apply' "$stub_log"
+    check "$profile loads the door and button models" grep -q -- 'lyracore-importer .*--go-models .* --dump .* --apply' "$stub_log"
     check "$profile does not recreate the scope with legacy flags" \
         bash -c '! grep "lyracore-importer .*--world-profile $1 " "$0" | grep -qE -- "--map |--box |--include-map |--include-creatures "' "$stub_log" "$profile"
     if [ "$profile" = full-instances ]; then
