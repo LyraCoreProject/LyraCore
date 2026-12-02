@@ -172,25 +172,6 @@ impl Shard {
         Ok(())
     }
 
-    // Each SQL statement commits separately; a failed sequence requires an idempotent rerun.
-    pub(crate) fn run_sql_statements(&self, stmts: &[String], label: &str) -> Result<()> {
-        let stmts = in_published_order(stmts, self.published()?)
-            .with_context(|| format!("{label}: no import statements applied"))?;
-        for (n, s) in stmts.iter().enumerate() {
-            eprintln!(
-                "{label} sql [{}/{}]: {}…",
-                n + 1,
-                stmts.len(),
-                s.char_indices()
-                    .nth(60)
-                    .map_or(s.as_str(), |(at, _)| &s[..at])
-            );
-            self.sql(s)
-                .map_err(|error| anyhow!("statement {} failed: {error:#}", n + 1))?;
-        }
-        Ok(())
-    }
-
     /// The node's SQL response body: one `{schema, rows}` object per statement.
     pub(crate) fn query_json(&self, label: &str, query: &str) -> Result<String> {
         self.sql(query)
@@ -361,28 +342,6 @@ const NODE_BODY_LIMIT: usize = 2 * 1024 * 1024;
 // for the other arguments.
 pub(crate) const LOAD_BATCH_BYTES: usize = (NODE_BODY_LIMIT - 4096) / 2;
 
-fn in_published_order(stmts: &[String], published: &Published) -> Result<Vec<String>> {
-    use lyracore_shared::import_sql::{migration_default, PublishedColumn};
-    stmts
-        .iter()
-        .map(|sql| {
-            lyracore_shared::import_sql::in_table_order(sql, |table| {
-                let columns = published.tables.get(table)?;
-                Some(
-                    columns
-                        .iter()
-                        .map(|column| PublishedColumn {
-                            name: column.name.clone(),
-                            default: migration_default(table, &column.name).map(str::to_owned),
-                        })
-                        .collect(),
-                )
-            })
-            .map_err(anyhow::Error::msg)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,6 +363,7 @@ mod tests {
                 {"Sum": {"variants": [
                     {"name": {"some": "clear"}, "algebraic_type": {"Product": {"elements": []}}},
                     {"name": {"some": "insert"}, "algebraic_type": {"Product": {"elements": []}}},
+                    {"name": {"some": "scoped"}, "algebraic_type": {"Array": {"U64": []}}},
                 ]}},
             ]}},
             {"Tables": [{"source_name": "game_faction", "product_type_ref": 1}]},
@@ -461,30 +421,25 @@ mod tests {
     }
 
     #[test]
-    fn sql_batches_read_the_published_definition_once_and_send_each_statement_as_the_operator() {
+    fn queries_read_the_published_definition_once_and_send_each_query_as_the_operator() {
         let (shard, requests) = node(vec![
             (200, definition().to_string()),
             (200, "[]".into()),
             (200, "[]".into()),
         ]);
         shard
-            .run_sql_statements(&["DELETE FROM game_faction".into()], "first")
+            .query_json("first", "SELECT id FROM game_faction")
             .unwrap();
         shard
             .clone()
-            .run_sql_statements(
-                &["INSERT INTO game_faction (base_standing,faction_id,base_race_mask_1) VALUES (5,1,2)".into()],
-                "second",
-            )
+            .query_json("second", "SELECT faction_id FROM game_faction")
             .unwrap();
         let requests: Vec<String> = requests.try_iter().collect();
         assert_eq!(requests.len(), 3);
         assert!(requests[0].starts_with("GET /v1/database/realm/schema?version=10 HTTP/1.1\r\n"));
         assert!(requests[1].starts_with("POST /v1/database/realm/sql HTTP/1.1\r\n"));
-        assert!(requests[1].ends_with("\r\n\r\nDELETE FROM game_faction"));
-        assert!(requests[2].ends_with(
-            "\r\n\r\nINSERT INTO game_faction (faction_id,base_standing,base_race_mask_1) VALUES (1,5,2)"
-        ));
+        assert!(requests[1].ends_with("\r\n\r\nSELECT id FROM game_faction"));
+        assert!(requests[2].ends_with("\r\n\r\nSELECT faction_id FROM game_faction"));
         assert!(requests
             .iter()
             .all(|request| request.contains("\r\nAuthorization: Bearer operator-token\r\n")));
@@ -514,21 +469,6 @@ mod tests {
         assert_eq!(
             format!("{error:#}"),
             "import_nav_chunks failed: HTTP 530: caller is not the Operator"
-        );
-    }
-
-    #[test]
-    fn an_sql_error_names_the_statement_and_the_node_text() {
-        let (shard, _requests) = node(vec![
-            (200, definition().to_string()),
-            (400, "no such table: `game_faction`".into()),
-        ]);
-        let error = shard
-            .run_sql_statements(&["DELETE FROM game_faction".into()], "dbc")
-            .unwrap_err();
-        assert_eq!(
-            format!("{error:#}"),
-            "statement 1 failed: HTTP 400: no such table: `game_faction`"
         );
     }
 
@@ -618,22 +558,6 @@ mod tests {
     }
 
     #[test]
-    fn one_malformed_insert_refuses_the_whole_batch() {
-        let published = Published::read(&definition()).unwrap();
-        let result = in_published_order(
-            &[
-                "DELETE FROM game_faction".into(),
-                "INSERT INTO game_faction (faction_id,base_standing) VALUES (1,2,3)".into(),
-            ],
-            &published,
-        );
-        assert_eq!(
-            result.unwrap_err().to_string(),
-            "game_faction: 3 values for 2 columns"
-        );
-    }
-
-    #[test]
     fn published_columns_keep_the_row_order() {
         let published = Published::read(&definition()).unwrap();
         let names: Vec<&str> = published.tables["game_faction"]
@@ -644,14 +568,14 @@ mod tests {
     }
 
     fn faction_load() -> TableLoad {
-        TableLoad {
-            family: "dbc",
-            table: "game_faction",
-            rows: vec![Row::new()
+        TableLoad::new(
+            "dbc",
+            "game_faction",
+            vec![Row::new()
                 .with("base_race_mask_1", 2u32)
                 .with("faction_id", 1u32)
                 .with("base_standing", 5u32)],
-        }
+        )
     }
 
     #[test]

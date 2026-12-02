@@ -1,13 +1,14 @@
 use std::fmt::Display;
 
 use lyracore_package_delta::ids::{
-    CREATEINFO_START_ITEM_ID_FLOOR, CURATED_RESERVED_ID_FLOOR, FIXTURE_SPELL_ID_FLOOR,
-    OPERATOR_TEMPLATE_ID_FLOOR,
+    CREATEINFO_START_ITEM_ID_FLOOR, CURATED_RESERVED_ID_FLOOR, CURATED_TRAINER_ID_CEIL,
+    CURATED_TRAINER_ID_FLOOR, FIXTURE_SPELL_ID_FLOOR, OPERATOR_TEMPLATE_ID_FLOOR,
+    PACKAGE_FORM_ID_FLOOR,
 };
 use lyracore_package_delta::{
     CAST_FAMILY, CREATURE_AI_FAMILY, CREATURE_FAMILY, DBC_FAMILY, EVENT_FAMILY, GAMEOBJECT_FAMILY,
     GLOBALS_FAMILY, GOSSIP_FAMILY, ITEM_FAMILY, LOOT_FAMILY, PET_FAMILY, QUEST_FAMILY,
-    SPELLMETA_FAMILY, TRAINER_FAMILY,
+    SPELLMETA_FAMILY, SPELL_FAMILY, TRAINER_FAMILY,
 };
 use lyracore_shared::battleground::IMPORT_FAMILY as BATTLEGROUND_FAMILY;
 use spacetimedb::table::TableInternal;
@@ -23,9 +24,11 @@ use crate::creatures::catalogue::{
     game_creature_level_stats, game_display_combat_reach, game_pet_create_spell,
     game_pet_level_stats,
 };
+use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
 use crate::creatures::population::{
     game_creature_population, game_creature_population_member, game_creature_population_selection,
 };
+use crate::form::tables::{game_form, game_form_spell};
 use crate::game_events::mail::game_event_mail;
 use crate::game_events::{
     game_event, game_event_creature_data, game_event_link, game_event_pool, game_event_quest,
@@ -39,12 +42,17 @@ use crate::gossip::game_gossip_script;
 use crate::items::tables::{game_durability_cost, game_durability_quality, game_vendor_stock};
 use crate::items::temporary_enchantment::game_spell_enchant_charges;
 use crate::meeting_stone::game_meeting_stone;
+use crate::operator_content::spells::game_operator_spell_source;
 use crate::quest::{
     game_quest_availability, game_quest_emote, game_quest_flags, game_quest_prerequisite,
     game_quest_script,
 };
 use crate::spell::chance_on_hit::game_enchant_proc_rate;
+use crate::spell::stacking::{game_spell_group, game_spell_group_rule};
 use crate::spell::tables::game_spell_threat;
+use crate::spell::tables::{
+    game_spell, game_spell_effect, game_spell_follow_up, game_spell_form, game_spell_reagent,
+};
 use crate::stats::game_crit_per_agility;
 use crate::transport::game_transport;
 use crate::{
@@ -78,6 +86,21 @@ macro_rules! keyed {
             $mode,
             $rows,
             |$row| $owned,
+            |row| row.$key,
+            |key| $db.$table().$key().delete(key),
+        )
+    };
+}
+
+/// `keyed!` for a table whose `Scoped` loads list `$scope` keys.
+macro_rules! scoped {
+    ($db:ident, $mode:ident, $rows:ident, $table:ident . $key:ident, |$row:pat_param| $owned:expr, |$scoped:pat_param| $scope:expr) => {
+        write_scoped(
+            $db.$table(),
+            $mode,
+            $rows,
+            |$row| $owned,
+            Some(&|$scoped| $scope),
             |row| row.$key,
             |key| $db.$table().$key().delete(key),
         )
@@ -261,6 +284,7 @@ pub(super) fn load(
         (CREATURE_FAMILY, table) => creature_table(db, table, mode, rows),
         (GAMEOBJECT_FAMILY, table) => gameobject_table(db, table, mode, rows),
         (EVENT_FAMILY, table) => event_table(db, table, mode, rows),
+        (SPELL_FAMILY, table) => spell_table(db, table, mode, rows),
         _ => Err(format!(
             "`{table}` is not a table the `{family}` Import Family loads"
         )),
@@ -625,6 +649,110 @@ fn event_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
     }
 }
 
+/// What a spell import replaces and keeps, Package Forms among the kept: `docs/data-ingestion.md`.
+fn spell_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    let source_spell = |spell_id: u32| spell_id < FIXTURE_SPELL_ID_FLOOR;
+    let spell = |spell_id: u32| u64::from(spell_id);
+    let names_its_scopes = matches!(
+        table,
+        "game_form" | "game_form_spell" | "game_spell_group" | "game_spell_group_rule"
+    );
+    if names_its_scopes && mode == LoadMode::Clear {
+        return Err(format!(
+            "`{table}` takes no clear: a spell import replaces only the Forms and spell groups it lists"
+        ));
+    }
+    match table {
+        "game_spell" => scoped!(
+            db,
+            mode,
+            rows,
+            game_spell.spell_id,
+            |row| source_spell(row.spell_id),
+            |row| spell(row.spell_id)
+        ),
+        "game_spell_effect" => scoped!(
+            db,
+            mode,
+            rows,
+            game_spell_effect.id,
+            |row| source_spell(row.spell_id),
+            |row| spell(row.spell_id)
+        ),
+        "game_spell_reagent" => scoped!(
+            db,
+            mode,
+            rows,
+            game_spell_reagent.id,
+            |row| source_spell(row.spell_id),
+            |row| spell(row.spell_id)
+        ),
+        "game_creature_ai_spell_metadata" => scoped!(
+            db,
+            mode,
+            rows,
+            game_creature_ai_spell_metadata.spell_id,
+            |row| source_spell(row.spell_id),
+            |row| spell(row.spell_id)
+        ),
+        "game_spell_follow_up" => scoped!(
+            db,
+            mode,
+            rows,
+            game_spell_follow_up.spell_id,
+            |row| source_spell(row.spell_id),
+            |row| spell(row.spell_id)
+        ),
+        "game_spell_form" => scoped!(
+            db,
+            mode,
+            rows,
+            game_spell_form.id,
+            |row| source_spell(row.spell_id) && row.form_id < PACKAGE_FORM_ID_FLOOR,
+            |row| spell(row.spell_id)
+        ),
+        "game_operator_spell_source" => scoped!(
+            db,
+            mode,
+            rows,
+            game_operator_spell_source.spell_id,
+            |row| source_spell(row.spell_id),
+            |row| spell(row.spell_id)
+        ),
+        "game_form" => scoped!(
+            db,
+            mode,
+            rows,
+            game_form.form_id,
+            |row| row.form_id < PACKAGE_FORM_ID_FLOOR,
+            |row| u64::from(row.form_id)
+        ),
+        "game_form_spell" => scoped!(
+            db,
+            mode,
+            rows,
+            game_form_spell.id,
+            |row| row.form_id < PACKAGE_FORM_ID_FLOOR,
+            |row| u64::from(row.form_id)
+        ),
+        "game_spell_group" => scoped!(db, mode, rows, game_spell_group.id, |_| true, |row| {
+            u64::from(row.group_id)
+        }),
+        "game_spell_group_rule" => scoped!(
+            db,
+            mode,
+            rows,
+            game_spell_group_rule.group_id,
+            |_| true,
+            |row| u64::from(row.group_id)
+        ),
+        "game_trainer_spell" => keyed!(db, mode, rows, game_trainer_spell.id, |row| {
+            (CURATED_TRAINER_ID_FLOOR..=CURATED_TRAINER_ID_CEIL).contains(&row.id)
+        }),
+        _ => refused(SPELL_FAMILY, table),
+    }
+}
+
 /// A pool reload starts with no members or links, so a pool roll between its transactions finds
 /// no root, as it found no pool when every pool table was deleted first.
 fn clear_pool_members_and_links(db: &Local) {
@@ -678,6 +806,29 @@ fn write<T: Table, K: Display>(
 where
     T::Row: DeserializeOwned,
 {
+    write_scoped(table, mode, bytes, owned, None, key, delete)
+}
+
+/// The scope key a table's arm reads from a row.
+type ScopeKey<'a, R> = &'a dyn Fn(&R) -> u64;
+
+/// Whether a load deletes a stored row.
+type Deleted<'a, R> = Box<dyn Fn(&R) -> bool + 'a>;
+
+/// `write` for a table whose arm names a scope key, so a `Scoped` load replaces only the listed
+/// scopes of the rows the family owns.
+fn write_scoped<T: Table, K: Display>(
+    table: T,
+    mode: LoadMode,
+    bytes: &[u8],
+    owned: impl Fn(&T::Row) -> bool,
+    scope: Option<ScopeKey<'_, T::Row>>,
+    key: impl Fn(&T::Row) -> K,
+    delete: impl Fn(K) -> bool,
+) -> Result<(), String>
+where
+    T::Row: DeserializeOwned,
+{
     let name = <T as TableInternal>::TABLE_NAME;
     let rows: Vec<T::Row> = decode_rows(bytes).map_err(|e| format!("`{name}`: {e}"))?;
     if let Some(row) = rows.iter().find(|row| !owned(row)) {
@@ -686,15 +837,28 @@ where
             key(row)
         ));
     }
-    if mode == LoadMode::Clear {
-        let stored: Vec<K> = table
-            .iter()
-            .filter(|row| owned(row))
-            .map(|row| key(&row))
-            .collect();
-        for stored in stored {
-            delete(stored);
+    let deleted: Deleted<'_, T::Row> = match mode {
+        LoadMode::Clear => Box::new(&owned),
+        LoadMode::Insert => Box::new(|_| false),
+        LoadMode::Scoped(keys) => {
+            let scope = scope.ok_or_else(|| format!("`{name}` takes no scoped load"))?;
+            let keys: std::collections::BTreeSet<u64> = keys.into_iter().collect();
+            if let Some(row) = rows.iter().find(|row| !keys.contains(&scope(row))) {
+                return Err(format!(
+                    "`{name}` row {}: lies outside the scopes its load lists",
+                    key(row)
+                ));
+            }
+            Box::new(move |row| owned(row) && keys.contains(&scope(row)))
         }
+    };
+    let stored: Vec<K> = table
+        .iter()
+        .filter(|row| deleted(row))
+        .map(|row| key(&row))
+        .collect();
+    for stored in stored {
+        delete(stored);
     }
     for row in rows {
         let at = key(&row);
