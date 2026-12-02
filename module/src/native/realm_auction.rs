@@ -111,14 +111,8 @@ pub(super) fn finish_deletion(ctx: &ReducerContext, selection_id: u64, world: Id
     }
 }
 
-/// Peer Call kind 10. The request is never resent: one that fails committed nothing on the Realm
-/// Shard, so its transaction refunds. The answer is resent until it lands, on Refused as well as
-/// Undelivered, and `operator_abandon_peer_call` refuses it, because the Realm Shard has committed
-/// what it reports. That is safe because the World Shard accepts every answer it can decode,
-/// a duplicate or one whose transaction has settled or gone included, and acts on an answer only
-/// for an open transaction with its operation, Character and no outcome. A Refused answer
-/// therefore means a layout the World Shard cannot read, or a World Shard that no longer lists the
-/// Realm Shard: a publish or a listing cures it.
+/// Peer Call kind 10: a failed request refunds, and an answer other than a page resends until it
+/// lands. See `docs/architecture.md#peer-calls`.
 #[derive(SpacetimeType)]
 pub(crate) enum Message {
     /// A Character's auction request, from its World Shard to the Realm Shard.
@@ -189,6 +183,8 @@ pub(super) fn answered(
         Outcome::Abandoned(abandonment) => abandonment.reason("not a Peer Shard"),
     };
     match message {
+        Message::Answer(call) if is_page(&call.answer) => CallAnswer::Settled,
+        Message::Answer(_) => CallAnswer::Resend,
         Message::Request(call) => {
             request_failed(
                 ctx,
@@ -200,8 +196,12 @@ pub(super) fn answered(
             );
             CallAnswer::Settled
         }
-        Message::Answer(_) => CallAnswer::Resend,
     }
+}
+
+// A page commits nothing on either Shard, so a page that fails is not sent again.
+fn is_page(answer: &[u8]) -> bool {
+    matches!(peer_call::decode(answer), Ok(Answer::Query(_)))
 }
 
 /// The outboxes from before Peer Calls. No production path writes them; their receivers and result
@@ -248,7 +248,23 @@ pub struct AuctionRetry {
     pub retry: Retry,
 }
 
+/// The list request a World Session has in flight; vmangos answers one at a time per session
+/// (`ReceivedAHListRequest`).
+#[table(accessor = game_auction_browse)]
+pub struct AuctionBrowse {
+    #[primary_key]
+    pub connection: u128,
+    pub operation: u64,
+    #[index(btree)]
+    pub started_micros: i64,
+}
+
+// A page that fails on the Realm Shard never reaches the World Shard, so its request stops
+// blocking the session after this long.
+const BROWSE_WAIT_MICROS: i64 = 30_000_000;
+
 crate::outside_table_catalog!(
+    game_auction_browse,
     game_auction_transaction,
     game_auction_deletion,
     game_realm_auction_request,
@@ -391,6 +407,9 @@ fn query(
     body: Vec<u8>,
 ) -> Result<(), Rollback> {
     ready(ctx, guid)?;
+    if browsing(ctx, connection) {
+        return Ok(());
+    }
     let Some(house) = auctions::auction_house_for_interaction(ctx, guid, auctioneer) else {
         if kind == 0 {
             super::send(
@@ -408,19 +427,57 @@ fn query(
         }
         return Ok(());
     };
-    let viewer = wire::viewer(ctx, guid).ok_or("Auction viewer is missing")?;
+    send_query(ctx, connection, guid, house.id, kind, body)
+}
+
+// A World Session's list request in flight drops the next, as vmangos drops it.
+fn browsing(ctx: &ReducerContext, connection: ConnectionId) -> bool {
+    let started = ctx.timestamp.to_micros_since_unix_epoch() - BROWSE_WAIT_MICROS;
+    ctx.db
+        .game_auction_browse()
+        .started_micros()
+        .delete(..started);
+    ctx.db
+        .game_auction_browse()
+        .connection()
+        .find(connection.to_u128())
+        .is_some()
+}
+
+fn send_query(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    house: u32,
+    kind: u8,
+    body: Vec<u8>,
+) -> Result<(), Rollback> {
+    let mut viewer = wire::viewer(ctx, guid).ok_or("Auction viewer is missing")?;
+    // Only the usable-items filter reads the spells a Character knows.
+    let usable_only = kind == 0
+        && lyracore_protocol::codec::decode_auction_browse(&body)
+            .is_ok_and(|browse| browse.usable_only);
+    if !usable_only {
+        viewer.learned.clear();
+    }
+    let operation = operation(ctx)?;
     queue(
         ctx,
-        operation(ctx)?,
+        operation,
         guid,
         connection.to_u128(),
         encode(&Request::Query(QueryRequest {
             viewer,
-            house: house.id,
+            house,
             kind,
             body,
         })),
     )?;
+    ctx.db.game_auction_browse().insert(AuctionBrowse {
+        connection: connection.to_u128(),
+        operation,
+        started_micros: ctx.timestamp.to_micros_since_unix_epoch(),
+    });
     Ok(())
 }
 
@@ -608,7 +665,7 @@ fn request(
     request: Vec<u8>,
 ) -> Result<(), String> {
     directory::require_world(ctx)?;
-    let request: Request = bsatn::from_slice(&request).map_err(|error| error.to_string())?;
+    let request: Request = peer_call::decode(&request)?;
     if ctx.db.game_auction_deletion().guid().find(guid).is_some() {
         return Err("Character deletion is pending".into());
     }
@@ -782,7 +839,8 @@ pub fn idc_world_auction_answer(
     self::answer(ctx, operation, guid, connection, answer)
 }
 
-// Accepts every answer it can decode; see `Message`.
+// Accepts every answer it can decode, so a resent or duplicate answer lands, and acts only on an
+// open transaction with the answer's operation and Character.
 fn answer(
     ctx: &ReducerContext,
     operation: u64,
@@ -791,8 +849,9 @@ fn answer(
     answer: Vec<u8>,
 ) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
-    let answer: Answer = bsatn::from_slice(&answer).map_err(|error| error.to_string())?;
+    let answer: Answer = peer_call::decode(&answer)?;
     if let Answer::Query(packets) = answer {
+        end_browse(ctx, connection, operation);
         send(ctx, guid, connection, packets);
         return Ok(());
     }
@@ -805,7 +864,7 @@ fn answer(
     else {
         return Ok(());
     };
-    let stored = bsatn::from_slice::<Request>(&row.request);
+    let stored = peer_call::decode::<Request>(&row.request);
     match answer {
         Answer::Listed(id) => {
             let Ok(Request::List(ListingRequest { mut receipt, .. })) = stored else {
@@ -815,7 +874,11 @@ fn answer(
                 return Ok(());
             };
             receipt.auction_id = id;
-            ctx.db.game_auction_operation_receipt().insert(receipt);
+            if let Err(error) = ctx.db.game_auction_operation_receipt().try_insert(receipt) {
+                spacetimedb::log::error!(
+                    "auction answer {operation} lists a receipt this World Shard holds: {error}"
+                );
+            }
             let spent = row.copper;
             let packets = packet(wire::command(
                 id,
@@ -827,6 +890,9 @@ fn answer(
         }
         Answer::Quote(copper) => {
             let Ok(Request::Quote(CancellationQuote { house, id })) = stored else {
+                spacetimedb::log::error!(
+                    "auction answer {operation} quotes a cut its transaction did not ask for"
+                );
                 return Ok(());
             };
             let cancel = encode(&Request::Cancel(Cancellation {
@@ -834,10 +900,8 @@ fn answer(
                 id,
                 paid: copper,
             }));
-            // The Cancel is the transaction's second request; the cut is held only once it can go.
-            if realm_shard(ctx).is_none_or(|realm| !crate::peer::is_peer(ctx, realm))
-                || debit(ctx, guid, copper).is_err()
-            {
+            // The Cancel is the transaction's second request, holding the cut.
+            if debit(ctx, guid, copper).is_err() {
                 finish(ctx, row, false, 0, Vec::new());
                 return Ok(());
             }
@@ -884,6 +948,7 @@ fn request_failed(
     request: &[u8],
     error: &str,
 ) {
+    end_browse(ctx, connection, operation);
     let packets = super::rollback::refusal_replies(error, unavailable())
         .into_iter()
         .map(|(opcode, body)| AuctionPacket { opcode, body })
@@ -901,6 +966,18 @@ fn request_failed(
     }
 }
 
+fn end_browse(ctx: &ReducerContext, connection: u128, operation: u64) {
+    if ctx
+        .db
+        .game_auction_browse()
+        .connection()
+        .find(connection)
+        .is_some_and(|row| row.operation == operation)
+    {
+        ctx.db.game_auction_browse().connection().delete(connection);
+    }
+}
+
 fn finish(
     ctx: &ReducerContext,
     mut row: AuctionTransaction,
@@ -910,9 +987,11 @@ fn finish(
 ) {
     if spent > row.copper {
         spacetimedb::log::error!(
-            "auction {} charged {spent} copper of the {} it held; it spends what it held",
+            "auction {} charged {spent} copper of the {} it held: the Realm Shard recorded the \
+             higher amount, so its Mail to the other party carries {} copper nobody paid",
             row.operation,
-            row.copper
+            row.copper,
+            spent - row.copper
         );
     }
     row.copper = row.copper.saturating_sub(spent);
@@ -941,7 +1020,7 @@ fn settle(ctx: &ReducerContext, operation: u64) {
         later(ctx, Retry::Settle(operation));
         return;
     }
-    let request = bsatn::from_slice::<Request>(&row.request);
+    let request = peer_call::decode::<Request>(&row.request);
     if let Err(error) = &request {
         spacetimedb::log::error!("auction transaction {operation} is unreadable: {error}");
     }
@@ -1004,6 +1083,9 @@ fn resend_answer(
     connection: u128,
     answer: Vec<u8>,
 ) {
+    if is_page(&answer) {
+        return;
+    }
     if let Err(oversized) = deliver(ctx, database, operation, guid, connection, answer) {
         spacetimedb::log::error!("auction answer {operation} cannot be sent: {oversized}");
     }
@@ -1027,16 +1109,22 @@ pub fn retry_auction(ctx: &ReducerContext, retry: AuctionRetry) -> Result<(), St
     Ok(())
 }
 
-/// Auction work that removing `shard` would strand: on a World Shard, every open transaction when
-/// `shard` is its Realm Shard and the requests to it; on the Realm Shard, the answers to it, as
-/// Peer Calls, rows from before them and old resends.
+/// Auction work that removing `shard` would strand: on a World Shard, every transaction waiting on
+/// `shard` as its Realm Shard and the requests to it; on the Realm Shard, the answers to it other
+/// than pages, as Peer Calls, rows from before them and old resends.
 pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
     let calls = peer_call::unsettled::<Message>(ctx)
         .into_iter()
-        .filter(|(target, _)| *target == shard)
+        .filter(|(target, message)| {
+            *target == shard && !matches!(message, Message::Answer(call) if is_page(&call.answer))
+        })
         .count();
     let transactions = if realm_shard(ctx) == Some(shard) {
-        ctx.db.game_auction_transaction().count() as usize
+        ctx.db
+            .game_auction_transaction()
+            .iter()
+            .filter(|row| row.outcome.is_none())
+            .count()
     } else {
         0
     };
@@ -1050,14 +1138,14 @@ pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
             .db
             .game_world_auction_answer()
             .iter()
-            .filter(|row| row.database.0 == shard)
+            .filter(|row| row.database.0 == shard && !is_page(&row.answer))
             .count()
         + ctx
             .db
             .game_auction_retry()
             .iter()
             .filter(
-                |row| matches!(&row.retry, Retry::Deliver(delivery) if delivery.database == shard),
+                |row| matches!(&row.retry, Retry::Deliver(delivery) if delivery.database == shard && !is_page(&delivery.answer)),
             )
             .count();
     calls + transactions + before_calls
@@ -1171,7 +1259,8 @@ pub(super) mod fixture_parts {
         Ok(())
     }
 
-    // Starts `request` holding `copper`, or queues it in the outbox from before Peer Calls.
+    // Opens a transaction holding `copper` and sends `request` as a kind 10 call, or through the
+    // outbox from before Peer Calls.
     fn begin(
         ctx: &ReducerContext,
         guid: u64,
@@ -1244,7 +1333,7 @@ pub(super) mod fixture_parts {
             random_property_id: 0,
             item_text_id: 0,
         };
-        // The receipt names its own operation.
+        // The Realm Shard refuses a receipt whose operation is not the request's.
         let operation = super::operation(ctx)?;
         let receipt = AuctionOperationReceipt {
             operation_id: operation,
@@ -1303,6 +1392,84 @@ pub(super) mod fixture_parts {
             offer,
             before_calls,
         )
+    }
+
+    /// Lists Item `item_guid` from the bags of in-world `seller` in house 1, as a sell packet does
+    /// past its auctioneer.
+    pub(in crate::native) fn list_from_bags(
+        ctx: &ReducerContext,
+        seller: u64,
+        item_guid: u64,
+        start_bid: u32,
+        buyout: u32,
+    ) -> Result<u64, String> {
+        let operation = operation(ctx)?;
+        let receipt = auctions::realm::reserve_fixture_listing(
+            ctx,
+            operation,
+            seller,
+            item_guid,
+            auctions::ListingTerms {
+                start_bid,
+                buyout,
+                duration_minutes: 120,
+            },
+        )
+        .map_err(|error| error.as_tag().to_string())?;
+        let copper = receipt.deposit;
+        let text = text(ctx, receipt.item_text_id)?;
+        start(
+            ctx,
+            operation,
+            seller,
+            ConnectionId::from_u128(u128::from(seller)),
+            Request::List(ListingRequest { receipt, text }),
+            copper,
+        )?;
+        Ok(operation)
+    }
+
+    /// Cancels Listing `id` of in-world `seller` in house 1: the Quote, then the Cancel.
+    pub(in crate::native) fn cancel(
+        ctx: &ReducerContext,
+        seller: u64,
+        id: u32,
+    ) -> Result<u64, String> {
+        begin(
+            ctx,
+            seller,
+            Request::Quote(CancellationQuote { house: 1, id }),
+            0,
+            false,
+        )
+    }
+
+    /// Asks for page `kind` of house 1 for in-world `guid`, unless its list request is in flight.
+    pub(in crate::native) fn query(
+        ctx: &ReducerContext,
+        guid: u64,
+        kind: u8,
+        body: Vec<u8>,
+    ) -> Result<(), String> {
+        let connection = ConnectionId::from_u128(u128::from(guid));
+        ready(ctx, guid).map_err(|rollback| rollback.into_reducer_error())?;
+        if !browsing(ctx, connection) {
+            send_query(ctx, connection, guid, 1, kind, body)
+                .map_err(|rollback| rollback.into_reducer_error())?;
+        }
+        Ok(())
+    }
+
+    /// The Realm Shard answers list request `operation` of `guid` on `world` with an empty page.
+    pub(in crate::native) fn page(
+        ctx: &ReducerContext,
+        world: Identity,
+        operation: u64,
+        guid: u64,
+    ) -> Result<(), String> {
+        let answer = encode(&Answer::Query(Vec::new()));
+        deliver(ctx, world, operation, guid, u128::from(guid), answer)?;
+        Ok(())
     }
 
     /// The Realm Shard answers `operation` of `guid` on `world` complete, charging `spent`.

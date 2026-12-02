@@ -1106,7 +1106,9 @@ are written no more and stay until their rows drain ([Auction outbox
 removal](danger-zones.md#auction-outbox-removal)). `game_auction_retry` schedules refunds that still
 need purse space; its `Deliver` rows, written before Peer Calls, run as Auction answers.
 `game_auction_deletion` fences late Auction requests until a pending Character deletion finishes.
-These five tables are additive. Existing row layouts remain unchanged. The migration and failure
+`game_auction_browse` is private World state keyed by connection: the one list request a World
+Session has in flight, deleted when its page or failure arrives and swept after 30 s.
+These six tables are additive; adding `game_auction_browse` disconnects no client. Existing row layouts remain unchanged. The migration and failure
 contracts are in [Auctions across World Shards](architecture.md#auctions-across-world-shards).
 
 ### Guilds (`module/src/guild/`)

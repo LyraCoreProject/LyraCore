@@ -298,7 +298,8 @@ Amended for step 2 (accepted 2026-12-02):
 - An auction request (step 2.4) is never resent: Refused and Undelivered both refund, because
   the Realm Shard committed nothing. Its answer resends on Refused and Undelivered and cannot be
   abandoned; the World Shard accepts every answer it can decode, so a Refused answer is a layout
-  or listing mismatch that a publish cures. `game_auction_retry` keeps only `Settle`; its
+  or listing mismatch that a publish cures. A page commits nothing and is not resent, and a World
+  Session has one list request in flight. `game_auction_retry` keeps only `Settle`; its
   `Deliver` variant stays until publish B. Auction work toward a Shard refuses its removal.
 - Instance entry and reset (step 2.3) resend nothing: a player waits on each, so a call that is
   not Accepted ends the entry refused, answers the admission's source with the reason, or answers a
@@ -665,6 +666,13 @@ Found in step 4.1; not done there.
     this 0.01 × N × P, 80 a second at N = 4.
   - Together, N = 4, P = 2,000: 86.6 + 16 + 20 ≈ 123 calls/s per lane, about 369 with a threefold
     burst, against the measured 610.
+  - Auction pages are part of the auction term, and a client sets their rate. A World Session has
+    one list request in flight (step 2.4), so a session that browses as fast as it can holds one
+    call in each direction at a time and waits a round trip of both lanes between pages: that
+    bounds what one session takes of the lane to its turn in the queue, not to a rate, and a
+    per-session rate limit stays a follow-up. A request carries the Character's learned spells,
+    4 bytes each, only for the usable-items filter, so most requests are about 100 bytes; the
+    measured rate is the same at 100 B and 2 KB.
 
   One lane sends one call per round trip, so it carries a burst of B calls a second while a round
   trip stays under 1 / B: about 2.7 ms for the 369 above. The `/who` term grows with N, so the

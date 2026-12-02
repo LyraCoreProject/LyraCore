@@ -629,6 +629,17 @@ mod tests {
                 layout::<realm_auction::Message>(),
                 "<Request:(operation:U64,guid:U64,connection:U128,request:[U8])|Answer:(operation:U64,guid:U64,connection:U128,answer:[U8])>",
             ),
+            // Kind 10 carries these as bytes inside its messages, decoded as strictly.
+            (
+                CallKind::Auction,
+                layout::<realm_auction::Request>(),
+                "<Query:(viewer:(guid:U64,level:U32,class:U8,learned:[U32]),house:U32,kind:U8,body:[U8])|List:(receipt:(operation_id:U64,auction_id:U32,actor_guid:U64,item_guid:U64,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,start_bid:U32,buyout:U32,duration_minutes:U32,deposit:U32,created_micros:I64,expires_micros:I64,house:U32,deposit_rate:U32,consignment_rate:U32,random_property_id:U32,item_text_id:U32),text:<some:String|none:()>)|RepeatListing:(operation_id:U64,auction_id:U32,actor_guid:U64,item_guid:U64,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,start_bid:U32,buyout:U32,duration_minutes:U32,deposit:U32,created_micros:I64,expires_micros:I64,house:U32,deposit_rate:U32,consignment_rate:U32,random_property_id:U32,item_text_id:U32)|Bid:(house:U32,id:U32,offer:U32)|Quote:(house:U32,id:U32)|Cancel:(house:U32,id:U32,paid:U32)|Import:(listing:(id:U32,listing_operation_id:U64,house:U32,owner_guid:U64,item_guid:U64,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,start_bid:U32,buyout:U32,highest_bidder_guid:U64,highest_bid:U32,deposit:U32,created_at:(__timestamp_micros_since_unix_epoch__:I64),expires_at:(__timestamp_micros_since_unix_epoch__:I64),revision:U64,deposit_rate:U32,consignment_rate:U32,random_property_id:U32,item_text_id:U32),receipt:(operation_id:U64,auction_id:U32,actor_guid:U64,item_guid:U64,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,start_bid:U32,buyout:U32,duration_minutes:U32,deposit:U32,created_micros:I64,expires_micros:I64,house:U32,deposit_rate:U32,consignment_rate:U32,random_property_id:U32,item_text_id:U32),text:<some:String|none:()>)>",
+            ),
+            (
+                CallKind::Auction,
+                layout::<realm_auction::Answer>(),
+                "<Query:[(opcode:U16,body:[U8])]|Quote:U32|Complete:(spent:U32,packets:[(opcode:U16,body:[U8])])|Listed:U32>",
+            ),
             (
                 CallKind::Instance,
                 layout::<instance_shard::Message>(),

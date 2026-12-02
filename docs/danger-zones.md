@@ -171,6 +171,20 @@ disconnect ends every World Session on the Shard: the Module's `client_disconnec
 it. A manual run on the pinned Native Host showed it: the World Session closed, and a new one
 connected after the publish.
 
+### Restoring a Shard of a split Realm
+
+Restoring any Shard of a split Realm from a backup breaks its delivery streams to and from every
+Peer Shard. Each database records, in its own system tables, the last sequence it applied from
+each sender (`check_idc_stream_seq`, `crates/core/src/host/module_host.rs:2623` at SpacetimeDB
+v2.14.0) and the last sequence each target acknowledged (`record_delivery_response`,
+`crates/core/src/host/idc_actor.rs:648`); a restored database holds older values of both, so its
+new messages reuse sequences its peers already applied and are answered with an older message's
+outcome or refused for ever as already acknowledged, and its peers' next messages arrive past the
+sequence it expects and are refused as out of order for ever. No reducer and no Operator command
+repairs a stream. A backup of a split Realm's Shard is a recovery path only when every Shard of the
+Realm is restored from backups taken at one quiet point, with gameplay closed and no outbox row
+pending on any Shard. Any other restore of one Shard needs a reviewed migration of its streams.
+
 Remove a table in two releases. One release is enough only when no Module that a Shard may still
 run writes the table, so that it is already empty on every Shard. [Dead peer outbox
 removal](#dead-peer-outbox-removal) is such a case. Count the table's rows on every Shard before
@@ -890,8 +904,9 @@ whole table during the publish.
 
 A World Shard skips Group events at or below the newest one it applied from each Realm Shard
 (`game_peer_report_seen_event`). Group event ids come from the Realm Shard's `game_group_event`
-sequence, so clearing a Realm Shard under the same identity, or restoring it from an older backup,
-restarts its ids below that mark, and its World Shards skip its events in silence until the ids
+sequence, so clearing a Realm Shard under the same identity, or restoring it from an older backup
+(which also [breaks its delivery streams](#restoring-a-shard-of-a-split-realm)), restarts its ids
+below that mark, and its World Shards skip its events in silence until the ids
 pass it. The revision fences of Group, guild and profile projections break the same way. Clear a
 Realm Shard only together with its World Shards' projections and `game_peer_report_seen_event`.
 
@@ -1129,8 +1144,8 @@ kind (10). This release is publish A of [ADR 0010 decision
 publish still completes. `game_auction_retry` stays for its `Settle` rows; nothing writes a
 `Deliver` row any more, and one left runs as an Auction answer. The `Deliver` variant of its typed
 column stays: removing a variant from a column type is publish B's change, once the table holds no
-`Deliver` row. The publish adds and removes no table and changes no column, so it disconnects no
-client.
+`Deliver` row. The publish adds the private table `game_auction_browse`, removes no table and
+changes no column, so it disconnects no client.
 
 On a split Realm, a World Shard on publish A sends requests with a kind that a Realm Shard on the
 older Module cannot decode, so a bid or listing is Undelivered and refunds at once, and the player
@@ -1154,10 +1169,11 @@ step drops, with gameplay closed.
 #### A stranded auction transaction
 
 A World Shard's `game_auction_transaction` row holds a bid, a deposit or a listed Item until the
-Realm Shard's answer lands. The answer resends until it lands and cannot be abandoned, so a row
-stays open for good only when the Realm Shard committed the request and then lost its database
-before the answer landed. The Character stays pinned: it cannot Transfer, change maps across
-Shards or be deleted. Find such rows on the World Shard:
+Realm Shard's answer lands. The answer resends until it lands and cannot be abandoned, and a request
+that fails refunds, so a row stays open for good only when the Realm Shard lost its database while
+an auction call to or from it was unsettled: a request it had committed with its answer unsent, or
+a request it never ran. The Character stays pinned: it cannot Transfer, change maps across Shards
+or be deleted. Find such rows on the World Shard:
 
 ```sql
 SELECT operation, guid, copper, outcome FROM game_auction_transaction;
@@ -1165,9 +1181,14 @@ SELECT operation, guid, copper, outcome FROM game_auction_transaction;
 
 A row with no outcome whose operation has no answer waiting on the Realm Shard (`SELECT id, call
 FROM game_peer_call_retry` there, and `game_peer_call`) is stranded. No reducer settles it on an
-Operator's word: the World Shard cannot know whether the Realm Shard's restored database holds the
-bid or the Listing. Restore the Realm Shard's database from a backup taken after the request, so
-the answer is sent again, or settle the Character by hand with a reviewed migration.
+Operator's word: the World Shard cannot know whether the bid or the Listing was committed. Restoring
+the Realm Shard from a backup is no remedy, because it [breaks every delivery
+stream](#restoring-a-shard-of-a-split-realm) of that Shard. Settle the Character by hand with a
+reviewed migration.
+
+A World Shard that logs "auction answer N lists a Listing its transaction did not ask for" or
+"auction answer N quotes a cut its transaction did not ask for" received an answer that matches no
+request of that transaction; check that operation on both Shards before settling it.
 
 ### Dismiss Pet migration
 

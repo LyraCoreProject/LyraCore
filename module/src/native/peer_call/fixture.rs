@@ -1745,3 +1745,61 @@ pub fn debug_auction_answer(
         before_calls,
     )
 }
+
+/// On a World Shard, lists Item `item_guid` from the bags of in-world `seller`.
+#[reducer]
+pub fn debug_auction_list_from_bags(
+    ctx: &ReducerContext,
+    seller: u64,
+    item_guid: u64,
+    start_bid: u32,
+    buyout: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::list_from_bags(
+        ctx, seller, item_guid, start_bid, buyout,
+    )?;
+    Ok(())
+}
+
+/// On a World Shard, cancels Listing `id` of in-world `seller`.
+#[reducer]
+pub fn debug_auction_cancel(ctx: &ReducerContext, seller: u64, id: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::cancel(ctx, seller, id)?;
+    Ok(())
+}
+
+/// On a World Shard, asks for list page `kind` for in-world `guid`, whose connection is its guid.
+#[reducer]
+pub fn debug_auction_query(
+    ctx: &ReducerContext,
+    guid: u64,
+    kind: u8,
+    body: Vec<u8>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::query(ctx, guid, kind, body)
+}
+
+/// On the Realm Shard, answers list request `operation` of `guid` on `world` with an empty page.
+#[reducer]
+pub fn debug_auction_page(
+    ctx: &ReducerContext,
+    world: Identity,
+    operation: u64,
+    guid: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::page(ctx, world, operation, guid)
+}
+
+/// Deletes `database` from this Shard's Peer Shards without waiting for its work, as a Shard that
+/// no longer lists another would.
+#[reducer]
+pub fn debug_forget_peer_shard(ctx: &ReducerContext, database: Identity) -> Result<(), String> {
+    use crate::peer::game_peer_shard;
+    crate::helpers::require_operator(ctx)?;
+    ctx.db.game_peer_shard().database().delete(database);
+    Ok(())
+}

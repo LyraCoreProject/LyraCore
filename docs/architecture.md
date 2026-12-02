@@ -610,8 +610,9 @@ decides what happens:
 | Instance admission | Answers the entry's source refused, with the reason | As refused | As refused |
 | Instance entry answer, reset result | Settles; the entry's 60 s deadline or the reset's expiry covers it | As refused | As refused |
 | Instance reset | Answers the actor's Shard that this target could not reset | As refused | As refused |
-| Auction request | Refunds its transaction and replays the Refusal | As refused | As refused |
-| Auction answer | Resends | Resends | Resends; `operator_abandon_peer_call` refuses it |
+| Auction request | Refunds its transaction and replays the Refusal; a list request ends | As refused | As refused |
+| Auction page | Settles; the World Session's list request ends after 30 s | As refused | As refused |
+| Other auction answer | Resends | Resends | Resends; `operator_abandon_peer_call` refuses it |
 
 A [Mail Parcel](../CONTEXT.md#mail) is never resent to the same Shard: its recipient may have
 moved, so the sender keeps the parcel in `game_mail_forward_retry` and routes it again, a World
@@ -1075,7 +1076,12 @@ on the Realm, so the World refunds it and replays the Refusal; it is never resen
 call is not permission to refund or repeat the operation. The Realm's answer is resent until it
 lands, on Refused as well as Undelivered, because the Realm has committed what it reports; the
 World accepts every answer it can decode and applies one only to its open transaction, so a
-duplicate changes nothing. A request goes only to a Realm that is a Peer Shard.
+duplicate changes nothing. A page of a browse, owner or bidder list commits nothing on either
+Shard and is not resent. A World Session has one list request in flight, as vmangos allows one
+per session (`ReceivedAHListRequest`); another is dropped until the page or the request's failure
+arrives, or for 30 s when the page fails on the Realm. The request carries the Character's learned
+spells only when the usable-items filter is set. A request goes only to a Realm that is a Peer
+Shard.
 Accepted Listing receipts also remain on their source World to recognize repeated sell packets.
 The Realm checks that the original Listing is still active before answering a repeat.
 
@@ -1093,7 +1099,7 @@ the originating connection receives its command reply. While the Realm is down, 
 in its outbox, and the Character stays pinned until the Realm runs it and its answer lands; while
 the World is down, the answer waits on the Realm. Every transaction ends either settled by its
 answer or refunded by its request's failure, never both and never neither, unless the Realm's
-database is lost with the answer unsent ([a stranded auction
+database is lost while an auction call to or from it is unsettled ([a stranded auction
 transaction](danger-zones.md#a-stranded-auction-transaction)). Auction Notices use the existing bounded Realm delivery path; Auction Mail remains durable
 and follows its recipient through Transfer. The Realm refuses deletion of a seller or standing
 bidder while it owns Auction value.
