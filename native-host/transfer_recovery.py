@@ -114,8 +114,8 @@ def arrived(host, client, guid, target):
     client.collect()
 
 
-def fault(host, shard, name):
-    host.call('debug_set_transfer_fault', [{'some': {name: []}} if name else {'none': []}], database=shard)
+def fault(host, shard, name, on=True):
+    host.call('debug_set_transfer_fault', [{name: []}, on], database=shard)
 
 
 def check(host):
@@ -145,7 +145,7 @@ def check(host):
     teleport(host, client, guid, kalimdor, ORIGIN_MAP)
     watch(host, shards, guid, lambda held, owner: held[eastern] == (True, True) and held[kalimdor] == (True, True)
           and not host.rows('SELECT id FROM game_native_transfer', kalimdor), 'the lost result left no stuck Transfer')
-    fault(host, kalimdor, None)
+    fault(host, kalimdor, 'loseResult', False)
     transfer = host.rows('SELECT transfer_id FROM game_transfer_out', kalimdor)[0][0]
     host.call('operator_resolve_transfer', [transfer], database=kalimdor)
     watch(host, shards, guid, lambda held, owner: held[eastern] == (True, False) and held[kalimdor] == (False, False)
@@ -164,7 +164,7 @@ def check(host):
     teleport(host, client, guid, eastern, DESTINATION_MAP)
     watch(host, shards, guid, lambda held, owner: held[eastern] == (True, True) and held[kalimdor] == (True, True),
           'the lost result left no stuck Transfer')
-    fault(host, eastern, None)
+    fault(host, eastern, 'loseResult', False)
     client.close()
     host.wait_until(lambda: not host.rows('SELECT connection_id FROM game_native_world_connection', eastern),
                     'the source kept the closed connection')
@@ -188,7 +188,7 @@ def check(host):
     teleport(host, client, guid, eastern, DESTINATION_MAP)
     watch(host, shards, guid, lambda held, owner: held[eastern] == (True, True) and held[kalimdor] == (False, False),
           'the lost Import left no source fence')
-    fault(host, eastern, None)
+    fault(host, eastern, 'loseImport', False)
     transfer = host.rows('SELECT transfer_id FROM game_transfer_out', eastern)[0][0]
     host.call('operator_resolve_transfer', [transfer], database=eastern)
     client.read_until_closed()
@@ -237,7 +237,7 @@ def check_package(host, eastern, kalimdor):
     held = relocate(host, eastern, guid, forward)
     watch(host, shards, guid, lambda held_, owner: held_[eastern] == (True, True) and held_[kalimdor] == (True, True),
           'the lost relocation result left no stuck Transfer')
-    fault(host, eastern, None)
+    fault(host, eastern, 'loseResult', False)
     host.call('operator_resolve_transfer', [held], database=eastern)
     watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, False) and held_[eastern] == (False, False)
           and owner == kalimdor and relocation(host, eastern, held) == 1,
@@ -251,7 +251,7 @@ def check_package(host, eastern, kalimdor):
     never = relocate(host, kalimdor, guid, backward)
     watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, True) and held_[eastern] == (False, False),
           'the lost relocation Import left no source fence')
-    fault(host, kalimdor, None)
+    fault(host, kalimdor, 'loseImport', False)
     host.call('operator_resolve_transfer', [never], database=kalimdor)
     watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, False) and held_[eastern] == (False, False)
           and owner == kalimdor and relocation(host, kalimdor, never) == 2,
@@ -259,3 +259,55 @@ def check_package(host, eastern, kalimdor):
     assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}', kalimdor) == [[guid]]
     assert host.rows('SELECT transfer_id FROM game_transfer_refusal', eastern) == [[never]]
     assert not host.rows('SELECT transfer_id FROM game_transfer_departure', kalimdor)
+    host.call('debug_take_package_relocation', ['test_fixture', never], database=kalimdor)
+
+    def arrives(source, target, id):
+        watch(host, shards, guid, lambda held_, owner: held_[target] == (True, False) and held_[source] == (False, False)
+              and owner == target and relocation(host, source, id) == 1, f'relocation {id} did not arrive')
+        host.call('debug_take_package_relocation', ['test_fixture', id], database=source)
+
+    def stuck(source, target):
+        watch(host, shards, guid, lambda held_, owner: held_[source] == (True, True) and held_[target] == (True, True),
+              'the lost result left no stuck relocation')
+
+    # A target on a Module without kind 13 answers it as Undelivered; the Import resends until the
+    # target runs it, and the Character waits behind its source fence meanwhile.
+    host.call('debug_set_unknown_peer_call_kind', [13, True], database=eastern)
+    waiting = relocate(host, kalimdor, guid, backward)
+    watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, True) and held_[eastern] == (False, False)
+          and host.rows('SELECT id FROM game_peer_call_retry', kalimdor), 'the unknown kind did not resend')
+    host.call('debug_set_unknown_peer_call_kind', [13, False], database=eastern)
+    arrives(kalimdor, eastern, waiting)
+
+    # A crossing begun on kind 3 before the publish finishes after it: its Import lands as kind 3 and
+    # the source sends its Moved and Release as kind 13, which the target's stored arrival accepts.
+    fault(host, eastern, 'legacyKind3')
+    host.call('debug_set_peer_call_outage', [True], database=kalimdor)
+    legacy = relocate(host, eastern, guid, forward)
+    watch(host, shards, guid, lambda held_, owner: held_[eastern] == (True, True)
+          and host.rows('SELECT id FROM game_peer_call_retry', eastern), 'the kind 3 Import did not wait')
+    fault(host, eastern, 'legacyKind3', False)
+    host.call('debug_set_peer_call_outage', [False], database=kalimdor)
+    arrives(eastern, kalimdor, legacy)
+
+    # A kind 3 crossing whose result was lost before the publish resolves after it.
+    fault(host, kalimdor, 'legacyKind3')
+    fault(host, kalimdor, 'loseResult')
+    held_legacy = relocate(host, kalimdor, guid, backward)
+    stuck(kalimdor, eastern)
+    fault(host, kalimdor, 'legacyKind3', False)
+    fault(host, kalimdor, 'loseResult', False)
+    host.call('operator_resolve_transfer', [held_legacy], database=kalimdor)
+    arrives(kalimdor, eastern, held_legacy)
+
+    fault(host, eastern, 'legacyKind3')
+    fault(host, eastern, 'loseImport')
+    never_legacy = relocate(host, eastern, guid, forward)
+    watch(host, shards, guid, lambda held_, owner: held_[eastern] == (True, True) and held_[kalimdor] == (False, False),
+          'the lost kind 3 Import left no source fence')
+    fault(host, eastern, 'legacyKind3', False)
+    fault(host, eastern, 'loseImport', False)
+    host.call('operator_resolve_transfer', [never_legacy], database=eastern)
+    watch(host, shards, guid, lambda held_, owner: held_[eastern] == (True, False) and held_[kalimdor] == (False, False)
+          and owner == eastern and relocation(host, eastern, never_legacy) == 2,
+          'the never-imported kind 3 relocation did not turn back')

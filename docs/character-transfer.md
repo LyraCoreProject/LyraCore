@@ -175,9 +175,12 @@ queuing the Realm directory change. Directory settlement must name the target be
 queues release. Release checks the stored arrival, clears Escrow and restores the body atomically.
 Only its successful reply records `Arrived` on the source.
 
-The three steps are [Peer Calls](architecture.md#peer-calls) of one kind. An undelivered import,
-such as one sent to a Shard that still runs a Module without `idc_peer_call`, committed nothing on
-its target. The source keeps the Character frozen and resends the import until it lands, and the
+The three steps are [Peer Calls](architecture.md#peer-calls) of kind 13, `Transfer`, which carries
+a passenger-neutral crossing and the Package as its passenger (`native/transfer_call.rs`). Kind 3
+carried them before ADR 0010 step 4.2: a Shard on that release still answers kind 3, and a crossing
+begun on kind 3 finishes on kind 13, because its target stored the same crossing in
+`game_package_arrival`. An undelivered import, such as one sent to a Shard whose Module does not
+know kind 13, committed nothing on its target. The source keeps the Character frozen and resends the import until it lands, and the
 pending import refuses removing the target from the source's Peer Shards. An import whose target
 will never run it is aborted only by the Operator ([Abandoning a Peer
 Call](#abandoning-a-peer-call)).
@@ -200,7 +203,7 @@ The reducer counts these rows on the Shard where it runs:
   `game_native_transfer_release` and the retry rows `game_native_transfer_moved_retry` and
   `game_native_transfer_release_retry`. A row counts when it addresses the Shard or names it as the
   destination World Shard.
-- Package relocation messages: Peer Calls of the Package relocation kind in `game_peer_call` and
+- Package relocation messages: Peer Calls of kind 13 and kind 3 in `game_peer_call` and
   `game_peer_call_retry`, and rows of `game_package_relocation_delivery` and
   `game_package_relocation_retry` queued before the Peer Call channel, counted the same way; the
   Realm directory message of a crossing toward the Shard counts too. Peer Calls of the Package
@@ -250,7 +253,7 @@ Package Teardown. `operator_abandon_peer_call(retry_id)` gives such a call up.
 
 1. On the sending Shard, find the call: `SELECT id, call FROM game_peer_call_retry`. The payload
    is raw bytes; the log names each failed send with its request or relocation id and Character,
-   for example "Peer Call kind 3 (Import of Package relocation 41 of Character 9) to X undelivered".
+   for example "Peer Call kind 13 (Import of Package relocation 41 of Character 9) to X undelivered".
 2. Fix the target if you can. A call that then lands needs nothing more.
 3. Before abandoning an Import, check that the target holds no `game_package_arrival` or
    `game_transfer_in` row for that relocation id. Such a row means an earlier send committed there,
@@ -304,7 +307,7 @@ SELECT transfer_id, character_guid, target, created_micros FROM game_transfer_de
 For each one, its message, if any, is in `game_native_transfer` (`WHERE transfer_id = N`) or, for a
 Package, among `SELECT id, kind, payload FROM game_peer_call` and `game_peer_call_retry`. After the
 source has finished, the Transfer waits in `game_native_transfer_moved_retry` or
-`game_native_transfer_release_retry`, or as a kind 3 Moved or Release in `game_peer_call_retry`,
+`game_native_transfer_release_retry`, or as a kind 13 (or kind 3) Moved or Release in `game_peer_call_retry`,
 and the source logs "directory update waits" or "release waits" with the reason.
 
 ### Asking the target
@@ -349,7 +352,7 @@ removed until a developer acts ([ADR 0010](adr/0010-peer-call-channel.md#notes-f
 | The source holds a cross-Shard fence with no departure | `SELECT transfer_id FROM game_transfer_out WHERE cross_database = true` lists an id that `game_transfer_departure` lacks | A fence from before this release (no split Realm ran one) or one the Operator reducer `begin_transfer` made, which tests use to drive the ledger by hand. `begin_transfer` settles with its own reducers (`import_character_blob`, `confirm_import`, `finish_transfer`, `release_transfer`). Any other: leave it and report; the source cannot know its target, and asking the wrong Shard would make it answer "never" for a Transfer another Shard holds |
 | The Realm Shard refuses the directory move "caller is not a Peer Shard" | The source logs "directory update waits: caller is not a Peer Shard". The Realm Shard counts the source as a World Shard only while it lists it and the source is its default World Shard, owns a map or hosts an Instance (`directory::require_world`) | On the Realm Shard, list the source again if it is not listed. If it owns nothing now, for example after `operator_set_map_owner` moved its maps, make it an Instance host that takes no new Instances (`operator_set_instance_host(map, source, false)` for a dungeon map) until the move lands, then remove that entry |
 | The Realm Shard refuses it: "Transfer target is not another Peer World Shard" | The same, with that reason | List the target again on the Realm Shard ([removing a Peer Shard](#removing-a-peer-shard)) |
-| The Realm Shard refuses a Package move: "Realm does not own this Package Account" | The same, for a kind 3 Moved | Only a hand edit of the Realm Shard's `game_package_account` reaches it: no code deletes that row without writing it again for the same Account. Keep gameplay closed and report it |
+| The Realm Shard refuses a Package move: "Realm does not own this Package Account" | The same, for a Package Moved | Only a hand edit of the Realm Shard's `game_package_account` reaches it: no code deletes that row without writing it again for the same Account. Keep gameplay closed and report it |
 | The Realm Shard refuses it for a directory reason: "Character directory entry is missing", "Character directory revision is missing", "Character directory Account cannot change", "only the current World Shard can Transfer a Character directory entry", "Character directory holds a newer revision than this Transfer" | The same, with that reason. Only a hand edit of the Realm Shard's directory reaches these, because the source sends no directory change for a Character behind its fence | First confirm the move is still waiting: the source still logs "directory update waits" for G; on the source `SELECT guid FROM game_character WHERE guid = G` and `SELECT transfer_id FROM game_transfer_out WHERE character_guid = G` return nothing; on the target `SELECT character_guid FROM game_transfer_in WHERE character_guid = G` returns G; on the Realm Shard `SELECT world FROM game_character_profile WHERE guid = G` names the source. Then on the Realm Shard run `operator_rearm_character_directory(G)`. It reads the World Shard and Account from that profile row and makes the directory name them at revision 0, so the source's next resend applies in full, World Session and Group projections included, and the release follows. It refuses when the directory already names another listed World Shard of the Realm, the shape of a move that finished before its profile came. Run by mistake on a finished move in another shape, it points the directory back at the old Shard: logins go there and the Realm refuses the new Shard's directory changes, but no copy moves. Keep that Character out of play and report it; a developer restores the row |
 | The target refuses the release | The source logs "release waits" with the reason; the directory names the target, the target holds the arrival | The target no longer lists the source or names another Realm Shard: list them again, and the source's resend, which carries the stored Transfer, lands. No other refusal is reachable without a hand edit of the target's tables: the arrival, its Handoff or Package arrival, and the fence are written together and only the release deletes them. Do not release a fence by hand |
 

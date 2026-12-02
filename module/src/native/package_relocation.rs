@@ -48,6 +48,36 @@ pub(crate) struct Crossing {
     revision: u64,
 }
 
+impl Crossing {
+    /// A Package's crossing from kind 13's passenger-neutral one.
+    pub(super) fn of(crossing: &super::transfer_call::Crossing, package: &str) -> Self {
+        Self {
+            id: crossing.id,
+            guid: crossing.guid,
+            account_id: crossing.account_id,
+            package: package.into(),
+            realm: crossing.realm,
+            target: crossing.target,
+            revision: crossing.revision,
+        }
+    }
+
+    /// Kind 13's crossing and the Package it carries.
+    pub(super) fn split(self) -> (super::transfer_call::Crossing, String) {
+        (
+            super::transfer_call::Crossing {
+                id: self.id,
+                guid: self.guid,
+                account_id: self.account_id,
+                realm: self.realm,
+                target: self.target,
+                revision: self.revision,
+            },
+            self.package,
+        )
+    }
+}
+
 #[table(accessor = game_package_arrival)]
 pub struct PackageArrival {
     #[primary_key]
@@ -72,11 +102,29 @@ pub(super) struct Import {
     blob: Vec<u8>,
 }
 
+impl Import {
+    pub(super) fn into_parts(self) -> (Crossing, Vec<u8>, Vec<u8>) {
+        (self.crossing, self.account, self.blob)
+    }
+}
+
+/// A Package relocation step. Kind 13 carries it since ADR 0010 step 4.2; kind 3 carried this layout
+/// before, and its rows still drain through `apply` and `answered`.
 #[derive(SpacetimeType)]
 pub(super) enum Message {
     Import(Import),
     Moved(Crossing),
     Release(Crossing),
+}
+
+impl Message {
+    pub(super) fn import(crossing: Crossing, account: Vec<u8>, blob: Vec<u8>) -> Self {
+        Self::Import(Import {
+            crossing,
+            account,
+            blob,
+        })
+    }
 }
 
 impl peer_call::Call for Message {
@@ -123,7 +171,29 @@ crate::outside_table_catalog!(
 crate::virtual_clock_exempt!(game_package_relocation_retry);
 
 fn send(ctx: &ReducerContext, target: Identity, message: Message) {
-    peer_call::send(ctx, target, &message);
+    #[cfg(feature = "package_test_fixture")]
+    if super::transfer::has_fault(ctx, super::transfer::TransferFault::LegacyKind3) {
+        peer_call::send(ctx, target, &message);
+        return;
+    }
+    peer_call::send(ctx, target, &super::transfer_call::Message::of(message));
+}
+
+/// The relocation steps this Shard has not settled, with their targets: Peer Calls of kind 13 and
+/// of kind 3 queued or waiting to resend, and rows of the outbox from before the channel.
+fn unsettled_steps(ctx: &ReducerContext) -> Vec<(Identity, Message)> {
+    let deliveries = ctx.db.game_package_relocation_delivery();
+    let retries = ctx.db.game_package_relocation_retry();
+    let before_channel = deliveries
+        .iter()
+        .chain(retries.iter().map(|retry| retry.call))
+        .filter_map(|call| Some((call.database.0, peer_call::decode(&call.message).ok()?)));
+    peer_call::unsettled::<super::transfer_call::Message>(ctx)
+        .into_iter()
+        .map(|(target, message)| (target, message.package()))
+        .chain(peer_call::unsettled::<Message>(ctx))
+        .chain(before_channel)
+        .collect()
 }
 
 fn route(
@@ -381,7 +451,7 @@ fn begin(
         super::transfer::DeparturePassenger::Package(crossing.clone()),
     );
     #[cfg(feature = "package_test_fixture")]
-    if super::transfer::fault(ctx) == Some(super::transfer::TransferFault::LoseImport) {
+    if super::transfer::has_fault(ctx, super::transfer::TransferFault::LoseImport) {
         return Ok(());
     }
     send(
@@ -415,7 +485,11 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
             if !crate::package_teardown::runs(ctx, &crossing.package) {
                 return Err("Package is stopped on destination".into());
             }
-            let decoded = transfer::decode_blob(crossing.id, &import.blob)?;
+            // Strict: kind 13 pins these layouts, and a longer layout must not decode silently.
+            peer_call::decode::<crate::auth::Account>(&import.account)
+                .map_err(|error| format!("the Import's Account does not decode: {error}"))?;
+            let decoded: transfer::ExportBlob = peer_call::decode(&import.blob)
+                .map_err(|error| format!("the Import's export blob does not decode: {error}"))?;
             let character = transfer::decode_character_row(crossing.id, &decoded.character_row)?;
             if decoded.transfer_id != crossing.id
                 || decoded.character_guid != crossing.guid
@@ -581,7 +655,7 @@ pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome)
         }
         (Message::Import(import), Outcome::Accepted) => {
             #[cfg(feature = "package_test_fixture")]
-            if super::transfer::fault(ctx) == Some(super::transfer::TransferFault::LoseResult) {
+            if super::transfer::has_fault(ctx, super::transfer::TransferFault::LoseResult) {
                 spacetimedb::log::warn!(
                     "Package relocation {} result dropped by a test fault",
                     import.crossing.id
@@ -633,18 +707,9 @@ pub(super) fn arrival_source(ctx: &ReducerContext, id: u64) -> Option<Identity> 
 
 /// Whether an Import of relocation `id` may still run on its target: queued, or waiting to resend.
 pub(super) fn import_pending(ctx: &ReducerContext, id: u64) -> bool {
-    let is_import =
-        |message: Message| matches!(message, Message::Import(import) if import.crossing.id == id);
-    let deliveries = ctx.db.game_package_relocation_delivery();
-    let retries = ctx.db.game_package_relocation_retry();
-    deliveries
-        .iter()
-        .chain(retries.iter().map(|retry| retry.call))
-        .filter_map(|call| peer_call::decode::<Message>(&call.message).ok())
-        .any(is_import)
-        || peer_call::unsettled::<Message>(ctx)
-            .into_iter()
-            .any(|(_, message)| is_import(message))
+    unsettled_steps(ctx)
+        .into_iter()
+        .any(|(_, message)| matches!(message, Message::Import(import) if import.crossing.id == id))
 }
 
 fn refuse_import(ctx: &ReducerContext, crossing: &Crossing, reason: String) {
@@ -693,30 +758,17 @@ pub fn retry_package_relocation(ctx: &ReducerContext, retry: RelocationRetry) {
 }
 
 /// Counts the Package relocation messages that address `shard` or name it as the destination World
-/// Shard: Peer Calls not yet settled, and rows of the outbox from before the channel.
+/// Shard: Peer Calls of kind 13 and kind 3 not yet settled, and rows of the outbox from before the
+/// channel.
 pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
-    let toward = |database: Identity, message: &Message| {
-        let (Message::Import(Import { crossing, .. })
-        | Message::Moved(crossing)
-        | Message::Release(crossing)) = message;
-        database == shard || crossing.target == shard
-    };
-    let before_channel: Vec<_> = ctx
-        .db
-        .game_package_relocation_delivery()
-        .iter()
-        .chain(
-            ctx.db
-                .game_package_relocation_retry()
-                .iter()
-                .map(|retry| retry.call),
-        )
-        .filter_map(|call| Some((call.database.0, peer_call::decode(&call.message).ok()?)))
-        .collect();
-    peer_call::unsettled::<Message>(ctx)
+    unsettled_steps(ctx)
         .into_iter()
-        .chain(before_channel)
-        .filter(|(database, message)| toward(*database, message))
+        .filter(|(database, message)| {
+            let (Message::Import(Import { crossing, .. })
+            | Message::Moved(crossing)
+            | Message::Release(crossing)) = message;
+            *database == shard || crossing.target == shard
+        })
         .count()
 }
 

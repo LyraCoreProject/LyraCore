@@ -408,7 +408,8 @@ consumption and upgrade obligations.
 `game_package_relocation` retains the source request, entrance and authority snapshot, and result.
 It is Shard-owned: source Character cleanup must not discard the completion that the Package polls.
 `game_package_arrival` holds the exact Transfer and source that may release an imported body. It is
-deleted with successful release. Import, Moved and Release travel as Peer Calls.
+deleted with successful release. Import, Moved and Release travel as Peer Calls of kind 13 (kind 3
+before ADR 0010 step 4.2).
 `game_package_relocation_delivery` and its retry table only drain rows queued before the Peer Call
 channel. These four tables are private. See [Package relocation ordering](character-transfer.md#package-relocation).
 

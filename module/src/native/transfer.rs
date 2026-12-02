@@ -107,7 +107,7 @@ pub(super) fn require_not_refused(ctx: &ReducerContext, transfer_id: u64) -> Res
     }
 }
 
-/// A message loss a test makes a Transfer suffer, as a failed result reducer or a lost row would.
+/// A fault a test puts on a Transfer; each is on or off on its own.
 #[cfg(feature = "package_test_fixture")]
 #[derive(SpacetimeType, Clone, Copy, PartialEq, Eq)]
 pub enum TransferFault {
@@ -115,6 +115,19 @@ pub enum TransferFault {
     LoseImport,
     /// The Import's result reducer does nothing, as if it had failed and the host dropped the call.
     LoseResult,
+    /// A Package relocation goes as kind 3, as a Shard sent it before kind 13.
+    LegacyKind3,
+}
+
+#[cfg(feature = "package_test_fixture")]
+impl TransferFault {
+    fn id(self) -> u8 {
+        match self {
+            Self::LoseImport => 0,
+            Self::LoseResult => 1,
+            Self::LegacyKind3 => 2,
+        }
+    }
 }
 
 #[cfg(feature = "package_test_fixture")]
@@ -129,25 +142,29 @@ pub struct TransferFaultRow {
 crate::outside_table_catalog!(game_debug_transfer_fault);
 
 #[cfg(feature = "package_test_fixture")]
-pub(super) fn fault(ctx: &ReducerContext) -> Option<TransferFault> {
+pub(super) fn has_fault(ctx: &ReducerContext, fault: TransferFault) -> bool {
     ctx.db
         .game_debug_transfer_fault()
         .id()
-        .find(0)
-        .map(|row| row.fault)
+        .find(fault.id())
+        .is_some()
 }
 
 #[cfg(feature = "package_test_fixture")]
 #[reducer]
 pub fn debug_set_transfer_fault(
     ctx: &ReducerContext,
-    fault: Option<TransferFault>,
+    fault: TransferFault,
+    on: bool,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let faults = ctx.db.game_debug_transfer_fault();
-    faults.id().delete(0);
-    if let Some(fault) = fault {
-        faults.insert(TransferFaultRow { id: 0, fault });
+    faults.id().delete(fault.id());
+    if on {
+        faults.insert(TransferFaultRow {
+            id: fault.id(),
+            fault,
+        });
     }
     Ok(())
 }
@@ -319,7 +336,7 @@ pub(super) fn begin_character(
             connection_id: connection.connection_id,
         });
     #[cfg(feature = "package_test_fixture")]
-    let lost = fault(ctx) == Some(TransferFault::LoseImport);
+    let lost = has_fault(ctx, TransferFault::LoseImport);
     #[cfg(not(feature = "package_test_fixture"))]
     let lost = false;
     if !lost {
@@ -537,7 +554,7 @@ pub fn native_transfer_answered(
 ) -> Result<(), String> {
     crate::peer::require_host_result(ctx)?;
     #[cfg(feature = "package_test_fixture")]
-    if fault(ctx) == Some(TransferFault::LoseResult) {
+    if has_fault(ctx, TransferFault::LoseResult) {
         spacetimedb::log::warn!(
             "Transfer {} result dropped by a test fault",
             call.transfer_id

@@ -5,7 +5,7 @@ use spacetimedb::{
 
 use super::{
     directory, fact_report, package_creation, package_guild, package_relocation,
-    realm_communication, realm_mail, realm_report, transfer_resolve,
+    realm_communication, realm_mail, realm_report, transfer_call, transfer_resolve,
 };
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
@@ -21,6 +21,7 @@ pub(crate) mod report;
 pub(crate) enum CallKind {
     PackageCreation = 1,
     PackageGuild = 2,
+    /// Package relocation before kind 13; only rows queued before ADR 0010 step 4.2 still use it.
     PackageRelocation = 3,
     /// A Peer Report from the Realm Shard to a World Shard, in `game_peer_report`.
     RealmReport = 4,
@@ -35,13 +36,14 @@ pub(crate) enum CallKind {
     /// A Mail on its way to its recipient: to the Realm Shard, which routes it on, or from the Realm
     /// Shard to the World Shard that holds the recipient.
     Mail = 12,
-    /// A source's question to a Transfer's target, and its answer. 13 is reserved for the Transfer
-    /// saga.
+    /// A Character Transfer's Import, Moved and Release; see `transfer_call`.
+    Transfer = 13,
+    /// A source's question to a Transfer's target, and its answer.
     TransferResolve = 14,
 }
 
 impl CallKind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -50,6 +52,7 @@ impl CallKind {
         Self::CharacterProfiles,
         Self::Communication,
         Self::Mail,
+        Self::Transfer,
         Self::TransferResolve,
     ];
 
@@ -199,6 +202,10 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
     if !is_peer(ctx, ctx.sender()) {
         return Err(refused("caller is not a Peer Shard".into()));
     }
+    #[cfg(feature = "package_test_fixture")]
+    if fixture::unknown(ctx, kind) {
+        return Err(format!("unknown Peer Call kind {kind}"));
+    }
     let kind = CallKind::of(kind).ok_or_else(|| format!("unknown Peer Call kind {kind}"))?;
     match kind {
         CallKind::PackageCreation => package_creation::apply(ctx, decode(payload)?),
@@ -209,6 +216,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::CharacterProfiles => directory::apply_profiles(ctx, decode(payload)?),
         CallKind::Communication => realm_communication::apply(ctx, decode(payload)?),
         CallKind::Mail => realm_mail::apply(ctx, decode(payload)?),
+        CallKind::Transfer => transfer_call::apply(ctx, decode(payload)?),
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
@@ -298,6 +306,10 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return realm_communication::answered(ctx, target, message, outcome),
             Err(error) => error,
         },
+        Some(CallKind::Transfer) => match decode(&call.payload) {
+            Ok(message) => return transfer_call::answered(ctx, message, outcome),
+            Err(error) => error,
+        },
         Some(CallKind::Mail) => match decode(&call.payload) {
             Ok(message) => return realm_mail::answered(ctx, target, message, outcome),
             Err(error) => error,
@@ -342,6 +354,9 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::Communication) => {
             decode::<realm_communication::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::Transfer) => {
+            decode::<transfer_call::Message>(&call.payload).map(|message| message.subject())
         }
         Some(CallKind::Mail) => {
             decode::<realm_mail::Message>(&call.payload).map(|message| message.subject())
@@ -563,6 +578,11 @@ mod tests {
                 "<Import:(crossing:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),account:[U8],blob:[U8])|Moved:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)|Release:(id:U64,guid:U64,account_id:U64,package:String,realm:(__identity__:U256),target:(__identity__:U256),revision:U64)>",
             ),
             (
+                CallKind::Transfer,
+                layout::<transfer_call::Message>(),
+                "<Import:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),passenger:<Package:String>,account:[U8],blob:[U8])|Moved:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),passenger:<Package:String>)|Release:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),passenger:<Package:String>)>",
+            ),
+            (
                 CallKind::TransferResolve,
                 layout::<transfer_resolve::Message>(),
                 "<Ask:(transfer_id:U64,guid:U64)|Answer:(transfer_id:U64,held:Bool)>",
@@ -600,6 +620,26 @@ mod tests {
                  other change needs a new kind number (ADR 0010 decision 4). Kind 12 carries a \
                  `game_mail` row, which waiting Mail parcels store too: drain them first, as \
                  docs/danger-zones.md#mail-layout-changes says."
+            );
+        }
+    }
+
+    // Kind 13 decodes these strictly inside its payload; a change to any of them needs a new kind
+    // number, except the blob's table rows and Character row, which `transfer_call` explains.
+    #[test]
+    fn the_transfer_kind_pins_each_layer_it_decodes() {
+        for (name, layout, pinned) in [
+            ("Account", layout::<crate::auth::Account>(), "(id:U64,username:String,salt:[U8],verifier:[U8],identity:<some:(__identity__:U256)|none:()>,banned:Bool,alpha_test_tools:Bool,gm_level:U8)"),
+            (
+                "ExportBlob",
+                layout::<crate::transfer::ExportBlob>(),
+                "(transfer_id:U64,character_guid:U64,money:U32,manifest:[(table:String,hot:Bool)],dest_map_id:U32,dest_instance_id:U64,dest_x:F32,dest_y:F32,dest_z:F32,dest_o:F32,character_row:[U8],payload:[(table:String,rows:[U8])])",
+            ),
+        ] {
+            assert_eq!(
+                layout, pinned,
+                "the {name} layout inside Peer Call kind 13 changed: give the Transfer a new kind \
+                 number (ADR 0010 decision 4)"
             );
         }
     }
