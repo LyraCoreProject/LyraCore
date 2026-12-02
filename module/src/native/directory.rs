@@ -307,13 +307,47 @@ fn send_changes(ctx: &ReducerContext, account_id: u64, changes: Vec<(u64, bool)>
     if profiles.is_empty() {
         return;
     }
-    let row = CharacterProfiles {
-        id: 0,
-        database: remote::Identity(realm),
-        profiles: bsatn::to_vec(&profiles).expect("Character profiles encode"),
+    for profile in profiles.iter().filter(|profile| profile.deleted) {
+        keep_tombstone(ctx, profile);
+    }
+    let report = ProfileReport {
+        profiles,
+        snapshot: None,
     };
-    if let Err(too_large) = crate::peer::queue(ctx.db.game_character_profiles(), row) {
-        spacetimedb::log::error!("profiles of Account {account_id} not reported: {too_large}");
+    super::peer_call::send(ctx, realm, &report);
+}
+
+/// A deletion a World Shard reported that its Realm Shard has not accepted yet. A full report of
+/// its Characters carries it again, so no lost or abandoned call loses a deletion.
+#[table(accessor = game_unconfirmed_deletion)]
+pub struct UnconfirmedDeletion {
+    #[primary_key]
+    pub guid: u64,
+    pub account_id: u64,
+    pub revision: u64,
+}
+
+fn keep_tombstone(ctx: &ReducerContext, profile: &CharacterProfile) {
+    let deletions = ctx.db.game_unconfirmed_deletion();
+    deletions.guid().delete(profile.guid);
+    deletions.insert(UnconfirmedDeletion {
+        guid: profile.guid,
+        account_id: profile.account_id,
+        revision: profile.revision,
+    });
+}
+
+/// Forgets the deletions of `report`, which the Realm Shard accepted, unless a later one was kept.
+fn confirm_tombstones(ctx: &ReducerContext, report: &ProfileReport) {
+    let deletions = ctx.db.game_unconfirmed_deletion();
+    for profile in report.profiles.iter().filter(|profile| profile.deleted) {
+        if deletions
+            .guid()
+            .find(profile.guid)
+            .is_some_and(|kept| kept.revision <= profile.revision)
+        {
+            deletions.guid().delete(profile.guid);
+        }
     }
 }
 
@@ -341,6 +375,22 @@ pub(crate) fn report_characters(ctx: &ReducerContext) {
             deleted: false,
         });
     }
+    profiles.extend(
+        ctx.db
+            .game_unconfirmed_deletion()
+            .iter()
+            .map(|deletion| CharacterProfile {
+                guid: deletion.guid,
+                account_id: deletion.account_id,
+                world: ctx.database_identity(),
+                revision: deletion.revision,
+                name: String::new(),
+                race: 0,
+                class: 0,
+                gender: 0,
+                deleted: true,
+            }),
+    );
     let total = profiles.len().div_ceil(128).max(1);
     for index in 0..total {
         let start = index * 128;
@@ -352,14 +402,7 @@ pub(crate) fn report_characters(ctx: &ReducerContext) {
                 total: total as u32,
             }),
         };
-        let row = CharacterProfiles {
-            id: 0,
-            database: remote::Identity(realm),
-            profiles: bsatn::to_vec(&report).expect("Character profile report encodes"),
-        };
-        if let Err(too_large) = crate::peer::queue(ctx.db.game_character_profiles(), row) {
-            spacetimedb::log::error!("profile report part {index} not queued: {too_large}");
-        }
+        super::peer_call::send(ctx, realm, &report);
     }
 }
 
@@ -431,10 +474,73 @@ pub struct CharacterProfile {
     pub deleted: bool,
 }
 
+/// A World Shard's Character profile changes, with the name report's completeness marker when the
+/// report is part of a full report of its Characters.
 #[derive(SpacetimeType)]
-struct ProfileReport {
+pub struct ProfileReport {
     profiles: Vec<CharacterProfile>,
     snapshot: Option<super::character_names::NameReport>,
+}
+
+impl ProfileReport {
+    /// Profiles that are not part of a full report.
+    pub(super) fn changes(profiles: Vec<CharacterProfile>) -> Self {
+        Self {
+            profiles,
+            snapshot: None,
+        }
+    }
+}
+
+impl super::peer_call::Call for ProfileReport {
+    const KIND: super::peer_call::CallKind = super::peer_call::CallKind::CharacterProfiles;
+
+    fn subject(&self) -> String {
+        let deleted: Vec<_> = (self.profiles.iter())
+            .filter(|profile| profile.deleted)
+            .map(|profile| profile.guid)
+            .collect();
+        match deleted.as_slice() {
+            [] => format!("{} Character profiles", self.profiles.len()),
+            deleted => format!(
+                "{} Character profiles, deleting {deleted:?}",
+                self.profiles.len()
+            ),
+        }
+    }
+}
+
+/// Refuses a caller that is not one of this Realm Shard's World Shards.
+pub(super) fn apply_profiles(ctx: &ReducerContext, report: ProfileReport) -> Result<(), String> {
+    require_world(ctx)?;
+    store_reported(ctx, report, true)
+}
+
+// A refused or undelivered call resends until it lands. An abandoned one settles: its deletions
+// stay in `game_unconfirmed_deletion`, and the next full report carries them.
+pub(super) fn answered(
+    ctx: &ReducerContext,
+    target: Identity,
+    report: ProfileReport,
+    outcome: super::peer_call::Outcome,
+) -> super::peer_call::Answer {
+    use super::peer_call::{Answer, Outcome};
+    match outcome {
+        Outcome::Accepted => {
+            confirm_tombstones(ctx, &report);
+            Answer::Settled
+        }
+        Outcome::Refused(_) | Outcome::Undelivered(_) => Answer::Resend,
+        Outcome::Abandoned(abandonment) => {
+            spacetimedb::log::warn!(
+                "{} to {target} dropped ({}); operator_report_character_profiles reports the \
+                 World Shard's Characters and unconfirmed deletions again",
+                super::peer_call::Call::subject(&report),
+                abandonment.reason("abandoned")
+            );
+            Answer::Settled
+        }
+    }
 }
 
 #[table(accessor = game_character_profiles, outbox(remote::idc_character_profiles))]
@@ -457,6 +563,7 @@ pub struct CharacterProfilesRetry {
 }
 
 crate::outside_table_catalog!(
+    game_unconfirmed_deletion,
     game_map_owner,
     game_character_start_map,
     game_character_directory,
@@ -484,6 +591,12 @@ pub fn idc_character_profiles(ctx: &ReducerContext, profiles: Vec<u8>) -> Result
             })
         })
         .map_err(|error| error.to_string())?;
+    store_reported(ctx, report, realm)
+}
+
+/// Stores the newer profiles of `report`. On the Realm Shard (`realm`), they also change the
+/// Character directory and Character names, and go on to the World Shards.
+fn store_reported(ctx: &ReducerContext, report: ProfileReport, realm: bool) -> Result<(), String> {
     let mut accepted = Vec::new();
     for profile in report.profiles {
         if realm {
@@ -613,6 +726,35 @@ pub fn retry_character_profiles(ctx: &ReducerContext, retry: CharacterProfilesRe
             spacetimedb::log::error!("Character profiles not resent: {too_large}");
         }
     }
+}
+
+/// Gives up a resend from `game_character_profiles_retry`, queued before profile changes were Peer
+/// Calls, that will never land. Its deletions go to `game_unconfirmed_deletion`, so the next full
+/// report, `operator_report_character_profiles` on this World Shard, carries them. Only a World
+/// Shard's resend to its Realm Shard may be given up: only that full report sends them again.
+#[reducer]
+pub fn operator_abandon_profiles_retry(ctx: &ReducerContext, retry_id: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let retries = ctx.db.game_character_profiles_retry();
+    let retry = retries
+        .id()
+        .find(retry_id)
+        .ok_or("no profile resend waits with this id")?;
+    if realm_shard(ctx) != Some(retry.call.database.0) {
+        return Err(
+            "only a World Shard's profile resend to its Realm Shard can be abandoned".into(),
+        );
+    }
+    let bytes = &retry.call.profiles;
+    let profiles = bsatn::from_slice::<ProfileReport>(bytes)
+        .map(|report| report.profiles)
+        .or_else(|_| bsatn::from_slice::<Vec<CharacterProfile>>(bytes))
+        .map_err(|error| format!("the resend cannot be read: {error}"))?;
+    for profile in profiles.iter().filter(|profile| profile.deleted) {
+        keep_tombstone(ctx, profile);
+    }
+    retries.id().delete(retry_id);
+    Ok(())
 }
 
 #[reducer]

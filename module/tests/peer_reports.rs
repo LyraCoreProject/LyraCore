@@ -1378,6 +1378,293 @@ fn keys_marked_again_during_their_flight_go_behind_the_keys_that_waited() {
     });
 }
 
+fn realm_deleted(realm: &Realm, guid: u64) -> Option<String> {
+    realm.value(
+        &realm.realm,
+        &format!("SELECT deleted FROM game_character_profile WHERE guid = {guid}"),
+        "deleted",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shards_profile_changes_and_name_report_reach_the_realm_shard_as_peer_calls() {
+    let realm = Realm::start("profile-call");
+    realm.eventually(30, "the World Shard's name report did not complete", || {
+        realm.count(&realm.realm, "game_character_names_ready") == 1
+    });
+    realm
+        .shard
+        .assert_call_database(&realm.world, "debug_report_character_deleted", &["8200"]);
+    realm.eventually(
+        30,
+        "the deletion tombstone did not reach the Realm Shard",
+        || realm_deleted(&realm, 8200).as_deref() == Some("true"),
+    );
+    realm.eventually(
+        20,
+        "the World Shard kept a deletion the Realm Shard accepted",
+        || realm.count(&realm.world, "game_unconfirmed_deletion") == 0,
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_profile_change_the_realm_shard_does_not_run_resends_until_it_lands() {
+    let realm = Realm::start("profile-call-resend");
+    realm.outage(&realm.realm, true);
+    realm
+        .shard
+        .assert_call_database(&realm.world, "debug_report_character_deleted", &["8201"]);
+    realm.eventually(
+        20,
+        "the undelivered profile change was not scheduled to resend",
+        || realm.count(&realm.world, "game_peer_call_retry") > 0,
+    );
+    realm.outage(&realm.realm, false);
+    realm.eventually(45, "the resent profile change did not land", || {
+        realm_deleted(&realm, 8201).as_deref() == Some("true")
+    });
+    realm.eventually(20, "the profile change left a call behind", || {
+        realm.count(&realm.world, "game_peer_call_retry") == 0
+            && realm.count(&realm.world, "game_peer_call") == 0
+    });
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_abandoned_deletion_goes_again_with_the_next_full_profile_report() {
+    let realm = Realm::start("profile-call-abandoned");
+    realm.outage(&realm.realm, true);
+    realm
+        .shard
+        .assert_call_database(&realm.world, "debug_report_character_deleted", &["8203"]);
+    realm.eventually(
+        20,
+        "the undelivered deletion was not scheduled to resend",
+        || realm.count(&realm.world, "game_peer_call_retry") > 0,
+    );
+    let retry = realm
+        .value(&realm.world, "SELECT id FROM game_peer_call_retry", "id")
+        .unwrap();
+    realm
+        .shard
+        .assert_call_database(&realm.world, "operator_abandon_peer_call", &[&retry]);
+    assert_eq!(
+        realm.count(&realm.world, "game_unconfirmed_deletion"),
+        1,
+        "the abandoned deletion was not kept"
+    );
+    realm.outage(&realm.realm, false);
+    realm
+        .shard
+        .assert_call_database(&realm.world, "operator_report_character_profiles", &[]);
+    realm.eventually(
+        45,
+        "the full report did not carry the abandoned deletion",
+        || realm_deleted(&realm, 8203).as_deref() == Some("true"),
+    );
+    realm.eventually(20, "the World Shard kept the accepted deletion", || {
+        realm.count(&realm.world, "game_unconfirmed_deletion") == 0
+    });
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_abandons_a_stuck_profile_resend_and_its_deletion_goes_with_the_next_full_report() {
+    let realm = Realm::start("profile-retry-abandoned");
+    realm.shard.assert_call_database(
+        &realm.world,
+        "debug_queue_stuck_profiles_retry",
+        &[&realm.id(&realm.realm), "8206"],
+    );
+    let retry = realm
+        .value(
+            &realm.world,
+            "SELECT id FROM game_character_profiles_retry",
+            "id",
+        )
+        .unwrap();
+    realm
+        .shard
+        .assert_call_database(&realm.world, "operator_abandon_profiles_retry", &[&retry]);
+    assert_eq!(
+        realm.count(&realm.world, "game_character_profiles_retry"),
+        0
+    );
+    assert_eq!(
+        realm.count(&realm.world, "game_unconfirmed_deletion"),
+        1,
+        "the abandoned deletion was not kept"
+    );
+    realm
+        .shard
+        .assert_call_database(&realm.world, "operator_report_character_profiles", &[]);
+    realm.eventually(
+        45,
+        "the full report did not carry the abandoned deletion",
+        || realm_deleted(&realm, 8206).as_deref() == Some("true"),
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_realm_shard_refuses_to_abandon_a_profile_resend() {
+    let realm = Realm::start("profile-retry-realm");
+    realm.shard.assert_call_database(
+        &realm.realm,
+        "debug_queue_stuck_profiles_retry",
+        &[&realm.id(&realm.world), "8207"],
+    );
+    let retry = realm
+        .value(
+            &realm.realm,
+            "SELECT id FROM game_character_profiles_retry",
+            "id",
+        )
+        .unwrap();
+    let output =
+        realm
+            .shard
+            .call_database(&realm.realm, "operator_abandon_profiles_retry", &[&retry]);
+    assert!(
+        !output.status.success(),
+        "the Realm Shard abandoned a profile resend"
+    );
+    assert_eq!(
+        realm.count(&realm.realm, "game_character_profiles_retry"),
+        1
+    );
+    assert_eq!(realm.count(&realm.realm, "game_unconfirmed_deletion"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_older_profile_does_not_undo_a_newer_deletion() {
+    let realm = Realm::start("profile-call-older");
+    realm
+        .shard
+        .assert_call_database(&realm.world, "debug_report_character_deleted", &["8204"]);
+    realm.eventually(30, "the deletion did not land", || {
+        realm_deleted(&realm, 8204).as_deref() == Some("true")
+    });
+    realm.shard.assert_call_database(
+        &realm.world,
+        "debug_queue_profile_before_calls",
+        &[&realm.id(&realm.realm), "8204", r#""Revived""#, "1"],
+    );
+    realm.eventually(30, "the older profile was not delivered", || {
+        realm.count(&realm.world, "game_character_profiles") == 0
+            && realm.count(&realm.world, "game_character_profiles_retry") == 0
+    });
+    assert_eq!(
+        realm_deleted(&realm, 8204).as_deref(),
+        Some("true"),
+        "an older profile revived a deleted Character"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_report_of_more_than_128_characters_arrives_in_parts() {
+    let mut realm = Realm::start("profile-call-parts");
+    // A World Shard that joins with 200 Characters and 10 unconfirmed deletions reports them in two
+    // parts, and only both parts together make its names ready. The Realm Shard takes profiles only
+    // from a World Shard that owns a map.
+    let world = format!("{}-many", realm.realm);
+    realm
+        .shard
+        .publish_named_module_bytes(&world, module_bytes());
+    realm
+        .shard
+        .assert_call_database(&world, "claim_operator", &[]);
+    // A new Module holds the Characters every Shard starts with, which the first World Shard owns.
+    for row in realm.rows(&world, "SELECT guid FROM game_character") {
+        realm
+            .shard
+            .assert_call_database(&world, "debug_delete_character", &[&row["guid"]]);
+    }
+    let no_identity = format!("0x{}", "00".repeat(32));
+    for guid in 8600..8800u64 {
+        let letters: String = (guid - 8600)
+            .to_string()
+            .bytes()
+            .map(|digit| char::from(b'a' + digit - b'0'))
+            .collect();
+        let name = format!("Many{letters}");
+        realm.shard.insert_row_database(
+            &world,
+            "game_character",
+            &[
+                ("guid", &guid),
+                ("account_id", &1u64),
+                ("name", &name),
+                ("owner_identity", &no_identity),
+            ],
+        );
+    }
+    for guid in 8800..8810u64 {
+        realm.shard.insert_row_database(
+            &world,
+            "game_unconfirmed_deletion",
+            &[("guid", &guid), ("account_id", &1u64), ("revision", &1u64)],
+        );
+    }
+    realm.list(&world);
+    realm.shard.assert_call_database(
+        &realm.realm,
+        "operator_set_map_owner",
+        &["1", &realm.id(&world)],
+    );
+    realm.join(&world);
+    realm.eventually(60, "the two parts did not make the names ready", || {
+        realm.count(&realm.realm, "game_character_names_ready") == 2
+    });
+    let profiles = |deleted: bool, range: std::ops::Range<u64>| {
+        realm
+            .rows(
+                &realm.realm,
+                &format!(
+                    "SELECT guid FROM game_character_profile WHERE deleted = {deleted} \
+                     AND guid >= {} AND guid < {}",
+                    range.start, range.end
+                ),
+            )
+            .len()
+    };
+    assert_eq!(
+        profiles(false, 8600..8800),
+        200,
+        "a Character's profile is missing"
+    );
+    assert_eq!(profiles(true, 8800..8810), 10, "a deletion is missing");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_profile_change_refused_for_a_while_lands_once_the_refusal_ends() {
+    let realm = Realm::start("profile-call-refused");
+    realm.call("operator_remove_peer_shard", &[&realm.id(&realm.world)]);
+    realm
+        .shard
+        .assert_call_database(&realm.world, "debug_report_character_deleted", &["8205"]);
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(
+            realm.count(&realm.world, "game_peer_call_retry")
+                + realm.count(&realm.world, "game_peer_call")
+                > 0,
+            "the refused profile change was dropped"
+        );
+    }
+    realm.list(&realm.world);
+    realm.eventually(
+        45,
+        "the profile change did not land after the refusal ended",
+        || realm_deleted(&realm, 8205).as_deref() == Some("true"),
+    );
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn guild_facts_that_fail_hold_only_their_key_and_the_presence_lands() {

@@ -3,7 +3,9 @@ use spacetimedb::{
     SpacetimeType, Table, TimeDuration,
 };
 
-use super::{fact_report, package_creation, package_guild, package_relocation, realm_report};
+use super::{
+    directory, fact_report, package_creation, package_guild, package_relocation, realm_report,
+};
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
 #[cfg(feature = "package_test_fixture")]
@@ -23,15 +25,18 @@ pub(crate) enum CallKind {
     RealmReport = 4,
     /// A Peer Report from a World Shard to its Realm Shard, in `game_peer_report`.
     CharacterFacts = 5,
+    /// A World Shard's Character profile changes to its Realm Shard.
+    CharacterProfiles = 6,
 }
 
 impl CallKind {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
         Self::RealmReport,
         Self::CharacterFacts,
+        Self::CharacterProfiles,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -175,6 +180,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::PackageRelocation => package_relocation::apply(ctx, decode(payload)?),
         CallKind::RealmReport => realm_report::apply(ctx, decode(payload)?),
         CallKind::CharacterFacts => fact_report::apply(ctx, decode(payload)?),
+        CallKind::CharacterProfiles => directory::apply_profiles(ctx, decode(payload)?),
     }
     .map_err(refused)
 }
@@ -252,6 +258,10 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return package_relocation::answered(ctx, message, outcome),
             Err(error) => error,
         },
+        Some(CallKind::CharacterProfiles) => match decode(&call.payload) {
+            Ok(report) => return directory::answered(ctx, target, report, outcome),
+            Err(error) => error,
+        },
         Some(CallKind::RealmReport | CallKind::CharacterFacts) => {
             "a Peer Report kind on the Peer Call lane".into()
         }
@@ -282,6 +292,9 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::PackageRelocation) => {
             decode::<package_relocation::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::CharacterProfiles) => {
+            decode::<directory::ProfileReport>(&call.payload).map(|report| report.subject())
         }
         Some(CallKind::RealmReport | CallKind::CharacterFacts) | None => Err(String::new()),
     };
@@ -497,6 +510,11 @@ mod tests {
                 CallKind::CharacterFacts,
                 layout::<fact_report::FactReport>(),
                 "(presence:[(character:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),guild:<some:(ignores:[U64],level:U8,zone:U32,logout_micros:I64)|none:()>,package:<some:(guid:U64,world:(__identity__:U256),revision:U64,active:Bool)|none:()>)],guild:[(character:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),guild:<some:(ignores:[U64],level:U8,zone:U32,logout_micros:I64)|none:()>,package:<some:(guid:U64,world:(__identity__:U256),revision:U64,active:Bool)|none:()>)])",
+            ),
+            (
+                CallKind::CharacterProfiles,
+                layout::<directory::ProfileReport>(),
+                "(profiles:[(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool)],snapshot:<some:(revision:U64,index:U32,total:U32)|none:()>)",
             ),
             (
                 CallKind::RealmReport,

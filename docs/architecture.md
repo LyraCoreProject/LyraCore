@@ -557,8 +557,9 @@ that World configuration. A report made during Character Transfer does not estab
 
 ### Peer Calls
 
-Package Character creation, Package guild requests and invitations, and Package relocation travel
-as Peer Calls ([ADR 0010](adr/0010-peer-call-channel.md)). `native::peer_call` owns their one
+Package Character creation, Package guild requests and invitations, Package relocation, and a World
+Shard's Character profile changes to its Realm Shard travel as Peer Calls ([ADR
+0010](adr/0010-peer-call-channel.md)). `native::peer_call` owns their one
 outbox, `game_peer_call`. Its receiver, `idc_peer_call(kind, payload, attempt)`, decodes the payload
 as that kind's own type and runs the kind's Gates. `attempt` counts earlier failed sends; the
 receiver ignores it. The receiver's signature never changes: SpacetimeDB 2.14.0 calls it by a hash
@@ -598,6 +599,7 @@ decides what happens:
 | Package guild Invitation | Resends | Resends | Drops; the next change sends it again |
 | Package relocation Import | Aborts, restores the source body, settles `Refused` | Resends | As refused |
 | Package relocation Moved and Release | Resend | Resend | Resend |
+| Character profiles | Resends | Resends | Settles; its deletions stay in `game_unconfirmed_deletion` for the next full report |
 
 The result reducer and the retry reducer never fail, because the host deletes a call whose result
 reducer fails, and the scheduler deletes a retry row whose reducer fails. A result that cannot
@@ -836,10 +838,11 @@ contact rows, including ignores used by whisper delivery, retain their existing 
 
 For an existing Realm, publish the Module to all Shards with gameplay closed, then call
 `operator_report_character_profiles` on every World Shard. Wait for the Realm profiles to match the
-Character directory and for profile outboxes and retries to drain. Call the same reducer on the Realm
-Shard to replay all retained profiles, including deletion tombstones, and wait until its
-`game_peer_report_key` is empty before reopening gameplay. Login repopulates online presence. Repeat the profile replay when adding
-a World Shard. No contact rows move during this upgrade.
+Character directory and for `game_peer_call` and `game_peer_call_retry` to drain. Call the same
+reducer on the Realm Shard to replay all retained profiles, including deletion tombstones, and wait
+until its `game_peer_report_key` is empty before reopening gameplay. Login repopulates online
+presence. Repeat the profile replay when adding a World Shard. No contact rows move during this
+upgrade.
 
 ### Guilds across World Shards
 

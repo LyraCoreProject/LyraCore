@@ -387,12 +387,26 @@ Amended in step 3, part 2a (Character facts from World Shards):
   directions, so keys that change every round trip cannot keep the front.
 - World-to-Realm profile changes are part 2b.
 
+Amended in step 3, part 2b (World-to-Realm profile changes):
+
+- A World Shard's profile changes and its full report with the completeness marker travel as Peer
+  Call kind 6, `CharacterProfiles`, whose payload is the `ProfileReport` that the full report
+  already used, decoded strictly. Kind 5 is part 2a's Character facts report. A refused or
+  undelivered profile call resends until it lands, as today's retry did every second. An abandoned
+  one settles; a World Shard keeps the deletions it reported in `game_unconfirmed_deletion` until
+  the Realm Shard accepts them, and its next full report carries them again, because a deletion
+  lives only in the message.
+- The bare-list decode cannot go in this publish: rows that a World Shard or a Realm Shard on an
+  older Module queued in `game_character_profiles` are bare lists, and decision 6 keeps their
+  receiver until they drain. It goes with `idc_character_profiles` in publish B.
+
 For part 2, found in part 1:
 
 - Give the World-to-Realm fact reports the same first-mark order, events-first rule, failure caps,
   holds and size cap, and give their edges a revision as Group events have.
 - `CharacterProfile`, `PartyCharacter` and `ReportedGroupEvent` are table rows and also part of kind
-  4's layout. A column that part 2 adds to any of them needs a new kind number.
+  4's layout, and `CharacterProfile` and `NameReport` are part of kind 6's. A column added to any of
+  them needs a new kind number.
 - Carry blame and holds to the fact reports only as part 1 ended with them: a parked due row wakes
   on a new mark, only a report of one key blames a key, and a lone event's failure count belongs to
   that event.
@@ -505,7 +519,7 @@ Each step is one independently mergeable pull request. The `.py` checks run thro
 | 0. Deletions | 11 | `native/directory.rs`, `native/realm_shard.rs`, `native/instance_shard.rs`, `native/handoff.rs`, `native/replacement.rs`, `native/transfer.rs`, `remote_bindings/`, `docs/schema.md`. With the Operator reducers: `native/realm_guild.rs`, `native/realm_auction.rs`, `native/realm_petition.rs`, `native/realm_mail.rs`, `native/instance_allocation.rs`, the matching `native-host/*.py` and `docs/architecture.md`, `docs/instance-lifecycle.md` | `peer_shards.rs`; `realm_shard`, `handoff`, `character-names`, `instance-shard` in `check.py`. `additive_upgrade.rs` cannot reach these tables: its baseline `859c7257` has none of them. With the Operator reducers: `realm_guild.py`, `realm_auction.py`, `realm_petition.py`, `instance_allocation.py`, `package_deletion.py` | One client-breaking publish with gameplay closed; the dead tables are empty everywhere |
 | 1. Channel and Package kinds. Publish A done in [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471); publish B open | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
 | 2. Requests and answers | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`; `realm_guild.py`, `realm_petition.py`, `realm_communication.py`, `realm_auction.py`, `realm_mail.py`, `realm_meeting_stone.py`, `instance_shard.py`, `instance_allocation.py`, `instance_reset.py`, `package_groups.py`, the Group checks in `check.py` | Decision 6. It may split into Realm commands and Instance plus Mail |
-| 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_character_profiles_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
+| 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_peer_call_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
 | 4. One Transfer saga | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs` removal tests; `package_transfer.py`, `package_relocation.py`, the Transfer and teleport checks in `check.py` | Decision 6, with no Transfer in flight: `game_transfer_out` and `game_transfer_in` empty |
 
 ### Notes for later steps
