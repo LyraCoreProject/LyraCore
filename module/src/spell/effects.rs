@@ -72,7 +72,7 @@ pub(crate) fn dispel_target(
 }
 
 pub(crate) fn recompute_vitals(ctx: &ReducerContext, unit_guid: u64) {
-    crate::items::with_equipped_summaries(ctx, || write_vitals(ctx, unit_guid));
+    crate::pass::run(ctx, || write_vitals(ctx, unit_guid));
 }
 
 fn write_vitals(ctx: &ReducerContext, unit_guid: u64) {
@@ -127,7 +127,7 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64) {
 }
 
 pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {
-    crate::items::with_equipped_summaries(ctx, || write_sheet(ctx, unit_guid));
+    crate::pass::run(ctx, || write_sheet(ctx, unit_guid));
 }
 
 fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
@@ -256,11 +256,7 @@ pub(crate) fn absorb_incoming(
     if incoming == 0 {
         return 0;
     }
-    let mut shields: Vec<Aura> = ctx
-        .db
-        .game_aura()
-        .by_target()
-        .filter(&target_guid)
+    let mut shields: Vec<Aura> = super::auras_on(ctx, target_guid)
         .filter(|a| a.eff_kind == A_ABSORB && a.eff_p0 & i32::from(school_mask) != 0)
         .collect();
     if shields.is_empty() {

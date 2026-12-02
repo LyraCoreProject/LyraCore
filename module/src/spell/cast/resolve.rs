@@ -170,7 +170,7 @@ fn resolve_loaded_cast(
     phase: CastPhase,
     began_at: Timestamp,
 ) -> Result<(), CastGateRefusal> {
-    crate::items::with_equipped_summaries(ctx, || {
+    crate::pass::run(ctx, || {
         resolve_in_pass(ctx, request, spell, phase, began_at)
     })
 }

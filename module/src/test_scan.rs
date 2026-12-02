@@ -36,10 +36,15 @@ pub(crate) fn raw_table_reads(
                 out.push((line_of(content, idx), *accessor));
             }
         }
-        let bind = format!("ctx.db.{accessor}();");
+        // A handle bound from any receiver, by value or by reference: `let x = &db.table();`.
+        let bind = format!("{accessor}();");
         for (idx, _) in content.match_indices(&bind) {
             let line_start = content[..idx].rfind('\n').map(|i| i + 1).unwrap_or(0);
-            let Some(head) = content[line_start..idx].trim_end().strip_suffix('=') else {
+            let head = content[line_start..idx]
+                .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '.')
+                .trim_end();
+            let head = head.strip_suffix('&').unwrap_or(head).trim_end();
+            let Some(head) = head.strip_suffix('=') else {
                 continue;
             };
             let mut words = head.split_whitespace();

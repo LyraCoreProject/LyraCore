@@ -625,6 +625,7 @@ impl Aura {
 
     pub(crate) fn insert_from_item(self, ctx: &ReducerContext, item_guid: u64) -> Self {
         let aura = ctx.db.game_aura().insert(self);
+        crate::pass::forget_auras(aura.target_guid);
         if item_guid != 0 {
             ctx.db.game_item_aura().insert(ItemAura {
                 aura_id: aura.id,
@@ -661,10 +662,15 @@ impl Aura {
                 ))
     }
 
+    /// No caller moves an Aura to another unit today; if one does, both units' held rows drop.
     pub(crate) fn update(self, ctx: &ReducerContext) -> Self {
         let auras = ctx.db.game_aura();
         let previous = auras.id().find(self.id);
         let aura = auras.id().update(self);
+        if let Some(old) = &previous {
+            crate::pass::forget_auras(old.target_guid);
+        }
+        crate::pass::forget_auras(aura.target_guid);
         if previous
             .as_ref()
             .is_some_and(|old| old.expires_at != aura.expires_at)
@@ -700,6 +706,9 @@ impl Aura {
         let auras = ctx.db.game_aura();
         let previous = auras.id().find(id);
         auras.id().delete(id);
+        if let Some(aura) = &previous {
+            crate::pass::forget_auras(aura.target_guid);
+        }
         ctx.db.game_item_aura().aura_id().delete(id);
         ctx.db.game_item_aura_expiry().aura_id().delete(id);
         if let Some(aura) = &previous {
@@ -838,7 +847,7 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end
 }
 
 pub(crate) fn auras_on(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
-    ctx.db.game_aura().by_target().filter(unit_guid)
+    crate::pass::auras_on(ctx, unit_guid)
 }
 
 pub(crate) fn is_stealthed(ctx: &ReducerContext, unit_guid: u64) -> bool {

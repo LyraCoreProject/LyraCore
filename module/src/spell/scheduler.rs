@@ -70,9 +70,7 @@ pub fn fire_spell_impact(ctx: &ReducerContext, sched: PendingSpellImpact) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    crate::items::with_equipped_summaries(ctx, || {
-        crate::spell::cast::land_spell_impact(ctx, &sched)
-    });
+    crate::pass::run(ctx, || crate::spell::cast::land_spell_impact(ctx, &sched));
 }
 
 pub(crate) fn do_cast_spell(
