@@ -1031,9 +1031,12 @@ buyback releases its reference. A sale retains the reference until the Item is r
 `game_item_instance.item_text_id` is 0 for every item that is not a copied letter, and
 every item snapshot (mail, trade, auction) keeps it.
 
-`game_mail_forward` carries a letter and its attachment text through IDC; `game_mail_forward_retry`
-retains refused deliveries and resolves the recipient's current World again on the Realm. Both are
-private and survive Character logout, deletion and Transfer. Resident inboxes use `game_mail`.
+A letter and its attachment text travel between Shards as a Peer Call of the Mail kind in
+`game_peer_call`. `game_mail_forward`, the outbox from before Peer Calls, is written no more; it stays
+until its rows drain ([Mail outbox removal](danger-zones.md#mail-outbox-removal)).
+`game_mail_forward_retry` retains every parcel that was not accepted and routes it again, resolving
+the recipient's current World on the Realm. Both are private and survive Character logout, deletion
+and Transfer. Resident inboxes use `game_mail`.
 
 `game_mail_escrow` and `game_mail_delivery` hold legacy cross-Shard Mail value. Only Character
 Transfer still writes `game_mail_escrow`, carrying the rows a source Shard holds; the repair after

@@ -802,7 +802,7 @@ A refused message commits nothing on its lane. What else happens depends on the 
 | --- | --- |
 | Character Transfer (`game_native_transfer`) | Measured with a 64 KiB margin when the teleport is asked for, and checked again at departure; refused, or the Escrow aborted and the Character turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
 | Peer Calls (`game_peer_call`) | Settled at once as Abandoned by its kind's rule, with the size as the reason ([Peer Calls](architecture.md#peer-calls)) |
-| Mail forwarding (`game_mail_forward`) | The letter stays on the sending Shard until its Mail Expiry; an error names it |
+| Mail parcels (Peer Call kind 12) | Sent with `peer_call::try_send`, which returns the size instead of settling the call. A new letter stays on the sending Shard until its Mail Expiry; a parcel waiting to route stays in `game_mail_forward_retry`. An error names it |
 | Account updates, Realm deliveries, Package party commands, Instance entry refusals | Dropped with an error in the log |
 | Peer Reports (`game_peer_report`) | Never reached: a report is built under the ceiling less its row's other columns, and a single key or Group event too large alone is held or dropped; a refusal at the queue would reschedule the report |
 | Old Group and guild snapshots (`game_world_party_update`, `game_world_guild_update`) | Only their kept retry reducers still write them, resending a snapshot queued before Peer Reports that already reached its target once, so under the host's 2 MiB; one over the ceiling is dropped with an error, since a Peer Report carries the current state |
@@ -995,6 +995,32 @@ current profiles. A Realm Shard refuses it, since only a World Shard's full repo
 deletions again. On a Shard that ever held a Shard role, also check the outbox's delivery streams as
 [Removing a table](#removing-a-table) says. Publish B is client-breaking: publish it as a planned
 update with gameplay closed.
+
+### Mail outbox removal
+
+Mail between Shards travels as [Peer Calls](architecture.md#peer-calls) of the Mail kind (12).
+This release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for `game_mail_forward`: it writes
+nothing new to it and keeps `idc_mail_receive` and `mail_forward_answered`, so a parcel queued
+before the publish still delivers, and a refused one waits in `game_mail_forward_retry` and routes
+again through the channel. That retry table stays: it is where a parcel waits to route. The publish
+adds and removes no table and changes no column, so it disconnects no client.
+
+On a split Realm, a Shard on publish A sends parcels with a kind that a Shard on the older Module
+cannot decode, so they are Undelivered and wait in `game_mail_forward_retry`, routing again every
+second until that Shard is published. No Mail is lost or duplicated, but Mail between Shards waits
+until every Shard runs publish A. Publish the Realm Shard and its World Shards together.
+
+Publish B deletes `game_mail_forward`, `idc_mail_receive` and `mail_forward_answered`. Before it,
+run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_mail_forward;
+```
+
+It must return 0, and every Shard must already run publish A. On a Shard that ever held a Shard
+role, also check the outbox's delivery streams as [Removing a table](#removing-a-table) says.
+Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
 
 ### Dismiss Pet migration
 
