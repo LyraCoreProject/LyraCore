@@ -391,6 +391,9 @@ OUTFIT_CREATURE_AURAS = (
     (A_MOD_RESISTANCE, PHYSICAL, -450), (A_MOD_COMBAT, COMBAT_ATTACK_POWER, -140),
     (A_MOD_DAMAGE_TAKEN, PHYSICAL, 5), (A_INERT, 0, 0), (A_INERT, 0, 0),
 )
+# With --raid, inert Auras fill every buff slot of a Character and every debuff slot of its creature.
+RAID_CHARACTER_AURAS = OUTFIT_CHARACTER_AURAS + ((A_INERT, 0, 0),) * (32 - len(OUTFIT_CHARACTER_AURAS))
+RAID_CREATURE_AURAS = OUTFIT_CREATURE_AURAS + ((A_INERT, 0, 0),) * (16 - len(OUTFIT_CREATURE_AURAS))
 OUTFIT_LEVEL = 60
 OUTFIT_SKILL = 5 * OUTFIT_LEVEL
 # A level 60 normal creature's melee damage range.
@@ -456,7 +459,7 @@ def put_under_auras(host, unit, caster, debuff, auras):
                  f'WHERE target_guid = {unit} AND slot = {first + offset}')
 
 
-def outfit(host, characters, creatures, item_entries):
+def outfit(host, characters, creatures, item_entries, raid=False):
     """Makes each Character a level 60 in OUTFIT_ITEMS under OUTFIT_CHARACTER_AURAS, with every skill it
     has at its level 60 cap, and puts each engaged creature under OUTFIT_CREATURE_AURAS cast by its
     Character. Items move into their slots by SQL, so no equip check needs the Character to know a
@@ -470,10 +473,10 @@ def outfit(host, characters, creatures, item_entries):
             host.call('debug_grant_item', [guid, entry, 1])
             [(item,)] = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = {entry}')
             host.sql(f'UPDATE game_item_instance SET slot = {slot} WHERE guid = {item}')
-        put_under_auras(host, guid, guid, False, OUTFIT_CHARACTER_AURAS)
+        put_under_auras(host, guid, guid, False, RAID_CHARACTER_AURAS if raid else OUTFIT_CHARACTER_AURAS)
         host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
     for creature, character in zip(creatures, characters):
-        put_under_auras(host, creature, character, True, OUTFIT_CREATURE_AURAS)
+        put_under_auras(host, creature, character, True, RAID_CREATURE_AURAS if raid else OUTFIT_CREATURE_AURAS)
 
 
 def spawn_creatures(host, entry, layout):
@@ -657,6 +660,7 @@ async def end_combat(host, clients):
 async def run(host, args):
     database = host.identity()['__identity__'].removeprefix('0x').lower()
     layout = Layout(args)
+    args.outfit = args.outfit or args.raid
     entry = create_template(host, args.outfit)
     creatures = spawn_creatures(host, entry, layout)
     clients = []
@@ -664,7 +668,8 @@ async def run(host, args):
         for index, place in enumerate(layout.characters):
             clients.append(await log_in(host, index, place))
         if args.outfit:
-            outfit(host, [client.guid for client in clients], creatures[:args.pairs], create_outfit_items(host))
+            outfit(host, [client.guid for client in clients], creatures[:args.pairs], create_outfit_items(host),
+                   args.raid)
         paired = [*creatures[:args.pairs], *(client.guid for client in clients[:args.pairs])]
         phases = {}
         for name in PHASES:
@@ -756,6 +761,8 @@ def benchmark(args):
                   'pairs', 'warmup', 'seconds', 'repeat', 'hz', 'speed', 'run_length')}
     if args.outfit:
         parameters['outfit'] = True
+    if args.raid:
+        parameters['raid'] = True
     return dict(metadata, label=args.label, parameters=parameters, wall_seconds=time.monotonic() - started,
                 missing_metrics=missing, notes=NOTES, phases=phases)
 
@@ -789,6 +796,8 @@ def main():
     parser.add_argument('--run-length', type=float, default=40, help='yards of each run before a Character turns')
     parser.add_argument('--outfit', action='store_true',
                         help='each Character a level 60 in 17 Items with stats under 20 Auras, each paired creature under 5')
+    parser.add_argument('--raid', action='store_true',
+                        help='--outfit with every Character under 32 Auras and each paired creature under 16')
     parser.add_argument('--circle-radius', type=float, default=8, help='yards of the circle a chased Character runs')
     parser.add_argument('--quick', action='store_true', help='5 s warm-up and 15 s phases; writes no result unless --output')
     parser.add_argument('--timeout', type=int, default=900, help='seconds before the run stops its Host and fails')

@@ -5,7 +5,7 @@ use lyracore_shared::race_class::{mask_admits, ZeroMask};
 use lyracore_shared::spell::taxonomy::A_MOD_SKILL;
 
 use crate::skilldata::{game_skill_ability, game_skill_availability, SkillAbility};
-use crate::{game_aura, game_player_spell, game_world_entity, Aura, WorldEntity};
+use crate::{game_player_spell, game_world_entity, Aura, WorldEntity};
 
 mod unlearn;
 pub(crate) use unlearn::unlearn_skill;
@@ -275,10 +275,7 @@ fn equipped_weapon_skill_line_at(ctx: &ReducerContext, guid: u64, slot: u8) -> O
 }
 
 pub(crate) fn skill_bonuses(ctx: &ReducerContext, guid: u64, line: u32) -> (i16, i16) {
-    ctx.db
-        .game_aura()
-        .by_target()
-        .filter(guid)
+    crate::spell::auras_on(ctx, guid)
         .filter(|aura| aura.eff_kind == A_MOD_SKILL && aura.eff_p0 == line as i32)
         .fold((0i16, 0i16), |(temporary, permanent), aura| {
             let amount = (aura.amount as i16).wrapping_mul(i16::from(aura.stacks.max(1)));

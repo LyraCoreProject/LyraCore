@@ -1,11 +1,10 @@
 //! A swing or a cast reads each unit's equipped Items once: ADR 0012 §5, step 6a.
 
-use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 use lyracore_shared::item_property as kind;
-use spacetimedb::{ReducerContext, Timestamp};
+use spacetimedb::ReducerContext;
 
 use super::rules::template_stat;
 use super::tables::{ItemInstance, ItemTemplate};
@@ -126,17 +125,21 @@ impl EquippedItem {
             })
         });
         let value = kind::item_stat(template_stat(&self.template, which), enchant, property);
-        audit("an Item stat", &Some(value), || {
-            let item = ctx.db.game_item_instance().guid().find(self.item.guid)?;
-            let template = ctx.db.game_item_template().entry().find(item.entry)?;
-            Some(super::ops::item_stat_bonus_for_school(
-                ctx,
-                &item,
-                &template,
-                which,
-                school_mask,
-            ))
-        });
+        audit(
+            "an Item stat",
+            || Some(value),
+            || {
+                let item = ctx.db.game_item_instance().guid().find(self.item.guid)?;
+                let template = ctx.db.game_item_template().entry().find(item.entry)?;
+                Some(super::ops::item_stat_bonus_for_school(
+                    ctx,
+                    &item,
+                    &template,
+                    which,
+                    school_mask,
+                ))
+            },
+        );
         value
     }
 
@@ -163,7 +166,7 @@ impl EquippedItem {
 }
 
 /// The Items in a unit's equipment slots, in slot order.
-struct EquippedSummary {
+pub(crate) struct EquippedSummary {
     items: Vec<Rc<EquippedItem>>,
     resistance: OnceCell<Vec<ResistanceItem>>,
 }
@@ -180,93 +183,22 @@ impl EquippedSummary {
     }
 }
 
-// Nested passes share the outermost map; a trap replaces the instance, so no map outlives a call.
-struct Scope {
-    depth: u32,
-    opened_at: Timestamp,
-    units: HashMap<u64, Rc<EquippedSummary>>,
-}
-
-thread_local! {
-    static SCOPE: RefCell<Option<Scope>> = const { RefCell::new(None) };
-}
-
-/// Runs `pass` reading each unit's equipped Items once; outside a pass every read folds the rows.
-pub(crate) fn with_equipped_summaries<T>(ctx: &ReducerContext, pass: impl FnOnce() -> T) -> T {
-    struct Exit;
-    impl Drop for Exit {
-        fn drop(&mut self) {
-            SCOPE.with(|scope| {
-                let mut scope = scope.borrow_mut();
-                if let Some(open) = scope.as_mut() {
-                    open.depth -= 1;
-                    if open.depth == 0 {
-                        *scope = None;
-                    }
-                }
-            });
-        }
-    }
-    SCOPE.with(|scope| {
-        let mut scope = scope.borrow_mut();
-        match scope.as_mut() {
-            Some(open) if open.opened_at == ctx.timestamp => open.depth += 1,
-            _ => {
-                *scope = Some(Scope {
-                    depth: 1,
-                    opened_at: ctx.timestamp,
-                    units: HashMap::new(),
-                })
-            }
-        }
-    });
-    let _exit = Exit;
-    pass()
-}
-
 fn summary(ctx: &ReducerContext, owner_guid: u64) -> Option<Rc<EquippedSummary>> {
-    let held = SCOPE.with(|scope| {
-        scope
-            .borrow()
-            .as_ref()
-            .map(|open| open.units.get(&owner_guid).cloned())
-    })?;
+    let held = crate::pass::with_open(|pass| pass.equipped.get(&owner_guid).cloned())?;
     if let Some(summary) = held {
         return Some(summary);
     }
     let summary = Rc::new(EquippedSummary::read(ctx, owner_guid));
-    SCOPE.with(|scope| {
-        if let Some(open) = scope.borrow_mut().as_mut() {
-            open.units.insert(owner_guid, summary.clone());
-        }
-    });
+    crate::pass::with_open(|pass| pass.equipped.insert(owner_guid, summary.clone()));
     Some(summary)
 }
 
 /// Drops the summary of a unit whose Items changed.
 pub(crate) fn forget(owner_guid: u64) {
-    SCOPE.with(|scope| {
-        if let Some(open) = scope.borrow_mut().as_mut() {
-            open.units.remove(&owner_guid);
-        }
-    });
+    crate::pass::with_open(|pass| pass.equipped.remove(&owner_guid));
 }
 
-/// Conformance fixture builds compare each summary read with a fold of the rows as they are now.
-#[cfg_attr(
-    not(feature = "conformance_test_fixture"),
-    allow(unused_variables, clippy::extra_unused_type_parameters)
-)]
-fn audit<T: PartialEq + std::fmt::Debug>(what: &str, summary: &T, fresh: impl FnOnce() -> T) {
-    #[cfg(feature = "conformance_test_fixture")]
-    {
-        let fresh = fresh();
-        assert!(
-            *summary == fresh,
-            "stale equipped summary for {what}: {summary:?}, a fresh fold reads {fresh:?}"
-        );
-    }
-}
+use crate::pass::audit;
 
 /// `equipped_stat_bonus_for_school` from the pass's summary of the unit, or `None` outside a pass.
 pub(super) fn stat(
@@ -292,9 +224,11 @@ pub(super) fn stat(
             equipped.stat(ctx, which, school_mask),
         ))
     }));
-    audit("an equipped stat", &value, || {
-        super::ops::fresh_equipped_stat_bonus(ctx, owner_guid, which, school_mask)
-    });
+    audit(
+        "an equipped stat",
+        || value,
+        || super::ops::fresh_equipped_stat_bonus(ctx, owner_guid, which, school_mask),
+    );
     Some(value)
 }
 
@@ -314,9 +248,11 @@ pub(super) fn resistance_items(
                 .collect()
         })
         .clone();
-    audit("the resistance Items", &items, || {
-        super::ops::fresh_resistance_items(ctx, owner_guid)
-    });
+    audit(
+        "the resistance Items",
+        || items.clone(),
+        || super::ops::fresh_resistance_items(ctx, owner_guid),
+    );
     Some(items)
 }
 
@@ -346,9 +282,10 @@ pub(crate) fn equipped_in_slot(
     };
     audit(
         "an equipment slot",
-        &held
-            .as_ref()
-            .map(|equipped| rows(&equipped.item, &equipped.template)),
+        || {
+            held.as_ref()
+                .map(|equipped| rows(&equipped.item, &equipped.template))
+        },
         || {
             let item = super::item_in_slot(ctx, owner_guid, slot)?;
             let template = ctx.db.game_item_template().entry().find(item.entry)?;
@@ -489,7 +426,7 @@ mod fixture {
         path: String,
         slot: u8,
     ) -> Result<(), String> {
-        super::with_equipped_summaries(ctx, || {
+        crate::pass::run(ctx, || {
             let held = super::equipped_in_slot(ctx, owner_guid, slot)
                 .ok_or_else(|| format!("no Item in slot {slot}"))?;
             let read = || match path.as_str() {
@@ -575,7 +512,7 @@ mod fixture {
         slot: u8,
         value: u32,
     ) -> Result<(), String> {
-        let (before, after) = super::with_equipped_summaries(ctx, || {
+        let (before, after) = crate::pass::run(ctx, || {
             let before = readings(ctx, owner_guid);
             change_item(ctx, owner_guid, &change, slot, value)?;
             Ok::<_, String>((before, readings(ctx, owner_guid)))
