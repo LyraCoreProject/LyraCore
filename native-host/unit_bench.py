@@ -348,7 +348,8 @@ def host_metadata(host, binary):
     }
 
 
-def create_template(host):
+def create_template(host, outfit=False):
+    """The benchmark creature template; outfitted, a level 60 that hits as hard as a level 60 does."""
     template = host.sql('SELECT * FROM game_creature_template WHERE entry = 620')[0]
     fields = dict(zip([column['name']['some'] for column in template['schema']['elements']], template['rows'][0]))
     # The columns `CreatureFields` in module/src/operator_content/creatures.rs does not edit.
@@ -358,10 +359,121 @@ def create_template(host):
     host.sql(f'INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,'
              f'friend_0,friend_1,friend_2,friend_3) VALUES ({NEUTRAL_FACTION_TEMPLATE},0,0,0,0,0,0,0,0,0,0,0,0)')
     fields.update(health=HEALTH, max_level_health=HEALTH, max_level=fields['level'], faction_template=NEUTRAL_FACTION_TEMPLATE)
+    if outfit:
+        fields.update(level=OUTFIT_LEVEL, max_level=OUTFIT_LEVEL, damage_min=OUTFIT_CREATURE_DAMAGE[0],
+                      damage_max=OUTFIT_CREATURE_DAMAGE[1])
     before = {row[0] for row in host.rows('SELECT entry FROM game_creature_template')}
     host.call('operator_apply_creature_edits', [[{'createCreature': {'fields': fields}}]])
     (entry,) = {row[0] for row in host.rows('SELECT entry FROM game_creature_template')} - before
     return entry
+
+
+# Aura kinds and parameters from lyracore_shared::spell::taxonomy, as (kind, eff_p0, amount).
+A_MOD_STAT, A_MOD_RESISTANCE, A_MOD_COMBAT, A_MOD_DAMAGE_TAKEN = 0xA0, 0xA1, 0xA3, 0xA6
+A_MOD_STAT_PCT, A_SPELLMOD_PCT, A_MOD_DETECT_RANGE, A_MOD_HEALING, A_INERT = 0xAA, 0xAD, 0xB2, 0xB8, 0xB9
+A_MOD_HEALTH_REGEN, A_MOD_SCHOOL_CRIT, A_MOD_DAMAGE_DONE_PCT = 0xC2, 0xD2, 0xD3
+STAT_STR, STAT_AGI, STAT_STA, STAT_ALL = 0, 1, 2, 0xFF
+COMBAT_ATTACK_POWER, COMBAT_CRIT, COMBAT_HIT, COMBAT_ATTACK_POWER_PCT = 0, 1, 2, 14
+PHYSICAL, FIRE = 0x01, 0x04
+# A level 60 warrior's buffs: 12 that the melee folds read and 8 that they scan past.
+OUTFIT_CHARACTER_AURAS = (
+    (A_MOD_STAT, STAT_STR, 20), (A_MOD_STAT, STAT_AGI, 20), (A_MOD_STAT, STAT_STA, 20),
+    (A_MOD_STAT_PCT, STAT_ALL, 10), (A_MOD_COMBAT, COMBAT_ATTACK_POWER, 185),
+    (A_MOD_COMBAT, COMBAT_CRIT, 3), (A_MOD_COMBAT, COMBAT_HIT, 2),
+    (A_MOD_COMBAT, COMBAT_ATTACK_POWER_PCT, 10), (A_MOD_DAMAGE_DONE_PCT, PHYSICAL, 5),
+    (A_MOD_RESISTANCE, PHYSICAL, 300), (A_MOD_RESISTANCE, FIRE, 60), (A_MOD_SCHOOL_CRIT, PHYSICAL, 1),
+    (A_INERT, 0, 0), (A_INERT, 0, 0), (A_INERT, 0, 0), (A_INERT, 0, 0),
+    (A_MOD_HEALING, 0x7f, 30), (A_MOD_HEALTH_REGEN, 0, 10), (A_MOD_DETECT_RANGE, 0, 5), (A_SPELLMOD_PCT, 0, 10),
+)
+# What a warrior leaves on its target: Sunder Armor, Demoralizing Shout, a weapon-damage-taken debuff
+# and two debuffs the folds scan past.
+OUTFIT_CREATURE_AURAS = (
+    (A_MOD_RESISTANCE, PHYSICAL, -450), (A_MOD_COMBAT, COMBAT_ATTACK_POWER, -140),
+    (A_MOD_DAMAGE_TAKEN, PHYSICAL, 5), (A_INERT, 0, 0), (A_INERT, 0, 0),
+)
+OUTFIT_LEVEL = 60
+OUTFIT_SKILL = 5 * OUTFIT_LEVEL
+# A level 60 normal creature's melee damage range.
+OUTFIT_CREATURE_DAMAGE = (130, 180)
+BUFF_SLOTS = 32
+ARMOR, WEAPON, MAIL, CLOTH, MISC, SHIELD, ONE_HANDED_SWORD, BOW = 4, 2, 3, 1, 0, 6, 7, 2
+# Every equipment slot but shirt and tabard: (slot, inventory type, class, subclass, item fields).
+OUTFIT_ITEMS = (
+    (0, 1, ARMOR, MAIL, dict(stat_strength=20, stat_stamina=20, stat_armor=500, stat_crit=1)),
+    (1, 2, ARMOR, MISC, dict(stat_strength=10, stat_agility=8, stat_hit=1)),
+    (2, 3, ARMOR, MAIL, dict(stat_strength=15, stat_stamina=15, stat_armor=450, fire_res=10)),
+    (4, 5, ARMOR, MAIL, dict(stat_strength=25, stat_stamina=25, stat_armor=700)),
+    (5, 6, ARMOR, MAIL, dict(stat_strength=15, stat_agility=10, stat_armor=380)),
+    (6, 7, ARMOR, MAIL, dict(stat_strength=25, stat_stamina=20, stat_armor=600)),
+    (7, 8, ARMOR, MAIL, dict(stat_agility=15, stat_stamina=15, stat_armor=420)),
+    (8, 9, ARMOR, MAIL, dict(stat_strength=12, stat_stamina=10, stat_armor=270)),
+    (9, 10, ARMOR, MAIL, dict(stat_strength=15, stat_agility=10, stat_armor=380, stat_crit=1)),
+    (10, 11, ARMOR, MISC, dict(stat_strength=8, stat_stamina=10, stat_hit=1)),
+    (11, 11, ARMOR, MISC, dict(stat_agility=10, stat_stamina=8)),
+    (12, 12, ARMOR, MISC, dict(stat_strength=10, nature_res=10)),
+    (13, 12, ARMOR, MISC, dict(stat_agility=10, shadow_res=10)),
+    (14, 16, ARMOR, CLOTH, dict(stat_agility=12, stat_stamina=10, stat_armor=60)),
+    (15, 21, WEAPON, ONE_HANDED_SWORD, dict(stat_strength=10, stat_crit=1, damage_min=95, damage_max=177, delay_ms=2600)),
+    (16, 14, ARMOR, SHIELD, dict(stat_stamina=15, stat_armor=2500, block_value=40)),
+    (17, 15, WEAPON, BOW, dict(stat_agility=5, damage_min=60, damage_max=112, delay_ms=3000)),
+)
+# ItemTemplate columns that `operator_apply_item_edits` keeps out of an edit.
+ITEM_KEPT_COLUMNS = (
+    'entry', 'damage_school', 'lock_id', 'money_min', 'money_max', 'required_spell', 'required_honor_rank',
+    *(f'spellppmrate_{n}' for n in range(1, 6)), *(f'spellcategory_{n}' for n in range(1, 6)),
+    *(f'spellcharges_{n}' for n in range(1, 6)),
+)
+
+
+def create_outfit_items(host):
+    """Creates one Item template per entry of OUTFIT_ITEMS and returns their entries in that order."""
+    result = host.sql('SELECT * FROM game_item_template WHERE class = 4')[0]
+    columns = [column['name']['some'] for column in result['schema']['elements']]
+    base = {name: value for name, value in zip(columns, result['rows'][0]) if name not in ITEM_KEPT_COLUMNS}
+    stats = ('stat_strength', 'stat_agility', 'stat_stamina', 'stat_intellect', 'stat_spirit', 'stat_crit',
+             'stat_hit', 'stat_armor', 'block_value', 'holy_res', 'fire_res', 'nature_res', 'frost_res',
+             'shadow_res', 'arcane_res')
+    base.update({stat: 0 for stat in stats}, damage_min=0.0, damage_max=0.0, delay_ms=0, required_level=0,
+                required_skill=0, required_skill_rank=0, required_reputation_faction=0,
+                required_reputation_rank=0, allowed_class=0xFFFFFFFF, allowed_race=0xFFFFFFFF,
+                max_durability=100, quality=4, item_level=70, bonding=0, random_property=0,
+                **{f'spellid_{n}': 0 for n in range(1, 6)})
+    edits = [{'createItem': {'fields': {**base, 'name': f'Benchmark piece {slot}', 'inventory_type': inventory_type,
+                                        'class': item_class, 'subclass': subclass, **fields}}}
+             for slot, inventory_type, item_class, subclass, fields in OUTFIT_ITEMS]
+    before = {row[0] for row in host.rows('SELECT entry FROM game_item_template')}
+    host.call('operator_apply_item_edits', [edits])
+    return sorted({row[0] for row in host.rows('SELECT entry FROM game_item_template')} - before)
+
+
+def put_under_auras(host, unit, caster, debuff, auras):
+    """Fills the unit's first buff or debuff slots with inert Auras, then gives each its kind,
+    parameter and amount, which is all the folds read of an Aura."""
+    host.call('debug_fill_aura_slots', [unit, caster, debuff, len(auras)])
+    first = BUFF_SLOTS if debuff else 0
+    for offset, (kind, parameter, amount) in enumerate(auras):
+        host.sql(f'UPDATE game_aura SET eff_kind = {kind}, eff_p0 = {parameter}, amount = {amount} '
+                 f'WHERE target_guid = {unit} AND slot = {first + offset}')
+
+
+def outfit(host, characters, creatures, item_entries):
+    """Makes each Character a level 60 in OUTFIT_ITEMS under OUTFIT_CHARACTER_AURAS, with every skill it
+    has at its level 60 cap, and puts each engaged creature under OUTFIT_CREATURE_AURAS cast by its
+    Character. Items move into their slots by SQL, so no equip check needs the Character to know a
+    weapon or armor skill."""
+    for guid in characters:
+        host.call('debug_set_level', [guid, OUTFIT_LEVEL])
+        host.sql(f'UPDATE game_player_skill SET current = {OUTFIT_SKILL}, max_rank = {OUTFIT_SKILL} '
+                 f'WHERE character_guid = {guid}')
+        host.sql(f'DELETE FROM game_item_instance WHERE owner_guid = {guid}')
+        for (slot, *_), entry in zip(OUTFIT_ITEMS, item_entries):
+            host.call('debug_grant_item', [guid, entry, 1])
+            [(item,)] = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = {entry}')
+            host.sql(f'UPDATE game_item_instance SET slot = {slot} WHERE guid = {item}')
+        put_under_auras(host, guid, guid, False, OUTFIT_CHARACTER_AURAS)
+        host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
+    for creature, character in zip(creatures, characters):
+        put_under_auras(host, creature, character, True, OUTFIT_CREATURE_AURAS)
 
 
 def spawn_creatures(host, entry, layout):
@@ -545,12 +657,14 @@ async def end_combat(host, clients):
 async def run(host, args):
     database = host.identity()['__identity__'].removeprefix('0x').lower()
     layout = Layout(args)
-    entry = create_template(host)
+    entry = create_template(host, args.outfit)
     creatures = spawn_creatures(host, entry, layout)
     clients = []
     try:
         for index, place in enumerate(layout.characters):
             clients.append(await log_in(host, index, place))
+        if args.outfit:
+            outfit(host, [client.guid for client in clients], creatures[:args.pairs], create_outfit_items(host))
         paired = [*creatures[:args.pairs], *(client.guid for client in clients[:args.pairs])]
         phases = {}
         for name in PHASES:
@@ -640,6 +754,8 @@ def benchmark(args):
             guard.wait()
     parameters = {key: getattr(args, key) for key in ('characters', 'creatures', 'groups', 'group_spacing', 'radius',
                   'pairs', 'warmup', 'seconds', 'repeat', 'hz', 'speed', 'run_length')}
+    if args.outfit:
+        parameters['outfit'] = True
     return dict(metadata, label=args.label, parameters=parameters, wall_seconds=time.monotonic() - started,
                 missing_metrics=missing, notes=NOTES, phases=phases)
 
@@ -671,6 +787,8 @@ def main():
     parser.add_argument('--hz', type=float, default=2, help='heartbeats per second of a running Character')
     parser.add_argument('--speed', type=float, default=7, help='yards per second of a running Character')
     parser.add_argument('--run-length', type=float, default=40, help='yards of each run before a Character turns')
+    parser.add_argument('--outfit', action='store_true',
+                        help='each Character a level 60 in 17 Items with stats under 20 Auras, each paired creature under 5')
     parser.add_argument('--circle-radius', type=float, default=8, help='yards of the circle a chased Character runs')
     parser.add_argument('--quick', action='store_true', help='5 s warm-up and 15 s phases; writes no result unless --output')
     parser.add_argument('--timeout', type=int, default=900, help='seconds before the run stops its Host and fails')

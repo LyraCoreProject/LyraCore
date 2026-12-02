@@ -1,6 +1,9 @@
 import unittest
 
-from unit_bench import comparison, delta, missing_metrics, parse_metrics, stopped_early, window_costs
+from unit_bench import (
+    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, comparison, delta, missing_metrics, outfit,
+    parse_metrics, stopped_early, window_costs,
+)
 
 SHARD = 'c200aa'
 
@@ -134,6 +137,42 @@ class StoppedEarlyTest(unittest.TestCase):
         self.assertFalse(stopped_early([10.0, 9.0, 11.0]))
         self.assertTrue(stopped_early([10.0, 10.0, 4.0]))
         self.assertTrue(stopped_early([0.0]))
+
+
+class RecordingHost:
+    """Answers the item query `outfit` makes after each grant and records every call and statement."""
+
+    def __init__(self):
+        self.calls, self.statements = [], []
+
+    def call(self, reducer, arguments):
+        self.calls.append((reducer, arguments))
+
+    def sql(self, statement):
+        self.statements.append(statement)
+
+    def rows(self, query):
+        entry = int(query.rsplit('entry = ', 1)[1])
+        return [(entry * 10,)]
+
+
+class OutfitTest(unittest.TestCase):
+    def test_a_character_wears_every_equipment_slot_but_shirt_and_tabard_once(self):
+        slots = [slot for slot, *_ in OUTFIT_ITEMS]
+        self.assertEqual(sorted(slots), [*range(0, 3), *range(4, 18)])
+
+    def test_each_item_moves_into_its_slot_and_each_aura_gets_its_kind(self):
+        host = RecordingHost()
+        entries = list(range(100, 100 + len(OUTFIT_ITEMS)))
+        outfit(host, [7], [9], entries)
+        moves = [statement for statement in host.statements if statement.startswith('UPDATE game_item_instance')]
+        self.assertEqual(moves[0], 'UPDATE game_item_instance SET slot = 0 WHERE guid = 1000')
+        self.assertEqual(moves[-1], 'UPDATE game_item_instance SET slot = 17 WHERE guid = 1160')
+        self.assertIn(('debug_fill_aura_slots', [7, 7, False, len(OUTFIT_CHARACTER_AURAS)]), host.calls)
+        self.assertIn(('debug_fill_aura_slots', [9, 7, True, len(OUTFIT_CREATURE_AURAS)]), host.calls)
+        kinds = [statement for statement in host.statements if statement.startswith('UPDATE game_aura')]
+        self.assertEqual(len(kinds), len(OUTFIT_CHARACTER_AURAS) + len(OUTFIT_CREATURE_AURAS))
+        self.assertIn('WHERE target_guid = 9 AND slot = 32', kinds[len(OUTFIT_CHARACTER_AURAS)])
 
 
 if __name__ == '__main__':
