@@ -99,7 +99,7 @@ until it lands. The other three answer a request that a deadline settles.
 
 | Outbox | Receiver | `on_result` | Error policy | Fate |
 | --- | --- | --- | --- | --- |
-| `game_world_auction_answer` `realm_auction.rs:126` | `:671` | `:830` | Resend every 1 s through `game_auction_retry`, with no end, also for a refusal that always recurs. A Quote answer queues a second request, the Cancel, under the same operation | Call, step 2 |
+| `game_world_auction_answer` `realm_auction.rs:126` | `:671` | `:830` | Resend every 1 s through `game_auction_retry`, with no end, also for a refusal that always recurs. A Quote answer queues a second request, the Cancel, under the same operation. Auction Notices (outbid, won, sold) ride `game_world_delivery` (`:873-899`) and stay | Call, step 2 |
 | `game_instance_entry_answer` `instance_shard.rs:269` | `:465` | none | none | Call, step 2 |
 | `game_instance_reset_result` `instance_reset.rs:152` | `:232` | none | none | Call, step 2 |
 | `game_world_query_answer` `realm_communication.rs:215` | `:338` | none | none. Its list of Who matches has no bound | Call, step 2 |
@@ -295,6 +295,12 @@ Amended for step 2 (accepted 2026-12-02):
   publish cures.
 - A World Shard's Who answer holds at most one client reply's worth of matches and the total count,
   and the Realm Shard sums the counts.
+- An auction request (step 2.4) is never resent: Refused and Undelivered both refund, because
+  the Realm Shard committed nothing. Its answer resends on Refused and Undelivered and cannot be
+  abandoned; the World Shard accepts every answer it can decode, so a Refused answer is a layout
+  or listing mismatch that a publish cures. A page commits nothing and is not resent, and a World
+  Session has one list request in flight. `game_auction_retry` keeps only `Settle`; its
+  `Deliver` variant stays until publish B. Auction work toward a Shard refuses its removal.
 - Instance entry and reset (step 2.3) resend nothing: a player waits on each, so a call that is
   not Accepted ends the entry refused, answers the admission's source with the reason, or answers a
   reset target unavailable at once; an entry answer or a reset result is left to its deadline.
@@ -589,7 +595,7 @@ Each step is one independently mergeable pull request. The `.py` checks run thro
 | --- | --- | --- | --- | --- |
 | 0. Deletions | 11 | `native/directory.rs`, `native/realm_shard.rs`, `native/instance_shard.rs`, `native/handoff.rs`, `native/replacement.rs`, `native/transfer.rs`, `remote_bindings/`, `docs/schema.md`. With the Operator reducers: `native/realm_guild.rs`, `native/realm_auction.rs`, `native/realm_petition.rs`, `native/realm_mail.rs`, `native/instance_allocation.rs`, the matching `native-host/*.py` and `docs/architecture.md`, `docs/instance-lifecycle.md` | `peer_shards.rs`; `realm_shard`, `handoff`, `character-names`, `instance-shard` in `check.py`. `additive_upgrade.rs` cannot reach these tables: its baseline `859c7257` has none of them. With the Operator reducers: `realm_guild.py`, `realm_auction.py`, `realm_petition.py`, `instance_allocation.py`, `package_deletion.py` | One client-breaking publish with gameplay closed; the dead tables are empty everywhere |
 | 1. Channel and Package kinds. Publish A done in [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471); publish B open | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
-| 2. Requests and answers, one pull request per kind: 2.1 Mail, 2.2 Communication, 2.3 Instance, 2.4 Auction, 2.5 Guild, 2.6 Party | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs`; each adds its kind to `native/peer_call.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`, `peer_mail.rs`, `peer_communication.rs`, `peer_instance.rs`; the `check.py` checks `realm-communication` (which runs `realm_guild.py`, `realm_petition.py`, `realm_mail.py`, `realm_auction.py` and `realm_meeting_stone.py`), `instance-shard`, `instance-allocation`, `package-groups` and `package-deletion`. The shared `instance-resets` check runs on one Shard and reaches no outbox | Decision 6, per kind |
+| 2. Requests and answers, one pull request per kind: 2.1 Mail, 2.2 Communication, 2.3 Instance, 2.4 Auction, 2.5 Guild, 2.6 Party | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs`; each adds its kind to `native/peer_call.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`, `peer_mail.rs`, `peer_communication.rs`, `peer_instance.rs`, `peer_auction.rs`; the `check.py` checks `realm-communication` (which runs `realm_guild.py`, `realm_petition.py`, `realm_mail.py`, `realm_auction.py` and `realm_meeting_stone.py`), `instance-shard`, `instance-allocation`, `package-groups` and `package-deletion`. The shared `instance-resets` check runs on one Shard and reaches no outbox | Decision 6, per kind |
 | 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_peer_call_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
 | 4. One Transfer saga. 4.1, hardening, open | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md`; 4.1 adds `native/transfer_resolve.rs` | `peer_shards.rs` removal tests; `transfer_resolve.rs`; `package_transfer.py`, `package_relocation.py`, `transfer_recovery.py`, the Transfer and teleport checks in `check.py` | Decision 6. Publish A keeps the old receivers, so a Transfer in flight finishes; publish B needs the old Transfer outboxes and retry tables empty, not the source and arrival fences |
 
@@ -660,6 +666,13 @@ Found in step 4.1; not done there.
     this 0.01 × N × P, 80 a second at N = 4.
   - Together, N = 4, P = 2,000: 86.6 + 16 + 20 ≈ 123 calls/s per lane, about 369 with a threefold
     burst, against the measured 610.
+  - Auction pages are part of the auction term, and a client sets their rate. A World Session has
+    one list request in flight (step 2.4), so a session that browses as fast as it can holds one
+    call in each direction at a time and waits a round trip of both lanes between pages: that
+    bounds what one session takes of the lane to its turn in the queue, not to a rate, and a
+    per-session rate limit stays a follow-up. A request carries the Character's learned spells,
+    4 bytes each, only for the usable-items filter, so most requests are about 100 bytes; the
+    measured rate is the same at 100 B and 2 KB.
 
   One lane sends one call per round trip, so it carries a burst of B calls a second while a round
   trip stays under 1 / B: about 2.7 ms for the 369 above. The `/who` term grows with N, so the

@@ -5,7 +5,7 @@ use spacetimedb::{
 
 use super::{
     directory, fact_report, instance_shard, package_creation, package_guild, package_relocation,
-    realm_communication, realm_mail, realm_report, transfer_resolve,
+    realm_auction, realm_communication, realm_mail, realm_report, transfer_resolve,
 };
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
@@ -28,9 +28,11 @@ pub(crate) enum CallKind {
     CharacterFacts = 5,
     /// A World Shard's Character profile changes to its Realm Shard.
     CharacterProfiles = 6,
-    // 7, 8 and 10 are reserved for the Party, Guild and Auction kinds of ADR 0010 step 2.
+    // 7 and 8 are reserved for the Party and Guild kinds of ADR 0010 step 2.
     /// A Who or a whisper: the request, the Realm Shard's query of each World Shard, and its answer.
     Communication = 9,
+    /// An auction request and the Realm Shard's answer to it.
+    Auction = 10,
     /// Instance entry and Instance reset: the request, the Instance host's part and the answer.
     Instance = 11,
     /// A Mail on its way to its recipient: to the Realm Shard, which routes it on, or from the Realm
@@ -42,7 +44,7 @@ pub(crate) enum CallKind {
 }
 
 impl CallKind {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
@@ -50,6 +52,7 @@ impl CallKind {
         Self::CharacterFacts,
         Self::CharacterProfiles,
         Self::Communication,
+        Self::Auction,
         Self::Instance,
         Self::Mail,
         Self::TransferResolve,
@@ -210,6 +213,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::CharacterFacts => fact_report::apply(ctx, decode(payload)?),
         CallKind::CharacterProfiles => directory::apply_profiles(ctx, decode(payload)?),
         CallKind::Communication => realm_communication::apply(ctx, decode(payload)?),
+        CallKind::Auction => realm_auction::apply(ctx, decode(payload)?),
         CallKind::Instance => instance_shard::apply(ctx, decode(payload)?),
         CallKind::Mail => realm_mail::apply(ctx, decode(payload)?),
         CallKind::TransferResolve => transfer_resolve::apply(ctx, decode(payload)?),
@@ -301,6 +305,10 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(message) => return realm_communication::answered(ctx, target, message, outcome),
             Err(error) => error,
         },
+        Some(CallKind::Auction) => match decode(&call.payload) {
+            Ok(message) => return realm_auction::answered(ctx, target, message, outcome),
+            Err(error) => error,
+        },
         Some(CallKind::Instance) => match decode(&call.payload) {
             Ok(message) => return instance_shard::answered(ctx, target, message, outcome),
             Err(error) => error,
@@ -349,6 +357,9 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::Communication) => {
             decode::<realm_communication::Message>(&call.payload).map(|message| message.subject())
+        }
+        Some(CallKind::Auction) => {
+            decode::<realm_auction::Message>(&call.payload).map(|message| message.subject())
         }
         Some(CallKind::Instance) => {
             decode::<instance_shard::Message>(&call.payload).map(|message| message.subject())
@@ -612,6 +623,22 @@ mod tests {
                 CallKind::Instance,
                 layout::<crate::native::realm_party::Update>(),
                 "(revision:U64,characters:[(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64)],rosters:[(group_id:U64,leader:U64,loot_method:U8,loot_threshold:U8,master:U64,kind:U8,members:[(guid:U64,raid_slot:U8)],icons:[(icon:U8,target:U64)],disband:<some:(group_id:U64,members:[U64],survivor:<some:U64|none:()>)|none:()>)],events:[(recipient:U64,connection:U128,kind:U8,other:U64,payload:String)],absent:[U64],events_expire_micros:I64)",
+            ),
+            (
+                CallKind::Auction,
+                layout::<realm_auction::Message>(),
+                "<Request:(operation:U64,guid:U64,connection:U128,request:[U8])|Answer:(operation:U64,guid:U64,connection:U128,answer:[U8])>",
+            ),
+            // Kind 10 carries these as bytes inside its messages, decoded as strictly.
+            (
+                CallKind::Auction,
+                layout::<realm_auction::Request>(),
+                "<Query:(viewer:(guid:U64,level:U32,class:U8,learned:[U32]),house:U32,kind:U8,body:[U8])|List:(receipt:(operation_id:U64,auction_id:U32,actor_guid:U64,item_guid:U64,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,start_bid:U32,buyout:U32,duration_minutes:U32,deposit:U32,created_micros:I64,expires_micros:I64,house:U32,deposit_rate:U32,consignment_rate:U32,random_property_id:U32,item_text_id:U32),text:<some:String|none:()>)|RepeatListing:(operation_id:U64,auction_id:U32,actor_guid:U64,item_guid:U64,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,start_bid:U32,buyout:U32,duration_minutes:U32,deposit:U32,created_micros:I64,expires_micros:I64,house:U32,deposit_rate:U32,consignment_rate:U32,random_property_id:U32,item_text_id:U32)|Bid:(house:U32,id:U32,offer:U32)|Quote:(house:U32,id:U32)|Cancel:(house:U32,id:U32,paid:U32)|Import:(listing:(id:U32,listing_operation_id:U64,house:U32,owner_guid:U64,item_guid:U64,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,start_bid:U32,buyout:U32,highest_bidder_guid:U64,highest_bid:U32,deposit:U32,created_at:(__timestamp_micros_since_unix_epoch__:I64),expires_at:(__timestamp_micros_since_unix_epoch__:I64),revision:U64,deposit_rate:U32,consignment_rate:U32,random_property_id:U32,item_text_id:U32),receipt:(operation_id:U64,auction_id:U32,actor_guid:U64,item_guid:U64,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,start_bid:U32,buyout:U32,duration_minutes:U32,deposit:U32,created_micros:I64,expires_micros:I64,house:U32,deposit_rate:U32,consignment_rate:U32,random_property_id:U32,item_text_id:U32),text:<some:String|none:()>)>",
+            ),
+            (
+                CallKind::Auction,
+                layout::<realm_auction::Answer>(),
+                "<Query:[(opcode:U16,body:[U8])]|Quote:U32|Complete:(spent:U32,packets:[(opcode:U16,body:[U8])])|Listed:U32>",
             ),
             (
                 CallKind::Instance,

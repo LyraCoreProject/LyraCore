@@ -154,6 +154,13 @@ pub fn debug_queue_peer_call_before_channel(
                     .into(),
             )
         }
+        (CallKind::Auction, _) => {
+            return Err(
+                "auction calls had two outboxes before; queue them with the \
+                        debug_*_before_calls auction fixtures"
+                    .into(),
+            )
+        }
         (CallKind::Instance, _) => {
             return Err(
                 "Instance calls had five outboxes before; queue them with the \
@@ -1676,5 +1683,123 @@ pub fn debug_expired_reset_before_calls(
             party: crate::native::realm_party::snapshot(ctx, actor),
         },
     )?;
+    Ok(())
+}
+
+/// On a World Shard, lists Item `entry` of fixture Character `seller` for `deposit` copper, through
+/// the outbox from before Peer Calls when `before_calls`.
+#[reducer]
+pub fn debug_auction_list(
+    ctx: &ReducerContext,
+    seller: u64,
+    entry: u32,
+    start_bid: u32,
+    buyout: u32,
+    deposit: u32,
+    before_calls: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::list(
+        ctx,
+        seller,
+        entry,
+        start_bid,
+        buyout,
+        deposit,
+        before_calls,
+    )?;
+    Ok(())
+}
+
+/// On a World Shard, bids `offer` copper of fixture Character `bidder` on Listing `id`.
+#[reducer]
+pub fn debug_auction_bid(
+    ctx: &ReducerContext,
+    bidder: u64,
+    id: u32,
+    offer: u32,
+    before_calls: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::bid(ctx, bidder, id, offer, before_calls)?;
+    Ok(())
+}
+
+/// On the Realm Shard, answers auction `operation` of `guid` on `world` complete with `spent`.
+#[reducer]
+pub fn debug_auction_answer(
+    ctx: &ReducerContext,
+    world: Identity,
+    operation: u64,
+    guid: u64,
+    spent: u32,
+    before_calls: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::answer(
+        ctx,
+        world,
+        operation,
+        guid,
+        spent,
+        before_calls,
+    )
+}
+
+/// On a World Shard, lists Item `item_guid` from the bags of in-world `seller`.
+#[reducer]
+pub fn debug_auction_list_from_bags(
+    ctx: &ReducerContext,
+    seller: u64,
+    item_guid: u64,
+    start_bid: u32,
+    buyout: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::list_from_bags(
+        ctx, seller, item_guid, start_bid, buyout,
+    )?;
+    Ok(())
+}
+
+/// On a World Shard, cancels Listing `id` of in-world `seller`.
+#[reducer]
+pub fn debug_auction_cancel(ctx: &ReducerContext, seller: u64, id: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::cancel(ctx, seller, id)?;
+    Ok(())
+}
+
+/// On a World Shard, asks for list page `kind` for in-world `guid`, whose connection is its guid.
+#[reducer]
+pub fn debug_auction_query(
+    ctx: &ReducerContext,
+    guid: u64,
+    kind: u8,
+    body: Vec<u8>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::query(ctx, guid, kind, body)
+}
+
+/// On the Realm Shard, answers list request `operation` of `guid` on `world` with an empty page.
+#[reducer]
+pub fn debug_auction_page(
+    ctx: &ReducerContext,
+    world: Identity,
+    operation: u64,
+    guid: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::page(ctx, world, operation, guid)
+}
+
+/// Deletes `database` from this Shard's Peer Shards without waiting for its work, as a Shard that
+/// no longer lists another would.
+#[reducer]
+pub fn debug_forget_peer_shard(ctx: &ReducerContext, database: Identity) -> Result<(), String> {
+    use crate::peer::game_peer_shard;
+    crate::helpers::require_operator(ctx)?;
+    ctx.db.game_peer_shard().database().delete(database);
     Ok(())
 }
