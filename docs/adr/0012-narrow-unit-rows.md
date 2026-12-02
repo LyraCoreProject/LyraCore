@@ -88,6 +88,17 @@ database `spacetime_num_rows_scanned_total`, `spacetime_num_index_seeks_total` a
   faction, so none aggroes, 200 per group within 60 yd of its Characters, so in active cells. Half
   can wander and half stand. K = 40 engaged pairs through `debug_engage` both ways. The seeded
   world has no navigation data, so legs are straight lines.
+- **Outfit** (`--outfit`, added in step 6). By default a Character carries no Aura and one Item
+  with no stats, the starting weapon, and a creature carries nothing, so the folds of §5 scan
+  nothing. With `--outfit` each Character is a level 60 with its skills at 300, wears 17 Items with
+  stats, armor and resistances (every equipment slot but shirt and tabard), and holds 20 Auras: 12
+  that the melee folds read (strength, agility, stamina, all stats percent, attack power, crit, hit,
+  attack power percent, physical damage done, armor, fire resistance, physical crit) and 8 they
+  scan past. Each of the K creatures holds 5 debuffs from its Character (armor, attack power,
+  physical damage taken, 2 scanned past), and the template is a level 60 with level 60 damage. The
+  Items are Operator Item edits granted with `debug_grant_item` and moved into their slots by SQL;
+  the Auras are `debug_fill_aura_slots` rows given their kind, parameter and amount by SQL, which is
+  all a fold reads of an Aura. A result records `outfit` only when it is set.
 - **Phases,** in this order. Each phase adds only its own activity.
   - `idle`: nobody moves or fights.
   - `wander`: the wanderers wander.
@@ -294,6 +305,28 @@ Staleness:
 The `sheet_*` columns become the Character part of the row and retire as in §3. `native/view.rs`
 reads the row, and the sheet VALUES Relay moves to the builder, so a movement write no longer
 compares sheet values.
+
+Step 6 measured the folds before building the projection (`main` at `64c383248`, results
+`native-host/results/unit-cost/2026-12-02-64c383248-*.json`):
+
+- In the `combat` phase, `tick_melee` CPU per firing is 1.62 and 1.55 ms without `--outfit` and
+  5.45 and 4.49 ms with it (spread between identical runs 4% and 18%): 3.4 ms more per firing,
+  +214%. Rows scanned rise by 41,700 a second. `tick_creatures` rose 21% and 4% in the two pairs,
+  within its own spread.
+- A throwaway reducer on a scratch branch ran the swing-input folds (`swing_range_ctx`,
+  `attack_table_for`, `WeaponDamageTaken::of`, `effective_armor`, `defender_block_value`) 200
+  times per call. One pass costs 442 µs with an outfitted Character attacking its creature and
+  718 µs with the creature attacking the Character, against 55 µs for units without the outfit.
+  With Items and no Auras a pass costs 334 and 587 µs; with Auras and no Items, 149 and 144 µs. At
+  about 2 swings per `tick_melee` firing, the swing-input folds alone are about 1.2 ms of each
+  outfitted firing.
+- Counted on the scratch branch for one white swing by an outfitted Character: 43 Aura scans,
+  about 19 equipped-Item seeks and 9 `equipped_stat_bonus` calls, each of which looks up the
+  template, temporary enchantment, enchantments and random property of all 17 Items. The
+  projection would remove 22 of the Aura scans and all the Item reads; the rest stays folded on
+  read (Forms, crowd control, swing speed, weapon-class damage, procs, channels, immunity, stealth,
+  absorbs and seals). A creature's swing at that Character counts 35 Aura scans (19 removed), and a
+  critting Fireball 20 (9 removed) and 3 Item seeks (all removed).
 
 ## 6. Aura Holder as a table
 
