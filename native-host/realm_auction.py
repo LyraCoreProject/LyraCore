@@ -177,10 +177,12 @@ def check(host, worlds, character, received):
     assert not host.rows(f'SELECT id FROM game_auction WHERE id = {cancelled}')
 
     pending = listing(with_text=True)
-    host.call('operator_remove_peer_shard', [host.identity()], database=west)
+    # The western Shard runs no Peer Calls, so the Realm's answer waits in its Peer Call retry table.
+    host.call('debug_set_peer_call_outage', [True], database=west)
     bid(bidder, remote_npc, pending, 700)
     host.wait_until(lambda: host.rows(f'SELECT operation FROM game_auction_transaction WHERE guid = {buyer}', west), 'bid was not retained pending its answer')
     host.wait_until(lambda: not host.rows(f'SELECT id FROM game_auction WHERE id = {pending}'), 'Realm did not commit the buyout')
+    host.wait_until(lambda: host.rows('SELECT id FROM game_peer_call_retry'), 'the answer did not wait to resend')
     assert money(west, buyer) == 8600
     try:
         host.call('debug_teleport', [buyer, 0, 0, 0, 0, 0], database=west)
@@ -190,8 +192,8 @@ def check(host, worlds, character, received):
         raise AssertionError('teleport was accepted while an auction transaction was settling')
     assert host.rows(f'SELECT map_id FROM game_world_entity WHERE guid = {buyer}', west) == [[1]]
     host.call('debug_set_money', [buyer, 4294967295], database=west)
-    host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=west)
-    host.wait_until(lambda: host.rows(f'SELECT copper FROM game_auction_transaction WHERE guid = {buyer}', west) == [[200]], 'buyout excess was not retained at purse cap')
+    host.call('debug_set_peer_call_outage', [False], database=west)
+    host.wait_until(lambda: host.rows(f'SELECT copper FROM game_auction_transaction WHERE guid = {buyer}', west) == [[200]], 'buyout excess was not retained at purse cap', timeout=45)
     host.call('debug_set_money', [buyer, 1000], database=west)
     result(bidder, pending, 2, extra=struct.pack('<I', 25))
     assert money(west, buyer) == 1200

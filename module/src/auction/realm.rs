@@ -11,6 +11,34 @@ pub(crate) fn reserve_listing(
 ) -> Result<AuctionOperationReceipt, AuctionRefusal> {
     let house = auction_house_for_interaction(ctx, seller_guid, auctioneer_guid)
         .ok_or(AuctionRefusal::Database)?;
+    reserve(ctx, operation_id, seller_guid, item_guid, house, terms)
+}
+
+/// `reserve_listing` in house 1 at the 15% deposit and 5% cut, with no auctioneer.
+#[cfg(feature = "package_test_fixture")]
+pub(crate) fn reserve_fixture_listing(
+    ctx: &ReducerContext,
+    operation_id: u64,
+    seller_guid: u64,
+    item_guid: u64,
+    terms: ListingTerms,
+) -> Result<AuctionOperationReceipt, AuctionRefusal> {
+    let house = AuctionHousePolicy {
+        id: 1,
+        deposit_rate: 15,
+        consignment_rate: 5,
+    };
+    reserve(ctx, operation_id, seller_guid, item_guid, house, terms)
+}
+
+fn reserve(
+    ctx: &ReducerContext,
+    operation_id: u64,
+    seller_guid: u64,
+    item_guid: u64,
+    house: AuctionHousePolicy,
+    terms: ListingTerms,
+) -> Result<AuctionOperationReceipt, AuctionRefusal> {
     let listing = prepare_from_source(
         &CtxSource { ctx },
         ListingRequest {
