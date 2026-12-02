@@ -1559,7 +1559,6 @@ fn run_package_stage(args: &WorldImportArgs, family: &str) -> Result<()> {
 
 #[derive(Default)]
 pub(crate) struct DumpPlan {
-    pub(crate) stmts: Vec<String>,
     pub(crate) loads: Vec<TableLoad>,
     pub(crate) spawn_batches: Vec<String>,
     pub(crate) spawn_row_count: usize,
@@ -2717,7 +2716,6 @@ fn combined_vmangos_plan(source: &impl TableRows, args: &WorldImportArgs) -> Res
         if plan.item_replacement.is_some() {
             combined.item_replacement = plan.item_replacement;
         }
-        combined.stmts.extend(plan.stmts);
         combined.loads.extend(plan.loads);
         combined.stamps.extend(plan.stamps);
         combined.spawn_batches.extend(plan.spawn_batches);
@@ -2791,9 +2789,8 @@ fn writes_family(args: &WorldImportArgs, family: &str) -> bool {
 }
 
 impl DumpPlan {
-    /// Adds a companion family's plan; its statements run before this plan's reducer batches.
+    /// Adds a companion family's plan; its loads run before this plan's reducer batches.
     fn absorb(&mut self, companion: DumpPlan) -> Result<()> {
-        self.stmts.extend(companion.stmts);
         self.loads.extend(companion.loads);
         self.stamps.extend(companion.stamps);
         let mut manifests = Vec::new();
@@ -2966,8 +2963,7 @@ pub(crate) fn emit_plan(
     }
     if !args.apply {
         println!(
-            "-- DRY RUN: {} SQL statements, {} EventAI definition batch(es) for {} definitions and {} instructions, {} relay definition batch(es) for {} definitions, {} creature-spawn batch(es) for {} spawns, and {} gameobject batch(es) for {} spawns (of {SPAWN_BATCH}).\n",
-            plan.stmts.len(),
+            "-- DRY RUN: {} EventAI definition batch(es) for {} definitions and {} instructions, {} relay definition batch(es) for {} definitions, {} creature-spawn batch(es) for {} spawns, and {} gameobject batch(es) for {} spawns (of {SPAWN_BATCH}).\n",
             plan.eventai_definition_batches.len(),
             plan.eventai_definition_count,
             plan.eventai_instruction_count,
@@ -2978,16 +2974,8 @@ pub(crate) fn emit_plan(
             plan.go_batches.len(),
             plan.go_row_count
         );
-        for s in &plan.stmts {
-            println!("{s};\n");
-        }
         for load in &plan.loads {
-            println!(
-                "-- load_rows {} {}: {} rows; the first batch clears the rows the family owns.\n",
-                load.family,
-                load.table,
-                load.rows.len()
-            );
+            println!("{}\n", load.dry_run_line());
         }
         if family_active(args, "creature-ai") {
             println!(
@@ -3054,7 +3042,6 @@ pub(crate) fn emit_plan(
         )
     })?;
     let loads = args.shard.prepare_loads(&plan.loads)?;
-    args.shard.run_sql_statements(&plan.stmts, "spell")?;
     args.shard.load(&loads)?;
     for (reducer, batch) in plan.reducer_batches(args)? {
         args.shard

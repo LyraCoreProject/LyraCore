@@ -291,10 +291,6 @@ pub(crate) fn field<'a>(row: &'a crate::world_source::Row, column: &str) -> Resu
     row.raw(column)
 }
 
-pub(crate) fn sql_str(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
 pub(crate) fn sha256_hex(bytes: &[u8]) -> Result<String> {
     use std::io::Write;
     let mut child = Command::new("sha256sum")
@@ -318,8 +314,4 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> Result<String> {
         .next()
         .with_context(|| format!("sha256sum produced no output: {stdout:?}"))?;
     Ok(digest.to_string())
-}
-
-pub(crate) fn sql_text(s: &str) -> String {
-    sql_str(s)
 }

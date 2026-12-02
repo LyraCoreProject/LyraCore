@@ -2,25 +2,16 @@ use std::collections::BTreeMap;
 
 use lyracore_package_delta::{packed_spell_effect_id, FieldValue};
 
-use crate::dump::sql_text;
+use lyracore_shared::import_sql::canonical;
+
 use crate::load::{Row, Value};
 
-/// `columns` named as one `load_rows` row.
+/// `columns` named as one `load_rows` row. The Base Snapshot keeps the Rust field names, such as
+/// `p0`, which SpacetimeDB 2.14 publishes as `p_0`.
 fn named_row(columns: Vec<(&'static str, FieldValue)>) -> Row {
     columns.into_iter().fold(Row::new(), |row, (name, value)| {
-        row.with(published_name(name), field_value(value))
+        row.with(canonical(name), field_value(value))
     })
-}
-
-/// The Base Snapshot keeps the Rust field names; SpacetimeDB 2.14 publishes a digit after a
-/// letter with an underscore before it.
-fn published_name(name: &'static str) -> &'static str {
-    match name {
-        "p0" => "p_0",
-        "p0_kind" => "p_0_kind",
-        "p1" => "p_1",
-        other => other,
-    }
 }
 
 fn field_value(value: FieldValue) -> Value {
@@ -165,11 +156,6 @@ impl SpellHeaderRow {
         ]
     }
 
-    #[cfg(test)]
-    pub(crate) fn sql_values(&self) -> String {
-        sql_tuple(&self.stored_columns())
-    }
-
     /// The `game_spell` row this header stores.
     pub(crate) fn load_row(&self) -> Row {
         named_row(self.stored_columns())
@@ -243,10 +229,6 @@ impl SpellEffectRow {
         ]
     }
 
-    pub(crate) fn sql_values(&self) -> String {
-        sql_tuple(&self.stored_columns())
-    }
-
     /// The `game_spell_effect` row this effect stores.
     pub(crate) fn load_row(&self) -> Row {
         named_row(self.stored_columns())
@@ -268,22 +250,6 @@ impl SpellEffectRow {
     }
 }
 
-fn sql_tuple(columns: &[(&'static str, FieldValue)]) -> String {
-    let mut out = String::from("(");
-    for (index, (_, value)) in columns.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        match value {
-            FieldValue::Str(text) => out.push_str(&sql_text(text)),
-            FieldValue::U64(n) => out.push_str(&n.to_string()),
-            other => out.push_str(&other.to_string()),
-        }
-    }
-    out.push(')');
-    out
-}
-
 #[derive(serde::Serialize)]
 pub(crate) struct ReagentRow {
     pub id: u64,
@@ -300,14 +266,6 @@ impl ReagentRow {
             .with("item_entry", self.item_entry)
             .with("count", self.count)
     }
-
-    #[cfg(test)]
-    pub fn sql_values(&self) -> String {
-        format!(
-            "({},{},{},{})",
-            self.id, self.spell_id, self.item_entry, self.count
-        )
-    }
 }
 
 #[derive(serde::Serialize)]
@@ -321,11 +279,6 @@ impl AiMetadataRow {
         Row::new()
             .with("spell_id", self.spell_id)
             .with("exclude_caster", self.exclude_caster)
-    }
-
-    #[cfg(test)]
-    pub fn sql_values(&self) -> String {
-        format!("({},{})", self.spell_id, self.exclude_caster)
     }
 }
 
@@ -534,34 +487,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn sql_quotes_text_and_writes_a_bare_unsigned_64_bit_value() {
-        let sql = header(133, "Fireball").sql_values();
-
-        assert!(sql.starts_with("(133,'Fireball',0,30,"), "{sql}");
-        assert!(sql.contains(",18446744073709551615,"), "{sql}");
-        assert!(
-            sql.ends_with(
-                ",true,0,0,3,18446744073709551615,0,0,0,8000,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,0,0,133,15,0,1,5,24.0,0,0)"
-            ),
-            "{sql}"
-        );
-    }
-
-    #[test]
-    fn sql_keeps_combo_scaling_before_the_vmangos_columns() {
+    fn a_stored_row_names_the_columns_the_snapshot_omits_by_their_published_names() {
         let mut spell = header(133, "Fireball");
         spell.max_duration_ms = 13000;
-        spell.custom_flags = 64;
-        spell.min_target_level = 12;
-        spell.single_target_key = 99;
-        assert!(spell
-            .sql_values()
-            .ends_with(",13000,64,12,99,0,0,0,0,0,0,0,-1,0,0,0,0,0,133,15,0,1,5,24.0,0,0)"));
+        let row = spell.load_row();
+        assert_eq!(row.get("max_duration_ms"), Some(&Value::Int(13000)));
+        assert_eq!(row.get("family_flags"), Some(&Value::Int(u64::MAX.into())));
 
         let mut effect = effect(133, 0);
         effect.points_per_combo = 3.5;
-        effect.bonus_coefficient = 0.75;
-        assert!(effect.sql_values().ends_with(",3.5,0.75,false)"));
+        effect.p0_kind = 4;
+        let row = effect.load_row();
+        assert_eq!(row.get("id"), Some(&Value::Int(133 << 2)));
+        assert_eq!(row.get("points_per_combo"), Some(&Value::Float(3.5)));
+        assert_eq!(row.get("p_0_kind"), Some(&Value::Int(4)));
+        assert_eq!(row.get("p0_kind"), None);
     }
 
     #[test]
@@ -592,7 +532,6 @@ pub(crate) mod tests {
 
         assert!(json.contains(r#""per_level":0.0"#), "{json}");
         assert!(json.contains(r#""radius_yd":12.5"#), "{json}");
-        assert!(effect(133, 0).sql_values().contains(",0.0,"));
     }
 
     #[test]

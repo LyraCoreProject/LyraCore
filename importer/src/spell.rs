@@ -16,7 +16,8 @@ mod shield_tests;
 #[cfg(test)]
 use crate::spell_dbc::read_spells;
 use crate::spell_dbc::Spell;
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
+use lyracore_package_delta::ids::{CURATED_TRAINER_ID_CEIL, CURATED_TRAINER_ID_FLOOR};
 use wow_dbc::vanilla_tables::spell_cast_times::{SpellCastTimes, SpellCastTimesKey};
 use wow_dbc::vanilla_tables::spell_duration::{SpellDuration, SpellDurationKey};
 use wow_dbc::vanilla_tables::spell_radius::{SpellRadius, SpellRadiusKey};
@@ -658,7 +659,7 @@ pub(crate) fn derive_spell_rows(
         push_spell_effect_rows(s, &header, dbc, &allow, &mut acc);
     }
 
-    let trainer_rows = trainer_offering_rows(trainers, &acc.spell_levels, &acc.wrapper_to_rank);
+    let trainer_rows = trainer_offering_rows(trainers, &acc.spell_levels, &acc.wrapper_to_rank)?;
 
     Ok((
         SpellRows {
@@ -1260,7 +1261,10 @@ fn push_spell_effect_rows(
         cov.real += 1;
         *cov.by_kind.entry(synth.kind).or_default() += 1;
         if !allow.is_empty() {
-            samples.push(format!("    [synthetic+curated] {}", synth.sql_values()));
+            samples.push(format!(
+                "    [synthetic+curated] spell {spell_id} eff{}: kind=0x{:02X} base={}",
+                synth.effect_index, synth.kind, synth.base_points
+            ));
         }
         effect_rows.push(synth);
     }
@@ -1581,7 +1585,7 @@ fn trainer_offering_rows(
     trainers: &[(u32, Vec<u32>)],
     spell_levels: &BTreeMap<u32, u8>,
     wrapper_to_rank: &BTreeMap<u32, u32>,
-) -> Vec<TrainerRow> {
+) -> Result<Vec<TrainerRow>> {
     let mut trainer_rows: Vec<TrainerRow> = Vec::new();
     let mut trainer_missing: Vec<u32> = Vec::new();
     for (entry, ids) in trainers {
@@ -1598,7 +1602,7 @@ fn trainer_offering_rows(
             match spell_levels.get(&rank) {
                 Some(&lvl) => {
                     let cost = trainer_cost(lvl);
-                    let id = CURATED_TRAINER_ID_BASE + trainer_rows.len() as u64;
+                    let id = CURATED_TRAINER_ID_FLOOR + trainer_rows.len() as u64;
                     trainer_rows.push(TrainerRow {
                         id,
                         trainer_entry: *entry,
@@ -1624,8 +1628,14 @@ fn trainer_offering_rows(
             trainer_missing,
         );
     }
-
-    trainer_rows
+    let room = CURATED_TRAINER_ID_CEIL - CURATED_TRAINER_ID_FLOOR + 1;
+    ensure!(
+        trainer_rows.len() as u64 <= room,
+        "--trainer offers {} spells, more than the {room} curated trainer offer ids \
+         {CURATED_TRAINER_ID_FLOOR}..={CURATED_TRAINER_ID_CEIL} hold; offer fewer",
+        trainer_rows.len()
+    );
+    Ok(trainer_rows)
 }
 
 fn fishing_marker_rows() -> Vec<SpellEffectRow> {
@@ -1716,11 +1726,6 @@ fn spell_loads(rows: &SpellRows, only: &[u32], curated_trainers_requested: bool)
     }
     loads
 }
-
-pub(crate) const CURATED_TRAINER_ID_BASE: u64 =
-    lyracore_package_delta::ids::CURATED_TRAINER_ID_FLOOR;
-pub(crate) const CURATED_TRAINER_ID_SPAN: u64 =
-    lyracore_package_delta::ids::CURATED_TRAINER_ID_CEIL - CURATED_TRAINER_ID_BASE;
 
 fn trainer_cost(required_level: u8) -> u32 {
     (required_level.max(1) as u32) * 50
@@ -1914,7 +1919,7 @@ pub(crate) mod tests {
             }],
             follow_ups: vec![(133, 116)],
             trainers: vec![TrainerRow {
-                id: CURATED_TRAINER_ID_BASE,
+                id: CURATED_TRAINER_ID_FLOOR,
                 trainer_entry: 5_090_042,
                 spell_id: 133,
                 cost: 100,
@@ -1960,13 +1965,18 @@ pub(crate) mod tests {
                 _ => "spell_id",
             };
             match (&load.scope, load.table) {
+                // A Package Form's Form Set row belongs to Package Deltas, as in the Module's arm.
+                (Some(keys), "game_spell_form") => sql.extend(keys.iter().map(|key| {
+                    format!(
+                        "DELETE FROM game_spell_form WHERE spell_id = {key} AND form_id < {PACKAGE_FORM_ID_FLOOR}"
+                    )
+                })),
                 (Some(keys), table) => sql.extend(
                     keys.iter()
                         .map(|key| format!("DELETE FROM {table} WHERE {scope_column} = {key}")),
                 ),
                 (None, "game_trainer_spell") => sql.push(format!(
-                    "DELETE FROM game_trainer_spell WHERE id >= {CURATED_TRAINER_ID_BASE} AND id < {}",
-                    CURATED_TRAINER_ID_BASE + CURATED_TRAINER_ID_SPAN
+                    "DELETE FROM game_trainer_spell WHERE id >= {CURATED_TRAINER_ID_FLOOR} AND id <= {CURATED_TRAINER_ID_CEIL}"
                 )),
                 (None, "game_spell_form") => sql.push(format!(
                     "DELETE FROM game_spell_form WHERE spell_id < 50000 AND form_id < {PACKAGE_FORM_ID_FLOOR}"
@@ -2103,6 +2113,10 @@ pub(crate) mod tests {
         }
         bytes.push(0);
         T::read(&mut std::io::Cursor::new(bytes)).unwrap()
+    }
+
+    fn reagent(row: &ReagentRow) -> (u64, u32, u32, u32) {
+        (row.id, row.spell_id, row.item_entry, row.count)
     }
 
     fn fixture_tables() -> SpellTables {
@@ -2377,7 +2391,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn vmangos_finishers_keep_combo_scaling_and_source_flags_in_sql() {
+    fn vmangos_finishers_keep_combo_scaling_and_source_flags() {
         let source = crate::vmangos_spell::fixture();
         let connection = source.fixture_connection();
         connection.execute_batch("UPDATE spell_template SET school=0, attributesEx=1049088, spellFamilyName=8, effect2=0, effectPointsPerComboPoint1=5, customFlags=1024, minTargetLevel=7, effectBonusCoefficient1=0.5, startRecoveryCategory=133, startRecoveryTime=1000 WHERE build=5875").unwrap();
@@ -2389,19 +2403,20 @@ pub(crate) mod tests {
         assert_ne!(header.cast_flags & CAST_FLAG_COMBO_FINISHER, 0);
         assert_eq!((header.gcd_ms, header.gcd_category), (1000, 133));
         assert_eq!((header.duration_ms, header.max_duration_ms), (6000, 21000));
-        let header_sql = header.sql_values();
-        let values: Vec<_> = header_sql.trim_matches(['(', ')']).split(',').collect();
-        assert_eq!(values.len(), 50);
-        assert_eq!(values[48], "1049088");
-        assert_eq!(values[42], "133");
-        assert_eq!(&values[25..28], &["21000", "1024", "7"]);
+        assert_eq!(
+            (
+                header.attributes_ex,
+                header.custom_flags,
+                header.min_target_level
+            ),
+            (1049088, 1024, 7)
+        );
         let effect = &rows.effects[0];
         assert_eq!(effect.kind, E_FINISHER_DAMAGE);
         assert_eq!(
             (effect.points_per_combo, effect.bonus_coefficient),
             (5.0, 0.5)
         );
-        assert!(effect.sql_values().ends_with(",5.0,0.5,false)"));
     }
 
     #[test]
@@ -2721,18 +2736,9 @@ pub(crate) mod tests {
         let seal = effects(21082);
         assert_eq!(seal.len(), 4);
         assert_eq!((seal[3].kind, seal[3].base_points), (A_SEAL, 20));
-        assert!(rows
-            .reagents
-            .iter()
-            .map(ReagentRow::sql_values)
-            .collect::<Vec<_>>()
-            .contains(&"(61984,7748,10940,2)".to_owned()));
-        assert!(rows
-            .reagents
-            .iter()
-            .map(ReagentRow::sql_values)
-            .collect::<Vec<_>>()
-            .contains(&"(61985,7748,10938,2)".to_owned()));
+        let reagents: Vec<_> = rows.reagents.iter().map(reagent).collect();
+        assert!(reagents.contains(&(61984, 7748, 10940, 2)));
+        assert!(reagents.contains(&(61985, 7748, 10938, 2)));
     }
 
     #[test]
@@ -3253,9 +3259,9 @@ pub(crate) mod tests {
         assert_eq!(
             rows.eventai_metadata
                 .iter()
-                .map(AiMetadataRow::sql_values)
+                .map(|row| (row.spell_id, row.exclude_caster))
                 .collect::<Vec<_>>(),
-            ["(5090003,true)"]
+            [(5090003, true)]
         );
         assert_eq!(
             (header.power_type, header.cost, header.cast_time_ms),
@@ -3290,11 +3296,8 @@ pub(crate) mod tests {
             (3, 0x1234_5678_8000_0001)
         );
         assert_eq!(
-            rows.reagents
-                .iter()
-                .map(ReagentRow::sql_values)
-                .collect::<Vec<_>>(),
-            ["(40720024,5090003,111,2)", "(40720031,5090003,888,9)"]
+            rows.reagents.iter().map(reagent).collect::<Vec<_>>(),
+            [(40720024, 5090003, 111, 2), (40720031, 5090003, 888, 9)]
         );
         assert_eq!(
             rows.effects
@@ -5391,6 +5394,30 @@ pub(crate) mod tests {
             spell_tables.map(|table| (table, Some(vec![78, 7386]))),
             "two spells in every spell table, with the duplicate removed"
         );
+    }
+
+    #[test]
+    fn an_only_import_writes_the_fishing_markers_of_its_listed_spells_only() {
+        let rows = SpellRows {
+            fishing: fishing_marker_rows(),
+            ..SpellRows::default()
+        };
+        let markers = |only: &[u32]| {
+            let loads = spell_loads(&rows, only, false);
+            let effects = loads
+                .iter()
+                .find(|load| load.table == "game_spell_effect")
+                .unwrap();
+            effects
+                .rows
+                .iter()
+                .map(|row| row.get("spell_id").cloned())
+                .collect::<Vec<_>>()
+        };
+        let spell = |id: u32| Some(crate::load::Value::from(id));
+        assert_eq!(markers(&[]), [spell(7620), spell(7731), spell(7732)]);
+        assert_eq!(markers(&[7620]), [spell(7620)]);
+        assert!(markers(&[133]).is_empty());
     }
 
     #[test]

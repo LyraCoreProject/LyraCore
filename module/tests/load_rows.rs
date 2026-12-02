@@ -428,4 +428,30 @@ fn a_scoped_load_replaces_only_its_listed_scopes_and_refuses_a_row_outside_them(
         "{text}"
     );
     assert_eq!(follow_ups(&shard).len(), 3);
+
+    shard.insert_row(
+        "game_spell_group",
+        &[
+            ("id", &9_000_001u64),
+            ("group_id", &1062u32),
+            ("spell_id", &9884u32),
+        ],
+    );
+    let groups = shard.query_rows("SELECT id FROM game_spell_group").len();
+    for table in [
+        "game_form",
+        "game_form_spell",
+        "game_spell_group",
+        "game_spell_group_rule",
+    ] {
+        let text = call(&shard, "spell", table, "clear", &0u32.to_le_bytes());
+        assert!(
+            text.contains(&format!("`{table}` takes no clear")),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        shard.query_rows("SELECT id FROM game_spell_group").len(),
+        groups
+    );
 }

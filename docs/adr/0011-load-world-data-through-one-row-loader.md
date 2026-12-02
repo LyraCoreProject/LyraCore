@@ -314,7 +314,7 @@ Each step is one pull request that merges on its own. The steps that need no des
    reducer takes the Import Family as its first argument, `load_rows(family, table, mode, rows)`,
    because two families load disjoint slices of one table (`game_start_item`: the `dbc` family
    below id 1,000,000, the `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s
-   variants as `clear` and `insert`, and column names in snake case (`value_1`, where the SQL
+   variants as `clear`, `insert` and `scoped`, and column names in snake case (`value_1`, where the SQL
    statements wrote `value1`).
    No native check imports a world; `import_sql_defaults.txt` has 124 lines, and each still
    equals its published `#[default]`.

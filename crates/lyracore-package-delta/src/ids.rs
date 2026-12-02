@@ -6,12 +6,11 @@ pub const CURATED_RESERVED_ID_FLOOR: u32 = 1_000_000;
 
 pub const CURATED_RESERVED_ID_CEIL: u32 = 5_200_499;
 
-/// The spell family's curated trainer offers, which `--trainer` writes; the trainers family owns
-/// every other offer.
+/// The spell family's curated trainer offers, which `--trainer` writes. The trainers family owns
+/// every offer, so its clear removes these too.
 pub const CURATED_TRAINER_ID_FLOOR: u64 = 5_200_000;
 
-/// One past the last curated trainer offer id.
-pub const CURATED_TRAINER_ID_CEIL: u64 = CURATED_TRAINER_ID_FLOOR + 500;
+pub const CURATED_TRAINER_ID_CEIL: u64 = CURATED_TRAINER_ID_FLOOR + 499;
 
 pub const RESERVED_ID_FLOOR: u32 = lower(FIXTURE_RESERVED_ID_FLOOR, CURATED_RESERVED_ID_FLOOR);
 

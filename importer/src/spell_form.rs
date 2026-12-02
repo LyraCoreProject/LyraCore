@@ -178,7 +178,7 @@ pub(crate) fn form_rows(dbc: &[ShapeshiftFormEntry]) -> FormRows {
 }
 
 /// The Forms the import writes and their passives, each load replacing only those Forms, so a
-/// Package Form and a seeded one survive. Without Forms it writes no load.
+/// Package Form survives. Without Forms it writes no load.
 pub(crate) fn form_loads(rows: &FormRows) -> Vec<TableLoad> {
     if rows.forms.is_empty() {
         return Vec::new();

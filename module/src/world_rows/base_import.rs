@@ -649,13 +649,19 @@ fn event_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
     }
 }
 
-/// Spells below `FIXTURE_SPELL_ID_FLOOR` and Forms below `PACKAGE_FORM_ID_FLOOR` belong to the
-/// spell family; a Form Set row for a Package Form belongs to Package Deltas. A full import clears
-/// its spells; an `--only` import lists them as scopes. Forms and spell groups are always scoped
-/// to the ones the import names, so seeded and Package Forms and seeded groups survive.
+/// What a spell import replaces and keeps, Package Forms among the kept: `docs/data-ingestion.md`.
 fn spell_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
     let source_spell = |spell_id: u32| spell_id < FIXTURE_SPELL_ID_FLOOR;
     let spell = |spell_id: u32| u64::from(spell_id);
+    let names_its_scopes = matches!(
+        table,
+        "game_form" | "game_form_spell" | "game_spell_group" | "game_spell_group_rule"
+    );
+    if names_its_scopes && mode == LoadMode::Clear {
+        return Err(format!(
+            "`{table}` takes no clear: a spell import replaces only the Forms and spell groups it lists"
+        ));
+    }
     match table {
         "game_spell" => scoped!(
             db,
@@ -741,7 +747,7 @@ fn spell_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
             |row| u64::from(row.group_id)
         ),
         "game_trainer_spell" => keyed!(db, mode, rows, game_trainer_spell.id, |row| {
-            (CURATED_TRAINER_ID_FLOOR..CURATED_TRAINER_ID_CEIL).contains(&row.id)
+            (CURATED_TRAINER_ID_FLOOR..=CURATED_TRAINER_ID_CEIL).contains(&row.id)
         }),
         _ => refused(SPELL_FAMILY, table),
     }

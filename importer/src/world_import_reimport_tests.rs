@@ -174,8 +174,12 @@ fn reimport(family: &str, bounds: &[Bound], outside: impl Fn(&Bound) -> Option<R
             .map(|row| row.clone().set(bound.column, past))
             .or_else(|| outside(bound))
             .unwrap();
+        let probe = TableLoad {
+            rows: vec![row],
+            ..load.clone()
+        };
         let refusal = shard
-            .prepare_loads(&[TableLoad::new(load.family, load.table, vec![row])])
+            .prepare_loads(&[probe])
             .and_then(|batches| shard.load(&batches))
             .unwrap_err();
         assert!(
@@ -580,9 +584,7 @@ fn a_gameobject_pool_reload_empties_the_members_and_links_until_they_reload() {
 }
 
 /// A scoped table's bound: a stored row of `owned` is in the load's scope and replaced, one of
-/// `kept` lies outside every listed scope and survives. `game_form` and `game_spell_group_rule`
-/// are keyed by their scope, so the sample writes the replaced key again; their arms share this
-/// path with `game_form_spell` and `game_spell_group`.
+/// `kept` lies outside every listed scope and survives.
 const fn scoped_on(
     table: &'static str,
     key: &'static str,

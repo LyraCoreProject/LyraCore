@@ -1411,10 +1411,13 @@ one.
 _Avoid_: custom spell, fake spell
 
 **Import Family**:
-One named slice of base data the importer loads as a unit and reloads whole, such as "spell",
-"creatures" or "quests". Import provenance and Package Delta apply both work per family: a family's
-Package claims are reapplied as the last stage of its import, in one transaction. Every claimable
-table belongs to exactly one family.
+One named slice of base data the importer loads as a unit, such as "spell", "creatures" or
+"quests". An import replaces the rows the family owns, or, for an `--only` spell import, those of
+the spells it lists. Import provenance and Package Delta apply both work per family: a family's
+Package claims are reapplied as the last stage of its import, in one transaction. Each claimable
+table's claims belong to one family, though two families can load one table: `dbc` and `globals`
+each load a slice of `game_start_item`, and `spell` writes curated offers into the trainers
+family's `game_trainer_spell`.
 _Avoid_: data family, import group, dataset
 
 **Package Delta**:

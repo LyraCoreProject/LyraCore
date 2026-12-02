@@ -591,11 +591,10 @@ After import, `import-world.sh` verifies that native definition subjects are wel
 The Compatibility Manifest remains the authority for source values and dependency paths. Real-client
 Verification should cover one source-backed rule and one creature with no native definition.
 
-The SQL apply path of the families not yet on `load_rows` checks every generated INSERT's column
-and value counts after adding shared migration defaults, before its first write. A malformed plan
-therefore cannot clear spell effects and then fail on an INSERT arity error. SQL statements still
-commit separately. Runtime constraints or a transport failure can leave a partial import; stop play
-and rerun the same import before calling publish repair and resuming play.
+An import encodes every `load_rows` batch against the published Module and probes each table before
+its first write, so a row the Module cannot hold refuses the run before it clears anything. Each
+batch still commits on its own. Runtime constraints or a transport failure can leave a partial
+import; stop play and rerun the same import before calling publish repair and resuming play.
 
 ## Client catalogues and Transports
 

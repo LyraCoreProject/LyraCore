@@ -41,7 +41,6 @@ fn a_creature_ai_import_brings_the_quests_and_gossip_families() {
 
     let manifest = |family: &str| Some(format!(r#"{{"family":"{family}"}}"#));
     let mut plan = DumpPlan {
-        stmts: vec!["DELETE FROM game_creature_ai_summon".into()],
         stamps: vec![("creature-ai", 1)],
         world_source_manifest: manifest("creature-ai"),
         ..Default::default()
@@ -51,7 +50,6 @@ fn a_creature_ai_import_brings_the_quests_and_gossip_families() {
         ("gossip", "game_gossip_script"),
     ] {
         plan.absorb(DumpPlan {
-            stmts: vec![format!("DELETE FROM {table}")],
             loads: vec![crate::load::TableLoad::new(family, table, Vec::new())],
             stamps: vec![(family, 2)],
             world_source_manifest: manifest(family),
@@ -59,14 +57,6 @@ fn a_creature_ai_import_brings_the_quests_and_gossip_families() {
         })
         .unwrap();
     }
-    assert_eq!(
-        plan.stmts,
-        [
-            "DELETE FROM game_creature_ai_summon",
-            "DELETE FROM game_quest_script",
-            "DELETE FROM game_gossip_script"
-        ]
-    );
     let loaded: Vec<_> = plan.loads.iter().map(|load| load.table).collect();
     assert_eq!(loaded, ["game_quest_script", "game_gossip_script"]);
     assert_eq!(
@@ -145,15 +135,6 @@ fn full_world_source_loads_every_definition_and_spawn_locally() {
     node.publish_module();
     node.assert_call("claim_operator", &[]);
     node.assert_call("install_guid_range", &["0"]);
-    for (index, statement) in plan.stmts.iter().enumerate() {
-        node.assert_sql(statement);
-        if index % 100 == 0 {
-            eprintln!(
-                "full-world catalogue: {index}/{} statements",
-                plan.stmts.len()
-            );
-        }
-    }
     crate::load::load_into(&node, &plan.loads);
     for (index, (reducer, batch)) in plan.reducer_batches(&args).unwrap().iter().enumerate() {
         if index % 50 == 0 {

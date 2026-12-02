@@ -1,6 +1,7 @@
 //! The base import's row builder: rows named by column, encoded as BSATN against the published
 //! Module definition for its `load_rows` reducer. ADR 0011 §3 and §4 hold the design.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use anyhow::{bail, Context, Result};
@@ -118,7 +119,7 @@ pub(crate) fn texts(rows: &[Row]) -> Vec<String> {
 
 /// One row named by column. A column it leaves out takes its published default.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct Row(Vec<(&'static str, Value)>);
+pub(crate) struct Row(Vec<(Cow<'static, str>, Value)>);
 
 impl Row {
     pub(crate) fn new() -> Self {
@@ -126,8 +127,12 @@ impl Row {
     }
 
     #[must_use]
-    pub(crate) fn with(mut self, column: &'static str, value: impl Into<Value>) -> Self {
-        self.0.push((column, value.into()));
+    pub(crate) fn with(
+        mut self,
+        column: impl Into<Cow<'static, str>>,
+        value: impl Into<Value>,
+    ) -> Self {
+        self.0.push((column.into(), value.into()));
         self
     }
 
@@ -135,7 +140,7 @@ impl Row {
     #[cfg(test)]
     #[must_use]
     pub(crate) fn set(mut self, column: &'static str, value: impl Into<Value>) -> Self {
-        self.0.retain(|(name, _)| *name != column);
+        self.0.retain(|(name, _)| name != column);
         self.with(column, value)
     }
 
@@ -165,7 +170,7 @@ impl Row {
     pub(crate) fn get(&self, column: &str) -> Option<&Value> {
         self.0
             .iter()
-            .find_map(|(name, value)| (*name == column).then_some(value))
+            .find_map(|(name, value)| (name == column).then_some(value))
     }
 }
 
@@ -212,6 +217,27 @@ impl TableLoad {
         }
     }
 
+    /// The dry run's line for this load: what its first batch replaces.
+    pub(crate) fn dry_run_line(&self) -> String {
+        let replaced = match self.scope.as_deref() {
+            None => "the rows the family owns".to_owned(),
+            Some(keys) if keys.len() <= 8 => format!(
+                "only the stored rows of scope {}",
+                keys.iter()
+                    .map(u64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Some(keys) => format!("only the stored rows of {} scopes", keys.len()),
+        };
+        format!(
+            "-- load_rows {} {}: {} rows; the first batch replaces {replaced}.",
+            self.family,
+            self.table,
+            self.rows.len()
+        )
+    }
+
     /// Each row as `column=value,...` in naming order, text quoted as SQL quotes it.
     #[cfg(test)]
     pub(crate) fn text(&self) -> Vec<String> {
@@ -227,7 +253,7 @@ impl TableLoad {
                 let (columns, values): (Vec<_>, Vec<_>) = row
                     .0
                     .iter()
-                    .map(|(column, value)| (*column, value_text(value)))
+                    .map(|(column, value)| (column.as_ref(), value_text(value)))
                     .unzip();
                 format!(
                     "INSERT INTO {} ({}) VALUES ({})",
@@ -420,6 +446,15 @@ impl Published {
         })?;
         let mut batches: Vec<Batch> = Vec::new();
         let first = scope.clone().map_or(Mode::Clear, Mode::Scoped);
+        // A scoped batch's keys travel as JSON beside its rows, which travel as hex at two
+        // characters a byte, so they take half their length from that batch's row bytes.
+        let keys = match &first {
+            Mode::Scoped(_) => first.json().to_string().len().div_ceil(2),
+            _ => 0,
+        };
+        let mut budget = batch_bytes.checked_sub(keys).filter(|budget| *budget > 4).with_context(|| {
+            format!("the {table} load lists {} scope keys, more than one load_rows call carries; list fewer", scope.as_ref().map_or(0, Vec::len))
+        })?;
         let mut open = Batch::new(family, table, first);
         for row in rows {
             let encoded = encode_row(table, columns, row)?;
@@ -429,9 +464,11 @@ impl Published {
                     encoded.len()
                 );
             }
-            if open.row_count > 0 && open.rows.len() + encoded.len() > batch_bytes {
+            // Only a scoped batch can go out empty, when its keys leave no room for the row.
+            if open.rows.len() + encoded.len() > budget {
                 batches.push(open.finish());
                 open = Batch::new(family, table, Mode::Insert);
+                budget = batch_bytes;
             }
             open.rows.extend_from_slice(&encoded);
             open.row_count += 1;
@@ -808,6 +845,40 @@ mod tests {
     }
 
     #[test]
+    fn a_scoped_batch_gives_its_keys_room_from_its_row_bytes() {
+        let row_bytes = 4 + 6 + 4 + 4 + 1 + 1;
+        let scope: Vec<u64> = (1..=10).collect();
+        let keys = Mode::Scoped(scope.clone())
+            .json()
+            .to_string()
+            .len()
+            .div_ceil(2);
+        let load = TableLoad::scoped("spell", "game_demo", (1..=5).map(named).collect(), scope);
+
+        let batches = published()
+            .batches(&load, 4 + 2 * row_bytes + keys - 1)
+            .unwrap();
+
+        let shape: Vec<_> = batches
+            .iter()
+            .map(|batch| (batch.mode.clone(), batch.row_count))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                (Mode::Scoped((1..=10).collect()), 1),
+                (Mode::Insert, 2),
+                (Mode::Insert, 2),
+            ]
+        );
+        let error = published().batches(&load, keys + 4).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "the game_demo load lists 10 scope keys, more than one load_rows call carries; list fewer"
+        );
+    }
+
+    #[test]
     fn a_load_without_rows_still_clears_the_family_rows() {
         let batches = published().batches(&demo(Vec::new()), 1024).unwrap();
 
@@ -903,6 +974,23 @@ mod tests {
         assert_eq!(Value::numeric("-12").unwrap(), Value::Int(-12));
         assert_eq!(Value::numeric("2.5").unwrap(), Value::Float(2.5));
         assert!(Value::numeric("ten").is_err());
+    }
+
+    #[test]
+    fn the_dry_run_names_what_a_scoped_load_replaces() {
+        let row = || vec![Row::new().with("id", 1u32)];
+        assert_eq!(
+            TableLoad::new("spell", "game_spell", row()).dry_run_line(),
+            "-- load_rows spell game_spell: 1 rows; the first batch replaces the rows the family owns."
+        );
+        assert_eq!(
+            TableLoad::scoped("spell", "game_spell", row(), [133, 7620]).dry_run_line(),
+            "-- load_rows spell game_spell: 1 rows; the first batch replaces only the stored rows of scope 133, 7620."
+        );
+        assert_eq!(
+            TableLoad::scoped("spell", "game_spell", row(), 1..=9).dry_run_line(),
+            "-- load_rows spell game_spell: 1 rows; the first batch replaces only the stored rows of 9 scopes."
+        );
     }
 
     #[test]
