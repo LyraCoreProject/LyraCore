@@ -359,7 +359,8 @@ pub(crate) fn remove_in_bands(
 
 /// The fixture generation of `kind` for `map_id`, created when missing. Refuses a Shard that holds
 /// legacy rows of `kind` (`has_legacy_rows`) or any imported generation of `kind`, so a fixture
-/// never writes on a Realm that imported its geometry.
+/// never writes on a Shard that imported that kind. An Instance Shard of a split Realm imports
+/// neither terrain nor navigation, so a fixture can still write there.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn fixture_generation(
     ctx: &ReducerContext,

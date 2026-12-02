@@ -65,7 +65,8 @@ HTTP URI. Use the Realm's World Import Profile.
    play stopped when quest scripts may be running. On a map with vmap Navigation Coverage, the
    import then derives the coverage again from the new heights
    ([Navigation Coverage](../data-ingestion.md#navigation-coverage)); walkability reads navigation
-   without coverage until it finishes. The deletes that follow are bounded transactions: at most
+   without coverage until it finishes. Do not run `--vmap-prepare-coverage` for the map while the
+   terrain import runs. The deletes that follow are bounded transactions: at most
    6.3 MB for each discard call and about 10 MB for each legacy sweep call.
 
    ```bash

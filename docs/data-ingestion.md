@@ -724,16 +724,26 @@ The vmap generation id is a digest of the model triangles only, so a terrain imp
 heights leaves the same vmap generation active. A navigation activation changes nothing here:
 coverage reads no navigation row.
 
-A terrain activation marks every coverage manifest of its map incomplete, in the same transaction.
-From then on readers merge no coverage on that map: walkability and obstruction read the navigation
-generation alone, as they do with `nav_coverage_enabled` off. The terrain import then rebuilds it
-for each such vmap generation: `clear_vmap_nav_coverage` deletes the old coverage in bounded calls
-(it refuses complete coverage), and the `--vmap-prepare-coverage` steps derive and finalize it from
-the new heights, which makes the manifest complete again. Planned paths record whether coverage was
+A terrain activation marks the coverage manifests of its map's verified and active vmap
+generations incomplete, in the same transaction; a discarded generation's coverage is never read
+and goes with its generation. Nothing else marks a manifest incomplete, so an incomplete manifest
+means stale coverage. From then on readers merge no coverage on that map: walkability and
+obstruction read the navigation generation alone, as they do with `nav_coverage_enabled` off.
+`prepare_vmap_nav_coverage` and `finalize_vmap_nav_coverage` refuse stale coverage, so stale rows
+can never be marked complete again. `clear_vmap_nav_coverage` deletes them in bounded calls and its
+last call deletes the incomplete manifest; a preparation then starts as a first one does, with rows
+and no manifest until it finalizes.
+
+`lyracore-importer --vmap-prepare-coverage <id> --apply` clears stale coverage first, then derives
+and finalizes every cell from the active heights. The terrain import runs it for each stale verified
+or active vmap generation of the map after activation, so an interrupted refresh is finished by the
+next terrain import of the map or by that command. Planned paths record whether coverage was
 merged, so on such a map the activation halts them once and the coverage becoming complete again
-halts them once more. An interrupted refresh leaves the coverage incomplete and
-unread; the next terrain import of the map, or `lyracore-importer --vmap-prepare-coverage <id>
---apply` after the clear calls, finishes it.
+halts them once more.
+
+Do not run a coverage preparation and a terrain import of the same map at the same time. A
+preparation that has not finalized has no manifest for the activation to mark, so its finalize
+would mark complete cells derived partly from the replaced heights.
 
 ### Costs
 
@@ -742,7 +752,7 @@ For one map:
 | Step | Rows in one transaction | Bytes |
 | --- | --- | --- |
 | Append | ≤ 1,696 terrain or ≤ 1,938 navigation cells inserted | ≤ 1,046,528 BSATN |
-| Activate | 2 generation rows and the navigation revision | under 1 KB |
+| Activate | 2 generation rows and the navigation revision; a terrain activation also updates the map's coverage manifests | under 1 KB |
 | Discard, terrain | Whole bands of 4 map columns until 6,000 cells are gone: at most 10,095 cells | ≤ 6.3 MB |
 | Discard, navigation | Whole bands of 4 map columns until 2,500 cells are gone: at most 6,595 cells | ≤ 10.3 MB |
 | Legacy sweep, terrain | 16,384 key probes in each legacy table | ≤ 10.1 MB of chunks (16 full columns) |
@@ -774,8 +784,8 @@ steps. An import of one map, such as a profile with one bounded slice, touches n
 
 Tests and Packages write terrain and navigation without an import through a map's fixture
 generation ([schema](schema.md#terrain-and-navigation-modulesrcgeometry_generationrs-modulesrcterrainrs-modulesrcnavrs)).
-It refuses a map with imported rows of its kind, so a fixture never hides or changes what an
-import loaded.
+It refuses while the Shard holds any imported generation or legacy row of its kind, on any map, so a
+fixture never hides or changes what an import loaded on that Shard.
 
 Before its first write the importer reads the published definition and refuses a Module without
 `stage_geometry_generation`, `activate_geometry_generation`, `discard_geometry_generation`, the

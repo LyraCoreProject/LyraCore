@@ -226,15 +226,17 @@ The release that deletes their declarations, and with them the legacy read in `t
 
 The release before it is this one.
 
-A fixture never writes terrain or navigation on a Realm that imported it. The fixtures write only
+A fixture never writes terrain or navigation on a Shard that imported it. The fixtures write only
 into a map's fixture generation, and refuse while the Shard holds any imported generation of their
-kind, on any map, or any legacy row of their kind. The reducers (`debug_put_terrain_cells`,
+kind, on any map, or any legacy row of their kind. The check is per Shard: an Instance Shard of a
+split Realm imports neither terrain nor navigation, so an Operator-only Package fixture can still
+write there. The reducers (`debug_put_terrain_cells`,
 `debug_put_navigation_cells`, `debug_clear_navigation_cells`, `debug_raise_wall`,
 `debug_assert_unreachable_goal_stops_at_wall` and the legacy writers) exist only in a Module built
 with `package_test_fixture`, which no Realm publish enables. The `package::fixture` terrain and
 navigation operations exist in every `debug_reducers` build, which a Realm publish uses, because
-the playerbots debug fixtures that call them compile there: on a Realm they refuse by the same
-rule, so they write only on a Shard that never imported terrain or navigation.
+the playerbots debug fixtures that call them compile there: they refuse by the same rule, so they
+write only on a Shard that never imported terrain or navigation.
 
 ### Legacy navigation
 

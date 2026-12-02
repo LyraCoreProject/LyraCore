@@ -693,6 +693,7 @@ pub fn prepare_vmap_nav_coverage(
     crate::helpers::require_operator(ctx)?;
     let generation = generation(ctx, generation_id)?;
     require_coverage_preparable(generation.state)?;
+    require_fresh_coverage(ctx, generation_id)?;
     let coverage = ctx.db.game_vmap_nav_coverage();
     let mut inserted = false;
     for cell in cells {
@@ -746,6 +747,7 @@ pub fn finalize_vmap_nav_coverage(ctx: &ReducerContext, generation_id: u64) -> R
     crate::helpers::require_operator(ctx)?;
     let generation = generation(ctx, generation_id)?;
     require_coverage_preparable(generation.state)?;
+    require_fresh_coverage(ctx, generation_id)?;
     let mut cells: Vec<VmapNavCoverage> = ctx
         .db
         .game_vmap_nav_coverage()
@@ -784,15 +786,20 @@ pub fn finalize_vmap_nav_coverage(ctx: &ReducerContext, generation_id: u64) -> R
     Ok(())
 }
 
-/// Marks every Navigation Coverage manifest of `map_id` incomplete, because the coverage was
-/// derived from terrain heights a terrain activation just replaced. Readers stop merging it until
-/// `clear_vmap_nav_coverage` and a new preparation rebuild it; see
-/// docs/data-ingestion.md#navigation-coverage.
+/// Marks the coverage manifests of `map_id`'s verified and active vmap generations incomplete,
+/// which means stale; see docs/data-ingestion.md#navigation-coverage.
 pub(crate) fn invalidate_nav_coverage(ctx: &ReducerContext, map_id: u32) {
     let manifests = ctx.db.game_vmap_nav_coverage_manifest();
+    let generations = ctx.db.game_vmap_generation();
     let stale: Vec<_> = manifests
         .iter()
         .filter(|manifest| manifest.map_id == map_id && manifest.complete)
+        .filter(|manifest| {
+            generations
+                .id()
+                .find(manifest.generation_id)
+                .is_some_and(|generation| require_coverage_preparable(generation.state).is_ok())
+        })
         .collect();
     for mut manifest in stale {
         manifest.complete = false;
@@ -800,32 +807,51 @@ pub(crate) fn invalidate_nav_coverage(ctx: &ReducerContext, map_id: u32) {
     }
 }
 
-// About 3.9 MB of coverage rows; a call ends with the band that reaches it.
+// About 3.9 MB of coverage rows; a call ends with the band that reaches it, so at most 10.3 MB.
 const COVERAGE_CLEAR_BUDGET_CELLS: u32 = 2_500;
 
-/// Deletes one bounded batch of the Navigation Coverage of `generation_id` while its manifest is
-/// incomplete, so the next preparation derives every cell again; repeat until no row is left.
-/// Refuses complete coverage, which readers merge.
+/// Whether `generation_id`'s coverage is stale: its manifest exists and is incomplete.
+fn stale_coverage(ctx: &ReducerContext, generation_id: u64) -> bool {
+    ctx.db
+        .game_vmap_nav_coverage_manifest()
+        .generation_id()
+        .find(generation_id)
+        .is_some_and(|manifest| !manifest.complete)
+}
+
+fn require_fresh_coverage(ctx: &ReducerContext, generation_id: u64) -> Result<(), String> {
+    if stale_coverage(ctx, generation_id) {
+        return Err(format!(
+            "vmap generation {generation_id} has stale Navigation Coverage; clear it with clear_vmap_nav_coverage first"
+        ));
+    }
+    Ok(())
+}
+
+/// Deletes a bounded batch of stale coverage; the last call deletes the manifest.
 #[reducer]
 pub fn clear_vmap_nav_coverage(ctx: &ReducerContext, generation_id: u64) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let generation = generation(ctx, generation_id)?;
-    if ctx
-        .db
-        .game_vmap_nav_coverage_manifest()
-        .generation_id()
-        .find(generation_id)
-        .is_some_and(|manifest| manifest.complete)
-    {
+    require_coverage_preparable(generation.state)?;
+    if !stale_coverage(ctx, generation_id) {
         return Err(format!(
-            "vmap generation {generation_id} has complete Navigation Coverage, which readers merge"
+            "vmap generation {generation_id} has no stale Navigation Coverage to clear"
         ));
     }
     let coverage = ctx.db.game_vmap_nav_coverage().by_generation_cell();
-    crate::geometry_generation::remove_in_bands(COVERAGE_CLEAR_BUDGET_CELLS, |first, last| {
-        let range = cell_key(generation.map_id, first, 0)..=cell_key(generation.map_id, last, 1023);
-        coverage.delete((generation_id, range)) as u32
-    });
+    let removal =
+        crate::geometry_generation::remove_in_bands(COVERAGE_CLEAR_BUDGET_CELLS, |first, last| {
+            let range =
+                cell_key(generation.map_id, first, 0)..=cell_key(generation.map_id, last, 1023);
+            coverage.delete((generation_id, range)) as u32
+        });
+    if removal.finished {
+        ctx.db
+            .game_vmap_nav_coverage_manifest()
+            .generation_id()
+            .delete(generation_id);
+    }
     Ok(())
 }
 

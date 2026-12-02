@@ -74,7 +74,7 @@ fn refused(shard: &Standalone, reducer: &str, args: &[&str]) -> String {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_navigation_activation_halts_a_planned_path_once_where_it_is_drawn_and_staging_does_not() {
+fn a_planned_path_halts_where_it_is_drawn_once_per_activation_of_any_map_and_not_at_staging() {
     let mut shard = Standalone::start("navigation-generation-halt");
     let wolf = lone_wolf(&mut shard);
     let guid = wolf["guid"].clone();
@@ -125,17 +125,30 @@ fn a_navigation_activation_halts_a_planned_path_once_where_it_is_drawn_and_stagi
         (halted_at.0 - drawn.0).abs() < 0.05 && (halted_at.1 - drawn.1).abs() < 0.05,
         "the wolf halts where it is drawn, {drawn:?}, not at {halted_at:?}"
     );
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(halts().len(), 1, "one activation halts the path once");
+
+    let halted = shard.query_rows(&format!(
+        "SELECT x FROM game_world_entity WHERE guid = {guid}"
+    ));
+    let from_x: f32 = number(&halted[0], "x");
+    let again = json!([
+        {"x": (from_x + dest_x) / 2.0, "y": y, "z": z},
+        {"x": dest_x, "y": y, "z": z}
+    ]);
+    shard.assert_call(
+        "debug_creature_waypoints",
+        &[&guid, &again.to_string(), "false"],
+    );
     support::import_navigation_generation(&shard, 2, &[row(OTHER_MAP, OTHER, true)]);
     assert_eq!(
         revision(&shard),
         before + 2,
         "each map's activation changes navigation once"
     );
-    std::thread::sleep(Duration::from_millis(1_500));
-    assert_eq!(
-        halts().len(),
-        1,
-        "a unit halts once per activation it is walking a planned path through; after the halt it has none"
+    assert!(
+        poll_until(POLL_TIMEOUT, || halts().len() == 2),
+        "the revision is one counter for the Shard, so another map's activation halts the new path too"
     );
 
     let fixture = json!([fixture_cell(start, false)]).to_string();
@@ -145,6 +158,16 @@ fn a_navigation_activation_halts_a_planned_path_once_where_it_is_drawn_and_stagi
         &[&map_id.to_string(), &fixture],
     );
     assert!(refusal.contains("imported"), "{refusal}");
+    let unrelated = (OTHER_MAP + 1).to_string();
+    let refusal = refused(
+        &shard,
+        "debug_put_navigation_cells",
+        &[&unrelated, &fixture],
+    );
+    assert!(
+        refusal.contains("imported"),
+        "a fixture writes no map of a Shard that imported navigation: {refusal}"
+    );
 }
 
 #[test]
@@ -241,6 +264,18 @@ fn a_fixture_writes_only_its_own_generation_and_a_reimport_replaces_it() {
         "a map with fixture terrain takes fixture navigation"
     );
     assert_eq!(walkable(&shard, 0, NEAR), "Some(false)");
+    shard.assert_call(
+        "debug_put_legacy_navigation",
+        &[
+            "0",
+            &json!([fixture_cell((-9100.0, -132.0), false)]).to_string(),
+        ],
+    );
+    let refusal = refused(&shard, "remove_legacy_navigation", &["0", "0"]);
+    assert!(
+        refusal.contains("no active imported"),
+        "a fixture generation does not replace legacy rows: {refusal}"
+    );
 
     support::import_navigation_generation(&shard, 1, &[row(0, FAR, true)]);
     assert_eq!(
@@ -262,5 +297,54 @@ fn a_fixture_writes_only_its_own_generation_and_a_reimport_replaces_it() {
         .query_rows(&format!(
             "SELECT key FROM game_navigation_cell WHERE generation_id = {fixture_generation}"
         ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_discard_call_deletes_a_bounded_batch_and_the_next_call_finishes_the_generation() {
+    let mut shard = Standalone::start("navigation-generation-bounded-discard");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    let cell = |cell_x: u16, cell_y: u16| NavigationCellRow {
+        map_id: 0,
+        cell_x,
+        cell_y,
+        base_z: 0.0,
+        walkable: true,
+    };
+    let first_band: Vec<_> = (0..4)
+        .flat_map(|x| (0..650).map(move |y| (x, y)))
+        .map(|(x, y)| cell(x, y))
+        .collect();
+    let second_band: Vec<_> = (0..100).map(|y| cell(4, y)).collect();
+    let total = first_band.len() + second_band.len();
+    support::stage_geometry_generation(&shard, 1, support::NAVIGATION, 0, total as u32);
+    for batch in first_band.chunks(1_300) {
+        support::append_navigation_cells(&shard, 1, batch);
+    }
+    support::append_navigation_cells(&shard, 1, &second_band);
+    let left = || {
+        shard
+            .query_rows("SELECT key FROM game_navigation_cell WHERE generation_id = 1")
+            .len()
+    };
+    assert_eq!(left(), total);
+
+    shard.assert_call("discard_geometry_generation", &["1"]);
+    assert_eq!(
+        left(),
+        second_band.len(),
+        "a call stops after the band that reaches its 2,500-cell budget"
+    );
+    assert_eq!(
+        shard.query_rows("SELECT stored_cells FROM game_geometry_generation WHERE id = 1")[0]
+            ["stored_cells"],
+        second_band.len().to_string()
+    );
+    shard.assert_call("discard_geometry_generation", &["1"]);
+    assert_eq!(left(), 0);
+    assert!(shard
+        .query_rows("SELECT id FROM game_geometry_generation WHERE id = 1")
         .is_empty());
 }

@@ -83,6 +83,7 @@ fn debug_reducers_build_does_not_export_conformance_entry() {
         "debug_put_terrain_cells",
         "debug_put_legacy_terrain",
         "debug_put_navigation_cells",
+        "debug_clear_navigation_cells",
         "debug_put_legacy_navigation",
         "debug_raise_wall",
         "debug_assert_unreachable_goal_stops_at_wall",

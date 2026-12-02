@@ -206,7 +206,8 @@ pub fn append_navigation_cells(
     geometry_generation::record_stored(ctx, generation, added)
 }
 
-// A full cell is about 1.6 KB, so about 3.9 MB; a call ends with the band that reaches it.
+// A full cell is about 1.6 KB, so about 3.9 MB; a call ends with the band that reaches it, so at
+// most 10.3 MB.
 const REMOVAL_BUDGET_CELLS: u32 = 2_500;
 
 pub(crate) fn remove_generation_batch(
@@ -224,7 +225,7 @@ pub(crate) fn remove_generation_batch(
 const LEGACY_SWEEP_COLUMNS: u16 = 4;
 
 /// Deletes the legacy navigation rows of `map_id` in columns `first_column..first_column + 4`,
-/// once the map has an active navigation generation that replaces them.
+/// once the map has an active imported navigation generation that replaces them.
 #[reducer]
 pub fn remove_legacy_navigation(
     ctx: &ReducerContext,
@@ -320,7 +321,8 @@ pub(crate) fn put_fixture_cells(
 }
 
 /// Deletes `cells` from the fixture navigation generation of `map_id`, and the generation once it
-/// holds none, so the map reads as one without navigation. Refuses as `put_fixture_cells` does.
+/// holds none, so the map reads as one without navigation; leaves the navigation revision to the
+/// caller. Refuses as `put_fixture_cells` does.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn remove_fixture_cells(
     ctx: &ReducerContext,
@@ -345,7 +347,8 @@ pub(crate) fn remove_fixture_cells(
 }
 
 /// Deletes every cell of the fixture navigation generation of `map_id`, and the generation, so the
-/// map reads as one without navigation. Refuses as `put_fixture_cells` does.
+/// map reads as one without navigation; leaves the navigation revision to the caller. Refuses as
+/// `put_fixture_cells` does.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn clear_fixture_cells(ctx: &ReducerContext, map_id: u32) -> Result<(), String> {
     use geometry_generation::game_geometry_generation;
@@ -358,12 +361,14 @@ pub(crate) fn clear_fixture_cells(ctx: &ReducerContext, map_id: u32) -> Result<(
     Ok(())
 }
 
-/// Clears the fixture navigation of `map_id`; see `clear_fixture_cells`.
+/// Clears the fixture navigation of `map_id` and changes the navigation revision once; see
+/// `clear_fixture_cells`.
 #[cfg(feature = "package_test_fixture")]
 #[reducer]
 pub fn debug_clear_navigation_cells(ctx: &ReducerContext, map_id: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    clear_fixture_cells(ctx, map_id)
+    clear_fixture_cells(ctx, map_id)?;
+    record_change(ctx)
 }
 
 /// Writes fixture cells into the fixture navigation generation of `map_id` and changes the
