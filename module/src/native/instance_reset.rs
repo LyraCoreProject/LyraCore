@@ -20,7 +20,7 @@ use crate::{
 const RESET_MICROS: i64 = 60_000_000;
 
 #[derive(SpacetimeType)]
-struct Reset {
+pub(super) struct Reset {
     actor: PartyCharacter,
     bindings: Vec<ResetBinding>,
     group_id: u64,
@@ -42,7 +42,7 @@ pub(crate) struct ResetResultCall {
 }
 
 pub(super) fn subject(request: &[u8]) -> String {
-    bsatn::from_slice::<Reset>(request).map_or_else(
+    peer_call::decode::<Reset>(request).map_or_else(
         |_| "unreadable Instance reset".into(),
         |reset| format!("Instance reset of Character {}", reset.actor.guid),
     )
@@ -192,7 +192,7 @@ pub fn idc_world_instance_reset(
 
 pub(super) fn reset(ctx: &ReducerContext, request: Vec<u8>, party: Vec<u8>) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
-    let reset: Reset = bsatn::from_slice(&request).map_err(|error| error.to_string())?;
+    let reset: Reset = peer_call::decode(&request)?;
     if ctx.timestamp.to_micros_since_unix_epoch() >= reset.expires {
         return Err("Instance reset request expired".into());
     }
@@ -232,7 +232,7 @@ fn result_to_source(
 
 /// Tells the actor's Shard that one reset target could not reset.
 pub(super) fn target_failed(ctx: &ReducerContext, request: Vec<u8>) -> Result<(), String> {
-    match bsatn::from_slice::<Reset>(&request) {
+    match peer_call::decode::<Reset>(&request) {
         Ok(reset) => result_to_source(ctx, &reset, request, None),
         Err(error) => Err(error.to_string()),
     }
@@ -273,7 +273,7 @@ pub(super) fn reset_result(
     if realm_shard(ctx).is_none() || !crate::peer::is_peer(ctx, ctx.sender()) {
         return Err("caller is not a Peer Shard".into());
     }
-    let reset: Reset = bsatn::from_slice(&request).map_err(|error| error.to_string())?;
+    let reset: Reset = peer_call::decode(&request)?;
     if reset.actor.world != ctx.database_identity() {
         return Err("Instance reset reply belongs to another World Shard".into());
     }

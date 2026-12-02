@@ -592,6 +592,27 @@ mod tests {
                 layout::<realm_communication::Message>(),
                 "<Request:(actor:(account_id:U64,connection:U128,guid:U64),command:<Who:(team:U32,min_level:U8,max_level:U8,name:String,guild:String,races:U32,classes:U32,zones:[U32],search:[String])|Whisper:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String)>)|Query:(query_id:U64,request:(actor:(account_id:U64,connection:U128,guid:U64),command:<Who:(team:U32,min_level:U8,max_level:U8,name:String,guild:String,races:U32,classes:U32,zones:[U32],search:[String])|Whisper:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String)>))|Answer:(query_id:U64,characters:[(participant:(account_id:U64,connection:U128,guid:U64),name:String,guild:String,race:U8,class:U8,level:U8,zone:U32,ignores_speaker:Bool,away_kind:U8,away_message:String)],matched:U32)>",
             ),
+            // Kind 11 carries these as bytes inside its messages, decoded as strictly.
+            (
+                CallKind::Instance,
+                layout::<instance_shard::Admission>(),
+                "(request:(id:U64,actor:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),map:U32,binding:U64,trigger:U32,x:F32,y:F32,z:F32,o:F32,expires:I64),binding_world:<some:(__identity__:U256)|none:()>,queued_group:<some:U64|none:()>)",
+            ),
+            (
+                CallKind::Instance,
+                layout::<instance_shard::AdmissionParty>(),
+                "(group:U64,snapshot:[U8])",
+            ),
+            (
+                CallKind::Instance,
+                layout::<crate::native::instance_reset::Reset>(),
+                "(actor:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),bindings:[(map:U32,instance:U64,world:<some:(__identity__:U256)|none:()>)],group_id:U64,offline:Bool,expires:I64)",
+            ),
+            (
+                CallKind::Instance,
+                layout::<crate::native::realm_party::Update>(),
+                "(revision:U64,characters:[(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64)],rosters:[(group_id:U64,leader:U64,loot_method:U8,loot_threshold:U8,master:U64,kind:U8,members:[(guid:U64,raid_slot:U8)],icons:[(icon:U8,target:U64)],disband:<some:(group_id:U64,members:[U64],survivor:<some:U64|none:()>)|none:()>)],events:[(recipient:U64,connection:U128,kind:U8,other:U64,payload:String)],absent:[U64],events_expire_micros:I64)",
+            ),
             (
                 CallKind::Instance,
                 layout::<instance_shard::Message>(),

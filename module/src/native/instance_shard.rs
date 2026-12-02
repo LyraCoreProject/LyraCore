@@ -36,7 +36,7 @@ pub struct Request {
 }
 
 #[derive(SpacetimeType)]
-struct Admission {
+pub(super) struct Admission {
     request: Request,
     binding_world: Option<Identity>,
     /// The source's Group when it queued the entry, 0 for none. Every source sends `Some`.
@@ -44,13 +44,13 @@ struct Admission {
 }
 
 #[derive(SpacetimeType)]
-struct AdmissionParty {
+pub(super) struct AdmissionParty {
     group: u64,
     snapshot: Vec<u8>,
 }
 
 fn admission(bytes: &[u8]) -> Result<Admission, String> {
-    bsatn::from_slice(bytes).map_err(|error| error.to_string())
+    peer_call::decode(bytes)
 }
 
 #[table(accessor = game_instance_entry, scheduled(expire_instance_entry))]
@@ -443,7 +443,7 @@ fn admit(
         return Err("Instance Shard routing changed".into());
     }
     let guid = decoded.actor.guid;
-    let party: AdmissionParty = bsatn::from_slice(&party).map_err(|error| error.to_string())?;
+    let party: AdmissionParty = peer_call::decode(&party)?;
     realm_party::apply_snapshot(ctx, &party.snapshot)?;
     if crate::group::group_of(ctx, guid).map_or(0, |member| member.group_id) != party.group {
         return Err("Group changed during Instance admission".into());
