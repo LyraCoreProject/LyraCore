@@ -604,6 +604,10 @@ decides what happens:
 | Realm communication request | Tells the player unavailable | As refused | As refused |
 | Realm communication query | The World Shard drops out of the query | As refused | As refused |
 | Realm communication answer | Settles; the query's 15 s deadline goes on without it | As refused | As refused |
+| Instance entry | Ends the entry refused: the player sees "Unable to enter that dungeon", a Package relocation is refused | As refused | As refused |
+| Instance admission | Answers the entry's source refused, with the reason | As refused | As refused |
+| Instance entry answer, reset result | Settles; the entry's 60 s deadline or the reset's expiry covers it | As refused | As refused |
+| Instance reset | Answers the actor's Shard that this target could not reset | As refused | As refused |
 
 A [Mail Parcel](../CONTEXT.md#mail) is never resent to the same Shard: its recipient may have
 moved, so the sender keeps the parcel in `game_mail_forward_retry` and routes it again, a World

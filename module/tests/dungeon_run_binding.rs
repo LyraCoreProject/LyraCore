@@ -361,6 +361,20 @@ struct AdmissionParty {
     snapshot: Vec<u8>,
 }
 
+#[derive(spacetimedb::SpacetimeType)]
+struct AdmitCall {
+    source: Identity,
+    request: Vec<u8>,
+    party: Vec<u8>,
+}
+
+// Peer Call kind 11; only the tag of `Entry` matters here.
+#[derive(spacetimedb::SpacetimeType)]
+enum InstanceCall {
+    Entry(Vec<u8>),
+    Admit(AdmitCall),
+}
+
 fn bsatn<T: spacetimedb::sats::Serialize>(value: &T) -> String {
     serde_json::to_string(&spacetimedb::sats::bsatn::to_vec(value).unwrap()).unwrap()
 }
@@ -595,10 +609,17 @@ fn admit(shard: &Standalone, realm: &str, joiner: u64, solo: &str, queued_group:
         group: GROUP,
         snapshot: spacetimedb::sats::bsatn::to_vec(&roster_naming(joiner)).unwrap(),
     };
-    shard.assert_call(
-        "idc_world_instance_entry",
-        &[realm, &bsatn(&request), &bsatn(&party)],
-    );
+    let operator = realm
+        .split('"')
+        .nth(3)
+        .expect("the Realm Shard's identity")
+        .trim_start_matches("0x");
+    let call = InstanceCall::Admit(AdmitCall {
+        source: Identity::from_hex(operator).expect("a hex identity"),
+        request: spacetimedb::sats::bsatn::to_vec(&request).unwrap(),
+        party: spacetimedb::sats::bsatn::to_vec(&party).unwrap(),
+    });
+    shard.assert_call("idc_peer_call", &["11", &bsatn(&call), "0"]);
 }
 
 fn admitted_run(shard: &Standalone, joiner: u64) -> String {

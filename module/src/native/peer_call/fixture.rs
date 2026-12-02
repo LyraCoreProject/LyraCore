@@ -154,6 +154,13 @@ pub fn debug_queue_peer_call_before_channel(
                     .into(),
             )
         }
+        (CallKind::Instance, _) => {
+            return Err(
+                "Instance calls had five outboxes before; queue them with the \
+                        debug_*_before_calls Instance fixtures"
+                    .into(),
+            )
+        }
         (CallKind::Mail, _) => {
             return Err(
                 "Mail went in game_mail_forward before; use debug_queue_mail_before_calls".into(),
@@ -1397,6 +1404,237 @@ pub fn debug_set_names_ready(
         ctx.db
             .game_character_names_ready()
             .insert(CharacterNamesReady { world });
+
+/// What each Instance entry or Instance reset settled for its Character.
+#[table(accessor = game_debug_instance_settled)]
+pub struct InstanceSettled {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub actor: u64,
+    pub outcome: String,
+}
+
+/// While a row exists, the Realm Shard pads every admission's Group snapshot by `bytes`.
+#[table(accessor = game_debug_admission_padding)]
+pub struct AdmissionPadding {
+    #[primary_key]
+    pub id: u8,
+    pub bytes: u32,
+}
+
+crate::outside_table_catalog!(game_debug_instance_settled, game_debug_admission_padding);
+
+pub(in crate::native) fn instance_settled(ctx: &ReducerContext, guid: u64, outcome: &str) {
+    ctx.db
+        .game_debug_instance_settled()
+        .insert(InstanceSettled {
+            id: 0,
+            actor: guid,
+            outcome: outcome.into(),
+        });
+}
+
+pub(in crate::native) fn admission_padding(ctx: &ReducerContext) -> Vec<u8> {
+    ctx.db
+        .game_debug_admission_padding()
+        .id()
+        .find(0)
+        .map_or_else(Vec::new, |padding| vec![0; padding.bytes as usize])
+}
+
+#[reducer]
+pub fn debug_set_admission_padding(ctx: &ReducerContext, bytes: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    ctx.db.game_debug_admission_padding().id().delete(0);
+    ctx.db
+        .game_debug_admission_padding()
+        .insert(AdmissionPadding { id: 0, bytes });
+    Ok(())
+}
+
+/// On a World Shard, starts entry `id` of fixture Character `guid` to dungeon `map`, through the
+/// outbox from before Peer Calls when `before_calls`.
+#[reducer]
+pub fn debug_queue_instance_entry(
+    ctx: &ReducerContext,
+    id: u64,
+    guid: u64,
+    map: u32,
+    before_calls: bool,
+) -> Result<(), String> {
+    use crate::native::instance_shard::{
+        fixture_parts, game_realm_instance_entry, RealmInstanceEntry,
+    };
+    crate::helpers::require_operator(ctx)?;
+    let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
+    let expires = ctx.timestamp.to_micros_since_unix_epoch() + 60_000_000;
+    let request = fixture_parts::admission(id, guid, ctx.database_identity(), map, expires);
+    fixture_parts::hold(ctx, id, guid, request.clone());
+    if before_calls {
+        crate::peer::queue(
+            ctx.db.game_realm_instance_entry(),
+            RealmInstanceEntry {
+                id: 0,
+                database: remote::Identity(realm),
+                request,
+            },
+        )?;
+    } else {
+        super::try_send(ctx, realm, &fixture_parts::entry(request))?;
+    }
+    Ok(())
+}
+
+/// On a World Shard, holds entry `id` of fixture Character `guid` as pending without sending it.
+#[reducer]
+pub fn debug_hold_instance_entry(
+    ctx: &ReducerContext,
+    id: u64,
+    guid: u64,
+    map: u32,
+    expires: i64,
+) -> Result<(), String> {
+    use crate::native::instance_shard::fixture_parts;
+    crate::helpers::require_operator(ctx)?;
+    let request = fixture_parts::admission(id, guid, ctx.database_identity(), map, expires);
+    fixture_parts::hold(ctx, id, guid, request);
+    Ok(())
+}
+
+/// On the Realm Shard, admits entry `id` of `source`'s fixture Character `guid` to `host` through
+/// the outbox from before Peer Calls.
+#[reducer]
+pub fn debug_admit_before_calls(
+    ctx: &ReducerContext,
+    source: Identity,
+    host: Identity,
+    id: u64,
+    guid: u64,
+    map: u32,
+    expires: i64,
+) -> Result<(), String> {
+    use crate::native::instance_shard::{
+        fixture_parts, game_world_instance_entry, WorldInstanceEntry,
+    };
+    crate::helpers::require_operator(ctx)?;
+    crate::peer::queue(
+        ctx.db.game_world_instance_entry(),
+        WorldInstanceEntry {
+            id: 0,
+            database: remote::Identity(host),
+            source: remote::Identity(source),
+            request: fixture_parts::admission(id, guid, source, map, expires),
+            party: fixture_parts::party(ctx, guid),
+        },
+    )?;
+    Ok(())
+}
+
+/// On the Realm Shard, answers entry `id` of `source`'s fixture Character `guid` refused through
+/// the outbox from before Peer Calls.
+#[reducer]
+pub fn debug_refuse_entry_before_calls(
+    ctx: &ReducerContext,
+    source: Identity,
+    id: u64,
+    guid: u64,
+    map: u32,
+    expires: i64,
+) -> Result<(), String> {
+    use crate::native::instance_shard::{
+        fixture_parts, game_instance_entry_answer, InstanceEntryAnswer,
+    };
+    crate::helpers::require_operator(ctx)?;
+    crate::peer::queue(
+        ctx.db.game_instance_entry_answer(),
+        InstanceEntryAnswer {
+            id: 0,
+            database: remote::Identity(source),
+            request: fixture_parts::admission(id, guid, source, map, expires),
+            instance_id: 0,
+            error: "fixture refusal".into(),
+        },
+    )?;
+    Ok(())
+}
+
+/// On the Realm Shard, resets fixture Character `actor` of `world`'s Instances of `first_map` on
+/// `first` and `second_map` on `second`, as its Instance reset would.
+#[reducer]
+pub fn debug_reset_instances(
+    ctx: &ReducerContext,
+    actor: u64,
+    world: Identity,
+    first: Identity,
+    first_map: u32,
+    second: Identity,
+    second_map: u32,
+) -> Result<(), String> {
+    use crate::native::instance_shard::fixture_parts;
+    crate::helpers::require_operator(ctx)?;
+    let expires = ctx.timestamp.to_micros_since_unix_epoch() + 60_000_000;
+    let bindings = vec![
+        crate::instance::ResetBinding {
+            map: first_map,
+            instance: 0,
+            world: Some(first),
+        },
+        crate::instance::ResetBinding {
+            map: second_map,
+            instance: 0,
+            world: Some(second),
+        },
+    ];
+    let body = spacetimedb::sats::bsatn::to_vec(&(bindings, expires)).map_err(|e| e.to_string())?;
+    crate::native::instance_reset::dispatch(ctx, fixture_parts::actor(actor, world), &body)
+}
+
+/// On the Realm Shard, sends a reset of fixture Character `actor` of `world` to `target`, or its
+/// result `None` to `world` when `result`, through the outboxes from before Peer Calls.
+#[reducer]
+pub fn debug_reset_before_calls(
+    ctx: &ReducerContext,
+    actor: u64,
+    world: Identity,
+    target: Identity,
+    map: u32,
+    result: bool,
+) -> Result<(), String> {
+    use crate::instance::ResetOutcome;
+    use crate::native::instance_reset::{
+        fixture_reset, game_instance_reset_result, game_world_instance_reset, InstanceResetResult,
+        WorldInstanceReset,
+    };
+    use crate::native::instance_shard::fixture_parts;
+    crate::helpers::require_operator(ctx)?;
+    let expires = ctx.timestamp.to_micros_since_unix_epoch() + 60_000_000;
+    let request = fixture_reset(
+        fixture_parts::actor(actor, world),
+        &[(map, target)],
+        expires,
+    );
+    if result {
+        let none: Option<Vec<ResetOutcome>> = None;
+        crate::peer::queue(
+            ctx.db.game_instance_reset_result(),
+            InstanceResetResult {
+                id: 0,
+                database: remote::Identity(world),
+                request,
+                result: spacetimedb::sats::bsatn::to_vec(&none).map_err(|e| e.to_string())?,
+            },
+        )?;
+    } else {
+        crate::peer::queue(
+            ctx.db.game_world_instance_reset(),
+            WorldInstanceReset {
+                id: 0,
+                database: remote::Identity(target),
+                request,
+                party: crate::native::realm_party::snapshot(ctx, actor),
+            },
+        )?;
     }
     Ok(())
 }

@@ -8,7 +8,8 @@ use spacetimedb::{
     reducer, sats::bsatn, table, ConnectionId, ReducerContext, SpacetimeType, Table,
 };
 
-use super::{directory, realm_party, realm_party::PartyCharacter, Rollback};
+use super::instance_shard::Message;
+use super::{directory, peer_call, realm_party, realm_party::PartyCharacter, Rollback};
 use crate::{
     group::{self, game_group},
     instance::{self, ResetBinding, ResetFailure, ResetOutcome},
@@ -25,6 +26,26 @@ struct Reset {
     group_id: u64,
     offline: bool,
     expires: i64,
+}
+
+/// `request` holds the `Reset` bytes; `party` the Realm Shard's snapshot of the actor's Group.
+#[derive(SpacetimeType)]
+pub(crate) struct ResetCall {
+    pub request: Vec<u8>,
+    pub party: Vec<u8>,
+}
+
+#[derive(SpacetimeType)]
+pub(crate) struct ResetResultCall {
+    pub request: Vec<u8>,
+    pub result: Option<Vec<ResetOutcome>>,
+}
+
+pub(super) fn subject(request: &[u8]) -> String {
+    bsatn::from_slice::<Reset>(request).map_or_else(
+        |_| "unreadable Instance reset".into(),
+        |reset| format!("Instance reset of Character {}", reset.actor.guid),
+    )
 }
 
 pub(super) fn receive(
@@ -125,19 +146,17 @@ pub(super) fn dispatch(
     })
     .expect("Instance reset encodes");
     for target in targets {
-        crate::peer::queue(
-            ctx.db.game_world_instance_reset(),
-            WorldInstanceReset {
-                id: 0,
-                database: remote::Identity(target),
-                request: request.clone(),
-                party: party.clone(),
-            },
-        )?;
+        let call = ResetCall {
+            request: request.clone(),
+            party: party.clone(),
+        };
+        peer_call::try_send(ctx, target, &Message::Reset(call))?;
     }
     Ok(())
 }
 
+/// The outboxes of resets and their results from before Peer Calls. Nothing writes them; their
+/// receivers and result reducer stay until their rows drain (ADR 0010 decision 6).
 #[table(accessor = game_world_instance_reset, outbox(remote::idc_world_instance_reset))]
 pub struct WorldInstanceReset {
     #[primary_key]
@@ -168,6 +187,10 @@ pub fn idc_world_instance_reset(
     request: Vec<u8>,
     party: Vec<u8>,
 ) -> Result<(), String> {
+    reset(ctx, request, party)
+}
+
+pub(super) fn reset(ctx: &ReducerContext, request: Vec<u8>, party: Vec<u8>) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
     let reset: Reset = bsatn::from_slice(&request).map_err(|error| error.to_string())?;
     if ctx.timestamp.to_micros_since_unix_epoch() >= reset.expires {
@@ -202,16 +225,17 @@ fn result_to_source(
     if reset.actor.world == ctx.database_identity() {
         return finish(ctx, reset, result);
     }
-    crate::peer::queue(
-        ctx.db.game_instance_reset_result(),
-        InstanceResetResult {
-            id: 0,
-            database: remote::Identity(reset.actor.world),
-            request,
-            result: bsatn::to_vec(&result).expect("Instance reset result encodes"),
-        },
-    )?;
+    let call = ResetResultCall { request, result };
+    peer_call::try_send(ctx, reset.actor.world, &Message::ResetResult(call))?;
     Ok(())
+}
+
+/// Tells the actor's Shard that one reset target could not reset.
+pub(super) fn target_failed(ctx: &ReducerContext, request: Vec<u8>) -> Result<(), String> {
+    match bsatn::from_slice::<Reset>(&request) {
+        Ok(reset) => result_to_source(ctx, &reset, request, None),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 #[reducer(on_result(game_world_instance_reset))]
@@ -219,13 +243,12 @@ pub fn world_instance_reset_answered(
     ctx: &ReducerContext,
     call: WorldInstanceReset,
     result: Result<(), String>,
-) -> Result<(), String> {
+) {
     if result.is_err() {
-        if let Ok(reset) = bsatn::from_slice::<Reset>(&call.request) {
-            result_to_source(ctx, &reset, call.request, None)?;
+        if let Err(error) = target_failed(ctx, call.request) {
+            spacetimedb::log::warn!("an Instance reset refusal is not reported: {error}");
         }
     }
-    Ok(())
 }
 
 #[reducer]
@@ -237,9 +260,20 @@ pub fn idc_instance_reset_result(
     if realm_shard(ctx).is_none() || !crate::peer::is_peer(ctx, ctx.sender()) {
         return Err("caller is not a Peer Shard".into());
     }
-    let reset: Reset = bsatn::from_slice(&request).map_err(|error| error.to_string())?;
     let result: Option<Vec<ResetOutcome>> =
         bsatn::from_slice(&result).map_err(|error| error.to_string())?;
+    reset_result(ctx, request, result)
+}
+
+pub(super) fn reset_result(
+    ctx: &ReducerContext,
+    request: Vec<u8>,
+    result: Option<Vec<ResetOutcome>>,
+) -> Result<(), String> {
+    if realm_shard(ctx).is_none() || !crate::peer::is_peer(ctx, ctx.sender()) {
+        return Err("caller is not a Peer Shard".into());
+    }
+    let reset: Reset = bsatn::from_slice(&request).map_err(|error| error.to_string())?;
     if reset.actor.world != ctx.database_identity() {
         return Err("Instance reset reply belongs to another World Shard".into());
     }
@@ -260,6 +294,16 @@ fn finish(
     reset: &Reset,
     result: Option<Vec<ResetOutcome>>,
 ) -> Result<(), String> {
+    #[cfg(feature = "package_test_fixture")]
+    super::peer_call::fixture::instance_settled(
+        ctx,
+        reset.actor.guid,
+        if result.is_some() {
+            "reset"
+        } else {
+            "reset unavailable"
+        },
+    );
     let connection = ConnectionId::from_u128(reset.actor.connection);
     if ctx.timestamp.to_micros_since_unix_epoch() >= reset.expires
         || !super::rollback::connection_holds(ctx, connection, reset.actor.guid)
@@ -298,4 +342,29 @@ fn reply(
         super::send(ctx, connection, message, false)?;
     }
     Ok(())
+}
+
+/// Builds resets for `peer_call::fixture`: a solo reset of `actor` of the Instances of `bindings`,
+/// each a map and the World Shard that holds it.
+#[cfg(feature = "package_test_fixture")]
+pub(super) fn fixture_reset(
+    actor: PartyCharacter,
+    bindings: &[(u32, spacetimedb::Identity)],
+    expires: i64,
+) -> Vec<u8> {
+    bsatn::to_vec(&Reset {
+        actor,
+        bindings: bindings
+            .iter()
+            .map(|(map, world)| ResetBinding {
+                map: *map,
+                instance: 0,
+                world: Some(*world),
+            })
+            .collect(),
+        group_id: 0,
+        offline: false,
+        expires,
+    })
+    .expect("Instance reset encodes")
 }

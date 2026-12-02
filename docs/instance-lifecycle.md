@@ -213,11 +213,16 @@ Shards need the entrance Area Triggers. The fixed map owner remains the default 
 additional hosts use the allocation configuration below.
 Existing multi-Shard data needs the reviewed migration described in [danger zones](danger-zones.md).
 
-For a remote dungeon, `native::instance_shard::enter` queues admission before teleport. The Realm
-checks the source World Session and supplies its current Group snapshot. The destination applies
+For a remote dungeon, `native::instance_shard::enter` queues admission before teleport. Entry,
+admission and their answer travel as [Peer Calls](architecture.md#peer-calls) of the Instance kind
+(11). The Realm checks the source World Session and supplies its current Group snapshot. The destination applies
 that snapshot, checks party capacity, resolves the party lease or personal binding, and creates
 population there when needed. A sixty-second admission reservation keeps the lease occupied until
-Transfer import. Admission refusal leaves the Character on its source Shard. A reply must match the
+Transfer import. Admission refusal leaves the Character on its source Shard. A Realm Shard or an
+Instance host that refuses the call, or cannot run it, ends the entry refused at once with "Unable
+to enter that dungeon", not at the sixty-second deadline. A raid's Group snapshot is tens of KB; an
+admission over the [Message Ceiling](danger-zones.md#peer-message-ceiling) is refused the same
+way. A reply must match the
 pending request and connection, and the Character must still be inside the entrance Area Trigger.
 
 Package relocation uses the same allocator and admission reservations without a World Session. The
@@ -347,8 +352,10 @@ restricted to the requesting Character and connection on the source World. Reque
 expire after sixty seconds, and unavailable requests are not retried automatically. A Transfer or
 reconnect can therefore lose a notification without undoing an accepted reset.
 
-The `game_world_instance_reset` and `game_instance_reset_result` outboxes carry reset work. Reset
-bindings include their hosting Shard; drain these outboxes before upgrading their internal payload.
+Reset work and its results travel as Peer Calls of the Instance kind. A reset target that refuses
+the call or cannot run it answers the source unavailable at once, and the other targets answer as
+usual. Reset bindings include their hosting Shard; drain the kind's calls before upgrading their
+internal payload ([Instance outbox removal](danger-zones.md#instance-outbox-removal)).
 IDC signatures and Host delivery layouts are unchanged. Publish the Realm and every
 World before reopening gameplay. Raid lockouts, scheduled raid resets and dungeon difficulty
 selection remain outside this path.
