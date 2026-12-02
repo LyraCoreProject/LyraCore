@@ -6,13 +6,11 @@ use lyracore_shared::packing::unpack4;
 
 use crate::guild::game_guild_member;
 use crate::world::power_pool::resurrected_power;
-use crate::{game_item_instance, game_item_template, game_world_entity};
+use crate::{game_item_template, game_world_entity};
 
 pub(crate) fn corpse_guid_for(owner_guid: u64) -> u64 {
     guid::compose(guid::CORPSE, guid::low(owner_guid))
 }
-
-const EQUIPMENT_SLOTS: u8 = 19;
 
 // vmangos Player::CreateCorpse: the item's display id, with its inventory type in the top byte.
 pub(crate) fn worn_item_field(display_id: u32, inventory_type: u8) -> u32 {
@@ -20,14 +18,8 @@ pub(crate) fn worn_item_field(display_id: u32, inventory_type: u8) -> u32 {
 }
 
 fn worn_items(ctx: &ReducerContext, owner_guid: u64) -> Vec<u32> {
-    let mut worn = vec![0; usize::from(EQUIPMENT_SLOTS)];
-    for item in ctx
-        .db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(owner_guid)
-        .filter(|item| item.slot < EQUIPMENT_SLOTS)
-    {
+    let mut worn = vec![0; usize::from(crate::items::equip_slot::END) + 1];
+    for item in crate::items::equipped_items(ctx, owner_guid) {
         if let Some(template) = ctx.db.game_item_template().entry().find(item.entry) {
             worn[usize::from(item.slot)] =
                 worn_item_field(template.display_id, template.inventory_type);

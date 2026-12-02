@@ -24,3 +24,9 @@ description = "The Module returns an unavailable response for CMSG_SET_AMMO."
 path = "module/src/native/unavailable.rs"
 symbol = "responses"
 evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+
+[[known_gaps]]
+description = "Ranged attacks and Shoot load the lowest-slot non-empty projectile in the backpack or a bag (combat::find_ammo). They ignore PLAYER_AMMO_ID, which vmangos Player::SetAmmo sets from the chosen ammo, and the launcher pairing of Player::CheckAmmoCompatibility, which refuses arrows for a gun and bullets for a bow or crossbow."
+path = "module/src/combat/folds.rs"
+symbol = "find_ammo"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"

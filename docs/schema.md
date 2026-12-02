@@ -1032,6 +1032,14 @@ publish empties `game_mail_delivery`. World Session mail
 uses the forward outbox, and a Reward Letter inserts or forwards its Mail directly
 (`module/src/mail_reward.rs`).
 
+### Item slots (`module/src/items/tables.rs`)
+
+`game_item_instance` has two owner indexes. `by_owner_guid` lists every Item a Character owns, and
+Packages read it. `by_owner_slot`, `(owner_guid, slot)`, finds the Item in one slot
+(`item_in_slot`) and the Items in a slot range (`items_in_slots`): the equipment slots 0 to 18
+(`equipped_items`), the bag slots, a bag's contents, or the backpack and bags for ammunition. A
+walk that keeps only some slots seeks them instead of reading every Item the Character owns.
+
 ### Repair cost (`module/src/items/tables.rs`)
 
 `game_durability_cost` holds `DurabilityCosts.dbc` as one row per item level and multiplier column:

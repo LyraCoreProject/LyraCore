@@ -630,40 +630,35 @@ pub(crate) fn resistance_items(
 ) -> impl Iterator<Item = crate::modifiers::ResistanceItem> + '_ {
     use crate::game_item_random_property;
     use crate::modifiers::ResistanceItem;
-    ctx.db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(owner_guid)
-        .filter(|item| lyracore_shared::item::is_equipment_slot(item.slot))
-        .filter_map(|item| {
-            let tmpl = ctx.db.game_item_template().entry().find(item.entry)?;
-            let property = (item.random_property_id != 0)
-                .then(|| {
-                    ctx.db
-                        .game_item_random_property()
-                        .property_id()
-                        .find(item.random_property_id)
-                })
-                .flatten();
-            Some(ResistanceItem {
-                slot: item.slot,
-                max_durability: tmpl.max_durability,
-                durability: item.durability,
-                template: [
-                    EquipStat::Armor,
-                    EquipStat::HolyResistance,
-                    EquipStat::FireResistance,
-                    EquipStat::NatureResistance,
-                    EquipStat::FrostResistance,
-                    EquipStat::ShadowResistance,
-                    EquipStat::ArcaneResistance,
-                ]
-                .map(|which| template_stat(&tmpl, which)),
-                enchant_id: item.enchant_id,
-                property_enchants: property
-                    .map_or([0; 3], |p| [p.enchant_id_1, p.enchant_id_2, p.enchant_id_3]),
+    super::equipped_items(ctx, owner_guid).filter_map(|item| {
+        let tmpl = ctx.db.game_item_template().entry().find(item.entry)?;
+        let property = (item.random_property_id != 0)
+            .then(|| {
+                ctx.db
+                    .game_item_random_property()
+                    .property_id()
+                    .find(item.random_property_id)
             })
+            .flatten();
+        Some(ResistanceItem {
+            slot: item.slot,
+            max_durability: tmpl.max_durability,
+            durability: item.durability,
+            template: [
+                EquipStat::Armor,
+                EquipStat::HolyResistance,
+                EquipStat::FireResistance,
+                EquipStat::NatureResistance,
+                EquipStat::FrostResistance,
+                EquipStat::ShadowResistance,
+                EquipStat::ArcaneResistance,
+            ]
+            .map(|which| template_stat(&tmpl, which)),
+            enchant_id: item.enchant_id,
+            property_enchants: property
+                .map_or([0; 3], |p| [p.enchant_id_1, p.enchant_id_2, p.enchant_id_3]),
         })
+    })
 }
 
 fn item_stat_bonus_for_school(
@@ -717,27 +712,22 @@ fn equipped_stat_bonus_for_school(
 ) -> i32 {
     let templates = ctx.db.game_item_template();
     lyracore_shared::item_property::equipped_stat(
-        ctx.db
-            .game_item_instance()
-            .by_owner_guid()
-            .filter(&owner_guid)
-            .filter(|item| lyracore_shared::item::is_equipment_slot(item.slot))
-            .filter_map(|item| {
-                let tmpl = templates.entry().find(item.entry)?;
-                if !lyracore_shared::item::grants_equipped_stats(
-                    item.slot,
-                    tmpl.max_durability,
-                    item.durability,
-                ) {
-                    return None;
-                }
-                Some((
-                    item.slot,
-                    tmpl.max_durability,
-                    item.durability,
-                    item_stat_bonus_for_school(ctx, &item, &tmpl, which, school_mask),
-                ))
-            }),
+        super::equipped_items(ctx, owner_guid).filter_map(|item| {
+            let tmpl = templates.entry().find(item.entry)?;
+            if !lyracore_shared::item::grants_equipped_stats(
+                item.slot,
+                tmpl.max_durability,
+                item.durability,
+            ) {
+                return None;
+            }
+            Some((
+                item.slot,
+                tmpl.max_durability,
+                item.durability,
+                item_stat_bonus_for_school(ctx, &item, &tmpl, which, school_mask),
+            ))
+        }),
     )
 }
 
@@ -769,7 +759,7 @@ pub(crate) fn apply_death_durability_loss(ctx: &ReducerContext, player_guid: u64
     lose_durability(
         ctx,
         player_guid,
-        |slot| slot <= equip_slot::END,
+        [0..=equip_slot::END],
         DEATH_DURABILITY_LOSS_PERCENT,
     )
 }
@@ -778,7 +768,7 @@ pub(crate) fn apply_spirit_healer_durability_loss(ctx: &ReducerContext, player_g
     lose_durability(
         ctx,
         player_guid,
-        is_carried_slot,
+        lyracore_shared::item::CARRIED_SLOTS,
         SPIRIT_HEALER_DURABILITY_LOSS_PERCENT,
     );
 }
@@ -786,16 +776,13 @@ pub(crate) fn apply_spirit_healer_durability_loss(ctx: &ReducerContext, player_g
 fn lose_durability(
     ctx: &ReducerContext,
     owner_guid: u64,
-    in_scope: impl Fn(u8) -> bool,
+    slots: impl IntoIterator<Item = std::ops::RangeInclusive<u8>>,
     percent: u32,
 ) -> bool {
     let templates = ctx.db.game_item_template();
-    let items: Vec<_> = ctx
-        .db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(&owner_guid)
-        .filter(|item| in_scope(item.slot))
+    let items: Vec<_> = slots
+        .into_iter()
+        .flat_map(|slots| super::items_in_slots(ctx, owner_guid, slots))
         .collect();
     let mut any_lost = false;
     for mut inst in items {

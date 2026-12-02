@@ -20,11 +20,9 @@ pub(super) fn bag_has_contents(ctx: &ReducerContext, character_guid: u64, slot: 
         return false;
     }
     let start = BAG_CONTENT_OFFSET + (slot - BAG_SLOT_START) * MAX_BAG_SIZE;
-    ctx.db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(&character_guid)
-        .any(|item| (start..start + MAX_BAG_SIZE).contains(&item.slot))
+    super::items_in_slots(ctx, character_guid, start..=start + MAX_BAG_SIZE - 1)
+        .next()
+        .is_some()
 }
 
 pub(crate) fn apply_item_destroy(

@@ -73,7 +73,7 @@ pub(crate) use rules::{binds_on_grant, is_conjured, is_quest_bonded, merge_amoun
 
 pub use rules::weapon_subclass;
 
-pub(crate) use tables::{item_in_slot, item_is_broken};
+pub(crate) use tables::{equipped_items, item_in_slot, item_is_broken, items_in_slots};
 pub(crate) use temporary_enchantment::{
     enchant_item_temporarily, forget_item as forget_temporary_enchantment,
     spend_charge as spend_temporary_enchantment_charge, temporary_enchant_id,

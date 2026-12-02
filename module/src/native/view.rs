@@ -7,12 +7,7 @@ use spacetimedb::ReducerContext;
 
 pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::CharacterView {
     let mut equipment = [CharacterGear::default(); 19];
-    for item in ctx
-        .db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(character.guid)
-    {
+    for item in crate::items::equipped_items(ctx, character.guid) {
         let Some(gear) = equipment.get_mut(usize::from(item.slot)) else {
             continue;
         };
@@ -220,10 +215,7 @@ pub(super) fn items(ctx: &ReducerContext, guid: u64) -> Vec<codec::ItemInstanceV
 
 /// A peer CREATE shows only equipment, so bags and bank skip their template lookups.
 pub(super) fn equipment(ctx: &ReducerContext, guid: u64) -> Vec<codec::ItemInstanceView> {
-    ctx.db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(guid)
+    crate::items::equipped_items(ctx, guid)
         .filter(|row| codec::visible_item_field(row.slot).is_some())
         .map(|row| item(ctx, &row))
         .collect()
