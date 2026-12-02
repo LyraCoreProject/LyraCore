@@ -12,6 +12,7 @@ use spacetimedb::{
 
 use super::{
     directory,
+    peer_call::{self, Answer as CallAnswer, Outcome},
     realm_party::{self, PartyCharacter},
     realm_shard::NativeAway,
     Rollback,
@@ -26,7 +27,8 @@ use crate::{
     remote_bindings::peer as remote,
 };
 
-// Opcode zero carries the GM command's explicit leader instead of client packet bytes.
+// In the outbox from before Peer Calls, opcode zero carries `.guild create` instead of client
+// packet bytes.
 const CREATE_FOR_LEADER: u32 = 0;
 
 #[derive(SpacetimeType)]
@@ -84,10 +86,6 @@ pub struct Update {
     revision: u64,
     guilds: Vec<Snapshot>,
     members: Vec<GuildMembershipProjection>,
-}
-
-fn encode<T: spacetimedb::Serialize>(value: &T) -> Vec<u8> {
-    bsatn::to_vec(value).expect("guild state encodes")
 }
 
 pub(super) fn facts(ctx: &ReducerContext, character: PartyCharacter) -> Option<Facts> {
@@ -176,13 +174,8 @@ pub(super) fn with_character(character: PartyCharacter, guild: GuildFacts) -> Fa
     }
 }
 
-pub(super) fn queue(
-    ctx: &ReducerContext,
-    guid: u64,
-    opcode: u32,
-    body: Vec<u8>,
-) -> Result<RealmGuildCommand, String> {
-    let realm = realm_shard(ctx).ok_or("World Shard has no Realm Shard")?;
+/// The facts a guild command of Character `guid` carries, online or not.
+pub(super) fn command_facts(ctx: &ReducerContext, guid: u64) -> Result<Facts, String> {
     let character = realm_party::facts(ctx, guid, true)
         .or_else(|| {
             let character = crate::helpers::character_by_guid(ctx, guid)?;
@@ -202,16 +195,17 @@ pub(super) fn queue(
             })
         })
         .ok_or("Character is not owned here")?;
-    Ok(crate::peer::queue(
-        ctx.db.game_realm_guild_command(),
-        RealmGuildCommand {
-            id: 0,
-            database: remote::Identity(realm),
-            facts: encode(&facts(ctx, character).ok_or("Character is not owned here")?),
-            opcode,
-            body,
-        },
-    )?)
+    facts(ctx, character).ok_or_else(|| "Character is not owned here".into())
+}
+
+// A command goes only to a Realm Shard that is a Peer Shard: one to another Shard could wait in
+// the outbox, with a guild transaction's copper held, until that Shard came back.
+pub(super) fn send(ctx: &ReducerContext, message: &Message) -> Result<(), String> {
+    let realm = realm_shard(ctx)
+        .filter(|realm| crate::peer::is_peer(ctx, *realm))
+        .ok_or("World Shard has no Realm Shard")?;
+    peer_call::try_send(ctx, realm, message)?;
+    Ok(())
 }
 
 fn current(ctx: &ReducerContext, facts: &Facts) -> bool {
@@ -373,15 +367,118 @@ pub struct RealmGuildCommand {
     pub body: Vec<u8>,
 }
 
+/// Peer Call kind 8: a guild or petition command, from a Character's World Shard to the Realm
+/// Shard. Nothing is resent but a charter's Close and Reconcile; see
+/// `docs/architecture.md#peer-calls`.
+#[derive(SpacetimeType)]
+pub(crate) enum Message {
+    /// A client guild or petition packet.
+    Command(CommandCall),
+    /// The GM command `.guild create`.
+    Create(CreateCall),
+    /// One step of a guild transaction.
+    Transaction(TransactionCall),
+}
+
+/// `body` holds the client packet's wire bytes after its opcode.
+#[derive(SpacetimeType)]
+pub(crate) struct CommandCall {
+    pub facts: Facts,
+    pub opcode: u32,
+    pub body: Vec<u8>,
+}
+
+/// `leader` is the name the GM typed; without one, `target` is the GM's selection.
+#[derive(SpacetimeType)]
+pub(crate) struct CreateCall {
+    pub facts: Facts,
+    pub leader: Option<String>,
+    pub target: u64,
+    pub name: String,
+}
+
+/// `id` matches the World Shard's `game_guild_transaction` row; a Verify has none and carries 0.
+#[derive(SpacetimeType)]
+pub(crate) struct TransactionCall {
+    pub facts: Facts,
+    pub id: u64,
+    pub operation: super::realm_petition::Operation,
+}
+
+impl Message {
+    fn facts(&self) -> &Facts {
+        match self {
+            Self::Command(call) => &call.facts,
+            Self::Create(call) => &call.facts,
+            Self::Transaction(call) => &call.facts,
+        }
+    }
+}
+
+impl peer_call::Call for Message {
+    const KIND: peer_call::CallKind = peer_call::CallKind::Guild;
+
+    fn subject(&self) -> String {
+        let guid = self.facts().character.guid;
+        match self {
+            Self::Command(call) => format!("guild command {} of Character {guid}", call.opcode),
+            Self::Create(_) => format!("guild creation by Character {guid}"),
+            Self::Transaction(call) => {
+                format!("guild transaction {} of Character {guid}", call.id)
+            }
+        }
+    }
+}
+
+pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
+    directory::require_world(ctx)?;
+    match message {
+        Message::Command(call) => run(ctx, call.facts, Work::Command(call.opcode, call.body)),
+        Message::Create(call) => run(
+            ctx,
+            call.facts,
+            Work::Create(call.leader, call.target, call.name),
+        ),
+        Message::Transaction(call) => run(ctx, call.facts, Work::Transaction(call.operation)),
+    }
+}
+
+pub(super) fn answered(
+    ctx: &ReducerContext,
+    target: spacetimedb::Identity,
+    message: Message,
+    outcome: Outcome,
+) -> CallAnswer {
+    match message {
+        Message::Transaction(call) => super::realm_petition::answered(ctx, target, call, outcome),
+        Message::Command(CommandCall { facts, .. }) | Message::Create(CreateCall { facts, .. }) => {
+            let error = match outcome {
+                Outcome::Accepted => return CallAnswer::Settled,
+                Outcome::Refused(reason) | Outcome::Undelivered(reason) => reason,
+                Outcome::Abandoned(abandonment) => abandonment.reason("not a Peer Shard"),
+            };
+            refused(ctx, &facts, &error);
+            CallAnswer::Settled
+        }
+    }
+}
+
+fn refused(ctx: &ReducerContext, facts: &Facts, error: &str) {
+    let connection = ConnectionId::from_u128(facts.character.connection);
+    if super::rollback::connection_holds(ctx, connection, facts.character.guid) {
+        super::rollback::replay_refusal(ctx, connection, error, unavailable());
+    }
+}
+
 pub(super) fn submit(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
     message: &ClientOpcodeMessage,
 ) -> Result<bool, Rollback> {
-    let Some(realm) = realm_shard(ctx) else {
+    if realm_shard(ctx).is_none() {
         return Ok(false);
-    };
+    }
     if has_local_guilds(ctx) {
         return Err(Rollback::reply(
             unavailable(),
@@ -393,17 +490,14 @@ pub(super) fn submit(
         return Err("World Session changed".into());
     }
     let (opcode, body) = realm_party::client_frame(message)?;
-    crate::peer::queue(
-        ctx.db.game_realm_guild_command(),
-        RealmGuildCommand {
-            id: 0,
-            database: remote::Identity(realm),
-            facts: encode(&facts(ctx, character).ok_or("Character is not owned here")?),
+    send(
+        ctx,
+        &Message::Command(CommandCall {
+            facts: facts(ctx, character).ok_or("Character is not owned here")?,
             opcode,
             body,
-        },
-    )
-    .map_err(String::from)?;
+        }),
+    )?;
     Ok(true)
 }
 
@@ -438,6 +532,12 @@ pub(super) fn invitee_by_guid(
     })
 }
 
+enum Work {
+    Command(u32, Vec<u8>),
+    Create(Option<String>, u64, String),
+    Transaction(super::realm_petition::Operation),
+}
+
 #[reducer]
 pub fn idc_realm_guild_command(
     ctx: &ReducerContext,
@@ -446,14 +546,20 @@ pub fn idc_realm_guild_command(
     body: Vec<u8>,
 ) -> Result<(), String> {
     directory::require_world(ctx)?;
-    let facts: Facts = bsatn::from_slice(&facts).map_err(|error| error.to_string())?;
-    let operation = (opcode == super::realm_petition::TRANSACTION)
-        .then(|| bsatn::from_slice::<super::realm_petition::Operation>(&body))
-        .transpose()
-        .map_err(|error| error.to_string())?;
-    let background = operation
-        .as_ref()
-        .is_some_and(|operation| operation.background());
+    let facts: Facts = peer_call::decode(&facts)?;
+    let work = match opcode {
+        super::realm_petition::TRANSACTION => Work::Transaction(peer_call::decode(&body)?),
+        CREATE_FOR_LEADER => {
+            let (leader, target, name) = peer_call::decode(&body)?;
+            Work::Create(leader, target, name)
+        }
+        _ => Work::Command(opcode, body),
+    };
+    run(ctx, facts, work)
+}
+
+fn run(ctx: &ReducerContext, facts: Facts, work: Work) -> Result<(), String> {
+    let background = matches!(&work, Work::Transaction(operation) if operation.background());
     if background {
         use directory::game_character_directory;
         if facts.character.world != ctx.sender()
@@ -491,30 +597,33 @@ pub fn idc_realm_guild_command(
         .map(|event| event.id)
         .max()
         .unwrap_or(0);
-    let reply = if let Some(operation) = operation {
-        super::realm_petition::apply(ctx, &actor, operation)
-            .map_err(Rollback::into_reducer_error)?
-    } else if opcode == CREATE_FOR_LEADER {
-        let leader = create(ctx, &actor, &body).map_err(Rollback::into_reducer_error)?;
-        guilds.extend(guild::member(ctx, leader).map(|member| member.guild_id));
-        None
-    } else {
-        let message =
-            lyracore_protocol::world::decode(opcode, &body).map_err(|error| error.to_string())?;
-        if super::realm_petition::is_request(&message) {
-            super::realm_petition::request(ctx, &actor, message)
+    let reply = match work {
+        Work::Transaction(operation) => super::realm_petition::apply(ctx, &actor, operation)
+            .map_err(Rollback::into_reducer_error)?,
+        Work::Create(leader, target, name) => {
+            let leader =
+                create(ctx, &actor, leader, target, name).map_err(Rollback::into_reducer_error)?;
+            guilds.extend(guild::member(ctx, leader).map(|member| member.guild_id));
+            None
+        }
+        Work::Command(opcode, body) => {
+            let message = lyracore_protocol::world::decode(opcode, &body)
+                .map_err(|error| error.to_string())?;
+            if super::realm_petition::is_request(&message) {
+                super::realm_petition::request(ctx, &actor, message)
+                    .map_err(Rollback::into_reducer_error)?
+            } else {
+                let request = super::guild::GuildRequest::of(&message)
+                    .ok_or("opcode is not a guild request")?;
+                super::guild::request(
+                    ctx,
+                    &actor,
+                    crate::auth::gm_level(ctx, actor.account_id),
+                    request,
+                    |name| invitee(ctx, actor.guid, name),
+                )
                 .map_err(Rollback::into_reducer_error)?
-        } else {
-            let request =
-                super::guild::GuildRequest::of(&message).ok_or("opcode is not a guild request")?;
-            super::guild::request(
-                ctx,
-                &actor,
-                crate::auth::gm_level(ctx, actor.account_id),
-                request,
-                |name| invitee(ctx, actor.guid, name),
-            )
-            .map_err(Rollback::into_reducer_error)?
+            }
         }
     };
     guilds.extend(guild::member(ctx, actor.guid).map(|member| member.guild_id));
@@ -533,28 +642,27 @@ pub fn idc_realm_guild_command(
     Ok(())
 }
 
+// Never fails on the stored call: a result reducer that fails loses it.
 #[reducer(on_result(game_realm_guild_command))]
 pub fn realm_guild_command_answered(
     ctx: &ReducerContext,
     call: RealmGuildCommand,
     result: Result<(), String>,
-) -> Result<(), String> {
-    let facts: Facts = bsatn::from_slice(&call.facts).map_err(|error| error.to_string())?;
+) {
+    let facts: Facts = match peer_call::decode(&call.facts) {
+        Ok(facts) => facts,
+        Err(error) => {
+            spacetimedb::log::error!("guild command {} is unreadable: {error}", call.id);
+            return;
+        }
+    };
     if call.opcode == super::realm_petition::TRANSACTION {
-        return super::realm_petition::answered(
-            ctx,
-            &call,
-            facts.character.guid,
-            facts.character.connection,
-            result,
-        );
+        super::realm_petition::answered_before_calls(ctx, &call, facts, result);
+        return;
     }
-    let Err(error) = result else { return Ok(()) };
-    let connection = ConnectionId::from_u128(facts.character.connection);
-    if super::rollback::connection_holds(ctx, connection, facts.character.guid) {
-        super::rollback::replay_refusal(ctx, connection, &error, unavailable());
+    if let Err(error) = result {
+        refused(ctx, &facts, &error);
     }
-    Ok(())
 }
 
 pub(super) fn unavailable() -> ServerOpcodeMessage {
@@ -973,7 +1081,6 @@ pub(super) fn dot_command(
     actor: &crate::WorldEntity,
     text: &str,
 ) -> Result<(), Rollback> {
-    let realm = realm_shard(ctx).ok_or("World Shard has no Realm Shard")?;
     if has_local_guilds(ctx) {
         return Err(gm_refusal(
             "this World Shard holds guilds from before its Shard role",
@@ -982,32 +1089,32 @@ pub(super) fn dot_command(
     let (leader, name) = super::guild::parse_create(text)
         .ok_or_else(|| gm_refusal("usage: .guild create [<leader>] \"<name>\""))?;
     let character = realm_party::facts(ctx, actor.guid, true).ok_or("Character is not in world")?;
-    crate::peer::queue(
-        ctx.db.game_realm_guild_command(),
-        RealmGuildCommand {
-            id: 0,
-            database: remote::Identity(realm),
-            facts: encode(&facts(ctx, character).ok_or("Character is not owned here")?),
-            opcode: CREATE_FOR_LEADER,
-            body: encode(&(
-                leader.map(str::to_owned),
-                actor.target_guid,
-                name.to_string(),
-            )),
-        },
-    )
-    .map_err(String::from)?;
+    send(
+        ctx,
+        &Message::Create(CreateCall {
+            facts: facts(ctx, character).ok_or("Character is not owned here")?,
+            leader: leader.map(str::to_owned),
+            target: actor.target_guid,
+            name: name.to_string(),
+        }),
+    )?;
     Ok(())
 }
 
-fn create(ctx: &ReducerContext, actor: &super::guild::Actor, body: &[u8]) -> Result<u64, Rollback> {
+// Without a name the leader is the GM's selection, or the GM with none, as vmangos's
+// `ExtractPlayerTarget` reads `GetSelectedPlayer`; a selection that is not a Character is refused.
+fn create(
+    ctx: &ReducerContext,
+    actor: &super::guild::Actor,
+    name: Option<String>,
+    target: u64,
+    guild_name: String,
+) -> Result<u64, Rollback> {
     use super::directory::game_character_profile;
     let gm_level = crate::auth::gm_level(ctx, actor.account_id);
     if gm_level == 0 {
         return Err(gm_refusal("permission denied"));
     }
-    let (name, target, guild_name): (Option<String>, u64, String) =
-        bsatn::from_slice(body).map_err(|error| error.to_string())?;
     let profiles = ctx.db.game_character_profile();
     let leader = if let Some(name) = name {
         let mut found = profiles
@@ -1025,17 +1132,20 @@ fn create(ctx: &ReducerContext, actor: &super::guild::Actor, body: &[u8]) -> Res
             name: leader.name,
             team: team_for_race(leader.race),
         })
+    } else if target == 0 || target == actor.guid {
+        None
     } else {
-        profiles
+        let leader = profiles
             .guid()
             .find(target)
             .filter(|profile| !profile.deleted)
-            .map(|leader| super::guild::Actor {
-                guid: leader.guid,
-                account_id: leader.account_id,
-                name: leader.name,
-                team: team_for_race(leader.race),
-            })
+            .ok_or_else(|| gm_refusal("no player selected"))?;
+        Some(super::guild::Actor {
+            guid: leader.guid,
+            account_id: leader.account_id,
+            name: leader.name,
+            team: team_for_race(leader.race),
+        })
     };
     let leader = leader.as_ref().unwrap_or(actor);
     let guid = leader.guid;

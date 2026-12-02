@@ -10,12 +10,15 @@ use lyracore_shared::{
     guild::{GuildRefusal, GUILD_CHARTER_ENTRY},
 };
 use spacetimedb::{
-    reducer, sats::bsatn, table, ConnectionId, ReducerContext, ScheduleAt, SpacetimeType, Table,
-    TimeDuration,
+    reducer, sats::bsatn, table, ConnectionId, Identity, ReducerContext, ScheduleAt, SpacetimeType,
+    Table, TimeDuration,
 };
 
 use super::{
-    guild::Actor, petition as wire, realm_guild, realm_guild::game_guild_character,
+    guild::Actor,
+    peer_call::{self, Answer as CallAnswer, Outcome},
+    petition as wire, realm_guild,
+    realm_guild::{game_guild_character, game_realm_guild_command},
     NativeWorldConnection, Rollback,
 };
 use crate::game_item_instance;
@@ -55,6 +58,18 @@ impl Operation {
             Self::Payment(GuildPayment::Emblem(_)) | Self::Reconcile(_) => None,
         }
     }
+    // The copy a call carries; an Import is retired and never sent.
+    fn copy(&self) -> Option<Self> {
+        Some(match self {
+            Self::Payment(payment) => Self::Payment(payment.clone()),
+            Self::TurnIn(charter) => Self::TurnIn(*charter),
+            Self::Close(charter) => Self::Close(*charter),
+            Self::Verify(charter) => Self::Verify(*charter),
+            Self::Import(_) => return None,
+            Self::Reconcile(items) => Self::Reconcile(items.clone()),
+        })
+    }
+
     pub(super) fn background(&self) -> bool {
         matches!(
             self,
@@ -63,6 +78,7 @@ impl Operation {
     }
 }
 
+/// `call_id` is the id its kind 8 call carries, or, from before Peer Calls, its outbox row's id.
 #[table(accessor = game_guild_transaction)]
 pub struct GuildTransaction {
     #[primary_key]
@@ -102,12 +118,27 @@ fn start(ctx: &ReducerContext, guid: u64, operation: Operation, copper: u32) -> 
     if pending(ctx, guid) {
         return Err("guild transaction is settling".into());
     }
-    let body = bsatn::to_vec(&operation).expect("guild transaction encodes");
-    let call = realm_guild::queue(ctx, guid, TRANSACTION, body)?;
-    if !matches!(operation, Operation::Verify(_)) {
+    let verify = matches!(operation, Operation::Verify(_));
+    // A Character holds one transaction at a time, so the time it starts names it.
+    let id = if verify {
+        0
+    } else {
+        ctx.timestamp.to_micros_since_unix_epoch() as u64
+    };
+    realm_guild::send(
+        ctx,
+        &realm_guild::Message::Transaction(realm_guild::TransactionCall {
+            facts: realm_guild::command_facts(ctx, guid)?,
+            id,
+            operation: operation
+                .copy()
+                .ok_or("legacy petition import is retired")?,
+        }),
+    )?;
+    if !verify {
         ctx.db.game_guild_transaction().insert(GuildTransaction {
             guid,
-            call_id: call.id,
+            call_id: id,
             operation,
             copper,
             outcome: None,
@@ -302,14 +333,77 @@ pub(super) fn apply(
     }
 }
 
+// A Payment, TurnIn or emblem that was not Accepted refunds, as a refusal does: the Realm Shard
+// committed nothing. A Close or Reconcile resends while the Realm Shard is a Peer Shard.
 pub(super) fn answered(
     ctx: &ReducerContext,
+    target: Identity,
+    call: realm_guild::TransactionCall,
+    outcome: Outcome,
+) -> CallAnswer {
+    let result = match outcome {
+        Outcome::Accepted => Ok(()),
+        Outcome::Refused(reason) | Outcome::Undelivered(reason) => {
+            if matches!(
+                call.operation,
+                Operation::Close(_) | Operation::Reconcile(_)
+            ) && crate::peer::realm_shard(ctx) == Some(target)
+                && crate::peer::is_peer(ctx, target)
+            {
+                return CallAnswer::Resend;
+            }
+            Err(reason)
+        }
+        Outcome::Abandoned(abandonment) => Err(abandonment.reason("not a Peer Shard")),
+    };
+    let character = &call.facts.character;
+    finish(
+        ctx,
+        character.guid,
+        character.connection,
+        call.id,
+        call.operation,
+        result,
+    );
+    CallAnswer::Settled
+}
+
+/// Settles a result of the outbox from before Peer Calls as a kind 8 call whose id is the outbox
+/// row's, which the transaction stored.
+pub(super) fn answered_before_calls(
+    ctx: &ReducerContext,
     call: &realm_guild::RealmGuildCommand,
+    facts: realm_guild::Facts,
+    result: Result<(), String>,
+) {
+    let operation = match peer_call::decode::<Operation>(&call.body) {
+        Ok(operation) => operation,
+        Err(error) => {
+            spacetimedb::log::error!("guild transaction call {} is unreadable: {error}", call.id);
+            return;
+        }
+    };
+    let message = realm_guild::Message::Transaction(realm_guild::TransactionCall {
+        facts,
+        id: call.id,
+        operation,
+    });
+    peer_call::answered_before_channel::<realm_guild::Message>(
+        ctx,
+        call.database.0,
+        bsatn::to_vec(&message).expect("guild transaction encodes"),
+        result,
+    );
+}
+
+fn finish(
+    ctx: &ReducerContext,
     guid: u64,
     connection: u128,
+    id: u64,
+    operation: Operation,
     result: Result<(), String>,
-) -> Result<(), String> {
-    let operation: Operation = bsatn::from_slice(&call.body).map_err(|error| error.to_string())?;
+) {
     if let Operation::Verify(charter) = operation {
         if result.as_ref().is_err_and(|error| error == ABSENT)
             && petition::holds_charter(ctx, guid, charter)
@@ -318,15 +412,15 @@ pub(super) fn answered(
         {
             crate::ItemInstance::delete(ctx, charter);
         }
-        return Ok(());
+        return;
     }
     let table = ctx.db.game_guild_transaction();
     let Some(mut row) = table
         .guid()
         .find(guid)
-        .filter(|row| row.call_id == call.id && row.outcome.is_none())
+        .filter(|row| row.call_id == id && row.outcome.is_none())
     else {
-        return Ok(());
+        return;
     };
     if let Err(error) = &result {
         let connection = ConnectionId::from_u128(connection);
@@ -337,7 +431,6 @@ pub(super) fn answered(
     row.outcome = Some(result);
     table.guid().update(row);
     settle(ctx, guid);
-    Ok(())
 }
 
 fn settle(ctx: &ReducerContext, guid: u64) {
@@ -347,10 +440,6 @@ fn settle(ctx: &ReducerContext, guid: u64) {
     };
     let Some(result) = &row.outcome else { return };
     let accepted = result.is_ok();
-    if !accepted && matches!(row.operation, Operation::Close(_) | Operation::Reconcile(_)) {
-        retry_later(ctx, guid);
-        return;
-    }
     if !accepted && row.copper != 0 {
         row.copper = crate::helpers::credit_purse(ctx, guid, row.copper);
         if row.copper != 0 {
@@ -395,6 +484,8 @@ fn retry_later(ctx: &ReducerContext, guid: u64) {
         });
 }
 
+// Retries a refund into a full purse. A refused Close or Reconcile row from before Peer Calls goes
+// again as a kind 8 call.
 #[reducer]
 pub fn retry_guild_transaction(ctx: &ReducerContext, retry: GuildTransactionRetry) {
     if !crate::time::scheduler_authorized(ctx) {
@@ -406,18 +497,58 @@ pub fn retry_guild_transaction(ctx: &ReducerContext, retry: GuildTransactionRetr
     if row.outcome.as_ref().is_some_and(Result::is_err)
         && matches!(row.operation, Operation::Close(_) | Operation::Reconcile(_))
     {
-        let body = bsatn::to_vec(&row.operation).expect("guild transaction encodes");
-        match realm_guild::queue(ctx, row.guid, TRANSACTION, body) {
-            Ok(call) => {
-                row.call_id = call.id;
+        let sent = realm_guild::command_facts(ctx, row.guid).and_then(|facts| {
+            realm_guild::send(
+                ctx,
+                &realm_guild::Message::Transaction(realm_guild::TransactionCall {
+                    facts,
+                    id: row.call_id,
+                    operation: row.operation.copy().expect("a Close or Reconcile copies"),
+                }),
+            )
+        });
+        match sent {
+            Ok(()) => {
                 row.outcome = None;
                 ctx.db.game_guild_transaction().guid().update(row);
             }
-            Err(_) => retry_later(ctx, row.guid),
+            Err(error) => {
+                spacetimedb::log::error!(
+                    "guild transaction {} of Character {} is given up: {error}",
+                    row.call_id,
+                    row.guid
+                );
+                ctx.db.game_guild_transaction().guid().delete(row.guid);
+            }
         }
     } else {
         settle(ctx, retry.guid);
     }
+}
+
+/// Guild work that removing `shard` would strand: on a World Shard, every transaction waiting on
+/// `shard` as its Realm Shard; on any Shard, kind 8 calls and outbox rows from before them to it.
+pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
+    let transactions = if crate::peer::realm_shard(ctx) == Some(shard) {
+        ctx.db
+            .game_guild_transaction()
+            .iter()
+            .filter(|row| row.outcome.is_none())
+            .count()
+    } else {
+        0
+    };
+    let calls = peer_call::unsettled::<realm_guild::Message>(ctx)
+        .into_iter()
+        .filter(|(target, _)| *target == shard)
+        .count();
+    let before_calls = ctx
+        .db
+        .game_realm_guild_command()
+        .iter()
+        .filter(|row| row.database.0 == shard)
+        .count();
+    transactions + calls + before_calls
 }
 
 pub(crate) fn item_removed(ctx: &ReducerContext, item: &crate::ItemInstance) {
@@ -591,4 +722,52 @@ pub(super) fn request(
 pub struct GuildPetitionImport {
     pub petition: GuildPetition,
     pub signatures: Vec<GuildPetitionSignature>,
+}
+
+/// Charter closes from before Peer Calls, for `peer_call::fixture`.
+#[cfg(feature = "package_test_fixture")]
+pub(super) mod fixture_parts {
+    use super::*;
+    use crate::remote_bindings::peer as remote;
+
+    /// Closes `charter` of `guid` through the outbox from before Peer Calls or, when `refused`, as
+    /// a Close from before them that the Realm Shard refused and that waits to go again.
+    pub(in crate::native) fn close_before_calls(
+        ctx: &ReducerContext,
+        guid: u64,
+        charter: u64,
+        refused: bool,
+    ) -> Result<(), String> {
+        if pending(ctx, guid) {
+            return Err("guild transaction is settling".into());
+        }
+        let operation = Operation::Close(charter);
+        let call_id = if refused {
+            retry_later(ctx, guid);
+            7
+        } else {
+            let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
+            let facts = realm_guild::command_facts(ctx, guid)?;
+            crate::peer::queue(
+                ctx.db.game_realm_guild_command(),
+                realm_guild::RealmGuildCommand {
+                    id: 0,
+                    database: remote::Identity(realm),
+                    facts: bsatn::to_vec(&facts).expect("guild facts encode"),
+                    opcode: TRANSACTION,
+                    body: bsatn::to_vec(&operation).expect("guild transaction encodes"),
+                },
+            )
+            .map_err(String::from)?
+            .id
+        };
+        ctx.db.game_guild_transaction().insert(GuildTransaction {
+            guid,
+            call_id,
+            operation,
+            copper: 0,
+            outcome: refused.then(|| Err("Realm Shard refused the Close".into())),
+        });
+        Ok(())
+    }
 }

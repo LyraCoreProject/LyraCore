@@ -610,6 +610,10 @@ decides what happens:
 | Instance admission | Answers the entry's source refused, with the reason | As refused | As refused |
 | Instance entry answer, reset result | Settles; the entry's 60 s deadline or the reset's expiry covers it | As refused | As refused |
 | Instance reset | Answers the actor's Shard that this target could not reset | As refused | As refused |
+| Guild command and `.guild create` | Replays the Refusal, or "Guild request unavailable" | As refused | As refused |
+| Guild Payment, TurnIn or emblem | Refunds; a refused charter purchase deletes its charter | As refused | As refused |
+| Guild Close or Reconcile | Resends while the Realm Shard is a Peer Shard | Resends | Settles; the Realm's Petition stays open |
+| Guild Verify | A charter the Realm has no Petition for is deleted | Settles | Settles |
 | Auction request | Refunds its transaction and replays the Refusal; a list request ends | As refused | As refused |
 | Auction page | Settles; the World Session's list request ends after 30 s | As refused | As refused |
 | Other auction answer | Resends | Resends | Resends; `operator_abandon_peer_call` refuses it |
@@ -921,9 +925,13 @@ requests, and skips a projected guild with the id of one of its local guilds.
 Guild charters, signatures, renames, offers, declines, founding and emblem purchases also use the
 Realm. The World checks NPC access and the purse, debits copper and creates a purchased charter
 before queuing its durable request. `game_guild_transaction` records that request until its result
-settles. Realm refusal returns the copper and removes the provisional charter; acceptance keeps the
-charge. Founding consumes the charter only after Realm acceptance. A repeated result cannot charge,
-refund or consume again. A missing transport response is not permission to refund.
+settles. Requests travel as [Peer Calls](#peer-calls) of the Guild kind, and only to a Realm that is
+a Peer Shard. Each transaction step carries an id that its `game_guild_transaction` row stores, and
+its result settles only the open row with that id, so a resent Close or Reconcile settles once.
+Realm refusal returns the copper and removes the provisional charter; acceptance keeps the charge.
+A call the Realm could not run committed nothing there, so it refunds the same way. Founding
+consumes the charter only after Realm acceptance. A repeated result cannot charge, refund or
+consume again.
 
 Refunds update the live purse or the stored Character after logout. If the purse has filled while
 the request was pending, settlement credits only the space available and retries the remaining

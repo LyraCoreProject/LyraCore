@@ -788,7 +788,11 @@ pub(super) fn dot_command(
         let leader = match leader_name {
             Some(name) => crate::helpers::character_by_name(ctx, name)
                 .ok_or_else(|| format!("no player named {name}"))?,
-            None => crate::helpers::character_by_guid(ctx, actor.target_guid).unwrap_or(character),
+            // The selection, or the GM with none, as vmangos's `GetSelectedPlayer`; a selection
+            // that is not a Character is refused.
+            None if actor.target_guid == 0 => character,
+            None => crate::helpers::character_by_guid(ctx, actor.target_guid)
+                .ok_or("no player selected")?,
         };
         guild::apply_op(
             ctx,
