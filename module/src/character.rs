@@ -603,17 +603,18 @@ pub(crate) fn apply_player_login(
         skill_start,
     );
 
-    crate::talent::apply_learned_talents(ctx, character.guid, character.level as u32);
+    crate::native::aura::relay_scope(ctx, || {
+        crate::talent::apply_learned_talents(ctx, character.guid, character.level as u32);
 
-    crate::spell::apply_starting_passives(
-        ctx,
-        character.guid,
-        character.race,
-        character.class,
-        character.level,
-    );
-    crate::form::project_form(ctx, character.guid);
-
+        crate::spell::apply_starting_passives(
+            ctx,
+            character.guid,
+            character.race,
+            character.class,
+            character.level,
+        );
+        crate::form::project_form(ctx, character.guid);
+    });
     crate::spell::recompute_vitals(ctx, character.guid);
     crate::spell::recompute_sheet(ctx, character.guid);
     if entry == WorldEntry::Login && crate::corpse::revive_ghost_without_corpse(ctx, character_guid)

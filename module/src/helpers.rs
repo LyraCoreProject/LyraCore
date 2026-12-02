@@ -93,18 +93,14 @@ pub(crate) fn entities_near(
     let mut out = Vec::new();
     for gx in gx0..=gx1 {
         for gy in gy0..=gy1 {
-            out.extend(
-                entities
-                    .by_grid()
-                    .filter((map_id, instance_id, gx, gy))
-                    .filter(|e| in_same_partition(e, map_id, instance_id)),
-            );
+            let cell = lyracore_shared::spatial::grid_cell_id(gx, gy);
+            out.extend(entities.by_cell().filter((map_id, instance_id, cell)));
         }
     }
     out
 }
 
-// Past this many cells, one map-index read beats a lookup per cell; radii reach 50,000 yd.
+// Past this many cells, one partition read beats a lookup per cell; radii reach 50,000 yd.
 const AREA_CELL_LIMIT: i64 = 100;
 
 fn within_area_cell_limit(x: f32, y: f32, radius: f32) -> bool {
@@ -127,9 +123,8 @@ pub(crate) fn area_candidates(
     }
     ctx.db
         .game_world_entity()
-        .by_map()
-        .filter(&map_id)
-        .filter(|e| in_same_partition(e, map_id, instance_id))
+        .by_cell()
+        .filter((map_id, instance_id))
         .collect()
 }
 
@@ -144,8 +139,9 @@ pub(crate) fn nearest_entity(
     mut pred: impl FnMut(&WorldEntity) -> bool,
 ) -> Option<WorldEntity> {
     let mut best: Option<(WorldEntity, f32)> = None;
-    for e in ctx.db.game_world_entity().by_map().filter(&origin.map_id) {
-        if !in_same_partition(&e, origin.map_id, origin.instance_id) || !pred(&e) {
+    let partition = (origin.map_id, origin.instance_id);
+    for e in ctx.db.game_world_entity().by_cell().filter(partition) {
+        if !pred(&e) {
             continue;
         }
         let d =

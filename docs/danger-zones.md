@@ -201,6 +201,37 @@ Also check these before release N+1:
 - **Upgrade tests.** A test that publishes an old Wasm, writes rows, and then publishes the current
   Module skips release N. It must empty the dropped tables first, as the repair would.
 
+### Legacy terrain
+
+Terrain moved into Geometry Generations ([data ingestion](data-ingestion.md#geometry-generations)).
+`game_terrain_chunk` and `game_terrain_deep_water` keep their declarations, and nothing writes them
+outside the `debug_put_legacy_terrain` test fixture (`package_test_fixture` only). They differ from
+[Removing a table](#removing-a-table)
+in one way: a map without an active terrain generation still reads them, so a Shard published with
+this change keeps its terrain until the Operator reimports it, and `debug_repair_after_publish`
+does not empty them. The terrain import deletes a map's legacy rows once that map's generation is
+active, through `remove_legacy_terrain`, which refuses a map that has none. A Shard whose legacy
+tables still hold rows for a map nobody reimports keeps reading them.
+
+The release that deletes their declarations, and with them the legacy read in `terrain.rs` and
+`debug_put_legacy_terrain`, waits for:
+
+- every Shard to hold no row in either table ([the rollout](operations/terrain-rollout.md#upgrade)
+  lists the maps left and what to do for one the profile no longer names). A Shard that still
+  holds rows makes that publish abort without touching data;
+- the Package API to drop its `TerrainChunk` and `game_terrain_chunk` exports
+  (`module/tests/package_api/contract.rs`), a contract change for Packages;
+- no Package to name the table. The playerbots load fixture writes `package::fixture::put_terrain_cells`
+  since this release.
+
+The release before it is this one.
+
+A debug fixture never hides or changes imported terrain. `debug_put_terrain_cells` and
+`package::fixture::put_terrain_cells` write only into a map's fixture generation, and refuse a map
+whose active terrain generation an import staged, and any map while a legacy terrain row remains.
+The reducer exists only in a Module built with `package_test_fixture`, which no Realm publish
+enables.
+
 ### Vendor stock migration
 
 `game_npc_vendor` end-appends `restock_seconds` and `stock_flags` with typed zero defaults.
@@ -1124,6 +1155,13 @@ with the charges it has left. A later word follows in a VALUES update only when 
 spending a charge updates the words it changes. An older client session sees the new words after
 its next login. The importer sets a `required_spell` that names no imported spell to 0, as vmangos
 does.
+
+### Item slot index migration
+
+`game_item_instance` gains a `by_owner_slot` index on `owner_guid` and `slot`. The planner adds it
+(`AddIndex`): SpacetimeDB builds it over the existing rows during the publish, rewrites no row and
+disconnects no client. Publish through a planned update; development reload requires an unchanged
+schema. No repair or reimport is needed beyond `debug_repair_after_publish`.
 
 ### Melee swing check migration
 
@@ -2243,6 +2281,16 @@ Module before that import: the importer calls `remove_discarded_vmap_generation`
 Module lacks ([superseded generations](operations/vmap-rollout.md#superseded-generations)). The
 clear-first `import_vmap_chunks` and `import_vmap_chunks_append` reducers are gone; nothing called
 them.
+
+### Unit row index migration
+
+`game_world_entity` loses four secondary indexes: `by_map`, `by_grid`, `by_cell_entry` and
+`by_regeneration_type`. Their readers use `by_cell`, whose `(map_id, instance_id)` prefix reads a
+partition, and `by_regeneration_type` had none. The planner removes each index (`RemoveIndex`):
+SpacetimeDB builds nothing, rewrites no row and disconnects no client. Publish through a planned
+update; development reload requires an unchanged schema. Run `debug_repair_after_publish` as after
+every publish; this change needs nothing more. The playerbots and dungeons Packages read `by_cell`
+from the same release, so apply them with this Module.
 
 ## 2. Tooling gotchas
 

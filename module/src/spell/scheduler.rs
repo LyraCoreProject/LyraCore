@@ -285,6 +285,10 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
+    crate::native::aura::relay_scope(ctx, || tick_auras_in_scope(ctx));
+}
+
+fn tick_auras_in_scope(ctx: &ReducerContext) {
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     let auras = ctx.db.game_aura();
@@ -791,7 +795,11 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    crate::vmap::with_query_cache(|| crate::nav::with_cell_cache(|| ground_area::run_pass(ctx)));
+    crate::vmap::with_query_cache(|| {
+        crate::nav::with_cell_cache(|| {
+            crate::native::aura::relay_scope(ctx, || ground_area::run_pass(ctx));
+        });
+    });
     if !ground_area::any_placed(ctx) {
         let schedules = ctx.db.game_ground_area_schedule();
         let ids: Vec<u64> = schedules.iter().map(|s| s.scheduled_id).collect();

@@ -982,13 +982,14 @@ fn a_battleground_enforces_pvp_on_a_normal_realm() {
         ],
     );
     let cell = |at: f32| lyracore_shared::terrain::cell_index(at).unwrap();
-    let heights = vec!["0"; 145].join(":");
-    shard.assert_call(
-        "import_terrain_chunks",
-        &[&format!(
-            "{WARSONG_GULCH},{},{},0,0,0,{WARSONG_GULCH_ZONE},{heights}",
+    support::put_terrain_cells(
+        &shard,
+        WARSONG_GULCH,
+        &[support::flat_terrain_cell(
             cell(ALLIANCE_START[0]),
-            cell(ALLIANCE_START[1])
+            cell(ALLIANCE_START[1]),
+            0.0,
+            WARSONG_GULCH_ZONE,
         )],
     );
     let (mut connection, guid) = world_session(&shard);

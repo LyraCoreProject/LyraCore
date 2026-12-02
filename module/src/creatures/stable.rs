@@ -5,7 +5,7 @@ use super::hunter_pet::{
     CLASS_HUNTER, CURRENT_PET,
 };
 use crate::npc_interaction::{NpcRefusal, NpcService};
-use crate::{game_hunter_pet, game_hunter_pet_protocol, HunterPet, WorldEntity};
+use crate::{game_hunter_pet, HunterPet, WorldEntity};
 
 // StableSlotPrices.dbc in copper, indexed by the slot bought less one; vmangos MAX_PET_STABLES = 2.
 const STABLE_SLOT_PRICES: [u32; 2] = [500, 50_000];
@@ -158,10 +158,7 @@ fn put_in_slot(ctx: &ReducerContext, mut pet: HunterPet, slot: u8) {
         pet.presence = PetPresence::Dismissed.code();
     }
     pet.stable_slot = slot;
-    ctx.db
-        .game_hunter_pet_protocol()
-        .pet_id()
-        .delete(pet.pet_id);
+    super::hunter_pet::forget_hunter_pet_protocol(ctx, pet.pet_id);
     ctx.db.game_hunter_pet().pet_id().update(pet);
 }
 

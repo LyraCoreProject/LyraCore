@@ -277,13 +277,9 @@ pub(super) fn create(
 fn holds_a_pet(ctx: &ReducerContext, battleground: &Battleground) -> bool {
     ctx.db
         .game_world_entity()
-        .by_map()
-        .filter(battleground.map_id)
-        .any(|entity| {
-            entity.instance_id == battleground.instance_id
-                && !entity.dead
-                && crate::creatures::pet_power::is_character_pet(&entity)
-        })
+        .by_cell()
+        .filter((battleground.map_id, battleground.instance_id))
+        .any(|entity| !entity.dead && crate::creatures::pet_power::is_character_pet(&entity))
 }
 
 fn destroy(ctx: &ReducerContext, battleground: &Battleground) {

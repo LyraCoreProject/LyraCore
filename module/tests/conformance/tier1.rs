@@ -312,8 +312,8 @@ fn seed_visibility_world(
     shard.assert_call("debug_seed_warrior_forms", &[]);
     shard.assert_sql(super::taxi_route::stormwind_area_statement());
     shard.assert_call(
-        "import_terrain_chunks",
-        &[&super::taxi_route::stormwind_terrain_chunk()],
+        "debug_put_terrain_cells",
+        &["0", &super::taxi_route::stormwind_terrain_cells()],
     );
     let base = shard
         .query_rows("SELECT * FROM game_item_template WHERE entry = 51")
@@ -391,8 +391,8 @@ fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenari
         shard.assert_sql(&statement);
     }
     shard.assert_call(
-        "import_terrain_chunks",
-        &[&super::taxi_route::terrain_chunks()],
+        "debug_put_terrain_cells",
+        &["0", &super::taxi_route::terrain_cells()],
     );
     Ok(())
 }

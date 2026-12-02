@@ -266,7 +266,7 @@ pub(crate) fn active_cell_creatures(
         radius,
     );
     for cell in cells {
-        for creature in entities.by_grid().filter(cell) {
+        for creature in entities.by_cell().filter(cell) {
             if !creature.is_player() {
                 awake.insert(creature.guid);
             }
@@ -402,13 +402,13 @@ pub(crate) fn creature_is_routing(ctx: &ReducerContext, c: &WorldEntity) -> bool
 fn active_cells(
     positions: impl IntoIterator<Item = (u32, u64, f32, f32)>,
     radius: f32,
-) -> std::collections::BTreeSet<(u32, u64, i32, i32)> {
+) -> std::collections::BTreeSet<(u32, u64, i64)> {
     let mut cells = std::collections::BTreeSet::new();
     for (map, instance, x, y) in positions {
         let (gx0, gx1, gy0, gy1) = spatial::covering_cell_box(x, y, radius);
         for gx in gx0..=gx1 {
             for gy in gy0..=gy1 {
-                cells.insert((map, instance, gx, gy));
+                cells.insert((map, instance, spatial::grid_cell_id(gx, gy)));
             }
         }
     }
@@ -417,13 +417,15 @@ fn active_cells(
 
 #[cfg(test)]
 mod relay_tripwire {
+    use lyracore_shared::spatial;
+
     #[test]
     fn overlapping_characters_read_each_active_cell_once() {
         let cells = super::active_cells([(0, 0, 0.0, 0.0); 1_000], 100.0);
         assert_eq!(cells.len(), 25);
-        assert!(cells.contains(&(0, 0, 339, 339)));
-        assert!(cells.contains(&(0, 0, 343, 343)));
-        assert!(!cells.contains(&(0, 0, 344, 343)));
+        assert!(cells.contains(&(0, 0, spatial::grid_cell_id(339, 339))));
+        assert!(cells.contains(&(0, 0, spatial::grid_cell_id(343, 343))));
+        assert!(!cells.contains(&(0, 0, spatial::grid_cell_id(344, 343))));
     }
 
     #[test]
@@ -434,17 +436,17 @@ mod relay_tripwire {
         );
         assert_eq!(cells.len(), 75);
         for partition in [(0, 0), (1, 0), (0, 7)] {
-            assert!(cells.contains(&(partition.0, partition.1, 339, 339)));
+            assert!(cells.contains(&(partition.0, partition.1, spatial::grid_cell_id(339, 339))));
         }
-        assert!(!cells.contains(&(1, 7, 339, 339)));
+        assert!(!cells.contains(&(1, 7, spatial::grid_cell_id(339, 339))));
     }
 
     #[test]
     fn adjacent_neighborhoods_preserve_their_outer_cells() {
         let cells = super::active_cells([(0, 0, 0.0, 0.0), (0, 0, 50.0, 0.0)], 100.0);
         assert_eq!(cells.len(), 30);
-        assert!(cells.contains(&(0, 0, 338, 339)));
-        assert!(cells.contains(&(0, 0, 343, 343)));
+        assert!(cells.contains(&(0, 0, spatial::grid_cell_id(338, 339))));
+        assert!(cells.contains(&(0, 0, spatial::grid_cell_id(343, 343))));
     }
 }
 
