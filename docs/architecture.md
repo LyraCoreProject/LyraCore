@@ -567,7 +567,9 @@ of its parameter names, types and return types, so any change breaks every call 
 versions. A kind number is never reused. A variant appended to a kind's message enum needs no new
 number: an older receiver cannot decode it, so the call is Undelivered and resends until that
 Shard is published. Any other change to a kind's layout needs a new number. A payload with bytes
-left over does not decode.
+left over does not decode. A message that carries another type as bytes pins that type with its
+kind and decodes it as strictly, so a column appended to a table row inside it cannot pass the pin
+or be dropped in silence by an older Shard.
 
 The sender reads each result as one of three outcomes. Accepted is success. Refused is an error that
 the receiver starts with `peer_refusal:`, including a caller that is not a Peer Shard. The rest is
@@ -604,6 +606,10 @@ decides what happens:
 | Realm communication request | Tells the player unavailable | As refused | As refused |
 | Realm communication query | The World Shard drops out of the query | As refused | As refused |
 | Realm communication answer | Settles; the query's 15 s deadline goes on without it | As refused | As refused |
+| Instance entry | Ends the entry refused: the player sees "Unable to enter that dungeon", a Package relocation is refused | As refused | As refused |
+| Instance admission | Answers the entry's source refused, with the reason | As refused | As refused |
+| Instance entry answer, reset result | Settles; the entry's 60 s deadline or the reset's expiry covers it | As refused | As refused |
+| Instance reset | Answers the actor's Shard that this target could not reset | As refused | As refused |
 
 A [Mail Parcel](../CONTEXT.md#mail) is never resent to the same Shard: its recipient may have
 moved, so the sender keeps the parcel in `game_mail_forward_retry` and routes it again, a World

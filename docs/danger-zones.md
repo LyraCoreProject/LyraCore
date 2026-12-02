@@ -803,7 +803,8 @@ A refused message commits nothing on its lane. What else happens depends on the 
 | Character Transfer (`game_native_transfer`) | Measured with a 64 KiB margin when the teleport is asked for, and checked again at departure; refused, or the Escrow aborted and the Character turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
 | Peer Calls (`game_peer_call`) | Settled at once as Abandoned by its kind's rule, with the size as the reason ([Peer Calls](architecture.md#peer-calls)) |
 | Mail Parcels (Peer Call kind 12) | Sent with `peer_call::try_send`, which returns the size instead of settling the call. A new letter stays on the sending Shard until its Mail Expiry; a parcel waiting to route stays in `game_mail_forward_retry`. An error names it |
-| Account updates, Realm deliveries, Package party commands, Instance entry refusals | Dropped with an error in the log |
+| Account updates, Realm deliveries, Package party commands | Dropped with an error in the log |
+| Instance admissions (Peer Call kind 11) | Sent with `peer_call::try_send`; one over the ceiling refuses the entry, so the player sees "Unable to enter that dungeon" at once. An entry refusal over the ceiling is logged, and the entry's 60 s deadline settles it |
 | Peer Reports (`game_peer_report`) | Never reached: a report is built under the ceiling less its row's other columns, and a single key or Group event too large alone is held or dropped; a refusal at the queue would reschedule the report |
 | Old Group and guild snapshots (`game_world_party_update`, `game_world_guild_update`) | Only their kept retry reducers still write them, resending a snapshot queued before Peer Reports that already reached its target once, so under the host's 2 MiB; one over the ceiling is dropped with an error, since a Peer Report carries the current state |
 | Profile changes and reports, presence, commands | Each carries one Character's facts, one client request, or at most 128 profiles; a refusal is logged, or fails the request that sent it |
@@ -1079,6 +1080,39 @@ Publish B deletes the three outboxes and their five reducers. Before it, run on 
 SELECT COUNT(*) AS n FROM game_realm_communication_request;
 SELECT COUNT(*) AS n FROM game_world_query;
 SELECT COUNT(*) AS n FROM game_world_query_answer;
+```
+
+Each must return 0, and every Shard must already run publish A. On a Shard that ever held a Shard
+role, also check the outboxes' delivery streams as [Removing a table](#removing-a-table) says.
+Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
+
+### Instance outbox removal
+
+Instance entry, admission, entry answers, resets and reset results travel as [Peer
+Calls](architecture.md#peer-calls) of the Instance kind (11). This release is publish A of [ADR
+0010 decision 6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for
+`game_realm_instance_entry`, `game_world_instance_entry`, `game_instance_entry_answer`,
+`game_world_instance_reset` and `game_instance_reset_result`: it writes nothing new to them and keeps
+their five receivers and three result reducers, so a row queued before the publish still completes.
+The publish adds and removes no table and changes no column, so it disconnects no client.
+
+On a split Realm, a Shard on publish A sends Instance calls with a kind that a Shard on the older
+Module cannot decode. An entry to an older Realm Shard is refused at once, an admission to an older
+Instance host is refused, and a reset to an older target answers unavailable. The other way, a
+newer Realm Shard and Instance host with an older World Shard: the admission's answer is
+Undelivered and not resent, so the Character waits for the 60 s deadline and the host holds a lease
+until the entry expires, and reset results to that World Shard are lost. Publish the Realm Shard
+and its World Shards together.
+
+Publish B deletes the five outboxes, their receivers and result reducers. Before it, run on every
+Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_realm_instance_entry;
+SELECT COUNT(*) AS n FROM game_world_instance_entry;
+SELECT COUNT(*) AS n FROM game_instance_entry_answer;
+SELECT COUNT(*) AS n FROM game_world_instance_reset;
+SELECT COUNT(*) AS n FROM game_instance_reset_result;
 ```
 
 Each must return 0, and every Shard must already run publish A. On a Shard that ever held a Shard
