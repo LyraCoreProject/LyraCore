@@ -4,7 +4,8 @@ use spacetimedb::{
 };
 
 use super::{
-    directory, fact_report, package_creation, package_guild, package_relocation, realm_report,
+    directory, fact_report, package_creation, package_guild, package_relocation, realm_mail,
+    realm_report,
 };
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
@@ -27,16 +28,22 @@ pub(crate) enum CallKind {
     CharacterFacts = 5,
     /// A World Shard's Character profile changes to its Realm Shard.
     CharacterProfiles = 6,
+    // 7 to 11 are reserved for the Party, Guild, Communication, Auction and Instance kinds of ADR
+    // 0010 step 2.
+    /// A Mail on its way to its recipient: to the Realm Shard, which routes it on, or from the Realm
+    /// Shard to the World Shard that holds the recipient.
+    Mail = 12,
 }
 
 impl CallKind {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
         Self::RealmReport,
         Self::CharacterFacts,
         Self::CharacterProfiles,
+        Self::Mail,
     ];
 
     fn of(kind: u16) -> Option<Self> {
@@ -118,16 +125,28 @@ const FIRST_RESEND_MICROS: i64 = 1_000_000;
 const LAST_RESEND_MICROS: i64 = 30_000_000;
 
 pub(super) fn send<C: Call>(ctx: &ReducerContext, target: Identity, call: &C) {
-    queue(
-        ctx,
-        PeerCall {
-            id: 0,
-            database: remote::Identity(target),
-            kind: C::KIND as u16,
-            payload: bsatn::to_vec(call).expect("a Peer Call payload encodes"),
-            attempt: 0,
-        },
-    );
+    queue(ctx, first_send(target, call));
+}
+
+/// Sends `call`, or returns the size of a call over the Message Ceiling without settling it, for a
+/// kind whose sender keeps what the call carries when it cannot go.
+pub(super) fn try_send<C: Call>(
+    ctx: &ReducerContext,
+    target: Identity,
+    call: &C,
+) -> Result<(), crate::peer::OversizedMessage> {
+    crate::peer::queue(ctx.db.game_peer_call(), first_send(target, call))?;
+    Ok(())
+}
+
+fn first_send<C: Call>(target: Identity, call: &C) -> PeerCall {
+    PeerCall {
+        id: 0,
+        database: remote::Identity(target),
+        kind: C::KIND as u16,
+        payload: bsatn::to_vec(call).expect("a Peer Call payload encodes"),
+        attempt: 0,
+    }
 }
 
 // A call over the Message Ceiling would wedge its target's lane, so it is never queued and its kind
@@ -181,6 +200,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::RealmReport => realm_report::apply(ctx, decode(payload)?),
         CallKind::CharacterFacts => fact_report::apply(ctx, decode(payload)?),
         CallKind::CharacterProfiles => directory::apply_profiles(ctx, decode(payload)?),
+        CallKind::Mail => realm_mail::apply(ctx, decode(payload)?),
     }
     .map_err(refused)
 }
@@ -262,6 +282,10 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(report) => return directory::answered(ctx, target, report, outcome),
             Err(error) => error,
         },
+        Some(CallKind::Mail) => match decode(&call.payload) {
+            Ok(message) => return realm_mail::answered(ctx, target, message, outcome),
+            Err(error) => error,
+        },
         Some(CallKind::RealmReport | CallKind::CharacterFacts) => {
             "a Peer Report kind on the Peer Call lane".into()
         }
@@ -295,6 +319,9 @@ fn subject(call: &PeerCall) -> String {
         }
         Some(CallKind::CharacterProfiles) => {
             decode::<directory::ProfileReport>(&call.payload).map(|report| report.subject())
+        }
+        Some(CallKind::Mail) => {
+            decode::<realm_mail::Message>(&call.payload).map(|message| message.subject())
         }
         Some(CallKind::RealmReport | CallKind::CharacterFacts) | None => Err(String::new()),
     };
@@ -517,6 +544,11 @@ mod tests {
                 "(profiles:[(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool)],snapshot:<some:(revision:U64,index:U32,total:U32)|none:()>)",
             ),
             (
+                CallKind::Mail,
+                layout::<realm_mail::Message>(),
+                "<Parcel:(mail:(id:U64,recipient_guid:U64,sender_guid:U64,subject:String,body:String,item_entry:U32,item_stack_count:U32,item_durability:U32,item_enchant_id:U32,item_soulbound:Bool,money:U32,cod:U32,was_read:Bool,created_at:(__timestamp_micros_since_unix_epoch__:I64),random_property_id:U32,sender_kind:U8,sender_entry:U32,check_flags:U32,mail_template_id:U32,deliver_micros:I64,item_text_id:U32),text:<some:String|none:()>)>",
+            ),
+            (
                 CallKind::RealmReport,
                 layout::<realm_report::RealmReport>(),
                 "(revision:U64,profiles:[(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool)],guilds:[(guild_id:U32,guild:<some:(guild_id:U32,name_key:String,name:String,leader_guid:U64,team:U32,motd:String,info:String,emblem_style:U32,emblem_color:U32,border_style:U32,border_color:U32,background_color:U32,created_micros:I64)|none:()>,ranks:[(id:U64,guild_id:U32,rank_id:U32,name:String,rights:U32)])],memberships:[(guid:U64,revision:U64,guild_id:U32,member:<some:(character_guid:U64,guild_id:U32,rank_id:U32,name:String,public_note:String,officer_note:String,realm_account_id:U64,joined_micros:I64)|none:()>)],group:(characters:[(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64)],rosters:[(group_id:U64,leader:U64,loot_method:U8,loot_threshold:U8,master:U64,kind:U8,members:[(guid:U64,raid_slot:U8)],icons:[(icon:U8,target:U64)],disband:<some:(group_id:U64,members:[U64],survivor:<some:U64|none:()>)|none:()>)],absent:[U64],events:[(id:U64,recipient:U64,connection:U128,kind:U8,other:U64,payload:String,expires_micros:I64,revision:U64)]),invitations:[(guid:U64,revision:U64,invitation:<some:(guild_id:U32,inviter_guid:U64,created_micros:I64)|none:()>)])",
@@ -526,7 +558,9 @@ mod tests {
                 layout, pinned,
                 "the payload layout of Peer Call kind {kind:?} changed. A variant appended to its \
                  message enum, or a pure rename, is harmless on the wire: pin the new layout. Any \
-                 other change needs a new kind number (ADR 0010 decision 4)."
+                 other change needs a new kind number (ADR 0010 decision 4). Kind 12 carries a \
+                 `game_mail` row, which waiting Mail parcels store too: drain them first, as \
+                 docs/danger-zones.md#mail-layout-changes says."
             );
         }
     }

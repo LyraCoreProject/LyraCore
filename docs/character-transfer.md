@@ -206,13 +206,20 @@ The reducer counts these rows on the Shard where it runs:
   whose Transfer still fences them (a `game_transfer_in` row). The Shard still owes this Shard a
   release, and this Shard would refuse it once the Shard is removed.
 - Package relocation arrivals: `game_package_arrival` rows whose `source` is the Shard.
+- Mail Parcels: Peer Calls of the Mail kind to the Shard in `game_peer_call` and
+  `game_peer_call_retry`, rows of `game_mail_forward` addressed to it from before the Peer Call
+  channel, and rows of `game_mail_forward_retry` that would route to it now. On a World Shard every
+  waiting parcel goes to its Realm Shard; on the Realm Shard a parcel goes to the World Shard its
+  recipient's directory entry names. A parcel carries the Mail with its money and Item. A call to a
+  Shard that never answers stays in `game_peer_call`, which no Operator reducer reaches, so the
+  removal waits for it. A parcel kept because this Shard cannot read or send it blocks removal until
+  an Operator resolves it ([Mail layout changes](danger-zones.md#mail-layout-changes)).
 
 Transfer and relocation messages start only on World Shards, so the Realm Shard has none to
-count. Yet the Realm
-Shard checks `is_peer` for the World Shard when a directory move arrives (`idc_native_transfer_moved`,
-which the relocation `Moved` message also calls), and it refuses the move of a Transfer whose
-target it no longer lists. Remove a World Shard from every other World Shard first and from the
-Realm Shard last. The removal on the Realm Shard checks nothing. If the Realm Shard lists the
+count; it counts only Mail Parcels. Yet the Realm Shard checks `is_peer` for the World Shard when a
+directory move arrives (`idc_native_transfer_moved`, which the relocation `Moved` message also
+calls), and it refuses the move of a Transfer whose target it no longer lists. Remove a World Shard
+from every other World Shard first and from the Realm Shard last. If the Realm Shard lists the
 target no more while a source World Shard still retries a move toward it, the source retries every
 30 seconds with its Character in Escrow and fenced on the target. Recover by adding the target
 back on the Realm Shard with `operator_add_peer_shard`; the next retry then lands.
@@ -254,6 +261,9 @@ Package Teardown. `operator_abandon_peer_call(retry_id)` gives such a call up.
      `game_unconfirmed_deletion`; run `operator_report_character_profiles` on the World Shard once
      the Realm can run calls, and its full report carries them with the World Shard's Characters.
      The log names the deleted guids a call carries.
+
+A Mail Parcel (kind 12) never waits in `game_peer_call_retry`: every outcome but Accepted puts it
+in `game_mail_forward_retry`, which routes it again, so there is nothing to abandon.
 
 Only a row of `game_peer_call_retry` qualifies. Its last send failed, so its target committed
 nothing of it. A call in `game_peer_call` may be running on its target, so it cannot be abandoned;
