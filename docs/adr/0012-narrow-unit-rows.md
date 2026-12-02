@@ -344,6 +344,35 @@ property of all 17 Items: about 765 reads per swing. Step 6 therefore goes in th
   and the `sheet_*` retirement. Held until a `--outfit` measurement after 6b shows the remaining
   folds among the three largest costs.
 
+**Why combat folds on read and keeps no stored totals (decided 2026-12-02).** vmangos keeps running
+totals: an equip, an enchantment or an Aura adds or subtracts its amount (`HandleStatModifier`),
+the dependent values are recomputed into the unit's fields, and a swing reads those fields. This
+record first proposed the same shape as a row rebuilt from source. The measurement above decides
+against it for now:
+
+- **The cost is repetition, not folding.** Items add about 280 µs to a fold pass (334 µs against
+  55 µs) because a swing walks them about 9 times. One walk per swing leaves about a ninth of
+  that, some 30 µs, so a stored row could save at most that much more of a 442 µs pass. Both
+  figures are divided out of the table above, not measured; the `--outfit` run after 6a measures
+  them.
+- **A stored row is no better on Auras.** It removes 22 of a swing's 43 Aura scans. The other 21
+  read what cannot be stored (Forms, crowd control, procs, absorbs). One Aura read per unit (6b)
+  serves all 43.
+- **A stored row pays at every change.** Each Aura applied, removed or restacked and each
+  equipment change would rebuild the row and write it. How often a unit's Auras change in a fight
+  against how often it is swung at was not measured.
+- **A missed rebuild would change outcomes.** `recompute_sheet` already folds on change at 19 call
+  sites, because the client must be sent the Character's sheet values. A call site missed there
+  shows a stale sheet. If combat read stored totals, the same miss would change hit chances and
+  damage until the next rebuild. vmangos's add and subtract pairs drift for good when one side is
+  missed; a rebuild from source does not drift, but it can still be late. A fold on read cannot be
+  either.
+- **The effect is the same.** What a player can observe is that a swing uses the stats its unit has
+  at that moment. A fold on read gives that by construction.
+
+The sheet values stay stored, since they are what the client is sent, and they come from the same
+folds as combat.
+
 ## 6. Aura Holder as a table
 
 The Aura Holder exists everywhere except the schema. Each `game_aura` effect row (131 bytes) copies
