@@ -610,6 +610,8 @@ decides what happens:
 | Instance admission | Answers the entry's source refused, with the reason | As refused | As refused |
 | Instance entry answer, reset result | Settles; the entry's 60 s deadline or the reset's expiry covers it | As refused | As refused |
 | Instance reset | Answers the actor's Shard that this target could not reset | As refused | As refused |
+| Auction request | Refunds its transaction and replays the Refusal | As refused | As refused |
+| Auction answer | Resends | Resends | Resends; `operator_abandon_peer_call` refuses it |
 
 A [Mail Parcel](../CONTEXT.md#mail) is never resent to the same Shard: its recipient may have
 moved, so the sender keeps the parcel in `game_mail_forward_retry` and routes it again, a World
@@ -1057,7 +1059,8 @@ requirements above still apply.
 
 ### Auctions across World Shards
 
-`native::realm_auction` sends admitted requests to the Realm. Worlds check the resident Character,
+`native::realm_auction` sends admitted requests to the Realm as [Peer Calls](#peer-calls) of the
+Auction kind, and the Realm answers with one. Worlds check the resident Character,
 auctioneer, distance and item or copper before committing a durable request. The Realm owns
 Listings, standing bids, receipts and expiry. Alliance, Horde and neutral remain separate Auction
 Markets. Browse, owner and bidder pages read that authority; usable-item filtering uses the World’s
@@ -1067,8 +1070,12 @@ Worlds. No Listing projection can become a second bid authority.
 A World removes the listed item and debits the deposit in the transaction that queues the request.
 A bid reserves the full offer. Realm acceptance keeps only the accepted price and refunds any
 buyout excess. A refused Listing returns its item through Auction Mail and refunds its deposit.
-A refused bid refunds its whole offer. A transport result that confirms remote rollback is a
-Refusal; an outstanding transport call is not permission to refund or repeat the operation.
+A refused bid refunds its whole offer. A request that is Refused or Undelivered committed nothing
+on the Realm, so the World refunds it and replays the Refusal; it is never resent. An outstanding
+call is not permission to refund or repeat the operation. The Realm's answer is resent until it
+lands, on Refused as well as Undelivered, because the Realm has committed what it reports; the
+World accepts every answer it can decode and applies one only to its open transaction, so a
+duplicate changes nothing. A request goes only to a Realm that is a Peer Shard.
 Accepted Listing receipts also remain on their source World to recognize repeated sell packets.
 The Realm checks that the original Listing is still active before answering a repeat.
 
@@ -1082,8 +1089,12 @@ active; a payment already reserved can finish after logout.
 Refunds credit a live purse or its stored Character. If it fills meanwhile, remaining copper waits
 for space without saturation loss. Transfer, cross-map teleport and Character deletion refuse while
 that transaction remains. Ordinary movement and logout continue. A result is applied once and only
-the originating connection receives its command reply. Realm-to-World results retry after a
-Refusal. Auction Notices use the existing bounded Realm delivery path; Auction Mail remains durable
+the originating connection receives its command reply. While the Realm is down, the request waits
+in its outbox, and the Character stays pinned until the Realm runs it and its answer lands; while
+the World is down, the answer waits on the Realm. Every transaction ends either settled by its
+answer or refunded by its request's failure, never both and never neither, unless the Realm's
+database is lost with the answer unsent ([a stranded auction
+transaction](danger-zones.md#a-stranded-auction-transaction)). Auction Notices use the existing bounded Realm delivery path; Auction Mail remains durable
 and follows its recipient through Transfer. The Realm refuses deletion of a seller or standing
 bidder while it owns Auction value.
 

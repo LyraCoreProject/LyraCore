@@ -154,6 +154,13 @@ pub fn debug_queue_peer_call_before_channel(
                     .into(),
             )
         }
+        (CallKind::Auction, _) => {
+            return Err(
+                "auction calls had two outboxes before; queue them with the \
+                        debug_*_before_calls auction fixtures"
+                    .into(),
+            )
+        }
         (CallKind::Instance, _) => {
             return Err(
                 "Instance calls had five outboxes before; queue them with the \
@@ -1677,4 +1684,64 @@ pub fn debug_expired_reset_before_calls(
         },
     )?;
     Ok(())
+}
+
+/// On a World Shard, lists Item `entry` of fixture Character `seller` for `deposit` copper, through
+/// the outbox from before Peer Calls when `before_calls`.
+#[reducer]
+pub fn debug_auction_list(
+    ctx: &ReducerContext,
+    seller: u64,
+    entry: u32,
+    start_bid: u32,
+    buyout: u32,
+    deposit: u32,
+    before_calls: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::list(
+        ctx,
+        seller,
+        entry,
+        start_bid,
+        buyout,
+        deposit,
+        before_calls,
+    )?;
+    Ok(())
+}
+
+/// On a World Shard, bids `offer` copper of fixture Character `bidder` on Listing `id`.
+#[reducer]
+pub fn debug_auction_bid(
+    ctx: &ReducerContext,
+    bidder: u64,
+    id: u32,
+    offer: u32,
+    before_calls: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::bid(ctx, bidder, id, offer, before_calls)?;
+    Ok(())
+}
+
+/// On the Realm Shard, answers auction `operation` of `guid` on `world` complete with `spent`.
+#[reducer]
+pub fn debug_auction_answer(
+    ctx: &ReducerContext,
+    world: Identity,
+    operation: u64,
+    guid: u64,
+    spent: u32,
+    before_calls: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_auction::fixture_parts::answer(
+        ctx,
+        world,
+        operation,
+        guid,
+        spent,
+        before_calls,
+    )
 }

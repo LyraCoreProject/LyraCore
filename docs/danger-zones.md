@@ -1119,6 +1119,56 @@ Each must return 0, and every Shard must already run publish A. On a Shard that 
 role, also check the outboxes' delivery streams as [Removing a table](#removing-a-table) says.
 Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
 
+### Auction outbox removal
+
+Auction requests and answers travel as [Peer Calls](architecture.md#peer-calls) of the Auction
+kind (10). This release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for `game_realm_auction_request` and
+`game_world_auction_answer`: it writes nothing new to them and keeps `idc_realm_auction_request`,
+`idc_world_auction_answer` and their result reducers, so a request or answer queued before the
+publish still completes. `game_auction_retry` stays for its `Settle` rows; nothing writes a
+`Deliver` row any more, and one left runs as an Auction answer. The `Deliver` variant of its typed
+column stays: removing a variant from a column type is publish B's change, once the table holds no
+`Deliver` row. The publish adds and removes no table and changes no column, so it disconnects no
+client.
+
+On a split Realm, a World Shard on publish A sends requests with a kind that a Realm Shard on the
+older Module cannot decode, so a bid or listing is Undelivered and refunds at once, and the player
+sees the unavailable notification. A newer Realm Shard's answer to an older World Shard is
+Undelivered and resends, with the transaction open and the Character pinned, until that World Shard
+is published. Publish the Realm Shard and its World Shards together, with the auction houses idle.
+
+Publish B deletes the two outboxes and their four reducers. Before it, run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_realm_auction_request;
+SELECT COUNT(*) AS n FROM game_world_auction_answer;
+SELECT id, retry FROM game_auction_retry;
+```
+
+The first two must return 0, the last must list no `Deliver` row, and every Shard must already run
+publish A. On a Shard that ever held a Shard role, also check the outboxes' delivery streams as
+[Removing a table](#removing-a-table) says. Publish B is client-breaking: batch it with the other
+step drops, with gameplay closed.
+
+#### A stranded auction transaction
+
+A World Shard's `game_auction_transaction` row holds a bid, a deposit or a listed Item until the
+Realm Shard's answer lands. The answer resends until it lands and cannot be abandoned, so a row
+stays open for good only when the Realm Shard committed the request and then lost its database
+before the answer landed. The Character stays pinned: it cannot Transfer, change maps across
+Shards or be deleted. Find such rows on the World Shard:
+
+```sql
+SELECT operation, guid, copper, outcome FROM game_auction_transaction;
+```
+
+A row with no outcome whose operation has no answer waiting on the Realm Shard (`SELECT id, call
+FROM game_peer_call_retry` there, and `game_peer_call`) is stranded. No reducer settles it on an
+Operator's word: the World Shard cannot know whether the Realm Shard's restored database holds the
+bid or the Listing. Restore the Realm Shard's database from a backup taken after the request, so
+the answer is sent again, or settle the Character by hand with a reviewed migration.
+
 ### Dismiss Pet migration
 
 Spell effect 102 (Dismiss Pet) now imports as `E_DISMISS_PET` (code 0x2F), and a power drain of
