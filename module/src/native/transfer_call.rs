@@ -1,15 +1,5 @@
-//! Peer Call kind 13: the Import, Moved and Release of a Character Transfer. Since ADR 0010 step
-//! 4.2 it carries the Package passenger; see
-//! `docs/adr/0010-peer-call-channel.md#8-one-transfer-saga`.
-//!
-//! Layout. The message, its crossing and passenger, the Account and the export blob's envelope are
-//! pinned in `peer_call.rs`, and `package_relocation::apply` decodes each strictly. Changing a
-//! field of any of them takes a new kind number; a variant appended to `Passenger` does not,
-//! because an older receiver cannot decode it, answers Undelivered, and the call resends. The
-//! blob's tables and its Character row decode strictly against this build's row types, so a column
-//! added to any of them makes a Shard on the other build refuse the Import, and the Character turns
-//! back: update every World Shard before Transfers resume, as
-//! `docs/character-transfer.md#manifest-discipline` says.
+//! Peer Call kind 13, the steps of a Character Transfer. Before adding a column to the Account or a
+//! transported table, read `docs/character-transfer.md#manifest-discipline`.
 
 use spacetimedb::{Identity, ReducerContext, SpacetimeType};
 
@@ -27,9 +17,9 @@ pub(crate) struct Crossing {
     pub(crate) revision: u64,
 }
 
-/// Who rides the Transfer.
+/// What kind of Character the Transfer moves.
 #[derive(SpacetimeType, Clone, PartialEq, Eq, Debug)]
-pub(crate) enum Passenger {
+pub(crate) enum Traveller {
     /// A Package's Character, named by its Package.
     Package(String),
 }
@@ -37,7 +27,7 @@ pub(crate) enum Passenger {
 #[derive(SpacetimeType)]
 pub(super) struct Import {
     pub(super) crossing: Crossing,
-    pub(super) passenger: Passenger,
+    pub(super) traveller: Traveller,
     /// The BSATN of the Character's `crate::auth::Account`.
     pub(super) account: Vec<u8>,
     /// The BSATN of the Character's `crate::transfer::ExportBlob`.
@@ -47,7 +37,7 @@ pub(super) struct Import {
 #[derive(SpacetimeType)]
 pub(super) struct Leg {
     pub(super) crossing: Crossing,
-    pub(super) passenger: Passenger,
+    pub(super) traveller: Traveller,
 }
 
 #[derive(SpacetimeType)]
@@ -68,12 +58,12 @@ impl peer_call::Call for Message {
 impl Message {
     /// The same step as Package relocation's own message, which its kind 3 still carries.
     pub(super) fn package(&self) -> package_relocation::Message {
-        let crossing = |leg: &Leg| match &leg.passenger {
-            Passenger::Package(package) => package_relocation::Crossing::of(&leg.crossing, package),
+        let crossing = |leg: &Leg| match &leg.traveller {
+            Traveller::Package(package) => package_relocation::Crossing::of(&leg.crossing, package),
         };
         match self {
             Self::Import(import) => {
-                let Passenger::Package(package) = &import.passenger;
+                let Traveller::Package(package) = &import.traveller;
                 package_relocation::Message::import(
                     package_relocation::Crossing::of(&import.crossing, package),
                     import.account.clone(),
@@ -91,7 +81,7 @@ impl Message {
             let (crossing, package) = crossing.split();
             Leg {
                 crossing,
-                passenger: Passenger::Package(package),
+                traveller: Traveller::Package(package),
             }
         };
         match message {
@@ -100,7 +90,7 @@ impl Message {
                 let (crossing, package) = crossing.split();
                 Self::Import(Import {
                     crossing,
-                    passenger: Passenger::Package(package),
+                    traveller: Traveller::Package(package),
                     account,
                     blob,
                 })

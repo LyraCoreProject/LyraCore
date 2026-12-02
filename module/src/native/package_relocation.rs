@@ -49,7 +49,7 @@ pub(crate) struct Crossing {
 }
 
 impl Crossing {
-    /// A Package's crossing from kind 13's passenger-neutral one.
+    /// A Package's crossing from kind 13's crossing and the Package it names.
     pub(super) fn of(crossing: &super::transfer_call::Crossing, package: &str) -> Self {
         Self {
             id: crossing.id,
@@ -108,8 +108,8 @@ impl Import {
     }
 }
 
-/// A Package relocation step. Kind 13 carries it since ADR 0010 step 4.2; kind 3 carried this layout
-/// before, and its rows still drain through `apply` and `answered`.
+/// A Package relocation step, kind 3's layout. Since ADR 0010 step 4.2 kind 13 carries it converted
+/// to a `Crossing` and a `Traveller`; kind 3's rows still drain through `apply` and `answered`.
 #[derive(SpacetimeType)]
 pub(super) enum Message {
     Import(Import),
@@ -428,12 +428,12 @@ fn begin(
         destination,
         true,
     )?;
-    let escrow = ctx
+    let fence = ctx
         .db
         .game_transfer_out()
         .transfer_id()
         .find(request.id)
-        .expect("Transfer created its source Escrow");
+        .expect("Transfer created its source fence");
     let crossing = Crossing {
         id: request.id,
         guid: request.guid,
@@ -450,17 +450,33 @@ fn begin(
         target,
         super::transfer::DeparturePassenger::Package(crossing.clone()),
     );
+    let account = bsatn::to_vec(&account).expect("Package Account encodes");
     #[cfg(feature = "package_test_fixture")]
-    if super::transfer::has_fault(ctx, super::transfer::TransferFault::LoseImport) {
-        return Ok(());
-    }
+    let (account, blob) = {
+        use super::transfer::{has_fault, TransferFault};
+        if has_fault(ctx, TransferFault::LoseImport) {
+            return Ok(());
+        }
+        let longer = |mut bytes: Vec<u8>, fault| {
+            if has_fault(ctx, fault) {
+                bytes.push(0);
+            }
+            bytes
+        };
+        (
+            longer(account, TransferFault::TrailingAccountByte),
+            longer(fence.blob, TransferFault::TrailingBlobByte),
+        )
+    };
+    #[cfg(not(feature = "package_test_fixture"))]
+    let blob = fence.blob;
     send(
         ctx,
         target,
         Message::Import(Import {
             crossing,
-            account: bsatn::to_vec(&account).expect("Package Account encodes"),
-            blob: escrow.blob,
+            account,
+            blob,
         }),
     );
     Ok(())

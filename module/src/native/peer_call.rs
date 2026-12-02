@@ -21,7 +21,8 @@ pub(crate) mod report;
 pub(crate) enum CallKind {
     PackageCreation = 1,
     PackageGuild = 2,
-    /// Package relocation before kind 13; only rows queued before ADR 0010 step 4.2 still use it.
+    /// Package relocation before kind 13 (ADR 0010 step 4.2): rows queued before it drain, and a
+    /// Shard not yet on step 4.2 still sends it.
     PackageRelocation = 3,
     /// A Peer Report from the Realm Shard to a World Shard, in `game_peer_report`.
     RealmReport = 4,
@@ -601,7 +602,7 @@ mod tests {
             (
                 CallKind::Transfer,
                 layout::<transfer_call::Message>(),
-                "<Import:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),passenger:<Package:String>,account:[U8],blob:[U8])|Moved:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),passenger:<Package:String>)|Release:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),passenger:<Package:String>)>",
+                "<Import:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String>,account:[U8],blob:[U8])|Moved:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String>)|Release:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String>)>",
             ),
             (
                 CallKind::TransferResolve,
@@ -687,22 +688,26 @@ mod tests {
         }
     }
 
-    // Kind 13 decodes these strictly inside its payload; a change to any of them needs a new kind
-    // number, except the blob's table rows and Character row, which `transfer_call` explains.
     #[test]
     fn the_transfer_kind_pins_each_layer_it_decodes() {
-        for (name, layout, pinned) in [
-            ("Account", layout::<crate::auth::Account>(), "(id:U64,username:String,salt:[U8],verifier:[U8],identity:<some:(__identity__:U256)|none:()>,banned:Bool,alpha_test_tools:Bool,gm_level:U8)"),
+        for (name, layout, pinned, required) in [
+            (
+                "Account",
+                layout::<crate::auth::Account>(),
+                "(id:U64,username:String,salt:[U8],verifier:[U8],identity:<some:(__identity__:U256)|none:()>,banned:Bool,alpha_test_tools:Bool,gm_level:U8)",
+                "an older target refuses the Import and the Character turns back, so update every \
+                 World Shard before Transfers resume (docs/character-transfer.md#manifest-discipline)",
+            ),
             (
                 "ExportBlob",
                 layout::<crate::transfer::ExportBlob>(),
                 "(transfer_id:U64,character_guid:U64,money:U32,manifest:[(table:String,hot:Bool)],dest_map_id:U32,dest_instance_id:U64,dest_x:F32,dest_y:F32,dest_z:F32,dest_o:F32,character_row:[U8],payload:[(table:String,rows:[U8])])",
+                "give the Transfer a new kind number (ADR 0010 decision 4)",
             ),
         ] {
             assert_eq!(
                 layout, pinned,
-                "the {name} layout inside Peer Call kind 13 changed: give the Transfer a new kind \
-                 number (ADR 0010 decision 4)"
+                "the {name} layout inside Peer Call kind 13 changed: {required}"
             );
         }
     }

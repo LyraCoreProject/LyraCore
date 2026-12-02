@@ -215,6 +215,28 @@ def relocation(host, shard, id):
     return rows[0][0][0] if rows else None
 
 
+def resending(host, shard, kind):
+    """The calls of `kind` waiting to resend on `shard`."""
+    return [row for row in host.rows('SELECT call FROM game_peer_call_retry', shard) if row[0][2] == kind]
+
+
+def settled(host, shards):
+    """No departure, no arrival and no Transfer call of kind 3 or 13 is left on any Shard."""
+    def left():
+        return [(shard, table) for shard in (*shards, None) for table, query in (
+            ('departure', 'SELECT transfer_id FROM game_transfer_departure'),
+            ('arrival', 'SELECT id FROM game_package_arrival'),
+            ('call', 'SELECT id FROM game_peer_call WHERE kind = 3 OR kind = 13'),
+        ) if host.rows(query, shard)] + [(shard, 'resend') for shard in (*shards, None)
+                                           if resending(host, shard, 3) or resending(host, shard, 13)]
+    host.wait_until(lambda: not left(), f'a settled relocation left {left()}')
+
+
+def refusal(host, shard, id):
+    rows = host.rows(f'SELECT result FROM game_package_relocation WHERE id = {id}', shard)
+    return rows[0][0][1] if rows and rows[0][0][0] == 2 else None
+
+
 def relocate(host, shard, guid, trigger):
     host.call('debug_request_package_relocation', ['test_fixture', guid, trigger], database=shard)
     return host.rows(f'SELECT id FROM game_package_relocation WHERE guid = {guid}', shard)[-1][0]
@@ -246,6 +268,7 @@ def check_package(host, eastern, kalimdor):
     assert not host.rows(f'SELECT id FROM game_package_arrival WHERE id = {held}', kalimdor)
     assert not host.rows('SELECT id FROM game_peer_call_retry', eastern), 'a leg of the held relocation kept resending'
     host.call('debug_take_package_relocation', ['test_fixture', held], database=eastern)
+    settled(host, shards)
 
     fault(host, kalimdor, 'loseImport')
     never = relocate(host, kalimdor, guid, backward)
@@ -260,11 +283,13 @@ def check_package(host, eastern, kalimdor):
     assert host.rows('SELECT transfer_id FROM game_transfer_refusal', eastern) == [[never]]
     assert not host.rows('SELECT transfer_id FROM game_transfer_departure', kalimdor)
     host.call('debug_take_package_relocation', ['test_fixture', never], database=kalimdor)
+    settled(host, shards)
 
     def arrives(source, target, id):
         watch(host, shards, guid, lambda held_, owner: held_[target] == (True, False) and held_[source] == (False, False)
               and owner == target and relocation(host, source, id) == 1, f'relocation {id} did not arrive')
         host.call('debug_take_package_relocation', ['test_fixture', id], database=source)
+        settled(host, shards)
 
     def stuck(source, target):
         watch(host, shards, guid, lambda held_, owner: held_[source] == (True, True) and held_[target] == (True, True),
@@ -275,7 +300,7 @@ def check_package(host, eastern, kalimdor):
     host.call('debug_set_unknown_peer_call_kind', [13, True], database=eastern)
     waiting = relocate(host, kalimdor, guid, backward)
     watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, True) and held_[eastern] == (False, False)
-          and host.rows('SELECT id FROM game_peer_call_retry', kalimdor), 'the unknown kind did not resend')
+          and resending(host, kalimdor, 13), 'the unknown kind did not resend')
     host.call('debug_set_unknown_peer_call_kind', [13, False], database=eastern)
     arrives(kalimdor, eastern, waiting)
 
@@ -285,7 +310,8 @@ def check_package(host, eastern, kalimdor):
     host.call('debug_set_peer_call_outage', [True], database=kalimdor)
     legacy = relocate(host, eastern, guid, forward)
     watch(host, shards, guid, lambda held_, owner: held_[eastern] == (True, True)
-          and host.rows('SELECT id FROM game_peer_call_retry', eastern), 'the kind 3 Import did not wait')
+          and resending(host, eastern, 3), 'the kind 3 Import did not wait')
+    assert not resending(host, eastern, 13), 'the kind 3 crossing sent kind 13'
     fault(host, eastern, 'legacyKind3', False)
     host.call('debug_set_peer_call_outage', [False], database=kalimdor)
     arrives(eastern, kalimdor, legacy)
@@ -293,21 +319,37 @@ def check_package(host, eastern, kalimdor):
     # A kind 3 crossing whose result was lost before the publish resolves after it.
     fault(host, kalimdor, 'legacyKind3')
     fault(host, kalimdor, 'loseResult')
+    host.call('debug_set_peer_call_outage', [True], database=eastern)
     held_legacy = relocate(host, kalimdor, guid, backward)
+    watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, True)
+          and resending(host, kalimdor, 3), 'the kind 3 Import did not wait')
+    assert not resending(host, kalimdor, 13), 'the kind 3 crossing sent kind 13'
+    host.call('debug_set_peer_call_outage', [False], database=eastern)
     stuck(kalimdor, eastern)
     fault(host, kalimdor, 'legacyKind3', False)
     fault(host, kalimdor, 'loseResult', False)
     host.call('operator_resolve_transfer', [held_legacy], database=kalimdor)
     arrives(kalimdor, eastern, held_legacy)
 
-    fault(host, eastern, 'legacyKind3')
-    fault(host, eastern, 'loseImport')
-    never_legacy = relocate(host, eastern, guid, forward)
-    watch(host, shards, guid, lambda held_, owner: held_[eastern] == (True, True) and held_[kalimdor] == (False, False),
-          'the lost kind 3 Import left no source fence')
-    fault(host, eastern, 'legacyKind3', False)
-    fault(host, eastern, 'loseImport', False)
-    host.call('operator_resolve_transfer', [never_legacy], database=eastern)
-    watch(host, shards, guid, lambda held_, owner: held_[eastern] == (True, False) and held_[kalimdor] == (False, False)
-          and owner == eastern and relocation(host, eastern, never_legacy) == 2,
-          'the never-imported kind 3 relocation did not turn back')
+    # An Account or blob longer than its layout does not decode on the target: the Import is
+    # refused before it writes anything, and the Character turns back.
+    for name in ('trailingAccountByte', 'trailingBlobByte'):
+        fault(host, eastern, name)
+        refused = relocate(host, eastern, guid, forward)
+        watch(host, shards, guid, lambda held_, owner: held_[eastern] == (True, False) and held_[kalimdor] == (False, False)
+              and owner == eastern and relocation(host, eastern, refused) == 2, f'the {name} Import did not turn back')
+        fault(host, eastern, name, False)
+        assert 'does not decode' in refusal(host, eastern, refused), refusal(host, eastern, refused)
+        assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}', eastern) == [[guid]]
+        assert not host.rows(f'SELECT transfer_id FROM game_transfer_in WHERE character_guid = {guid}', kalimdor)
+        host.call('debug_take_package_relocation', ['test_fixture', refused], database=eastern)
+        settled(host, shards)
+
+    # A Realm Shard on a Module without kind 13 answers the Moved as Undelivered; it resends until
+    # the Realm Shard runs it, while the target holds the Character behind its arrival fence.
+    host.call('debug_set_unknown_peer_call_kind', [13, True])
+    moved = relocate(host, eastern, guid, forward)
+    watch(host, shards, guid, lambda held_, owner: held_[kalimdor] == (True, True) and held_[eastern] == (False, False)
+          and owner == eastern and resending(host, eastern, 13), 'the unknown Moved did not resend')
+    host.call('debug_set_unknown_peer_call_kind', [13, False])
+    arrives(eastern, kalimdor, moved)

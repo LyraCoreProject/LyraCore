@@ -176,13 +176,13 @@ queues release. Release checks the stored arrival, clears Escrow and restores th
 Only its successful reply records `Arrived` on the source.
 
 The three steps are [Peer Calls](architecture.md#peer-calls) of kind 13, `Transfer`, which carries
-a passenger-neutral crossing and the Package as its passenger (`native/transfer_call.rs`). Kind 3
-carried them before ADR 0010 step 4.2: a Shard on that release still answers kind 3, and a crossing
-begun on kind 3 finishes on kind 13, because its target stored the same crossing in
-`game_package_arrival`. An undelivered import, such as one sent to a Shard whose Module does not
-know kind 13, committed nothing on its target. The source keeps the Character frozen and resends the import until it lands, and the
-pending import refuses removing the target from the source's Peer Shards. An import whose target
-will never run it is aborted only by the Operator ([Abandoning a Peer
+a crossing and the Package as its Traveller (`native/transfer_call.rs`). Kind 3 carried them before
+ADR 0010 step 4.2: a Shard on that release still answers kind 3, and a crossing begun on kind 3
+finishes on kind 13, because its target stored the same crossing in `game_package_arrival`. An
+undelivered import, such as one sent to a Shard whose Module does not know kind 13, committed
+nothing on its target. The source keeps the Character frozen and resends the import until it
+lands, and the pending import refuses removing the target from the source's Peer Shards. An import
+whose target will never run it is aborted only by the Operator ([Abandoning a Peer
 Call](#abandoning-a-peer-call)).
 
 Committed import cannot be cancelled. Directory and release refusals retain retries; timeout and
@@ -260,7 +260,8 @@ Package Teardown. `operator_abandon_peer_call(retry_id)` gives such a call up.
 
 1. On the sending Shard, find the call: `SELECT id, call FROM game_peer_call_retry`. The payload
    is raw bytes; the log names each failed send with its request or relocation id and Character,
-   for example "Peer Call kind 13 (Import of Package relocation 41 of Character 9) to X undelivered".
+   for example "Peer Call kind 13 (Import of Package relocation 41 of Character 9) to X
+   undelivered".
 2. Fix the target if you can. A call that then lands needs nothing more.
 3. Before abandoning an Import, check that the target holds no `game_package_arrival` or
    `game_transfer_in` row for that relocation id. Such a row means an earlier send committed there,
@@ -314,8 +315,9 @@ SELECT transfer_id, character_guid, target, created_micros FROM game_transfer_de
 For each one, its message, if any, is in `game_native_transfer` (`WHERE transfer_id = N`) or, for a
 Package, among `SELECT id, kind, payload FROM game_peer_call` and `game_peer_call_retry`. After the
 source has finished, the Transfer waits in `game_native_transfer_moved_retry` or
-`game_native_transfer_release_retry`, or as a kind 13 (or kind 3) Moved or Release in `game_peer_call_retry`,
-and the source logs "directory update waits" or "release waits" with the reason.
+`game_native_transfer_release_retry`, or as a kind 13 (or kind 3) Moved or Release in
+`game_peer_call_retry`, and the source logs "directory update waits" or "release waits" with the
+reason.
 
 ### Asking the target
 
@@ -379,6 +381,15 @@ Character, no Shard returns a fence, and on the Realm Shard
   requires buyback session state and refuses atomically when the source cannot provide it. An
   older destination refuses the new manifest tables. Update both Shards before moving active
   World Sessions. The Item row codecs in `transfer/legacy_item_rows.rs` remain unchanged.
+- A table added to the manifest, a column added to a transported table or to `game_account`, or an
+  enum variant a transported row uses makes an older target refuse Imports from a newer source. The
+  refusal names what failed: `manifest mismatch` for a table, `cannot decode the arriving character
+  row` or `cannot deserialize arriving rows` (or `arriving rows contain trailing bytes`) for a row,
+  and `the Import's Account does not decode` for a Package Account. Nothing commits on the target
+  and the Character turns back to its source. Transfers work again once every World Shard runs the
+  new Module, so update them all before Transfers resume. A newer target still accepts older rows:
+  `transfer/transport.rs` fills a shorter Character row with defaults, `legacy_item_rows` reads
+  older Item rows, and a table in `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK` arrives empty.
 - Every Character-keyed table needs a `character_owned!` delete sweep and Transfer arm. The build
   derives `CHARACTER_OWNED_TABLES` from them, and the manifest tests refuse a missing arm. See
   [Module build](module-build.md).

@@ -134,9 +134,9 @@ fn crossing(id: u64, guid: u64, realm: &str, target: &str) -> Vec<u8> {
     bytes
 }
 
-/// Kind 13's Import of a Package relocation, with an empty Account and blob.
-fn transfer_import(id: u64, guid: u64, realm: &str, target: &str) -> Vec<u8> {
-    let mut bytes = vec![0];
+/// A kind 13 message of a Package relocation: `step` 0 is the Import, 2 the Release.
+fn transfer_step(step: u8, id: u64, guid: u64, realm: &str, target: &str) -> Vec<u8> {
+    let mut bytes = vec![step];
     bytes.extend(id.to_le_bytes());
     bytes.extend(guid.to_le_bytes());
     bytes.extend(0u64.to_le_bytes());
@@ -146,6 +146,12 @@ fn transfer_import(id: u64, guid: u64, realm: &str, target: &str) -> Vec<u8> {
     bytes.push(0);
     bytes.extend((PACKAGE.len() as u32).to_le_bytes());
     bytes.extend(PACKAGE.as_bytes());
+    bytes
+}
+
+/// Kind 13's Import of a Package relocation, with an empty Account and blob.
+fn transfer_import(id: u64, guid: u64, realm: &str, target: &str) -> Vec<u8> {
+    let mut bytes = transfer_step(0, id, guid, realm, target);
     bytes.extend(0u32.to_le_bytes());
     bytes.extend(0u32.to_le_bytes());
     bytes
@@ -266,12 +272,26 @@ fn a_release_that_already_ran_is_accepted_again() {
     package.extend(crossing(13, 9, &realm_hex(), &this_hex(&shard)));
     let replay = peer_call(&shard, KIND_RELOCATION, package);
     assert!(replay.status.success(), "{}", stderr(&replay));
+    let replay = peer_call(
+        &shard,
+        KIND_TRANSFER,
+        transfer_step(2, 13, 9, &realm_hex(), &this_hex(&shard)),
+    );
+    assert!(replay.status.success(), "{}", stderr(&replay));
 
     shard.assert_call("debug_insert_package_arrival", &[&operator, "14"]);
     let mut mismatched = vec![2];
     mismatched.extend(crossing(14, 9, &realm_hex(), &this_hex(&shard)));
     refused(
         &peer_call(&shard, KIND_RELOCATION, mismatched),
+        "does not match",
+    );
+    refused(
+        &peer_call(
+            &shard,
+            KIND_TRANSFER,
+            transfer_step(2, 14, 9, &realm_hex(), &this_hex(&shard)),
+        ),
         "does not match",
     );
 }

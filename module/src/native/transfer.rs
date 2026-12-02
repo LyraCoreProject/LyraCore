@@ -117,6 +117,10 @@ pub enum TransferFault {
     LoseResult,
     /// A Package relocation goes as kind 3, as a Shard sent it before kind 13.
     LegacyKind3,
+    /// A Package Import's Account ends in one byte more than its layout, as a longer one would.
+    TrailingAccountByte,
+    /// A Package Import's export blob ends in one byte more than its layout.
+    TrailingBlobByte,
 }
 
 #[cfg(feature = "package_test_fixture")]
@@ -126,6 +130,8 @@ impl TransferFault {
             Self::LoseImport => 0,
             Self::LoseResult => 1,
             Self::LegacyKind3 => 2,
+            Self::TrailingAccountByte => 3,
+            Self::TrailingBlobByte => 4,
         }
     }
 }
