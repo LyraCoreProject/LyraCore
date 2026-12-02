@@ -591,24 +591,27 @@ Found in step 1; not done there.
   in transport was not measured; the host then resends it with a backoff from 100 ms to 30 s and
   blocks the lane.
 
-  Estimated peak demand on one World Shard's lane to the Realm Shard, assuming per player per
-  second 0.02 party, raid and guild chat lines, 0.005 Group commands, 0.01 whispers, 0.002 Who
-  queries, 0.0033 auction requests and 0.003 guild commands and Mail, without Package traffic:
-  - The Shard's own players: about 22 calls/s at 500 players and 90 at 2,000.
-  - The fan-out: each `/who` in the whole Realm puts one answer on every World Shard's lane to the
-    Realm Shard, and its query on every lane back. That load grows with the Realm's population, not
-    the Shard's. With 4 World Shards of 2,000 players at 0.002 Who per player per second it is 16
-    answers a second per lane. Whispers would add 80 more, at 0.01 per player per second, if each
-    asked every World Shard; since step 2.2 a whisper to a Character the Realm Shard knows goes to
-    that Character's World Shard alone.
-  - Together, 4 Shards of 2,000 players: about 106 calls/s per lane, about 320 with a threefold
+  Estimated peak demand on one World Shard's lane to the Realm Shard, for a Realm of N World Shards
+  of P players each, assuming per player per second 0.02 party, raid and guild chat lines, 0.005
+  Group commands, 0.01 whispers, 0.002 Who queries, 0.0033 auction requests and 0.003 guild
+  commands and Mail, without Package traffic:
+  - The Shard's own players' requests: 0.0433 × P, so about 22 calls/s at 500 players and 86.6 at
+    2,000.
+  - `/who` answers: each `/who` in the whole Realm asks every World Shard, so each lane carries
+    0.002 × N × P answers, and the lane back the same number of queries. That grows with the Realm's
+    population, not the Shard's: 16 a second at N = 4, P = 2,000.
+  - Whisper answers: since step 2.2 a whisper to a Character the Realm Shard knows asks only that
+    Character's World Shard, which answers on its own lane, so each lane carries 0.01 × N × P / N =
+    0.01 × P answers: 20 a second at P = 2,000. A whisper that asked every World Shard would make
+    this 0.01 × N × P, 80 a second at N = 4.
+  - Together, N = 4, P = 2,000: 86.6 + 16 + 20 ≈ 123 calls/s per lane, about 369 with a threefold
     burst, against the measured 610.
 
-  One lane carries that while a round trip stays under about 3 ms at 4 World Shards of 2,000
-  players. The threshold falls as World Shards are added, because the `/who` fan-out grows with
-  their number. That is a floor for Shards on one host: a Realm with Shards on different hosts must
-  measure its round trip before it relies on one lane, and needs a second command lane when its
-  round trip and its number of World Shards put the burst above what one lane sends.
+  One lane sends one call per round trip, so it carries a burst of B calls a second while a round
+  trip stays under 1 / B: about 2.7 ms for the 369 above. The `/who` term grows with N, so the
+  threshold falls as World Shards are added. That is a floor for Shards on one host: a Realm with
+  Shards on different hosts must measure its round trip before it relies on one lane, and needs a
+  second command lane when its round trip exceeds 1 / B for its own N and P.
 - Whether dropping an outbox table removes its `st_outbound_stream` rows.
 - Row counts of the old tables on the production Shard. This proposal read no production state.
 - The pinned Host revision. `native-host/prepare-host.py` pins `7c3ee551`. The local Host checkout

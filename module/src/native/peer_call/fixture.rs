@@ -1382,3 +1382,21 @@ pub fn debug_answer_before_calls(ctx: &ReducerContext, query_id: u64) -> Result<
     )?;
     Ok(())
 }
+
+/// On the Realm Shard, marks `world`'s Character names reported or not.
+#[reducer]
+pub fn debug_set_names_ready(
+    ctx: &ReducerContext,
+    world: Identity,
+    ready: bool,
+) -> Result<(), String> {
+    use crate::native::character_names::{game_character_names_ready, CharacterNamesReady};
+    crate::helpers::require_operator(ctx)?;
+    ctx.db.game_character_names_ready().world().delete(world);
+    if ready {
+        ctx.db
+            .game_character_names_ready()
+            .insert(CharacterNamesReady { world });
+    }
+    Ok(())
+}

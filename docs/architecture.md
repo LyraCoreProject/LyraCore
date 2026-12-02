@@ -809,11 +809,12 @@ counts the rest; the Realm Shard sums the counts, takes each Shard's matches in 
 by name, and lists 49 with the total. A World Shard that cannot run its part (Refused or
 Undelivered) drops out at once, and one that has not answered after 15 seconds drops out then. The
 reply comes from the Shards that answered: a `/who` lists and counts what they found, and a
-whisper whose target no answering Shard holds gets "no player named", never a delivery. Only a
-`/who` that no World Shard answered gets the unavailable notification. Ambiguous online names
-return unavailable. Character Name Reservations prevent new duplicate names across World Shards.
-A whisper the Realm Shard would refuse (an empty line or the Addon language) is refused on its
-World Shard, and every whisper counts toward the chat flood limit.
+whisper whose target no answering Shard holds gets "no player named", never a delivery. A query
+that no World Shard answered gets the unavailable notification, and so does a whisper routed to
+its target's Shard when that Shard does not answer: the Realm Shard knows the target is online.
+Ambiguous online names return unavailable. Character Name Reservations prevent new duplicate names
+across World Shards. A whisper the Realm Shard would refuse (an empty line or the Addon language)
+is refused on its World Shard before it leaves.
 
 Replies carry the original Account, Character guid and connection id. Delivery uses the current
 World Shard and repeats the recipient and ignore Gates there. A refused delivery retries every

@@ -35,6 +35,16 @@ impl Realm {
         for database in [&realm.realm, &realm.first, &realm.second] {
             realm.call(database, "claim_operator", &[]);
         }
+        // A new Module holds the Characters every Shard starts with; two World Shards holding the
+        // same ones would never both report their names.
+        for world in [&realm.first, &realm.second] {
+            for row in realm
+                .shard
+                .query_database_rows(world, "SELECT guid FROM game_character")
+            {
+                realm.call(world, "debug_delete_character", &[&row["guid"]]);
+            }
+        }
         for world in [&realm.first, &realm.second] {
             realm.call(
                 &realm.realm,
@@ -71,6 +81,14 @@ impl Realm {
             );
         }
         realm.seat(ACTOR, 1, &realm.first.clone());
+        assert!(
+            poll_until(Duration::from_secs(30), || realm
+                .shard
+                .query_database_rows(&realm.realm, "SELECT world FROM game_character_names_ready")
+                .len()
+                == 2),
+            "the World Shards did not both report their names"
+        );
         realm
     }
 
@@ -244,15 +262,33 @@ fn a_who_with_more_matches_than_one_reply_lists_holds_counts_them_all_and_lists_
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_whisper_to_a_character_on_a_shard_that_cannot_run_it_finds_no_such_player() {
-    let realm = Realm::start("whisper-unreachable");
-    realm.outage(&realm.second);
+fn a_whisper_to_a_name_no_world_shard_reported_asks_none_and_finds_no_such_player() {
+    let realm = Realm::start("whisper-nowhere");
     realm.call(
         &realm.first,
         "debug_submit_whisper",
         &[&ACTOR.to_string(), r#""Faraway""#],
     );
     realm.settles(("not found", 0, 0));
+    assert!(realm.answers().is_empty(), "a World Shard was asked");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_whisper_to_an_unknown_name_asks_every_shard_while_one_has_not_reported_its_names() {
+    let realm = Realm::start("whisper-unknown");
+    realm.call(
+        &realm.realm,
+        "debug_set_names_ready",
+        &[&realm.id(&realm.second), "false"],
+    );
+    realm.call(
+        &realm.first,
+        "debug_submit_whisper",
+        &[&ACTOR.to_string(), r#""Faraway""#],
+    );
+    realm.settles(("not found", 0, 0));
+    assert_eq!(realm.answers().len(), 2, "not every World Shard was asked");
 }
 
 #[test]
@@ -328,7 +364,7 @@ fn a_who_settles_at_its_deadline_from_the_shards_that_answered_and_ignores_a_lat
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_whisper_goes_only_to_the_shard_of_its_known_target_and_finds_nobody_when_it_cannot_run() {
+fn a_whisper_asks_only_its_known_targets_shard_and_is_unavailable_when_that_shard_is_silent() {
     let realm = Realm::start("whisper-routed");
     let target = 9_700;
     realm.seat(target, 1, &realm.second.clone());
@@ -337,19 +373,26 @@ fn a_whisper_goes_only_to_the_shard_of_its_known_target_and_finds_nobody_when_it
         "debug_name_character",
         &[&target.to_string(), r#""Faraway""#],
     );
-    realm.outage(&realm.second);
+    realm.call(&realm.second, "debug_withhold_answers", &["true"]);
     realm.call(
         &realm.first,
         "debug_submit_whisper",
         &[&ACTOR.to_string(), r#""Faraway""#],
     );
-    realm.settles(("not found", 0, 0));
-    // The query went to the target's Shard alone: the first World Shard answered nothing.
+    realm.query_id();
+    // Routed: the query waits for the target's Shard alone, and the first Shard is never asked.
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(
+        realm.settled().is_empty(),
+        "the routed whisper settled without its Shard"
+    );
     assert!(
         realm.answers().is_empty(),
-        "the whisper asked every World Shard"
+        "the whisper asked another World Shard"
     );
-    // The one delivery is the reply to the actor; nothing went toward the target.
+    // The target's Shard never answers, so the whisper is unavailable at its deadline, and no
+    // reply goes toward the target.
+    realm.settles_within(15, ("unavailable", 0, 0));
     assert_eq!(
         realm
             .shard

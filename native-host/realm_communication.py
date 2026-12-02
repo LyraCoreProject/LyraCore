@@ -119,11 +119,11 @@ def check(host):
     assert received(peer, 0x96) == [line(6, guid, 'Universal whisper')]
 
     # A World Shard that refuses its part drops out: a /who lists the Shards that answered, and a
-    # whisper to a Character online there finds no such player and never reaches it.
+    # whisper routed to a Character online there is unavailable and never reaches it.
     host.call('operator_remove_peer_shard', [host.identity()], database=western)
     who(['Eastern'])
     send(client, 6, 'unavailable World Shard', target='Western')
-    assert received(client, 0x2a9) == [(0x2a9, b'Western\0')]
+    assert received(client, 0x1cb) == [(0x1cb, b'Unable to complete that request. Please try again.\0')]
     assert not any(opcode == 0x96 for opcode, _ in peer.collect())
     host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=western)
     who(['Eastern', 'Western'])

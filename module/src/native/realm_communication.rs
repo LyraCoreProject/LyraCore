@@ -231,9 +231,8 @@ pub struct RealmQuery {
 }
 crate::virtual_clock_exempt!(game_realm_query);
 
-/// How many World Shards answered query `query_id`, and the matches they counted but did not list,
-/// so a Who that some Shards answered still shows its total. It is its own table because a column
-/// added to `game_realm_query` would disconnect every client.
+/// How many World Shards answered query `query_id`, and the matches they counted but did not list.
+/// It is a table of its own: `docs/danger-zones.md#realm-communication-outbox-removal`.
 #[table(accessor = game_realm_query_tally)]
 pub struct RealmQueryTally {
     #[primary_key]
@@ -327,6 +326,10 @@ fn start_query(ctx: &ReducerContext, request: Request) -> Result<(), String> {
         remaining,
         answers: Vec::new(),
     });
+    if query.remaining.is_empty() {
+        settle(ctx, query);
+        return Ok(());
+    }
     for world in &query.remaining {
         let call = WorldQueryCall {
             query_id: query.id,
@@ -535,12 +538,12 @@ fn settle_if_complete(ctx: &ReducerContext, query: RealmQuery) {
     }
 }
 
-// The reply rules are in docs/architecture.md, under whispers and `/who`.
+// The reply rules: docs/architecture.md#world-sessions-and-communication.
 fn settle(ctx: &ReducerContext, query: RealmQuery) {
     ctx.db.game_realm_query().id().delete(query.id);
     let tally = tally(ctx, query.id);
     ctx.db.game_realm_query_tally().query_id().delete(query.id);
-    if tally.answered == 0 && matches!(query.request.command, Command::Who(_)) {
+    if tally.answered == 0 {
         fail_query(ctx, query);
     } else {
         finish(ctx, query, tally.unlisted);
@@ -587,15 +590,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                 if characters.is_empty() {
                     not_found(ctx, query_id, actor, request.target_name);
                 } else {
-                    #[cfg(feature = "package_test_fixture")]
-                    super::peer_call::fixture::query_settled(
-                        ctx,
-                        query_id,
-                        actor.guid,
-                        "unavailable",
-                        0,
-                        0,
-                    );
+                    record(ctx, query_id, actor.guid, "unavailable");
                     deliver_message(ctx, actor, unavailable());
                 }
                 return;
@@ -617,14 +612,11 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                     },
                 },
             );
-            #[cfg(feature = "package_test_fixture")]
-            super::peer_call::fixture::query_settled(
+            record(
                 ctx,
                 query_id,
                 actor.guid,
                 if lines.is_ok() { "whisper" } else { "refused" },
-                0,
-                0,
             );
             match lines {
                 Ok(lines) => {
@@ -670,8 +662,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
     }
 }
 
-// Lists each World Shard's Characters by name and takes them in turn, so a capped `/who` shows
-// every Shard that answered and the same query lists the same Characters.
+// Takes the World Shards in turn, so a capped `/who` shows every Shard that answered.
 fn fair_list(by_world: BTreeMap<Identity, Vec<OnlineCharacter>>) -> Vec<OnlineCharacter> {
     let mut lists: Vec<_> = by_world
         .into_values()
@@ -693,9 +684,7 @@ fn fair_list(by_world: BTreeMap<Identity, Vec<OnlineCharacter>>) -> Vec<OnlineCh
 }
 
 fn not_found(ctx: &ReducerContext, query_id: u64, actor: Participant, name: String) {
-    #[cfg(feature = "package_test_fixture")]
-    super::peer_call::fixture::query_settled(ctx, query_id, actor.guid, "not found", 0, 0);
-    let _ = query_id;
+    record(ctx, query_id, actor.guid, "not found");
     let message =
         ServerOpcodeMessage::SMSG_CHAT_PLAYER_NOT_FOUND(Box::new(SMSG_CHAT_PLAYER_NOT_FOUND {
             name,
@@ -721,17 +710,17 @@ fn deliver_message(ctx: &ReducerContext, actor: Participant, message: ServerOpco
 fn fail_query(ctx: &ReducerContext, query: RealmQuery) {
     ctx.db.game_realm_query().id().delete(query.id);
     ctx.db.game_realm_query_tally().query_id().delete(query.id);
-    #[cfg(feature = "package_test_fixture")]
-    super::peer_call::fixture::query_settled(
-        ctx,
-        query.id,
-        query.request.actor.guid,
-        "unavailable",
-        0,
-        0,
-    );
+    record(ctx, query.id, query.request.actor.guid, "unavailable");
     deliver_message(ctx, query.request.actor, unavailable());
 }
+
+#[cfg(feature = "package_test_fixture")]
+fn record(ctx: &ReducerContext, query_id: u64, actor: u64, outcome: &str) {
+    super::peer_call::fixture::query_settled(ctx, query_id, actor, outcome, 0, 0);
+}
+
+#[cfg(not(feature = "package_test_fixture"))]
+fn record(_: &ReducerContext, _: u64, _: u64, _: &str) {}
 
 fn tell_unavailable(ctx: &ReducerContext, actor: &Participant) {
     let connection = ConnectionId::from_u128(actor.connection);

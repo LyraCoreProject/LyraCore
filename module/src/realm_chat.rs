@@ -175,13 +175,25 @@ pub fn realm_whisper(
     Ok(())
 }
 
+/// A whisper's text and the language it reaches its target in, or the Refusal its speaker gets.
+pub(crate) fn whisper_text(
+    message: &str,
+    race: u8,
+    language: u32,
+) -> Result<(String, u32), ChatRefusal> {
+    let message = crate::chat::normalized_message(message).ok_or(ChatRefusal::EmptyMessage)?;
+    Ok((
+        message,
+        speakable_language(chat_kind::WHISPER, race, language)?,
+    ))
+}
+
 pub(crate) fn whisper_lines(
     speaker_guid: u64,
     request: WhisperRequest,
 ) -> Result<Vec<RealmChatLine>, ChatRefusal> {
-    let message =
-        crate::chat::normalized_message(&request.message).ok_or(ChatRefusal::EmptyMessage)?;
-    let universal = speakable_language(chat_kind::WHISPER, request.speaker.race, request.language)?;
+    let (message, universal) =
+        whisper_text(&request.message, request.speaker.race, request.language)?;
     let target = request.target;
     if !lyracore_shared::faction::same_team(request.speaker.race, target.race) {
         return Err(ChatRefusal::WrongFaction);
@@ -269,6 +281,23 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whisper_is_refused_empty_or_in_the_addon_language_and_reaches_its_target_in_universal() {
+        use lyracore_shared::chat::language;
+        assert_eq!(
+            whisper_text("hi", 1, language::ADDON),
+            Err(ChatRefusal::UnsupportedKind)
+        );
+        assert_eq!(
+            whisper_text("   ", 1, language::COMMON),
+            Err(ChatRefusal::EmptyMessage)
+        );
+        assert_eq!(
+            whisper_text(" hi ", 1, language::ORCISH),
+            Ok(("hi".to_string(), language::UNIVERSAL))
+        );
+    }
     use lyracore_shared::chat::chat_tag;
 
     fn request(kind: u8, race: u8, language: u32, message: &str) -> RealmChatRequest {
