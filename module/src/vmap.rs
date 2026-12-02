@@ -784,6 +784,51 @@ pub fn finalize_vmap_nav_coverage(ctx: &ReducerContext, generation_id: u64) -> R
     Ok(())
 }
 
+/// Marks every Navigation Coverage manifest of `map_id` incomplete, because the coverage was
+/// derived from terrain heights a terrain activation just replaced. Readers stop merging it until
+/// `clear_vmap_nav_coverage` and a new preparation rebuild it; see
+/// docs/data-ingestion.md#navigation-coverage.
+pub(crate) fn invalidate_nav_coverage(ctx: &ReducerContext, map_id: u32) {
+    let manifests = ctx.db.game_vmap_nav_coverage_manifest();
+    let stale: Vec<_> = manifests
+        .iter()
+        .filter(|manifest| manifest.map_id == map_id && manifest.complete)
+        .collect();
+    for mut manifest in stale {
+        manifest.complete = false;
+        manifests.generation_id().update(manifest);
+    }
+}
+
+// About 3.9 MB of coverage rows; a call ends with the band that reaches it.
+const COVERAGE_CLEAR_BUDGET_CELLS: u32 = 2_500;
+
+/// Deletes one bounded batch of the Navigation Coverage of `generation_id` while its manifest is
+/// incomplete, so the next preparation derives every cell again; repeat until no row is left.
+/// Refuses complete coverage, which readers merge.
+#[reducer]
+pub fn clear_vmap_nav_coverage(ctx: &ReducerContext, generation_id: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let generation = generation(ctx, generation_id)?;
+    if ctx
+        .db
+        .game_vmap_nav_coverage_manifest()
+        .generation_id()
+        .find(generation_id)
+        .is_some_and(|manifest| manifest.complete)
+    {
+        return Err(format!(
+            "vmap generation {generation_id} has complete Navigation Coverage, which readers merge"
+        ));
+    }
+    let coverage = ctx.db.game_vmap_nav_coverage().by_generation_cell();
+    crate::geometry_generation::remove_in_bands(COVERAGE_CLEAR_BUDGET_CELLS, |first, last| {
+        let range = cell_key(generation.map_id, first, 0)..=cell_key(generation.map_id, last, 1023);
+        coverage.delete((generation_id, range)) as u32
+    });
+    Ok(())
+}
+
 pub(crate) fn active_vmap_nav_coverage_manifest(
     ctx: &ReducerContext,
     map_id: u32,

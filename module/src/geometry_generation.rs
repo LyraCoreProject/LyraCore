@@ -258,9 +258,20 @@ pub fn activate_geometry_generation(
         row.state = DISCARDED;
         generations.id().update(row);
     }
+    let (kind, map_id) = (generation.kind, generation.map_id);
     generation.state = ACTIVE;
     generations.id().update(generation);
+    if kind == GeometryKind::Terrain.code() {
+        crate::vmap::invalidate_nav_coverage(ctx, map_id);
+    }
     crate::nav::record_change(ctx)
+}
+
+/// Whether `map_id` reads an imported generation of `kind`, not a fixture's.
+pub(crate) fn imported_active(ctx: &ReducerContext, kind: GeometryKind, map_id: u32) -> bool {
+    active(ctx, kind, map_id)
+        .and_then(|id| ctx.db.game_geometry_generation().id().find(id))
+        .is_some_and(|generation| generation.source_identity != FIXTURE_SOURCE)
 }
 
 /// Discards a generation that is not active and deletes one bounded batch of its rows; repeat
@@ -346,8 +357,9 @@ pub(crate) fn remove_in_bands(
     }
 }
 
-/// The fixture generation of `kind` for `map_id`, which it creates when the map has no imported
-/// rows of that kind. `has_legacy_rows` says whether rows from before generations remain.
+/// The fixture generation of `kind` for `map_id`, created when missing. Refuses a Shard that holds
+/// legacy rows of `kind` (`has_legacy_rows`) or any imported generation of `kind`, so a fixture
+/// never writes on a Realm that imported its geometry.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn fixture_generation(
     ctx: &ReducerContext,
@@ -356,19 +368,22 @@ pub(crate) fn fixture_generation(
     has_legacy_rows: bool,
 ) -> Result<GeometryGeneration, String> {
     let generations = ctx.db.game_geometry_generation();
-    if let Some(active) = active(ctx, kind, map_id).and_then(|id| generations.id().find(id)) {
-        if active.source_identity != FIXTURE_SOURCE {
-            return Err(format!(
-                "map {map_id} has imported {kind:?} generation {}; a fixture does not change it",
-                active.id
-            ));
-        }
-        return Ok(active);
-    }
     if has_legacy_rows {
         return Err(format!(
             "the Shard still holds {kind:?} rows from before Geometry Generations; a fixture generation of map {map_id} would hide them"
         ));
+    }
+    if let Some(imported) = generations
+        .iter()
+        .find(|g| g.kind == kind.code() && g.source_identity != FIXTURE_SOURCE)
+    {
+        return Err(format!(
+            "the Shard holds imported {kind:?} generation {} of map {}; a fixture writes only on a Shard that never imported {kind:?}",
+            imported.id, imported.map_id
+        ));
+    }
+    if let Some(active) = active(ctx, kind, map_id).and_then(|id| generations.id().find(id)) {
+        return Ok(active);
     }
     generations
         .try_insert(GeometryGeneration {
@@ -384,8 +399,8 @@ pub(crate) fn fixture_generation(
         .map_err(|e| format!("cannot create the fixture generation of map {map_id}: {e}"))
 }
 
-/// The id of a map's fixture generation of `kind`: `u64::MAX - (kind << 32 | map)`. An import's
-/// ids come from its manifest digest.
+/// The id of a map's fixture generation of `kind` (docs/schema.md); imports take theirs from
+/// their manifest digest.
 #[cfg(feature = "debug_reducers")]
 fn fixture_generation_id(kind: GeometryKind, map_id: u32) -> u64 {
     u64::MAX - (u64::from(kind.code()) << 32 | u64::from(map_id))

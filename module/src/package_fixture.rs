@@ -22,8 +22,9 @@ pub(crate) use crate::items::{grant_item, remove_items};
 pub(crate) use crate::loot::tag::clear as clear_loot_tag;
 pub(crate) use crate::nav::record_change as record_navigation_change;
 pub(crate) use crate::nav::{
-    fixture_cell as navigation_cell, put_fixture_cells as put_navigation_cells,
-    remove_fixture_cells as remove_navigation_cells, NavigationFixtureCell,
+    clear_fixture_cells as clear_navigation_cells, fixture_cell as navigation_cell,
+    put_fixture_cells as put_navigation_cells, remove_fixture_cells as remove_navigation_cells,
+    NavigationFixtureCell,
 };
 pub(crate) use crate::spell::{
     cast_triggered, forget_spell, learn_spell, start_creature_spell, CreatureSpellCasterAdmission,

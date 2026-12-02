@@ -1069,6 +1069,45 @@ mod tests {
     }
 
     #[test]
+    fn each_map_plans_one_generation_in_key_order_with_an_empty_obstruction_grid_when_clear() {
+        let row = |map_id, cell_x, obstructed: bool| NavRow {
+            map_id,
+            cell_x,
+            cell_y: 20,
+            base_z: 1.5,
+            walk: vec![0xFF; WALK_BYTES],
+            obs: vec![if obstructed { 7 } else { OBS_NONE }; OBS_BYTES],
+        };
+        let plans = plans(
+            vec![row(1, 10, false), row(0, 12, true), row(0, 11, false)],
+            "scope=test",
+        );
+        assert_eq!(
+            plans.iter().map(|plan| plan.map_id).collect::<Vec<_>>(),
+            vec![0, 1]
+        );
+        let map0 = &plans[0];
+        assert_eq!(
+            map0.rows.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
+            vec![cell_key(0, 11, 20), cell_key(0, 12, 20)]
+        );
+        let obs = |at: usize| map0.rows[at].1.get("obs").cloned();
+        assert_eq!(obs(0), Some(crate::load::Value::Bytes(Vec::new())));
+        assert_eq!(obs(1), Some(crate::load::Value::Bytes(vec![7; OBS_BYTES])));
+        let again = plans_of(vec![row(0, 11, false), row(0, 12, true)]);
+        assert_eq!(
+            again, map0.generation_id,
+            "the same rows derive the same generation"
+        );
+        let changed = plans_of(vec![row(0, 11, true), row(0, 12, true)]);
+        assert_ne!(changed, map0.generation_id);
+    }
+
+    fn plans_of(rows: Vec<NavRow>) -> u64 {
+        plans(rows, "scope=test")[0].generation_id
+    }
+
+    #[test]
     fn dedup_rows_keeps_the_union_across_maps_and_overlaps() {
         let row = |map_id, cell_x, cell_y| NavRow {
             map_id,

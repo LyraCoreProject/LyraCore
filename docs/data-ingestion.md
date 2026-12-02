@@ -675,14 +675,24 @@ For each map in the World Import Scope, the importer:
 
 ### What activation does to movement
 
-Staging and appending change nothing that readers or moving units see. Activation bumps the
-navigation revision once. The revision is one counter for the Shard, so every leg planned on a
-Route Path on any map sees its navigation inputs change at its next advance pass: a creature halts
-where its client draws it, and a Character or a bot on a leg halts at its stored point
+Staging and appending change nothing that readers or moving units see. Each activation, of a
+terrain or a navigation generation, bumps the navigation revision once. The revision is one
+counter for the Shard, so every leg planned on a Route Path on any map sees its navigation inputs
+change at its next advance pass: a creature halts where its client draws it, and a Character or a
+bot on a leg halts at its stored point
 ([merged #1483](https://github.com/LyraCoreProject/LyraCore/pull/1483)). Each halt is one stop
-leg, sent once; what moves the unit next is its own logic, which this change leaves as it was. A
-leg with no waypoints is not checked and walks on. On a busy Shard one activation therefore stops,
-once, every unit walking a planned path; an import used to do that on every batch.
+leg, sent once; a unit halts once per activation it is walking a planned path through, and an
+import of a profile with N maps activates N times. A leg with no waypoints is not checked and walks
+on. An import used to halt them on every batch.
+
+What moves a halted unit next is its own logic, which this change leaves as it was: a patrol
+starts its next leg from its idle pass, a chasing creature steps again on its next chase step, and
+a Package bot moves as its runner decides. A scripted move with pathfinding (`move:…:path`, vmangos
+`SCRIPT_COMMAND_MOVE_TO`, `ScriptedMove` in `module/src/creatures/leg.rs`) does not: the script's
+next command runs at its own delay, and the creature stays where it halted until the script moves
+it again, so a quest or escort script's last move stops short of its point. A dynamic move with an
+arrival relay walks a straight leg, which is not checked. Import with play stopped when quest
+scripts may be running; a scripted move that plans again after a navigation change is a follow-up.
 
 ### Readers
 
@@ -709,13 +719,21 @@ cell once per scope.
 ### Navigation Coverage
 
 `prepare_vmap_nav_coverage` derives a vmap generation's Navigation Coverage from its staged
-triangles and the active terrain heights. Neither activation derives it again. A navigation
-activation cannot make it stale: coverage reads no navigation row. A terrain activation from the
-same client data changes no height, and its generation id is the one already active, so the import
-reports it active and activates nothing. A terrain import from other client data needs a vmap
-import from that data too, and that stages a new vmap generation whose coverage is derived from
-the new heights. Deriving coverage again at terrain activation would rasterise every covered cell
-of the map in one transaction.
+triangles and the terrain heights active when it runs, and skips a cell that already has coverage.
+The vmap generation id is a digest of the model triangles only, so a terrain import that changes
+heights leaves the same vmap generation active. A navigation activation changes nothing here:
+coverage reads no navigation row.
+
+A terrain activation marks every coverage manifest of its map incomplete, in the same transaction.
+From then on readers merge no coverage on that map: walkability and obstruction read the navigation
+generation alone, as they do with `nav_coverage_enabled` off. The terrain import then rebuilds it
+for each such vmap generation: `clear_vmap_nav_coverage` deletes the old coverage in bounded calls
+(it refuses complete coverage), and the `--vmap-prepare-coverage` steps derive and finalize it from
+the new heights, which makes the manifest complete again. Planned paths record whether coverage was
+merged, so on such a map the activation halts them once and the coverage becoming complete again
+halts them once more. An interrupted refresh leaves the coverage incomplete and
+unread; the next terrain import of the map, or `lyracore-importer --vmap-prepare-coverage <id>
+--apply` after the clear calls, finishes it.
 
 ### Costs
 

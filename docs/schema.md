@@ -2041,9 +2041,11 @@ active generation;
 
 A fixture generation (source identity `fixture`, id `u64::MAX - (kind << 32 | map)`) holds the cells
 `debug_put_terrain_cells`, `debug_put_navigation_cells`, `debug_raise_wall` and the
-`package::fixture` terrain and navigation operations write. They write nowhere else, and refuse a
-map whose active generation of their kind an import staged and any map while a legacy row of
-their kind remains.
+`package::fixture` terrain and navigation operations write. They write nowhere else, and refuse
+while the Shard holds any imported generation or legacy row of their kind
+([legacy terrain](danger-zones.md#legacy-terrain)). A terrain activation marks the map's
+`game_vmap_nav_coverage_manifest` rows incomplete, so readers stop merging coverage built on the
+old heights until it is derived again.
 
 `game_terrain_chunk`, `game_nav_chunk` (both public, in the table catalog) and
 `game_terrain_deep_water` are the legacy tables. A map without an active generation of their kind

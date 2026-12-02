@@ -125,8 +125,18 @@ fn a_navigation_activation_halts_a_planned_path_once_where_it_is_drawn_and_stagi
         (halted_at.0 - drawn.0).abs() < 0.05 && (halted_at.1 - drawn.1).abs() < 0.05,
         "the wolf halts where it is drawn, {drawn:?}, not at {halted_at:?}"
     );
+    support::import_navigation_generation(&shard, 2, &[row(OTHER_MAP, OTHER, true)]);
+    assert_eq!(
+        revision(&shard),
+        before + 2,
+        "each map's activation changes navigation once"
+    );
     std::thread::sleep(Duration::from_millis(1_500));
-    assert_eq!(halts().len(), 1, "one activation halts the path once");
+    assert_eq!(
+        halts().len(),
+        1,
+        "a unit halts once per activation it is walking a planned path through; after the halt it has none"
+    );
 
     let fixture = json!([fixture_cell(start, false)]).to_string();
     let refusal = refused(
@@ -143,6 +153,7 @@ fn legacy_navigation_stays_read_per_map_until_that_map_has_a_generation_and_is_t
     let mut shard = Standalone::start("navigation-generation-legacy");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
     let legacy = |map_id: u32, cells: serde_json::Value| {
         shard.assert_call(
             "debug_put_legacy_navigation",
@@ -171,17 +182,35 @@ fn legacy_navigation_stays_read_per_map_until_that_map_has_a_generation_and_is_t
         "a map with an active generation reads none of its legacy cells"
     );
     assert_eq!(walkable(&shard, OTHER_MAP, OTHER), "Some(false)");
-    for first_column in (0..1024).step_by(4) {
-        shard.assert_call(
-            "remove_legacy_navigation",
-            &["0", &first_column.to_string()],
-        );
-    }
+    let sweep = |columns: std::ops::Range<u16>| {
+        for first_column in columns.step_by(4) {
+            shard.assert_call(
+                "remove_legacy_navigation",
+                &["0", &first_column.to_string()],
+            );
+        }
+    };
+    sweep(0..cell(NEAR).0 / 4 * 4);
+    assert_eq!(
+        shard.query_rows("SELECT key FROM game_nav_chunk").len(),
+        3,
+        "an interrupted sweep leaves the columns it did not reach"
+    );
+    sweep(0..1024);
     let left = shard.query_rows("SELECT map_id FROM game_nav_chunk");
     assert_eq!(left.len(), 1, "the other map keeps its legacy row");
     assert_eq!(left[0]["map_id"], OTHER_MAP.to_string());
     assert_eq!(walkable(&shard, OTHER_MAP, OTHER), "Some(false)");
     assert_eq!(walkable(&shard, 0, NEAR), "Some(true)");
+
+    shard.assert_sql("DELETE FROM game_gameobject WHERE map_id = 0");
+    shard.assert_call("arm_all_pools", &[]);
+    assert!(
+        !shard
+            .query_rows("SELECT guid FROM game_gameobject WHERE map_id = 0")
+            .is_empty(),
+        "a map whose legacy rows are swept still counts as imported through its generation"
+    );
 }
 
 #[test]
@@ -190,6 +219,13 @@ fn a_fixture_writes_only_its_own_generation_and_a_reimport_replaces_it() {
     let mut shard = Standalone::start("navigation-generation-fixture");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_put_navigation_cells", &["5", "[]"]);
+    assert!(
+        shard
+            .query_rows("SELECT id FROM game_geometry_generation WHERE map_id = 5")
+            .is_empty(),
+        "an empty put creates no fixture generation"
+    );
     let (cell_x, cell_y) = cell(NEAR);
     support::put_terrain_cells(
         &shard,

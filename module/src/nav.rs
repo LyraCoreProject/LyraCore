@@ -127,7 +127,7 @@ pub(crate) fn imported_maps(ctx: &ReducerContext) -> std::collections::HashSet<u
         .collect()
 }
 
-// Missing chunks mean unimported or fully clear terrain, so they do not prove coverage.
+// A missing cell means unimported or fully clear terrain, so it does not prove coverage.
 pub(crate) fn walkable(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<bool> {
     let (cx, cy) = (cell_index(x)?, cell_index(y)?);
     let chunk = stored_cell(ctx, map_id, cx, cy)?;
@@ -232,9 +232,9 @@ pub fn remove_legacy_navigation(
     first_column: u16,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    if geometry_generation::active(ctx, GeometryKind::Navigation, map_id).is_none() {
+    if !geometry_generation::imported_active(ctx, GeometryKind::Navigation, map_id) {
         return Err(format!(
-            "map {map_id} has no active navigation generation, so its legacy navigation is still read"
+            "map {map_id} has no active imported navigation generation, so its legacy navigation is still read"
         ));
     }
     let chunks = ctx.db.game_nav_chunk();
@@ -286,8 +286,8 @@ fn fixture_generation(
 }
 
 /// Writes `cells` into the fixture navigation generation of `map_id`, replacing a cell it already
-/// holds, and leaves the navigation revision to the caller. Refuses a map with imported
-/// navigation and a Shard that still holds legacy navigation.
+/// holds, and leaves the navigation revision to the caller. Refuses a Shard that imported
+/// navigation or still holds legacy navigation.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn put_fixture_cells(
     ctx: &ReducerContext,
@@ -295,6 +295,9 @@ pub(crate) fn put_fixture_cells(
     cells: Vec<NavigationFixtureCell>,
 ) -> Result<(), String> {
     use geometry_generation::game_geometry_generation;
+    if cells.is_empty() {
+        return Ok(());
+    }
     let mut generation = fixture_generation(ctx, map_id)?;
     let rows = ctx.db.game_navigation_cell();
     for fixture in cells {
@@ -341,6 +344,28 @@ pub(crate) fn remove_fixture_cells(
     Ok(())
 }
 
+/// Deletes every cell of the fixture navigation generation of `map_id`, and the generation, so the
+/// map reads as one without navigation. Refuses as `put_fixture_cells` does.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn clear_fixture_cells(ctx: &ReducerContext, map_id: u32) -> Result<(), String> {
+    use geometry_generation::game_geometry_generation;
+    let generation = fixture_generation(ctx, map_id)?;
+    ctx.db
+        .game_navigation_cell()
+        .by_generation_cell()
+        .delete(generation.id);
+    ctx.db.game_geometry_generation().id().delete(generation.id);
+    Ok(())
+}
+
+/// Clears the fixture navigation of `map_id`; see `clear_fixture_cells`.
+#[cfg(feature = "package_test_fixture")]
+#[reducer]
+pub fn debug_clear_navigation_cells(ctx: &ReducerContext, map_id: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    clear_fixture_cells(ctx, map_id)
+}
+
 /// Writes fixture cells into the fixture navigation generation of `map_id` and changes the
 /// navigation revision once; see `put_fixture_cells`.
 #[cfg(feature = "package_test_fixture")]
@@ -367,6 +392,7 @@ pub fn debug_put_legacy_navigation(
     crate::helpers::require_operator(ctx)?;
     for fixture in cells {
         let key = cell_key(map_id, fixture.cell_x, fixture.cell_y);
+        check_cell(map_id, key, &fixture.walk, &fixture.obs)?;
         ctx.db.game_nav_chunk().key().delete(key);
         ctx.db.game_nav_chunk().insert(NavChunk {
             key,
@@ -421,8 +447,8 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-// Only another reducer writes nav chunks or coverage or changes the active generation, so a cell
-// or an active generation read once stays valid for the scope.
+// Only another reducer writes navigation cells or coverage or changes the active generation, so a
+// cell or an active generation read once stays valid for the scope.
 pub(crate) fn with_cell_cache<T>(query: impl FnOnce() -> T) -> T {
     struct RestoreCache(Option<HashMap<CellKey, Option<NavCellData>>>);
     impl Drop for RestoreCache {

@@ -1600,6 +1600,64 @@ fn coverage_batches(cells: &[(u16, u16)]) -> Vec<Value> {
     batches
 }
 
+/// The vmap generations of `map_id` whose Navigation Coverage manifest is complete or not.
+fn coverage_manifests(shard: &Shard, map_id: u32, complete: bool) -> Result<Vec<u64>> {
+    let output = shard.query_json(
+        "vmap",
+        &format!(
+            "SELECT generation_id, complete FROM game_vmap_nav_coverage_manifest WHERE map_id = {map_id}"
+        ),
+    )?;
+    let value: serde_json::Value =
+        serde_json::from_str(&output).context("parse Navigation Coverage manifests")?;
+    Ok(sql_column_rows(&value, &["generation_id", "complete"])
+        .into_iter()
+        .filter(|row| row[1].as_bool() == Some(complete))
+        .filter_map(|row| row[0].as_u64())
+        .collect())
+}
+
+/// Rebuilds the Navigation Coverage of `map_id` that a terrain activation marked stale: deletes it
+/// in bounded `clear_vmap_nav_coverage` calls, then prepares and finalizes it from the active
+/// terrain. Without `apply`, prints the coverage a terrain activation would mark stale.
+pub(crate) fn refresh_stale_coverage(shard: &Shard, map_id: u32, apply: bool) -> Result<()> {
+    if !apply {
+        for generation_id in coverage_manifests(shard, map_id, true)? {
+            println!("-- DRY RUN: if this run activates a terrain generation of map {map_id}, it marks the Navigation Coverage of vmap generation {generation_id} stale and derives it again");
+        }
+        return Ok(());
+    }
+    for generation_id in coverage_manifests(shard, map_id, false)? {
+        let rows_left = || -> Result<u64> {
+            let output = shard.query_json(
+                "vmap",
+                &format!(
+                    "SELECT COUNT(*) AS n FROM game_vmap_nav_coverage WHERE generation_id = {generation_id}"
+                ),
+            )?;
+            let value: serde_json::Value =
+                serde_json::from_str(&output).context("parse a coverage row count")?;
+            sql_column_rows(&value, &["n"])
+                .first()
+                .and_then(|row| row[0].as_u64())
+                .context("no coverage row count")
+        };
+        let mut left = rows_left()?;
+        while left > 0 {
+            shard.call_reducer_args("clear_vmap_nav_coverage", &[json!(generation_id)])?;
+            let after = rows_left()?;
+            if after >= left {
+                bail!("the Navigation Coverage of vmap generation {generation_id} still holds {after} row(s) after a clear call");
+            }
+            left = after;
+        }
+        println!("vmap-coverage: map {map_id}: the terrain changed, so generation {generation_id}'s coverage is derived again");
+        run_coverage(generation_id, true, shard)
+            .with_context(|| format!("derive the Navigation Coverage of vmap generation {generation_id} again; until it is complete, walkability on map {map_id} reads navigation without coverage"))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn run_coverage(generation_id: u64, apply: bool, shard: &Shard) -> Result<()> {
     let generation = generation_info(shard, generation_id)?;
     preflight_map_ownership(shard, generation.map_id)?;

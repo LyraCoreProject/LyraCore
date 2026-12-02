@@ -59,9 +59,14 @@ HTTP URI. Use the Realm's World Import Profile.
      --server "$SPACETIME_SERVER" --db lyracore
    ```
 
-2. Apply. Activation is one small transaction per map, and creatures replan their paths once, at
-   activation. The import can run with the listeners open; the deletes that follow are bounded
-   transactions: at most 6.3 MB for each discard call and about 10 MB for each legacy sweep call.
+2. Apply. Activation is one small transaction per map. Each activation halts, once, every unit
+   walking a planned path anywhere on the Shard, and a scripted move stays halted
+   ([what activation does](../data-ingestion.md#what-activation-does-to-movement)): import with
+   play stopped when quest scripts may be running. On a map with vmap Navigation Coverage, the
+   import then derives the coverage again from the new heights
+   ([Navigation Coverage](../data-ingestion.md#navigation-coverage)); walkability reads navigation
+   without coverage until it finishes. The deletes that follow are bounded transactions: at most
+   6.3 MB for each discard call and about 10 MB for each legacy sweep call.
 
    ```bash
    lyracore-importer --terrain "$CLIENT_DATA" --world-profile alliance-single --apply \
@@ -89,9 +94,11 @@ lyracore-importer --nav "$CLIENT_DATA" --world-profile alliance-single --apply \
 ```
 
 - The activation of each map stops, once, every creature, Character and bot walking a planned
-  path anywhere on the Shard, where it is drawn or at its stored point
-  ([what activation does](../data-ingestion.md#what-activation-does-to-movement)). Import in the
-  maintenance window when the Realm is busy.
+  path anywhere on the Shard, where it is drawn or at its stored point; a profile with N maps does
+  it N times, and so does each terrain activation. A scripted move with pathfinding stays halted
+  until its script moves it again
+  ([what activation does](../data-ingestion.md#what-activation-does-to-movement)). Import with
+  play stopped when the Realm is busy or quest scripts may be running.
 - After activation the import deletes the replaced generation in calls of at most about 10.3 MB,
   then the map's `game_nav_chunk` rows in 256 calls of 4 columns, at most about 6.4 MB each.
 - To confirm the legacy table is empty, and to list the maps left:
@@ -103,8 +110,11 @@ lyracore-importer --nav "$CLIENT_DATA" --world-profile alliance-single --apply \
 
   For a map the profile no longer names, import its navigation with a profile that names it, or,
   when the Realm needs no navigation there, delete its rows in a maintenance window:
-  `DELETE FROM game_nav_chunk WHERE map_id = <m>`.
-- Navigation Coverage needs nothing: activation derives none, and coverage reads no navigation row
+  `DELETE FROM game_nav_chunk WHERE map_id = <m>`. One SQL statement is one transaction, so a
+  continent's legacy navigation (roughly 100 MB or more) deletes at once; import instead when the
+  map is that large.
+- A navigation activation leaves Navigation Coverage as it is: coverage reads no navigation row.
+  A terrain activation marks it stale and the terrain import derives it again
   ([Navigation Coverage](../data-ingestion.md#navigation-coverage)).
 
 ## After a failure

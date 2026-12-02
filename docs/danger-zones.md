@@ -226,11 +226,15 @@ The release that deletes their declarations, and with them the legacy read in `t
 
 The release before it is this one.
 
-A debug fixture never hides or changes imported terrain. `debug_put_terrain_cells` and
-`package::fixture::put_terrain_cells` write only into a map's fixture generation, and refuse a map
-whose active terrain generation an import staged, and any map while a legacy terrain row remains.
-The reducer exists only in a Module built with `package_test_fixture`, which no Realm publish
-enables.
+A fixture never writes terrain or navigation on a Realm that imported it. The fixtures write only
+into a map's fixture generation, and refuse while the Shard holds any imported generation of their
+kind, on any map, or any legacy row of their kind. The reducers (`debug_put_terrain_cells`,
+`debug_put_navigation_cells`, `debug_clear_navigation_cells`, `debug_raise_wall`,
+`debug_assert_unreachable_goal_stops_at_wall` and the legacy writers) exist only in a Module built
+with `package_test_fixture`, which no Realm publish enables. The `package::fixture` terrain and
+navigation operations exist in every `debug_reducers` build, which a Realm publish uses, because
+the playerbots debug fixtures that call them compile there: on a Realm they refuse by the same
+rule, so they write only on a Shard that never imported terrain or navigation.
 
 ### Legacy navigation
 
@@ -250,10 +254,7 @@ for no Package to name the table. The playerbots fixtures write through
 transfer upgrade test still imports through the pinned predecessor Module's `import_nav_chunks`,
 which writes the legacy table before the upgrade it tests.
 
-The navigation fixtures follow the terrain fixture rules: `debug_put_navigation_cells`,
-`debug_raise_wall`, `debug_assert_unreachable_goal_stops_at_wall` and the `package::fixture`
-navigation operations write only into a map's fixture generation and refuse a map with imported
-or legacy navigation. The reducers exist only in a Module built with `package_test_fixture`.
+The navigation fixtures follow the rules [legacy terrain](#legacy-terrain) states for fixtures.
 
 ### Vendor stock migration
 
