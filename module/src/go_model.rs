@@ -1,6 +1,4 @@
-use spacetimedb::{reducer, table, ReducerContext, Table};
-
-use crate::vmap::hex_decode;
+use spacetimedb::{table, ReducerContext, Table};
 
 #[table(accessor = game_go_model)]
 pub struct GoModel {
@@ -11,27 +9,49 @@ pub struct GoModel {
     pub blob: Vec<u8>,
 }
 
-fn parse_row(row: &str) -> Result<(u32, f32, f32, Vec<u8>), String> {
-    let f: Vec<&str> = row.splitn(4, ',').collect();
-    if f.len() != 4 {
-        return Err(format!("go_model row needs 4 fields, got {}", f.len()));
+/// Each batch rebuilds every gameobject collider.
+pub(crate) fn load_models(
+    ctx: &ReducerContext,
+    mode: crate::world_rows::LoadMode,
+    bytes: &[u8],
+) -> Result<(), String> {
+    use crate::world_rows::LoadMode;
+    let rows: Vec<GoModel> =
+        crate::world_rows::decode_rows(bytes).map_err(|e| format!("`game_go_model`: {e}"))?;
+    for row in &rows {
+        check(row).map_err(|e| format!("`game_go_model` row {}: {e}", row.entry))?;
     }
-    let entry = f[0]
-        .parse::<u32>()
-        .map_err(|_| format!("bad entry: {}", f[0]))?;
-    let scale = f[1]
-        .parse::<f32>()
-        .map_err(|_| format!("bad scale: {}", f[1]))?;
-    let radius = f[2]
-        .parse::<f32>()
-        .map_err(|_| format!("bad radius: {}", f[2]))?;
-    let blob = hex_decode(f[3])?;
-    let tris = lyracore_shared::vmap::decode(&blob)
+    let models = ctx.db.game_go_model();
+    match mode {
+        LoadMode::Clear if rows.is_empty() => {
+            return Err("`game_go_model`: the import names no model".to_string())
+        }
+        LoadMode::Clear => {
+            let entries: Vec<u32> = models.iter().map(|m| m.entry).collect();
+            for entry in entries {
+                models.entry().delete(entry);
+            }
+        }
+        LoadMode::Insert if rows.is_empty() => return Ok(()),
+        LoadMode::Insert => {}
+        LoadMode::Scoped(_) => return Err("`game_go_model` takes no scoped load".to_string()),
+    }
+    for row in rows {
+        let entry = row.entry;
+        models
+            .try_insert(row)
+            .map_err(|e| format!("`game_go_model` row {entry}: {e}"))?;
+    }
+    crate::go_collider::rebuild_go_colliders(ctx)
+}
+
+fn check(model: &GoModel) -> Result<(), String> {
+    let tris = lyracore_shared::vmap::decode(&model.blob)
         .map_err(|err| format!("invalid go_model blob: {err:?}"))?;
-    if !scale.is_finite()
-        || scale <= 0.0
-        || !radius.is_finite()
-        || radius < 0.0
+    if !model.scale.is_finite()
+        || model.scale <= 0.0
+        || !model.radius.is_finite()
+        || model.radius < 0.0
         || tris
             .iter()
             .flat_map(|t| t.verts)
@@ -42,87 +62,43 @@ fn parse_row(row: &str) -> Result<(u32, f32, f32, Vec<u8>), String> {
             "go_model needs finite geometry, a positive scale and a nonnegative radius".to_string(),
         );
     }
-    Ok((entry, scale, radius, blob))
-}
-
-fn load_go_model_batch(ctx: &ReducerContext, packed: &str) -> Result<u32, String> {
-    let models = ctx.db.game_go_model();
-    let mut loaded = 0u32;
-    for row in packed.split(';').filter(|r| !r.is_empty()) {
-        let (entry, scale, radius, blob) = parse_row(row)?;
-        models.entry().delete(entry);
-        models.insert(GoModel {
-            entry,
-            scale,
-            radius,
-            blob,
-        });
-        loaded += 1;
-    }
-    Ok(loaded)
-}
-
-#[reducer]
-pub fn import_go_models(ctx: &ReducerContext, packed: String) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    let models = ctx.db.game_go_model();
-    let entries: Vec<u32> = models.iter().map(|m| m.entry).collect();
-    for entry in entries {
-        models.entry().delete(entry);
-    }
-    if load_go_model_batch(ctx, &packed)? == 0 {
-        return Err("go_model import payload was empty".to_string());
-    }
-    crate::go_collider::rebuild_go_colliders(ctx)
-}
-
-#[reducer]
-pub fn import_go_models_append(ctx: &ReducerContext, packed: String) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    load_go_model_batch(ctx, &packed)?;
-    crate::go_collider::rebuild_go_colliders(ctx)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn parse_row_round_trips_a_well_formed_row() {
-        let blob = lyracore_shared::vmap::encode(&[]);
-        let hex: String = blob.iter().map(|b| format!("{b:02x}")).collect();
-        let row = format!("7,1.5,2.25,{hex}");
-        let (entry, scale, radius, decoded) = parse_row(&row).unwrap();
-        assert_eq!(entry, 7);
-        assert_eq!(scale, 1.5);
-        assert_eq!(radius, 2.25);
-        assert_eq!(decoded, blob);
-    }
-
-    #[test]
-    fn parse_row_rejects_a_short_row() {
-        assert!(parse_row("1,2,3").is_err());
-    }
-
-    #[test]
-    fn parse_row_rejects_an_invalid_blob() {
-        let row = "1,1.0,1.0,zz";
-        assert!(parse_row(row).is_err());
-    }
-
-    #[test]
-    fn malformed_transform_and_non_ascii_hex_are_refused() {
-        let blob = lyracore_shared::vmap::encode(&[]);
-        let hex: String = blob.iter().map(|b| format!("{b:02x}")).collect();
-        for (scale, radius) in [
-            ("0", "1"),
-            ("-1", "1"),
-            ("NaN", "1"),
-            ("1", "NaN"),
-            ("1", "-1"),
-        ] {
-            assert!(parse_row(&format!("1,{scale},{radius},{hex}")).is_err());
+    fn model(scale: f32, radius: f32, blob: Vec<u8>) -> GoModel {
+        GoModel {
+            entry: 1,
+            scale,
+            radius,
+            blob,
         }
-        assert!(parse_row("1,1,1,€a").is_err());
+    }
+
+    #[test]
+    fn a_well_formed_model_passes() {
+        assert!(check(&model(1.5, 2.25, lyracore_shared::vmap::encode(&[]))).is_ok());
+    }
+
+    #[test]
+    fn an_invalid_blob_is_refused() {
+        assert!(check(&model(1.0, 1.0, vec![0xff; 3])).is_err());
+    }
+
+    #[test]
+    fn a_malformed_transform_is_refused() {
+        let blob = lyracore_shared::vmap::encode(&[]);
+        for (scale, radius) in [
+            (0.0, 1.0),
+            (-1.0, 1.0),
+            (f32::NAN, 1.0),
+            (1.0, f32::NAN),
+            (1.0, -1.0),
+        ] {
+            assert!(check(&model(scale, radius, blob.clone())).is_err());
+        }
     }
 }

@@ -249,7 +249,7 @@ fn vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_off
         [[1, 100, 1001, 1, 0, 0, 0], [2, 100, 1000, 2, 0, 0, 0]]
     );
     assert!(loaded(&plan, "game_creature_loot").is_empty());
-    assert!(plan.reducer_batches(&args).unwrap().is_empty());
+    assert!(plan.steps(&args).unwrap().is_empty());
 }
 
 fn edit_source(source: &WorldSource, sql: &str) {

@@ -123,7 +123,7 @@ fn creature_ai_alone_owns_event_requirements() {
 fn full_world_source_loads_every_definition_and_spawn_locally() {
     let (source, args) = source_args("full-world");
     let plan = build_vmangos_plan(&source, &args).unwrap();
-    assert_eq!(plan.spawn_row_count, 65_969);
+    assert_eq!(plan.spawns.as_ref().unwrap().rows.len(), 65_969);
     assert_eq!(
         plan.loads
             .iter()
@@ -136,11 +136,16 @@ fn full_world_source_loads_every_definition_and_spawn_locally() {
     node.assert_call("claim_operator", &[]);
     node.assert_call("install_guid_range", &["0"]);
     crate::load::load_into(&node, &plan.loads);
-    for (index, (reducer, batch)) in plan.reducer_batches(&args).unwrap().iter().enumerate() {
-        if index % 50 == 0 {
-            eprintln!("full-world reducer batch {index}: {reducer}");
+    for (index, step) in plan.steps(&args).unwrap().into_iter().enumerate() {
+        match step {
+            Step::Load(load) => crate::load::load_into(&node, std::slice::from_ref(load)),
+            Step::Call(reducer, batch) => {
+                if index % 50 == 0 {
+                    eprintln!("full-world reducer batch {index}: {reducer}");
+                }
+                node.assert_call(reducer, &[&serde_json::to_string(batch).unwrap()]);
+            }
         }
-        node.assert_call(reducer, &[&serde_json::to_string(batch).unwrap()]);
     }
     assert_eq!(
         node.query_rows("SELECT entry FROM game_creature_template")
@@ -179,14 +184,7 @@ fn full_world_source_loads_every_definition_and_spawn_locally() {
         }),
         "continent populations did not materialize within three minutes"
     );
-    for (index, batch) in plan.spawn_batches.iter().enumerate() {
-        let reducer = if index == 0 {
-            "import_creature_spawns"
-        } else {
-            "import_creature_spawns_append"
-        };
-        node.assert_call(reducer, &[&serde_json::to_string(batch).unwrap()]);
-    }
+    crate::load::load_into(&node, plan.spawns.as_slice());
     assert_eq!(
         node.query_rows(
             "SELECT guid FROM game_creature_spawn WHERE source_guid = 0 AND instance_id = 0"

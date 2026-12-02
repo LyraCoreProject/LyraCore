@@ -906,15 +906,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         )?;
         waypoints(dump, &population.spawns, &mut plan.loads, &mut findings)?;
         plan.loads.extend(population.loads());
-        let payload = build_packed_spawn_payload(&population.spawns);
-        plan.spawn_batches = payload
-            .split(';')
-            .filter(|r| !r.is_empty())
-            .collect::<Vec<_>>()
-            .chunks(SPAWN_BATCH)
-            .map(|rows| rows.join(";"))
-            .collect();
-        plan.spawn_row_count = population.spawns.len();
+        plan.spawns = Some(spawn_load(&population.spawns));
         let retained = population
             .spawns
             .iter()
@@ -987,7 +979,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     };
     plan.stamps = vec![(
         family,
-        plan.spawn_row_count as u64 + crate::load::row_count(&plan.loads),
+        crate::load::row_count(plan.spawns.as_slice()) + crate::load::row_count(&plan.loads),
     )];
     plan.world_source_manifest = Some(serde_json::to_string_pretty(&serde_json::json!({
         "format_version": 1, "source": "vmangos", "family": family, "patch": 10, "client_build": 5875,
@@ -1088,8 +1080,7 @@ pub(crate) mod tests {
             "full-world",
         ]);
         let imported = plan(&source, &args).unwrap();
-        assert_eq!(imported.spawn_row_count, 0);
-        assert!(imported.spawn_batches.is_empty());
+        assert_eq!(crate::load::row_count(imported.spawns.as_slice()), 0);
         let manifest: serde_json::Value =
             serde_json::from_str(imported.world_source_manifest.as_ref().unwrap()).unwrap();
         assert!(manifest["findings"]
@@ -1861,13 +1852,20 @@ pub(crate) mod tests {
                 "UPDATE creature_template SET equipment_id = 7;
                 INSERT INTO item_template (entry,inventory_type) VALUES (2488,13);
                 INSERT INTO creature_equip_template (entry,probability,item1,item2,item3) VALUES (7,1,2488,0,0);
-                INSERT INTO creature_display_info_addon VALUES (100,4222,0,0,0.5,1.5);",
+                INSERT INTO creature_display_info_addon VALUES (100,4222,0,0,0.5,1.5);
+                CREATE TEMP TABLE population_template AS
+                    SELECT * FROM creature_template WHERE entry = 5090042;
+                UPDATE population_template SET entry = 10;
+                INSERT INTO creature_template SELECT * FROM population_template;
+                UPDATE population_template SET entry = 20;
+                INSERT INTO creature_template SELECT * FROM population_template;",
             )
             .unwrap();
         let mut loads = Vec::new();
+        // The population sample's members name entries 10 and 20.
         templates(
             &source,
-            &HashSet::from([5090042]),
+            &HashSet::from([5090042, 10, 20]),
             &HashSet::new(),
             None,
             &mut loads,
@@ -1883,6 +1881,7 @@ pub(crate) mod tests {
         let spawns = [(1, 5090042, 0.0, 0.0, 0.0, 0.0, 2, 60, 0)];
         waypoints(&paths, &spawns, &mut loads, &mut Findings::new()).unwrap();
         loads.extend(crate::creature_population::tests::sample_loads());
+        loads.push(spawn_load(&spawns));
         loads
     }
 

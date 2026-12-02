@@ -29,6 +29,76 @@ pub fn database_identity(shard: &Standalone, database: &str) -> String {
 
 pub type Row = BTreeMap<String, String>;
 
+/// A world creature spawn as the base import loads it, with its runtime columns zero.
+pub fn world_spawn(
+    guid: u64,
+    entry: u32,
+    map_id: u32,
+    [x, y, z]: [f32; 3],
+    movement_type: u8,
+    respawn_secs: u32,
+) -> lyracore_module::CreatureSpawn {
+    lyracore_module::CreatureSpawn {
+        guid,
+        entry,
+        map_id,
+        x,
+        y,
+        z,
+        orientation: 0.0,
+        respawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
+        despawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
+        movement_type,
+        respawn_secs,
+        life_seq: 0,
+        source_guid: 0,
+        instance_id: 0,
+    }
+}
+
+/// A world gameobject placement as the base import loads it, with its runtime columns zero.
+pub fn world_placement(
+    guid: u64,
+    template_entry: u32,
+    map_id: u32,
+    [x, y, z]: [f32; 3],
+    state: u8,
+) -> lyracore_module::GameObject {
+    lyracore_module::GameObject {
+        guid,
+        template_entry,
+        map_id,
+        x,
+        y,
+        z,
+        orientation: 0.0,
+        state,
+        created_at: spacetimedb::Timestamp::UNIX_EPOCH,
+        respawn_at_micros: 0,
+        instance_id: 0,
+        grid_x: 0,
+        grid_y: 0,
+        cell: 0,
+        rotation_0: 0.0,
+        rotation_1: 0.0,
+        rotation_2: 0.0,
+        rotation_3: 0.0,
+        respawn_min_secs: 0,
+        respawn_max_secs: 0,
+        despawned: false,
+    }
+}
+
+pub fn load_spawns(shard: &Standalone, mode: &str, spawns: &[lyracore_module::CreatureSpawn]) {
+    let rows = spacetimedb::sats::bsatn::to_vec(spawns).unwrap();
+    shard.assert_load_rows("creatures", "game_creature_spawn", mode, &rows);
+}
+
+pub fn load_placements(shard: &Standalone, mode: &str, placements: &[lyracore_module::GameObject]) {
+    let rows = spacetimedb::sats::bsatn::to_vec(placements).unwrap();
+    shard.assert_load_rows("gameobjects", "game_gameobject", mode, &rows);
+}
+
 /// A flat terrain cell without liquid, as `debug_put_terrain_cells` takes it.
 pub fn flat_terrain_cell(cell_x: u16, cell_y: u16, height: f32, area_id: u32) -> serde_json::Value {
     json!({

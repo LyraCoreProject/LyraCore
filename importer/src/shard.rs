@@ -495,9 +495,9 @@ mod tests {
         let (shard, requests) = node(vec![(200, definition().to_string())]);
         let payload = "x".repeat(NODE_BODY_LIMIT);
         let error = shard
-            .call_reducer("import_go_models", &payload)
+            .call_reducer("import_nav_chunks", &payload)
             .unwrap_err();
-        assert!(format!("{error:#}").starts_with("import_go_models failed: the request body is "));
+        assert!(format!("{error:#}").starts_with("import_nav_chunks failed: the request body is "));
         assert_eq!(requests.try_iter().count(), 1);
     }
 

@@ -315,9 +315,16 @@ Each step is one pull request that merges on its own. The steps that need no des
    because two families load disjoint slices of one table (`game_start_item`: the `dbc` family
    below id 1,000,000, the `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s
    variants as `clear`, `insert` and `scoped`, and column names in snake case (`value_1`, where the SQL
-   statements wrote `value1`).
-   No native check imports a world; `import_sql_defaults.txt` has 124 lines, and each still
-   equals its published `#[default]`.
+   statements wrote `value1`). A spawn's runtime columns, its timers among them, travel as zero,
+   and the spawn arms set them from the Realm Clock as the packed reducers did; the encoder sends a
+   `Timestamp` as its microseconds. With the last positional writer gone, `import_sql_defaults.txt`
+   went too. No native check imports a world. Done in
+   [#1473](https://github.com/LyraCoreProject/LyraCore/pull/1473),
+   [#1474](https://github.com/LyraCoreProject/LyraCore/pull/1474),
+   [#1486](https://github.com/LyraCoreProject/LyraCore/pull/1486),
+   [#1497](https://github.com/LyraCoreProject/LyraCore/pull/1497),
+   [#1501](https://github.com/LyraCoreProject/LyraCore/pull/1501) and
+   [#1503](https://github.com/LyraCoreProject/LyraCore/pull/1503).
 6. **Spell Base Snapshot from reflected rows.** Owns `importer/src/spell_snapshot.rs` and
    `importer/src/spell.rs`. Tests: the snapshot tests in `spell.rs` and the `datascripts` tests.
    Operator: none.

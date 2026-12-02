@@ -8,7 +8,10 @@ use lyracore_shared::game_event::{
     DARKMOON_FAIRE_ELWYNN, DARKMOON_FAIRE_ELWYNN_BUILDING, DARKMOON_FAIRE_EVENTS,
     DARKMOON_FAIRE_MULGORE,
 };
-use support::{number, refused, wolves_beside, Standalone};
+use support::{
+    load_placements, load_spawns, number, refused, wolves_beside, world_placement, world_spawn,
+    Standalone,
+};
 
 const CHARACTER: u64 = 1;
 const VIRTUAL_START_SECS: i64 = 1_800_000_000;
@@ -49,6 +52,12 @@ struct Place {
     x: f32,
     y: f32,
     z: f32,
+}
+
+impl Place {
+    fn position(&self) -> [f32; 3] {
+        [self.x, self.y, self.z]
+    }
 }
 
 fn realm(name: &str) -> (Standalone, Place) {
@@ -152,39 +161,28 @@ fn festival_spawns(shard: &Standalone, at: &Place) {
 
 fn import_spawns(shard: &Standalone, at: &Place, wolves: &[u32], lanterns: &[u32]) {
     import_wolves(shard, at, wolves);
-    let lanterns = lanterns
+    let lanterns: Vec<_> = lanterns
         .iter()
-        .map(|&low| {
-            format!(
-                "{},{LANTERN},{},{},{},{},0,1,0,0,0,0",
-                lantern_guid(low),
-                at.map_id,
-                at.x,
-                at.y,
-                at.z
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(";");
-    shard.assert_call("import_gameobjects_append", &[&lanterns]);
+        .map(|&low| world_placement(lantern_guid(low), LANTERN, at.map_id, at.position(), 1))
+        .collect();
+    load_placements(shard, "insert", &lanterns);
 }
 
 fn import_wolves(shard: &Standalone, at: &Place, wolves: &[u32]) {
-    let wolves = wolves
+    let wolves: Vec<_> = wolves
         .iter()
         .map(|&low| {
-            format!(
-                "{},{TEST_WOLF_ENTRY},{},{},{},{},0,0,60",
+            world_spawn(
                 wolf_guid(low),
+                TEST_WOLF_ENTRY,
                 at.map_id,
-                at.x,
-                at.y,
-                at.z
+                at.position(),
+                0,
+                60,
             )
         })
-        .collect::<Vec<_>>()
-        .join(";");
-    shard.assert_call("import_creature_spawns_append", &[&wolves]);
+        .collect();
+    load_spawns(shard, "insert", &wolves);
 }
 
 fn in_world(shard: &Standalone, guid: u64) -> bool {
@@ -344,17 +342,11 @@ fn a_stop_part_way_through_a_start_takes_every_shown_spawn_down() {
     for &guid in &lanterns {
         link(&shard, guid, false);
     }
-    let packed = lanterns
+    let placements: Vec<_> = lanterns
         .iter()
-        .map(|guid| {
-            format!(
-                "{guid},{LANTERN},{},{},{},{},0,1,0,0,0,0",
-                at.map_id, at.x, at.y, at.z
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(";");
-    shard.assert_call("import_gameobjects_append", &[&packed]);
+        .map(|&guid| world_placement(guid, LANTERN, at.map_id, at.position(), 1))
+        .collect();
+    load_placements(&shard, "insert", &placements);
     shard.assert_call("debug_run_game_event_pass", &["500"]);
     let up = || lanterns.iter().filter(|&&guid| shown(&shard, guid)).count();
     assert_eq!(up(), 0);

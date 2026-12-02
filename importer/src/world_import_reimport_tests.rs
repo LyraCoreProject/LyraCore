@@ -656,3 +656,176 @@ fn a_spell_reimport_replaces_spells_below_50_000_the_curated_offers_and_the_form
         none,
     );
 }
+
+/// Loads `loads` on `node` and returns the stored keys of `table`, sorted.
+fn load_and_list(node: &Standalone, loads: &[TableLoad], table: &str, key: &str) -> Vec<String> {
+    let shard = Shard::on(node);
+    shard.load(&shard.prepare_loads(loads).unwrap()).unwrap();
+    let mut keys: Vec<String> = node
+        .query_rows(&format!("SELECT {key} FROM {table}"))
+        .into_iter()
+        .map(|row| row[key].clone())
+        .collect();
+    keys.sort();
+    keys
+}
+
+fn row_keys(load: &TableLoad, key: &str) -> Vec<String> {
+    let mut keys: Vec<String> = load
+        .rows
+        .iter()
+        .map(|row| int(row.get(key).unwrap()))
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// The refusal of `load` with its first row's `column` set to `value`.
+fn refusal(node: &Standalone, load: &TableLoad, column: &'static str, value: Value) -> String {
+    let shard = Shard::on(node);
+    let row = load.rows[0].clone().set(column, value);
+    let error = shard
+        .prepare_loads(&[TableLoad {
+            rows: vec![row],
+            ..load.clone()
+        }])
+        .and_then(|batches| shard.load(&batches))
+        .unwrap_err();
+    format!("{error:#}")
+}
+
+fn family_samples(family: &str) -> Vec<TableLoad> {
+    world_sample_loads()
+        .into_iter()
+        .filter(|load| load.family == family)
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_spawn_reimport_replaces_every_spawn_and_starts_each_from_the_realm_clock() {
+    let mut node = Standalone::start("world-reimport-creature-spawns");
+    node.publish_module();
+    node.assert_call("claim_operator", &[]);
+    node.assert_call("install_guid_range", &["0"]);
+    let creatures = family_samples(lyracore_package_delta::CREATURE_FAMILY);
+    let spawns = creatures
+        .iter()
+        .find(|load| load.table == "game_creature_spawn")
+        .unwrap();
+    load_and_list(&node, &creatures, "game_creature_spawn", "guid");
+    node.assert_call(
+        "operator_create_creature_spawn",
+        &[
+            "5090042",
+            r#"{"map_id":0,"x":4.0,"y":0.0,"z":0.0,"orientation":0.0,"movement_type":0,"respawn_secs":60}"#,
+        ],
+    );
+    assert_eq!(
+        node.query_rows("SELECT guid FROM game_creature_spawn")
+            .len(),
+        spawns.rows.len() + 1
+    );
+
+    let stored = load_and_list(
+        &node,
+        std::slice::from_ref(spawns),
+        "game_creature_spawn",
+        "guid",
+    );
+
+    assert_eq!(
+        stored,
+        row_keys(spawns, "guid"),
+        "the authored spawn is gone"
+    );
+    assert_eq!(
+        node.query_rows("SELECT map_id FROM game_creature_spawn_map")
+            .len(),
+        1
+    );
+    let guid = row_keys(spawns, "guid").remove(0);
+    assert!(
+        lyracore_test_support::poll_until(std::time::Duration::from_secs(30), || {
+            !node
+                .query_rows(&format!(
+                    "SELECT guid FROM game_world_entity WHERE guid = {guid}"
+                ))
+                .is_empty()
+        }),
+        "a reloaded spawn's respawn timer starts now"
+    );
+    let text = refusal(&node, spawns, "respawn_at", Value::Int(1));
+    assert!(
+        text.contains("a world spawn names its runtime columns as zero"),
+        "{text}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_gameobject_reimport_replaces_every_placement_and_clears_picked_locks() {
+    let mut node = Standalone::start("world-reimport-placements");
+    node.publish_module();
+    node.assert_call("claim_operator", &[]);
+    node.assert_call("install_guid_range", &["0"]);
+    let gameobjects = family_samples(lyracore_package_delta::GAMEOBJECT_FAMILY);
+    let placements = gameobjects
+        .iter()
+        .find(|load| load.table == "game_gameobject")
+        .unwrap();
+    assert!(!placements.rows.is_empty());
+    load_and_list(&node, &gameobjects, "game_gameobject", "guid");
+    node.assert_call(
+        "operator_create_gameobject",
+        &[r#"{"template_entry":5090042,"map_id":0,"x":4.0,"y":0.0,"z":0.0,"orientation":0.0,"state":1,"rotation_0":0.0,"rotation_1":0.0,"rotation_2":0.0,"rotation_3":0.0}"#],
+    );
+    let static_guid = row_keys(placements, "guid").remove(0);
+    node.insert_row("game_gameobject_unlocked", &[("go_guid", &static_guid)]);
+
+    let stored = load_and_list(
+        &node,
+        std::slice::from_ref(placements),
+        "game_gameobject",
+        "guid",
+    );
+
+    assert_eq!(
+        stored,
+        row_keys(placements, "guid"),
+        "the authored placement is gone"
+    );
+    assert!(node
+        .query_rows("SELECT go_guid FROM game_gameobject_unlocked")
+        .is_empty());
+    let text = refusal(&node, placements, "despawned", Value::Bool(true));
+    assert!(
+        text.contains("a world placement names its runtime columns as zero"),
+        "{text}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_model_reimport_replaces_every_model_and_refuses_an_invalid_one() {
+    let mut node = Standalone::start("world-reimport-models");
+    node.publish_module();
+    node.assert_call("claim_operator", &[]);
+    let models = crate::go_model::tests::sample_loads().remove(0);
+    let old = TableLoad {
+        rows: vec![models.rows[0].clone().set("entry", 5_090_043u32)],
+        ..models.clone()
+    };
+    load_and_list(&node, &[old], "game_go_model", "entry");
+
+    let stored = load_and_list(
+        &node,
+        std::slice::from_ref(&models),
+        "game_go_model",
+        "entry",
+    );
+
+    assert_eq!(stored, row_keys(&models, "entry"));
+    let text = refusal(&node, &models, "blob", Value::Bytes(vec![0xff]));
+    assert!(text.contains("invalid go_model blob"), "{text}");
+}

@@ -340,6 +340,8 @@ enum ColumnType {
     String,
     F32s,
     Bytes,
+    /// A SpacetimeDB `Timestamp`, which a row names as its microseconds since the Unix epoch.
+    Timestamp,
     /// A column only its published default can fill.
     Composite,
 }
@@ -604,8 +606,17 @@ fn column_type(ty: &Json) -> ColumnType {
             Some(inner) if inner == "U8" => ColumnType::Bytes,
             _ => ColumnType::Composite,
         },
+        "Product" if is_timestamp(&ty["Product"]) => ColumnType::Timestamp,
         _ => ColumnType::Composite,
     }
+}
+
+fn is_timestamp(product: &Json) -> bool {
+    matches!(
+        product["elements"].as_array().map(Vec::as_slice),
+        Some([only]) if only["name"]["some"] == "__timestamp_micros_since_unix_epoch__"
+            && only["algebraic_type"].get("I64").is_some()
+    )
 }
 
 fn encode_row(table: &str, columns: &[Column], row: &Row) -> Result<Vec<u8>> {
@@ -649,7 +660,7 @@ fn encode_value(out: &mut Vec<u8>, ty: ColumnType, value: &Value) -> Result<()> 
         (ColumnType::I8, Value::Int(n)) => int!(i8, *n),
         (ColumnType::I16, Value::Int(n)) => int!(i16, *n),
         (ColumnType::I32, Value::Int(n)) => int!(i32, *n),
-        (ColumnType::I64, Value::Int(n)) => int!(i64, *n),
+        (ColumnType::I64 | ColumnType::Timestamp, Value::Int(n)) => int!(i64, *n),
         (ColumnType::I128, Value::Int(n)) => out.extend_from_slice(&n.to_le_bytes()),
         (ColumnType::F32, Value::Float(x)) => out.extend_from_slice(&(*x as f32).to_le_bytes()),
         (ColumnType::F64, Value::Float(x)) => out.extend_from_slice(&x.to_le_bytes()),
@@ -994,14 +1005,30 @@ mod tests {
     }
 
     #[test]
+    fn a_timestamp_column_takes_its_microseconds_as_an_i64() {
+        let field = |name: &str| {
+            json!({"Product": {"elements": [
+                {"name": {"some": name}, "algebraic_type": {"I64": []}}
+            ]}})
+        };
+        assert_eq!(
+            column_type(&field("__timestamp_micros_since_unix_epoch__")),
+            ColumnType::Timestamp
+        );
+        assert_eq!(column_type(&field("micros")), ColumnType::Composite);
+        let mut bytes = Vec::new();
+        encode_value(&mut bytes, ColumnType::Timestamp, &Value::Int(-2)).unwrap();
+        assert_eq!(bytes, (-2i64).to_le_bytes());
+    }
+
+    #[test]
     fn hex_text_is_lowercase_and_reads_back() {
         assert_eq!(hex_text(&[0, 0xab, 0x7f]), "00ab7f");
         assert_eq!(hex_bytes("00ab7f"), Some(vec![0, 0xab, 0x7f]));
     }
 
-    /// Every (Import Family, table) `load_rows` takes for the families ADR 0011 step 5 has moved
-    /// from SQL so far.
-    const LOADED: [(&str, &str); 124] = [
+    /// Every (Import Family, table) `load_rows` takes.
+    const LOADED: [(&str, &str); 127] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1016,6 +1043,7 @@ mod tests {
         ("creatures", "game_creature_population"),
         ("creatures", "game_creature_population_member"),
         ("creatures", "game_creature_population_selection"),
+        ("creatures", "game_creature_spawn"),
         ("creatures", "game_creature_template"),
         ("creatures", "game_creature_waypoint"),
         ("creatures", "game_display_combat_reach"),
@@ -1053,6 +1081,7 @@ mod tests {
         ("events", "game_event_quest"),
         ("events", "game_event_status"),
         ("events", "game_event_vendor_item"),
+        ("gameobjects", "game_gameobject"),
         ("gameobjects", "game_gameobject_pool"),
         ("gameobjects", "game_gameobject_pool_link"),
         ("gameobjects", "game_gameobject_pool_member"),
@@ -1062,6 +1091,7 @@ mod tests {
         ("gameobjects", "game_meeting_stone"),
         ("gameobjects", "game_transport"),
         ("globals", "game_areatrigger_teleport"),
+        ("go-models", "game_go_model"),
         ("globals", "game_class_level_stats"),
         ("globals", "game_createinfo_action"),
         ("globals", "game_createinfo_spell"),
@@ -1149,6 +1179,7 @@ mod tests {
         loads.extend(crate::world_import::source_tests::sample_loads());
         loads.extend(crate::world_import::items_tests::sample_loads());
         loads.extend(crate::world_import::world_sample_loads());
+        loads.extend(crate::go_model::tests::sample_loads());
         let built: BTreeSet<_> = loads.iter().map(|load| (load.family, load.table)).collect();
         assert_eq!(built, LOADED.into_iter().collect());
         let empty: Vec<_> = loads
