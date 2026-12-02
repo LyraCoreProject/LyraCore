@@ -322,14 +322,11 @@ fn preflight_map_ownership(shard: &Shard, map_id: u32) -> Result<()> {
             .query_json("vmap", &format!("SELECT map_id FROM {table}"))
             .with_context(|| format!("query {table} map ownership"))
     };
-    let legacy_terrain = query("game_terrain_chunk")?;
-    let terrain = crate::geometry_generation::has_active(
-        shard,
-        map_id,
-        crate::geometry_generation::Kind::Terrain,
-    )? || sql_has_map(&legacy_terrain, map_id)?;
-    let nav = query("game_nav_chunk")?;
-    if terrain && sql_has_map(&nav, map_id)? {
+    use crate::geometry_generation::{has_active, Kind};
+    let owns = |kind: Kind, legacy: &str| -> Result<bool> {
+        Ok(has_active(shard, map_id, kind)? || sql_has_map(&query(legacy)?, map_id)?)
+    };
+    if owns(Kind::Terrain, "game_terrain_chunk")? && owns(Kind::Navigation, "game_nav_chunk")? {
         Ok(())
     } else {
         bail!("target database {} does not own complete spatial map {map_id} (terrain and nav ownership are both required)", shard.db)
@@ -1603,6 +1600,102 @@ fn coverage_batches(cells: &[(u16, u16)]) -> Vec<Value> {
     batches
 }
 
+/// The vmap generations of `map_id` whose Navigation Coverage manifest is complete or not.
+fn coverage_manifests(shard: &Shard, map_id: u32, complete: bool) -> Result<Vec<u64>> {
+    let output = shard.query_json(
+        "vmap",
+        &format!(
+            "SELECT generation_id, complete FROM game_vmap_nav_coverage_manifest WHERE map_id = {map_id}"
+        ),
+    )?;
+    let value: serde_json::Value =
+        serde_json::from_str(&output).context("parse Navigation Coverage manifests")?;
+    Ok(sql_column_rows(&value, &["generation_id", "complete"])
+        .into_iter()
+        .filter(|row| row[1].as_bool() == Some(complete))
+        .filter_map(|row| row[0].as_u64())
+        .collect())
+}
+
+/// Rebuilds `map_id`'s stale Navigation Coverage; without `apply`, prints what a terrain
+/// activation would mark stale.
+pub(crate) fn refresh_stale_coverage(shard: &Shard, map_id: u32, apply: bool) -> Result<()> {
+    let preparable = |generation_id: &u64| {
+        generation_info(shard, *generation_id).map(|g| matches!(g.state, VERIFIED | ACTIVE))
+    };
+    if !apply {
+        for generation_id in coverage_manifests(shard, map_id, true)? {
+            if preparable(&generation_id)? {
+                println!("-- DRY RUN: if this run activates a terrain generation of map {map_id}, it marks the Navigation Coverage of vmap generation {generation_id} stale and derives it again");
+            }
+        }
+        return Ok(());
+    }
+    for generation_id in coverage_manifests(shard, map_id, false)? {
+        if !preparable(&generation_id)? {
+            continue;
+        }
+        println!("vmap-coverage: map {map_id}: the terrain changed, so generation {generation_id}'s coverage is derived again");
+        run_coverage(generation_id, true, shard)
+            .with_context(|| format!("derive the Navigation Coverage of vmap generation {generation_id} again; until it is complete, walkability on map {map_id} reads navigation without coverage"))?;
+    }
+    Ok(())
+}
+
+/// Deletes the stale coverage of `generation_id` in bounded `clear_vmap_nav_coverage` calls; the
+/// last call deletes the incomplete manifest.
+fn clear_stale_coverage(shard: &Shard, generation_id: u64) -> Result<()> {
+    let rows_left = || -> Result<Option<u64>> {
+        if coverage_manifest_complete(shard, generation_id)? != Some(false) {
+            return Ok(None);
+        }
+        let output = shard.query_json(
+            "vmap",
+            &format!(
+                "SELECT COUNT(*) AS n FROM game_vmap_nav_coverage WHERE generation_id = {generation_id}"
+            ),
+        )?;
+        let value: serde_json::Value =
+            serde_json::from_str(&output).context("parse a coverage row count")?;
+        sql_column_rows(&value, &["n"])
+            .first()
+            .and_then(|row| row[0].as_u64())
+            .map(Some)
+            .context("no coverage row count")
+    };
+    let mut left = rows_left()?;
+    let mut calls = 0;
+    while let Some(before) = left {
+        shard.call_reducer_args("clear_vmap_nav_coverage", &[json!(generation_id)])?;
+        calls += 1;
+        left = rows_left()?;
+        if let Some(after) = left {
+            if after >= before && before > 0 {
+                bail!("the Navigation Coverage of vmap generation {generation_id} still holds {after} row(s) after a clear call");
+            }
+        }
+    }
+    println!(
+        "vmap-coverage: generation {generation_id}: cleared its stale coverage in {calls} call(s)"
+    );
+    Ok(())
+}
+
+/// Whether `generation_id` has a Navigation Coverage manifest, and whether it is complete.
+fn coverage_manifest_complete(shard: &Shard, generation_id: u64) -> Result<Option<bool>> {
+    let output = shard.query_json(
+        "vmap",
+        &format!(
+            "SELECT complete FROM game_vmap_nav_coverage_manifest WHERE generation_id = {generation_id}"
+        ),
+    )?;
+    let value: serde_json::Value =
+        serde_json::from_str(&output).context("parse a Navigation Coverage manifest")?;
+    Ok(sql_column_rows(&value, &["complete"])
+        .first()
+        .and_then(|row| row[0].as_bool()))
+}
+
 pub(crate) fn run_coverage(generation_id: u64, apply: bool, shard: &Shard) -> Result<()> {
     let generation = generation_info(shard, generation_id)?;
     preflight_map_ownership(shard, generation.map_id)?;
@@ -1614,7 +1707,16 @@ pub(crate) fn run_coverage(generation_id: u64, apply: bool, shard: &Shard) -> Re
     if all_cells.is_empty() {
         bail!("vmap generation {generation_id} has no staged chunks to derive coverage from");
     }
-    let already = covered_cells(shard, generation_id)?;
+    let stale = coverage_manifest_complete(shard, generation_id)? == Some(false);
+    if stale && apply {
+        clear_stale_coverage(shard, generation_id)?;
+    }
+    let already = if stale && !apply {
+        println!("-- DRY RUN: vmap generation {generation_id}'s coverage is stale; the apply clears it first");
+        Default::default()
+    } else {
+        covered_cells(shard, generation_id)?
+    };
     let pending = pending_cells(&all_cells, &already);
     let batches = coverage_batches(&pending);
 

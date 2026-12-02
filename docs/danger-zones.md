@@ -226,11 +226,37 @@ The release that deletes their declarations, and with them the legacy read in `t
 
 The release before it is this one.
 
-A debug fixture never hides or changes imported terrain. `debug_put_terrain_cells` and
-`package::fixture::put_terrain_cells` write only into a map's fixture generation, and refuse a map
-whose active terrain generation an import staged, and any map while a legacy terrain row remains.
-The reducer exists only in a Module built with `package_test_fixture`, which no Realm publish
-enables.
+A fixture never writes terrain or navigation on a Shard that imported it. The fixtures write only
+into a map's fixture generation, and refuse while the Shard holds any imported generation of their
+kind, on any map, or any legacy row of their kind. The check is per Shard: an Instance Shard of a
+split Realm imports neither terrain nor navigation, so an Operator-only Package fixture can still
+write there. The reducers (`debug_put_terrain_cells`,
+`debug_put_navigation_cells`, `debug_clear_navigation_cells`, `debug_raise_wall`,
+`debug_assert_unreachable_goal_stops_at_wall` and the legacy writers) exist only in a Module built
+with `package_test_fixture`, which no Realm publish enables. The `package::fixture` terrain and
+navigation operations exist in every `debug_reducers` build, which a Realm publish uses, because
+the playerbots debug fixtures that call them compile there: they refuse by the same rule, so they
+write only on a Shard that never imported terrain or navigation.
+
+### Legacy navigation
+
+Navigation moved into Geometry Generations as terrain did, and `game_nav_chunk` follows the
+[legacy terrain](#legacy-terrain) plan: it keeps its declaration, only the
+`debug_put_legacy_navigation` test fixture writes it, a map without an active navigation
+generation still reads it, `debug_repair_after_publish` does not empty it, and the navigation
+import deletes a map's rows through `remove_legacy_navigation` once that map's generation is
+active.
+
+The release that deletes its declaration, with the legacy read in `nav.rs` and
+`debug_put_legacy_navigation`, waits for every Shard to hold no row in it
+([the rollout](operations/terrain-rollout.md#navigation) lists the maps left), for the Package API
+to drop its `NavChunk` and `game_nav_chunk` exports (`module/tests/package_api/contract.rs`), and
+for no Package to name the table. The playerbots fixtures write through
+`package::fixture::put_navigation_cells` and `remove_navigation_cells` since this release; its
+transfer upgrade test still imports through the pinned predecessor Module's `import_nav_chunks`,
+which writes the legacy table before the upgrade it tests.
+
+The navigation fixtures follow the rules [legacy terrain](#legacy-terrain) states for fixtures.
 
 ### Vendor stock migration
 

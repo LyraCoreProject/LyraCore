@@ -208,6 +208,7 @@ pub(crate) fn run(
         } else {
             crate::geometry_generation::print_dry_run(shard, plan)?;
         }
+        crate::vmap::refresh_stale_coverage(shard, plan.map_id, apply)?;
     }
     if apply {
         println!("terrain: applied.");

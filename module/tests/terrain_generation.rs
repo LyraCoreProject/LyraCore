@@ -1,6 +1,6 @@
 mod support;
 
-use lyracore_shared::terrain::cell_index;
+use lyracore_shared::terrain::{cell_index, cell_key};
 use serde_json::json;
 use support::{actor, Standalone};
 
@@ -58,7 +58,13 @@ fn at(at: (f32, f32), area_id: u32) -> support::TerrainCellRow {
 }
 
 fn stage(shard: &Standalone, generation_id: u64, expected_cells: u32) {
-    support::stage_terrain_generation(shard, generation_id, MAP_ID, expected_cells);
+    support::stage_geometry_generation(
+        shard,
+        generation_id,
+        support::TERRAIN,
+        MAP_ID,
+        expected_cells,
+    );
 }
 
 fn append(shard: &Standalone, generation_id: u64, cells: &[((f32, f32), u32)]) {
@@ -197,6 +203,15 @@ fn a_complete_generation_replaces_the_active_one_in_one_activation_and_an_unfini
         !refusal.status.success(),
         "a fixture never changes an imported generation"
     );
+    let refusal = shard.call(
+        "debug_put_terrain_cells",
+        &[&OTHER_MAP.to_string(), &fixture],
+    );
+    let stderr = String::from_utf8_lossy(&refusal.stderr);
+    assert!(
+        !refusal.status.success() && stderr.contains("imported"),
+        "a fixture writes no map of a Shard that imported terrain: {stderr}"
+    );
     assert_eq!(zone_at(&shard, FAR, 6000), WESTFALL.to_string());
 }
 
@@ -292,5 +307,198 @@ fn legacy_terrain_stays_read_per_map_until_that_map_has_a_generation_and_is_then
         ))[0]["resting"],
         "true",
         "a map without a generation still reads its legacy area"
+    );
+}
+
+fn coverage(shard: &Standalone, generation_id: u64) -> (Vec<f32>, Vec<String>) {
+    let base_z = shard
+        .query_rows(&format!(
+            "SELECT base_z FROM game_vmap_nav_coverage WHERE generation_id = {generation_id}"
+        ))
+        .iter()
+        .map(|row| row["base_z"].parse().unwrap())
+        .collect();
+    let complete = shard
+        .query_rows(&format!(
+            "SELECT complete FROM game_vmap_nav_coverage_manifest WHERE generation_id = {generation_id}"
+        ))
+        .iter()
+        .map(|row| row["complete"].clone())
+        .collect();
+    (base_z, complete)
+}
+
+fn import_heights(shard: &Standalone, generation_id: u64, height: f32) {
+    let (cell_x, cell_y) = cell(NEAR);
+    support::import_terrain_generation(
+        shard,
+        generation_id,
+        &[support::TerrainCellRow {
+            map_id: MAP_ID,
+            cell_x,
+            cell_y,
+            height,
+            area_id: ELWYNN,
+        }],
+    );
+}
+
+/// Stages, verifies and activates vmap generation `id` with one wall in the cell under `NEAR`,
+/// `shift` yards along y.
+fn activate_vmap(shard: &Standalone, id: u64, shift: f32) {
+    use lyracore_shared::vmap::{encode, TriClass, VmapTri};
+    let (cell_x, cell_y) = cell(NEAR);
+    let blob = encode(&[VmapTri {
+        verts: [
+            [NEAR.0, NEAR.1 - 8.0 + shift, 0.0],
+            [NEAR.0, NEAR.1 + 8.0 + shift, 0.0],
+            [NEAR.0, NEAR.1 + shift, 40.0],
+        ],
+        class: TriClass::M2,
+    }]);
+    let key = cell_key(MAP_ID, cell_x, cell_y);
+    let mut digest = blake3::Hasher::new();
+    digest.update(b"lyracore-vmap-manifest-v1");
+    digest.update(&key.to_le_bytes());
+    digest.update(&0u32.to_le_bytes());
+    digest.update(&(blob.len() as u32).to_le_bytes());
+    digest.update(&blob);
+    let vmap = id.to_string();
+    shard.assert_call(
+        "stage_vmap_generation",
+        &[
+            &vmap,
+            &MAP_ID.to_string(),
+            "1",
+            &blob.len().to_string(),
+            &json!(digest.finalize().to_hex().to_string()).to_string(),
+            "\"coverage-test\"",
+            &json!(format!("wall-{shift}")).to_string(),
+        ],
+    );
+    let hex: String = blob.iter().map(|byte| format!("{byte:02x}")).collect();
+    let packed = format!("0,{MAP_ID},{cell_x},{cell_y},{hex}");
+    shard.assert_call(
+        "append_vmap_generation_chunks",
+        &[&vmap, &json!(packed).to_string()],
+    );
+    shard.assert_call("verify_vmap_generation", &[&vmap]);
+    shard.assert_call("activate_vmap_generation", &[&vmap]);
+}
+
+fn prepare_coverage(shard: &Standalone, id: u64) -> (bool, bool) {
+    let (cell_x, cell_y) = cell(NEAR);
+    let cells = json!([{"cell_x": cell_x, "cell_y": cell_y}]).to_string();
+    let vmap = id.to_string();
+    let prepared = shard.call("prepare_vmap_nav_coverage", &[&vmap, &cells]);
+    let finalized = shard.call("finalize_vmap_nav_coverage", &[&vmap]);
+    (prepared.status.success(), finalized.status.success())
+}
+
+/// The coverage a leg planned from `NEAR` merges, as `debug_nav_leg` logs it.
+fn leg_coverage(shard: &Standalone) -> String {
+    shard.assert_call(
+        "debug_nav_leg",
+        &[
+            &MAP_ID.to_string(),
+            &NEAR.0.to_string(),
+            &NEAR.1.to_string(),
+            &(NEAR.0 + 5.0).to_string(),
+            &NEAR.1.to_string(),
+        ],
+    );
+    let logs = String::from_utf8_lossy(&shard.module_logs(50).stdout).into_owned();
+    let leg = logs
+        .lines()
+        .rev()
+        .find_map(|line| line.split_once("raw=").map(|(_, rest)| rest.to_owned()))
+        .expect("the leg logs its planning");
+    leg.split_whitespace().next().unwrap().to_owned()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn navigation_coverage_is_derived_again_from_the_heights_a_terrain_activation_brings() {
+    const VMAP: u64 = 900;
+    let shard = shard("terrain-generation-coverage");
+    shard.assert_call("debug_set_nav_coverage_enabled", &["true"]);
+    import_heights(&shard, 1, 10.0);
+    activate_vmap(&shard, VMAP, 0.0);
+    assert_eq!(prepare_coverage(&shard, VMAP), (true, true));
+    assert_eq!(
+        coverage(&shard, VMAP),
+        (vec![10.0], vec!["true".to_string()])
+    );
+    let merged = format!("coverage=generation:{VMAP}");
+    assert_eq!(
+        leg_coverage(&shard),
+        merged,
+        "leg planning merges complete coverage"
+    );
+
+    import_heights(&shard, 2, 20.0);
+    assert_eq!(
+        coverage(&shard, VMAP),
+        (vec![10.0], vec!["false".to_string()]),
+        "the terrain activation marks the coverage built on the old heights stale"
+    );
+    assert_eq!(
+        leg_coverage(&shard),
+        "coverage=off",
+        "leg planning merges no stale coverage"
+    );
+    assert_eq!(
+        prepare_coverage(&shard, VMAP),
+        (false, false),
+        "stale coverage is neither prepared further nor marked complete again"
+    );
+    assert_eq!(coverage(&shard, VMAP).1, vec!["false".to_string()]);
+
+    shard.assert_call("clear_vmap_nav_coverage", &[&VMAP.to_string()]);
+    assert_eq!(
+        coverage(&shard, VMAP),
+        (Vec::new(), Vec::new()),
+        "the last clear call deletes the stale rows and their manifest"
+    );
+    assert_eq!(prepare_coverage(&shard, VMAP), (true, true));
+    assert_eq!(
+        coverage(&shard, VMAP),
+        (vec![20.0], vec!["true".to_string()]),
+        "the next preparation derives the coverage from the new heights"
+    );
+    assert_eq!(leg_coverage(&shard), merged);
+    let refusal = shard.call("clear_vmap_nav_coverage", &[&VMAP.to_string()]);
+    assert!(
+        !refusal.status.success(),
+        "complete coverage is not cleared"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_terrain_activation_leaves_a_discarded_vmap_generations_coverage_alone() {
+    let shard = shard("terrain-generation-discarded-coverage");
+    import_heights(&shard, 1, 10.0);
+    activate_vmap(&shard, 901, 0.0);
+    assert_eq!(prepare_coverage(&shard, 901), (true, true));
+    activate_vmap(&shard, 902, 1.0);
+    assert_eq!(prepare_coverage(&shard, 902), (true, true));
+    assert_eq!(
+        coverage(&shard, 901).1,
+        vec!["true".to_string()],
+        "a discarded generation keeps its manifest until its removal deletes it"
+    );
+
+    import_heights(&shard, 2, 20.0);
+    assert_eq!(coverage(&shard, 902).1, vec!["false".to_string()]);
+    assert_eq!(
+        coverage(&shard, 901).1,
+        vec!["true".to_string()],
+        "a discarded generation's coverage is not marked stale, so no refresh is owed for it"
+    );
+    let refusal = shard.call("clear_vmap_nav_coverage", &["901"]);
+    assert!(
+        !refusal.status.success(),
+        "a discarded generation's coverage is not cleared"
     );
 }

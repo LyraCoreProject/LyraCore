@@ -361,12 +361,13 @@ pub fn debug_spawn_ground_area(
     Ok(())
 }
 
-/// Raises a nav wall across the unit's nav cell, `ahead_yd` along x; turns nav on and vmap off.
+/// Raises a nav wall across the unit's nav cell, `ahead_yd` along x, in the map's fixture
+/// navigation; turns nav on and vmap off.
+#[cfg(feature = "package_test_fixture")]
 #[reducer]
 pub fn debug_raise_wall(ctx: &ReducerContext, unit_guid: u64, ahead_yd: f32) -> Result<(), String> {
-    use crate::nav::game_nav_chunk;
     use lyracore_shared::nav::{obs_raise, sub_index, OBS_BYTES, OBS_DIM, OBS_NONE, WALK_BYTES};
-    use lyracore_shared::terrain::{cell_index, cell_key};
+    use lyracore_shared::terrain::cell_index;
 
     crate::helpers::require_operator(ctx)?;
     let unit = crate::helpers::live_entity(ctx, unit_guid).map_err(|_| "unit not in world")?;
@@ -381,18 +382,17 @@ pub fn debug_raise_wall(ctx: &ReducerContext, unit_guid: u64, ahead_yd: f32) -> 
     for oy in 0..OBS_DIM {
         obs_raise(&mut obs, base_z, ox, oy, unit.z + 50.0);
     }
-    let key = cell_key(unit.map_id, cx, cy);
-    let chunks = ctx.db.game_nav_chunk();
-    chunks.key().delete(key);
-    chunks.insert(crate::nav::NavChunk {
-        key,
-        map_id: unit.map_id,
-        cell_x: cx,
-        cell_y: cy,
-        base_z,
-        walk: vec![0xFF; WALK_BYTES],
-        obs,
-    });
+    crate::nav::put_fixture_cells(
+        ctx,
+        unit.map_id,
+        vec![crate::nav::NavigationFixtureCell {
+            cell_x: cx,
+            cell_y: cy,
+            base_z,
+            walk: vec![0xFF; WALK_BYTES],
+            obs,
+        }],
+    )?;
     let mut config = crate::config::server_config(ctx);
     config.nav_enabled = true;
     config.vmap_enabled = false;

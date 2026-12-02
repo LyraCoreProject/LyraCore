@@ -268,17 +268,7 @@ fn same_cell(a: &TerrainCell, b: &TerrainCell) -> bool {
 }
 
 fn check_cell(map_id: u32, cell: &TerrainCell) -> Result<(), String> {
-    let (cell_map, cell_x, cell_y) = (
-        (cell.key >> 32) as u32,
-        (cell.key >> 16) as u16,
-        cell.key as u16,
-    );
-    if cell_map != map_id || cell_x >= 1024 || cell_y >= 1024 {
-        return Err(format!(
-            "terrain cell key {} is not a cell of map {map_id}",
-            cell.key
-        ));
-    }
+    geometry_generation::check_cell_key(GeometryKind::Terrain, map_id, cell.key)?;
     if cell.heights.len() != CELL_HEIGHTS {
         return Err(format!(
             "terrain cell {} has {} heights, not {CELL_HEIGHTS}",
@@ -301,7 +291,7 @@ pub fn append_terrain_cells(
     let generation = geometry_generation::staging(ctx, generation_id, GeometryKind::Terrain)?;
     let cells = ctx.db.game_terrain_cell();
     let mut added = 0u32;
-    for cell in decode_rows::<TerrainCell>(&rows)? {
+    for cell in geometry_generation::decode_rows::<TerrainCell>(&rows)? {
         if cell.generation_id != generation_id {
             return Err(format!(
                 "terrain cell {} names generation {}, not {generation_id}",
@@ -330,17 +320,6 @@ pub fn append_terrain_cells(
     geometry_generation::record_stored(ctx, generation, added)
 }
 
-/// Decodes the BSATN of `Vec<R>` and refuses bytes after the last row.
-fn decode_rows<R: spacetimedb::DeserializeOwned>(bytes: &[u8]) -> Result<Vec<R>, String> {
-    let mut reader = bytes;
-    let rows = spacetimedb::sats::bsatn::from_reader(&mut reader)
-        .map_err(|e| format!("the rows do not decode: {e}"))?;
-    if !reader.is_empty() {
-        return Err(format!("{} bytes follow the last row", reader.len()));
-    }
-    Ok(rows)
-}
-
 // About 3.7 MB; a call ends with the band that reaches it, so it deletes at most 6.3 MB.
 const REMOVAL_BUDGET_CELLS: u32 = 6_000;
 
@@ -366,9 +345,9 @@ pub fn remove_legacy_terrain(
     first_column: u16,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    if geometry_generation::active(ctx, GeometryKind::Terrain, map_id).is_none() {
+    if !geometry_generation::imported_active(ctx, GeometryKind::Terrain, map_id) {
         return Err(format!(
-            "map {map_id} has no active terrain generation, so its legacy terrain is still read"
+            "map {map_id} has no active imported terrain generation, so its legacy terrain is still read"
         ));
     }
     let chunks = ctx.db.game_terrain_chunk();
@@ -398,7 +377,7 @@ pub struct TerrainFixtureCell {
 }
 
 /// Writes `cells` into the fixture terrain generation of `map_id`, replacing a cell it already
-/// holds. Refuses a map with imported terrain and a Shard that still holds legacy terrain.
+/// holds. Refuses a Shard that imported terrain or still holds legacy terrain.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn put_fixture_cells(
     ctx: &ReducerContext,
@@ -406,6 +385,9 @@ pub(crate) fn put_fixture_cells(
     cells: Vec<TerrainFixtureCell>,
 ) -> Result<(), String> {
     use geometry_generation::game_geometry_generation;
+    if cells.is_empty() {
+        return Ok(());
+    }
     let has_legacy_rows = ctx.db.game_terrain_chunk().count() > 0;
     let mut generation = geometry_generation::fixture_generation(
         ctx,
@@ -459,6 +441,11 @@ pub fn debug_put_legacy_terrain(
     crate::helpers::require_operator(ctx)?;
     for fixture in cells {
         let key = cell_key(map_id, fixture.cell_x, fixture.cell_y);
+        if fixture.heights.len() != CELL_HEIGHTS {
+            return Err(format!(
+                "legacy terrain cell {key} needs {CELL_HEIGHTS} heights"
+            ));
+        }
         ctx.db.game_terrain_chunk().key().delete(key);
         ctx.db.game_terrain_deep_water().key().delete(key);
         ctx.db.game_terrain_chunk().insert(TerrainChunk {

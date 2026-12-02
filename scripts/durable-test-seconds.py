@@ -19,6 +19,7 @@ SHARD_STEPS = {
     "Test the CI scripts",
     "Check the IDC bindings match the Module's idc_ reducers",
     "Check populated items reimports",
+    "Check coverage preparation after a terrain change",
     "Verify the populated Module upgrade",
 }
 JOB_NAME = re.compile(r"durable \((\d+)\)")

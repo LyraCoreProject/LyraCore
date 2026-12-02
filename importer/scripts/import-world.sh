@@ -437,15 +437,16 @@ chk0 "Goldshire anchor trainers spawned {328,377,906,913,917,927} (NOT total cov
 chk "class trainer offerings (learn_skill_line=0)"   "$FLOOR_TRAINER_OFFERINGS_CLASS" "$(n "SELECT spell_id FROM game_trainer_spell WHERE learn_skill_line = 0")"
 chk "profession learn offerings (learn_skill_line>0)" "$FLOOR_TRAINER_OFFERINGS_PROFESSION" "$(n "SELECT spell_id FROM game_trainer_spell WHERE learn_skill_line > 0")"
 chk "GameObjects written (static + pool members)"    "$FLOOR_GATHER_NODE_GO" "$(go_written)"
-active_terrain_cells() {
+# Kind 0 is terrain in game_terrain_cell, kind 1 navigation in game_navigation_cell.
+active_cells() {
   local id total=0
-  for id in $(q_list "SELECT id FROM game_geometry_generation WHERE kind = 0 AND state = 1"); do
-    total=$((total + $(n "SELECT key FROM game_terrain_cell WHERE generation_id = $id" '[0-9]')))
+  for id in $(q_list "SELECT id FROM game_geometry_generation WHERE kind = $1 AND state = 1"); do
+    total=$((total + $(n "SELECT key FROM $2 WHERE generation_id = $id" '[0-9]')))
   done
   printf '%s' "$total"
 }
-chk_open_world "terrain cells of active generations (ground-z heightmap)" "$FLOOR_TERRAIN_CHUNKS" "$(active_terrain_cells)"
-chk_open_world "nav chunks (walkability/LoS grid)"   "$FLOOR_NAV_CHUNKS" "$(n "SELECT key FROM game_nav_chunk" '[0-9]')"
+chk_open_world "terrain cells of active generations (ground-z heightmap)" "$FLOOR_TERRAIN_CHUNKS" "$(active_cells 0 game_terrain_cell)"
+chk_open_world "navigation cells of active generations (walkability/LoS grid)" "$FLOOR_NAV_CHUNKS" "$(active_cells 1 game_navigation_cell)"
 chk0 "innkeeper Farley(295) spawned"      "$FLOOR_INNKEEPER_FARLEY" "$(n "SELECT guid FROM game_world_entity WHERE entry=295 AND owner_guid=0" '[0-9]{6,}')"
 chk "spawn rows on this run's map ($MAP)" "$FLOOR_CONTINENT_SPAWNS" "$(n "SELECT guid FROM game_creature_spawn WHERE map_id = $MAP" '[0-9]')"
 chk "quest-giver relations"              "$FLOOR_QUEST_GIVER_RELATIONS" "$(n "SELECT quest_entry FROM game_creature_quest")"

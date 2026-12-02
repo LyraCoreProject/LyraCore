@@ -24,7 +24,7 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [native-operations.md](./native-operations.md) | Runbook | An Operator updates a deployed Realm, or bans an Account |
 | [operations/disk-policy.md](./operations/disk-policy.md) | Runbook | An Operator installs pruning and disk monitoring |
 | [operations/vmap-rollout.md](./operations/vmap-rollout.md) | Runbook | A maintainer enables exact collision on a Realm |
-| [operations/terrain-rollout.md](./operations/terrain-rollout.md) | Runbook | An Operator upgrades a Realm to terrain Geometry Generations or imports terrain |
+| [operations/terrain-rollout.md](./operations/terrain-rollout.md) | Runbook | An Operator upgrades a Realm to terrain and navigation Geometry Generations or imports either |
 | [data-ingestion.md](./data-ingestion.md) | How-to | You run importer stages or read a dry run |
 | [World Source port census](../conformance/vmangos-port-census/README.md) | Evidence | You compare the accepted snapshot with the previous import |
 | [operator-content-api.md](./operator-content-api.md) | Reference | A world editor edits spawns, templates, vendor offers or creature lists on a running Realm |
