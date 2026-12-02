@@ -165,13 +165,19 @@ fn dispatch(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), Oversize
     Ok(())
 }
 
+fn require_forwarder(ctx: &ReducerContext) -> Result<(), String> {
+    if world_shard(ctx).is_some() {
+        directory::require_world(ctx)
+    } else {
+        require_sender(ctx, realm_shard(ctx))
+    }
+}
+
 fn receive(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), String> {
     if world_shard(ctx).is_some() {
-        directory::require_world(ctx)?;
         dispatch(ctx, parcel)?;
         return Ok(());
     }
-    require_sender(ctx, realm_shard(ctx))?;
     let guid = parcel.mail.recipient_guid;
     if crate::helpers::character_by_guid(ctx, guid).is_none()
         || crate::transfer::is_in_transit(ctx, guid)
@@ -188,6 +194,7 @@ fn receive(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), String> {
 }
 
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
+    require_forwarder(ctx)?;
     let Message::Parcel(parcel) = message;
     receive(ctx, parcel)
 }
@@ -214,6 +221,7 @@ pub(super) fn answered(
 
 #[reducer]
 pub fn idc_mail_receive(ctx: &ReducerContext, parcel: Vec<u8>) -> Result<(), String> {
+    require_forwarder(ctx)?;
     receive(
         ctx,
         bsatn::from_slice(&parcel).map_err(|error| error.to_string())?,
