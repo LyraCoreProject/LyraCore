@@ -63,7 +63,7 @@ pub(super) fn clear_handed_off(ctx: &ReducerContext, connection_id: ConnectionId
 
 /// How long a Handoff waits for its connection. It outlasts the Realm Shard's entering window, so
 /// a late world entry answer cannot write a Handoff marker for a Handoff that has already expired.
-const ADOPTION_MICROS: i64 = 30_000_000;
+pub(super) const ADOPTION_MICROS: i64 = 30_000_000;
 
 /// Writes the Handoff that waits for its connection, replacing an earlier one.
 pub(super) fn expect(ctx: &ReducerContext, handoff: NativeHandoff, request_opcode: u32) {
@@ -103,7 +103,7 @@ pub(super) fn abandon(ctx: &ReducerContext, connection_id: ConnectionId) {
     handoffs.connection_id().delete(connection_id);
     super::realm_shard::cancel_selection(ctx, connection_id);
     if let Some(guid) = handoff.character_guid {
-        super::realm_communication::drop_held(ctx, guid, connection_id);
+        super::realm_communication::drop_parked(ctx, guid, connection_id);
     }
     if let Some(guid) = handoff
         .character_guid

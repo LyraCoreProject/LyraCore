@@ -471,13 +471,17 @@ Character and connection, with a 15-second expiry; `game_realm_delivery_retry` s
 attempt only after a refused IDC. Successful delivery removes the pending batch.
 `game_realm_fan_out` holds a [Fan-out](../CONTEXT.md#chat) for one World Shard (its recipients,
 the packets once, the speaker an ignore Gate checks, its sequence number and whether a recipient
-in transit keeps it), with the same 15-second expiry;
+in transit gets it later), with the same 15-second expiry; one a recipient in transit may need
+stays, marked `answered`, until that expiry, so a hand-back can name it;
 `game_world_fan_out` is its IDC outbox, and `game_realm_fan_out_retry` schedules another attempt
 after a refused IDC. `game_realm_fan_out_lane` counts, per World Shard, the Fan-outs without a
-result and the lines dropped while 1,000 waited. On a World Shard, `game_world_held_line` holds a
-[Held Line](../CONTEXT.md#chat) for one Character (`recipient`) and the connection its Handoff
-waits on, in Fan-out sequence order, at most 32 lines and 32 KB a Character, each deleted after
-30 seconds by `expire_held_line`. They are new private tables, so the publish
+result and the lines dropped while 1,000 waited. `game_realm_handed_back` keeps a handed-back
+line (its Fan-out and recipient) while the directory still names the World Shard that handed it
+back; `recheck_handed_back` looks again each second. On a World Shard, `game_world_parked_line`
+holds a [Parked Line](../CONTEXT.md#chat) for one Character (`recipient`) and the connection its
+Handoff waits on, with its Fan-out's sequence number and row id, at most 32 lines and 32 KB a
+Character, each deleted after the Handoff's 30-second wait by `expire_parked_line`. They are new
+private tables, so the publish
 disconnects no client. These tables
 belong to the Realm communication flow and do not follow Character Transfer or deletion sweeps.
 All new tables start empty on migration. See [Realm routing](architecture.md#durable-state-and-extension-points) for the

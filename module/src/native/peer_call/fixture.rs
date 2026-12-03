@@ -2050,6 +2050,23 @@ pub fn debug_fan_out(
     Ok(())
 }
 
+/// On a World Shard, hands the line of Realm Fan-out `fan_out_id` back for fixture Character `guid`.
+#[reducer]
+pub fn debug_hand_back(ctx: &ReducerContext, fan_out_id: u64, guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_communication::fixture_parts::hand_back(ctx, fan_out_id, guid);
+    Ok(())
+}
+
+/// On a World Shard, gives fixture Characters `first..first + count` a Handoff that waits for
+/// adoption, so a Fan-out to them parks its line.
+#[reducer]
+pub fn debug_await_adoption(ctx: &ReducerContext, first: u64, count: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_communication::fixture_parts::await_adoption(ctx, first, count);
+    Ok(())
+}
+
 /// On the Realm Shard, has seated fixture Character `speaker` say `count` guild lines in one
 /// reducer, as `count` kind 7 Chat calls would, so they queue at once.
 #[reducer]

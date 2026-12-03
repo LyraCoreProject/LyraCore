@@ -3,7 +3,7 @@ import struct
 from headless import creates
 from host import TRANSFER_SECONDS
 import realm_guild
-import realm_held_lines
+import realm_parked_lines
 import realm_petition
 import realm_mail
 import realm_auction
@@ -105,7 +105,7 @@ def check(host):
     realm_mail.check(host, worlds, character, received)
     realm_auction.check(host, worlds, character, received)
     check_contacts(host, worlds, character, enter, received)
-    realm_held_lines.check(host, worlds, character, received)
+    realm_parked_lines.check(host, worlds, character, received)
 
     who(['Eastern', 'Western'])
     who(['Western'], name='wEsT')

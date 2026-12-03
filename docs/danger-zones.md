@@ -882,7 +882,7 @@ exchange Transfers as before.
 
 ### Publishing this release
 
-This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs with Held Lines, and the terrain and navigation
+This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs with Parked Lines, and the terrain and navigation
 Geometry Generations. Publish it once, in this order:
 
 1. Close gameplay. The Party, Guild and Auction notes need it: a command still queued in an old
@@ -1188,13 +1188,14 @@ World Shard returns, its Characters hear new lines once the backlog drains, abou
 the measured lane rate; the lines spoken while it was down are lost, as they would be for a
 Character who was offline.
 
-A crossing Character's lines ([Held Lines](../CONTEXT.md#chat)) change two payloads and add one
-table. The Fan-out payload gains a sequence number and a hold flag, so a World Shard decodes only
-Fan-outs from a Realm Shard on the same Module: ship this with the Fan-outs themselves, in one
-release, so no Shard ever sent the older Fan-out layout. Peer Call kind 9 gains the `HandBack`
-message; a Realm Shard on an older Module refuses it, and the line is lost for that one recipient,
-as it was before. The publish adds the private table `game_world_held_line` and its scheduled
-reducer `expire_held_line`, and disconnects no client.
+A crossing Character's lines ([Parked Lines](../CONTEXT.md#chat)) change two payloads and add two
+tables. The Fan-out payload gains a sequence number and a `parkable` flag, and `game_realm_fan_out`
+gains `answered`, so a World Shard decodes only Fan-outs from a Realm Shard on the same Module:
+the Fan-outs and the Parked Lines merge and publish together, and no Shard ever runs one without
+the other. Peer Call kind 9 gains the `HandBack` message; a Realm Shard on an older Module refuses
+it, and the line is lost for that one recipient, as it was before. The publish adds the private
+tables `game_realm_handed_back` and `game_world_parked_line` with their scheduled reducers
+`recheck_handed_back` and `expire_parked_line`, and disconnects no client.
 
 ### Party outbox removal
 

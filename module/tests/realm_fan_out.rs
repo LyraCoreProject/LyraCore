@@ -232,10 +232,13 @@ impl Realm {
             .connect_shard_reducers(&self.worlds[world], &["SELECT * FROM game_native_packet"])
     }
 
-    // A Fan-out row stays on the Realm Shard until its World Shard has sent it.
+    // A Fan-out row is unanswered until its World Shard has sent it.
     fn fan_outs_answered(&self) -> bool {
         self.shard
-            .query_database_rows(&self.realm, "SELECT id FROM game_realm_fan_out")
+            .query_database_rows(
+                &self.realm,
+                "SELECT id FROM game_realm_fan_out WHERE answered = false",
+            )
             .is_empty()
     }
 
@@ -631,4 +634,57 @@ fn the_delivery_lane_carries_guild_lines_with_a_fan_out_of_25_and_500() {
         ));
     }
     println!("{}", report.join("\n"));
+}
+
+/// A line parked for a Handoff that is never adopted goes when the Handoff's 30 s wait ends.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_parked_line_goes_when_its_handoff_stops_waiting() {
+    let realm = Realm::start("fan-out-parked-expiry", 1);
+    let world = &realm.worlds[0];
+    realm.call(world, "debug_await_adoption", &["470000", "2"]);
+    let start = Instant::now();
+    realm.call(
+        world,
+        "debug_fan_out",
+        &[&SPEAKER.to_string(), "470000", "2"],
+    );
+    let parked = || {
+        realm
+            .shard
+            .query_database_rows(world, "SELECT id FROM game_world_parked_line")
+            .len()
+    };
+    assert_eq!(parked(), 2, "the lines were not parked");
+    assert!(
+        poll_until(Duration::from_secs(45), || parked() == 0),
+        "the parked lines outlived their Handoff's wait"
+    );
+    assert!(
+        start.elapsed() >= Duration::from_secs(29),
+        "the parked lines went before their Handoff stopped waiting"
+    );
+}
+
+/// The Realm Shard sends on only a line it sent to the World Shard that hands it back.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_hand_back_of_a_line_the_realm_shard_did_not_send_there_delivers_nothing() {
+    let realm = Realm::start("fan-out-hand-back-refused", 1);
+    let world = &realm.worlds[0];
+    let before = realm.counted(&realm.realm, "fan_out");
+    realm.call(world, "debug_hand_back", &["987654", "480000"]);
+    // Its answer is back once the World Shard holds no kind 9 call.
+    assert!(
+        poll_until(Duration::from_secs(20), || realm
+            .shard
+            .query_database_rows(world, "SELECT id FROM game_peer_call WHERE kind = 9")
+            .is_empty()),
+        "the hand-back was not answered"
+    );
+    assert_eq!(realm.counted(&realm.realm, "fan_out"), before);
+    assert!(realm
+        .shard
+        .query_database_rows(&realm.realm, "SELECT id FROM game_realm_handed_back")
+        .is_empty());
 }

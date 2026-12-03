@@ -745,17 +745,17 @@ Found in step 4.1; not done there.
 
   A crossing Character adds hand-back traffic. A Realm chat line that reaches a source World Shard
   while a recipient's Transfer is pending goes back to the Realm Shard as one kind 9 call on that
-  Shard's command lane, and returns as a single-recipient delivery that is refused and sent again
-  every 250 ms until the Character is adopted on its target. For C Characters crossing for W
-  seconds while they hear r lines a second, that is C × r × W calls and on average
-  C × r × W × (1 + 2 × W) delivery rows (one retry per 250 ms over half the window), spread over the
-  source's and the target's delivery lanes. In the boat case, 40 Characters of a raid crossing at
-  once, the crossing lasts up to about 2 s. At the mix's raid rate in a threefold burst (0.6 lines a
-  second) that is 48 calls and about 240 rows in those 2 s, a few percent of the 610 calls and
-  450 rows a second the lanes carry. A raid chatting 5 lines a second makes 400 calls and about
-  2,000 rows, about 1,000 rows a second: one delivery lane falls behind for a few seconds, and
-  other lines to that World Shard wait with it. Lines the target holds for adoption cost no lane
-  traffic. Holding a handed-back delivery on the target too would cut its retries to one or two.
+  Shard's command lane. The Realm Shard keeps it until its directory moves and then sends it once,
+  as a one-recipient Fan-out on the target's delivery lane, which the target parks until adoption.
+  For C Characters crossing for W seconds while they hear r lines a second, that is C × r × W
+  calls and as many rows, and no resend. In the boat case, 40 Characters of a raid crossing at once
+  for up to about 2 s, the mix's raid rate in a threefold burst (0.6 lines a second) makes 48 calls
+  and 48 rows; a raid chatting 5 lines a second makes 400 of each, which the lanes carry (610 calls
+  and 450 rows a second) within about a second. A kept line is looked at again once a second until
+  its directory moves, at most 2 reducers each in the boat case. To name a line it sent, the Realm
+  Shard keeps each answered Fan-out a recipient in transit may need for the line's 15 seconds:
+  P × (0.015 + 0.005 × N) rows a second per World Shard with the mix above, about 1,050 rows of
+  about 0.6 KB, 0.6 MB, per World Shard at P = 2,000 and N = 4, three times that in a burst.
   A Realm with Shards
   on different hosts must measure its round trip before it relies on one lane of either kind. Step
   4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
