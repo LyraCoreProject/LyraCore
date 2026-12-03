@@ -402,11 +402,10 @@ impl MotionSink for CtxWorld<'_> {
 
 impl IdleSink for CtxWorld<'_> {
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
-        let entities = self.ctx.db.game_world_entity();
         let waypoints = self.ctx.db.game_creature_waypoint();
         active
             .iter()
-            .filter_map(|guid| entities.guid().find(guid))
+            .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|c| !c.is_player() && !c.dead)
             .map(|c| {
                 let authored = eventai::movement::intent_of(self.ctx, &c);
@@ -478,13 +477,9 @@ impl IdleSink for CtxWorld<'_> {
         if distraction::active(self.ctx, guid) {
             return None;
         }
-        let creature = self.ctx.db.game_world_entity().guid().find(guid)?;
+        let creature = crate::pass::unit(self.ctx, guid)?;
         let target_guid = eventai::movement::follow_target(self.ctx, &creature)?;
-        self.ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(target_guid)
+        crate::pass::unit(self.ctx, target_guid)
             .filter(|target| {
                 target.map_id == creature.map_id && target.instance_id == creature.instance_id
             })
@@ -686,12 +681,11 @@ impl EngageSink for CtxWorld<'_> {
             .collect()
     }
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor> {
-        let entities = self.ctx.db.game_world_entity();
         let melee = self.ctx.db.game_melee_attack();
         let templates = self.ctx.db.game_creature_template();
         active
             .iter()
-            .filter_map(|guid| entities.guid().find(guid))
+            .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|c| {
                 !c.is_player()
                     && !c.dead
@@ -738,17 +732,15 @@ impl EngageSink for CtxWorld<'_> {
         crate::combat::arm_creature_engagement(self.ctx, creature, victim, pull == Pull::Assisted);
     }
     fn engagements(&self) -> Vec<Engagement> {
-        let entities = self.ctx.db.game_world_entity();
         let mut engagements: Vec<Engagement> = self
             .combat_rows
             .melee(self.ctx)
             .iter()
             .filter_map(|a| {
-                let attacker = entities.guid().find(a.attacker_guid);
-                let instance_id = attacker
-                    .as_ref()
-                    .map(|e| e.instance_id)
-                    .or_else(|| entities.guid().find(a.target_guid).map(|e| e.instance_id))?;
+                let attacker = crate::pass::unit(self.ctx, a.attacker_guid);
+                let instance_id = attacker.as_ref().map(|e| e.instance_id).or_else(|| {
+                    crate::pass::unit(self.ctx, a.target_guid).map(|e| e.instance_id)
+                })?;
                 Some(Engagement {
                     attacker: a.attacker_guid,
                     victim: a.target_guid,
@@ -764,8 +756,8 @@ impl EngageSink for CtxWorld<'_> {
             .threat(self.ctx)
             .iter()
             .filter_map(|threat| {
-                let creature = entities.guid().find(threat.creature_guid)?;
-                let source = entities.guid().find(threat.source_guid)?;
+                let creature = crate::pass::unit(self.ctx, threat.creature_guid)?;
+                let source = crate::pass::unit(self.ctx, threat.source_guid)?;
                 (!creature.is_player()
                     && !creature.dead
                     && !source.dead

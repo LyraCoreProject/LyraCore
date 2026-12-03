@@ -1021,7 +1021,6 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_fights(&self, scope: &TickScope) -> Vec<EngagedFight> {
-        let entities = self.ctx.db.game_world_entity();
         let fights = self
             .melee_rows
             .take()
@@ -1029,7 +1028,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
         fights
             .iter()
             .filter_map(|fight| {
-                let creature = entities.guid().find(fight.attacker_guid)?;
+                let creature = crate::pass::unit(self.ctx, fight.attacker_guid)?;
                 (super::runs_eventai(self.ctx, &creature)
                     && !creature.dead
                     && scope.owns(creature.guid, creature.instance_id))
@@ -1042,11 +1041,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_cycle_actors(&self, scope: &TickScope, active: &HashSet<u64>) -> Vec<CycleActor> {
-        let entities = self.ctx.db.game_world_entity();
         let fights = self.ctx.db.game_melee_attack();
         let mut actors = BTreeMap::new();
         for guid in active {
-            let Some(creature) = entities.guid().find(guid) else {
+            let Some(creature) = crate::pass::unit(self.ctx, *guid) else {
                 continue;
             };
             if creature.dead

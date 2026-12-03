@@ -976,6 +976,8 @@ mod equipped_summary_tripwire {
     const PASS: &str = "module/src/pass.rs";
     const AURA_TABLES: &str = "module/src/spell/tables.rs";
     const AURA_WRITERS: [&str; 3] = ["delete_row", "insert_from_item", "update"];
+    const UNIT_ROWS: &str = "module/src/world/simulation.rs";
+    const UNIT_WRITERS: [&str; 3] = ["delete", "insert", "update"];
     // Writes that change only a temporary enchantment's charges, which no summary reads.
     const CHARGE_ONLY: [&str; 1] = ["spend_one_of_several"];
     // What the summary reads; a new table or helper needs clears on its writers and an audit first.
@@ -994,8 +996,9 @@ mod equipped_summary_tripwire {
         "ops::resistance_template",
         "temporary_enchant_id",
     ];
-    const SCOPES: [&str; 4] = [
+    const SCOPES: [&str; 5] = [
         "module/src/combat/swing.rs",
+        "module/src/creatures/tick/mod.rs",
         "module/src/spell/cast/resolve.rs",
         "module/src/spell/effects.rs",
         "module/src/spell/scheduler.rs",
@@ -1050,6 +1053,7 @@ mod equipped_summary_tripwire {
                             || rest.contains("forget_owners(")
                             || rest.contains("forget_owner(")
                             || rest.contains("pass::forget_auras(")
+                            || rest.contains("pass::forget_unit(")
                     })
             })
             .collect()
@@ -1096,6 +1100,7 @@ mod equipped_summary_tripwire {
             (ITEM_TABLES, "game_item_instance"),
             (TEMPORARY, "game_temporary_enchantment"),
             (AURA_TABLES, "game_aura"),
+            (UNIT_ROWS, "game_world_entity"),
         ] {
             let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
             violations.extend(
@@ -1137,20 +1142,24 @@ mod equipped_summary_tripwire {
         assert!(violations.is_empty(), "{}", violations.join(", "));
     }
 
-    fn aura_writers(source: &str) -> Vec<String> {
+    fn writers(source: &str, table: &'static str) -> Vec<String> {
         let code = lyracore_test_support::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
         let mut writers: Vec<String> =
-            crate::test_scan::raw_table_reads(&code, &["game_aura"], super::writes_row)
+            crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
                 .into_iter()
                 .map(|(line, _)| function_at(&lines, line).unwrap_or("?").to_string())
                 .collect();
-        if code.contains("table = game_aura") {
-            writers.push("character_owned! table = game_aura".to_string());
+        if code.contains(&format!("table = {table}")) {
+            writers.push(format!("character_owned! table = {table}"));
         }
         writers.sort();
         writers.dedup();
         writers
+    }
+
+    fn aura_writers(source: &str) -> Vec<String> {
+        writers(source, "game_aura")
     }
 
     #[test]
@@ -1187,7 +1196,17 @@ mod equipped_summary_tripwire {
             .collect();
         tables.sort();
         tables.dedup();
-        assert_eq!(tables, ["game_aura"], "the pass memo reads a new table");
+        assert_eq!(
+            tables,
+            ["game_aura", "game_world_entity"],
+            "the pass memo reads a new table"
+        );
+        let units = std::fs::read_to_string(root.join(UNIT_ROWS)).expect("readable Module source");
+        assert_eq!(
+            writers(&units, "game_world_entity"),
+            UNIT_WRITERS,
+            "a new game_world_entity writer needs its clear"
+        );
     }
 
     #[test]

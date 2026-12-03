@@ -117,7 +117,7 @@ pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    creature_pass(ctx, schedule);
+    crate::pass::run(ctx, || creature_pass(ctx, schedule));
 }
 
 #[table(accessor = game_creature_tick_cursor)]
@@ -269,6 +269,7 @@ pub(crate) fn active_cell_creatures(
         for creature in entities.by_cell().filter(cell) {
             if !creature.is_player() {
                 awake.insert(creature.guid);
+                crate::pass::hold_unit(creature);
             }
         }
     }
