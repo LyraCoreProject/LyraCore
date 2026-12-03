@@ -1634,21 +1634,24 @@ pub(crate) fn relay_chat(ctx: &ReducerContext, line: &crate::realm_chat::RealmCh
     else {
         return;
     };
-    for &guid in &line.recipients {
-        let Some(character) = ctx.db.game_party_character().guid().find(guid) else {
-            continue;
-        };
-        super::realm_communication::deliver(
-            ctx,
-            super::realm_communication::Participant {
+    let recipients = line
+        .recipients
+        .iter()
+        .filter_map(|&guid| {
+            let character = ctx.db.game_party_character().guid().find(guid)?;
+            Some(super::realm_communication::Participant {
                 account_id: character.account_id,
                 connection: character.connection,
                 guid,
-            },
-            vec![(packet.opcode, packet.body.clone())],
-            line.ignorable.then_some(line.speaker_guid),
-        );
-    }
+            })
+        })
+        .collect();
+    super::realm_communication::broadcast(
+        ctx,
+        recipients,
+        vec![(packet.opcode, packet.body)],
+        line.ignorable.then_some(line.speaker_guid),
+    );
 }
 
 pub(super) fn snapshot(ctx: &ReducerContext, guid: u64) -> Vec<u8> {

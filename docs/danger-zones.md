@@ -1134,6 +1134,22 @@ Each must return 0, and every Shard must already run publish A. On a Shard that 
 role, also check the outboxes' delivery streams as [Removing a table](#removing-a-table) says.
 Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
 
+### Realm broadcasts
+
+Realm chat lines and guild events that every member gets alike now go as one `game_world_broadcast`
+row per World Shard instead of one `game_world_delivery` row per recipient. The publish adds three
+private tables (`game_realm_broadcast`, `game_world_broadcast`, `game_realm_broadcast_retry`) and
+the reducer `idc_world_broadcast`, removes nothing, and disconnects no client.
+`game_world_delivery` and its receiver stay, for replies to one Character and for rows queued before
+the publish, which still deliver.
+
+While Shards differ: a Realm Shard on this release sends broadcasts that a World Shard on the older
+Module cannot run (it has no `idc_world_broadcast`), so they are refused and retried until they
+expire after 15 seconds, and that World Shard's Characters hear no Realm chat and no guild events
+until it is published. A Realm Shard on the older Module still sends one delivery per recipient,
+which a World Shard on this release still runs. Publish the World Shards first, then the Realm
+Shard, and no line is lost.
+
 ### Party outbox removal
 
 Group requests, Realm chat lines, Meeting Stone requests, the first leg of an Instance reset and

@@ -847,23 +847,27 @@ pub(super) fn deliver(
     packets: Vec<(u16, Vec<u8>)>,
     ignore: Option<u64>,
 ) {
-    let Some(row) = ctx.db.game_guild_character().guid().find(guid) else {
-        return;
-    };
-    let character = row.facts.character;
-    if !counts_online(ctx, &character) {
-        return;
+    if let Some(recipient) = online_participant(ctx, guid) {
+        super::realm_communication::deliver(ctx, recipient, packets, ignore);
     }
-    super::realm_communication::deliver(
-        ctx,
-        super::realm_communication::Participant {
-            account_id: character.account_id,
-            connection: character.connection,
-            guid,
-        },
-        packets,
-        ignore,
-    );
+}
+
+fn online_participant(
+    ctx: &ReducerContext,
+    guid: u64,
+) -> Option<super::realm_communication::Participant> {
+    let character = ctx
+        .db
+        .game_guild_character()
+        .guid()
+        .find(guid)?
+        .facts
+        .character;
+    counts_online(ctx, &character).then_some(super::realm_communication::Participant {
+        account_id: character.account_id,
+        connection: character.connection,
+        guid,
+    })
 }
 
 pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
@@ -895,6 +899,24 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
             .map(|member| member.character_guid)
             .collect()
     };
+    // An event every member gets alike goes as one broadcast per World Shard.
+    if event.recipient_guid == 0
+        && !matches!(
+            event.kind,
+            event_kind::ROSTER_REFRESH
+                | event_kind::ROSTER_TO_ACTOR
+                | event_kind::INVITE
+                | event_kind::DECLINE
+        )
+    {
+        let packet = codec::build_guild_event_raw(event.kind, &event.strings, event.subject_guid);
+        let recipients = recipients
+            .into_iter()
+            .filter_map(|guid| online_participant(ctx, guid))
+            .collect();
+        super::realm_communication::broadcast(ctx, recipients, vec![packet], None);
+        return true;
+    }
     for guid in recipients {
         let mut packets = Vec::new();
         if matches!(

@@ -1949,3 +1949,102 @@ pub fn debug_party_before_calls(
     crate::helpers::require_operator(ctx)?;
     crate::native::realm_party::fixture_parts::before_calls(ctx, guid, opcode, body)
 }
+
+/// How many Realm deliveries (one per recipient) and broadcasts (one per World Shard) this Shard
+/// queued, by lane.
+#[table(accessor = game_debug_outbox_count)]
+pub struct OutboxCount {
+    #[primary_key]
+    pub lane: String,
+    pub rows: u64,
+}
+
+crate::outside_table_catalog!(game_debug_outbox_count);
+
+pub(in crate::native) fn count_outbox(ctx: &ReducerContext, lane: &str) {
+    count_outbox_by(ctx, lane, 1);
+}
+
+pub(in crate::native) fn count_outbox_by(ctx: &ReducerContext, lane: &str, by: u64) {
+    let counts = ctx.db.game_debug_outbox_count();
+    let rows = counts
+        .lane()
+        .find(lane.to_string())
+        .map_or(0, |row| row.rows);
+    counts.lane().delete(lane.to_string());
+    counts.insert(OutboxCount {
+        lane: lane.into(),
+        rows: rows + by,
+    });
+}
+
+/// On the Realm Shard, seats fixture Characters `first..first + count` online on `world` as
+/// members of guild `guild_id` at rank 0, with the facts a World Shard would report.
+#[reducer]
+pub fn debug_seat_guild_members(
+    ctx: &ReducerContext,
+    guild_id: u32,
+    first: u64,
+    count: u32,
+    world: Identity,
+) -> Result<(), String> {
+    use crate::guild::GuildMember;
+    use crate::native::realm_party::{game_party_character, PartyCharacter};
+    debug_seat_on_world(ctx, first, count, world)?;
+    for guid in first..first + u64::from(count) {
+        ctx.db.game_party_character().guid().delete(guid);
+        ctx.db.game_party_character().insert(PartyCharacter {
+            guid,
+            account_id: guid,
+            connection: u128::from(guid),
+            world,
+            name: format!("Member{guid}"),
+            race: 1,
+            class: 1,
+            chat_tag: 0,
+            identity: crate::tables::RETIRED_OWNER_IDENTITY,
+            online: true,
+            stats: None,
+            revision: crate::native::directory::revision(ctx),
+        });
+        GuildMember::delete(ctx, guid);
+        GuildMember {
+            character_guid: guid,
+            guild_id,
+            rank_id: 0,
+            name: format!("Member{guid}"),
+            public_note: String::new(),
+            officer_note: String::new(),
+            realm_account_id: guid,
+            joined_micros: 0,
+        }
+        .insert(ctx);
+    }
+    Ok(())
+}
+
+/// On a World Shard, gives fixture Characters `first..first + count` an Account and a World
+/// Session in the world, on connection `guid`, as the conformance fixture admits them.
+#[cfg(feature = "conformance_test_fixture")]
+#[reducer]
+pub fn debug_world_sessions(ctx: &ReducerContext, first: u64, count: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_communication::fixture_parts::world_sessions(ctx, first, count);
+    Ok(())
+}
+
+/// On a World Shard, sends one guild line of `speaker` to `first..first + count` here, as a
+/// broadcast from the Realm Shard does, and records how many it reached as lane "reached".
+#[reducer]
+pub fn debug_fan_out(
+    ctx: &ReducerContext,
+    speaker: u64,
+    first: u64,
+    count: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let reached =
+        crate::native::realm_communication::fixture_parts::fan_out(ctx, speaker, first, count);
+    count_outbox_by(ctx, "reached", reached as u64);
+    Ok(())
+}

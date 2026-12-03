@@ -865,6 +865,51 @@ pub struct RealmDeliveryRetry {
     pub delivery_id: u64,
 }
 
+/// One packet list for the recipients that one World Shard holds: a Realm chat line, or a guild
+/// event every member gets alike. The World Shard sends it to each of them in one reducer.
+#[derive(SpacetimeType, Clone)]
+pub struct Broadcast {
+    recipients: Vec<Participant>,
+    packets: Vec<ReplyPacket>,
+    ignores: Option<u64>,
+    expires_micros: i64,
+}
+
+#[table(accessor = game_realm_broadcast, scheduled(expire_realm_broadcast))]
+pub struct RealmBroadcast {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    pub world: Identity,
+    pub broadcast: Broadcast,
+}
+crate::virtual_clock_exempt!(game_realm_broadcast);
+
+#[table(accessor = game_world_broadcast, outbox(remote::idc_world_broadcast))]
+pub struct WorldBroadcast {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    #[target]
+    pub database: remote::Identity,
+    pub broadcast_id: u64,
+    pub broadcast: Vec<u8>,
+}
+
+#[table(accessor = game_realm_broadcast_retry, scheduled(retry_realm_broadcast))]
+pub struct RealmBroadcastRetry {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    pub broadcast_id: u64,
+}
+
+// Bounds one broadcast's recipient list to about 32 KB and the World Shard reducer that sends it;
+// a larger audience on one World Shard goes as several broadcasts.
+const BROADCAST_RECIPIENTS: usize = 1_000;
+
 crate::outside_table_catalog!(
     game_realm_communication_request,
     game_realm_query,
@@ -873,9 +918,13 @@ crate::outside_table_catalog!(
     game_world_query_answer,
     game_realm_delivery,
     game_world_delivery,
-    game_realm_delivery_retry
+    game_realm_delivery_retry,
+    game_realm_broadcast,
+    game_world_broadcast,
+    game_realm_broadcast_retry
 );
 crate::virtual_clock_exempt!(game_realm_delivery_retry);
+crate::virtual_clock_exempt!(game_realm_broadcast_retry);
 
 pub(super) fn deliver(
     ctx: &ReducerContext,
@@ -886,6 +935,8 @@ pub(super) fn deliver(
     if packets.is_empty() || current_world(ctx, &recipient).is_none() {
         return;
     }
+    #[cfg(feature = "package_test_fixture")]
+    super::peer_call::fixture::count_outbox(ctx, "delivery");
     let pending = ctx.db.game_realm_delivery().insert(RealmDelivery {
         id: 0,
         scheduled_at: (ctx.timestamp + TimeDuration::from_micros(REQUEST_LIFETIME_MICROS)).into(),
@@ -900,6 +951,173 @@ pub(super) fn deliver(
         },
     });
     send_delivery(ctx, pending);
+}
+
+/// Sends `packets` to `recipients` as one broadcast per World Shard that holds any of them.
+pub(super) fn broadcast(
+    ctx: &ReducerContext,
+    recipients: Vec<Participant>,
+    packets: Vec<(u16, Vec<u8>)>,
+    ignores: Option<u64>,
+) {
+    if packets.is_empty() {
+        return;
+    }
+    let mut by_world: BTreeMap<Identity, Vec<Participant>> = BTreeMap::new();
+    for recipient in recipients {
+        if let Some(world) = current_world(ctx, &recipient) {
+            by_world.entry(world).or_default().push(recipient);
+        }
+    }
+    let packets: Vec<_> = packets
+        .into_iter()
+        .map(|(opcode, body)| ReplyPacket { opcode, body })
+        .collect();
+    let expires_micros = ctx.timestamp.to_micros_since_unix_epoch() + REQUEST_LIFETIME_MICROS;
+    for (world, recipients) in by_world {
+        for recipients in recipients.chunks(BROADCAST_RECIPIENTS) {
+            #[cfg(feature = "package_test_fixture")]
+            super::peer_call::fixture::count_outbox(ctx, "broadcast");
+            let pending = ctx.db.game_realm_broadcast().insert(RealmBroadcast {
+                id: 0,
+                scheduled_at: (ctx.timestamp + TimeDuration::from_micros(REQUEST_LIFETIME_MICROS))
+                    .into(),
+                world,
+                broadcast: Broadcast {
+                    recipients: recipients.to_vec(),
+                    packets: packets.clone(),
+                    ignores,
+                    expires_micros,
+                },
+            });
+            send_broadcast(ctx, pending);
+        }
+    }
+}
+
+// A broadcast goes again to the same World Shard until it expires; a recipient who moved meanwhile
+// misses the line there, as a Character on a loading screen does.
+fn send_broadcast(ctx: &ReducerContext, pending: RealmBroadcast) {
+    if ctx.timestamp.to_micros_since_unix_epoch() < pending.broadcast.expires_micros {
+        let call = WorldBroadcast {
+            id: 0,
+            database: remote::Identity(pending.world),
+            broadcast_id: pending.id,
+            broadcast: encode(&pending.broadcast),
+        };
+        match crate::peer::queue(ctx.db.game_world_broadcast(), call) {
+            Ok(_) => return,
+            Err(oversized) => spacetimedb::log::error!("a Realm broadcast is dropped: {oversized}"),
+        }
+    }
+    ctx.db.game_realm_broadcast().id().delete(pending.id);
+}
+
+#[reducer]
+pub fn idc_world_broadcast(
+    ctx: &ReducerContext,
+    broadcast_id: u64,
+    broadcast: Vec<u8>,
+) -> Result<(), String> {
+    require_sender(ctx, realm_shard(ctx))?;
+    let _ = broadcast_id;
+    let broadcast: Broadcast = peer_call::decode(&broadcast)?;
+    if ctx.timestamp.to_micros_since_unix_epoch() < broadcast.expires_micros {
+        let reached = fan_out(ctx, &broadcast);
+        #[cfg(feature = "package_test_fixture")]
+        super::peer_call::fixture::count_outbox_by(ctx, "reached", reached as u64);
+        let _ = reached;
+    }
+    Ok(())
+}
+
+/// Sends a broadcast to each of its recipients that is in the world on this World Shard and does
+/// not ignore its speaker, and returns how many it reached. One that is not ready here misses it.
+pub(super) fn fan_out(ctx: &ReducerContext, broadcast: &Broadcast) -> usize {
+    let mut reached = 0;
+    for recipient in &broadcast.recipients {
+        let Ok(connection_id) = ready(ctx, recipient) else {
+            continue;
+        };
+        if broadcast
+            .ignores
+            .is_some_and(|speaker| super::chat::ignores(ctx, recipient.guid, speaker))
+        {
+            continue;
+        }
+        for ReplyPacket { opcode, body } in &broadcast.packets {
+            super::send_raw(ctx, connection_id, *opcode, body.clone(), false);
+        }
+        reached += 1;
+    }
+    reached
+}
+
+// The World Session of `recipient` on this World Shard, if it is in the world and current.
+fn ready(ctx: &ReducerContext, recipient: &Participant) -> Result<ConnectionId, String> {
+    let connection_id = ConnectionId::from_u128(recipient.connection);
+    let connection = ctx
+        .db
+        .game_native_world_connection()
+        .connection_id()
+        .find(connection_id)
+        .ok_or("recipient World Session is not on this World Shard")?;
+    if !matches!(connection.state, NativeWorldState::InWorld(NativeActive { account_id, character_guid })
+        if account_id == recipient.account_id && character_guid == recipient.guid)
+        || super::transfer::pending(ctx, connection_id)
+        || !local_participant(ctx, connection_id).is_some_and(|actor| actor.guid == recipient.guid)
+    {
+        return Err("recipient World Session is not ready".into());
+    }
+    super::current_account(ctx, &connection, recipient.account_id)?;
+    Ok(connection_id)
+}
+
+#[reducer(on_result(game_world_broadcast))]
+pub fn world_broadcast_answered(
+    ctx: &ReducerContext,
+    call: WorldBroadcast,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    let pending = ctx.db.game_realm_broadcast();
+    if result.is_ok() {
+        pending.id().delete(call.broadcast_id);
+    } else if pending.id().find(call.broadcast_id).is_some() {
+        // A refused broadcast sent nothing, so it goes again whole.
+        ctx.db
+            .game_realm_broadcast_retry()
+            .insert(RealmBroadcastRetry {
+                id: 0,
+                scheduled_at: (ctx.timestamp + TimeDuration::from_micros(DELIVERY_RETRY_MICROS))
+                    .into(),
+                broadcast_id: call.broadcast_id,
+            });
+    }
+    Ok(())
+}
+
+#[reducer]
+pub fn retry_realm_broadcast(
+    ctx: &ReducerContext,
+    retry: RealmBroadcastRetry,
+) -> Result<(), String> {
+    if !crate::time::scheduler_authorized(ctx) {
+        return Err("scheduler only".into());
+    }
+    if let Some(pending) = ctx.db.game_realm_broadcast().id().find(retry.broadcast_id) {
+        send_broadcast(ctx, pending);
+    }
+    Ok(())
+}
+
+#[reducer]
+pub fn expire_realm_broadcast(ctx: &ReducerContext, pending: RealmBroadcast) -> Result<(), String> {
+    if !crate::time::scheduler_authorized(ctx) {
+        return Err("scheduler only".into());
+    }
+    ctx.db.game_realm_broadcast().id().delete(pending.id);
+    Ok(())
 }
 
 fn send_delivery(ctx: &ReducerContext, pending: RealmDelivery) {
@@ -934,21 +1152,7 @@ pub fn idc_world_delivery(
         return Ok(());
     }
     let recipient = delivery.recipient;
-    let connection_id = ConnectionId::from_u128(recipient.connection);
-    let connection = ctx
-        .db
-        .game_native_world_connection()
-        .connection_id()
-        .find(connection_id)
-        .ok_or("recipient World Session is not on this World Shard")?;
-    if !matches!(connection.state, NativeWorldState::InWorld(NativeActive { account_id, character_guid })
-        if account_id == recipient.account_id && character_guid == recipient.guid)
-        || super::transfer::pending(ctx, connection_id)
-        || !local_participant(ctx, connection_id).is_some_and(|actor| actor.guid == recipient.guid)
-    {
-        return Err("recipient World Session is not ready".into());
-    }
-    super::current_account(ctx, &connection, recipient.account_id)?;
+    let connection_id = ready(ctx, &recipient)?;
     if delivery
         .ignores
         .is_some_and(|speaker| super::chat::ignores(ctx, recipient.guid, speaker))
@@ -966,7 +1170,8 @@ pub fn world_delivery_answered(
     ctx: &ReducerContext,
     call: WorldDelivery,
     result: Result<(), String>,
-) {
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
     let pending = ctx.db.game_realm_delivery();
     if result.is_ok() {
         pending.id().delete(call.delivery_id);
@@ -981,6 +1186,7 @@ pub fn world_delivery_answered(
                 delivery_id: call.delivery_id,
             });
     }
+    Ok(())
 }
 
 #[reducer]
@@ -1007,7 +1213,110 @@ pub fn expire_realm_delivery(ctx: &ReducerContext, pending: RealmDelivery) -> Re
 /// without World Sessions; a fixture Character `guid` has Account `guid` and connection `guid`.
 #[cfg(feature = "package_test_fixture")]
 pub(super) mod fixture_parts {
-    use super::{Command, OnlineCharacter, Participant, Request, Whisper, Who};
+    use super::{
+        fan_out as send_here, Broadcast, Command, OnlineCharacter, Participant, ReplyPacket,
+        Request, Whisper, Who,
+    };
+    use spacetimedb::ReducerContext;
+
+    /// Sends one guild line of `speaker` to `first..first + count` on this World Shard.
+    pub(in crate::native) fn fan_out(
+        ctx: &ReducerContext,
+        speaker: u64,
+        first: u64,
+        count: u32,
+    ) -> usize {
+        let line = lyracore_protocol::codec::build_realm_chat_line(
+            lyracore_shared::chat::chat_kind::GUILD,
+            speaker,
+            0,
+            0,
+            String::new(),
+            "x".repeat(255),
+        )
+        .expect("a guild line builds");
+        let packet = lyracore_protocol::world::encode(
+            &lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage::SMSG_MESSAGECHAT(
+                Box::new(line),
+            ),
+        )
+        .expect("a guild line encodes");
+        send_here(
+            ctx,
+            &Broadcast {
+                recipients: (first..first + u64::from(count)).map(participant).collect(),
+                packets: vec![ReplyPacket {
+                    opcode: packet.opcode,
+                    body: packet.body,
+                }],
+                ignores: Some(speaker),
+                expires_micros: i64::MAX,
+            },
+        )
+    }
+
+    /// Gives fixture Characters an Account and a World Session in the world here.
+    #[cfg(feature = "conformance_test_fixture")]
+    pub(in crate::native) fn world_sessions(ctx: &ReducerContext, first: u64, count: u32) {
+        use crate::native::debug::{
+            game_native_conformance_connection, NativeConformanceConnection,
+        };
+        use crate::native::{
+            game_native_player, game_native_world_connection, NativeActive, NativePlayer,
+            NativeWorldConnection, NativeWorldState,
+        };
+        use crate::{game_account, Account};
+        use spacetimedb::{ConnectionId, Table};
+        for guid in first..first + u64::from(count) {
+            let connection_id = ConnectionId::from_u128(u128::from(guid));
+            ctx.db.game_account().insert(Account {
+                id: guid,
+                username: format!("FANOUT{guid}"),
+                salt: Vec::new(),
+                verifier: Vec::new(),
+                identity: None,
+                banned: false,
+                alpha_test_tools: false,
+                gm_level: 0,
+            });
+            ctx.db
+                .game_native_world_connection()
+                .insert(NativeWorldConnection {
+                    connection_id,
+                    server_seed: 0,
+                    state: NativeWorldState::InWorld(NativeActive {
+                        account_id: guid,
+                        character_guid: guid,
+                    }),
+                    unavailable_notices: 0,
+                    chat_flood: None,
+                    who_until_micros: 0,
+                    group_broadcasts: None,
+                    addon_limit: None,
+                    proven: None,
+                });
+            ctx.db.game_native_player().insert(NativePlayer {
+                connection_id,
+                character_guid: guid,
+                account_id: guid,
+                open_loot: 0,
+                gossip_menu: None,
+                teleport: None,
+                teleport_counter: 0,
+                zone_id: 0,
+                gossip_root_menu_id: 0,
+                teleport_started_micros: 0,
+                teleport_origin: None,
+            });
+            ctx.db
+                .game_native_conformance_connection()
+                .insert(NativeConformanceConnection {
+                    connection_id,
+                    account_id: guid,
+                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+                });
+        }
+    }
 
     fn participant(guid: u64) -> Participant {
         Participant {

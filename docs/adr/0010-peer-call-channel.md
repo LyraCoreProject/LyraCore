@@ -196,7 +196,8 @@ Session tables carry World Session cryptography and Handoff markers, and a login
 behind other traffic. `game_peer_hello` confirms a listing before any other call can pass
 `is_peer`. World Session end stays: its owed end counts one outbox row id (`sent`) against a
 90-second bound. `game_world_delivery` stays: it is already the Realm-to-World delivery lane, with
-its own deadline and rerouting retry, and guild chat fans out one row per recipient. Transfer moves
+its own deadline and rerouting retry. Realm chat and the guild events every member gets alike go
+beside it, as one `game_world_broadcast` row per World Shard, since the follow-up to step 2. Transfer moves
 only with [decision 8](#8-one-transfer-saga).
 
 ### 3. Two channel tables, by head-of-line cost
@@ -716,12 +717,26 @@ Found in step 4.1; not done there.
 
   The relief that follows from these numbers is one delivery per chat line per World Shard that
   holds a recipient, carrying the line once and its recipients, which that World Shard fans out to
-  its World Sessions. A World Shard's delivery lane then carries one row per line its Characters
-  hear, not per recipient: about P × (0.015 + 0.005 × N) with the mix above (party and raid lines
-  mostly reach one World Shard, guild lines every one), 0.105 × P in a burst at N = 4, so about
-  5,800 players per World Shard; and at most 0.02 × N × P if every audience spans every World
-  Shard, about 2,500 at N = 4. That is the recorded follow-up to step 2 and the next pull request.
-  After it, the command lane binds next; its `/who` term is the only one that grows with N and is
+  its World Sessions. It is built: Realm chat lines and the guild events every member gets alike go
+  as one `game_world_broadcast` row per World Shard. Measured with the durable bench
+  `realm_broadcast.rs`, rows the Realm Shard queues for one guild line, before and after:
+
+  | Recipients | 1 World Shard | 2 World Shards | 4 World Shards |
+  | --- | --- | --- | --- |
+  | 11 | 11 → 1 | 11 → 2 | 11 → 4 |
+  | 101 | 101 → 1 | 101 → 2 | 101 → 4 |
+  | 501 | 501 → 1 | 501 → 2 | 501 → 4 |
+
+  Each row is one call on the delivery lane. A World Shard sends one line to 500 World Sessions in
+  about 5 ms of one reducer (`a_world_shard_sends_one_line_to_500_world_sessions_in_one_short_reducer`),
+  far under the 250 ms at which one call holds a Shard too long; a broadcast carries at most 1,000
+  recipients, about 32 KB, so neither the reducer nor the payload grows past that for a larger
+  audience. A World Shard's delivery lane now carries one row per line its Characters hear, not per
+  recipient: about P × (0.015 + 0.005 × N) rows with the mix above (party and raid lines mostly
+  reach one World Shard, guild lines every one), 0.105 × P in a burst at N = 4, so it fills at about
+  5,800 players per World Shard instead of 270; and at worst, when every audience spans every World
+  Shard, 0.02 × N × P, about 2,500 at N = 4 and 1,300 at N = 8. With the mix above the command
+  lane now binds first (3,300 at N = 4); its `/who` term is the only one that grows with N and is
   ordered with nothing, so it would be the first to move to a lane of its own. A Realm with Shards
   on different hosts must measure its round trip before it relies on one lane of either kind. Step
   4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
