@@ -853,14 +853,23 @@ carrying the packets once and the recipients they are for (at most 1,000 recipie
 32 KB). That World Shard sends them, in one reducer, to each recipient whose World Session is in
 the world there and, for guild and officer lines, who does not ignore the speaker (party and raid
 lines ignore no one, as in vmangos). A recipient on a same-Shard loading screen keeps its World
-Session there and gets the line. A recipient in a cross-Shard Transfer or a login Handoff misses
-it: the source skips a Character whose Transfer is pending, and a line that reaches the target
-before adoption finds no World Session. vmangos delivers to that Character, queuing party and raid
-lines to every Group member's session (`Group::BroadcastPacket`, `Group.cpp:1485` at d9173eca) and
-guild lines to every member it finds, in the world or not (`BroadcastToGuild`, `Guild.cpp:613`);
-only its guild events skip a Character not in the world (`FindPlayer`, `ObjectAccessor.cpp:84`).
-The gap lasts the crossing, 40 to 90 ms, up to about 2 s when 40 Characters cross at once, and is
-recorded in the Feature Ledger (`chat_messages`). A Fan-out is sent again only after its World
+Session there and gets the line. A recipient in a cross-Shard Transfer or a login Handoff gets a
+chat line once, after it arrives, as vmangos delivers to every Group member's session
+(`Group::BroadcastPacket`, `Group.cpp:1485` at d9173eca) and every guild member it finds
+(`BroadcastToGuild`, `Guild.cpp:613`). A source World Shard whose Transfer of that recipient is
+pending hands the line back to the Realm Shard (Peer Call kind 9, `HandBack`), which sends it as a
+single-recipient delivery on `game_world_delivery`; that delivery is refused and sent again every
+250 ms, to the World Shard the directory then names, until the Character's World Session is in the
+world there, for at most 15 seconds. A target World Shard whose Handoff for that recipient waits
+for adoption keeps the line as a [Held Line](../CONTEXT.md#chat) (`game_world_held_line`, at most
+32 lines and 32 KB a Character, the oldest dropped first) and sends its Held Lines in the order the
+Realm Shard sent them when it adopts the Handoff; it drops them when the Handoff ends unadopted or
+after 30 seconds. Each line takes exactly one of these paths, because the Realm Shard sends it to
+one World Shard for each recipient. The line is lost for a recipient whose Transfer turns back,
+which ends its World Session, whose crossing outlasts those bounds, or whose hand-back is refused.
+A handed-back line can arrive up to one retry (250 ms) and a
+round trip after Held Lines that are newer. Guild events are not kept: vmangos sends them only to a
+Character in the world (`FindPlayer`, `ObjectAccessor.cpp:84`). A Fan-out is sent again only after its World
 Shard refused it whole, every 250 ms for at most 15 seconds. One World Shard's Fan-outs arrive in
 the order the Realm Shard sent them, so each recipient hears one speaker's lines in order; that
 order holds within this lane only, so a guild event and the roster refresh the Realm Shard sends

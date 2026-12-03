@@ -882,7 +882,7 @@ exchange Transfers as before.
 
 ### Publishing this release
 
-This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs, and the terrain and navigation
+This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs with Held Lines, and the terrain and navigation
 Geometry Generations. Publish it once, in this order:
 
 1. Close gameplay. The Party, Guild and Auction notes need it: a command still queued in an old
@@ -1187,6 +1187,14 @@ that, so its cost during a long outage is at most 1,000 rows of at most about 32
 World Shard returns, its Characters hear new lines once the backlog drains, about two seconds at
 the measured lane rate; the lines spoken while it was down are lost, as they would be for a
 Character who was offline.
+
+A crossing Character's lines ([Held Lines](../CONTEXT.md#chat)) change two payloads and add one
+table. The Fan-out payload gains a sequence number and a hold flag, so a World Shard decodes only
+Fan-outs from a Realm Shard on the same Module: ship this with the Fan-outs themselves, in one
+release, so no Shard ever sent the older Fan-out layout. Peer Call kind 9 gains the `HandBack`
+message; a Realm Shard on an older Module refuses it, and the line is lost for that one recipient,
+as it was before. The publish adds the private table `game_world_held_line` and its scheduled
+reducer `expire_held_line`, and disconnects no client.
 
 ### Party outbox removal
 

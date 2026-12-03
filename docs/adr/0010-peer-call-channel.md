@@ -741,7 +741,22 @@ Found in step 4.1; not done there.
   4,300 players per World Shard instead of 270. At worst, when every audience spans every World
   Shard, it carries 3 × 0.02 × N × P in a burst: about 1,900 players at N = 4 and 940 at N = 8.
   With the mix above the command lane now binds first (3,300 at N = 4); its `/who` term is the only
-  one that grows with N and is ordered with nothing, so it would be the first to move to a lane of its own. A Realm with Shards
+  one that grows with N and is ordered with nothing, so it would be the first to move to a lane of its own.
+
+  A crossing Character adds hand-back traffic. A Realm chat line that reaches a source World Shard
+  while a recipient's Transfer is pending goes back to the Realm Shard as one kind 9 call on that
+  Shard's command lane, and returns as a single-recipient delivery that is refused and sent again
+  every 250 ms until the Character is adopted on its target. For C Characters crossing for W
+  seconds while they hear r lines a second, that is C × r × W calls and on average
+  C × r × W × (1 + 2 × W) delivery rows (one retry per 250 ms over half the window), spread over the
+  source's and the target's delivery lanes. In the boat case, 40 Characters of a raid crossing at
+  once, the crossing lasts up to about 2 s. At the mix's raid rate in a threefold burst (0.6 lines a
+  second) that is 48 calls and about 240 rows in those 2 s, a few percent of the 610 calls and
+  450 rows a second the lanes carry. A raid chatting 5 lines a second makes 400 calls and about
+  2,000 rows, about 1,000 rows a second: one delivery lane falls behind for a few seconds, and
+  other lines to that World Shard wait with it. Lines the target holds for adoption cost no lane
+  traffic. Holding a handed-back delivery on the target too would cut its retries to one or two.
+  A Realm with Shards
   on different hosts must measure its round trip before it relies on one lane of either kind. Step
   4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
   [decision 8](#8-one-transfer-saga).
