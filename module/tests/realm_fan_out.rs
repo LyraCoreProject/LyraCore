@@ -688,3 +688,174 @@ fn a_hand_back_of_a_line_the_realm_shard_did_not_send_there_delivers_nothing() {
         .query_database_rows(&realm.realm, "SELECT id FROM game_realm_handed_back")
         .is_empty());
 }
+
+impl Realm {
+    // Fan-out `fan_out_id`'s line for fixture Character `guid`, handed back by `world`, and the
+    // Realm Shard's answer to it.
+    fn hand_back(&self, world: &str, fan_out_id: &str, guid: u64) {
+        self.call(world, "debug_hand_back", &[fan_out_id, &guid.to_string()]);
+        assert!(
+            poll_until(Duration::from_secs(20), || self
+                .shard
+                .query_database_rows(world, "SELECT id FROM game_peer_call WHERE kind = 9")
+                .is_empty()),
+            "the hand-back was not answered"
+        );
+    }
+
+    fn kept_lines(&self) -> Vec<support::Row> {
+        self.shard.query_database_rows(
+            &self.realm,
+            "SELECT id, fan_out_id FROM game_realm_handed_back",
+        )
+    }
+
+    // The answered Fan-out rows the Realm Shard keeps for `world`: (id, fan_out as SQL text).
+    fn kept_fan_outs(&self, world: &str) -> Vec<(String, String)> {
+        let identity = self.id(world);
+        let hex = identity[identity.find("0x").unwrap() + 2..identity.len() - 2].to_lowercase();
+        self.shard
+            .query_database_rows(
+                &self.realm,
+                "SELECT id, world, fan_out FROM game_realm_fan_out WHERE answered = true",
+            )
+            .into_iter()
+            .filter(|row| row["world"].to_lowercase().contains(&hex))
+            .map(|row| (row["id"].clone(), row["fan_out"].clone()))
+            .collect()
+    }
+}
+
+fn sequence_of(fan_out: &str) -> String {
+    let at = fan_out
+        .find("sequence = ")
+        .expect("a Fan-out has a sequence")
+        + "sequence = ".len();
+    fan_out[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect()
+}
+
+/// A World Shard hands a line back for a connection a Transfer released from it, and never for one
+/// that simply ended.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_line_for_a_connection_that_ended_is_dropped_and_one_a_transfer_released_goes_back() {
+    let realm = Realm::start("fan-out-released", 1);
+    let world = &realm.worlds[0];
+    realm.call(
+        world,
+        "debug_fan_out",
+        &[&SPEAKER.to_string(), "490000", "2"],
+    );
+    assert_eq!(
+        realm.counted(world, "hand_back"),
+        0,
+        "a line for an ended connection went back"
+    );
+    realm.call(world, "debug_released", &["490001"]);
+    realm.call(
+        world,
+        "debug_fan_out",
+        &[&SPEAKER.to_string(), "490000", "2"],
+    );
+    assert_eq!(realm.counted(world, "hand_back"), 1);
+}
+
+/// The Realm Shard sends a hand-back on only for a line it sent the handing World Shard for that
+/// recipient, and a line it forwarded can be handed back again by its new World Shard.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_realm_shard_sends_on_only_its_own_line_to_the_shard_that_hands_it_back() {
+    let realm = Realm::start("fan-out-hand-back-trust", 2);
+    let (first, second) = (realm.worlds[0].clone(), realm.worlds[1].clone());
+    // 510000 and 510001 are on the first World Shard, 510002 and 510003 on the second.
+    realm.guild(79, 510_000, 4, 2);
+    realm.speak();
+    assert!(
+        poll_until(Duration::from_secs(30), || realm.fan_outs_answered()),
+        "a Fan-out waited for its World Shard"
+    );
+    let (line, text) = realm.kept_fan_outs(&first).remove(0);
+    let sent = realm.counted(&realm.realm, "fan_out");
+
+    realm.hand_back(&second, &line, 510_000);
+    realm.hand_back(&first, &line, 510_002);
+    realm.call(&first, "debug_set_peer_call_outage", &["true"]);
+    realm.call(&realm.realm, "debug_fan_out_line", &["510000", "false"]);
+    let event = realm.shard.query_database_rows(
+        &realm.realm,
+        "SELECT id FROM game_realm_fan_out WHERE answered = false",
+    )[0]["id"]
+        .clone();
+    realm.hand_back(&first, &event, 510_000);
+    realm.call(&first, "debug_set_peer_call_outage", &["false"]);
+    assert!(
+        realm.kept_lines().is_empty(),
+        "a hand-back it may not send on was kept"
+    );
+    assert_eq!(realm.counted(&realm.realm, "fan_out"), sent + 1);
+
+    // Its own line, for a recipient it named, waits for a newer arrival, then goes there.
+    realm.hand_back(&first, &line, 510_000);
+    assert_eq!(realm.kept_lines().len(), 1);
+    realm.shard.assert_sql_database(
+        &realm.realm,
+        &format!(
+            "UPDATE game_character_directory SET world = {} WHERE guid = 510000",
+            {
+                let identity = realm.id(&second);
+                identity[identity.find("0x").unwrap()..identity.len() - 2].to_owned()
+            }
+        ),
+    );
+    realm.call(
+        &realm.realm,
+        "debug_native_away",
+        &["510000", "510000", &realm.id(&second), "510000"],
+    );
+    assert!(
+        poll_until(Duration::from_secs(10), || realm.kept_lines().is_empty()
+            && realm
+                .kept_fan_outs(&second)
+                .iter()
+                .any(|(_, fan_out)| sequence_of(fan_out) == sequence_of(&text))),
+        "the kept line did not go on to the new World Shard with its sequence"
+    );
+    let (forwarded, _) = realm
+        .kept_fan_outs(&second)
+        .into_iter()
+        .find(|(_, fan_out)| sequence_of(fan_out) == sequence_of(&text))
+        .unwrap();
+    realm.hand_back(&second, &forwarded, 510_000);
+    let kept = realm.kept_lines();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0]["fan_out_id"], forwarded);
+}
+
+/// A Character that a reaped Instance sends on at adoption hands its Parked Lines back.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn parked_lines_go_back_when_the_character_departs_at_adoption() {
+    let realm = Realm::start("fan-out-depart-at-adoption", 1);
+    let world = &realm.worlds[0];
+    realm.call(world, "debug_await_adoption", &["520000", "1"]);
+    for _ in 0..2 {
+        realm.call(
+            world,
+            "debug_fan_out",
+            &[&SPEAKER.to_string(), "520000", "1"],
+        );
+    }
+    let parked = || {
+        realm
+            .shard
+            .query_database_rows(world, "SELECT id FROM game_world_parked_line")
+            .len()
+    };
+    assert_eq!(parked(), 2);
+    realm.call(world, "debug_depart_at_adoption", &["520000"]);
+    assert_eq!(parked(), 0);
+    assert_eq!(realm.counted(world, "hand_back"), 2);
+}

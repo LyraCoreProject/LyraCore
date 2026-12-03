@@ -144,8 +144,12 @@ def check(host, worlds, character, received):
     host.wait_until(lambda: host.rows(f'SELECT character_guid FROM game_native_player WHERE character_guid = {crosser_guid}', western),
                     'the target did not adopt the crosser')
 
-    # Kept lines go on at the directory move itself, in order, with no change made by hand.
+    def recheck(on):
+        host.call('debug_set_handed_back_recheck', [on])
+
+    # With the once-a-second look off, only the directory move itself sends kept lines on.
     settled()
+    recheck(False)
     transfer = stall(western, eastern, 0)
     for message in ('hook one', 'hook two'):
         say(speaker, PARTY, message)
@@ -154,24 +158,46 @@ def check(host, worlds, character, received):
     host.call('operator_resolve_transfer', [transfer], database=western)
     _, lines = arrive(['hook one', 'hook two'], ['hook one', 'hook two'])
     assert lines == [(PARTY, 'hook one'), (PARTY, 'hook two')], lines
+    recheck(True)
+
+    # A line that reaches the source after a Transfer released the connection goes back, and on.
+    settled()
+    host.call('debug_set_peer_call_outage', [True], database=eastern)
+    say(speaker, GUILD, 'late one')
+    host.wait_until(lambda: host.rows('SELECT id FROM game_realm_fan_out_retry'), 'the source did not refuse the line')
+    gone = connection()
+    host.call('debug_teleport', [crosser_guid, 1, 20, 0, 0, 0], database=eastern)
+    crosser.collect(auto_ack=False)
+    crosser.send(0xdc)
+    late = []
+    while crosser_guid not in creates(late):
+        late.append(crosser.read())
+    host.wait_until(lambda: host.rows('SELECT connection FROM game_world_released_connection', eastern)
+                    and all(row[0][0] != gone for row in host.rows('SELECT connection_id FROM game_native_world_connection', eastern)),
+                    'the source did not release the connection')
+    host.call('debug_set_peer_call_outage', [False], database=eastern)
+    host.wait_until(lambda: late.extend(crosser.collect()) or heard(late, ['late one']), 'the late line did not arrive')
+    settled()
+    late.extend(crosser.collect())
+    assert heard(late, ['late one']) == [(GUILD, 'late one')]
 
     # An unadopted Handoff drops its lines, and a login hears no line spoken before it was online.
     settled()
-    transfer = stall(eastern, western, 1)
-    point(western)
-    say(speaker, GUILD, 'never heard')
-    host.wait_until(lambda: parked(western) == 1, 'the target did not park the line')
+    transfer = stall(western, eastern, 0)
     point(eastern)
+    say(speaker, GUILD, 'never heard')
+    host.wait_until(lambda: parked(eastern) == 1, 'the target did not park the line')
+    point(western)
     gone = connection()
     crosser.close()
-    host.wait_until(lambda: all(row[0][0] != gone for row in host.rows('SELECT connection_id FROM game_native_world_connection', eastern)),
+    host.wait_until(lambda: all(row[0][0] != gone for row in host.rows('SELECT connection_id FROM game_native_world_connection', western)),
                     'the source kept the closed connection')
-    host.call('operator_resolve_transfer', [transfer], database=eastern)
-    host.wait_until(lambda: not host.rows('SELECT connection_id FROM game_native_handoff', western)
+    host.call('operator_resolve_transfer', [transfer], database=western)
+    host.wait_until(lambda: not host.rows('SELECT connection_id FROM game_native_handoff', eastern)
                     and not host.rows(f'SELECT account_id FROM game_native_away WHERE account_id = {crosser_account.id}'),
                     'the closed World Session did not settle on its target')
     # Well inside the 30 s a line stays parked, so the Handoff's end dropped it.
-    assert parked(western) == 0
+    assert parked(eastern) == 0
     say(speaker, GUILD, 'while offline')
     received(speaker, 0x96)
     crosser = host.connect('PARKCROSSER')
@@ -180,18 +206,23 @@ def check(host, worlds, character, received):
     login = []
     while crosser_guid not in creates(login):
         login.append(crosser.read())
+    # The Realm Shard addresses the new connection once the World Shard reports the Character.
+    host.wait_until(lambda: host.rows(f'SELECT online, connection FROM game_party_character WHERE guid = {crosser_guid}')
+                    == [[True, connection()]], 'the presence of the Character did not reach the Realm Shard')
     login.extend(crosser.collect())
     say(speaker, GUILD, 'after login')
     login.extend(received(crosser, 0x96))
     assert heard(login, ['never heard', 'while offline', 'after login']) == [(GUILD, 'after login')]
 
-    # A Transfer that turns back ends the World Session, and the Realm Shard drops what it kept.
+    # A Transfer that turns back ends the World Session, and the Realm Shard drops what it kept at
+    # once, with the once-a-second look off.
     settled()
-    stall(western, eastern, 0, 'loseImport')
+    recheck(False)
+    stall(eastern, western, 1, 'loseImport')
     say(speaker, GUILD, 'turned back')
     host.wait_until(lambda: len(kept()) == 1, 'the source did not hand the line back')
-    host.call('operator_resolve_transfer', [host.rows('SELECT transfer_id FROM game_transfer_out', western)[0][0]],
-              database=western)
+    host.call('operator_resolve_transfer', [host.rows('SELECT transfer_id FROM game_transfer_out', eastern)[0][0]],
+              database=eastern)
     closing = []
     crosser.socket.settimeout(3)
     try:
@@ -200,7 +231,8 @@ def check(host, worlds, character, received):
     except EOFError:
         pass
     assert not heard(closing, ['turned back'])
-    host.wait_until(lambda: not kept(), 'the Realm Shard kept a line for an ended World Session')
+    host.wait_until(lambda: not kept(), 'the Realm Shard kept a line for an ended World Session', timeout=5)
+    recheck(True)
     settled()
     for shard in worlds:
         assert parked(shard) == 0

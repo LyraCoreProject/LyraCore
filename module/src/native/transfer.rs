@@ -1160,6 +1160,7 @@ pub fn native_transfer_release_answered(
         .is_some()
     {
         super::handoff::write_marker(ctx, connection_id, call.database.0);
+        super::realm_communication::released(ctx, connection_id);
     } else {
         ctx.db
             .game_native_transfer_pending()

@@ -861,18 +861,25 @@ d9173eca) and every guild member it finds (`BroadcastToGuild`, `Guild.cpp:613`):
 
 - The World Shard a Fan-out reaches hands the line back to the Realm Shard (Peer Call kind 9,
   `HandBack`, which names the Fan-out and the recipient) when that recipient's Transfer is pending
-  there, or when its World Session is not there at all.
+  there, or when a Transfer released the recipient's connection from there in the last 15 seconds
+  (`game_world_released_connection`). It skips a recipient whose connection simply ended.
 - The Realm Shard sends on only a line it sent to that World Shard for that recipient, from its own
-  copy: it keeps a Fan-out a recipient in transit may need for the line's 15 seconds after its World
-  Shard ran it. While its directory still names the World Shard that handed the line back, it keeps
-  the line (`game_realm_handed_back`) and never sends it back there. It sends it on at the
-  directory move, or within a second of any other change of World Shard, as a Fan-out to that one
-  recipient with the line's own sequence number. It drops it when the World Session ends.
+  copy. It keeps a Fan-out a recipient in transit may need, after its World Shard ran it, until the
+  line expires 15 seconds after it was spoken, at most 8 MB of them per World Shard
+  (`game_realm_fan_out_lane.kept`); one reaper deletes expired rows once a second while any exist.
+- It keeps the handed-back line (`game_realm_handed_back`) until the recipient arrives somewhere
+  after the line was sent: its away record's arrival stamp is newer than the directory revision the
+  Realm Shard read when it sent the line. So it never sends the line back to a World Shard the
+  recipient has not arrived at since, and it sends it to the source again if the Character went
+  there and came back. It sends the line on at the directory move, or within a second of any other
+  arrival, as a Fan-out to that one recipient with the line's own sequence number. It drops the
+  line when the World Session ends.
 - A World Shard whose Handoff for the recipient waits for adoption keeps the line as a [Parked
-  Line](../CONTEXT.md#chat) (`game_world_parked_line`, at most 32 lines and 32 KB a Character, the
-  oldest dropped first). At adoption it sends every Parked Line in sequence order, with the ignore
-  Gate, so lines that came straight and lines that came back arrive in the order they were spoken.
-  When a reaped Instance sends the Character on instead of entering it, it hands them back.
+  Line](../CONTEXT.md#chat) (`game_world_parked_line`, at most 32 lines and 32 KB a Character; past
+  that the lowest sequence numbers go, and a late line older than all of them is not parked). At
+  adoption it sends every Parked Line in sequence order, with the ignore Gate, so lines that came
+  straight and lines that came back arrive in the order they were spoken. When a reaped Instance
+  sends the Character on instead of entering it, it hands them back.
 
 Each line reaches a recipient at most once: the Realm Shard puts each recipient in one Fan-out, a
 refused Fan-out committed nothing, a hand-back is one call that is never resent, and a kept or
@@ -881,24 +888,35 @@ parked line is deleted in the transaction that sends it on.
 One World Shard's Fan-outs arrive in the order the Realm Shard sent them, so a recipient that
 stays on its World Shard hears one speaker's lines in order, and a crossing recipient hears its
 Parked Lines in the order spoken. A handed-back line that reaches the target after adoption is
-sent at once, so it follows the newer lines sent straight to the target after adoption. That
-happens when the hand-back and the Realm Shard's Fan-out to the target take longer than the release
-and adoption that follow the directory move (normally a few milliseconds of lane time against at
-least three messages and the Native Host's attach), and when a Fan-out reaches the source after the
-connection left it, which needs a backlog on the lane to the source and lasts as long as that
-backlog, at most the line's 15 seconds.
+sent at once, after the newer lines sent straight there:
+
+- The source sends a hand-back and the Transfer's directory move on its one Peer Call lane (the
+  move is kind 13), so a hand-back queued before the move reaches the Realm Shard first, and the
+  Realm Shard sends the line on at the move, ahead of the release and attach that end in adoption.
+  It is late only when the Realm Shard's lane to the target holds a longer backlog than that
+  release and attach.
+- A Fan-out that reaches the source after a Transfer released the connection is late by the
+  backlog on the Realm Shard's lane to the source, at most the line's 15 seconds.
+- Before the directory move became kind 13 (#1520) it used an outbox of its own, ordered against
+  nothing on the source's Peer Call lane: a hand-back waited behind that lane's whole backlog, at
+  most the line's 15 seconds. In a boat crossing, about 400 hand-backs and 0.65 seconds of
+  backlog, a member could hear lines spoken after the move before older handed-back ones.
 
 Lost still:
 
 - a line whose Fan-out expires, 15 seconds after it was spoken, before the recipient's World Shard
   can send it, which includes a crossing that takes longer;
+- a line for a recipient in transit when the Realm Shard already keeps 8 MB of answered Fan-outs
+  for that World Shard;
 - a Parked Line older than a Handoff's 30-second wait, when a stuck Transfer is adopted later;
-- the oldest Parked Lines past 32 lines or 32 KB a Character;
+- the Parked Lines with the lowest sequence numbers past 32 lines or 32 KB a Character;
 - a line for a World Session that ends; a Transfer that turns back ends its World Session;
 - a hand-back the Realm Shard refuses or cannot run (an older Module, an outage);
-- at a login on a new connection, a line spoken after the Realm Shard accepted the world entry and
-  before the World Shard's report of the Character reaches it: the Realm Shard addresses the
-  connection it was last told of, so such a login parks nothing.
+- the lines spoken during a login (Feature Ledger, `chat_messages`): from the Realm Shard accepting
+  the world entry until the World Shard's report of the Character reaches it after adoption, the
+  Realm Shard addresses the connection it was last told of. A login on a new connection parks
+  nothing; a re-entry from character selection on the same connection parks party and raid lines
+  but not guild and officer lines, which wait for the Character's presence.
 
 Guild events are not kept: vmangos sends them only to a Character in the world (`FindPlayer`,
 `ObjectAccessor.cpp:84`).
