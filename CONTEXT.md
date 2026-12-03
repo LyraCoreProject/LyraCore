@@ -134,9 +134,10 @@ Character directory moves before the target is released. A native teleport hands
 the loading screen. See [Character Transfer](docs/character-transfer.md).
 
 **Traveller**:
-What kind of Character a Transfer moves: a Package Character, named by its Package, or, from ADR
-0010 step 4.3, a Character with its World Session. Peer Call kind 13 carries it beside the
-crossing, and each step's Traveller-specific work is one match arm. The departure record's
+What kind of Character a Transfer moves: a Package Character, named by its Package, or a Character
+with its World Session, whose Import also carries what its target needs to adopt the World
+Session. Peer Call kind 13 carries it beside the crossing, and each step's Traveller-specific work
+is one match arm. The departure record's
 `passenger` field and `DeparturePassenger` type predate the term.
 _Avoid_: passenger (a Passenger stands on a Transport), cargo
 

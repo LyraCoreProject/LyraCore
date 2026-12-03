@@ -3222,7 +3222,7 @@ mod outbox_ceiling_architecture_test {
     // Files that insert into an outbox directly, with the bound that keeps each row small.
     const RAW_OUTBOX_INSERTS: &[(&str, usize, &str)] = &[(
         "module/src/native/peer_call/fixture.rs",
-        7,
+        8,
         "debug reducers of the Package test fixture queue raw calls, reports and snapshots on disposable Shards",
     )];
 

@@ -133,7 +133,7 @@ def check(host):
         held, owner = one_copy(host, shards, guid)
         assert held[kalimdor] == (True, True) and owner == eastern, held
         time.sleep(0.02)
-    assert host.rows('SELECT scheduled_id FROM game_native_transfer_moved_retry', eastern), 'the refused move was not kept'
+    assert resending(host, eastern, 13), 'the refused move was not kept'
     host.call('operator_add_peer_shard', [host.identity(kalimdor), 'kalimdor'])
     watch(host, shards, guid, lambda held, owner: held[kalimdor] == (True, False) and owner == kalimdor,
           'the resent move never settled', timeout=60)
@@ -144,7 +144,7 @@ def check(host):
     fault(host, kalimdor, 'loseResult')
     teleport(host, client, guid, kalimdor, ORIGIN_MAP)
     watch(host, shards, guid, lambda held, owner: held[eastern] == (True, True) and held[kalimdor] == (True, True)
-          and not host.rows('SELECT id FROM game_native_transfer', kalimdor), 'the lost result left no stuck Transfer')
+          and not host.rows('SELECT id FROM game_peer_call WHERE kind = 13', kalimdor), 'the lost result left no stuck Transfer')
     fault(host, kalimdor, 'loseResult', False)
     transfer = host.rows('SELECT transfer_id FROM game_transfer_out', kalimdor)[0][0]
     host.call('operator_resolve_transfer', [transfer], database=kalimdor)
@@ -206,8 +206,75 @@ def check(host):
     assert client.read()[0] == 0x1ee
     enter(host, client, guid, eastern)
     one_copy(host, shards, guid)
+    client = check_versions(host, eastern, kalimdor, client, guid)
 
     check_package(host, eastern, kalimdor)
+
+
+def check_versions(host, eastern, kalimdor, client, guid):
+    """A World Session Transfer across Shards on two Module versions, in each direction."""
+    shards = (eastern, kalimdor)
+
+    # A target whose Module does not know kind 13 answers the Import Undelivered. A player waits and
+    # nothing committed there, so the source turns the Character back and closes its World Session.
+    origin = host.rows(f'SELECT map_id, x FROM game_character WHERE guid = {guid}', eastern)
+    host.call('debug_set_unknown_peer_call_kind', [13, True], database=kalimdor)
+    teleport(host, client, guid, eastern, DESTINATION_MAP)
+    client.read_until_closed()
+    watch(host, shards, guid, lambda held, owner: held[eastern] == (True, False) and held[kalimdor] == (False, False)
+          and owner == eastern, 'the undelivered Import did not turn back')
+    host.call('debug_set_unknown_peer_call_kind', [13, False], database=kalimdor)
+    assert host.rows(f'SELECT map_id, x FROM game_character WHERE guid = {guid}', eastern) == origin
+    assert not resending(host, eastern, 13), 'an undelivered World Session Import resends'
+    settled(host, shards)
+    client = host.connect('RECOVERY')
+    assert client.read()[0] == 0x1ee
+    enter(host, client, guid, eastern)
+
+    # A Realm Shard whose Module does not know kind 13 answers the Moved Undelivered: it resends
+    # until the Realm Shard runs it, while the target holds the Character behind its arrival fence.
+    # The Handoff has no deadline before its Release, so it outlasts the 30 s adoption window.
+    host.call('debug_set_unknown_peer_call_kind', [13, True])
+    teleport(host, client, guid, eastern, DESTINATION_MAP)
+    watch(host, shards, guid, lambda held, owner: held[kalimdor] == (True, True) and held[eastern] == (False, False)
+          and owner == eastern and resending(host, eastern, 13), 'the undelivered Moved did not resend')
+    stop = time.monotonic() + 31
+    while time.monotonic() < stop:
+        one_copy(host, shards, guid)
+        time.sleep(0.5)
+    assert host.rows('SELECT connection_id FROM game_native_handoff', kalimdor), 'the fenced Handoff expired'
+    host.call('debug_set_unknown_peer_call_kind', [13, False])
+    # After 31 s of resends the channel's backoff has reached its 30 s ceiling.
+    watch(host, shards, guid, lambda held, owner: held[kalimdor] == (True, False) and owner == kalimdor,
+          'the Moved did not land once the Realm Shard knew kind 13', timeout=60)
+    arrived(host, client, guid, kalimdor)
+    settled(host, shards)
+
+    # A crossing begun on game_native_transfer before the publish finishes after it: the target's
+    # old receiver imports it, and the source sends its Moved and Release on kind 13, which this
+    # target answers only once it knows kind 13 again.
+    fault(host, kalimdor, 'legacyNativeOutbox')
+    host.call('debug_set_unknown_peer_call_kind', [13, True], database=eastern)
+    teleport(host, client, guid, kalimdor, ORIGIN_MAP)
+    watch(host, shards, guid, lambda held, owner: held[eastern] == (True, True) and held[kalimdor] == (False, False)
+          and owner == eastern and resending(host, kalimdor, 13), 'the kind 13 Release did not wait')
+    fault(host, kalimdor, 'legacyNativeOutbox', False)
+    host.call('debug_set_unknown_peer_call_kind', [13, False], database=eastern)
+    arrived(host, client, guid, eastern)
+    assert not host.rows('SELECT id FROM game_native_transfer', kalimdor)
+    settled(host, shards)
+
+    # A move from before kind 13 that waits in game_native_transfer_moved_retry, with its Account
+    # and revision, resends on kind 13 and the Realm Shard applies it.
+    fault(host, eastern, 'legacyNativeMovedRetry')
+    teleport(host, client, guid, eastern, DESTINATION_MAP)
+    watch(host, shards, guid, lambda held, owner: held[kalimdor] == (True, True) and owner == eastern
+          and host.rows('SELECT scheduled_id FROM game_native_transfer_moved_retry', eastern),
+          'the move did not wait in the old retry table')
+    fault(host, eastern, 'legacyNativeMovedRetry', False)
+    arrived(host, client, guid, kalimdor)
+    settled(host, shards)
+    return client
 
 
 def relocation(host, shard, id):
@@ -221,12 +288,20 @@ def resending(host, shard, kind):
 
 
 def settled(host, shards):
-    """No departure, no arrival and no Transfer call of kind 3 or 13 is left on any Shard."""
+    """No departure, no arrival, no Handoff, no pending departure and no Transfer call of kind 3 or
+    13, or in the World Session Transfer tables from before kind 13, is left on any Shard."""
     def left():
         return [(shard, table) for shard in (*shards, None) for table, query in (
             ('departure', 'SELECT transfer_id FROM game_transfer_departure'),
             ('arrival', 'SELECT id FROM game_package_arrival'),
             ('call', 'SELECT id FROM game_peer_call WHERE kind = 3 OR kind = 13'),
+            ('handoff', 'SELECT connection_id FROM game_native_handoff'),
+            ('pending', 'SELECT connection_id FROM game_native_transfer_pending'),
+            ('old import', 'SELECT id FROM game_native_transfer'),
+            ('old move', 'SELECT id FROM game_native_transfer_moved'),
+            ('old release', 'SELECT id FROM game_native_transfer_release'),
+            ('old move retry', 'SELECT scheduled_id FROM game_native_transfer_moved_retry'),
+            ('old release retry', 'SELECT scheduled_id FROM game_native_transfer_release_retry'),
         ) if host.rows(query, shard)] + [(shard, 'resend') for shard in (*shards, None)
                                            if resending(host, shard, 3) or resending(host, shard, 13)]
     host.wait_until(lambda: not left(), f'a settled relocation left {left()}')
