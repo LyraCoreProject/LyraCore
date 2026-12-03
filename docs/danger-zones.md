@@ -880,6 +880,31 @@ boarding point: if a crossing to another Shard refuses it for its size, it goes 
 team. The table is in `MANIFEST_EXCLUDE`, so Transfer blobs do not change and Shards on either release
 exchange Transfers as before.
 
+### Publishing this release
+
+This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs, and the terrain and navigation
+Geometry Generations. Publish it once, in this order:
+
+1. Close gameplay. The Party, Guild and Auction notes need it: a command still queued in an old
+   outbox could land after a newer one sent as a Peer Call.
+2. Publish every World Shard, then the Realm Shard, in one window; publish A of every step is in
+   this one Module. World Shards go first so that no Realm Fan-out reaches a World Shard that cannot
+   run it ([Realm Fan-outs](#realm-fan-outs)).
+3. Run [After every publish](#after-every-publish). Reimport terrain and navigation when you choose;
+   until then each map keeps its legacy rows ([Legacy terrain](#legacy-terrain), [Legacy
+   navigation](#legacy-navigation)).
+4. Open gameplay.
+5. Later, publish B of steps 2 and 3, in one client-breaking publish with gameplay closed, after
+   the queries in [Party outbox removal](#party-outbox-removal) return 0 on every Shard.
+
+The notes for this release, each of which this order satisfies: [Realm projection outbox
+removal](#realm-projection-outbox-removal), [Presence outbox removal](#presence-outbox-removal) and
+[Profile outbox removal](#profile-outbox-removal) (step 3); [Mail](#mail-outbox-removal), [Realm
+communication](#realm-communication-outbox-removal), [Instance](#instance-outbox-removal),
+[Auction](#auction-outbox-removal), [Guild](#guild-outbox-removal) and [Party](#party-outbox-removal)
+outbox removal (step 2); [Realm Fan-outs](#realm-fan-outs); and, for step 4.1, [a stuck
+Transfer](character-transfer.md#a-stuck-transfer), which adds no publish order.
+
 ### Realm projection outbox removal
 
 The Realm Shard sends Groups, guilds, memberships, profiles and Package guild invitations to World
@@ -1133,6 +1158,35 @@ SELECT COUNT(*) AS n FROM game_instance_reset_result;
 Each must return 0, and every Shard must already run publish A. On a Shard that ever held a Shard
 role, also check the outboxes' delivery streams as [Removing a table](#removing-a-table) says.
 Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
+
+### Realm Fan-outs
+
+Realm chat lines and guild events that every member gets alike go as one `game_world_fan_out` row
+per World Shard ([Fan-out](../CONTEXT.md#chat)) instead of one `game_world_delivery` row per
+recipient. The publish adds four private tables (`game_realm_fan_out`, `game_world_fan_out`,
+`game_realm_fan_out_retry`, `game_realm_fan_out_lane`) and the reducer `idc_world_fan_out`,
+removes nothing, and disconnects no client. `game_world_delivery` and its receiver stay, for
+replies to one Character and for rows queued before the publish, which still deliver.
+
+A Realm Shard on this release sends Fan-outs that a World Shard on an older Module cannot run (it
+has no `idc_world_fan_out`); they are refused, retried and expire after 15 seconds, so that World
+Shard's Characters hear no Realm chat or guild events. A Realm Shard on an older Module still sends
+one delivery per recipient, which a World Shard on this release runs. So:
+
+- When the publish also carries ADR 0010 step 2 or 3, as this release does, follow [Publishing
+  this release](#publishing-this-release): all Shards together, with gameplay closed, World Shards
+  first.
+- From a release that already has steps 2 and 3, publishing the World Shards first and the Realm
+  Shard after, with gameplay open, loses no line.
+
+A World Shard that is down holds the head row of its lane, so the host keeps every later row for
+it; each one expires there unread when it returns, and fresh lines wait behind them. The Realm
+Shard keeps at most 1,000 Fan-outs without a result per World Shard
+(`SELECT world, queued, dropped FROM game_realm_fan_out_lane`) and drops new lines to it past
+that, so its cost during a long outage is at most 1,000 rows of at most about 32 KB each. When the
+World Shard returns, its Characters hear new lines once the backlog drains, about two seconds at
+the measured lane rate; the lines spoken while it was down are lost, as they would be for a
+Character who was offline.
 
 ### Party outbox removal
 

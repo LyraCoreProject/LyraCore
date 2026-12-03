@@ -17,7 +17,7 @@ pub struct PeerCallOutage {
 
 crate::outside_table_catalog!(game_debug_peer_call_outage);
 
-pub(super) fn outage(ctx: &ReducerContext) -> bool {
+pub(in crate::native) fn outage(ctx: &ReducerContext) -> bool {
     ctx.db.game_debug_peer_call_outage().id().find(0).is_some()
 }
 
@@ -1948,4 +1948,143 @@ pub fn debug_party_before_calls(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::native::realm_party::fixture_parts::before_calls(ctx, guid, opcode, body)
+}
+
+/// Counts by lane: on the Realm Shard, the deliveries it queued (`delivery`, one per recipient) and
+/// the Fan-outs (`fan_out`, one per World Shard); on a World Shard, the World Sessions its Fan-outs
+/// reached (`reached`).
+#[table(accessor = game_debug_outbox_count)]
+pub struct OutboxCount {
+    #[primary_key]
+    pub lane: String,
+    pub rows: u64,
+}
+
+crate::outside_table_catalog!(game_debug_outbox_count);
+
+pub(in crate::native) fn count_outbox(ctx: &ReducerContext, lane: &str) {
+    count_outbox_by(ctx, lane, 1);
+}
+
+pub(in crate::native) fn count_outbox_by(ctx: &ReducerContext, lane: &str, by: u64) {
+    let counts = ctx.db.game_debug_outbox_count();
+    let rows = counts
+        .lane()
+        .find(lane.to_string())
+        .map_or(0, |row| row.rows);
+    counts.lane().delete(lane.to_string());
+    counts.insert(OutboxCount {
+        lane: lane.into(),
+        rows: rows + by,
+    });
+}
+
+/// On the Realm Shard, seats fixture Characters `first..first + count` online on `world` as
+/// members of guild `guild_id` at rank 0, with the facts a World Shard would report.
+#[reducer]
+pub fn debug_seat_guild_members(
+    ctx: &ReducerContext,
+    guild_id: u32,
+    first: u64,
+    count: u32,
+    world: Identity,
+) -> Result<(), String> {
+    use crate::guild::GuildMember;
+    use crate::native::realm_party::{game_party_character, PartyCharacter};
+    debug_seat_on_world(ctx, first, count, world)?;
+    for guid in first..first + u64::from(count) {
+        ctx.db.game_party_character().guid().delete(guid);
+        ctx.db.game_party_character().insert(PartyCharacter {
+            guid,
+            account_id: guid,
+            connection: u128::from(guid),
+            world,
+            name: format!("Member{guid}"),
+            race: 1,
+            class: 1,
+            chat_tag: 0,
+            identity: crate::tables::RETIRED_OWNER_IDENTITY,
+            online: true,
+            stats: None,
+            revision: crate::native::directory::revision(ctx),
+        });
+        GuildMember::delete(ctx, guid);
+        GuildMember {
+            character_guid: guid,
+            guild_id,
+            rank_id: 0,
+            name: format!("Member{guid}"),
+            public_note: String::new(),
+            officer_note: String::new(),
+            realm_account_id: guid,
+            joined_micros: 0,
+        }
+        .insert(ctx);
+    }
+    Ok(())
+}
+
+/// On a World Shard, gives fixture Characters `first..first + count` an Account and a World
+/// Session in the world, on connection `guid`, as the conformance fixture admits them.
+#[cfg(feature = "conformance_test_fixture")]
+#[reducer]
+pub fn debug_world_sessions(ctx: &ReducerContext, first: u64, count: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_communication::fixture_parts::world_sessions(ctx, first, count);
+    Ok(())
+}
+
+/// On a World Shard, sends one guild line of `speaker` to `first..first + count` here, as a
+/// Fan-out from the Realm Shard does, and records how many it reached as lane "reached".
+#[reducer]
+pub fn debug_fan_out(
+    ctx: &ReducerContext,
+    speaker: u64,
+    first: u64,
+    count: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let reached =
+        crate::native::realm_communication::fixture_parts::fan_out(ctx, speaker, first, count);
+    count_outbox_by(ctx, "reached", reached as u64);
+    Ok(())
+}
+
+/// On the Realm Shard, has seated fixture Character `speaker` say `count` guild lines in one
+/// reducer, as `count` kind 7 Chat calls would, so they queue at once.
+#[reducer]
+pub fn debug_guild_lines(ctx: &ReducerContext, speaker: u64, count: u32) -> Result<(), String> {
+    use crate::realm_chat::{RealmChatRequest, SpeakerFacts};
+    crate::helpers::require_operator(ctx)?;
+    for line in 0..count {
+        crate::realm_chat::apply_chat(
+            ctx,
+            speaker,
+            RealmChatRequest {
+                kind: lyracore_shared::chat::chat_kind::GUILD,
+                language: lyracore_shared::chat::language::COMMON,
+                channel_name: String::new(),
+                target_guid: 0,
+                message: format!("line {line}"),
+                speaker: SpeakerFacts {
+                    race: 1,
+                    chat_tag: 0,
+                },
+            },
+        )
+        .map_err(|refusal| refusal.as_tag().to_string())?;
+    }
+    Ok(())
+}
+
+/// On the Realm Shard, sends `world` a guild line Fan-out for fixture Character `recipient` that
+/// has already expired.
+#[reducer]
+pub fn debug_fan_out_expired(
+    ctx: &ReducerContext,
+    world: Identity,
+    recipient: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_communication::fixture_parts::expired(ctx, world, recipient)
 }

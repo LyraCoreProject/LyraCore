@@ -196,7 +196,8 @@ Session tables carry World Session cryptography and Handoff markers, and a login
 behind other traffic. `game_peer_hello` confirms a listing before any other call can pass
 `is_peer`. World Session end stays: its owed end counts one outbox row id (`sent`) against a
 90-second bound. `game_world_delivery` stays: it is already the Realm-to-World delivery lane, with
-its own deadline and rerouting retry, and guild chat fans out one row per recipient. Transfer moves
+its own deadline and rerouting retry. Realm chat and the guild events every member gets alike go
+beside it, as one `game_world_fan_out` row per World Shard, since the follow-up to step 2. Transfer moves
 only with [decision 8](#8-one-transfer-saga).
 
 ### 3. Two channel tables, by head-of-line cost
@@ -711,18 +712,36 @@ Found in step 4.1; not done there.
   threefold burst, at the measured 610. Raid chat (A = 40) is 0.8 × P, and guild chat with 100
   members online is 2 × P. With 0.01 party, 0.005 raid and 0.005 guild lines (100 online) per
   player, the lane carries 0.75 × P rows, 2.25 × P in a burst: it is full at about 270 players per
-  World Shard, an order of magnitude before the command lane. Whisper replies, Group events, guild
-  replies and auction notices ride the same lane at under 0.02 × P.
+  World Shard, an order of magnitude before the command lane. Whisper replies, guild replies and
+  auction notices ride the same lane at under 0.02 × P; Group events travel in Peer Reports.
 
   The relief that follows from these numbers is one delivery per chat line per World Shard that
   holds a recipient, carrying the line once and its recipients, which that World Shard fans out to
-  its World Sessions. A World Shard's delivery lane then carries one row per line its Characters
-  hear, not per recipient: about P × (0.015 + 0.005 × N) with the mix above (party and raid lines
-  mostly reach one World Shard, guild lines every one), 0.105 × P in a burst at N = 4, so about
-  5,800 players per World Shard; and at most 0.02 × N × P if every audience spans every World
-  Shard, about 2,500 at N = 4. That is the recorded follow-up to step 2 and the next pull request.
-  After it, the command lane binds next; its `/who` term is the only one that grows with N and is
-  ordered with nothing, so it would be the first to move to a lane of its own. A Realm with Shards
+  its World Sessions. It is built: Realm chat lines and the guild events every member gets alike go
+  as one `game_world_fan_out` row per World Shard. Measured with the durable bench
+  `realm_fan_out.rs`, rows the Realm Shard queues for one guild line, before and after:
+
+  | Recipients | 1 World Shard | 2 World Shards | 4 World Shards |
+  | --- | --- | --- | --- |
+  | 11 | 11 → 1 | 11 → 2 | 11 → 4 |
+  | 101 | 101 → 1 | 101 → 2 | 101 → 4 |
+  | 501 | 501 → 1 | 501 → 2 | 501 → 4 |
+
+  That table shows the row count, not the lane's throughput: the host waits for the World Shard's
+  reducer before it sends the next row, so a Fan-out's sends add to its round trip. A World Shard
+  sends one line to 500 World Sessions in about 4.4 ms of one reducer
+  (`a_world_shard_sends_one_line_to_500_world_sessions_in_one_short_reducer`), far under the 250 ms
+  at which one call holds a Shard too long, and a Fan-out carries at most 1,000 recipients, about
+  32 KB. Measured end to end on one host (`the_delivery_lane_carries_guild_lines_with_a_fan_out_of_25_and_500`),
+  one World Shard's delivery lane carries about 450 Fan-outs a second of 26 recipients each
+  (2.2 ms a row) and 113 a second of 501 (8.8 ms a row), so a row costs about 1.8 ms plus 14 µs a
+  recipient. With the mix above, a World Shard's rows reach few recipients each (party and raid
+  lines mostly one World Shard, guild lines spread over N), about 450 a second, and it carries
+  P × (0.015 + 0.005 × N) of them, 3 × P × 0.035 in a threefold burst at N = 4: it fills at about
+  4,300 players per World Shard instead of 270. At worst, when every audience spans every World
+  Shard, it carries 3 × 0.02 × N × P in a burst: about 1,900 players at N = 4 and 940 at N = 8.
+  With the mix above the command lane now binds first (3,300 at N = 4); its `/who` term is the only
+  one that grows with N and is ordered with nothing, so it would be the first to move to a lane of its own. A Realm with Shards
   on different hosts must measure its round trip before it relies on one lane of either kind. Step
   4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
   [decision 8](#8-one-transfer-saga).
