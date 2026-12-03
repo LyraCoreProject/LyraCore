@@ -17,7 +17,7 @@ pub struct PeerCallOutage {
 
 crate::outside_table_catalog!(game_debug_peer_call_outage);
 
-pub(super) fn outage(ctx: &ReducerContext) -> bool {
+pub(in crate::native) fn outage(ctx: &ReducerContext) -> bool {
     ctx.db.game_debug_peer_call_outage().id().find(0).is_some()
 }
 
@@ -1950,8 +1950,9 @@ pub fn debug_party_before_calls(
     crate::native::realm_party::fixture_parts::before_calls(ctx, guid, opcode, body)
 }
 
-/// How many Realm deliveries (one per recipient) and broadcasts (one per World Shard) this Shard
-/// queued, by lane.
+/// Counts by lane: on the Realm Shard, the deliveries it queued (`delivery`, one per recipient) and
+/// the Fan-outs (`fan_out`, one per World Shard); on a World Shard, the World Sessions its Fan-outs
+/// reached (`reached`).
 #[table(accessor = game_debug_outbox_count)]
 pub struct OutboxCount {
     #[primary_key]
@@ -2034,7 +2035,7 @@ pub fn debug_world_sessions(ctx: &ReducerContext, first: u64, count: u32) -> Res
 }
 
 /// On a World Shard, sends one guild line of `speaker` to `first..first + count` here, as a
-/// broadcast from the Realm Shard does, and records how many it reached as lane "reached".
+/// Fan-out from the Realm Shard does, and records how many it reached as lane "reached".
 #[reducer]
 pub fn debug_fan_out(
     ctx: &ReducerContext,
@@ -2047,4 +2048,43 @@ pub fn debug_fan_out(
         crate::native::realm_communication::fixture_parts::fan_out(ctx, speaker, first, count);
     count_outbox_by(ctx, "reached", reached as u64);
     Ok(())
+}
+
+/// On the Realm Shard, has seated fixture Character `speaker` say `count` guild lines in one
+/// reducer, as `count` kind 7 Chat calls would, so they queue at once.
+#[reducer]
+pub fn debug_guild_lines(ctx: &ReducerContext, speaker: u64, count: u32) -> Result<(), String> {
+    use crate::realm_chat::{RealmChatRequest, SpeakerFacts};
+    crate::helpers::require_operator(ctx)?;
+    for line in 0..count {
+        crate::realm_chat::apply_chat(
+            ctx,
+            speaker,
+            RealmChatRequest {
+                kind: lyracore_shared::chat::chat_kind::GUILD,
+                language: lyracore_shared::chat::language::COMMON,
+                channel_name: String::new(),
+                target_guid: 0,
+                message: format!("line {line}"),
+                speaker: SpeakerFacts {
+                    race: 1,
+                    chat_tag: 0,
+                },
+            },
+        )
+        .map_err(|refusal| refusal.as_tag().to_string())?;
+    }
+    Ok(())
+}
+
+/// On the Realm Shard, sends `world` a guild line Fan-out for fixture Character `recipient` that
+/// has already expired.
+#[reducer]
+pub fn debug_fan_out_expired(
+    ctx: &ReducerContext,
+    world: Identity,
+    recipient: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_communication::fixture_parts::expired(ctx, world, recipient)
 }

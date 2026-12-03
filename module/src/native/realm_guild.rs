@@ -899,7 +899,6 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
             .map(|member| member.character_guid)
             .collect()
     };
-    // An event every member gets alike goes as one broadcast per World Shard.
     if event.recipient_guid == 0
         && !matches!(
             event.kind,
@@ -914,7 +913,7 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
             .into_iter()
             .filter_map(|guid| online_participant(ctx, guid))
             .collect();
-        super::realm_communication::broadcast(ctx, recipients, vec![packet], None);
+        super::realm_communication::fan_out(ctx, recipients, vec![packet], None);
         return true;
     }
     for guid in recipients {

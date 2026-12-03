@@ -846,18 +846,29 @@ the query.
 No movement updates are sent to the Realm Shard for this feature.
 
 A Realm chat line (party, raid, raid leader, raid warning, guild, officer) and a guild event that
-every member gets alike are broadcasts, not replies. The Realm Shard computes the audience from the
-Group or guild roster it owns, splits it by the World Shard its directory names for each recipient,
-and sends one `game_world_broadcast` row per World Shard that holds any, carrying the packets once
-and the recipients they are for (at most 1,000 recipients a row, about 32 KB). That World Shard
-sends them, in one reducer, to each recipient whose World Session is in the world there and who
-does not ignore the speaker. A recipient who is not ready there, because it moved Shards since the
-Realm Shard's decision or is on a loading screen, misses that line, as a Character on a loading
-screen does in vmangos; the broadcast is not retried for it. A broadcast the World Shard refuses as
-a whole goes again every 250 ms for at most 15 seconds. One World Shard's broadcasts arrive in the
-order the Realm Shard sent them, so each recipient hears one speaker's lines in order. Replies to
-one Character (whisper replies, auction notices, guild replies and rosters) stay one delivery each
-on `game_world_delivery`.
+every member gets alike go as [Fan-outs](../CONTEXT.md#chat), not replies. The Realm Shard computes
+the audience from the Group or guild roster it owns, splits it by the World Shard its directory
+names for each recipient, and sends one `game_world_fan_out` row per World Shard that holds any,
+carrying the packets once and the recipients they are for (at most 1,000 recipients a row, about
+32 KB). That World Shard sends them, in one reducer, to each recipient whose World Session is in
+the world there and, for guild and officer lines, who does not ignore the speaker (party and raid
+lines ignore no one, as in vmangos). A recipient on a same-Shard loading screen keeps its World
+Session there and gets the line. A recipient in a cross-Shard Transfer or a login Handoff misses
+it: the source skips a Character whose Transfer is pending, and a line that reaches the target
+before adoption finds no World Session. vmangos delivers to that Character, queuing party and raid
+lines to every Group member's session (`Group::BroadcastPacket`, `Group.cpp:1485` at d9173eca) and
+guild lines to every member it finds, in the world or not (`BroadcastToGuild`, `Guild.cpp:613`);
+only its guild events skip a Character not in the world (`FindPlayer`, `ObjectAccessor.cpp:84`).
+The gap lasts the crossing, 40 to 90 ms, up to about 2 s when 40 Characters cross at once, and is
+recorded in the Feature Ledger (`chat_messages`). A Fan-out is sent again only after its World
+Shard refused it whole, every 250 ms for at most 15 seconds. One World Shard's Fan-outs arrive in
+the order the Realm Shard sent them, so each recipient hears one speaker's lines in order; that
+order holds within this lane only, so a guild event and the roster refresh the Realm Shard sends
+after it on `game_world_delivery` can arrive in either order. Replies to one Character (whisper
+replies, auction notices, guild replies, invitations and rosters) stay one delivery each on
+`game_world_delivery`. At most 1,000 Fan-outs wait for one World Shard's results; past that, the
+Realm Shard drops new lines to it (`game_realm_fan_out_lane`), as a World Shard that is down holds
+its lane's head row and every later one.
 
 Mailboxes stay with their Character on its World Shard; letters cross Shards through the Realm as
 described below. The Realm owns Auction Listings and serializes bid decisions across World Shards.
@@ -908,7 +919,7 @@ upgrade.
 `native::realm_guild` routes native guild requests and GM creation to the Realm Shard. It checks
 Character ownership and the current World Session before applying membership, rank, invitation,
 MOTD, information and note rules. Guild and officer chat, and guild events every member gets
-alike, go as one broadcast per World Shard, as group chat does. Roster replies filter officer notes using authoritative rank rights.
+alike, go as one Fan-out per World Shard, as group chat does. Roster replies filter officer notes using authoritative rank rights.
 
 World Shards report guild presence and ignore lists as private, versioned facts, in the Character
 facts of their [Peer Reports](#peer-reports). The Realm refuses
@@ -1036,8 +1047,8 @@ the visible roster before and after the change, so a newer presence snapshot als
 client roster notifications. Transient Group events expire after fifteen seconds.
 The Realm checks current connection ownership before accepting those facts. World Shards retain
 remote Member Stats for their local party frames. Group chat selects the authoritative Realm
-audience and goes as one broadcast per World Shard, which repeats the connection and ignore Gates
-for each recipient. Group events
+audience and goes as one Fan-out per World Shard, which repeats the connection Gates for each
+recipient. Group events
 are delivered only to their original connection; login restores the roster and pending invite.
 
 A Transfer's source reports the Character offline when it departs, and the destination reports it

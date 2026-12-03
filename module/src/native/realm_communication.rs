@@ -865,50 +865,65 @@ pub struct RealmDeliveryRetry {
     pub delivery_id: u64,
 }
 
-/// One packet list for the recipients that one World Shard holds: a Realm chat line, or a guild
-/// event every member gets alike. The World Shard sends it to each of them in one reducer.
+/// A Fan-out: one packet list for the recipients that one World Shard holds, a Realm Chat Line or a
+/// Guild Event every member gets alike. That World Shard sends it to each of them in one reducer.
 #[derive(SpacetimeType, Clone)]
-pub struct Broadcast {
+pub struct FanOut {
     recipients: Vec<Participant>,
     packets: Vec<ReplyPacket>,
     ignores: Option<u64>,
     expires_micros: i64,
 }
 
-#[table(accessor = game_realm_broadcast, scheduled(expire_realm_broadcast))]
-pub struct RealmBroadcast {
+#[table(accessor = game_realm_fan_out, scheduled(expire_realm_fan_out))]
+pub struct RealmFanOut {
     #[primary_key]
     #[auto_inc]
     pub id: u64,
     pub scheduled_at: ScheduleAt,
     pub world: Identity,
-    pub broadcast: Broadcast,
+    pub fan_out: FanOut,
 }
-crate::virtual_clock_exempt!(game_realm_broadcast);
+crate::virtual_clock_exempt!(game_realm_fan_out);
 
-#[table(accessor = game_world_broadcast, outbox(remote::idc_world_broadcast))]
-pub struct WorldBroadcast {
+#[table(accessor = game_world_fan_out, outbox(remote::idc_world_fan_out))]
+pub struct WorldFanOut {
     #[primary_key]
     #[auto_inc]
     pub id: u64,
     #[target]
     pub database: remote::Identity,
-    pub broadcast_id: u64,
-    pub broadcast: Vec<u8>,
+    pub fan_out_id: u64,
+    pub fan_out: Vec<u8>,
 }
 
-#[table(accessor = game_realm_broadcast_retry, scheduled(retry_realm_broadcast))]
-pub struct RealmBroadcastRetry {
+#[table(accessor = game_realm_fan_out_retry, scheduled(retry_realm_fan_out))]
+pub struct RealmFanOutRetry {
     #[primary_key]
     #[auto_inc]
     pub id: u64,
     pub scheduled_at: ScheduleAt,
-    pub broadcast_id: u64,
+    pub fan_out_id: u64,
 }
 
-// Bounds one broadcast's recipient list to about 32 KB and the World Shard reducer that sends it;
-// a larger audience on one World Shard goes as several broadcasts.
-const BROADCAST_RECIPIENTS: usize = 1_000;
+/// The Fan-outs queued to one World Shard that have no result yet, and the lines dropped because
+/// that many waited.
+#[table(accessor = game_realm_fan_out_lane)]
+pub struct RealmFanOutLane {
+    #[primary_key]
+    pub world: Identity,
+    pub queued: u32,
+    pub dropped: u64,
+}
+
+// Bounds one Fan-out's recipient list to about 32 KB and the World Shard reducer that sends it; a
+// larger audience on one World Shard goes as several Fan-outs.
+const FAN_OUT_RECIPIENTS: usize = 1_000;
+
+// The most Fan-outs that wait for one World Shard's results. A World Shard that is down holds its
+// lane's head row, so the host keeps every later row; past this many, the Realm Shard drops new
+// lines to that World Shard instead of queuing rows that would expire there unread.
+const FAN_OUT_BACKLOG: u32 = 1_000;
 
 crate::outside_table_catalog!(
     game_realm_communication_request,
@@ -919,12 +934,13 @@ crate::outside_table_catalog!(
     game_realm_delivery,
     game_world_delivery,
     game_realm_delivery_retry,
-    game_realm_broadcast,
-    game_world_broadcast,
-    game_realm_broadcast_retry
+    game_realm_fan_out,
+    game_world_fan_out,
+    game_realm_fan_out_retry,
+    game_realm_fan_out_lane
 );
 crate::virtual_clock_exempt!(game_realm_delivery_retry);
-crate::virtual_clock_exempt!(game_realm_broadcast_retry);
+crate::virtual_clock_exempt!(game_realm_fan_out_retry);
 
 pub(super) fn deliver(
     ctx: &ReducerContext,
@@ -953,8 +969,8 @@ pub(super) fn deliver(
     send_delivery(ctx, pending);
 }
 
-/// Sends `packets` to `recipients` as one broadcast per World Shard that holds any of them.
-pub(super) fn broadcast(
+/// Sends `packets` to `recipients` as one Fan-out per World Shard that holds any of them.
+pub(super) fn fan_out(
     ctx: &ReducerContext,
     recipients: Vec<Participant>,
     packets: Vec<(u16, Vec<u8>)>,
@@ -975,55 +991,89 @@ pub(super) fn broadcast(
         .collect();
     let expires_micros = ctx.timestamp.to_micros_since_unix_epoch() + REQUEST_LIFETIME_MICROS;
     for (world, recipients) in by_world {
-        for recipients in recipients.chunks(BROADCAST_RECIPIENTS) {
+        for recipients in recipients.chunks(FAN_OUT_RECIPIENTS) {
             #[cfg(feature = "package_test_fixture")]
-            super::peer_call::fixture::count_outbox(ctx, "broadcast");
-            let pending = ctx.db.game_realm_broadcast().insert(RealmBroadcast {
+            super::peer_call::fixture::count_outbox(ctx, "fan_out");
+            let pending = ctx.db.game_realm_fan_out().insert(RealmFanOut {
                 id: 0,
                 scheduled_at: (ctx.timestamp + TimeDuration::from_micros(REQUEST_LIFETIME_MICROS))
                     .into(),
                 world,
-                broadcast: Broadcast {
+                fan_out: FanOut {
                     recipients: recipients.to_vec(),
                     packets: packets.clone(),
                     ignores,
                     expires_micros,
                 },
             });
-            send_broadcast(ctx, pending);
+            send_fan_out(ctx, pending);
         }
     }
 }
 
-// A broadcast goes again to the same World Shard until it expires; a recipient who moved meanwhile
-// misses the line there, as a Character on a loading screen does.
-fn send_broadcast(ctx: &ReducerContext, pending: RealmBroadcast) {
-    if ctx.timestamp.to_micros_since_unix_epoch() < pending.broadcast.expires_micros {
-        let call = WorldBroadcast {
-            id: 0,
-            database: remote::Identity(pending.world),
-            broadcast_id: pending.id,
-            broadcast: encode(&pending.broadcast),
-        };
-        match crate::peer::queue(ctx.db.game_world_broadcast(), call) {
-            Ok(_) => return,
-            Err(oversized) => spacetimedb::log::error!("a Realm broadcast is dropped: {oversized}"),
+// A Fan-out goes to the World Shard named when the line was sent. It is sent again only after
+// that World Shard refused it whole, until it expires; a recipient who has left that World Shard
+// misses the line (see docs/architecture.md#realm-communication).
+fn send_fan_out(ctx: &ReducerContext, pending: RealmFanOut) {
+    let lanes = ctx.db.game_realm_fan_out_lane();
+    let mut lane = lanes
+        .world()
+        .find(pending.world)
+        .unwrap_or(RealmFanOutLane {
+            world: pending.world,
+            queued: 0,
+            dropped: 0,
+        });
+    if ctx.timestamp.to_micros_since_unix_epoch() < pending.fan_out.expires_micros {
+        if lane.queued >= FAN_OUT_BACKLOG {
+            if lane.dropped == 0 {
+                spacetimedb::log::warn!(
+                    "World Shard {} has {} Fan-outs without a result; new lines to it are dropped",
+                    pending.world,
+                    lane.queued
+                );
+            }
+            lane.dropped += 1;
+        } else {
+            let call = WorldFanOut {
+                id: 0,
+                database: remote::Identity(pending.world),
+                fan_out_id: pending.id,
+                fan_out: encode(&pending.fan_out),
+            };
+            match crate::peer::queue(ctx.db.game_world_fan_out(), call) {
+                Ok(_) => {
+                    lane.queued += 1;
+                    lanes.world().delete(pending.world);
+                    lanes.insert(lane);
+                    return;
+                }
+                Err(oversized) => {
+                    spacetimedb::log::error!("a Realm Fan-out is dropped: {oversized}")
+                }
+            }
         }
+        lanes.world().delete(pending.world);
+        lanes.insert(lane);
     }
-    ctx.db.game_realm_broadcast().id().delete(pending.id);
+    ctx.db.game_realm_fan_out().id().delete(pending.id);
 }
 
 #[reducer]
-pub fn idc_world_broadcast(
+pub fn idc_world_fan_out(
     ctx: &ReducerContext,
-    broadcast_id: u64,
-    broadcast: Vec<u8>,
+    fan_out_id: u64,
+    fan_out: Vec<u8>,
 ) -> Result<(), String> {
     require_sender(ctx, realm_shard(ctx))?;
-    let _ = broadcast_id;
-    let broadcast: Broadcast = peer_call::decode(&broadcast)?;
-    if ctx.timestamp.to_micros_since_unix_epoch() < broadcast.expires_micros {
-        let reached = fan_out(ctx, &broadcast);
+    #[cfg(feature = "package_test_fixture")]
+    if super::peer_call::fixture::outage(ctx) {
+        return Err("this Shard runs no Fan-outs during a debug outage".into());
+    }
+    let _ = fan_out_id;
+    let fan_out: FanOut = peer_call::decode(&fan_out)?;
+    if ctx.timestamp.to_micros_since_unix_epoch() < fan_out.expires_micros {
+        let reached = reach(ctx, &fan_out);
         #[cfg(feature = "package_test_fixture")]
         super::peer_call::fixture::count_outbox_by(ctx, "reached", reached as u64);
         let _ = reached;
@@ -1031,21 +1081,21 @@ pub fn idc_world_broadcast(
     Ok(())
 }
 
-/// Sends a broadcast to each of its recipients that is in the world on this World Shard and does
-/// not ignore its speaker, and returns how many it reached. One that is not ready here misses it.
-pub(super) fn fan_out(ctx: &ReducerContext, broadcast: &Broadcast) -> usize {
+/// Sends a Fan-out to each of its recipients whose World Session is in the world on this World
+/// Shard and who does not ignore its speaker, and returns how many it reached.
+pub(super) fn reach(ctx: &ReducerContext, fan_out: &FanOut) -> usize {
     let mut reached = 0;
-    for recipient in &broadcast.recipients {
+    for recipient in &fan_out.recipients {
         let Ok(connection_id) = ready(ctx, recipient) else {
             continue;
         };
-        if broadcast
+        if fan_out
             .ignores
             .is_some_and(|speaker| super::chat::ignores(ctx, recipient.guid, speaker))
         {
             continue;
         }
-        for ReplyPacket { opcode, body } in &broadcast.packets {
+        for ReplyPacket { opcode, body } in &fan_out.packets {
             super::send_raw(ctx, connection_id, *opcode, body.clone(), false);
         }
         reached += 1;
@@ -1073,50 +1123,53 @@ fn ready(ctx: &ReducerContext, recipient: &Participant) -> Result<ConnectionId, 
     Ok(connection_id)
 }
 
-#[reducer(on_result(game_world_broadcast))]
-pub fn world_broadcast_answered(
+#[reducer(on_result(game_world_fan_out))]
+pub fn world_fan_out_answered(
     ctx: &ReducerContext,
-    call: WorldBroadcast,
+    call: WorldFanOut,
     result: Result<(), String>,
 ) -> Result<(), String> {
     crate::peer::require_host_result(ctx)?;
-    let pending = ctx.db.game_realm_broadcast();
+    let lanes = ctx.db.game_realm_fan_out_lane();
+    if let Some(mut lane) = lanes.world().find(call.database.0) {
+        lane.queued = lane.queued.saturating_sub(1);
+        if lane.queued == 0 {
+            lane.dropped = 0;
+        }
+        lanes.world().delete(call.database.0);
+        lanes.insert(lane);
+    }
+    let pending = ctx.db.game_realm_fan_out();
     if result.is_ok() {
-        pending.id().delete(call.broadcast_id);
-    } else if pending.id().find(call.broadcast_id).is_some() {
-        // A refused broadcast sent nothing, so it goes again whole.
-        ctx.db
-            .game_realm_broadcast_retry()
-            .insert(RealmBroadcastRetry {
-                id: 0,
-                scheduled_at: (ctx.timestamp + TimeDuration::from_micros(DELIVERY_RETRY_MICROS))
-                    .into(),
-                broadcast_id: call.broadcast_id,
-            });
+        pending.id().delete(call.fan_out_id);
+    } else if pending.id().find(call.fan_out_id).is_some() {
+        // A refused Fan-out sent nothing, so it goes again whole.
+        ctx.db.game_realm_fan_out_retry().insert(RealmFanOutRetry {
+            id: 0,
+            scheduled_at: (ctx.timestamp + TimeDuration::from_micros(DELIVERY_RETRY_MICROS)).into(),
+            fan_out_id: call.fan_out_id,
+        });
     }
     Ok(())
 }
 
 #[reducer]
-pub fn retry_realm_broadcast(
-    ctx: &ReducerContext,
-    retry: RealmBroadcastRetry,
-) -> Result<(), String> {
+pub fn retry_realm_fan_out(ctx: &ReducerContext, retry: RealmFanOutRetry) -> Result<(), String> {
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    if let Some(pending) = ctx.db.game_realm_broadcast().id().find(retry.broadcast_id) {
-        send_broadcast(ctx, pending);
+    if let Some(pending) = ctx.db.game_realm_fan_out().id().find(retry.fan_out_id) {
+        send_fan_out(ctx, pending);
     }
     Ok(())
 }
 
 #[reducer]
-pub fn expire_realm_broadcast(ctx: &ReducerContext, pending: RealmBroadcast) -> Result<(), String> {
+pub fn expire_realm_fan_out(ctx: &ReducerContext, pending: RealmFanOut) -> Result<(), String> {
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    ctx.db.game_realm_broadcast().id().delete(pending.id);
+    ctx.db.game_realm_fan_out().id().delete(pending.id);
     Ok(())
 }
 
@@ -1214,8 +1267,8 @@ pub fn expire_realm_delivery(ctx: &ReducerContext, pending: RealmDelivery) -> Re
 #[cfg(feature = "package_test_fixture")]
 pub(super) mod fixture_parts {
     use super::{
-        fan_out as send_here, Broadcast, Command, OnlineCharacter, Participant, ReplyPacket,
-        Request, Whisper, Who,
+        game_world_fan_out, reach as send_here, Command, FanOut, OnlineCharacter, Participant,
+        ReplyPacket, Request, Whisper, Who, WorldFanOut,
     };
     use spacetimedb::ReducerContext;
 
@@ -1243,7 +1296,7 @@ pub(super) mod fixture_parts {
         .expect("a guild line encodes");
         send_here(
             ctx,
-            &Broadcast {
+            &FanOut {
                 recipients: (first..first + u64::from(count)).map(participant).collect(),
                 packets: vec![ReplyPacket {
                     opcode: packet.opcode,
@@ -1253,6 +1306,33 @@ pub(super) mod fixture_parts {
                 expires_micros: i64::MAX,
             },
         )
+    }
+
+    /// Queues a guild line Fan-out for `recipient` on `world` that expired a second ago.
+    pub(in crate::native) fn expired(
+        ctx: &ReducerContext,
+        world: spacetimedb::Identity,
+        recipient: u64,
+    ) -> Result<(), String> {
+        let fan_out = FanOut {
+            recipients: vec![participant(recipient)],
+            packets: vec![ReplyPacket {
+                opcode: 0x96,
+                body: b"expired".to_vec(),
+            }],
+            ignores: None,
+            expires_micros: ctx.timestamp.to_micros_since_unix_epoch() - 1_000_000,
+        };
+        crate::peer::queue(
+            ctx.db.game_world_fan_out(),
+            WorldFanOut {
+                id: 0,
+                database: crate::remote_bindings::peer::Identity(world),
+                fan_out_id: 0,
+                fan_out: super::encode(&fan_out),
+            },
+        )?;
+        Ok(())
     }
 
     /// Gives fixture Characters an Account and a World Session in the world here.

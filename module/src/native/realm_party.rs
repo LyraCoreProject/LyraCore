@@ -1646,7 +1646,7 @@ pub(crate) fn relay_chat(ctx: &ReducerContext, line: &crate::realm_chat::RealmCh
             })
         })
         .collect();
-    super::realm_communication::broadcast(
+    super::realm_communication::fan_out(
         ctx,
         recipients,
         vec![(packet.opcode, packet.body)],

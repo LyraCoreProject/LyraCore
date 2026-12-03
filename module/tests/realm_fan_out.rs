@@ -1,0 +1,586 @@
+mod support;
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use support::{database_identity, module_bytes, poll_until, ReducerConnection, Standalone};
+
+const SPEAKER: u64 = 9_950;
+const PARTY: u8 = 1;
+const RAID: u8 = 2;
+const GUILD: u8 = 3;
+const OFFICER: u8 = 4;
+const SMSG_MESSAGECHAT: u16 = 0x96;
+const CMSG_GROUP_INVITE: u32 = 0x6e;
+const CMSG_GROUP_ACCEPT: u32 = 0x72;
+const CMSG_GROUP_RAID_CONVERT: u32 = 0x28e;
+
+struct Realm {
+    shard: Standalone,
+    realm: String,
+    worlds: Vec<String>,
+}
+
+impl Realm {
+    fn start(name: &str, worlds: usize) -> Self {
+        let mut shard = Standalone::start_persistent(name);
+        shard.publish_module();
+        let realm = shard.shard_name().to_owned();
+        let worlds: Vec<String> = (0..worlds)
+            .map(|index| format!("{realm}-w{index}"))
+            .collect();
+        for world in &worlds {
+            shard.publish_named_module_bytes(world, module_bytes());
+        }
+        let realm = Self {
+            shard,
+            realm,
+            worlds,
+        };
+        realm.call(&realm.realm, "claim_operator", &[]);
+        for world in &realm.worlds {
+            realm.call(world, "claim_operator", &[]);
+            for row in realm
+                .shard
+                .query_database_rows(world, "SELECT guid FROM game_character")
+            {
+                realm.call(world, "debug_delete_character", &[&row["guid"]]);
+            }
+            realm.call(
+                &realm.realm,
+                "operator_add_peer_shard",
+                &[&realm.id(world), r#""world""#],
+            );
+        }
+        realm.call(
+            &realm.realm,
+            "operator_set_shard_role",
+            &[&format!(
+                r#"{{"some":{{"realm":{}}}}}"#,
+                realm.id(&realm.worlds[0])
+            )],
+        );
+        for (map, world) in realm.worlds.iter().enumerate().skip(1) {
+            realm.call(
+                &realm.realm,
+                "operator_set_map_owner",
+                &[&map.to_string(), &realm.id(world)],
+            );
+        }
+        for world in &realm.worlds {
+            realm.call(
+                world,
+                "operator_add_peer_shard",
+                &[&realm.id(&realm.realm), r#""realm""#],
+            );
+            realm.call(
+                world,
+                "operator_set_shard_role",
+                &[&format!(
+                    r#"{{"some":{{"world":{}}}}}"#,
+                    realm.id(&realm.realm)
+                )],
+            );
+        }
+        realm.shard.insert_row_database(
+            &realm.worlds[0],
+            "game_character",
+            &[
+                ("guid", &SPEAKER),
+                ("account_id", &SPEAKER),
+                ("name", &"Speaker"),
+                ("race", &1u8),
+                ("class", &1u8),
+                ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ],
+        );
+        realm
+    }
+
+    fn id(&self, database: &str) -> String {
+        database_identity(&self.shard, database)
+    }
+
+    fn call(&self, database: &str, reducer: &str, args: &[&str]) {
+        self.shard.assert_call_database(database, reducer, args);
+    }
+
+    fn counted(&self, database: &str, lane: &str) -> u64 {
+        self.shard
+            .query_database_rows(
+                database,
+                &format!("SELECT rows FROM game_debug_outbox_count WHERE lane = '{lane}'"),
+            )
+            .first()
+            .map_or(0, |row| row["rows"].parse().unwrap())
+    }
+
+    // Guild `guild` of the speaker and `members` members from `first`, spread evenly over the
+    // first `worlds` World Shards, every one online for the Realm Shard and able to hear.
+    fn guild(&self, guild: u32, first: u64, members: u32, worlds: usize) {
+        self.call(
+            &self.realm,
+            "debug_report_guild",
+            &[
+                &guild.to_string(),
+                &format!("\"Guild {guild}\""),
+                &SPEAKER.to_string(),
+            ],
+        );
+        self.shard.insert_row_database(
+            &self.realm,
+            "game_guild_rank",
+            &[
+                ("id", &0u64),
+                ("guild_id", &guild),
+                ("rank_id", &0u32),
+                ("name", &"Member"),
+                ("rights", &u32::MAX),
+            ],
+        );
+        self.call(
+            &self.realm,
+            "debug_seat_guild_members",
+            &[
+                &guild.to_string(),
+                &SPEAKER.to_string(),
+                "1",
+                &self.id(&self.worlds[0]),
+            ],
+        );
+        let share = members / worlds as u32;
+        for (index, world) in self.worlds.iter().take(worlds).enumerate() {
+            let count = if index + 1 == worlds {
+                members - share * (worlds as u32 - 1)
+            } else {
+                share
+            };
+            self.call(
+                &self.realm,
+                "debug_seat_guild_members",
+                &[
+                    &guild.to_string(),
+                    &(first + share as u64 * index as u64).to_string(),
+                    &count.to_string(),
+                    &self.id(world),
+                ],
+            );
+        }
+    }
+
+    // The speaker says one guild line and the Realm Shard has run it.
+    fn speak(&self) {
+        self.say(GUILD, "for the guild");
+    }
+
+    // The speaker says one line of `kind` and the Realm Shard has run it.
+    fn say(&self, kind: u8, text: &str) {
+        let settled = |database: &str| {
+            self.shard
+                .query_database_rows(
+                    database,
+                    &format!(
+                        "SELECT outcome FROM game_debug_party_settled WHERE actor = {SPEAKER}"
+                    ),
+                )
+                .len()
+        };
+        let before = settled(&self.worlds[0]);
+        self.call(
+            &self.worlds[0],
+            "debug_party_chat",
+            &[
+                &SPEAKER.to_string(),
+                &kind.to_string(),
+                "7",
+                &format!("{text:?}"),
+            ],
+        );
+        assert!(
+            poll_until(Duration::from_secs(30), || settled(&self.worlds[0])
+                > before),
+            "the line did not settle"
+        );
+    }
+
+    // A stored fixture Character `guid` on `world`, which kind 7 fixtures send for.
+    fn stored(&self, world: &str, guid: u64) {
+        self.shard.insert_row_database(
+            world,
+            "game_character",
+            &[
+                ("guid", &guid),
+                ("account_id", &guid),
+                ("name", &format!("Member{guid}")),
+                ("race", &1u8),
+                ("class", &1u8),
+                ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ],
+        );
+    }
+
+    fn sessions(&self, world: usize, first: u64, count: u32) {
+        self.call(
+            &self.worlds[world],
+            "debug_world_sessions",
+            &[&first.to_string(), &count.to_string()],
+        );
+    }
+
+    fn listen(&self, world: usize) -> ReducerConnection {
+        self.shard
+            .connect_shard_reducers(&self.worlds[world], &["SELECT * FROM game_native_packet"])
+    }
+
+    fn party_command(&self, world: usize, guid: u64, opcode: u32, body: &[u8]) {
+        self.call(
+            &self.worlds[world],
+            "debug_party_command",
+            &[&guid.to_string(), &opcode.to_string(), &format!("{body:?}")],
+        );
+    }
+}
+
+// The chat lines each World Session received on `wire`, gathered until none arrives for 2 s.
+fn received(wire: &mut ReducerConnection) -> BTreeMap<u128, u32> {
+    let mut lines = BTreeMap::new();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        let packets = wire
+            .wait_for_packets(Duration::from_secs(2))
+            .unwrap_or_default();
+        if packets.is_empty() {
+            break;
+        }
+        for packet in packets {
+            if let (Some(SMSG_MESSAGECHAT), support::NativeAudience::Connection(connection)) =
+                (packet.opcode, &packet.audience)
+            {
+                *lines.entry(*connection).or_insert(0) += 1;
+            }
+        }
+    }
+    lines
+}
+
+fn each_once(lines: &BTreeMap<u128, u32>, guids: impl IntoIterator<Item = u64>) -> bool {
+    let expected: BTreeMap<u128, u32> = guids
+        .into_iter()
+        .map(|guid| (u128::from(guid), 1))
+        .collect();
+    *lines == expected
+}
+
+/// Rows and calls the Realm Shard queues for one guild line, by recipients and World Shards.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_guild_line_costs_one_delivery_per_world_shard_that_holds_a_recipient() {
+    let realm = Realm::start("fan-out-bench", 4);
+    let mut table = Vec::new();
+    let mut guild = 50;
+    for worlds in [1usize, 2, 4] {
+        for members in [10u32, 100, 500] {
+            guild += 1;
+            let first = 100_000 + u64::from(guild) * 1_000;
+            realm.guild(guild, first, members, worlds);
+            let (deliveries, fan_outs) = (
+                realm.counted(&realm.realm, "delivery"),
+                realm.counted(&realm.realm, "fan_out"),
+            );
+            realm.speak();
+            let (deliveries, fan_outs) = (
+                realm.counted(&realm.realm, "delivery") - deliveries,
+                realm.counted(&realm.realm, "fan_out") - fan_outs,
+            );
+            table.push(format!(
+                "{} recipients over {worlds} World Shard(s): {deliveries} per-recipient rows, {fan_outs} Fan-out rows",
+                members + 1
+            ));
+            assert_eq!(deliveries, 0, "a guild line went per recipient");
+            assert_eq!(
+                fan_outs, worlds as u64,
+                "a guild line did not go once per World Shard"
+            );
+        }
+    }
+    println!("{}", table.join("\n"));
+}
+
+/// Each recipient that is in the world on its World Shard gets the line once; one the Realm
+/// Shard places on a World Shard that does not hold it misses it.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_guild_line_reaches_each_world_session_once_and_skips_a_recipient_who_moved() {
+    let realm = Realm::start("fan-out-reach", 2);
+    realm.guild(70, 200_000, 6, 2);
+    // Members 200000..200002 play on the first World Shard and 200003..200005 on the second.
+    realm.call(
+        &realm.worlds[0],
+        "debug_world_sessions",
+        &[&SPEAKER.to_string(), "1"],
+    );
+    realm.call(&realm.worlds[0], "debug_world_sessions", &["200000", "3"]);
+    // 200005 has left the second World Shard; the Realm Shard has not heard yet.
+    realm.call(&realm.worlds[1], "debug_world_sessions", &["200003", "2"]);
+    realm.speak();
+    assert!(
+        poll_until(Duration::from_secs(30), || realm
+            .counted(&realm.worlds[0], "reached")
+            == 4
+            && realm.counted(&realm.worlds[1], "reached") == 2),
+        "reached {} and {}",
+        realm.counted(&realm.worlds[0], "reached"),
+        realm.counted(&realm.worlds[1], "reached")
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(
+        realm.counted(&realm.worlds[0], "reached"),
+        4,
+        "a recipient got the line twice"
+    );
+    assert_eq!(realm.counted(&realm.worlds[1], "reached"), 2);
+}
+
+/// How long one World Shard takes to send a line to 500 World Sessions in one reducer.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_world_shard_sends_one_line_to_500_world_sessions_in_one_short_reducer() {
+    let mut shard = Standalone::start("fan-out-time");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_world_sessions", &["300000", "500"]);
+    let timed = |count: &str| {
+        (0..5)
+            .map(|_| {
+                let start = Instant::now();
+                shard.assert_call("debug_fan_out", &[&SPEAKER.to_string(), "300000", count]);
+                start.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    let empty = timed("0");
+    let full = timed("500");
+    let reached: u64 = shard
+        .query_rows("SELECT rows FROM game_debug_outbox_count WHERE lane = 'reached'")[0]["rows"]
+        .parse()
+        .unwrap();
+    assert_eq!(reached, 5 * 500, "a fan-out missed a World Session");
+    let spent = full.saturating_sub(empty);
+    println!("500 recipients: {full:?} per call, {empty:?} for none, {spent:?} for the sends");
+    assert!(
+        spent < Duration::from_millis(250),
+        "500 sends took {spent:?}"
+    );
+}
+
+/// Each recipient's World Session gets a guild line once, the speaker's included; a listener who
+/// ignores the speaker gets none, and an officer line reaches no one below officer.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_guild_and_an_officer_line_reach_each_listener_once_and_skip_an_ignorer_and_a_non_officer() {
+    let realm = Realm::start("fan-out-guild", 1);
+    // 400001 ignores the speaker; 400002 is below officer.
+    realm.guild(71, 400_000, 3, 1);
+    realm.sessions(0, SPEAKER, 1);
+    realm.sessions(0, 400_000, 3);
+    realm.shard.insert_row_database(
+        &realm.worlds[0],
+        "game_character_contact",
+        &[
+            ("id", &0u64),
+            ("owner_guid", &400_001u64),
+            ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ("target_guid", &SPEAKER),
+            ("is_ignore", &true),
+        ],
+    );
+    // Guild chat listen and speak only.
+    realm.shard.insert_row_database(
+        &realm.realm,
+        "game_guild_rank",
+        &[
+            ("id", &0u64),
+            ("guild_id", &71u32),
+            ("rank_id", &1u32),
+            ("name", &"Initiate"),
+            ("rights", &0x0043u32),
+        ],
+    );
+    realm.shard.assert_sql_database(
+        &realm.realm,
+        "UPDATE game_guild_member SET rank_id = 1 WHERE character_guid = 400002",
+    );
+    let mut wire = realm.listen(0);
+    realm.say(GUILD, "guild");
+    let lines = received(&mut wire);
+    assert!(
+        each_once(&lines, [SPEAKER, 400_000, 400_002]),
+        "guild line: {lines:?}"
+    );
+    realm.say(OFFICER, "officers");
+    let lines = received(&mut wire);
+    assert!(
+        each_once(&lines, [SPEAKER, 400_000]),
+        "officer line: {lines:?}"
+    );
+}
+
+/// A party and a raid line reach every member on both World Shards once, the speaker's echo
+/// included.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_party_and_a_raid_line_reach_every_member_once_with_the_speakers_echo() {
+    let realm = Realm::start("fan-out-party", 2);
+    // 410000 plays on the first World Shard, 410001 on the second.
+    realm.guild(72, 410_000, 2, 2);
+    realm.stored(&realm.worlds[0], 410_000);
+    realm.stored(&realm.worlds[1], 410_001);
+    realm.sessions(0, SPEAKER, 1);
+    realm.sessions(0, 410_000, 1);
+    realm.sessions(1, 410_001, 1);
+    for (world, guid) in [(0, 410_000u64), (1, 410_001)] {
+        let mut name = format!("Member{guid}").into_bytes();
+        name.push(0);
+        realm.party_command(0, SPEAKER, CMSG_GROUP_INVITE, &name);
+        std::thread::sleep(Duration::from_millis(500));
+        realm.party_command(world, guid, CMSG_GROUP_ACCEPT, &[]);
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert!(
+        poll_until(Duration::from_secs(30), || realm
+            .shard
+            .query_database_rows(&realm.realm, "SELECT character_guid FROM game_group_member")
+            .len()
+            == 3),
+        "the Group did not form"
+    );
+    let (mut first, mut second) = (realm.listen(0), realm.listen(1));
+    realm.say(PARTY, "party");
+    let (on_first, on_second) = (received(&mut first), received(&mut second));
+    assert!(
+        each_once(&on_first, [SPEAKER, 410_000]),
+        "party line: {on_first:?}"
+    );
+    assert!(
+        each_once(&on_second, [410_001]),
+        "party line: {on_second:?}"
+    );
+    realm.party_command(0, SPEAKER, CMSG_GROUP_RAID_CONVERT, &[]);
+    std::thread::sleep(Duration::from_secs(1));
+    received(&mut first);
+    received(&mut second);
+    realm.say(RAID, "raid");
+    let (on_first, on_second) = (received(&mut first), received(&mut second));
+    assert!(
+        each_once(&on_first, [SPEAKER, 410_000]),
+        "raid line: {on_first:?}"
+    );
+    assert!(each_once(&on_second, [410_001]), "raid line: {on_second:?}");
+}
+
+/// A guild line to 1,100 recipients on one World Shard goes as two Fan-outs and reaches each once.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_guild_line_to_more_than_1000_recipients_on_one_world_shard_reaches_each_once() {
+    let realm = Realm::start("fan-out-large", 1);
+    realm.guild(73, 420_000, 1_100, 1);
+    realm.sessions(0, SPEAKER, 1);
+    realm.sessions(0, 420_000, 1_100);
+    let mut wire = realm.listen(0);
+    let before = realm.counted(&realm.realm, "fan_out");
+    realm.speak();
+    let lines = received(&mut wire);
+    assert_eq!(realm.counted(&realm.realm, "fan_out") - before, 2);
+    assert!(
+        each_once(&lines, std::iter::once(SPEAKER).chain(420_000..421_100)),
+        "{} World Sessions got the line, {} of them more than once",
+        lines.len(),
+        lines.values().filter(|count| **count > 1).count()
+    );
+}
+
+/// A Fan-out its World Shard refuses goes again and reaches each recipient once.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_fan_out_goes_again_and_reaches_each_recipient_once() {
+    let realm = Realm::start("fan-out-refused", 1);
+    realm.guild(74, 430_000, 2, 1);
+    realm.sessions(0, SPEAKER, 1);
+    realm.sessions(0, 430_000, 2);
+    let mut wire = realm.listen(0);
+    realm.call(&realm.worlds[0], "debug_set_peer_call_outage", &["true"]);
+    realm.speak();
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(
+        received(&mut wire).is_empty(),
+        "a refused line was delivered"
+    );
+    realm.call(&realm.worlds[0], "debug_set_peer_call_outage", &["false"]);
+    let lines = received(&mut wire);
+    assert!(each_once(&lines, [SPEAKER, 430_000, 430_001]), "{lines:?}");
+}
+
+/// A Fan-out that has expired when it reaches its World Shard reaches no one.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_expired_fan_out_reaches_no_one() {
+    let realm = Realm::start("fan-out-expired", 1);
+    realm.guild(75, 440_000, 1, 1);
+    realm.sessions(0, 440_000, 1);
+    let mut wire = realm.listen(0);
+    realm.call(
+        &realm.realm,
+        "debug_fan_out_expired",
+        &[&realm.id(&realm.worlds[0]), "440000"],
+    );
+    assert!(
+        received(&mut wire).is_empty(),
+        "an expired line was delivered"
+    );
+    assert!(
+        poll_until(Duration::from_secs(10), || realm
+            .shard
+            .query_database_rows(&realm.realm, "SELECT id FROM game_world_fan_out")
+            .is_empty()),
+        "the expired Fan-out was not answered"
+    );
+    assert_eq!(realm.counted(&realm.worlds[0], "reached"), 0);
+}
+
+/// Guild lines a second that the delivery lane to one World Shard carries, each line reaching 26
+/// and 501 World Sessions there.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_delivery_lane_carries_guild_lines_with_a_fan_out_of_25_and_500() {
+    let realm = Realm::start("fan-out-throughput", 1);
+    realm.sessions(0, SPEAKER, 1);
+    let mut report = Vec::new();
+    for (guild, first, members, lines) in
+        [(76u32, 450_000u64, 25u32, 200u32), (77, 460_000, 500, 100)]
+    {
+        realm.guild(guild, first, members, 1);
+        realm.sessions(0, first, members);
+        let before = realm.counted(&realm.worlds[0], "reached");
+        let expected = before + u64::from(lines) * u64::from(members + 1);
+        let start = Instant::now();
+        realm.call(
+            &realm.realm,
+            "debug_guild_lines",
+            &[&SPEAKER.to_string(), &lines.to_string()],
+        );
+        assert!(
+            poll_until(Duration::from_secs(120), || realm
+                .counted(&realm.worlds[0], "reached")
+                >= expected),
+            "the lines did not all arrive"
+        );
+        let elapsed = start.elapsed();
+        report.push(format!(
+            "fan-out of {}: {lines} lines in {elapsed:?}, {:.0} rows a second",
+            members + 1,
+            f64::from(lines) / elapsed.as_secs_f64()
+        ));
+    }
+    println!("{}", report.join("\n"));
+}
