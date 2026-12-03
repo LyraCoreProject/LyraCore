@@ -219,11 +219,12 @@ impl Realm {
         );
     }
 
-    // The Realm chat lines the Realm Shard emitted, oldest first: (speaker, message, recipients).
+    // The Realm chat lines the Realm Shard relayed, oldest first: (speaker, message, recipients).
+    // `game_realm_chat_event` loses a line after a second, so a slow test would miss it there.
     fn lines(&self) -> Vec<(String, String, Vec<u64>)> {
         let mut rows = self.shard.query_database_rows(
             &self.realm,
-            "SELECT id, speaker_guid, message, recipients FROM game_realm_chat_event",
+            "SELECT id, speaker, message, recipients FROM game_debug_realm_chat_line",
         );
         rows.sort_by_key(|row| row["id"].parse::<u64>().unwrap());
         rows.into_iter()
@@ -239,11 +240,7 @@ impl Realm {
                     .map(|guid| std::str::from_utf8(guid).unwrap().parse().unwrap())
                     .collect();
                 recipients.sort_unstable();
-                (
-                    row["speaker_guid"].clone(),
-                    row["message"].clone(),
-                    recipients,
-                )
+                (row["speaker"].clone(), row["message"].clone(), recipients)
             })
             .collect()
     }
@@ -291,10 +288,17 @@ fn an_invite_is_accepted_refused_or_unavailable_and_never_resent() {
     realm.invite(ALPHA, "Beta");
     realm.settled_as(ALPHA, &["accepted"]);
     assert!(realm.invited(BETA));
-    std::thread::sleep(Duration::from_secs(2));
+    // A resend would be scheduled in the transaction that recorded the outcome.
     assert!(
-        realm.outcomes(ALPHA).is_empty(),
-        "a settled invite was sent again"
+        !realm
+            .shard
+            .query_database_rows(
+                &realm.world_of(ALPHA),
+                "SELECT call FROM game_peer_call_retry"
+            )
+            .iter()
+            .any(|row| row["call"].contains("kind = 7,")),
+        "a settled invite was scheduled to go again"
     );
 }
 

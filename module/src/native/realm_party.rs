@@ -1617,6 +1617,8 @@ pub(crate) fn relay_chat(ctx: &ReducerContext, line: &crate::realm_chat::RealmCh
     if world_shard(ctx).is_none() || !is_realm_chat(line.kind) {
         return;
     }
+    #[cfg(feature = "package_test_fixture")]
+    super::peer_call::fixture::realm_chat_line(ctx, line);
     let Some(message) = codec::build_realm_chat_line(
         line.kind,
         line.speaker_guid,

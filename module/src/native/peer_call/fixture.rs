@@ -1844,6 +1844,33 @@ pub struct PartySettled {
 
 crate::outside_table_catalog!(game_debug_party_settled);
 
+/// Each Realm chat line the Realm Shard relayed; unlike `game_realm_chat_event`, nothing reaps it.
+#[table(accessor = game_debug_realm_chat_line)]
+pub struct RealmChatLineSeen {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub speaker: u64,
+    pub message: String,
+    pub recipients: Vec<u64>,
+}
+
+crate::outside_table_catalog!(game_debug_realm_chat_line);
+
+pub(in crate::native) fn realm_chat_line(
+    ctx: &ReducerContext,
+    line: &crate::realm_chat::RealmChatLine,
+) {
+    ctx.db
+        .game_debug_realm_chat_line()
+        .insert(RealmChatLineSeen {
+            id: 0,
+            speaker: line.speaker_guid,
+            message: line.message.clone(),
+            recipients: line.recipients.clone(),
+        });
+}
+
 pub(in crate::native) fn party_settled(
     ctx: &ReducerContext,
     actor: u64,
