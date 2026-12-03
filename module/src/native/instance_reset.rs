@@ -86,7 +86,7 @@ pub(super) fn dispatch(
     let group = group::group_of(ctx, actor.guid)
         .and_then(|member| ctx.db.game_group().group_id().find(member.group_id));
     // A Group member who is not its leader resets nothing and hears nothing, as in vmangos
-    // (`HandleResetInstancesOpcode`, `MiscHandler.cpp:1157`).
+    // (`HandleResetInstancesOpcode`, `MiscHandler.cpp:1157` at d9173eca).
     if group
         .as_ref()
         .is_some_and(|group| group.leader_guid != actor.guid)

@@ -9,7 +9,7 @@ use lyracore_protocol::{
         PartyResult,
     },
 };
-use lyracore_shared::chat::chat_kind;
+use lyracore_shared::chat::{chat_kind, ChatRefusal};
 use lyracore_shared::group::{event_kind, GroupRefusal, TargetIcon};
 use spacetimedb::{
     reducer, sats::bsatn, table, ConnectionId, Identity, ReducerContext, ScheduleAt, SpacetimeType,
@@ -31,7 +31,8 @@ use crate::{
     remote_bindings::peer as remote,
 };
 
-// Opcode zero carries a Package Group command instead of client packet bytes.
+// In `game_realm_party_command`, opcode zero carries a Package Group command instead of client
+// packet bytes.
 const PACKAGE_COMMAND: u32 = 0;
 
 #[table(
@@ -501,7 +502,7 @@ pub(crate) struct CommandCall {
     pub body: Vec<u8>,
 }
 
-/// `message` and `language` passed `realm_chat::line_text` on the World Shard.
+/// The Realm Shard runs `realm_chat::line_text` on `message` and `language` again.
 #[derive(SpacetimeType)]
 pub(crate) struct ChatCall {
     pub character: PartyCharacter,
@@ -555,7 +556,7 @@ impl Message {
         }
     }
 
-    /// The notice a player gets when the Realm Shard cannot run the call.
+    /// The notice the World Session gets when the Realm Shard cannot run the call.
     fn unavailable(&self) -> ServerOpcodeMessage {
         match self {
             Self::Reset(_) => super::instance_reset::unavailable(),
@@ -597,21 +598,27 @@ pub(super) fn submit(
             .filter(|kind| is_realm_chat(*kind))
             .ok_or("not a Realm chat request")?;
         let character = sender(ctx, connection, guid)?;
-        // The Realm Shard would refuse this line, so it is refused here before it leaves.
-        let (message, language) = crate::realm_chat::line_text(
+        // The Realm Shard would refuse this line, so it is refused here before it leaves. As in
+        // vmangos, an empty line is dropped after the flood limit counted it, and a line in a
+        // language the speaker does not know is refused before it counts (`ChatHandler.cpp:175`,
+        // `:236` and `:46` at d9173eca).
+        let (message, language) = match crate::realm_chat::line_text(
             kind,
             character.race,
             chat.language.as_int(),
             &chat.message,
-        )
-        .map_err(|refusal| {
-            Rollback::replies(
-                super::chat::refusal_packet(guid, kind, String::new(), refusal)
-                    .into_iter()
-                    .collect(),
-                "Realm chat refused",
-            )
-        })?;
+        ) {
+            Ok(line) => line,
+            Err(ChatRefusal::EmptyMessage) => return Ok(true),
+            Err(refusal) => {
+                return Err(Rollback::replies(
+                    super::chat::refusal_packet(guid, kind, String::new(), refusal)
+                        .into_iter()
+                        .collect(),
+                    "Realm chat refused",
+                ))
+            }
+        };
         return send(
             ctx,
             Message::Chat(ChatCall {
@@ -682,10 +689,15 @@ fn sender(
     Ok(character)
 }
 
-// A kind 7 call holds no value, so it goes to the Realm Shard as the outbox did, Peer Shard or
-// not: the Realm Shard runs it while it lists this World Shard.
+// A call goes only to a Realm Shard that is a Peer Shard: one that this World Shard no longer lists
+// would change a Group whose Peer Reports, and whose chat lines, this World Shard then refuses.
 fn send(ctx: &ReducerContext, message: Message) -> Result<bool, Rollback> {
-    let realm = realm_shard(ctx).ok_or("World Shard has no Realm Shard")?;
+    let Some(realm) = realm_shard(ctx).filter(|realm| crate::peer::is_peer(ctx, *realm)) else {
+        return Err(Rollback::reply(
+            message.unavailable(),
+            "Realm Shard is not a Peer Shard",
+        ));
+    };
     super::peer_call::try_send(ctx, realm, &message)
         .map_err(|oversized| Rollback::reply(message.unavailable(), oversized.to_string()))?;
     Ok(true)
@@ -811,6 +823,7 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
             publish(ctx, BTreeSet::new(), &[guid], mark);
             Ok(())
         }
+        Message::Chat(call) if !is_realm_chat(call.kind) => Err("not a Realm chat request".into()),
         Message::Chat(call) => crate::realm_chat::apply_chat(
             ctx,
             guid,
@@ -930,7 +943,7 @@ fn settled(ctx: &ReducerContext, message: Message, result: Result<(), String>) {
     if let Message::Package(call) = &message {
         if let Err(error) = result {
             spacetimedb::log::warn!(
-                "Package Group request for {} refused: {error}",
+                "Package Group request for {} was refused or not run, and is dropped: {error}",
                 call.character.guid
             );
         }

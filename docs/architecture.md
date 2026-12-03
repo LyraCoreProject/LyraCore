@@ -995,14 +995,16 @@ the delivery or Transfer rather than dropping the text.
 
 `native::realm_party` routes native party and raid requests, Realm chat lines (party, raid, raid
 leader, raid warning, guild, officer), Meeting Stone requests, the first leg of an Instance reset
-and Package Group commands to the Realm Shard as [Peer Calls](#peer-calls) of the Party kind. Such a
-call holds no value, so it goes as the outbox did, whether or not this World Shard lists the Realm
-Shard. Nothing of this kind is resent: a resent command could overtake a later one, such as
+and Package Group commands to the Realm Shard as [Peer Calls](#peer-calls) of the Party kind, and
+only to a Realm Shard that is a Peer Shard: one that a World Shard no longer lists would change a
+Group whose Peer Reports and chat lines that World Shard then refuses. Otherwise the World Session
+hears at once that the request is unavailable. Nothing of this kind is resent: a resent command could overtake a later one, such as
 an invite after a kick. Calls from one World Shard keep their order, so two commands, or a command
 and a chat line, of one Character arrive in the order sent, and a refused one does not reorder the
-next. A World Shard runs a chat line's flood limit and `realm_chat::line_text` (empty text, a
-language the speaker cannot use) before the line leaves, and the Realm Shard runs `line_text`
-again. The Realm checks
+next. A World Shard runs a chat line's flood limit and `realm_chat::line_text` before the line
+leaves, and the Realm Shard runs `line_text` again. As in vmangos, an empty line is dropped after
+the flood limit counted it, and a line in a language the speaker does not know is refused before it
+counts. The Realm checks
 the requesting Account, Character, connection and source against its directory and away record.
 It applies the existing Group rules and sends versioned Group projections to its World Shards.
 Per-Character membership revisions survive Transfer, including tombstones after departure, so a

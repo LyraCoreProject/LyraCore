@@ -10,6 +10,7 @@ const BETA: u64 = 9_901;
 const GAMMA: u64 = 9_902;
 const CMSG_GROUP_INVITE: u32 = 0x6e;
 const CMSG_GROUP_ACCEPT: u32 = 0x72;
+const CMSG_GROUP_UNINVITE: u32 = 0x75;
 const PARTY: u8 = 1;
 const GUILD: u8 = 3;
 const COMMON: u32 = 7;
@@ -452,7 +453,7 @@ fn one_characters_calls_arrive_in_the_order_sent_and_a_refused_one_reorders_noth
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn lines_from_two_world_shards_reach_each_member_of_the_group_once() {
+fn lines_from_two_world_shards_are_addressed_to_each_member_of_the_group_once() {
     let realm = Realm::start("party-two-worlds");
     realm.grouped();
     realm.chat(ALPHA, PARTY, "from the first");
@@ -498,4 +499,54 @@ fn an_invite_before_its_targets_facts_is_refused_and_one_from_another_shard_is_u
     realm.chat(ALPHA, PARTY, "moving");
     realm.settled_as(ALPHA, &["refused"]);
     assert!(realm.lines().is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_kicked_on_one_shard_is_not_heard_by_its_old_group() {
+    let realm = Realm::start("party-kicked");
+    realm.grouped();
+    realm.call(
+        &realm.first,
+        "debug_party_command",
+        &[
+            &ALPHA.to_string(),
+            &CMSG_GROUP_UNINVITE.to_string(),
+            &format!("{:?}", b"Beta\0".to_vec()),
+        ],
+    );
+    realm.settled_as(ALPHA, &["accepted"]);
+    realm.chat(BETA, PARTY, "still here?");
+    realm.settled_as(BETA, &["refused"]);
+    assert!(realm.lines().is_empty(), "the kicked Character was heard");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_meeting_stone_leave_the_realm_shard_cannot_run_leaves_the_seeker_queued() {
+    let realm = Realm::start("party-stone-leave");
+    let stone = |request: &str, area: u32| {
+        realm.call(
+            &realm.first,
+            "debug_meeting_stone",
+            &[&ALPHA.to_string(), request, &area.to_string()],
+        );
+    };
+    let seekers = || {
+        realm.count(
+            &realm.realm,
+            &format!("SELECT character_guid FROM game_meeting_stone_seeker WHERE character_guid = {ALPHA}"),
+        )
+    };
+    stone("0", DEADMINES);
+    realm.settled_as(ALPHA, &["accepted"]);
+    realm.outage(true);
+    stone("1", 0);
+    realm.settled_as(ALPHA, &["undelivered"]);
+    realm.outage(false);
+    // The Realm Shard still queues the Character until a LEAVE lands or its World Session ends.
+    assert_eq!(seekers(), 1);
+    stone("1", 0);
+    realm.settled_as(ALPHA, &["accepted"]);
+    assert_eq!(seekers(), 0);
 }

@@ -113,14 +113,19 @@ impl PackageCall {
     }
 }
 
-// A Package command too large to send is logged and dropped, as a refused one is.
+// A Package command goes only to a Realm Shard that is a Peer Shard; one that cannot go, or is too
+// large to send, is logged and dropped, as a refused one is.
 fn queue(
     ctx: &ReducerContext,
     character: PartyCharacter,
     authority: PackagePartyAuthority,
     action: Action,
 ) {
-    let Some(realm) = realm_shard(ctx) else {
+    let Some(realm) = realm_shard(ctx).filter(|realm| crate::peer::is_peer(ctx, *realm)) else {
+        spacetimedb::log::warn!(
+            "a Package Group command of Character {} is dropped: no Peer Realm Shard",
+            authority.guid
+        );
         return;
     };
     let guid = authority.guid;

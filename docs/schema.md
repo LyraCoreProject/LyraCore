@@ -438,7 +438,7 @@ for upgrade and completion obligations.
 
 `game_package_party_refresh` is a new private scheduled table with at most one row per World. It
 refreshes statistics for active Package Group members every five seconds, keeping their authority
-revisions unchanged. Outstanding Package commands delay a refresh batch. The timer removes itself
+revisions unchanged. The statistics travel as Character facts in Peer Reports. The timer removes itself
 when no active Package Group members remain. After upgrading an existing World, the Package Group
 presence report starts the timer for existing membership.
 

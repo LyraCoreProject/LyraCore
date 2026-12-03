@@ -1152,9 +1152,12 @@ While Shards run different Modules on a split Realm:
 - A World Shard on the older Module still reaches a Realm Shard on publish A through the kept
   receiver, and its players see no change.
 
-Publish the Realm Shard and its World Shards together.
+Publish the Realm Shard and its World Shards together, with gameplay closed:
+`game_realm_party_command` and `game_peer_call` are two lanes, so a command still queued in the old
+outbox (a kick) could land after a newer one sent as a Peer Call (an invite of the same Character),
+and chat lines could reorder the same way.
 
-This PR completes ADR 0010 step 2, so publish B can drop every outbox that steps 2 and 3 drain in
+This release completes ADR 0010 step 2, so publish B can drop every outbox that steps 2 and 3 drain in
 one client-breaking publish, with gameplay closed. Before it, every Shard must run publish A of
 every step, and each query below must return 0 on every Shard:
 
@@ -1191,7 +1194,8 @@ where a parcel waits to route. On a Shard that ever held
 a Shard role, check each dropped outbox's delivery streams as [Removing a table](#removing-a-table)
 says. Publish B deletes these tables, their receivers (`idc_*`), their result reducers, and the
 retry reducers that only drain them (`retry_party_projection`, `retry_guild_projection`,
-`retry_character_profiles`), and can drop the `Deliver` variant of `game_auction_retry`.
+`retry_character_profiles`), the Operator reducer `operator_abandon_profiles_retry`, and can drop
+the `Deliver` variant of `game_auction_retry`.
 
 ### Guild outbox removal
 
@@ -1209,7 +1213,8 @@ so the publish disconnects no client.
 On a split Realm, a World Shard on publish A sends commands with a kind that a Realm Shard on the
 older Module cannot decode: a command answers unavailable, a charter purchase or emblem refunds at
 once, and a Close or Reconcile resends until the Realm Shard is published. Publish the Realm Shard
-and its World Shards together.
+and its World Shards together, with gameplay closed: `game_realm_guild_command` and `game_peer_call`
+are two lanes, so a command still queued in the old outbox could land after a newer one.
 
 Publish B deletes the outbox and its two reducers. Before it, run on every Shard:
 

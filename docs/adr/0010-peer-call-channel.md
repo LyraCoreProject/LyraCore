@@ -313,7 +313,7 @@ Amended for step 2 (accepted 2026-12-02):
   Accepted sends the Success packet of an Invite or a Raid Convert; Refused replays the Refusal;
   Undelivered gives the kind's unavailable notice; a Package command logs and drops. Chat stays on
   the shared lane, in order with Group commands. A Group member who is not its leader resets
-  nothing and hears nothing, as in vmangos (`MiscHandler.cpp:1157`).
+  nothing and hears nothing, as in vmangos (`MiscHandler.cpp:1157` at d9173eca).
 - Instance entry and reset (step 2.3) resend nothing: a player waits on each, so a call that is
   not Accepted ends the entry refused, answers the admission's source with the reason, or answers a
   reset target unavailable at once; an entry answer or a reset result is left to its deadline.
@@ -693,16 +693,39 @@ Found in step 4.1; not done there.
   - Together: P × (0.0533 + 0.002 × N) calls/s per lane. N = 4, P = 2,000: 86.6 + 16 + 20 ≈ 123
     calls/s, about 369 with a threefold burst, against the measured 610.
 
+  Character profiles (kind 6) and Transfer resolution (kind 14) add under 0.0001 calls per player
+  a second: a profile changes on creation, rename, deletion and the first report after a publish,
+  and a resolution runs only for a stuck Transfer.
+
   One lane sends one call per round trip, so it carries a burst of B calls a second while a round
   trip stays under 1 / B: about 2.7 ms for the 369 above. With the measured 1.64 ms round trip on
-  one host (610 calls/s), one lane is enough while 3 × P × (0.0533 + 0.002 × N) ≤ 610: P up to
-  about 3,300 at N = 4, 2,900 at N = 8, 2,400 at N = 16 and 1,700 at N = 32. On separate hosts a
-  round trip of 2.5 ms (400 calls/s) brings N = 4 down to about 2,200. The `/who` term is the only
-  one that grows with N and the only one ordered with nothing else, so it is the first to split
-  off, onto a lane of its own, when a Realm passes these numbers; Realm chat would be next, at the
-  cost of its order with Group commands. Neither is built: this is a recorded follow-up. A Realm
-  with Shards on different hosts must measure its round trip before it relies on one lane. Step 4.1
-  measured large calls (Transfer Imports of up to 975 KB) on one node; see [decision 8](#8-one-transfer-saga).
+  one host (610 calls/s), the command lane is enough while 3 × P × (0.0533 + 0.002 × N) ≤ 610: P
+  up to about 3,300 at N = 4, 2,900 at N = 8, 2,400 at N = 16 and 1,700 at N = 32. On separate
+  hosts a round trip of 2.5 ms (400 calls/s) brings N = 4 down to about 2,200.
+
+  The lane that binds first is the other direction: the Realm Shard's delivery lane to each World
+  Shard (`game_world_delivery`, one outbox row in flight per World Shard). `relay_chat` writes one
+  row per recipient of a Realm chat line, so a World Shard's delivery lane carries one row for each
+  line each of its P Characters hears, whatever N is: 0.02 × A × P rows a second for an audience of
+  A. If all chat were party chat (A = 5) that is 0.1 × P, 200 a second at P = 2,000 and 600 in a
+  threefold burst, at the measured 610. Raid chat (A = 40) is 0.8 × P, and guild chat with 100
+  members online is 2 × P. With 0.01 party, 0.005 raid and 0.005 guild lines (100 online) per
+  player, the lane carries 0.75 × P rows, 2.25 × P in a burst: it is full at about 270 players per
+  World Shard, an order of magnitude before the command lane. Whisper replies, Group events, guild
+  replies and auction notices ride the same lane at under 0.02 × P.
+
+  The relief that follows from these numbers is one delivery per chat line per World Shard that
+  holds a recipient, carrying the line once and its recipients, which that World Shard fans out to
+  its World Sessions. A World Shard's delivery lane then carries one row per line its Characters
+  hear, not per recipient: about P × (0.015 + 0.005 × N) with the mix above (party and raid lines
+  mostly reach one World Shard, guild lines every one), 0.105 × P in a burst at N = 4, so about
+  5,800 players per World Shard; and at most 0.02 × N × P if every audience spans every World
+  Shard, about 2,500 at N = 4. That is the recorded follow-up to step 2 and the next pull request.
+  After it, the command lane binds next; its `/who` term is the only one that grows with N and is
+  ordered with nothing, so it would be the first to move to a lane of its own. A Realm with Shards
+  on different hosts must measure its round trip before it relies on one lane of either kind. Step
+  4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
+  [decision 8](#8-one-transfer-saga).
 - Whether dropping an outbox table removes its `st_outbound_stream` rows.
 - Row counts of the old tables on the production Shard. This proposal read no production state.
 - The pinned Host revision. `native-host/prepare-host.py` pins `7c3ee551`. The local Host checkout
