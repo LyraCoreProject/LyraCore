@@ -882,7 +882,7 @@ exchange Transfers as before.
 
 ### Publishing this release
 
-This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs, and the terrain and navigation
+This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs with Parked Lines, and the terrain and navigation
 Geometry Generations. Publish it once, in this order:
 
 1. Close gameplay. The Party, Guild and Auction notes need it: a command still queued in an old
@@ -1187,6 +1187,17 @@ that, so its cost during a long outage is at most 1,000 rows of at most about 32
 World Shard returns, its Characters hear new lines once the backlog drains, about two seconds at
 the measured lane rate; the lines spoken while it was down are lost, as they would be for a
 Character who was offline.
+
+A crossing Character's lines ([Parked Lines](../CONTEXT.md#chat)) change two payloads and add four
+tables. The Fan-out payload gains a sequence number and a `parkable` flag, and `game_realm_fan_out`
+gains `expires`, `sent` and `answered` and loses its per-row schedule, so a World Shard decodes only Fan-outs from a Realm Shard on the same Module:
+the Fan-outs and the Parked Lines merge and publish together, and no Shard ever runs one without
+the other. Peer Call kind 9 gains the `HandBack` message; a Realm Shard on an older Module refuses
+it, and the line is lost for that one recipient, as it was before. The publish adds the private
+tables `game_realm_handed_back`, `game_realm_fan_out_reaper`, `game_world_released_connection` and
+`game_world_parked_line` with their scheduled reducers `recheck_handed_back`,
+`reap_realm_fan_outs`, `forget_released_connection` and `expire_parked_line`, and disconnects no
+client.
 
 ### Party outbox removal
 

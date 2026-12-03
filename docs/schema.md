@@ -470,10 +470,21 @@ they counted but did not list. `game_realm_delivery` holds a reply batch for one
 Character and connection, with a 15-second expiry; `game_realm_delivery_retry` schedules another
 attempt only after a refused IDC. Successful delivery removes the pending batch.
 `game_realm_fan_out` holds a [Fan-out](../CONTEXT.md#chat) for one World Shard (its recipients,
-the packets once, and the speaker an ignore Gate checks), with the same 15-second expiry;
+the packets once, the speaker an ignore Gate checks, its sequence number and whether a recipient
+in transit gets it later), its expiry (`expires`, indexed) and the directory revision when it was
+sent (`sent`); one a recipient in transit may need stays, marked `answered`, until that expiry, so
+a hand-back can name it, at most 8 MB of them per World Shard (`game_realm_fan_out_lane.kept`).
+`game_realm_fan_out_reaper` deletes expired rows once a second while any exist;
 `game_world_fan_out` is its IDC outbox, and `game_realm_fan_out_retry` schedules another attempt
 after a refused IDC. `game_realm_fan_out_lane` counts, per World Shard, the Fan-outs without a
-result and the lines dropped while 1,000 waited. They are new private tables, so the publish
+result and the lines dropped while 1,000 waited. `game_realm_handed_back` keeps a handed-back
+line (its Fan-out and recipient) until the recipient arrives somewhere after the line was sent;
+`recheck_handed_back` looks again each second. On a World Shard, `game_world_released_connection`
+records for 15 seconds a connection a Transfer released, and `game_world_parked_line`
+holds a [Parked Line](../CONTEXT.md#chat) for one Character (`recipient`) and the connection its
+Handoff waits on, with its Fan-out's sequence number and row id, at most 32 lines and 32 KB a
+Character, each deleted after the Handoff's 30-second wait by `expire_parked_line`. They are new
+private tables, so the publish
 disconnects no client. These tables
 belong to the Realm communication flow and do not follow Character Transfer or deletion sweeps.
 All new tables start empty on migration. See [Realm routing](architecture.md#durable-state-and-extension-points) for the

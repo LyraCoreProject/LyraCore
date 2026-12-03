@@ -63,7 +63,7 @@ pub(super) fn clear_handed_off(ctx: &ReducerContext, connection_id: ConnectionId
 
 /// How long a Handoff waits for its connection. It outlasts the Realm Shard's entering window, so
 /// a late world entry answer cannot write a Handoff marker for a Handoff that has already expired.
-const ADOPTION_MICROS: i64 = 30_000_000;
+pub(super) const ADOPTION_MICROS: i64 = 30_000_000;
 
 /// Writes the Handoff that waits for its connection, replacing an earlier one.
 pub(super) fn expect(ctx: &ReducerContext, handoff: NativeHandoff, request_opcode: u32) {
@@ -102,6 +102,9 @@ pub(super) fn abandon(ctx: &ReducerContext, connection_id: ConnectionId) {
     }
     handoffs.connection_id().delete(connection_id);
     super::realm_shard::cancel_selection(ctx, connection_id);
+    if let Some(guid) = handoff.character_guid {
+        super::realm_communication::drop_parked(ctx, guid, connection_id);
+    }
     if let Some(guid) = handoff
         .character_guid
         .filter(|guid| handoff.transfer_id != 0 && !super::has_world_session(ctx, *guid))
@@ -223,18 +226,22 @@ pub fn native_world_adopt(ctx: &ReducerContext) -> Result<(), String> {
             proven: Some(proven),
         });
     match handoff.character_guid {
-        Some(guid) => super::world::enter_character(
-            ctx,
-            connection,
-            account.id,
-            guid,
-            if handoff.world_port {
-                crate::character::WorldEntry::WorldPort
-            } else {
-                crate::character::WorldEntry::Login
-            },
-            handoff.teleport_counter,
-        ),
+        Some(guid) => {
+            super::world::enter_character(
+                ctx,
+                connection,
+                account.id,
+                guid,
+                if handoff.world_port {
+                    crate::character::WorldEntry::WorldPort
+                } else {
+                    crate::character::WorldEntry::Login
+                },
+                handoff.teleport_counter,
+            )?;
+            super::realm_communication::adopted(ctx, guid, connection_id);
+            Ok(())
+        }
         None => {
             super::current_account(ctx, &connection, account.id)?;
             if crate::peer::world_shard(ctx).is_some() {

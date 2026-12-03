@@ -786,6 +786,7 @@ pub fn idc_native_transfer_moved(
     super::replacement::moved(ctx, account_id, connection, ctx.sender(), world);
     directory::observe_revision(ctx, revision);
     super::realm_party::moved(ctx, character_guid);
+    super::realm_communication::moved(ctx, character_guid);
     let _ = transfer_id;
     Ok(())
 }
@@ -1159,6 +1160,7 @@ pub fn native_transfer_release_answered(
         .is_some()
     {
         super::handoff::write_marker(ctx, connection_id, call.database.0);
+        super::realm_communication::released(ctx, connection_id);
     } else {
         ctx.db
             .game_native_transfer_pending()

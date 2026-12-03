@@ -13,7 +13,9 @@ use spacetimedb::{
     Table, TimeDuration,
 };
 
+use super::handoff::game_native_handoff;
 use super::peer_call::{self, Answer, Outcome};
+use super::realm_shard::game_native_away;
 use super::{
     directory, game_native_player, game_native_world_connection, who::WhoFilter, NativeActive,
     NativeWorldState, Rollback,
@@ -28,7 +30,7 @@ use crate::{
 const REQUEST_LIFETIME_MICROS: i64 = 15_000_000;
 const DELIVERY_RETRY_MICROS: i64 = 250_000;
 
-#[derive(SpacetimeType, Clone)]
+#[derive(SpacetimeType, Clone, PartialEq, Eq)]
 pub struct Participant {
     pub(super) account_id: u64,
     pub(super) connection: u128,
@@ -167,16 +169,25 @@ fn submit(
     Ok(true)
 }
 
-/// Peer Call kind 9. Every message is a read, so none is resent: a request that fails tells the
-/// player at once, and a World Shard's part that fails leaves the query to the Shards that answer.
+/// Peer Call kind 9. No message is resent: a failed request tells its World Session at once, and a
+/// failed query part or hand-back is lost.
 #[derive(SpacetimeType)]
 pub enum Message {
-    /// A Who or a whisper from a player, from its World Shard to the Realm Shard.
+    /// A Who or a whisper from a World Session, from its World Shard to the Realm Shard.
     Request(Request),
     /// The Realm Shard asks one World Shard for its part of a Who or a whisper.
     Query(WorldQueryCall),
     /// One World Shard's part, back to the Realm Shard.
     Answer(WorldAnswerCall),
+    /// A Fan-out line its World Shard could not send to one recipient in transit, by the Fan-out's
+    /// row id; the Realm Shard sends its own copy on.
+    HandBack(HandBackCall),
+}
+
+#[derive(SpacetimeType)]
+pub struct HandBackCall {
+    pub fan_out_id: u64,
+    pub recipient: Participant,
 }
 
 #[derive(SpacetimeType)]
@@ -202,6 +213,9 @@ impl peer_call::Call for Message {
             Self::Request(request) => format!("request of Character {}", request.actor.guid),
             Self::Query(call) => format!("query {}", call.query_id),
             Self::Answer(call) => format!("answer to query {}", call.query_id),
+            Self::HandBack(call) => {
+                format!("line handed back for Character {}", call.recipient.guid)
+            }
         }
     }
 }
@@ -274,6 +288,7 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
         Message::Request(request) => start_query(ctx, request),
         Message::Query(call) => answer_query(ctx, call.query_id, call.request),
         Message::Answer(call) => fold_answer(ctx, call.query_id, call.characters, call.matched),
+        Message::HandBack(call) => handed_back(ctx, call),
     }
 }
 
@@ -292,6 +307,8 @@ pub(super) fn answered(
         Message::Query(call) => shard_failed(ctx, call.query_id, target),
         // The Realm Shard's deadline settles the query without this part.
         Message::Answer(_) => {}
+        // The line is lost for that one recipient.
+        Message::HandBack(_) => {}
     }
     Answer::Settled
 }
@@ -353,7 +370,6 @@ enum Whereabouts {
 /// Sessions, so a whisper asks one World Shard instead of all of them.
 fn whereabouts(ctx: &ReducerContext, name: &str) -> Whereabouts {
     use super::character_names::{game_character_name, game_character_names_ready};
-    use super::realm_shard::game_native_away;
     let Some(entry) = ctx
         .db
         .game_character_name()
@@ -873,18 +889,38 @@ pub struct FanOut {
     packets: Vec<ReplyPacket>,
     ignores: Option<u64>,
     expires_micros: i64,
+    /// Orders the lines parked for one recipient; later lines have higher numbers.
+    sequence: u64,
+    /// Whether a recipient in transit gets the line later: a Realm Chat Line, not a Guild Event.
+    parkable: bool,
 }
 
-#[table(accessor = game_realm_fan_out, scheduled(expire_realm_fan_out))]
+#[table(
+    accessor = game_realm_fan_out,
+    index(accessor = by_expiry, btree(columns = [expires]))
+)]
 pub struct RealmFanOut {
     #[primary_key]
     #[auto_inc]
     pub id: u64,
-    pub scheduled_at: ScheduleAt,
     pub world: Identity,
     pub fan_out: FanOut,
+    /// When `fan_out` expires, for the reaper.
+    pub expires: i64,
+    /// The directory revision when it was sent: an arrival stamped later is newer than the line.
+    pub sent: u64,
+    /// Its World Shard ran it. A parkable one stays until it expires, for a hand-back to name.
+    pub answered: bool,
 }
-crate::virtual_clock_exempt!(game_realm_fan_out);
+
+/// Runs once a second while any Fan-out row exists, and deletes the expired ones.
+#[table(accessor = game_realm_fan_out_reaper, scheduled(reap_realm_fan_outs))]
+pub struct RealmFanOutReaper {
+    #[primary_key]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+}
+crate::virtual_clock_exempt!(game_realm_fan_out_reaper);
 
 #[table(accessor = game_world_fan_out, outbox(remote::idc_world_fan_out))]
 pub struct WorldFanOut {
@@ -906,14 +942,39 @@ pub struct RealmFanOutRetry {
     pub fan_out_id: u64,
 }
 
-/// The Fan-outs queued to one World Shard that have no result yet, and the lines dropped because
-/// that many waited.
+/// The Fan-outs queued to one World Shard that have no result yet, the lines dropped because that
+/// many waited, and the bytes of answered Fan-outs kept for hand-backs.
 #[table(accessor = game_realm_fan_out_lane)]
 pub struct RealmFanOutLane {
     #[primary_key]
     pub world: Identity,
     pub queued: u32,
     pub dropped: u64,
+    pub kept: u64,
+}
+
+// The most bytes of answered Fan-outs the Realm Shard keeps for one World Shard's hand-backs; past
+// it, an answered Fan-out goes at once and a recipient in transit misses that line.
+const KEPT_BYTES: u64 = 8 * 1024 * 1024;
+
+fn kept_bytes(fan_out: &FanOut) -> u64 {
+    let packets: usize = fan_out
+        .packets
+        .iter()
+        .map(|packet| packet.body.len() + 2)
+        .sum();
+    (packets + 32 * fan_out.recipients.len()) as u64
+}
+
+fn insert_fan_out(ctx: &ReducerContext, row: RealmFanOut) -> RealmFanOut {
+    let reapers = ctx.db.game_realm_fan_out_reaper();
+    if reapers.id().find(0).is_none() {
+        reapers.insert(RealmFanOutReaper {
+            id: 0,
+            scheduled_at: ScheduleAt::Interval(TimeDuration::from_micros(1_000_000)),
+        });
+    }
+    ctx.db.game_realm_fan_out().insert(row)
 }
 
 // Bounds one Fan-out's recipient list to about 32 KB and the World Shard reducer that sends it; a
@@ -926,6 +987,8 @@ const FAN_OUT_RECIPIENTS: usize = 1_000;
 const FAN_OUT_BACKLOG: u32 = 1_000;
 
 crate::outside_table_catalog!(
+    game_realm_fan_out_reaper,
+    game_world_released_connection,
     game_realm_communication_request,
     game_realm_query,
     game_realm_query_tally,
@@ -937,7 +1000,9 @@ crate::outside_table_catalog!(
     game_realm_fan_out,
     game_world_fan_out,
     game_realm_fan_out_retry,
-    game_realm_fan_out_lane
+    game_realm_fan_out_lane,
+    game_realm_handed_back,
+    game_world_parked_line
 );
 crate::virtual_clock_exempt!(game_realm_delivery_retry);
 crate::virtual_clock_exempt!(game_realm_fan_out_retry);
@@ -975,6 +1040,7 @@ pub(super) fn fan_out(
     recipients: Vec<Participant>,
     packets: Vec<(u16, Vec<u8>)>,
     ignores: Option<u64>,
+    parkable: bool,
 ) {
     if packets.is_empty() {
         return;
@@ -994,26 +1060,33 @@ pub(super) fn fan_out(
         for recipients in recipients.chunks(FAN_OUT_RECIPIENTS) {
             #[cfg(feature = "package_test_fixture")]
             super::peer_call::fixture::count_outbox(ctx, "fan_out");
-            let pending = ctx.db.game_realm_fan_out().insert(RealmFanOut {
-                id: 0,
-                scheduled_at: (ctx.timestamp + TimeDuration::from_micros(REQUEST_LIFETIME_MICROS))
-                    .into(),
-                world,
-                fan_out: FanOut {
-                    recipients: recipients.to_vec(),
-                    packets: packets.clone(),
-                    ignores,
-                    expires_micros,
+            let mut pending = insert_fan_out(
+                ctx,
+                RealmFanOut {
+                    id: 0,
+                    world,
+                    fan_out: FanOut {
+                        recipients: recipients.to_vec(),
+                        packets: packets.clone(),
+                        ignores,
+                        expires_micros,
+                        sequence: 0,
+                        parkable,
+                    },
+                    expires: expires_micros,
+                    sent: directory::latest_revision(ctx),
+                    answered: false,
                 },
-            });
+            );
+            // Row ids only grow, so a line sent later has a higher number.
+            pending.fan_out.sequence = pending.id;
+            let pending = ctx.db.game_realm_fan_out().id().update(pending);
             send_fan_out(ctx, pending);
         }
     }
 }
 
-// A Fan-out goes to the World Shard named when the line was sent. It is sent again only after
-// that World Shard refused it whole, until it expires; a recipient who has left that World Shard
-// misses the line (see docs/architecture.md#realm-communication).
+// A refused Fan-out goes again whole: docs/architecture.md#world-sessions-and-communication.
 fn send_fan_out(ctx: &ReducerContext, pending: RealmFanOut) {
     let lanes = ctx.db.game_realm_fan_out_lane();
     let mut lane = lanes
@@ -1023,6 +1096,7 @@ fn send_fan_out(ctx: &ReducerContext, pending: RealmFanOut) {
             world: pending.world,
             queued: 0,
             dropped: 0,
+            kept: 0,
         });
     if ctx.timestamp.to_micros_since_unix_epoch() < pending.fan_out.expires_micros {
         if lane.queued >= FAN_OUT_BACKLOG {
@@ -1070,10 +1144,9 @@ pub fn idc_world_fan_out(
     if super::peer_call::fixture::outage(ctx) {
         return Err("this Shard runs no Fan-outs during a debug outage".into());
     }
-    let _ = fan_out_id;
     let fan_out: FanOut = peer_call::decode(&fan_out)?;
     if ctx.timestamp.to_micros_since_unix_epoch() < fan_out.expires_micros {
-        let reached = reach(ctx, &fan_out);
+        let reached = reach(ctx, fan_out_id, &fan_out);
         #[cfg(feature = "package_test_fixture")]
         super::peer_call::fixture::count_outbox_by(ctx, "reached", reached as u64);
         let _ = reached;
@@ -1083,10 +1156,13 @@ pub fn idc_world_fan_out(
 
 /// Sends a Fan-out to each of its recipients whose World Session is in the world on this World
 /// Shard and who does not ignore its speaker, and returns how many it reached.
-pub(super) fn reach(ctx: &ReducerContext, fan_out: &FanOut) -> usize {
+pub(super) fn reach(ctx: &ReducerContext, fan_out_id: u64, fan_out: &FanOut) -> usize {
     let mut reached = 0;
     for recipient in &fan_out.recipients {
         let Ok(connection_id) = ready(ctx, recipient) else {
+            if fan_out.parkable {
+                in_transit(ctx, fan_out_id, recipient, fan_out);
+            }
             continue;
         };
         if fan_out
@@ -1101,6 +1177,371 @@ pub(super) fn reach(ctx: &ReducerContext, fan_out: &FanOut) -> usize {
         reached += 1;
     }
     reached
+}
+
+// Why a line is handed back or parked: docs/architecture.md#world-sessions-and-communication.
+fn in_transit(ctx: &ReducerContext, fan_out_id: u64, recipient: &Participant, fan_out: &FanOut) {
+    let connection_id = ConnectionId::from_u128(recipient.connection);
+    if super::transfer::pending(ctx, connection_id) {
+        hand_back(ctx, fan_out_id, recipient.clone());
+    } else if ctx
+        .db
+        .game_native_handoff()
+        .connection_id()
+        .find(connection_id)
+        .is_some_and(|handoff| {
+            handoff.account_id == recipient.account_id
+                && handoff.character_guid == Some(recipient.guid)
+        })
+    {
+        park(ctx, fan_out_id, recipient, fan_out);
+    } else if ctx
+        .db
+        .game_world_released_connection()
+        .connection()
+        .find(recipient.connection)
+        .is_some()
+    {
+        hand_back(ctx, fan_out_id, recipient.clone());
+    }
+}
+
+/// A connection this World Shard released to a Transfer target lately: a Fan-out still on its way
+/// here for that connection is handed back, not dropped.
+#[table(accessor = game_world_released_connection, scheduled(forget_released_connection))]
+pub struct ReleasedConnection {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub connection: u128,
+}
+crate::virtual_clock_exempt!(game_world_released_connection);
+
+/// Records that a Transfer released `connection_id` from this World Shard, for as long as a line
+/// sent before the release can still arrive.
+pub(super) fn released(ctx: &ReducerContext, connection_id: ConnectionId) {
+    let released = ctx.db.game_world_released_connection();
+    released.connection().delete(connection_id.to_u128());
+    released.insert(ReleasedConnection {
+        id: 0,
+        connection: connection_id.to_u128(),
+        scheduled_at: (ctx.timestamp + TimeDuration::from_micros(REQUEST_LIFETIME_MICROS)).into(),
+    });
+}
+
+#[reducer]
+pub fn forget_released_connection(
+    ctx: &ReducerContext,
+    released: ReleasedConnection,
+) -> Result<(), String> {
+    if !crate::time::scheduler_authorized(ctx) {
+        return Err("scheduler only".into());
+    }
+    ctx.db
+        .game_world_released_connection()
+        .id()
+        .delete(released.id);
+    Ok(())
+}
+
+fn hand_back(ctx: &ReducerContext, fan_out_id: u64, recipient: Participant) {
+    let Some(realm) = realm_shard(ctx) else {
+        return;
+    };
+    #[cfg(feature = "package_test_fixture")]
+    super::peer_call::fixture::count_outbox(ctx, "hand_back");
+    let guid = recipient.guid;
+    let call = Message::HandBack(HandBackCall {
+        fan_out_id,
+        recipient,
+    });
+    if let Err(oversized) = peer_call::try_send(ctx, realm, &call) {
+        spacetimedb::log::error!("a line for Character {guid} is lost: {oversized}");
+    }
+}
+
+/// A Parked Line: a Realm Chat Line for a Character whose Handoff waits for adoption here.
+#[table(
+    accessor = game_world_parked_line,
+    scheduled(expire_parked_line),
+    index(accessor = by_recipient, btree(columns = [recipient]))
+)]
+pub struct ParkedLine {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    pub recipient: u64,
+    pub account_id: u64,
+    pub connection: u128,
+    pub sequence: u64,
+    pub fan_out_id: u64,
+    pub packets: Vec<ReplyPacket>,
+    pub ignores: Option<u64>,
+    pub bytes: u32,
+}
+crate::virtual_clock_exempt!(game_world_parked_line);
+
+const PARKED_LINES: usize = 32;
+const PARKED_BYTES: u32 = 32 * 1024;
+
+fn park(ctx: &ReducerContext, fan_out_id: u64, recipient: &Participant, fan_out: &FanOut) {
+    let lines = ctx.db.game_world_parked_line();
+    let bytes = fan_out
+        .packets
+        .iter()
+        .map(|packet| packet.body.len() as u32 + 2)
+        .sum::<u32>();
+    let parked: Vec<(u64, u64, u32)> = lines
+        .by_recipient()
+        .filter(recipient.guid)
+        .map(|line| (line.sequence, line.id, line.bytes))
+        .collect();
+    let Some(dropped) = make_room(parked, fan_out.sequence, bytes) else {
+        return;
+    };
+    for id in dropped {
+        lines.id().delete(id);
+    }
+    lines.insert(ParkedLine {
+        id: 0,
+        // A line lives as long as a Handoff waits for adoption.
+        scheduled_at: (ctx.timestamp + TimeDuration::from_micros(super::handoff::ADOPTION_MICROS))
+            .into(),
+        recipient: recipient.guid,
+        account_id: recipient.account_id,
+        connection: recipient.connection,
+        sequence: fan_out.sequence,
+        fan_out_id,
+        packets: fan_out.packets.clone(),
+        ignores: fan_out.ignores,
+        bytes,
+    });
+}
+
+/// The ids of `parked` (sequence, id, bytes) to drop so a new line of `sequence` and `bytes` fits
+/// in 32 lines and 32 KB, dropping the lowest sequences first; None when the new line is one of
+/// them, which drops nothing.
+fn make_room(mut parked: Vec<(u64, u64, u32)>, sequence: u64, bytes: u32) -> Option<Vec<u64>> {
+    parked.sort_unstable();
+    let mut count = parked.len() + 1;
+    let mut total = parked.iter().map(|(_, _, bytes)| bytes).sum::<u32>() + bytes;
+    let mut dropped = Vec::new();
+    let mut oldest = parked.into_iter().peekable();
+    while count > PARKED_LINES || total > PARKED_BYTES {
+        match oldest.next_if(|(older, _, _)| *older < sequence) {
+            Some((_, id, line_bytes)) => {
+                dropped.push(id);
+                count -= 1;
+                total -= line_bytes;
+            }
+            None => return None,
+        }
+    }
+    Some(dropped)
+}
+
+/// Sends Character `guid`'s Parked Lines to `connection_id` in Fan-out order. A Character that a
+/// reaped Instance sends on hands them back instead, for its next World Shard. Lines parked for
+/// another Character of a Handoff that `handoff::expect` replaced are never sent and expire.
+pub(super) fn adopted(ctx: &ReducerContext, guid: u64, connection_id: ConnectionId) {
+    let entered = local_participant(ctx, connection_id).is_some_and(|actor| actor.guid == guid);
+    let departing = !entered && super::transfer::pending(ctx, connection_id);
+    let lines = ctx.db.game_world_parked_line();
+    let mut parked: Vec<ParkedLine> = lines.by_recipient().filter(guid).collect();
+    parked.sort_by_key(|line| (line.sequence, line.id));
+    for line in parked {
+        lines.id().delete(line.id);
+        if line.connection != connection_id.to_u128() {
+            continue;
+        }
+        if departing {
+            hand_back(
+                ctx,
+                line.fan_out_id,
+                Participant {
+                    account_id: line.account_id,
+                    connection: line.connection,
+                    guid,
+                },
+            );
+            continue;
+        }
+        if !entered
+            || line
+                .ignores
+                .is_some_and(|speaker| super::chat::ignores(ctx, guid, speaker))
+        {
+            continue;
+        }
+        for ReplyPacket { opcode, body } in line.packets {
+            super::send_raw(ctx, connection_id, opcode, body, false);
+        }
+    }
+}
+
+/// Drops the lines parked for Character `guid` on `connection_id`, whose Handoff ended unadopted.
+pub(super) fn drop_parked(ctx: &ReducerContext, guid: u64, connection_id: ConnectionId) {
+    let lines = ctx.db.game_world_parked_line();
+    for line in lines.by_recipient().filter(guid) {
+        if line.connection == connection_id.to_u128() {
+            lines.id().delete(line.id);
+        }
+    }
+}
+
+#[reducer]
+pub fn expire_parked_line(ctx: &ReducerContext, line: ParkedLine) -> Result<(), String> {
+    if !crate::time::scheduler_authorized(ctx) {
+        return Err("scheduler only".into());
+    }
+    ctx.db.game_world_parked_line().id().delete(line.id);
+    Ok(())
+}
+
+/// A handed-back line the Realm Shard keeps until its recipient arrives somewhere after the line was
+/// sent; it goes on at that directory move.
+#[table(
+    accessor = game_realm_handed_back,
+    scheduled(recheck_handed_back),
+    index(accessor = by_character, btree(columns = [character]))
+)]
+pub struct HandedBack {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub scheduled_at: ScheduleAt,
+    pub character: u64,
+    pub fan_out_id: u64,
+    pub recipient: Participant,
+}
+crate::virtual_clock_exempt!(game_realm_handed_back);
+
+// A directory move sends kept lines on at once; this catches any other new arrival.
+const HANDED_BACK_RECHECK_MICROS: i64 = 1_000_000;
+
+// Sends on only a line this Realm Shard sent the handing World Shard for that recipient. No honest
+// World Shard hands one line back twice for one recipient, so this does not look for a repeat.
+fn handed_back(ctx: &ReducerContext, call: HandBackCall) -> Result<(), String> {
+    directory::require_world(ctx)?;
+    if !ctx
+        .db
+        .game_realm_fan_out()
+        .id()
+        .find(call.fan_out_id)
+        .is_some_and(|row| {
+            row.world == ctx.sender()
+                && row.fan_out.parkable
+                && row.fan_out.recipients.contains(&call.recipient)
+        })
+    {
+        return Err("no Fan-out to this World Shard named that recipient".into());
+    }
+    hand_on(ctx, call.fan_out_id, call.recipient);
+    Ok(())
+}
+
+// Sends `recipient` its own copy of the line once it arrived somewhere after the line was sent,
+// keeps the line until then, and drops it when it expired or the Character is on no World Shard.
+fn hand_on(ctx: &ReducerContext, fan_out_id: u64, recipient: Participant) {
+    let Some(row) = ctx.db.game_realm_fan_out().id().find(fan_out_id) else {
+        return;
+    };
+    if ctx.timestamp.to_micros_since_unix_epoch() >= row.fan_out.expires_micros {
+        return;
+    }
+    let Some(world) = current_world(ctx, &recipient) else {
+        return;
+    };
+    let arrival = ctx
+        .db
+        .game_native_away()
+        .account_id()
+        .find(recipient.account_id)
+        .map_or(0, |away| away.arrival);
+    if arrival <= row.sent {
+        ctx.db.game_realm_handed_back().insert(HandedBack {
+            id: 0,
+            scheduled_at: (ctx.timestamp + TimeDuration::from_micros(recheck_micros(ctx))).into(),
+            character: recipient.guid,
+            fan_out_id,
+            recipient,
+        });
+        return;
+    }
+    #[cfg(feature = "package_test_fixture")]
+    super::peer_call::fixture::count_outbox(ctx, "fan_out");
+    let pending = insert_fan_out(
+        ctx,
+        RealmFanOut {
+            id: 0,
+            world,
+            expires: row.expires,
+            sent: directory::latest_revision(ctx),
+            answered: false,
+            fan_out: FanOut {
+                recipients: vec![recipient],
+                ..row.fan_out
+            },
+        },
+    );
+    send_fan_out(ctx, pending);
+}
+
+fn recheck_micros(_ctx: &ReducerContext) -> i64 {
+    #[cfg(feature = "package_test_fixture")]
+    if super::peer_call::fixture::recheck_off(_ctx) {
+        return REQUEST_LIFETIME_MICROS;
+    }
+    HANDED_BACK_RECHECK_MICROS
+}
+
+#[reducer]
+pub fn recheck_handed_back(ctx: &ReducerContext, line: HandedBack) -> Result<(), String> {
+    if !crate::time::scheduler_authorized(ctx) {
+        return Err("scheduler only".into());
+    }
+    // Deleted here, so a directory move in the meantime cannot send this line on a second time.
+    ctx.db.game_realm_handed_back().id().delete(line.id);
+    hand_on(ctx, line.fan_out_id, line.recipient);
+    Ok(())
+}
+
+/// Sends the lines kept for Character `guid` on in Fan-out order, now that its directory moved.
+pub(super) fn moved(ctx: &ReducerContext, guid: u64) {
+    let kept = ctx.db.game_realm_handed_back();
+    let fan_outs = ctx.db.game_realm_fan_out();
+    let mut lines: Vec<(u64, HandedBack)> = kept
+        .by_character()
+        .filter(guid)
+        .map(|line| {
+            let sequence = fan_outs
+                .id()
+                .find(line.fan_out_id)
+                .map_or(u64::MAX, |row| row.fan_out.sequence);
+            (sequence, line)
+        })
+        .collect();
+    lines.sort_by_key(|(sequence, line)| (*sequence, line.id));
+    for (_, line) in lines {
+        kept.id().delete(line.id);
+        hand_on(ctx, line.fan_out_id, line.recipient);
+    }
+}
+
+/// Drops the lines kept for Character `guid`, whose World Session ended.
+pub(super) fn away_ended(ctx: &ReducerContext, guid: u64) {
+    let kept = ctx.db.game_realm_handed_back();
+    let ids: Vec<u64> = kept
+        .by_character()
+        .filter(guid)
+        .map(|line| line.id)
+        .collect();
+    for id in ids {
+        kept.id().delete(id);
+    }
 }
 
 // The World Session of `recipient` on this World Shard, if it is in the world and current.
@@ -1136,12 +1577,24 @@ pub fn world_fan_out_answered(
         if lane.queued == 0 {
             lane.dropped = 0;
         }
-        lanes.world().delete(call.database.0);
-        lanes.insert(lane);
+        lanes.world().update(lane);
     }
     let pending = ctx.db.game_realm_fan_out();
     if result.is_ok() {
-        pending.id().delete(call.fan_out_id);
+        let lane = lanes.world().find(call.database.0);
+        match (pending.id().find(call.fan_out_id), lane) {
+            (Some(mut row), Some(mut lane))
+                if row.fan_out.parkable && lane.kept + kept_bytes(&row.fan_out) <= KEPT_BYTES =>
+            {
+                lane.kept += kept_bytes(&row.fan_out);
+                lanes.world().update(lane);
+                row.answered = true;
+                pending.id().update(row);
+            }
+            _ => {
+                pending.id().delete(call.fan_out_id);
+            }
+        }
     } else if pending.id().find(call.fan_out_id).is_some() {
         // A refused Fan-out sent nothing, so it goes again whole.
         ctx.db.game_realm_fan_out_retry().insert(RealmFanOutRetry {
@@ -1158,18 +1611,39 @@ pub fn retry_realm_fan_out(ctx: &ReducerContext, retry: RealmFanOutRetry) -> Res
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    if let Some(pending) = ctx.db.game_realm_fan_out().id().find(retry.fan_out_id) {
+    if let Some(pending) = ctx
+        .db
+        .game_realm_fan_out()
+        .id()
+        .find(retry.fan_out_id)
+        .filter(|row| !row.answered)
+    {
         send_fan_out(ctx, pending);
     }
     Ok(())
 }
 
 #[reducer]
-pub fn expire_realm_fan_out(ctx: &ReducerContext, pending: RealmFanOut) -> Result<(), String> {
+pub fn reap_realm_fan_outs(ctx: &ReducerContext, reaper: RealmFanOutReaper) -> Result<(), String> {
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    ctx.db.game_realm_fan_out().id().delete(pending.id);
+    let rows = ctx.db.game_realm_fan_out();
+    let lanes = ctx.db.game_realm_fan_out_lane();
+    let now = ctx.timestamp.to_micros_since_unix_epoch();
+    let expired: Vec<RealmFanOut> = rows.by_expiry().filter(i64::MIN..=now).collect();
+    for row in expired {
+        if row.answered {
+            if let Some(mut lane) = lanes.world().find(row.world) {
+                lane.kept = lane.kept.saturating_sub(kept_bytes(&row.fan_out));
+                lanes.world().update(lane);
+            }
+        }
+        rows.id().delete(row.id);
+    }
+    if rows.iter().next().is_none() {
+        ctx.db.game_realm_fan_out_reaper().id().delete(reaper.id);
+    }
     Ok(())
 }
 
@@ -1267,10 +1741,10 @@ pub fn expire_realm_delivery(ctx: &ReducerContext, pending: RealmDelivery) -> Re
 #[cfg(feature = "package_test_fixture")]
 pub(super) mod fixture_parts {
     use super::{
-        game_world_fan_out, reach as send_here, Command, FanOut, OnlineCharacter, Participant,
-        ReplyPacket, Request, Whisper, Who, WorldFanOut,
+        game_native_handoff, game_world_fan_out, reach as send_here, Command, FanOut,
+        OnlineCharacter, Participant, ReplyPacket, Request, Whisper, Who, WorldFanOut,
     };
-    use spacetimedb::ReducerContext;
+    use spacetimedb::{ReducerContext, Table};
 
     /// Sends one guild line of `speaker` to `first..first + count` on this World Shard.
     pub(in crate::native) fn fan_out(
@@ -1296,6 +1770,7 @@ pub(super) mod fixture_parts {
         .expect("a guild line encodes");
         send_here(
             ctx,
+            0,
             &FanOut {
                 recipients: (first..first + u64::from(count)).map(participant).collect(),
                 packets: vec![ReplyPacket {
@@ -1304,8 +1779,70 @@ pub(super) mod fixture_parts {
                 }],
                 ignores: Some(speaker),
                 expires_micros: i64::MAX,
+                sequence: 0,
+                parkable: true,
             },
         )
+    }
+
+    /// Hands back the line of Fan-out `fan_out_id` for fixture Character `guid`.
+    pub(in crate::native) fn hand_back(ctx: &ReducerContext, fan_out_id: u64, guid: u64) {
+        super::hand_back(ctx, fan_out_id, participant(guid));
+    }
+
+    /// Records that a Transfer released fixture Character `guid`'s connection from this World Shard.
+    pub(in crate::native) fn released(ctx: &ReducerContext, guid: u64) {
+        super::released(
+            ctx,
+            spacetimedb::ConnectionId::from_u128(participant(guid).connection),
+        );
+    }
+
+    /// Adopts fixture Character `guid`'s Handoff as a reaped Instance does, sending it on: its
+    /// Transfer is pending and it does not enter.
+    pub(in crate::native) fn depart_at_adoption(ctx: &ReducerContext, guid: u64) {
+        use crate::native::transfer::{game_native_transfer_pending, NativeTransferPending};
+        let connection_id = spacetimedb::ConnectionId::from_u128(participant(guid).connection);
+        ctx.db
+            .game_native_transfer_pending()
+            .insert(NativeTransferPending { connection_id });
+        ctx.db
+            .game_native_handoff()
+            .connection_id()
+            .delete(connection_id);
+        super::adopted(ctx, guid, connection_id);
+    }
+
+    /// On the Realm Shard, sends one line to fixture Character `guid`, as a Realm Chat Line when
+    /// `parkable` and as a Guild Event otherwise.
+    pub(in crate::native) fn line(ctx: &ReducerContext, guid: u64, parkable: bool) {
+        super::fan_out(
+            ctx,
+            vec![participant(guid)],
+            vec![(0x96, b"fixture line".to_vec())],
+            None,
+            parkable,
+        );
+    }
+
+    /// Gives fixture Characters `first..first + count` a Handoff that waits for adoption here.
+    pub(in crate::native) fn await_adoption(ctx: &ReducerContext, first: u64, count: u32) {
+        for guid in first..first + u64::from(count) {
+            ctx.db
+                .game_native_handoff()
+                .insert(crate::native::handoff::NativeHandoff {
+                    connection_id: spacetimedb::ConnectionId::from_u128(u128::from(guid)),
+                    server_seed: 0,
+                    account_id: guid,
+                    client_seed: 0,
+                    client_proof: Vec::new(),
+                    character_guid: Some(guid),
+                    world_port: false,
+                    teleport_counter: 0,
+                    transfer_id: 0,
+                    transfer_source: None,
+                });
+        }
     }
 
     /// Queues a guild line Fan-out for `recipient` on `world` that expired a second ago.
@@ -1322,6 +1859,8 @@ pub(super) mod fixture_parts {
             }],
             ignores: None,
             expires_micros: ctx.timestamp.to_micros_since_unix_epoch() - 1_000_000,
+            sequence: 0,
+            parkable: false,
         };
         crate::peer::queue(
             ctx.db.game_world_fan_out(),
@@ -1451,5 +1990,48 @@ pub(super) mod fixture_parts {
             away_kind: 0,
             away_message: String::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod parked_line_tests {
+    use super::{make_room, PARKED_BYTES, PARKED_LINES};
+
+    // (sequence, id, bytes), with the id ten times the sequence.
+    fn lines(sequences: impl IntoIterator<Item = u64>, bytes: u32) -> Vec<(u64, u64, u32)> {
+        sequences
+            .into_iter()
+            .map(|sequence| (sequence, sequence * 10, bytes))
+            .collect()
+    }
+
+    #[test]
+    fn a_33rd_line_drops_the_lowest_sequence() {
+        let full = lines(10..10 + PARKED_LINES as u64, 300);
+        assert_eq!(make_room(full.clone(), 50, 300), Some(vec![100]));
+        assert_eq!(make_room(full[..31].to_vec(), 50, 300), Some(vec![]));
+        // A late line that ranks among the parked ones still drops the lowest.
+        assert_eq!(make_room(full, 20, 300), Some(vec![100]));
+    }
+
+    #[test]
+    fn a_late_line_older_than_every_parked_line_is_not_parked_and_drops_nothing() {
+        let full = lines(10..10 + PARKED_LINES as u64, 300);
+        assert_eq!(make_room(full, 5, 300), None);
+    }
+
+    #[test]
+    fn past_32_kb_the_lowest_sequences_go_until_the_new_line_fits() {
+        let parked = vec![(1, 10, 16 * 1024), (2, 20, 10 * 1024), (3, 30, 4 * 1024)];
+        assert_eq!(make_room(parked.clone(), 9, 2 * 1024), Some(vec![]));
+        assert_eq!(make_room(parked.clone(), 9, 2 * 1024 + 1), Some(vec![10]));
+        assert_eq!(make_room(parked.clone(), 9, 20 * 1024), Some(vec![10, 20]));
+        assert_eq!(make_room(parked, 0, 3 * 1024), None);
+    }
+
+    #[test]
+    fn a_line_over_32_kb_alone_is_not_parked_and_drops_nothing() {
+        assert_eq!(make_room(vec![(1, 10, 100)], 9, PARKED_BYTES + 1), None);
+        assert_eq!(make_room(Vec::new(), 9, PARKED_BYTES), Some(vec![]));
     }
 }
