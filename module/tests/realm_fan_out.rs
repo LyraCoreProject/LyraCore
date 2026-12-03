@@ -232,6 +232,13 @@ impl Realm {
             .connect_shard_reducers(&self.worlds[world], &["SELECT * FROM game_native_packet"])
     }
 
+    // A Fan-out row stays on the Realm Shard until its World Shard has sent it.
+    fn fan_outs_answered(&self) -> bool {
+        self.shard
+            .query_database_rows(&self.realm, "SELECT id FROM game_realm_fan_out")
+            .is_empty()
+    }
+
     fn party_command(&self, world: usize, guid: u64, opcode: u32, body: &[u8]) {
         self.call(
             &self.worlds[world],
@@ -241,26 +248,44 @@ impl Realm {
     }
 }
 
-// The chat lines each World Session received on `wire`, gathered until none arrives for 2 s.
-fn received(wire: &mut ReducerConnection) -> BTreeMap<u128, u32> {
+// The chat lines each World Session received on `wire`, once the Realm Shard holds no Fan-out
+// (each goes when its World Shard has sent it) and `expected` lines have come.
+fn received(realm: &Realm, wire: &mut ReducerConnection, expected: u32) -> BTreeMap<u128, u32> {
+    assert!(
+        poll_until(Duration::from_secs(30), || realm.fan_outs_answered()),
+        "a Fan-out waited for its World Shard"
+    );
     let mut lines = BTreeMap::new();
     let deadline = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < deadline {
-        let packets = wire
-            .wait_for_packets(Duration::from_secs(2))
-            .unwrap_or_default();
-        if packets.is_empty() {
-            break;
-        }
-        for packet in packets {
-            if let (Some(SMSG_MESSAGECHAT), support::NativeAudience::Connection(connection)) =
-                (packet.opcode, &packet.audience)
-            {
-                *lines.entry(*connection).or_insert(0) += 1;
+    loop {
+        let heard = lines.values().sum::<u32>();
+        if heard >= expected || Instant::now() > deadline {
+            // Anything more is a line sent twice, already committed and on its way.
+            let more = wire
+                .wait_for_packets(Duration::from_millis(500))
+                .unwrap_or_default();
+            if more.is_empty() {
+                break;
             }
+            count_lines(&mut lines, more);
+            continue;
         }
+        let packets = wire
+            .wait_for_packets(Duration::from_secs(1))
+            .unwrap_or_default();
+        count_lines(&mut lines, packets);
     }
     lines
+}
+
+fn count_lines(lines: &mut BTreeMap<u128, u32>, packets: Vec<support::NativePacket>) {
+    for packet in packets {
+        if let (Some(SMSG_MESSAGECHAT), support::NativeAudience::Connection(connection)) =
+            (packet.opcode, &packet.audience)
+        {
+            *lines.entry(*connection).or_insert(0) += 1;
+        }
+    }
 }
 
 fn each_once(lines: &BTreeMap<u128, u32>, guids: impl IntoIterator<Item = u64>) -> bool {
@@ -332,7 +357,10 @@ fn a_guild_line_reaches_each_world_session_once_and_skips_a_recipient_who_moved(
         realm.counted(&realm.worlds[0], "reached"),
         realm.counted(&realm.worlds[1], "reached")
     );
-    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        poll_until(Duration::from_secs(30), || realm.fan_outs_answered()),
+        "a Fan-out waited for its World Shard"
+    );
     assert_eq!(
         realm.counted(&realm.worlds[0], "reached"),
         4,
@@ -413,13 +441,13 @@ fn a_guild_and_an_officer_line_reach_each_listener_once_and_skip_an_ignorer_and_
     );
     let mut wire = realm.listen(0);
     realm.say(GUILD, "guild");
-    let lines = received(&mut wire);
+    let lines = received(&realm, &mut wire, 3);
     assert!(
         each_once(&lines, [SPEAKER, 400_000, 400_002]),
         "guild line: {lines:?}"
     );
     realm.say(OFFICER, "officers");
-    let lines = received(&mut wire);
+    let lines = received(&realm, &mut wire, 2);
     assert!(
         each_once(&lines, [SPEAKER, 400_000]),
         "officer line: {lines:?}"
@@ -439,25 +467,32 @@ fn a_party_and_a_raid_line_reach_every_member_once_with_the_speakers_echo() {
     realm.sessions(0, SPEAKER, 1);
     realm.sessions(0, 410_000, 1);
     realm.sessions(1, 410_001, 1);
-    for (world, guid) in [(0, 410_000u64), (1, 410_001)] {
+    // An invite and its accept travel on different World Shards' lanes, so each waits for the last.
+    let rows = |query: &str| realm.shard.query_database_rows(&realm.realm, query).len();
+    for (world, guid, members) in [(0, 410_000u64, 2), (1, 410_001, 3)] {
         let mut name = format!("Member{guid}").into_bytes();
         name.push(0);
         realm.party_command(0, SPEAKER, CMSG_GROUP_INVITE, &name);
-        std::thread::sleep(Duration::from_millis(500));
+        assert!(
+            poll_until(Duration::from_secs(30), || rows(&format!(
+                "SELECT id FROM game_group_invite WHERE target_guid = {guid}"
+            )) == 1),
+            "the Realm Shard did not store the invite"
+        );
         realm.party_command(world, guid, CMSG_GROUP_ACCEPT, &[]);
-        std::thread::sleep(Duration::from_millis(500));
+        assert!(
+            poll_until(Duration::from_secs(30), || rows(
+                "SELECT character_guid FROM game_group_member"
+            ) == members),
+            "the Group did not form"
+        );
     }
-    assert!(
-        poll_until(Duration::from_secs(30), || realm
-            .shard
-            .query_database_rows(&realm.realm, "SELECT character_guid FROM game_group_member")
-            .len()
-            == 3),
-        "the Group did not form"
-    );
     let (mut first, mut second) = (realm.listen(0), realm.listen(1));
     realm.say(PARTY, "party");
-    let (on_first, on_second) = (received(&mut first), received(&mut second));
+    let (on_first, on_second) = (
+        received(&realm, &mut first, 2),
+        received(&realm, &mut second, 1),
+    );
     assert!(
         each_once(&on_first, [SPEAKER, 410_000]),
         "party line: {on_first:?}"
@@ -467,11 +502,11 @@ fn a_party_and_a_raid_line_reach_every_member_once_with_the_speakers_echo() {
         "party line: {on_second:?}"
     );
     realm.party_command(0, SPEAKER, CMSG_GROUP_RAID_CONVERT, &[]);
-    std::thread::sleep(Duration::from_secs(1));
-    received(&mut first);
-    received(&mut second);
     realm.say(RAID, "raid");
-    let (on_first, on_second) = (received(&mut first), received(&mut second));
+    let (on_first, on_second) = (
+        received(&realm, &mut first, 2),
+        received(&realm, &mut second, 1),
+    );
     assert!(
         each_once(&on_first, [SPEAKER, 410_000]),
         "raid line: {on_first:?}"
@@ -490,7 +525,7 @@ fn a_guild_line_to_more_than_1000_recipients_on_one_world_shard_reaches_each_onc
     let mut wire = realm.listen(0);
     let before = realm.counted(&realm.realm, "fan_out");
     realm.speak();
-    let lines = received(&mut wire);
+    let lines = received(&realm, &mut wire, 1_101);
     assert_eq!(realm.counted(&realm.realm, "fan_out") - before, 2);
     assert!(
         each_once(&lines, std::iter::once(SPEAKER).chain(420_000..421_100)),
@@ -511,13 +546,23 @@ fn a_refused_fan_out_goes_again_and_reaches_each_recipient_once() {
     let mut wire = realm.listen(0);
     realm.call(&realm.worlds[0], "debug_set_peer_call_outage", &["true"]);
     realm.speak();
-    std::thread::sleep(Duration::from_secs(2));
     assert!(
-        received(&mut wire).is_empty(),
-        "a refused line was delivered"
+        poll_until(Duration::from_secs(30), || !realm
+            .shard
+            .query_database_rows(&realm.realm, "SELECT id FROM game_realm_fan_out_retry")
+            .is_empty()),
+        "the World Shard did not refuse the Fan-out"
     );
+    // A refused Fan-out's reducer committed nothing, so no packet of it exists.
+    let mut lines = BTreeMap::new();
+    count_lines(
+        &mut lines,
+        wire.wait_for_packets(Duration::from_millis(500))
+            .unwrap_or_default(),
+    );
+    assert!(lines.is_empty(), "a refused line was delivered");
     realm.call(&realm.worlds[0], "debug_set_peer_call_outage", &["false"]);
-    let lines = received(&mut wire);
+    let lines = received(&realm, &mut wire, 3);
     assert!(each_once(&lines, [SPEAKER, 430_000, 430_001]), "{lines:?}");
 }
 
@@ -535,16 +580,19 @@ fn an_expired_fan_out_reaches_no_one() {
         &[&realm.id(&realm.worlds[0]), "440000"],
     );
     assert!(
-        received(&mut wire).is_empty(),
-        "an expired line was delivered"
-    );
-    assert!(
         poll_until(Duration::from_secs(10), || realm
             .shard
             .query_database_rows(&realm.realm, "SELECT id FROM game_world_fan_out")
             .is_empty()),
         "the expired Fan-out was not answered"
     );
+    let mut lines = BTreeMap::new();
+    count_lines(
+        &mut lines,
+        wire.wait_for_packets(Duration::from_millis(500))
+            .unwrap_or_default(),
+    );
+    assert!(lines.is_empty(), "an expired line was delivered");
     assert_eq!(realm.counted(&realm.worlds[0], "reached"), 0);
 }
 
