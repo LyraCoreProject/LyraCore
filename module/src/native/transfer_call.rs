@@ -5,7 +5,6 @@ use spacetimedb::{Identity, ReducerContext, SpacetimeType};
 
 use super::package_relocation;
 use super::peer_call::{self, Answer, Outcome};
-use super::teleport::NativeTeleportOrigin;
 
 /// Where a Character goes and which Transfer moves it.
 #[derive(SpacetimeType, Clone, PartialEq, Eq, Debug)]
@@ -44,8 +43,6 @@ pub(crate) struct Adoption {
     /// The BSATN of the Account's `crate::auth::Session`.
     pub(crate) session: Vec<u8>,
     pub(crate) teleport_counter: u32,
-    /// Where an aborted Transfer puts the Character back; only its source reads it.
-    pub(crate) origin: Option<NativeTeleportOrigin>,
     pub(crate) world_port: bool,
 }
 
@@ -170,9 +167,4 @@ pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome)
         Some(package) => package_relocation::answered(ctx, package, outcome),
         None => super::transfer::answered(ctx, message, outcome),
     }
-}
-
-/// The kind 13 calls this Shard has not settled, with their targets.
-pub(super) fn unsettled(ctx: &ReducerContext) -> Vec<(Identity, Message)> {
-    peer_call::unsettled::<Message>(ctx)
 }

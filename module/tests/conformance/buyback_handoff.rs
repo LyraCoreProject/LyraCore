@@ -211,7 +211,6 @@ fn receive_handoff_via(
             );
             payload.extend(1u32.to_le_bytes());
             payload.push(1);
-            payload.push(1);
             bytes_field(
                 &mut payload,
                 &spacetimedb::sats::bsatn::to_vec(&account).unwrap(),

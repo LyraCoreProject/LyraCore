@@ -540,8 +540,9 @@ Step 4.3 moves the World Session Traveller to kind 13:
 
 - `Traveller::WorldSession` carries the connection and the `connected` flag on every step; only the
   Import adds what the target needs to adopt the World Session (seeds, proof, the Session, teleport
-  counter, origin and `world_port`), because Moved and Release read only the connection and a
-  crossing resolved "held" has only its departure record to build them from. The variant is
+  counter and `world_port`), because Moved and Release read only the connection and a crossing
+  resolved "held" has only its departure record to build them from. The origin stays in the
+  source's departure record, which an abort reads. The variant is
   appended, so a Package step keeps its layout. The Import decodes the Account, the Session and the
   export blob strictly, and each is pinned.
 - A World Session Import that comes back Refused, Undelivered or Abandoned aborts: the source lifts
@@ -551,11 +552,26 @@ Step 4.3 moves the World Session Traveller to kind 13:
   the target, fenced by the arrival and with no deadline. The connected Release lifts the fence and
   starts the 30 s adoption deadline (`handoff::await_adoption`), so a Release that waited on resends
   never expires a Handoff. Its answer makes the source write the Handoff marker, or, when the source
-  lost the connection, send a Release with `connected = false`, which drops the Handoff and reports
-  the World Session closed. A Release that lands after the Handoff expired, a replay or that second
-  Release, finds neither Handoff nor arrival fence and answers Ok.
+  lost the connection, send a Release with `connected = false`. That one usually lands milliseconds
+  later, finds the unfenced Handoff, drops it and reports the World Session closed; landing after
+  the Handoff expired, it finds neither Handoff nor arrival fence and answers Ok. A connected Release
+  that runs again within the deadline finds the Handoff and restarts its 30 s. Only a Peer Shard
+  can cause that: the source sends the connected Release once, when the Realm Shard accepts the
+  move, and resends it only after an `Err`, which committed nothing; the host answers a repeated
+  delivery from the stored outcome without running the reducer. No client can keep a Handoff alive.
 - The size check measures the kind 13 Peer Call row before anything is queued; its envelope stays
   under 1 KiB of the 64 KiB departure margin.
+- The lanes, measured once on one node with the pinned Host. Forty World Sessions of about 390 KB
+  each, acknowledged at once: Imports committed on the target 0.10 to 0.49 s after the first
+  acknowledgement, and the loading screens ended 0.49 to 0.75 s after it (median 0.60 s). One
+  crossing alone took 23 to 31 ms from acknowledgement to adoption. With 200 small calls queued to
+  the Realm Shard in the transaction before the acknowledgement it took 385 ms, about 1.8 ms per
+  call ahead of the Moved on that lane. Behind one Package Import of about 900 KB queued to the
+  target just before, it took 47 ms. At that rate a crossing waits about 2 s for each thousand
+  calls ahead of it on the Realm Shard's lane. No loading-screen timeout of the 1.12 client is known
+  here, so no backlog is named at which a crossing fails. After an outage of the Realm Shard the
+  channel's backoff has grown to its 30 s ceiling, so a player can wait up to about 30 s more on
+  the loading screen once the Realm Shard answers again.
 - Upgrade, decision 6. Publish A sends every World Session step as kind 13. It keeps
   `idc_native_transfer`, `idc_native_transfer_moved`, `idc_native_transfer_release`, their result
   reducers and the two retry tables, so a Transfer queued before it settles; their next step and

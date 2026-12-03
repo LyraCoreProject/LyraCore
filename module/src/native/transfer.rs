@@ -124,6 +124,9 @@ pub enum TransferFault {
     TrailingBlobByte,
     /// A World Session Transfer goes on `game_native_transfer`, as a Shard sent it before kind 13.
     LegacyNativeOutbox,
+    /// A World Session's directory move waits 2 s in `game_native_transfer_moved_retry`, as a
+    /// resend queued before kind 13 did.
+    LegacyNativeMovedRetry,
 }
 
 #[cfg(feature = "package_test_fixture")]
@@ -136,6 +139,7 @@ impl TransferFault {
             Self::TrailingAccountByte => 3,
             Self::TrailingBlobByte => 4,
             Self::LegacyNativeOutbox => 5,
+            Self::LegacyNativeMovedRetry => 6,
         }
     }
 }
@@ -328,7 +332,6 @@ pub(super) fn begin_character(
                 client_proof: cipher.client_proof,
                 session,
                 teleport_counter,
-                origin,
                 world_port,
             }),
         }),
@@ -336,7 +339,8 @@ pub(super) fn begin_character(
         blob: fence.blob,
     });
     #[cfg(feature = "package_test_fixture")]
-    let legacy = has_fault(ctx, TransferFault::LegacyNativeOutbox).then(|| legacy_import(&import));
+    let legacy =
+        has_fault(ctx, TransferFault::LegacyNativeOutbox).then(|| legacy_import(&import, origin));
     #[cfg(not(feature = "package_test_fixture"))]
     let legacy: Option<NativeTransfer> = None;
     let fits = match &legacy {
@@ -387,7 +391,10 @@ pub(super) fn begin_character(
 
 /// The World Session Import as `game_native_transfer` carried it before kind 13.
 #[cfg(feature = "package_test_fixture")]
-fn legacy_import(import: &transfer_call::Message) -> NativeTransfer {
+fn legacy_import(
+    import: &transfer_call::Message,
+    origin: Option<NativeTeleportOrigin>,
+) -> NativeTransfer {
     let transfer_call::Message::Import(import) = import else {
         unreachable!("only an Import goes on game_native_transfer");
     };
@@ -415,7 +422,7 @@ fn legacy_import(import: &transfer_call::Message) -> NativeTransfer {
         teleport_counter: adoption.teleport_counter,
         blob: import.blob.clone(),
         revision: crossing.revision,
-        origin: bsatn::to_vec(&adoption.origin).expect("an origin encodes"),
+        origin: bsatn::to_vec(&origin).expect("an origin encodes"),
         world_port: adoption.world_port,
     }
 }
@@ -535,7 +542,6 @@ pub fn idc_native_transfer(
                 client_proof,
                 session,
                 teleport_counter,
-                origin: None,
                 world_port,
             },
         },
@@ -787,18 +793,36 @@ pub(super) fn roll_forward(
         );
         return;
     }
-    send_moved(
-        ctx,
-        Crossing {
-            id: transfer_id,
-            guid,
-            account_id,
-            realm,
-            target,
-            revision,
-        },
-        connection,
-    );
+    let crossing = Crossing {
+        id: transfer_id,
+        guid,
+        account_id,
+        realm,
+        target,
+        revision,
+    };
+    #[cfg(feature = "package_test_fixture")]
+    if has_fault(ctx, TransferFault::LegacyNativeMovedRetry) {
+        ctx.db
+            .game_native_transfer_moved_retry()
+            .insert(NativeTransferMovedRetry {
+                scheduled_id: 0,
+                scheduled_at: (ctx.timestamp + spacetimedb::TimeDuration::from_micros(2_000_000))
+                    .into(),
+                call: NativeTransferMoved {
+                    id: 0,
+                    database: remote::Identity(realm),
+                    world: remote::Identity(target),
+                    transfer_id,
+                    character_guid: guid,
+                    account_id,
+                    connection,
+                    revision,
+                },
+            });
+        return;
+    }
+    send_moved(ctx, crossing, connection);
 }
 
 fn leg(crossing: Crossing, connection: u128, connected: bool) -> Leg {
@@ -1076,7 +1100,7 @@ pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
             .iter()
             .filter(|retry| retry.call.database.0 == shard)
             .count()
-        + transfer_call::unsettled(ctx)
+        + peer_call::unsettled::<transfer_call::Message>(ctx)
             .iter()
             .filter(|(to, message)| {
                 message.session().is_some() && (*to == shard || message.crossing().target == shard)
@@ -1090,10 +1114,12 @@ pub(super) fn import_pending(ctx: &ReducerContext, transfer_id: u64) -> bool {
         .game_native_transfer()
         .iter()
         .any(|call| call.transfer_id == transfer_id)
-        || transfer_call::unsettled(ctx).iter().any(|(_, message)| {
-            matches!(message, transfer_call::Message::Import(import)
+        || peer_call::unsettled::<transfer_call::Message>(ctx)
+            .iter()
+            .any(|(_, message)| {
+                matches!(message, transfer_call::Message::Import(import)
                 if import.crossing.id == transfer_id && message.session().is_some())
-        })
+            })
 }
 
 /// Counts the departures whose target is `shard`: Transfers that only asking `shard` can settle.
@@ -1466,20 +1492,9 @@ pub(super) fn answered(
                 crossing.revision,
             );
         }
-        (transfer_call::Message::Import(import), failure) => {
+        (transfer_call::Message::Import(import), _) => {
             let crossing = import.crossing;
-            let reason = match failure {
-                Outcome::Refused(reason) | Outcome::Undelivered(reason) => reason,
-                Outcome::Abandoned(abandonment) => {
-                    abandonment.reason("the destination never ran the Import")
-                }
-                Outcome::Accepted => unreachable!("an accepted Import rolls forward"),
-            };
-            spacetimedb::log::warn!("Transfer {} refused: {reason}", crossing.id);
-            let origin = match session.adoption {
-                Some(adoption) => adoption.origin,
-                None => departure_origin(ctx, crossing.id),
-            };
+            let origin = departure_origin(ctx, crossing.id);
             abort(ctx, crossing.id, crossing.guid, origin, session.connection);
         }
     }
@@ -1569,15 +1584,6 @@ mod tests {
                     client_proof: vec![0xff; 20],
                     session: bsatn::to_vec(&session).unwrap(),
                     teleport_counter: u32::MAX,
-                    origin: Some(NativeTeleportOrigin {
-                        map_id: u32::MAX,
-                        instance_id: u64::MAX,
-                        zone_id: u32::MAX,
-                        x: 0.0,
-                        y: 0.0,
-                        z: 0.0,
-                        orientation: 0.0,
-                    }),
                     world_port: true,
                 }),
             }),
