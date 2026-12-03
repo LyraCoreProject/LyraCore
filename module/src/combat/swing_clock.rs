@@ -183,7 +183,7 @@ fn write(ctx: &ReducerContext, character_guid: u64, change: impl FnOnce(&mut Swi
     }
 }
 
-fn is_character(guid: u64) -> bool {
+pub(super) fn is_character(guid: u64) -> bool {
     lyracore_shared::guid::high(guid) == 0
 }
 
