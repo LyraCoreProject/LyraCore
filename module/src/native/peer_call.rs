@@ -5,7 +5,8 @@ use spacetimedb::{
 
 use super::{
     directory, fact_report, instance_shard, package_creation, package_guild, package_relocation,
-    realm_auction, realm_communication, realm_mail, realm_report, transfer_call, transfer_resolve,
+    realm_auction, realm_communication, realm_guild, realm_mail, realm_report, transfer_call,
+    transfer_resolve,
 };
 use crate::{peer::is_peer, remote_bindings::peer as remote};
 
@@ -30,7 +31,9 @@ pub(crate) enum CallKind {
     CharacterFacts = 5,
     /// A World Shard's Character profile changes to its Realm Shard.
     CharacterProfiles = 6,
-    // 7 and 8 are reserved for the Party and Guild kinds of ADR 0010 step 2.
+    // 7 is reserved for the Party kind of ADR 0010 step 2.
+    /// A guild or petition command, from a World Shard to the Realm Shard.
+    Guild = 8,
     /// A Who or a whisper: the request, the Realm Shard's query of each World Shard, and its answer.
     Communication = 9,
     /// An auction request and the Realm Shard's answer to it.
@@ -47,13 +50,14 @@ pub(crate) enum CallKind {
 }
 
 impl CallKind {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::PackageCreation,
         Self::PackageGuild,
         Self::PackageRelocation,
         Self::RealmReport,
         Self::CharacterFacts,
         Self::CharacterProfiles,
+        Self::Guild,
         Self::Communication,
         Self::Auction,
         Self::Instance,
@@ -220,6 +224,7 @@ fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> 
         CallKind::RealmReport => realm_report::apply(ctx, decode(payload)?),
         CallKind::CharacterFacts => fact_report::apply(ctx, decode(payload)?),
         CallKind::CharacterProfiles => directory::apply_profiles(ctx, decode(payload)?),
+        CallKind::Guild => realm_guild::apply(ctx, decode(payload)?),
         CallKind::Communication => realm_communication::apply(ctx, decode(payload)?),
         CallKind::Auction => realm_auction::apply(ctx, decode(payload)?),
         CallKind::Instance => instance_shard::apply(ctx, decode(payload)?),
@@ -310,6 +315,10 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             Ok(report) => return directory::answered(ctx, target, report, outcome),
             Err(error) => error,
         },
+        Some(CallKind::Guild) => match decode(&call.payload) {
+            Ok(message) => return realm_guild::answered(ctx, target, message, outcome),
+            Err(error) => error,
+        },
         Some(CallKind::Communication) => match decode(&call.payload) {
             Ok(message) => return realm_communication::answered(ctx, target, message, outcome),
             Err(error) => error,
@@ -368,6 +377,9 @@ fn subject(call: &PeerCall) -> String {
         Some(CallKind::CharacterProfiles) => {
             decode::<directory::ProfileReport>(&call.payload).map(|report| report.subject())
         }
+        Some(CallKind::Guild) => {
+            decode::<realm_guild::Message>(&call.payload).map(|message| message.subject())
+        }
         Some(CallKind::Communication) => {
             decode::<realm_communication::Message>(&call.payload).map(|message| message.subject())
         }
@@ -415,11 +427,14 @@ fn settle(ctx: &ReducerContext, call: PeerCall, outcome: Outcome) {
 }
 
 #[reducer(on_result(game_peer_call))]
-pub fn peer_call_answered(ctx: &ReducerContext, call: PeerCall, result: Result<(), String>) {
-    if crate::peer::require_host_result(ctx).is_err() {
-        return;
-    }
+pub fn peer_call_answered(
+    ctx: &ReducerContext,
+    call: PeerCall,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
     settle(ctx, call, classify(result));
+    Ok(())
 }
 
 fn resend(ctx: &ReducerContext, call: PeerCall) {
@@ -618,6 +633,11 @@ mod tests {
                 CallKind::CharacterProfiles,
                 layout::<directory::ProfileReport>(),
                 "(profiles:[(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool)],snapshot:<some:(revision:U64,index:U32,total:U32)|none:()>)",
+            ),
+            (
+                CallKind::Guild,
+                layout::<realm_guild::Message>(),
+                "<Command:(facts:(character:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),ignores:[U64],level:U8,zone:U32,logout_micros:I64),opcode:U32,body:[U8])|Create:(facts:(character:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),ignores:[U64],level:U8,zone:U32,logout_micros:I64),leader:<some:String|none:()>,target:U64,name:String)|Transaction:(facts:(character:(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64),ignores:[U64],level:U8,zone:U32,logout_micros:I64),id:U64,operation:<Payment:<Emblem:(emblem_style:U32,emblem_color:U32,border_style:U32,border_color:U32,background_color:U32)|Charter:(charter_item_guid:U64,name:String,payer_name:String,payer_team:U32)>|TurnIn:U64|Close:U64|Verify:U64|Import:(petition:(petition_id:U32,charter_item_guid:U64,owner_guid:U64,owner_name:String,team:U32,name:String,created_micros:I64),signatures:[(signature_key:U64,petition_id:U32,signer_guid:U64,signer_name:String,signer_realm_account:U64,signed_micros:I64)])|Reconcile:[U64]>)>",
             ),
             (
                 CallKind::Communication,

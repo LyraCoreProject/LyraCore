@@ -183,6 +183,9 @@ pub fn debug_queue_peer_call_before_channel(
         (CallKind::CharacterProfiles, _) => {
             return Err("profile changes went in game_character_profiles before".into())
         }
+        (CallKind::Guild, _) => {
+            return Err("guild commands went in game_realm_guild_command before".into())
+        }
         (CallKind::Communication, _) => {
             return Err(
                 "Realm communication had three outboxes before; queue them with \
@@ -1838,4 +1841,17 @@ pub fn debug_forget_peer_shard(ctx: &ReducerContext, database: Identity) -> Resu
     crate::helpers::require_operator(ctx)?;
     ctx.db.game_peer_shard().database().delete(database);
     Ok(())
+}
+
+/// On a World Shard, closes `charter` of `guid` as a guild transaction from before Peer Calls:
+/// queued in their outbox, or refused and waiting to go again when `refused`.
+#[reducer]
+pub fn debug_close_charter_before_calls(
+    ctx: &ReducerContext,
+    guid: u64,
+    charter: u64,
+    refused: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_petition::fixture_parts::close_before_calls(ctx, guid, charter, refused)
 }
