@@ -12,6 +12,9 @@ prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
     { path = "module/src/loot/mod.rs", function = "loot_money_reaches_a_member_74_yards_beyond_both_bounding_radii", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "split_money_drops_what_does_not_divide", rung = "unit" },
+    { path = "module/src/loot/mod.rs", function = "loot_money_reaches_the_looters_map_instance_only", rung = "unit" },
+    { path = "module/src/loot/mod.rs", function = "loot_money_reaches_any_distance_on_a_raid_map", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_chests_money_goes_to_the_group_members_in_range_in_two_dimensions", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -27,3 +30,9 @@ description = "A Loot Release by the round-robin designee leaves its rows locked
 path = "module/src/native/loot.rs"
 symbol = "release_source"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp"
+
+[[known_gaps]]
+description = "Loot range adds a default bounding radius of 0.389 yards per player, where vmangos IsWithinDist adds each player model's own (0.208 for a human female to 0.9747 for a tauren). Two tauren 75.5 yards apart share a Group's money in vmangos and not here; two human females 74.6 yards apart share here and not in vmangos."
+path = "module/src/loot/mod.rs"
+symbol = "shares_loot_money"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
