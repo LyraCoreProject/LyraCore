@@ -35,3 +35,15 @@ description = "Chains of Kel'Thuzad (28410), an AOE_CHARM Aura, does not close a
 path = "module/src/spell/tables.rs"
 symbol = "releases_loot"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "A roll winner who cannot receive the item always gets it reserved, and a member who leaves the group keeps a vote. vmangos reserves only for a Need winner with full bags, frees the item to anyone for a Greed winner with full bags, leaves it blocked for a winner not in the world, and drops a leaver's vote."
+path = "module/src/loot/rolls.rs"
+symbol = "settle_roll_grant"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
+
+[[known_gaps]]
+description = "Master-only rows keep the master from the kill, so a master who leaves the group can still give and the leader cannot reassign or free them. vmangos checks the group's current master and method on every give and take, and refuses a target who is no longer in the group."
+path = "module/src/loot/rolls.rs"
+symbol = "apply_master_give"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp"

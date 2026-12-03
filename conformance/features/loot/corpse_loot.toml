@@ -1,7 +1,7 @@
 schema_version = 1
 id = "corpse_loot"
 system = "loot"
-scope = "A Character opens an eligible creature corpse and takes its money and items. Group loot policies are separate Behaviors."
+scope = "A Character opens an eligible creature corpse and takes its money and items. A Group's money is split among the members in the looter's map instance within loot range of the looter, each getting the quotient; what does not divide is not paid, and a member behind a Transfer fence, logged out or out of range gets none. Group loot policies for items are separate Behaviors."
 requests = ["0x015D", "0x015E", "0x0108"]
 replies = ["0x0160"]
 dependencies = []
@@ -9,7 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
-tests = []
+tests = [
+    { path = "module/src/loot/mod.rs", function = "loot_money_reaches_a_member_74_yards_beyond_both_bounding_radii", rung = "unit" },
+    { path = "module/src/loot/mod.rs", function = "split_money_drops_what_does_not_divide", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,3 +21,9 @@ symbol = "WorldSession::HandleLootOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A Loot Release by the round-robin designee leaves its rows locked to that designee. vmangos DoLootRelease resets roundRobinPlayer when that player releases the corpse loot under any method but master loot, so every Character present at the kill can then take the items."
+path = "module/src/native/loot.rs"
+symbol = "release_source"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp"

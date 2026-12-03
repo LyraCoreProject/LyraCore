@@ -4718,13 +4718,29 @@ def check_group_loot(host):
     peer.collect()
     purse = host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}')[0][0]
     peer_purse = host.rows(f'SELECT money FROM game_world_entity WHERE guid = {peer_guid}')[0][0]
+    # vmangos HandleLootMoneyOpcode pays each member 17 / 2 and drops the odd copper.
     client.send(0x15e)
-    assert (0x163, struct.pack('<I', 9)) in client.collect()
+    assert (0x163, struct.pack('<I', 8)) in client.collect()
     shared = peer.collect()
     assert (0x163, struct.pack('<I', 8)) in shared
     assert (0x165, b'') in shared
-    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[purse + 9]]
+    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[purse + 8]]
     assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {peer_guid}') == [[peer_purse + 8]]
+
+    # A member beyond loot range, as vmangos IsWithinLootXPDist counts it, gets no share.
+    host.call('debug_teleport', [peer_guid, 0, 200, 0, 0, 0])
+    far = spawn(host, guid, 51000, 3)
+    host.call('debug_apply_damage', [far, 1, guid])
+    host.call('debug_kill_creature', [guid, far])
+    client.send(0x15d, struct.pack('<Q', far))
+    client.collect()
+    peer.collect()
+    purse, peer_purse = purse + 8, peer_purse + 8
+    client.send(0x15e)
+    host.wait_until(lambda: host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[purse + 17]],
+                    'the looter did not take the whole purse')
+    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {peer_guid}') == [[peer_purse]]
+    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {far}') == [[0]]
 
 
 def check_aoi(host):

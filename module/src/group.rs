@@ -13,7 +13,8 @@ use lyracore_shared::group::{
     TARGET_ICON_COUNT, TARGET_ICON_LIST_REQUEST,
 };
 
-pub const GROUP_XP_RANGE_SQ: f32 = 74.0 * 74.0;
+pub const GROUP_XP_RANGE: f32 = 74.0;
+pub const GROUP_XP_RANGE_SQ: f32 = GROUP_XP_RANGE * GROUP_XP_RANGE;
 
 pub mod loot_method {
     pub const FFA: u8 = 0;
