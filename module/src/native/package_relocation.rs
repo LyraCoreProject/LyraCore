@@ -190,7 +190,7 @@ fn unsettled_steps(ctx: &ReducerContext) -> Vec<(Identity, Message)> {
         .filter_map(|call| Some((call.database.0, peer_call::decode(&call.message).ok()?)));
     peer_call::unsettled::<super::transfer_call::Message>(ctx)
         .into_iter()
-        .map(|(target, message)| (target, message.package()))
+        .filter_map(|(target, message)| Some((target, message.package()?)))
         .chain(peer_call::unsettled::<Message>(ctx))
         .chain(before_channel)
         .collect()

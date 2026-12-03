@@ -5,6 +5,7 @@ use spacetimedb::{Identity, ReducerContext, SpacetimeType};
 
 use super::package_relocation;
 use super::peer_call::{self, Answer, Outcome};
+use super::teleport::NativeTeleportOrigin;
 
 /// Where a Character goes and which Transfer moves it.
 #[derive(SpacetimeType, Clone, PartialEq, Eq, Debug)]
@@ -18,10 +19,34 @@ pub(crate) struct Crossing {
 }
 
 /// What kind of Character the Transfer moves.
-#[derive(SpacetimeType, Clone, PartialEq, Eq, Debug)]
+#[derive(SpacetimeType, Clone)]
 pub(crate) enum Traveller {
     /// A Package's Character, named by its Package.
     Package(String),
+    /// A Character with its World Session.
+    WorldSession(WorldSession),
+}
+
+#[derive(SpacetimeType, Clone)]
+pub(crate) struct WorldSession {
+    pub(crate) connection: u128,
+    /// False only on the Release the source sends after it lost the connection.
+    pub(crate) connected: bool,
+    /// What the target needs to adopt the World Session; only the Import carries it.
+    pub(crate) adoption: Option<Adoption>,
+}
+
+#[derive(SpacetimeType, Clone)]
+pub(crate) struct Adoption {
+    pub(crate) server_seed: u32,
+    pub(crate) client_seed: u32,
+    pub(crate) client_proof: Vec<u8>,
+    /// The BSATN of the Account's `crate::auth::Session`.
+    pub(crate) session: Vec<u8>,
+    pub(crate) teleport_counter: u32,
+    /// Where an aborted Transfer puts the Character back; only its source reads it.
+    pub(crate) origin: Option<NativeTeleportOrigin>,
+    pub(crate) world_port: bool,
 }
 
 #[derive(SpacetimeType)]
@@ -51,28 +76,60 @@ impl peer_call::Call for Message {
     const KIND: peer_call::CallKind = peer_call::CallKind::Transfer;
 
     fn subject(&self) -> String {
-        peer_call::Call::subject(&self.package())
+        match self.package() {
+            Some(package) => peer_call::Call::subject(&package),
+            None => {
+                let (step, crossing) = match self {
+                    Self::Import(import) => ("Import", &import.crossing),
+                    Self::Moved(leg) => ("Moved", &leg.crossing),
+                    Self::Release(leg) => ("Release", &leg.crossing),
+                };
+                format!(
+                    "{step} of Transfer {} of Character {}",
+                    crossing.id, crossing.guid
+                )
+            }
+        }
     }
 }
 
 impl Message {
-    /// The same step as Package relocation's own message, which its kind 3 still carries.
-    pub(super) fn package(&self) -> package_relocation::Message {
-        let crossing = |leg: &Leg| match &leg.traveller {
-            Traveller::Package(package) => package_relocation::Crossing::of(&leg.crossing, package),
-        };
+    pub(super) fn crossing(&self) -> &Crossing {
         match self {
-            Self::Import(import) => {
-                let Traveller::Package(package) = &import.traveller;
-                package_relocation::Message::import(
-                    package_relocation::Crossing::of(&import.crossing, package),
-                    import.account.clone(),
-                    import.blob.clone(),
-                )
-            }
-            Self::Moved(leg) => package_relocation::Message::Moved(crossing(leg)),
-            Self::Release(leg) => package_relocation::Message::Release(crossing(leg)),
+            Self::Import(import) => &import.crossing,
+            Self::Moved(leg) | Self::Release(leg) => &leg.crossing,
         }
+    }
+
+    fn traveller(&self) -> &Traveller {
+        match self {
+            Self::Import(import) => &import.traveller,
+            Self::Moved(leg) | Self::Release(leg) => &leg.traveller,
+        }
+    }
+
+    pub(super) fn session(&self) -> Option<&WorldSession> {
+        match self.traveller() {
+            Traveller::WorldSession(session) => Some(session),
+            Traveller::Package(_) => None,
+        }
+    }
+
+    /// The same step as Package relocation's own message, which its kind 3 still carries.
+    pub(super) fn package(&self) -> Option<package_relocation::Message> {
+        let Traveller::Package(package) = self.traveller() else {
+            return None;
+        };
+        let crossing = package_relocation::Crossing::of(self.crossing(), package);
+        Some(match self {
+            Self::Import(import) => package_relocation::Message::import(
+                crossing,
+                import.account.clone(),
+                import.blob.clone(),
+            ),
+            Self::Moved(_) => package_relocation::Message::Moved(crossing),
+            Self::Release(_) => package_relocation::Message::Release(crossing),
+        })
     }
 
     /// Kind 13's form of a Package relocation step.
@@ -102,9 +159,20 @@ impl Message {
 }
 
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
-    package_relocation::apply(ctx, message.package())
+    match message.package() {
+        Some(package) => package_relocation::apply(ctx, package),
+        None => super::transfer::apply(ctx, message),
+    }
 }
 
 pub(super) fn answered(ctx: &ReducerContext, message: Message, outcome: Outcome) -> Answer {
-    package_relocation::answered(ctx, message.package(), outcome)
+    match message.package() {
+        Some(package) => package_relocation::answered(ctx, package, outcome),
+        None => super::transfer::answered(ctx, message, outcome),
+    }
+}
+
+/// The kind 13 calls this Shard has not settled, with their targets.
+pub(super) fn unsettled(ctx: &ReducerContext) -> Vec<(Identity, Message)> {
+    peer_call::unsettled::<Message>(ctx)
 }

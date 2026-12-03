@@ -149,6 +149,22 @@ fn transfer_step(step: u8, id: u64, guid: u64, realm: &str, target: &str) -> Vec
     bytes
 }
 
+/// A kind 13 Release of a World Session Transfer, with its connection and `connected` flag.
+fn session_release(id: u64, guid: u64, target: &str, connection: u128, connected: bool) -> Vec<u8> {
+    let mut bytes = vec![2];
+    bytes.extend(id.to_le_bytes());
+    bytes.extend(guid.to_le_bytes());
+    bytes.extend(0u64.to_le_bytes());
+    bytes.extend(identity_bytes(&realm_hex()));
+    bytes.extend(identity_bytes(target));
+    bytes.extend(0u64.to_le_bytes());
+    bytes.push(1);
+    bytes.extend(connection.to_le_bytes());
+    bytes.push(u8::from(connected));
+    bytes.push(1);
+    bytes
+}
+
 /// Kind 13's Import of a Package relocation, with an empty Account and blob.
 fn transfer_import(id: u64, guid: u64, realm: &str, target: &str) -> Vec<u8> {
     let mut bytes = transfer_step(0, id, guid, realm, target);
@@ -278,6 +294,25 @@ fn a_release_that_already_ran_is_accepted_again() {
         transfer_step(2, 13, 9, &realm_hex(), &this_hex(&shard)),
     );
     assert!(replay.status.success(), "{}", stderr(&replay));
+
+    // A World Session Release on kind 13: it lifts the fence, a replay answers Ok, and the release
+    // the source sends after it lost the connection still lands.
+    shard.assert_call("debug_insert_native_transfer_arrival", &[&operator, "15"]);
+    let target = this_hex(&shard);
+    for connected in [true, true, false] {
+        let release = peer_call(
+            &shard,
+            KIND_TRANSFER,
+            session_release(15, 9, &target, 15, connected),
+        );
+        assert!(release.status.success(), "{}", stderr(&release));
+    }
+    assert!(shard
+        .query_rows("SELECT transfer_id FROM game_transfer_in WHERE transfer_id = 15")
+        .is_empty());
+    assert!(shard
+        .query_rows("SELECT transfer_id FROM game_native_handoff WHERE transfer_id = 15")
+        .is_empty());
 
     shard.assert_call("debug_insert_package_arrival", &[&operator, "14"]);
     let mut mismatched = vec![2];

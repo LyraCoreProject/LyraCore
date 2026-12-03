@@ -814,7 +814,7 @@ A refused message commits nothing on its lane. What else happens depends on the 
 
 | Lane | A message over the ceiling |
 | --- | --- |
-| Character Transfer (`game_native_transfer`) | Measured with a 64 KiB margin when the teleport is asked for, and checked again at departure; refused, or the Escrow aborted and the Character turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
+| Character Transfer (Peer Call kind 13 in `game_peer_call`) | Measured with a 64 KiB margin when the teleport is asked for, and checked again at departure; refused, or the source fence lifted and the Character turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
 | Peer Calls (`game_peer_call`) | Settled at once as Abandoned by its kind's rule, with the size as the reason ([Peer Calls](architecture.md#peer-calls)) |
 | Mail Parcels (Peer Call kind 12) | Sent with `peer_call::try_send`, which returns the size instead of settling the call. A new letter stays on the sending Shard until its Mail Expiry; a parcel waiting to route stays in `game_mail_forward_retry`. An error names it |
 | Account updates, Realm deliveries, Package party commands | Dropped with an error in the log |

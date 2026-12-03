@@ -73,7 +73,7 @@ From the `spacetimedb-*-2.14.0` crates under `~/.cargo/registry/src/`:
 Checked again for step 2 at `b0585a9df` (the request, reply and saga rows; the other tables are as
 checked at `66def171d`). Fate refers to the steps. "Error policy" is what the sender does with `Err` today. R is the Realm
 Shard and W a World Shard. Lines refer to `module/src/native/`; a bare `:line` is in the file named
-first in its row. The Ownership moves rows give lines as of step 4.2.
+first in its row. The Ownership moves rows give lines as of step 4.3.
 
 ### Request, apply, reply
 
@@ -119,10 +119,10 @@ until it lands. The other three answer a request that a deadline settles.
 
 | Outbox | Direction | Receiver | `on_result` | Retry | Fate |
 | --- | --- | --- | --- | --- | --- |
-| `game_native_transfer` `transfer.rs:180` | W to W | `:439` | `:550` | none: abort and disconnect | Call, step 4 |
-| `game_native_transfer_moved` `transfer.rs:533` | W to R | `:770` | `:1042` | `game_native_transfer_moved_retry` `:818`, 30 s | Call, step 4 |
-| `game_native_transfer_release` `transfer.rs:874` | W to W | `:1080` | `:1151` | `game_native_transfer_release_retry` `:846`, 30 s | Call, step 4 |
-| `game_package_relocation_delivery` `package_relocation.rs:146` | W to W, W to R | `:633` | `:742` | `game_package_relocation_retry` `:156` | Kind 3 since step 1, which keeps this outbox only to drain; kind 13 since step 4.2, which keeps kind 3 only to drain |
+| `game_native_transfer` `transfer.rs:190` | W to W | `:503` | `:668` | none: abort and disconnect | Kind 13 since step 4.3, which keeps this outbox only to drain |
+| `game_native_transfer_moved` `transfer.rs:651` | W to R | `:943` | `:1218` | `game_native_transfer_moved_retry` `:983`, resent as kind 13 | Kind 13 since step 4.3, which keeps this outbox only to drain |
+| `game_native_transfer_release` `transfer.rs:1032` | W to W | `:1239` | `:1331` | `game_native_transfer_release_retry` `:1005`, resent as kind 13 | Kind 13 since step 4.3, which keeps this outbox only to drain |
+| `game_package_relocation_delivery` `package_relocation.rs:146` | W to W, W to R | `:649` | `:758` | `game_package_relocation_retry` `:156` | Kind 3 since step 1, which keeps this outbox only to drain; kind 13 since step 4.2, which keeps kind 3 only to drain |
 
 ### Session control
 
@@ -536,6 +536,37 @@ Step 4.2 moves the Package Traveller to kind 13, `Transfer` (`native/transfer_ca
   holds a kind 3 call (`SELECT call FROM game_peer_call_retry`); `game_package_relocation_delivery` and
   `game_package_relocation_retry` go with step 1's publish B.
 
+Step 4.3 moves the World Session Traveller to kind 13:
+
+- `Traveller::WorldSession` carries the connection and the `connected` flag on every step; only the
+  Import adds what the target needs to adopt the World Session (seeds, proof, the Session, teleport
+  counter, origin and `world_port`), because Moved and Release read only the connection and a
+  crossing resolved "held" has only its departure record to build them from. The variant is
+  appended, so a Package step keeps its layout. The Import decodes the Account, the Session and the
+  export blob strictly, and each is pinned.
+- A World Session Import that comes back Refused, Undelivered or Abandoned aborts: the source lifts
+  its fence, restores the origin and closes the World Session, and the call never reaches the retry
+  table. Moved and Release resend with the channel's backoff and cannot be abandoned.
+- The saga hands the World Session to its Handoff at the Release. The Import writes the Handoff on
+  the target, fenced by the arrival and with no deadline. The connected Release lifts the fence and
+  starts the 30 s adoption deadline (`handoff::await_adoption`), so a Release that waited on resends
+  never expires a Handoff. Its answer makes the source write the Handoff marker, or, when the source
+  lost the connection, send a Release with `connected = false`, which drops the Handoff and reports
+  the World Session closed. A Release that lands after the Handoff expired, a replay or that second
+  Release, finds neither Handoff nor arrival fence and answers Ok.
+- The size check measures the kind 13 Peer Call row before anything is queued; its envelope stays
+  under 1 KiB of the 64 KiB departure margin.
+- Upgrade, decision 6. Publish A sends every World Session step as kind 13. It keeps
+  `idc_native_transfer`, `idc_native_transfer_moved`, `idc_native_transfer_release`, their result
+  reducers and the two retry tables, so a Transfer queued before it settles; their next step and
+  their resends go on kind 13, and nothing new is queued on the old tables. A World Session crossing
+  toward a World Shard on the earlier release turns back and disconnects its player; a move or
+  release toward a Shard on the earlier release resends until it runs. Publish the Realm Shard
+  first, then the World Shards, with gameplay closed. Publish B, after every Shard runs publish A,
+  removes the old receivers once every World Shard returns 0 for `SELECT COUNT(*) AS n FROM <table>`
+  on `game_native_transfer`, `game_native_transfer_moved`, `game_native_transfer_release`,
+  `game_native_transfer_moved_retry` and `game_native_transfer_release_retry`.
+
 ### 9. Character facts: one report, three tables
 
 Accept: Group presence and guild presence become one `CharacterFacts` value,
@@ -625,7 +656,7 @@ Each step is one independently mergeable pull request. The `.py` checks run thro
 | 1. Channel and Package kinds. Publish A done in [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471); publish B open | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
 | 2. Requests and answers, one pull request per kind: 2.1 Mail, 2.2 Communication, 2.3 Instance, 2.4 Auction, 2.5 Guild, 2.6 Party | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs`; each adds its kind to `native/peer_call.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`, `peer_mail.rs`, `peer_communication.rs`, `peer_instance.rs`, `peer_auction.rs`; the `check.py` checks `realm-communication` (which runs `realm_guild.py`, `realm_petition.py`, `realm_mail.py`, `realm_auction.py` and `realm_meeting_stone.py`), `instance-shard`, `instance-allocation`, `package-groups` and `package-deletion`. The shared `instance-resets` check runs on one Shard and reaches no outbox | Decision 6, per kind |
 | 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_peer_call_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
-| 4. One Transfer saga. 4.1, hardening, done in [#1505](https://github.com/LyraCoreProject/LyraCore/pull/1505); 4.2, the Package Traveller on kind 13, open | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md`; 4.1 adds `native/transfer_resolve.rs` | `peer_shards.rs` removal tests; `transfer_resolve.rs`; `package_transfer.py`, `package_relocation.py`, `transfer_recovery.py`, the Transfer and teleport checks in `check.py` | Decision 6. Publish A keeps the old receivers, so a Transfer in flight finishes; publish B needs the old Transfer outboxes and retry tables empty, not the source and arrival fences |
+| 4. One Transfer saga. 4.1, hardening, done in [#1505](https://github.com/LyraCoreProject/LyraCore/pull/1505); 4.2, the Package Traveller on kind 13, and 4.3, the World Session Traveller on kind 13, open | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md`; 4.1 adds `native/transfer_resolve.rs` | `peer_shards.rs` removal tests; `transfer_resolve.rs`; `package_transfer.py`, `package_relocation.py`, `transfer_recovery.py`, the Transfer and teleport checks in `check.py` | Decision 6. Publish A keeps the old receivers, so a Transfer in flight finishes; publish B needs the old Transfer outboxes and retry tables empty, not the source and arrival fences |
 
 ### Notes for later steps
 

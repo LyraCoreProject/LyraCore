@@ -6,8 +6,9 @@ other destinations use map ownership. The source sends `SMSG_TRANSFER_PENDING` a
 first. It starts the Transfer at `MSG_MOVE_WORLDPORT_ACK`, while the client is behind its loading screen. A Shard without a role,
 or a World Shard without map assignments, keeps the local world-port path.
 
-`module/src/native/transfer.rs` drives the protocol through durable IDC outboxes and their
-`on_result` reducers. `module/src/transfer/mod.rs` holds the Escrow ledger (`game_transfer_out`,
+`module/src/native/transfer.rs` drives the protocol through [Peer Calls](architecture.md#peer-calls)
+of kind 13, `Transfer`, whose Traveller is the World Session (`native/transfer_call.rs`).
+`module/src/transfer/mod.rs` holds the source and arrival fences (`game_transfer_out`,
 `game_transfer_in`), planners, Store traits and retained Operator reducers. `transport.rs` holds the
 row manifest and BSATN encoding. `tests.rs` and `harness.rs` exercise the protocol against Fakes.
 
@@ -15,25 +16,28 @@ row manifest and BSATN encoding. `tests.rs` and `harness.rs` exercise the protoc
 
 Each numbered step commits in one transaction. IDC delivers each call exactly once and durably
 returns its result to the source. A process crash rolls back an incomplete transaction; committed
-outboxes and results resume on restart. A timeout alone never releases cross-Shard Escrow.
+outboxes and results resume on restart. A timeout alone never releases a cross-Shard source fence.
 
 1. The teleport saves its origin in the World Session and persists its destination in the Character.
    The live entity has already left the world. Connection loss before acknowledgement restores the
    origin for a remote destination and marks the Character offline on its source.
 2. Acknowledgement leaves the World Session's world presence, cancels a pending cast, freezes the
-   offline Character in source Escrow and queues one IDC batch. That batch contains all manifest
-   rows, Account and Session copies, connection proof, Character guid and teleport counter. Its
-   Transfer id comes from the source's GUID allocator, whose ranges are distinct across Shards.
+   offline Character behind its source fence and queues one kind 13 Import. It carries all manifest
+   rows, Account and Session copies, connection proof, Character guid, teleport counter and origin.
+   Its Transfer id comes from the source's GUID allocator, whose ranges are distinct across Shards.
    Before this transaction commits, the source remains the sole copy. After it commits, only the
-   queued call's result may settle Escrow. The source silently drops requests while this connection
-   has a pending departure.
+   queued call's result may settle the source fence. The source silently drops requests while this
+   connection has a pending departure.
 3. The target requires a Peer World Shard that names its Realm Shard, checks map ownership and
-   Account ownership, imports through the existing idempotent import code, and writes an Escrow-in
-   receipt and a WorldPort Handoff. All of these commit together. A refusal rolls back everything.
+   Account ownership, imports through the existing idempotent import code, and writes an arrival
+   fence and a WorldPort Handoff. All of these commit together. A refusal rolls back everything.
    A committed target is fenced and cannot enter the world yet; the source remains fenced too.
 4. On IDC success, the source records the import attestation and runs the existing finish cascade.
-   Deleting its Character and queuing the Realm Shard update commit together. On a refusal, it
-   releases only an unconfirmed source fence, restores the origin and closes the World Session. The
+   Deleting its Character and queuing the Realm Shard update commit together. On a refusal, or when
+   the target could not run the Import at all (Undelivered: an older Module, a panic or an exhausted
+   budget, all of which commit nothing there), it releases only an unconfirmed source fence,
+   restores the origin and closes the World Session at once. A World Session Import never resends,
+   because a player waits behind the loading screen. The
    host saves the target's answer before it runs this result reducer, and a host that stops in
    between resends the same message, which the target answers from its stored outcome without
    importing again. A result reducer that cannot run a step keeps the source fence ([a stuck
@@ -43,14 +47,16 @@ outboxes and results resume on restart. A timeout alone never releases cross-Sha
 5. The Realm Shard accepts an owner change only from the current directory owner, with a newer
    revision and the same Account. It updates the directory and the matching away World Session's
    `world` together. A move that the directory already shows succeeds without change. It refuses
-   every other move, so the source keeps the target fenced and retries the same move.
+   every other move, so the source keeps the target fenced and resends the same move with the
+   channel's backoff (1 s doubling to 30 s).
    Each World Shard observes the arriving revision and advances its directory clock, so a round
    trip remains ordered even across different wall clocks. A closed or replaced World Session is
    not restored by a late update.
 6. After the Realm Shard accepts, the source queues a target release. The target checks the exact
    Transfer, source and connection against its Handoff before clearing the arrival fence. The source
-   writes the Handoff marker only after this release succeeds. Directory and release refusals retain
-   their work in new outboxes for retry; they cannot roll back a committed import. There is now one
+   writes the Handoff marker only after this release succeeds. The move and the release resend
+   until they land and cannot be abandoned; they cannot roll back a committed import. A release
+   repeated after it ran answers Ok. There is now one
    resident copy on the target even if the connection disappeared before adoption. If the source
    connection has closed, it asks the target to report World Session closure to the Realm Shard.
    The notice comes from the new owner and matches the old connection, so it cannot close a newer
@@ -63,11 +69,28 @@ outboxes and results resume on restart. A timeout alone never releases cross-Sha
    If the connection is lost, the next login routes to the target through the updated directory.
    A crash after a marker commits relies on the Native Host's existing ordered Handoff delivery.
 
-The Escrow reaper holds an unattested cross-Shard source. The normal success result confirms and
+The fence reaper holds an unattested cross-Shard source. The normal success result confirms and
 finishes it in one transaction, so the reaper cannot delete a native source without also retaining
 its queued directory update. The target release works without adoption; an abandoned connection
 cannot leave the Character permanently fenced. A release for a closed source connection also
 removes the unused target Handoff.
+
+## A Realm on two Module versions
+
+Since ADR 0010 step 4.3 every Transfer step travels as Peer Call kind 13. A Shard on an earlier
+release answers kind 13 as Undelivered, which commits nothing there:
+
+- A World Session crossing toward such a World Shard turns back at once: the player is disconnected
+  and the Character is back at its origin on the source, where the next login enters.
+- A move toward such a Realm Shard, or a release toward such a World Shard, resends until that
+  Shard runs the new release. The Character waits behind its arrival fence on the target meanwhile,
+  and its player stays on the loading screen or, after a disconnect, logs in on the target.
+- A Package relocation's Import, move and release resend until their Shard runs the new release.
+
+A Transfer queued on `game_native_transfer`, `game_native_transfer_moved` or
+`game_native_transfer_release` before the publish settles through the old receivers and result
+reducers, and its next step, or a resend, goes on kind 13. Publish the Realm Shard first, then the
+World Shards, with gameplay closed, and open gameplay once every Shard runs the release.
 
 ## A Character too large to Transfer
 
@@ -75,8 +98,10 @@ A Transfer message carries the whole Character, so it can exceed the [Message
 Ceiling](danger-zones.md#peer-message-ceiling). Mail is the store a player can grow: returned
 letters reach a full mailbox. A Transfer measures the Character by exporting it as it would for the
 Transfer, and keeps 64 KiB of the ceiling free for the Account, Session and proof it adds and for
-rows the departure writes, such as a despawned pet's state. A verdict that the Character fits
-answers the rest of its transaction, so every Gate of one teleport shares one export
+rows the departure writes, such as a despawned pet's state. Kind 13's envelope around the blob,
+those copies included, stays under 1 KiB
+(`a_world_session_import_envelope_fits_well_inside_the_departure_margin`). A verdict that the
+Character fits answers the rest of its transaction, so every Gate of one teleport shares one export
 (`native::measure_transfer`); a verdict that it is too large answers for five seconds, so a client
 that repeats a request cannot make the Shard export it for every packet. A player who deletes
 letters can travel again five seconds later; the Operator's `operator_delete_oldest_mail` drops the
@@ -87,12 +112,13 @@ verdict at once.
   for an Instance. One too large is refused before anything changes: the Character keeps its place,
   combat, duel, trade, Group, battleground and channels. A system message tells the player to delete
   mail or items, and the log names the Character and the size, for example "Character 9 stays on this
-  Shard, its Transfer refused: a game_native_transfer message of 1000000 bytes exceeds the 983040
-  bytes allowed between Shards". An AreaTrigger then answers "Unable to travel there"; an accepted
+  Shard, its Transfer refused: a game_peer_call message of 1000000 bytes exceeds the 983040 bytes
+  allowed between Shards". An AreaTrigger then answers "Unable to travel there"; an accepted
   summon is refused with the message, keeps the World Session, and keeps its Summon Offer, so the
   player can accept again within its lifetime after deleting mail.
 - **When it grew before the acknowledgement.** At acknowledgement the source departs and checks the
-  real Escrow message. One over the ceiling is not sent: the source aborts the Escrow, restores the
+  real kind 13 Import before it queues anything. One over the ceiling is not sent: the source lifts
+  its source fence, restores the
   World Session and sends the Character back to the origin saved at step 1, as vmangos does after a
   far teleport fails. The turn-back writes the origin into the Character row and sends a new
   `SMSG_NEW_WORLD`; that acknowledgement enters it on this Shard like any World Port. What the World
@@ -199,10 +225,11 @@ The Refusal counts the pending items per stream.
 
 The reducer counts these rows on the Shard where it runs:
 
-- Transfer messages: `game_native_transfer`, `game_native_transfer_moved`,
-  `game_native_transfer_release` and the retry rows `game_native_transfer_moved_retry` and
-  `game_native_transfer_release_retry`. A row counts when it addresses the Shard or names it as the
-  destination World Shard.
+- Transfer messages: World Session Peer Calls of kind 13 in `game_peer_call` and
+  `game_peer_call_retry`, and the rows from before kind 13 in `game_native_transfer`,
+  `game_native_transfer_moved`, `game_native_transfer_release`, `game_native_transfer_moved_retry`
+  and `game_native_transfer_release_retry`. A row counts when it addresses the Shard or names it as
+  the destination World Shard.
 - Package relocation messages: Peer Calls of kind 13 and kind 3 in `game_peer_call` and
   `game_peer_call_retry`, and rows of `game_package_relocation_delivery` and
   `game_package_relocation_retry` queued before the Peer Call channel, counted the same way; the
@@ -231,14 +258,15 @@ The reducer counts these rows on the Shard where it runs:
   An open transaction holds a Character's copper or a listed Item and lands only through the
   Realm Shard.
 
-Transfer and relocation messages start only on World Shards, so the Realm Shard has none to
-count; it counts only Mail Parcels and auction answers. Yet the Realm Shard checks `is_peer` for the World Shard when a
-directory move arrives (`idc_native_transfer_moved`, which the relocation `Moved` message also
-calls), and it refuses the move of a Transfer whose target it no longer lists. Remove a World Shard
-from every other World Shard first and from the Realm Shard last. If the Realm Shard lists the
-target no more while a source World Shard still retries a move toward it, the source retries every
-30 seconds while its Character waits fenced on the target. Recover by adding the target back on the
-Realm Shard with `operator_add_peer_shard`; the next retry then lands.
+Transfer and relocation messages start only on World Shards, so the Realm Shard has none to count;
+it counts only Mail Parcels and auction answers. Yet the Realm Shard checks `is_peer` for the World
+Shard when a directory move arrives (`idc_native_transfer_moved`, which both kind 13 `Moved` steps
+also call), and it refuses the move of a Transfer whose target it no longer lists. Remove a World
+Shard from every other World Shard first and from the Realm Shard last. If the Realm Shard lists the
+target no more while a source World Shard still resends a move toward it, the source resends it with
+the channel's backoff, at most 30 seconds apart, while its Character waits fenced on the target.
+Recover by adding the target back on the Realm Shard with `operator_add_peer_shard`; the next retry
+then lands.
 
 The reducer cannot see work held on another Shard, such as a Package relocation whose dungeon
 admission still waits on the Realm Instance allocator. A source fence (`game_transfer_out`) names
@@ -312,22 +340,21 @@ time in microseconds since the Unix epoch):
 SELECT transfer_id, character_guid, target, created_micros FROM game_transfer_departure WHERE created_micros < <now> - 60000000;
 ```
 
-For each one, its message, if any, is in `game_native_transfer` (`WHERE transfer_id = N`) or, for a
-Package, among `SELECT id, kind, payload FROM game_peer_call` and `game_peer_call_retry`. After the
-source has finished, the Transfer waits in `game_native_transfer_moved_retry` or
-`game_native_transfer_release_retry`, or as a kind 13 (or kind 3) Moved or Release in
-`game_peer_call_retry`, and the source logs "directory update waits" or "release waits" with the
-reason.
+For each one, its message, if any, is among `SELECT id, kind, payload FROM game_peer_call` and
+`game_peer_call_retry`, or, for a Transfer begun before kind 13, in `game_native_transfer`
+(`WHERE transfer_id = N`). After the source has finished, the Transfer waits as a kind 13 (or kind
+3) Moved or Release in `game_peer_call_retry`, and the source logs each failed send, for example
+"Peer Call kind 13 (Moved of Transfer 41 of Character 9) to X refused" with the reason.
 
 ### Asking the target
 
 `operator_resolve_transfer(transfer_id)` runs on the source. It refuses unless the source holds the
-fence and its departure, no message of the Transfer may still run on the target (the native Import
-in `game_native_transfer`, a Package Import in `game_peer_call`, its retry table or the tables from
-before the channel, or a question still unsettled), no question was accepted in the last five
-minutes (`asked_micros` on the departure: its answer may still be on its way), and the target is a
-Peer Shard. It asks the target over Peer Call kind 14, and the target answers in the same
-transaction as it decides:
+fence and its departure, no message of the Transfer may still run on the target (an Import in
+`game_peer_call` or its retry table, a World Session Import in `game_native_transfer` or a Package
+Import in the tables from before the channel, or a question still unsettled), no question was
+accepted in the last five minutes (`asked_micros` on the departure: its answer may still be on its
+way), and the target is a Peer Shard. It asks the target over Peer Call kind 14, and the target
+answers in the same transaction as it decides:
 
 - **Held**: the target holds the arrival (`game_transfer_in`) for that Character, and its Handoff or
   Package arrival names the asking Shard as the source. The source confirms and finishes, deletes

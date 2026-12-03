@@ -296,11 +296,12 @@ fn a_pending_transfer_release_blocks_removing_its_peer_shard() {
         "debug_queue_native_transfer_release",
         &[&identity(&shard, &second), "9"],
     );
+    // A release from before kind 13 resends as kind 13.
     assert!(
         poll_until(Duration::from_secs(20), || count(
             &shard,
             &first,
-            "game_native_transfer_release_retry"
+            "game_peer_call_retry"
         ) == 1),
         "the refused release was not scheduled for retry"
     );
@@ -311,7 +312,7 @@ fn a_pending_transfer_release_blocks_removing_its_peer_shard() {
         &shard,
         &first,
         (&second, "second"),
-        &["game_native_transfer_release_retry"],
+        &["game_peer_call_retry"],
     );
 }
 
@@ -372,8 +373,7 @@ fn work_toward_a_destination_blocks_removing_it_though_another_shard_receives_it
     );
     assert!(
         poll_until(Duration::from_secs(20), || {
-            count(&shard, &first, "game_native_transfer_moved_retry") == 1
-                && count(&shard, &first, "game_peer_call_retry") == 1
+            count(&shard, &first, "game_peer_call_retry") == 2
         }),
         "the refused messages were not scheduled for retry"
     );
@@ -385,12 +385,7 @@ fn work_toward_a_destination_blocks_removing_it_though_another_shard_receives_it
         "1 Transfer message(s), 1 Package relocation message(s)",
     );
 
-    remove_once_settled(
-        &shard,
-        &first,
-        (&third, "third"),
-        &["game_native_transfer_moved_retry", "game_peer_call_retry"],
-    );
+    remove_once_settled(&shard, &first, (&third, "third"), &["game_peer_call_retry"]);
 }
 
 #[test]
@@ -1017,7 +1012,7 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
             ),
             "SELECT character_guid FROM game_group_member".to_string(),
             "SELECT transfer_id FROM game_transfer_out".to_string(),
-            "SELECT id FROM game_native_transfer".to_string(),
+            "SELECT id FROM game_peer_call WHERE kind = 13".to_string(),
         ]
         .map(|query| shard.query_database_rows(&first, &query).len())
     };

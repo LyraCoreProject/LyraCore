@@ -159,6 +159,15 @@ pub(super) fn try_send<C: Call>(
     Ok(())
 }
 
+/// Whether `call` fits the Message Ceiling, for a sender that must undo its own work first.
+pub(super) fn check<C: Call>(
+    ctx: &ReducerContext,
+    target: Identity,
+    call: &C,
+) -> Result<(), crate::peer::OversizedMessage> {
+    crate::peer::check(&ctx.db.game_peer_call(), &first_send(target, call))
+}
+
 fn first_send<C: Call>(target: Identity, call: &C) -> PeerCall {
     PeerCall {
         id: 0,
@@ -617,7 +626,7 @@ mod tests {
             (
                 CallKind::Transfer,
                 layout::<transfer_call::Message>(),
-                "<Import:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String>,account:[U8],blob:[U8])|Moved:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String>)|Release:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String>)>",
+                "<Import:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String|WorldSession:(connection:U128,connected:Bool,adoption:<some:(server_seed:U32,client_seed:U32,client_proof:[U8],session:[U8],teleport_counter:U32,origin:<some:(map_id:U32,instance_id:U64,zone_id:U32,x:F32,y:F32,z:F32,orientation:F32)|none:()>,world_port:Bool)|none:()>)>,account:[U8],blob:[U8])|Moved:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String|WorldSession:(connection:U128,connected:Bool,adoption:<some:(server_seed:U32,client_seed:U32,client_proof:[U8],session:[U8],teleport_counter:U32,origin:<some:(map_id:U32,instance_id:U64,zone_id:U32,x:F32,y:F32,z:F32,orientation:F32)|none:()>,world_port:Bool)|none:()>)>)|Release:(crossing:(id:U64,guid:U64,account_id:U64,realm:(__identity__:U256),target:(__identity__:U256),revision:U64),traveller:<Package:String|WorldSession:(connection:U128,connected:Bool,adoption:<some:(server_seed:U32,client_seed:U32,client_proof:[U8],session:[U8],teleport_counter:U32,origin:<some:(map_id:U32,instance_id:U64,zone_id:U32,x:F32,y:F32,z:F32,orientation:F32)|none:()>,world_port:Bool)|none:()>)>)>",
             ),
             (
                 CallKind::TransferResolve,
@@ -715,6 +724,13 @@ mod tests {
                 "Account",
                 layout::<crate::auth::Account>(),
                 "(id:U64,username:String,salt:[U8],verifier:[U8],identity:<some:(__identity__:U256)|none:()>,banned:Bool,alpha_test_tools:Bool,gm_level:U8)",
+                "an older target refuses the Import and the Character turns back, so update every \
+                 World Shard before Transfers resume (docs/character-transfer.md#manifest-discipline)",
+            ),
+            (
+                "Session",
+                layout::<crate::auth::Session>(),
+                "(account_id:U64,session_key:[U8],identity:<some:(__identity__:U256)|none:()>,created_at:(__timestamp_micros_since_unix_epoch__:I64),expires_at:(__timestamp_micros_since_unix_epoch__:I64))",
                 "an older target refuses the Import and the Character turns back, so update every \
                  World Shard before Transfers resume (docs/character-transfer.md#manifest-discipline)",
             ),

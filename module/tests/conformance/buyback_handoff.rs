@@ -73,8 +73,69 @@ fn database_identity(shard: &Standalone) -> String {
     )
 }
 
+/// How an Import reaches its target.
+#[derive(Clone, Copy)]
+enum Path {
+    /// `idc_native_transfer`, which drains rows queued before ADR 0010 step 4.3.
+    Before,
+    Kind13,
+}
+
+const REALM_HEX: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+fn identity_bytes(hex: &str) -> Vec<u8> {
+    let identity = spacetimedb::Identity::from_hex(hex.trim_start_matches("0x")).unwrap();
+    spacetimedb::sats::bsatn::to_vec(&identity).unwrap()
+}
+
+fn this_hex(shard: &Standalone) -> String {
+    let json = database_identity(shard);
+    json.split('"').nth(3).unwrap().to_string()
+}
+
+fn bytes_field(payload: &mut Vec<u8>, bytes: &[u8]) {
+    payload.extend((bytes.len() as u32).to_le_bytes());
+    payload.extend(bytes);
+}
+
+/// A kind 13 crossing followed by its World Session Traveller's connection and `connected` flag.
+fn kind_13_step(
+    step: u8,
+    shard: &Standalone,
+    (transfer, guid, account_id): (u64, u64, u64),
+    connection: u128,
+    connected: bool,
+) -> Vec<u8> {
+    let mut payload = vec![step];
+    payload.extend(transfer.to_le_bytes());
+    payload.extend(guid.to_le_bytes());
+    payload.extend(account_id.to_le_bytes());
+    payload.extend(identity_bytes(REALM_HEX));
+    payload.extend(identity_bytes(&this_hex(shard)));
+    payload.extend(0u64.to_le_bytes());
+    payload.push(1);
+    payload.extend(connection.to_le_bytes());
+    payload.push(u8::from(connected));
+    payload
+}
+
+fn peer_call(shard: &Standalone, payload: &[u8]) -> std::process::Output {
+    shard.call("idc_peer_call", &["13", &format!("{payload:?}"), "0"])
+}
+
 /// `account_id` is the source Shard's; each Shard numbers its own Accounts.
 fn receive_handoff(
+    shard: &Standalone,
+    account_id: u64,
+    guid: u64,
+    transfer: &str,
+    blob: &str,
+) -> (ReducerConnection, std::process::Output) {
+    receive_handoff_via(Path::Before, shard, account_id, guid, transfer, blob)
+}
+
+fn receive_handoff_via(
+    path: Path,
     shard: &Standalone,
     account_id: u64,
     guid: u64,
@@ -131,10 +192,39 @@ fn receive_handoff(
         "[]".into(),
         "true".into(),
     ];
-    let result = shard.call(
-        "idc_native_transfer",
-        &args.iter().map(String::as_str).collect::<Vec<_>>(),
-    );
+    let result = match path {
+        Path::Before => shard.call(
+            "idc_native_transfer",
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        ),
+        Path::Kind13 => {
+            let ids = (transfer.parse().unwrap(), guid, account_id);
+            let connection_id: u128 = connection.connection_id().to_string().parse().unwrap();
+            let mut payload = kind_13_step(0, shard, ids, connection_id, true);
+            payload.push(0);
+            payload.extend(42u32.to_le_bytes());
+            payload.extend(0u32.to_le_bytes());
+            bytes_field(&mut payload, &PROOF);
+            bytes_field(
+                &mut payload,
+                &spacetimedb::sats::bsatn::to_vec(&session).unwrap(),
+            );
+            payload.extend(1u32.to_le_bytes());
+            payload.push(1);
+            payload.push(1);
+            bytes_field(
+                &mut payload,
+                &spacetimedb::sats::bsatn::to_vec(&account).unwrap(),
+            );
+            let hex: String = serde_json::from_str(blob).unwrap();
+            let blob: Vec<u8> = (0..hex.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+                .collect();
+            bytes_field(&mut payload, &blob);
+            peer_call(shard, &payload)
+        }
+    };
     (connection, result)
 }
 
@@ -373,6 +463,61 @@ fn a_transfer_handoff_that_no_connection_adopts_expires_after_its_release() {
             .query_rows("SELECT connection_id FROM game_native_handoff")
             .len()
     };
+    assert_eq!(
+        handoffs(),
+        1,
+        "the released Handoff waits for its connection"
+    );
+    assert!(
+        lyracore_test_support::poll_until(std::time::Duration::from_secs(45), || handoffs() == 0),
+        "a released Transfer Handoff that no connection adopts stayed"
+    );
+    drop(connection);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_kind_13_transfer_handoff_that_no_connection_adopts_expires_after_its_release() {
+    let departed = depart("transfer-handoff-expiry-kind-13", false);
+    let destination = &departed.destination;
+    let account = account_id(&departed.source);
+    let (connection, result) = receive_handoff_via(
+        Path::Kind13,
+        destination,
+        account,
+        departed.guid,
+        &departed.transfer,
+        &departed.blob,
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let handoffs = || {
+        destination
+            .query_rows("SELECT connection_id FROM game_native_handoff")
+            .len()
+    };
+    assert_eq!(handoffs(), 1, "the Import wrote no Handoff");
+    let connection_id: u128 = connection.connection_id().to_string().parse().unwrap();
+    let ids = (departed.transfer.parse().unwrap(), departed.guid, account);
+    let released = peer_call(
+        destination,
+        &[
+            kind_13_step(2, destination, ids, connection_id, true),
+            vec![1],
+        ]
+        .concat(),
+    );
+    assert!(
+        released.status.success(),
+        "{}",
+        String::from_utf8_lossy(&released.stderr)
+    );
+    assert!(destination
+        .query_rows("SELECT transfer_id FROM game_transfer_in")
+        .is_empty());
     assert_eq!(
         handoffs(),
         1,
