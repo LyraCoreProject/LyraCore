@@ -1134,6 +1134,36 @@ Each must return 0, and every Shard must already run publish A. On a Shard that 
 role, also check the outboxes' delivery streams as [Removing a table](#removing-a-table) says.
 Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
 
+### Guild outbox removal
+
+Guild and petition commands travel as [Peer Calls](architecture.md#peer-calls) of the Guild kind
+(8). This release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for `game_realm_guild_command`: it
+writes nothing new to it and keeps `idc_realm_guild_command` and its result reducer, so a command or
+transaction queued before the publish still completes. A charter Close or Reconcile from before
+the publish that the Realm Shard refused, waiting in `game_guild_transaction_retry`, is sent again
+as a Guild call. If that send fails (the Realm Shard is not a Peer Shard, or the Character's facts
+are gone), the row is deleted with an error log, and the Petition stays open on the Realm Shard
+until the Character's next login reconciles its charters. No table or column is added or removed,
+so the publish disconnects no client.
+
+On a split Realm, a World Shard on publish A sends commands with a kind that a Realm Shard on the
+older Module cannot decode: a command answers unavailable, a charter purchase or emblem refunds at
+once, and a Close or Reconcile resends until the Realm Shard is published. Publish the Realm Shard
+and its World Shards together.
+
+Publish B deletes the outbox and its two reducers. Before it, run on every Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_realm_guild_command;
+SELECT guid, call_id, operation, outcome FROM game_guild_transaction;
+```
+
+The first must return 0, and no transaction may hold a refused Close or Reconcile, which only a
+Shard on the older Module writes. On a Shard that ever held a Shard role, also check the outbox's
+delivery streams as [Removing a table](#removing-a-table) says. Publish B is client-breaking: batch
+it with the other step drops, with gameplay closed.
+
 ### Auction outbox removal
 
 Auction requests and answers travel as [Peer Calls](architecture.md#peer-calls) of the Auction

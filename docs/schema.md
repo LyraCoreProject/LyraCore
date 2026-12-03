@@ -1136,17 +1136,21 @@ on the Realm. Presence reports include stored roster fields for offline members.
 `game_guild_projection` retains guild revisions and disband records.
 `game_guild_membership_projection` retains each membership's own revision and optional member row;
 a missing member is a deletion record, not permission to restore an older roster. These records
-survive Transfer. `game_realm_guild_command` and `game_realm_guild_presence` are IDC outboxes.
+survive Transfer. `game_realm_guild_presence` is an IDC outbox. Guild commands travel as Peer Calls
+of the Guild kind in `game_peer_call`; `game_realm_guild_command`, the outbox from before them, is
+written no more and stays until its rows drain ([Guild outbox
+removal](danger-zones.md#guild-outbox-removal)).
 Guilds and memberships reach World Shards as [Peer Reports](architecture.md#peer-reports);
 `game_world_guild_update` and `game_guild_projection_retry` only drain rows queued before them. See [the guild migration procedure](architecture.md#guilds-across-world-shards) before
 using these tables on an existing Realm.
 
-`game_guild_transaction` records one unsettled World request per Character, its outbox call id,
-operation, debited copper and optional result. `game_guild_transaction_retry` schedules closure,
-reconciliation or remaining-refund retries. Transfer and deletion refuse while this state exists;
-it never travels in a Character export. Successful settlement deletes it. The existing guild
-command IDC carries these typed operations under internal opcode one, leaving its published
-arguments unchanged.
+`game_guild_transaction` records one unsettled World request per Character, the id its call
+carries (`call_id`; the outbox row's id for a request from before Peer Calls), operation, debited
+copper and optional result. `game_guild_transaction_retry` schedules remaining-refund retries; a
+closure or reconciliation row there from before Peer Calls is sent again as a Guild call, or deleted
+when it cannot be sent, leaving the Petition to the next login's reconciliation. Transfer
+and deletion refuse while this state exists; it never travels in a Character export. Successful
+settlement deletes it.
 
 `game_guild_fee_hold` and
 `game_guild_fee_decision` are retired Gateway tables, and nothing writes them.

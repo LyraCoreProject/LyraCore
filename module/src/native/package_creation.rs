@@ -489,6 +489,16 @@ pub fn package_creation_answered(
     ctx: &ReducerContext,
     call: PackageCreationDelivery,
     result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    package_creation_result(ctx, call, result);
+    Ok(())
+}
+
+fn package_creation_result(
+    ctx: &ReducerContext,
+    call: PackageCreationDelivery,
+    result: Result<(), String>,
 ) {
     peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }

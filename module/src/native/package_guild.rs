@@ -379,6 +379,16 @@ pub fn package_guild_answered(
     ctx: &ReducerContext,
     call: PackageGuildDelivery,
     result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    package_guild_result(ctx, call, result);
+    Ok(())
+}
+
+fn package_guild_result(
+    ctx: &ReducerContext,
+    call: PackageGuildDelivery,
+    result: Result<(), String>,
 ) {
     peer_call::answered_before_channel::<Message>(ctx, call.database.0, call.message, result);
 }

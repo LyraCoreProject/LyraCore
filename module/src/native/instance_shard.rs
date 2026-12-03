@@ -566,6 +566,16 @@ pub fn world_instance_entry_answered(
     ctx: &ReducerContext,
     call: WorldInstanceEntry,
     result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    world_instance_entry_result(ctx, call, result);
+    Ok(())
+}
+
+fn world_instance_entry_result(
+    ctx: &ReducerContext,
+    call: WorldInstanceEntry,
+    result: Result<(), String>,
 ) {
     if let Err(error) = result {
         refuse_admission(ctx, call.source.0, call.request, error);
@@ -591,10 +601,23 @@ pub fn realm_instance_entry_answered(
     call: RealmInstanceEntry,
     result: Result<(), String>,
 ) -> Result<(), String> {
-    if let Err(error) = result {
-        finish(ctx, &call.request, &Admitted::refused(&error), None)?;
-    }
+    crate::peer::require_host_result(ctx)?;
+    realm_instance_entry_result(ctx, call, result);
     Ok(())
+}
+
+// Logs a stored entry it cannot finish instead of failing, which would lose the call; the entry's
+// deadline then ends it.
+fn realm_instance_entry_result(
+    ctx: &ReducerContext,
+    call: RealmInstanceEntry,
+    result: Result<(), String>,
+) {
+    if let Err(error) = result {
+        if let Err(unreadable) = finish(ctx, &call.request, &Admitted::refused(&error), None) {
+            spacetimedb::log::error!("Instance entry result cannot finish: {unreadable}");
+        }
+    }
 }
 
 #[reducer]

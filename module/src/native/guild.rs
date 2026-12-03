@@ -786,9 +786,15 @@ pub(super) fn dot_command(
             parse_create(text).ok_or("usage: .guild create [<leader>] \"<name>\"")?;
         let account_id = character.account_id;
         let leader = match leader_name {
+            // The named Character, or the selection, or the GM with none, and online, as
+            // vmangos's `ExtractPlayerTarget` finds only an online player.
             Some(name) => crate::helpers::character_by_name(ctx, name)
+                .filter(|leader| super::has_world_session(ctx, leader.guid))
                 .ok_or_else(|| format!("no player named {name}"))?,
-            None => crate::helpers::character_by_guid(ctx, actor.target_guid).unwrap_or(character),
+            None if actor.target_guid == 0 => character,
+            None => crate::helpers::character_by_guid(ctx, actor.target_guid)
+                .filter(|leader| super::has_world_session(ctx, leader.guid))
+                .ok_or("no player selected")?,
         };
         guild::apply_op(
             ctx,

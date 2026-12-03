@@ -243,6 +243,16 @@ pub fn world_instance_reset_answered(
     ctx: &ReducerContext,
     call: WorldInstanceReset,
     result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    world_instance_reset_result(ctx, call, result);
+    Ok(())
+}
+
+fn world_instance_reset_result(
+    ctx: &ReducerContext,
+    call: WorldInstanceReset,
+    result: Result<(), String>,
 ) {
     if result.is_err() {
         if let Err(error) = target_failed(ctx, call.request) {

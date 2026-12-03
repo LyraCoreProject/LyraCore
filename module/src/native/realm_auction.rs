@@ -926,6 +926,16 @@ pub fn realm_auction_request_answered(
     ctx: &ReducerContext,
     call: RealmAuctionRequest,
     result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    realm_auction_request_result(ctx, call, result);
+    Ok(())
+}
+
+fn realm_auction_request_result(
+    ctx: &ReducerContext,
+    call: RealmAuctionRequest,
+    result: Result<(), String>,
 ) {
     if let Err(error) = result {
         request_failed(
@@ -1054,6 +1064,16 @@ fn later(ctx: &ReducerContext, retry: Retry) {
 // An answer from before Peer Calls that failed goes again as a kind 10 answer, which resends.
 #[reducer(on_result(game_world_auction_answer))]
 pub fn world_auction_answered(
+    ctx: &ReducerContext,
+    call: WorldAuctionAnswer,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    world_auction_result(ctx, call, result);
+    Ok(())
+}
+
+fn world_auction_result(
     ctx: &ReducerContext,
     call: WorldAuctionAnswer,
     result: Result<(), String>,

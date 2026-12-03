@@ -163,6 +163,13 @@ pub(crate) fn apply_item_sell_count(
     if crate::trade::item_is_offered(ctx, player_guid, inst.guid) {
         return Err(super::refused(lyracore_shared::item::ItemRefusal::NotRightNow).into());
     }
+    // A charter stays in the bags while a purchase or turn-in awaits the Realm Shard, so the
+    // settlement that deletes it finds it there.
+    if inst.entry == lyracore_shared::guild::GUILD_CHARTER_ENTRY
+        && crate::native::realm_petition::payment_pending(ctx, player_guid)
+    {
+        return Err(super::refused(lyracore_shared::item::ItemRefusal::NotRightNow).into());
+    }
     if super::inventory::bag_has_contents(ctx, player_guid, inst.slot) {
         return Err("cannot sell a nonempty bag".to_string().into());
     }

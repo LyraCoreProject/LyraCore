@@ -702,6 +702,16 @@ pub fn character_profiles_answered(
     ctx: &ReducerContext,
     call: CharacterProfiles,
     result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    character_profiles_result(ctx, call, result);
+    Ok(())
+}
+
+fn character_profiles_result(
+    ctx: &ReducerContext,
+    call: CharacterProfiles,
+    result: Result<(), String>,
 ) {
     if let Err(error) = result {
         spacetimedb::log::warn!("Character profiles to {} wait: {error}", call.database.0);

@@ -229,7 +229,17 @@ pub fn idc_mail_receive(ctx: &ReducerContext, parcel: Vec<u8>) -> Result<(), Str
 }
 
 #[reducer(on_result(game_mail_forward))]
-pub fn mail_forward_answered(ctx: &ReducerContext, call: MailForward, result: Result<(), String>) {
+pub fn mail_forward_answered(
+    ctx: &ReducerContext,
+    call: MailForward,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
+    mail_forward_result(ctx, call, result);
+    Ok(())
+}
+
+fn mail_forward_result(ctx: &ReducerContext, call: MailForward, result: Result<(), String>) {
     if let Err(error) = result {
         spacetimedb::log::warn!("Mail delivery through {} waits: {error}", call.database.0);
         match bsatn::from_slice::<MailParcel>(&call.parcel) {
