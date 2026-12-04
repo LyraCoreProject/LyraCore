@@ -294,7 +294,12 @@ Spawn reducers refuse:
   [pooled gameobject update](#what-an-edit-does-to-the-world).
 
 `respawn_secs` takes any value. `u32::MAX` means the creature does not come back after it dies, the
-same value an encounter wave uses.
+same value an encounter wave uses. An update that changes an imported spawn's `respawn_secs` drops
+the spawn's respawn range, so the new delay is the whole delay; an update that repeats it keeps the
+range. A placement carries no wander distance, spawn flags, health or mana percent or rest state: a
+created spawn wanders 6 yards when it wanders, starts at full health and mana, stands with a
+sheathed melee weapon and takes its template's mount and Auras, and an update keeps the spawn's
+own.
 
 ## Spawn limits
 
@@ -423,9 +428,12 @@ complete JSON payloads. Use a faction template, items and spells present in the 
 
 `CreatureFields` contains every `game_creature_template` column except `entry`,
 `mechanic_immune_mask`, `call_for_help_range`, `school_immune_mask`, `mana`, `max_level_mana`,
-`unit_class`, `civilian` and `racial_leader`. A created template has no mechanic or school
-immunity, a call for help range of 5 yards, no mana and unit class 0, and is neither a civilian nor
-a racial leader, and an update keeps the template's own. A template copied from an
+`unit_class`, `civilian`, `racial_leader`, `mount_display_id`, `aura_1` to `aura_4`,
+`damage_school`, `immunity_flags`, `spawn_spell_id`, `extra_flags`, `static_flags` and
+`static_flags2`. A created template has no mechanic or school immunity, a call for help range of 5
+yards, no mana and unit class 0, is neither a civilian nor a racial leader, deals physical melee
+damage, and has no mount, Auras, spawn spell, immunity flags, extra flags or static flags, and an
+update keeps the template's own. A template copied from an
 imported boss, such as Meld's new creature from a base, can therefore be stunned, feared and
 polymorphed. A client that builds `CreatureFields` from a `game_creature_template` row leaves those
 columns out.

@@ -493,6 +493,42 @@ to fill each template's own range. The Operator Content API does not carry it.
 0. Until a `creatures` reimport every creature keeps zero mana; the reimport respawns every
 creature. The Operator Content API does not carry the template columns.
 
+### Creature rest state migration
+
+`game_creature_template` gains the END-appended columns `mount_display_id`, `aura_1` to `aura_4`,
+`damage_school`, `immunity_flags`, `spawn_spell_id`, `extra_flags`, `static_flags` and
+`static_flags2`, all with default 0. `game_creature_spawn` gains `wander_distance`,
+`respawn_max_secs`, `spawn_flags`, `stand_state`, `emote_state` and `aura_1` to `aura_4` with
+default 0, `sheath_state` with default 1, `mount_display_id` with default -1, and `health_percent`
+and `mana_percent` with default 100. `game_world_entity` gains `emote_state`, `melee_school`,
+`static_flags` and `static_flags2`, and `game_combat_event` and `game_combat_event_live` gain
+`school` and `resisted`, all with default 0. The added columns disconnect every client at the
+publish. `game_creature_rest_schedule` is a new private one-shot schedule and starts empty;
+`debug_repair_after_publish` has no new step.
+
+Until a reimport of the `creatures` family every spawn keeps the defaults: it wanders 6 yards,
+respawns after its one delay, and has no rest state beyond a sheathed melee weapon. From the publish
+on, a creature's CREATE carries `UNIT_FIELD_BOUNDINGRADIUS`, `UNIT_FIELD_COMBATREACH`,
+`UNIT_FIELD_BYTES_1` and `UNIT_NPC_EMOTESTATE`, and a script's state emote stays on the creature.
+The reimport respawns every creature, and then a creature spawns sitting, sleeping, kneeling, lying
+dead, mounted, with its emote state and with its Auras, as its spawn and template name them; it
+wanders its own distance, rolls each respawn delay across its range, attacks nothing on sight when
+its template says so, pays no experience when flagged `NO_XP`, deals its template's damage school
+in melee, follows the static flags in [schema](schema.md), and refuses what its template is immune
+to.
+
+A creature copies `damage_school`, `static_flags` and `static_flags2` onto its `game_world_entity`
+row as it spawns or its template changes, and reads `immunity_flags` and `extra_flags` from the
+template on each check. A creature that was in the world before the publish holds 0 in the copies
+until its next life, and takes its spawn's rest state the next time its combat ends. Each Shard
+holds its own template and spawn rows, so import the `creatures` family on every Shard. Package
+Deltas may claim every new template and spawn column; one that omits them keeps the defaults. The
+Operator Content API does not carry them: a created template has none of the template columns and an
+update keeps the template's own, and a placed spawn has the defaults. An Operator update that
+changes a spawn's `respawn_secs` sets `respawn_max_secs` to 0, so the new delay is the whole delay.
+The Source Profile now approves the `creature_addon` table and
+`creature_template.mount_display_id` and `damage_school`.
+
 ### Creature school immunity migration
 
 `game_creature_template` gains `school_immune_mask`, END-appended with default 0 (no immunity).
