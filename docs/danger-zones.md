@@ -1134,6 +1134,69 @@ Each must return 0, and every Shard must already run publish A. On a Shard that 
 role, also check the outboxes' delivery streams as [Removing a table](#removing-a-table) says.
 Publish B is client-breaking: batch it with the other step drops, with gameplay closed.
 
+### Party outbox removal
+
+Group requests, Realm chat lines, Meeting Stone requests, the first leg of an Instance reset and
+Package Group commands travel as [Peer Calls](architecture.md#peer-calls) of the Party kind (7).
+This release is publish A of [ADR 0010 decision
+6](adr/0010-peer-call-channel.md#6-upgrade-keep-drain-drop) for `game_realm_party_command`: it
+writes nothing new to it and keeps `idc_realm_party_command` and `realm_party_command_answered`,
+so a command queued before the publish still completes and its player hears its result. No table
+or column is added or removed, so the publish disconnects no client.
+
+While Shards run different Modules on a split Realm:
+- A World Shard on publish A sends with a kind that a Realm Shard on the older Module cannot
+  decode. Its players hear "Party request unavailable" for every Group request and party or raid
+  line, "Guild request unavailable" for guild and officer lines, and the Meeting Stone and Instance
+  reset notices; a Package Group command is logged and dropped. Nothing is resent.
+- A World Shard on the older Module still reaches a Realm Shard on publish A through the kept
+  receiver, and its players see no change.
+
+Publish the Realm Shard and its World Shards together, with gameplay closed:
+`game_realm_party_command` and `game_peer_call` are two lanes, so a command still queued in the old
+outbox (a kick) could land after a newer one sent as a Peer Call (an invite of the same Character),
+and chat lines could reorder the same way.
+
+This release completes ADR 0010 step 2, so publish B can drop every outbox that steps 2 and 3 drain in
+one client-breaking publish, with gameplay closed. Before it, every Shard must run publish A of
+every step, and each query below must return 0 on every Shard:
+
+```sql
+-- Step 2
+SELECT COUNT(*) AS n FROM game_mail_forward;
+SELECT COUNT(*) AS n FROM game_realm_communication_request;
+SELECT COUNT(*) AS n FROM game_world_query;
+SELECT COUNT(*) AS n FROM game_world_query_answer;
+SELECT COUNT(*) AS n FROM game_realm_instance_entry;
+SELECT COUNT(*) AS n FROM game_world_instance_entry;
+SELECT COUNT(*) AS n FROM game_instance_entry_answer;
+SELECT COUNT(*) AS n FROM game_world_instance_reset;
+SELECT COUNT(*) AS n FROM game_instance_reset_result;
+SELECT COUNT(*) AS n FROM game_realm_auction_request;
+SELECT COUNT(*) AS n FROM game_world_auction_answer;
+SELECT COUNT(*) AS n FROM game_realm_guild_command;
+SELECT COUNT(*) AS n FROM game_realm_party_command;
+-- Step 3
+SELECT COUNT(*) AS n FROM game_world_party_update;
+SELECT COUNT(*) AS n FROM game_party_projection_retry;
+SELECT COUNT(*) AS n FROM game_world_guild_update;
+SELECT COUNT(*) AS n FROM game_guild_projection_retry;
+SELECT COUNT(*) AS n FROM game_party_presence;
+SELECT COUNT(*) AS n FROM game_realm_guild_presence;
+SELECT COUNT(*) AS n FROM game_character_profiles;
+SELECT COUNT(*) AS n FROM game_character_profiles_retry;
+```
+
+Also, as their sections say: `game_auction_retry` holds no `Deliver` row ([Auction outbox
+removal](#auction-outbox-removal)), and no `game_guild_transaction` row holds a refused Close or
+Reconcile ([Guild outbox removal](#guild-outbox-removal)). `game_mail_forward_retry` stays: it is
+where a parcel waits to route. On a Shard that ever held
+a Shard role, check each dropped outbox's delivery streams as [Removing a table](#removing-a-table)
+says. Publish B deletes these tables, their receivers (`idc_*`), their result reducers, and the
+retry reducers that only drain them (`retry_party_projection`, `retry_guild_projection`,
+`retry_character_profiles`), the Operator reducer `operator_abandon_profiles_retry`, and can drop
+the `Deliver` variant of `game_auction_retry`.
+
 ### Guild outbox removal
 
 Guild and petition commands travel as [Peer Calls](architecture.md#peer-calls) of the Guild kind
@@ -1150,7 +1213,8 @@ so the publish disconnects no client.
 On a split Realm, a World Shard on publish A sends commands with a kind that a Realm Shard on the
 older Module cannot decode: a command answers unavailable, a charter purchase or emblem refunds at
 once, and a Close or Reconcile resends until the Realm Shard is published. Publish the Realm Shard
-and its World Shards together.
+and its World Shards together, with gameplay closed: `game_realm_guild_command` and `game_peer_call`
+are two lanes, so a command still queued in the old outbox could land after a newer one.
 
 Publish B deletes the outbox and its two reducers. Before it, run on every Shard:
 

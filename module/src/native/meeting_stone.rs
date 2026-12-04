@@ -28,12 +28,11 @@ pub(super) fn receive(
             if Area::try_from(area).is_err() {
                 return Ok(());
             }
-            if super::realm_party::submit_admitted(
+            if super::realm_party::submit_stone(
                 ctx,
                 connection,
                 guid,
-                codec::CMSG_MEETINGSTONE_JOIN_OPCODE,
-                area.to_le_bytes().to_vec(),
+                super::realm_party::StoneRequest::Join(area),
             )? {
                 return Ok(());
             }
@@ -61,12 +60,11 @@ pub(super) fn receive(
         }
         ClientOpcodeMessage::CMSG_MEETINGSTONE_LEAVE => {
             super::actor(ctx, guid)?;
-            if super::realm_party::submit_admitted(
+            if super::realm_party::submit_stone(
                 ctx,
                 connection,
                 guid,
-                codec::CMSG_MEETINGSTONE_LEAVE_OPCODE,
-                Vec::new(),
+                super::realm_party::StoneRequest::Leave,
             )? {
                 return Ok(());
             }
@@ -78,12 +76,11 @@ pub(super) fn receive(
         }
         ClientOpcodeMessage::CMSG_MEETINGSTONE_INFO => {
             super::actor(ctx, guid)?;
-            if super::realm_party::submit_admitted(
+            if super::realm_party::submit_stone(
                 ctx,
                 connection,
                 guid,
-                codec::CMSG_MEETINGSTONE_INFO_OPCODE,
-                Vec::new(),
+                super::realm_party::StoneRequest::Info,
             )? {
                 return Ok(());
             }
@@ -108,15 +105,6 @@ pub(super) fn receive(
         other => return Err(Unhandled::Declined(other)),
     };
     Ok(super::send(ctx, connection, response, false)?)
-}
-
-pub(super) fn is_realm_request(opcode: u32) -> bool {
-    matches!(
-        opcode,
-        codec::CMSG_MEETINGSTONE_JOIN_OPCODE
-            | codec::CMSG_MEETINGSTONE_LEAVE_OPCODE
-            | codec::CMSG_MEETINGSTONE_INFO_OPCODE
-    )
 }
 
 // JOIN carries the World-admitted area as u32, not the client's GameObject guid.

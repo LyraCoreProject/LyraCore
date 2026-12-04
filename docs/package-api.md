@@ -125,7 +125,8 @@ Package operations return no outcome.
 On a World Shard, these verbs submit durable requests to the Realm for Characters on Package-owned
 Accounts. `accept_group_invite` returning success means the request was queued; read the projected
 Group membership to observe completion. The Realm owns the roster and applies faction, capacity and
-leader Gates. Refusals are logged. No World Session is created.
+leader Gates. A command the Realm refuses, or cannot run, is logged and dropped. No World Session is
+created.
 
 Building or removing a live Package Character and changing its consent publish Group presence.
 Each change advances a durable authority revision. The Realm refuses an older revision after it
@@ -136,7 +137,7 @@ automatic acceptance. A delayed acceptance names its inviter and cannot accept a
 Publish all Shards before using this path. After upgrading Worlds that already have live Package
 Characters, call `operator_report_package_groups` on each World to publish their current presence.
 Grouped Package Characters refresh their remote member statistics every five seconds while active.
-Statistics wait behind outstanding Package commands and keep the existing consent revision. The
+Statistics travel as Character facts in Peer Reports and keep the existing consent revision. The
 World stops its refresh timer when no active Package Group members remain.
 
 ### Sessionless guild membership

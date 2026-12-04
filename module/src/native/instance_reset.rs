@@ -57,14 +57,7 @@ pub(super) fn receive(
     let bindings = instance::reset_bindings(ctx, guid);
     if realm_shard(ctx).is_some() {
         let expires = ctx.timestamp.to_micros_since_unix_epoch() + RESET_MICROS;
-        let body = bsatn::to_vec(&(bindings, expires)).expect("Instance reset bindings encode");
-        realm_party::submit_admitted(
-            ctx,
-            connection,
-            guid,
-            lyracore_protocol::codec::CMSG_RESET_INSTANCES_OPCODE,
-            body,
-        )?;
+        realm_party::submit_reset(ctx, connection, guid, bindings, expires)?;
     } else {
         let offline = group::group_of(ctx, guid).is_some_and(|member| {
             group::members_of(ctx, member.group_id)
@@ -83,16 +76,17 @@ pub(super) fn receive(
 pub(super) fn dispatch(
     ctx: &ReducerContext,
     actor: PartyCharacter,
-    body: &[u8],
+    bindings: Vec<ResetBinding>,
+    expires: i64,
 ) -> Result<(), String> {
     use directory::game_map_owner;
-    let (bindings, expires): (Vec<ResetBinding>, i64) =
-        bsatn::from_slice(body).map_err(|error| error.to_string())?;
     if ctx.timestamp.to_micros_since_unix_epoch() >= expires {
         return Err("Instance reset request expired".into());
     }
     let group = group::group_of(ctx, actor.guid)
         .and_then(|member| ctx.db.game_group().group_id().find(member.group_id));
+    // A Group member who is not its leader resets nothing and hears nothing, as in vmangos
+    // (`HandleResetInstancesOpcode`, `MiscHandler.cpp:1157` at d9173eca).
     if group
         .as_ref()
         .is_some_and(|group| group.leader_guid != actor.guid)

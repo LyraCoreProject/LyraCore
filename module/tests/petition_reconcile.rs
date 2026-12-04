@@ -25,6 +25,13 @@ const CMSG_AREATRIGGER: u32 = 0xb4;
 const CMSG_LOGOUT_REQUEST: u32 = 0x4b;
 const CMSG_PETITION_BUY: u32 = 0x1bd;
 const CMSG_MESSAGECHAT: u32 = 0x95;
+const CMSG_GROUP_INVITE: u32 = 0x6e;
+const CMSG_GROUP_ACCEPT: u32 = 0x72;
+const CMSG_GROUP_RAID_CONVERT: u32 = 0x28e;
+const CMSG_MEETINGSTONE_INFO: u32 = 0x296;
+const CMSG_RESET_INSTANCES: u32 = 0x31d;
+const SMSG_PARTY_COMMAND_RESULT: u16 = 0x7f;
+const PARTNER: u64 = 7_700;
 const CMSG_TURN_IN_PETITION: u32 = 0x1c4;
 const MSG_SAVE_GUILD_EMBLEM: u32 = 0x1f1;
 const SMSG_MESSAGECHAT: u16 = 0x96;
@@ -1195,5 +1202,172 @@ fn an_abandoned_close_settles_and_the_next_reconcile_closes_the_petition() {
         realm.petition_charter(),
         None,
         "the Reconcile did not close the Petition"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_group_request_waiting_for_its_realm_shard_blocks_removing_it() {
+    let world = world_shard("party-request-blocks-removal");
+    let mut wire = world.log_in();
+    send(&mut wire, CMSG_GROUP_INVITE, b"Nobody\0".to_vec());
+    assert_eq!(
+        world
+            .shard
+            .query_rows("SELECT id FROM game_peer_call WHERE kind = 7")
+            .len(),
+        1,
+        "the invite is not waiting for the Realm Shard"
+    );
+    let output = world.shard.call_database(
+        world.shard.shard_name(),
+        "operator_remove_peer_shard",
+        &[&peer("11")],
+    );
+    let text = String::from_utf8_lossy(&output.stderr).into_owned()
+        + &String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !output.status.success() && text.contains("Group request(s) or Realm chat line(s)"),
+        "removing the Realm Shard did not wait for the invite: {text}"
+    );
+}
+
+impl Realm {
+    // Partner, a fixture Character of this World Shard on its own Account, online for the Realm
+    // Shard, which stores its facts from a first call.
+    fn partner(&self) {
+        let shard = &self.world.shard;
+        shard.insert_row(
+            "game_character",
+            &[
+                ("guid", &PARTNER),
+                ("account_id", &PARTNER),
+                ("name", &"Partner"),
+                ("race", &1u8),
+                ("class", &1u8),
+                ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ],
+        );
+        shard.assert_call_database(
+            &self.database,
+            "debug_seat_on_world",
+            &[&PARTNER.to_string(), "1", &self.world_identity],
+        );
+        shard.assert_call("debug_meeting_stone", &[&PARTNER.to_string(), "2", "0"]);
+        assert!(
+            poll_until(Duration::from_secs(30), || !shard
+                .query_database_rows(
+                    &self.database,
+                    &format!("SELECT guid FROM game_party_character WHERE guid = {PARTNER}"),
+                )
+                .is_empty()),
+            "Partner's facts did not reach the Realm Shard"
+        );
+    }
+}
+
+fn chat_line(kind: u32, text: &str) -> Vec<u8> {
+    let mut body = kind.to_le_bytes().to_vec();
+    body.extend(7u32.to_le_bytes());
+    body.extend(text.as_bytes());
+    body.push(0);
+    body
+}
+
+fn party_result(name: &str, result: u32) -> Vec<u8> {
+    let mut body = 0u32.to_le_bytes().to_vec();
+    body.extend(name.as_bytes());
+    body.push(0);
+    body.extend(result.to_le_bytes());
+    body
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_world_session_hears_each_unavailable_notice_when_the_realm_shard_cannot_run_a_kind_7_call() {
+    let realm = realm_and_world("party-unavailable-notices");
+    let mut wire = realm.log_in();
+    realm.outage(true);
+    for (opcode, body, notice) in [
+        (
+            CMSG_MESSAGECHAT,
+            chat_line(1, "hello"),
+            "Party request unavailable",
+        ),
+        (
+            CMSG_MESSAGECHAT,
+            chat_line(3, "guild"),
+            "Guild request unavailable",
+        ),
+        (
+            CMSG_MEETINGSTONE_INFO,
+            Vec::new(),
+            "Meeting Stone request unavailable",
+        ),
+        (
+            CMSG_RESET_INSTANCES,
+            Vec::new(),
+            "Instance reset request unavailable",
+        ),
+        (
+            CMSG_GROUP_INVITE,
+            b"Partner\0".to_vec(),
+            "Party request unavailable",
+        ),
+    ] {
+        wire.drain_packets();
+        send(&mut wire, opcode, body);
+        assert!(
+            receives(&mut wire, SMSG_NOTIFICATION, notice.as_bytes()),
+            "opcode {opcode:#x} did not answer {notice:?}"
+        );
+    }
+    realm.outage(false);
+    realm.settled_everywhere();
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_accepted_invite_and_raid_convert_answer_success_and_a_refused_invite_replays_its_refusal() {
+    let realm = realm_and_world("party-command-results");
+    let mut wire = realm.log_in();
+    realm.partner();
+    let mut expect = |opcode: u32, body: Vec<u8>, answer: Vec<u8>, what: &str| {
+        wire.drain_packets();
+        send(&mut wire, opcode, body);
+        assert!(
+            receives(&mut wire, SMSG_PARTY_COMMAND_RESULT, &answer),
+            "{what} did not answer {answer:?}"
+        );
+    };
+    // ERR_BAD_PLAYER_NAME_S
+    expect(
+        CMSG_GROUP_INVITE,
+        b"Nobody\0".to_vec(),
+        party_result("Nobody", 1),
+        "a refused invite",
+    );
+    expect(
+        CMSG_GROUP_INVITE,
+        b"Partner\0".to_vec(),
+        party_result("Partner", 0),
+        "an accepted invite",
+    );
+    realm.world.shard.assert_call(
+        "debug_party_command",
+        &[&PARTNER.to_string(), &CMSG_GROUP_ACCEPT.to_string(), "[]"],
+    );
+    assert!(
+        poll_until(Duration::from_secs(30), || realm
+            .realm_rows("SELECT character_guid FROM game_group_member")
+            .len()
+            == 2),
+        "Partner did not join the Group"
+    );
+    expect(
+        CMSG_GROUP_RAID_CONVERT,
+        Vec::new(),
+        party_result("", 0),
+        "an accepted Raid Convert",
     );
 }

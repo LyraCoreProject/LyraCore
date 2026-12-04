@@ -64,11 +64,12 @@ def check(host, worlds, character, received):
     first.send(0x296)
     status(first, 0, 5)
 
-    host.call('operator_remove_peer_shard', [host.identity()], database=worlds[1])
+    # The western World Shard runs no Peer Calls or Peer Reports, so the queue report is refused.
+    host.call('debug_set_peer_call_outage', [True], database=worlds[1])
     join(first)
     host.wait_until(lambda: seeker(owner), 'Realm did not queue the admitted Seeker')
     host.wait_until(host.refused_reports, 'refused queue report was not scheduled again')
-    host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=worlds[1])
+    host.call('debug_set_peer_call_outage', [False], database=worlds[1])
     status(first, 1581, 1)
     host.wait_until(lambda: not host.refused_reports(), 'refused queue reports did not settle')
     join(horde)
