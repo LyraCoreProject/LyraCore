@@ -449,24 +449,8 @@ order, backups). None of that is what `lyracore dev up` gives you.
 ./lyracore update                    # pull the latest LyraCore and restart the stack (see below)
 ```
 
-`dev status` checks three things that fail independently — the **process identity** (the recorded PID
-is still *our* process: start time + command name, not just "a PID exists"), the **endpoint** (it
-answers where it was bound), and the **database** (`lyracore` is really published on that node). A
-stack whose PIDs and ports are both perfect is still broken if nothing was ever published, and that
-is the state the other two checks cannot see.
-
-Runtime files all live in the git-ignored `.lyracore/`:
-
-| Path | What |
-| --- | --- |
-| `.lyracore/state.json` | the processes this CLI started (PID + identity), and the recorded bind |
-| `.lyracore/native-owner-token` | Retained publisher and Operator credential, mode `0600` |
-| `.lyracore/native-cli.toml` | Private publisher configuration, mode `0600` |
-| `.lyracore/native-data/` | Durable Realm data; keep it across restarts |
-| `.lyracore/native-host/SpacetimeDB/` | Pinned host source and build |
-| `.lyracore/logs/spacetime.log` | SpacetimeDB node output |
-| `.lyracore/cli/<rev>/` | the pinned development CLI |
-| `.lyracore/wire-harness/<sha>/` | the pinned wire harness, once `dev smoke` has fetched it |
+The `.lyracore/` directory is git-ignored. Keep `.lyracore/native-data/`, `.lyracore/native-owner-token`
+and `.lyracore/native-cli.toml` across restarts: they hold the Realm's data and ownership.
 
 Exit codes: `0` success (including "already up", "already down", and a `doctor` with only warnings),
 `1` operational failure (missing prerequisite, failed subprocess, refused foreign PID), `2` bad
@@ -574,23 +558,6 @@ clone ([§2](#2-clone-and-check)).
 
 ## 8. Troubleshooting
 
-### `lyracore: not inside a LyraCore checkout`
-
-```text
-lyracore: not inside a LyraCore checkout (no .lyracore-cli-rev here or in any parent of /home/you)
-```
-
-Exit code `2`, from the launcher in `$HOME/.local/bin`: you are outside every checkout. `cd` into
-one (its root is the directory holding `.lyracore-cli-rev`) and run the command again. This is
-deliberate — bare `lyracore` never picks a checkout for you, because which CLI revision runs is a
-property of the checkout you are standing in.
-
-### `command not found: lyracore`
-
-The installer appended the `PATH` line to a profile your shell has not read yet, or you declined it.
-Either start a new shell, or run `export PATH="$HOME/.local/bin:$PATH"` — or just use `./lyracore`
-from the checkout root, which needs nothing on `PATH`.
-
 ### `doctor` says a version is wrong
 
 ```text
@@ -612,30 +579,6 @@ from the checkout root, which needs nothing on `PATH`.
   ```
 
 - **WASM target** (a warning): `rustup target add wasm32-unknown-unknown`.
-
-### `doctor` warns that ports are in use
-
-```text
-  ⚠ ports            3000, 3724, 8085 already in use — `lyracore dev status` will say whether that is your own stack
-```
-
-Run `./lyracore dev status` to inspect the recorded process and listeners. Startup refuses an
-unrelated process on ports 3000, 3724 or 8085. Use `ss -ltnp` on Linux or `lsof -nP -iTCP -sTCP:LISTEN`
-on macOS to identify the process before stopping it.
-
-### `dev up` fails while starting the Native Host
-
-Read `.lyracore/logs/spacetime.log` with `./lyracore dev logs`. A missing build toolchain, an address
-already in use or a Module publish failure can stop startup. The CLI records the host before
-publishing, so `dev down` can stop it after a later failure.
-
-If the world listener does not return an authentication challenge, check the log and the retained
-publisher credential. The Module's Operator must be the identity that published it.
-
-### `dev status` says the Shard is unreachable
-
-The HTTP listener can be running before the Module has been published. Rerun `dev up` to complete
-startup. It retains the host and does not clear data.
 
 ### The client says "Unable to connect"
 
@@ -669,40 +612,11 @@ verifier is a placeholder until you provision one.
 Account creation computes an SRP salt and verifier in the CLI and sends them directly to the
 Module. It requires a running Realm and its retained Operator credential.
 
-### `account create` says there is no coordinator credential
-
-Run `./lyracore dev up` first. Account creation checks for the retained Operator credential,
-`.lyracore/native-owner-token`, before it reads a password. It does not mint a replacement
-identity.
-
 ### `dev up` says `operator already claimed`
 
 The retained credential does not match the Shard's Operator. Restore the credential that published
 and claimed this Realm. Keep `.lyracore/native-owner-token` and `.lyracore/native-cli.toml` with the
 Realm's data; deleting them does not reset its ownership.
-
-### `dev down` refuses to stop something
-
-```text
-lyracore: refusing to stop spacetime: PID 12346 is no longer the process this CLI started
-(recorded "…", found "…"). Clear it with `lyracore dev down --forget`.
-```
-
-PIDs get reused, and signalling a recycled one kills a stranger's process — so every recorded PID is
-stored with its start time and command name, and `dev down` compares that identity before signalling
-anything. `dev down --forget` drops the record **without** signalling.
-
-### Restart after a failure
-
-```bash
-./lyracore dev down
-./lyracore doctor
-./lyracore dev up
-```
-
-If `dev down` reports a reused PID, `dev down --forget` can clear that stale process record without
-signalling it. Keep `.lyracore/native-data` and the native credential files. They hold the Realm's
-data and ownership, and are not build caches.
 
 ---
 

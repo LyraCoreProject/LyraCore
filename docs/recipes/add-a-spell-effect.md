@@ -18,22 +18,15 @@ File: `crates/lyracore-shared/src/spell/taxonomy.rs`.
 - Add the byte name, enum variant and code to `effect_kinds!`. An instant kind sits below `0x80`;
   an aura kind sets `KIND_AURA_BIT`.
 - Codes are append-only. Stored `game_spell_effect` rows retain their byte encoding.
-- Add a literal encoding assertion for the new code. The macro supplies conversion and iteration;
-  no separate kind list or count needs an edit.
+- Add a literal encoding assertion for the new code.
 
 ## 3. Map the raw effect in the importer
 
-Files: `importer/src/spell_kind.rs`, `importer/src/spell.rs`.
-
-- Import the new byte name from `lyracore_shared::spell::taxonomy`.
-- Map the raw effect id in `instant_effect_to_kind`, or for an aura the raw aura id in
-  `aura_mod_to_kind` (both in `spell_kind.rs`), and name the kind in `kind_name` (`spell.rs`).
-- If the effect needs parameters, set them in `resolve_instant_params` (`resolve_aura_params` for an
-  aura). If it needs a header
-  attribute (Distract keeps stealth), add it to the spell's entry in
-  `importer/src/spell_overrides.rs`.
-- Add a unit test for the mapping, and an ignored test that reads the real spell from
-  `LYRACORE_VMANGOS_SQLITE` with auxiliary tables from `LYRACORE_TEST_DBC`, and asserts step 1.
+Files: `importer/src/spell_kind.rs`, `importer/src/spell.rs`. The compiler points at each match the
+new kind needs. A header attribute (Distract keeps stealth) goes in the spell's entry in
+`importer/src/spell_overrides.rs`. Add a unit test for the mapping, and an ignored test that reads
+the real spell from `LYRACORE_VMANGOS_SQLITE` with auxiliary tables from `LYRACORE_TEST_DBC`, and
+asserts step 1.
 
 ## 4. Add the Gates
 
@@ -50,10 +43,8 @@ Files: `module/src/spell/cast/resolve.rs`, `module/src/spell/outcome.rs`.
 
 ## 5. Apply the effect
 
-File: `module/src/spell/cast/targeting.rs`. The exhaustive `EffectKind` match in `apply_effect`
-requires an arm for the new variant. An aura kind joins the arm that calls `apply_aura_effect`.
-The behaviour lives in the owning family's module, not in the arm. Distract calls
-`crate::creatures::distraction::distract`, a new module declared in `module/src/creatures/mod.rs`.
+File: `module/src/spell/cast/targeting.rs`. The behaviour lives in the owning family's module, not
+in the `apply_effect` arm.
 
 ## 6. Store the effect's state
 
@@ -71,12 +62,7 @@ Only when the effect outlives the cast. Add the table in the owning family's mod
   `IdleSink` (`module/src/creatures/cycle/ctx.rs`) and faces the point through
   `module/src/creatures/leg.rs`.
 
-## 7. Check schema and delivery
-
-Run `./lyracore preflight` for a table or reducer change. If the effect changes persistent state,
-update its native Relay and any world-entry replay that restores it.
-
-## 8. Change the packets when needed
+## 7. Change the packets when needed
 
 - Add reusable builders in `crates/lyracore-protocol/src/codec/combat.rs`.
 - Call them from `module/src/native/spell.rs` or the owning native Protocol Family.
@@ -84,21 +70,16 @@ update its native Relay and any world-entry replay that restores it.
 - Ask a separate scenario author to record the gameplay Behavior, then make its tier 1 comparison
   pass in core. [Testing](../testing.md#conformance) defines the roles and the `check.py` boundary.
 
-## 9. Write the durable test
+## 8. Write the durable test
 
 File: `module/tests/<effect>.rs`, `#[ignore]`d like its siblings. It publishes the Module to its own
 standalone, writes the real spell's `game_spell` and `game_spell_effect` rows (the effect row id is
-`(spell_id << 2) | effect_index`), casts through a debug or `gw_*` reducer such as
+`(spell_id << 2) | effect_index`), casts through a debug reducer such as
 `debug_cast_spell_at`, and reads the result with SQL. [`testing.md`](../testing.md) shows how to run
 it and how CI picks up a new target.
 
-## 10. Record the words and the client check
+## 9. Record the client check
 
-- A new term goes in `CONTEXT.md`, and in `CORE_TERMS.md` if a first change meets it. Distract
-  added **Distraction**.
-- What only a real client shows goes in a section of
-  [`checks.md`](../../.claude/skills/verify-lyracore/checks.md). Distract added its Distract section.
-
-## 11. Run the checks
-
-Run every tier in [`testing.md`](../testing.md) that the change reaches.
+What only a real client shows goes in a section of
+[`checks.md`](../../.claude/skills/verify-lyracore/checks.md). Distract added its Distract section.
+Run `./lyracore preflight` for a table or reducer change.

@@ -38,9 +38,8 @@ needs their own hands or says to hand back.
 
 ## 1. Set up
 
-1. Get a Linux or macOS machine, or WSL2 on Windows ([`docs/windows.md`](../../../docs/windows.md)).
-   Install the prerequisites in [`docs/quickstart.md` §1](../../../docs/quickstart.md#1-prerequisites):
-   rustup, the SpacetimeDB CLI 2.14.0, Python 3.11 or newer, git, curl and a C toolchain.
+1. Install the prerequisites in [`docs/quickstart.md` §1](../../../docs/quickstart.md#1-prerequisites)
+   (WSL2 on Windows: [`docs/windows.md`](../../../docs/windows.md)).
    `python3 -c 'import tomllib'` must succeed; the conformance scripts need it.
 2. Authenticate GitHub: `gh auth status`. When `gh` is missing or signed out, stop and ask the
    contributor to install it and run `gh auth login`. Only they can sign in.
@@ -53,13 +52,10 @@ needs their own hands or says to hand back.
    its place.
 4. Read [`CONTRIBUTING.md`](../../../CONTRIBUTING.md),
    [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md) and [`CORE_TERMS.md`](../../../CORE_TERMS.md).
-5. Prove the machine: `./conformance/run two_character_visibility` exits 0. On GitHub's runners
-   with no cache, a clean machine takes about 8 minutes on Linux and 11 on macOS from clone to a
-   first passing scenario
-   ([`clean-machine-conformance.yml`](../../../.github/workflows/clean-machine-conformance.yml)).
-   Exit 2 is a setup failure: run `./lyracore doctor`, fix what it and §1 of the quickstart name,
-   and run again. Exit 1 on an unchanged `main` means this machine measures differently. When setup
-   cannot be repaired or the run exits 1, hand back with the output.
+5. Prove the machine: `./conformance/run two_character_visibility` exits 0. Exit 2 is a setup
+   failure: run `./lyracore doctor`, fix what it and §1 of the quickstart name, and run again.
+   Exit 1 on an unchanged `main` means this machine measures differently. When setup cannot be
+   repaired or the run exits 1, hand back with the output.
 
 ## 2. Pick a task
 
@@ -67,12 +63,12 @@ needs their own hands or says to hand back.
 curl -fsSL https://workshop.lyracore.example/tasks.json
 ```
 
-Workshop lists the open tasks in order, each with its gap `id`, such as `periodic_leech-3fa2c1d0`.
-Take the first task whose `claimed` is `false`. The id is the Behavior id, a hyphen and 8 hexadecimal digits; find the
-Behavior in `conformance/features/*/<behavior id>.toml` and read the gap's `[[known_gaps]]` entry
-and the code at its `path` and `symbol`. Pick the next task when the fix needs a maintainer-only
-path or a Deliberate Deviation (see step 9). When no task fits, tell the contributor that no task
-is open and stop.
+Workshop lists the open tasks in order, each with its gap `id`. Take the first task whose
+`claimed` is `false`. Find the Behavior in `conformance/features/*/<behavior id>.toml` (the id is the
+Behavior id, a hyphen and 8 hexadecimal digits) and read the gap's `[[known_gaps]]` entry and the
+code at its `path` and `symbol`. Pick the next task when the fix needs a maintainer-only path or a
+Deliberate Deviation (see step 9). When no task fits, tell the contributor that no task is open and
+stop.
 
 ## 3. Claim it
 
@@ -81,13 +77,10 @@ gh issue create --repo LyraCoreProject/LyraCore --title '/claim <gap id>' --body
 ```
 
 It prints the new issue's URL; its number is the `N` the later steps use. The claim workflow
-replies on that issue within a few minutes; `gh issue view N --repo LyraCoreProject/LyraCore
---comments` shows it. "Claimed." means the gap is yours: the workflow has rewritten the issue into
-the issue shape and its first line marks the gap as held, so leave that line in place. Any other
-reply says why not and closes the issue, so pick another task. You hold at most two claims. A claim
-lapses when it is older than 24 hours and no open pull request says `Closes #N` in its description;
-a daily job releases it and closes the issue. A draft pull request counts. A comment on the issue
-whose first line is `/release` gives the claim up.
+replies on that issue within a few minutes. "Claimed." means the gap is yours: leave the first line
+the workflow wrote in place. Any other reply says why not and closes the issue, so pick another
+task. The claim rules (two claims at most, 24-hour lapse, `/release`) are in
+[`CONTRIBUTING.md`](../../../CONTRIBUTING.md).
 
 ## 4. Read the gap and the Reference Server
 
@@ -111,20 +104,17 @@ whose first line is `/release` gives the claim up.
 Branch from the reference: `git fetch upstream`, then `git switch -c <topic> upstream/main`.
 
 The test fails on the old code and passes with the fix. `./conformance/evidence` decides whether it
-is **shown**: it runs the test at the head, then at the merge-base with only the pull request's
-test files applied. A test file is a path under a `tests` directory, a `tests.rs` or a
-`*_tests.rs`.
+is **shown** (see [Pull request evidence](../../../conformance/README.md#pull-request-evidence)).
 
 - Put the test in a new file such as `module/tests/<behavior>.rs`. Cargo finds it with no manifest
   change. Copy a sibling's shape: `mod support;`, and for a durable test
   `#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]`.
 - A test written inline in a source file that the fix also changes is `not_shown`. So is a new
-  `*_tests.rs` whose `mod` line sits in a source file: the merge-base has no `mod` line, so the test
-  is not found there.
-- A test added to an existing test file, `module/tests/support/` included, is shown, and the
-  review lane becomes slow. Change or delete no existing test.
+  `*_tests.rs` whose `mod` line sits in a source file.
+- A test added to an existing test file is shown, and the review lane becomes slow. Change or delete
+  no existing test.
 - Test through an interface that exists at the merge-base, so the old code compiles and fails the
-  assertion. `did_not_compile` counts as shown but sends the pull request to the slow lane.
+  assertion.
 - Derive expected values from your statement of the Reference Server's result, never from the new
   code. Follow the Tests section of `CODING_STANDARDS.md`.
 
@@ -174,23 +164,17 @@ with `cargo test -p lyracore-module --lib --features debug_reducers -- --exact <
 ```
 
 - `<target>` is the test file's name without `.rs`, or `lib` for a unit test; a `lib` test of
-  `lyracore-module` adds `--features debug_reducers`, as CI runs them. `<name>` is the full libtest
-  path: the function name in a top-level test file, or a path such as `spell::tests::<function>`.
-  Add `--scenario` for each scenario the fix changes.
-- It refuses a dirty tree, so commit first. `--pr` checks the pull request head after the whole
-  run and refuses when it is not your `HEAD`, so push first.
-- It does not fetch. `--base` names your local ref of `LyraCoreProject/LyraCore`'s `main`; the
-  default, `origin/main`, is the fork.
-- Exit 0: every test is shown and every scenario exited 0. Exit 1: the document is printed and
-  written into the pull request, and its `reason` fields say what is not shown. Exit 2: setup
-  failed and nothing is written.
+  `lyracore-module` adds `--features debug_reducers`. `<name>` is the full libtest path. Add
+  `--scenario` for each scenario the fix changes.
+- It refuses a dirty tree, so commit first. `--pr` refuses when the pull request head is not your
+  `HEAD`, so push first. `--base` names your local ref of `LyraCoreProject/LyraCore`'s `main`; the
+  default, `origin/main`, is the fork. Exit codes: see the README section above.
 - The merge-base run keeps a worktree and target directory under
-  `$HOME/.cache/lyracore-scratch/evidence/`, so later runs rebuild less. When the contributor's work
-  is done, delete that directory and run `git worktree prune`.
+  `$HOME/.cache/lyracore-scratch/evidence/`. When the contributor's work is done, delete that
+  directory and run `git worktree prune`.
 - `--pr` replaces only its own section at the end of the description. Keep that section when you
   edit the rest.
-- A later push makes the evidence document stale, and the check fails until you run the command
-  again. Push once per round of fixes, then run it again.
+- A later push makes the evidence document stale. Push once per round of fixes, then run it again.
 
 ## 9. Read the Contribution check
 
@@ -203,14 +187,11 @@ The check posts one comment on the pull request and updates it on each push and 
 
 The lane advises reviewers; nothing merges automatically. The slow lane is a normal result.
 [`conformance/README.md` "Contribution check"](../../../conformance/README.md#contribution-check)
-lists every reason. A table or row-struct change and a dependency manifest change are allowed when
-the gap needs them, and make the lane slow. A fix whose baseline removes no rule signature, such
-as one that no tier 1 scenario measures, is slow. A maintainer-only path or a Deliberate Deviation
-is a maintainer's decision: hand back.
+lists every reason. A maintainer-only path or a Deliberate Deviation is a maintainer's decision:
+hand back.
 
-CI's fast checks run on each push; GitHub waits for a maintainer to approve the runs of a first-time
-contributor. After review, a maintainer adds the `full-ci` label for the durable and Native Host
-checks. When CI fails, reproduce only the failing test with the command in
+After review, a maintainer adds the `full-ci` label for the durable and Native Host checks. When CI
+fails, reproduce only the failing test with the command in
 [`docs/testing.md`](../../../docs/testing.md).
 
 ## 10. Answer review

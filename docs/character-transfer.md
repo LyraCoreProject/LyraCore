@@ -175,13 +175,6 @@ queuing the Realm directory change. Directory settlement must name the target be
 queues release. Release checks the stored arrival, clears Escrow and restores the body atomically.
 Only its successful reply records `Arrived` on the source.
 
-The three steps are [Peer Calls](architecture.md#peer-calls) of one kind. An undelivered import,
-such as one sent to a Shard that still runs a Module without `idc_peer_call`, committed nothing on
-its target. The source keeps the Character frozen and resends the import until it lands, and the
-pending import refuses removing the target from the source's Peer Shards. An import whose target
-will never run it is aborted only by the Operator ([Abandoning a Peer
-Call](#abandoning-a-peer-call)).
-
 Committed import cannot be cancelled. Directory and release refusals retain retries; timeout and
 Host restart do not release the target fence or recreate the source. No Session copy, WorldPort
 Handoff or client acknowledgement participates. Package Teardown waits for pending relocation even
@@ -353,7 +346,7 @@ removed until a developer acts ([ADR 0010](adr/0010-peer-call-channel.md#notes-f
 | The source holds its fence, and its Import waits for a target that is down | The departure and its Import | Bring the target back. A Package Import waiting in `game_peer_call_retry` can be abandoned ([Abandoning a Peer Call](#abandoning-a-peer-call)). A target that never returns: see above |
 | The question is refused "caller is not a Peer Shard" | The source logs it; the target no longer lists the source | List the source on the target again (`operator_add_peer_shard`), then ask again |
 | The question is refused for another reason: the target holds the Character outside this Transfer, or its arrival names another Character or source | The source logs the reason while it still holds its fence. A refusal logged as "refused after the Transfer settled" is not this row | No code path reaches it: a Character leaves the target only through the target's finish, which deletes its copy. Two copies then exist. Keep gameplay closed, leave the source fence, record the check's rows on all three Shards and report it; a developer settles it |
-| The source holds a cross-Shard fence with no departure | `SELECT transfer_id FROM game_transfer_out WHERE cross_database = true` lists an id that `game_transfer_departure` lacks | A fence from before this release (no split Realm ran one) or one the Operator reducer `begin_transfer` made, which tests use to drive the ledger by hand. `begin_transfer` settles with its own reducers (`import_character_blob`, `confirm_import`, `finish_transfer`, `release_transfer`). Any other: leave it and report; the source cannot know its target, and asking the wrong Shard would make it answer "never" for a Transfer another Shard holds |
+| The source holds a cross-Shard fence with no departure | `SELECT transfer_id FROM game_transfer_out WHERE cross_database = true` lists an id that `game_transfer_departure` lacks | One the Operator reducer `begin_transfer` made, which tests use to drive the ledger by hand. `begin_transfer` settles with its own reducers (`import_character_blob`, `confirm_import`, `finish_transfer`, `release_transfer`). Any other: leave it and report; the source cannot know its target, and asking the wrong Shard would make it answer "never" for a Transfer another Shard holds |
 | The Realm Shard refuses the directory move "caller is not a Peer Shard" | The source logs "directory update waits: caller is not a Peer Shard". The Realm Shard counts the source as a World Shard only while it lists it and the source is its default World Shard, owns a map or hosts an Instance (`directory::require_world`) | On the Realm Shard, list the source again if it is not listed. If it owns nothing now, for example after `operator_set_map_owner` moved its maps, make it an Instance host that takes no new Instances (`operator_set_instance_host(map, source, false)` for a dungeon map) until the move lands, then remove that entry |
 | The Realm Shard refuses it: "Transfer target is not another Peer World Shard" | The same, with that reason | List the target again on the Realm Shard ([removing a Peer Shard](#removing-a-peer-shard)) |
 | The Realm Shard refuses a Package move: "Realm does not own this Package Account" | The same, for a kind 3 Moved | Only a hand edit of the Realm Shard's `game_package_account` reaches it: no code deletes that row without writing it again for the same Account. Keep gameplay closed and report it |
@@ -371,16 +364,6 @@ Character, no Shard returns a fence, and on the Realm Shard
 - `transfer::is_in_transit` hides a Character with an Escrow row from by-guid lookups and refuses
   world entry. The rest and quest passes also skip it. Selection replies and profile reports
   leave it out of their directory changes, so only its Transfer moves its directory entry.
-- Current manifests carry both buyback tables. Older manifests may omit them through the existing
-  empty-table compatibility path; a fresh login then starts an empty ring. A World Port import
-  requires buyback session state and refuses atomically when the source cannot provide it. An
-  older destination refuses the new manifest tables. Update both Shards before moving active
-  World Sessions. The Item row codecs in `transfer/legacy_item_rows.rs` remain unchanged.
-- Every Character-keyed table needs a `character_owned!` delete sweep and Transfer arm. The build
-  derives `CHARACTER_OWNED_TABLES` from them, and the manifest tests refuse a missing arm. See
-  [Module build](module-build.md).
-- Package Teardown refuses while a Package Character has Escrow or a claimed Transfer Intent.
-- The Architecture Tests in `module/src/tripwires.rs` enforce the raw-lookup exclusions.
 
 Logout on a split Realm sends its completion packets only after the Realm Shard adopts the returning
 World Session. The source refuses new selection requests while that Handoff is pending. This keeps

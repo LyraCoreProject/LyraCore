@@ -36,7 +36,7 @@ completion of any step here.
 
 ## Auction house
 
-Tests: `auction_buyout.rs`, `auction_cancel.rs`, `auction_expiry.rs`. Scenario: `check_auctions`.
+Tests: `auction_expiry.rs`, `peer_auction.rs`. Scenario: `check_auctions`.
 
 Setup. Seller and Bidder with recorded copper and two distinct mailable stacks, one auctioneer
 within 10 yards. Record the auctioneer and the house rates.

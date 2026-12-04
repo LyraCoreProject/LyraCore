@@ -15,7 +15,6 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [architecture.md](./architecture.md) | Reference | You need to know where a responsibility lives |
 | [schema.md](./schema.md) | Reference | You add or change a table |
 | [Conformance Audit baseline](../conformance/reports/2026-10-28-c5.md) | Verification | You check measured rule and data signatures and reference stability |
-| [T2d taxi comparison](../conformance/reports/2026-10-27-t2d.md) | Verification | You investigate the first taxi conformance differences |
 | [White melee Roll Conformance](../conformance/reports/2026-11-05-white-melee.md) | Verification | You check source-derived rates, delivered counts, cost or strictness |
 | [Spell Roll Conformance](../conformance/reports/2026-11-05-spell-rolls.md) | Verification | You check the pinned spell rates or the blocked core measurement |
 | [Feature Ledger](../conformance/README.md) | Reference | You add or assess a conformance Behavior and its evidence requirements |

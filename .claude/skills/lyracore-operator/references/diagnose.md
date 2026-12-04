@@ -1,8 +1,7 @@
 # Read-only native Realm diagnosis
 
-Use the [production contract](production-contract.md) to establish the exact target. Follow
-[the native operations guide](../../../../docs/native-operations.md) for configuration and health
-requirements. Diagnosis permits process metadata, service status, sockets, bounded logs, schema
+Follow [the native operations guide](../../../../docs/native-operations.md) to establish the exact
+target and for configuration and health requirements. Diagnosis permits process metadata, service status, sockets, bounded logs, schema
 reads and narrow `SELECT` queries. A publish, reducer, import, SQL write, restart or crash test
 requires authorization for that action.
 
@@ -27,7 +26,7 @@ reports.
 
 Use narrow SQL only for a named unresolved question. Examples are the Realm address, one
 Character's committed position, or counts of native connections. Use the private configuration and
-explicit node for each query. SpacetimeDB SQL has no `ORDER BY`, `IN` or subqueries.
+explicit node for each query.
 
 Distinguish a missing process, wrong Shard, failed bind, unreachable advertised address, authentication
 Refusal and delivery failure. Do not treat a downstream symptom as the cause when an earlier layer
