@@ -5,12 +5,26 @@ Version 5 is a draft for the vmangos World Source switch. Packages CI moves its 
 version 5 lands as a LyraCore change and then a paired collection change. Until the collection
 change merges, `lyracore packages add` installs a collection that does not compile against Core.
 
+Version 5 also retires the `owner_identity` column (see [schema conventions](schema.md#1-conventions)).
+`character_owned!` has no `restamp` form. `package::character::build_player_entity` and
+`package::fixture::learn_spell` no longer take an owner Identity. A Package row literal writes
+`tables::RETIRED_OWNER_IDENTITY` to an `owner_identity` field, and Package code reads none.
+
 Imported creature and GameObject spawn identifiers now come from vmangos. A Package Delta
 that names a classic-db `spawn_id` must be rebuilt against the vmangos import. The same
 number can identify a different placement; it is not safe to reuse a Spatial Claim because
 its numeric key still exists. Recheck the entry, map and position, then rebuild the Delta
 and its evidence against the new Import Revision. Package and Operator
 identifier ranges keep their values.
+
+Version 5 also adds `actor::position` (Action observations). A unit on a leg will stop writing its
+stored position as it moves ([ADR 0012](adr/0012-narrow-unit-rows.md) §4), so a Package that asks
+where a unit is reads `actor::position` instead of `WorldEntity`'s `x`, `y`, `z` and `orientation`.
+
+Version 5 also drops the `game_world_entity` indexes `by_map`, `by_grid`, `by_cell_entry` and
+`by_regeneration_type` (ADR 0012 §1). A Package reads a partition with
+`by_cell().filter((map_id, instance_id))` and a cell with `by_cell().filter((map_id, instance_id,
+cell))`, and filters by `entry` in memory.
 
 The Package API is the part of the Module a Package may name. A Package compiles into the Module
 wasm and can reach any `crate::` path the compiler resolves. This document says which of those paths
@@ -86,6 +100,12 @@ observes the newer one. A request already admitted by the Realm is not undone by
 change. Invitations to a Package Character return to its World for a fresh consent Gate before
 automatic acceptance. A delayed acceptance names its inviter and cannot accept a different invite.
 
+Publish all Shards before using this path. After upgrading Worlds that already have live Package
+Characters, call `operator_report_package_groups` on each World to publish their current presence.
+Grouped Package Characters refresh their remote member statistics every five seconds while active.
+Statistics wait behind outstanding Package commands and keep the existing consent revision. The
+World stops its refresh timer when no active Package Group members remain.
+
 ### Sessionless guild membership
 
 `actor::guild_invitation(ctx, guid)` reads a pending `GuildInvitation`, and
@@ -106,6 +126,10 @@ Expired, declined and disbanded invitations clear the World's projection. A reta
 a delayed invitation from restoring a cleared one. Pending delivery survives a Host restart. A
 pending invitation follows its Character: when guild presence first arrives from another World
 Shard, as after a Package relocation, the Realm Shard reports the invitation to that Shard.
+
+Publish all Shards before using the guild verbs, then call `operator_report_package_groups` on each
+World that already has live Package Characters. The report now publishes both Group and guild
+presence and restores pending guild invitations. Existing table layouts are unchanged.
 
 ### Package-owned Accounts
 
@@ -176,6 +200,12 @@ move Package tables, activate Group presence, or enable guild or cross-Shard rel
 A `Created` result settled after the Realm was removed does not mean the Realm knows the Character.
 The Realm refuses its guild and Group requests and its relocation `Moved` until that report.
 
+Publish all Shards before using this interface and complete the
+[Character-name import](architecture.md#upgrade-character-name-reservations). Package Accounts are
+allocated on the Realm and copied with their ownership to the requesting World. Conflicting legacy
+World Account ids or usernames refuse creation without overwriting that World state. Reconcile such
+Accounts before retrying; this addition does not migrate existing Package Accounts.
+
 ### Asynchronous Package relocation
 
 `package::request_relocation(ctx, package_name, guid, trigger) -> Result<u64, String>`
@@ -207,6 +237,11 @@ which still goes through the Realm. Cross-Shard movement carries the Character-o
 manifest, including Package tables with transport arms. Shard-owned Package state does not move.
 These requests do not create the controller-generation receipt used by `enter_sessionless_areatrigger`.
 See [Transfer ordering](character-transfer.md#package-relocation) for recovery behavior.
+
+Publish every Shard before using this API. Package Accounts must already have Realm ownership and
+Character directory entries, as established by asynchronous Package creation. Reconcile legacy
+Account conflicts before retrying a refused import. This API does not convert existing Packages to
+use asynchronous relocation automatically.
 
 ### Package Teardown
 

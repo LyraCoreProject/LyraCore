@@ -4,7 +4,7 @@
 can publish the selected Core Module, call reducers, read durable state and retain failure logs.
 The test Module enables `debug_reducers`, `package_test_fixture` and `conformance_test_fixture`.
 The Package fixture registers an inert Package named `test_fixture` for Core's ownership and
-teardown tests; normal publishes omit it. The API is in the crate's rustdoc.
+teardown tests; normal publishes omit it. The comments on each function in `src/` describe the API.
 
 Core tests use this crate's workspace. Package test runners set `LYRACORE_TEST_CORE` to the explicit
 Core checkout used for both builds and evidence. Package-specific setup and assertions belong in

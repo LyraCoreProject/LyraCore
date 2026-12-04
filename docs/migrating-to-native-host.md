@@ -182,6 +182,8 @@ action is complete when the call returns.
 
 ## Multi-Shard Realms
 
-No Gateway state is pending in production, so no migration is needed for Escrows, Holds, leases or
-Account Claims. A Realm that has players must not be split in place. A future split needs its own
-reviewed migration.
+Do not update a Realm that has players. This change has no migration for durable state from
+several Shards, pending Escrows and Holds, Gateway leases or Account Claims. When old leases and
+Account Claims expire, the Module despawns their Characters and can remove channel memberships. A
+separate reviewed migration must come first. Until then, keep the Realm on commit `8cf70a66`, the
+last `main` commit before the Native Host.

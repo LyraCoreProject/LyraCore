@@ -9,7 +9,7 @@ backup, publication, migration calls and verification for a Realm with one Nativ
 Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
 [Multi-Shard Realms](migrating-to-native-host.md#multi-shard-realms).
 
-The migration notes below start at the oldest Module a Realm may still run, the build of commit
+The migration notes below cover the oldest Module a Realm may still run, the build of commit
 859c7257 (2026-10-27) that `populated_old_module_upgrades_without_clearing` in
 `module/tests/additive_upgrade.rs` publishes HEAD over; move that baseline forward to retire notes.
 
@@ -488,6 +488,25 @@ The public `game_creature_equipment` table starts empty, and `game_encounter_equ
 `main_hand_item`, `off_hand_item` and `ranged_item`, END-appended with default 0. Reimport the
 `creatures` family to fill the table; the reimport despawns every creature and the respawn pass
 brings each back armed. Nothing arms a living creature in place.
+
+### Dead peer outbox removal
+
+The `game_character_directory_update` and `game_selection_reply` outboxes are removed, with their
+`idc_character_directory` and `idc_selection_reply` reducers. No release since 2026-11-02 writes
+either table, and the host deletes an outbox row when it delivers it, so both are already empty on
+every Shard. One release is therefore enough, not the two in [Removing a table](#removing-a-table).
+
+Before the publish, run on each Shard:
+
+```sql
+SELECT COUNT(*) AS n FROM game_character_directory_update;
+SELECT COUNT(*) AS n FROM game_selection_reply;
+```
+
+Both must return 0. A Shard where either holds a row refuses the publish and keeps its data. On a
+Shard that once ran a split Realm, also check each table's delivery streams as [Removing a
+table](#removing-a-table) says. Publish as a planned update with gameplay closed: the plan is
+client-breaking, so it disconnects every client and ends every World Session. No repair is needed.
 
 ### Package outbox removal
 

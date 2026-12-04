@@ -13,7 +13,8 @@ with a concrete account of what their work made possible.
 
 ## Establish the outcome
 
-Read `CONTRIBUTING.md` and the documents `AGENTS.md` names for the affected code.
+Read `CONTRIBUTING.md`, `CODING_STANDARDS.md` and the documents in `docs/README.md` that cover the
+affected code.
 
 Read the PR body, commits, discussion, review threads, and originating issue. Fetch the current
 base and head and record their SHAs. Inspect the implementation and callers beyond the diff.
