@@ -126,3 +126,36 @@ fn a_two_member_party_splits_the_kill_by_level() {
     assert_eq!(xp_of(&realm, HIGH), 69);
     assert_eq!(xp_of(&realm, LOW), 62);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_kill_of_a_creature_whose_template_is_flagged_no_xp_pays_nothing() {
+    // vmangos CREATURE_STATIC_FLAG_NO_XP.
+    const NO_XP: u32 = 0x2;
+    let realm = start("kill-xp-no-xp");
+    const KILLER: u64 = 509_7021;
+    stage(&realm, KILLER, 30);
+    realm.assert_sql(&format!(
+        "UPDATE game_creature_template SET static_flags = {NO_XP} WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let wolf = spawn_wolf(&realm, KILLER, 27);
+    realm.insert_row(
+        "game_creature_quest_tap",
+        &[("creature_guid", &wolf), ("character_guid", &KILLER)],
+    );
+    realm.insert_row(
+        "game_creature_quest_tap_member",
+        &[("creature_guid", &wolf), ("character_guid", &KILLER)],
+    );
+
+    realm.assert_call(
+        "debug_kill_nearest",
+        &[&KILLER.to_string(), &TEST_WOLF_ENTRY.to_string()],
+    );
+
+    assert_eq!(
+        xp_of(&realm, KILLER),
+        0,
+        "the same kill pays 146 without the flag"
+    );
+}

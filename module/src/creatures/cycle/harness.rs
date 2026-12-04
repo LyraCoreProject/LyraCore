@@ -200,6 +200,7 @@ struct Scenario {
     casting: RefCell<HashSet<u64>>,
     channeling: RefCell<HashSet<u64>>,
     slowed: RefCell<HashSet<u64>>,
+    sessile: RefCell<HashSet<u64>>,
     not_ready: RefCell<HashSet<u32>>,
     eventai_spell_ranges: RefCell<HashMap<u32, u32>>,
     casts: RefCell<Vec<CastEffect>>,
@@ -985,7 +986,19 @@ impl Scenario {
     }
 
     fn home(self, guid: u64, at: Point, wanders: bool) -> Self {
-        self.homes.borrow_mut().insert(guid, Home { at, wanders });
+        self.homes.borrow_mut().insert(
+            guid,
+            Home {
+                at,
+                wanders,
+                wander_yd: 0.0,
+            },
+        );
+        self
+    }
+
+    fn wander_distance(self, guid: u64, wander_yd: f32) -> Self {
+        self.homes.borrow_mut().get_mut(&guid).unwrap().wander_yd = wander_yd;
         self
     }
 
@@ -1054,6 +1067,11 @@ impl Scenario {
 
     fn rooted(self, guid: u64) -> Self {
         self.frozen.borrow_mut().insert(guid);
+        self
+    }
+
+    fn sessile(self, guid: u64) -> Self {
+        self.sessile.borrow_mut().insert(guid);
         self
     }
 
@@ -2491,7 +2509,11 @@ impl IdleSink for Scenario {
                 intent.idle,
                 Some(IdleMovementIntent::RandomAroundCurrentPosition(_))
             ) {
-                return intent.anchor.map(|at| Home { at, wanders: true });
+                return intent.anchor.map(|at| Home {
+                    at,
+                    wanders: true,
+                    wander_yd: 0.0,
+                });
             }
             if matches!(
                 intent.idle,
@@ -3157,6 +3179,7 @@ impl PursuitSink for Scenario {
                     last_move_ms: c.last_move_ms,
                     routing: self.is_routing(f.attacker),
                     leg: legs.iter().find(|l| l.guid == f.attacker).cloned(),
+                    sessile: self.sessile.borrow().contains(&f.attacker),
                 })
             })
             .collect()
@@ -3926,6 +3949,32 @@ fn an_idle_creature_that_holds_its_post_never_loiters() {
 }
 
 #[test]
+fn a_spawns_wander_distance_is_the_radius_it_loiters_in() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
+        .wander_distance(WOLF, 3.0)
+        .rolls([0, 0, u32::MAX]);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    let effect = w.effects()[0];
+    assert_eq!((effect.dest, effect.run), (p(3.0, 0.0, 10.0), false));
+}
+
+#[test]
+fn a_creature_inside_a_wander_distance_longer_than_the_leash_is_home() {
+    let mut w = idle_wolf(p(0.0, 20.0, 10.0), true)
+        .wander_distance(WOLF, 25.0)
+        .rolls([99]);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    assert!(
+        w.effects().is_empty(),
+        "20 yd out is past the default leash and inside a 25 yd wander"
+    );
+}
+
+#[test]
 fn a_creature_with_a_leg_still_in_flight_starts_no_new_leg() {
     let now_ms = (HALF_WAY / 1000) as u32;
     let route = [(1, p(0.0, 0.0, 10.0)), (2, p(10.0, 0.0, 10.0))];
@@ -4675,6 +4724,22 @@ fn assert_running_legs_to(w: &Scenario, want: &[Point], why: &str) {
             "{why}: expected a running leg to {want:?}, got {leg:?}"
         );
     }
+}
+
+#[test]
+fn a_sessile_creature_turns_to_its_victim_and_never_runs_to_it() {
+    let mut w = wolf_fighting(p(0.0, 15.0, 10.0))
+        .sessile(WOLF)
+        .awake([WOLF]);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
+    let effects = w.effects();
+    assert!(
+        !effects.is_empty() && effects.iter().all(|effect| effect.facing),
+        "{effects:?}"
+    );
 }
 
 #[test]

@@ -535,6 +535,7 @@ impl IdleSink for CtxWorld<'_> {
                     z: intent.anchor_z,
                 },
                 wanders: true,
+                wander_yd: 0.0,
             });
         }
         let authored_home = authored_idle
@@ -551,6 +552,11 @@ impl IdleSink for CtxWorld<'_> {
                     z: spawn.z,
                 },
                 wanders: authored_home || spawn.movement_type == crate::creatures::MOVEMENT_RANDOM,
+                wander_yd: if authored_home {
+                    0.0
+                } else {
+                    spawn.wander_distance
+                },
             })
     }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
@@ -566,6 +572,7 @@ impl IdleSink for CtxWorld<'_> {
                     z: spawn.z,
                 },
                 wanders: false,
+                wander_yd: 0.0,
             })
     }
     fn engaged(&self, guid: u64) -> bool {
@@ -705,7 +712,11 @@ impl EngageSink for CtxWorld<'_> {
                 faction_template: c.faction_template,
                 map_id: c.map_id,
                 instance_id: c.instance_id,
-                aggro_range: templates.entry().find(c.entry).map(|t| t.aggro_range),
+                aggro_range: templates
+                    .entry()
+                    .find(c.entry)
+                    .filter(crate::CreatureTemplate::attacks_on_sight)
+                    .map(|t| t.aggro_range),
                 detect_range_mod: crate::modifiers::detect_range_mod(self.ctx, c.guid),
                 would_rout: tick::rout_eligible(self.ctx, &c),
                 cannot_act: crate::spell::is_action_blocked(self.ctx, c.guid),
@@ -804,7 +815,8 @@ impl EngageSink for CtxWorld<'_> {
         let entities = self.ctx.db.game_world_entity();
         if let Some(mut e) = entities.guid().find(guid) {
             e.unit_flags &= !constants::unit_flags::IN_COMBAT;
-            e.update(self.ctx);
+            let e = e.update(self.ctx);
+            crate::creatures::rest::combat_ended(self.ctx, &e);
         }
     }
 }
@@ -1531,6 +1543,7 @@ impl PursuitSink for CtxWorld<'_> {
                     last_move_ms: c.last_move_ms,
                     routing: tick::creature_is_routing(self.ctx, &c),
                     leg: leg.map(|s| as_leg(s, false)),
+                    sessile: c.has_static_flag(constants::creature_static_flags::SESSILE),
                 })
             })
             .collect()

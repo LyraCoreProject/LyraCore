@@ -1587,6 +1587,7 @@ pub fn debug_disarm_instance_tick(ctx: &ReducerContext, instance_id: u64) -> Res
 #[reducer]
 pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), String> {
     use crate::battleground::tables::game_battleground_tick;
+    use crate::creatures::rest::game_creature_rest_schedule;
     use crate::game_events::game_event_schedule;
     use crate::honor::game_honor_roll_schedule;
     use crate::native::package_relocation::game_package_relocation_retry;
@@ -1607,6 +1608,7 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
         "game_aura_schedule" => clear(ctx.db.game_aura_schedule()),
         "game_battleground_tick" => clear(ctx.db.game_battleground_tick()),
         "game_creature_move_schedule" => clear(ctx.db.game_creature_move_schedule()),
+        "game_creature_rest_schedule" => clear(ctx.db.game_creature_rest_schedule()),
         "game_duel_schedule" => clear(ctx.db.game_duel_schedule()),
         "game_event_reaper_schedule" => clear(ctx.db.game_event_reaper_schedule()),
         "game_event_schedule" => clear(ctx.db.game_event_schedule()),
