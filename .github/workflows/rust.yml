@@ -30,6 +30,8 @@ jobs:
           status=0
           grep -rnE --include='*.rs' 'e?print(ln)?!' "${roots[@]}" || status=$?
           [ "$status" -eq 1 ]
+      - name: Check docs links, the docs index, the glossary and source comments
+        run: python3 -B -m unittest scripts/tests/test_docs.py scripts/tests/test_glossary.py scripts/tests/test_source_comments.py scripts/tests/test_skills.py
 
   # Runs on GitHub's runners, so a PR push uses no Boat starts.
   rust:

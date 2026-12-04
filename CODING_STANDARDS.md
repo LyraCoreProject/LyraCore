@@ -48,8 +48,6 @@ Use this order when two good practices compete:
 - Put code in `lyracore-shared` only when more than one crate genuinely shares the same pure concept or
   calculation. It is not a neutral dumping ground.
 - Gameplay partitions use map and Instance. They do not select another Shard.
-- Keep the Host delivery types and native reducer arguments in sync with the Module. Run the native
-  protocol check (`docs/testing.md#native-protocol-tier`) after changing this interface.
 
 ## Interface depth and seams
 
@@ -118,8 +116,8 @@ Use this order when two good practices compete:
 - Preserve comments that tools consume, including script metadata, lint directives and editor type
   annotations. Preserve interpreter directives, required attribution and generated-file notices.
   These follow the format their consumer requires, including multiple lines when necessary.
-- Remove narration, section dividers, commented-out code, tracker history and descriptions that repeat
-  the adjacent code. Record work still needed in the tracker.
+- Remove narration, tracker history and descriptions that repeat the adjacent code. Record work
+  still needed in the tracker.
 - Keep durable design reasoning that needs more than one line in the relevant existing document or
   an ADR. Check it against the code before moving it; deletion is appropriate for stale or redundant
   explanation. Standalone documentation remains part of the project.
@@ -135,7 +133,7 @@ Before handing off changes or completing a review:
 - Inspect the final diff with surrounding code, including new files. Review added and changed comments
   and retained comments whose code changed in source, tests, scripts and configuration.
 - Match each reviewed comment to a policy exception and check its claim against the implementation.
-  Check that documentation pointers resolve. Remove narration even when it fits on one line.
+  Remove narration even when it fits on one line.
 - Check removed comments for lost contracts, safety constraints, tool annotations and documentation
   pointers. Preserve required meaning in code, a permitted comment or a linked document.
 - Repeat the review for subsequent edits. In the handoff, state the scope checked and whether it
@@ -147,8 +145,7 @@ separately from those checks.
 
 ## Completion and review
 
-- Run focused tests while working, type-check regularly, and run the repository's relevant final
-  checks before handoff. A focused test passing is not evidence that the suite passes.
+- A focused test passing is not evidence that the suite passes.
 - Review the finished diff against both axes: repository standards and the originating Spec. Passing
   one axis does not compensate for failing the other.
 - Treat formatting and lint findings as tooling concerns. Human review spends judgment on behavior,

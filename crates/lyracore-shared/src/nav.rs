@@ -1114,6 +1114,15 @@ mod runtime_tests {
     }
 
     #[test]
+    fn an_exact_search_to_unwalkable_ground_is_blocked_without_an_approach() {
+        let ((cx, cy), cell) = cell_with_unwalkable_patch();
+        let mut fetch = |x, y| (x == cx && y == cy).then(|| cell.clone());
+        let search = find_leg_in_range_ex(&mut fetch, at(5, 38), at(33, 38), 0.0, 4096);
+        assert_eq!(search.outcome, LegOutcome::Blocked);
+        assert_eq!(search.expansions, 0);
+    }
+
+    #[test]
     fn a_range_search_with_no_walkable_ground_near_the_target_is_blocked() {
         let ((cx, cy), mut cell) = walled_cell();
         let mut sealed = cell.clone();
