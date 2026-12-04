@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Finish a contributor's feature or fix from a PR, with adversarial review, evidence-backed confidence, workflow decisions, and a contributor reply. Use when asked to take a PR through completion. For a read-only review, report findings without edits or publication.
+description: Finish a contributor's PR with adversarial review, evidence-backed confidence and a contributor reply. Use when asked to take a PR through completion; a read-only review reports findings without edits.
 metadata:
     harness: [claude, codex]
 ---
