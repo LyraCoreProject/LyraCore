@@ -15,7 +15,7 @@ mod lifecycle;
 pub(crate) use lifecycle::{pass_decay, pass_gameobject_respawn, pass_respawn};
 
 pub(crate) use lifecycle::{
-    corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
+    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
     CREATURE_CORPSE_DECAY_MICROS,
 };
 
@@ -380,6 +380,7 @@ pub(crate) fn movable_creature(
 
 pub(crate) fn rout_eligible(ctx: &ReducerContext, c: &WorldEntity) -> bool {
     should_flee(c.health, c.max_health)
+        && !c.has_static_flag(lyracore_shared::constants::creature_static_flags::SESSILE)
         && ctx
             .db
             .game_creature_template()

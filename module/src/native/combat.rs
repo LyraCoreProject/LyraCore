@@ -157,6 +157,7 @@ pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent) {
             event.hit_info,
             event.blocked_amount,
             0,
+            (event.school, event.resisted),
         );
         super::visibility::broadcast(ctx, event.attacker_guid, packet.opcode, packet.body, false);
     }

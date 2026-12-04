@@ -35,6 +35,25 @@ It stores `call_for_help_range` there too, the yards inside which a creature cal
 creatures for help; 0 turns the Call for Assistance and the Call for Help off. A negative range is a
 `creatures.negative-call-for-help-range` finding and imports as 5, as vmangos loads it.
 It stores `school_immune_mask` there too, bit `school` per spell school, as vmangos stores it.
+It stores a template's rest state and behavior there as well: `mount_display_id`, the first four
+spells of `auras` as `aura_1` to `aura_4` (a longer list is a `creatures.auras` finding),
+`damage_school`, `immunity_flags` without the area bit, `spawn_spell_id`, `flags_extra` as
+`extra_flags`, the `static_flags1` bits `NO_XP`, `UNKILLABLE`, `SESSILE`, `NO_AUTOMATIC_REGEN`,
+`DESPAWN_INSTANTLY`, `NO_MELEE` and `IGNORE_COMBAT` as `static_flags`, and the `static_flags2` bit
+`NO_CRUSHING_BLOWS` as `static_flags2`. A flag or immunity bit the Module does not read stays a
+`creatures.static-behavior` or `creatures.template-behavior` finding, as does a `totem_spell_id`.
+Each retained spawn stores its `wander_distance`, its respawn range (`spawntimesecsmin` as
+`respawn_secs`, `spawntimesecsmax` as `respawn_max_secs`), its `spawn_flags`, and the rest state of
+its `creature_addon` row at the highest patch the selected build has: `stand_state`,
+`sheath_state`, `emote_state`, `mount_display_id` and four `auras`. A spawn with no addon row
+stands with a sheathed melee weapon and takes its template's mount and Auras. The findings that
+stay are `creatures.spawn-flags` (a flag other than `RANDOM_RESPAWN_TIME`),
+`creatures.spawn-resources` (a health percent of 0 or less), `creatures.spawn-distance` (a
+`visibility_mod`), `creatures.respawn-range` (a maximum below the minimum), `creatures.addon-state`
+(a stand state or sheath state the client has no value for), `creatures.addon-display` and
+`creatures.addon-equipment`. A spawn keeps its `health_percent` and `mana_percent` only when its
+template has `NO_AUTOMATIC_REGEN`, as vmangos refills every other spawn; a warrior's mana percent
+stays 100.
 The pass also stores every `creature_display_info_addon` model's `combat_reach` at the selected
 build in `game_display_combat_reach`, beside the display's CreatureDisplayInfo.dbc scale, which the
 source reach is measured at. A model without a bounding radius is left out and keeps the default
@@ -1090,8 +1109,8 @@ Where the Module does less than vmangos, the command still runs and the differen
   count creatures of the entry around the summoner, the dead too for types 3 and 4, where the
   Module sees a dead creature only while its corpse lies. The summon's generic script starts with
   the summon as source. Null AI and an attack target other than the script's target are refused.
-- Emote (1) plays every emote once through `SMSG_EMOTE`. A state emote does not stay, because
-  creatures have no emote state, and emote 0, which clears one, is refused.
+- Emote (1) plays an emote once through `SMSG_EMOTE`, and a state emote stays in the creature's
+  `UNIT_NPC_EMOTESTATE`. Emote 0, which clears the state, is refused.
 - Faction (22) lasts until the creature's next life for flags 0 and 1, where vmangos keeps a flag-0
   faction across a respawn, and until combat stops or the next life for flags 2 and 3. A flag that
   restores on reaching home is refused.

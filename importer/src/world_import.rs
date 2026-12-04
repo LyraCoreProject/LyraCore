@@ -1703,13 +1703,17 @@ fn spawn_respawn_range(min_secs: i64, max_secs: i64) -> (u32, u32) {
     (secs(min_secs), secs(max_secs.max(min_secs)))
 }
 
-/// The `game_creature_spawn` load of the world spawns, each row's runtime columns zero.
-fn spawn_load(spawns: &[CreatureSpawnRow]) -> TableLoad {
+/// The `game_creature_spawn` load of the world spawns, each row's runtime columns zero; `rests`
+/// holds, by source guid, what a spawn carries beyond its place.
+fn spawn_load(
+    spawns: &[CreatureSpawnRow],
+    rests: &HashMap<u64, vmangos_creatures::SpawnRest>,
+) -> TableLoad {
     let rows = spawns
         .iter()
         .map(
             |&(db_guid, entry, x, y, z, orientation, movement_type, respawn_secs, map)| {
-                Row::new()
+                let placed = Row::new()
                     .with("guid", world_guid(entry, db_guid))
                     .with("entry", entry)
                     .with("map_id", map)
@@ -1723,7 +1727,11 @@ fn spawn_load(spawns: &[CreatureSpawnRow]) -> TableLoad {
                     .with("respawn_secs", respawn_secs)
                     .with("life_seq", 0u64)
                     .with("instance_id", 0u64)
-                    .with("source_guid", 0u64)
+                    .with("source_guid", 0u64);
+                match rests.get(&db_guid) {
+                    Some(rest) => rest.name_on(placed),
+                    None => placed,
+                }
             },
         )
         .collect();

@@ -494,7 +494,63 @@ fn template_is_immune_to_mechanic(
     caster_guid != unit_guid && template_names_mechanic(ctx, unit_guid, mechanic)
 }
 
-/// vmangos `IsImmuneToSpell`, by header mechanic: docs/schema.md#mechanic-numbering.
+// vmangos `InitEntry` immunities refuse the creature's own casts too.
+fn template_immunity_flags(ctx: &ReducerContext, unit_guid: u64) -> u32 {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(unit_guid)
+        .filter(|unit| !unit.is_player())
+        .and_then(|unit| ctx.db.game_creature_template().entry().find(unit.entry))
+        .map_or(0, |template| template.immunity_flags)
+}
+
+/// The template immunity flag that refuses a spell of Spell.dbc dispel type `dispel_type`.
+fn immunity_flag_of_dispel_type(dispel_type: u8) -> u32 {
+    use lyracore_shared::constants::creature_immunity;
+    match dispel_type {
+        2 => creature_immunity::CURSE,
+        3 => creature_immunity::DISEASE,
+        4 => creature_immunity::POISON,
+        _ => 0,
+    }
+}
+
+fn immunity_flag_of_effect(effect: &crate::SpellEffect) -> u32 {
+    use lyracore_shared::constants::creature_immunity;
+    match effect.kind {
+        E_TAUNT => creature_immunity::TAUNT,
+        A_MOD_STAT | A_MOD_STAT_PCT => creature_immunity::MOD_STAT,
+        A_MOD_SPEED if effect.p0_kind == P_SPEED_KIND && effect.p0 == i32::from(SPEED_CAST) => {
+            creature_immunity::MOD_CAST_SPEED
+        }
+        _ => 0,
+    }
+}
+
+fn template_immunity_refuses(ctx: &ReducerContext, unit_guid: u64, flag: u32) -> bool {
+    flag != 0 && template_immunity_flags(ctx, unit_guid) & flag != 0
+}
+
+// vmangos `Creature::InitEntry` makes a sessile creature immune to being moved or sent running.
+fn sessile_refuses(ctx: &ReducerContext, unit_guid: u64, effect: &crate::SpellEffect) -> bool {
+    let moves = effect.kind == E_DISTRACT
+        || (effect.kind == A_CONTROL
+            && ([M_FEAR, M_ROOT].contains(&effect.p0)
+                || (effect.p0 == M_POLY && effect.p1 & SOURCE_AURA_MASK == AURA_MOD_CONFUSE)));
+    moves
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(unit_guid)
+            .is_some_and(|unit| {
+                unit.has_static_flag(lyracore_shared::constants::creature_static_flags::SESSILE)
+            })
+}
+
+/// vmangos `IsImmuneToSpell`, by header mechanic and dispel type:
+/// docs/schema.md#mechanic-numbering.
 pub(crate) fn is_immune_to_spell(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -505,6 +561,12 @@ pub(crate) fn is_immune_to_spell(
     spell.attributes & SPELL_ATTR_NO_IMMUNITIES == 0
         && spell.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_RESTRICTIONS == 0
         && (template_is_immune_to_mechanic(ctx, caster_guid, unit_guid, spell.mechanic)
+            || (spell.attributes & SPELL_ATTR_PASSIVE == 0
+                && template_immunity_refuses(
+                    ctx,
+                    unit_guid,
+                    immunity_flag_of_dispel_type(spell.dispel_type),
+                ))
             || is_immune_to_mechanic(
                 ctx,
                 unit_guid,
@@ -535,6 +597,8 @@ pub(crate) fn is_immune_to_effect(
 ) -> bool {
     spell.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_RESTRICTIONS == 0
         && (template_is_immune_to_mechanic(ctx, caster_guid, unit_guid, effect.effect_mechanic)
+            || template_immunity_refuses(ctx, unit_guid, immunity_flag_of_effect(effect))
+            || sessile_refuses(ctx, unit_guid, effect)
             || is_immune_to_mechanic(
                 ctx,
                 unit_guid,
@@ -1089,8 +1153,38 @@ pub(crate) fn remove_auras_on_death(ctx: &ReducerContext, unit_guid: u64) {
 mod tests {
     use super::{
         aura_survives_death, cast_pushback_micros, cc_blocks, delay_at_damage_micros,
-        immunity_names_mechanic, realigned_next_tick, SPELL_ATTR_PASSIVE,
+        immunity_flag_of_dispel_type, immunity_names_mechanic, realigned_next_tick,
+        SPELL_ATTR_PASSIVE,
     };
+
+    // Spell.dbc DispelType: 1 magic, 2 curse, 3 disease, 4 poison.
+    #[test]
+    fn a_template_immunity_flag_names_a_curse_disease_or_poison_and_no_other_dispel_type() {
+        use lyracore_shared::constants::creature_immunity::{CURSE, DISEASE, POISON};
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5].map(immunity_flag_of_dispel_type),
+            [0, 0, CURSE, DISEASE, POISON, 0]
+        );
+    }
+
+    #[test]
+    fn a_template_immunity_flag_names_its_taunt_stat_and_cast_speed_effects() {
+        use lyracore_shared::constants::creature_immunity::{MOD_CAST_SPEED, MOD_STAT, TAUNT};
+        let flag = |kind, p0, p0_kind| {
+            super::immunity_flag_of_effect(&crate::SpellEffect {
+                kind,
+                p0,
+                p0_kind,
+                ..crate::SpellEffect::blank(1, 0)
+            })
+        };
+        assert_eq!(flag(super::E_TAUNT, 0, 0), TAUNT);
+        assert_eq!(flag(super::A_MOD_STAT, 0, 0), MOD_STAT);
+        assert_eq!(flag(super::A_MOD_STAT_PCT, 0, 0), MOD_STAT);
+        let speed = |kind| flag(super::A_MOD_SPEED, i32::from(kind), super::P_SPEED_KIND);
+        assert_eq!(speed(super::SPEED_CAST), MOD_CAST_SPEED);
+        assert_eq!(speed(super::SPEED_MOVE), 0);
+    }
 
     #[test]
     fn cc_blocks_baseline_uncontrolled_unit_blocks_nothing() {

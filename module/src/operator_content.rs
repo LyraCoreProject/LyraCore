@@ -341,10 +341,7 @@ fn create_creature(
         respawn_at: crate::time::now(ctx),
         despawn_at: crate::time::now(ctx),
         movement_type: MOVEMENT_IDLE,
-        respawn_secs: 0,
-        life_seq: 0,
-        instance_id: 0,
-        source_guid: 0,
+        ..crate::world_rows::defaulted(guid)
     };
     place_creature(ctx, &mut spawn, &placement);
     let created = describe_creature(&spawn);
@@ -683,7 +680,7 @@ fn place_creature(
     spawn.z = placement.z;
     spawn.orientation = placement.orientation;
     spawn.movement_type = placement.movement_type;
-    spawn.respawn_secs = placement.respawn_secs;
+    spawn.set_respawn_secs(placement.respawn_secs);
     rearm_respawn(ctx, spawn);
     let maps = ctx.db.game_creature_spawn_map();
     if maps.map_id().find(placement.map_id).is_none() {

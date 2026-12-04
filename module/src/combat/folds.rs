@@ -732,8 +732,9 @@ pub(crate) fn roll_swing_with_range(
     if crate::creatures::eventai::movement::returning_home(ctx, target.guid) {
         return (0, AttackOutcome::Evade, 0);
     }
+    let school_mask = attacker.melee_school_mask();
     // vmangos refuses a white swing in CalculateMeleeDamage and a queued strike in SpellHitResult.
-    if crate::spell::immune_to_school(ctx, target, SCHOOL_MASK_PHYSICAL) {
+    if crate::spell::immune_to_school(ctx, target, school_mask) {
         return (0, AttackOutcome::Immune, 0);
     }
     let (outcome, table) = roll_attack(
@@ -749,12 +750,17 @@ pub(crate) fn roll_swing_with_range(
         weapon: crate::conformance_rolls::draw(ctx, stream),
         block: crate::conformance_rolls::draw(ctx, stream) % 10_000,
     };
-    let defender = Defender {
-        taken: crate::spell::bonuses::WeaponDamageTaken::of(ctx, target.guid),
-        armor_pct: armor_mitigation_pct(
+    let armor_pct = if school_mask == SCHOOL_MASK_PHYSICAL {
+        armor_mitigation_pct(
             crate::modifiers::effective_armor(ctx, target),
             attacker.level,
-        ),
+        )
+    } else {
+        0
+    };
+    let defender = Defender {
+        taken: crate::spell::bonuses::WeaponDamageTaken::of(ctx, target.guid, school_mask),
+        armor_pct,
         block_value: defender_block_value(ctx, target),
     };
     resolve_swing(

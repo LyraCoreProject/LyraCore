@@ -448,8 +448,10 @@ pub fn build_attacker_state_update(
     outcome: u8,
     blocked_amount: u32,
     spell_id: u32,
+    // SpellSchool index 0..=6 and the damage resisted.
+    (school, resisted): (u8, u32),
 ) -> crate::world::Packet {
-    let message = attacker_state_update(
+    let mut message = attacker_state_update(
         attacker_guid,
         target_guid,
         damage,
@@ -457,7 +459,14 @@ pub fn build_attacker_state_update(
         blocked_amount,
         spell_id,
     );
+    for entry in &mut message.damages {
+        entry.spell_school_mask = u32::from(school);
+        entry.resist = resisted;
+    }
     let mut flags = message.hit_info.as_int();
+    if resisted > 0 {
+        flags |= 0x40;
+    }
     if outcome == 7 || blocked_amount > 0 {
         flags |= 0x800;
     }
@@ -780,7 +789,15 @@ mod tests {
     fn attacker_state_update_is_one_physical_normal_swing() {
         let character = 1u64;
         let chicken = lyracore_shared::guid::creature(620, 1);
-        let swing = melee_packet(build_attacker_state_update(character, chicken, 7, 0, 0, 0));
+        let swing = melee_packet(build_attacker_state_update(
+            character,
+            chicken,
+            7,
+            0,
+            0,
+            0,
+            (0, 0),
+        ));
         assert_eq!(swing.attacker, character);
         assert_eq!(swing.victim, chicken);
         assert_eq!(swing.hit_info, 0x2);
@@ -790,6 +807,13 @@ mod tests {
         assert_eq!(swing.absorb, 0);
         assert_eq!(swing.resist, 0);
         assert_eq!(swing.blocked, 0);
+    }
+
+    #[test]
+    fn a_magic_swing_names_its_school_and_the_resisted_part() {
+        let swing = melee_packet(build_attacker_state_update(1, 2, 9, 0, 0, 0, (2, 3)));
+        assert_eq!((swing.school, swing.damage, swing.resist), (2, 9, 3));
+        assert_eq!(swing.hit_info & 0x40, 0x40);
     }
 
     #[test]
@@ -808,7 +832,7 @@ mod tests {
             (8, 0, 0, 0, 7),
             (9, 0, 0, 0x8_0010, 6),
         ] {
-            let packet = build_attacker_state_update(1, 2, damage, outcome, blocked, 0);
+            let packet = build_attacker_state_update(1, 2, damage, outcome, blocked, 0, (0, 0));
             assert_eq!(packet.opcode, 0x14a);
             assert_eq!(
                 u32::from_le_bytes(packet.body[..4].try_into().unwrap()),
@@ -829,7 +853,7 @@ mod tests {
             assert_eq!(swing.victim_state, state);
             assert_eq!(swing.blocked, blocked);
         }
-        let ranged = melee_packet(build_attacker_state_update(1, 2, 9, 0, 0, 75));
+        let ranged = melee_packet(build_attacker_state_update(1, 2, 9, 0, 0, 75, (0, 0)));
         assert_eq!(ranged.melee_spell_id, 75);
         assert_eq!(ranged.damage, 9);
     }

@@ -1,0 +1,510 @@
+mod support;
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::unit_flags::IN_COMBAT;
+use lyracore_shared::guid;
+use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_AREA_AURA, T_SELF};
+use spacetimedb::Timestamp;
+use support::{
+    enter_viewer, load_spawns, number, object_updates, poll_until, world_spawn, ReducerConnection,
+    Row, Standalone, POLL_TIMEOUT,
+};
+
+const TEMPLATE_AURA: u32 = 5_150_301;
+const SPAWN_AURA: u32 = 5_150_302;
+const MOUNT_DISPLAY: u32 = 2_404;
+// vmangos UNIT_STAND_STATE_SLEEP and Emotes.dbc EMOTE_STATE_WORK.
+const SLEEPING: u8 = 3;
+const WORKING: u32 = 233;
+const SHEATH_MELEE: u32 = 1;
+// Build 5875 UNIT_FIELD_BOUNDINGRADIUS, UNIT_FIELD_COMBATREACH, UNIT_FIELD_MOUNTDISPLAYID,
+// UNIT_FIELD_BYTES_1 and UNIT_NPC_EMOTESTATE.
+const BOUNDING_RADIUS: &str = "field_129";
+const COMBAT_REACH: &str = "field_130";
+const MOUNT: &str = "field_133";
+const BYTES_1: &str = "field_138";
+const EMOTE_STATE: &str = "field_148";
+// UPDATETYPE_VALUES; 2 and 3 are the CREATE kinds.
+const VALUES: u64 = 0;
+const CORPSE_DECAY_MICROS: i64 = 60_000_000;
+
+fn publish(name: &str) -> Standalone {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    for spell_id in [TEMPLATE_AURA, SPAWN_AURA] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell_id),
+                ("name", &"Rest Aura fixture"),
+                ("gcd_ms", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell_id, 0)),
+                ("spell_id", &spell_id),
+                ("effect_index", &0),
+                ("kind", &A_MOD_HEALTH_REGEN_PCT),
+                ("target", &T_SELF),
+            ],
+        );
+    }
+    shard
+}
+
+/// A Shard on the virtual clock with Character 1 in the world and unharmed by anything.
+fn stage(name: &str) -> Standalone {
+    let shard = publish(name);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_sql("UPDATE game_world_entity SET godmode = true WHERE guid = 1");
+    shard
+}
+
+fn mounted_template_with_an_aura(shard: &Standalone) {
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET mount_display_id = {MOUNT_DISPLAY}, \
+         aura_1 = {TEMPLATE_AURA} WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+}
+
+/// Spawns a wolf beside Character 1 that reacts to the world as `react_state` says.
+fn wolf_beside(shard: &Standalone, react_state: u8) -> u64 {
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "2"],
+    );
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .map(|row| number::<u64>(row, "guid"))
+        .max()
+        .expect("the spawned wolf must exist");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = true, health = 1000, \
+         max_health = 1000 WHERE guid = {wolf}"
+    ));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
+    ));
+    shard.insert_row(
+        "game_creature_ai_state",
+        &[
+            ("creature_guid", &wolf),
+            ("engagement_id", &1),
+            ("react_state", &react_state),
+        ],
+    );
+    wolf
+}
+
+fn entity(shard: &Standalone, guid: u64) -> Row {
+    shard
+        .query_rows(&format!(
+            "SELECT * FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .pop()
+        .unwrap_or_else(|| panic!("creature {guid} must be in the world"))
+}
+
+/// The stand state, sheath state, emote state and mount a creature shows.
+fn pose(shard: &Standalone, guid: u64) -> (u32, u32, u32, u32) {
+    let row = entity(shard, guid);
+    (
+        number::<u32>(&row, "unit_bytes_1") & 0xFF,
+        number::<u32>(&row, "unit_bytes_2") & 0xFF,
+        number(&row, "emote_state"),
+        number(&row, "mount_display_id"),
+    )
+}
+
+/// The Aura row id and spell of each Aura a unit holds, by spell.
+fn auras(shard: &Standalone, guid: u64) -> Vec<(u32, u64)> {
+    let mut held: Vec<(u32, u64)> = shard
+        .query_rows(&format!(
+            "SELECT id, spell_id FROM game_aura WHERE target_guid = {guid}"
+        ))
+        .iter()
+        .map(|row| (number(row, "spell_id"), number(row, "id")))
+        .collect();
+    held.sort_unstable();
+    held
+}
+
+fn spells(auras: &[(u32, u64)]) -> Vec<u32> {
+    auras.iter().map(|(spell_id, _)| *spell_id).collect()
+}
+
+fn micros(row: &Row, column: &str) -> i64 {
+    Timestamp::parse_from_rfc3339(&row[column])
+        .unwrap_or_else(|error| panic!("invalid {column} {:?}: {error}", row[column]))
+        .to_micros_since_unix_epoch()
+}
+
+/// The fields of the one CREATE the viewer receives for each of `guids`.
+fn creates(viewer: &mut ReducerConnection, guids: &[u64]) -> Vec<BTreeMap<String, u64>> {
+    let connection = viewer.connection_id();
+    let deadline = Instant::now() + POLL_TIMEOUT;
+    let mut packets = viewer.drain_packets();
+    loop {
+        let found: Vec<Vec<_>> = guids
+            .iter()
+            .map(|&guid| {
+                object_updates(&packets, connection, guid)
+                    .into_iter()
+                    .filter(|(kind, _)| *kind != VALUES)
+                    .map(|(_, values)| values)
+                    .collect()
+            })
+            .collect();
+        if found.iter().all(|creates| creates.len() == 1) {
+            return found.into_iter().flatten().collect();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the viewer must receive one CREATE for each creature, got {found:?}"
+        );
+        packets.extend(viewer.wait_for_packets(Duration::from_secs(1)).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_spawns_in_the_rest_state_of_its_spawn_else_of_its_template() {
+    let shard = publish("creature-rest-spawn");
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    mounted_template_with_an_aura(&shard);
+    let (viewer_guid, mut viewer) = enter_viewer(&shard, "Watcher");
+    let at = entity(&shard, viewer_guid);
+    let map_id: u32 = number(&at, "map_id");
+    let beside = |dx: f32| {
+        [
+            number::<f32>(&at, "x") + dx,
+            number(&at, "y"),
+            number(&at, "z"),
+        ]
+    };
+    let sleeper = guid::creature(TEST_WOLF_ENTRY, 900_001);
+    let rider = guid::creature(TEST_WOLF_ENTRY, 900_002);
+    viewer.drain_packets();
+    load_spawns(
+        &shard,
+        "insert",
+        &[
+            lyracore_module::CreatureSpawn {
+                stand_state: SLEEPING,
+                emote_state: WORKING,
+                mount_display_id: 0,
+                aura_1: SPAWN_AURA,
+                ..world_spawn(sleeper, TEST_WOLF_ENTRY, map_id, beside(5.0), 0, 0)
+            },
+            world_spawn(rider, TEST_WOLF_ENTRY, map_id, beside(-5.0), 0, 0),
+        ],
+    );
+    assert!(
+        poll_until(POLL_TIMEOUT, || {
+            shard
+                .query_rows(&format!(
+                    "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+                ))
+                .iter()
+                .filter(|row| [sleeper, rider].contains(&number(row, "guid")))
+                .count()
+                == 2
+        }),
+        "both loaded spawns must enter the world"
+    );
+
+    assert_eq!(
+        pose(&shard, sleeper),
+        (u32::from(SLEEPING), SHEATH_MELEE, WORKING, 0),
+        "a spawn's own state, and its mount 0 that rides nothing"
+    );
+    assert_eq!(spells(&auras(&shard, sleeper)), [SPAWN_AURA]);
+    assert_eq!(
+        pose(&shard, rider),
+        (0, SHEATH_MELEE, 0, MOUNT_DISPLAY),
+        "a spawn with no state of its own stands armed on its template's mount"
+    );
+    assert_eq!(spells(&auras(&shard, rider)), [TEMPLATE_AURA]);
+
+    let [slept, rode] = <[_; 2]>::try_from(creates(&mut viewer, &[sleeper, rider])).unwrap();
+    assert_eq!(
+        (
+            slept.get(BYTES_1).map(|bytes| bytes & 0xFF),
+            slept.get(EMOTE_STATE),
+            slept.get(MOUNT)
+        ),
+        (Some(u64::from(SLEEPING)), Some(&u64::from(WORKING)), None)
+    );
+    assert_eq!(
+        (rode.get(EMOTE_STATE), rode.get(MOUNT)),
+        (None, Some(&u64::from(MOUNT_DISPLAY)))
+    );
+    for create in [&slept, &rode] {
+        for extent in [BOUNDING_RADIUS, COMBAT_REACH] {
+            let yards = f32::from_bits(create[extent] as u32);
+            assert!(yards > 0.0, "{extent} is {yards} yd in {create:?}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn combat_takes_a_creature_out_of_its_rest_state_and_home_gives_it_back() {
+    let shard = stage("creature-rest-combat");
+    mounted_template_with_an_aura(&shard);
+    let wolf = wolf_beside(&shard, 0);
+    assert_eq!(pose(&shard, wolf), (0, SHEATH_MELEE, 0, MOUNT_DISPLAY));
+    let at_spawn = auras(&shard, wolf);
+    assert_eq!(spells(&at_spawn), [TEMPLATE_AURA]);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET stand_state = {SLEEPING}, emote_state = {WORKING} \
+         WHERE guid = {wolf}"
+    ));
+
+    shard.assert_call(
+        "debug_stage_virtual_spell_impact",
+        &["1", &wolf.to_string(), "10", "50000"],
+    );
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    assert_ne!(
+        number::<u32>(&entity(&shard, wolf), "unit_flags") & IN_COMBAT,
+        0
+    );
+    assert_eq!(
+        pose(&shard, wolf),
+        (0, SHEATH_MELEE, 0, 0),
+        "vmangos Creature::OnEnterCombat stands a creature up and dismounts it"
+    );
+    assert_eq!(
+        auras(&shard, wolf),
+        at_spawn,
+        "combat leaves a rest Aura on"
+    );
+
+    // Its only threat source leaves; the grid it fights in is checked every 30 s.
+    let character = entity(&shard, 1);
+    shard.assert_call(
+        "debug_teleport",
+        &[
+            "1",
+            &character["map_id"],
+            &(number::<f32>(&character, "x") + 1_000.0).to_string(),
+            &character["y"],
+            &character["z"],
+            "0",
+        ],
+    );
+    shard.assert_call("debug_advance_roll_batch", &["700"]);
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert_eq!(
+        number::<u32>(&entity(&shard, wolf), "unit_flags") & IN_COMBAT,
+        0,
+        "the creature evades once nobody is near its grid"
+    );
+    assert_eq!(
+        pose(&shard, wolf),
+        (u32::from(SLEEPING), SHEATH_MELEE, WORKING, MOUNT_DISPLAY),
+        "home again, the creature shows what its spawn row says now"
+    );
+    let home_again = auras(&shard, wolf);
+    assert_eq!(spells(&home_again), [TEMPLATE_AURA]);
+    assert_ne!(
+        home_again, at_spawn,
+        "the evade removes the Aura and home applies it again"
+    );
+    assert!(shard
+        .query_rows("SELECT creature_guid FROM game_creature_rest_schedule")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_template_that_keeps_its_positive_auras_holds_them_through_an_evade() {
+    const KEEP_POSITIVE_AURAS_ON_EVADE: u32 = 0x1000;
+    let shard = stage("creature-rest-keeps-auras");
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET aura_1 = {TEMPLATE_AURA}, \
+         extra_flags = {KEEP_POSITIVE_AURAS_ON_EVADE} WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let wolf = wolf_beside(&shard, 0);
+    let at_spawn = auras(&shard, wolf);
+    assert_eq!(spells(&at_spawn), [TEMPLATE_AURA]);
+
+    shard.assert_call(
+        "debug_stage_virtual_spell_impact",
+        &["1", &wolf.to_string(), "10", "50000"],
+    );
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    let character = entity(&shard, 1);
+    shard.assert_call(
+        "debug_teleport",
+        &[
+            "1",
+            &character["map_id"],
+            &(number::<f32>(&character, "x") + 1_000.0).to_string(),
+            &character["y"],
+            &character["z"],
+            "0",
+        ],
+    );
+    shard.assert_call("debug_advance_roll_batch", &["700"]);
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_threat WHERE creature_guid = {wolf}"
+            ))
+            .is_empty(),
+        "the creature evades once nobody is near its grid"
+    );
+    assert_eq!(
+        auras(&shard, wolf),
+        at_spawn,
+        "vmangos Creature::RemoveAurasAtReset leaves this template's positive Aura on"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_rest_area_aura_stays_on_its_creature_and_gives_the_aura_pass_nothing_to_do() {
+    let shard = stage("creature-rest-area-aura");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = {CAST_FLAG_AREA_AURA} WHERE spell_id = {TEMPLATE_AURA}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET aura_1 = {TEMPLATE_AURA} \
+         WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+
+    let wolf = wolf_beside(&shard, 0);
+
+    assert_eq!(spells(&auras(&shard, wolf)), [TEMPLATE_AURA]);
+    assert!(shard
+        .query_rows("SELECT aura_id FROM game_area_aura_source")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_killed_creature_respawns_inside_its_spawns_range() {
+    const MIN_SECS: i64 = 300;
+    const MAX_SECS: i64 = 3_000_000;
+    let shard = stage("creature-rest-respawn-range");
+    let wolf = wolf_beside(&shard, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET respawn_secs = {MIN_SECS}, respawn_max_secs = {MAX_SECS} \
+         WHERE guid = {wolf}"
+    ));
+    shard.assert_call("debug_kill_creature", &["1", &wolf.to_string()]);
+    let spawn_query = format!("SELECT * FROM game_creature_spawn WHERE guid = {wolf}");
+    let died_micros =
+        micros(&shard.query_rows(&spawn_query)[0], "despawn_at") - CORPSE_DECAY_MICROS;
+
+    shard.assert_call("debug_advance_roll_batch", &["1250"]);
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE guid = {wolf}"
+            ))
+            .is_empty(),
+        "the corpse decays a minute after the kill"
+    );
+    let delay_secs =
+        (micros(&shard.query_rows(&spawn_query)[0], "respawn_at") - died_micros) / 1_000_000;
+    assert!(
+        (MIN_SECS..=MAX_SECS).contains(&delay_secs),
+        "the respawn is {delay_secs} s after the death"
+    );
+    assert_ne!(
+        delay_secs, MIN_SECS,
+        "the delay is rolled across the range, where a spawn with no range waits its minimum"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_whose_template_does_not_aggro_notices_no_character() {
+    const NO_AGGRO: u32 = 0x2;
+    let shard = stage("creature-rest-no-aggro");
+    for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_faction_template WHERE id = {id}"
+        ));
+        shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &id),
+                ("faction", &faction),
+                ("faction_group", &group),
+                ("friend_group", &friends),
+                ("enemy_group", &enemies),
+            ],
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET aggro_range = 20, extra_flags = {NO_AGGRO} \
+         WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let wolf = wolf_beside(&shard, 2);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = 14 WHERE guid = {wolf}"
+    ));
+    shard.assert_sql("UPDATE game_world_entity SET godmode = false WHERE guid = 1");
+    let attacks = || {
+        shard.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {wolf}"
+        ))
+    };
+
+    shard.assert_call("debug_advance_roll_batch", &["60"]);
+    assert!(
+        attacks().is_empty(),
+        "a hostile creature flagged NO_AGGRO lets a Character stand beside it"
+    );
+
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET extra_flags = 0 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    shard.assert_call("debug_advance_roll_batch", &["60"]);
+    assert_eq!(
+        attacks().first().map(|row| row["target_guid"].as_str()),
+        Some("1"),
+        "without the flag the same creature attacks"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_scripts_state_emote_stays_on_the_creature() {
+    let shard = publish("creature-rest-state-emote");
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let rules = format!("1,spawn,100,4294967295,once,all,ordinary,emote:{WORKING}:self");
+    shard.assert_call(
+        "import_creature_ai_definitions",
+        &[
+            &serde_json::to_string(&lyracore_shared::eventai::encode_definition(
+                &format!("entry:{TEST_WOLF_ENTRY}"),
+                &rules,
+            ))
+            .unwrap(),
+        ],
+    );
+    let wolf = wolf_beside(&shard, 0);
+    assert_eq!(
+        number::<u32>(&entity(&shard, wolf), "emote_state"),
+        WORKING,
+        "vmangos Unit::HandleEmote keeps a state emote in UNIT_NPC_EMOTESTATE"
+    );
+}

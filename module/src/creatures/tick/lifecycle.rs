@@ -9,6 +9,15 @@ use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 /// How long a dead creature's corpse stays before decay; respawn timing counts from its death.
 pub(crate) const CREATURE_CORPSE_DECAY_MICROS: i64 = 60_000_000;
 
+pub(crate) fn corpse_decay_micros(creature: &crate::WorldEntity) -> i64 {
+    let instantly = lyracore_shared::constants::creature_static_flags::DESPAWN_INSTANTLY;
+    if creature.has_static_flag(instantly) {
+        0
+    } else {
+        CREATURE_CORPSE_DECAY_MICROS
+    }
+}
+
 /// Removes a creature, pet or other owned unit from the world with every row kept for its life.
 /// Every removal path calls this; `creature_teardown_architecture_test` names the rows it clears.
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
@@ -17,6 +26,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     }
     // Combat and threat end before motion and entity state.
     crate::combat::disengage(ctx, guid);
+    crate::creatures::rest::cancel_return(ctx, guid);
     crate::threat::clear_taunt_lock(ctx, guid);
     crate::combat::clear_lethal_damage_floor(ctx, guid);
     crate::world::end_spells_before_leaving(ctx, guid);
@@ -79,21 +89,24 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
             continue;
         }
 
+        let decay_micros = entities
+            .guid()
+            .find(guid)
+            .map_or(CREATURE_CORPSE_DECAY_MICROS, |e| corpse_decay_micros(&e));
         crate::creatures::despawn_creature_entity(ctx, guid);
         if let Some(mut spawn) = spawns.guid().find(guid) {
-            spawn.respawn_at = if spawn.respawn_secs == 0 {
+            spawn.respawn_at = if spawn.respawn_secs == 0 && spawn.respawn_max_secs == 0 {
                 now_ts
                     .checked_add(TimeDuration::from_micros(crate::combat::RESPAWN_MICROS))
                     .unwrap_or(now_ts)
             } else {
                 let death_ts = spawn
                     .despawn_at
-                    .checked_sub(TimeDuration::from_micros(CREATURE_CORPSE_DECAY_MICROS))
+                    .checked_sub(TimeDuration::from_micros(decay_micros))
                     .unwrap_or(spawn.despawn_at);
+                let delay_secs = spawn.respawn_delay_secs(ctx.random(), ctx.random());
                 let armed = death_ts
-                    .checked_add(TimeDuration::from_micros(
-                        spawn.respawn_secs as i64 * 1_000_000,
-                    ))
+                    .checked_add(TimeDuration::from_micros(i64::from(delay_secs) * 1_000_000))
                     .unwrap_or(now_ts);
                 // Arm respawn in the future so decay cannot respawn the creature in this firing.
                 if armed > now_ts {
