@@ -275,6 +275,7 @@ fn random_home_and_random_current_keep_distinct_anchors() {
         Some(Home {
             at: point(-8.0),
             wanders: true,
+            wander_yd: 0.0,
         })
     );
     assert_eq!(IdleSink::wander_radius(&scenario, CREATURE), 20.0);
@@ -291,6 +292,7 @@ fn random_home_and_random_current_keep_distinct_anchors() {
         Some(Home {
             at: point(0.0),
             wanders: true,
+            wander_yd: 0.0,
         })
     );
     assert_eq!(IdleSink::wander_radius(&scenario, CREATURE), 7.0);

@@ -1566,7 +1566,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
         let Some(source) = self.ctx.db.game_world_entity().guid().find(source_guid) else {
             return false;
         };
-        crate::chat::apply_send_emote(self.ctx, source, 0, emote_id, target_guid).is_ok()
+        crate::creatures::rest::play_emote(self.ctx, source, emote_id, target_guid).is_ok()
     }
 
     fn eventai_start_spell(

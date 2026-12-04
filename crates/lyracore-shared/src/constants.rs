@@ -100,6 +100,58 @@ pub mod sheath_state {
     }
 }
 
+/// The vmangos `CreatureFlagsExtra` bits the Module reads from a template's `extra_flags`.
+pub mod creature_extra_flags {
+    pub const NO_AGGRO: u32 = 0x0000_0002;
+    pub const KEEP_POSITIVE_AURAS_ON_EVADE: u32 = 0x0000_1000;
+    pub const APPEAR_DEAD: u32 = 0x0000_4000;
+    pub const NO_TARGET: u32 = 0x0002_0000;
+}
+
+/// The vmangos `CreatureStaticFlags` bits a template's `static_flags` carries.
+pub mod creature_static_flags {
+    pub const NO_XP: u32 = 0x0000_0002;
+    pub const UNKILLABLE: u32 = 0x0000_0008;
+    pub const SESSILE: u32 = 0x0000_0100;
+    pub const NO_AUTOMATIC_REGEN: u32 = 0x0000_0400;
+    pub const DESPAWN_INSTANTLY: u32 = 0x0000_0800;
+    pub const NO_MELEE: u32 = 0x0010_0000;
+    pub const IGNORE_COMBAT: u32 = 0x0200_0000;
+}
+
+/// The vmangos `CreatureStaticFlags2` bits a template's `static_flags2` carries.
+pub mod creature_static_flags2 {
+    pub const NO_CRUSHING_BLOWS: u32 = 0x0000_0010;
+}
+
+/// The vmangos `CreatureImmunityFlags` bits the Module reads from a template's `immunity_flags`.
+pub mod creature_immunity {
+    pub const TAUNT: u32 = 0x02;
+    pub const MOD_STAT: u32 = 0x04;
+    pub const MOD_CAST_SPEED: u32 = 0x08;
+    pub const DISEASE: u32 = 0x10;
+    pub const POISON: u32 = 0x20;
+    pub const CURSE: u32 = 0x40;
+}
+
+/// The vmangos `SpawnFlags` bits the Module reads from a spawn's `spawn_flags`.
+pub mod creature_spawn_flags {
+    pub const RANDOM_RESPAWN_TIME: u32 = 0x04;
+}
+
+pub mod emote {
+    // Emotes.dbc of build 5875: the rows whose EmoteSpecProc is 1 or 2.
+    const STATES: [u32; 25] = [
+        10, 12, 13, 26, 27, 28, 29, 30, 64, 65, 68, 69, 93, 133, 173, 193, 214, 233, 234, 313, 333,
+        353, 373, 375, 376,
+    ];
+
+    /// An emote a unit holds in UNIT_NPC_EMOTESTATE until another replaces it; any other plays once.
+    pub fn is_state(emote_id: u32) -> bool {
+        STATES.contains(&emote_id)
+    }
+}
+
 pub mod unit_flags {
     pub const REMOVE_CLIENT_CONTROL: u32 = 0x0000_0004;
     pub const PLAYER_CONTROLLED: u32 = 0x0000_0008;
@@ -340,6 +392,13 @@ mod tests {
             ),
             (1, 2, 3, 4, 5, 6, 8, 9)
         );
+    }
+
+    #[test]
+    fn a_state_emote_is_one_emotes_dbc_marks_as_held() {
+        // EMOTE_STATE_DANCE and EMOTE_STATE_WORK hold; EMOTE_ONESHOT_CHEER plays once.
+        assert!(emote::is_state(10) && emote::is_state(233));
+        assert!(!emote::is_state(4) && !emote::is_state(0));
     }
 
     // Imported `game_gossip_condition.kind` rows store these values.

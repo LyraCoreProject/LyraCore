@@ -19,6 +19,7 @@ mod pet_stats;
 pub(crate) mod pet_training;
 pub(crate) mod population;
 pub(crate) mod presentation;
+pub(crate) mod rest;
 pub(crate) mod spawn;
 pub(crate) mod spell_list;
 pub(crate) mod stable;
@@ -87,6 +88,7 @@ pub(crate) use pet_progression::{
     award_hunter_pet_kill_progression, pet_xp_to_next_level, update_pet_loyalty_from_care,
 };
 
+pub(crate) use rest::keeps_positive_auras_on_evade;
 pub use spawn::{MOVEMENT_IDLE, MOVEMENT_RANDOM, MOVEMENT_WAYPOINT};
 
 #[cfg(feature = "debug_reducers")]
@@ -98,7 +100,7 @@ pub(crate) use spawn::{
 };
 
 pub(crate) use tick::{
-    corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
+    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
     CREATURE_CORPSE_DECAY_MICROS,
 };
 

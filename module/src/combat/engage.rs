@@ -71,6 +71,9 @@ pub(crate) fn enter_combat(ctx: &ReducerContext, guid: u64) {
     e.combat_until_ms = now_ms + COMBAT_DROP_MS;
     e.unit_flags |= lyracore_shared::constants::unit_flags::IN_COMBAT;
     let is_player = e.is_player();
+    if !already && !is_player {
+        e.leave_rest();
+    }
     e.update(ctx);
     if !already {
         if is_player {
@@ -352,7 +355,8 @@ fn disengage_with_combat_check(ctx: &ReducerContext, guid: u64, defer_character_
                     e.unit_flags &= !lyracore_shared::constants::unit_flags::IN_COMBAT;
                     e.combat_until_ms = 0;
                 }
-                e.update(ctx);
+                let e = e.update(ctx);
+                crate::creatures::rest::combat_ended(ctx, &e);
             }
         }
     }
@@ -704,6 +708,11 @@ pub struct CombatEvent {
     pub grid_x: i32,
     #[default(0i32)]
     pub grid_y: i32,
+    /// SpellSchool index 0..=6 of the swing's damage.
+    #[default(0u8)]
+    pub school: u8,
+    #[default(0u32)]
+    pub resisted: u32,
 }
 
 impl CombatEvent {
@@ -735,6 +744,8 @@ impl CombatEvent {
             instance_id,
             grid_x,
             grid_y,
+            school: 0,
+            resisted: 0,
         }
     }
 }

@@ -215,6 +215,8 @@ pub(crate) struct Waypoint {
 pub(crate) struct Home {
     pub at: Point,
     pub wanders: bool,
+    /// The spawn's own wander distance in yards; 0 leaves the radius to `wander_radius`.
+    pub wander_yd: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -452,6 +454,8 @@ pub(crate) struct Pursuit {
     pub last_move_ms: u32,
     pub routing: bool,
     pub leg: Option<LegInFlight>,
+    /// The template's SESSILE static flag: it faces its victim and never moves to it.
+    pub sessile: bool,
 }
 
 pub(crate) trait PursuitSink {
@@ -1266,7 +1270,7 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         if c.routing || w.movement_suppressed(c.guid) || !w.combat_movement_enabled(c.guid) {
             continue;
         }
-        if w.stands_still(c.guid) {
+        if c.sessile || w.stands_still(c.guid) {
             stand_and_face(w, &c);
             continue;
         }
@@ -1494,7 +1498,7 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
             continue;
         };
         let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);
-        if hdx * hdx + hdy * hdy > RETURN_LEASH_SQ {
+        if hdx * hdx + hdy * hdy > crate::creatures::rest::home_leash_sq(home.wander_yd) {
             walk_home(w, tick, &c, home);
             continue;
         }
@@ -1576,7 +1580,11 @@ fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Ho
     if w.roll() % 100 >= WANDER_CHANCE_PCT {
         return;
     }
-    let radius = w.wander_radius(c.guid);
+    let radius = if home.wander_yd > 0.0 {
+        home.wander_yd
+    } else {
+        w.wander_radius(c.guid)
+    };
     let (hx, hy) = wander_point(home.at.x, home.at.y, w.roll(), w.roll(), radius);
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
@@ -1814,6 +1822,7 @@ mod facing_tests {
             last_move_ms: 0,
             routing: false,
             leg,
+            sessile: false,
         }
     }
 

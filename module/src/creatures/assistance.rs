@@ -256,6 +256,7 @@ fn flees_from(
             .id()
             .find(neighbour.faction_template)
             .is_some_and(|template| template.flees_from_call_for_help())
+        && !neighbour.has_static_flag(lyracore_shared::constants::creature_static_flags::SESSILE)
         && !crate::spell::is_rooted(ctx, neighbour.guid)
         && crate::world::distance_sq(ctx, neighbour, victim) < FLEE_DISTANCE_YD * FLEE_DISTANCE_YD
 }

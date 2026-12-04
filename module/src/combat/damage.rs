@@ -100,10 +100,12 @@ pub(crate) fn lethal_floor_protects(ctx: &ReducerContext, target_guid: u64) -> b
     let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return false;
     };
+    if target.is_player() || target.dead {
+        return false;
+    }
     let floors = ctx.db.game_creature_lethal_damage_floor();
-    !target.is_player()
-        && !target.dead
-        && floors.creature_guid().find(target_guid).is_some_and(|row| {
+    target.has_static_flag(lyracore_shared::constants::creature_static_flags::UNKILLABLE)
+        || floors.creature_guid().find(target_guid).is_some_and(|row| {
             let current = crate::creatures::current_definition_revision(ctx, target_guid);
             if row.definition_revision == current.value {
                 true
