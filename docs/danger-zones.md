@@ -338,6 +338,25 @@ straight after the publish, then call `debug_repair_after_publish`. Until the re
 Shield row has mask 0 and no marker, so it absorbs nothing, and a live Mana Shield Aura keeps that
 until the repair copies the new row onto it. Every other absorb row already carries its mask.
 
+### Arathi Basin migration
+
+`game_arathi_basin`, `game_arathi_node` and `game_battleground_score` are new private tables, and
+`game_battleground_object` gains the `by_event` and `by_copy` indexes. No column is added and no
+table removed, so connected World Sessions stay connected through the publish.
+`debug_repair_after_publish` has nothing to arm.
+
+**A publish alone changes this for players**, on a Realm of one Shard:
+
+- An Arathi Basin battlemaster and entrance offer its queue, since the `battlegrounds` Import
+  Family already loads its template and spawns.
+- A Warsong Gulch battle's end gives Marks of Honor, and a capture gives reputation.
+- A battleground that ended before the publish shows an empty final scoreboard until it closes, at
+  most two minutes later: it kept no rows of its end.
+
+Then import `--family battlegrounds` for the seven Arathi Basin `broadcast_text` lines. Until then
+the preparation, near victory and win lines of Arathi Basin are missing, and the Module logs
+each missing one. No other reimport is owed on a Realm whose World Import Scope holds map 529.
+
 ### Attack time migration
 
 `game_world_entity` gains `swing_time_ms` and `off_hand_swing_time_ms`, END-appended with default 0.
