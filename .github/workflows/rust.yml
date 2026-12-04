@@ -95,4 +95,6 @@ jobs:
       - name: Install the official Packages
         run: for package in official-packages/*/; do ln -s "$PWD/$package" packages/; done
       - run: cargo test -p lyracore-module --test package_api_lint
+      # The tripwires read packages/*/src once the Packages are linked, so Package writes are checked.
+      - run: cargo test -p lyracore-module --lib --features=debug_reducers -- tripwires::
       - run: cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers

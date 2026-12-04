@@ -377,9 +377,10 @@ against it for now:
 The sheet values stay stored, since they are what the client is sent, and they come from the same
 folds as combat.
 
-**How 6a and 6b read each unit once.** A *pass* is one run of `tick_melee`, `resolve_loaded_cast`,
-`fire_spell_impact`, `recompute_sheet` or `recompute_vitals`; passes open only at those five
-entries, and one opened inside another shares its maps (`pass.rs`). Inside a pass the first fold
+**How 6a and 6b read each unit once.** A *pass* is one run of `tick_melee`, `tick_creatures`,
+`resolve_loaded_cast`, `fire_spell_impact`, `recompute_sheet` or `recompute_vitals`; passes open
+only at those six entries, and one opened inside another shares its maps (`pass.rs`).
+`tick_creatures` joined with the unit-row memo of §11. Inside a pass the first fold
 that needs a unit's equipped Items reads them into a *summary*: the Items with their templates and
 enchantment effects (`items/equipped.rs`). The first fold that needs a unit's Auras reads its
 `game_aura` rows once with `by_target`, and every later fold in the pass filters those rows in
@@ -590,6 +591,88 @@ Each step is one pull request that merges alone. Steps 1 to 4 change no schema.
 
 A separate pull request already makes the melee tick work only when a swing is due. These steps
 leave that design alone.
+
+## 11. One unit row per creature per firing
+
+The gate measurement after step 6 found `tick_creatures` at 73 to 98% of all busy time, 6.6 ms a
+firing with nothing to write, and 2,800 unit-row reads a firing for 840 units: the sweep's `by_cell`
+scan (840), and the same awake creature's row read again by its EventAI intent, idle movement,
+definition, facing, EventAI actor, follow target and senses (about 1,900). One read by guid costs
+1.25 to 1.46 µs (a timed scratch reducer, 0 and 200 reads a call), so those repeats were 2.4 to
+2.8 ms of a firing.
+
+**Decision 11.** The creature cycle reads each unit row once per firing, through the pass of §5.
+`tick_creatures` opens a pass. The sweep holds the row of each creature it wakes that the
+firing's slice owns, and the reads
+that repeated (`eventai::movement::intent` and `facing`, `composed_definition`, the EventAI actors
+and fights, and `CtxWorld`'s idle creatures, follow target, senses and engagements) take
+`pass::unit`, which returns the held row or reads and holds it. A row is passed only where the
+cycle already carries it; the repeated reads sit behind functions keyed by guid that the cycle's
+trait and other modules share, so passing rows would change those signatures across
+`creatures/`.
+
+- *Writes.* `WorldEntity::insert`, `update` and `delete` in `world/simulation.rs` are the only
+  writers of `game_world_entity`. The native-delivery tripwire holds every Module write there, and
+  CI runs the tripwires again once the Packages are linked, so a Package write is held there too;
+  the Packages use these three methods (the playerbots brain updates the rows it moves). Each
+  drops the unit's held row in the same call as its write. A creature's own steps write its row (a leg start, a cell crossing, a landing, a
+  halt, regeneration, a target change, facing), so a later step of the same firing reads the
+  written row. A row a step holds in a local across a later write behaves as before.
+- *Other units.* The follow target, an engagement's attacker and victim, and a threat source are
+  read through the same held copy, keyed by their own guid, so a write to any of them (damage from
+  another creature's swing, an assist, a moved follow target) drops it.
+- *Audit.* In conformance fixture builds every held read is compared with a fresh read, byte for
+  byte, and traps; `debug_audit_missing_unit_clear` shows the trap for `update` and `delete`. An
+  `insert` cannot leave a stale row, because a pass never holds a guid it did not find: a miss is
+  not remembered, so a summon or a respawn later in the firing is read.
+- *The other memos.* The pass now spans the whole firing, so the Aura rows and equipped summaries
+  of §5 are also held across regeneration, combat drop, maintenance and the Package passes, where
+  each `recompute_sheet` or `recompute_vitals` used to open its own short pass. Their clears and
+  audit are unchanged. What a firing holds is bounded by the units it reads: the slice's creature
+  rows (about 200 here, a few hundred bytes each), their Aura rows, and the summaries and Aura
+  rows of the units whose stats it folds; all of it goes when the firing ends.
+- *What the tests show.* The equivalence is structural: every held read returns the bytes a fresh
+  read would return at that moment, and the conformance builds the durable targets run check it on
+  every held read. The 22 durable targets show that no held read differed on the paths they
+  exercise. No golden trace moves a creature on its own, so a creature acting one firing later on
+  an untested path would go unnoticed. A determinism check would run one scripted creature
+  scenario on both builds from the same clock and seed and compare every creature's row and leg
+  at each firing; it needs a fixture clock that drives `tick_creatures` firing by firing in a
+  durable test and the baseline Module published beside the current one. It is not built.
+
+**Result** (2026-12-03, #1515's head `67d508067` against this step; plain, `--repeat 2`):
+
+| Phase | Unit-row reads a firing | `tick_creatures` CPU ms a firing, two runs each |
+| --- | --- | --- |
+| `idle` | 2,800 → 900 | 7.03, 6.60 → 4.32, 5.85 |
+| `wander` | 2,867 → 949 | 7.65, 7.21 → 5.01, 5.74 |
+| `motion` | 2,800 → 900 | 6.92, 6.69 → 4.50, 4.56 |
+| `combat` | 3,203 → 1,117 | 7.75, 7.18 → 4.93, 4.77 |
+| `chase` | 3,429 → 1,325 | 8.21, 7.76 → 5.68, 5.26 |
+
+With `--outfit` the same phases fall from 6.85 and 7.06 to 4.65 and 4.58 ms (`idle`), from 7.53 and
+7.82 to 5.08 and 4.96 ms (`combat`) and from 7.66 and 8.26 to 5.78 and 5.52 ms (`chase`). Between
+identical runs the reducer moved by up to 8% before and up to 35% after (one `idle` window of the
+second plain run after); the change in the mean is 25 to 36% in every phase and both outfits, and
+the read counts say where it comes from.
+
+The sweep first held every creature it woke, about 840 a firing, of which about 630 belong to other
+slices. Holding only the slice's own (about 210) leaves the reads at 900 a firing while idle and
+adds 30 to 35 in combat and chase, where other slices' units are read on first use; the sweep step
+falls by 0.09 to 0.14 ms. One plain run of that build: 4.17 ms a firing `idle`, 4.65 `combat`,
+5.19 `chase` (`2026-12-03-creature-row-once-owned-run1.json`).
+
+**What it says about the pose gate.** Of the 900 reads left in an idle firing, 840 are the sweep's.
+A scratch build with the cycle's step timers on puts the sweep at 1.4 ms of the 5.0 ms its steps
+take while idle, second after the idle-movement step (1.8 ms) and ahead of EventAI (0.9 ms). The
+sweep's `by_cell` reads are now among the three largest costs of an idle firing, so the gate that
+holds `game_unit_pose` (§3) is met. A pose table is one way to make those reads cheaper. Holding
+the awake set between firings is another, but it depends on more than cell changes: on time (a
+package-controlled Character counts as an idle bot 30 s after its `last_move_ms`, with its consent
+row), on `game_creature_ai_state.active_object`, on map and Instance changes, and on
+`active_cell_radius`, which comes from the templates' aggro ranges and so changes at a reimport.
+Kept in a table, it is a schema change; kept in a static, it survives an `Err` that rolls back the
+writes it was derived from. Neither is chosen here.
 
 ## Checked claims
 

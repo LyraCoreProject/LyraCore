@@ -967,7 +967,7 @@ mod native_delivery_write_discipline {
     }
 }
 
-// ADR 0012 §5, steps 6a and 6b: a write that can change what a pass holds must drop it.
+// ADR 0012 §5 and §11: a write that can change what a pass holds must drop it.
 #[cfg(test)]
 mod equipped_summary_tripwire {
     const ITEM_TABLES: &str = "module/src/items/tables.rs";
@@ -976,6 +976,8 @@ mod equipped_summary_tripwire {
     const PASS: &str = "module/src/pass.rs";
     const AURA_TABLES: &str = "module/src/spell/tables.rs";
     const AURA_WRITERS: [&str; 3] = ["delete_row", "insert_from_item", "update"];
+    const UNIT_ROWS: &str = "module/src/world/simulation.rs";
+    const UNIT_WRITERS: [&str; 3] = ["delete", "insert", "update"];
     // Writes that change only a temporary enchantment's charges, which no summary reads.
     const CHARGE_ONLY: [&str; 1] = ["spend_one_of_several"];
     // What the summary reads; a new table or helper needs clears on its writers and an audit first.
@@ -994,8 +996,9 @@ mod equipped_summary_tripwire {
         "ops::resistance_template",
         "temporary_enchant_id",
     ];
-    const SCOPES: [&str; 4] = [
+    const SCOPES: [&str; 5] = [
         "module/src/combat/swing.rs",
+        "module/src/creatures/tick/mod.rs",
         "module/src/spell/cast/resolve.rs",
         "module/src/spell/effects.rs",
         "module/src/spell/scheduler.rs",
@@ -1029,9 +1032,20 @@ mod equipped_summary_tripwire {
         })
     }
 
-    /// Raw writes no `equipped::forget`, `forget_owner(s)` or `forget_auras` follows; lexical, so
-    /// any owner passes. It does not see a write through a macro that names the table only as a
-    /// parameter, nor a handle passed into another function and written there.
+    /// The clears that drop what a pass holds of each table.
+    fn clears(table: &str) -> &'static [&'static str] {
+        match table {
+            "game_item_instance" => &["equipped::forget", "forget_owners("],
+            "game_temporary_enchantment" => &["equipped::forget", "forget_owner("],
+            "game_aura" => &["pass::forget_auras("],
+            "game_world_entity" => &["pass::forget_unit("],
+            _ => &[],
+        }
+    }
+
+    /// Raw writes their table's clear (`clears`) does not follow; lexical, so any owner passes. It
+    /// does not see a write through a macro that names the table only as a parameter, nor a handle
+    /// passed into another function and written there.
     fn unforgotten_writes(source: &str, table: &'static str) -> Vec<usize> {
         let code = lyracore_test_support::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
@@ -1045,12 +1059,7 @@ mod equipped_summary_tripwire {
                 !lines[line..]
                     .iter()
                     .take_while(|rest| !ends_function(rest))
-                    .any(|rest| {
-                        rest.contains("equipped::forget")
-                            || rest.contains("forget_owners(")
-                            || rest.contains("forget_owner(")
-                            || rest.contains("pass::forget_auras(")
-                    })
+                    .any(|rest| clears(table).iter().any(|clear| rest.contains(clear)))
             })
             .collect()
     }
@@ -1089,13 +1098,14 @@ mod equipped_summary_tripwire {
     }
 
     #[test]
-    fn item_writes_forget_the_equipped_summary() {
+    fn writes_drop_what_a_pass_holds() {
         let root = crate::test_scan::repo_root();
         let mut violations = Vec::new();
         for (file, table) in [
             (ITEM_TABLES, "game_item_instance"),
             (TEMPORARY, "game_temporary_enchantment"),
             (AURA_TABLES, "game_aura"),
+            (UNIT_ROWS, "game_world_entity"),
         ] {
             let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
             violations.extend(
@@ -1106,7 +1116,7 @@ mod equipped_summary_tripwire {
         }
         assert!(
             violations.is_empty(),
-            "an Item or Aura write must drop the pass memo it changes: {}",
+            "an Item, Aura or unit-row write must drop what the pass holds of it: {}",
             violations.join(", ")
         );
     }
@@ -1137,20 +1147,24 @@ mod equipped_summary_tripwire {
         assert!(violations.is_empty(), "{}", violations.join(", "));
     }
 
-    fn aura_writers(source: &str) -> Vec<String> {
+    fn writers(source: &str, table: &'static str) -> Vec<String> {
         let code = lyracore_test_support::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
         let mut writers: Vec<String> =
-            crate::test_scan::raw_table_reads(&code, &["game_aura"], super::writes_row)
+            crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
                 .into_iter()
                 .map(|(line, _)| function_at(&lines, line).unwrap_or("?").to_string())
                 .collect();
-        if code.contains("table = game_aura") {
-            writers.push("character_owned! table = game_aura".to_string());
+        if code.contains(&format!("table = {table}")) {
+            writers.push(format!("character_owned! table = {table}"));
         }
         writers.sort();
         writers.dedup();
         writers
+    }
+
+    fn aura_writers(source: &str) -> Vec<String> {
+        writers(source, "game_aura")
     }
 
     #[test]
@@ -1167,11 +1181,13 @@ mod equipped_summary_tripwire {
             let code = lyracore_test_support::source_scan::code_only(
                 &std::fs::read_to_string(&file).expect("readable Module source"),
             );
-            assert!(
-                !code.contains("table = game_aura"),
-                "{} sweeps game_aura through the generic macro, which writes past the clears",
-                file.display()
-            );
+            for table in ["game_aura", "game_world_entity"] {
+                assert!(
+                    !code.contains(&format!("table = {table}")),
+                    "{} sweeps {table} through the generic macro, which writes past the clears",
+                    file.display()
+                );
+            }
         }
         let pass = std::fs::read_to_string(crate::test_scan::repo_root().join(PASS))
             .expect("readable Module source");
@@ -1187,7 +1203,17 @@ mod equipped_summary_tripwire {
             .collect();
         tables.sort();
         tables.dedup();
-        assert_eq!(tables, ["game_aura"], "the pass memo reads a new table");
+        assert_eq!(
+            tables,
+            ["game_aura", "game_world_entity"],
+            "the pass memo reads a new table"
+        );
+        let units = std::fs::read_to_string(root.join(UNIT_ROWS)).expect("readable Module source");
+        assert_eq!(
+            writers(&units, "game_world_entity"),
+            UNIT_WRITERS,
+            "a new game_world_entity writer needs its clear"
+        );
     }
 
     #[test]
@@ -1236,6 +1262,17 @@ mod equipped_summary_tripwire {
         "#;
         assert_eq!(unforgotten_writes(auras, "game_aura"), vec![8, 13]);
         assert_eq!(aura_writers(auras), ["cleared", "constant", "scoped"]);
+        let units = r#"
+            fn wrong_clear(ctx: &ReducerContext) {
+                let row = ctx.db.game_world_entity().guid().update(self);
+                crate::pass::forget_auras(row.guid);
+            }
+            fn right_clear(ctx: &ReducerContext) {
+                let row = ctx.db.game_world_entity().guid().update(self);
+                crate::pass::forget_unit(row.guid);
+            }
+        "#;
+        assert_eq!(unforgotten_writes(units, "game_world_entity"), vec![3]);
         let swept = "crate::character_owned!(transfer, fn sweep(ctx, guid, io) {\n    table = game_aura,\n});";
         assert!(aura_writers(swept).contains(&"character_owned! table = game_aura".to_string()));
     }
