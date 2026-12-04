@@ -9,6 +9,7 @@ use std::time::Duration;
 use support::{database_identity, module_bytes, poll_until, Standalone};
 
 const KIND_RELOCATION: u16 = 3;
+const KIND_TRANSFER: u16 = 13;
 const KIND_RESOLVE: u16 = 14;
 const PACKAGE: &str = "fixture.relocation";
 
@@ -133,6 +134,29 @@ fn crossing(id: u64, guid: u64, realm: &str, target: &str) -> Vec<u8> {
     bytes
 }
 
+/// A kind 13 message of a Package relocation: `step` 0 is the Import, 2 the Release.
+fn transfer_step(step: u8, id: u64, guid: u64, realm: &str, target: &str) -> Vec<u8> {
+    let mut bytes = vec![step];
+    bytes.extend(id.to_le_bytes());
+    bytes.extend(guid.to_le_bytes());
+    bytes.extend(0u64.to_le_bytes());
+    bytes.extend(identity_bytes(realm));
+    bytes.extend(identity_bytes(target));
+    bytes.extend(0u64.to_le_bytes());
+    bytes.push(0);
+    bytes.extend((PACKAGE.len() as u32).to_le_bytes());
+    bytes.extend(PACKAGE.as_bytes());
+    bytes
+}
+
+/// Kind 13's Import of a Package relocation, with an empty Account and blob.
+fn transfer_import(id: u64, guid: u64, realm: &str, target: &str) -> Vec<u8> {
+    let mut bytes = transfer_step(0, id, guid, realm, target);
+    bytes.extend(0u32.to_le_bytes());
+    bytes.extend(0u32.to_le_bytes());
+    bytes
+}
+
 fn native_import(shard: &Standalone, transfer_id: u64) -> Output {
     let realm = identity_json(&realm_hex());
     let transfer = transfer_id.to_string();
@@ -166,6 +190,14 @@ fn a_target_that_never_imported_a_transfer_answers_never_and_refuses_its_import_
     );
     refused(
         &shard.call("idc_package_relocation", &[&format!("{import:?}")]),
+        "never imported",
+    );
+    refused(
+        &peer_call(
+            &shard,
+            KIND_TRANSFER,
+            transfer_import(7, 9, &realm_hex(), &this_hex(&shard)),
+        ),
         "never imported",
     );
 
@@ -240,12 +272,26 @@ fn a_release_that_already_ran_is_accepted_again() {
     package.extend(crossing(13, 9, &realm_hex(), &this_hex(&shard)));
     let replay = peer_call(&shard, KIND_RELOCATION, package);
     assert!(replay.status.success(), "{}", stderr(&replay));
+    let replay = peer_call(
+        &shard,
+        KIND_TRANSFER,
+        transfer_step(2, 13, 9, &realm_hex(), &this_hex(&shard)),
+    );
+    assert!(replay.status.success(), "{}", stderr(&replay));
 
     shard.assert_call("debug_insert_package_arrival", &[&operator, "14"]);
     let mut mismatched = vec![2];
     mismatched.extend(crossing(14, 9, &realm_hex(), &this_hex(&shard)));
     refused(
         &peer_call(&shard, KIND_RELOCATION, mismatched),
+        "does not match",
+    );
+    refused(
+        &peer_call(
+            &shard,
+            KIND_TRANSFER,
+            transfer_step(2, 14, 9, &realm_hex(), &this_hex(&shard)),
+        ),
         "does not match",
     );
 }
@@ -334,7 +380,7 @@ fn the_source_settles_its_fence_by_its_targets_answer() {
         count(&shard, "SELECT transfer_id FROM game_transfer_departure"),
         0
     );
-    let calls = shard.query_rows("SELECT database, payload FROM game_peer_call WHERE kind = 3");
+    let calls = shard.query_rows("SELECT database, payload FROM game_peer_call WHERE kind = 13");
     assert!(
         calls
             .iter()
@@ -439,7 +485,7 @@ fn pair(name: &str) -> (Standalone, String, String, String) {
     shard.assert_call_database(
         &source,
         "debug_set_transfer_fault",
-        &[r#"{"some":{"loseImport":[]}}"#],
+        &[r#"{"loseImport":[]}"#, "true"],
     );
     (shard, source, target, guid)
 }

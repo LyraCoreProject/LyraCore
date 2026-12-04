@@ -659,11 +659,15 @@ fn package_mover(shard: &Standalone, first: &str) -> String {
     guid
 }
 
-// Kind 3 is Package relocation; calls to the Realm Shard that never answers do not count.
+// Kind 13 carries Package relocation, kind 3 its rows from before; calls to the Realm Shard that
+// never answers do not count.
 fn relocation_calls(shard: &Standalone, database: &str) -> usize {
     count(shard, database, "game_peer_call_retry")
         + shard
-            .query_database_rows(database, "SELECT id FROM game_peer_call WHERE kind = 3")
+            .query_database_rows(
+                database,
+                "SELECT id FROM game_peer_call WHERE kind = 13 OR kind = 3",
+            )
             .len()
 }
 
@@ -1096,7 +1100,7 @@ fn a_transfer_departure_toward_a_peer_shard_blocks_removing_it() {
     shard.assert_call_database(
         &first,
         "debug_set_transfer_fault",
-        &[r#"{"some":{"loseImport":[]}}"#],
+        &[r#"{"loseImport":[]}"#, "true"],
     );
     shard.assert_call_database(
         &first,
