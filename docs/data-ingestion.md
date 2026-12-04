@@ -14,37 +14,6 @@ tables. The Operator's own 1.12.1 client supplies the remaining tables, terrain,
 model geometry. `importer/scripts/pull-vmangos.py` fetches the SQLite snapshot into the ignored
 `.import/` directory. LyraCore distributes neither source's data.
 
-The globals pass imports `player_crit_per_agility` into `game_crit_per_agility`. It fills missing
-levels by linear interpolation and requires positive rates at levels 1 and 60 for each class.
-Melee crit uses the attacker's class and level, with level 60 rates above level 60. The demo
-world seeds only warrior levels 1 and 60. **Existing Realms must reimport the globals family to
-use the correct crit rates for every class and level.** Until a class/level rate exists, combat
-and the Character sheet use the previous crit calculation: a 10% base plus
-`agility / (level + 4)` percentage points, then aura and equipment bonuses. The Module logs a
-warning once per Shard and records the first missing class and level in the private
-`game_missing_crit_catalogue` table. This fallback preserves crit while the reimport is pending;
-it does not provide the source-backed class rates.
-
-The creatures pass stores the no-parry, no-block and no-defense flags in `game_creature_defense`,
-and `immune_to_area` from vmangos `immunity_flags` bit 0x01 (`CREATURE_IMMUNITY_AOE`).
-White melee reads these flags alongside facing, totem type, casting and stun state. Reimport the
-creatures family to populate them on an existing Realm.
-It also stores `mechanic_immune_mask` on `game_creature_template`, as vmangos stores it: bit
-`mechanic - 1` per Spell.dbc mechanic ([mechanic numbering](./schema.md#mechanic-numbering)).
-It stores `call_for_help_range` there too, the yards inside which a creature calls friendly
-creatures for help; 0 turns the Call for Assistance and the Call for Help off. A negative range is a
-`creatures.negative-call-for-help-range` finding and imports as 5, as vmangos loads it.
-It stores `school_immune_mask` there too, bit `school` per spell school, as vmangos stores it.
-The pass also stores every `creature_display_info_addon` model's `combat_reach` at the selected
-build in `game_display_combat_reach`, beside the display's CreatureDisplayInfo.dbc scale, which the
-source reach is measured at. A model without a bounding radius is left out and keeps the default
-1.5 yd, as `Unit::UpdateModelData` does. [Melee Reach](../CONTEXT.md#procs) scales the reach by the
-unit's scale over the display's.
-
-The globals pass imports selected `areatrigger_tavern` ids with `patch_min <= 10`. The Module
-matches them to the imported `areatrigger_template` geometry for inn rest. Reimport replaces the
-selected id set.
-
 Exact collision geometry has its own live-acceptance contract in
 [`vmap-rollout.md`](./operations/vmap-rollout.md). Importing it never turns on collision. An
 `--apply` run removes each imported map's discarded generations, before and after it activates the
@@ -60,283 +29,107 @@ emit a plan. The importer never executes source SQL or scripts.
 combined import, including spells, the reference catalogues and every world family. Full profiles
 share global catalogues; spatial rows follow the selected World Import Scope.
 
-The [migration censuses](../conformance/vmangos-port-census/README.md) compare production plans,
-not observations of a Realm. The consumed floors
-and their count-based rationale are in
+The rules of each family are in `importer/src/world_import_*.rs`, `world_source.rs` and
+`vmangos_profile.rs`. A dry run prints the Compatibility Manifest: every source value the Module
+cannot express, with a finding code. The [migration censuses](../conformance/vmangos-port-census/README.md)
+compare production plans, not observations of a Realm. The consumed floors are in
 [`vmangos-floors.md`](../importer/manifests/vmangos-floors.md). The
-[Feature Ledger](../conformance/README.md) records known gaps,
-including creatures whose behavior lives in vmangos C++ AI or has no source rows.
+[Feature Ledger](../conformance/README.md) records known gaps, including creatures whose behavior
+lives in vmangos C++ AI or has no source rows.
 
-The vmangos globals Compatibility Manifest reports portal conditions that the Module cannot apply.
-Those portals remain in the catalogue at current parity. The Module resolves graveyards from area
-links first, then zone links when no area candidate meets its faction and destination checks. This
-follows `GetClosestGraveYard` in [ObjectMgr.cpp at vmangos commit
-464179081673cfd240f7ffe7f0daf96bca0b5a70](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/ObjectMgr.cpp#L7512-L7524).
-The existing dungeon entrance and static fallbacks remain after the imported links.
+`importer/src/source_selection.rs` owns patch 10 and build 5875 selection. It never substitutes
+client spell fields into vmangos rows.
 
 `--dump <sqlite> --dbc <client Data> --dbc-diff` compares Spell and the seven other DBC replacements.
 It reports shared fields, source-only fields, unmatched client columns, changed row and cell counts,
 and bounded examples. The command only reads local files.
 
-The `spell` vmangos family reads selected `spell_template` rows for spell headers, effects,
-reagents and creature spell metadata. It keeps the existing effect translation and synthetic
-markers. SpellCastTimes, SpellRange, SpellDuration and SpellRadius remain separate client tables.
-The family also writes `game_form` and `game_form_spell` for the Forms that
-`lyracore_shared::form::FORM_FACTS` declares, from the client's SpellShapeshiftForm.dbc and those
-vmangos facts, including the conditions on Leader of the Pack and Heart of the Wild. It replaces
-only those Forms and the Form Set rows below the Package Form Range, so a Package Form survives the
-import. The Base Snapshot uses the same selected spell rows:
+The `spell` family also writes `game_form` and `game_form_spell` for the Forms that
+`lyracore_shared::form::FORM_FACTS` declares. It replaces only those Forms and the Form Set rows
+below the Package Form Range, so a Package Form survives the import. The Base Snapshot uses the
+same selected spell rows:
 
 ```bash
 lyracore-importer --dump "$DUMP" --dbc "$CLIENT_DATA" \
   --spell-snapshot .import/base-snapshot.json
 ```
 
-Package spell Deltas still apply after the base family import. Datascripts can load the complete
-Snapshot even when a core synthetic effect uses slot 3. The Package API continues to accept slots
-0 through 2; a Datascript that opens a spell with a core-only fourth slot is refused. At the pin,
-this affects the Seal marker in `importer/src/spell_overrides.rs`.
-
-Spells with `script_name` remain unsupported. Source `effectItemType` can hold a 64-bit spell-family mask,
-as declared in [SpellEntry.h at the pinned vmangos commit](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Spells/SpellEntry.h#L656).
-The Module's existing modifier parameter retains its low 32 bits; the Compatibility Manifest
-lists slots with higher bits. The extra coefficient, custom-flag and minimum-level columns carry
-source spell behavior, as described below.
+Package spell Deltas still apply after the base family import. The Package API accepts spell
+effect slots 0 through 2; a Datascript that opens a spell with a core-only fourth slot is refused.
+Spells with `script_name` remain unsupported.
 
 The `dbc` family replaces seven catalogues: faction, faction templates, areas, maps, taxi nodes,
 skill abilities and area triggers. TaxiPath and TaxiPathNode remain separate client tables.
-Taxi mount entries resolve through selected source creature templates and client CreatureDisplayInfo.
-The import reports trigger cooldowns, conditions and scripts that the Module cannot represent.
-
 Map has one named source exception. `map_template` supplies every gameplay column; the client's
 `Map.dbc` supplies only `internal_name`, joined by map id, for WDT and ADT archive lookup. A missing
-client row refuses the whole Map catalogue before any rows are replaced. Player limits, reset delays and ghost entrances are stored but do not
-yet control gameplay. Other tables never mix vmangos and client columns.
+client row refuses the whole Map catalogue before any rows are replaced. Other tables never mix
+vmangos and client columns.
 
-The `creatures` and `casts` vmangos families use selected creature templates, spawn ranges,
-entry choices, paths and spell lists. The creature plan preserves pool limits. Nested pools that
-the current population model cannot express stay inactive and appear in the Compatibility Manifest.
-Formations remain unsupported; the `events` family below ties spawns to Game Events.
-Spawn choices use the consecutive nonzero slots in `id` through `id5`, stopping at the first zero,
-as `ChooseCreatureId` does in [Creature.cpp at 4641790](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Objects/Creature.cpp#L63-L76).
-A zero `id` skips the spawn and records `creatures.spawn-entry-zero`.
+The `creatures` and `casts` families use selected creature templates, spawn ranges, entry choices,
+paths and spell lists. Nested pools that the current population model cannot express stay inactive
+and appear in the Compatibility Manifest.
 
-The `casts` family imports each selected template's Spell List. `game_creature_spell_list` links
-the template to its `creature_spells` row, and `game_creature_spell_list_slot` holds every slot
-with its probability, target type and parameters, cast flags, first and repeat delays in
-milliseconds, and script id. The import follows
-[`ObjectMgr::LoadCreatureSpells`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ObjectMgr.cpp#L1950):
-a probability of 0 or above 100 loads as 100, and a slot with a spell the World Source lacks,
-with reversed delays or with select flags vmangos does not know is skipped. A list no selected
-template names is not imported. A slot whose target type the Module does not resolve is imported
-and never casts; the Compatibility Manifest lists it as `creatures.spell-slot-target`.
-`creature_spells_scripts` is none of the [script tables](#script-tables) the Relay compiler
-numbers, so no Relay Definition carries it: a slot with a script casts without it and is
-listed as `creatures.spell-slot-script`. The family writes no row to `game_creature_cast` or
-`game_creature_spell`: a row in one of them is an authored Flat Cast, which outranks the entry's
-Spell List. It clears both tables except the rows of creatures from the Operator Template Range up. The Source Profile approves the slot columns, the nine cast
-flag bits and the target types at the pin.
+The `casts` family imports each selected template's Spell List into `game_creature_spell_list`
+and `game_creature_spell_list_slot`, as `ObjectMgr::LoadCreatureSpells` loads it. The family writes
+no row to `game_creature_cast` or `game_creature_spell`: a row in one of them is an authored Flat
+Cast, which outranks the entry's Spell List. It clears both tables except the rows of creatures
+from the Operator Template Range up.
 
-Creature health is rounded after the class-level health and template multiplier are multiplied.
-Mana is the class-level mana times `mana_multiplier`, rounded, and the level row keeps the
-class-level intellect and spirit. As `LoadCreatureClassLevelStats` does, a negative class-level
-mana counts as positive and an intellect or spirit below 1 counts as 1. The
-template keeps its first and last level's mana in `mana` and `max_level_mana`, and its source
-`unit_class`, `civilian` and `racial_leader`.
-Melee damage uses class-level damage, its multiplier and variance; armor uses class-level armor
-and its multiplier. The importer stores every level in the template's range in
-`game_creature_level_stats`. The Module uses those final values without its classic rank scaling.
-The source's default rank rates are all one. Levels above the source stat range use the source's
-linear extrapolation from level one to its highest level. Five unplaced level-zero templates at
-the pin have no defined stat lookup and are omitted with findings. A placed level-zero template
-stops the plan.
+The creature stat rules follow `InitStatsForLevel` and `LoadCreatureClassLevelStats` in vmangos.
+The Module uses the stored `game_creature_level_stats` values without its classic rank scaling.
+PC and NPC immunity bits are restored only when a fully translated, unconditional spawn command
+list clears the bit; otherwise the Compatibility Manifest lists the template as
+`creatures.scripted-immunity`.
 
-These rules follow `InitStatsForLevel` in
-[Creature.cpp](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Objects/Creature.cpp#L1791),
-`LoadCreatureClassLevelStats` in
-[ObjectMgr.cpp](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/ObjectMgr.cpp#L2090)
-and the rank-rate defaults in
-[World.cpp](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/World.cpp#L514).
-The integer Module damage columns round the two derived damage bounds. Display rows retain source
-weights and scales, resolving zero scales through CreatureDisplayInfo. Unit and client creature
-type flags are derived from the source static flags. PC and NPC immunity bits are restored only
-when a fully translated, unconditional spawn command list clears the bit. Random lists, aborting
-commands, phase exclusions and conditional events cannot establish that clear. Other bits stay
-unflagged and the Compatibility Manifest lists the template as `creatures.scripted-immunity`.
-Only waypoint movement, type 2, emits paths. Trainer, vendor and gossip joins retain their
-existing family ownership.
-
-The cast plan joins `creature_template.spell_list_id` to `creature_spells`. It uses the first
-available source spell as the primary cast and the existing rotation model for the remaining
-spells. Slot probability, timing, target, flags and script detail remain unsupported. Accepted
-EventAI summons and spell references extend the dependency closure.
-
-The `pets` family loads what a Character's pet needs: `game_pet_create_spell` and
-`game_pet_level_stats`. A creature's create spells are its `pet_spell_data` list at the client
-build, through `creature_template.pet_spell_list_id`, else its `petcreateinfo_spell` row at the
-patch, as vmangos `ObjectMgr::LoadPetCreateSpells` chooses. A create row's learn spell
-(effect 36 or 57) is replaced by the spell it teaches, a spell the World Source lacks ends the
-list and is counted as `pets.missing-spell`, and a creature without a first spell gets no row.
-`game_pet_level_stats` takes each `pet_levelstats` row of level 1 to 255: health, mana, armor,
-intellect and spirit. No Package claims either table, so the family has no Package stage.
+The `pets` family loads `game_pet_create_spell` and `game_pet_level_stats`. No Package claims
+either table, so the family has no Package stage.
 
 The items import joins shared vendor offers through `creature_template.vendor_id` and removes
-selected `forbidden_items` from vendor offers and creature loot. The unused `restores_power` flag is false for vmangos; food and drink behavior comes from item
-on-use spells. Property Pool weights preserve four
-decimal places with a common integer scale of 10,000. The Module uses relative weights.
-
-Static WOW_PATCH conditions remove false offers and clear true conditions. Vendor offers retain
-`incrtime` as `restock_seconds` and `itemflags` as `stock_flags`, including shared offers.
-Offers with inconsistent zero values for `maxcount` and `incrtime` are omitted, as in
-`ObjectMgr::IsVendorItemValid`. Runtime offer conditions remain unsupported and appear in the
-Compatibility Manifest.
-Existing Realms need one items reimport; see [vendor stock migration](danger-zones.md#vendor-stock-migration). The reader projects the
-columns needed for narrow joins and spell checks, retaining the keys and fields needed for the
-same patch/build selection. It never substitutes client spell fields into vmangos rows.
+selected `forbidden_items` from vendor offers and creature loot. Offers with inconsistent zero
+values for `maxcount` and `incrtime` are omitted, as in `ObjectMgr::IsVendorItemValid`. Runtime
+offer conditions remain unsupported and appear in the Compatibility Manifest.
 
 The loot family imports pickpocketing, skinning, chest and fishing tables after patch selection.
 Creature loot stays in items and mail loot stays in quests. Forbidden items are removed before
-reference expansion. vmangos zero-chance group members share the chance left by explicit members,
-as described by `LootGroup::Roll` in [LootMgr.cpp at commit
-464179081673cfd240f7ffe7f0daf96bca0b5a70](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/LootMgr.cpp#L1092-L1128).
-Group-zero reference children roll independently. Each reference processes its selected group or
-whole template `maxcount` times, with separate groups for each roll. Largest-remainder allocation
-keeps each group's basis-point total equal to its intended share. An item row keeps its
-`mincountOrRef`..`maxcount` stack range, and rows that `LootStoreItem::IsValid` rejects (a zero
-`mincountOrRef`, or a `maxcount` below it) are skipped.
-A creature or fishing loot row, or a reference those rows expand, whose condition is a
-`CONDITION_ACTIVE_GAME_EVENT` keeps its event and reversed flag in `event_entry` and
-`event_reversed`, and a group member with chance 0 keeps `equal_chance`; a reference's condition
-passes to its items, and one whose item asks for another event fails the import. Other loot tables
-keep no condition, so a reference that item loot reaches stays in the `loot.condition` count. Other
-runtime conditions and quest-only skinning or fishing drops appear in the Compatibility Manifest.
-Item-container and disenchant tables have no current world
-import path; the manifest counts them as unsupported.
+reference expansion. Item-container and disenchant tables have no current world import path.
 
-The gameobjects import selects template patches and spawn ranges, skips disabled spawns, and
-translates source READY/ACTIVE states to the Module's closed/open states. A source ACTIVE chest
-starts lootable because vmangos tracks its loot state separately from its animation state. Native packets convert
-these back to the client's numbering. The authored gather entries (`GATHER_NODES` in
-`importer/src/world_import.rs`) retain their skill and item rules; real type-25 fishing holes remain unsupported. Remaining spawn flags, animation, visibility,
-respawn ranges and script names appear in the Compatibility Manifest. The import retains those
-placements at current parity.
+The gameobjects import translates source READY/ACTIVE states to the Module's closed/open states.
+A source ACTIVE chest starts lootable because vmangos tracks its loot state separately from its
+animation state. Real type-25 fishing holes remain unsupported.
 
-The `events` family reads `game_event`, `game_event_creature` and `game_event_gameobject` after
-patch selection, as `GameEventMgr::LoadFromDB` does. Source times are read on the Realm Clock, in
-UTC, and the zero date as 0. It links each spawn the creatures and gameobjects families keep, and
-drops a link whose spawn they leave out. A top-level pool takes the first positive event among its
-members, the lowest guid's lowest event: every creature pool member carries it instead of its own
-positive events, and a GameObject pool rolls only while it runs. A negative event on a pooled
-GameObject placement is counted as `events.pooled-absence` and not linked. An event the selection
-leaves out gets a disabled row, as vmangos disables it, so its spawns stay hidden. Scripted events
-(vmangos `hardcoded`) other than the Darkmoon Faire's, whose schedule the Module runs, appear in the
-Compatibility Manifest as `events.scripted`. It also reads `game_event_quest`, keeping a quest's
-first event and skipping event 0, and ties each `npc_vendor` or `npc_vendor_template` item whose
-condition is a plain `CONDITION_ACTIVE_GAME_EVENT` to that event; the first offer of an item to a
-creature decides, as the `items` family keeps it, after both leave out an offer with a stock limit
-but no restock time, or the reverse. Those vendor items leave the `items.vendor-condition` finding.
-It reads `game_event_creature_data` for the creature placements the creatures family keeps, skipping
-event 0 and resolving `equipment_id` to its `creature_equip_template` items; an equipment, entry or
-spell the World Source lacks becomes none, and a row left with nothing to change is dropped. A row's
-model and an equipment entry with several item choices are not applied and appear as
-`events.creature-display` and `events.equipment-choice`.
-It reads `game_event_mail` and keeps a row whose event has a length above 0, whose race mask names
-a playable race, whose quest is 0 or exists and whose sender is a creature template, as vmangos
-does. vmangos reads the event as unsigned, so a negative (event stop) row names no event and is
-dropped. The mail template is client data, so the Module checks it when it sends. The pinned World
-Source has no rows.
-A `creatures` or `gameobjects` import writes the `events` family with it. The Module rules are in
-[Game events](schema.md#game-events).
+The `events` family reads the Game Event tables after patch selection, as `GameEventMgr::LoadFromDB`
+does, links each spawn the creatures and gameobjects families keep, and drops a link whose spawn
+they leave out. An event the selection leaves out gets a disabled row, as vmangos disables it, so
+its spawns stay hidden. A `creatures` or `gameobjects` import writes the `events` family with it.
+The Module rules are in [Game events](schema.md#game-events).
 
-Transports use selected build rows and template versions with the client's TaxiPath and
-TaxiPathNode tables. `--go-models <client/Data> --dump <sqlite>` resolves door and
-button meshes through the same template reader. The gameobjects census includes these two
-companion catalogues, plus planned spawn counts for each consumed map floor.
+`--go-models <client/Data> --dump <sqlite>` resolves door and button meshes through the same
+template reader.
 
 The trainers family joins shared offers through `creature_template.trainer_id`. Shared offers
-win when the same spell also appears on the creature's direct list. It keeps source wrapper spell
-IDs and uses the selected wrapper's spell level when the offer has no required level. This follows
-`LoadTrainers` in [ObjectMgr.cpp at the pinned commit](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/ObjectMgr.cpp#L10600-L10744).
+win when the same spell also appears on the creature's direct list. Buying a profession offer
+grants both its skill cap and its resolved learned spell; the import adds no synthetic profession
+offers.
 
-vmangos profession offers come from its skill-step effects. Constant steps 1 through 4 grant
-75 through 300 ranks, following [EffectLearnSkill at the same commit](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Spells/SpellEffects.cpp#L2959-L2975).
-Buying a profession offer grants both its skill cap and its resolved learned spell.
-The import adds no synthetic profession offers. It keeps each offer's required skill and value.
-Its manifest reports multiple learn targets and racial riding lines the Module cannot represent.
+The quests family selects quest patches and relation ranges. Only the `creature-ai` family replaces
+`game_quest_event_requirement`; importing `quests` leaves that catalogue intact. A source
+exploration or event flag adds an event-credit requirement only when the same scoped import emits
+a translated EventAI or script credit source for that quest; the Compatibility Manifest lists each
+missing source under `quests.event-credit-without-source`. The XP rules follow `Quest::XPValue`
+in vmangos. The manifest counts each quest whose `StartScript` or `CompleteScript` the import does
+not keep; [script tables](#script-tables) has the rules.
 
-The quests family selects quest patches and relation ranges. Full profiles share the full quest
-catalogue; other canonical profiles share the existing starter and instance catalogue. Giver
-relations use the selected profile's enabled creature choices and GameObjects. Source exploration
-or event flags add an event-credit requirement only when the same scoped import emits a translated
-EventAI or script credit source for that quest, and no area-trigger objective already supplies it.
-Otherwise normal imported objectives determine completion, except previously script-gated quests 2460
-and 2608, which retain their gates even when the scene is unsupported. The Compatibility Manifest lists each
-missing source under `quests.event-credit-without-source`; the event-credit ledger records the
-refused SQL, absent dispatcher or C++ source reference. Only the `creature-ai` family replaces
-`game_quest_event_requirement`; importing `quests` leaves that catalogue intact. The source flag meaning follows
-[QuestSpecialFlags at the pin](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/QuestDef.h#L166-L167).
-
-Reward mail uses `RewMailTemplateId`, `RewMailDelaySecs` and `RewMailMoney`. Sender zero retains the
-Module's quest-ender sender rule. Used mail loot must be one unconditional item at 100% chance.
-Each quest keeps `RewSpell` and `RewSpellCast` as `reward_spell` and `reward_spell_cast`. `RewXP`
-supplies explicit rewards, following [Quest::XPValue at the pin](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/QuestDef.cpp#L180-L201).
-The Module grants XP as that function does: `RewXP` in full up to five levels above the quest, then
-80%, 60%, 40%, 20% and 10%; a quest with zero `RewXP` grants none. At level 60 it pays `RewMoneyMaxLevel`
-and no XP, as [RewardQuest does](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L13136-L13141).
-A negative `RewOrReqMoney` becomes `required_money`: the quest is incomplete until the Character holds
-it, and the turn-in pays it. All five `RewRepFaction` and `RewRepValue` slots are kept.
-Each quest keeps its required skill and value and its minimum and maximum reputation faction and
-value.
-
-The Compatibility Manifest also reports unavailable collect objectives, non-goober GameObject
-targets, extra prerequisites, flags and reputation fields that the Module does not carry. It counts
-each quest whose `StartScript` or `CompleteScript` the import does not keep
-(`quests.start-script`, `quests.complete-script`) and each quest with such a script that a placed
-GameObject gives (`quests.start-script-gameobject-giver`,
-`quests.complete-script-gameobject-giver`); [script tables](#script-tables) has the rules.
-
-`importer/src/source_selection.rs` owns patch 10 and build 5875 selection. Versioned tables keep the
-greatest eligible patch or build per primary key, ordered by numeric key. Ranges include both
-endpoints; patch-minimum-only and build-minimum-only tables have no upper bound. `skill_line_ability` requires build 5875. `forbidden_items` includes the
-boundary in both directions. WOW_PATCH condition type 24 supports equality, at-least and at-most,
-and refuses values outside patches 0 through 10 or comparison codes 0 through 2. The importer uses selected forbidden-item rows to remove vendor and loot entries.
-
-The gossip reader resolves interleaved NPC text slots through `broadcast_text`, keeping gendered
-strings and probabilities. It imports all source menus as profiles. At the pin, 13 script-command-84 targets exist in that catalogue. The command's meaning is
-specified in [ScriptCommands.h at the pin](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Maps/ScriptCommands.h#L316).
-Accepted EventAI command lists can select these profiles. An option's script and a greeting's
-script start as [script tables](#script-tables) describes; `game_gossip_script` names them.
-Creature options use source NPC flag masks and menu-zero fallback, following
-[Player::PrepareGossipMenu at the pin](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Objects/Player.cpp#L11972-L12021).
-Profile options cannot express those masks. Spawn-specific greetings,
-confirmations, POIs, refused scripts and broadcast metadata are reported in the Compatibility Manifest. Payment and text
-input options are unavailable because the Module cannot enforce those gates.
-
-The native gossip handler follows positive submenu targets on gossip actions and evaluates the
-new menu's conditions before it sends options. Talent reset requires a class trainer of the
-Character's class and level 10 or above.
-Greeting choice follows [the pinned source](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Objects/Player.cpp#L12330-L12360).
-The importer keeps each conditional greeting row in `game_gossip_greeting` (a creature's entry
-menu) and `game_gossip_menu_profile_greeting` (a menu profile), and the last unconditional text in
-`game_gossip_menu` and `game_gossip_menu_profile`; a menu with none uses `0xffffff`. At hello the
-Module evaluates each conditional row's condition graph for the Character and shows the satisfied
+The gossip reader imports all source menus as profiles. Accepted EventAI command lists can select
+these profiles. An option's script and a greeting's script start as [script tables](#script-tables)
+describes; `game_gossip_script` names them. Payment and text input options are unavailable because
+the Module cannot enforce those gates. At hello the Module shows the satisfied conditional greeting
 row with the highest condition id, the earlier row on a tie; an unavailable condition never
-satisfies. With no satisfied row it shows the unconditional text, as vmangos does.
+satisfies.
 
 `lyracore-shared::gossip::ConditionKind` owns runtime meanings and persistent encoding. Only the
-importer translates source numbers into supported Boolean, quest, level, team, race/class and
-Game Event kinds.
-Patch predicates become constants at import time, with inversion preserved. Other kinds become an
-unavailable sentinel. Unknown flags, missing references and unsupported predicates cannot become
-eligible through inversion or OR. Existing condition rows retain their encoding.
-See [Conditions.h at the pin](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Conditions.h#L30-L138)
-when extending the importer mapping, and add a named runtime kind before supporting a new meaning.
-
-The forbidden-item rules follow [ObjectMgr.cpp at vmangos commit
-464179081673cfd240f7ffe7f0daf96bca0b5a70](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/ObjectMgr.cpp#L10789).
-WOW_PATCH follows [Conditions.cpp at the same commit](https://github.com/vmangos/core/blob/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game/Conditions.cpp#L316).
-The Rust implementation is independent. Tests cover selection boundaries, composite keys, duplicate
-revisions, invalid ranges, each WOW_PATCH comparison and the read-only SQLite boundary.
+importer translates source numbers into supported kinds. Other kinds become an unavailable
+sentinel, which cannot become eligible through inversion or OR. Add a named runtime kind before
+supporting a new meaning.
 
 ## Fetching the vmangos snapshot
 
@@ -349,23 +142,18 @@ extraction. It reads only
 SQLite member fails the fetch. The migrations query opens SQLite read-only with trusted schemas
 disabled.
 
-The CLI calls this standard-library Python script after consent. The notice identifies GPL-2.0
-migrations from `vmangos/core` applied on top of base data from `brotalnia/database`, which has no
-license file. The Operator supplies their client data. LyraCore does not redistribute either input.
+The CLI calls this standard-library Python script after consent. The Operator supplies their client
+data. LyraCore does not redistribute either input.
 
 `importer/scripts/vmangos.lock` records format version 1, the repository, accepted full commit, and
 migration fingerprint. The fingerprint is the highest migration id plus the row count. File hashes
 are download-integrity evidence, not snapshot acceptance. To accept a reviewed snapshot, run the
 same script with `--accept-lock` and review the lock diff.
 
-The archive and SQLite file stay under `.import/vmangos/<commit>-<digest-prefix>/`. The script writes
-`.import/vmangos/current.json` with their paths, the actual commit, migration fingerprint, GitHub
-digest and whether the accepted lock matches. For a changed commit, GitHub ancestry determines
-whether the snapshot is newer, older or diverged from the previous lock. A changed migration
-fingerprint at the same commit is reported without a direction. The lock stays unchanged unless
-`--accept-lock` is supplied. Fetch does not evaluate the Source Profile. The importer checks the actual snapshot's column
-contract and approved values before apply and records the supplied actual commit. If GitHub cannot compare an unreachable accepted commit and returns
-404, `--accept-lock` can replace that lock after the archive and migrations checks pass.
+The script writes `.import/vmangos/current.json` with the SQLite path, the actual commit and
+whether the accepted lock matches. The lock stays unchanged unless `--accept-lock` is supplied. If
+GitHub cannot compare an unreachable accepted commit and returns 404, `--accept-lock` can replace
+that lock after the archive and migrations checks pass. Fetch does not evaluate the Source Profile.
 
 Use the actual `sqlite_path` and `commit` from `current.json` as `--dump` and `--source-sha`.
 Do not substitute the accepted lock commit. No downloaded data belongs in a commit or PR.
@@ -415,8 +203,7 @@ WORLD_PROFILE=full-world DBC=/path/to/client/Data \
 ```
 
 Run a base import with play stopped. On a populated Shard the first creature-spawn call of a
-reimport holds the Shard for about 3 s, because it despawns every live creature, and the first
-creature-loot call for about 2 s; the batch paragraph below has the detail.
+reimport despawns every live creature and holds the Shard while it runs.
 
 The importer reaches the node over plain HTTP as the Operator and does not run the `spacetime` CLI.
 `--server` takes an `http://<host>:<port>` URL or a server nickname saved in the SpacetimeDB CLI
@@ -481,12 +268,6 @@ templates, displays and Flat Casts. The `dbc` family owns the Random Property an
 enchantment catalogue; the `items` family checks its Property Pool weights against the client's
 catalogue and loads only the weights.
 
-Run a base import with play stopped. One batch holds the Shard while it runs. The first
-creature-loot batch clears 1.25 M rows and reloads its own, about 2 to 2.5 s. The first
-creature-spawn batch of a reimport despawns every live creature and deletes every spawn, about 3 s
-on a full-world Shard (measured 2026-12-02). The SQL `DELETE` and the packed spawn import before
-`load_rows` held the Shard as long.
-
 The script reads the profile's primary map with `--print-primary-map`. Without a profile on map 0,
 it reads the default slice, forced creatures and Deadmines map from `--print-legacy-defaults`.
 Before and after the import, the script compares the database's spatial maps with the maps that
@@ -526,13 +307,9 @@ quest catalogue and their local quest-giver relations.
 `--family battlegrounds` reads what vmangos `BattleGroundMgr` loads and writes five tables through
 the Row Loader; [Battlegrounds](schema.md#battlegrounds) describes them.
 
-| Source table | Module table | Notes |
-|---|---|---|
-| `battleground_template` at the Source Profile's patch, `world_safe_locs_facing` | `game_battleground_template` | A type id other than 1, 2 or 3 is the finding `battleground_template_unknown_type`. `player_loot_id` is not imported. |
-| `battlemaster_entry` | `game_battlemaster` | |
-| `creature_battleground`, `gameobject_battleground`, `battleground_events`, `gameobject_template` | `game_battleground_spawn` | See below. |
-| `areatrigger_bg_entrance` | `game_battleground_entrance` | |
-| `broadcast_text` | `game_battleground_text` | Only the ids in `lyracore_shared::battleground::warsong::text`; a missing one is `battleground_text_missing`. |
+The source tables are listed in `importer/src/world_import_battlegrounds.rs`. A battleground
+type id other than 1, 2 or 3 is the finding `battleground_template_unknown_type`; a missing
+broadcast text is `battleground_text_missing`.
 
 A link row names a source spawn guid and a Battleground Event, its `event1` and `event2`. The
 importer keeps a link as vmangos `LoadBattleEventIndexes` does: both events set, and a
@@ -560,15 +337,10 @@ is `vmangos-4641790`; its column and value contracts apply to every family. Run 
   --dump "$DUMP" --source-sha "$SOURCE_SHA" --family creature-ai
 ```
 
-The dry run prints the complete scoped Compatibility Manifest, including every unapproved result.
-It records source, emitted instruction, normalized, excluded, and dropped counts separately. Event,
-action, target, cast-flag, EventAI-flag, and dependency results remain grouped by source value and
-reason. Dependency results retain the path from source rule and instruction slot to the referenced
-catalogue value.
-
-Apply checks the same plan before it returns work to the caller. Unapproved source values and
-invalid dependencies refuse the family before its SQL or definition reducer calls. Approved source
-values that the Module cannot express remain explicit unsupported findings.
+The dry run prints the complete scoped Compatibility Manifest. Apply checks the same plan first:
+unapproved source values and invalid dependencies refuse the family before any SQL or definition
+reducer call. Approved source values that the Module cannot express remain explicit unsupported
+findings.
 
 World Import Scope still controls compatibility claims. Positive subjects must name imported entry
 templates. Negative subjects resolve through an imported spawn guid and become guid subjects.
@@ -592,19 +364,6 @@ durable revision on its next behavior visit. A mismatch clears that creature's p
 Posture, and Rule State before evaluation, then stamps the new revision. Cleanup does not scan the
 Shard, touch another creature, replay an edge event, or undo a committed one-shot outcome.
 Unchanged definitions keep their revision and Rule State across scheduled Module calls.
-
-The compiler supports speech, emote, cast, phase, flee, call-for-help, summon and Ranged Posture
-instructions, plus the command-list controls described below. The unsupported ledger records
-refused translations and behavior that vmangos keeps outside its database.
-
-After import, `import-world.sh` verifies that native definition subjects are well formed and unique.
-The Compatibility Manifest remains the authority for source values and dependency paths. Real-client
-Verification should cover one source-backed rule and one creature with no native definition.
-
-An import encodes every `load_rows` batch against the published Module and probes each table before
-its first write, so a row the Module cannot hold refuses the run before it clears anything. Each
-batch still commits on its own. Runtime constraints or a transport failure can leave a partial
-import; stop play and rerun the same import before calling publish repair and resuming play.
 
 ## Client catalogues and Transports
 
@@ -698,7 +457,7 @@ bot on a leg halts at its stored point
 ([merged #1483](https://github.com/LyraCoreProject/LyraCore/pull/1483)). Each halt is one stop
 leg, sent once; a unit halts once per activation it is walking a planned path through, and an
 import of a profile with N maps activates N times. A leg with no waypoints is not checked and walks
-on. An import used to halt them on every batch.
+on.
 
 What moves a halted unit next is its own logic, which this change leaves as it was: a patrol
 starts its next leg from its idle pass, a chasing creature steps again on its next chase step, and
@@ -718,18 +477,6 @@ before Geometry Generations holds. After a generation activates, the importer de
 legacy rows of its kind: 64 `remove_legacy_terrain` calls of 16 columns, or 256
 `remove_legacy_navigation` calls of 4 columns. [Legacy terrain](danger-zones.md#legacy-terrain)
 and [legacy navigation](danger-zones.md#legacy-navigation) have the removal plans.
-
-| Lookup | Reads before | Reads after |
-| --- | --- | --- |
-| Height, area or liquid at a point | 1 primary-key find | 1 index find, plus the active terrain generation once per map per scope |
-| Deep water at a point | 2 primary-key finds (the chunk and its deep-water row) | Same as height: deep water is a column of the cell |
-| Walkability or obstruction of a cell | 1 primary-key find, plus 1 Navigation Coverage find while coverage is on | 1 index find, plus the coverage find, plus the active navigation generation once per map per scope |
-| Without a scope | – | One more find per lookup: the active generation by map |
-
-The movement update, the creature cycle, the melee pass and the Ground Area pass are scopes
-(`geometry_generation::with_active_generations`, which `nav::with_cell_cache` enters); leg
-planning, line of sight and route steps run inside them, and their nav cell cache already reads a
-cell once per scope.
 
 ### Navigation Coverage
 
@@ -760,34 +507,6 @@ Do not run a coverage preparation and a terrain import of the same map at the sa
 preparation that has not finalized has no manifest for the activation to mark, so its finalize
 would mark complete cells derived partly from the replaced heights.
 
-### Costs
-
-For one map:
-
-| Step | Rows in one transaction | Bytes |
-| --- | --- | --- |
-| Append | ≤ 1,696 terrain or ≤ 1,938 navigation cells inserted | ≤ 1,046,528 BSATN |
-| Activate | 2 generation rows and the navigation revision; a terrain activation also updates the map's coverage manifests | under 1 KB |
-| Discard, terrain | Whole bands of 4 map columns until 6,000 cells are gone: at most 10,095 cells | ≤ 6.3 MB |
-| Discard, navigation | Whole bands of 4 map columns until 2,500 cells are gone: at most 6,595 cells | ≤ 10.3 MB |
-| Legacy sweep, terrain | 16,384 key probes in each legacy table | ≤ 10.1 MB of chunks (16 full columns) |
-| Legacy sweep, navigation | 4,096 key probes | ≤ 6.4 MB (4 full columns) |
-
-A full 64 by 64 tile grid is 1,048,576 cells, about 647 MB of terrain rows; a terrain generation
-of that size takes 619 append calls and up to 175 discard calls. Navigation holds a row only for a
-cell that is not plain walkable ground: a steep or holed terrain quad, or a model in reach.
-Activation's cost does not grow with either. While a new generation stages, the map holds both,
-so that kind's memory peaks at twice one map's rows. Measured on `starting-eastern` (map 0, 154
-tiles, 29,796 cells): the clear-first terrain reducers took 1,242 calls carrying about 42.6 MB of
-JSON; the terrain generation takes 18 append calls of 18.4 MB of BSATN (36.8 MB as hex), one stage
-and one activation, and replacing it deletes the old generation in 5 discard calls.
-Navigation on the same profile (24,557 rows, 1,314 with an obstruction grid): the clear-first
-reducers took 1,050 calls carrying about 28.4 MB of JSON; the navigation generation takes 14
-append calls of 14.6 MB of BSATN (29.2 MB as hex), one stage and one activation, and replacing it
-deletes the old generation in 10 discard calls. The bytes stay about the same because the text
-format left out the walk grid of a cell that is all walkable, and a generation row always holds
-it.
-
 ### Failures, partial imports and fixtures
 
 A failed or interrupted run leaves the active generation in use. The next run of the same import
@@ -815,83 +534,21 @@ or `import_nav_chunks`, which the Module no longer has, so its first call fails 
 fixture with fake ids would show blank tooltips, or collide with a real id that a later import
 brings in. So the fixture reuses real vanilla ids and, for a few rows, real names and coordinates:
 
-- Items: a few dozen real ids so names, icons and tooltips render, such as 25 Worn Shortsword,
-  6948 Hearthstone, 769 Chunk of Boar Meat and 2318 Light Leather. The starter-kit and
-  profession-item blocks in `module/src/seed.rs` list them.
-- Spells: about a dozen real ids used by the starter kit and profession recipes, such as 772 Rend
-  and 133 Fireball.
-- Gameobjects: the Goldshire gather-node demo, entries 1731 and 1732 (Copper and Tin Vein).
-- Graveyards: five real Elwynn and Westfall world-safe-locations with their names and coordinates,
-  in `module/src/seed.rs` and as fallback constants in `module/src/graveyard.rs`.
-- The start position: the Northshire Valley coordinates where a new Human Warrior spawns.
-- The taxi fixture: two reserved nodes, one one-way route with three points and a fare, and a
-  nearby flight master. [Schema](./schema.md#7-the-seeded-fixture) gives its id rules.
-- A few quest and NPC display strings used by the test fixtures.
+The items, spells, gameobjects, graveyards, start position and taxi fixture are listed in
+`module/src/seed.rs`; [Schema](./schema.md#7-the-seeded-fixture) gives the taxi id rules.
 
 Each row is typed by hand, from facts about the 1.12.1 client and the public game world, not copied
 from a third-party database. Content at the scale of a world import, hundreds of creature
 templates, quests or loot rows, exists only where an Operator ran `./lyracore import` against their
 own client and dump.
 
-## Starter aura families: provenance
+## Spell import and starter aura families
 
-`module/src/seed.rs`'s `seed_spell_groups` hand-authors the mutually exclusive aura families. This
-records what its rows were checked against, because "hand-authored" is not the same as "unverified"
-and the two must not be conflated.
-
-**Reference source.** The Operator supplies build 5875 client archives. The importer reads
-`DBFilesClient/Spell.dbc` in memory through `wow-mpq`. `importer/src/spell_dbc.rs` checks the 173-field,
-692-byte layout for client comparisons. Server spell and enchantment effects use vmangos rows. Other DBC tables
-still use `wow_dbc`. No client bytes enter the repository.
-
-The Spell layout follows the pinned [SpellEntry definition](https://github.com/cmangos/mangos-classic/blob/8ec338a1704e7dcb1c0213eb7ed58f9231ade40f/src/game/Server/DBCStructure.h).
-`wow_dbc` 0.3 omits column 21, InterruptFlags. Its named fields stay shifted through the effect arrays.
-An extra field restores alignment at the localized name, column 120.
-
-| Consumed fields | Build 5875 columns |
-|---|---|
-| ID, school, dispel, mechanic | 0, 1, 4, 5 |
-| Attributes, AttributesEx1–4, stance mask | 6, 7..10, 11 |
-| Explicit target flags | 13 |
-| Required spell focus, cast time, recovery times | 15, 18, 19, 20 |
-| Aura interrupt, Proc mask, chance, charges | 22, 24, 25, 26 |
-| Maximum level, spell level, duration, power, cost, range, stack count | 27, 29, 30, 31, 32, 36, 39 |
-| Reagents and counts, equipment class and masks | 42..49, 50..57, 58..60 |
-| Effects, die sides, base dice, dice scaling, level scaling, base points | 61..63, 64..66, 67..69, 70..72, 73..75, 76..78 |
-| Mechanics, target A, target B, radii, auras, amplitudes | 79..81, 82..84, 85..87, 88..90, 91..93, 94..96 |
-| Multipliers, chain targets, item references, miscellaneous values, triggered spells, combo scaling | 97..99, 100..102, 103..105, 106..108, 109..111, 112..114 |
-| Active icon | 118 |
-| English name, family, complete 64-bit family mask | 120, 160, 161..162 |
-| Damage class | 164 |
-
-Spell import keeps magic hit testing, binary resistance, cannot-crit, always-hit and ignore-resistance
-behavior in `cast_flags`. The magic hit flag comes from damage class 1, independently of effect kind.
-Binary classification uses the original damage class, effects and aura types, before the effect
-translation combines related aura types. It follows `Spells::IsBinary` in the
-[pinned vmangos source](https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellMgr.cpp).
-Reimport the `spell` family to give existing Realms these flags.
-
-Spell output retains its existing magnitude convention, base points plus one, and auxiliary-table
-range, radius, duration and cast-time resolution. Item enchantments retain base points plus base dice.
-The normalized input preserves all three slots and raw aura numbers. Unsupported effects remain
-`E_SCRIPTED`, and unsupported item enchantment effects remain Stat Kind 0.
-
-[Target definitions](https://github.com/cmangos/mangos-classic/blob/8ec338a1704e7dcb1c0213eb7ed58f9231ade40f/src/game/Spells/SpellTargetDefines.h)
-define 6 as enemy and 21 and 57 as friendly units. The pinned
-[target classification](https://github.com/cmangos/mangos-classic/blob/8ec338a1704e7dcb1c0213eb7ed58f9231ade40f/src/game/Spells/SpellTargets.cpp)
-marks codes 9, 10, 17, 18, 22, 32, 39, 41 through 44, 46 through 50, 53, 55 and 63 as locations.
-When a location in target A has a companion target B, target B decides the Module's unit routing.
-Code 45 is a friendly chain unit and code 26 is a lock, so neither uses that rule. Code 0 means no
-implicit target. For a `(0, 0)` pair, the importer uses compatible Spell header target flags, then
-the source effect's default target. An unsupported effect keeps the scripted fallback. The importer
-translates vanilla damage, movement and shapeshifting interrupt bits into the Module's compact
-mask. Gouge's control and Stealth's speed penalty come from the third source effect. Their former
-synthetic additions are removed. The Human Spirit maps directly to its percentage aura. Evocation
-keeps its source spirit-regeneration aura in slot 0.
-The authored seal marker remains because its Module behavior is not an equivalent DBC effect.
-Recently Bandaged after a bandage, Weakened Soul after Power Word: Shield and Forbearance after a
-bubble come from their vmangos script names as follow-up rows, not as synthetic effects
-([follow-up casts](./schema.md#follow-up-casts)).
+`importer/src/spell_dbc.rs` reads `DBFilesClient/Spell.dbc` in memory through `wow-mpq` and checks
+the 173-field, 692-byte build-5875 layout. `wow_dbc` 0.3 omits column 21, InterruptFlags, so an
+extra field restores alignment at the localized name, column 120. No client bytes enter the
+repository. Spell output keeps its magnitude convention, base points plus one; unsupported effects
+remain `E_SCRIPTED`. Reimport the `spell` family to give existing Realms new spell flags.
 
 `importer/src/spell_overrides.rs` holds every per-spell correction: name-keyed rules apply to all
 ranks of a spell, id-keyed rules to one spell. The binding corrections there map a summon event and
@@ -899,36 +556,15 @@ focus to the binding creature. They emit `E_SUMMON_HOSTILE`, retain the focus re
 360000 ms despawn delay. A changed spell shape does not receive this correction.
 
 A name-keyed rule can give a spell's script effect the effect of the spell that the vmangos script
-casts in its place, such as Flash of Light's heal 19993. The rule then adds that child spell's family
-flags to the spell, so a spell modifier aimed at the child, such as Divine Favor or Improved Flash of
-Light, changes the effect. Holy Light needs no child: the vmangos `spell_effect_mod` table makes its
-script effect a heal, and `SpellModMgr::LoadSpellMods` sets Divine Favor's mask to `0x80202000`, so
-the importer sets that mask too. The importer reads neither `spell_mod` nor `spell_effect_mod`.
+casts in its place, such as Flash of Light's heal 19993, and then adds the child's family flags so a
+spell modifier aimed at the child changes the effect. The importer reads neither `spell_mod` nor
+`spell_effect_mod`.
 
 Every World Import Profile loads the same full Spell catalogue. Publishing the Module alone does not
 correct stored Spell rows; that needs the Spell reimport and the curated class-spell pass.
 
 The shipped aura policy is authored Module behavior. The importer does not load source
 `spell_group` or `spell_group_stack_rules` into it.
-
-**Verified against the client (membership):** every id in all nine families, by spell name and rank
-subtext. Corrections this produced:
-
-| Family | Correction |
-|---|---|
-| Mark of the Wild | Rank 4 (`5234`) was missing from an otherwise complete 7-rank chain. |
-| Paladin Blessings | Added Might rank 7 (`25291`), Wisdom rank 6 (`25290`), Sanctuary ranks 2-4 (`20912`/`20913`/`20914`), and the eight Greater Blessings (a Greater Blessing is the same buff as its single-target form). |
-| Armor debuffs | Added Faerie Fire (Feral) ranks 1-4 (`16857`/`17390`/`17391`/`17392`), the druid's form-shifted cast of the same debuff. |
-| Well Fed | Added the real food-buff ids alongside the sandbox's synthetic `50116`. |
-| Fortitude, Battle Shout, Intellect, Spirit, Shadow Protection | No membership change. The existing ids matched the client. |
-
-**Verified by reasoning over the client's own magnitudes (comparability):** `rank_is_comparable` was
-`true` for eight of nine families and is now `true` only for Battle Shout, the sole family built from a
-single rank chain. The client makes the bug concrete: Prayer of Fortitude rank 1 grants the same
-stamina as Power Word: Fortitude rank 5, and rank 2 the same as rank 6, so comparing the two chains'
-rank numbers would have refused a correct Prayer of Fortitude rank 2 in favour of a Power Word rank 6
-of identical strength. Gift of the Wild ranks 1-2 sit at Mark of the Wild ranks 6-7 the same way. Those
-families now compare effect magnitude, with an existing aura's stack count folded in.
 
 **Unverified, and marked as such:**
 
@@ -939,8 +575,6 @@ families now compare effect magnitude, with an existing aura's stack count folde
   omitted rather than guessed at.
 - **Expose Armor's magnitude**, which the client stores as a combo-point coefficient rather than a flat
   value. The policy tests use its 5-combo-point value.
-
-The policy tests in `module/src/spell/stacking.rs` and `module/tests/aura_tick.rs` cover the families.
 
 Spell catalogue imports carry source custom flags, minimum target levels and effect coefficients.
 The additive Module schema defaults old rows to flags 0, minimum level 0, single-target key 0
@@ -958,7 +592,7 @@ The legacy fixture values are `custom_flags: 0`, `min_target_level: 0`, `single_
 and `bonus_coefficient: -1.0`. A Rust Package that constructs a `SpellGroup` must also supply
 `power_rank: 0`, which keeps the group's amount-based ranking.
 
-### Command lists in EventAI
+## Command lists in EventAI
 
 The Module can keep up to three ordered command lists in a rule. Random selection chooses one
 whole list. A failed command with abort-on-failure skips the rest of its list; other lists still
@@ -988,16 +622,6 @@ script ends pending runs with the same script id, source and selected target; al
 scripts with other ids keep running. Existing relay definitions retain their original failure
 behavior because the appended `RelayRun.failure_policy` defaults to `None`.
 
-Weighted script choices use at most 100 slots. A zero slot means no script was chosen and follows
-the command's failure policy. A provided target may be absent for commands such as speech and
-starting another script. Commands that require a target still refuse an absent target. Casting
-keeps triggered and interrupt-previous as separate options. Checked phase increments refuse an
-increase past phase 31 instead of clamping it. The existing phase instruction keeps its behavior.
-
-The depth, step and scheduled-work limits include translated control instructions and nested
-script choices. These rules follow `ChooseScriptIdToStart`, `ScriptsProcess` and `TerminateScript`
-at the pinned vmangos revision linked above.
-
 The vmangos reader follows START_SCRIPT into `generic_scripts` and emits only the dependency
 closure of accepted EventAI rules and of the quest and gossip scripts below. A refused child,
 cycle or work budget drops its calling rule or script.
@@ -1006,7 +630,7 @@ The manifest counts commands in all seven delayed-script tables and names each u
 `gameobject_scripts.id` is a spawn guid, as used by `GameObject::Use`, not a template entry.
 Quest-end mail uses quest reward columns.
 
-### Script tables
+## Script tables
 
 vmangos keeps delayed commands in seven tables: `generic_scripts`, `quest_start_scripts`,
 `quest_end_scripts`, `gossip_scripts`, `event_scripts`, `creature_movement_scripts` and
@@ -1053,91 +677,13 @@ skipped, or ends the script when it carries abort-on-failure, as
 [`Map::ScriptsProcess`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp#L2641-L2686)
 does.
 
-The compiler follows `Map::FindScriptFinalTargets` for who acts and on whom. It swaps source and
-target for flag 1, finds the target the `target_type` names, swaps again for flag 2 and makes the
-source its own target for flag 4. It translates target types 0 (the target given), 10 (the nearest
-living creature of an entry in a radius), 11 (a creature spawn), 13 (the nearest GameObject of an
-entry) and 14 (a GameObject spawn). A search starts from the creature the script started from, so a
-swapped command that would search from the Character is refused. A spawn must be in the import's
-scope, a creature template must be imported, and a pooled GameObject spawn is refused because its
-Shard guid is its pool point's. Flag 16 (skip missing targets) and every command condition that is
-not always true are refused.
-
-Translated commands, by vmangos number, each with a creature acting: 0 talk, 1 emote, 3 move to
-fixed coordinates, 4 modify flags (the gossip and quest-giver NPC flags, the two immune-to unit
-flags), 7 quest explored, 8 personal kill credit, 10 summon creature, 14 remove aura, 15 cast spell,
-18 despawn, 21 active object, 22 faction, 25 run, 26 attack start, 27 update entry, 28 stand state,
-31 terminate script by a nearby creature, 35 turn to, 39 start script, 42 melee, 43 combat
-movement, 44 phase and 59 react state. A command where a Character or a GameObject would act is
-refused.
-
-Where the Module does less than vmangos, the command still runs and the difference is fixed:
-
-- Move (3) with `MOVE_PATHFINDING` follows a Route Path when navigation finds one that arrives at
-  the point, which a Route Path can within 112 yd. Otherwise, and without the option, it walks one
-  straight leg. So the move always ends at the point, as `MOVE_FORCE_DESTINATION` asks. A travel
-  time sets the speed over the straight distance, as on vmangos, so a longer route takes longer.
-  The creature's idle movement leaves the leg alone until it lands. `SF_MOVETO_FORCED` changes
-  nothing, because the Module does not check whether a rooted or stunned creature can move.
-  `SF_MOVETO_POINT_MOVEGEN` changes nothing either: no leg reports its arrival, so a nonzero point
-  id is refused. Every other MoveOption is refused: straight path, fly, cyclic and falling.
-- Summon (10) takes the timed `TempSummonType` values 1 to 4, 9 and 10, each with its rule from
-  `TemporarySummon::Update`: whether its time runs down in combat, and whether it leaves at death
-  or keeps its corpse. Where vmangos waits for the corpse to decay, the corpse stays the Module's
-  60 s corpse time, or what is left of the summon's time when that is shorter, and then until no
-  Loot Roll or withheld item waits on it. Types 5 to 8 and 11 are refused. A summon an EventAI rule
-  makes itself names no type and keeps type 2's rule. `SF_SUMMONCREATURE_UNIQUE` and `UNIQUE_TEMP`
-  count creatures of the entry around the summoner, the dead too for types 3 and 4, where the
-  Module sees a dead creature only while its corpse lies. The summon's generic script starts with
-  the summon as source. Null AI and an attack target other than the script's target are refused.
-- Emote (1) plays every emote once through `SMSG_EMOTE`. A state emote does not stay, because
-  creatures have no emote state, and emote 0, which clears one, is refused.
-- Faction (22) lasts until the creature's next life for flags 0 and 1, where vmangos keeps a flag-0
-  faction across a respawn, and until combat stops or the next life for flags 2 and 3. A flag that
-  restores on reaching home is refused.
-- Despawn (18) of the script's own source must be its last command to run; a later one refuses the
-  script, because the Module removes the creature where vmangos keeps it unseen.
-- Turn to (35) turns once toward the target or to the given orientation.
-
 A script outlives its source's death: a command the dead creature can still run, such as talk,
 runs, and one that needs a living creature fails. Once the corpse is removed every command that
 names the source fails, where vmangos still runs talk and summons from the unseen creature. A
 Relay Run ends when its source starts a new life; on vmangos the respawned creature continues the
 script. A Character who leaves the map is a missing target, as on vmangos.
 
-Creature speech chooses the text for the current display's gender, using
-`creature_display_info_addon` at the selected build. Female and unspecified genders use nonempty
-female text, otherwise male text, as in `ObjectMgr::GetBroadcastText` at the pinned revision.
-EventAI and delayed speech share that rule. The display catalogue appends a zero-default gender
-column. Missing model metadata and the source's separate
-50% alternate-gender model choice remain Compatibility Manifest findings.
-
-
-The vmangos encounter bindings use the pinned instance script fields. Kelris uses field 10,
-Tomb of Seven uses 3, Alzzin uses 11, and Avatar uses 8. Razorfen ward keepers use field 1,
-Shadowfang bosses use 2/3/4, Wailing Caverns uses 0/1/2/3/5, Ohgan uses 5, and Rajaxx uses 2.
-Bindings carry reset, begin, fail and complete signals. Source state 0 means reset to the Module's
-not-started state. Alzzin also supports the wall-breaking special signal.
-The pinned Tomb rows use field 4, which belongs to Lyceum; those rows remain unsupported. Ohgan's
-special state does not send Mandokir downstairs in this source, so it cannot use the classic signal.
-Anacondra's special state remains unsupported. A binding does not
-install an encounter Package handler.
-
-These fields and effects were checked in the
-[vmangos instance scripts at the pin](https://github.com/vmangos/core/tree/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/scripts).
-The importer accepts a binding when the creature has a selected spawn on the bound map.
-Additional appearances on other maps do not change the binding. Rajaxx encounter notifications
-are eligible only in map-509 Instances. His map-1 spawn line, map-509 spawn faction and evade yell
-use source map predicates. Display-template dependencies come from each accepted command. Fixture identifiers remain unavailable as subjects, broadcasts and display dependencies.
-
-The condition reader follows `Conditions.h` at the pinned source: 33 is map, 15 is level,
-6 is team, 9 is quest-taken and 12 is an active Game Event, alone or reversed. State 0 accepts
-active quests and state 1 requires incomplete objectives. Level and quest state 2 remain
-unsupported.
-Static conditions use 0 (always), 24 (patch), -1 (and), -2 (or), and -3 (not); these numbers also
-match that header. Other flagged runtime conditions remain unsupported.
-
-### The vmangos Source Profile
+## The vmangos Source Profile
 
 The importer uses `importer/manifests/vmangos-4641790.json`. Its column contract covers
 consumed columns and the primary keys used for patch and build selection. Types use SQLite's
@@ -1153,34 +699,11 @@ values can still be unsupported by the Module; those receive Compatibility Manif
 Unapproved values refuse dry run and apply with the table, column and values. Row counts compared
 with the accepted snapshot are informational and appear in the Source Profile report.
 
-Use the actual `commit` from fetch's `current.json` as `--source-sha`. vmangos apply requires a full
-commit id and records it in `game_import_meta`; it does not substitute the accepted profile commit.
-The profile accepts a changed snapshot when its column contract and approved values pass.
+## NPC Guardians
 
-### NPC Guardians
-
-`E_SUMMON_GUARDIANS` is limited to NPC casters, template-level creatures, a caster-centered
-zero-radius destination. A caster with more than 15 Guardians of the summoned entry skips the cast;
-otherwise the full amount is summoned. One template-level roll applies to every
-Guardian in the cast. Guardians inherit their owner's faction.
-They keep their own combat target, assist their owner and attack nearby hostile units. They may
-continue fighting after the owner dies. Losing the owner or moving more than 120 yards from it ends
-the summon. A positive spell duration counts down during combat; zero has no timer. Death leaves a
-non-lootable corpse for 15 seconds. EventAI action 56 removes these Guardians by entry without
-removing ordinary EventAI summons.
-
-The summon expiry table appends `guardian_faction` with a typed `None` default. A Guardian's original
-faction survives EventAI presentation changes and resets. Existing temporary summons
-retain their timer, which restarts while engaged. These rules were derived from `SpellEffects.cpp`,
-`Pet.cpp` and `PetAI.cpp` at vmangos `464179081673cfd240f7ffe7f0daf96bca0b5a70`.
-
-The vmangos importer admits spell 5200 as this effect only while its source shape remains an NPC
-Guardian summon at the caster's position with template levels and no secondary effect or script.
-It checks the summoned template and adds it to scoped imports. VanCleef's force-cast flag on this
-self-cast bypasses no additional Module admission rule; ordinary spell Gates still apply. Other
-force casts remain unsupported.
-
-Nearby EventAI and relay speech carries `broadcast_text.sound_id` into `SMSG_PLAY_SOUND`, sent to
-observers of the speaker. Existing broadcast rows receive a zero default. Zone-wide broadcasts
-with sound remain unsupported. Sound and text behavior follows `DoScriptText` and
-`WorldObject::PlayDirectSound` at the same pinned vmangos revision.
+`E_SUMMON_GUARDIANS` is limited to NPC casters, template-level creatures and a caster-centered
+zero-radius destination. A caster with more than 15 Guardians of the summoned entry skips the cast.
+Losing the owner or moving more than 120 yards from it ends the summon. The vmangos importer admits
+spell 5200 as this effect only while its source shape stays an NPC Guardian summon at the caster's
+position with template levels and no secondary effect or script. Other force casts remain
+unsupported.
