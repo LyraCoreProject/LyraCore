@@ -592,6 +592,58 @@ decides which one owns it:
 `run_speed_mult_bp` holds the effective multiplier from the shared move-speed fold while a land
 mount is active (16000 for a nominal 60% mount). A change becomes `SMSG_FORCE_RUN_SPEED_CHANGE`.
 
+A creature's rest state is what it shows while it does not fight: the stand state in
+`unit_bytes_1`, the sheath in `unit_bytes_2`, `emote_state` (`UNIT_NPC_EMOTESTATE`),
+`mount_display_id` and the Auras of up to four spells. `game_creature_spawn` holds a spawn's own
+(`stand_state`, `sheath_state`, `emote_state`, `mount_display_id`, `aura_1` to `aura_4`).
+`game_creature_template` holds the mount and the Auras a spawn takes when it names none
+(`mount_display_id`, `aura_1` to `aura_4`): a spawn `mount_display_id` of -1 rides the template's
+mount and 0 rides none, and a spawn with any Aura of its own takes none of the template's.
+`creatures/rest.rs` owns the state. A creature takes it as it spawns (`WorldEntity::take_rest`,
+`settle_at_spawn`), with its template's `spawn_spell_id` cast on itself; a rest Aura goes on with no
+cast packet. It loses the stand state, the emote state and the mount as it enters combat
+(`leave_rest`). When its combat ends, one `game_creature_rest_schedule` row gives the state back,
+with the Auras an evade removed, once the creature is within 15 yards of its spawn position or
+within its wander distance. A template with extra flag `KEEP_POSITIVE_AURAS_ON_EVADE` keeps its
+helpful Auras through the evade. An owned creature has no rest Auras and no spawn spell. A script's
+state emote (`constants::emote::is_state`) writes `emote_state` and stays until another emote
+state, emote 0, combat or the creature's next life replaces it; any other emote plays once.
+
+`game_creature_spawn` also END-appends `wander_distance`, the yards a wandering spawn strays from
+its position (0 takes the Module's 6 yards), `respawn_max_secs` (each death rolls its delay from
+`respawn_secs` to it; 0 names no range) and `spawn_flags`, the vmangos spawn flags, of which
+`RANDOM_RESPAWN_TIME` (0x04) scales each delay by 90 to 110 percent. `game_creature_template`
+END-appends `damage_school`, `immunity_flags`, `extra_flags` (vmangos `flags_extra`; `NO_AGGRO`,
+`KEEP_POSITIVE_AURAS_ON_EVADE`, `APPEAR_DEAD` and `NO_TARGET` are read), `static_flags` and
+`static_flags2`. A template with `NO_AGGRO`, `NO_TARGET` or `IGNORE_COMBAT` attacks nothing that
+only comes near, and an `APPEAR_DEAD` template spawns with `UNIT_DYNFLAG_DEAD`. A spawn starts with
+`health_percent` and `mana_percent` of its full pools. A creature's CREATE carries
+`UNIT_FIELD_BOUNDINGRADIUS` and `UNIT_FIELD_COMBATREACH` of its display, scaled by the creature's
+scale.
+
+`immunity_flags` refuses, from any caster including the creature itself: a taunt effect (0x02), a
+stat Aura (0x04), a cast speed Aura (0x08), and a non-passive spell of dispel type disease (0x10),
+poison (0x20) or curse (0x40).
+
+`static_flags` carries these vmangos `static_flags1` bits:
+
+- `NO_XP` (0x2): a kill pays no experience.
+- `UNKILLABLE` (0x8): damage leaves the creature at 1 health.
+- `SESSILE` (0x100): it turns to its victim and never moves in combat or flees, and no distract,
+  fear, root or confuse takes hold.
+- `NO_AUTOMATIC_REGEN` (0x400): it regains no health or power, and an evade does not heal it.
+- `DESPAWN_INSTANTLY` (0x800): its corpse lies 1 ms.
+- `NO_MELEE` (0x100000): it makes no white swing.
+- `IGNORE_COMBAT` (0x02000000): it attacks nothing that only comes near.
+
+`static_flags2` carries `NO_CRUSHING_BLOWS` (0x10): its swings never crush.
+
+A creature's `game_world_entity` row copies the template's `damage_school` as `melee_school`, and
+its `static_flags` and `static_flags2`, so a swing or a regeneration reads no template. A white
+swing of a school other than physical ignores armor, meets the victim's immunity and resistance for
+that school, and names the school and the resisted amount in `game_combat_event` (`school`,
+`resisted`). See the [Creature rest state migration](danger-zones.md#creature-rest-state-migration).
+
 `power` and `max_power` are the shown pool, whose power type is `unit_bytes_0` byte 3. While a Form
 shows a pool of another power type, `reserve_power_type`, `reserve_power` and `reserve_max_power`
 hold the unit's own pool, the Reserve Pool; `reserve_power_type` 255 means the unit holds none.
@@ -2177,6 +2229,7 @@ rg -n 'scheduled\(' module/src --glob '*.rs'
 | `game_instance_removal` | `expire_instance_removal` | one-shot 60 s after an Instance Removal starts | `instance.rs` |
 | `game_mail_timer` | `fire_mail_timer` | one-shot at a Mail's delivery, then at its expiry | `mail_timer.rs` |
 | `game_summoning_ritual_schedule` | `advance_summoning_ritual` | one-shot at a Summoning Ritual's spell completion, else at its channel's end | `summoning_ritual.rs` |
+| `game_creature_rest_schedule` | `return_creature_to_rest` | one-shot after a creature's combat ends, then each second while it is away from its spawn position, 60 times at most | `creatures/rest.rs` |
 | `game_creature_ai_summon_expiry` | `expire_eventai_summon` | one-shot at summon lifetime end | `creatures/eventai/mobility.rs` |
 | `game_creature_ai_forced_despawn` | `fire_eventai_forced_despawn` | one-shot at the authored despawn time | `creatures/eventai/mobility.rs` |
 | `game_creature_ai_relay_continuation` | `resume_relay_run` | one-shot at the authored relay delay | `creatures/eventai/relay.rs` |
