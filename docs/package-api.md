@@ -5,26 +5,12 @@ Version 5 is a draft for the vmangos World Source switch. Packages CI moves its 
 version 5 lands as a LyraCore change and then a paired collection change. Until the collection
 change merges, `lyracore packages add` installs a collection that does not compile against Core.
 
-Version 5 also retires the `owner_identity` column (see [schema conventions](schema.md#1-conventions)).
-`character_owned!` has no `restamp` form. `package::character::build_player_entity` and
-`package::fixture::learn_spell` no longer take an owner Identity. A Package row literal writes
-`tables::RETIRED_OWNER_IDENTITY` to an `owner_identity` field, and Package code reads none.
-
 Imported creature and GameObject spawn identifiers now come from vmangos. A Package Delta
 that names a classic-db `spawn_id` must be rebuilt against the vmangos import. The same
 number can identify a different placement; it is not safe to reuse a Spatial Claim because
 its numeric key still exists. Recheck the entry, map and position, then rebuild the Delta
 and its evidence against the new Import Revision. Package and Operator
 identifier ranges keep their values.
-
-Version 5 also adds `actor::position` (Action observations). A unit on a leg will stop writing its
-stored position as it moves ([ADR 0012](adr/0012-narrow-unit-rows.md) §4), so a Package that asks
-where a unit is reads `actor::position` instead of `WorldEntity`'s `x`, `y`, `z` and `orientation`.
-
-Version 5 also drops the `game_world_entity` indexes `by_map`, `by_grid`, `by_cell_entry` and
-`by_regeneration_type` (ADR 0012 §1). A Package reads a partition with
-`by_cell().filter((map_id, instance_id))` and a cell with `by_cell().filter((map_id, instance_id,
-cell))`, and filters by `entry` in memory.
 
 The Package API is the part of the Module a Package may name. A Package compiles into the Module
 wasm and can reach any `crate::` path the compiler resolves. This document says which of those paths
@@ -55,59 +41,26 @@ lint tells a Package author when core moved under them; it stops nothing at run 
 
 ## Spell effect kinds
 
-`crate::actor::EffectKind` defines the known effect codes shared by the Module, protocol crate and
-Importer. Convert a row's `kind` byte with `EffectKind::try_from`; handle unknown authored codes
-explicitly. The Actor byte constants keep their values. Core appends kinds without a version bump,
-so a `match` on `EffectKind` needs a wildcard arm.
+Convert a row's `kind` byte with `crate::actor::EffectKind::try_from`. Core appends kinds without a
+version bump, so a `match` on `EffectKind` needs a wildcard arm.
 
 ## The surface
 
 ### Marker macros
 
-The sanctioned extension points. Each is a text-scanned marker `module/build.rs` turns into a
-registry entry; the macro patterns in `module/src/lib.rs` are authoritative for the exact shape,
-which must be written literally.
-
-| marker | registers |
-|---|---|
-| `crate::game_hook!(EVENT, fn NAME(ctx, payload) { .. })` | a notify handler for one hook event |
-| `crate::game_tick_pass!(fn NAME(ctx) { .. })` | a periodic pass, run at the end of every `tick_creatures` tick (0.5s), after every core pass |
-| `crate::game_client_command!(PARSE, APPLY, REPLY)` | the single Package parser, admitted apply operation and reply command name for authenticated addon commands |
-| `crate::character_owned!(delete \| transfer \| not_transported, ..)` | a Package table's character-keyed sweeps and its transport arm |
-| `crate::encounter_package!(BINDING, fn NAME(ctx, instance_id, signal) { .. })` | encounter authority for one Encounter Binding |
-| `crate::game_package_characters!(fn NAME(ctx) { .. })` | the guids of the Characters the Package controls, read by Package Teardown |
+The sanctioned extension points are the text-scanned markers `module/build.rs` turns into registry
+entries: `game_hook!`, `game_tick_pass!`, `game_client_command!`, `character_owned!`,
+`encounter_package!` and `game_package_characters!`. Write each exactly as its `macro_rules!` in
+`module/src/lib.rs` shows.
 
 A Package table that is keyed by `character_guid` needs a `delete` marker and a transport arm. Without
 them a despawned Character leaves rows behind.
 
 ### Hook catalogue
 
-Handlers are notify-only: they observe the payload and may act through the operations below. There is
-no veto and no fold. The structs in `module/src/hooks.rs` define the payload fields and their types.
-This list pairs each event name with its payload type.
-
-| event | payload |
-|---|---|
-| `on_damage_taken` | `crate::hooks::DamageTakenPayload` |
-| `on_death_prevented` | `crate::hooks::DeathPreventedPayload` |
-| `on_creature_spawn` | `crate::hooks::CreatureSpawnPayload` |
-| `on_levelup` | `crate::hooks::LevelupPayload` |
-| `on_group_invite` | `crate::hooks::GroupInvitePayload` |
-| `on_death` | `crate::hooks::DeathPayload` |
-| `on_kill` | `crate::hooks::KillPayload` |
-| `on_aggro` | `crate::hooks::AggroPayload` |
-| `on_cast_resolved` | `crate::hooks::CastResolvedPayload` |
-| `on_cast_finished` | `crate::hooks::CastFinishedPayload` |
-| `on_loot` | `crate::hooks::LootPayload` |
-| `on_quest_accept` | `crate::hooks::QuestAcceptPayload` |
-| `on_quest_turnin` | `crate::hooks::QuestTurninPayload` |
-| `on_login` | `crate::hooks::LoginPayload` |
-| `on_character_relocated` | `crate::hooks::CharacterRelocatedPayload` |
-| `on_logout` | `crate::hooks::LogoutPayload` |
-| `on_gossip_select` | `crate::hooks::GossipSelectPayload` |
-| `on_creature_death` | `crate::hooks::CreatureDeathPayload` |
-| `on_hp_threshold` | `crate::hooks::HpThresholdPayload` |
-| `on_go_used` | `crate::hooks::GoUsedPayload` |
+Handlers are notify-only: they observe the payload and may act through the operations below. There
+is no veto and no fold. The `*Payload` structs in `module/src/hooks.rs` define the events and their
+fields.
 
 ### Session-less action consent
 
@@ -133,12 +86,6 @@ observes the newer one. A request already admitted by the Realm is not undone by
 change. Invitations to a Package Character return to its World for a fresh consent Gate before
 automatic acceptance. A delayed acceptance names its inviter and cannot accept a different invite.
 
-Publish all Shards before using this path. After upgrading Worlds that already have live Package
-Characters, call `operator_report_package_groups` on each World to publish their current presence.
-Grouped Package Characters refresh their remote member statistics every five seconds while active.
-Statistics wait behind outstanding Package commands and keep the existing consent revision. The
-World stops its refresh timer when no active Package Group members remain.
-
 ### Sessionless guild membership
 
 `actor::guild_invitation(ctx, guid)` reads a pending `GuildInvitation`, and
@@ -159,10 +106,6 @@ Expired, declined and disbanded invitations clear the World's projection. A reta
 a delayed invitation from restoring a cleared one. Pending delivery survives a Host restart. A
 pending invitation follows its Character: when guild presence first arrives from another World
 Shard, as after a Package relocation, the Realm Shard reports the invitation to that Shard.
-
-Publish all Shards before using the guild verbs, then call `operator_report_package_groups` on each
-World that already has live Package Characters. The report now publishes both Group and guild
-presence and restores pending guild invitations. Existing table layouts are unchanged.
 
 ### Package-owned Accounts
 
@@ -233,12 +176,6 @@ move Package tables, activate Group presence, or enable guild or cross-Shard rel
 A `Created` result settled after the Realm was removed does not mean the Realm knows the Character.
 The Realm refuses its guild and Group requests and its relocation `Moved` until that report.
 
-Publish all Shards before using this interface and complete the
-[Character-name import](architecture.md#upgrade-character-name-reservations). Package Accounts are
-allocated on the Realm and copied with their ownership to the requesting World. Conflicting legacy
-World Account ids or usernames refuse creation without overwriting that World state. Reconcile such
-Accounts before retrying; this addition does not migrate existing Package Accounts.
-
 ### Asynchronous Package relocation
 
 `package::request_relocation(ctx, package_name, guid, trigger) -> Result<u64, String>`
@@ -271,11 +208,6 @@ manifest, including Package tables with transport arms. Shard-owned Package stat
 These requests do not create the controller-generation receipt used by `enter_sessionless_areatrigger`.
 See [Transfer ordering](character-transfer.md#package-relocation) for recovery behavior.
 
-Publish every Shard before using this API. Package Accounts must already have Realm ownership and
-Character directory entries, as established by asynchronous Package creation. Reconcile legacy
-Account conflicts before retrying a refused import. This API does not convert existing Packages to
-use asynchronous relocation automatically.
-
 ### Package Teardown
 
 `teardown_package(package_name)` is an Operator reducer. Run it before a Package leaves the build.
@@ -304,11 +236,8 @@ Characters stay Dormant.
 
 ### Encounter kernel
 
-`crate::package::encounter` holds the encounter state machine and the choreography verbs a Package drives it
-with: `get_encounter_state`, `set_encounter_state`, `get_encounter_data`, `set_encounter_data`,
-`watch_hp_threshold`, `reset_hp_fired`, `open_door`, `spawn_wave`, `equip_swap`, `move_to_point`,
-`encounter_reset`, `encounter_reset_full`, and the four `ENCOUNTER_*` state constants. Core ships no
-encounter content; the kernel exists for Packages.
+`crate::package::encounter` holds the encounter state machine and the choreography verbs a Package
+drives it with. Core ships no encounter content; the kernel exists for Packages.
 
 `EncounterSignal::Reset` requests the not-started state after an evade. It does not install a
 handler or reset Package state on its own. Encounter handlers must handle added signals with a
@@ -328,80 +257,10 @@ owns it, and the caller authorizes the Actor before entering. The named re-expor
 `fn verb(ctx, actor_guid, ..) -> Result<(), String>`. A `request_*` verb returns a typed outcome
 instead: accepted work or a Refusal, and a Cast Handle for a pending cast.
 
-| verb | core | Gates and outcomes |
-|------|------|------------------------------------------------------------|
-| `attack` | `combat::apply_start_attack` | CC-blocked rejected; no self/corpse/cross-map; friendly (green) target rejected when faction data exists; re-arm retargets |
-| `request_attack` | `combat::request_attack` | typed `AttackStart` or Refusal; see Action observations |
-| `ranged_attack` | `combat::apply_start_ranged_attack` | `attack` gates + ranged weapon equipped (slot 17) |
-| `stop_attack` | `combat::stop_attack_for` | unconditional disarm of the actor's outgoing melee row |
-| `cast_at` | `spell::request_cast` | result-only adapter over `request_cast`; level comes from the live entity |
-| `cast_readiness` | `spell::cast_readiness` | read-only spellbook, supported-lifecycle, range, line-of-sight and ordinary cast Gate check |
-| `request_cast` | `spell::request_cast` | typed start, waiting, and Refusal; completion uses `on_cast_finished` |
-| `accept_quest` | `quest::apply_accept_quest` | alive + giver in range offering the quest + level/race/class/prereq/duplicate gates |
-| `request_accept_quest` | `quest::request_accept_quest` | the same Gates, typed Refusal; see Action observations |
-| `stage_quest` | `quest::grant_quest_unchecked` | Debug and bot staging: same row shape, all accept gates SKIPPED (giver-less) |
-| `turn_in_quest` | `quest::apply_turn_in_quest` | alive + giver in range ending the quest + objectives complete; rewards atomic |
-| `request_turn_in_quest` | `quest::request_turn_in_quest` | the same Gates, typed Refusal; see Action observations |
-| `open_creature_loot` | `loot::open_creature_corpse` | result-only adapter over `request_open_creature_loot` |
-| `request_open_creature_loot` | `loot::request_open_creature_corpse` | typed open acceptance or Refusal; applies the same corpse and Loot Tag Gates |
-| `take_loot` | `items::apply_take_loot` | result-only adapter over `request_take_loot` |
-| `request_take_loot` | `items::request_take_loot` | typed take completion or Refusal; inventory-full leaves the item and Loot Source unchanged |
-| `loot_money` | `loot::apply_loot_money` | alive + dead creature corpse, same map, 10yd, money > 0 + Loot Tag eligibility |
-| `buy_item` | `items::apply_buy_item` | vendor in range + stocked + money; stacks/slots validated |
-| `sell_item` | `items::apply_item_sell` | vendor in range + sellable item in slot; sells the whole stack and feeds the buyback ring. Native client requests can also sell a given count |
-| `use_item` | `items::apply_item_use` | alive + usable item in slot (consumable/on-use gates) |
-| `cast_item_target` | `creatures::apply_item_target_spell` | spell kind + owned carried item + effect-specific gates |
-| `equip_item` | `items::apply_equip_item` | slot type/level gates |
-| `trainer_buy` | `trainer::apply_trainer_buy` | trainer resolved by guid + offering gates (class/level/money) |
-| `reconcile_profile_spell` | `trainer::reconcile_profile_spell` | free profile grant + trainer/class/level/rank gates; explicit no-import demo fallback |
-| `reconcile_profile_skill` | `skill::reconcile_profile_skill` | free profile grant + race/class/level availability gates |
-| `select_profile_talent` | `talent::select_profile_talent` | bounded preferred-tree selection through the owning talent Gates |
-| `learn_profile_talent` | `talent::reconcile_profile_talent` | class/race/level/point/tier/prerequisite gates |
-| `reconcile_profile_item` | `items::request_profile_item` | bounded top-up (target capped at 200) + capacity/uniqueness gates; returns the granted count |
-| `equip_profile_upgrade` | `items::apply_equip_profile_upgrade` | normal equip gates + preserves equal or stronger gear; returns whether it equipped |
-| `reconcile_starter_role_spell_levels` | `seed::reconcile_curated_starter_role_levels` | repairs only exact old curated level-zero headers; preserves imported or tuned rows |
-| `use_gameobject` | `gameobject::apply_use_gameobject` | GO resolved by guid + range/use gates |
-| `request_use_gameobject` | `gameobject::request_use_gameobject` | typed target, partition, range, and use Refusal |
-| `area_trigger_route` | `areatrigger::area_trigger_route` | exact imported source volume and target map; landing remains private |
-| `enter_sessionless_areatrigger` | `areatrigger::enter_sessionless_areatrigger` | imported source volume + expected certified party partition + session-less action Gates |
-| `import_revision` | `game_import_meta` read | current importer source and file identities for one family |
-| `repop` | `ghost::do_repop` | dead actor releases to the graveyard ghost |
-| `respond_resurrect` | `spell::do_resurrect_response` | consume the actor's pending rez offer; accept revives IN PLACE at the offer's % |
-| `spirit_res` | `ghost::do_spirit_healer_res` | ghost actor res without a healer Gate; 25% carried-item durability loss and level-scaled sickness apply |
-| `self_resurrect` | `spell::do_self_resurrect` | dead actor with a Self-Resurrection Option revives in place; no sickness |
-| `accept_group_invite` | `group::accept_invite_for` | pending invite exists + inviter on the same team + its Group still exists (or a solo inviter is still ungrouped) + group not full; roster events fire and the Roster Revision advances |
-| `guild_invitation`, `guild_membership` | Package guild and guild reads | pending invitation and current projected membership |
-| `invite_to_guild`, `accept_guild_invite`, `decline_guild_invite`, `leave_guild` | Package guild requests | Package ownership, live body and consent; Realm guild rules; World success means queued |
-| `set_sessionless_action_consent` | `sessionless::set_sessionless_action_consent` | update Package consent and clear unclaimed Group Intents atomically |
-| `companion_target_facts` | `group::companion_target_facts` | exact hostile creature + partition/death/control gates; never selects a substitute |
-| `system_message` | `chat::emit_system_message` | recipient exists and is online on this Shard; text is trimmed, bounded, and non-empty |
-
-Add a consumed verb to this table and the re-exports in `module/src/actor.rs`. If its operation is
+Add a consumed verb to the re-exports in `module/src/actor.rs`. If its operation is
 inlined in a sender-bound reducer, extract the operation and let both callers use it. Delete unused
 verbs. `package_only!` allows unused imports because Packages select what they need; `debug_only!`
 allows them only in a build without `debug_reducers`.
-
-The same root exposes the typed client-command parser and admitted apply values, the target Receipt
-capacity that bounds retained per-issuer command fences, and the exact `companion_target_facts`
-read. Core authenticates the issuer and checks local party authority and Sessionless Action Consent
-before a Package receives an admitted native command. It also exposes Character and live-entity
-reads, nearby entities, partition checks, quest eligibility, loot entitlement, spell readiness and
-cast observations. Package authorization, Character setup and encounter operations are named in
-`module/src/package.rs`.
-
-`actor::cast_readiness(ctx, actor_guid, spell_id, target_guid)` lets a Package turn an `OutOfRange` or
-`NoLineOfSight` Refusal into a movement prerequisite without spending power, starting a cooldown, or
-creating a cast.
-
-The six provisioning verbs are `select_profile_talent`, `reconcile_profile_spell`,
-`reconcile_profile_skill`, `learn_profile_talent`, `reconcile_profile_item` and
-`equip_profile_upgrade`. `reconcile_profile_spell`, `reconcile_profile_skill` and
-`learn_profile_talent` return `Result<bool, ActionRefusal>`; `true` means they changed normal
-Character state and `false` means the selected profile entry was already satisfied.
-`reconcile_profile_skill` raises the skill's current value and maximum to the level cap. None of them
-authorizes an Actor. A Package must first pass the same controller and Sessionless Action Gate as
-any other gameplay request. Their grants have no money cost because the selected profile is the
-source of the entitlement.
 
 `actor::request_cast(ctx, actor_guid, spell_id, target_guid)` returns
 `Result<actor::CastStart, actor::CastRefusal>`. `Started` carries a Cast Handle. `Waiting` carries
@@ -421,10 +280,6 @@ does not fire this hook. `on_cast_resolved` keeps its effect-dispatch contract.
 `actor::pending_cast` reads the current Cast Handle by caster. Refusal kinds are supplied by the
 owning Gate. `Other` preserves a Gate's message when no current caller needs a separate policy.
 `UnlearnedSpell` and `NoLineOfSight` identify the spellbook and targeted visibility Gates.
-
-`actor::CastRefusalKind::TargetLevelTooLow` is an additive refusal kind. It reports a target
-below the spell's `min_target_level`; callers that classify refusals should handle it or keep
-a fallback arm.
 
 `actor::cancel_cast_attempt(ctx, caster_guid, scheduled_id)` cancels only that scheduled cast.
 `actor::expire_cast_attempt(ctx, caster_guid, scheduled_id, deadline_micros)` also requires the
@@ -522,37 +377,13 @@ containment rule for candidate movement.
 
 ### Package Config
 
-An Operator-tunable value, seeded by the Package and edited without a republish.
-`crate::package::ensure_config_default(ctx, package, key, default)` inserts only when
-the row is absent, so a Package calls it from its own ensure path on every run. The Operator edits
-with the `set_package_config` reducer.
+An Operator-tunable value, seeded by `crate::package::ensure_config_default` and edited with the
+`set_package_config` reducer without a republish.
 
 ### Package fixtures (debug only)
 
 `crate::package::fixture` exists only in a Module built with `debug_reducers`. It holds the setup and
-observation steps a Package's own debug fixtures need. A release build has no such root.
-
-| operation | does |
-|---|---|
-| `apply_damage(ctx, target_guid, amount, attacker_guid)` | deals main-hand damage through the real Core damage pipeline, capped one below the target's health |
-| `remove_live_character(ctx, character_guid)` | removes a live Character from the world as a logout does; `on_logout` fires and the Character row stays |
-| `require_no_imported_content(ctx)` | refuses when the Shard holds imported content; the temporary weather seed a fresh Module stamps does not count |
-| `top_threat_target(ctx, creature_guid)` | reads the highest-threat living source on the creature's map and instance |
-| `client_cast(ctx, caster_guid, spell_id, target_guid)` | casts through the same Gates a client cast passes |
-| `admit_to_instance(ctx, character_guid, map_id, instance_id, party_id, request_actor)` | stages the party's instance as a dungeon entry leaves it and binds the Character to it; refuses when entry resolves to another instance |
-| `record_completed_transfer(ctx, character_guid, map_id, instance_id)` | records a finished Transfer in the `game_character_shard` index |
-| `declare_next_movement_tick(ctx, delay)` | makes the next creature movement tick fire once, `delay` from now; refuses unless the catch-all tick is the only movement schedule |
-| `emit_move_spline(ctx, guid, start, destination, duration_ms, run, spline_id, map_id, instance_id, grid)` | emits a straight creature movement segment with the existing ten-argument fixture contract |
-| `put_terrain_cells(ctx, map_id, cells)` | writes `TerrainFixtureCell`s (145 heights, liquid, area and deep water each) into the map's fixture terrain generation, replacing a cell it holds, and changes the navigation revision once; an empty list does nothing; refuses while the Shard holds any imported terrain generation or legacy `game_terrain_chunk` row, so on a Shard that imported terrain it never writes (an Instance Shard of a split Realm imports none) |
-| `put_navigation_cells(ctx, map_id, cells)` | writes `NavigationFixtureCell`s (`walk` of `WALK_BYTES`, `obs` empty or `OBS_BYTES`) into the map's fixture navigation generation, replacing a cell it holds; leaves the navigation revision to `record_navigation_change`, so a fixture that wants running units to see the change calls it; an empty list does nothing; refuses while the Shard holds any imported navigation generation or legacy `game_nav_chunk` row, so on a Shard that imported navigation it never writes (an Instance Shard of a split Realm imports none) |
-| `remove_navigation_cells(ctx, map_id, cells)` | deletes the listed `(cell_x, cell_y)` cells from the map's fixture navigation generation, and the generation once it holds none, and leaves the navigation revision to `record_navigation_change`; the same refusals |
-| `clear_navigation_cells(ctx, map_id)` | deletes the map's fixture navigation generation and its cells, and leaves the navigation revision to `record_navigation_change`; the same refusals |
-| `navigation_cell(ctx, map_id, cell_x, cell_y)` | the navigation cell readers see there, as a `NavigationFixtureCell` |
-
-The root also re-exports Core setup steps such as `grant_item`, `remove_items`, `grant_xp`,
-`learn_spell`, `forget_spell`, `apply_hit`, `kill_creature`, `sync_group_mirror` and
-`SessionActor`; `module/src/package_fixture.rs` lists them. A fixture reads the navigation revision through
-`actor::movement::inputs(ctx, map_id).imported_revision`.
+observation steps a Package's own debug fixtures need; `module/src/package_fixture.rs` lists them. A release build has no such root.
 
 Name this root only from a Package file whose first non-blank line is
 `#![cfg(feature = "debug_reducers")]`. The lint refuses it anywhere else, and no exemption clears
@@ -561,16 +392,7 @@ it, because a release build would compile that file without the root.
 ### Package tests (test only)
 
 `crate::package::test` exists only in a Module test build. It holds what a Package's own unit tests
-need.
-
-| operation | does |
-|---|---|
-| `ask_offline(event, actor, target, scripts)` | runs `scripts` in order on a fresh Runtime Script Host and returns the Script Answer as `script_binding::ask` reads it; discards Staged Effects and returns any Script Diagnostic as an error |
-| `ask_artifact_offline(event, actor, target, artifact_json)` | parses a Script Artifact, selects its enabled Event Bindings in dispatch order, and runs them through `ask_offline` |
-| `EntityView`, `RuntimeScript` | the event entity and script values `ask_offline` takes |
-| `read_scanned(rel)` | reads a repository-relative source file; `None` when its optional directory is not installed |
-| `code_of(src, signature)` | the body after `signature`, comments removed |
-| `shape_of(src, signature)` | `code_of` with whitespace collapsed, for an exact comparison |
+need; `module/src/package_test.rs` lists it.
 
 A source scan pins a chokepoint that no unit test can reach. Prefer a pure function and assert on
 it wherever one exists.
@@ -612,47 +434,22 @@ A Package may name these five roots. Each operation and type is a named declarat
 actor hooks package tables script_binding
 ```
 
-`actor` holds Actor operations and observations. `actor::movement` holds navigation and movement
-operations. `hooks` holds event payloads. `package` holds Package-owned Character setup, Package
-Config, authorization and encounter operations. `tables` holds table accessors and row types.
-`script_binding` holds Runtime Script dispatch.
-
 `package::fixture` requires a file gated on `debug_reducers`. `package::test` requires a file gated
 on `#![cfg(test)]`. These child paths retain the gates described above.
 
 The marker macros listed above, `CHARACTER_OWNED_TABLES`, and generated `pkg_*` modules also remain
 available at the crate root. Arbitrary `game_*` or UpperCamelCase names do not qualify.
 
-The roots `chat`, `combat`, `creatures`, `encounter`, `faction`, `gameobject`, `group`, `helpers`,
-`items`, `loot`, `nav`, `package_account`, `package_config`, `quest`, `spell`, `stats`, `terrain`,
-`transfer`, `world`, and `xp` are internal and have no compatibility aliases. Call the named Actor or
-Package operation and import tables from `crate::tables`. The lint names the replacement when it
-knows one.
+Every other crate root is internal and has no compatibility alias. Call the named Actor or Package
+operation and import tables from `crate::tables`. The lint names the replacement when it knows one.
 
 ## The lint
 
 `cargo test -p lyracore-module --test package_api_lint` reads every Rust file under
-`packages/*/src/` and fails when a path reaches a crate root outside the list above. The failure
-names the Package, file, line and path. Core `src/` is never linted because the Package API is a
-promise core makes to Packages, not to itself. CI runs the lint with the Official Packages installed.
-
-The scanner recognizes `crate::`, `$crate::`, and a `super::` chain that leaves the Package module.
-Raw identifiers have their ordinary meaning, so `crate::r#actor` names the documented `actor`
-root. The scanner uses the file path and inline modules to distinguish a crate-root escape from a
-Package's own sibling or submodule. A crate-root glob such as `use crate::*` also fails because it
-imports roots that the Package API does not name.
-
-Whole-crate aliases such as `use crate as core`, `use crate::{self as core}`, and
-`extern crate self as core` fail at their declaration. Spell every core dependency as
-`crate::<Package API root>` so the lint can check it where it appears. `#[path]` and a `cfg_attr`
-that supplies `path` also fail. `include!` fails because it can add unscanned Rust source;
-`include_str!` and `include_bytes!` remain available for data. Package modules use Rust's normal
-`mod.rs`, `<name>.rs`, or `<name>/mod.rs` layout, which keeps filesystem depth and `super` depth
-equal.
-
-This is a lexical compatibility check, not Rust name resolution. It does not expand macros or
-follow a re-export declared in another file. Comments and string literals are stripped before the
-scan, so a path quoted in a doc example is inert.
+`packages/*/src/` and fails when a path reaches a crate root outside the list above. Core `src/` is
+never linted. CI runs the lint with the Official Packages installed. It is a lexical check, not Rust
+name resolution: it does not expand macros or follow a re-export declared in another file. Spell
+every core dependency as `crate::<Package API root>`; aliases, `#[path]` and `include!` fail.
 
 A Package that genuinely needs a path off the surface writes the reason on the line that names it:
 
@@ -664,9 +461,8 @@ The marker clears that line and no other. There is no global toggle, and the rea
 bare marker does not clear. Every exemption is a gap in this document; raise it with the maintainers
 so the surface can grow or the Package can move off it.
 
-An exemption cannot enable a whole-crate alias or `#[path]`, because either spelling can hide
-dependencies on other lines or in files the lint cannot locate. It cannot clear a gated
-`package::fixture` or `package::test` path, or the bare `crate::package` module, either.
+An exemption cannot enable a whole-crate alias or `#[path]`, or clear a gated `package::fixture` or
+`package::test` path, or the bare `crate::package` module.
 
 ## Runtime Scripts
 
@@ -734,27 +530,6 @@ family also owns the Package Form Range.
 `crates/lyracore-package-delta/src/ids.rs` holds the numbers. A band's floor sits two decimal orders
 above the highest identifier a real client holds for its tables, clear of every reserved band. An
 apply clears the whole band before it writes.
-
-| Range | Family | Band | Checked against |
-| --- | --- | --- | --- |
-| Operator Template Range | Operator Content API, not a Package band | 5,200,500 to 5,999,999 | Template `entry`; currently item templates only. Imports must not write here. |
-| Package Script Range | script | 100,000 to 999,999 | `game_script` identifier |
-| Package Spell Range | spell | 6,000,000 to 6,999,999 | spell id, for `game_spell`, `game_spell_effect` and `game_spell_follow_up` |
-| Package Item Range | items | 7,000,000 to 7,999,999 | `game_item_template.entry` |
-| Package Quest Range | quest | 8,000,000 to 8,999,999 | `quest_entry` |
-| Package Loot Range | loot | 9,000,000 to 9,999,999 | the loot row's own identifier |
-| Package Cast Range | casts | 10,000,000 to 10,999,999 | `game_creature_spell.id` |
-| Package Trainer Range | trainers | 11,000,000 to 11,999,999 | `game_trainer_spell.id` |
-| Package Gossip Range | gossip | 12,000,000 to 12,999,999 | each insertable gossip table's own key |
-| Package Globals Range | globals | 13,000,000 to 13,999,999 | the surrogate key of three tables |
-| Package Spell Metadata Range | spellmeta | 14,000,000 to 14,999,999 | `game_spell_learn.id` |
-| Package Creature Range | creatures | 15,000,000 to 15,999,999 | template `entry` and spawn `spawn_id` |
-| Package Gameobject Range | gameobjects | 16,000,000 to 16,999,999 | template `entry`, trap `entry` and spawn `spawn_id` |
-| Package EventAI Range | Creature-AI | 17,000,000 to 17,999,999 | three catalogue tables' `id` |
-| Package Form Range | spell | 18,000,000 to 18,999,999 | `form_id`, for `game_form`, `game_form_spell` and `game_spell_form` |
-
-Each band after the spell band sits one whole decade above the one before it, so the millions
-column says which family invented a row.
 
 The Operator Spawn Range, 14,000,000 to 14,999,999, is not a Package band. It holds the creature and
 gameobject spawn identifiers that the [Operator Content API](./operator-content-api.md) allocates.

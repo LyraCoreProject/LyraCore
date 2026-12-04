@@ -13,8 +13,7 @@ with a concrete account of what their work made possible.
 
 ## Establish the outcome
 
-Read `AGENTS.md`, `CONTRIBUTING.md`, `CODING_STANDARDS.md`, and `CORE_TERMS.md`. Use `docs/README.md`
-to find the documents the affected code calls for.
+Read `CONTRIBUTING.md` and the documents `AGENTS.md` names for the affected code.
 
 Read the PR body, commits, discussion, review threads, and originating issue. Fetch the current
 base and head and record their SHAs. Inspect the implementation and callers beyond the diff.
@@ -26,19 +25,14 @@ Use an isolated worktree when the current branch or working changes belong to an
 Keep the contributor's commits and authorship intact. Track additions separately so the final
 reply can credit each contribution. Register the PR with the thread when the app supports it.
 
-Establish the session's authorized scope before acting. A read-only review ends with findings.
-A local trial keeps edits and its reply local. A request to finish the PR includes the necessary
-local fixes and verification. Push, comment, merge, or close only within the user's authorization;
-retain authorization already given. Prepare the concrete result before asking for any missing
-permission. Production access remains subject to the repository's rules.
+Push, comment, merge, or close only within the user's authorization. Prepare the concrete result
+before asking for any missing permission.
 
 ## Challenge the solution
 
-Use an independent adversarial subagent. State file ownership first: the implementing agent owns
-edits; the reviewer reads and reports. Select an available top-tier model with high reasoning
-effort for design, concurrency, and adversarial review. Use the environment's live model catalog
-when available. If delegation is unavailable, report that limit and perform a separate review
-pass yourself without claiming independence.
+Use an independent adversarial subagent, following the subagent rules in `AGENTS.md`. If delegation
+is unavailable, report that limit and perform a separate review pass yourself without claiming
+independence.
 
 Give the reviewer the acceptance criteria and their sources, checkout path, base and head SHAs,
 and scope of local changes. Let it inspect the code before sharing your preferred conclusion.
@@ -66,7 +60,7 @@ disagreement or missing evidence. Further rounds need new evidence or direction.
 
 ## Choose and run the checks
 
-Read `docs/testing.md` and the actual workflows under `.github/workflows/`. Inspect the PR's
+Read `docs/testing.md` and the workflows under `.github/workflows/`. Inspect the PR's
 checks and Actions runs. An empty check list does not mean there are no workflows: fork runs may
 be waiting for approval. Record each relevant workflow's run URL, tested revision, result, and
 whether it exercised the behavior in question. A PR workflow may test GitHub's synthetic merge
@@ -109,9 +103,8 @@ Inspect the actual rules and report the restriction. Preserve protections and us
 merge path. Re-read the PR head and base before publishing or merging; new code invalidates any
 conclusion it affects. Never overwrite a contributor's concurrent work.
 
-Follow `CONTRIBUTING.md` when choosing how to land: retain the contributor's PR when appropriate;
-credit them as a co-author if most of the final implementation is ours. Use `file-pr` if a new PR
-is needed. Merge or close only when authorized, then verify the resulting GitHub state before
+Land the change as `CONTRIBUTING.md` says. Use `file-pr` if a new PR is needed. Merge or close only
+when authorized, then verify the resulting GitHub state before
 describing it as merged or closed.
 
 ## Reply to the contributor

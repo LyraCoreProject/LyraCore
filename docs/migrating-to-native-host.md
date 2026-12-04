@@ -1,7 +1,7 @@
 # Migrating to the Native Host
 
 The Gateway is gone. The Native Host accepts WoW connections, and the Module handles every request,
-Relay and Refusal. A Realm runs in one Shard. [The architecture](./architecture.md#native-host-migration)
+Relay and Refusal. [The architecture](./architecture.md#native-host-migration)
 describes the new runtime. This page tells you what to change in your checkout, branch or Package.
 
 Agents can do most of this work. Run `/migrate-native-host` in Claude Code from your checkout.
@@ -41,9 +41,8 @@ Some files change:
 - `.lyracore/native-owner-token` and `.lyracore/native-cli.toml` replace `.lyracore/coordinator-token`.
 - `.lyracore/native-jwt/` holds the local signing keys. `.lyracore/native-host/` holds the Host
   source and build.
-- `.lyracore/logs/gateway.log` is no longer written. All output goes to `.lyracore/logs/spacetime.log`.
-- `dev up` publishes one Shard, `lyracore`. It does not publish `lyracore-realm`,
-  `lyracore-kalimdor` or `lyracore-instances`.
+- All output goes to `.lyracore/logs/spacetime.log`.
+- `dev up` publishes one Shard, `lyracore`.
 
 For Module code changes, use `./lyracore dev watch`. It hot-reloads each saved change into the
 running Host and keeps your client connected. If a Host started by `dev up` is running, stop it
@@ -51,8 +50,7 @@ with `./lyracore dev down` first. See [Development reload](./quickstart.md#devel
 
 ## Branches that change the Gateway
 
-The change deletes most of `gateway/` and moves 38 files, mainly the codecs, to new paths. By
-default, a rebase follows those moves. It applies some of your changes to the new files, and it
+A default rebase follows the moved files. It applies some of your changes to the new files, and it
 can move files your branch added into `module/src/native/` or the protocol crate, where they do
 not build. [Port a branch](#port-a-branch) turns off rename detection, so each Gateway file you
 changed gives a delete/modify conflict. Then port each change by hand. Do not restore the deleted
@@ -80,7 +78,7 @@ files.
 | `gateway/src/{main,accept,config,read_deadline,fd_limit}.rs`, `gateway/src/world/{transport,egress}.rs` | The Host extension in `native-host/src/` |
 | Other `gateway/src/stdb/*` read and call wrappers | Gone. Read tables through `ctx.db` and call core functions directly |
 | `load_sample.rs`, `stage_timing.rs`, `movement_batch_metrics.rs`, `provision_cli.rs` | Gone |
-| Gateway Shard routing and Transfer coordination | Gone. The Module's `realm_core.rs` and `transfer/` remain for legacy tables |
+| Gateway Shard routing and Transfer coordination | Gone. See [Character transfer](./character-transfer.md) |
 | `gateway/src/world/*_tests.rs`, `test_support/world_fake` | Module unit tests, `module/tests/*` and `native-host/check.py` |
 | `gateway/tests/*` | The `admission-wait` and `recovery` checks in `native-host/check.py`, and durable tests |
 
@@ -125,8 +123,8 @@ file under `module/src/native/` and call it by that path. The function selects t
 Character, use `send_to_character` or `send_raw_to_character` in `native/mod.rs`. For nearby
 observers, use `visibility::broadcast`.
 
-**Gateway Verb.** The `gw_*` reducers in `module/src/gw.rs` still exist. Durable tests and
-`native-host/check.py` call them as the Operator. The native runtime does not call them. If your
+**Gateway Verb.** The `gw_*` reducers in `module/src/gw.rs` still exist, and the maintainers are
+deleting them. Durable tests and `native-host/check.py` call them as the Operator. The native runtime does not call them. If your
 branch adds a `gw_*` reducer only so the Gateway can call it, put that logic in the native handler
 instead. A change to a `gw_*` argument list is a schema change. `dev watch` refuses it.
 
@@ -184,8 +182,6 @@ action is complete when the call returns.
 
 ## Multi-Shard Realms
 
-Do not update a Realm that has players. This change has no migration for durable state from
-several Shards, pending Escrows and Holds, Gateway leases or Account Claims. When old leases and
-Account Claims expire, the Module despawns their Characters and can remove channel memberships. A
-separate reviewed migration must come first. Until then, keep the Realm on commit `8cf70a66`, the
-last `main` commit before the Native Host.
+No Gateway state is pending in production, so no migration is needed for Escrows, Holds, leases or
+Account Claims. A Realm that has players must not be split in place. A future split needs its own
+reviewed migration.
