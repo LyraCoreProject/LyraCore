@@ -21,6 +21,7 @@ pub const SMSG_AREA_SPIRIT_HEALER_TIME_OPCODE: u16 = 0x02E4;
 pub const SMSG_GROUP_JOINED_BATTLEGROUND_OPCODE: u16 = 0x02E8;
 pub const SMSG_BATTLEGROUND_PLAYER_JOINED_OPCODE: u16 = 0x02EC;
 pub const SMSG_BATTLEGROUND_PLAYER_LEFT_OPCODE: u16 = 0x02ED;
+pub const SMSG_CLIENT_CONTROL_UPDATE_OPCODE: u16 = 0x0159;
 
 /// The client reads at most this many scoreboard rows.
 pub const PVP_LOG_MAX_PLAYERS: usize = 80;
@@ -191,6 +192,14 @@ pub fn build_play_sound(sound_id: u32) -> (u16, Vec<u8>) {
     (SMSG_PLAY_SOUND_OPCODE, sound_id.to_le_bytes().to_vec())
 }
 
+/// vmangos `Player::SetClientControl`: packed mover guid, then u8 1 to move or 0 to stand still.
+pub fn build_client_control_update(mover_guid: u64, allow_move: bool) -> (u16, Vec<u8>) {
+    let mut body = Vec::with_capacity(10);
+    super::values::write_packed_guid_u64(&mut body, mover_guid);
+    body.push(u8::from(allow_move));
+    (SMSG_CLIENT_CONTROL_UPDATE_OPCODE, body)
+}
+
 /// The group list vmangos sends a Character that left its raid and holds no other Group.
 pub fn build_group_list_empty() -> (u16, Vec<u8>) {
     (SMSG_GROUP_LIST_OPCODE, vec![0; 24])
@@ -256,6 +265,14 @@ mod tests {
             time_1: 80_000,
             time_2: 5,
         }
+    }
+
+    #[test]
+    fn a_control_update_packs_the_mover_and_takes_its_movement() {
+        assert_eq!(
+            build_client_control_update(0x0000_0000_0000_1205, false),
+            (0x0159, vec![0b0000_0011, 0x05, 0x12, 0])
+        );
     }
 
     #[test]

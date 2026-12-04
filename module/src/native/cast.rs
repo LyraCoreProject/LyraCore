@@ -131,6 +131,49 @@ fn refuses_self_cast(header: Option<&Spell>, caster: u64, selected_unit: u64) ->
         && header.is_some_and(|row| row.cast_flags & CAST_FLAG_REFUSES_SELF_CAST != 0)
 }
 
+/// Refusals the client hears before any packet of the cast.
+fn refuse_before_start(
+    ctx: &ReducerContext,
+    guid: u64,
+    spell: u32,
+    header: Option<&Spell>,
+    targets: &SpellCastTargets,
+) -> Result<(), Rollback> {
+    // vmangos Spell::CheckCast: SPELL_FAILED_DONT_REPORT once the battleground has ended.
+    if crate::battleground::casts_refused(ctx, guid) {
+        return Err(Rollback::replies(
+            vec![failure(spell, CastRefusalReason::Unreported)],
+            "the Character's battleground has ended",
+        ));
+    }
+    if crate::spell::knows_spell(ctx, guid, spell)
+        && refuses_self_cast(header, guid, selected_unit(targets, guid))
+    {
+        return Err(Rollback::replies(
+            vec![failure(spell, CastRefusalReason::BadTargets)],
+            "a negative spell cannot target its caster",
+        ));
+    }
+    Ok(())
+}
+
+/// A battleground takes an Opening cast on its own GameObjects; other locks are picked.
+fn open_lock(
+    ctx: &ReducerContext,
+    guid: u64,
+    targets: &SpellCastTargets,
+) -> Result<(), CastGateRefusal> {
+    let object = match targets.target_flags.get_gameobject() {
+        Some(GoTarget::Gameobject { gameobject }) => gameobject.guid(),
+        Some(GoTarget::ObjectUnk { object_unk }) => object_unk.guid(),
+        None => return Err("pick_lock: no GameObject target in cast".to_string().into()),
+    };
+    match crate::battleground::open_lock(ctx, guid, object) {
+        Some(used) => Ok(used?),
+        None => crate::gameobject::apply_pick_lock(ctx, guid, object),
+    }
+}
+
 fn route_for(header: Option<&Spell>, effects: &[crate::SpellEffect]) -> Route {
     if header.is_some_and(|row| row.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT != 0) {
         Route::Ranged
@@ -177,14 +220,7 @@ pub(super) fn receive(
         .target_flags
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
-    if crate::spell::knows_spell(ctx, guid, spell)
-        && refuses_self_cast(header.as_ref(), guid, selected_unit(&request.targets, guid))
-    {
-        return Err(Rollback::replies(
-            vec![failure(spell, CastRefusalReason::BadTargets)],
-            "a negative spell cannot target its caster",
-        ));
-    }
+    refuse_before_start(ctx, guid, spell, header.as_ref(), &request.targets)?;
     let route = route_for(header.as_ref(), &effects);
     let dest = request
         .targets
@@ -241,16 +277,7 @@ pub(super) fn receive(
                 item_slot(ctx, guid, request)?,
             )?),
             Route::Fish => Ok(crate::professions::apply_fish(ctx, guid)?),
-            Route::OpenLock => {
-                let object = match request.targets.target_flags.get_gameobject() {
-                    Some(GoTarget::Gameobject { gameobject }) => gameobject.guid(),
-                    Some(GoTarget::ObjectUnk { object_unk }) => object_unk.guid(),
-                    None => {
-                        return Err("pick_lock: no GameObject target in cast".to_string().into())
-                    }
-                };
-                crate::gameobject::apply_pick_lock(ctx, guid, object)
-            }
+            Route::OpenLock => open_lock(ctx, guid, &request.targets),
             Route::Ordinary => {
                 if enchants_temporarily {
                     let item = item_target(ctx, guid, request).map_err(|refusal| {

@@ -8,6 +8,7 @@ pub const WARSONG_GULCH: u8 = 2;
 pub const ARATHI_BASIN: u8 = 3;
 
 pub const WARSONG_GULCH_MAP: u32 = 489;
+pub const ARATHI_BASIN_MAP: u32 = 529;
 
 pub const IMPORT_FAMILY: &str = "battlegrounds";
 
@@ -15,7 +16,7 @@ pub const fn map_of(kind: u8) -> Option<u32> {
     match kind {
         ALTERAC_VALLEY => Some(30),
         WARSONG_GULCH => Some(WARSONG_GULCH_MAP),
-        ARATHI_BASIN => Some(529),
+        ARATHI_BASIN => Some(ARATHI_BASIN_MAP),
         _ => None,
     }
 }
@@ -24,10 +25,45 @@ pub const fn kind_of_map(map_id: u32) -> Option<u8> {
     match map_id {
         30 => Some(ALTERAC_VALLEY),
         WARSONG_GULCH_MAP => Some(WARSONG_GULCH),
-        529 => Some(ARATHI_BASIN),
+        ARATHI_BASIN_MAP => Some(ARATHI_BASIN),
         _ => None,
     }
 }
+
+/// The name vmangos `BattleGround::GetName` gives the Mark of Honor letter.
+pub const fn name_of(kind: u8) -> &'static str {
+    match kind {
+        ALTERAC_VALLEY => "Alterac Valley",
+        WARSONG_GULCH => "Warsong Gulch",
+        ARATHI_BASIN => "Arathi Basin",
+        _ => "",
+    }
+}
+
+/// vmangos `BattleGround::GetBattlemasterEntry`: the creature that mails an undelivered Mark.
+pub const fn battlemaster_of(kind: u8) -> Option<u32> {
+    match kind {
+        ALTERAC_VALLEY => Some(15_972),
+        WARSONG_GULCH => Some(14_623),
+        ARATHI_BASIN => Some(14_879),
+        _ => None,
+    }
+}
+
+/// vmangos `LANG_BG_MARK_BY_MAIL`, with the battleground's name in both places.
+pub fn mark_letter_body(kind: u8) -> String {
+    let name = name_of(kind);
+    format!(
+        "After your recent battle in {name} our best attempts to award you a Mark of Honor \
+         failed. Enclosed you will find the Mark of Honor we were not able to deliver to you at \
+         the time. Thanks for fighting in {name}!"
+    )
+}
+
+/// vmangos mails an undelivered Mark this long after the battle.
+pub const MARK_LETTER_DELAY_SECS: u32 = 15 * 60;
+/// Patch 1.8.4: a battle must have lasted this long for the losing side to earn a Mark.
+pub const LOSER_MARK_MIN_MS: u32 = 10 * 60 * 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Side {
@@ -258,6 +294,10 @@ pub mod warsong {
     // vmangos `BG_WSG_FlagCapturedHonor` and `BG_WSG_WinMatchHonor`, by level bracket.
     pub const FLAG_CAPTURED_HONOR: [u32; 6] = [48, 82, 136, 226, 378, 396];
     pub const WIN_HONOR: [u32; 6] = [24, 41, 68, 113, 189, 198];
+    /// Patch 1.10: each Character of a side that captures a flag gains this reputation.
+    pub const FLAG_CAPTURED_REPUTATION: i32 = 35;
+    pub const SILVERWING_SENTINELS: u32 = 890;
+    pub const WARSONG_OUTRIDERS: u32 = 889;
 
     // Battleground Events of map 489 in `battleground_events`.
     pub const EVENT_FLAG_ALLIANCE: u8 = 0;
@@ -389,6 +429,233 @@ pub mod warsong {
     }
 }
 
+pub mod arathi {
+    //! vmangos `BattleGroundAB.h` and `BattleGroundAB.cpp` at d9173eca.
+
+    use super::Side;
+
+    /// Stables, blacksmith, farm, lumber mill and gold mine: the node index is its Battleground
+    /// Event, whose variant is the `NodeState` wire byte.
+    pub const NODES: usize = 5;
+    pub const NODE_NAMES: [&str; NODES] = ["stables", "blacksmith", "farm", "lumber mill", "mine"];
+
+    pub const MAX_RESOURCES: u32 = 2000;
+    /// A side that gathers more than this hears it is near victory, once a battleground.
+    pub const NEAR_VICTORY_RESOURCES: u32 = 1800;
+    pub const CAPTURE_MS: u32 = 60_000;
+    /// The new banner shows this long after a claim or assault, and after a node is taken.
+    pub const CONTESTED_BANNER_DELAY_SECS: u32 = 1;
+    pub const OCCUPIED_BANNER_DELAY_SECS: u32 = 5;
+    // vmangos `BG_AB_TickIntervals` and `BG_AB_TickPoints`, by the count of occupied nodes.
+    pub const TICK_INTERVALS_MS: [u32; NODES + 1] = [0, 12_000, 9_000, 6_000, 3_000, 1_000];
+    pub const TICK_RESOURCES: [u32; NODES + 1] = [0, 10, 10, 10, 10, 30];
+    /// `AB_NORMAL_HONOR_INTERVAL`: resources a side gathers per bonus honor award.
+    pub const HONOR_TICK_RESOURCES: u32 = 330;
+    /// `AB_NORMAL_REPUTATION_INTERVAL_POST_1_10`: resources per reputation award.
+    pub const REPUTATION_TICK_RESOURCES: u32 = 200;
+    pub const TICK_REPUTATION: i32 = 10;
+    pub const LEAGUE_OF_ARATHOR: u32 = 509;
+    pub const DEFILERS: u32 = 510;
+    // vmangos `BG_AB_PerTickHonor` and `BG_AB_WinMatchHonor`, by level bracket from level 20.
+    pub const TICK_HONOR: [u32; 6] = [41, 68, 113, 189, 198, 0];
+    pub const WIN_HONOR: [u32; 6] = [41, 68, 113, 189, 198, 0];
+
+    /// `BG_AB_NodeOccupiedCredit`: the kill credit a Character earns for each banner it uses.
+    pub const NODE_CREDITS: [u32; NODES] = [15_001, 15_002, 15_003, 15_004, 15_005];
+    /// Cast on a side holding four, then five, nodes: they complete the Control quests.
+    pub const FOUR_BASES_SPELL: u32 = 24_061;
+    pub const FIVE_BASES_SPELL: u32 = 24_064;
+
+    pub const TRIGGER_ALLIANCE_EXIT: u32 = 3948;
+    pub const TRIGGER_HORDE_EXIT: u32 = 3949;
+    /// The node and buff triggers, which vmangos takes no action on.
+    pub const TRIGGER_QUIET: [u32; 7] = [3866, 3867, 3868, 3869, 3870, 4020, 4021];
+
+    /// `BG_AB_GraveyardIds`: each node's graveyard, then the Alliance and Horde start graveyards.
+    pub const NODE_GRAVEYARDS: [u32; NODES] = [895, 894, 893, 897, 896];
+    pub const GRAVEYARD_START_ALLIANCE: u32 = 898;
+    pub const GRAVEYARD_START_HORDE: u32 = 899;
+    /// Where a ghost goes before the battle begins: each side's start position.
+    pub const GRAVEYARD_PREPARATION_ALLIANCE: u32 = 890;
+    pub const GRAVEYARD_PREPARATION_HORDE: u32 = 889;
+
+    pub const ALLIANCE_SPIRIT_GUIDE: u32 = 13_116;
+    pub const HORDE_SPIRIT_GUIDE: u32 = 13_117;
+
+    /// `g_buffEntries`: speed, regeneration and berserking; one of them stands at each node.
+    pub const BUFF_ENTRIES: [u32; 3] = [179_871, 179_904, 179_905];
+    /// `BG_AB_BuffPositions`: x, y, z and facing of each node's buff.
+    pub const BUFF_POSITIONS: [[f32; 4]; NODES] = [
+        [1185.566, 1184.629, -56.36329, 2.303_831],
+        [989.939, 1008.75, -42.60327, 0.820_303_3],
+        [818.0089, 842.3543, -56.54062, 3.176_533],
+        [808.8463, 1185.417, 11.92161, 5.619_962],
+        [1147.091, 816.8362, -98.39896, 6.056_293],
+    ];
+    pub const BUFF_RESPAWN_SECS: u32 = 180;
+
+    pub mod world_state {
+        use super::NODES;
+
+        pub const OCCUPIED_BASES_HORDE: u32 = 1778;
+        pub const OCCUPIED_BASES_ALLIANCE: u32 = 1779;
+        pub const RESOURCES_ALLIANCE: u32 = 1776;
+        pub const RESOURCES_HORDE: u32 = 1777;
+        pub const RESOURCES_MAX: u32 = 1780;
+        pub const RESOURCES_WARNING: u32 = 1955;
+        /// vmangos sends 0x745 = 2 and names it unknown.
+        pub const UNKNOWN: u32 = 1861;
+        /// `BG_AB_OP_NODESTATES`: each node's first state; `NodeState::state_offset` adds to it.
+        pub const NODE_STATES: [u32; NODES] = [1767, 1782, 1772, 1792, 1787];
+        /// `BG_AB_OP_NODEICONS`: 1 while the node is neutral.
+        pub const NODE_ICONS: [u32; NODES] = [1842, 1846, 1845, 1844, 1843];
+    }
+
+    pub mod sound {
+        pub const NODE_CLAIMED: u32 = 8192;
+        pub const NODE_CAPTURED_ALLIANCE: u32 = 8173;
+        pub const NODE_CAPTURED_HORDE: u32 = 8213;
+        pub const NODE_ASSAULTED_ALLIANCE: u32 = 8212;
+        pub const NODE_ASSAULTED_HORDE: u32 = 8174;
+        pub const NEAR_VICTORY_ALLIANCE: u32 = 8457;
+        pub const NEAR_VICTORY_HORDE: u32 = 8456;
+    }
+
+    /// `broadcast_text` entries.
+    pub mod text {
+        pub const ONE_MINUTE: u32 = 10_477;
+        pub const HALF_MINUTE: u32 = 10_478;
+        pub const HAS_BEGUN: u32 = 10_479;
+        /// "$1776W" in it reads the Alliance resources world state.
+        pub const ALLIANCE_NEAR_VICTORY: u32 = 10_598;
+        pub const HORDE_NEAR_VICTORY: u32 = 10_599;
+        pub const ALLIANCE_WINS: u32 = 10_633;
+        pub const HORDE_WINS: u32 = 10_634;
+
+        pub const ALL: [u32; 7] = [
+            ONE_MINUTE,
+            HALF_MINUTE,
+            HAS_BEGUN,
+            ALLIANCE_NEAR_VICTORY,
+            HORDE_NEAR_VICTORY,
+            ALLIANCE_WINS,
+            HORDE_WINS,
+        ];
+    }
+
+    /// vmangos `BG_AB_NodeStatus`; the wire byte is the node's Battleground Event variant.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum NodeState {
+        Neutral,
+        Contested(Side),
+        Occupied(Side),
+    }
+
+    impl NodeState {
+        pub const fn wire(self) -> u8 {
+            match self {
+                Self::Neutral => 0,
+                Self::Contested(side) => 1 + side.index(),
+                Self::Occupied(side) => 3 + side.index(),
+            }
+        }
+
+        pub const fn from_wire(byte: u8) -> Self {
+            match byte {
+                1 => Self::Contested(Side::Alliance),
+                2 => Self::Contested(Side::Horde),
+                3 => Self::Occupied(Side::Alliance),
+                4 => Self::Occupied(Side::Horde),
+                _ => Self::Neutral,
+            }
+        }
+
+        /// vmangos `plusArray`: which of the node's map icon states shows this state.
+        pub const fn state_offset(self) -> u32 {
+            match self {
+                Self::Neutral | Self::Occupied(Side::Alliance) => 0,
+                Self::Contested(Side::Alliance) => 2,
+                Self::Contested(Side::Horde) => 3,
+                Self::Occupied(Side::Horde) => 1,
+            }
+        }
+    }
+
+    /// What a use of a node's banner did, as vmangos `EventPlayerClickedOnFlag`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Click {
+        /// A neutral node became contested.
+        Claimed,
+        /// The other side's node, held or contested, became contested by the user's side.
+        Assaulted,
+        /// The user's side won back a node it held before the other side contested it.
+        Defended,
+    }
+
+    /// The node after `side` uses its banner; `None` when the banner is `side`'s own.
+    /// `previous` is the state before the current one.
+    pub fn click(state: NodeState, previous: NodeState, side: Side) -> Option<(Click, NodeState)> {
+        match state {
+            NodeState::Neutral => Some((Click::Claimed, NodeState::Contested(side))),
+            NodeState::Contested(holder) | NodeState::Occupied(holder) if holder == side => None,
+            NodeState::Contested(_) if matches!(previous, NodeState::Occupied(_)) => {
+                Some((Click::Defended, NodeState::Occupied(side)))
+            }
+            NodeState::Contested(_) | NodeState::Occupied(_) => {
+                Some((Click::Assaulted, NodeState::Contested(side)))
+            }
+        }
+    }
+
+    /// One side's resource gathering, kept between battleground ticks.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Gathering {
+        pub resources: u32,
+        /// ms since the last resource tick.
+        pub elapsed_ms: u32,
+        pub honor_resources: u32,
+        pub reputation_resources: u32,
+    }
+
+    /// What one step of gathering earned the side.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Earned {
+        pub ticked: bool,
+        pub honor_awards: u32,
+        pub reputation_awards: u32,
+    }
+
+    impl Gathering {
+        /// `diff_ms` passed while the side held `occupied` nodes; a tick comes once an interval
+        /// has passed (Ledger deviation `arathi_tick_on_the_interval`).
+        pub fn advance(&mut self, occupied: usize, diff_ms: u32) -> Earned {
+            let mut earned = Earned::default();
+            let Some(&interval) = TICK_INTERVALS_MS.get(occupied).filter(|ms| **ms != 0) else {
+                return earned;
+            };
+            self.elapsed_ms = self.elapsed_ms.saturating_add(diff_ms);
+            if self.elapsed_ms < interval {
+                return earned;
+            }
+            self.elapsed_ms -= interval;
+            let points = TICK_RESOURCES[occupied];
+            earned.ticked = true;
+            self.resources = (self.resources + points).min(MAX_RESOURCES);
+            self.reputation_resources += points;
+            if self.reputation_resources >= REPUTATION_TICK_RESOURCES {
+                self.reputation_resources -= REPUTATION_TICK_RESOURCES;
+                earned.reputation_awards = 1;
+            }
+            self.honor_resources += points;
+            if self.honor_resources >= HONOR_TICK_RESOURCES {
+                self.honor_resources -= HONOR_TICK_RESOURCES;
+                earned.honor_awards = 1;
+            }
+            earned
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,6 +762,99 @@ mod tests {
             6500,
             "the oldest wait leaves the ring"
         );
+    }
+
+    #[test]
+    fn a_banner_claims_assaults_and_defends_as_vmangos_clicks_it() {
+        use arathi::{click, Click, NodeState};
+        use NodeState::{Contested, Neutral, Occupied};
+        let (alliance, horde) = (Side::Alliance, Side::Horde);
+        assert_eq!(
+            click(Neutral, Neutral, horde),
+            Some((Click::Claimed, Contested(horde)))
+        );
+        assert_eq!(
+            click(Contested(horde), Neutral, horde),
+            None,
+            "its own banner"
+        );
+        assert_eq!(
+            click(Contested(horde), Neutral, alliance),
+            Some((Click::Assaulted, Contested(alliance))),
+            "a node nobody held yet is assaulted, not defended"
+        );
+        assert_eq!(
+            click(Occupied(horde), Contested(horde), alliance),
+            Some((Click::Assaulted, Contested(alliance)))
+        );
+        assert_eq!(
+            click(Contested(alliance), Occupied(horde), horde),
+            Some((Click::Defended, Occupied(horde)))
+        );
+        assert_eq!(
+            click(Occupied(alliance), Contested(alliance), alliance),
+            None
+        );
+    }
+
+    #[test]
+    fn each_node_state_has_its_wire_byte_and_map_icon() {
+        use arathi::NodeState;
+        let states = [
+            NodeState::Neutral,
+            NodeState::Contested(Side::Alliance),
+            NodeState::Contested(Side::Horde),
+            NodeState::Occupied(Side::Alliance),
+            NodeState::Occupied(Side::Horde),
+        ];
+        for (wire, state) in states.into_iter().enumerate() {
+            assert_eq!(state.wire(), wire as u8);
+            assert_eq!(NodeState::from_wire(wire as u8), state);
+        }
+        let offsets: Vec<u32> = states.iter().map(|state| state.state_offset()).collect();
+        assert_eq!(offsets, [0, 2, 3, 0, 1], "vmangos plusArray");
+    }
+
+    #[test]
+    fn resources_tick_by_the_count_of_occupied_nodes() {
+        use arathi::Gathering;
+        let mut one_node = Gathering::default();
+        for _ in 0..11 {
+            assert!(!one_node.advance(1, 1000).ticked);
+        }
+        assert!(
+            one_node.advance(1, 1000).ticked,
+            "twelve seconds for one node"
+        );
+        assert_eq!(one_node.resources, 10);
+
+        let mut five = Gathering::default();
+        let mut reputation = 0;
+        let mut honor = 0;
+        for _ in 0..11 {
+            let earned = five.advance(5, 1000);
+            assert!(earned.ticked, "a tick every second for five nodes");
+            reputation += earned.reputation_awards;
+            honor += earned.honor_awards;
+        }
+        assert_eq!(five.resources, 330);
+        assert_eq!((reputation, honor), (1, 1), "200 and 330 resources");
+        assert_eq!(five.reputation_resources, 130);
+        assert_eq!(five.honor_resources, 0);
+
+        let mut none = Gathering::default();
+        assert_eq!(none.advance(0, 5000), Default::default());
+        assert_eq!(none.elapsed_ms, 0, "no node, no time counted");
+    }
+
+    #[test]
+    fn resources_stop_at_two_thousand() {
+        let mut nearly = arathi::Gathering {
+            resources: 1990,
+            ..Default::default()
+        };
+        nearly.advance(5, 1000);
+        assert_eq!(nearly.resources, arathi::MAX_RESOURCES);
     }
 
     #[test]
