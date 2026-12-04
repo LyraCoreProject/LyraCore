@@ -101,13 +101,13 @@ def check(host):
     member.collect()
     host.call('operator_remove_peer_shard', [host.identity()], database=continent)
     leader.send(0x7a, struct.pack('<IQI', 2, leader_guid, 3))
-    host.wait_until(host.refused_reports, 'refused Group report was not scheduled again')
+    host.wait_until(lambda: host.refused_reports(peer=continent), 'refused Group report was not scheduled again')
     older = host.rows('SELECT revision FROM game_directory_clock')[0][0] + 1
     host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=continent)
     host.wait_until(lambda: host.rows(f'SELECT loot_method, master_looter_guid, loot_threshold FROM game_group WHERE group_id = {group}', continent) == [[2, leader_guid, 3]],
                     'the rebuilt Group report did not apply')
     assert any(body[-11:] == struct.pack('<BQBB', 2, leader_guid, 3, 0) for body in received(member, 0x7d))
-    host.wait_until(lambda: not host.refused_reports(), 'refused Group report did not settle')
+    host.wait_until(lambda: not host.refused_reports(peer=continent), 'refused Group report did not settle')
     # A snapshot older than the rebuilt report, as one queued before Peer Reports, says Free for All.
     roster = struct.pack('<QQBBQB', group, leader_guid, 0, 2, 0, 0)
     roster += struct.pack('<I', 2) + struct.pack('<QBQB', leader_guid, 0, member_guid, 0)
