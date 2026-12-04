@@ -1,7 +1,6 @@
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
-use crate::character::game_character;
 use crate::WorldEntity;
 use crate::{
     game_character_quest, game_gameobject, game_item_instance, game_item_template,
@@ -970,9 +969,8 @@ pub(crate) fn claim_money(
             }
             let amount = std::mem::take(&mut corpse.money);
             corpse.update(ctx);
-            (amount, corpse_eligible_recipients(ctx, source_guid))
+            (amount, nearby_group_members(ctx, &looter))
         }
-        // vmangos HandleLootMoneyOpcode shares a chest's money with the group members near the looter.
         LootSource::GameObject => (
             take_purse(ctx, source_guid)?,
             nearby_group_members(ctx, &looter),
@@ -987,24 +985,21 @@ pub(crate) fn claim_money(
 fn pay_money(ctx: &ReducerContext, mut looter: WorldEntity, amount: u32, recipients: &[u64]) {
     let looter_guid = looter.guid;
     let shares = split_money(amount, recipients, looter_guid);
+    let entities = ctx.db.game_world_entity();
     // Credit the looter in this local copy to avoid overwriting a separately updated purse.
     for &(recipient_guid, share) in &shares {
-        if share == 0 {
-            continue;
-        }
         if recipient_guid == looter_guid {
             looter.money = looter.money.saturating_add(share);
-        } else {
-            credit_purse(ctx, recipient_guid, share);
+        } else if let Some(mut member) = entities.guid().find(recipient_guid) {
+            member.money = member.money.saturating_add(share);
+            member.update(ctx);
         }
     }
     looter.update(ctx);
 
+    // vmangos HandleLootMoneyOpcode notifies every member of a looter's Group, of a share of 0 too.
     if money_is_grouped(recipients) {
         for &(recipient_guid, share) in &shares {
-            if share == 0 {
-                continue;
-            }
             crate::group::push_event(
                 ctx,
                 recipient_guid,
@@ -1016,6 +1011,8 @@ fn pay_money(ctx: &ReducerContext, mut looter: WorldEntity, amount: u32, recipie
     }
 }
 
+// vmangos HandleLootMoneyOpcode shares a corpse's or chest's money with the Group members that
+// WorldObject::IsWithinLootXPDist accepts.
 fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> {
     let Some(member) = crate::group::group_of(ctx, looter.guid) else {
         return Vec::new();
@@ -1029,13 +1026,33 @@ fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> 
                 .guid()
                 .find(member.character_guid)
                 .is_some_and(|e| {
-                    (e.map_id, e.instance_id) == (looter.map_id, looter.instance_id)
-                        && crate::world::position(ctx, &e).dist_sq(&looter_at)
-                            <= crate::group::GROUP_XP_RANGE_SQ
+                    shares_loot_money(looter, &looter_at, &e, &crate::world::position(ctx, &e))
                 })
         })
         .map(|member| member.character_guid)
         .collect()
+}
+
+// The looter's map instance: any distance on a raid map, elsewhere 74 yards in 2D beyond both
+// players' bounding radii. vmangos takes each model's radius; this takes the default 0.389.
+fn shares_loot_money(
+    looter: &WorldEntity,
+    looter_at: &crate::world::Position,
+    member: &WorldEntity,
+    member_at: &crate::world::Position,
+) -> bool {
+    const PLAYER_BOUNDING_RADIUS: f32 = 0.389;
+    if (member.map_id, member.instance_id) != (looter.map_id, looter.instance_id) {
+        return false;
+    }
+    let reach =
+        crate::group::GROUP_XP_RANGE + PLAYER_BOUNDING_RADIUS * (looter.scale_x + member.scale_x);
+    let (dx, dy) = (member_at.x - looter_at.x, member_at.y - looter_at.y);
+    raid_map(looter.map_id) || dx * dx + dy * dy < reach * reach
+}
+
+fn raid_map(map_id: u32) -> bool {
+    crate::instance::is_dungeon_map(map_id) && !crate::instance::is_non_raid_dungeon_map(map_id)
 }
 
 pub(crate) fn purse(ctx: &ReducerContext, source_guid: u64) -> u32 {
@@ -1089,49 +1106,18 @@ fn money_in_range(minimum: u32, maximum: u32, draw: impl FnOnce() -> u32) -> u32
     }
 }
 
-// During Transfer, defer the share so an in-flight recipient still gets paid.
-fn credit_purse(ctx: &ReducerContext, recipient_guid: u64, share: u32) {
-    let entities = ctx.db.game_world_entity();
-    if let Some(mut e) = entities.guid().find(recipient_guid) {
-        e.money = e.money.saturating_add(share);
-        e.update(ctx);
-        return;
-    }
-    crate::transfer::defer_money_delta(ctx, recipient_guid, share);
-    let chars = ctx.db.game_character();
-    if let Some(mut c) = chars.guid().find(recipient_guid) {
-        c.money = c.money.saturating_add(share);
-        chars.guid().update(c);
-    }
-}
-
+// vmangos HandleLootMoneyOpcode pays each member the quotient; what does not divide is not paid.
 pub(crate) fn split_money(total: u32, recipients: &[u64], looter_guid: u64) -> Vec<(u64, u32)> {
     if recipients.is_empty() {
         return vec![(looter_guid, total)];
     }
-    let n = recipients.len() as u32;
-    let share = total / n;
-    let remainder = total - share * n;
-    let mut looter_found = false;
-    let mut shares: Vec<(u64, u32)> = recipients
-        .iter()
-        .map(|&guid| {
-            let mut amt = share;
-            if guid == looter_guid {
-                amt += remainder;
-                looter_found = true;
-            }
-            (guid, amt)
-        })
-        .collect();
-    if !looter_found && remainder > 0 {
-        shares.push((looter_guid, remainder));
-    }
-    shares
+    let share = total / recipients.len() as u32;
+    recipients.iter().map(|&guid| (guid, share)).collect()
 }
 
+/// A looter with a Group shares with at least itself; one without, or an Item source, passes none.
 pub(crate) fn money_is_grouped(recipients: &[u64]) -> bool {
-    recipients.len() > 1
+    !recipients.is_empty()
 }
 
 pub(crate) fn refresh_lootable(ctx: &ReducerContext, corpse_guid: u64) {
@@ -1161,6 +1147,7 @@ pub(crate) fn refresh_lootable(ctx: &ReducerContext, corpse_guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::Position;
 
     #[test]
     fn group_pick_is_one_weighted_band() {
@@ -1352,6 +1339,63 @@ mod tests {
         );
     }
 
+    fn player_at(map_id: u32, instance_id: u64, x: f32, z: f32) -> (WorldEntity, Position) {
+        let entity = WorldEntity::blank(1, map_id, instance_id, [x, 0.0, z, 0.0]);
+        let at = Position::stored(&entity);
+        (entity, at)
+    }
+
+    fn shares(looter: &(WorldEntity, Position), member: &(WorldEntity, Position)) -> bool {
+        shares_loot_money(&looter.0, &looter.1, &member.0, &member.1)
+    }
+
+    // vmangos WorldObject::IsWithinLootXPDist between two players of scale 1 and the default
+    // bounding radius: 74 yards plus both radii, in 2D.
+    #[test]
+    fn loot_money_reaches_a_member_74_yards_beyond_both_bounding_radii() {
+        let looter = player_at(0, 0, 0.0, 0.0);
+        assert!(shares(&looter, &player_at(0, 0, 74.7, 0.0)));
+        assert!(!shares(&looter, &player_at(0, 0, 74.8, 0.0)));
+        assert!(
+            shares(&looter, &player_at(0, 0, 74.7, 500.0)),
+            "height counts for nothing"
+        );
+    }
+
+    #[test]
+    fn loot_money_reaches_the_looters_map_instance_only() {
+        let looter = player_at(36, 7, 0.0, 0.0);
+        assert!(shares(&looter, &player_at(36, 7, 10.0, 0.0)));
+        assert!(!shares(&looter, &player_at(36, 8, 10.0, 0.0)));
+        assert!(!shares(&looter, &player_at(1, 7, 10.0, 0.0)));
+    }
+
+    #[test]
+    fn loot_money_reaches_a_dead_member_and_a_ghost_in_range() {
+        let looter = player_at(0, 0, 0.0, 0.0);
+        let mut dead = player_at(0, 0, 10.0, 0.0);
+        dead.0.dead = true;
+        assert!(shares(&looter, &dead));
+        dead.0.player_flags |= lyracore_shared::constants::player_flags::GHOST;
+        assert!(shares(&looter, &dead));
+    }
+
+    #[test]
+    fn loot_money_reaches_any_distance_on_a_raid_map() {
+        let looter = player_at(409, 3, 0.0, 0.0);
+        assert!(shares(&looter, &player_at(409, 3, 5_000.0, 0.0)));
+        assert!(!shares(&looter, &player_at(409, 4, 10.0, 0.0)));
+    }
+
+    // vmangos map_type 2 (MAP_RAID), apart from map 169, which no 1.12 content uses.
+    #[test]
+    fn the_raid_maps_are_vmangos_raid_maps() {
+        assert_eq!(
+            (0..1_000).filter(|map| raid_map(*map)).collect::<Vec<_>>(),
+            [249, 309, 409, 469, 509, 531, 533]
+        );
+    }
+
     #[test]
     fn split_money_solo_passthrough_credits_the_whole_amount_to_the_looter() {
         assert_eq!(split_money(137, &[], 7), vec![(7, 137)]);
@@ -1372,32 +1416,13 @@ mod tests {
     }
 
     #[test]
-    fn split_money_remainder_goes_to_the_looter() {
+    fn split_money_drops_what_does_not_divide() {
         assert_eq!(
             split_money(100, &[1, 2, 3], 2),
-            vec![(1, 33), (2, 34), (3, 33)]
+            vec![(1, 33), (2, 33), (3, 33)]
         );
-        assert_eq!(
-            split_money(100, &[1, 2, 3], 1),
-            vec![(1, 34), (2, 33), (3, 33)]
-        );
-        assert_eq!(
-            split_money(100, &[1, 2, 3], 3),
-            vec![(1, 33), (2, 33), (3, 34)]
-        );
-        assert_eq!(split_money(7, &[5, 9], 9), vec![(5, 3), (9, 4)]);
-    }
-
-    #[test]
-    fn split_money_looter_outside_recipients_gets_an_extra_remainder_entry() {
-        assert_eq!(
-            split_money(100, &[10, 20, 30], 99),
-            vec![(10, 33), (20, 33), (30, 33), (99, 1)]
-        );
-        assert_eq!(
-            split_money(90, &[10, 20, 30], 99),
-            vec![(10, 30), (20, 30), (30, 30)]
-        );
+        assert_eq!(split_money(7, &[5, 9], 9), vec![(5, 3), (9, 3)]);
+        assert_eq!(split_money(2, &[1, 2, 3], 1), vec![(1, 0), (2, 0), (3, 0)]);
     }
 
     #[test]
