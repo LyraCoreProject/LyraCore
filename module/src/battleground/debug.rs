@@ -3,6 +3,7 @@
 use lyracore_shared::battleground::Side;
 use spacetimedb::{reducer, ReducerContext, Table};
 
+use super::tables::game_battleground;
 use super::JoinSource;
 use crate::game_character;
 
@@ -105,4 +106,48 @@ pub fn debug_tick_battlegrounds(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     super::tick(ctx);
     Ok(())
+}
+
+/// Sets Arathi Basin node `node`, 0 to 4, to `state`, a `NodeState` wire byte, with its banner,
+/// map icon and capture minute.
+#[reducer]
+pub fn debug_set_arathi_node(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    node: u8,
+    state: u8,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    super::arathi::set_node(ctx, instance_id, node, state)
+}
+
+/// Sets each side's score: captures in Warsong Gulch, resources in Arathi Basin.
+#[reducer]
+pub fn debug_set_battleground_score(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    alliance: u32,
+    horde: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let table = ctx.db.game_battleground();
+    let mut battleground = table
+        .instance_id()
+        .find(instance_id)
+        .ok_or("no battleground runs in that Instance")?;
+    battleground.alliance_score = alliance;
+    battleground.horde_score = horde;
+    table.instance_id().update(battleground);
+    Ok(())
+}
+
+/// The Character casts an Opening spell on the GameObject, as CMSG_CAST_SPELL would.
+#[reducer]
+pub fn debug_open_battleground_object(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    go_guid: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    super::open_lock(ctx, character_guid, go_guid).ok_or("no battleground holds that GameObject")?
 }

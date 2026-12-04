@@ -4,7 +4,9 @@ use lyracore_shared::battleground::{self as shared, Side};
 use spacetimedb::{ReducerContext, Table};
 
 use crate::game_world_entity;
+use crate::gameobject::game_gameobject;
 
+mod arathi;
 mod battle;
 mod debug;
 mod queue;
@@ -17,7 +19,8 @@ pub(crate) use battle::{leave, Departure};
 pub(crate) use queue::{JoinRefusal, JoinSource};
 pub(crate) use tables::{
     sweep_delete_game_battleground_player, sweep_delete_game_battleground_queue_player,
-    sweep_transfer_game_battleground_player, sweep_transfer_game_battleground_queue_player,
+    sweep_delete_game_battleground_score, sweep_transfer_game_battleground_player,
+    sweep_transfer_game_battleground_queue_player, sweep_transfer_game_battleground_score,
 };
 
 use tables::{
@@ -200,7 +203,16 @@ pub(crate) fn release_graveyard(
 ) -> Option<(crate::graveyard::Graveyard, u64)> {
     let (battleground, player) = participation(ctx, character_guid)?;
     let side = Side::from_index(player.side)?;
-    let id = rules::of(battleground.kind)?.graveyard(&battleground, side);
+    let at = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(character_guid)
+        .map_or((0.0, 0.0), |ghost| {
+            let stands = crate::world::position(ctx, &ghost);
+            (stands.x, stands.y)
+        });
+    let id = rules::of(battleground.kind)?.graveyard(ctx, &battleground, side, at);
     let graveyard = battle::safe_loc(ctx, id, None)?;
     Some((graveyard, battleground.instance_id))
 }
@@ -210,9 +222,9 @@ pub(crate) fn spirit_released(ctx: &ReducerContext, character_guid: u64) {
 }
 
 pub(crate) use battle::{
-    arrived, character_killed, initial_world_states, logged_out, moved, positions, raid_mates,
-    raid_members, raid_of, restore_at_login, scoreboard, spirit_guide_time, team_chat_audience,
-    teleporting,
+    arrived, casts_refused, character_killed, initial_world_states, logged_out, moved, positions,
+    raid_mates, raid_members, raid_of, restore_at_login, scoreboard, spirit_guide_time,
+    team_chat_audience, teleporting,
 };
 
 /// CMSG_AREA_SPIRIT_HEALER_QUEUE.
@@ -243,6 +255,30 @@ pub(crate) fn object_used(
         rules.object_used(ctx, &battleground, &player, object);
     }
     true
+}
+
+/// An Opening cast on a GameObject a battleground holds goes to its rules, as vmangos
+/// `EffectOpenLock` hands a banner to `EventPlayerClickedOnFlag`; `None` when none holds it.
+pub(crate) fn open_lock(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    go_guid: u64,
+) -> Option<Result<(), String>> {
+    let object = ctx
+        .db
+        .game_gameobject()
+        .guid()
+        .find(go_guid)
+        .filter(|object| holds(ctx, object))?;
+    Some(
+        crate::gameobject::usable_go(ctx, character_guid, go_guid)
+            .map_err(|refusal| refusal.detail)
+            .and_then(|_| {
+                object_used(ctx, character_guid, &object)
+                    .then_some(())
+                    .ok_or_else(|| "the battleground refuses the use".to_string())
+            }),
+    )
 }
 
 /// Returns whether a battleground or its entrance took the trigger.
