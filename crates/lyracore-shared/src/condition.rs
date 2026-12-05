@@ -1,0 +1,725 @@
+//! vmangos `ConditionEntry` (Conditions.cpp at d9173eca): one Condition graph for every caller.
+//! docs/schema.md#conditions holds the stored codes, the translated kinds and each caller's subjects.
+
+use crate::constants::gossip_condition as encoded;
+
+/// A vmangos `ConditionType`; the stored code is the vmangos number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConditionKind {
+    Not,
+    Any,
+    All,
+    Always,
+    Aura,
+    Item,
+    ItemEquipped,
+    AreaId,
+    ReputationRankMin,
+    Team,
+    Skill,
+    QuestRewarded,
+    QuestTaken,
+    ArgentDawnCommission,
+    ActiveGameEvent,
+    RaceClass,
+    Level,
+    SourceEntry,
+    Spell,
+    QuestAbsent,
+    ItemWithBank,
+    Gender,
+    IsPlayer,
+    SkillBelow,
+    ReputationRankMax,
+    MapId,
+    HasPet,
+    HealthPercent,
+    ManaPercent,
+    InCombat,
+    InGroup,
+    Alive,
+    PvpRank,
+    SpawnGuid,
+    LocalTime,
+    DistanceToPosition,
+    AreaExplored,
+    /// A vmangos type the Module has no state for, or a code vmangos does not define.
+    Unsupported(i32),
+}
+
+const CODES: [(i32, ConditionKind); 37] = [
+    (-3, ConditionKind::Not),
+    (-2, ConditionKind::Any),
+    (-1, ConditionKind::All),
+    (0, ConditionKind::Always),
+    (1, ConditionKind::Aura),
+    (2, ConditionKind::Item),
+    (3, ConditionKind::ItemEquipped),
+    (4, ConditionKind::AreaId),
+    (5, ConditionKind::ReputationRankMin),
+    (6, ConditionKind::Team),
+    (7, ConditionKind::Skill),
+    (8, ConditionKind::QuestRewarded),
+    (9, ConditionKind::QuestTaken),
+    (10, ConditionKind::ArgentDawnCommission),
+    (12, ConditionKind::ActiveGameEvent),
+    (14, ConditionKind::RaceClass),
+    (15, ConditionKind::Level),
+    (16, ConditionKind::SourceEntry),
+    (17, ConditionKind::Spell),
+    (22, ConditionKind::QuestAbsent),
+    (23, ConditionKind::ItemWithBank),
+    (27, ConditionKind::Gender),
+    (28, ConditionKind::IsPlayer),
+    (29, ConditionKind::SkillBelow),
+    (30, ConditionKind::ReputationRankMax),
+    (33, ConditionKind::MapId),
+    (40, ConditionKind::HasPet),
+    (41, ConditionKind::HealthPercent),
+    (42, ConditionKind::ManaPercent),
+    (43, ConditionKind::InCombat),
+    (45, ConditionKind::InGroup),
+    (46, ConditionKind::Alive),
+    (51, ConditionKind::PvpRank),
+    (52, ConditionKind::SpawnGuid),
+    (53, ConditionKind::LocalTime),
+    (54, ConditionKind::DistanceToPosition),
+    (59, ConditionKind::AreaExplored),
+];
+
+/// vmangos `CONDITION_WOW_PATCH`; the importer settles it against the pinned patch.
+pub const WOW_PATCH: i32 = 24;
+
+pub mod flag {
+    pub const REVERSE_RESULT: u8 = 0x1;
+    pub const SWAP_TARGETS: u8 = 0x2;
+}
+
+impl ConditionKind {
+    pub fn from_code(code: i32) -> Self {
+        CODES
+            .iter()
+            .find(|(stored, _)| *stored == code)
+            .map_or(Self::Unsupported(code), |&(_, kind)| kind)
+    }
+
+    pub fn code(self) -> i32 {
+        match self {
+            Self::Unsupported(code) => code,
+            kind => CODES
+                .iter()
+                .find(|(_, stored)| *stored == kind)
+                .map_or(i32::MIN, |&(code, _)| code),
+        }
+    }
+
+    /// vmangos `ConditionTargets`: the subjects the check must supply, after a swap.
+    fn needs(self) -> Needs {
+        use ObjectClass::{Character, Object, Unit};
+        match self {
+            Self::Not
+            | Self::Any
+            | Self::All
+            | Self::Always
+            | Self::ActiveGameEvent
+            | Self::LocalTime
+            | Self::Unsupported(_) => Needs::Nothing,
+            Self::Aura
+            | Self::Level
+            | Self::HasPet
+            | Self::HealthPercent
+            | Self::ManaPercent
+            | Self::InCombat
+            | Self::Alive => Needs::Target(Unit),
+            Self::Item
+            | Self::ItemEquipped
+            | Self::ReputationRankMin
+            | Self::Team
+            | Self::Skill
+            | Self::QuestRewarded
+            | Self::QuestTaken
+            | Self::ArgentDawnCommission
+            | Self::RaceClass
+            | Self::Spell
+            | Self::QuestAbsent
+            | Self::ItemWithBank
+            | Self::SkillBelow
+            | Self::ReputationRankMax
+            | Self::InGroup
+            | Self::PvpRank
+            | Self::AreaExplored => Needs::Target(Character),
+            Self::Gender | Self::IsPlayer | Self::DistanceToPosition => Needs::Target(Object),
+            Self::SourceEntry | Self::SpawnGuid => Needs::Source(Object),
+            Self::AreaId => Needs::Either,
+            Self::MapId => Needs::Map,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ObjectClass {
+    Object,
+    Unit,
+    Character,
+}
+
+impl ObjectClass {
+    fn admits(self, kind: ObjectKind) -> bool {
+        match self {
+            Self::Object => true,
+            Self::Unit => kind != ObjectKind::GameObject,
+            Self::Character => kind == ObjectKind::Character,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Needs {
+    Nothing,
+    Target(ObjectClass),
+    Source(ObjectClass),
+    Either,
+    Map,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Condition {
+    pub kind: ConditionKind,
+    /// The vmangos int32 values as their bits; a kind reads them signed where vmangos compares
+    /// signed values.
+    pub values: [u32; 4],
+    pub flags: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuestState {
+    /// The quest template does not exist.
+    Missing,
+    Absent,
+    Incomplete,
+    Complete,
+    Failed,
+    Rewarded,
+}
+
+/// Who a fact is about: the Character or unit acted on, or the object acting. Swapped targets
+/// exchange them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+    Target,
+    Source,
+}
+
+impl Subject {
+    fn other(self) -> Self {
+        match self {
+            Self::Target => Self::Source,
+            Self::Source => Self::Target,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ObjectKind {
+    #[default]
+    Character,
+    Creature,
+    GameObject,
+}
+
+/// What a condition reads of one subject in one read.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SubjectFacts {
+    pub kind: ObjectKind,
+    /// A creature or GameObject template entry; 0 for a Character.
+    pub entry: u32,
+    /// The World Source guid of a placed creature or GameObject; 0 otherwise.
+    pub spawn_guid: u32,
+    pub level: u32,
+    pub race: u8,
+    pub class: u8,
+    /// 0 male, 1 female, 2 none.
+    pub gender: u8,
+    pub alive: bool,
+    pub in_combat: bool,
+    pub health_percent: f32,
+    pub mana_percent: f32,
+    /// A Character, or a unit a Character owns or controls.
+    pub player_owned: bool,
+}
+
+/// The facts one check reads. `None` means the check cannot answer, which makes the condition
+/// unavailable; a subject the check lacks is `subject` returning `None`, which fails the condition.
+/// An implementation reads each kind of fact once per check, whatever the number of rows it gates.
+pub trait ConditionFacts {
+    fn subject(&mut self, who: Subject) -> Option<SubjectFacts>;
+    /// The map the check runs on, else the source's, else the target's.
+    fn map_id(&mut self) -> Option<u32>;
+    fn position(&mut self, _who: Subject) -> Option<[f32; 3]> {
+        None
+    }
+    fn zone_and_area(&mut self, _who: Subject) -> Option<(u32, u32)> {
+        None
+    }
+    fn quest(&mut self, _who: Subject, _quest: u32) -> Option<QuestState> {
+        None
+    }
+    fn game_event_running(&mut self, _event: u32) -> Option<bool> {
+        None
+    }
+    /// `effect` names one effect index; `None` asks for any effect of the spell.
+    fn has_aura(&mut self, _who: Subject, _spell: u32, _effect: Option<u8>) -> Option<bool> {
+        None
+    }
+    /// vmangos `CONDITION_AD_COMMISSION_AURA`: an Aura of spell visual 3580 on an ability or a
+    /// spell castable while mounted.
+    fn argent_dawn_commission(&mut self, _who: Subject) -> Option<bool> {
+        None
+    }
+    fn item_count(&mut self, _who: Subject, _item: u32, _with_bank: bool) -> Option<u32> {
+        None
+    }
+    fn item_equipped(&mut self, _who: Subject, _item: u32) -> Option<bool> {
+        None
+    }
+    /// 0 Hated to 7 Exalted.
+    fn reputation_rank(&mut self, _who: Subject, _faction: u32) -> Option<u8> {
+        None
+    }
+    /// The base value, without bonuses; `Some(None)` when the Character does not know the skill.
+    fn skill(&mut self, _who: Subject, _skill: u32) -> Option<Option<u16>> {
+        None
+    }
+    fn knows_spell(&mut self, _who: Subject, _spell: u32) -> Option<bool> {
+        None
+    }
+    fn has_pet(&mut self, _who: Subject) -> Option<bool> {
+        None
+    }
+    fn in_group(&mut self, _who: Subject) -> Option<bool> {
+        None
+    }
+    /// The rank number the client shows, 0 for none to 14.
+    fn honor_rank(&mut self, _who: Subject) -> Option<u8> {
+        None
+    }
+    fn area_explored(&mut self, _who: Subject, _area: u32) -> Option<bool> {
+        None
+    }
+    /// The Realm Clock's hour and minute.
+    fn clock(&mut self) -> Option<(u32, u32)> {
+        None
+    }
+}
+
+/// An unknown result cannot become eligible through NOT, reverse-result flags, or OR.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unavailable {
+    Missing(u32),
+    MissingQuest(u32),
+    Cycle(u32),
+    Unsupported(i32),
+    Operands(i32),
+    Flags(u8),
+    Limit,
+    /// The check cannot read a fact this kind needs.
+    Fact(i32),
+}
+
+/// Only `Ok(true)` permits; every caller treats an unavailable condition as not met.
+pub fn evaluate(
+    id: u32,
+    facts: &mut impl ConditionFacts,
+    condition: impl Fn(u32) -> Option<Condition>,
+) -> Result<bool, Unavailable> {
+    Evaluation::new(Some(facts), &condition).reference(id)
+}
+
+/// A gossip option's stored `(cond_type, value1, value2)`; only `Ok(true)` shows or runs it.
+pub fn evaluate_option(
+    kind: u32,
+    value1: u32,
+    value2: u32,
+    facts: &mut impl ConditionFacts,
+    condition: impl Fn(u32) -> Option<Condition>,
+) -> Result<bool, Unavailable> {
+    let condition_kind = match kind {
+        encoded::NONE => return Ok(true),
+        encoded::QUEST_TAKEN => ConditionKind::QuestTaken,
+        encoded::QUEST_REWARDED => ConditionKind::QuestRewarded,
+        encoded::NEVER => return Ok(false),
+        encoded::LEVEL => ConditionKind::Level,
+        encoded::TEAM => ConditionKind::Team,
+        encoded::RACE_CLASS => ConditionKind::RaceClass,
+        encoded::QUEST_NONE => ConditionKind::QuestAbsent,
+        encoded::REFERENCE => return evaluate(value1, facts, condition),
+        _ => return Err(Unavailable::Unsupported(kind as i32)),
+    };
+    Evaluation::new(Some(facts), &condition).row(Condition {
+        kind: condition_kind,
+        values: [value1, value2, 0, 0],
+        flags: 0,
+    })
+}
+
+/// Whether the graph under `id` can ever be answered: every kind translated, every operand and
+/// flag valid, every reference present and the graph acyclic and bounded.
+pub fn validate(id: u32, condition: impl Fn(u32) -> Option<Condition>) -> Result<(), Unavailable> {
+    Evaluation::<NoFacts, _>::new(None, &condition)
+        .reference(id)
+        .map(drop)
+}
+
+/// vmangos `ConditionEntry::CanBeUsedWithoutPlayer`: NOT follows value1, AND and OR value1 and
+/// value2 only, and any other kind holds unless it reads a Character target.
+pub fn usable_without_character(id: u32, condition: impl Fn(u32) -> Option<Condition>) -> bool {
+    fn walk(id: u32, condition: &dyn Fn(u32) -> Option<Condition>, depth: usize) -> bool {
+        let Some(row) = condition(id).filter(|_| depth < 32) else {
+            return false;
+        };
+        let [a, b, ..] = row.values;
+        match row.kind {
+            ConditionKind::Not => walk(a, condition, depth + 1),
+            ConditionKind::Any | ConditionKind::All => {
+                walk(a, condition, depth + 1) && walk(b, condition, depth + 1)
+            }
+            kind => kind.needs() != Needs::Target(ObjectClass::Character),
+        }
+    }
+    walk(id, &condition, 0)
+}
+
+/// vmangos `ConditionEntry::GetTeam`: the team a root team condition names. A reversed or swapped
+/// root names none here, where vmangos reads its team as if it were plain.
+pub fn team(id: u32, condition: impl Fn(u32) -> Option<Condition>) -> Option<u32> {
+    condition(id)
+        .filter(|row| row.kind == ConditionKind::Team && row.flags == 0)
+        .map(|row| row.values[0])
+}
+
+struct NoFacts;
+
+impl ConditionFacts for NoFacts {
+    fn subject(&mut self, _who: Subject) -> Option<SubjectFacts> {
+        None
+    }
+
+    fn map_id(&mut self) -> Option<u32> {
+        None
+    }
+}
+
+struct Evaluation<'a, F: ?Sized, C> {
+    // `None` validates: every operand is checked and every reference followed, nothing is read.
+    facts: Option<&'a mut F>,
+    condition: &'a C,
+    swapped: bool,
+    path: Vec<u32>,
+    remaining: usize,
+}
+
+fn compare(value: i64, operand: i64, operator: u32) -> bool {
+    match operator {
+        0 => value == operand,
+        1 => value >= operand,
+        _ => value <= operand,
+    }
+}
+
+impl<'a, F, C> Evaluation<'a, F, C>
+where
+    F: ConditionFacts + ?Sized,
+    C: Fn(u32) -> Option<Condition>,
+{
+    fn new(facts: Option<&'a mut F>, condition: &'a C) -> Self {
+        Self {
+            facts,
+            condition,
+            swapped: false,
+            path: Vec::new(),
+            remaining: 256,
+        }
+    }
+
+    fn reference(&mut self, id: u32) -> Result<bool, Unavailable> {
+        if self.path.contains(&id) {
+            return Err(Unavailable::Cycle(id));
+        }
+        if self.path.len() >= 32 || self.remaining == 0 {
+            return Err(Unavailable::Limit);
+        }
+        self.remaining -= 1;
+        let row = (self.condition)(id).ok_or(Unavailable::Missing(id))?;
+        self.path.push(id);
+        let result = self.row(row);
+        self.path.pop();
+        result
+    }
+
+    /// vmangos `ConditionEntry::Meets`: a missing subject fails the row before its reverse flag.
+    fn row(&mut self, row: Condition) -> Result<bool, Unavailable> {
+        if row.flags & !(flag::REVERSE_RESULT | flag::SWAP_TARGETS) != 0 {
+            return Err(Unavailable::Flags(row.flags));
+        }
+        operands(row)?;
+        let swap = row.flags & flag::SWAP_TARGETS != 0;
+        self.swapped ^= swap;
+        let result = self.swapped_row(row);
+        self.swapped ^= swap;
+        let result = result?;
+        Ok(result.is_some_and(|met| met ^ (row.flags & flag::REVERSE_RESULT != 0)))
+    }
+
+    /// `Ok(None)` when the check lacks a subject the kind needs.
+    fn swapped_row(&mut self, row: Condition) -> Result<Option<bool>, Unavailable> {
+        let [a, b, c, d] = row.values;
+        match row.kind {
+            ConditionKind::Not => return Ok(Some(!self.reference(a)?)),
+            ConditionKind::Any | ConditionKind::All => {
+                let mut result = row.kind == ConditionKind::All;
+                for id in [a, b]
+                    .into_iter()
+                    .chain([c, d].into_iter().filter(|id| *id != 0))
+                {
+                    // Evaluate every operand: a true branch cannot conceal an unsupported sibling.
+                    let child = self.reference(id)?;
+                    result = if row.kind == ConditionKind::All {
+                        result && child
+                    } else {
+                        result || child
+                    };
+                }
+                return Ok(Some(result));
+            }
+            ConditionKind::Unsupported(kind) => return Err(Unavailable::Unsupported(kind)),
+            _ => {}
+        }
+        let swapped = self.swapped;
+        let Some(facts) = self.facts.as_deref_mut() else {
+            return Ok(Some(false));
+        };
+        let mut facts = Swapped { facts, swapped };
+        if !facts.supplies(row.kind.needs()) {
+            return Ok(None);
+        }
+        leaf(&mut facts, row).map(Some)
+    }
+}
+
+struct Swapped<'f, F: ?Sized> {
+    facts: &'f mut F,
+    swapped: bool,
+}
+
+impl<F: ConditionFacts + ?Sized> Swapped<'_, F> {
+    fn who(&self, who: Subject) -> Subject {
+        if self.swapped {
+            who.other()
+        } else {
+            who
+        }
+    }
+
+    fn subject(&mut self, who: Subject) -> Option<SubjectFacts> {
+        let who = self.who(who);
+        self.facts.subject(who)
+    }
+
+    fn supplies(&mut self, needs: Needs) -> bool {
+        match needs {
+            Needs::Nothing => true,
+            Needs::Target(class) => self
+                .subject(Subject::Target)
+                .is_some_and(|facts| class.admits(facts.kind)),
+            Needs::Source(class) => self
+                .subject(Subject::Source)
+                .is_some_and(|facts| class.admits(facts.kind)),
+            Needs::Either => {
+                self.subject(Subject::Source).is_some() || self.subject(Subject::Target).is_some()
+            }
+            Needs::Map => self.facts.map_id().is_some(),
+        }
+    }
+}
+
+fn fact<T>(kind: ConditionKind, value: Option<T>) -> Result<T, Unavailable> {
+    value.ok_or(Unavailable::Fact(kind.code()))
+}
+
+/// vmangos `ConditionEntry::Evaluate` for one translated leaf whose subjects are present.
+fn leaf<F: ConditionFacts + ?Sized>(
+    facts: &mut Swapped<'_, F>,
+    row: Condition,
+) -> Result<bool, Unavailable> {
+    use ConditionKind as K;
+    let [a, b, c, d] = row.values;
+    let (signed_a, signed_b) = (i64::from(a as i32), i64::from(b as i32));
+    let kind = row.kind;
+    let target = facts.who(Subject::Target);
+    let source = facts.who(Subject::Source);
+    let target_facts = |facts: &mut Swapped<'_, F>| fact(kind, facts.subject(Subject::Target));
+    Ok(match kind {
+        K::Always => true,
+        K::Aura => {
+            let effect = u8::try_from(signed_b).ok();
+            fact(kind, facts.facts.has_aura(target, a, effect))?
+        }
+        K::Item | K::ItemWithBank => {
+            fact(
+                kind,
+                facts.facts.item_count(target, a, kind == K::ItemWithBank),
+            )? >= b
+        }
+        K::ItemEquipped => fact(kind, facts.facts.item_equipped(target, a))?,
+        K::AreaId => {
+            let searcher = if facts.subject(Subject::Source).is_some() {
+                source
+            } else {
+                target
+            };
+            let (zone, area) = fact(kind, facts.facts.zone_and_area(searcher))?;
+            zone == a || area == a
+        }
+        K::ReputationRankMin => fact(kind, facts.facts.reputation_rank(target, a))? >= b as u8,
+        K::ReputationRankMax => fact(kind, facts.facts.reputation_rank(target, a))? <= b as u8,
+        K::Team => crate::faction::team_for_race(target_facts(facts)?.race) == a,
+        K::Skill => {
+            fact(kind, facts.facts.skill(target, a))?.is_some_and(|base| u32::from(base) >= b)
+        }
+        K::SkillBelow => {
+            let known = fact(kind, facts.facts.skill(target, a))?;
+            if b == 1 {
+                known.is_none()
+            } else {
+                known.is_some_and(|base| u32::from(base) < b)
+            }
+        }
+        K::QuestRewarded | K::QuestTaken | K::QuestAbsent => {
+            let state = match fact(kind, facts.facts.quest(target, a))? {
+                QuestState::Missing => return Err(Unavailable::MissingQuest(a)),
+                state => state,
+            };
+            match kind {
+                K::QuestRewarded => state == QuestState::Rewarded,
+                K::QuestTaken => matches!(
+                    (state, b),
+                    (QuestState::Incomplete, 0 | 1)
+                        | (QuestState::Complete, 0 | 2)
+                        | (QuestState::Incomplete | QuestState::Complete, 3..)
+                ),
+                _ => matches!(state, QuestState::Absent | QuestState::Failed),
+            }
+        }
+        K::ArgentDawnCommission => fact(kind, facts.facts.argent_dawn_commission(target))?,
+        K::ActiveGameEvent => fact(kind, facts.facts.game_event_running(a))?,
+        K::RaceClass => {
+            let character = target_facts(facts)?;
+            let bit = |id: u8| id.checked_sub(1).and_then(|v| 1u32.checked_shl(v.into()));
+            let (Some(race), Some(class)) = (bit(character.race), bit(character.class)) else {
+                return Err(Unavailable::Operands(kind.code()));
+            };
+            (a == 0 || race & a != 0) && (b == 0 || class & b != 0)
+        }
+        K::Level => compare(i64::from(target_facts(facts)?.level), signed_a, b),
+        K::SourceEntry => {
+            let entry = fact(kind, facts.subject(Subject::Source))?.entry;
+            entry == a || [b, c, d].into_iter().any(|id| id != 0 && id == entry)
+        }
+        K::SpawnGuid => {
+            let guid = fact(kind, facts.subject(Subject::Source))?.spawn_guid;
+            guid != 0 && [a, b, c, d].contains(&guid)
+        }
+        K::Spell => fact(kind, facts.facts.knows_spell(target, a))? == (b == 0),
+        K::Gender => target_facts(facts)?.gender == a as u8,
+        K::IsPlayer => {
+            let subject = target_facts(facts)?;
+            if a == 0 {
+                subject.kind == ObjectKind::Character
+            } else {
+                subject.kind != ObjectKind::GameObject && subject.player_owned
+            }
+        }
+        K::MapId => fact(kind, facts.facts.map_id())? == a,
+        K::HasPet => fact(kind, facts.facts.has_pet(target))?,
+        K::HealthPercent => compare(target_facts(facts)?.health_percent as i64, signed_a, b),
+        K::ManaPercent => compare(target_facts(facts)?.mana_percent as i64, signed_a, b),
+        K::InCombat => target_facts(facts)?.in_combat,
+        K::Alive => target_facts(facts)?.alive,
+        K::InGroup => fact(kind, facts.facts.in_group(target))?,
+        K::PvpRank => compare(
+            i64::from(fact(kind, facts.facts.honor_rank(target))?),
+            signed_a,
+            b,
+        ),
+        K::LocalTime => {
+            let (hour, minute) = fact(kind, facts.facts.clock())?;
+            hour >= a && (hour > a || minute >= b) && hour <= c && (hour < c || minute <= d)
+        }
+        K::DistanceToPosition => {
+            let [x, y, z] = fact(kind, facts.facts.position(target))?;
+            let at = [a, b, c].map(|value| value as i32 as f32);
+            let (dx, dy, dz) = (x - at[0], y - at[1], z - at[2]);
+            (dx * dx + dy * dy + dz * dz).sqrt() <= d as i32 as f32
+        }
+        K::AreaExplored => fact(kind, facts.facts.area_explored(target, a))?,
+        K::Not | K::Any | K::All | K::Unsupported(_) => {
+            return Err(Unavailable::Operands(kind.code()))
+        }
+    })
+}
+
+/// vmangos `ConditionEntry::IsValid`, for the operands a translated kind reads.
+fn operands(row: Condition) -> Result<(), Unavailable> {
+    use ConditionKind as K;
+    let [a, b, c, d] = row.values;
+    let signed_b = b as i32;
+    let valid = match row.kind {
+        K::Not => a != 0,
+        K::Any | K::All => a != 0 && b != 0,
+        K::Always
+        | K::ArgentDawnCommission
+        | K::IsPlayer
+        | K::MapId
+        | K::HasPet
+        | K::InCombat
+        | K::InGroup
+        | K::Alive
+        | K::Unsupported(_) => true,
+        K::Aura => a != 0 && signed_b <= 2,
+        K::Item | K::ItemWithBank => a != 0 && signed_b >= 1,
+        K::ItemEquipped
+        | K::AreaId
+        | K::QuestRewarded
+        | K::QuestAbsent
+        | K::ActiveGameEvent
+        | K::SourceEntry
+        | K::SpawnGuid
+        | K::AreaExplored => a != 0,
+        K::ReputationRankMin | K::ReputationRankMax => a != 0 && b <= 7,
+        K::Team => matches!(
+            a,
+            crate::faction::TEAM_ALLIANCE | crate::faction::TEAM_HORDE
+        ),
+        K::Skill | K::SkillBelow => a != 0 && signed_b >= 1,
+        K::QuestTaken => a != 0,
+        // Each nonzero mask must contain a playable race or class.
+        K::RaceClass => {
+            (a != 0 || b != 0) && (a == 0 || a & 0xff != 0) && (b == 0 || b & 0x5df != 0)
+        }
+        K::Level => (1..=255).contains(&a) && b <= 2,
+        K::Spell => a != 0 && b <= 1,
+        K::Gender => a <= 1,
+        K::HealthPercent | K::ManaPercent => (1..=100).contains(&a) && b <= 2,
+        K::PvpRank => a <= 14 && b <= 2,
+        K::LocalTime => a <= 23 && b <= 59 && c <= 23 && d <= 59,
+        K::DistanceToPosition => (d as i32) > 0,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(Unavailable::Operands(row.kind.code()))
+    }
+}
+
+#[cfg(test)]
+mod tests;
