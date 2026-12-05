@@ -317,9 +317,10 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
         .map(|t| (t.target_map, t.x, t.y, t.z, t.o, t.condition_id));
     crate::quest::on_areatrigger_entered(ctx, player_guid, trigger_id);
     if let Some((target_map, x, y, z, o, condition_id)) = teleport_target {
-        // vmangos checks the condition with the Character as target and source, and shows the
-        // trigger's message, which the import does not carry.
+        // vmangos checks the condition with the Character as target and source, except for a GM,
+        // and shows the trigger's message, which the import does not carry.
         if condition_id != 0
+            && !crate::auth::is_game_master(ctx, player_guid)
             && !crate::condition::Check::for_character(ctx, player_guid)
                 .source(crate::condition::Party::Unit(player_guid))
                 .holds(condition_id)

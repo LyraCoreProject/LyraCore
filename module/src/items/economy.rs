@@ -75,12 +75,13 @@ pub(crate) fn apply_buy_bank_slot(
 }
 
 /// The offers `vendor` shows `character_guid`, in list order: vmangos `IsVendorItemVisible`, which
-/// the list and a purchase both ask.
+/// the list and a purchase both ask, and which shows a GM every offer.
 pub(crate) fn vendor_offers(
     ctx: &ReducerContext,
     character_guid: u64,
     vendor: &crate::WorldEntity,
 ) -> Vec<(NpcVendor, ItemTemplate)> {
+    let mut game_master = None;
     let mut check = None;
     let mut offers: Vec<_> = ctx
         .db
@@ -89,6 +90,8 @@ pub(crate) fn vendor_offers(
         .filter(vendor.entry)
         .filter(|offer| {
             offer.condition_id == 0
+                || *game_master
+                    .get_or_insert_with(|| crate::auth::is_game_master(ctx, character_guid))
                 || check
                     .get_or_insert_with(|| {
                         crate::condition::Check::for_character(ctx, character_guid)

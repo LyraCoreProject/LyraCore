@@ -883,6 +883,8 @@ pub(crate) fn accept_gates(
 struct CharacterQuestHistory<'a> {
     ctx: &'a ReducerContext,
     character_guid: u64,
+    /// The quest's condition answer, so an offer's Gate and mark evaluate it once.
+    condition: std::cell::Cell<Option<(u32, bool)>>,
 }
 
 impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
@@ -931,7 +933,13 @@ impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
     }
 
     fn condition_met(&self, condition_id: u32) -> bool {
-        crate::condition::Check::for_character(self.ctx, self.character_guid).holds(condition_id)
+        if let Some((_, met)) = self.condition.get().filter(|&(id, _)| id == condition_id) {
+            return met;
+        }
+        let met = crate::condition::Check::for_character(self.ctx, self.character_guid)
+            .holds(condition_id);
+        self.condition.set(Some((condition_id, met)));
+        met
     }
 }
 
@@ -1035,6 +1043,7 @@ fn acceptance_inputs<'a>(
         history: CharacterQuestHistory {
             ctx,
             character_guid: player.guid,
+            condition: std::cell::Cell::new(None),
         },
     }
 }
