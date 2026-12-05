@@ -387,6 +387,35 @@ pub fn build_owner_summon_values(owner_guid: u64, pet_guid: u64) -> (u16, Vec<u8
     })
 }
 
+/// UNIT_FIELD_CHARM of a charmer; zero when its charm ends.
+pub fn build_charm_values(charmer_guid: u64, charmed_guid: u64) -> (u16, Vec<u8>) {
+    values(charmer_guid, |fields| {
+        fields.set_u64(idx::UNIT_CHARM, charmed_guid);
+    })
+}
+
+/// UNIT_FIELD_CHARMEDBY, faction and unit flags of a charmed unit; a zero `charmer_guid` ends it.
+pub fn build_charmed_values(
+    charmed_guid: u64,
+    charmer_guid: u64,
+    faction_template: u32,
+    unit_flags: u32,
+) -> (u16, Vec<u8>) {
+    values(charmed_guid, |fields| {
+        fields
+            .set_u64(idx::UNIT_CHARMEDBY, charmer_guid)
+            .set_u32(idx::UNIT_FACTIONTEMPLATE, faction_template)
+            .set_u32(idx::UNIT_FLAGS, unit_flags);
+    })
+}
+
+/// PLAYER_FARSIGHT: the unit a Character's camera follows; zero returns it to the Character.
+pub fn build_far_sight_values(guid: u64, viewed_guid: u64) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u64(idx::PLAYER_FARSIGHT, viewed_guid);
+    })
+}
+
 /// `None` for a slot beyond the Character's 128 skill slots.
 pub fn build_skill_values(guid: u64, slot: u8, skill: SkillSlot) -> Option<(u16, Vec<u8>)> {
     let field = skill_field(slot)?;

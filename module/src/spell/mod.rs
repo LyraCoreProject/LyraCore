@@ -2,6 +2,7 @@ pub(crate) mod area_aura;
 pub(crate) mod cast;
 pub(crate) mod chance_on_hit;
 mod channel_cost;
+pub(crate) mod charm;
 mod outcome;
 mod presentation;
 mod repair;
@@ -147,6 +148,7 @@ pub(crate) use tables::{
 pub(crate) use tables::{SpellCastEventKind, StrikeSwingReport};
 pub(crate) use taxonomy::DISARM_SWING_RETAINED_PCT;
 
+pub(crate) use charm::{sweep_delete_game_charm, sweep_transfer_game_charm};
 pub(crate) use tables::{
     sweep_delete_game_aura, sweep_delete_game_spell_cd, sweep_transfer_game_aura,
     sweep_transfer_game_spell_cd,

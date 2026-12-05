@@ -1,0 +1,666 @@
+//! Charm and possession, derived from `M_CHARM` control Auras; docs/schema.md#charm.
+
+mod body;
+mod gate;
+mod heartbeat;
+
+use lyracore_shared::constants::unit_flags::{IN_COMBAT, PLAYER_CONTROLLED, POSSESSED, PVP};
+use lyracore_shared::spell::taxonomy::M_CHARM;
+use spacetimedb::{table, ReducerContext, Table};
+
+use super::{auras_on, shed_auras, A_CONTROL};
+use crate::creatures::pet::{CMD_FOLLOW, CMD_STAY, REACT_DEFENSIVE, REACT_PASSIVE};
+use crate::{
+    game_creature_template, game_melee_attack, game_spell_effect, game_threat, game_world_entity,
+    Aura, SpellEffect, WorldEntity,
+};
+
+pub(crate) use body::command_attack;
+pub(super) use gate::{check, dismiss_before_cast};
+
+const AURA_MOD_POSSESS: u8 = 2;
+const AURA_MOD_CHARM: u8 = 6;
+const AURA_MOD_POSSESS_PET: u8 = 128;
+const AURA_AOE_CHARM: u8 = 177;
+/// vmangos `Aura::HandleAuraAoeCharm` charms for Chains of Kel'Thuzad alone.
+const CHAINS_OF_KELTHUZAD: u32 = 28410;
+
+/// A unit under charm or possession; docs/schema.md#charm says what the row restores.
+#[table(
+    accessor = game_charm,
+    index(accessor = by_charmer, btree(columns = [charmer_guid]))
+)]
+pub struct Charm {
+    #[primary_key]
+    pub charmed_guid: u64,
+    pub charmer_guid: u64,
+    pub spell_id: u32,
+    /// The EffectApplyAuraName of the Aura that holds the unit: 2, 6, 128 or 177.
+    pub kind: u8,
+    /// The faction template the unit returns to.
+    pub own_faction: u32,
+    /// The draw of a player-side heartbeat resist in hundredths of a percent; zero for none.
+    pub heartbeat_bp: u32,
+    /// The Pet Bar a Character charmer is shown for a creature: ten `action | state << 24`.
+    pub bar_buttons: Vec<u32>,
+    /// The spells that bar knows, each `spell | state << 24`.
+    pub bar_spells: Vec<u32>,
+}
+
+crate::outside_table_catalog!(game_charm);
+
+impl Charm {
+    /// Whether the charmer's client moves the unit: a possession, not a charm.
+    pub(crate) fn moves_the_unit(&self) -> bool {
+        Hold::of_row(self).moves_the_unit()
+    }
+
+    /// Eyes of the Beast: the unit is its possessor's own pet.
+    pub(crate) fn holds_own_pet(&self) -> bool {
+        Hold::of_row(self) == Hold::PetPossession
+    }
+
+    /// The milliseconds left of the Aura that holds the unit; zero for one that does not end.
+    pub(crate) fn time_left_ms(&self, ctx: &ReducerContext) -> u32 {
+        let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+        charm_auras(ctx, self.charmed_guid)
+            .iter()
+            .map(|aura| aura.expires_at.to_micros_since_unix_epoch())
+            .find(|&expiry| expiry != i64::MAX)
+            .map_or(0, |expiry| {
+                u32::try_from(expiry.saturating_sub(now) / 1_000).unwrap_or(0)
+            })
+    }
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_charm(ctx, character_guid) {
+    let charms = ctx.db.game_charm();
+    charms.charmed_guid().delete(character_guid);
+    charms.by_charmer().delete(character_guid);
+});
+// A charm ends when either unit leaves its Shard.
+crate::character_owned!(not_transported, fn sweep_transfer_game_charm());
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hold {
+    Charm,
+    Possession,
+    /// Eyes of the Beast: the Character moves its own pet, which keeps its owner and faction.
+    PetPossession,
+}
+
+impl Hold {
+    fn of_aura(kind: u8, parameter: i32, source_aura: i32, spell_id: u32) -> Option<Self> {
+        if kind != A_CONTROL || parameter != M_CHARM {
+            return None;
+        }
+        match (source_aura & 0xff) as u8 {
+            AURA_MOD_CHARM => Some(Self::Charm),
+            AURA_AOE_CHARM if spell_id == CHAINS_OF_KELTHUZAD => Some(Self::Charm),
+            AURA_MOD_POSSESS => Some(Self::Possession),
+            AURA_MOD_POSSESS_PET => Some(Self::PetPossession),
+            _ => None,
+        }
+    }
+
+    fn of(aura: &Aura) -> Option<Self> {
+        Self::of_aura(aura.eff_kind, aura.eff_p0, aura.eff_p1, aura.spell_id)
+    }
+
+    fn of_effect(effect: &SpellEffect) -> Option<Self> {
+        Self::of_aura(effect.kind, effect.p0, effect.p1, effect.spell_id)
+    }
+
+    fn of_row(charm: &Charm) -> Self {
+        match charm.kind {
+            AURA_MOD_POSSESS => Self::Possession,
+            AURA_MOD_POSSESS_PET => Self::PetPossession,
+            _ => Self::Charm,
+        }
+    }
+
+    fn code(self, aura: &Aura) -> u8 {
+        match self {
+            Self::Charm => (aura.eff_p1 & 0xff) as u8,
+            Self::Possession => AURA_MOD_POSSESS,
+            Self::PetPossession => AURA_MOD_POSSESS_PET,
+        }
+    }
+
+    fn moves_the_unit(self) -> bool {
+        self != Self::Charm
+    }
+}
+
+/// Whether the Aura effect charms or possesses, so its unit's charm must be projected again.
+pub(super) fn projects(kind: u8, parameter: i32) -> bool {
+    kind == A_CONTROL && parameter == M_CHARM
+}
+
+/// vmangos `SpellEntry::IsCharmSpell`: SPELL_AURA_MOD_CHARM or SPELL_AURA_MOD_POSSESS.
+pub(crate) fn is_charm_effect(effect: &SpellEffect) -> bool {
+    matches!(
+        Hold::of_effect(effect),
+        Some(Hold::Possession) | Some(Hold::Charm)
+    ) && (effect.p1 & 0xff) as u8 != AURA_AOE_CHARM
+}
+
+/// vmangos `HandleCancelAuraOpcode`: a client that moves another unit may cancel a harmful spell
+/// with a possess effect.
+pub(crate) fn may_cancel_possession(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    spell_id: u32,
+) -> bool {
+    matches!(mover_of(ctx, character_guid), Mover::Unit(_))
+        && ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(&spell_id)
+            .any(|effect| Hold::of_effect(&effect).is_some_and(Hold::moves_the_unit))
+}
+
+/// Whether `unit` is a creature a Character charmed or possessed; docs/schema.md#charm.
+pub(crate) fn is_character_charm(unit: &WorldEntity) -> bool {
+    !unit.is_player() && unit.has_character_owner() && unit.unit_flags & PLAYER_CONTROLLED != 0
+}
+
+/// The unit `charmer_guid` holds under charm or possession.
+pub(crate) fn charm_of(ctx: &ReducerContext, charmer_guid: u64) -> Option<Charm> {
+    let charms = ctx.db.game_charm();
+    if charms.count() == 0 {
+        return None;
+    }
+    charms.by_charmer().filter(charmer_guid).next()
+}
+
+pub(crate) fn store_bar(
+    ctx: &ReducerContext,
+    charmed_guid: u64,
+    buttons: Vec<u32>,
+    spells: Vec<u32>,
+) {
+    if let Some(charm) = held(ctx, charmed_guid) {
+        ctx.db.game_charm().charmed_guid().update(Charm {
+            bar_buttons: buttons,
+            bar_spells: spells,
+            ..charm
+        });
+    }
+}
+
+/// vmangos `Unit::IsCharmed`.
+pub(crate) fn is_charmed(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    held(ctx, unit_guid).is_some()
+}
+
+/// Whether a charm may hold `unit`, read from its own row; docs/schema.md#charm.
+pub(crate) fn may_be_held(unit: &WorldEntity) -> bool {
+    unit.is_player() || unit.owner_guid != 0
+}
+
+/// The charm that holds `charmed_guid`.
+pub(crate) fn held(ctx: &ReducerContext, charmed_guid: u64) -> Option<Charm> {
+    let charms = ctx.db.game_charm();
+    if charms.count() == 0 {
+        return None;
+    }
+    charms.charmed_guid().find(charmed_guid)
+}
+
+/// The charmed creature `unit_guid` when `charmer_guid` holds it.
+pub(crate) fn charmed_creature(
+    ctx: &ReducerContext,
+    charmer_guid: u64,
+    unit_guid: u64,
+) -> Option<WorldEntity> {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(unit_guid)
+        .filter(|unit| unit.owner_guid == charmer_guid && is_character_charm(unit))
+}
+
+/// The Character `charmer_guid` charms or possesses; vmangos lets CMSG_PET_ACTION command it.
+pub(crate) fn charmed_character(
+    ctx: &ReducerContext,
+    charmer_guid: u64,
+    unit_guid: u64,
+) -> Option<WorldEntity> {
+    held(ctx, unit_guid)
+        .filter(|charm| charm.charmer_guid == charmer_guid)
+        .and_then(|_| ctx.db.game_world_entity().guid().find(unit_guid))
+        .filter(WorldEntity::is_player)
+}
+
+/// The Character `charmer_guid` holds under a charm, which CMSG_PET_ACTION commands.
+pub(crate) fn commanded_character(ctx: &ReducerContext, charmer_guid: u64) -> Option<WorldEntity> {
+    let charm = charm_of(ctx, charmer_guid)?;
+    charmed_character(ctx, charmer_guid, charm.charmed_guid)
+}
+
+/// vmangos `Unit::GetCharmerOrOwnerPlayerOrPlayerItself` for a Character: its Character charmer,
+/// else itself.
+pub(crate) fn answering_character(ctx: &ReducerContext, character: &WorldEntity) -> u64 {
+    held(ctx, character.guid)
+        .map(|charm| charm.charmer_guid)
+        .filter(|&charmer| lyracore_shared::guid::high(charmer) == 0)
+        .unwrap_or(character.guid)
+}
+
+/// vmangos `Unit::GetAffectingPlayer` for a Character: `None` while a creature charms it.
+pub(crate) fn affecting_character(ctx: &ReducerContext, character: &WorldEntity) -> Option<u64> {
+    match held(ctx, character.guid) {
+        Some(charm) => {
+            (lyracore_shared::guid::high(charm.charmer_guid) == 0).then_some(charm.charmer_guid)
+        }
+        None => Some(character.guid),
+    }
+}
+
+/// Whose movement a Character's client sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mover {
+    /// The Character moves itself.
+    Itself,
+    /// The Character possesses this unit and moves it.
+    Unit(u64),
+    /// The Character is charmed: its client moves nothing.
+    Nothing,
+}
+
+/// vmangos `Player::GetMover`, and nothing for a Character that is itself charmed.
+pub(crate) fn mover_of(ctx: &ReducerContext, character_guid: u64) -> Mover {
+    let charms = ctx.db.game_charm();
+    if charms.count() == 0 {
+        return Mover::Itself;
+    }
+    if charms.charmed_guid().find(character_guid).is_some() {
+        return Mover::Nothing;
+    }
+    charms
+        .by_charmer()
+        .filter(character_guid)
+        .find(Charm::moves_the_unit)
+        .map_or(Mover::Itself, |charm| Mover::Unit(charm.charmed_guid))
+}
+
+/// The Character whose client moves `unit_guid`.
+pub(crate) fn possessor_of(ctx: &ReducerContext, unit_guid: u64) -> Option<u64> {
+    held(ctx, unit_guid)
+        .filter(Charm::moves_the_unit)
+        .map(|charm| charm.charmer_guid)
+}
+
+/// A unit gained or lost an Aura that holds it in place: its possessor's Motion Permit follows.
+pub(crate) fn hold_in_place_changed(ctx: &ReducerContext, unit_guid: u64) {
+    if let Some(possessor_guid) = possessor_of(ctx, unit_guid) {
+        crate::native::motion_permit::refresh_character(ctx, possessor_guid);
+    }
+}
+
+/// Gives `unit_guid` the charm its Auras hold it under, or ends the one they no longer hold.
+pub(super) fn project(ctx: &ReducerContext, unit_guid: u64) {
+    let holding =
+        auras_on(ctx, unit_guid).find_map(|aura| Hold::of(&aura).map(|hold| (hold, aura)));
+    let held = ctx.db.game_charm().charmed_guid().find(unit_guid);
+    match (held, holding) {
+        (None, Some((hold, aura))) => land(ctx, hold, &aura),
+        (Some(charm), None) => lift(ctx, &charm, true),
+        _ => {}
+    }
+}
+
+fn charm_auras(ctx: &ReducerContext, unit_guid: u64) -> Vec<Aura> {
+    auras_on(ctx, unit_guid)
+        .filter(|aura| projects(aura.eff_kind, aura.eff_p0))
+        .collect()
+}
+
+/// vmangos `Unit::RemoveCharmAuras`; false when no charm holds `charmed_guid`.
+pub(crate) fn release(ctx: &ReducerContext, charmed_guid: u64) -> bool {
+    let auras = charm_auras(ctx, charmed_guid);
+    let held = !auras.is_empty();
+    shed_auras(ctx, auras);
+    // A charm whose Aura is already gone, as a repair leaves it.
+    match ctx.db.game_charm().charmed_guid().find(charmed_guid) {
+        Some(charm) => {
+            lift(ctx, &charm, true);
+            true
+        }
+        None => held,
+    }
+}
+
+fn release_quietly(ctx: &ReducerContext, charm: &Charm) {
+    lift(ctx, charm, false);
+    shed_auras(ctx, charm_auras(ctx, charm.charmed_guid));
+}
+
+/// vmangos `Unit::Uncharm`: ends the charm `charmer_guid` holds.
+pub(crate) fn uncharm(ctx: &ReducerContext, charmer_guid: u64) {
+    if ctx.db.game_charm().count() == 0 {
+        return;
+    }
+    let held: Vec<u64> = ctx
+        .db
+        .game_charm()
+        .by_charmer()
+        .filter(charmer_guid)
+        .map(|charm| charm.charmed_guid)
+        .collect();
+    for charmed_guid in held {
+        release(ctx, charmed_guid);
+    }
+}
+
+/// vmangos `Unit::RemoveFromWorld`: ends the charms `unit_guid` holds and the one that holds it.
+pub(crate) fn left_world(ctx: &ReducerContext, unit_guid: u64) {
+    let charms = ctx.db.game_charm();
+    if charms.count() == 0 {
+        return;
+    }
+    let held: Vec<Charm> = charms
+        .by_charmer()
+        .filter(unit_guid)
+        .chain(charms.charmed_guid().find(unit_guid))
+        .collect();
+    for charm in held {
+        if charm.charmed_guid == unit_guid {
+            release_quietly(ctx, &charm);
+        } else {
+            release(ctx, charm.charmed_guid);
+        }
+    }
+}
+
+/// Ends the charm on a creature about to die, without a victim; true when the entity changed.
+pub(crate) fn release_dying(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    let Some(charm) = held(ctx, unit_guid) else {
+        return false;
+    };
+    release_quietly(ctx, &charm);
+    true
+}
+
+/// A tick of a charm Aura: its heartbeat resist, then the charmed Character's next action.
+/// True when the charm breaks.
+pub(super) fn tick(ctx: &ReducerContext, aura: &Aura, unit: &WorldEntity) -> bool {
+    if !projects(aura.eff_kind, aura.eff_p0) {
+        return false;
+    }
+    let Some(charm) = held(ctx, unit.guid) else {
+        return false;
+    };
+    heartbeat::breaks(ctx, &charm, aura, unit)
+        || (unit.is_player() && Hold::of_row(&charm) == Hold::Charm && body::act(ctx, &charm))
+}
+
+fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
+    let entities = ctx.db.game_world_entity();
+    let (Some(unit), Some(charmer)) = (
+        entities.guid().find(aura.target_guid),
+        entities.guid().find(aura.caster_guid),
+    ) else {
+        return;
+    };
+    // The cast Gate refuses these; a charm that lands on one anyway holds nothing.
+    let refused = unit.guid == charmer.guid
+        || unit.dead
+        || (hold.moves_the_unit() && !charmer.is_player())
+        || match hold {
+            Hold::PetPossession => unit.owner_guid != charmer.guid,
+            _ => !unit.is_player() && unit.owner_guid != 0,
+        };
+    if refused {
+        return;
+    }
+    // A Character holds one unit; Chains of Kel'Thuzad holds every Character it reached.
+    if charmer.is_player() {
+        uncharm(ctx, charmer.guid);
+    }
+
+    // vmangos `ModPossessPet` leaves the pet's fight alone.
+    if hold != Hold::PetPossession {
+        crate::creatures::pet::call_off(ctx, unit.guid);
+        super::interrupt_cast(ctx, unit.guid);
+        crate::combat::disengage_keeping_tag(ctx, unit.guid);
+    }
+    let Some(mut unit) = entities.guid().find(unit.guid) else {
+        return;
+    };
+    let charm = ctx.db.game_charm().insert(Charm {
+        charmed_guid: unit.guid,
+        charmer_guid: charmer.guid,
+        spell_id: aura.spell_id,
+        kind: hold.code(aura),
+        own_faction: unit.faction_template,
+        heartbeat_bp: heartbeat::player_side_draw(ctx, &unit, aura),
+        bar_buttons: Vec::new(),
+        bar_spells: Vec::new(),
+    });
+    if hold != Hold::PetPossession {
+        unit.faction_template = charmer.faction_template;
+    }
+    if unit.is_player() {
+        if !charmer.is_player() {
+            unit.unit_flags &= !PLAYER_CONTROLLED;
+        }
+    } else {
+        crate::creatures::leg::stop(ctx, &mut unit);
+        if hold != Hold::PetPossession {
+            unit.owner_guid = charmer.guid;
+            if charmer.is_player() {
+                unit.unit_flags |= PLAYER_CONTROLLED;
+            }
+        }
+    }
+    if hold.moves_the_unit() {
+        unit.unit_flags |= POSSESSED;
+        // The possessing client's clock replaces the server's.
+        unit.last_move_ms = 0;
+    }
+    unit.target_guid = 0;
+    let unit = unit.update(ctx);
+    if charmer.is_player() && hold != Hold::PetPossession {
+        let (command, react) = if hold == Hold::Charm {
+            (CMD_FOLLOW, REACT_DEFENSIVE)
+        } else {
+            (CMD_STAY, REACT_PASSIVE)
+        };
+        crate::creatures::pet::give_orders(ctx, charmer.guid, command, react);
+        if !unit.is_player() {
+            crate::creatures::pet_spell::charm_built(ctx, &unit, hold == Hold::Possession);
+        }
+    }
+    heartbeat::arm(ctx, &unit, &charm);
+    crate::native::charm::landed(ctx, &charm, &unit);
+    refresh_motion_permits(ctx, &charm);
+    crate::native::health::send(ctx, &unit);
+    if unit.is_player() && hold == Hold::Charm {
+        body::taken(ctx, &charm, &unit);
+    }
+}
+
+/// Restores the unit; `turns_on_charmer` makes a freed creature attack its former charmer.
+fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
+    ctx.db
+        .game_charm()
+        .charmed_guid()
+        .delete(charm.charmed_guid);
+    let entities = ctx.db.game_world_entity();
+    let hold = Hold::of_row(charm);
+    let charmer = entities.guid().find(charm.charmer_guid);
+    let charmer_commands =
+        lyracore_shared::guid::high(charm.charmer_guid) == 0 && hold != Hold::PetPossession;
+    if charmer_commands {
+        crate::creatures::pet::forget_orders(ctx, charm.charmer_guid);
+    }
+    let Some(unit) = entities.guid().find(charm.charmed_guid) else {
+        crate::native::charm::lifted(ctx, charm, None);
+        refresh_motion_permits(ctx, charm);
+        return;
+    };
+    if hold == Hold::PetPossession {
+        lift_pet_possession(ctx, charm, unit);
+        return;
+    }
+    // vmangos `HandleModCharm` does this for a creature, `ModPossess` for any unit.
+    if !unit.is_player() || hold == Hold::Possession {
+        remove_attackers_threat(ctx, unit.guid, charm.charmer_guid);
+    }
+    crate::creatures::pet::call_off(ctx, unit.guid);
+    super::interrupt_cast(ctx, unit.guid);
+    crate::combat::disengage_keeping_tag(ctx, unit.guid);
+    let stays_in_combat = unit.is_player()
+        && hold == Hold::Charm
+        && !unit.dead
+        && charmer
+            .as_ref()
+            .is_some_and(|charmer| !charmer.dead && charmer.unit_flags & IN_COMBAT != 0);
+    let Some(mut unit) = entities.guid().find(unit.guid) else {
+        return;
+    };
+    restore(ctx, &mut unit, charm, hold);
+    let unit = unit.update(ctx);
+    if hold.moves_the_unit() && !unit.is_player() {
+        // Observers last saw the possessing client's movement; a zero-length leg ends it here.
+        crate::creatures::leg::park(ctx, &unit);
+    }
+    if charmer_commands && !unit.is_player() {
+        crate::creatures::pet_spell::charm_ended(ctx, &unit);
+    }
+    crate::native::charm::lifted(ctx, charm, Some(&unit));
+    refresh_motion_permits(ctx, charm);
+    crate::native::health::send(ctx, &unit);
+    // vmangos `HandleModCharm` keeps a freed Character and its living, fighting charmer in combat;
+    // `ModPossess` stops a possessed one's combat.
+    if stays_in_combat {
+        crate::combat::enter_combat(ctx, unit.guid);
+        crate::combat::enter_combat(ctx, charm.charmer_guid);
+    }
+    if let Some(charmer) = charmer.filter(|charmer| {
+        turns_on_charmer
+            && !unit.is_player()
+            && !unit.dead
+            && !charmer.dead
+            && crate::combat::may_harm(ctx, &unit, charmer)
+    }) {
+        // vmangos `AttackedBy(caster)` and `AddThreat(caster, GetMaxHealth())`.
+        crate::combat::arm_creature_engagement(ctx, unit.guid, charmer.guid, false);
+        crate::threat::add_threat(ctx, unit.guid, charmer.guid, i64::from(unit.max_health));
+    }
+}
+
+fn restore(ctx: &ReducerContext, unit: &mut WorldEntity, charm: &Charm, hold: Hold) {
+    unit.faction_template = charm.own_faction;
+    unit.unit_flags &= !POSSESSED;
+    if unit.is_player() {
+        unit.unit_flags |= PLAYER_CONTROLLED;
+    } else {
+        unit.owner_guid = 0;
+        unit.unit_flags &= !PLAYER_CONTROLLED;
+        // vmangos clears the PvP flag its charmer gave it unless the creature is PvP by itself.
+        let own_pvp = ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(unit.entry)
+            .map_or(0, |template| template.unit_flags & PVP);
+        unit.unit_flags = (unit.unit_flags & !PVP) | own_pvp;
+    }
+    if hold.moves_the_unit() {
+        // The possessing client's clock leaves with it.
+        unit.last_move_ms = if unit.is_player() {
+            0
+        } else {
+            crate::time::now_ms_u32(ctx)
+        };
+        if !unit.is_player() {
+            unit.movement_flags &= !lyracore_shared::movement_flags::MOVING;
+        }
+    }
+    // vmangos `StopMoving`: a body the charm moved stops where its client draws it.
+    if unit.is_player() && hold == Hold::Charm {
+        crate::creatures::leg::stop(ctx, unit);
+    }
+    unit.target_guid = 0;
+}
+
+/// vmangos `ModPossessPet` unapply: the pet stays its owner's and keeps its fight.
+fn lift_pet_possession(ctx: &ReducerContext, charm: &Charm, mut pet: WorldEntity) {
+    pet.unit_flags &= !POSSESSED;
+    pet.last_move_ms = crate::time::now_ms_u32(ctx);
+    pet.movement_flags &= !lyracore_shared::movement_flags::MOVING;
+    let pet = pet.update(ctx);
+    crate::creatures::leg::park(ctx, &pet);
+    crate::native::charm::lifted(ctx, charm, Some(&pet));
+    refresh_motion_permits(ctx, charm);
+}
+
+/// vmangos `Unit::RemoveAttackersThreat`: each creature attacking the freed unit drops its threat
+/// on it and gains one threat on its former charmer.
+fn remove_attackers_threat(ctx: &ReducerContext, unit_guid: u64, charmer_guid: u64) {
+    let attackers: Vec<u64> = ctx
+        .db
+        .game_melee_attack()
+        .by_target()
+        .filter(&unit_guid)
+        .map(|attack| attack.attacker_guid)
+        .filter(|&attacker| attacker != charmer_guid && lyracore_shared::guid::high(attacker) != 0)
+        .collect();
+    let threats = ctx.db.game_threat();
+    for attacker in attackers {
+        let rows: Vec<u64> = threats
+            .by_creature()
+            .filter(&attacker)
+            .filter(|row| row.source_guid == unit_guid)
+            .map(|row| row.id)
+            .collect();
+        for id in rows {
+            threats.id().delete(id);
+        }
+        crate::threat::add_threat(ctx, attacker, charmer_guid, 1);
+    }
+}
+
+fn refresh_motion_permits(ctx: &ReducerContext, charm: &Charm) {
+    for guid in [charm.charmer_guid, charm.charmed_guid] {
+        if lyracore_shared::guid::high(guid) == 0 {
+            crate::native::motion_permit::refresh_character(ctx, guid);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lyracore_shared::spell::taxonomy::M_POLY;
+
+    #[test]
+    fn only_a_charm_control_aura_charms_and_an_area_charm_only_for_chains_of_kelthuzad() {
+        let hold = |source, spell| Hold::of_aura(A_CONTROL, M_CHARM, source, spell);
+        assert_eq!(hold(6, 1098), Some(Hold::Charm));
+        assert_eq!(hold(2, 605), Some(Hold::Possession));
+        assert_eq!(hold(128, 1002), Some(Hold::PetPossession));
+        assert_eq!(hold(177, CHAINS_OF_KELTHUZAD), Some(Hold::Charm));
+        assert_eq!(hold(177, 26740), None);
+        assert_eq!(hold(177, 28225), None);
+        assert_eq!(Hold::of_aura(A_CONTROL, M_POLY, 6, 1098), None);
+    }
+
+    #[test]
+    fn a_charm_spell_is_a_charm_or_a_possession_and_not_the_area_charm_or_eyes_of_the_beast() {
+        let effect = |source: i32, spell_id| SpellEffect {
+            kind: A_CONTROL,
+            p0: M_CHARM,
+            p1: source,
+            ..SpellEffect::blank(spell_id, 0)
+        };
+        assert!(is_charm_effect(&effect(6, 1098)));
+        assert!(is_charm_effect(&effect(2, 605)));
+        assert!(!is_charm_effect(&effect(128, 1002)));
+        assert!(!is_charm_effect(&effect(177, CHAINS_OF_KELTHUZAD)));
+    }
+}

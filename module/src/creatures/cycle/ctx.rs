@@ -958,8 +958,10 @@ impl CastSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
-                // A Character's pet casts from its bar and its autocast spells instead.
-                if crate::creatures::pet_power::is_character_pet(&c) {
+                // A Character's pet or charm casts from its bar and its autocast spells instead.
+                if crate::creatures::pet_power::is_character_pet(&c)
+                    || crate::spell::charm::is_character_charm(&c)
+                {
                     return None;
                 }
                 let guid = c.guid;
@@ -1131,7 +1133,9 @@ impl CtxWorld<'_> {
             selectable,
             attackable: !unit.dead && selectable && crate::combat::may_harm(ctx, caster, unit),
             missing_health_pct: missing_health_pct(unit.health, unit.max_health),
-            controlled: crate::spell::cannot_react(ctx, unit.guid),
+            controlled: crate::spell::cannot_react(ctx, unit.guid)
+                || (crate::spell::charm::may_be_held(unit)
+                    && crate::spell::charm::is_charmed(ctx, unit.guid)),
             fights_victim,
         }
     }
@@ -1151,7 +1155,11 @@ impl CtxWorld<'_> {
         let immune = target.guid != caster.guid
             && crate::spell::spell_is_harmful(hdr, effects)
             && crate::spell::school_refuses_spell(ctx, caster.guid, target, hdr, true);
+        // A charm would take the only unit the caster fights.
+        let charms_its_only_enemy = effects.iter().any(crate::spell::charm::is_charm_effect)
+            && crate::threat::threat_list_len(ctx, caster.guid) == 1;
         immune
+            || charms_its_only_enemy
             || effects.iter().any(|effect| {
                 effect.kind == E_SUMMON_GUARDIANS
                     && u32::try_from(effect.p0).is_ok_and(|entry| {
@@ -1735,8 +1743,10 @@ impl PetSink for CtxWorld<'_> {
                             combat_target: pet::owner_combat_target(self.ctx, &o),
                         }),
                     dead: p.dead,
-                    suppressed: crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
-                    casting: crate::creatures::pet_power::is_character_pet(&p)
+                    suppressed: p.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED
+                        != 0
+                        || crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
+                    casting: pet_spell::has_bar(&p)
                         && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid),
                     command: PetOrder::of(command, command_target),
                     react: PetReact::of(react),

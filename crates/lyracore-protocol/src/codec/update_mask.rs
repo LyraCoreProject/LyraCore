@@ -30,6 +30,7 @@ pub mod idx {
 
     pub const UNIT_CHARM: u16 = 6;
     pub const UNIT_SUMMON: u16 = 8;
+    pub const UNIT_CHARMEDBY: u16 = 10;
     pub const UNIT_SUMMONEDBY: u16 = 12;
     pub const UNIT_CREATEDBY: u16 = 14;
     pub const UNIT_TARGET: u16 = 16;

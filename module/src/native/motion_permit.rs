@@ -3,18 +3,28 @@ use lyracore_shared::movement_flags::ON_TRANSPORT;
 use spacetimedb::{table, ConnectionId, ReducerContext, Table};
 
 use super::NativePlayer;
+use crate::spell::charm::Mover;
 use crate::world::game_world_entity;
 
-/// A World Session whose own movement the Native Host relays to observers.
+/// A World Session whose movement the Native Host relays to observers.
 #[table(accessor = game_native_motion_permit)]
 pub struct NativeMotionPermit {
     #[primary_key]
     pub connection_id: ConnectionId,
+    /// The unit the session moves: its Character, or the unit that Character possesses.
     #[unique]
     pub character_guid: u64,
 }
 
-crate::outside_table_catalog!(game_native_motion_permit);
+/// vmangos `WorldSession::m_clientMoverGuid`, kept only while it is not the client's Character.
+#[table(accessor = game_native_client_mover)]
+pub struct NativeClientMover {
+    #[primary_key]
+    pub connection_id: ConnectionId,
+    pub mover_guid: u64,
+}
+
+crate::outside_table_catalog!(game_native_motion_permit, game_native_client_mover);
 
 crate::character_owned!(delete, fn sweep_delete_game_native_motion_permit(ctx, character_guid) {
     ctx.db
@@ -38,60 +48,109 @@ pub(crate) fn refresh_character(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-/// A held permit is re-checked only when the Transport flag may change.
-pub(super) fn moved(
-    ctx: &ReducerContext,
-    connection_id: ConnectionId,
-    guid: u64,
-    boarding_may_change: bool,
-) {
+/// The unit the session's movement packets move and whether a permit names it; `None` for no unit.
+pub(super) fn mover(ctx: &ReducerContext, player: &NativePlayer) -> Option<(u64, bool)> {
     let permit = ctx
         .db
         .game_native_motion_permit()
         .connection_id()
-        .find(connection_id);
-    if !boarding_may_change && permit.as_ref().is_some_and(|p| p.character_guid == guid) {
-        return;
-    }
-    // The movement's side effects can rewrite the World Session row, so read it again.
-    match super::world_session(ctx, guid) {
-        Some(current) if current.connection_id == connection_id => {
-            refresh(ctx, &current, permit);
-        }
-        _ => refresh_character(ctx, guid),
+        .find(player.connection_id);
+    match permit {
+        Some(permit) => Some((permit.character_guid, true)),
+        None => confirmed_mover(ctx, player.connection_id, player.character_guid)
+            .map(|mover_guid| (mover_guid, false)),
     }
 }
 
-/// Holds the permit while the Character moves freely and withdraws it otherwise.
+/// A held permit is re-checked only when the Transport flag may change.
+pub(super) fn moved(ctx: &ReducerContext, guid: u64, permitted: bool, boarding_may_change: bool) {
+    if permitted && !boarding_may_change {
+        return;
+    }
+    refresh_character(ctx, guid);
+}
+
+/// CMSG_SET_ACTIVE_MOVER; as vmangos, a unit the Module did not give the client is ignored.
+pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, mover_guid: u64) {
+    let (connection_id, guid) = (player.connection_id, player.character_guid);
+    let movers = ctx.db.game_native_client_mover();
+    if mover_guid == guid {
+        if movers.count() != 0 {
+            movers.connection_id().delete(connection_id);
+        }
+    } else if crate::spell::charm::mover_of(ctx, guid) == Mover::Unit(mover_guid) {
+        let row = NativeClientMover {
+            connection_id,
+            mover_guid,
+        };
+        if movers.connection_id().find(connection_id).is_some() {
+            movers.connection_id().update(row);
+        } else {
+            movers.insert(row);
+        }
+    } else {
+        return;
+    }
+    refresh_character(ctx, guid);
+}
+
+fn client_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> u64 {
+    let movers = ctx.db.game_native_client_mover();
+    if movers.count() == 0 {
+        return guid;
+    }
+    movers
+        .connection_id()
+        .find(connection_id)
+        .map_or(guid, |row| row.mover_guid)
+}
+
+/// vmangos `Player::GetConfirmedMover`: the Module's mover once the client has taken it, else the
+/// Character itself while the client still moves it and nothing charms it.
+fn confirmed_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> Option<u64> {
+    let mover_guid = match crate::spell::charm::mover_of(ctx, guid) {
+        Mover::Itself => guid,
+        Mover::Unit(unit_guid) => unit_guid,
+        Mover::Nothing => return None,
+    };
+    let client_mover = client_mover(ctx, connection_id, guid);
+    (client_mover == mover_guid || client_mover == guid).then_some(client_mover)
+}
+
+/// The confirmed mover, while it moves freely.
+fn free_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> Option<u64> {
+    let mover_guid = confirmed_mover(ctx, connection_id, guid)?;
+    let mover = ctx.db.game_world_entity().guid().find(mover_guid)?;
+    let free = (!mover.dead || mover.player_flags & GHOST != 0)
+        && mover.movement_flags & ON_TRANSPORT == 0
+        && !crate::taxi::is_in_flight(ctx, guid)
+        && !crate::spell::is_movement_blocked(ctx, mover_guid);
+    free.then_some(mover_guid)
+}
+
+/// Holds the permit while the World Session's mover moves freely and withdraws it otherwise.
 fn refresh(ctx: &ReducerContext, player: &NativePlayer, permit: Option<NativeMotionPermit>) {
     let (connection_id, guid) = (player.connection_id, player.character_guid);
-    let permitted = player.teleport.is_none()
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(guid)
-            .is_some_and(|entity| {
-                (!entity.dead || entity.player_flags & GHOST != 0)
-                    && entity.movement_flags & ON_TRANSPORT == 0
-            })
-        && !crate::taxi::is_in_flight(ctx, guid)
-        && !crate::spell::is_movement_blocked(ctx, guid);
+    let mover = if player.teleport.is_some() {
+        None
+    } else {
+        free_mover(ctx, connection_id, guid)
+    };
     let permits = ctx.db.game_native_motion_permit();
-    match (permit, permitted) {
-        (None, true) => {
+    match (permit, mover) {
+        (None, Some(character_guid)) => {
             permits.insert(NativeMotionPermit {
                 connection_id,
-                character_guid: guid,
+                character_guid,
             });
         }
-        (Some(permit), true) if permit.character_guid != guid => {
+        (Some(permit), Some(character_guid)) if permit.character_guid != character_guid => {
             permits.connection_id().update(NativeMotionPermit {
                 connection_id,
-                character_guid: guid,
+                character_guid,
             });
         }
-        (Some(_), false) => {
+        (Some(_), None) => {
             permits.connection_id().delete(connection_id);
         }
         _ => {}
@@ -103,4 +162,12 @@ pub(super) fn withdraw(ctx: &ReducerContext, connection_id: ConnectionId) {
         .game_native_motion_permit()
         .connection_id()
         .delete(connection_id);
+}
+
+pub(super) fn session_ended(ctx: &ReducerContext, connection_id: ConnectionId) {
+    withdraw(ctx, connection_id);
+    let movers = ctx.db.game_native_client_mover();
+    if movers.count() != 0 {
+        movers.connection_id().delete(connection_id);
+    }
 }

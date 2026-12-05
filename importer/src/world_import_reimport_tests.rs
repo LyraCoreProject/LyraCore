@@ -355,6 +355,7 @@ fn a_pets_reimport_replaces_every_table_of_the_pets_family() {
     reimport(
         "pets",
         &[
+            over("game_creature_charm_spell", "id", 900_001),
             over("game_pet_create_spell", "creature_entry", 900_001),
             over("game_pet_level_stats", "id", 900_001),
             over("game_pet_owner_aura", "id", 900_001),

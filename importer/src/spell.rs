@@ -61,11 +61,11 @@ use lyracore_shared::spell::taxonomy::{
     E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_POWER_BURN, E_RECALL_HOME, E_REDUCE_THREAT,
     E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SET_STANCE, E_SUMMON_GUARDIANS,
     E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT,
-    E_TRIGGER, E_WEAPON_STRIKE, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
-    P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
-    P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
-    P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_MOUNTED, SPEED_MOVE,
-    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPELL_ATTR_PASSIVE,
+    E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD,
+    P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM,
+    P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW,
+    P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_MOUNTED,
+    SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPELL_ATTR_PASSIVE,
     SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY,
     T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA,
     T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY,
@@ -432,6 +432,7 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
                 ModStun => M_STUN,
                 ModRoot => M_ROOT,
                 ModFear => M_FEAR,
+                ModCharm | ModPossess | ModPossessPet | AoeCharm => M_CHARM,
                 _ => M_POLY,
             };
             (mech, P_MECHANIC)
@@ -3219,7 +3220,13 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(
             imported,
-            [5, 6, 2, 25, 60].map(|source| (A_CONTROL, M_POLY, source))
+            [
+                (A_CONTROL, M_POLY, 5),
+                (A_CONTROL, M_CHARM, 6),
+                (A_CONTROL, M_CHARM, 2),
+                (A_CONTROL, M_POLY, 25),
+                (A_CONTROL, M_POLY, 60),
+            ]
         );
     }
 
@@ -5101,8 +5108,15 @@ pub(crate) mod tests {
         );
         assert_eq!(
             resolve_aura_params(A_CONTROL, ModCharm, 0),
-            (M_POLY, P_MECHANIC)
+            (M_CHARM, P_MECHANIC)
         );
+        for charm in [ModPossess, ModPossessPet, AoeCharm] {
+            assert_eq!(aura_mod_to_kind(charm), A_CONTROL);
+            assert_eq!(
+                resolve_aura_params(A_CONTROL, charm, 0),
+                (M_CHARM, P_MECHANIC)
+            );
+        }
     }
 
     #[test]

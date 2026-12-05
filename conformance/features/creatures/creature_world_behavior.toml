@@ -108,7 +108,7 @@ symbol = "slot_target"
 evidence = "Compatibility Manifest creatures.spell-slot-target; lyracore_shared::creature_spell_list::SlotTarget::of; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GetTargetByType."
 
 [[known_gaps]]
-description = "Of the checks Creature::TryToCast makes unless a slot carries CF_FORCE_CAST, the Module makes two: the target immune to the spell's school and the caster that already has a living guardian of the summoned entry. Four are absent for every slot: a spell that needs a target power type is cast at a target without it, a charm is cast with one unit on the threat list, a dismount spell is cast at an unmounted target, and a creature moving away from a fight by MoveDistance still casts. A forced slot keeps the routing skip, the feared refusal and the behind-target Gate, as in the Reference Server: its timed-fleeing check stands before the forced block, and Spell::CheckCast refuses a feared caster and a caster not behind its target for every cast."
+description = "Of the checks Creature::TryToCast makes unless a slot carries CF_FORCE_CAST, the Module makes three: the target immune to the spell's school, the caster that already has a living guardian of the summoned entry, and the charm cast with exactly one unit on the threat list. Three are absent for every slot: a spell that needs a target power type is cast at a target without it, a dismount spell is cast at an unmounted target, and a creature moving away from a fight by MoveDistance still casts. A forced slot keeps the routing skip, the feared refusal and the behind-target Gate, as in the Reference Server: its timed-fleeing check stands before the forced block, and Spell::CheckCast refuses a feared caster and a caster not behind its target for every cast."
 path = "module/src/creatures/cycle/ctx.rs"
 symbol = "unforced_cast_refused"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::TryToCast (TIMED_FLEEING_MOTION_TYPE before the block under `if (!(uiCastFlags & CF_FORCE_CAST))`), Spell::CheckCast and SpellEntry::IsFromBehindOnlySpell, Unit::GetGuardianCountWithEntry; 12 slots carry CF_FORCE_CAST and 49 slots summon a guardian at World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -144,10 +144,10 @@ symbol = "list_unit"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::MeetsSelectAttackingRequirement tests pTarget->ToPet(); World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: no creature_spells threat-target slot has bit 0x400 in targetParam1."
 
 [[known_gaps]]
-description = "A Spell List slot aimed at a controlled friend (target type 21) picks a creature that is stunned, confused or fleeing. The Reference Server also picks a charmed or a frozen creature. 1 slot uses the type at the pin."
+description = "A Spell List slot aimed at a controlled friend (target type 21) picks a creature that is stunned, confused, fleeing or charmed. The Reference Server also picks a frozen creature. 1 slot uses the type at the pin."
 path = "module/src/creatures/cycle/ctx.rs"
 symbol = "list_unit"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 FriendlyCCedInRangeCheck tests IsCharmed, IsFrozen and UNIT_STATE_CAN_NOT_REACT; module/src/spell/control.rs cannot_react covers the last; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_spells castTarget_1 to castTarget_8."
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 FriendlyCCedInRangeCheck tests IsCharmed, IsFrozen and UNIT_STATE_CAN_NOT_REACT; module/src/spell/control.rs cannot_react covers the last and spell::charm::is_charmed the first; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_spells castTarget_1 to castTarget_8."
 
 [[known_gaps]]
 description = "A threat-target slot whose spell has a range above 5 yards ignores the range's minimum, and a slot whose spell has no range and no effect radius reaches the caster alone even when an effect triggers a spell with a range. At the pin 1 threat-target slot has such a triggered spell."
