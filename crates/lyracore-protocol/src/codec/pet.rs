@@ -134,27 +134,20 @@ pub struct PetSheetView {
     pub stats: [u32; 5],
     pub armor: u32,
     pub attack_power: i32,
-    pub attack_power_bonus: i32,
+    /// Positive mods in the low half, negative mods in the high half, as vmangos writes them.
+    pub attack_power_mods: u32,
     pub attack_power_multiplier: f32,
     /// `None` leaves the swing range the CREATE gave.
     pub damage: Option<(f32, f32)>,
 }
 
 pub fn build_pet_sheet_values(pet: &PetSheetView) -> (u16, Vec<u8>) {
-    let bonus = pet
-        .attack_power_bonus
-        .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-    let attack_power_mods = if bonus >= 0 {
-        u32::from(bonus as u16)
-    } else {
-        u32::from(bonus as u16) << 16
-    };
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::UNIT_TRAINING_POINTS, pet.training_points)
         .set_u32(idx::UNIT_RESISTANCES, pet.armor)
         .set_u32(idx::UNIT_ATTACK_POWER, pet.attack_power as u32)
-        .set_u32(idx::UNIT_ATTACK_POWER_MODS, attack_power_mods)
+        .set_u32(idx::UNIT_ATTACK_POWER_MODS, pet.attack_power_mods)
         .set_f32(
             idx::UNIT_ATTACK_POWER_MULTIPLIER,
             pet.attack_power_multiplier,
@@ -287,7 +280,7 @@ mod tests {
             stats: [60, 50, 90, 30, 40],
             armor: 1_000,
             attack_power: 100,
-            attack_power_bonus: -30,
+            attack_power_mods: 0xFFE2_0028,
             attack_power_multiplier: 0.25,
             damage: Some((12.5, 15.0)),
         };
@@ -302,7 +295,7 @@ mod tests {
             (154, 40),
             (155, 1_000),
             (165, 100),
-            (166, 0xFFE2_0000),
+            (166, 0xFFE2_0028),
         ] {
             assert_eq!(update.field(index), Some(value), "field {index}");
         }
@@ -312,11 +305,9 @@ mod tests {
             (Some(12.5), Some(15.0))
         );
         let unchanged = sent_raw(&build_pet_sheet_values(&PetSheetView {
-            attack_power_bonus: 30,
             damage: None,
             ..sheet
         }));
-        assert_eq!(unchanged.field(166), Some(30));
         assert_eq!(unchanged.field(134), None);
     }
 

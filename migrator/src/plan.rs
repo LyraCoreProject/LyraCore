@@ -139,6 +139,13 @@ pub(crate) struct MigratedHunterPet {
     /// The ten bar buttons, each `action | state << 24`; empty for a new bar.
     #[serde(default)]
     pub(crate) buttons: Vec<u32>,
+    #[serde(default)]
+    pub(crate) react_state: u8,
+    /// What the pet's last untraining cost in copper, and when, in Unix seconds.
+    #[serde(default)]
+    pub(crate) untrain_cost: u32,
+    #[serde(default)]
+    pub(crate) untrained_at_secs: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -817,6 +824,9 @@ fn hunter_pet(
                 report,
             ),
             buttons: pet.buttons.clone(),
+            react_state: pet.react,
+            untrain_cost: pet.untrain_cost,
+            untrained_at_secs: pet.untrained_at_secs,
         })
 }
 
@@ -1837,6 +1847,9 @@ mod tests {
             happiness: 500_000,
             spells: vec![100 | (0xC1 << 24), 300 | (0x01 << 24)],
             buttons: Vec::new(),
+            react: 0,
+            untrain_cost: 5_000,
+            untrained_at_secs: 1_700_000_000,
         }
     }
 
@@ -1857,6 +1870,14 @@ mod tests {
             details.contains(&"pet Pet 1 does not migrate, because only the active pet migrates")
         );
         assert_eq!(active.spells, vec![100 | (0xC1 << 24)]);
+        assert_eq!(
+            (
+                active.react_state,
+                active.untrain_cost,
+                active.untrained_at_secs
+            ),
+            (0, 5_000, 1_700_000_000)
+        );
         assert!(details.contains(&"1 spells of pet Pet 2 not imported: 300"));
     }
 

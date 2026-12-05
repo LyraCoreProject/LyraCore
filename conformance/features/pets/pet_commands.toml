@@ -72,6 +72,12 @@ symbol = "take_level"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::InitStatsForLevel"
 
 [[known_gaps]]
+description = "Training points are a closed form, a Hunter pet's level for each loyalty level above the first less the cost of each known spell, so they differ from vmangos's running counter in three cases normal play does not reach: a summoned pet whose level falls when it syncs with its owner, a create spell that is not taught by a learn spell, which vmangos charges nothing for, and a counter edited by hand in the source database, which Character Migration does not read."
+path = "module/src/creatures/pet_training.rs"
+symbol = "available_points"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::GivePetLevel, Pet::InitPetCreateSpells and Pet::SetTP"
+
+[[known_gaps]]
 description = "A charmed or possessed creature has no bar. The Module has no charm or possession, so the pet requests reach only the Character's own pet; vmangos CharmInfo::InitCharmCreateSpells and InitPossessCreateSpells build a bar from the creature's four charm spell slots, and CMSG_PET_ACTION also commands a charmed Character."
 path = "module/src/creatures/pet_spell.rs"
 symbol = "edit_bar"

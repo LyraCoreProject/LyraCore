@@ -66,6 +66,10 @@ pub(crate) struct LegacyPet {
     pub(crate) spells: Vec<u32>,
     /// The ten saved bar buttons, each `action | state << 24`; empty when the saved bar is not ten.
     pub(crate) buttons: Vec<u32>,
+    pub(crate) react: u8,
+    /// What the pet's last untraining cost in copper, and when, in Unix seconds.
+    pub(crate) untrain_cost: u32,
+    pub(crate) untrained_at_secs: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -254,6 +258,9 @@ pub(crate) struct Dialect {
     pet_loyalty_points: &'static str,
     pet_happiness: &'static str,
     pet_action_bar: &'static str,
+    pet_react: &'static str,
+    pet_untrain_cost: &'static str,
+    pet_untrained_at: &'static str,
     guild_id: &'static str,
     guild_leader: &'static str,
     guild_emblem: [&'static str; 5],
@@ -289,6 +296,9 @@ const VMANGOS: Dialect = Dialect {
     pet_loyalty_points: "loyalty_points",
     pet_happiness: "current_happiness",
     pet_action_bar: "action_bar_data",
+    pet_react: "react_state",
+    pet_untrain_cost: "reset_talents_cost",
+    pet_untrained_at: "reset_talents_time",
     guild_id: "guild_id",
     guild_leader: "leader_guid",
     guild_emblem: [
@@ -330,6 +340,9 @@ const CMANGOS: Dialect = Dialect {
     pet_loyalty_points: "loyaltypoints",
     pet_happiness: "curhappiness",
     pet_action_bar: "abdata",
+    pet_react: "Reactstate",
+    pet_untrain_cost: "resettalents_cost",
+    pet_untrained_at: "resettalents_time",
     guild_id: "guildid",
     guild_leader: "leaderguid",
     guild_emblem: [
@@ -609,6 +622,9 @@ impl Dialect {
             ("slot", Integer),
             (self.pet_happiness, Integer),
             (self.pet_action_bar, Text),
+            (self.pet_react, Integer),
+            (self.pet_untrain_cost, Integer),
+            (self.pet_untrained_at, Integer),
         ]
     }
 }
@@ -990,6 +1006,9 @@ fn read_pets(
                 })
                 .collect::<Result<_>>()?,
             buttons: pet_buttons(&row.words(dialect.pet_action_bar).unwrap_or_default()),
+            react: row.number(dialect.pet_react)?,
+            untrain_cost: row.number(dialect.pet_untrain_cost)?,
+            untrained_at_secs: row.number(dialect.pet_untrained_at)?,
         });
     }
     Ok(pets)

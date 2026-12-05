@@ -630,6 +630,9 @@ fn hunter(catalogue: &Catalogue) -> Value {
         "happiness": 2_000_000,
         "spells": [],
         "buttons": [],
+        "react_state": 1,
+        "untrain_cost": 0,
+        "untrained_at_secs": 0,
     }});
     plan
 }
@@ -656,7 +659,8 @@ fn a_hunter_arrives_with_its_pet() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_migrated_pet_keeps_the_spells_and_bar_that_exist_here() {
+fn a_migrated_pet_keeps_its_react_state_its_last_untraining_and_the_spells_and_bar_that_exist_here()
+{
     const ACT_DISABLED: u32 = 0x81;
     const ACT_ENABLED: u32 = 0xC1;
     const MISSING_SPELL: u32 = 9_999_999;
@@ -678,6 +682,9 @@ fn a_migrated_pet_keeps_the_spells_and_bar_that_exist_here() {
         button(MISSING_SPELL, ACT_DISABLED)
     ]);
     plan["hunter_pet"]["some"]["buttons"] = json!(buttons);
+    plan["hunter_pet"]["some"]["react_state"] = json!(0);
+    plan["hunter_pet"]["some"]["untrain_cost"] = json!(5_000);
+    plan["hunter_pet"]["some"]["untrained_at_secs"] = json!(1_700_000_000u64);
     shard.assert_output_success(&migrate(&shard, &plan), "migrate_character");
 
     let guid = guid_of(&shard, "Migrant");
@@ -690,6 +697,14 @@ fn a_migrated_pet_keeps_the_spells_and_bar_that_exist_here() {
     buttons[3] = button(spell, ACT_ENABLED);
     buttons[4] = button(0, ACT_DISABLED);
     assert_eq!(bar["buttons"], column(&buttons));
+    let state = &shard.query_rows(&format!(
+        "SELECT react, untrain_cost FROM game_pet_state WHERE owner_guid = {guid}"
+    ))[0];
+    assert_eq!(
+        [state["react"].as_str(), state["untrain_cost"].as_str()],
+        ["0", "5000"],
+        "the pet keeps its Passive react state and the cost of its last untraining"
+    );
 }
 
 #[test]

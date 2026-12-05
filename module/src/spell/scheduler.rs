@@ -282,26 +282,23 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
     expires_at <= now && eff_kind != A_STEALTH
 }
 
-/// A channel's periodic trigger that fell due no later than its Aura's end is still owed when the
-/// pass runs after that end: the one tick of Tame Beast falls on the last instant of its channel.
-fn owes_channel_trigger(aura: &Aura) -> bool {
-    channel_trigger_owed(
-        aura.eff_kind,
-        aura.channel_target,
-        aura.next_tick_micros,
-        aura.expires_at,
-    )
+/// A channelled spell's periodic trigger that fell due no later than its Aura's end is still owed
+/// when the pass runs after that end, as vmangos `Aura::Update` delivers it: the one tick of Tame
+/// Beast falls on the last instant of its channel. The spell row is read only for such an Aura.
+fn owes_channel_trigger(ctx: &ReducerContext, aura: &Aura) -> bool {
+    channel_trigger_owed(aura, |spell_id| {
+        ctx.db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .is_some_and(|spell| spell.channelled())
+    })
 }
 
-fn channel_trigger_owed(
-    eff_kind: u8,
-    channel_target: u64,
-    next_tick_micros: i64,
-    expires_at: Timestamp,
-) -> bool {
-    eff_kind == A_PERIODIC_TRIGGER
-        && channel_target != 0
-        && next_tick_micros <= expires_at.to_micros_since_unix_epoch()
+fn channel_trigger_owed(aura: &Aura, channelled: impl FnOnce(u32) -> bool) -> bool {
+    aura.eff_kind == A_PERIODIC_TRIGGER
+        && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch()
+        && channelled(aura.spell_id)
 }
 
 // Run periodic effects before expiry so the final tick at the boundary is delivered.
@@ -321,7 +318,7 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
     let mut due: Vec<Aura> = auras
         .by_next_tick()
         .filter(1..=now_micros)
-        .filter(|a| a.period_ms > 0 && (a.expires_at >= now || owes_channel_trigger(a)))
+        .filter(|a| a.period_ms > 0 && (a.expires_at >= now || owes_channel_trigger(ctx, a)))
         .filter(|a| !ground_area::gave(ctx, a.id))
         .collect();
     super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
@@ -909,23 +906,62 @@ mod expiry_tests {
         assert!(is_due_for_expiry(A_MOD_STAT, expires_at, long_past));
     }
 
+    fn trigger(eff_kind: u8, next_tick_micros: i64) -> Aura {
+        Aura {
+            id: 1,
+            target_guid: 7,
+            caster_guid: 3,
+            spell_id: 1515,
+            slot: 0,
+            level: 10,
+            flags: 0,
+            applied_at: Timestamp::from_micros_since_unix_epoch(0),
+            expires_at: Timestamp::from_micros_since_unix_epoch(20_000_000),
+            effect_id: 1515 << 2,
+            eff_kind,
+            amount: 0,
+            eff_p0: 0,
+            eff_p0_kind: 0,
+            eff_p1: 13481,
+            period_ms: 20_000,
+            amount_remaining: 0,
+            stacks: 1,
+            next_tick_micros,
+            // Every periodic trigger aims at a unit, channelled or not.
+            channel_target: 7,
+            enters_combat: false,
+            proc_flags: 0,
+            proc_chance: 0,
+            proc_ppm: 0.0,
+            proc_ex: 0,
+            proc_school_mask: 0,
+            proc_family_name: 0,
+            proc_family_flags: 0,
+            proc_charges: 0,
+            proc_icd_ms: 0,
+            proc_ready_micros: 0,
+        }
+    }
+
     #[test]
-    fn a_channel_trigger_due_at_its_end_is_owed_and_one_due_after_it_is_not() {
-        let end = Timestamp::from_micros_since_unix_epoch(20_000_000);
-        assert!(channel_trigger_owed(A_PERIODIC_TRIGGER, 7, 20_000_000, end));
-        assert!(!channel_trigger_owed(
-            A_PERIODIC_TRIGGER,
-            7,
-            20_000_001,
-            end
+    fn only_a_channels_trigger_due_at_its_end_is_owed() {
+        let channel = |_| true;
+        let not_channel = |_| false;
+        assert!(channel_trigger_owed(
+            &trigger(A_PERIODIC_TRIGGER, 20_000_000),
+            channel
         ));
-        // A periodic trigger outside a channel and any other periodic Aura end with the pass.
         assert!(!channel_trigger_owed(
-            A_PERIODIC_TRIGGER,
-            0,
-            20_000_000,
-            end
+            &trigger(A_PERIODIC_TRIGGER, 20_000_001),
+            channel
         ));
-        assert!(!channel_trigger_owed(A_PERIODIC_DAMAGE, 7, 20_000_000, end));
+        assert!(!channel_trigger_owed(
+            &trigger(A_PERIODIC_TRIGGER, 20_000_000),
+            not_channel
+        ));
+        assert!(!channel_trigger_owed(
+            &trigger(A_PERIODIC_DAMAGE, 20_000_000),
+            channel
+        ));
     }
 }

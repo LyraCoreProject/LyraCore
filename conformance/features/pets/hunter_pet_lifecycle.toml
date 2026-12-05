@@ -222,13 +222,13 @@ function = "tame_beast_tames_at_the_end_of_its_channel_and_a_beast_being_tamed_r
 rung = "durable_module"
 
 [[tests]]
-path = "importer/src/spell.rs"
+path = "importer/src/spell_overrides.rs"
 function = "tame_beasts_periodic_dummy_resolves_to_the_tame_it_casts_and_no_other_spell_does"
 rung = "unit"
 
 [[tests]]
 path = "module/src/spell/scheduler.rs"
-function = "a_channel_trigger_due_at_its_end_is_owed_and_one_due_after_it_is_not"
+function = "only_a_channels_trigger_due_at_its_end_is_owed"
 rung = "unit"
 
 [[tests]]

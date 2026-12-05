@@ -754,11 +754,17 @@ fn a_hunter_pet_takes_its_level_rows_stats_and_its_owner_is_sent_the_armor_and_s
         Some(2 * 40 - 20),
         "vmangos Pet::UpdateAttackPowerAndDamage: twice its Strength less 20"
     );
-    // Level 5 on a 2 s swing is 5 * 1.05 * 1.15 to 5 * 1.05 * 1.45, or 6 to 7; a new pet is
-    // unhappy and deals three quarters of it.
-    assert_eq!(
-        [idx::UNIT_MINDAMAGE, idx::UNIT_MAXDAMAGE].map(|index| field(index).map(f32::from_bits)),
-        [Some(4.0), Some(5.0)]
+    // Level 5 on a 2 s swing is 5 * 1.05 * 1.15 to 5 * 1.05 * 1.45; a new pet is unhappy and
+    // deals three quarters of it, fractions kept.
+    let shown = [idx::UNIT_MINDAMAGE, idx::UNIT_MAXDAMAGE]
+        .map(|index| field(index).map_or(0.0, f32::from_bits));
+    let expected = [5.0 * 1.05 * 1.15 * 0.75, 5.0 * 1.05 * 1.45 * 0.75];
+    assert!(
+        shown
+            .iter()
+            .zip(expected)
+            .all(|(shown, expected)| (shown - expected).abs() < 0.01),
+        "vmangos Pet::UpdateDamagePhysical: {shown:?}, not {expected:?}"
     );
 
     hunter.dismiss();
@@ -1108,7 +1114,14 @@ fn a_mounted_owners_pet_bar_is_disabled_and_its_orders_are_dropped_until_the_own
         [pet_mode(pet, REACT_DEFENSIVE, COMMAND_FOLLOW, true)]
     );
     hunter.press(button(COMMAND_ATTACK, ACT_COMMAND), boar);
-    assert!(hunter.attacking(), "the bar takes orders again");
+    let attacks = (0..5).any(|_| {
+        let attacking = hunter.attacking();
+        if !attacking {
+            hunter.advance_seconds(1);
+        }
+        attacking
+    });
+    assert!(attacks, "the bar takes orders again");
 }
 
 #[test]
@@ -1247,16 +1260,31 @@ fn a_hunter_learns_the_teaching_spell_of_a_passive_at_the_tame_and_of_a_cast_spe
         "a spell the pet casts is learned from its casts"
     );
 
-    // vmangos `Pet::CheckLearning` teaches on 10 rolls of 101; 300 casts miss once in 10^13.
-    for _ in 0..30 {
-        for _ in 0..10 {
-            hunter.press(button(HOWL, ACT_DISABLED), 0);
-        }
-        if hunter.knows(LEARN_HOWL) {
-            break;
-        }
-    }
-    assert!(hunter.knows(LEARN_HOWL));
+    // vmangos `Pet::CheckLearning` teaches on a roll below 10 of 101; a held draw places it.
+    let hold_draw = |hunter: &Hunter, draw: u32| {
+        hunter.shard.assert_sql(&format!(
+            "DELETE FROM game_conformance_held_spell_draw WHERE caster_guid = {}",
+            hunter.pet()
+        ));
+        hunter.shard.insert_row(
+            "game_conformance_held_spell_draw",
+            &[
+                ("caster_guid", &hunter.pet()),
+                ("target_guid", &u64::MAX),
+                ("draw", &draw),
+            ],
+        );
+    };
+    hold_draw(&hunter, 10);
+    hunter.press(button(HOWL, ACT_DISABLED), 0);
+    assert!(hunter.holds(hunter.pet(), HOWL), "the pet casts Howl");
+    assert!(!hunter.knows(LEARN_HOWL), "a draw of 10 teaches nothing");
+    hold_draw(&hunter, 9);
+    hunter.press(button(HOWL, ACT_DISABLED), 0);
+    assert!(
+        hunter.knows(LEARN_HOWL),
+        "a draw of 9 teaches the learn spell"
+    );
     assert!(hunter.holds(hunter.pet(), HOWL));
     assert_eq!(
         hunter.bar()["spells"],

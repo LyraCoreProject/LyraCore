@@ -1,7 +1,7 @@
 schema_version = 1
 id = "unavailable_pet_controls"
 system = "pets"
-scope = "A Character edits the action bar of its own pet with CMSG_PET_SET_ACTION: one button change, or two that swap. A position past the ten buttons, a lone change that carries a command or reaction button, and a command or reaction that is not the one now at the other position leave the bar unchanged. A button for a spell the pet does not know is skipped. A spell button's state sets the spell's autocast on or off; removing the button keeps it. The server sends no reply. The bar and the known spells are kept with the pet: a Hunter pet's across dismissal, Call Pet, stabling, logout and a Transfer, and a summoned pet's for its owner and creature entry across summons. Abandoning a Hunter pet, and replacing it with a summon, deletes its bar. At each build a known spell that no longer exists is dropped and a button for a spell the pet does not know is emptied. A Hunter pet that arrives by Character Migration brings the spells its source saved that this Realm has, with their autocast state, and its saved bar, emptied the same way; a saved bar that is not ten buttons in known states arrives as a new bar. SMSG_PET_SPELLS shows the pet's react and command state, its ten buttons, its known spells and its running cooldowns after the pet's CREATE and again after a build changes them."
+scope = "A Character edits the action bar of its own pet with CMSG_PET_SET_ACTION: one button change, or two that swap. A position past the ten buttons, a lone change that carries a command or reaction button, and a command or reaction that is not the one now at the other position leave the bar unchanged. A button for a spell the pet does not know is skipped. A spell button's state sets the spell's autocast on or off; removing the button keeps it. The server sends no reply. The bar and the known spells are kept with the pet: a Hunter pet's across dismissal, Call Pet, stabling, logout and a Transfer, and a summoned pet's for its owner and creature entry across summons. Abandoning a Hunter pet, and replacing it with a summon, deletes its bar. At each build a known spell that no longer exists is dropped and a button for a spell the pet does not know is emptied. A Hunter pet that arrives by Character Migration brings the spells its source saved that this Realm has, with their autocast state, and its saved bar, emptied the same way; a saved bar that is not ten buttons in known states arrives as a new bar. It also brings its react state and the cost and time of its last untraining, so the next untraining continues the source's cost ladder. SMSG_PET_SPELLS shows the pet's react and command state, its ten buttons, its known spells and its running cooldowns after the pet's CREATE and again after a build changes them."
 requests = ["0x0174"]
 replies = ["0x0179"]
 dependencies = []
@@ -19,10 +19,10 @@ symbol = "WorldSession::HandlePetSetAction"
 status = "unverified"
 
 [[known_gaps]]
-description = "A Hunter pet that arrives by Character Migration takes the Defensive react state, its spell cooldowns and its saved Auras stay behind. vmangos and cmangos keep them in character_pet.reactstate, pet_spell_cooldown and pet_aura."
+description = "A Hunter pet that arrives by Character Migration leaves its spell cooldowns and its saved Auras behind. vmangos keeps them in pet_spell_cooldown and pet_aura."
 path = "module/src/character_migration.rs"
 symbol = "hunter_pet"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::LoadPetFromDB; MigratedHunterPet carries no react state, cooldown or Aura."
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::LoadPetFromDB; MigratedHunterPet carries no cooldown or Aura."
 
 [[tests]]
 path = "module/tests/pet_spells.rs"
@@ -51,7 +51,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/tests/character_migration.rs"
-function = "a_migrated_pet_keeps_the_spells_and_bar_that_exist_here"
+function = "a_migrated_pet_keeps_its_react_state_its_last_untraining_and_the_spells_and_bar_that_exist_here"
 rung = "durable_module"
 
 [[tests]]

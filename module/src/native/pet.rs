@@ -311,7 +311,7 @@ fn sheet(ctx: &ReducerContext, pet: &crate::WorldEntity) -> (u16, Vec<u8>) {
         stats: sheet.stats,
         armor: sheet.armor,
         attack_power: sheet.attack_power,
-        attack_power_bonus: sheet.attack_power_bonus,
+        attack_power_mods: sheet.attack_power_mods,
         attack_power_multiplier: sheet.attack_power_multiplier,
         damage: sheet.damage,
     })

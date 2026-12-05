@@ -6,7 +6,7 @@ use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
 use super::catalogue::{game_pet_owner_aura, game_pet_teach_spell, pet_teach_key};
 use super::hunter_pet::{HunterPet, PetKind};
-use super::pet::REACT_DEFENSIVE;
+use super::pet::{REACT_AGGRESSIVE, REACT_DEFENSIVE};
 use super::pet_spell::{self, Bar, BarOwner};
 use crate::skilldata::SkillAbility;
 use crate::spell::{CastGateRefusal, CastRefusalReason, SPELL_ATTR_PASSIVE};
@@ -112,6 +112,32 @@ pub(super) fn remember_react(ctx: &ReducerContext, pet: &WorldEntity, react: u8)
 /// Whether the pet has been untrained: its empty bar is then meant, not a bar yet to be filled.
 pub(super) fn was_untrained(ctx: &ReducerContext, pet: &WorldEntity) -> bool {
     state_of(ctx, pet).is_some_and(|row| row.untrain_cost != 0)
+}
+
+/// Stores the react state and last untraining a Character Migration brings with a Hunter pet: an
+/// unknown react state is Defensive and a cost past the 10 gold ceiling is 10 gold.
+pub(crate) fn store_migrated_state(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    hunter_pet_id: u64,
+    creature_entry: u32,
+    react: u8,
+    (untrain_cost, untrained_at_secs): (u32, u64),
+) {
+    let micros = i64::try_from(untrained_at_secs.saturating_mul(1_000_000)).unwrap_or(i64::MAX);
+    ctx.db.game_pet_state().insert(PetState {
+        id: 0,
+        owner_guid,
+        hunter_pet_id,
+        creature_entry,
+        react: if react <= REACT_AGGRESSIVE {
+            react
+        } else {
+            REACT_DEFENSIVE
+        },
+        untrain_cost: untrain_cost.min(10 * GOLD),
+        untrained_at: Timestamp::from_micros_since_unix_epoch(micros),
+    });
 }
 
 /// Deletes the state of a Hunter pet that is gone for good.
@@ -495,14 +521,26 @@ pub(super) fn pet_cast(ctx: &ReducerContext, pet: &WorldEntity, spell_id: u32) {
     {
         return;
     }
-    if ctx.random::<u32>() % 101 < 10 {
+    let stream = crate::conformance_rolls::RollStream::Caster(pet.guid);
+    if learns_from_cast(crate::conformance_rolls::draw(ctx, stream)) {
         crate::spell::learn_spell(ctx, pet.owner_guid, row.learn_spell);
     }
+}
+
+/// vmangos `Pet::CheckLearning`: `urand(0, 100) < 10`.
+fn learns_from_cast(draw: u32) -> bool {
+    draw % 101 < 10
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hunter_learns_from_a_cast_on_10_draws_of_101() {
+        assert!((0..101).filter(|&draw| learns_from_cast(draw)).count() == 10);
+        assert!(learns_from_cast(9) && !learns_from_cast(10) && learns_from_cast(101));
+    }
 
     #[test]
     fn a_pet_earns_its_level_for_each_loyalty_level_above_the_first() {

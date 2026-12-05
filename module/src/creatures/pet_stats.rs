@@ -132,10 +132,10 @@ fn swing_range(ctx: &ReducerContext, pet: &WorldEntity) -> Option<(f32, f32)> {
 /// The swing range of a Character's pet before happiness and disarm. `None` for any other unit,
 /// and for a summoned pet whose level row names no damage, which swings as its template does.
 pub(crate) fn pet_swing_range(ctx: &ReducerContext, pet: &WorldEntity) -> Option<(u32, u32)> {
-    if !super::pet_power::is_character_pet(pet) {
-        return None;
-    }
-    swing_range(ctx, pet).map(|(min, max)| (min as u32, max as u32))
+    super::pet_power::is_character_pet(pet)
+        .then(|| swing_range(ctx, pet))
+        .flatten()
+        .map(|(min, max)| (min as u32, max as u32))
 }
 
 /// What the pet tab of the owner's client shows and no stored row holds.
@@ -144,7 +144,8 @@ pub(crate) struct PetSheet {
     pub(crate) stats: [u32; 5],
     pub(crate) armor: u32,
     pub(crate) attack_power: i32,
-    pub(crate) attack_power_bonus: i32,
+    /// UNIT_FIELD_ATTACK_POWER_MODS: the positive mods low, the negative mods high.
+    pub(crate) attack_power_mods: u32,
     pub(crate) attack_power_multiplier: f32,
     pub(crate) damage: Option<(f32, f32)>,
 }
@@ -155,16 +156,20 @@ pub(crate) fn pet_sheet(ctx: &ReducerContext, pet: &WorldEntity) -> PetSheet {
         stats: [STAT_STR, STAT_AGI, STAT_STA, STAT_INT, STAT_SPI].map(stat),
         armor: crate::modifiers::effective_armor(ctx, pet),
         attack_power: attack_power_now(ctx, pet).0,
-        attack_power_bonus: crate::modifiers::combat_field_bonus(
+        attack_power_mods: crate::combat::attack_power_modifiers(
             ctx,
             pet.guid,
             COMBAT_ATTACK_POWER,
         ),
         attack_power_multiplier: crate::combat::melee_attack_power_multiplier(ctx, pet.guid),
-        damage: pet_swing_range(ctx, pet).map(|range| {
-            let (min, max) = super::scale_hunter_pet_swing(ctx, pet.guid, range);
-            (min as f32, max as f32)
-        }),
+        // vmangos `Pet::UpdateDamagePhysical` keeps the fractions the pet tab shows.
+        damage: super::pet_power::is_character_pet(pet)
+            .then(|| swing_range(ctx, pet))
+            .flatten()
+            .map(|(min, max)| {
+                let scale = super::pet_care::swing_happiness_scale(ctx, pet.guid);
+                (min * scale, max * scale)
+            }),
     }
 }
 

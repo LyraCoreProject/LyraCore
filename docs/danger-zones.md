@@ -1043,8 +1043,9 @@ END-appended with zero defaults, so the publish disconnects every client; no rep
 ([data ingestion](data-ingestion.md#full-source-import)): until then no spell costs training
 points and no family passive applies, a pet's Strength, Agility and Stamina read 0, and Tame Beast
 tames nothing. A blob from an older Shard has no `game_pet_state`, so each pet arrives Defensive.
-The `migrate_character` argument's `hunter_pet` gains `spells` and `buttons`, so use the Character
-Migration tool from the same revision as the Module.
+The `migrate_character` argument's `hunter_pet` gains `spells`, `buttons`, `react_state`,
+`untrain_cost` and `untrained_at_secs`, so use the Character Migration tool from the same revision
+as the Module.
 
 ### PvP Flag persistence migration
 
