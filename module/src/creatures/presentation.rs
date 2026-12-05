@@ -464,7 +464,10 @@ pub(crate) fn take_template(
     entity.npc_flags = template.npc_flags;
     entity.unit_flags = template.unit_flags | in_combat;
     entity.base_attack_time_ms = template.base_attack_time_ms;
-    entity.melee_school = template.damage_school;
+    // A guardian keeps the physical swing it spawned with.
+    if entity.owner_guid == 0 {
+        entity.melee_school = template.damage_school;
+    }
     entity.traits = (template.traits & lyracore_shared::constants::creature_traits::ON_UNIT)
         | (entity.traits & lyracore_shared::constants::creature_traits::RESTS);
     (entity.swing_time_ms, entity.off_hand_swing_time_ms) =
