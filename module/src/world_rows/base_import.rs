@@ -36,7 +36,8 @@ use crate::game_events::{
 };
 use crate::gameobject::{
     game_gameobject_pool, game_gameobject_pool_link, game_gameobject_pool_member,
-    game_gameobject_ritual, game_gameobject_template, game_gameobject_trap,
+    game_gameobject_ritual, game_gameobject_script_start, game_gameobject_summoned_spawn,
+    game_gameobject_template, game_gameobject_trap,
 };
 use crate::gossip::game_gossip_script;
 use crate::items::tables::{game_durability_cost, game_durability_quality, game_vendor_stock};
@@ -623,6 +624,14 @@ fn gameobject_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Res
             keyed!(db, mode, rows, game_gameobject_ritual.entry, |row| row
                 .entry
                 > 0)
+        }
+        "game_gameobject_script_start" => {
+            keyed!(db, mode, rows, game_gameobject_script_start.entry, |_| true)
+        }
+        "game_gameobject_summoned_spawn" => {
+            keyed!(db, mode, rows, game_gameobject_summoned_spawn.guid, |_| {
+                true
+            })
         }
         "game_gameobject_pool" => {
             if mode == LoadMode::Clear {

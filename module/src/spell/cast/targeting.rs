@@ -2,7 +2,8 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, SPELL_FAMILY_POTION,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, E_SEND_EVENT,
+    SPELL_FAMILY_POTION,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -1396,6 +1397,7 @@ pub(crate) fn apply_effect(
         | EffectKind::TameCreature
         | EffectKind::SummonObject
         | EffectKind::SummonPlayer
+        | EffectKind::SendEvent
         | EffectKind::LearnSpell => {
             apply_character_effect(ctx, e, caster_guid, target_guid, points)
         }
@@ -2206,6 +2208,10 @@ fn apply_character_effect(
         }
         E_LEARN_SPELL => {
             crate::spell::learn_from_effect(ctx, target_guid, e.trigger_spell);
+            EffectHit::none()
+        }
+        E_SEND_EVENT => {
+            crate::spell::send_event::send(ctx, caster_guid, e);
             EffectHit::none()
         }
         _ => EffectHit::none(),

@@ -763,6 +763,16 @@ pub(crate) fn event_happened(ctx: &ReducerContext, character_guid: u64, quest_en
     );
 }
 
+/// vmangos QUEST_STATUS_INCOMPLETE: taken, not failed, and its objectives not yet met.
+pub(crate) fn quest_is_incomplete(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    quest_entry: u32,
+) -> bool {
+    character_quest_row(ctx, character_guid, quest_entry)
+        .is_some_and(|quest| quest.is_active() && !quest_is_complete(ctx, &quest))
+}
+
 enum GiverKind {
     Creature(u32),
     GameObject(u32),

@@ -10,6 +10,7 @@ mod hostile_summon;
 pub(crate) mod hunter_pet;
 mod hunter_pet_aura;
 pub(crate) mod leg;
+pub(crate) mod patrol;
 pub(crate) mod pet;
 pub(crate) mod pet_care;
 pub(crate) mod pet_power;
@@ -58,7 +59,7 @@ pub(crate) use eventai::{
     replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_scripts_for_debug,
     replace_single_relay_for_debug, verify_summon_expiry_boundaries_for_debug,
 };
-pub(crate) use hostile_summon::{check_hostile_summon, summon_hostile};
+pub(crate) use hostile_summon::{check_hostile_summon, spell_focus_near, summon_hostile};
 pub use hunter_pet::PetKind;
 
 pub(crate) use hunter_pet::{

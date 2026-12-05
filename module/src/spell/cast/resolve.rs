@@ -2151,12 +2151,7 @@ impl GateCheck<'_> {
             }
             CastGate::GroundPointLineOfSight => Ok(()),
             CastGate::Dagger => check_dagger(ctx, caster.guid, hdr),
-            CastGate::SpellFocus => effects
-                .iter()
-                .filter(|effect| effect.kind == E_SUMMON_HOSTILE)
-                .try_for_each(|effect| {
-                    crate::creatures::check_hostile_summon(ctx, caster, hdr, effect).map(|_| ())
-                }),
+            CastGate::SpellFocus => check_spell_focus(ctx, caster, hdr, effects),
             CastGate::CastItem => check_cast_item(ctx, caster.guid, request.cast_item),
             CastGate::Reagents => self.check_reagents(),
             CastGate::ProductStorage => {
@@ -2697,6 +2692,21 @@ fn check_power(
         ));
     }
     Ok(())
+}
+
+fn check_spell_focus(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    hdr: &Spell,
+    effects: &[SpellEffect],
+) -> Result<(), CastGateRefusal> {
+    effects
+        .iter()
+        .filter(|effect| effect.kind == E_SUMMON_HOSTILE)
+        .try_for_each(|effect| {
+            crate::creatures::check_hostile_summon(ctx, caster, hdr, effect).map(|_| ())
+        })?;
+    crate::spell::send_event::check_focus(ctx, caster, effects)
 }
 
 fn check_effect_data(ctx: &ReducerContext, spell: &LoadedSpell) -> Result<(), CastGateRefusal> {

@@ -24,9 +24,29 @@ pub(crate) fn check_hostile_summon(
     {
         return Err(format!("summon template {} is missing", effect.p0).into());
     }
-    let radius = spell.range_yd.min(100) as f32;
+    spell_focus_near(
+        ctx,
+        caster,
+        effect.p1 as u32,
+        spell.range_yd.min(100) as f32,
+    )
+    .ok_or_else(|| {
+        CastGateRefusal::other(
+            CastRefusalReason::OutOfRange,
+            "required summoning circle is out of range",
+        )
+    })
+}
+
+/// vmangos `GameObjectFocusCheck`: the nearest shown spell focus `focus_id` within `reach_yd`.
+pub(crate) fn spell_focus_near(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    focus_id: u32,
+    reach_yd: f32,
+) -> Option<GameObject> {
     let at = crate::world::position(ctx, caster);
-    let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(at.x, at.y, radius);
+    let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(at.x, at.y, reach_yd);
     let mut nearest: Option<(f32, GameObject)> = None;
     for gx in gx0..=gx1 {
         for gy in gy0..=gy1 {
@@ -45,12 +65,12 @@ pub(crate) fn check_hostile_summon(
                 else {
                     continue;
                 };
-                if template.type_id != 8 || template.data0 != effect.p1 as u32 {
+                if focus.despawned || template.type_id != 8 || template.data0 != focus_id {
                     continue;
                 }
                 let distance_sq =
                     (focus.x - at.x).powi(2) + (focus.y - at.y).powi(2) + (focus.z - at.z).powi(2);
-                let allowed = radius.min(template.data1 as f32);
+                let allowed = reach_yd.min(template.data1 as f32);
                 if distance_sq <= allowed * allowed
                     && nearest.as_ref().is_none_or(|(distance, previous)| {
                         (distance_sq, focus.guid) < (*distance, previous.guid)
@@ -61,12 +81,7 @@ pub(crate) fn check_hostile_summon(
             }
         }
     }
-    nearest.map(|(_, focus)| focus).ok_or_else(|| {
-        CastGateRefusal::other(
-            CastRefusalReason::OutOfRange,
-            "required summoning circle is out of range",
-        )
-    })
+    nearest.map(|(_, focus)| focus)
 }
 
 pub(crate) fn summon_hostile(
