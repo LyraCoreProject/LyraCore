@@ -1,16 +1,24 @@
 //! A creature's rest state: what vmangos `Creature::LoadCreatureAddon` shows outside combat.
 
 use lyracore_shared::constants::{self, creature_traits, sheath_state, unit_dynamic_flags};
+use lyracore_shared::spell::taxonomy::KIND_AURA_BIT;
 use spacetimedb::ReducerContext;
 
 use super::spawn::{CreatureSpawn, CreatureTemplate};
-use crate::{game_creature_spawn, game_creature_template, game_world_entity, WorldEntity};
+use crate::{
+    game_creature_spawn, game_creature_template, game_spell_effect, game_world_entity, WorldEntity,
+};
 
 const STAND_STATE_MASK: u32 = 0xFF;
 
 impl WorldEntity {
-    /// Shows `spawn`'s rest state on a creature of `template`, and notes whether it has one.
-    pub(crate) fn take_rest(&mut self, spawn: &CreatureSpawn, template: &CreatureTemplate) {
+    /// Shows `spawn`'s rest state and notes whether it has one; `holds` picks the spells that count.
+    pub(crate) fn take_rest(
+        &mut self,
+        spawn: &CreatureSpawn,
+        template: &CreatureTemplate,
+        holds: impl Fn(u32) -> bool,
+    ) {
         self.unit_bytes_1 = (self.unit_bytes_1 & !STAND_STATE_MASK) | u32::from(spawn.stand_state);
         self.unit_bytes_2 = sheath_state::packed_with(self.unit_bytes_2, spawn.sheath_state);
         self.emote_state = spawn.emote_state;
@@ -21,7 +29,7 @@ impl WorldEntity {
         let rests = spawn.stand_state != 0
             || spawn.emote_state != 0
             || self.mount_display_id != 0
-            || spawn.rest_auras(template) != [0; 4];
+            || spawn.rest_auras(template).into_iter().any(holds);
         self.traits = if rests {
             self.traits | creature_traits::RESTS
         } else {
@@ -92,7 +100,7 @@ pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
         )
     };
     let before = pose(&creature);
-    creature.take_rest(&spawn, &template);
+    creature.take_rest(&spawn, &template, |spell_id| holds_aura(ctx, spell_id));
     let creature = if pose(&creature) == before {
         creature
     } else {
@@ -147,9 +155,23 @@ fn rest_auras(spawn: Option<&CreatureSpawn>, template: &CreatureTemplate) -> [u3
     }
 }
 
+// Casting a spell that leaves no Aura would fire it at once, where vmangos holds its Aura.
+pub(crate) fn holds_aura(ctx: &ReducerContext, spell_id: u32) -> bool {
+    spell_id != 0
+        && ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(&spell_id)
+            .any(|effect| effect.kind & KIND_AURA_BIT != 0)
+}
+
 // As vmangos `LoadDefaultAuras`, casts each spell whose Aura the creature does not hold.
 fn hold_rest_auras(ctx: &ReducerContext, creature: &WorldEntity, spells: [u32; 4]) {
-    for spell_id in spells.into_iter().filter(|&spell_id| spell_id != 0) {
+    for spell_id in spells
+        .into_iter()
+        .filter(|&spell_id| holds_aura(ctx, spell_id))
+    {
         if crate::spell::auras_on(ctx, creature.guid).any(|aura| aura.spell_id == spell_id) {
             continue;
         }
@@ -176,6 +198,10 @@ mod tests {
         CreatureTemplate::blank(1, "Rester")
     }
 
+    fn every_spell(spell_id: u32) -> bool {
+        spell_id != 0
+    }
+
     #[test]
     fn a_spawn_with_no_rest_state_stands_armed_and_rides_its_templates_mount() {
         let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
@@ -185,6 +211,7 @@ mod tests {
                 mount_display_id: 2_404,
                 ..template()
             },
+            every_spell,
         );
         assert_eq!(creature.unit_bytes_1 & STAND_STATE_MASK, 0);
         assert_eq!(creature.unit_bytes_2 & 0xFF, u32::from(sheath_state::MELEE));
@@ -193,8 +220,21 @@ mod tests {
         assert_ne!(creature.traits & creature_traits::RESTS, 0);
         creature.forgo_rest();
         assert_eq!((creature.mount_display_id, creature.traits), (0, 0));
-        creature.take_rest(&spawn(), &template());
+        creature.take_rest(&spawn(), &template(), every_spell);
         assert_eq!(creature.traits, 0, "a creature with no rest state");
+    }
+
+    #[test]
+    fn a_rest_spell_that_leaves_no_aura_is_no_rest_state() {
+        let named = CreatureSpawn {
+            aura_1: 11_966,
+            ..spawn()
+        };
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        creature.take_rest(&named, &template(), |_| false);
+        assert_eq!(creature.traits, 0);
+        creature.take_rest(&named, &template(), every_spell);
+        assert_ne!(creature.traits & creature_traits::RESTS, 0);
     }
 
     #[test]
@@ -215,7 +255,7 @@ mod tests {
         };
         let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
         creature.unit_bytes_1 = 0x0100_0000;
-        creature.take_rest(&resting, &mounted);
+        creature.take_rest(&resting, &mounted, every_spell);
         assert_eq!(creature.unit_bytes_1, 0x0100_0003, "the other bytes stay");
         assert_eq!(creature.unit_bytes_2 & 0xFF, 0);
         assert_eq!(creature.emote_state, 233);
@@ -246,6 +286,7 @@ mod tests {
                 traits: creature_traits::APPEARS_DEAD,
                 ..template()
             },
+            every_spell,
         );
         assert_eq!(creature.dynamic_flags, unit_dynamic_flags::DEAD);
     }

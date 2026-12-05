@@ -6,22 +6,26 @@ use std::time::{Duration, Instant};
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::creature_traits::{
-    IGNORES_SIGHT, KEEPS_POSITIVE_AURAS, NO_REGENERATION,
+    IGNORES_SIGHT, KEEPS_POSITIVE_AURAS, NO_REGENERATION, RESTS,
 };
 use lyracore_shared::constants::type_mask;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_DAMAGE, CAST_FLAG_AREA_AURA, T_SELF,
+    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_DAMAGE, CAST_FLAG_AREA_AURA, CAST_FLAG_IGNORE_RESISTANCES,
+    E_DAMAGE, E_TRIGGER, T_AREA_ENEMY, T_SELF,
 };
 use spacetimedb::Timestamp;
 use support::{
-    enter_viewer, load_spawns, number, object_updates, poll_until, world_spawn, ReducerConnection,
-    Row, Standalone, POLL_TIMEOUT,
+    enter_viewer, event_rows, fence_subscription, load_spawns, number, object_updates, poll_until,
+    subscribe_with_fence, world_spawn, ReducerConnection, Row, Standalone, POLL_TIMEOUT,
 };
 
 const TEMPLATE_AURA: u32 = 5_150_301;
 const SPAWN_AURA: u32 = 5_150_302;
+// World Source Fire Shield: a periodic trigger on an unchanneled spell, and the spell it triggers.
+const FIRE_SHIELD: u32 = 11_966;
+const FIRE_SHIELD_PULSE: u32 = 11_968;
 const MOUNT_DISPLAY: u32 = 2_404;
 // vmangos UNIT_STAND_STATE_SLEEP and Emotes.dbc EMOTE_STATE_WORK.
 const SLEEPING: u8 = 3;
@@ -470,17 +474,8 @@ fn a_periodic_rest_aura_ticks_on_a_creature_that_stays_asleep() {
             ),
         ],
     );
-    assert!(
-        poll_until(POLL_TIMEOUT, || {
-            shard
-                .query_rows(&format!(
-                    "SELECT guid FROM game_world_entity WHERE guid = {far}"
-                ))
-                .len()
-                == 1
-        }),
-        "the far spawn must enter the world"
-    );
+    // On the virtual clock a loaded spawn enters when the creature tick runs.
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
     let at_spawn: u32 = number(&entity(&shard, far), "health");
     let has_leg = |guid: u64| {
         !shard
@@ -490,14 +485,18 @@ fn a_periodic_rest_aura_ticks_on_a_creature_that_stays_asleep() {
             .is_empty()
     };
 
+    // A wander is a 35% roll each 4 s: 240 s leaves no realistic chance of none.
     let mut near_wandered = false;
-    for _ in 0..60 {
-        shard.assert_call("debug_advance_roll_batch", &["10"]);
+    for second in 0..240 {
+        shard.assert_call("debug_advance_roll_batch", &["20"]);
         near_wandered |= has_leg(near);
         assert!(
             !has_leg(far),
             "a creature no player is near takes no leg while it holds a rest Aura"
         );
+        if near_wandered && second >= 30 {
+            break;
+        }
     }
 
     assert!(near_wandered, "the same creature near a player wanders");
@@ -507,6 +506,202 @@ fn a_periodic_rest_aura_ticks_on_a_creature_that_stays_asleep() {
         number::<u32>(&far_row, "health") < at_spawn,
         "the periodic rest Aura ticks on the sleeping creature"
     );
+}
+
+/// Makes faction template 14 hostile to Character 1's faction template 1.
+fn hostile_factions(shard: &Standalone) {
+    for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_faction_template WHERE id = {id}"
+        ));
+        shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &id),
+                ("faction", &faction),
+                ("faction_group", &group),
+                ("friend_group", &friends),
+                ("enemy_group", &enemies),
+            ],
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_rest_spell_that_holds_no_aura_is_never_cast() {
+    let shard = stage("creature-rest-unheld");
+    hostile_factions(&shard);
+    for (spell_id, name) in [
+        (FIRE_SHIELD, "Fire Shield"),
+        (FIRE_SHIELD_PULSE, "Fire Shield pulse"),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell_id),
+                ("name", &name),
+                ("gcd_ms", &0),
+                ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(FIRE_SHIELD, 0)),
+            ("spell_id", &FIRE_SHIELD),
+            ("effect_index", &0),
+            ("kind", &E_TRIGGER),
+            ("period_ms", &5_000),
+            ("target", &T_SELF),
+            ("trigger_spell", &FIRE_SHIELD_PULSE),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(FIRE_SHIELD_PULSE, 0)),
+            ("spell_id", &FIRE_SHIELD_PULSE),
+            ("effect_index", &0),
+            ("kind", &E_DAMAGE),
+            ("base_points", &5),
+            ("target", &T_AREA_ENEMY),
+            ("radius_yd", &10.0),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET aura_1 = {FIRE_SHIELD}, faction_template = 14, \
+         traits = {IGNORES_SIGHT} WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    shard.assert_sql("UPDATE game_world_entity SET godmode = false WHERE guid = 1");
+    let before: u32 = number(&entity(&shard, 1), "health");
+    let events = subscribe_with_fence(
+        &shard,
+        &["SELECT * FROM game_spell_cast_event_live WHERE kind = 2"],
+    );
+    let casts = || {
+        fence_subscription(&shard, &events);
+        event_rows(&events, "game_spell_cast_event_live")
+            .iter()
+            .filter(|go| {
+                [FIRE_SHIELD, FIRE_SHIELD_PULSE]
+                    .map(|spell| spell.to_string())
+                    .contains(&go["spell_id"])
+            })
+            .count()
+    };
+
+    let wolf = wolf_beside(&shard, 0);
+
+    assert_eq!(casts(), 0, "no SMSG_SPELL_GO");
+    assert_eq!(number::<u32>(&entity(&shard, 1), "health"), before);
+    assert_eq!(number::<u32>(&entity(&shard, wolf), "traits") & RESTS, 0);
+
+    let (caster, spell) = (wolf.to_string(), FIRE_SHIELD.to_string());
+    shard.assert_call("debug_cast_at", &[&caster, &spell, &caster]);
+    assert!(
+        number::<u32>(&entity(&shard, 1), "health") < before,
+        "the same spell, cast, does hit the Character beside the creature"
+    );
+}
+
+/// A wolf with a mounted, sleeping rest state that fights Character 1, about 30 yd from home.
+fn resting_wolf_in_a_fight(shard: &Standalone) -> u64 {
+    mounted_template_with_an_aura(shard);
+    let wolf = wolf_beside(shard, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET stand_state = {SLEEPING} WHERE guid = {wolf}"
+    ));
+    shard.assert_call("debug_engage", &[&wolf.to_string(), "1"]);
+    shard.assert_call("debug_advance_roll_batch", &["10"]);
+    assert_eq!(
+        pose(shard, wolf),
+        (0, SHEATH_MELEE, 0, 0),
+        "the creature stands up and dismounts to fight"
+    );
+    let home = shard
+        .query_rows(&format!(
+            "SELECT x FROM game_creature_spawn WHERE guid = {wolf}"
+        ))
+        .pop()
+        .unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET x = {} WHERE guid = {wolf}",
+        number::<f32>(&home, "x") + 30.0
+    ));
+    wolf
+}
+
+fn returning_home(shard: &Standalone, guid: u64) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT creature_guid FROM game_creature_ai_returning_home WHERE creature_guid = {guid}"
+        ))
+        .is_empty()
+}
+
+/// Advances until the creature is home, and checks it shows its rest state there.
+fn rests_again(shard: &Standalone, wolf: u64) {
+    for _ in 0..30 {
+        if !returning_home(shard, wolf) {
+            break;
+        }
+        shard.assert_call("debug_advance_roll_batch", &["20"]);
+    }
+    assert!(!returning_home(shard, wolf), "the creature arrives home");
+    assert_eq!(
+        pose(shard, wolf),
+        (u32::from(SLEEPING), SHEATH_MELEE, 0, MOUNT_DISPLAY)
+    );
+    assert_eq!(spells(&auras(shard, wolf)), [TEMPLATE_AURA]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_that_kills_its_victim_walks_home_and_rests_again() {
+    let shard = stage("creature-rest-victim-dies");
+    shard.assert_sql("UPDATE game_world_entity SET godmode = false WHERE guid = 1");
+    let wolf = resting_wolf_in_a_fight(&shard);
+
+    shard.assert_call("debug_set_health", &["1", "1"]);
+    shard.assert_call(
+        "debug_script_swing_draws",
+        &[&wolf.to_string(), "[9999,9999,9999,9999]"],
+    );
+    shard.force_melee_swing(wolf);
+    shard.assert_call("debug_advance_roll_batch", &["4"]);
+    assert_eq!(entity(&shard, 1)["dead"], "true");
+    assert!(
+        returning_home(&shard, wolf),
+        "vmangos Creature::OnLeaveCombat evades a creature that has nobody left to fight"
+    );
+
+    rests_again(&shard, wolf);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_whose_fight_lapses_walks_home_and_rests_again() {
+    let shard = stage("creature-rest-combat-lapses");
+    let wolf = resting_wolf_in_a_fight(&shard);
+
+    // Nothing disengages it: the fight is gone and its combat time runs out.
+    shard.assert_sql(&format!(
+        "DELETE FROM game_melee_attack WHERE attacker_guid = {wolf}"
+    ));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_threat WHERE creature_guid = {wolf}"
+    ));
+    for _ in 0..15 {
+        if returning_home(&shard, wolf) {
+            break;
+        }
+        shard.assert_call("debug_advance_roll_batch", &["20"]);
+    }
+    assert!(returning_home(&shard, wolf));
+
+    rests_again(&shard, wolf);
 }
 
 #[test]
@@ -550,21 +745,7 @@ fn a_killed_creature_respawns_inside_its_spawns_range() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_whose_template_does_not_aggro_notices_no_character() {
     let shard = stage("creature-rest-no-aggro");
-    for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
-        shard.assert_sql(&format!(
-            "DELETE FROM game_faction_template WHERE id = {id}"
-        ));
-        shard.insert_row(
-            "game_faction_template",
-            &[
-                ("id", &id),
-                ("faction", &faction),
-                ("faction_group", &group),
-                ("friend_group", &friends),
-                ("enemy_group", &enemies),
-            ],
-        );
-    }
+    hostile_factions(&shard);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET aggro_range = 20, traits = {IGNORES_SIGHT} \
          WHERE entry = {TEST_WOLF_ENTRY}"

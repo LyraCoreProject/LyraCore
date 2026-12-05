@@ -253,6 +253,25 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     if dx * dx + dy * dy <= crate::creatures::ai::RETURN_LEASH_SQ {
         return Some(HomeArrival { rests });
     }
+    await_arrival(ctx, creature_guid, rests);
+    None
+}
+
+/// vmangos `Creature::OnLeaveCombat`: a fight that ends with no evade also takes a rester home.
+pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
+    if !creature.has_trait(lyracore_shared::constants::creature_traits::RESTS)
+        || creature.dead
+        || !runs_eventai(ctx, creature)
+    {
+        return;
+    }
+    let spawns = ctx.db.game_creature_spawn();
+    if spawns.guid().find(creature.guid).is_some() {
+        await_arrival(ctx, creature.guid, true);
+    }
+}
+
+fn await_arrival(ctx: &ReducerContext, creature_guid: u64, rests: bool) {
     let returning = ctx.db.game_creature_ai_returning_home();
     if returning.creature_guid().find(creature_guid).is_none() {
         returning.insert(CreatureAiReturningHome {
@@ -260,7 +279,6 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
             rests,
         });
     }
-    None
 }
 
 pub(crate) fn eventai_arrived_home(ctx: &ReducerContext, creature_guid: u64, arrival: HomeArrival) {

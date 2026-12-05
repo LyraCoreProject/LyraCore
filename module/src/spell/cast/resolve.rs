@@ -1575,7 +1575,7 @@ pub(crate) fn cast_triggered(
     .map_err(String::from)
 }
 
-/// A creature's addon Aura: its Triggered Cast on itself, which its CREATE already shows.
+/// A creature's addon Aura: its Triggered Cast on itself, shown by the Aura update alone.
 pub(crate) fn cast_unseen_on_self(
     ctx: &ReducerContext,
     unit_guid: u64,

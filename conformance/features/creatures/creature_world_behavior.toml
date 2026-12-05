@@ -192,10 +192,10 @@ symbol = "project"
 evidence = "module/src/creatures/presentation.rs project and restore_base write CreaturePresentationMount::display_id, 0 for Clear; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map::ScriptCommand_Mount changes the mount alone; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.mount_display_id and creature_addon.mount_display_id above 0, by query."
 
 [[known_gaps]]
-description = "A creature takes its rest state back when it evades and arrives home. Combat that ends with no evade, such as its victim dying or leaving, leaves it standing, unmounted and without the Auras combat removed until its next evade or respawn."
-path = "module/src/combat/swing.rs"
-symbol = "evade"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 HomeMovementGenerator::Finalize calls LoadCreatureAddon(true), and a creature whose threat list empties evades home; module/src/creatures/rest.rs take_back is reached only from module/src/creatures/eventai/edges.rs eventai_arrived_home."
+description = "The Reference Server evades a creature however its fight ends: it removes Auras, sends the creature home and on arrival restores its rest state and runs its reached-home event. Where the Module's threat pass or a script does not evade a creature, because its victims die or leave or its combat time runs out, only a creature with a rest state returns as an evading creature does and runs the arrival. No creature runs the rest of an evade there (the OnEvade script event, Aura removal), and a creature with no rest state gets no reached-home event. A returning creature on a Route Path or under a script's movement goes to its spawn point, as after any Module evade, where the Reference Server returns it to the point that movement left."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_left_combat"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::OnLeaveCombat calls CreatureAI::EnterEvadeMode, which calls RemoveAurasAtReset and MotionMaster::MoveTargetedHome; HomeMovementGenerator::_setTargetLocation takes the current movement's reset position, else the spawn point, and Finalize calls LoadCreatureAddon(true) and JustReachedHome. module/src/creatures/eventai/edges.rs eventai_on_left_combat writes the returning-home row alone; module/src/creatures/cycle/ctx.rs return_home_of reads the spawn row."
 
 [[known_gaps]]
 description = "A creature with no spawn row, such as a script summon or a guardian, loses its mount, stand state and emote state in combat and never takes them back."
@@ -13907,10 +13907,10 @@ symbol = "settle_at_spawn"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::CastSpawnSpell, called from Map::Add at a spawn and from Creature::Update at a respawn through the same Map::Add; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.spawn_spell_id joined to spell_template, by query."
 
 [[known_gaps]]
-description = "creatures.auras full-world 151: 93 templates and 58 addon rows name a rest spell that holds no Aura here. 52 of the 53 spells are periodic triggers on an unchanneled spell: the creature fires the trigger once at spawn and once on each arrival home, where the Reference Server holds the Aura and fires it every period. Most triggers are area damage around the creature. The other, Dual Wield (674), does nothing. Spawned templates and addon rows use 27 of them 112 times: 12627 29, 18968 17, 16577 10, 11966 8, 21130 8, 29402 6, 12187 3, 17467 3, 184 2, 674 2, 6718 2, 8434 2, 8713 2, 9769 2, 11350 2, 13377 2, 24983 2, and once each 6820, 6821, 8328 (its trigger, an instakill, does nothing), 16345, 18148, 20556, 22638, 23184, 27793 and 28362."
+description = "creatures.auras full-world 149: 91 templates and 58 addon rows name a rest spell that holds no Aura here. All 52 such spells are periodic triggers on an unchanneled spell, which import as one instant trigger. The Module does not cast them, so the creature has no Aura and the trigger never fires, where the Reference Server holds the Aura and fires it every period. By spawn, 508 of the 65969 retained spawns name one, and 409 of those name no other rest spell: 11966 is on 120 spawns, 11350 on 64, 9769 on 51, 12187 on 44, 6718 on 33, 12627 on 29, 6821 on 27, 22638 on 24, 18968 on 17, 29402 and 27793 on 16 each, 18148 on 15, 16577 on 10, 21130 on 8, 13377 on 7, 6820 on 6, 24983 on 4, 28362, 16345 and 8713 on 3 each, 17467 and 184 on 2 each, and 23184, 20556, 8434 and 8328 on 1 each. The other 26 spells are on no spawn. Counted over rows instead (spawned templates and retained addon rows), the same 26 spells are named 110 times. Two templates with no spawn, Living Flame (3417) and Son of Flame (12143), name a spell that holds an Aura and also carries such a trigger: it is cast, and the trigger fires once at spawn and at each arrival home. The follow-up is to import an unchanneled periodic trigger as a periodic trigger Aura in importer/src/spell.rs resolve_effect_kind, a change to the shared spell import. Dual Wield (674) is not counted: the Reference Server does nothing with it on a creature either."
 path = "importer/src/world_import_creatures.rs"
 symbol = "unheld_rest_aura_findings"
-evidence = "Compatibility Manifest creatures.auras; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.auras at each entry's highest patch up to 10 and creature_addon.auras of the 65969 retained spawns, joined to spell_template effect, effectApplyAuraName and attributesEx at each spell's highest build up to 5875, by query; importer/src/spell_kind.rs aura_mod_to_kind."
+evidence = "Compatibility Manifest creatures.auras; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.auras at each entry's highest patch up to 10 and creature_addon.auras of the 65969 retained spawns (a spawn's addon list, else its template's), joined to spell_template effect, effectApplyAuraName, attributesEx and effectTriggerSpell at each spell's highest build up to 5875, by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Spell::EffectDualWield; module/src/creatures/rest.rs holds_aura."
 
 [[known_gaps]]
 description = "creatures.unkillable-script full-world 62: a template with static flag UNKILLABLE and a script_name (29 templates, 14 of them spawned, 83 spawns) or EventAI events (33 templates, 30 spawned, 87 spawns) dies like any creature. The Reference Server holds it at 1 health until its script ends that. The other 165 templates with the flag (95 spawned, 169 spawns) are held at 1 health."
@@ -13948,6 +13948,26 @@ rung = "durable_module"
 path = "module/tests/creature_rest.rs"
 function = "a_periodic_rest_aura_ticks_on_a_creature_that_stays_asleep"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_rest_spell_that_holds_no_aura_is_never_cast"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_creature_that_kills_its_victim_walks_home_and_rests_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_creature_whose_fight_lapses_walks_home_and_rests_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/rest.rs"
+function = "a_rest_spell_that_leaves_no_aura_is_no_rest_state"
+rung = "unit"
 
 [[tests]]
 path = "importer/src/world_import_creatures.rs"

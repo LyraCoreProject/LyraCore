@@ -355,7 +355,11 @@ fn disengage_with_combat_check(ctx: &ReducerContext, guid: u64, defer_character_
                     e.unit_flags &= !lyracore_shared::constants::unit_flags::IN_COMBAT;
                     e.combat_until_ms = 0;
                 }
-                e.update(ctx);
+                let e = e.update(ctx);
+                // The disengaged unit itself evades, leaves the world or is directed by its caller.
+                if g != guid {
+                    crate::creatures::eventai_on_left_combat(ctx, &e);
+                }
             }
         }
     }

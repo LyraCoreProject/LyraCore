@@ -669,12 +669,14 @@ fn spawn_rests(
     Ok(rests)
 }
 
-/// The spells that hold an Aura on a creature that casts them on itself. A periodic trigger on a
-/// spell that is not channeled imports as one instant trigger and holds none.
-fn aura_holding_spells(dump: &impl TableRows) -> Result<HashSet<u32>> {
+/// The rest spells that cost a creature nothing: those that hold an Aura, and Dual Wield.
+/// An unchanneled periodic trigger imports as one instant trigger and holds none.
+fn complete_rest_spells(dump: &impl TableRows) -> Result<HashSet<u32>> {
     // vmangos SPELL_EFFECT_APPLY_AURA and its area forms, and SPELL_AURA_PERIODIC_TRIGGER_SPELL.
     const AURA_EFFECTS: [u32; 5] = [6, 35, 119, 128, 129];
     const PERIODIC_TRIGGER_SPELL: u32 = 23;
+    // vmangos `Spell::EffectDualWield` acts on a player alone.
+    const DUAL_WIELD_EFFECT: u32 = 40;
     let columns = [
         "entry",
         "attributesEx",
@@ -685,19 +687,21 @@ fn aura_holding_spells(dump: &impl TableRows) -> Result<HashSet<u32>> {
         "effectApplyAuraName2",
         "effectApplyAuraName3",
     ];
-    let mut holding = HashSet::new();
+    let mut complete = HashSet::new();
     for row in dump.columns("spell_template", &columns)?.iter() {
         let channeled =
             row.number::<u32>("attributesEx")? & crate::spell::ATTR_EX1_CHANNELED_MASK != 0;
         for slot in 1..=3 {
             let effect: u32 = row.number(&format!("effect{slot}"))?;
             let aura: u32 = row.number(&format!("effectApplyAuraName{slot}"))?;
-            if AURA_EFFECTS.contains(&effect) && (channeled || aura != PERIODIC_TRIGGER_SPELL) {
-                holding.insert(row.number::<u32>("entry")?);
+            let holds =
+                AURA_EFFECTS.contains(&effect) && (channeled || aura != PERIODIC_TRIGGER_SPELL);
+            if holds || effect == DUAL_WIELD_EFFECT {
+                complete.insert(row.number::<u32>("entry")?);
             }
         }
     }
-    Ok(holding)
+    Ok(complete)
 }
 
 /// Reports each kept template and retained addon row that names a rest spell holding no Aura.
@@ -723,11 +727,11 @@ fn unheld_rest_aura_findings(
     if named.is_empty() {
         return Ok(());
     }
-    let holding = aura_holding_spells(dump)?;
+    let complete = complete_rest_spells(dump)?;
     for (key, auras) in named {
         if auras
             .iter()
-            .any(|spell| *spell != 0 && !holding.contains(spell))
+            .any(|spell| *spell != 0 && !complete.contains(spell))
         {
             finding(findings, "creatures.auras", key);
         }
@@ -1737,7 +1741,7 @@ pub(crate) mod tests {
     fn a_rest_spell_that_holds_no_aura_is_a_finding() {
         let source = spawn_source(
             "",
-            "INSERT INTO creature_addon (guid, auras) VALUES (1, '1 3'), (2, '4'), (3, '4');",
+            "INSERT INTO creature_addon (guid, auras) VALUES (1, '1 3 5'), (2, '4'), (3, '4');",
         );
         let columns = "attributesEx effect1 effect2 effect3 effectApplyAuraName1 \
                        effectApplyAuraName2 effectApplyAuraName3"
@@ -1751,7 +1755,7 @@ pub(crate) mod tests {
                 "CREATE TABLE spell_template (entry INTEGER, build INTEGER DEFAULT 5875, \
                  {columns}, PRIMARY KEY (entry,build));
                  INSERT INTO spell_template (entry, attributesEx, effect1, effectApplyAuraName1) \
-                 VALUES (1, 0, 6, 4), (2, 0, 6, 23), (3, 4, 6, 23), (4, 0, 40, 0);
+                 VALUES (1, 0, 6, 4), (2, 0, 6, 23), (3, 4, 6, 23), (4, 0, 3, 0), (5, 0, 40, 0);
                  UPDATE creature_template SET auras = '2';"
             ))
             .unwrap();
@@ -1769,7 +1773,8 @@ pub(crate) mod tests {
             BTreeSet::from([
                 "creature_addon:2".to_string(),
                 "creature_template:5090042".to_string()
-            ])
+            ]),
+            "spell 1 and channeled spell 3 hold an Aura, and Dual Wield 5 gives a creature nothing"
         );
     }
 

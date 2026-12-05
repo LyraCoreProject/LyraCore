@@ -815,7 +815,8 @@ impl EngageSink for CtxWorld<'_> {
         let entities = self.ctx.db.game_world_entity();
         if let Some(mut e) = entities.guid().find(guid) {
             e.unit_flags &= !constants::unit_flags::IN_COMBAT;
-            e.update(self.ctx);
+            let e = e.update(self.ctx);
+            crate::creatures::eventai_on_left_combat(self.ctx, &e);
         }
     }
 }

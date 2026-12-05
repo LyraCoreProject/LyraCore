@@ -578,6 +578,10 @@ pub(crate) fn build_creature_entity(
     instance_id: u64,
 ) -> WorldEntity {
     let mut entity = build_creature_from_template(spawn, tmpl, rand, instance_id);
+    // Only the catalogue says which rest spells leave an Aura.
+    entity.take_rest(spawn, tmpl, |spell_id| {
+        super::rest::holds_aura(ctx, spell_id)
+    });
     if let Some(stats) = super::catalogue::level_stats(ctx, tmpl, entity.level) {
         entity.health = stats.health;
         entity.max_health = stats.health;
@@ -637,7 +641,7 @@ pub(crate) fn build_creature_from_template(
             [spawn.x, spawn.y, spawn.z, spawn.orientation],
         )
     };
-    entity.take_rest(spawn, tmpl);
+    entity.take_rest(spawn, tmpl, |spell_id| spell_id != 0);
     entity
 }
 

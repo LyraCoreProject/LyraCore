@@ -35,10 +35,10 @@ pub(crate) use eventai::{
     begin_death_dispatch, cancel_relay_runs_for_instance, cancel_relay_runs_for_new_life,
     cancel_relay_runs_for_source, creature_ai_on_aggro, creature_ai_on_creature_death,
     creature_ai_on_creature_spawn, creature_ai_on_unit_death, current_definition_revision,
-    drop_summon_expiry, eventai_arrived_home, eventai_on_evade, eventai_on_reached_home,
-    eventai_on_receive_emote, eventai_on_spell_hit, finish_death_dispatch, place_temporary_summon,
-    react_state, reset_creature_lifecycle, reset_engagement, seed_on_aggro_fixtures, start_script,
-    CreatureInstruction, CreatureReactState, SummonLocation,
+    drop_summon_expiry, eventai_arrived_home, eventai_on_evade, eventai_on_left_combat,
+    eventai_on_reached_home, eventai_on_receive_emote, eventai_on_spell_hit, finish_death_dispatch,
+    place_temporary_summon, react_state, reset_creature_lifecycle, reset_engagement,
+    seed_on_aggro_fixtures, start_script, CreatureInstruction, CreatureReactState, SummonLocation,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use eventai::{

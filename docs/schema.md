@@ -448,7 +448,8 @@ A creature's rest state is what it shows outside combat: stand state, sheath, st
 and the Auras of up to four spells. `game_creature_spawn` names a spawn's own and
 `game_creature_template` the mount and Auras a spawn takes when it names none.
 `creatures/rest.rs` owns it: a creature takes it as it spawns, loses its stand state, emote state
-and mount as it enters combat, and takes it back when it evades and arrives home. A pet has none.
+and mount as it enters combat, and takes it back when its fight ends and it arrives home. A pet has
+none, and a rest spell that holds no Aura is not cast.
 
 `game_creature_template.traits` holds the vmangos creature flags the Module reads, as
 `constants::creature_traits` bits. A creature's `game_world_entity` row copies the `ON_UNIT` bits
