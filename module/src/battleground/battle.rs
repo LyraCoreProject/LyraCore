@@ -11,10 +11,10 @@ use spacetimedb::{ReducerContext, Table};
 use super::rewards::{self, Reward};
 use super::rules::{self, Announcement};
 use super::tables::{
-    ensure_tick, game_battleground, game_battleground_object, game_battleground_player,
-    game_battleground_score, game_battleground_spawn, game_battleground_text, Battleground,
-    BattlegroundObject, BattlegroundPlayer, BattlegroundQueueGroup, BattlegroundQueuePlayer,
-    BattlegroundScore, BattlegroundTemplate,
+    ensure_tick, game_battleground, game_battleground_object, game_battleground_opening,
+    game_battleground_player, game_battleground_score, game_battleground_spawn,
+    game_battleground_text, Battleground, BattlegroundObject, BattlegroundPlayer,
+    BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundScore, BattlegroundTemplate,
 };
 use super::{elapsed_ms, now_micros, queue};
 use crate::gameobject::{game_gameobject, game_gameobject_trap};
@@ -131,20 +131,58 @@ fn show_creature(ctx: &ReducerContext, guid: u64, shows: bool) {
     let Some(mut spawn) = spawns.guid().find(guid) else {
         return;
     };
-    let in_world = ctx.db.game_world_entity().guid().find(guid).is_some();
     if shows {
-        if in_world {
+        if ctx.db.game_world_entity().guid().find(guid).is_some() {
             return;
         }
         spawn.respawn_at = crate::time::now(ctx);
     } else {
-        if in_world {
+        if let Some(guide) = ctx.db.game_world_entity().guid().find(guid) {
             crate::creatures::despawn_creature_entity(ctx, guid);
+            if guide.npc_flags & npc_flags::SPIRITGUIDE != 0 {
+                guide_gone(ctx, &guide);
+            }
         }
         spawn.respawn_at = crate::time::timer_never(ctx);
         spawn.despawn_at = crate::time::timer_never(ctx);
     }
     spawns.guid().update(spawn);
+}
+
+/// vmangos `npc_spirit_guideAI::CorpseRemoved`: ghosts waiting at a guide that goes repop.
+fn guide_gone(ctx: &ReducerContext, guide: &WorldEntity) {
+    let reach_sq = shared::SPIRIT_HEAL_RANGE_YD * shared::SPIRIT_HEAL_RANGE_YD;
+    for player in entered(ctx, guide.instance_id) {
+        let near = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(player.character_guid)
+            .is_some_and(|ghost| {
+                ghost.dead
+                    && ghost.map_id == guide.map_id
+                    && crate::world::distance_sq(ctx, &ghost, guide) <= reach_sq
+            });
+        if !player.awaits_resurrection || !near {
+            continue;
+        }
+        let Some((graveyard, instance_id)) = super::release_graveyard(ctx, player.character_guid)
+        else {
+            continue;
+        };
+        if let Err(refusal) = crate::world::teleport(
+            ctx,
+            player.character_guid,
+            graveyard.map,
+            instance_id,
+            [graveyard.x, graveyard.y, graveyard.z, graveyard.o],
+        ) {
+            spacetimedb::log::warn!(
+                "{} stays at its lost graveyard: {refusal}",
+                player.character_guid
+            );
+        }
+    }
 }
 
 pub(super) fn show_event(
@@ -345,6 +383,14 @@ fn destroy(ctx: &ReducerContext, battleground: &Battleground) {
         .collect::<Vec<_>>()
     {
         scores.id().delete(score.id);
+    }
+    let openings = ctx.db.game_battleground_opening();
+    for opening in openings
+        .by_instance()
+        .filter(battleground.instance_id)
+        .collect::<Vec<_>>()
+    {
+        openings.caster_guid().delete(opening.caster_guid);
     }
     crate::instance::teardown_instance(ctx, battleground.instance_id);
     ctx.db

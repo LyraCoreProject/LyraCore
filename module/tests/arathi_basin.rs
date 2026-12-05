@@ -1,7 +1,10 @@
 mod support;
 
 use lyracore_package_delta::{packed_gameobject_spawn_guid, packed_spell_effect_id};
-use lyracore_shared::spell::taxonomy::{E_CREATE_ITEM, T_SELF};
+use lyracore_shared::constants::npc_flags;
+use lyracore_shared::spell::taxonomy::{E_CREATE_ITEM, E_OPEN_LOCK, T_SCRIPTED, T_SELF};
+use lyracore_test_support::ReducerConnection;
+use serde_json::json;
 use support::{number, Row, Standalone};
 
 const ARATHI_BASIN: u32 = 529;
@@ -36,6 +39,16 @@ const WIN_HONOR: u32 = 198;
 const AB_BATTLEMASTER: u32 = 14_879;
 // One debug_advance_roll_batch tick is 50 ms of the virtual clock.
 const TICKS_PER_SECOND: u32 = 20;
+// Opening: a 10-second cast that damage and movement cancel, 5 yards, at lock 1479.
+const OPENING: u32 = 21_651;
+const OPENING_MS: u32 = 10_000;
+const BANNER_LOCK: u32 = 1_479;
+const ALLIANCE_SPIRIT_GUIDE: u32 = 13_116;
+const STABLES_GUIDE_SPAWN: u64 = 5_529_100;
+const STABLES_GUIDE: [f32; 3] = [1200.0, 1155.0, -50.0];
+const SMSG_SPELL_START: u16 = 0x0131;
+const CMSG_BATTLEFIELD_PORT: u32 = 0x02D5;
+const MSG_MOVE_WORLDPORT_ACK: u32 = 0xDC;
 
 fn graveyard(shard: &Standalone, id: u32, at: [f32; 3]) {
     shard.insert_row(
@@ -70,6 +83,9 @@ fn banner(shard: &Standalone, entry: u32, type_id: u8, variant: u8) {
     ];
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     shard.assert_call("debug_spawn_gameobject", &args);
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET lock_id = {BANNER_LOCK} WHERE entry = {entry}"
+    ));
     shard.insert_row(
         "game_battleground_spawn",
         &[
@@ -102,8 +118,76 @@ fn mark_spell(shard: &Standalone, spell_id: u32, count: i32) {
     );
 }
 
+fn opening_spell(shard: &Standalone) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &OPENING),
+            ("name", &"Opening"),
+            ("cast_time_ms", &OPENING_MS),
+            ("range_yd", &5),
+            ("interrupt_flags", &31),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(OPENING, 0)),
+            ("spell_id", &OPENING),
+            ("kind", &E_OPEN_LOCK),
+            ("target", &T_SCRIPTED),
+        ],
+    );
+}
+
+/// The Alliance spirit guide of the stables, which stands while the Alliance holds them.
+fn stables_guide(shard: &Standalone) {
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &ALLIANCE_SPIRIT_GUIDE),
+            ("name", &"Spirit Guide fixture"),
+            ("display_id", &1),
+            ("level", &60),
+            ("health", &100),
+            ("faction_template", &35),
+            ("npc_flags", &npc_flags::SPIRITGUIDE),
+            ("creature_type", &1),
+            ("scale", &1.0),
+            ("base_attack_time_ms", &2000),
+        ],
+    );
+    support::load_spawns(
+        shard,
+        "insert",
+        &[support::world_spawn(
+            STABLES_GUIDE_SPAWN,
+            ALLIANCE_SPIRIT_GUIDE,
+            ARATHI_BASIN,
+            STABLES_GUIDE,
+            0,
+            0,
+        )],
+    );
+    shard.insert_row(
+        "game_battleground_spawn",
+        &[
+            ("id", &6u32),
+            ("map_id", &ARATHI_BASIN),
+            ("spawn", &STABLES_GUIDE_SPAWN),
+            ("is_gameobject", &false),
+            ("event", &STABLES),
+            ("variant", &3u8),
+        ],
+    );
+}
+
 /// A Shard that can run Arathi Basin with one Character a side, on the virtual clock.
 fn arathi(name: &str) -> Standalone {
+    arathi_from_level(name, 20)
+}
+
+fn arathi_from_level(name: &str, min_level: u32) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
@@ -115,7 +199,7 @@ fn arathi(name: &str) -> Standalone {
             ("map_id", &ARATHI_BASIN),
             ("min_players_per_team", &1),
             ("max_players_per_team", &15),
-            ("min_level", &20),
+            ("min_level", &min_level),
             ("max_level", &60),
             ("alliance_win_spell", &WIN_MARKS),
             ("alliance_lose_spell", &LOSE_MARKS),
@@ -154,6 +238,8 @@ fn arathi(name: &str) -> Standalone {
     );
     mark_spell(&shard, WIN_MARKS, 3);
     mark_spell(&shard, LOSE_MARKS, 1);
+    opening_spell(&shard);
+    stables_guide(&shard);
     shard
 }
 
@@ -247,12 +333,26 @@ fn shown(shard: &Standalone, instance_id: u64, entry: u32) -> bool {
     copy_of(shard, instance_id, entry)["despawned"] == "false"
 }
 
-fn open(shard: &Standalone, guid: u64, instance_id: u64, entry: u32) {
+fn begin_opening(shard: &Standalone, guid: u64, instance_id: u64, entry: u32) {
     let object = copy_of(shard, instance_id, entry);
     shard.assert_call(
         "debug_open_battleground_object",
-        &[&guid.to_string(), &object["guid"]],
+        &[&guid.to_string(), &object["guid"], &OPENING.to_string()],
     );
+}
+
+/// The Character casts Opening at the banner and the cast completes.
+fn open(shard: &Standalone, guid: u64, instance_id: u64, entry: u32) {
+    begin_opening(shard, guid, instance_id, entry);
+    advance(shard, OPENING_MS / 1000);
+}
+
+fn opening_casts(shard: &Standalone, guid: u64) -> usize {
+    shard
+        .query_rows(&format!(
+            "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {guid}"
+        ))
+        .len()
 }
 
 fn place(shard: &Standalone, guid: u64) -> [f32; 3] {
@@ -531,4 +631,217 @@ fn each_node_shows_one_of_three_buffs_and_a_taken_buff_comes_back_in_three_minut
         .filter(|row| row["despawned"] == "false")
         .count();
     assert_eq!(back, 1, "three minutes later");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_banner_turns_only_when_its_ten_second_opening_completes() {
+    let (shard, instance_id) = started("arathi-opening");
+    begin_opening(&shard, ALLIANCE, instance_id, NEUTRAL_BANNER);
+    assert_eq!(opening_casts(&shard, ALLIANCE), 1, "Opening is cast");
+    advance(&shard, OPENING_MS / 1000 - 1);
+    assert_eq!(node(&shard, instance_id, STABLES)["state"], "0");
+    assert!(shown(&shard, instance_id, NEUTRAL_BANNER));
+
+    advance(&shard, 1);
+    assert_eq!(opening_casts(&shard, ALLIANCE), 0);
+    assert_eq!(
+        node(&shard, instance_id, STABLES)["state"],
+        "1",
+        "claimed when the cast completes"
+    );
+    assert!(shard
+        .query_rows("SELECT caster_guid FROM game_battleground_opening")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn damage_during_an_opening_cancels_it_and_the_banner_stays() {
+    let (shard, instance_id) = started("arathi-opening-damage");
+    begin_opening(&shard, ALLIANCE, instance_id, NEUTRAL_BANNER);
+    advance(&shard, 3);
+    shard.assert_call(
+        "debug_apply_damage",
+        &[&ALLIANCE.to_string(), "10", &HORDE.to_string()],
+    );
+    assert_eq!(opening_casts(&shard, ALLIANCE), 0, "damage cancels Opening");
+    advance(&shard, OPENING_MS / 1000);
+    assert_eq!(node(&shard, instance_id, STABLES)["state"], "0");
+    assert!(shown(&shard, instance_id, NEUTRAL_BANNER));
+    assert_eq!(score(&shard, ALLIANCE)["objective_1"], "0");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn another_character_sees_the_opening_start() {
+    let shard = arathi_from_level("arathi-opening-seen", 1);
+    let (mut connection, guid) = world_session(&shard);
+    shard.assert_call(
+        "debug_fill_battleground_queue",
+        &[&ARATHI_BASIN.to_string(), "0", "1", "1"],
+    );
+    connection
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, ARATHI_BASIN, false]),
+        )
+        .unwrap();
+    let mut port = ARATHI_BASIN.to_le_bytes().to_vec();
+    port.push(1);
+    connection
+        .call("native_world_receive", json!([CMSG_BATTLEFIELD_PORT, port]))
+        .unwrap();
+    connection
+        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id: u64 = number(&battleground(&shard), "instance_id");
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    let horde: u64 = number(
+        &shard.query_rows("SELECT character_guid FROM game_battleground_player WHERE side = 1")[0],
+        "character_guid",
+    );
+
+    let banner = copy_of(&shard, instance_id, NEUTRAL_BANNER);
+    let started = connection
+        .call(
+            "debug_open_battleground_object",
+            json!([horde, number::<u64>(&banner, "guid"), OPENING]),
+        )
+        .unwrap();
+    let starts: Vec<Vec<u8>> = started
+        .packets()
+        .iter()
+        .filter(|packet| packet.opcode == Some(SMSG_SPELL_START))
+        .map(|packet| packet.body.clone())
+        .collect();
+    assert_eq!(starts.len(), 1, "the Alliance Character sees one START");
+    let caster = packed_guid(horde);
+    // Cast item and caster, then the spell, CAST_FLAG_UNKNOWN2, the cast time and no target.
+    let expected = [
+        &caster[..],
+        &caster[..],
+        &OPENING.to_le_bytes(),
+        &2u16.to_le_bytes(),
+        &OPENING_MS.to_le_bytes(),
+        &0u16.to_le_bytes(),
+    ]
+    .concat();
+    assert_eq!(starts[0], expected);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ghost_waiting_at_a_lost_node_goes_to_the_next_graveyard() {
+    let (shard, instance_id) = started("arathi-lost-guide");
+    set_node(&shard, instance_id, STABLES, 3);
+    advance(&shard, 2);
+    let guide = shard.query_rows(&format!(
+        "SELECT guid FROM game_world_entity WHERE entry = {ALLIANCE_SPIRIT_GUIDE}"
+    ));
+    assert_eq!(guide.len(), 1, "the stables' guide stands");
+
+    shard.assert_call("debug_set_health", &[&ALLIANCE.to_string(), "0"]);
+    shard.assert_call("debug_repop", &[&ALLIANCE.to_string()]);
+    assert_eq!(place(&shard, ALLIANCE), STABLES_GRAVEYARD);
+    set_node(&shard, instance_id, STABLES, 2);
+
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {ALLIANCE_SPIRIT_GUIDE}"
+        ))
+        .is_empty());
+    assert_eq!(
+        place(&shard, ALLIANCE),
+        ALLIANCE_GRAVEYARD,
+        "no node is the Alliance's, so its start"
+    );
+    let waits = shard.query_rows(&format!(
+        "SELECT awaits_resurrection FROM game_battleground_player WHERE character_guid = {ALLIANCE}"
+    ));
+    assert_eq!(waits[0]["awaits_resurrection"], "true");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn four_held_nodes_complete_the_control_quest_for_the_side() {
+    let (shard, instance_id) = started("arathi-control");
+    for quest in [8114u32, 8121] {
+        shard.insert_row(
+            "game_quest_template",
+            &[("entry", &quest), ("title", &"Control fixture")],
+        );
+        shard.assert_call(
+            "debug_grant_quest",
+            &[&ALLIANCE.to_string(), &quest.to_string()],
+        );
+    }
+    for node in 0..3 {
+        set_node(&shard, instance_id, node, 3);
+    }
+    set_node(&shard, instance_id, 3, 1);
+    advance(&shard, 61);
+    let mut credits: Vec<u32> = shard
+        .query_rows(&format!(
+            "SELECT quest_entry FROM game_character_quest_event_credit \
+             WHERE character_guid = {ALLIANCE}"
+        ))
+        .iter()
+        .map(|row| number(row, "quest_entry"))
+        .collect();
+    credits.sort_unstable();
+    assert_eq!(credits, [8114, 8121], "four bases held");
+}
+
+/// vmangos `ByteBuffer::appendPackGUID`: a mask of the non-zero bytes, then those bytes.
+fn packed_guid(guid: u64) -> Vec<u8> {
+    let mut packed = vec![0u8];
+    for (index, byte) in guid.to_le_bytes().into_iter().enumerate() {
+        if byte != 0 {
+            packed[0] |= 1 << index;
+            packed.push(byte);
+        }
+    }
+    packed
+}
+
+/// A level 1 human Character of a new Account, in the world through a World Session.
+fn world_session(shard: &Standalone) -> (ReducerConnection, u64) {
+    shard.assert_call("install_guid_range", &["0"]);
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    shard.assert_call(
+        "provision_account",
+        &["\"ARATHOR\"", &credentials, &credentials],
+    );
+    let account =
+        shard.query_rows("SELECT id FROM game_account WHERE username = 'ARATHOR'")[0]["id"].clone();
+    shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            "\"Arathor\"",
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let guid: u64 = number(
+        &shard.query_rows("SELECT guid FROM game_character WHERE name = 'Arathor'")[0],
+        "guid",
+    );
+    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    connection.call("native_world_open", json!([42])).unwrap();
+    connection
+        .call("debug_native_enter_world", json!([guid]))
+        .unwrap();
+    (connection, guid)
 }

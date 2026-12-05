@@ -462,14 +462,12 @@ pub mod arathi {
 
     /// `BG_AB_NodeOccupiedCredit`: the kill credit a Character earns for each banner it uses.
     pub const NODE_CREDITS: [u32; NODES] = [15_001, 15_002, 15_003, 15_004, 15_005];
-    /// Cast on a side holding four, then five, nodes: they complete the Control quests.
-    pub const FOUR_BASES_SPELL: u32 = 24_061;
-    pub const FIVE_BASES_SPELL: u32 = 24_064;
+    /// The quests that spells 24061 and 24064 complete at four, then five, held nodes.
+    pub const FOUR_BASES_QUESTS: [u32; 2] = [8114, 8121];
+    pub const FIVE_BASES_QUESTS: [u32; 2] = [8115, 8122];
 
     pub const TRIGGER_ALLIANCE_EXIT: u32 = 3948;
     pub const TRIGGER_HORDE_EXIT: u32 = 3949;
-    /// The node and buff triggers, which vmangos takes no action on.
-    pub const TRIGGER_QUIET: [u32; 7] = [3866, 3867, 3868, 3869, 3870, 4020, 4021];
 
     /// `BG_AB_GraveyardIds`: each node's graveyard, then the Alliance and Horde start graveyards.
     pub const NODE_GRAVEYARDS: [u32; NODES] = [895, 894, 893, 897, 896];
@@ -620,36 +618,34 @@ pub mod arathi {
     /// What one step of gathering earned the side.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Earned {
-        pub ticked: bool,
+        pub ticks: u32,
         pub honor_awards: u32,
         pub reputation_awards: u32,
     }
 
     impl Gathering {
-        /// `diff_ms` passed while the side held `occupied` nodes; a tick comes once an interval
-        /// has passed (Ledger deviation `arathi_tick_on_the_interval`).
+        /// `diff_ms` passed at `occupied` nodes; saved time pays out at the current interval.
         pub fn advance(&mut self, occupied: usize, diff_ms: u32) -> Earned {
             let mut earned = Earned::default();
             let Some(&interval) = TICK_INTERVALS_MS.get(occupied).filter(|ms| **ms != 0) else {
                 return earned;
             };
             self.elapsed_ms = self.elapsed_ms.saturating_add(diff_ms);
-            if self.elapsed_ms < interval {
-                return earned;
-            }
-            self.elapsed_ms -= interval;
             let points = TICK_RESOURCES[occupied];
-            earned.ticked = true;
-            self.resources = (self.resources + points).min(MAX_RESOURCES);
-            self.reputation_resources += points;
-            if self.reputation_resources >= REPUTATION_TICK_RESOURCES {
-                self.reputation_resources -= REPUTATION_TICK_RESOURCES;
-                earned.reputation_awards = 1;
-            }
-            self.honor_resources += points;
-            if self.honor_resources >= HONOR_TICK_RESOURCES {
-                self.honor_resources -= HONOR_TICK_RESOURCES;
-                earned.honor_awards = 1;
+            while self.elapsed_ms >= interval && self.resources < MAX_RESOURCES {
+                self.elapsed_ms -= interval;
+                earned.ticks += 1;
+                self.resources = (self.resources + points).min(MAX_RESOURCES);
+                self.reputation_resources += points;
+                if self.reputation_resources >= REPUTATION_TICK_RESOURCES {
+                    self.reputation_resources -= REPUTATION_TICK_RESOURCES;
+                    earned.reputation_awards += 1;
+                }
+                self.honor_resources += points;
+                if self.honor_resources >= HONOR_TICK_RESOURCES {
+                    self.honor_resources -= HONOR_TICK_RESOURCES;
+                    earned.honor_awards += 1;
+                }
             }
             earned
         }
@@ -820,10 +816,11 @@ mod tests {
         use arathi::Gathering;
         let mut one_node = Gathering::default();
         for _ in 0..11 {
-            assert!(!one_node.advance(1, 1000).ticked);
+            assert_eq!(one_node.advance(1, 1000).ticks, 0);
         }
-        assert!(
-            one_node.advance(1, 1000).ticked,
+        assert_eq!(
+            one_node.advance(1, 1000).ticks,
+            1,
             "twelve seconds for one node"
         );
         assert_eq!(one_node.resources, 10);
@@ -833,7 +830,7 @@ mod tests {
         let mut honor = 0;
         for _ in 0..11 {
             let earned = five.advance(5, 1000);
-            assert!(earned.ticked, "a tick every second for five nodes");
+            assert_eq!(earned.ticks, 1, "a tick every second for five nodes");
             reputation += earned.reputation_awards;
             honor += earned.honor_awards;
         }
@@ -848,13 +845,29 @@ mod tests {
     }
 
     #[test]
+    fn time_saved_toward_a_slow_tick_pays_out_when_more_nodes_are_held() {
+        let mut gathering = arathi::Gathering::default();
+        for _ in 0..11 {
+            gathering.advance(1, 1000);
+        }
+        let earned = gathering.advance(5, 1000);
+        assert_eq!(
+            earned.ticks, 12,
+            "11 saved seconds and this one, at a tick a second"
+        );
+        assert_eq!(gathering.resources, 360);
+        assert_eq!(gathering.elapsed_ms, 0);
+    }
+
+    #[test]
     fn resources_stop_at_two_thousand() {
         let mut nearly = arathi::Gathering {
             resources: 1990,
             ..Default::default()
         };
-        nearly.advance(5, 1000);
+        let earned = nearly.advance(5, 10_000);
         assert_eq!(nearly.resources, arathi::MAX_RESOURCES);
+        assert_eq!(earned.ticks, 1, "no tick after the end");
     }
 
     #[test]

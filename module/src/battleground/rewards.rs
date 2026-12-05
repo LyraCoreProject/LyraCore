@@ -74,10 +74,19 @@ pub(crate) fn mark(
     let Some((item, count)) = (spell_id != 0).then(|| marks_of(ctx, spell_id)).flatten() else {
         return;
     };
-    // One at a time: a full stack takes no more, and the rest goes by mail.
-    let stored = (0..count)
-        .take_while(|_| crate::items::grant_item(ctx, character_guid, item, 1).is_ok())
-        .count() as u32;
+    let Some(template) = ctx.db.game_item_template().entry().find(item) else {
+        return;
+    };
+    // vmangos `DoCreateItem` stores as many as fit in one grant and mails the rest.
+    let stored = (1..=count)
+        .rev()
+        .find(|&fits| {
+            crate::items::ItemStoragePlan::read(ctx, character_guid)
+                .can_store_new(ctx, &template, fits)
+                .is_ok()
+        })
+        .filter(|&fits| crate::items::grant_item(ctx, character_guid, item, fits).is_ok())
+        .unwrap_or(0);
     if stored < count {
         mail_marks(ctx, battleground.kind, character_guid, item, count - stored);
     }

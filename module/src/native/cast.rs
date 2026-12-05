@@ -83,6 +83,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::NoPet => code::NO_PET,
         R::Fizzle => code::FIZZLE,
         R::NotHere => code::NOT_HERE,
+        R::TryAgain => code::TRY_AGAIN,
     }
 }
 
@@ -157,20 +158,21 @@ fn refuse_before_start(
     Ok(())
 }
 
-/// A battleground takes an Opening cast on its own GameObjects; other locks are picked.
+/// Picks the lock at once, or `true` when a battleground's object takes a timed cast instead.
 fn open_lock(
     ctx: &ReducerContext,
-    guid: u64,
+    caster: &crate::WorldEntity,
+    spell: u32,
     targets: &SpellCastTargets,
-) -> Result<(), CastGateRefusal> {
+) -> Result<bool, CastGateRefusal> {
     let object = match targets.target_flags.get_gameobject() {
         Some(GoTarget::Gameobject { gameobject }) => gameobject.guid(),
         Some(GoTarget::ObjectUnk { object_unk }) => object_unk.guid(),
         None => return Err("pick_lock: no GameObject target in cast".to_string().into()),
     };
-    match crate::battleground::open_lock(ctx, guid, object) {
-        Some(used) => Ok(used?),
-        None => crate::gameobject::apply_pick_lock(ctx, guid, object),
+    match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
+        Some(started) => started.map(|()| true),
+        None => crate::gameobject::apply_pick_lock(ctx, caster.guid, object).map(|()| false),
     }
 }
 
@@ -236,6 +238,7 @@ pub(super) fn receive(
             Some(ItemTarget::Item { .. })
         );
     let mut prelude = Vec::new();
+    let mut timed_opening = false;
     if matches!(route, Route::Ordinary)
         && header.as_ref().is_none_or(|row| row.cast_time_ms == 0)
         && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
@@ -277,7 +280,9 @@ pub(super) fn receive(
                 item_slot(ctx, guid, request)?,
             )?),
             Route::Fish => Ok(crate::professions::apply_fish(ctx, guid)?),
-            Route::OpenLock => open_lock(ctx, guid, &request.targets),
+            Route::OpenLock => {
+                open_lock(ctx, &caster, spell, &request.targets).map(|timed| timed_opening = timed)
+            }
             Route::Ordinary => {
                 if enchants_temporarily {
                     let item = item_target(ctx, guid, request).map_err(|refusal| {
@@ -329,6 +334,8 @@ pub(super) fn receive(
     }
     match route {
         Route::Ordinary => {}
+        // The timed cast's own events send its START, and its GO when it completes.
+        Route::OpenLock if timed_opening => {}
         Route::Ranged => {
             let ammo = crate::combat::equipped_ranged_weapon(ctx, guid)
                 .filter(|weapon| matches!(weapon.3, 2 | 3 | 18))
@@ -435,6 +442,7 @@ mod tests {
             (R::NoPet, 0x4C),
             (R::Fizzle, 0x1D),
             (R::NotHere, 0x35),
+            (R::TryAgain, 0x7A),
         ] {
             assert_eq!(cast_result(reason), code, "{reason:?}");
         }

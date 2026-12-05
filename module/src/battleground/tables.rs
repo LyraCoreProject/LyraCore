@@ -234,6 +234,28 @@ crate::character_owned!(delete, fn sweep_delete_game_battleground_score(ctx, cha
 // A final scoreboard belongs to its battleground, which runs on one Shard.
 crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_score());
 
+/// A Character's open-lock cast at a GameObject its battleground holds, while the cast runs.
+#[table(
+    accessor = game_battleground_opening,
+    index(accessor = by_instance, btree(columns = [instance_id]))
+)]
+#[derive(Clone)]
+pub struct BattlegroundOpening {
+    #[primary_key]
+    pub caster_guid: u64,
+    /// The `game_pending_cast` row that completes the opening.
+    #[unique]
+    pub scheduled_id: u64,
+    pub instance_id: u64,
+    pub go_guid: u64,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_battleground_opening(ctx, character_guid) {
+    ctx.db.game_battleground_opening().caster_guid().delete(character_guid);
+});
+// An opening belongs to its battleground's cast, which runs on one Shard.
+crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_opening());
+
 /// The Instance copy of a `game_battleground_spawn` row, or a GameObject the rules made.
 #[table(
     accessor = game_battleground_object,
@@ -292,6 +314,8 @@ pub struct ArathiBasin {
     pub alliance_reputation_resources: u32,
     pub horde_reputation_resources: u32,
     pub near_victory_announced: bool,
+    /// When the battleground clock last gathered; 0 before the first gathering.
+    pub gathered_at_micros: i64,
 }
 
 /// One node of an Arathi Basin battleground, keyed by `instance_id * 8 + node`.
@@ -341,6 +365,7 @@ crate::outside_table_catalog!(
     game_battleground,
     game_battleground_player,
     game_battleground_score,
+    game_battleground_opening,
     game_battleground_object,
     game_warsong_flag,
     game_arathi_basin,

@@ -15,7 +15,6 @@ use super::tables::{
     ArathiNode, Battleground, BattlegroundObject, BattlegroundPlayer,
 };
 use super::Departure;
-use crate::game_world_entity;
 use crate::gameobject::{game_gameobject, GameObject};
 
 pub(super) struct Arathi;
@@ -23,7 +22,6 @@ pub(super) struct Arathi;
 /// GameObject identities of the buffs the rules make: this bit, then `instance_id * 16 + slot`,
 /// where a node's three buffs take slots `node * 3` to `node * 3 + 2`.
 const BUFF_BAND: u64 = 1 << 42;
-const TICK_MS: u32 = (super::tables::TICK_MICROS / 1000) as u32;
 
 // vmangos `mangos_string` 650 to 660: the node lines are not broadcast texts.
 const SIDE_NAMES: [&str; 2] = ["Alliance", "Horde"];
@@ -108,26 +106,20 @@ fn send_node_update(ctx: &ReducerContext, instance_id: u64, node: u8, previous: 
     }
 }
 
-fn cast_on_side(ctx: &ReducerContext, instance_id: u64, side: Side, spell_id: u32) {
-    for guid in battle::raid_members(ctx, instance_id, side.index()) {
-        let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
-            continue;
-        };
-        let level = entity.level.min(255) as u8;
-        if let Err(refusal) = crate::spell::cast_triggered(ctx, guid, spell_id, level, guid) {
-            spacetimedb::log::warn!("Arathi Basin spell {spell_id} not cast on {guid}: {refusal}");
-        }
-    }
-}
-
-/// vmangos `_NodeOccupied`: a side that holds four or five nodes completes the Control quests.
+/// vmangos `_NodeOccupied`: four or five held nodes give the side's Control quests their credit.
 fn node_occupied(ctx: &ReducerContext, instance_id: u64, side: Side) {
     let held = occupied(&states(ctx, instance_id), side);
+    let mut quests = Vec::new();
     if held >= 5 {
-        cast_on_side(ctx, instance_id, side, ab::FIVE_BASES_SPELL);
+        quests.extend(ab::FIVE_BASES_QUESTS);
     }
     if held >= 4 {
-        cast_on_side(ctx, instance_id, side, ab::FOUR_BASES_SPELL);
+        quests.extend(ab::FOUR_BASES_QUESTS);
+    }
+    for guid in battle::raid_members(ctx, instance_id, side.index()) {
+        for &quest in &quests {
+            crate::quest::event_happened(ctx, guid, quest);
+        }
     }
 }
 
@@ -265,16 +257,16 @@ fn ticked(
 ) {
     let instance_id = battleground.instance_id;
     let members = battle::raid_members(ctx, instance_id, side.index());
-    if earned.reputation_awards > 0 {
-        let faction = match side {
-            Side::Alliance => ab::LEAGUE_OF_ARATHOR,
-            Side::Horde => ab::DEFILERS,
-        };
+    let faction = match side {
+        Side::Alliance => ab::LEAGUE_OF_ARATHOR,
+        Side::Horde => ab::DEFILERS,
+    };
+    for _ in 0..earned.reputation_awards {
         for guid in &members {
             rewards::reputation(ctx, *guid, faction, ab::TICK_REPUTATION);
         }
     }
-    if earned.honor_awards > 0 {
+    for _ in 0..earned.honor_awards {
         for guid in &members {
             rewards::grant(ctx, battleground, *guid, Reward::ResourcesGathered);
         }
@@ -300,10 +292,15 @@ fn ticked(
 }
 
 /// vmangos `BattleGroundAB::Update`: each side gathers by the nodes it holds.
-fn gather(ctx: &ReducerContext, instance_id: u64) {
+fn gather(ctx: &ReducerContext, instance_id: u64, now_micros: i64) {
     let Some(mut basin) = ctx.db.game_arathi_basin().instance_id().find(instance_id) else {
         return;
     };
+    let diff_ms = match basin.gathered_at_micros {
+        0 => 0,
+        since => super::elapsed_ms(since, now_micros),
+    };
+    basin.gathered_at_micros = now_micros;
     let Some(mut battleground) = ctx.db.game_battleground().instance_id().find(instance_id) else {
         return;
     };
@@ -311,9 +308,9 @@ fn gather(ctx: &ReducerContext, instance_id: u64) {
     let before = basin.clone();
     for side in Side::BOTH {
         let mut gathered = gathering(&basin, &battleground, side);
-        let earned = gathered.advance(occupied(&held, side), TICK_MS);
+        let earned = gathered.advance(occupied(&held, side), diff_ms);
         keep(&mut basin, &mut battleground, side, gathered);
-        if earned.ticked {
+        if earned.ticks > 0 {
             battleground = ctx
                 .db
                 .game_battleground()
@@ -400,6 +397,7 @@ impl Rules for Arathi {
             alliance_reputation_resources: 0,
             horde_reputation_resources: 0,
             near_victory_announced: false,
+            gathered_at_micros: 0,
         });
         for node in 0..ab::NODES as u8 {
             ctx.db.game_arathi_node().insert(ArathiNode {
@@ -438,7 +436,7 @@ impl Rules for Arathi {
         for row in due {
             capture(ctx, row, now_micros);
         }
-        gather(ctx, battleground.instance_id);
+        gather(ctx, battleground.instance_id, now_micros);
     }
 
     fn destroyed(&self, ctx: &ReducerContext, battleground: &Battleground) {

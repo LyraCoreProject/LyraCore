@@ -141,13 +141,19 @@ pub fn debug_set_battleground_score(
     Ok(())
 }
 
-/// The Character casts an Opening spell on the GameObject, as CMSG_CAST_SPELL would.
+/// The Character begins open-lock `spell_id` at the GameObject, as CMSG_CAST_SPELL would.
 #[reducer]
 pub fn debug_open_battleground_object(
     ctx: &ReducerContext,
     character_guid: u64,
     go_guid: u64,
+    spell_id: u32,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    super::open_lock(ctx, character_guid, go_guid).ok_or("no battleground holds that GameObject")?
+    let level = crate::helpers::character_by_guid(ctx, character_guid)
+        .ok_or("no such Character")?
+        .level;
+    super::start_opening(ctx, character_guid, spell_id, level, go_guid)
+        .ok_or("no battleground holds that locked GameObject")?
+        .map_err(|refusal| refusal.to_string())
 }

@@ -4,11 +4,11 @@ use lyracore_shared::battleground::{self as shared, Side};
 use spacetimedb::{ReducerContext, Table};
 
 use crate::game_world_entity;
-use crate::gameobject::game_gameobject;
 
 mod arathi;
 mod battle;
 mod debug;
+mod opening;
 mod queue;
 pub(crate) mod rewards;
 mod rules;
@@ -16,10 +16,12 @@ pub(crate) mod tables;
 mod warsong;
 
 pub(crate) use battle::{leave, Departure};
+pub(crate) use opening::{complete as complete_opening, start as start_opening};
 pub(crate) use queue::{JoinRefusal, JoinSource};
 pub(crate) use tables::{
-    sweep_delete_game_battleground_player, sweep_delete_game_battleground_queue_player,
-    sweep_delete_game_battleground_score, sweep_transfer_game_battleground_player,
+    sweep_delete_game_battleground_opening, sweep_delete_game_battleground_player,
+    sweep_delete_game_battleground_queue_player, sweep_delete_game_battleground_score,
+    sweep_transfer_game_battleground_opening, sweep_transfer_game_battleground_player,
     sweep_transfer_game_battleground_queue_player, sweep_transfer_game_battleground_score,
 };
 
@@ -255,30 +257,6 @@ pub(crate) fn object_used(
         rules.object_used(ctx, &battleground, &player, object);
     }
     true
-}
-
-/// An Opening cast on a GameObject a battleground holds goes to its rules, as vmangos
-/// `EffectOpenLock` hands a banner to `EventPlayerClickedOnFlag`; `None` when none holds it.
-pub(crate) fn open_lock(
-    ctx: &ReducerContext,
-    character_guid: u64,
-    go_guid: u64,
-) -> Option<Result<(), String>> {
-    let object = ctx
-        .db
-        .game_gameobject()
-        .guid()
-        .find(go_guid)
-        .filter(|object| holds(ctx, object))?;
-    Some(
-        crate::gameobject::usable_go(ctx, character_guid, go_guid)
-            .map_err(|refusal| refusal.detail)
-            .and_then(|_| {
-                object_used(ctx, character_guid, &object)
-                    .then_some(())
-                    .ok_or_else(|| "the battleground refuses the use".to_string())
-            }),
-    )
 }
 
 /// Returns whether a battleground or its entrance took the trigger.

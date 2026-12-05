@@ -18,10 +18,10 @@ symbol = "WorldSession::HandlePVPLogDataOpcode"
 status = "unverified"
 
 [[deliberate_deviations]]
-id = "arathi_tick_on_the_interval"
-result = "A side's Arathi Basin resources tick when the time since its last tick reaches the interval for the nodes it holds: every 12, 9, 6, 3 or 1 seconds."
-reason = "The Module's battleground clock runs once a second. The Reference Server ticks when the time passes the interval, which it checks every world update of about 50 milliseconds; on a one-second clock that check would tick a second late every time. Ticking on the interval keeps the rate the Reference Server has."
-source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp"
+id = "arathi_tie_goes_to_the_alliance"
+result = "When both sides reach 2000 Arathi Basin resources on the same tick, the Alliance wins and the battleground ends once."
+reason = "The Reference Server ends the battleground for the Alliance and then a second time for the Horde, which leaves the Horde as the winner after the Alliance was rewarded as one. Ending once gives each Character one result and one set of rewards."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp BattleGroundAB::Update"
 
 [[tests]]
 path = "crates/lyracore-shared/src/battleground.rs"
@@ -41,6 +41,11 @@ rung = "unit"
 [[tests]]
 path = "crates/lyracore-shared/src/battleground.rs"
 function = "resources_tick_by_the_count_of_occupied_nodes"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "time_saved_toward_a_slow_tick_pays_out_when_more_nodes_are_held"
 rung = "unit"
 
 [[tests]]
@@ -124,6 +129,31 @@ function = "each_node_shows_one_of_three_buffs_and_a_taken_buff_comes_back_in_th
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "a_banner_turns_only_when_its_ten_second_opening_completes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "damage_during_an_opening_cancels_it_and_the_banner_stays"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "another_character_sees_the_opening_start"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "a_ghost_waiting_at_a_lost_node_goes_to_the_next_graveyard"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "four_held_nodes_complete_the_control_quest_for_the_side"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/honor/mod.rs"
 function = "bonus_honor_adds_to_today_and_the_week_and_counts_no_kill"
 rung = "unit"
@@ -177,7 +207,7 @@ symbol = "graveyard_sql"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RepopAtGraveyard"
 
 [[known_gaps]]
-description = "No holiday amounts are given for a win or a completed match. vmangos pays them while the battleground's holiday runs: game_event 18, 19 and 20 carry holidays 283, 284 and 285, and 21 of the 94 game_event rows carry a holiday. The Module's Game Event table has no holiday column, so the gameevents Import Family drops it."
+description = "No holiday amounts are given for a win or a completed match. vmangos pays them while the battleground's holiday runs, and in Arathi Basin it then gives bonus honor every 200 resources instead of 330, reputation every 150 instead of 200, and the win honor twice. game_event 18, 19 and 20 carry holidays 283, 284 and 285, and 21 of the 94 game_event rows carry a holiday. The Module's Game Event table has no holiday column, so the gameevents Import Family drops it."
 path = "module/src/battleground/rewards.rs"
 symbol = "grant"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundWS.cpp BattleGroundWS::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp BattleGroundAB::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::IsBGWeekend"
@@ -193,12 +223,6 @@ description = "A Mark of Honor that does not fit the bags comes by mail from the
 path = "module/src/battleground/rewards.rs"
 symbol = "mail_marks"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::SendRewardMarkByMail"
-
-[[known_gaps]]
-description = "The Arathi Basin Mark of Honor spells 24952 and 24953 have a script effect besides the item; the Module creates the item and runs no script effect."
-path = "module/src/battleground/rewards.rs"
-symbol = "marks_of"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::RewardMark"
 
 [[known_gaps]]
 description = "The spirit guide does not channel Spirit Heal; the battleground's clock resurrects the waiting ghosts within 20 yards every 30 seconds, and a Hunter's or Warlock's pet is not summoned again."
@@ -235,16 +259,3 @@ description = "A buff is taken when a position sample of a Character lies within
 path = "module/src/battleground/battle.rs"
 symbol = "take_buffs"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp GameObject::Update"
-
-[[known_gaps]]
-description = "An Arathi Basin node's neutral banner is a GOOBER with lock 1479; its side and contested banners are BUTTONs with the same lock. The Module sends any banner a battleground holds to the rules when it is opened. vmangos sends a BUTTON through Spell::EffectOpenLock, and the path that sends the neutral GOOBER to BattleGroundAB::EventPlayerClickedOnFlag was not found. Check on the real client that each banner can be clicked."
-path = "module/src/battleground/mod.rs"
-symbol = "open_lock"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectOpenLock; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp GameObject::Use"
-needs_real_client = true
-
-[[known_gaps]]
-description = "Opening an Arathi Basin banner is instant. vmangos casts Opening, spell 21651, which takes 10 seconds and is broken by damage."
-path = "module/src/native/cast.rs"
-symbol = "open_lock"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectOpenLock"
