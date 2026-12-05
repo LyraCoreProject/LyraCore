@@ -87,7 +87,8 @@ pub(crate) fn inherit_flag(owner: &WorldEntity, unit: &mut WorldEntity) {
     unit.unit_flags = (owner.unit_flags & unit_flags::PVP) | (unit.unit_flags & !unit_flags::PVP);
 }
 
-/// The Character a unit acts for, as vmangos `GetAffectingPlayer`: itself or its owner.
+/// The Character a unit acts for, as vmangos `GetAffectingPlayer`: itself, its Character charmer
+/// or its owner; none for a Character a creature charms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Combatant {
     pub(crate) guid: u64,
@@ -100,7 +101,16 @@ pub(crate) fn affecting_character(ctx: &ReducerContext, unit: &WorldEntity) -> O
         flagged: is_flagged(character),
     };
     if unit.is_player() {
-        return Some(of(unit));
+        return match crate::spell::charm::affecting_character(ctx, unit) {
+            Some(guid) if guid == unit.guid => Some(of(unit)),
+            Some(charmer) => ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(charmer)
+                .map(|c| of(&c)),
+            None => None,
+        };
     }
     if unit.owner_guid == 0 {
         return None;

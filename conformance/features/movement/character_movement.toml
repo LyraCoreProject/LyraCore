@@ -27,7 +27,7 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "A feared, confused, charmed or possessed Character keeps its Motion Permit, so the Native Host relays that Character's own movement packets to nearby clients. vmangos drops a movement packet while the server moves the mover."
+description = "A feared or confused Character keeps its Motion Permit, so the Native Host relays that Character's own movement packets to nearby clients. vmangos drops a movement packet while the server moves the mover."
 path = "module/src/native/motion_permit.rs"
 symbol = "refresh"
-evidence = "Source reading, not measured. At d9173eca, MovementHandler.cpp WorldSession::HandleMovementOpcodes returns without relaying when GetConfirmedMover() finds no mover or the mover's movespline is not Finalized(), which a fear or confuse keeps running. LyraCore: refresh withdraws the permit through spell::is_movement_blocked, and modifiers::holds_in_place matches only stun, root and polymorph. Found in PR 1444."
+evidence = "Source reading, not measured. At d9173eca, MovementHandler.cpp WorldSession::HandleMovementOpcodes returns without relaying when GetConfirmedMover() finds no mover or the mover's movespline is not Finalized(), which a fear or confuse keeps running. LyraCore: refresh withdraws the permit through free_mover, which asks spell::is_movement_blocked, and modifiers::holds_in_place matches only stun, root and polymorph; a charmed or possessed Character has no mover of its own and loses the permit. Found in PR 1444."

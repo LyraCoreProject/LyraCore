@@ -186,7 +186,13 @@ pub(crate) fn do_cancel_aura(
             return Err(format!("spell {spell_id} cannot be cancelled").into());
         }
         if spell.negative() {
-            return Err(format!("spell {spell_id} is a debuff and cannot be cancelled").into());
+            if !crate::spell::charm::may_cancel_possession(ctx, player_guid, spell_id) {
+                return Err(format!("spell {spell_id} is a debuff and cannot be cancelled").into());
+            }
+            if spell.channelled() {
+                super::control::end_channel(ctx, player_guid, spell_id);
+                return Ok(());
+            }
         }
     }
     // vmangos HandleCancelAuraOpcode cancels only the canceller's own channel.
@@ -363,6 +369,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     // Defer channel effects that may kill targets until folds and cadence updates finish.
     let mut channel_fires: Vec<(u32, u64, u32, u8, u64)> = Vec::new();
     let mut channel_end: Vec<u64> = Vec::new();
+    let mut charm_ticks: Vec<u64> = Vec::new();
     let mut targets_gone: Vec<(u64, u32)> = Vec::new();
     for a in &due {
         let Some(target) = entities.guid().find(a.target_guid) else {
@@ -691,6 +698,8 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     ));
                 }
             }
+            // A charm Aura ticks for its heartbeat resist and the charmed Character's action.
+            A_CONTROL => charm_ticks.push(a.id),
             _ => {}
         }
     }
@@ -717,6 +726,13 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             PeriodicDeath::Creature { killer } => {
                 crate::combat::kill_creature(ctx, guid, killer);
             }
+        }
+    }
+    // After the pooled writes, since a charmed Character's action moves and writes its body.
+    for aura in charm_ticks.into_iter().filter_map(|id| auras.id().find(id)) {
+        let target = entities.guid().find(aura.target_guid).filter(|t| !t.dead);
+        if target.is_some_and(|target| super::charm::tick(ctx, &aura, &target)) {
+            channel_end.push(aura.id);
         }
     }
     // Death handling may delete or change due auras; advance only surviving rows.

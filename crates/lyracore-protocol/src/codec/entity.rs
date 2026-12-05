@@ -425,7 +425,12 @@ fn build_unit_create_object(
                 .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
                 .set_f32(idx::UNIT_COMBATREACH, extents.combat_reach);
         }
-        if entity.owner_guid != 0 {
+        // A creature a Character charmed carries UNIT_FLAG_PLAYER_CONTROLLED; no pet does.
+        if entity.owner_guid != 0
+            && entity.unit_flags & lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED != 0
+        {
+            fields.set_u64(idx::UNIT_CHARMEDBY, entity.owner_guid);
+        } else if entity.owner_guid != 0 {
             fields
                 .set_u64(idx::UNIT_SUMMONEDBY, entity.owner_guid)
                 .set_u64(idx::UNIT_CREATEDBY, entity.owner_guid);

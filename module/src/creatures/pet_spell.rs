@@ -1,4 +1,5 @@
-//! A Character's pet's action bar, the spells it knows, its commanded casts and its autocast.
+//! The action bar of a Character's pet or charmed creature, the spells it knows, its commanded
+//! casts and its autocast.
 
 use lyracore_shared::spell::taxonomy::{
     A_MOD_DAMAGE_DONE_FLAT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CHAIN_ALLY,
@@ -7,7 +8,7 @@ use lyracore_shared::spell::taxonomy::{
 use lyracore_shared::spell_custom::FACE_TARGET;
 use spacetimedb::{table, ReducerContext, Table};
 
-use super::catalogue::game_pet_create_spell;
+use super::catalogue::{game_creature_charm_spell, game_pet_create_spell, CreatureCharmSpell};
 use super::hunter_pet::PetKind;
 use super::pet::{
     CMD_ATTACK, CMD_FOLLOW, CMD_STAY, REACT_AGGRESSIVE, REACT_DEFENSIVE, REACT_PASSIVE,
@@ -147,7 +148,67 @@ impl Default for Bar {
     }
 }
 
+/// What a charm's bar needs to know of one spell of the creature's charm spell slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CharmSpell {
+    spell_id: u32,
+    passive: bool,
+    /// vmangos `SpellEntry::IsCharmSpell`: known, and kept off the bar since patch 1.10.
+    charms: bool,
+    /// Harmful, or each implicit target A the caster or none (`only_self_cast`): the spells
+    /// vmangos lets a charm autocast.
+    autocast: bool,
+}
+
 impl Bar {
+    fn knowing(buttons: [u32; BAR_BUTTONS], spells: &[CharmSpell]) -> Self {
+        Self {
+            buttons,
+            spells: spells
+                .iter()
+                .map(|spell| {
+                    let state = if spell.passive {
+                        ACT_PASSIVE
+                    } else {
+                        ACT_DISABLED
+                    };
+                    button(spell.spell_id, state)
+                })
+                .collect(),
+        }
+    }
+
+    /// vmangos `CharmInfo::InitCharmCreateSpells`: a pet's bar with each castable slot spell.
+    fn of_charm(spells: &[CharmSpell], chain: Chain<'_>) -> Self {
+        let mut bar = Self::knowing(NEW_BAR, spells);
+        for spell in spells
+            .iter()
+            .filter(|spell| !spell.passive && !spell.charms)
+        {
+            let state = if spell.autocast {
+                ACT_DISABLED
+            } else {
+                ACT_PASSIVE
+            };
+            bar.place(spell.spell_id, state, chain);
+        }
+        bar
+    }
+
+    /// vmangos `CharmInfo::InitPossessCreateSpells`: Attack, then each castable spell.
+    fn of_possession(spells: &[CharmSpell], chain: Chain<'_>) -> Self {
+        let mut buttons = [button(0, ACT_PASSIVE); BAR_BUTTONS];
+        buttons[0] = button(CMD_ATTACK as u32, ACT_COMMAND);
+        let mut bar = Self::knowing(buttons, spells);
+        for spell in spells
+            .iter()
+            .filter(|spell| !spell.passive && !spell.charms)
+        {
+            bar.place(spell.spell_id, ACT_PASSIVE, chain);
+        }
+        bar
+    }
+
     fn known(&self, spell_id: u32) -> Option<u8> {
         self.spells
             .iter()
@@ -404,12 +465,38 @@ fn bar_from(row: &PetBar) -> Bar {
     }
 }
 
+/// The buttons a Character sees for a Character it possessed or charmed, which offers no spells.
+pub(crate) fn character_bar(possessed: bool) -> [u32; BAR_BUTTONS] {
+    if possessed {
+        Bar::of_possession(&[], &|spell_id| (spell_id, 0)).buttons
+    } else {
+        NEW_BAR
+    }
+}
+
+/// Whether `unit` keeps a bar: a Character's pet, or the creature a Character charmed.
+pub(crate) fn has_bar(unit: &WorldEntity) -> bool {
+    super::pet_power::is_character_pet(unit) || crate::spell::charm::is_character_charm(unit)
+}
+
 /// The bar of a Character's live pet; `None` before the pet's first build stored one.
 pub(crate) fn bar_of(ctx: &ReducerContext, pet: &WorldEntity) -> Option<Bar> {
+    if crate::spell::charm::is_character_charm(pet) {
+        let charm = crate::spell::charm::held(ctx, pet.guid)?;
+        return Some(Bar {
+            buttons: charm.bar_buttons.as_slice().try_into().ok()?,
+            spells: charm.bar_spells,
+        });
+    }
     stored(ctx, pet).map(|row| bar_from(&row))
 }
 
 fn store(ctx: &ReducerContext, pet: &WorldEntity, bar: &Bar) {
+    // A charm's bar lives in its `game_charm` row and goes with it.
+    if crate::spell::charm::is_character_charm(pet) {
+        crate::spell::charm::store_bar(ctx, pet.guid, bar.buttons.to_vec(), bar.spells.clone());
+        return;
+    }
     let BarOwner {
         hunter_pet_id,
         creature_entry,
@@ -488,7 +575,7 @@ pub(crate) fn watch_autocast(ctx: &ReducerContext, pet_guid: u64) {
         .game_world_entity()
         .guid()
         .find(pet_guid)
-        .filter(super::pet_power::is_character_pet);
+        .filter(has_bar);
     if let Some((pet, bar)) = pet.and_then(|pet| bar_of(ctx, &pet).map(|bar| (pet, bar))) {
         consider_autocast(ctx, pet.guid, &bar);
     }
@@ -703,6 +790,103 @@ pub(crate) fn store_migrated_bar(
     });
 }
 
+/// vmangos `Creature::UpdateEntry`: the slot candidate a roll of 1 to 10,000 takes.
+fn rolled_candidate(availabilities_bp: &[u32], roll: u32) -> Option<usize> {
+    let mut below = 0;
+    availabilities_bp.iter().position(|&availability| {
+        let taken = roll > below && roll <= below + availability;
+        below += availability;
+        taken
+    })
+}
+
+fn charm_slot_rows(ctx: &ReducerContext, creature_entry: u32) -> Vec<CreatureCharmSpell> {
+    let mut rows: Vec<CreatureCharmSpell> = ctx
+        .db
+        .game_creature_charm_spell()
+        .by_creature_entry()
+        .filter(&creature_entry)
+        .collect();
+    rows.sort_unstable_by_key(|row| row.id);
+    rows
+}
+
+/// The spell each of the creature's four charm spell slots holds for this charm.
+fn charm_spells(ctx: &ReducerContext, charm: &WorldEntity) -> Vec<CharmSpell> {
+    let rows = charm_slot_rows(ctx, charm.entry);
+    (0..4u8)
+        .filter_map(|slot| {
+            let candidates: Vec<&CreatureCharmSpell> =
+                rows.iter().filter(|row| row.slot == slot).collect();
+            if candidates.is_empty() {
+                return None;
+            }
+            let availabilities: Vec<u32> =
+                candidates.iter().map(|row| row.availability_bp).collect();
+            let draw = crate::conformance_rolls::draw(
+                ctx,
+                crate::conformance_rolls::RollStream::Target(charm.guid),
+            );
+            let taken = rolled_candidate(&availabilities, draw % 10_000 + 1)?;
+            let candidate = candidates[taken];
+            let spell = LoadedSpell::load(ctx, candidate.spell_id).ok()?;
+            Some(CharmSpell {
+                spell_id: spell.header.spell_id,
+                passive: spell.header.attributes & SPELL_ATTR_PASSIVE != 0,
+                charms: spell
+                    .effects
+                    .iter()
+                    .any(crate::spell::charm::is_charm_effect),
+                autocast: spell.header.negative() || candidate.only_self_cast,
+            })
+        })
+        .collect()
+}
+
+/// Stores the bar of a creature a Character just charmed or possessed and applies its passives.
+pub(crate) fn charm_built(ctx: &ReducerContext, charm: &WorldEntity, possessed: bool) {
+    let spells = charm_spells(ctx, charm);
+    let chain: Chain<'_> = &|spell_id| spell_chain(ctx, spell_id);
+    let bar = if possessed {
+        Bar::of_possession(&spells, chain)
+    } else {
+        Bar::of_charm(&spells, chain)
+    };
+    store(ctx, charm, &bar);
+    consider_autocast(ctx, charm.guid, &bar);
+    for spell in spells.iter().filter(|spell| spell.passive) {
+        crate::spell::apply_spell_auras(ctx, spell.spell_id, charm.guid, charm.level as u8, 1);
+    }
+}
+
+/// Stops the autocast of a creature freed from a Character's charm; its bar went with the charm.
+pub(crate) fn charm_ended(ctx: &ReducerContext, charm: &WorldEntity) {
+    stop_autocast(ctx, charm.guid);
+}
+
+/// vmangos `Creature::AddCooldown`: a slot spell's cooldown is drawn between the slot's bounds.
+fn start_charm_cooldown(ctx: &ReducerContext, charm: &WorldEntity, spell_id: u32) {
+    if !crate::spell::charm::is_character_charm(charm) {
+        return;
+    }
+    let Some(slot) = charm_slot_rows(ctx, charm.entry)
+        .into_iter()
+        .find(|row| row.spell_id == spell_id && row.cooldown_max_secs != 0)
+    else {
+        return;
+    };
+    let span = slot
+        .cooldown_max_secs
+        .saturating_sub(slot.cooldown_min_secs)
+        .saturating_add(1);
+    let draw = crate::conformance_rolls::draw(
+        ctx,
+        crate::conformance_rolls::RollStream::Caster(charm.guid),
+    );
+    let secs = slot.cooldown_min_secs.saturating_add(draw % span);
+    crate::spell::record_spell_cooldown(ctx, charm.guid, spell_id, secs.saturating_mul(1_000));
+}
+
 /// Deletes the bar of a Hunter pet that is gone for good.
 pub(super) fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64, pet_id: u64) {
     let bars: Vec<u64> = ctx
@@ -809,8 +993,7 @@ pub(crate) fn cast_by_command(
     let ignored = |cause: &str| PetCastRefusal::Ignored(cause.to_string());
     let refused = |reason, cause: &str| PetCastRefusal::Gate(CastGateRefusal::other(reason, cause));
     let by_button = request == PetCastRequest::Button;
-    let pet = super::pet_of(ctx, owner_guid)
-        .filter(|pet| pet.guid == pet_guid)
+    let pet = super::pet::commanded(ctx, owner_guid, pet_guid)
         .ok_or_else(|| ignored("the Character has no such pet"))?;
     // vmangos `HandlePetAction` drops a dead pet's button; `CheckPetCast` reports the dead caster.
     if pet.dead && by_button {
@@ -892,7 +1075,10 @@ pub(crate) fn cast_by_command(
         target.map_or(pet.guid, |unit| unit.guid),
     );
     crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living)
-        .map(|_| super::pet_training::pet_cast(ctx, &pet, spell_id))
+        .map(|_| {
+            super::pet_training::pet_cast(ctx, &pet, spell_id);
+            start_charm_cooldown(ctx, &pet, spell_id);
+        })
         .map_err(PetCastRefusal::Gate)
 }
 
@@ -1182,8 +1368,10 @@ pub(crate) fn autocast_state(ctx: &ReducerContext, pet_guid: u64) -> AutocastSta
     let Some(pet) = ctx.db.game_world_entity().guid().find(pet_guid) else {
         return AutocastState::Gone;
     };
+    // A possessed unit casts only what its possessor's client asks for.
     if pet.dead
-        || !super::pet_power::is_character_pet(&pet)
+        || !has_bar(&pet)
+        || pet.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED != 0
         || owner_is_dead(ctx, pet.owner_guid)
         || crate::spell::cannot_react(ctx, pet.guid)
     {
@@ -1263,6 +1451,7 @@ pub(crate) fn start_autocast(
     let started = crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living);
     if started.is_ok() {
         super::pet_training::pet_cast(ctx, &pet, spell_id);
+        start_charm_cooldown(ctx, &pet, spell_id);
     }
     match started {
         Ok(crate::spell::CastStart::Started(cast)) => u64::try_from(cast.due_micros).ok(),
@@ -1299,6 +1488,7 @@ mod tests {
     const BITE_2: u32 = 17255;
     const DASH: u32 = 23099;
     const PASSIVE: u32 = 20782;
+    const ENSLAVE_DEMON: u32 = 1098;
 
     fn chain(spell_id: u32) -> (u32, u8) {
         match spell_id {
@@ -1343,6 +1533,78 @@ mod tests {
             bar.learn(spell_id, spell_id == PASSIVE, &chain);
         }
         bar
+    }
+
+    fn charm_spell(spell_id: u32) -> CharmSpell {
+        CharmSpell {
+            spell_id,
+            passive: false,
+            charms: false,
+            autocast: true,
+        }
+    }
+
+    #[test]
+    fn a_charm_bar_knows_every_slot_spell_and_shows_the_castable_ones_that_do_not_charm() {
+        let spells = [
+            charm_spell(BITE_1),
+            CharmSpell {
+                passive: true,
+                ..charm_spell(PASSIVE)
+            },
+            CharmSpell {
+                charms: true,
+                ..charm_spell(ENSLAVE_DEMON)
+            },
+            CharmSpell {
+                autocast: false,
+                ..charm_spell(DASH)
+            },
+        ];
+        let bar = Bar::of_charm(&spells, &chain);
+        assert_eq!(
+            bar.spells,
+            [
+                button(BITE_1, ACT_DISABLED),
+                button(PASSIVE, ACT_PASSIVE),
+                button(ENSLAVE_DEMON, ACT_DISABLED),
+                button(DASH, ACT_DISABLED),
+            ]
+        );
+        let mut buttons = NEW_BAR;
+        // vmangos shows a spell it will not autocast as ACT_PASSIVE.
+        buttons[3] = button(BITE_1, ACT_DISABLED);
+        buttons[4] = button(DASH, ACT_PASSIVE);
+        assert_eq!(bar.buttons, buttons);
+    }
+
+    #[test]
+    fn a_possess_bar_holds_attack_and_each_castable_spell_with_no_other_command() {
+        let spells = [
+            charm_spell(BITE_1),
+            CharmSpell {
+                passive: true,
+                ..charm_spell(PASSIVE)
+            },
+        ];
+        let bar = Bar::of_possession(&spells, &chain);
+        let mut buttons = [button(0, ACT_PASSIVE); BAR_BUTTONS];
+        buttons[0] = button(CMD_ATTACK as u32, ACT_COMMAND);
+        buttons[1] = button(BITE_1, ACT_PASSIVE);
+        assert_eq!(bar.buttons, buttons);
+        assert_eq!(character_bar(true)[1..], [button(0, ACT_PASSIVE); 9]);
+        assert_eq!(character_bar(false), NEW_BAR);
+    }
+
+    #[test]
+    fn a_slot_roll_takes_the_candidate_whose_share_of_the_hundred_percent_holds_it() {
+        // vmangos `Creature::UpdateEntry`: `roll > sum && roll <= sum + chance`.
+        assert_eq!(rolled_candidate(&[10_000], 1), Some(0));
+        assert_eq!(rolled_candidate(&[10_000], 10_000), Some(0));
+        assert_eq!(rolled_candidate(&[3_333, 3_333], 3_333), Some(0));
+        assert_eq!(rolled_candidate(&[3_333, 3_333], 3_334), Some(1));
+        assert_eq!(rolled_candidate(&[3_333, 3_333], 6_667), None);
+        assert_eq!(rolled_candidate(&[], 1), None);
     }
 
     #[test]

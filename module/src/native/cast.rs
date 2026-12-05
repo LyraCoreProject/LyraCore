@@ -88,6 +88,10 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::TooManySkills => code::TOO_MANY_SKILLS,
         R::TrainingPoints => code::TRAINING_POINTS,
         R::NotKnown => code::NOT_KNOWN,
+        R::AlreadyHaveCharm => code::ALREADY_HAVE_CHARM,
+        R::Charmed => code::CHARMED,
+        R::TargetLevelTooHigh => code::HIGHLEVEL,
+        R::CantBeCharmed => code::CANT_BE_CHARMED,
     }
 }
 
@@ -451,6 +455,10 @@ mod tests {
             (R::TooManySkills, 0x89),
             (R::TrainingPoints, 0x79),
             (R::NotKnown, 0x38),
+            (R::AlreadyHaveCharm, 0x04),
+            (R::Charmed, 0x14),
+            (R::TargetLevelTooHigh, 0x20),
+            (R::CantBeCharmed, 0x0B),
         ] {
             assert_eq!(cast_result(reason), code, "{reason:?}");
         }

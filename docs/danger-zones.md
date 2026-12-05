@@ -359,6 +359,22 @@ and Reconstruct cost nothing per second; reimport `spell` before play resumes. A
 written before this revision has no `cost_per_second`; emit it again from a Base Snapshot of this
 revision, or set the field, before you apply it.
 
+### Charm migration
+
+`game_charm`, `game_creature_charm_spell` and `game_native_client_mover` are new private tables
+([charm](schema.md#charm)). No existing table changes, so the publish disconnects no client and
+needs no repair. `game_charm` is in `MANIFEST_EXCLUDE`, so Transfer blobs do not change and Shards
+on either release exchange Characters. No Native Host update is needed: the Host already relays a
+session's movement under the unit its Motion Permit names.
+
+Reimport `spell`, then `pets`. Until `spell` is reimported, a charm or possess effect keeps the
+`M_POLY` class and holds its target in place as a polymorph would, as before. After it, the effect
+has class `M_CHARM` and charms; a control Aura cast before the reimport keeps `M_POLY` until it
+ends. Until `pets` is reimported, `game_creature_charm_spell` is empty and a charmed creature's bar
+holds its command and reaction buttons and no spell.
+
+CMSG_SET_ACTIVE_MOVER no longer answers with a System Message, and CMSG_FAR_SIGHT gets no reply.
+
 ### Chest despawn and spawn respawn range migration
 
 `game_gameobject` gains `respawn_min_secs` and `respawn_max_secs`, end-appended with default 0, and

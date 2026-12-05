@@ -469,14 +469,25 @@ pub(super) fn broadcast_aoi(
     });
 }
 
-pub(crate) fn motion(ctx: &ReducerContext, mover_guid: u64, opcode: u16, movement_info: &[u8]) {
+pub(crate) fn motion(
+    ctx: &ReducerContext,
+    mover_guid: u64,
+    opcode: u16,
+    relayed: &crate::world::RelayedMotion<'_>,
+) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
     if let Some((opcode, body)) =
-        codec::build_movement_relay_raw(u32::from(opcode), mover_guid, movement_info)
+        codec::build_movement_relay_raw(u32::from(opcode), mover_guid, relayed.body)
     {
-        broadcast(ctx, mover_guid, opcode, body, true);
+        let audience = super::NativeAoi {
+            layer: WORLD_ENTITY,
+            entity_guid: mover_guid,
+            exclude_connection: super::world_session(ctx, relayed.sender_guid)
+                .map(|session| session.connection_id),
+        };
+        broadcast_aoi(ctx, audience, opcode, body);
     }
 }
 

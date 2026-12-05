@@ -324,7 +324,7 @@ pub(super) fn leave(
     super::member_stats::stop(ctx, connection_id);
     super::teleport::restore_origin(ctx, guid, player.teleport_origin);
     players.connection_id().delete(connection_id);
-    super::motion_permit::withdraw(ctx, connection_id);
+    super::motion_permit::session_ended(ctx, connection_id);
     crate::online::world_session_ended(ctx, guid);
     super::social::presence(ctx, guid, false);
     super::guild::presence(ctx, guid, false);
@@ -382,17 +382,24 @@ pub(super) fn receive(
     }
     if lyracore_shared::opcodes::movement::is_slice_move(opcode) {
         let movement = codec::ClientMovement::decode(body).map_err(|error| error.to_string())?;
+        let Some((mover_guid, permitted)) = super::motion_permit::mover(ctx, &player) else {
+            return Ok(());
+        };
         let entity = ctx
             .db
             .game_world_entity()
             .guid()
-            .find(guid)
+            .find(mover_guid)
             .ok_or("Character is not in the world")?;
         let boarding_may_change = movement.carries(lyracore_shared::movement_flags::ON_TRANSPORT)
             != (entity.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0);
-        let relay_body = (relay == super::MotionRelay::Module).then_some(body);
+        let relay_body =
+            (relay == super::MotionRelay::Module).then_some(crate::world::RelayedMotion {
+                body,
+                sender_guid: guid,
+            });
         crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, relay_body)?;
-        super::motion_permit::moved(ctx, player.connection_id, guid, boarding_may_change);
+        super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
         return Ok(());
     }
     if opcode == codec::CMSG_AUCTION_LIST_ITEMS_OPCODE {
@@ -417,7 +424,7 @@ pub(super) fn receive(
     ) {
         return movement_receipt(ctx, guid, &message);
     }
-    if super::unavailable::is_ignored(&message) {
+    if super::unavailable::is_ignored(&message) || super::charm::ignores(ctx, guid, &message) {
         return Ok(());
     }
     let previous_notices = connection.unavailable_notices;
@@ -545,12 +552,8 @@ pub(super) fn receive(
             return Ok(crate::spell::do_cancel_aura(ctx, guid, request.id)?);
         }
         ClientOpcodeMessage::CMSG_SET_ACTIVE_MOVER(request) => {
-            if request.guid.guid() == guid {
-                return Ok(());
-            }
-            ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(
-                "Control of another mover is not available on this realm.".into(),
-            )))
+            super::motion_permit::client_took_mover(ctx, &player, request.guid.guid());
+            return Ok(());
         }
         ClientOpcodeMessage::CMSG_CREATURE_QUERY(request) => {
             let Some(response) = super::query::creature(ctx, request.creature) else {
@@ -753,7 +756,11 @@ fn movement_receipt(
     }
     let bytes =
         codec::movement_info_to_bytes(movement.info()).map_err(|error| error.to_string())?;
-    crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, Some(&bytes))?;
+    let relayed = crate::world::RelayedMotion {
+        body: &bytes,
+        sender_guid: guid,
+    };
+    crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, Some(relayed))?;
     super::motion_permit::refresh_character(ctx, guid);
     Ok(())
 }

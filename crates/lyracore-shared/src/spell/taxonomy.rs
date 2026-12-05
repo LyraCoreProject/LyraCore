@@ -172,6 +172,7 @@ pub const M_STUN: i32 = 1;
 pub const M_ROOT: i32 = 2;
 pub const M_FEAR: i32 = 3;
 pub const M_POLY: i32 = 4;
+pub const M_CHARM: i32 = 5;
 pub const P_NONE: u8 = 0;
 pub const P_STAT_ID: u8 = 1;
 pub const P_SCHOOL_MASK: u8 = 2;
@@ -425,7 +426,8 @@ mod tests {
         assert_eq!(M_ROOT, 2);
         assert_eq!(M_FEAR, 3);
         assert_eq!(M_POLY, 4);
-        let ms = [M_STUN, M_ROOT, M_FEAR, M_POLY];
+        assert_eq!(M_CHARM, 5);
+        let ms = [M_STUN, M_ROOT, M_FEAR, M_POLY, M_CHARM];
         for (i, a) in ms.iter().enumerate() {
             assert_ne!(*a, 0, "mechanic must be non-zero (0 = inert sentinel)");
             for b in &ms[i + 1..] {

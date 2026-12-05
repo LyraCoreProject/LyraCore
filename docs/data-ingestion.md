@@ -84,8 +84,10 @@ PC and NPC immunity bits are restored only when a fully translated, unconditiona
 list clears the bit; otherwise the Compatibility Manifest lists the template as
 `creatures.scripted-immunity`.
 
-The `pets` family loads `game_pet_create_spell` and `game_pet_level_stats`. No Package claims
-either table, so the family has no Package stage.
+The `pets` family loads `game_pet_create_spell`, `game_pet_level_stats` and
+`game_creature_charm_spell`, the last from each `creature_charm_spells` row at the patch with a
+slot of 0 to 3 and an availability above 0 and at most 100, as `ObjectMgr::LoadCreatureCharmSpells`
+reads them. No Package claims these tables, so the family has no Package stage.
 
 The items import joins shared vendor offers through `creature_template.vendor_id` and removes
 selected `forbidden_items` from vendor offers and creature loot. Offers with inconsistent zero

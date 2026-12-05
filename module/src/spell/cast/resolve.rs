@@ -274,7 +274,9 @@ fn resolve_in_pass(
     if caster_is_player && is_ranged_weapon_strike(hdr, effects) {
         crate::combat::spend_ranged_ammo(ctx, caster_guid);
     }
-    if caster_is_player && cast_hits_enemy {
+    // A charmed target fights for its caster, so a charm arms no retaliation, as it adds no threat.
+    let charms = effects.iter().any(crate::spell::charm::is_charm_effect);
+    if caster_is_player && cast_hits_enemy && !charms {
         crate::spell::effects::arm_spell_retaliation(ctx, caster_guid, target_guid);
     }
 
@@ -2200,8 +2202,11 @@ impl GateCheck<'_> {
                 }
                 Ok(())
             }
+            // vmangos checks a tame and a charm in one switch of `Spell::CheckCast`.
             CastGate::Tame => {
-                crate::creatures::check_pet_gates(ctx, caster, hdr, effects, target_guid)
+                crate::creatures::check_pet_gates(ctx, caster, hdr, effects, target_guid).and_then(
+                    |()| crate::spell::charm::check(ctx, caster, hdr, effects, target_guid),
+                )
             }
             CastGate::Guardian => effects
                 .iter()
@@ -3145,6 +3150,7 @@ pub(crate) fn begin_loaded_cast(
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     check_cast_gates(ctx, &caster, spell, request, GateRun::Start(admission))?;
     TriggerLink::check(ctx.timestamp, spell_id)?;
+    crate::spell::charm::dismiss_before_cast(ctx, &caster, hdr, &spell.effects);
 
     // Break the previous channel before a new channel can place its aura.
     break_channel(ctx, caster_guid);

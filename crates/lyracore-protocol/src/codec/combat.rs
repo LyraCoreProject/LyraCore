@@ -144,13 +144,17 @@ pub fn build_cast_result_failed(spell_id: u32, reason: u8) -> Vec<u8> {
 pub mod cast_failure {
     pub const AFFECTING_COMBAT: u8 = 0x00;
     pub const ALREADY_BEING_TAMED: u8 = 0x03;
+    pub const ALREADY_HAVE_CHARM: u8 = 0x04;
     pub const ALREADY_HAVE_SUMMON: u8 = 0x05;
     pub const BAD_IMPLICIT_TARGETS: u8 = 0x09;
     pub const BAD_TARGETS: u8 = 0x0A;
+    pub const CANT_BE_CHARMED: u8 = 0x0B;
     pub const CASTER_AURASTATE: u8 = 0x12;
     pub const CASTER_DEAD: u8 = 0x13;
+    pub const CHARMED: u8 = 0x14;
     pub const DONT_REPORT: u8 = 0x17;
     pub const FIZZLE: u8 = 0x1D;
+    pub const HIGHLEVEL: u8 = 0x20;
     pub const INTERRUPTED: u8 = 0x23;
     pub const NO_AMMO: u8 = 0x24;
     pub const ITEM_GONE: u8 = 0x26;
