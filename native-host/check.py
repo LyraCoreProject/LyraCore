@@ -4085,10 +4085,13 @@ def check_queries(host):
     original_position = host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}')
     ignored_requests(client)
     assert host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}') == original_position
-    client.send(0x26a, struct.pack('<Q', guid))
-    assert not any(opcode == 0x96 for opcode, _ in client.collect())
-    client.send(0x26a, struct.pack('<Q', 0xffff_ffff))
-    assert any(opcode == 0x96 for opcode, _ in client.collect())
+    # vmangos HandleSetActiveMoverOpcode answers no mover guid; one the client does not control moves nothing.
+    permit = host.rows('SELECT character_guid FROM game_native_motion_permit')
+    for mover in (guid, 0xffff_ffff):
+        client.send(0x26a, struct.pack('<Q', mover))
+        assert client.collect() == []
+        assert host.rows('SELECT character_guid FROM game_native_motion_permit') == permit
+        assert not host.rows('SELECT * FROM game_native_client_mover')
     client.send(0xfe, struct.pack('<I', 15))
     client.send(0xff)
     assert client.collect() == []

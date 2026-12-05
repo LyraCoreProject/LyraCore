@@ -70,13 +70,15 @@ pub(super) fn moved(ctx: &ReducerContext, guid: u64, permitted: bool, boarding_m
     refresh_character(ctx, guid);
 }
 
-/// CMSG_SET_ACTIVE_MOVER; as vmangos, a unit the Module did not give the client is ignored.
+/// CMSG_SET_ACTIVE_MOVER. A guid other than the Character or the unit it possesses changes nothing;
+/// the `charm` Ledger gap "A mover guid the client does not control" gives vmangos's answer.
 pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, mover_guid: u64) {
     let (connection_id, guid) = (player.connection_id, player.character_guid);
     let movers = ctx.db.game_native_client_mover();
     if mover_guid == guid {
-        if movers.count() != 0 {
-            movers.connection_id().delete(connection_id);
+        // The client names its own Character, which it already moves: nothing changes.
+        if movers.count() == 0 || !movers.connection_id().delete(connection_id) {
+            return;
         }
     } else if crate::spell::charm::mover_of(ctx, guid) == Mover::Unit(mover_guid) {
         let row = NativeClientMover {

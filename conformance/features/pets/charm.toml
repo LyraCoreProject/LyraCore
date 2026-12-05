@@ -103,6 +103,12 @@ path = "module/src/spell/charm/mod.rs"
 symbol = "remove_attackers_threat"
 evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Threat/ThreatManager.cpp ThreatContainer::modifyThreatPercent removes the entry only below -100 percent."
 
+[[known_gaps]]
+description = "A mover guid the client does not control: CMSG_SET_ACTIVE_MOVER naming a unit other than the Character or the unit it possesses changes nothing. vmangos instead sets the client's mover to the server's mover, so such a guid sent during a possession lets the possessor's next movement packets move the unit before its client named it. Neither answers the client."
+path = "module/src/native/motion_permit.rs"
+symbol = "client_took_mover"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleSetActiveMoverOpcode sets m_clientMoverGuid to GetMover() and returns on an incorrect guid."
+
 [[tests]]
 path = "module/tests/charm.rs"
 function = "a_charmed_creature_takes_its_charmers_faction_and_a_bar_of_its_charm_spell_slots"
