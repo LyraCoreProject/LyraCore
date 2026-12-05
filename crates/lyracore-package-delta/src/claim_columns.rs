@@ -242,6 +242,7 @@ const GAME_QUEST_TEMPLATE: &[Column] = &[
     Column { name: "rew_rep_value_5", ty: FieldType::I32, has_default: true },
     Column { name: "reward_spell", ty: FieldType::U32, has_default: true },
     Column { name: "reward_spell_cast", ty: FieldType::U32, has_default: true },
+    Column { name: "condition_id", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_QUEST_TEXT: &[Column] = &[
@@ -282,6 +283,7 @@ const GAME_PICKPOCKET_LOOT: &[Column] = &[
     Column { name: "group_id", ty: FieldType::U32, has_default: false },
     Column { name: "quest_only", ty: FieldType::Bool, has_default: false },
     Column { name: "min_count", ty: FieldType::U32, has_default: true },
+    Column { name: "condition_id", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_GAMEOBJECT_LOOT: &[Column] = &[
@@ -292,6 +294,7 @@ const GAME_GAMEOBJECT_LOOT: &[Column] = &[
     Column { name: "group_id", ty: FieldType::U32, has_default: false },
     Column { name: "quest_only", ty: FieldType::Bool, has_default: false },
     Column { name: "min_count", ty: FieldType::U32, has_default: true },
+    Column { name: "condition_id", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_SKINNING_LOOT: &[Column] = &[
@@ -301,6 +304,7 @@ const GAME_SKINNING_LOOT: &[Column] = &[
     Column { name: "count", ty: FieldType::U32, has_default: false },
     Column { name: "group_id", ty: FieldType::U32, has_default: false },
     Column { name: "min_count", ty: FieldType::U32, has_default: true },
+    Column { name: "condition_id", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_FISHING_LOOT: &[Column] = &[
@@ -313,6 +317,7 @@ const GAME_FISHING_LOOT: &[Column] = &[
     Column { name: "event_entry", ty: FieldType::U32, has_default: true },
     Column { name: "event_reversed", ty: FieldType::Bool, has_default: true },
     Column { name: "equal_chance", ty: FieldType::Bool, has_default: true },
+    Column { name: "condition_id", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_CREATURE_CAST: &[Column] = &[
@@ -418,6 +423,7 @@ const GAME_AREATRIGGER_TELEPORT: &[Column] = &[
     Column { name: "z", ty: FieldType::F32, has_default: false },
     Column { name: "o", ty: FieldType::F32, has_default: false },
     Column { name: "name", ty: FieldType::Str, has_default: false },
+    Column { name: "condition_id", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_CREATEINFO_SPELL: &[Column] = &[

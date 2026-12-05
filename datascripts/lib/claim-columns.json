@@ -197,7 +197,8 @@
         {"column":"rew_rep_faction_5","defaultValue":0,"type":"u32"},
         {"column":"rew_rep_value_5","defaultValue":0,"type":"i32"},
         {"column":"reward_spell","defaultValue":0,"type":"u32"},
-        {"column":"reward_spell_cast","defaultValue":0,"type":"u32"}
+        {"column":"reward_spell_cast","defaultValue":0,"type":"u32"},
+        {"column":"condition_id","defaultValue":0,"type":"u32"}
       ]
     },
     "game_quest_text": {
@@ -251,7 +252,8 @@
         {"column":"count","type":"u32"},
         {"column":"group_id","type":"u32"},
         {"column":"quest_only","type":"bool"},
-        {"column":"min_count","defaultValue":0,"type":"u32"}
+        {"column":"min_count","defaultValue":0,"type":"u32"},
+        {"column":"condition_id","defaultValue":0,"type":"u32"}
       ]
     },
     "game_gameobject_loot": {
@@ -263,7 +265,8 @@
         {"column":"count","type":"u32"},
         {"column":"group_id","type":"u32"},
         {"column":"quest_only","type":"bool"},
-        {"column":"min_count","defaultValue":0,"type":"u32"}
+        {"column":"min_count","defaultValue":0,"type":"u32"},
+        {"column":"condition_id","defaultValue":0,"type":"u32"}
       ]
     },
     "game_skinning_loot": {
@@ -274,7 +277,8 @@
         {"column":"chance_bp","type":"u32"},
         {"column":"count","type":"u32"},
         {"column":"group_id","type":"u32"},
-        {"column":"min_count","defaultValue":0,"type":"u32"}
+        {"column":"min_count","defaultValue":0,"type":"u32"},
+        {"column":"condition_id","defaultValue":0,"type":"u32"}
       ]
     },
     "game_fishing_loot": {
@@ -288,7 +292,8 @@
         {"column":"min_count","defaultValue":0,"type":"u32"},
         {"column":"event_entry","defaultValue":0,"type":"u32"},
         {"column":"event_reversed","defaultValue":false,"type":"bool"},
-        {"column":"equal_chance","defaultValue":false,"type":"bool"}
+        {"column":"equal_chance","defaultValue":false,"type":"bool"},
+        {"column":"condition_id","defaultValue":0,"type":"u32"}
       ]
     },
     "game_creature_cast": {
@@ -421,7 +426,8 @@
         {"column":"y","type":"f32"},
         {"column":"z","type":"f32"},
         {"column":"o","type":"f32"},
-        {"column":"name","type":"string"}
+        {"column":"name","type":"string"},
+        {"column":"condition_id","defaultValue":0,"type":"u32"}
       ]
     },
     "game_createinfo_spell": {

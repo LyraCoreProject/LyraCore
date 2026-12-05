@@ -37,9 +37,7 @@ use crate::load::{Row, TableLoad, Value};
 use crate::shard::Shard;
 use crate::world_import_scope::{WorldImportProfile, WorldImportScope};
 use crate::world_source::WorldSource;
-use crate::{
-    creature_population, dbc, eventai, gossip_conditions, item_property, package_delta, spell,
-};
+use crate::{conditions, creature_population, dbc, eventai, item_property, package_delta, spell};
 
 #[derive(Clone)]
 pub(crate) struct WorldImportArgs {
@@ -303,7 +301,8 @@ fn build_areatrigger_teleport(dump: &(impl crate::dump::TableRows + ?Sized)) -> 
                 .with("y", r.number::<f32>(at::TARGET_Y)?)
                 .with("z", r.number::<f32>(at::TARGET_Z)?)
                 .with("o", r.number::<f32>(at::TARGET_O)?)
-                .with("name", r.text(at::NAME)?.trim()))
+                .with("name", r.text(at::NAME)?.trim())
+                .with("condition_id", r.number::<u32>(at::REQUIRED_CONDITION)?))
         })
         .collect::<Result<_>>()?;
     eprintln!("areatrigger_teleport: {} portal rows", rows.len());
@@ -838,7 +837,8 @@ fn build_quests(
                 .with("rew_rep_faction_5", rf5)
                 .with("rew_rep_value_5", rv5)
                 .with("reward_spell", reward_spell)
-                .with("reward_spell_cast", reward_spell_cast),
+                .with("reward_spell_cast", reward_spell_cast)
+                .with("condition_id", row.number::<u32>(qt::REQUIRED_CONDITION)?),
         );
         quest_text_rows.push(
             Row::new()
@@ -1121,6 +1121,7 @@ fn build_items_and_loot_with_spells(
         let max_count: u32 = row.number(nv::MAXCOUNT)?;
         let restock_seconds: u32 = row.number("incrtime")?;
         let stock_flags: u32 = row.number("itemflags")?;
+        let condition: u32 = row.number("condition_id")?;
         if (max_count == 0) != (restock_seconds == 0) || !nv_seen.insert((entry, item)) {
             continue;
         }
@@ -1130,9 +1131,8 @@ fn build_items_and_loot_with_spells(
             entry,
             item,
             slot,
-            max_count,
-            restock_seconds,
-            stock_flags,
+            (max_count, restock_seconds, stock_flags),
+            condition,
         )?);
         vendor_id += 1;
     }
@@ -1145,6 +1145,7 @@ fn build_items_and_loot_with_spells(
         let slot: u32 = row.number("slot")?;
         let restock_seconds: u32 = row.number("incrtime")?;
         let stock_flags: u32 = row.number("itemflags")?;
+        let condition: u32 = row.number("condition_id")?;
         if (max_count == 0) != (restock_seconds == 0) {
             continue;
         }
@@ -1152,9 +1153,8 @@ fn build_items_and_loot_with_spells(
             tmpl_stock.entry(t).or_default().push((
                 item,
                 slot,
-                max_count,
-                restock_seconds,
-                stock_flags,
+                (max_count, restock_seconds, stock_flags),
+                condition,
             ));
         }
     }
@@ -1171,19 +1171,13 @@ fn build_items_and_loot_with_spells(
         let Some(stock) = tmpl_stock.get(&vt).filter(|_| vt != 0) else {
             continue;
         };
-        for &(item, slot, max_count, restock_seconds, stock_flags) in stock {
+        for &(item, slot, stock, condition) in stock {
             if !nv_seen.insert((entry, item)) {
                 continue;
             }
             item_ids.insert(item);
             vendor_rows.push(vendor_offer(
-                vendor_id,
-                entry,
-                item,
-                slot,
-                max_count,
-                restock_seconds,
-                stock_flags,
+                vendor_id, entry, item, slot, stock, condition,
             )?);
             vendor_id += 1;
         }
@@ -1400,14 +1394,14 @@ struct ItemRows {
     replacement: ItemReplacement,
 }
 
+/// `stock` is the offer's `(max_count, restock_seconds, stock_flags)`.
 fn vendor_offer(
     id: u64,
     creature_entry: u64,
     item_entry: u64,
     slot: u32,
-    max_count: u32,
-    restock_seconds: u32,
-    stock_flags: u32,
+    (max_count, restock_seconds, stock_flags): (u32, u32, u32),
+    condition: u32,
 ) -> Result<Row> {
     below_operator_templates("npc_vendor", creature_entry, item_entry)?;
     Ok(Row::new()
@@ -1417,7 +1411,8 @@ fn vendor_offer(
         .with("slot", slot)
         .with("max_count", max_count)
         .with("restock_seconds", restock_seconds)
-        .with("stock_flags", stock_flags))
+        .with("stock_flags", stock_flags)
+        .with("condition_id", condition))
 }
 
 /// The Module refuses a base loot or vendor row that names an Operator template, so the import
@@ -2281,7 +2276,7 @@ fn items_findings(
         }
     }
     let mut findings: BTreeMap<&str, BTreeSet<(u64, u64)>> = BTreeMap::new();
-    let mut event_conditions = None;
+    let mut conditions = None;
     for table in ["npc_vendor", "npc_vendor_template"] {
         for row in dump.rows(table)?.iter() {
             let entry: u64 = row.number("entry")?;
@@ -2299,11 +2294,12 @@ fn items_findings(
             } else {
                 template_users.get(&entry).cloned().unwrap_or_default()
             };
-            let event_conditions = match &mut event_conditions {
-                Some(events) => events,
-                unread @ None => unread.insert(game_events::active_event_conditions(dump)?),
+            let conditions = match &mut conditions {
+                Some(conditions) => conditions,
+                unread @ None => unread.insert(conditions::read(dump)?),
             };
-            if !event_conditions.contains_key(&condition) {
+            // The offer stays hidden and unsold whenever its condition cannot be answered.
+            if conditions::unavailable(condition, conditions).is_some() {
                 findings
                     .entry("items.vendor-condition")
                     .or_default()
@@ -2422,17 +2418,14 @@ fn vmangos_loot_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Du
     })
 }
 
-/// The source loot tables whose Game Event conditions the import keeps. Reference rows still count:
-/// item loot such as the Mithril and Thorium Lockboxes reaches them and keeps no condition.
-const EVENT_LOOT_TABLES: [&str; 2] = ["creature_loot_template", "fishing_loot_template"];
-
+/// `loot.condition` counts the rows whose condition the Module can never answer, which never drop.
 fn loot_findings(dump: &impl TableRows, tables: &[&str]) -> Result<Vec<serde_json::Value>> {
     let forbidden = forbidden_items(dump)?;
-    let mut event_conditions = None;
+    let mut conditions = None;
     let mut findings = Vec::new();
     for &table in tables {
         let rows = dump.rows(table)?;
-        let mut conditions = 0;
+        let mut unavailable = 0;
         let mut quest_only = 0;
         for row in rows.iter() {
             let minimum = row.number::<i64>("mincountOrRef")?;
@@ -2440,20 +2433,20 @@ fn loot_findings(dump: &impl TableRows, tables: &[&str]) -> Result<Vec<serde_jso
                 continue;
             }
             let condition = row.number::<u32>("condition_id")?;
-            let kept = condition != 0
-                && EVENT_LOOT_TABLES.contains(&table)
-                && match &mut event_conditions {
-                    Some(events) => events,
-                    unread @ None => unread.insert(game_events::event_conditions(dump)?),
-                }
-                .contains_key(&condition);
-            conditions += usize::from(condition != 0 && !kept);
+            if condition != 0 {
+                let conditions = match &mut conditions {
+                    Some(conditions) => conditions,
+                    unread @ None => unread.insert(conditions::read(dump)?),
+                };
+                unavailable +=
+                    usize::from(conditions::unavailable(condition, conditions).is_some());
+            }
             if matches!(table, "skinning_loot_template" | "fishing_loot_template") {
                 quest_only += usize::from(row.number::<f64>("ChanceOrQuestChance")? < 0.0);
             }
         }
         for (code, occurrences) in [
-            ("loot.condition", conditions),
+            ("loot.condition", unavailable),
             ("loot.quest-only", quest_only),
         ] {
             if occurrences != 0 {
@@ -2768,9 +2761,20 @@ fn append_rows(into: &mut Option<TableLoad>, from: Option<TableLoad>) {
 
 pub(crate) fn globals_findings(dump: &impl TableRows) -> Result<serde_json::Value> {
     let mut conditioned = Vec::new();
+    let mut conditions = None;
     for row in dump.rows("areatrigger_teleport")?.iter() {
-        if row.number::<u32>("required_condition")? != 0 {
-            conditioned.push(row.number::<u32>("id")?);
+        let condition = row.number::<u32>(at::REQUIRED_CONDITION)?;
+        if condition == 0 {
+            continue;
+        }
+        if conditions.is_none() {
+            conditions = Some(conditions::read(dump)?);
+        }
+        if conditions
+            .as_ref()
+            .is_some_and(|conditions| conditions::unavailable(condition, conditions).is_some())
+        {
+            conditioned.push(row.number::<u32>(at::ID)?);
         }
     }
     conditioned.sort_unstable();

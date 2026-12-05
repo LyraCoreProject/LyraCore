@@ -1105,7 +1105,6 @@ mod tests {
         ("events", "game_event_pool"),
         ("events", "game_event_quest"),
         ("events", "game_event_status"),
-        ("events", "game_event_vendor_item"),
         ("gameobjects", "game_gameobject"),
         ("gameobjects", "game_gameobject_pool"),
         ("gameobjects", "game_gameobject_pool_link"),
