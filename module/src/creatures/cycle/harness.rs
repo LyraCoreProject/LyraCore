@@ -171,6 +171,8 @@ struct Scenario {
     fears: RefCell<Vec<(u64, u64)>>,
     engaged: RefCell<HashSet<u64>>,
     routes: RefCell<HashMap<u64, Vec<Waypoint>>>,
+    patrols: RefCell<HashMap<u64, PatrolProgress>>,
+    movement_scripts: RefCell<Vec<(u64, u32)>>,
     homes: RefCell<HashMap<u64, Home>>,
     now_micros: Cell<u64>,
     rolls: RefCell<VecDeque<u32>>,
@@ -974,13 +976,15 @@ impl Scenario {
     }
 
     fn route(self, guid: u64, waypoints: &[(u64, Point)]) -> Self {
-        self.routes.borrow_mut().insert(
-            guid,
-            waypoints
-                .iter()
-                .map(|(id, at)| Waypoint { id: *id, at: *at })
-                .collect(),
-        );
+        let route: Vec<_> = waypoints
+            .iter()
+            .map(|(id, at)| Waypoint::passing(*id, *at))
+            .collect();
+        self.detailed_route(guid, &route)
+    }
+
+    fn detailed_route(self, guid: u64, waypoints: &[Waypoint]) -> Self {
+        self.routes.borrow_mut().insert(guid, waypoints.to_vec());
         self
     }
 
@@ -2650,6 +2654,32 @@ impl IdleSink for Scenario {
             c.wp_target = waypoint_id;
         }
     }
+    fn patrol_progress(&self, guid: u64) -> PatrolProgress {
+        self.patrols
+            .borrow()
+            .get(&guid)
+            .copied()
+            .unwrap_or_default()
+    }
+    fn patrol_step(&mut self, guid: u64, step: PatrolStep) {
+        let now_ms = (self.now_micros.get() / 1000) as u32;
+        if let Some(c) = self.creatures.borrow_mut().get_mut(&guid) {
+            c.wp_target = step.cursor;
+            if step.hold_ms != 0 {
+                c.leg_ends_ms = now_ms.wrapping_add(step.hold_ms);
+            }
+        }
+        if let Some(facing) = step.facing {
+            let at = self.at(guid).at;
+            PursuitSink::face(self, guid, at, facing);
+        }
+        self.patrols.borrow_mut().insert(guid, step.progress);
+        if step.script_id != 0 {
+            self.movement_scripts
+                .borrow_mut()
+                .push((guid, step.script_id));
+        }
+    }
     fn teleport(&mut self, guid: u64, at: Point) {
         let Some(c) = self.place(guid, at, None, None) else {
             return;
@@ -3729,7 +3759,8 @@ fn a_dedicated_firing_advances_only_its_instance_splines() {
 fn a_later_pass_reads_the_advanced_position_not_the_leg_start() {
     let mut w = wolf_mid_flight(HALF_WAY)
         .awake([WOLF])
-        .route(WOLF, &[(1, p(-4.0, 0.0, 10.0)), (2, p(11.0, 0.0, 10.0))]);
+        .route(WOLF, &[(1, p(-4.0, 0.0, 10.0)), (2, p(11.0, 0.0, 10.0))])
+        .walking_to(WOLF, 99);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
@@ -3836,6 +3867,97 @@ fn a_displaced_patroller_converges_then_resumes_ordinary_patrolling() {
         ),
         (p(0.0, 0.0, 10.0), 15900, now_ms + 15900),
         "once close, patrolling resumes one held leg to the waypoint"
+    );
+}
+
+fn patroller_at_its_first_point(first: Waypoint) -> Scenario {
+    Scenario::new(HALF_WAY)
+        .creature(WOLF, p(0.0, 0.0, 10.0))
+        .awake([WOLF])
+        .detailed_route(WOLF, &[first, Waypoint::passing(2, p(10.0, 0.0, 10.0))])
+        .walking_to(WOLF, 1)
+}
+
+fn fire(w: &mut Scenario, after_micros: u64) {
+    w.advance_clock(after_micros);
+    let tick = w.tick(true, catch_all());
+    run_cycle(w, tick);
+}
+
+#[test]
+fn a_patroller_arriving_at_a_waypoint_faces_waits_and_starts_its_script() {
+    let mut w = patroller_at_its_first_point(Waypoint {
+        wait_ms: 3000,
+        facing: Some(1.5),
+        script_id: 7,
+        ..Waypoint::passing(1, p(0.0, 0.0, 10.0))
+    });
+    fire(&mut w, 0);
+
+    let now_ms = (HALF_WAY / 1000) as u32;
+    let turns: Vec<_> = w
+        .effects()
+        .iter()
+        .map(|e| (e.facing, e.facing_angle))
+        .collect();
+    assert_eq!(
+        (
+            turns,
+            w.at(WOLF).wp_target,
+            w.at(WOLF).leg_ends_ms,
+            w.movement_scripts.borrow().clone(),
+            w.patrol_progress(WOLF).reached,
+        ),
+        (vec![(true, 1.5)], 2, now_ms + 3000, vec![(WOLF, 7)], 1),
+        "arrival turns to the point's facing, holds for its wait and starts its script once"
+    );
+
+    fire(&mut w, 1_000_000);
+    assert_eq!(w.effects().len(), 1, "a waiting patrol throws nothing");
+
+    fire(&mut w, 2_000_000);
+    assert_eq!(
+        w.effects().last().map(|e| e.dest),
+        Some(p(10.0, 0.0, 10.0)),
+        "the wait over, it walks to the next point"
+    );
+}
+
+#[test]
+fn a_patroller_wanders_around_a_waypoint_for_its_wait_then_returns_and_goes_on() {
+    let mut w = patroller_at_its_first_point(Waypoint {
+        wait_ms: 5000,
+        wander_yd: 3.0,
+        ..Waypoint::passing(1, p(0.0, 0.0, 10.0))
+    })
+    .rolls([1, 0, u32::MAX]);
+    fire(&mut w, 0);
+    assert_eq!(
+        (w.effects().len(), w.at(WOLF).wp_target),
+        (0, 1),
+        "arrival starts the wander and keeps the cursor on the point"
+    );
+
+    fire(&mut w, 500_000);
+    assert_eq!(
+        w.effects().last().map(|e| e.dest),
+        Some(p(3.0, 0.0, 10.0)),
+        "it wanders within the point's distance"
+    );
+
+    fire(&mut w, 5_000_000);
+    assert_eq!(
+        w.effects().last().map(|e| e.dest),
+        Some(p(0.0, 0.0, 10.0)),
+        "the wait over, it walks back to the point"
+    );
+
+    fire(&mut w, 2_000_000);
+    let now_ms = (w.now_micros.get() / 1000) as u32;
+    assert_eq!(
+        (w.at(WOLF).wp_target, w.at(WOLF).leg_ends_ms),
+        (2, now_ms + 1000),
+        "back at the point, it stands a second before the next leg"
     );
 }
 

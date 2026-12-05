@@ -245,7 +245,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         (creature.target_guid != 0).then_some(creature.target_guid),
         false,
     );
-    let home = ctx.db.game_creature_spawn().guid().find(creature_guid)?;
+    let home = crate::creatures::patrol::return_point(ctx, creature_guid)?;
     let rests = creature.has_trait(lyracore_shared::constants::creature_traits::RESTS);
     let at = crate::world::position(ctx, &creature);
     let (dx, dy) = (home.x - at.x, home.y - at.y);
@@ -257,17 +257,21 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     None
 }
 
-/// vmangos `Creature::OnLeaveCombat`: a fight that ends with no evade also takes a rester home.
+/// vmangos `Creature::OnLeaveCombat`: a fight that ends with no evade also takes a rester home,
+/// and a patroller back to the waypoint where it left its path.
 pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntity) {
-    if !creature.has_trait(lyracore_shared::constants::creature_traits::RESTS)
-        || creature.dead
-        || !runs_eventai(ctx, creature)
-    {
+    if creature.dead || !runs_eventai(ctx, creature) {
         return;
     }
-    let spawns = ctx.db.game_creature_spawn();
-    if spawns.guid().find(creature.guid).is_some() {
-        await_arrival(ctx, creature.guid, true);
+    let rests = creature.has_trait(lyracore_shared::constants::creature_traits::RESTS)
+        && ctx
+            .db
+            .game_creature_spawn()
+            .guid()
+            .find(creature.guid)
+            .is_some();
+    if rests || crate::creatures::patrol::left_its_path(ctx, creature.guid) {
+        await_arrival(ctx, creature.guid, rests);
     }
 }
 
@@ -282,6 +286,7 @@ fn await_arrival(ctx: &ReducerContext, creature_guid: u64, rests: bool) {
 }
 
 pub(crate) fn eventai_arrived_home(ctx: &ReducerContext, creature_guid: u64, arrival: HomeArrival) {
+    crate::creatures::patrol::resume(ctx, creature_guid);
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
     if arrival.rests {
         crate::creatures::rest::take_back(ctx, creature_guid);
@@ -569,6 +574,7 @@ pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64)
     crate::creatures::presentation::clear_eventai_presentation(ctx, creature_guid);
     crate::creatures::distraction::clear(ctx, creature_guid);
     super::movement::drop_lifecycle(ctx, creature_guid);
+    crate::creatures::patrol::forget(ctx, creature_guid);
     super::mobility::drop_forced_despawn(ctx, creature_guid);
     ctx.db
         .game_creature_ai_returning_home()

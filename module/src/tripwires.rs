@@ -2553,6 +2553,16 @@ mod creature_teardown_architecture_test {
             )],
         ),
         (
+            "game_creature_patrol",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/patrol.rs", "forget"),
+            ],
+        ),
+        (
             "game_creature_ai_rule_state",
             &[(
                 "module/src/creatures/eventai/edges.rs",
@@ -2837,6 +2847,7 @@ mod combat_rows_forget_tripwire {
         "face",
         "follow_leg",
         "halt",
+        "patrol_step",
         "restore",
         "set_autocast_due",
         "store_list_timers",
