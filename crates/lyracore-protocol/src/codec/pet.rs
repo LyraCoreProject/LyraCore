@@ -4,7 +4,8 @@ use super::update_mask::{idx, UpdateMaskValues};
 use super::values::build_values_update_raw;
 use wow_world_messages::vanilla::{
     PetCommandState, PetEnabled, PetReactState, PetSpellCooldown, SMSG_PET_SPELLS_action_bars,
-    SMSG_CLEAR_COOLDOWN, SMSG_PET_NAME_QUERY_RESPONSE, SMSG_PET_SPELLS,
+    SMSG_CLEAR_COOLDOWN, SMSG_PET_MODE, SMSG_PET_NAME_QUERY_RESPONSE, SMSG_PET_SPELLS,
+    SMSG_PET_UNLEARN_CONFIRM,
 };
 use wow_world_messages::Guid;
 
@@ -99,6 +100,76 @@ pub fn build_pet_spells(view: &PetSpellsView) -> SMSG_PET_SPELLS {
     }
 }
 
+/// SMSG_PET_MODE: the pet's react and command states and whether its bar takes orders.
+pub fn build_pet_mode(pet_guid: u64, react: u8, command: u8, bar_enabled: bool) -> SMSG_PET_MODE {
+    SMSG_PET_MODE {
+        guid: Guid::new(pet_guid),
+        react_state: PetReactState::try_from(react).unwrap_or(PetReactState::Defensive),
+        command_state: PetCommandState::try_from(command).unwrap_or(PetCommandState::Follow),
+        unknown1: 0,
+        // vmangos sends 0 for an enabled bar and 8 for a disabled one; gtker swaps the names.
+        pet_enabled: if bar_enabled {
+            PetEnabled::Disabled
+        } else {
+            PetEnabled::Enabled
+        },
+    }
+}
+
+/// SMSG_PET_UNLEARN_CONFIRM: the pet a pet trainer offers to untrain and the cost in copper.
+pub fn build_pet_unlearn_confirm(pet_guid: u64, cost: u32) -> SMSG_PET_UNLEARN_CONFIRM {
+    SMSG_PET_UNLEARN_CONFIRM {
+        pet: Guid::new(pet_guid),
+        talent_reset_cost: cost,
+    }
+}
+
+/// What the pet tab shows of a pet and its CREATE does not carry; only its owner is sent it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PetSheetView {
+    pub pet_guid: u64,
+    /// UNIT_TRAINING_POINTS as vmangos `Pet::GetDispTP` writes it.
+    pub training_points: u32,
+    /// Strength, Agility, Stamina, Intellect and Spirit.
+    pub stats: [u32; 5],
+    pub armor: u32,
+    pub attack_power: i32,
+    pub attack_power_bonus: i32,
+    pub attack_power_multiplier: f32,
+    /// `None` leaves the swing range the CREATE gave.
+    pub damage: Option<(f32, f32)>,
+}
+
+pub fn build_pet_sheet_values(pet: &PetSheetView) -> (u16, Vec<u8>) {
+    let bonus = pet
+        .attack_power_bonus
+        .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+    let attack_power_mods = if bonus >= 0 {
+        u32::from(bonus as u16)
+    } else {
+        u32::from(bonus as u16) << 16
+    };
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_u32(idx::UNIT_TRAINING_POINTS, pet.training_points)
+        .set_u32(idx::UNIT_RESISTANCES, pet.armor)
+        .set_u32(idx::UNIT_ATTACK_POWER, pet.attack_power as u32)
+        .set_u32(idx::UNIT_ATTACK_POWER_MODS, attack_power_mods)
+        .set_f32(
+            idx::UNIT_ATTACK_POWER_MULTIPLIER,
+            pet.attack_power_multiplier,
+        );
+    for (stat, offset) in pet.stats.into_iter().zip(0u16..) {
+        fields.set_u32(idx::UNIT_STAT0 + offset, stat);
+    }
+    if let Some((min, max)) = pet.damage {
+        fields
+            .set_f32(idx::UNIT_MINDAMAGE, min)
+            .set_f32(idx::UNIT_MAXDAMAGE, max);
+    }
+    build_values_update_raw(pet.pet_guid, &fields)
+}
+
 pub fn build_pet_spells_clear() -> SMSG_PET_SPELLS {
     SMSG_PET_SPELLS {
         pet: Guid::new(0),
@@ -185,6 +256,68 @@ mod tests {
             tail.extend_from_slice(&value.to_le_bytes());
         }
         assert!(bytes.ends_with(&tail), "unexpected Hunter pet VALUES tail");
+    }
+
+    #[test]
+    fn pet_mode_sends_8_for_a_disabled_bar_and_0_for_an_enabled_one() {
+        let disabled = build_pet_mode(0xF130_0000_0000_0007, 1, 0, false);
+        assert_eq!(disabled.pet_enabled.as_int(), 8);
+        assert_eq!(
+            (
+                disabled.react_state.as_int(),
+                disabled.command_state.as_int()
+            ),
+            (1, 0)
+        );
+        assert_eq!(build_pet_mode(7, 1, 1, true).pet_enabled.as_int(), 0);
+    }
+
+    #[test]
+    fn the_untrain_confirmation_names_the_pet_and_the_cost_in_copper() {
+        let confirm = build_pet_unlearn_confirm(0xF130_0000_0000_0007, 5_000);
+        assert_eq!(confirm.pet.guid(), 0xF130_0000_0000_0007);
+        assert_eq!(confirm.talent_reset_cost, 5_000);
+    }
+
+    #[test]
+    fn the_pet_sheet_uses_the_unit_stat_armor_attack_power_and_training_point_fields() {
+        let sheet = PetSheetView {
+            pet_guid: 0xF130_0000_0000_0007,
+            training_points: 0xFFFF_FFF5,
+            stats: [60, 50, 90, 30, 40],
+            armor: 1_000,
+            attack_power: 100,
+            attack_power_bonus: -30,
+            attack_power_multiplier: 0.25,
+            damage: Some((12.5, 15.0)),
+        };
+        let update = sent_raw(&build_pet_sheet_values(&sheet));
+        // Build 5875: TRAINING_POINTS 149, STAT0 150 to 154, armor 155, ATTACK_POWER 165 to 167.
+        for (index, value) in [
+            (149, 0xFFFF_FFF5),
+            (150, 60),
+            (151, 50),
+            (152, 90),
+            (153, 30),
+            (154, 40),
+            (155, 1_000),
+            (165, 100),
+            (166, 0xFFE2_0000),
+        ] {
+            assert_eq!(update.field(index), Some(value), "field {index}");
+        }
+        assert_eq!(update.float(167), Some(0.25));
+        assert_eq!(
+            (update.float(134), update.float(135)),
+            (Some(12.5), Some(15.0))
+        );
+        let unchanged = sent_raw(&build_pet_sheet_values(&PetSheetView {
+            attack_power_bonus: 30,
+            damage: None,
+            ..sheet
+        }));
+        assert_eq!(unchanged.field(166), Some(30));
+        assert_eq!(unchanged.field(134), None);
     }
 
     #[test]

@@ -282,6 +282,28 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
     expires_at <= now && eff_kind != A_STEALTH
 }
 
+/// A channel's periodic trigger that fell due no later than its Aura's end is still owed when the
+/// pass runs after that end: the one tick of Tame Beast falls on the last instant of its channel.
+fn owes_channel_trigger(aura: &Aura) -> bool {
+    channel_trigger_owed(
+        aura.eff_kind,
+        aura.channel_target,
+        aura.next_tick_micros,
+        aura.expires_at,
+    )
+}
+
+fn channel_trigger_owed(
+    eff_kind: u8,
+    channel_target: u64,
+    next_tick_micros: i64,
+    expires_at: Timestamp,
+) -> bool {
+    eff_kind == A_PERIODIC_TRIGGER
+        && channel_target != 0
+        && next_tick_micros <= expires_at.to_micros_since_unix_epoch()
+}
+
 // Run periodic effects before expiry so the final tick at the boundary is delivered.
 #[reducer]
 pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
@@ -299,7 +321,7 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
     let mut due: Vec<Aura> = auras
         .by_next_tick()
         .filter(1..=now_micros)
-        .filter(|a| a.expires_at >= now && a.period_ms > 0)
+        .filter(|a| a.period_ms > 0 && (a.expires_at >= now || owes_channel_trigger(a)))
         .filter(|a| !ground_area::gave(ctx, a.id))
         .collect();
     super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
@@ -740,6 +762,10 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             log::info!(
                 "channel tick: caster {caster_guid}'s trigger {trigger_spell} at {channel_target} did not resolve: {e}"
             );
+            // vmangos `Spell::CheckCast` sends a triggered tame's failure as well.
+            if let Some(refusal) = e.pet_refusal {
+                crate::native::pet::pet_refused(ctx, caster_guid, refusal);
+            }
         }
     }
 
@@ -881,5 +907,25 @@ mod expiry_tests {
         assert!(!is_due_for_expiry(A_STEALTH, expires_at, expires_at));
         assert!(!is_due_for_expiry(A_STEALTH, expires_at, long_past));
         assert!(is_due_for_expiry(A_MOD_STAT, expires_at, long_past));
+    }
+
+    #[test]
+    fn a_channel_trigger_due_at_its_end_is_owed_and_one_due_after_it_is_not() {
+        let end = Timestamp::from_micros_since_unix_epoch(20_000_000);
+        assert!(channel_trigger_owed(A_PERIODIC_TRIGGER, 7, 20_000_000, end));
+        assert!(!channel_trigger_owed(
+            A_PERIODIC_TRIGGER,
+            7,
+            20_000_001,
+            end
+        ));
+        // A periodic trigger outside a channel and any other periodic Aura end with the pass.
+        assert!(!channel_trigger_owed(
+            A_PERIODIC_TRIGGER,
+            0,
+            20_000_000,
+            end
+        ));
+        assert!(!channel_trigger_owed(A_PERIODIC_DAMAGE, 7, 20_000_000, end));
     }
 }

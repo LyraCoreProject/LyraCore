@@ -72,6 +72,8 @@ pub mod idx {
     pub const UNIT_DYNAMIC_FLAGS: u16 = 143;
     pub const UNIT_MOD_CAST_SPEED: u16 = 145;
     pub const UNIT_NPC_FLAGS: u16 = 147;
+    /// Two i16 halves; vmangos `Pet::GetDispTP` says what a Hunter pet writes.
+    pub const UNIT_TRAINING_POINTS: u16 = 149;
     /// Strength, agility, stamina, intellect and spirit.
     pub const UNIT_STAT0: u16 = 150;
     /// Seven schools; school 0 is armor.

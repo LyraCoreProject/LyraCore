@@ -166,11 +166,78 @@ impl Bar {
             .map(|&known| action_of(known))
     }
 
-    fn passives(&self) -> impl Iterator<Item = u32> + '_ {
+    pub(super) fn passives(&self) -> impl Iterator<Item = u32> + '_ {
         self.spells
             .iter()
             .filter(|&&known| state_of(known) == ACT_PASSIVE)
             .map(|&known| action_of(known))
+    }
+
+    /// Every spell the pet knows, passive or not.
+    pub(super) fn known_spells(&self) -> impl Iterator<Item = u32> + '_ {
+        self.spells.iter().map(|&known| action_of(known))
+    }
+
+    /// The spells that count against vmangos `ACTIVE_SPELLS_MAX`.
+    pub(super) fn active_spells(&self) -> impl Iterator<Item = u32> + '_ {
+        self.spells
+            .iter()
+            .filter(|&&known| state_of(known) != ACT_PASSIVE)
+            .map(|&known| action_of(known))
+    }
+
+    /// vmangos `Pet::CleanupActionBar`: a button whose spell the pet does not know is emptied.
+    fn empty_unknown_buttons(&mut self) {
+        let spells = &self.spells;
+        for listed in &mut self.buttons {
+            let action = action_of(*listed);
+            if action != 0
+                && holds_spell(*listed)
+                && !spells.iter().any(|&known| action_of(known) == action)
+            {
+                *listed = button(0, ACT_DISABLED);
+            }
+        }
+    }
+
+    /// A Character Migration's saved pet: the spells that exist in a spell state, and the ten saved
+    /// buttons in known states (else a new bar), each spell button showing its spell's state.
+    fn migrated(spells: &[u32], buttons: &[u32], exists: &dyn Fn(u32) -> bool) -> Self {
+        let mut bar = Self {
+            buttons: <[u32; BAR_BUTTONS]>::try_from(buttons)
+                .ok()
+                .filter(|saved| {
+                    saved
+                        .iter()
+                        .all(|&listed| holds_spell(listed) || is_command_or_reaction(listed))
+                })
+                .unwrap_or(NEW_BAR),
+            spells: Vec::new(),
+        };
+        for &known in spells {
+            if holds_spell(known) && exists(action_of(known)) && !bar.knows(action_of(known)) {
+                bar.spells.push(known);
+            }
+        }
+        bar.empty_unknown_buttons();
+        let known: Vec<u32> = bar.spells.clone();
+        for listed in &mut bar.buttons {
+            if let Some(&spell) = known
+                .iter()
+                .find(|&&spell| holds_spell(*listed) && action_of(spell) == action_of(*listed))
+            {
+                *listed = spell;
+            }
+        }
+        bar
+    }
+
+    /// vmangos `HandlePetUnlearnOpcode`: the pet knows no spell and its spell buttons are empty.
+    fn forget_spells(&mut self) -> Vec<u32> {
+        let forgotten = self.known_spells().collect();
+        self.spells.clear();
+        self.empty_unknown_buttons();
+        forgotten
     }
 
     /// vmangos `Pet::AddSpell`: a higher rank takes the known rank's place and autocast state.
@@ -283,7 +350,7 @@ impl Bar {
     }
 }
 
-fn spell_chain(ctx: &ReducerContext, spell_id: u32) -> (u32, u8) {
+pub(super) fn spell_chain(ctx: &ReducerContext, spell_id: u32) -> (u32, u8) {
     ctx.db
         .game_spell_chain()
         .spell_id()
@@ -293,13 +360,13 @@ fn spell_chain(ctx: &ReducerContext, spell_id: u32) -> (u32, u8) {
 
 /// Which of its owner's bars is a live pet's: a Hunter pet's `pet_id`, else the creature entry.
 #[derive(Clone, Copy)]
-struct BarOwner {
-    hunter_pet_id: u64,
-    creature_entry: u32,
+pub(super) struct BarOwner {
+    pub(super) hunter_pet_id: u64,
+    pub(super) creature_entry: u32,
 }
 
 impl BarOwner {
-    fn of(ctx: &ReducerContext, pet: &WorldEntity) -> Self {
+    pub(super) fn of(ctx: &ReducerContext, pet: &WorldEntity) -> Self {
         let hunter_pet_id = match super::live_pet_kind(ctx, pet.guid) {
             PetKind::Hunter { pet_id } => pet_id,
             PetKind::Summoned => 0,
@@ -310,9 +377,14 @@ impl BarOwner {
         }
     }
 
+    /// Whether a row keyed `hunter_pet_id` and `creature_entry` is this pet's.
+    pub(super) fn is(self, hunter_pet_id: u64, creature_entry: u32) -> bool {
+        hunter_pet_id == self.hunter_pet_id
+            && (self.hunter_pet_id != 0 || creature_entry == self.creature_entry)
+    }
+
     fn owns(self, row: &PetBar) -> bool {
-        row.hunter_pet_id == self.hunter_pet_id
-            && (self.hunter_pet_id != 0 || row.creature_entry == self.creature_entry)
+        self.is(row.hunter_pet_id, row.creature_entry)
     }
 }
 
@@ -528,10 +600,57 @@ fn autocastable(spell: &Spell) -> bool {
         && spell.attributes_ex & SPELL_ATTR_EX_NO_AUTOCAST_AI == 0
 }
 
-/// A built pet: a bar that knows no spell learns the create spells, and passives are applied.
+/// vmangos `Pet::LearnSpell`: the pet knows `spell` in place of a lower rank, whose Auras end, and
+/// a passive is applied at once. `false` when it already knows the spell or a higher rank.
+pub(super) fn learn_spell(ctx: &ReducerContext, pet: &WorldEntity, spell: &Spell) -> bool {
+    let mut bar = bar_of(ctx, pet).unwrap_or_default();
+    let before: Vec<u32> = bar.known_spells().collect();
+    let passive = spell.attributes & SPELL_ATTR_PASSIVE != 0;
+    if !bar.learn(spell.spell_id, passive, &|spell_id| {
+        spell_chain(ctx, spell_id)
+    }) {
+        return false;
+    }
+    let replaced: Vec<u32> = before
+        .into_iter()
+        .filter(|&known| !bar.knows(known))
+        .collect();
+    crate::spell::strip_spell_auras(ctx, pet.guid, &replaced);
+    store(ctx, pet, &bar);
+    consider_autocast(ctx, pet.guid, &bar);
+    crate::native::pet::bar_changed(ctx, pet);
+    if passive {
+        crate::spell::apply_spell_auras(ctx, spell.spell_id, pet.guid, pet.level as u8, 1);
+    }
+    true
+}
+
+/// The pet forgets every spell it was taught or came with, and the Auras of those spells end.
+pub(super) fn unlearn_all(ctx: &ReducerContext, pet: &WorldEntity) {
+    let Some(mut bar) = bar_of(ctx, pet) else {
+        return;
+    };
+    let forgotten = bar.forget_spells();
+    crate::spell::strip_spell_auras(ctx, pet.guid, &forgotten);
+    store(ctx, pet, &bar);
+    consider_autocast(ctx, pet.guid, &bar);
+    crate::native::pet::bar_changed(ctx, pet);
+}
+
+/// A built pet: a bar that knows no spell learns the create spells unless the pet was untrained,
+/// a stored bar is checked against the spells it knows, and passives are applied.
 pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
     let mut bar = bar_of(ctx, pet).unwrap_or_default();
-    if bar.spells.is_empty() {
+    // vmangos `Pet::_LoadSpells` drops a spell that no longer exists.
+    bar.spells.retain(|&known| {
+        ctx.db
+            .game_spell()
+            .spell_id()
+            .find(action_of(known))
+            .is_some()
+    });
+    bar.empty_unknown_buttons();
+    if bar.spells.is_empty() && !super::pet_training::was_untrained(ctx, pet) {
         let create_spells = ctx
             .db
             .game_pet_create_spell()
@@ -550,10 +669,38 @@ pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
     }
     consider_autocast(ctx, pet.guid, &bar);
     take_cooldowns(ctx, pet);
+    if let Some(react) = super::pet_training::stored_react(ctx, pet) {
+        super::pet::restore_react(ctx, pet.owner_guid, react);
+    }
     crate::native::pet::bar_changed(ctx, pet);
     for spell_id in bar.passives() {
         crate::spell::apply_spell_auras(ctx, spell_id, pet.guid, pet.level as u8, 1);
     }
+    super::pet_training::apply_passives(ctx, pet);
+    crate::native::pet::sheet_changed(ctx, pet);
+}
+
+/// Stores the bar a Character Migration brings with a Hunter pet, before the pet is first built.
+pub(crate) fn store_migrated_bar(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    hunter_pet_id: u64,
+    creature_entry: u32,
+    spells: &[u32],
+    buttons: &[u32],
+) {
+    let bar = Bar::migrated(spells, buttons, &|spell_id| {
+        ctx.db.game_spell().spell_id().find(spell_id).is_some()
+    });
+    ctx.db.game_pet_bar().insert(PetBar {
+        id: 0,
+        owner_guid,
+        hunter_pet_id,
+        creature_entry,
+        buttons: bar.buttons.to_vec(),
+        spells: bar.spells,
+        last_out: false,
+    });
 }
 
 /// Deletes the bar of a Hunter pet that is gone for good.
@@ -569,6 +716,7 @@ pub(super) fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64, pet_id: u
     for id in bars {
         ctx.db.game_pet_bar().id().delete(id);
     }
+    super::pet_training::forget_hunter_pet(ctx, owner_guid, pet_id);
 }
 
 /// What the pet's owner is told about a pet cast that did not start.
@@ -744,7 +892,7 @@ pub(crate) fn cast_by_command(
         target.map_or(pet.guid, |unit| unit.guid),
     );
     crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living)
-        .map(|_| ())
+        .map(|_| super::pet_training::pet_cast(ctx, &pet, spell_id))
         .map_err(PetCastRefusal::Gate)
 }
 
@@ -1112,7 +1260,11 @@ pub(crate) fn start_autocast(
         None => pet,
     };
     let cast = CastRequest::new(pet.guid, spell_id, pet.level as u8, target_guid);
-    match crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living) {
+    let started = crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living);
+    if started.is_ok() {
+        super::pet_training::pet_cast(ctx, &pet, spell_id);
+    }
+    match started {
         Ok(crate::spell::CastStart::Started(cast)) => u64::try_from(cast.due_micros).ok(),
         Ok(_) => Some(crate::time::now_micros(ctx)),
         Err(refusal) => {
@@ -1154,6 +1306,35 @@ mod tests {
             BITE_2 => (BITE_1, 2),
             other => (other, 0),
         }
+    }
+
+    #[test]
+    fn a_migrated_bar_keeps_existing_spells_and_shows_each_spell_buttons_state() {
+        let mut saved = NEW_BAR;
+        saved[3] = button(BITE_2, ACT_DISABLED);
+        saved[4] = button(DASH, ACT_DISABLED);
+        let spells = [
+            button(BITE_2, ACT_ENABLED),
+            button(DASH, ACT_DISABLED),
+            button(PASSIVE, ACT_PASSIVE),
+            button(BITE_1, ACT_COMMAND),
+        ];
+        let bar = Bar::migrated(&spells, &saved, &|spell_id| spell_id != DASH);
+        assert_eq!(
+            bar.spells,
+            vec![button(BITE_2, ACT_ENABLED), button(PASSIVE, ACT_PASSIVE)]
+        );
+        assert_eq!(bar.buttons[3], button(BITE_2, ACT_ENABLED));
+        assert_eq!(bar.buttons[4], button(0, ACT_DISABLED));
+    }
+
+    #[test]
+    fn a_migrated_bar_that_is_not_ten_known_buttons_is_a_new_bar() {
+        let spells = [button(BITE_1, ACT_DISABLED)];
+        assert_eq!(Bar::migrated(&spells, &[], &|_| true).buttons, NEW_BAR);
+        let mut saved = NEW_BAR;
+        saved[0] = button(CMD_ATTACK as u32, 0x02);
+        assert_eq!(Bar::migrated(&spells, &saved, &|_| true).buttons, NEW_BAR);
     }
 
     fn bar_with(spells: &[u32]) -> Bar {

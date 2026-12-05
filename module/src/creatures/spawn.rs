@@ -104,9 +104,15 @@ pub struct CreatureFamily {
     #[primary_key]
     pub family_id: u32,
     pub name: String,
+    /// The food types a pet of the family eats; a `dbc` import older than `skill_line` wrote
+    /// CreatureFamily.dbc skillLine[0] here.
     pub pet_food_mask: i32,
     pub pet_talent_type: i32,
     pub category: i32,
+    /// CreatureFamily.dbc skillLine[0], the skill line of the family's pet spells; zero until
+    /// the `dbc` family is reimported.
+    #[default(0u32)]
+    pub skill_line: u32,
 }
 
 pub(crate) fn set_creature_gossip_menu(
@@ -418,22 +424,6 @@ pub(crate) fn scale_health_for_rank(base_health: u32, rank: u8) -> u32 {
     ((base_health as u64 * permille as u64) / 1000).min(u32::MAX as u64) as u32
 }
 
-pub(crate) fn scale_creature_damage_for_level(
-    min: u32,
-    max: u32,
-    template_level: u32,
-    live_level: u32,
-) -> (u32, u32) {
-    if template_level == 0 || live_level == template_level {
-        return (min, max);
-    }
-    let scale = |value: u32| {
-        (u64::from(value) * u64::from(live_level) / u64::from(template_level))
-            .min(u64::from(u32::MAX)) as u32
-    };
-    (scale(min).max(1), scale(max).max(1))
-}
-
 #[expect(
     clippy::disallowed_fields,
     reason = "a spawn places the row it inserts"
@@ -616,20 +606,7 @@ fn clear_world_spawns(ctx: &ReducerContext) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        rank_hp_multiplier_permille, rolled_creature_stats, scale_creature_damage_for_level,
-        scale_health_for_rank,
-    };
-
-    #[test]
-    fn creature_damage_scales_from_template_to_live_level_without_overflow() {
-        assert_eq!(scale_creature_damage_for_level(5, 10, 10, 10), (5, 10));
-        assert_eq!(scale_creature_damage_for_level(5, 10, 10, 12), (6, 12));
-        assert_eq!(
-            scale_creature_damage_for_level(u32::MAX, u32::MAX, 1, 60),
-            (u32::MAX, u32::MAX)
-        );
-    }
+    use super::{rank_hp_multiplier_permille, rolled_creature_stats, scale_health_for_rank};
 
     #[test]
     fn level_roll_respects_range_and_interpolates_health() {

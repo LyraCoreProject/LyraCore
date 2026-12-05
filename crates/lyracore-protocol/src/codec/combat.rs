@@ -143,6 +143,7 @@ pub fn build_cast_result_failed(spell_id: u32, reason: u8) -> Vec<u8> {
 /// 1.12.1 SpellCastResult values that a refused cast reports to its caster.
 pub mod cast_failure {
     pub const AFFECTING_COMBAT: u8 = 0x00;
+    pub const ALREADY_BEING_TAMED: u8 = 0x03;
     pub const ALREADY_HAVE_SUMMON: u8 = 0x05;
     pub const BAD_IMPLICIT_TARGETS: u8 = 0x09;
     pub const BAD_TARGETS: u8 = 0x0A;
@@ -179,6 +180,8 @@ pub mod cast_failure {
     pub const TARGET_DUELING: u8 = 0x68;
     pub const TARGET_NOT_IN_INSTANCE: u8 = 0x7F;
     pub const TOO_CLOSE: u8 = 0x76;
+    pub const TOO_MANY_SKILLS: u8 = 0x89;
+    pub const TRAINING_POINTS: u8 = 0x79;
     pub const TRY_AGAIN: u8 = 0x7A;
     pub const UNIT_NOT_INFRONT: u8 = 0x7C;
 }
