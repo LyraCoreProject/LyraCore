@@ -13,7 +13,10 @@ tests = [
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "flags_and_target_types_choose_who_acts_and_on_whom", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_target_the_relay_cannot_resolve_refuses_the_script", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_script_runs_only_when_every_script_it_starts_runs", rung = "unit" },
-    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_table_without_a_dispatcher_keeps_its_scripts_out_of_the_catalogue", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "each_table_starts_its_scripts_from_its_own_source", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_condition_the_evaluator_answers_guards_its_command", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_guard_checks_the_parties_its_command_resolves_to", rung = "unit" },
+    { path = "module/tests/world_scripts.rs", function = "using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_time", rung = "durable_module" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_summon_keeps_its_despawn_rule_its_limit_its_script_and_its_attack", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_move_keeps_its_travel_time_gait_route_and_facing", rung = "unit" },
     { path = "importer/src/world_import_source_tests.rs", function = "a_creature_ai_import_brings_the_quests_and_gossip_families", rung = "unit" },
@@ -82,22 +85,16 @@ symbol = "compile_event"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest eventai.script confirms it. conformance/vmangos-port-census/creature-ai.md holds the 48 and 25 before the change; the rules dropped for another reason first are not modelled."
 
 [[known_gaps]]
-description = "event_scripts (119 scripts), creature_movement_scripts (729) and gameobject_scripts (77) compile into no Relay Definition, because nothing starts them: a spell's SEND_EVENT effect, a GameObject's use and a creature waypoint have no script dispatcher."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "roles"
-evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot; the creature-ai Compatibility Manifest lists each script as no-dispatcher."
-
-[[known_gaps]]
-description = "A quest, gossip or generic script is refused whole for a command the compiler does not translate. In the scripts quests and gossip name these are, by rows: respawn GameObject (9, 122), scripted map events (61 to 66 and 69, 47), start waypoints (60, 38), summon GameObject (76, 33), GameObject animation (89, 24), movement type (20, 21), meeting stone queue (36, 19), set equipment keeping a slot (19, 12), field set (2, 10), create item (17, 9) and 24 rarer commands; also a Character or GameObject acting, target types other than 0, 10, 11, 13 and 14, a search from the Character, flag 16 and any command condition that is not always true."
+description = "Of the three tables a waypoint, a GameObject use and a spell start, creature_movement_scripts keeps 442 of 729 scripts, gameobject_scripts 39 of 77 and event_scripts 53 of 119. The most common refusals: movement type (command 20, 43 scripts), emote 0 (command 1, 26), target type 23 (17), command flag 16 (16), set equipment keeping a slot (19, 15) and a creature's own script start (23, 15) in creature_movement_scripts; a summon with no position, which vmangos places beside the summoner (13), start choices from a Character (39, 8) and a condition the shared evaluator cannot answer (6) in gameobject_scripts; scripted map events (61, 9), a command needing a creature where a Character or caster starts the script, and set-data and summon-GameObject commands (38 and 76) in event_scripts. 11 event scripts have no starter: 2489, 9530 to 9533 and 9543 to 9548. No capture point, flag drop or camera template names one, and taxi node events are WotLK-only."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
-evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot over the scripts quest_template, gossip_menu_option and gossip_menu name; docs/data-ingestion.md#script-tables lists what is translated."
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, by a model of the compiler run over the pinned SQLite source because local importer runs were paused; the next creature-ai Compatibility Manifest confirms the counts. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 WaypointMovementGenerator.cpp, GameObject.cpp GameObject::Use, LootHandler.cpp and SpellEffects.cpp Spell::EffectSendEvent."
 
 [[known_gaps]]
-description = "Respawn GameObject (command 9) cannot be translated while a summoned GameObject spawn, one with a negative spawn time, is imported as always present: there is nothing hidden to reveal for the command's seconds."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "Compatibility Manifest gameobjects.summoned-spawn; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ScriptCommands.cpp Map::ScriptCommand_RespawnGameObject."
+description = "A quest, gossip or generic script is refused whole for a command the compiler does not translate. In the scripts quests and gossip name these are, by rows: scripted map events (61 to 66 and 69, 47), start waypoints (60, 38), summon GameObject (76, 33), GameObject animation (89, 24), movement type (20, 21), meeting stone queue (36, 19), set equipment keeping a slot (19, 12), field set (2, 10), create item (17, 9) and 24 rarer commands; also a Character or GameObject acting, target types other than 0, 10, 11, 13 and 14, a search from the Character, flag 16 and a command condition the shared evaluator cannot answer. Respawn GameObject (9), Open Door (11) and the condition guard keep, by a model of the compiler over the pinned SQLite source: quest_start_scripts 57 of 99 scripts (51 before), quest_end_scripts 149 of 224 (136), gossip_scripts 277 of 380 (272) and generic_scripts 309 of 701 (301). A Respawn GameObject naming a spawn that is not a summoned spawn, 8 quest_end_scripts rows, refuses its script; vmangos shows such a spawn early when it waits for its respawn, and otherwise does nothing."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot over the scripts quest_template, gossip_menu_option and gossip_menu name; docs/data-ingestion.md#script-tables lists what is translated. The kept counts come from a model of the compiler, because local importer runs were paused; the next creature-ai Compatibility Manifest confirms them."
 
 [[known_gaps]]
 description = "A script whose emote command names emote 0, which clears a creature's emote state, is refused whole. 79 script rows name it: 28 in creature_movement_scripts, 15 in quest_end_scripts, 13 in generic_scripts, 12 in quest_start_scripts, 10 in creature_ai_scripts and 1 in gossip_scripts. The Module clears the state when an emote instruction names 0; the importer and the Relay's validation still refuse it."
