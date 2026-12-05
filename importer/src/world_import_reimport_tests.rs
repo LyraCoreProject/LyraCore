@@ -462,6 +462,8 @@ fn a_gameobjects_reimport_replaces_every_template_and_pool_row() {
             over("game_gameobject_trap", "entry", 900_101),
             over("game_meeting_stone", "entry", 900_101),
             over("game_gameobject_ritual", "entry", 900_101),
+            whole("game_gameobject_script_start", "entry", 900_101),
+            whole("game_gameobject_summoned_spawn", "guid", 900_101),
             whole("game_gameobject_pool", "pool_id", 900_101),
             whole("game_gameobject_pool_member", "point_id", 900_101),
             whole("game_gameobject_pool_link", "pool_id", 900_101),

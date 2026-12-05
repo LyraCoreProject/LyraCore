@@ -103,6 +103,12 @@ Its chest step stamps a respawn time only on a chest whose template has `respawn
 imported chest has none until the `gameobjects` Import Family is reimported with the current
 importer; that reimport also resets every chest to closed and clears every picked lock.
 
+Its summoned-copy step links an Instance copy made before `game_gameobject_copy` existed to the
+summoned spawn at its place and hides it. It finds nothing until the `gameobjects` reimport names
+the summoned spawns; `lyracore import` calls the repair after that reimport. An Instance made
+before the change holds no copy of a summoned spawn of a type it did not copy, so a script cannot
+show that spawn there until the Instance resets.
+
 Imported content wins over the re-seed. A seed that writes real ids skips once the importer has
 stamped its family in `game_import_meta`; `seed_curated_content` in `module/src/seed.rs` holds the
 list. Fixtures on Fixture-Reserved Identifiers and the `SPELL_GROUPS` rules are written on every

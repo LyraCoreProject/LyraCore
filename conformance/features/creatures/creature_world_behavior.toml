@@ -29,11 +29,23 @@ result = "A spawn with a respawn range waits a delay rolled between its minimum 
 reason = "The Module has no grid load to roll at: a spawn row lives for the Realm's life, so one roll per row would fix each spawn's delay for good and every Character would learn it. A roll per death draws from the same range and keeps a respawn as hard to time as the range was written to make it. Both spread the delay of a spawn flagged RANDOM_RESPAWN_TIME by 90 to 110 percent at each death."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
 
+[[deliberate_deviations]]
+id = "patrol_returns_to_its_first_waypoint"
+result = "A patroller that leaves its path after reaching its first waypoint walks back to that waypoint. The Reference Server sends it to its spawn point, as if it had reached no waypoint."
+reason = "vmangos WaypointMovementGenerator::GetResetPosition reads a last reached point of 0, the first point's index, as none reached. The Module keeps the waypoint each patroller last reached, so it returns where it left its path from every point, which is what the method sets out to do."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/MotionGenerators/WaypointMovementGenerator.cpp"
+
 [[known_gaps]]
-description = "creatures.alternate-path full-world 2, alliance-single 2: alternate path selection is absent"
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.alternate-path; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "An Operator Content API waypoint edit writes points a patrol walks through: WaypointPoint carries no wait, facing, wander distance or script, so an edited route loses them."
+path = "module/src/operator_content.rs"
+symbol = "operator_set_creature_waypoints"
+evidence = "module/src/operator_content.rs WaypointPoint holds x, y and z; the World Source detail lives in game_creature_waypoint wait_ms, orientation, wander_yd and script_id."
+
+[[known_gaps]]
+description = "A patrol that wanders at a waypoint rests 4 to 10 seconds at one wander decision in six. vmangos RandomMovementGenerator takes 0 to 8 steps, or 0 to 2 within 1 yd, between rests, and starts its first step after 1 second."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "wander_at_waypoint"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 RandomMovementGenerator.cpp _setRandomLocation and Initialize."
 
 [[known_gaps]]
 description = "creatures.formation full-world 5781, alliance-single 5781: formation movement is absent"
@@ -226,12 +238,6 @@ description = "The Operator Content API cannot set a creature's rest state or th
 path = "module/src/operator_content/creatures.rs"
 symbol = "into_template"
 evidence = "module/src/operator_content/creatures.rs into_template copies the columns from the stored row; crates/lyracore-package-delta/src/claim_columns.rs lists them for game_creature_template and game_creature_spawn."
-
-[[known_gaps]]
-description = "creatures.waypoint-detail full-world 60222, alliance-single 60222: waypoint orientation, delay, radius and scripts are absent"
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.waypoint-detail; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 36 Harvest Golem: missing casts; No vmangos EventAI. Alliance starter profile."

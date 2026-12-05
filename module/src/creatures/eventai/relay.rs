@@ -146,6 +146,16 @@ pub struct RelayCastSpell {
 pub struct RelayDelay {
     pub delay_ms: u32,
 }
+/// A world GameObject spawn a script names, and for how long the command holds it.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub struct RelayObjectTimer {
+    pub gameobject_guid: u64,
+    pub secs: u32,
+}
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub struct RelayCondition {
+    pub condition_id: u32,
+}
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
 pub struct RelayRandomMovement {
     pub radius_yd: u32,
@@ -397,6 +407,12 @@ pub enum RelayInstruction {
     Summon(RelaySummon),
     /// vmangos `Unit::SetFacingToObject`: one turn toward the target, which is not followed.
     TurnToTarget,
+    /// vmangos `Map::ScriptCommand_RespawnGameObject`: shows a summoned spawn for its seconds.
+    RespawnGameObject(RelayObjectTimer),
+    /// vmangos `Map::ScriptCommand_OpenDoor`: opens a closed door for its seconds.
+    OpenDoor(RelayObjectTimer),
+    /// Skips the next step unless the condition holds for the run's source and target.
+    SkipUnless(RelayCondition),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1354,8 +1370,28 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["start-relay", relay] => Ok(RelayInstruction::StartRelay(RelayStart {
             relay_id: parse_u32(relay)?,
         })),
-        _ => Err(format!("unknown relay instruction: {encoded}")),
+        _ => parse_world_instruction(&fields)
+            .unwrap_or_else(|| Err(format!("unknown relay instruction: {encoded}"))),
     }
+}
+
+/// The instructions that name a world GameObject spawn or guard the next step.
+fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, String>> {
+    let timer = |guid: &str, secs: &str| -> Result<RelayObjectTimer, String> {
+        Ok(RelayObjectTimer {
+            gameobject_guid: parse_u64(guid)?,
+            secs: parse_u32(secs)?,
+        })
+    };
+    Some(match fields {
+        ["respawn-gameobject", guid, secs] => {
+            timer(guid, secs).map(RelayInstruction::RespawnGameObject)
+        }
+        ["open-door", guid, secs] => timer(guid, secs).map(RelayInstruction::OpenDoor),
+        ["skip-unless", condition] => parse_u32(condition)
+            .map(|condition_id| RelayInstruction::SkipUnless(RelayCondition { condition_id })),
+        _ => return None,
+    })
 }
 
 fn step_key(step: &RelayStep) -> (u32, u32, u32) {
@@ -1449,7 +1485,8 @@ pub(crate) fn start_imported_relay(
     )
 }
 
-/// Queues a quest or gossip script from a creature; one without a current definition runs nothing.
+/// Queues a script from a creature, or from a Character for the tables a Character starts; one
+/// without a current definition runs nothing.
 pub(crate) fn start_script(
     ctx: &ReducerContext,
     table: lyracore_shared::eventai::ScriptTable,
@@ -1460,13 +1497,13 @@ pub(crate) fn start_script(
     let Some(relay_id) = table.relay_id(script_id) else {
         return;
     };
-    let source_is_creature = ctx
+    let source_starts = ctx
         .db
         .game_world_entity()
         .guid()
         .find(source_guid)
-        .is_some_and(|source| !source.is_player());
-    if !source_is_creature
+        .is_some_and(|source| !source.is_player() || table.character_is_source());
+    if !source_starts
         || !ctx
             .db
             .game_creature_ai_relay_definition()
@@ -1665,6 +1702,9 @@ fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
                     runs.id().update(fresh);
                     Ok(())
                 }
+                RelayInstruction::SkipUnless(guard) => {
+                    skip_unless(ctx, run_id, step.participants, guard.condition_id)
+                }
                 RelayInstruction::TerminateInvocation(terminate) => {
                     let fresh = runs
                         .id()
@@ -1752,6 +1792,50 @@ fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
     }
     remove_run(ctx, run_id);
     reap_unused_definitions(ctx);
+    Ok(())
+}
+
+/// Steps the run past its next step when `condition_id` fails for the step's resolved source and
+/// target, and fails the step too when the run aborts on failure, as vmangos
+/// `Map::ScriptsProcess` treats a failed condition like a failed command.
+fn skip_unless(
+    ctx: &ReducerContext,
+    run_id: u64,
+    participants: RelayParticipants,
+    condition_id: u32,
+) -> Result<(), String> {
+    let runs = ctx.db.game_creature_ai_relay_run();
+    let mut run = runs
+        .id()
+        .find(run_id)
+        .ok_or_else(|| format!("relay run {run_id} disappeared"))?;
+    let pairs = resolve_participants(ctx, &run, participants)?;
+    let [(source, target)] = pairs.as_slice() else {
+        return Err(format!(
+            "relay run {run_id} guard needs one source and one target"
+        ));
+    };
+    let (source, target) = (*source, *target);
+    let party = |guid: u64| {
+        if ctx.db.game_gameobject().guid().find(guid).is_some() {
+            crate::condition::Party::Object(guid)
+        } else {
+            crate::condition::Party::Unit(guid)
+        }
+    };
+    let mut check = crate::condition::Check::new(ctx).source(party(source));
+    if target != 0 {
+        check = check.target(party(target));
+    }
+    if check.holds(condition_id) {
+        return Ok(());
+    }
+    let aborts = run.failure_policy == Some(RelayFailurePolicy::Abort);
+    run.next_step += 1;
+    runs.id().update(run);
+    if aborts {
+        return Err(format!("condition {condition_id} failed"));
+    }
     Ok(())
 }
 
@@ -2071,6 +2155,18 @@ fn apply_leaf_for_pair(
         RelayInstruction::DespawnGameObject(_) => {
             crate::gameobject::despawn_from_relay(ctx, target_guid)
         }
+        RelayInstruction::RespawnGameObject(timer) => crate::gameobject::summon_from_relay(
+            ctx,
+            (run.map_id, run.instance_id),
+            timer.gameobject_guid,
+            timer.secs,
+        ),
+        RelayInstruction::OpenDoor(timer) => crate::gameobject::open_door_from_relay(
+            ctx,
+            (run.map_id, run.instance_id),
+            timer.gameobject_guid,
+            timer.secs,
+        ),
         RelayInstruction::SetEquipment(equipment) if equipment.reset_default => {
             let creature = crate::helpers::live_entity(ctx, guid)
                 .ok()
@@ -2121,6 +2217,7 @@ fn apply_leaf_for_pair(
         RelayInstruction::TerminateInvocation(_)
         | RelayInstruction::StartRelay(_)
         | RelayInstruction::SetFailurePolicy(_)
+        | RelayInstruction::SkipUnless(_)
         | RelayInstruction::StartChoices(_) => {
             Err("relay control instruction reached leaf dispatch".to_string())
         }

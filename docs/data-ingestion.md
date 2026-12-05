@@ -658,9 +658,22 @@ as its target, as `Player::AddQuest`, `Player::RewardQuest`, `Player::OnGossipSe
 - a gossip option's `action_script_id` when the Character chooses the option;
 - a `gossip_menu` row's `script_id` when a menu opens with that row's greeting.
 
-`event_scripts`, `creature_movement_scripts` and `gameobject_scripts` have no dispatcher, so the
-manifest lists each of their scripts as `no-dispatcher`. A quest a GameObject gives, a shared quest
-and a GameObject's gossip start no script either. vmangos starts none for a quest an item gives.
+It starts the other three tables as vmangos `WaypointMovementGenerator::OnArrived`,
+`GameObject::Use`, `DoLootRelease` and `Spell::EffectSendEvent` do:
+
+- a waypoint's `creature_movement_scripts` script when a patrol arrives there, from the creature
+  to itself;
+- a door's, button's, chest's or goober's `gameobject_scripts` script, keyed by its spawn guid,
+  when a Character uses it, from the Character to the GameObject;
+- the `event_scripts` script a goober's template names in place of that, a chest's when a
+  Character empties it, and a SEND_EVENT spell's, from the caster to its spell focus.
+
+A goober that names a quest starts its script only while the Character's quest is incomplete. A
+script started from a Character or a caster keeps only commands that need no creature to act:
+Respawn GameObject and Open Door, which name their spawn, a summon, and commands whose target type
+finds a creature to act. Capture points, battleground flag drops, camera events and taxi nodes
+start no script. A quest a GameObject gives, a shared quest and a GameObject's gossip start no
+script either. vmangos starts none for a quest an item gives.
 A `game_quest_script` row marks a quest whose event credit comes from its own acceptance script,
 and the Module refuses to share that quest: its receiver could not complete it.
 
@@ -677,11 +690,13 @@ event requirement.
 
 A script is kept whole or refused whole. A command, target type, flag or condition the compiler
 does not translate refuses its script and every script that starts it, and the manifest names the
-reason. A kept script runs each command at its delay in source order, by delay, priority, then
-row. The request that starts a quest or gossip script only queues it: its first commands run from
-the Relay Run schedule once the request has committed, as vmangos runs them at the map's next
-update. A script an EventAI rule starts still runs its first commands at once. A failed command is
-skipped, or ends the script when it carries abort-on-failure, as
+reason. A command whose condition the shared evaluator answers is kept behind a `skip-unless` step.
+The step checks the condition on the source and target the command resolves to, and a failed
+condition fails the command. A kept script runs each command at its delay in source order, by
+delay, priority, then row. The request that starts a quest or gossip script only queues it: its
+first commands run from the Relay Run schedule once the request has committed, as vmangos runs
+them at the map's next update. A script an EventAI rule starts still runs its first commands at
+once. A failed command is skipped, or ends the script when it carries abort-on-failure, as
 [`Map::ScriptsProcess`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp#L2641-L2686)
 does.
 
