@@ -1,0 +1,158 @@
+//! A spawn patrol's state between its waypoints, as vmangos `WaypointMovementGenerator<Creature>`.
+
+use spacetimedb::{table, ReducerContext, Table};
+
+use super::cycle::{PatrolProgress, PatrolStep, Point, Waypoint};
+use crate::{game_creature_spawn, game_creature_waypoint, game_world_entity, CreatureWaypoint};
+
+// vmangos `WaypointMovementGenerator::StartMove` faces a point only when its patrol stays there.
+const KEEPS_FACING: f32 = 100.0;
+
+pub(crate) fn waypoint(row: &CreatureWaypoint) -> Waypoint {
+    Waypoint {
+        id: row.id,
+        at: Point {
+            x: row.x,
+            y: row.y,
+            z: row.z,
+        },
+        wait_ms: row.wait_ms,
+        facing: (row.wait_ms != 0 && row.orientation != KEEPS_FACING).then_some(row.orientation),
+        wander_yd: row.wander_yd,
+        script_id: row.script_id,
+    }
+}
+
+/// What a patrolling creature remembers beyond its cursor. A creature that never arrived at a
+/// waypoint has no row.
+#[table(accessor = game_creature_patrol)]
+pub struct CreaturePatrol {
+    #[primary_key]
+    pub creature_guid: u64,
+    /// The `game_creature_waypoint` id it last arrived at.
+    pub reached_waypoint: u64,
+    /// While it wanders at that waypoint: when the wander ends, on the clock `leg_ends_ms` counts.
+    pub wander_ends_ms: Option<u32>,
+}
+
+crate::outside_table_catalog!(game_creature_patrol);
+
+pub(crate) fn progress(ctx: &ReducerContext, creature_guid: u64) -> PatrolProgress {
+    ctx.db
+        .game_creature_patrol()
+        .creature_guid()
+        .find(creature_guid)
+        .map(|row| PatrolProgress {
+            reached: row.reached_waypoint,
+            wander_ends_ms: row.wander_ends_ms,
+        })
+        .unwrap_or_default()
+}
+
+/// Writes `step` on the creature: its cursor, hold and facing, its progress, and the waypoint's
+/// script, which vmangos starts with the creature as both source and target.
+pub(crate) fn take_step(ctx: &ReducerContext, creature_guid: u64, step: PatrolStep) {
+    let Some(mut creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
+        return;
+    };
+    creature.wp_target = step.cursor;
+    if step.hold_ms != 0 {
+        creature.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(step.hold_ms);
+    }
+    if let Some(facing) = step.facing {
+        super::leg::face(ctx, &mut creature, facing);
+    }
+    creature.update(ctx);
+    let row = CreaturePatrol {
+        creature_guid,
+        reached_waypoint: step.progress.reached,
+        wander_ends_ms: step.progress.wander_ends_ms,
+    };
+    let patrols = ctx.db.game_creature_patrol();
+    if patrols.creature_guid().find(creature_guid).is_some() {
+        patrols.creature_guid().update(row);
+    } else {
+        patrols.insert(row);
+    }
+    if step.script_id != 0 {
+        super::start_script(
+            ctx,
+            lyracore_shared::eventai::ScriptTable::CreatureMovement,
+            step.script_id,
+            creature_guid,
+            creature_guid,
+        );
+    }
+}
+
+/// Where a patroller goes back to after combat: the waypoint it last arrived at, as vmangos
+/// `WaypointMovementGenerator::GetResetPosition`. `None` sends it to its spawn point.
+fn home(ctx: &ReducerContext, creature_guid: u64) -> Option<Point> {
+    let reached = ctx
+        .db
+        .game_creature_patrol()
+        .creature_guid()
+        .find(creature_guid)?
+        .reached_waypoint;
+    ctx.db
+        .game_creature_waypoint()
+        .id()
+        .find(reached)
+        .filter(|waypoint| waypoint.creature_guid == creature_guid)
+        .map(|waypoint| Point {
+            x: waypoint.x,
+            y: waypoint.y,
+            z: waypoint.z,
+        })
+}
+
+/// Whether the creature patrols and arrived at a waypoint before its fight.
+pub(crate) fn left_its_path(ctx: &ReducerContext, creature_guid: u64) -> bool {
+    home(ctx, creature_guid).is_some()
+}
+
+/// Where a creature returns to after combat: its patrol's last waypoint, else its spawn point.
+pub(crate) fn return_point(ctx: &ReducerContext, creature_guid: u64) -> Option<Point> {
+    home(ctx, creature_guid).or_else(|| {
+        ctx.db
+            .game_creature_spawn()
+            .guid()
+            .find(creature_guid)
+            .map(|spawn| Point {
+                x: spawn.x,
+                y: spawn.y,
+                z: spawn.z,
+            })
+    })
+}
+
+/// Ends a wait the patroller began before its fight, as vmangos `WaypointMovementGenerator::Reset`
+/// moves on at once when the creature is home.
+pub(crate) fn resume(ctx: &ReducerContext, creature_guid: u64) {
+    if ctx
+        .db
+        .game_creature_patrol()
+        .creature_guid()
+        .find(creature_guid)
+        .is_none()
+    {
+        return;
+    }
+    let Some(mut creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
+        return;
+    };
+    if creature.leg_ends_ms == 0 {
+        return;
+    }
+    super::leg::stop(ctx, &mut creature);
+    creature.leg_ends_ms = 0;
+    creature.update(ctx);
+}
+
+/// Drops the patrol state of a creature whose life ends, as a vmangos respawn reloads its path.
+pub(crate) fn forget(ctx: &ReducerContext, creature_guid: u64) {
+    ctx.db
+        .game_creature_patrol()
+        .creature_guid()
+        .delete(creature_guid);
+}

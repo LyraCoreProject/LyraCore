@@ -468,6 +468,8 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
         }
     } else {
         crate::creatures::leg::stop(ctx, &mut unit);
+        // vmangos resets the motion master on release, so a freed patroller goes to its spawn.
+        crate::creatures::patrol::forget(ctx, unit.guid);
         if hold != Hold::PetPossession {
             leave_rest_for(&mut unit, hold);
             unit.owner_guid = charmer.guid;

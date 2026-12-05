@@ -58,6 +58,8 @@ pub(crate) struct Source {
     delayed: BTreeMap<&'static str, BTreeMap<u32, Vec<Command>>>,
     broadcasts: BTreeMap<u32, Broadcast>,
     predicates: BTreeMap<u32, Option<String>>,
+    /// The conditions the Module's shared evaluator can answer.
+    evaluable: BTreeSet<u32>,
     quests: BTreeSet<u32>,
     spells: BTreeSet<u32>,
     factions: BTreeSet<u32>,
@@ -75,6 +77,9 @@ pub(crate) struct ScriptWorld {
     /// The source guids of the imported GameObject spawns that keep their own Shard guid.
     pub(crate) gameobject_spawns: BTreeSet<u32>,
     pub(crate) gameobject_templates: BTreeSet<u32>,
+    /// The imported spawns of `gameobject_spawns` that show only while a script summons them.
+    pub(crate) summoned_gameobjects: BTreeSet<u32>,
+    pub(crate) doors: BTreeSet<u32>,
 }
 
 fn summon_row(
@@ -322,10 +327,18 @@ pub(crate) fn restorable_immunities(
         .collect())
 }
 
-fn predicates(source: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Option<String>>> {
+type Predicates = (BTreeMap<u32, Option<String>>, BTreeSet<u32>);
+
+/// Each condition's EventAI predicate, and the conditions the shared evaluator answers.
+fn predicates(source: &(impl TableRows + ?Sized)) -> Result<Predicates> {
     let condition_rows = source.rows("conditions")?;
     let static_conditions = crate::source_selection::static_conditions(&condition_rows)?;
     let conditions = crate::conditions::read(source)?;
+    let evaluable = conditions
+        .keys()
+        .copied()
+        .filter(|id| crate::conditions::unavailable(*id, &conditions).is_none())
+        .collect();
     let mut predicates = BTreeMap::from([(0, Some("always".into()))]);
     for row in condition_rows.iter() {
         let id: u32 = row.number("condition_entry")?;
@@ -363,7 +376,7 @@ fn predicates(source: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Option
         };
         predicates.insert(id, predicate);
     }
-    Ok(predicates)
+    Ok((predicates, evaluable))
 }
 
 /// A condition the shared evaluator runs at the event; `None` when it cannot.
@@ -392,7 +405,7 @@ impl Source {
             let (id, broadcast) = broadcast(row)?;
             broadcasts.insert(id, broadcast);
         }
-        let predicates = predicates(source)?;
+        let (predicates, evaluable) = predicates(source)?;
         let spells = source
             .columns("spell_template", &["entry"])?
             .iter()
@@ -431,6 +444,7 @@ impl Source {
                 .collect::<Result<_>>()?,
             broadcasts,
             predicates,
+            evaluable,
             quests: source
                 .columns("quest_template", &["entry"])?
                 .iter()
@@ -1172,7 +1186,7 @@ mod tests {
     #[test]
     fn condition_reader_uses_vmangos_numbers_and_passes_other_translated_conditions_whole() {
         let database = condition_fixture();
-        let predicates = predicates(&database).unwrap();
+        let (predicates, _) = predicates(&database).unwrap();
         for (id, map) in [(990, 0), (991, 1), (1706, 34), (4622, 229), (509, 509)] {
             assert_eq!(predicates[&id], Some(format!("map.{map}")));
         }
@@ -1202,6 +1216,7 @@ mod tests {
             delayed: BTreeMap::new(),
             broadcasts: BTreeMap::new(),
             predicates: BTreeMap::from([(0, Some("always".into()))]),
+            evaluable: BTreeSet::new(),
             quests: BTreeSet::from([41]),
             spells: BTreeSet::from([42]),
             factions: BTreeSet::new(),
@@ -1717,7 +1732,7 @@ mod tests {
         let mut source = source();
         source.event_ai_entries.insert(15341);
         let database = condition_fixture();
-        source.predicates = predicates(&database).unwrap();
+        source.predicates = predicates(&database).unwrap().0;
         source.events = vec![Event {
             id: 1534106,
             entry: 15341,

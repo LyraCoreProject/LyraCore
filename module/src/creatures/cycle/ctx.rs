@@ -10,10 +10,10 @@ use spacetimedb::{ReducerContext, Table};
 use super::{
     run_cycle, AggroTarget, CastSink, CastWhen, Caster, Combatant, CreatureWorld, CycleOutcome,
     EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink, Leg,
-    LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, Pet,
-    PetAutocastSink, PetOrder, PetOwner, PetReact, PetSink, Point, Pull, Pursuit, PursuitSink,
-    Recovering, RegenSink, RoutSink, Router, Sensor, SpellListSink, SpellOption, Stance, Stop,
-    ThreatSink, TickContext, Waypoint,
+    LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, PatrolProgress,
+    PatrolStep, Pet, PetAutocastSink, PetOrder, PetOwner, PetReact, PetSink, Point, Pull, Pursuit,
+    PursuitSink, Recovering, RegenSink, RoutSink, Router, Sensor, SpellListSink, SpellOption,
+    Stance, Stop, ThreatSink, TickContext, Waypoint,
 };
 use crate::combat::reach::{combat_reach, in_melee_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
@@ -436,13 +436,15 @@ impl IdleSink for CtxWorld<'_> {
             {
                 return eventai::movement::explicit_route(self.ctx, &intent)
                     .into_iter()
-                    .map(|waypoint| Waypoint {
-                        id: u64::from(waypoint.point),
-                        at: Point {
-                            x: waypoint.x,
-                            y: waypoint.y,
-                            z: waypoint.z,
-                        },
+                    .map(|waypoint| {
+                        Waypoint::passing(
+                            u64::from(waypoint.point),
+                            Point {
+                                x: waypoint.x,
+                                y: waypoint.y,
+                                z: waypoint.z,
+                            },
+                        )
                     })
                     .collect();
             }
@@ -452,14 +454,7 @@ impl IdleSink for CtxWorld<'_> {
             .game_creature_waypoint()
             .by_creature()
             .filter(&guid)
-            .map(|w| Waypoint {
-                id: w.id,
-                at: Point {
-                    x: w.x,
-                    y: w.y,
-                    z: w.z,
-                },
-            })
+            .map(|w| crate::creatures::patrol::waypoint(&w))
             .collect()
     }
     fn patrol_paused(&self, guid: u64) -> bool {
@@ -560,20 +555,11 @@ impl IdleSink for CtxWorld<'_> {
             })
     }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
-        self.ctx
-            .db
-            .game_creature_spawn()
-            .guid()
-            .find(guid)
-            .map(|spawn| Home {
-                at: Point {
-                    x: spawn.x,
-                    y: spawn.y,
-                    z: spawn.z,
-                },
-                wanders: false,
-                wander_yd: 0.0,
-            })
+        crate::creatures::patrol::return_point(self.ctx, guid).map(|at| Home {
+            at,
+            wanders: false,
+            wander_yd: 0.0,
+        })
     }
     fn engaged(&self, guid: u64) -> bool {
         crate::combat::is_engaged(self.ctx, guid)
@@ -646,6 +632,12 @@ impl IdleSink for CtxWorld<'_> {
             e.wp_target = waypoint_id;
             e.update(self.ctx);
         }
+    }
+    fn patrol_progress(&self, guid: u64) -> PatrolProgress {
+        crate::creatures::patrol::progress(self.ctx, guid)
+    }
+    fn patrol_step(&mut self, guid: u64, step: PatrolStep) {
+        crate::creatures::patrol::take_step(self.ctx, guid, step);
     }
     fn teleport(&mut self, guid: u64, at: Point) {
         if let Some(e) = self.place(guid, at, None, None) {

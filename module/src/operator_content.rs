@@ -442,6 +442,10 @@ fn set_waypoints(
             x: point.x,
             y: point.y,
             z: point.z,
+            wait_ms: 0,
+            orientation: 0.0,
+            wander_yd: 0.0,
+            script_id: 0,
         });
     }
     let mut respawned = spawn;
@@ -766,7 +770,8 @@ fn insert_gameobject(
         rotation_3: fields.rotation_3,
         respawn_min_secs,
         respawn_max_secs,
-        despawned: false,
+        // An edited summoned spawn still waits for its summon.
+        despawned: crate::gameobject::summoned_only_spawn(ctx, guid),
     }
     .try_insert(ctx)
     .map_err(|e| format!("gameobject spawn {guid} cannot be inserted: {e}"))

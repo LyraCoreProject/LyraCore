@@ -27,6 +27,7 @@ mod resist;
 pub(crate) mod scheduler;
 mod school_immunity;
 mod self_resurrect;
+pub(crate) mod send_event;
 pub(crate) mod source_behavior;
 mod spell_modifier;
 pub(crate) mod spellbook;

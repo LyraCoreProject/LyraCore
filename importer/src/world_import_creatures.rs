@@ -1013,80 +1013,135 @@ fn templates(
     Ok(())
 }
 
+/// One vmangos `WaypointNode`: where the point is and what a patrol does on arriving there.
+#[derive(Clone, Copy)]
+struct WaypointNode {
+    at: (f32, f32, f32),
+    orientation: f32,
+    wait_ms: u32,
+    wander_yd: f32,
+    script_id: u32,
+    special_path: u32,
+}
+
+fn waypoint_node(row: &Row, owner: impl std::fmt::Display) -> Result<WaypointNode> {
+    let node = WaypointNode {
+        at: (
+            row.number("position_x")?,
+            row.number("position_y")?,
+            row.number("position_z")?,
+        ),
+        orientation: row.number("orientation")?,
+        wait_ms: row.number("waittime")?,
+        wander_yd: row.number("wander_distance")?,
+        script_id: row.number("script_id")?,
+        special_path: row.number("path_id")?,
+    };
+    anyhow::ensure!(
+        [
+            node.at.0,
+            node.at.1,
+            node.at.2,
+            node.orientation,
+            node.wander_yd
+        ]
+        .iter()
+        .all(|n| n.is_finite()),
+        "{owner}: invalid waypoint"
+    );
+    Ok(node)
+}
+
+/// The rows of `table` keyed by `key`, each owner's points in point order, as vmangos
+/// `WaypointManager::Load` keeps them: a point whose script is missing is left out.
+fn waypoint_paths(
+    dump: &impl TableRows,
+    table: &str,
+    key: &str,
+    movement_scripts: &HashSet<u32>,
+) -> Result<BTreeMap<u64, BTreeMap<u32, WaypointNode>>> {
+    let mut paths = BTreeMap::<u64, BTreeMap<u32, WaypointNode>>::new();
+    for row in dump.rows(table)?.iter() {
+        let owner: u64 = row.number(key)?;
+        let point: u32 = row.number("point")?;
+        let node = waypoint_node(row, format_args!("{table} {owner} point {point}"))?;
+        if node.script_id != 0 && !movement_scripts.contains(&node.script_id) {
+            continue;
+        }
+        anyhow::ensure!(
+            paths
+                .entry(owner)
+                .or_default()
+                .insert(point, node)
+                .is_none(),
+            "{table} {owner}: duplicate point {point}"
+        );
+    }
+    Ok(paths)
+}
+
+/// The waypoints of every spawn with waypoint movement: its own path, else its template's, as
+/// vmangos `WaypointManager::GetDefaultPath`. A point reached by a special path walks that path's
+/// points first, as `WaypointMovementGenerator::StartMove` moves by it.
 fn waypoints(
     dump: &impl TableRows,
     spawns: &[CreatureSpawnRow],
     loads: &mut Vec<TableLoad>,
-    findings: &mut Findings,
 ) -> Result<()> {
-    let mut paths = [
-        BTreeMap::<u64, BTreeMap<u32, (f32, f32, f32)>>::new(),
-        BTreeMap::new(),
-    ];
-    for (index, table, key) in [
-        (0, "creature_movement", "id"),
-        (1, "creature_movement_template", "entry"),
-    ] {
-        for row in dump.rows(table)?.iter() {
-            let owner: u64 = row.number(key)?;
-            let point: u32 = row.number("point")?;
-            if row.number::<u32>("path_id")? != 0 {
-                finding(
-                    findings,
-                    "creatures.alternate-path",
-                    format!("{table}:{owner}"),
-                );
-                continue;
-            }
-            let position = (
-                row.number::<f32>("position_x")?,
-                row.number::<f32>("position_y")?,
-                row.number::<f32>("position_z")?,
-            );
-            anyhow::ensure!(
-                [position.0, position.1, position.2]
-                    .iter()
-                    .all(|n| n.is_finite()),
-                "{table} {owner}: invalid position"
-            );
-            anyhow::ensure!(
-                paths[index]
-                    .entry(owner)
-                    .or_default()
-                    .insert(point, position)
-                    .is_none(),
-                "{table} {owner}: duplicate point {point}"
-            );
-            if row.number::<u32>("script_id")? != 0
-                || row.number::<u32>("waittime")? != 0
-                || row.number::<f32>("wander_distance")? != 0.0
-                || row.number::<f32>("orientation")? != 0.0
-            {
-                finding(
-                    findings,
-                    "creatures.waypoint-detail",
-                    format!("{table}:{owner}:{point}"),
-                );
-            }
-        }
-    }
+    let movement_scripts = dump
+        .columns("creature_movement_scripts", &["id"])?
+        .iter()
+        .map(|row| row.number::<u32>("id"))
+        .collect::<Result<HashSet<_>>>()?;
+    let own = waypoint_paths(dump, "creature_movement", "id", &movement_scripts)?;
+    let template = waypoint_paths(
+        dump,
+        "creature_movement_template",
+        "entry",
+        &movement_scripts,
+    )?;
+    let special = waypoint_paths(dump, "creature_movement_special", "id", &movement_scripts)?;
     let mut rows = Vec::new();
     for &(guid, entry, _, _, _, _, movement, _, _) in spawns {
         if movement != 2 {
             continue;
         }
-        let path = paths[0].get(&guid).or_else(|| paths[1].get(&entry));
-        if let Some(path) = path {
-            for &(x, y, z) in path.values() {
-                rows.push(
-                    crate::load::Row::new()
-                        .with("id", rows.len() + 1)
-                        .with("creature_guid", world_guid(entry, guid))
-                        .with("x", x)
-                        .with("y", y)
-                        .with("z", z),
-                );
+        let Some(path) = own.get(&guid).or_else(|| template.get(&entry)) else {
+            continue;
+        };
+        let creature_guid = world_guid(entry, guid);
+        let mut push = |node: &WaypointNode| {
+            let (x, y, z) = node.at;
+            rows.push(
+                crate::load::Row::new()
+                    .with("id", rows.len() + 1)
+                    .with("creature_guid", creature_guid)
+                    .with("x", x)
+                    .with("y", y)
+                    .with("z", z)
+                    .with("wait_ms", node.wait_ms)
+                    .with("orientation", node.orientation)
+                    .with("wander_yd", node.wander_yd)
+                    .with("script_id", node.script_id),
+            );
+        };
+        for node in path.values() {
+            // The special path ends at the point, which the point's own row then stands for.
+            // vmangos `MoveSplineInit::Launch` puts the creature's position in place of its first
+            // point.
+            let walked = special.get(&u64::from(node.special_path));
+            for step in walked
+                .into_iter()
+                .flat_map(|path| path.values().skip(1).take(path.len().saturating_sub(2)))
+            {
+                push(&WaypointNode {
+                    wait_ms: 0,
+                    wander_yd: 0.0,
+                    script_id: 0,
+                    ..*step
+                });
             }
+            push(node);
         }
     }
     loads.push(TableLoad::new(
@@ -1284,7 +1339,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             &mut findings,
             &immunities,
         )?;
-        waypoints(dump, &population.spawns, &mut plan.loads, &mut findings)?;
+        waypoints(dump, &population.spawns, &mut plan.loads)?;
         plan.loads.extend(population.loads());
         let retained = population
             .spawns
@@ -1423,6 +1478,8 @@ pub(crate) mod tests {
             "pool_gameobject_template",
             "creature_movement",
             "creature_movement_template",
+            "creature_movement_special",
+            "creature_movement_scripts",
             "creature_groups",
         ] {
             connection
@@ -2176,12 +2233,52 @@ pub(crate) mod tests {
         assert_eq!(extrapolated_stat(0.0, 5.0, 3, 2, false), 10.0);
     }
 
+    const PASSED: &str = "wait_ms=0,orientation=0,wander_yd=0,script_id=0";
+
+    #[test]
+    fn a_waypoint_keeps_its_wait_facing_wander_and_script_and_walks_its_special_path_first() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch("CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            INSERT INTO creature_movement VALUES (1,2,0,10,20,30,7,5000,3,1.5);
+            INSERT INTO creature_movement VALUES (1,1,0,1,2,3,0,0,0,100);
+            INSERT INTO creature_movement VALUES (1,3,90,50,60,70,0,0,0,0);
+            INSERT INTO creature_movement VALUES (1,4,0,80,90,100,8,0,0,0);
+            CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_special (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            INSERT INTO creature_movement_special VALUES (90,0,0,7,7,7,0,0,0,0);
+            INSERT INTO creature_movement_special VALUES (90,1,0,40,41,42,0,9000,0,0);
+            INSERT INTO creature_movement_special VALUES (90,2,0,50,60,70,0,0,0,0);
+            CREATE TABLE creature_movement_scripts (id INTEGER);
+            INSERT INTO creature_movement_scripts VALUES (7);").unwrap();
+        let source = crate::world_source::WorldSource::fixture(connection);
+        let mut loads = Vec::new();
+        waypoints(
+            &source,
+            &[(1, 10, 0.0, 0.0, 0.0, 0.0, 2, 60, 0)],
+            &mut loads,
+        )
+        .unwrap();
+        let guid = world_guid(10, 1);
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_creature_waypoint"),
+            [
+                format!("id=1,creature_guid={guid},x=1,y=2,z=3,wait_ms=0,orientation=100,wander_yd=0,script_id=0"),
+                format!("id=2,creature_guid={guid},x=10,y=20,z=30,wait_ms=5000,orientation=1.5,wander_yd=3,script_id=7"),
+                format!("id=3,creature_guid={guid},x=40,y=41,z=42,{PASSED}"),
+                format!("id=4,creature_guid={guid},x=50,y=60,z=70,{PASSED}"),
+            ],
+            "point 4 names a script vmangos does not have and is left out"
+        );
+    }
+
     #[test]
     fn only_waypoint_movement_emits_source_paths() {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
             INSERT INTO creature_movement VALUES (1,1,0,10,20,30,0,0,0,0);
             CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_special (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_scripts (id INTEGER);
             INSERT INTO creature_movement_template VALUES (10,1,0,40,50,60,0,0,0,0);").unwrap();
         let source = crate::world_source::WorldSource::fixture(connection);
         for movement in [0, 1, 2, 3] {
@@ -2190,14 +2287,20 @@ pub(crate) mod tests {
                 (2, 10, 0.0, 0.0, 0.0, 0.0, movement, 60, 0),
             ];
             let mut loads = Vec::new();
-            waypoints(&source, &spawns, &mut loads, &mut Findings::new()).unwrap();
+            waypoints(&source, &spawns, &mut loads).unwrap();
             let rows = crate::load::loaded_text(&loads, "game_creature_waypoint");
             if movement == 2 {
                 assert_eq!(
                     rows,
                     [
-                        format!("id=1,creature_guid={},x=10,y=20,z=30", world_guid(10, 1)),
-                        format!("id=2,creature_guid={},x=40,y=50,z=60", world_guid(10, 2)),
+                        format!(
+                            "id=1,creature_guid={},x=10,y=20,z=30,{PASSED}",
+                            world_guid(10, 1)
+                        ),
+                        format!(
+                            "id=2,creature_guid={},x=40,y=50,z=60,{PASSED}",
+                            world_guid(10, 2)
+                        ),
                     ]
                 );
             } else {
@@ -2595,10 +2698,12 @@ pub(crate) mod tests {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
             INSERT INTO creature_movement VALUES (1,1,0,10,20,30,0,0,0,0);
-            CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);").unwrap();
+            CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_special (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_scripts (id INTEGER);").unwrap();
         let paths = crate::world_source::WorldSource::fixture(connection);
         let spawns = [(1, 5090042, 0.0, 0.0, 0.0, 0.0, 2, 60, 0)];
-        waypoints(&paths, &spawns, &mut loads, &mut Findings::new()).unwrap();
+        waypoints(&paths, &spawns, &mut loads).unwrap();
         loads.extend(crate::creature_population::tests::sample_loads());
         loads.push(spawn_load(&spawns, &HashMap::new()));
         loads

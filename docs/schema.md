@@ -1211,6 +1211,15 @@ pool rolling again when no other is free. The replacement's object is despawned 
 own respawn delay passes. A pooled chest in an Instance, or one without a respawn time, despawns in
 place like any chest.
 
+### Summoned GameObject spawns
+
+A World Source spawn with a negative `spawntimesecsmin` shows only while a script summons it.
+`game_gameobject_summoned_spawn` names it by guid. It loads despawned with no respawn time, the
+hidden state Game Events use, and an Instance copies it hidden. A Respawn GameObject command shows
+it and sets `respawn_at_micros` to when it hides again. When it hides, or when it is looted, it
+goes back to waiting with no respawn time. `game_gameobject_copy` maps an Instance copy to the
+world spawn it was made from, so a command that names a spawn finds the copy.
+
 ### Conditions
 
 `game_gossip_condition` holds every vmangos `conditions` row. It keeps its gossip-era name:
@@ -1815,6 +1824,15 @@ list. A creature that takes another template in place starts the new template's 
 delays. Every table here belongs to the Shard that simulates the creature, and a pass reads only
 that Shard's rows, so a split Realm needs nothing more: each World Shard and Instance Shard
 imports the `casts` family as it imports its other world data.
+
+### Creature waypoints
+
+`game_creature_waypoint` keeps each vmangos `creature_movement` point: `wait_ms`, the
+`orientation` it turns to while it waits (100 keeps its facing), `wander_yd` and the
+`creature_movement_scripts` `script_id` an arrival starts. The importer writes a special path's
+points as points the patrol walks through. `game_creature_patrol` holds the waypoint a patroller
+last reached, which is where it returns to after combat, and the end of a wander at that point.
+A wait is a hold on `leg_ends_ms`, so a waiting patrol reads nothing.
 
 ### Pet autocast
 

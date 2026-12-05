@@ -205,10 +205,52 @@ pub(crate) struct IdleCreature {
     pub patrols: bool,
 }
 
+/// A point of a patrol route, as a vmangos `WaypointNode`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Waypoint {
     pub id: u64,
     pub at: Point,
+    pub wait_ms: u32,
+    /// The facing it takes on arriving; `None` keeps the one it walked in with.
+    pub facing: Option<f32>,
+    pub wander_yd: f32,
+    /// The `creature_movement_scripts` script an arrival starts; 0 for none.
+    pub script_id: u32,
+}
+
+impl Waypoint {
+    /// A point the patrol walks through.
+    pub(crate) fn passing(id: u64, at: Point) -> Self {
+        Waypoint {
+            id,
+            at,
+            wait_ms: 0,
+            facing: None,
+            wander_yd: 0.0,
+            script_id: 0,
+        }
+    }
+}
+
+/// What a patrol remembers between firings beyond its cursor.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub(crate) struct PatrolProgress {
+    /// The last waypoint it arrived at, where it goes back to after combat; 0 for none yet.
+    pub reached: u64,
+    /// While it wanders at `reached`: when the wander ends, on the clock `leg_ends_ms` counts.
+    pub wander_ends_ms: Option<u32>,
+}
+
+/// One change a patrol makes to its creature: its cursor, a hold, a facing, its progress and the
+/// script an arrival starts.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct PatrolStep {
+    pub cursor: u64,
+    /// How long the patrol leaves the creature where it stands; 0 holds nothing.
+    pub hold_ms: u32,
+    pub facing: Option<f32>,
+    pub progress: PatrolProgress,
+    pub script_id: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -278,6 +320,8 @@ pub(crate) trait IdleSink {
     }
     fn roll(&self) -> u32;
     fn aim_at_waypoint(&mut self, guid: u64, waypoint_id: u64);
+    fn patrol_progress(&self, guid: u64) -> PatrolProgress;
+    fn patrol_step(&mut self, guid: u64, step: PatrolStep);
     fn reached_home(&mut self, guid: u64);
     fn teleport(&mut self, guid: u64, at: Point);
     fn leg_parked(&self, guid: u64) -> bool;
@@ -808,12 +852,13 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
             continue;
         }
         visited += 1;
-        if !moves_itself(w, c.guid)
+        // A leg and a stay at a waypoint both end at `leg_ends_ms`, which costs no read.
+        if leg_in_flight(tick.now_ms, c.leg_ends_ms)
+            || !moves_itself(w, c.guid)
             || w.patrol_paused(c.guid)
             || w.returning_home(c.guid)
             || w.pending_facing(c.guid).is_some()
             || w.follow_target_at(c.guid).is_some()
-            || leg_in_flight(tick.now_ms, c.leg_ends_ms)
         {
             continue;
         }
@@ -822,48 +867,155 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
             continue;
         }
         route.sort_unstable_by_key(|wp| wp.id);
-        let points: Vec<(f32, f32)> = route.iter().map(|wp| (wp.at.x, wp.at.y)).collect();
-        let cur = route.iter().position(|wp| wp.id == c.wp_target);
-        let next = match cur {
-            Some(i) if dist_sq(route[i].at, c.at) >= WAYPOINT_ARRIVE_YD * WAYPOINT_ARRIVE_YD => i,
-            Some(i) => next_waypoint_idx(i, route.len()),
-            None => nearest_waypoint_idx(c.at.x, c.at.y, &points),
-        };
-        let wp = route[next];
-        w.aim_at_waypoint(c.guid, wp.id);
-        let (dx, dy, dz) = (wp.at.x - c.at.x, wp.at.y - c.at.y, wp.at.z - c.at.z);
-        let dist_sq = dx * dx + dy * dy + dz * dz;
-        if dist_sq < WAYPOINT_ARRIVE_YD * WAYPOINT_ARRIVE_YD {
-            continue;
+        if let Some(to) = patrol_destination(w, tick, &c, &route) {
+            walk_toward_waypoint(w, tick, &c, to);
         }
-        let leg = if dist_sq <= PATROL_DISPLACED_SQ {
-            let gait = w.idle_gait(c.guid, Gait::Walk);
-            let speed = w.speed_of(c.guid, gait);
-            Leg {
-                to: (wp.at.x, wp.at.y),
-                z_fallback: wp.at.z,
-                dur_ms: (dist_sq.sqrt() / speed * 1000.0) as u32,
-                gait,
-                hold_until_landed: true,
-            }
-        } else {
-            let gait = w.idle_gait(c.guid, Gait::Walk);
-            let speed = w.speed_of(c.guid, gait);
-            let step = w.navigate(c.guid, (wp.at.x, wp.at.y), speed * tick.tick_secs, 0.0);
-            let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
-                continue;
-            };
-            Leg {
-                to: (x, y),
-                z_fallback: wp.at.z,
-                dur_ms,
-                gait,
-                hold_until_landed: false,
-            }
-        };
-        w.commit_leg(c.guid, leg);
     }
     visited
+}
+
+// vmangos `WaypointMovementGenerator::OnArrived` stops a creature for a second once it is back
+// from its wander. A wander rests 4 to 10 whole seconds, as vmangos `RandomMovementGenerator` does,
+// but one decision in six instead of after a counted run of steps.
+const WANDER_ENDS_MS: u32 = 1000;
+const WANDER_REST_ONE_IN: u32 = 6;
+const WANDER_REST_MS: (u32, u32) = (4000, 10_000);
+
+/// Where the patroller walks this firing; `None` while it stays where it stands. Arriving at its
+/// cursor runs what the point asks, as vmangos `OnArrived`, and moves the cursor on.
+fn patrol_destination<W: IdleSink>(
+    w: &mut W,
+    tick: &TickContext,
+    c: &IdleCreature,
+    route: &[Waypoint],
+) -> Option<Point> {
+    let Some(at) = route.iter().position(|wp| wp.id == c.wp_target) else {
+        // vmangos starts a path at its first point; a cursor the route lost takes the nearest.
+        let first = if c.wp_target == 0 {
+            route[0]
+        } else {
+            let points: Vec<(f32, f32)> = route.iter().map(|wp| (wp.at.x, wp.at.y)).collect();
+            route[nearest_waypoint_idx(c.at.x, c.at.y, &points)]
+        };
+        w.aim_at_waypoint(c.guid, first.id);
+        return Some(first.at);
+    };
+    let here = route[at];
+    let next = route[next_waypoint_idx(at, route.len())];
+    let reached = dist_sq(here.at, c.at) < WAYPOINT_ARRIVE_YD * WAYPOINT_ARRIVE_YD;
+    // Only a point with a wander keeps state between firings, so only it reads the progress row.
+    if here.wander_yd > 0.0 {
+        let progress = w.patrol_progress(c.guid);
+        if let (true, Some(ends_ms)) = (progress.reached == here.id, progress.wander_ends_ms) {
+            return wander_at_waypoint(w, tick, c, here, next.id, ends_ms, reached);
+        }
+    }
+    if !reached {
+        return Some(here.at);
+    }
+    let wanders = here.wait_ms != 0 && here.wander_yd > 0.0;
+    w.patrol_step(
+        c.guid,
+        PatrolStep {
+            cursor: if wanders { here.id } else { next.id },
+            hold_ms: if wanders { 0 } else { here.wait_ms },
+            facing: here.facing,
+            progress: PatrolProgress {
+                reached: here.id,
+                wander_ends_ms: wanders.then(|| tick.now_ms.wrapping_add(here.wait_ms)),
+            },
+            script_id: here.script_id,
+        },
+    );
+    (here.wait_ms == 0).then_some(next.at)
+}
+
+/// vmangos `MoveRandom` around a waypoint for its wait, then back to the point and a second there.
+fn wander_at_waypoint<W: IdleSink>(
+    w: &mut W,
+    tick: &TickContext,
+    c: &IdleCreature,
+    here: Waypoint,
+    next: u64,
+    ends_ms: u32,
+    reached: bool,
+) -> Option<Point> {
+    if !leg_in_flight(tick.now_ms, ends_ms) {
+        if !reached {
+            return Some(here.at);
+        }
+        w.patrol_step(
+            c.guid,
+            PatrolStep {
+                cursor: next,
+                hold_ms: WANDER_ENDS_MS,
+                facing: None,
+                progress: PatrolProgress {
+                    reached: here.id,
+                    wander_ends_ms: None,
+                },
+                script_id: 0,
+            },
+        );
+        return None;
+    }
+    if dist_sq(here.at, c.at) > (here.wander_yd + WAYPOINT_ARRIVE_YD).powi(2) {
+        return Some(here.at);
+    }
+    if w.roll().is_multiple_of(WANDER_REST_ONE_IN) {
+        let (shortest, longest) = WANDER_REST_MS;
+        let seconds = w.roll() % ((longest - shortest) / 1000 + 1);
+        let rest_ms = (shortest + seconds * 1000).min(ends_ms.wrapping_sub(tick.now_ms));
+        w.patrol_step(
+            c.guid,
+            PatrolStep {
+                cursor: here.id,
+                hold_ms: rest_ms,
+                facing: None,
+                progress: PatrolProgress {
+                    reached: here.id,
+                    wander_ends_ms: Some(ends_ms),
+                },
+                script_id: 0,
+            },
+        );
+        return None;
+    }
+    let to = wander_point(here.at.x, here.at.y, w.roll(), w.roll(), here.wander_yd);
+    let (x, y) = w.navigate(c.guid, to, 2.0 * here.wander_yd, 0.0);
+    Some(Point { x, y, z: here.at.z })
+}
+
+/// One held leg to a waypoint in reach, else one firing's step toward it.
+fn walk_toward_waypoint<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, to: Point) {
+    let dist_sq = dist_sq(to, c.at);
+    if dist_sq < WAYPOINT_ARRIVE_YD * WAYPOINT_ARRIVE_YD {
+        return;
+    }
+    let gait = w.idle_gait(c.guid, Gait::Walk);
+    let speed = w.speed_of(c.guid, gait);
+    let leg = if dist_sq <= PATROL_DISPLACED_SQ {
+        Leg {
+            to: (to.x, to.y),
+            z_fallback: to.z,
+            dur_ms: (dist_sq.sqrt() / speed * 1000.0) as u32,
+            gait,
+            hold_until_landed: true,
+        }
+    } else {
+        let step = w.navigate(c.guid, (to.x, to.y), speed * tick.tick_secs, 0.0);
+        let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
+            return;
+        };
+        Leg {
+            to: (x, y),
+            z_fallback: to.z,
+            dur_ms,
+            gait,
+            hold_until_landed: false,
+        }
+    };
+    w.commit_leg(c.guid, leg);
 }
 
 fn sensing_order(w: &impl EngageSink, active: &HashSet<u64>) -> Vec<Sensor> {

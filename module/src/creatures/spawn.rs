@@ -269,6 +269,16 @@ pub struct CreatureWaypoint {
     pub x: f32,
     pub y: f32,
     pub z: f32,
+    /// How long a patrol stays at the point; docs/schema.md#creature-waypoints has the rest.
+    #[default(0u32)]
+    pub wait_ms: u32,
+    #[default(0.0f32)]
+    pub orientation: f32,
+    #[default(0.0f32)]
+    pub wander_yd: f32,
+    /// The `creature_movement_scripts` script an arrival starts; 0 for none.
+    #[default(0u32)]
+    pub script_id: u32,
 }
 
 pub const MOVEMENT_IDLE: u8 = 0;

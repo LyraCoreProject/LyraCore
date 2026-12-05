@@ -177,7 +177,8 @@ fn at_mailbox(
         .guid()
         .find(mailbox_guid)
         .is_some_and(|mailbox| {
-            mailbox.map_id == actor.map_id
+            !mailbox.despawned
+                && mailbox.map_id == actor.map_id
                 && mailbox.instance_id == actor.instance_id
                 && ctx
                     .db

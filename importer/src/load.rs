@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     /// Every (Import Family, table) `load_rows` takes.
-    const LOADED: [(&str, &str); 129] = [
+    const LOADED: [(&str, &str); 131] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1110,6 +1110,8 @@ mod tests {
         ("gameobjects", "game_gameobject_pool_link"),
         ("gameobjects", "game_gameobject_pool_member"),
         ("gameobjects", "game_gameobject_ritual"),
+        ("gameobjects", "game_gameobject_script_start"),
+        ("gameobjects", "game_gameobject_summoned_spawn"),
         ("gameobjects", "game_gameobject_template"),
         ("gameobjects", "game_gameobject_trap"),
         ("gameobjects", "game_meeting_stone"),

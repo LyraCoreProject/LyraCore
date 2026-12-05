@@ -141,6 +141,8 @@ effect_kinds! {
     E_CAST_FRIEND_OR_FOE => CastFriendOrFoe = 0x30,
     // Takes the effect points, after spell damage bonuses, from a Hunter pet's happiness, to at most what it has.
     E_DRAIN_HAPPINESS => DrainHappiness = 0x31,
+    // p0 is the `event_scripts` script a cast starts, with the caster as its source.
+    E_SEND_EVENT => SendEvent = 0x32,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -320,6 +322,7 @@ mod tests {
         assert_eq!(E_DISMISS_PET, 0x2F);
         assert_eq!(E_CAST_FRIEND_OR_FOE, 0x30);
         assert_eq!(E_DRAIN_HAPPINESS, 0x31);
+        assert_eq!(E_SEND_EVENT, 0x32);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_ABSORB, 0xA2);

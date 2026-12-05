@@ -69,6 +69,12 @@ impl ScriptTable {
         }
         Some(((self as u32) << Self::ID_BITS) | script_id)
     }
+
+    /// A Character may start this table's scripts as their source; a creature starts every other.
+    #[must_use]
+    pub const fn character_is_source(self) -> bool {
+        matches!(self, Self::Event | Self::GameObject)
+    }
 }
 
 /// Whose script a `game_gossip_script` row names, as its `scope` column stores it.
