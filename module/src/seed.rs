@@ -470,6 +470,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         event_entry: 0,
         event_reversed: false,
         equal_chance: false,
+        condition_id: 0,
     });
     ctx.db.game_creature_loot().insert(CreatureLoot {
         id: 0,
@@ -483,6 +484,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         event_entry: 0,
         event_reversed: false,
         equal_chance: false,
+        condition_id: 0,
     });
     ctx.db.game_creature_loot().insert(CreatureLoot {
         id: 0,
@@ -496,6 +498,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         event_entry: 0,
         event_reversed: false,
         equal_chance: false,
+        condition_id: 0,
     });
 
     ctx.db

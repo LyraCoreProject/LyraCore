@@ -939,6 +939,7 @@ pub(crate) fn seed_scenario_fixtures(ctx: &ReducerContext) {
             rew_rep_value_5: 0,
             reward_spell: 0,
             reward_spell_cast: 0,
+            condition_id: 0,
         });
         ctx.db.game_quest_text().insert(crate::QuestText {
             quest_entry: SCENARIO_QUEST,
@@ -1060,6 +1061,7 @@ pub(crate) fn seed_scenario_fixtures(ctx: &ReducerContext) {
             max_count: 0,
             restock_seconds: 0,
             stock_flags: 0,
+            condition_id: 0,
         });
     }
     if !vendor_rows
@@ -1076,6 +1078,7 @@ pub(crate) fn seed_scenario_fixtures(ctx: &ReducerContext) {
             max_count: 0,
             restock_seconds: 0,
             stock_flags: 0,
+            condition_id: 0,
         });
     }
 

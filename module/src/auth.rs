@@ -320,6 +320,12 @@ pub(crate) fn gm_level(ctx: &ReducerContext, account_id: u64) -> u8 {
         .map_or(0, |account| account.gm_level)
 }
 
+/// The Module has no GM mode, so an Account GM level stands for vmangos `Player::IsGameMaster`.
+pub(crate) fn is_game_master(ctx: &ReducerContext, character_guid: u64) -> bool {
+    crate::helpers::character_by_guid(ctx, character_guid)
+        .is_some_and(|character| gm_level(ctx, character.account_id) > 0)
+}
+
 pub(crate) fn adopt_character_gm_levels(ctx: &ReducerContext) -> u64 {
     let characters = ctx.db.game_character();
     let accounts = ctx.db.game_account();

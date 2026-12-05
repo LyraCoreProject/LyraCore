@@ -11,6 +11,10 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/item_loot.rs", function = "a_chest_with_a_fixed_money_range_shows_that_money", rung = "durable_module" },
+    { path = "module/tests/conditions.rs", function = "a_conditional_drop_is_reserved_for_the_one_party_member_it_holds_for", rung = "durable_module" },
+    { path = "module/tests/conditions.rs", function = "a_conditional_drop_is_shared_when_it_holds_for_every_party_member_and_absent_when_for_none", rung = "durable_module" },
+    { path = "module/tests/conditions.rs", function = "an_ungrouped_drop_under_a_looter_aura_drops_only_while_the_looter_has_the_aura", rung = "durable_module" },
+    { path = "module/tests/conditions.rs", function = "a_chest_shows_each_opener_only_the_rows_its_team_condition_allows", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -22,10 +26,10 @@ symbol = "LootTemplate::Process"
 status = "unverified"
 
 [[known_gaps]]
-description = "loot.condition selected 4085: Only creature and fishing loot keep a runtime condition, a Game Event one; other conditions, and every condition on the other loot tables, are not kept. Static WOW_PATCH conditions are applied before expansion."
-path = "importer/src/world_import_loot.rs"
-symbol = "parse"
-evidence = "Compatibility Manifest loot.condition; conformance/vmangos-port-census/loot.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "loot.condition full-world 7: gameobject_loot_template 16577, the Gordok Tribute chest (gameobject 179564, Dire Maul North), gates 5 reference rows (conditions 1600 to 1604) and 2 item rows (condition 1605) on CONDITION_INSTANCE_DATA (34), which reads data 15 of the Dire Maul North instance script. The Module keeps no instance script data, so those 7 rows never drop and the chest gives only its 2 unconditional rows (items 8766 and 8952), where every tier dropped before conditions were checked."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
 description = "loot.quest-only selected 35: Fishing and skinning tables have no quest-only flag."
@@ -50,3 +54,15 @@ description = "An independent positive loot chance below one basis point is clam
 path = "importer/src/world_import_loot.rs"
 symbol = "basis_points"
 evidence = "conformance/vmangos-port-census/loot.md: source chance conversion."
+
+[[known_gaps]]
+description = "A loot row whose condition holds for every looter, for exactly one or for none is settled when the loot is filled; vmangos keeps every dropped row and checks it again whenever a looter views or takes it (LootItem::AllowedForPlayer), so there an item can appear or vanish while the loot waits. A row that holds for nobody is deleted at the fill here, so a looter who meets its condition later, for example by using the Ectoplasmic Distiller after the kill, never sees it. Only a row that holds for some looters but not all, and every chest row, is checked at each view and take here."
+path = "module/src/loot/conditions.rs"
+symbol = "LootConditions::viewers"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 LootMgr.cpp LootItem::AllowedForPlayer, asked at each view by LootView::WriteLoot and at take by LootHandler.cpp:158; docs/schema.md#conditions."
+
+[[known_gaps]]
+description = "CONDITION_SPAWN_GUID (52) asks for the source's World Source guid, which an Instance copy of a GameObject does not keep, so it fails there; 68 conditions in the World Source are of that kind."
+path = "module/src/condition.rs"
+symbol = "gameobject_spawn_guid"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."

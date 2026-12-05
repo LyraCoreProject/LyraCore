@@ -32,7 +32,7 @@ use crate::form::tables::{game_form, game_form_spell};
 use crate::game_events::mail::game_event_mail;
 use crate::game_events::{
     game_event, game_event_creature_data, game_event_link, game_event_pool, game_event_quest,
-    game_event_status, game_event_vendor_item,
+    game_event_status,
 };
 use crate::gameobject::{
     game_gameobject_pool, game_gameobject_pool_link, game_gameobject_pool_member,
@@ -647,7 +647,6 @@ fn event_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
         "game_event_link" => keyed!(db, mode, rows, game_event_link.link_id, |_| true),
         "game_event_pool" => keyed!(db, mode, rows, game_event_pool.pool_id, |_| true),
         "game_event_quest" => keyed!(db, mode, rows, game_event_quest.quest_entry, |_| true),
-        "game_event_vendor_item" => keyed!(db, mode, rows, game_event_vendor_item.id, |_| true),
         "game_event_creature_data" => {
             keyed!(db, mode, rows, game_event_creature_data.data_id, |_| true)
         }

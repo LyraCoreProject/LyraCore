@@ -1,4 +1,4 @@
-// vmangos `GameEventMgr::LoadFromDB` for spawns, creature data, quests, vendor items and mail;
+// vmangos `GameEventMgr::LoadFromDB` for spawns, creature data, quests and mail;
 // docs/schema.md#game-events first.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,9 +17,6 @@ use crate::load::{Row, TableLoad};
 pub(crate) const FAMILY: &str = lyracore_package_delta::EVENT_FAMILY;
 
 const DAY_SECS: i64 = 86_400;
-
-// vmangos `CONDITION_ACTIVE_GAME_EVENT`, whose `value1` is the event.
-const CONDITION_ACTIVE_GAME_EVENT: i32 = 12;
 
 /// Where a world GameObject placement went in the gameobjects family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,96 +169,6 @@ fn event_quests(rows: impl IntoIterator<Item = (u32, u32)>) -> BTreeMap<u32, u32
         quests.entry(quest).or_insert(event);
     }
     quests
-}
-
-/// Each `CONDITION_ACTIVE_GAME_EVENT` condition's `(event, reversed)`, by condition entry.
-pub(super) fn event_conditions(
-    dump: &(impl TableRows + ?Sized),
-) -> Result<BTreeMap<u32, (u32, bool)>> {
-    let mut events = BTreeMap::new();
-    for row in parse_table(dump, "conditions")?.iter() {
-        let event: i64 = row.number("value1")?;
-        let reversed = match row.number::<u8>("flags")? {
-            0 => false,
-            1 => true,
-            _ => continue,
-        };
-        if row.number::<i32>("type")? == CONDITION_ACTIVE_GAME_EVENT {
-            if let Ok(event @ 1..) = u32::try_from(event) {
-                events.insert(row.number("condition_entry")?, (event, reversed));
-            }
-        }
-    }
-    Ok(events)
-}
-
-/// The events of conditions that only ask for a running event, by condition entry.
-pub(super) fn active_event_conditions(
-    dump: &(impl TableRows + ?Sized),
-) -> Result<BTreeMap<u32, u32>> {
-    Ok(event_conditions(dump)?
-        .into_iter()
-        .filter_map(|(condition, (event, reversed))| (!reversed).then_some((condition, event)))
-        .collect())
-}
-
-/// Each vendor item's event, from `(creature, item, condition)` offers in import order. The first
-/// offer of an item to a creature is the one the items family keeps, so it alone decides.
-fn event_vendor_items(
-    offers: impl IntoIterator<Item = (u32, u32, u32)>,
-    conditions: &BTreeMap<u32, u32>,
-) -> BTreeMap<(u32, u32), u32> {
-    let mut first: BTreeMap<(u32, u32), Option<u32>> = BTreeMap::new();
-    for (creature, item, condition) in offers {
-        first
-            .entry((creature, item))
-            .or_insert_with(|| conditions.get(&condition).copied());
-    }
-    first
-        .into_iter()
-        .filter_map(|(offer, event)| Some((offer, event?)))
-        .collect()
-}
-
-/// `npc_vendor` offers, then `npc_vendor_template` offers for each creature using the template.
-/// An offer with a stock limit but no restock time, or the reverse, is left out, as the items
-/// family leaves it out before it keeps the first offer of an item.
-fn vendor_offers(dump: &(impl TableRows + ?Sized)) -> Result<Vec<(u32, u32, u32)>> {
-    let offer = |row: &crate::world_source::Row| -> Result<Option<(u32, u32, u32)>> {
-        let limited = row.number::<u32>("maxcount")? != 0;
-        let restocks = row.number::<u32>("incrtime")? != 0;
-        Ok((limited == restocks).then_some((
-            row.number("entry")?,
-            row.number("item")?,
-            row.number("condition_id")?,
-        )))
-    };
-    let mut offers = Vec::new();
-    for row in parse_table(dump, "npc_vendor")?.iter() {
-        offers.extend(offer(row)?);
-    }
-    let mut template_users: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for row in dump
-        .columns("creature_template", &["entry", "vendor_id"])?
-        .iter()
-    {
-        let vendor: u32 = row.number("vendor_id")?;
-        if vendor != 0 {
-            template_users
-                .entry(vendor)
-                .or_default()
-                .push(row.number("entry")?);
-        }
-    }
-    for row in parse_table(dump, "npc_vendor_template")?.iter() {
-        let Some((template, item, condition)) = offer(row)? else {
-            continue;
-        };
-        for &creature in template_users.get(&template).into_iter().flatten() {
-            offers.push((creature, item, condition));
-        }
-    }
-    Ok(offers)
 }
 
 /// A `game_event_creature_data` row after patch selection.
@@ -500,7 +407,6 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
             .map(|row| Ok((row.number("quest")?, row.number("event")?)))
             .collect::<Result<Vec<_>>>()?,
     );
-    let vendor_items = event_vendor_items(vendor_offers(dump)?, &active_event_conditions(dump)?);
     let creature_templates = entries(dump, "creature_template")?;
     let event_creatures = creature_data(
         source_creature_data(dump)?,
@@ -522,14 +428,7 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         event_mails(source_mails, &mail_sources(dump, creature_templates)?)
     };
 
-    let loads = event_loads(
-        definitions,
-        &links,
-        &quests,
-        &vendor_items,
-        &event_creatures,
-        &mails,
-    );
+    let loads = event_loads(definitions, &links, &quests, &event_creatures, &mails);
     let rows = |table: &str| {
         loads
             .iter()
@@ -537,13 +436,12 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
             .map_or(0, |load| load.rows.len())
     };
     eprintln!(
-        "game events: {} links, {} event pools, {} event quests, {} event vendor items, {} \
-         creature data rows and {} event mails; {} links and {} creature data rows name a spawn \
-         the import leaves out, {} negative links on pooled placements are unsupported",
+        "game events: {} links, {} event pools, {} event quests, {} creature data rows and {} \
+         event mails; {} links and {} creature data rows name a spawn the import leaves out, {} \
+         negative links on pooled placements are unsupported",
         rows("game_event_link"),
         rows("game_event_pool"),
         rows("game_event_quest"),
-        rows("game_event_vendor_item"),
         rows("game_event_creature_data"),
         rows("game_event_mail"),
         links.absent,
@@ -579,25 +477,23 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
     })
 }
 
-/// The family's loads: definitions, links, event pools, quests, vendor items, creature data and
-/// mails, then the cleared statuses.
+/// The family's loads: definitions, links, event pools, quests, creature data and mails, then the
+/// cleared statuses.
 fn event_loads(
     mut definitions: BTreeMap<u32, Row>,
     links: &Links,
     quests: &BTreeMap<u32, u32>,
-    vendor_items: &BTreeMap<(u32, u32), u32>,
     event_creatures: &CreatureDataPlan,
     mails: &[EventMail],
 ) -> Vec<TableLoad> {
     // An event the World Source leaves out for patch 1.12 is disabled, as vmangos disables it, so
-    // its spawns stay hidden and its quests and vendor items are not offered.
+    // its spawns stay hidden and its quests are not offered.
     let linked = links
         .spawns
         .iter()
         .map(|&(_, event, _)| event)
         .chain(links.pools.values().copied())
         .chain(quests.values().copied())
-        .chain(vendor_items.values().copied())
         .chain(event_creatures.rows.iter().map(|data| data.event));
     for event in linked {
         definitions
@@ -628,17 +524,6 @@ fn event_loads(
             Row::new()
                 .with("quest_entry", quest)
                 .with("event_entry", event)
-        })
-        .collect();
-    let vendor_rows: Vec<Row> = vendor_items
-        .iter()
-        .zip(1u64..)
-        .map(|(((creature, item), event), id)| {
-            Row::new()
-                .with("id", id)
-                .with("creature_entry", *creature)
-                .with("item_entry", *item)
-                .with("event_entry", *event)
         })
         .collect();
     let creature_data_rows: Vec<Row> = event_creatures
@@ -681,7 +566,6 @@ fn event_loads(
         load("game_event_link", link_rows),
         load("game_event_pool", pool_rows),
         load("game_event_quest", quest_rows),
-        load("game_event_vendor_item", vendor_rows),
         load("game_event_creature_data", creature_data_rows),
         load("game_event_mail", mail_rows),
         load("game_event_status", Vec::new()),
@@ -737,22 +621,6 @@ pub(crate) mod tests {
             event_quests([(8, 10), (9, 0), (8, 12), (11, 12)]),
             BTreeMap::from([(8, 10), (11, 12)])
         );
-    }
-
-    #[test]
-    fn a_vendor_item_takes_the_event_of_its_first_offer_only() {
-        let conditions = BTreeMap::from([(440, 8)]);
-        let items = event_vendor_items(
-            [
-                (295, 21_813, 440),
-                (295, 117, 0),
-                (6_736, 117, 0),
-                (6_736, 117, 440),
-                (7_733, 21_815, 73),
-            ],
-            &conditions,
-        );
-        assert_eq!(items, BTreeMap::from([((295, 21_813), 8)]));
     }
 
     fn source_row(
@@ -925,7 +793,6 @@ pub(crate) mod tests {
             definitions(&source).unwrap(),
             &links,
             &event_quests([(100, 7), (101, 8)]),
-            &BTreeMap::from([((15_724, 25), 7)]),
             &creature_data_of(&[source_row(77, 7, 15_724, 0, 26_115)]),
             &mails,
         )

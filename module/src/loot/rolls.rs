@@ -188,9 +188,13 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
     let mut master_rows: Vec<u8> = Vec::new();
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     for mut row in rows {
-        if row.quest_only {
+        // A quest drop and a drop one looter's condition reserved for them stay out of the rules.
+        if row.quest_only || row.reserved_for != 0 {
             continue;
         }
+        let condition_id = row.condition_id;
+        let allowed =
+            move |guid: &u64| super::conditions::holds_for(ctx, corpse_guid, *guid, condition_id);
         let quality = templates
             .entry()
             .find(row.item_entry)
@@ -199,7 +203,7 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
         match group_loot_decision_for_row(group.loot_method, quality, group.loot_threshold) {
             GroupLootDecision::Ffa => continue,
             GroupLootDecision::Designate => {
-                if let Some(guid) = designee {
+                if let Some(guid) = designee.filter(allowed) {
                     row.designated_looter_guid = guid;
                     ctx.db.game_corpse_loot().id().update(row);
                 }
@@ -211,12 +215,16 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
                 ctx.db.game_corpse_loot().id().update(row);
             }
             GroupLootDecision::Roll => {
+                let rollers: Vec<u64> = recipients.iter().copied().filter(allowed).collect();
+                if rollers.is_empty() {
+                    continue;
+                }
                 start_roll(
                     ctx,
                     corpse_guid,
                     row.slot,
                     row.item_entry,
-                    &recipients,
+                    &rollers,
                     now,
                     row.random_property_id,
                 );
@@ -641,7 +649,9 @@ pub(crate) fn apply_master_give(
         .by_corpse()
         .filter(&corpse_guid)
         .any(|e| e.eligible_guid == target_guid);
-    if !is_eligible {
+    if !is_eligible
+        || !super::conditions::holds_for(ctx, corpse_guid, target_guid, row.condition_id)
+    {
         return Err(refused(
             LootRefusal::LootTagIneligible,
             &format!("master-give target {target_guid} is not eligible"),

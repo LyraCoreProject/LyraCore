@@ -138,6 +138,9 @@ pub enum EventPredicate {
     // vmangos `CONDITION_ACTIVE_GAME_EVENT` on the event, then its reversed form.
     GameEventRunning(u32),
     GameEventNotRunning(u32),
+    // Any other translated `conditions` entry, held by the invoker or victim with the creature as
+    // source; docs/schema.md#conditions.
+    Condition(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

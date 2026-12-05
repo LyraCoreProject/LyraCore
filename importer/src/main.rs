@@ -1,5 +1,6 @@
 mod cli;
 mod collision;
+mod conditions;
 mod creature_population;
 mod dbc;
 mod dbc_diff;
@@ -9,7 +10,6 @@ mod eventai;
 mod extents;
 mod geometry_generation;
 mod go_model;
-mod gossip_conditions;
 mod instance_vmap;
 mod item_property;
 mod load;

@@ -479,6 +479,7 @@ fn accept_refusal(refusal: &AcceptQuestRefusal) -> Vec<Packet> {
                 | AcceptanceRefusal::Class
                 | AcceptanceRefusal::Prerequisite
                 | AcceptanceRefusal::Skill
+                | AcceptanceRefusal::Condition
                 | AcceptanceRefusal::Reputation => Some(Reason::DontHaveReq),
             };
             reason.map(|reason| {

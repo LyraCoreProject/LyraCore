@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use lyracore_shared::condition::flag;
 use lyracore_shared::constants::{gossip_condition, gossip_option};
 use lyracore_shared::eventai::{gossip_script_scope, ScriptTable};
-use lyracore_shared::gossip::{evaluate_reference, CharacterFacts, QuestState};
 
 use super::*;
 use crate::load::Row as NamedRow;
@@ -183,26 +183,15 @@ fn option_text(row: &Row, broadcast: &Broadcast, findings: &mut Findings) -> Res
         .to_string())
 }
 
-fn condition_unavailable(id: u32, conditions: &gossip_conditions::Conditions) -> bool {
-    evaluate_reference(
-        id,
-        CharacterFacts {
-            race: 1,
-            class: 1,
-            level: 1,
-        },
-        |_| QuestState::Absent,
-        |_| false,
-        |id| conditions.get(&id).copied(),
-    )
-    .is_err()
+fn condition_unavailable(id: u32, conditions: &conditions::Conditions) -> bool {
+    conditions::unavailable(id, conditions).is_some()
 }
 
 /// `runs` tells whether a menu's script starts from a creature and the import kept it.
 fn options(
     dump: &impl TableRows,
     broadcast: &Broadcast,
-    conditions: &gossip_conditions::Conditions,
+    conditions: &conditions::Conditions,
     runs: &dyn Fn(u64, u32) -> bool,
     findings: &mut Findings,
 ) -> Result<BTreeMap<u64, Vec<OptionRow>>> {
@@ -228,7 +217,7 @@ fn options(
         let text = option_text(row, broadcast, findings)?;
         let icon = row.number::<u32>("option_icon")?;
         let target = row.number::<i64>("action_menu_id")?;
-        let (mut kind, mut a, mut b) = gossip_conditions::resolve(row, conditions)?;
+        let (mut kind, mut a, mut b) = conditions::resolve(row, conditions)?;
         let script = row.number::<u32>("action_script_id")?;
         if script != 0 && !runs(menu, script) {
             finding(findings, "gossip.option-script", &key);
@@ -284,15 +273,15 @@ fn options(
     Ok(menus)
 }
 
-fn condition_findings(conditions: &gossip_conditions::Conditions, findings: &mut Findings) {
+fn condition_findings(conditions: &conditions::Conditions, findings: &mut Findings) {
     for (&id, condition) in conditions {
         if matches!(
             condition.kind,
-            lyracore_shared::gossip::ConditionKind::Unsupported(_)
+            lyracore_shared::condition::ConditionKind::Unsupported(_)
         ) {
             finding(findings, "gossip.condition-kind", id);
         }
-        if condition.flags & !1 != 0 {
+        if condition.flags & !(flag::REVERSE_RESULT | flag::SWAP_TARGETS) != 0 {
             finding(findings, "gossip.condition-flags", id);
         }
     }
@@ -359,7 +348,7 @@ fn plan_with_scripts(
     }
     let broadcast = broadcast(dump, &mut findings)?;
     let texts = slots(dump, &broadcast, &mut findings)?;
-    let conditions = gossip_conditions::read(dump)?;
+    let conditions = conditions::read(dump)?;
     condition_findings(&conditions, &mut findings);
     let options = options(dump, &broadcast, &conditions, &runs, &mut findings)?;
     let mut menus = BTreeMap::new();
@@ -422,7 +411,7 @@ fn plan_with_scripts(
         profile_option_rows: Vec::new(),
         greeting_rows: Vec::new(),
         profile_greeting_rows: Vec::new(),
-        condition_rows: gossip_conditions::rows_of(&conditions),
+        condition_rows: conditions::rows_of(&conditions),
     };
     for creature in dump
         .columns(

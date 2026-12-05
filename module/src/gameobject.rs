@@ -1609,12 +1609,20 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
     } else {
         Vec::new()
     };
-    let mut winners = crate::loot::roll_loot_rows(ctx, chest_guid, rows);
+    // A chest has no owner, as vmangos `TEAM_CROSSFACTION`: it rolls every team's rows and checks
+    // each viewer after.
+    let mut conditions = crate::loot::LootConditions::new(
+        ctx,
+        Some(crate::condition::Party::Object(chest_guid)),
+        &[],
+    );
+    let mut winners = crate::loot::roll_loot_rows(ctx, chest_guid, rows, &mut conditions);
     if winners.is_empty() && template.data0 != 0 {
         winners.push(crate::loot::LootDrop {
             item_entry: template.data0,
             count: 1,
             quest_only: false,
+            condition_id: 0,
         });
     }
     crate::loot::insert_corpse_rows(
@@ -1623,6 +1631,7 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
         winners,
         &[],
         crate::loot::UnneededQuestDrop::KeepShared,
+        &mut conditions,
     );
     crate::loot::stock_purse(ctx, chest_guid, 0, (template.money_min, template.money_max));
 }

@@ -345,7 +345,7 @@ fn areatrigger_teleports_trim_the_name_and_keep_the_target() {
             &build_areatrigger_teleport(&globals_source()).unwrap(),
             "game_areatrigger_teleport"
         ),
-        "trigger_id=45,target_map=1,x=3.5,y=-4.25,z=5.75,o=1.5,name='Scarlet Monastery'"
+        "trigger_id=45,target_map=1,x=3.5,y=-4.25,z=5.75,o=1.5,name='Scarlet Monastery',condition_id=0"
     );
 }
 

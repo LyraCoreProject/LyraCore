@@ -1,6 +1,8 @@
 use super::*;
 use crate::world_source::{sqlite_fixture, FixtureTable, WorldSource};
-use lyracore_shared::gossip::ConditionKind;
+use lyracore_shared::condition::{
+    self, ConditionFacts, ConditionKind, QuestState, Subject, SubjectFacts, Unavailable,
+};
 use rusqlite::types::Value::{self, Integer as N, Text};
 
 /// The script ids a fixture gives its rows, each keyed by the row's two key columns.
@@ -222,7 +224,7 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
                 &condition(1, 24, 10, 0, 0),
                 &condition(2, 24, 9, 2, 0),
                 &condition(3, 24, 9, 2, 1),
-                &condition(4, 54, -100, 0, 0),
+                &condition(4, 47, -100, 0, 0),
                 &condition(5, -3, 4, 0, 0),
                 &condition(6, -2, 1, 5, 0),
                 &condition(7, 9, 800, 2, 0),
@@ -293,26 +295,37 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
     .unwrap()
 }
 
+/// A Character whose quests are all complete while Game Event 12 runs.
+struct CompleteQuests;
+
+impl ConditionFacts for CompleteQuests {
+    fn subject(&mut self, _who: Subject) -> Option<SubjectFacts> {
+        Some(SubjectFacts::default())
+    }
+
+    fn map_id(&mut self) -> Option<u32> {
+        Some(0)
+    }
+
+    fn quest(&mut self, _who: Subject, _quest: u32) -> Option<QuestState> {
+        Some(QuestState::Complete)
+    }
+
+    fn game_event_running(&mut self, event: u32) -> Option<bool> {
+        Some(event == 12)
+    }
+}
+
 #[test]
 fn patch_constants_and_unsupported_predicates_keep_boolean_gates() {
-    let conditions = gossip_conditions::read(&source()).unwrap();
-    let evaluate = |id| {
-        evaluate_reference(
-            id,
-            CharacterFacts::default(),
-            |_| QuestState::Complete,
-            |event| event == 12,
-            |id| conditions.get(&id).copied(),
-        )
-    };
+    let conditions = conditions::read(&source()).unwrap();
+    let evaluate =
+        |id| condition::evaluate(id, &mut CompleteQuests, |id| conditions.get(&id).copied());
     assert_eq!(evaluate(1), Ok(true));
     assert_eq!(evaluate(2), Ok(false));
     assert_eq!(evaluate(3), Ok(true));
     for id in [4, 5, 6] {
-        assert_eq!(
-            evaluate(id),
-            Err(lyracore_shared::gossip::Unavailable::Unsupported(i32::MIN))
-        );
+        assert_eq!(evaluate(id), Err(Unavailable::Unsupported(47)));
     }
     assert_eq!(conditions[&7].kind, ConditionKind::QuestTaken);
     assert_eq!(evaluate(7), Ok(true));

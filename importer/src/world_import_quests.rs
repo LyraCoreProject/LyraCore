@@ -420,12 +420,24 @@ fn findings(
             *counts.entry(code).or_default() += 1;
         }
     };
+    let mut conditions = None;
     for row in dump.rows("quest_template")?.iter() {
         if !quests.entries.contains(&row.number("entry")?) {
             continue;
         }
+        // A quest whose condition the Module can never answer is never offered.
+        let condition = row.number::<u32>("RequiredCondition")?;
+        if condition != 0 {
+            let conditions = match &mut conditions {
+                Some(conditions) => conditions,
+                unread @ None => unread.insert(crate::conditions::read(dump)?),
+            };
+            add(
+                "quests.condition",
+                crate::conditions::unavailable(condition, conditions).is_some(),
+            );
+        }
         for (column, code) in [
-            ("RequiredCondition", "quests.condition"),
             ("BreadcrumbForQuestId", "quests.breadcrumb"),
             ("SrcSpell", "quests.start-spell"),
             ("RewRepSpilloverMask", "quests.reputation-spillover-mask"),

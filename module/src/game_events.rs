@@ -1,7 +1,7 @@
-// vmangos `GameEventMgr` spawn, creature data, quest, vendor and mail rules; read
+// vmangos `GameEventMgr` spawn, creature data, quest and mail rules; read
 // docs/schema.md#game-events first.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use spacetimedb::{
     log, reducer, table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration,
@@ -55,19 +55,6 @@ pub struct GameEventPool {
 pub struct GameEventQuest {
     #[primary_key]
     pub quest_entry: u32,
-    pub event_entry: u32,
-}
-
-/// A vendor item whose vmangos `npc_vendor` condition is `CONDITION_ACTIVE_GAME_EVENT`.
-#[table(
-    accessor = game_event_vendor_item,
-    index(accessor = by_vendor, btree(columns = [creature_entry]))
-)]
-pub struct GameEventVendorItem {
-    #[primary_key]
-    pub id: u64,
-    pub creature_entry: u32,
-    pub item_entry: u32,
     pub event_entry: u32,
 }
 
@@ -140,7 +127,6 @@ crate::outside_table_catalog!(
     game_event_link,
     game_event_pool,
     game_event_quest,
-    game_event_vendor_item,
     game_event_creature_data,
     game_event_status,
     game_event_override,
@@ -312,27 +298,6 @@ pub(crate) fn running(ctx: &ReducerContext, event_entry: u32) -> bool {
     state_of(ctx, event_entry, crate::time::now_secs(ctx) as i64) == GameEventState::Active
 }
 
-/// A loot row's vmangos `CONDITION_ACTIVE_GAME_EVENT` on `event_entry`, or its reversed form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct GameEventCondition {
-    pub event_entry: u32,
-    pub reversed: bool,
-}
-
-impl GameEventCondition {
-    /// The condition a row's `event_entry` and `event_reversed` columns store; 0 is none.
-    pub(crate) fn of_row(event_entry: u32, reversed: bool) -> Option<Self> {
-        (event_entry != 0).then_some(Self {
-            event_entry,
-            reversed,
-        })
-    }
-
-    pub(crate) fn holds(self, ctx: &ReducerContext) -> bool {
-        running(ctx, self.event_entry) != self.reversed
-    }
-}
-
 /// vmangos `Quest::IsActive`: whether givers offer `quest_entry` now.
 pub(crate) fn quest_offered(ctx: &ReducerContext, quest_entry: u32) -> bool {
     ctx.db
@@ -340,17 +305,6 @@ pub(crate) fn quest_offered(ctx: &ReducerContext, quest_entry: u32) -> bool {
         .quest_entry()
         .find(quest_entry)
         .is_none_or(|quest| running(ctx, quest.event_entry))
-}
-
-/// The items vendor `creature_entry` neither lists nor sells now, because their event does not run.
-pub(crate) fn withheld_vendor_items(ctx: &ReducerContext, creature_entry: u32) -> BTreeSet<u32> {
-    ctx.db
-        .game_event_vendor_item()
-        .by_vendor()
-        .filter(creature_entry)
-        .filter(|item| !running(ctx, item.event_entry))
-        .map(|item| item.item_entry)
-        .collect()
 }
 
 /// Whether any Game Event Link exists; until the `events` family is imported, none does.

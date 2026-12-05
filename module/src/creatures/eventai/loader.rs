@@ -526,6 +526,9 @@ fn parse_event_predicate(encoded: &str) -> Result<EventPredicate, String> {
         value if value.starts_with("not-event.") => {
             nonzero_u32(&value[10..], "event").map(EventPredicate::GameEventNotRunning)
         }
+        value if value.starts_with("condition.") => {
+            nonzero_u32(&value[10..], "condition").map(EventPredicate::Condition)
+        }
         value => value
             .strip_prefix("quest-taken.")
             .map(parse_u32)

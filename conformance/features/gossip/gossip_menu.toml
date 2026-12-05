@@ -34,16 +34,10 @@ symbol = "plan"
 evidence = "Compatibility Manifest gossip.broadcast-metadata; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "gossip.condition-flags selected 57: Only reverse-result flags are represented; swapped targets stay unavailable."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.condition-flags; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "gossip.condition-kind selected 735: Unsupported source kinds become an unavailable sentinel."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.condition-kind; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "gossip.condition-kind full-world 190 of 1882 conditions: 23 source kinds stay unsupported because they read state the Module does not hold (instance and map event data, nearby objects, escorts, line of sight, creature groups, GameObject state). docs/schema.md#conditions lists the translated kinds."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
 description = "gossip.conditional-greeting: A greeting row with an unavailable condition graph (an unsupported source condition kind or flag, a missing reference, a cycle or a bad operand) is imported but never shown, and a row naming a condition id the source lacks is read as unconditional, as vmangos does. The Module shows the satisfied greeting with the highest condition id, else the last unconditional greeting, else source default 0xffffff. The Compatibility Manifest counts these rows after a gossip reimport."
@@ -70,10 +64,10 @@ symbol = "plan"
 evidence = "Compatibility Manifest gossip.option-action; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "gossip.option-condition selected 521: The referenced condition graph contains unavailable predicates, operands or flags."
+description = "gossip.option-condition full-world 28 of 1152: the option's condition reaches a kind the Module cannot read, so the option never shows; 28 of 1280 conditional greetings likewise never show."
 path = "importer/src/world_import_gossip.rs"
 symbol = "plan"
-evidence = "Compatibility Manifest gossip.option-condition; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
 description = "gossip.option-confirmation selected 5: The option table has no confirmation text."

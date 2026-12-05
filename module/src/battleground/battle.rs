@@ -647,18 +647,12 @@ fn rest_at_return_point(ctx: &ReducerContext, player: &BattlegroundPlayer) {
     ctx.db.game_character().guid().update(character);
 }
 
-/// The Module has no GM mode, so an Account GM level stands for vmangos `Player::IsGameMaster`.
-fn is_game_master(ctx: &ReducerContext, character_guid: u64) -> bool {
-    crate::helpers::character_by_guid(ctx, character_guid)
-        .is_some_and(|character| crate::auth::gm_level(ctx, character.account_id) > 0)
-}
-
 fn deserts(ctx: &ReducerContext, battleground: &Battleground, character_guid: u64) -> bool {
     let in_play = matches!(
         u32::from(battleground.status),
         status::WAIT_JOIN | status::IN_PROGRESS
     );
-    in_play && !is_game_master(ctx, character_guid)
+    in_play && !crate::auth::is_game_master(ctx, character_guid)
 }
 
 pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64, departure: Departure) {
@@ -1027,7 +1021,7 @@ pub(super) fn can_use_objects(ctx: &ReducerContext, player: &BattlegroundPlayer)
             .find(guid)
             .is_some_and(|entity| !entity.dead && entity.mount_display_id == 0)
         && !crate::spell::has_aura(ctx, guid, SPIRIT_OF_REDEMPTION_SPELL)
-        && !is_game_master(ctx, guid)
+        && !crate::auth::is_game_master(ctx, guid)
         && !crate::spell::totally_immune(ctx, guid)
         && !crate::spell::is_action_blocked(ctx, guid)
 }

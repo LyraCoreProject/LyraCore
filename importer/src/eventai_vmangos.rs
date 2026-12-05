@@ -325,6 +325,7 @@ pub(crate) fn restorable_immunities(
 fn predicates(source: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Option<String>>> {
     let condition_rows = source.rows("conditions")?;
     let static_conditions = crate::source_selection::static_conditions(&condition_rows)?;
+    let conditions = crate::conditions::read(source)?;
     let mut predicates = BTreeMap::from([(0, Some("always".into()))]);
     for row in condition_rows.iter() {
         let id: u32 = row.number("condition_entry")?;
@@ -355,14 +356,21 @@ fn predicates(source: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Option
                 (9, quest) if quest > 0 && quest <= i64::from(u32::MAX) => {
                     Some(format!("quest-taken.{quest}"))
                 }
-                _ => None,
+                _ => whole(id, &conditions),
             }
         } else {
-            None
+            whole(id, &conditions)
         };
         predicates.insert(id, predicate);
     }
     Ok(predicates)
+}
+
+/// A condition the shared evaluator runs at the event; `None` when it cannot.
+fn whole(id: u32, conditions: &crate::conditions::Conditions) -> Option<String> {
+    crate::conditions::unavailable(id, conditions)
+        .is_none()
+        .then(|| format!("condition.{id}"))
 }
 
 impl Source {
@@ -1146,6 +1154,7 @@ mod tests {
             [309, 12, 1, 0, 0, 0, 1],
             [26, 12, 2, 5, 0, 0, 0],
             [27, -2, 110, 309, 0, 0, 0],
+            [28, 34, 1, 0, 0, 0, 0],
         ];
         let rows: Vec<Vec<_>> = values
             .into_iter()
@@ -1161,13 +1170,13 @@ mod tests {
     }
 
     #[test]
-    fn condition_reader_uses_vmangos_numbers_and_refuses_unimplemented_quest_states() {
+    fn condition_reader_uses_vmangos_numbers_and_passes_other_translated_conditions_whole() {
         let database = condition_fixture();
         let predicates = predicates(&database).unwrap();
         for (id, map) in [(990, 0), (991, 1), (1706, 34), (4622, 229), (509, 509)] {
             assert_eq!(predicates[&id], Some(format!("map.{map}")));
         }
-        assert_eq!(predicates[&15], None);
+        assert_eq!(predicates[&15].as_deref(), Some("condition.15"));
         assert_eq!(predicates[&16].as_deref(), Some("alliance"));
         assert_eq!(predicates[&17].as_deref(), Some("horde"));
         assert_eq!(predicates[&18].as_deref(), Some("quest-taken.41"));
@@ -1175,11 +1184,12 @@ mod tests {
         for id in [20, 21, 22, 23, 25] {
             assert_eq!(predicates[&id].as_deref(), Some("always"));
         }
-        assert_eq!(predicates[&24], None);
         assert_eq!(predicates[&110].as_deref(), Some("event.2"));
         assert_eq!(predicates[&309].as_deref(), Some("not-event.1"));
-        assert_eq!(predicates[&26], None);
-        assert_eq!(predicates[&27], None);
+        for id in [24, 26, 27] {
+            assert_eq!(predicates[&id], Some(format!("condition.{id}")));
+        }
+        assert_eq!(predicates[&28], None);
     }
 
     pub(super) fn source() -> Source {

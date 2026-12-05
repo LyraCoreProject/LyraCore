@@ -74,17 +74,31 @@ pub(crate) fn apply_buy_bank_slot(
     Ok(())
 }
 
+/// The offers `vendor` shows `character_guid`, in list order: vmangos `IsVendorItemVisible`, which
+/// the list and a purchase both ask, and which shows a GM every offer.
 pub(crate) fn vendor_offers(
     ctx: &ReducerContext,
-    vendor_entry: u32,
+    character_guid: u64,
+    vendor: &crate::WorldEntity,
 ) -> Vec<(NpcVendor, ItemTemplate)> {
-    let withheld = crate::game_events::withheld_vendor_items(ctx, vendor_entry);
+    let mut game_master = None;
+    let mut check = None;
     let mut offers: Vec<_> = ctx
         .db
         .game_npc_vendor()
         .by_vendor()
-        .filter(vendor_entry)
-        .filter(|offer| !withheld.contains(&offer.item_entry))
+        .filter(vendor.entry)
+        .filter(|offer| {
+            offer.condition_id == 0
+                || *game_master
+                    .get_or_insert_with(|| crate::auth::is_game_master(ctx, character_guid))
+                || check
+                    .get_or_insert_with(|| {
+                        crate::condition::Check::for_character(ctx, character_guid)
+                            .source(crate::condition::Party::Unit(vendor.guid))
+                    })
+                    .holds(offer.condition_id)
+        })
         .filter_map(|offer| {
             ctx.db
                 .game_item_template()
@@ -438,7 +452,7 @@ pub(crate) fn apply_buy_item_to(
     let (mut character, vendor) =
         crate::npc_interaction::gate(ctx, character_guid, vendor_guid, NpcService::Vendor)?;
     let lots = count.max(1);
-    let offer = vendor_offers(ctx, vendor.entry)
+    let offer = vendor_offers(ctx, character_guid, &vendor)
         .into_iter()
         .find(|(offer, _)| offer.item_entry == item_entry)
         .map(|(offer, _)| offer)

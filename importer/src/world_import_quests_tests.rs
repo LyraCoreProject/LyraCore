@@ -73,7 +73,7 @@ fn quest<'a>(
 }
 
 fn source() -> WorldSource {
-    let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId RequiredSkill RequiredSkillValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5".split_whitespace().map(str::to_string).collect::<Vec<_>>();
+    let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId RequiredSkill RequiredSkillValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5 RequiredCondition".split_whitespace().map(str::to_string).collect::<Vec<_>>();
     for slot in 1..=4 {
         for prefix in [
             "ReqCreatureOrGOId",
@@ -243,7 +243,7 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
         "{template}"
     );
     assert!(
-        template.ends_with(",required_skill=185,required_skill_value=50,required_min_rep_faction=72,required_min_rep_value=3000,required_max_rep_faction=76,required_max_rep_value=-3000,required_money=250,rew_rep_faction_3=21,rew_rep_value_3=10,rew_rep_faction_4=47,rew_rep_value_4=-5,rew_rep_faction_5=69,rew_rep_value_5=75,reward_spell=0,reward_spell_cast=500"),
+        template.ends_with(",required_skill=185,required_skill_value=50,required_min_rep_faction=72,required_min_rep_value=3000,required_max_rep_faction=76,required_max_rep_value=-3000,required_money=250,rew_rep_faction_3=21,rew_rep_value_3=10,rew_rep_faction_4=47,rew_rep_value_4=-5,rew_rep_faction_5=69,rew_rep_value_5=75,reward_spell=0,reward_spell_cast=500,condition_id=0"),
         "{template}"
     );
     assert_eq!(

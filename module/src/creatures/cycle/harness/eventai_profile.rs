@@ -735,3 +735,31 @@ fn script_game_event_condition_checks_the_event_without_an_invoker() {
         assert_eq!(!scenario.eventai_emotes().is_empty(), expected);
     }
 }
+
+#[test]
+fn script_condition_reads_the_invoker_and_holds_without_one_when_it_needs_none() {
+    const CONDITION: u32 = 9;
+    const INVOKER: u64 = 77;
+    for (held_for, invoker, expected) in [
+        (Some(None), None, true),
+        (None, None, false),
+        (Some(Some(INVOKER)), Some(INVOKER), true),
+        (Some(None), Some(INVOKER), false),
+    ] {
+        let mut definition = command_list_definition(false, vec![]);
+        definition.rules[0].event = EventCondition::OnEvade;
+        definition.rules[0].execution = ExecutionPolicy::ScriptEvent(ScriptEventPolicy {
+            not_casting: false,
+            check_result: false,
+            predicate: EventPredicate::Condition(CONDITION),
+        });
+        let mut scenario = world().eventai_native_definition(definition);
+        if let Some(target) = held_for {
+            scenario = scenario.eventai_condition_held(CONDITION, target);
+        }
+        let mut context = EventContext::empty(EventKind::OnEvade, CREATURE, 1_000);
+        context.invoker_guid = invoker;
+        evaluate(&mut scenario, EventAiRequest::Edge(context));
+        assert_eq!(!scenario.eventai_emotes().is_empty(), expected);
+    }
+}

@@ -1228,10 +1228,11 @@ fn bought_slot(packets: &[(u16, Vec<u8>)]) -> u32 {
     u32::from_le_bytes(body[8..12].try_into().unwrap())
 }
 
-// vmangos Player::IsVendorItemVisible checks an item's condition, here CONDITION_ACTIVE_GAME_EVENT.
+// vmangos Player::IsVendorItemVisible checks an offer's condition, here CONDITION_ACTIVE_GAME_EVENT.
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_event_vendor_item_is_listed_and_sold_only_while_its_event_runs() {
+    const WHILE_FESTIVAL: u32 = 931_101;
     let (shard, mut connection, guid, vendor) = stage("purchase-event-item");
     shard.insert_row(
         "game_event",
@@ -1247,14 +1248,24 @@ fn an_event_vendor_item_is_listed_and_sold_only_while_its_event_runs() {
         ],
     );
     shard.insert_row(
-        "game_event_vendor_item",
+        "game_gossip_condition",
         &[
-            ("id", &1u64),
-            ("creature_entry", &SCENARIO_VENDOR_ENTRY),
-            ("item_entry", &ARMOR),
-            ("event_entry", &FESTIVAL),
+            ("condition_id", &WHILE_FESTIVAL),
+            (
+                "kind",
+                &lyracore_shared::condition::ConditionKind::ActiveGameEvent.code(),
+            ),
+            ("value_1", &FESTIVAL),
+            ("value_2", &0u32),
+            ("value_3", &0u32),
+            ("value_4", &0u32),
+            ("flags", &0u8),
         ],
     );
+    shard.assert_sql(&format!(
+        "UPDATE game_npc_vendor SET condition_id = {WHILE_FESTIVAL} \
+         WHERE creature_entry = {SCENARIO_VENDOR_ENTRY} AND item_entry = {ARMOR}"
+    ));
 
     assert_eq!(listed(&mut connection, vendor), [THREAD]);
     assert_eq!(

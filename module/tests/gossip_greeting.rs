@@ -1,7 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::SCENARIO_VENDOR_ENTRY;
-use lyracore_shared::gossip::ConditionKind;
+use lyracore_shared::condition::ConditionKind;
 use serde_json::json;
 use support::{ReducerConnection, Standalone};
 

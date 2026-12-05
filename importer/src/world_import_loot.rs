@@ -4,9 +4,6 @@ use anyhow::{ensure, Result};
 
 use crate::dump::TableRows;
 
-/// A row's `CONDITION_ACTIVE_GAME_EVENT` as `(event, reversed)`.
-pub(super) type EventCondition = (u32, bool);
-
 type Templates = BTreeMap<u64, Vec<Entry>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,9 +14,10 @@ pub(super) struct LootDrop {
     pub(super) max_count: u32,
     pub(super) group_id: u32,
     pub(super) quest_only: bool,
-    pub(super) event: Option<EventCondition>,
     /// A group member with vmangos chance 0, whose `chance_bp` is its share of the group's rest.
     pub(super) equal_chance: bool,
+    /// The `conditions` entry the row drops under, its reference's when it has none; 0 for none.
+    pub(super) condition: u32,
 }
 
 impl LootDrop {
@@ -32,6 +30,7 @@ impl LootDrop {
             max_count,
             group_id,
             quest_only,
+            condition,
             ..
         } = *self;
         crate::load::Row::new()
@@ -43,6 +42,7 @@ impl LootDrop {
             .with("group_id", group_id)
             .with("quest_only", quest_only)
             .with("min_count", min_count)
+            .with("condition_id", condition)
     }
 
     pub(super) fn creature_row(&self, id: u64, creature_entry: u64) -> crate::load::Row {
@@ -53,10 +53,9 @@ impl LootDrop {
             max_count,
             group_id,
             quest_only,
-            event,
             equal_chance,
+            condition,
         } = *self;
-        let (event_entry, event_reversed) = event.unwrap_or_default();
         crate::load::Row::new()
             .with("id", id)
             .with("creature_entry", creature_entry)
@@ -66,9 +65,8 @@ impl LootDrop {
             .with("group_id", group_id)
             .with("quest_only", quest_only)
             .with("min_count", min_count)
-            .with("event_entry", event_entry)
-            .with("event_reversed", event_reversed)
             .with("equal_chance", equal_chance)
+            .with("condition_id", condition)
     }
 
     pub(super) fn skinning_row(&self, id: u64, skin_loot_id: u64) -> crate::load::Row {
@@ -78,6 +76,7 @@ impl LootDrop {
             min_count,
             max_count,
             group_id,
+            condition,
             ..
         } = *self;
         crate::load::Row::new()
@@ -88,6 +87,7 @@ impl LootDrop {
             .with("count", max_count)
             .with("group_id", group_id)
             .with("min_count", min_count)
+            .with("condition_id", condition)
     }
 
     pub(super) fn fishing_row(&self, id: u64, zone_id: u64) -> crate::load::Row {
@@ -97,11 +97,10 @@ impl LootDrop {
             min_count,
             max_count,
             group_id,
-            event,
             equal_chance,
+            condition,
             ..
         } = *self;
-        let (event_entry, event_reversed) = event.unwrap_or_default();
         crate::load::Row::new()
             .with("id", id)
             .with("zone_id", zone_id)
@@ -110,9 +109,8 @@ impl LootDrop {
             .with("count", max_count)
             .with("group_id", group_id)
             .with("min_count", min_count)
-            .with("event_entry", event_entry)
-            .with("event_reversed", event_reversed)
             .with("equal_chance", equal_chance)
+            .with("condition_id", condition)
     }
 }
 
@@ -132,7 +130,7 @@ struct Member {
     min_count: u32,
     max_count: u32,
     quest_only: bool,
-    event: Option<EventCondition>,
+    condition: u32,
     equal_chance: bool,
 }
 
@@ -178,14 +176,17 @@ fn read(
     Ok(templates)
 }
 
-/// A reference's Game Event condition passes to its items; an item that asks for another fails.
-fn pass_event(member: &mut Member, event: Option<EventCondition>, reference: u64) -> Result<()> {
+/// vmangos checks a reference's condition before it fills the reference, so the condition passes
+/// to each item of the reference; an item with a condition of its own fails the import.
+fn pass_condition(member: &mut Member, condition: u32, reference: u64) -> Result<()> {
     ensure!(
-        event.is_none() || member.event.is_none_or(|own| Some(own) == event),
-        "reference_loot_template: reference {reference} and its item {} ask for different events",
+        condition == 0 || member.condition == 0 || member.condition == condition,
+        "reference_loot_template: reference {reference} and its item {} name different conditions",
         member.item
     );
-    member.event = member.event.or(event);
+    if member.condition == 0 {
+        member.condition = condition;
+    }
     Ok(())
 }
 
@@ -193,7 +194,6 @@ fn expand(
     rows: &[Entry],
     group: u32,
     refs: &Templates,
-    events: &BTreeMap<u32, EventCondition>,
     path: &mut HashSet<u64>,
 ) -> Result<Vec<Roll>> {
     let mut rolls = Vec::new();
@@ -220,13 +220,12 @@ fn expand(
                 row.chance
             );
             if let Some(children) = refs.get(&id) {
-                let event = events.get(&row.condition).copied();
                 for _ in 0..row.count {
-                    let mut children = expand(children, row.group, refs, events, path)?;
+                    let mut children = expand(children, row.group, refs, path)?;
                     for roll in &mut children {
                         for member in &mut roll.members {
                             member.chance *= row.chance / 100.0;
-                            pass_event(member, event, id)?;
+                            pass_condition(member, row.condition, id)?;
                         }
                     }
                     rolls.extend(children);
@@ -240,7 +239,7 @@ fn expand(
                 min_count: row.reference as u32,
                 max_count: row.count,
                 quest_only: row.quest_only,
-                event: events.get(&row.condition).copied(),
+                condition: row.condition,
                 equal_chance: false,
             };
             if row.group != 0 {
@@ -278,6 +277,23 @@ fn expand(
     Ok(rolls)
 }
 
+/// vmangos `LootStore::LoadLootTable` skips a reference whose condition reads a Character, since it
+/// fills a reference before it knows who loots.
+fn drop_character_references(
+    templates: &mut Templates,
+    conditions: &crate::conditions::Conditions,
+) {
+    for rows in templates.values_mut() {
+        rows.retain(|row| {
+            row.reference >= 0
+                || row.condition == 0
+                || lyracore_shared::condition::usable_without_character(row.condition, |id| {
+                    conditions.get(&id).copied()
+                })
+        });
+    }
+}
+
 fn basis_points(members: &[Member]) -> Vec<u32> {
     let quotas: Vec<_> = members.iter().map(|member| member.chance * 100.0).collect();
     let total = quotas.iter().sum::<f64>().round().min(10000.0) as u32;
@@ -300,21 +316,22 @@ pub(super) fn parse(
     table: &str,
 ) -> Result<HashMap<u64, Vec<LootDrop>>> {
     let forbidden = super::forbidden_items(dump)?;
-    let refs = read(dump, "reference_loot_template", &forbidden)?;
-    let templates = read(dump, table, &forbidden)?;
-    let conditional = refs
-        .values()
-        .chain(templates.values())
-        .flatten()
-        .any(|row| row.condition != 0);
-    let events = if conditional {
-        super::game_events::event_conditions(dump)?
-    } else {
-        BTreeMap::new()
+    let mut refs = read(dump, "reference_loot_template", &forbidden)?;
+    let mut templates = read(dump, table, &forbidden)?;
+    let conditional_reference = |templates: &Templates| {
+        templates
+            .values()
+            .flatten()
+            .any(|row| row.reference < 0 && row.condition != 0)
     };
+    if conditional_reference(&refs) || conditional_reference(&templates) {
+        let conditions = crate::conditions::read(dump)?;
+        drop_character_references(&mut refs, &conditions);
+        drop_character_references(&mut templates, &conditions);
+    }
     let mut result = HashMap::new();
     for (entry, rows) in templates {
-        let rolls = expand(&rows, 0, &refs, &events, &mut HashSet::new())?;
+        let rolls = expand(&rows, 0, &refs, &mut HashSet::new())?;
         let mut drops = Vec::new();
         let mut next_group = 1_000_000u32;
         for roll in rolls {
@@ -338,8 +355,8 @@ pub(super) fn parse(
                     max_count: member.max_count,
                     group_id: group,
                     quest_only: member.quest_only,
-                    event: member.event,
                     equal_chance: member.equal_chance,
+                    condition: member.condition,
                 });
             }
         }

@@ -154,6 +154,7 @@ mod character;
 mod character_migration;
 mod chat;
 mod combat;
+mod condition;
 mod config;
 mod corpse;
 mod creatures;
