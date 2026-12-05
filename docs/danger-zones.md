@@ -428,9 +428,9 @@ mail rows leaves a queued mailing as it was.
 
 ### Game event quest and vendor migration
 
-The private `game_event_quest` and `game_event_vendor_item` tables start empty, so every quest is
-offered and every vendor item sold, as before. Run `--family events` again with the updated
-importer.
+The private `game_event_quest` table starts empty, so every quest is offered, as before. Run
+`--family events` again with the updated importer. A vendor offer's event now rides on its
+condition; see [condition migration](#condition-migration).
 
 ### Chest money and item loot migration
 
@@ -444,6 +444,20 @@ money.
 `game_loot_money` is a Character-owned Transfer table. A blob from an older source imports with no
 purse rows. An older destination refuses the new manifest, so update both Shards before moving
 active World Sessions.
+
+### Condition migration
+
+`game_creature_loot`, `game_pickpocket_loot`, `game_gameobject_loot`, `game_item_loot`,
+`game_skinning_loot`, `game_fishing_loot`, `game_corpse_loot`, `game_npc_vendor`,
+`game_quest_template` and `game_areatrigger_teleport` gain `condition_id`, end-appended with
+default 0, and the private `game_event_vendor_item` table is removed: the publish disconnects every
+client. The stored EventAI `EventPredicate` gains `Condition` after its existing variants. Rust
+Packages that construct these rows must supply `condition_id`. No repair is owed.
+
+Until a reimport no row has a condition: every loot row drops for everyone, every offer is sold,
+every quest and portal admits, and creature and fishing loot tied to a Game Event drops all year.
+Reimport `gossip` first, since every caller reads its conditions, then `items` (creature loot and
+vendor offers; a cold import), `loot`, `quests`, `globals` and `creature-ai`.
 
 ### Corpse AOI migration
 

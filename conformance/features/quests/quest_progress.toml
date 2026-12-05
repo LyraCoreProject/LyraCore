@@ -138,6 +138,16 @@ path = "importer/src/eventai_vmangos_scripts.rs"
 function = "a_command_the_module_cannot_run_refuses_the_whole_script"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "a_quest_is_accepted_only_by_a_character_its_condition_holds_for"
+rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-shared/src/quest.rs"
+function = "a_required_condition_refuses_after_the_skill_and_hides_the_quest"
+rung = "unit"
+
 [[known_gaps]]
 description = "quests.breadcrumb full-world 23, alliance-single 9: Breadcrumb prerequisites are not represented."
 path = "importer/src/world_import_quests.rs"
@@ -151,10 +161,10 @@ symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.complete-script confirms it. conformance/vmangos-port-census/quests.md holds the 252 before the change."
 
 [[known_gaps]]
-description = "quests.condition full-world 76, alliance-single 35: Quest acceptance has no imported condition reference."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest quests.condition; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "quests.condition full-world 8 of 76: 8 quests name a condition the Module cannot read, so no Character is offered them: 4463, 4481 to 4484 (CONDITION_MAP_EVENT_ACTIVE, 36), 5122 and 5125 (CONDITION_INSTANCE_DATA, 34) and 1191 (CONDITION_QUESTAVAILABLE, 19, inside condition 20227)."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
 description = "quests.event-credit-without-source full-world 141, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists; the count is 142 if an EventAI rule already credited one of the 34."
