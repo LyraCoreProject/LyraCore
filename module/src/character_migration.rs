@@ -123,6 +123,10 @@ pub struct MigratedHunterPet {
     pub loyalty_level: u8,
     pub loyalty_progress: u32,
     pub happiness: u32,
+    /// Each `spell | state << 24`, as the source's `pet_spell` holds them.
+    pub spells: Vec<u32>,
+    /// The ten saved bar buttons, each `action | state << 24`; empty for a new bar.
+    pub buttons: Vec<u32>,
 }
 
 #[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1221,6 +1225,14 @@ impl Arrival<'_> {
             saved_power: 0,
             stable_slot: crate::creatures::hunter_pet::CURRENT_PET,
         });
+        crate::creatures::pet_spell::store_migrated_bar(
+            self.ctx,
+            self.guid,
+            self.guid,
+            pet.creature_entry,
+            &pet.spells,
+            &pet.buttons,
+        );
         Ok(())
     }
 

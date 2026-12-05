@@ -628,6 +628,8 @@ fn hunter(catalogue: &Catalogue) -> Value {
         "loyalty_level": 4,
         "loyalty_progress": 300,
         "happiness": 2_000_000,
+        "spells": [],
+        "buttons": [],
     }});
     plan
 }
@@ -650,6 +652,44 @@ fn a_hunter_arrives_with_its_pet() {
     assert_eq!(pet["level"], "18");
     assert_eq!(pet["loyalty_level"], "4");
     assert_eq!(pet["happiness"], "1000000");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_migrated_pet_keeps_the_spells_and_bar_that_exist_here() {
+    const ACT_DISABLED: u32 = 0x81;
+    const ACT_ENABLED: u32 = 0xC1;
+    const MISSING_SPELL: u32 = 9_999_999;
+    let button = |action: u32, state: u32| action | (state << 24);
+    let (shard, catalogue) = realm("character-migration-pet-bar");
+    let mut plan = hunter(&catalogue);
+    let spell = catalogue.spell;
+    // MaNGOS `CharmInfo::InitPetActionBar` with the known spell and a missing one on the bar.
+    let mut buttons = vec![2 | (7 << 24), 1 | (7 << 24), 7 << 24];
+    buttons.extend([
+        button(spell, ACT_DISABLED),
+        button(MISSING_SPELL, ACT_DISABLED),
+        button(0, ACT_DISABLED),
+        button(0, ACT_DISABLED),
+    ]);
+    buttons.extend([2 | (6 << 24), 1 | (6 << 24), 6 << 24]);
+    plan["hunter_pet"]["some"]["spells"] = json!([
+        button(spell, ACT_ENABLED),
+        button(MISSING_SPELL, ACT_DISABLED)
+    ]);
+    plan["hunter_pet"]["some"]["buttons"] = json!(buttons);
+    shard.assert_output_success(&migrate(&shard, &plan), "migrate_character");
+
+    let guid = guid_of(&shard, "Migrant");
+    let bar = &shard.query_rows(&format!(
+        "SELECT hunter_pet_id, buttons, spells FROM game_pet_bar WHERE owner_guid = {guid}"
+    ))[0];
+    let column = |values: &[u32]| -> String { values.iter().map(u32::to_string).collect() };
+    assert_eq!(bar["hunter_pet_id"], guid);
+    assert_eq!(bar["spells"], column(&[button(spell, ACT_ENABLED)]));
+    buttons[3] = button(spell, ACT_ENABLED);
+    buttons[4] = button(0, ACT_DISABLED);
+    assert_eq!(bar["buttons"], column(&buttons));
 }
 
 #[test]

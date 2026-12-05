@@ -62,7 +62,10 @@ pub(crate) struct LegacyPet {
     pub(crate) loyalty: u8,
     pub(crate) loyalty_points: u32,
     pub(crate) happiness: u32,
-    pub(crate) spells: usize,
+    /// Each `spell | active << 24`, as `pet_spell` holds them.
+    pub(crate) spells: Vec<u32>,
+    /// The ten saved bar buttons, each `action | state << 24`; empty when the saved bar is not ten.
+    pub(crate) buttons: Vec<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -250,6 +253,7 @@ pub(crate) struct Dialect {
     pet_xp: &'static str,
     pet_loyalty_points: &'static str,
     pet_happiness: &'static str,
+    pet_action_bar: &'static str,
     guild_id: &'static str,
     guild_leader: &'static str,
     guild_emblem: [&'static str; 5],
@@ -284,6 +288,7 @@ const VMANGOS: Dialect = Dialect {
     pet_xp: "xp",
     pet_loyalty_points: "loyalty_points",
     pet_happiness: "current_happiness",
+    pet_action_bar: "action_bar_data",
     guild_id: "guild_id",
     guild_leader: "leader_guid",
     guild_emblem: [
@@ -324,6 +329,7 @@ const CMANGOS: Dialect = Dialect {
     pet_xp: "exp",
     pet_loyalty_points: "loyaltypoints",
     pet_happiness: "curhappiness",
+    pet_action_bar: "abdata",
     guild_id: "guildid",
     guild_leader: "leaderguid",
     guild_emblem: [
@@ -545,7 +551,10 @@ impl Dialect {
             ),
             ("item_text", vec![("id", Integer), ("text", Text)]),
             ("character_pet", self.pet_columns()),
-            ("pet_spell", vec![("guid", Integer), ("spell", Integer)]),
+            (
+                "pet_spell",
+                vec![("guid", Integer), ("spell", Integer), ("active", Integer)],
+            ),
             (
                 "character_social",
                 vec![("guid", Integer), ("friend", Integer), ("flags", Integer)],
@@ -599,6 +608,7 @@ impl Dialect {
             ("renamed", Integer),
             ("slot", Integer),
             (self.pet_happiness, Integer),
+            (self.pet_action_bar, Text),
         ]
     }
 }
@@ -969,11 +979,31 @@ fn read_pets(
             loyalty_points: row.number(dialect.pet_loyalty_points)?,
             happiness: row.number(dialect.pet_happiness)?,
             spells: database
-                .select("pet_spell", &["spell"], Filter::Equals("guid", id))?
-                .len(),
+                .select(
+                    "pet_spell",
+                    &["spell", "active"],
+                    Filter::Equals("guid", id),
+                )?
+                .iter()
+                .map(|spell| {
+                    Ok(spell.number::<u32>("spell")? | (spell.number::<u32>("active")? << 24))
+                })
+                .collect::<Result<_>>()?,
+            buttons: pet_buttons(&row.words(dialect.pet_action_bar).unwrap_or_default()),
         });
     }
     Ok(pets)
+}
+
+/// MaNGOS `CharmInfo::LoadPetActionBar`: ten `state action` pairs, or a new bar for anything else.
+fn pet_buttons(words: &[u32]) -> Vec<u32> {
+    if words.len() != 20 {
+        return Vec::new();
+    }
+    words
+        .chunks_exact(2)
+        .map(|pair| (pair[1] & 0x00FF_FFFF) | ((pair[0] & 0xFF) << 24))
+        .collect()
 }
 
 fn item_columns(dialect: &Dialect) -> [&'static str; 8] {
@@ -1178,6 +1208,19 @@ pub(crate) mod tests {
     use super::*;
     use crate::source::fake::FakeDatabase;
     use crate::source::Value;
+
+    #[test]
+    fn a_saved_pet_bar_of_ten_pairs_packs_each_state_over_its_action() {
+        let mut words = vec![7, 2, 6, 1, 6, 0, 0xC1, 17_253];
+        words.extend([0; 12]);
+        let buttons = pet_buttons(&words);
+        assert_eq!(buttons.len(), 10);
+        assert_eq!(
+            &buttons[..4],
+            &[2 | (7 << 24), 1 | (6 << 24), 6 << 24, 17_253 | (0xC1 << 24)]
+        );
+        assert!(pet_buttons(&words[..18]).is_empty());
+    }
 
     pub(crate) fn source(kind: SourceKind) -> FakeDatabase {
         let dialect = Dialect::of(kind);

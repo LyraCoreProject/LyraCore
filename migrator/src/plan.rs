@@ -133,6 +133,12 @@ pub(crate) struct MigratedHunterPet {
     pub(crate) loyalty_level: u8,
     pub(crate) loyalty_progress: u32,
     pub(crate) happiness: u32,
+    /// Each `spell | active << 24`, as the source's `pet_spell` holds them.
+    #[serde(default)]
+    pub(crate) spells: Vec<u32>,
+    /// The ten bar buttons, each `action | state << 24`; empty for a new bar.
+    #[serde(default)]
+    pub(crate) buttons: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -787,13 +793,6 @@ fn hunter_pet(
                 pet.name, pet.entry
             )
         } else {
-            if pet.spells > 0 {
-                report.add(
-                    subject,
-                    Outcome::Dropped,
-                    format!("{} spells of pet {}", pet.spells, pet.name),
-                );
-            }
             continue;
         };
         report.add(subject, Outcome::Dropped, detail);
@@ -809,6 +808,15 @@ fn hunter_pet(
             loyalty_level: pet.loyalty.clamp(1, 6),
             loyalty_progress: pet.loyalty_points,
             happiness: pet.happiness,
+            spells: kept(
+                &pet.spells,
+                &catalogue.spells,
+                |spell| spell & 0x00FF_FFFF,
+                subject,
+                &format!("spells of pet {}", pet.name),
+                report,
+            ),
+            buttons: pet.buttons.clone(),
         })
 }
 
@@ -1827,7 +1835,8 @@ mod tests {
             loyalty: 3,
             loyalty_points: 100,
             happiness: 500_000,
-            spells: 2,
+            spells: vec![100 | (0xC1 << 24), 300 | (0x01 << 24)],
+            buttons: Vec::new(),
         }
     }
 
@@ -1847,7 +1856,8 @@ mod tests {
         assert!(
             details.contains(&"pet Pet 1 does not migrate, because only the active pet migrates")
         );
-        assert!(details.contains(&"2 spells of pet Pet 2"));
+        assert_eq!(active.spells, vec![100 | (0xC1 << 24)]);
+        assert!(details.contains(&"1 spells of pet Pet 2 not imported: 300"));
     }
 
     #[test]
