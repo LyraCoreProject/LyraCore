@@ -1,6 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_shared::constants::creature_traits::NO_KILL_XP;
 use support::{stage_group, Standalone};
 
 const HUMAN: u8 = 1;
@@ -125,4 +126,35 @@ fn a_two_member_party_splits_the_kill_by_level() {
 
     assert_eq!(xp_of(&realm, HIGH), 69);
     assert_eq!(xp_of(&realm, LOW), 62);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_kill_of_a_creature_whose_template_is_flagged_no_xp_pays_nothing() {
+    let realm = start("kill-xp-no-xp");
+    const KILLER: u64 = 509_7021;
+    stage(&realm, KILLER, 30);
+    realm.assert_sql(&format!(
+        "UPDATE game_creature_template SET traits = {NO_KILL_XP} WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let wolf = spawn_wolf(&realm, KILLER, 27);
+    realm.insert_row(
+        "game_creature_quest_tap",
+        &[("creature_guid", &wolf), ("character_guid", &KILLER)],
+    );
+    realm.insert_row(
+        "game_creature_quest_tap_member",
+        &[("creature_guid", &wolf), ("character_guid", &KILLER)],
+    );
+
+    realm.assert_call(
+        "debug_kill_nearest",
+        &[&KILLER.to_string(), &TEST_WOLF_ENTRY.to_string()],
+    );
+
+    assert_eq!(
+        xp_of(&realm, KILLER),
+        0,
+        "the same kill pays 146 without the trait"
+    );
 }

@@ -518,6 +518,19 @@ fn sheet_values_carry_a_flat_wand_projection() {
 }
 
 #[test]
+fn creature_pose_values_carry_only_the_fields_they_are_given() {
+    let both = sent_raw(&build_creature_pose_values(0x1234, Some(3), Some(233)));
+    assert_eq!(both.field(idx::UNIT_BYTES_1), Some(3));
+    assert_eq!(both.field(idx::UNIT_NPC_EMOTESTATE), Some(233));
+    let stood_up = sent_raw(&build_creature_pose_values(0x1234, Some(0), None));
+    assert_eq!(stood_up.field(idx::UNIT_BYTES_1), Some(0));
+    assert_eq!(stood_up.field(idx::UNIT_NPC_EMOTESTATE), None);
+    let cleared = sent_raw(&build_creature_pose_values(0x1234, None, Some(0)));
+    assert_eq!(cleared.field(idx::UNIT_BYTES_1), None);
+    assert_eq!(cleared.field(idx::UNIT_NPC_EMOTESTATE), Some(0));
+}
+
+#[test]
 fn mount_display_values_carries_the_display_it_is_given() {
     for display in [1147u32, 0] {
         assert_eq!(

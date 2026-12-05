@@ -1566,7 +1566,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
         let Some(source) = self.ctx.db.game_world_entity().guid().find(source_guid) else {
             return false;
         };
-        crate::chat::apply_send_emote(self.ctx, source, 0, emote_id, target_guid).is_ok()
+        crate::creatures::rest::play_emote(self.ctx, source, emote_id, target_guid).is_ok()
     }
 
     fn eventai_start_spell(
@@ -1671,8 +1671,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
             super::MovementOperation::Evade(evade) => {
                 crate::combat::swing::stop_casting_for_evade(self.ctx, creature_guid);
                 crate::combat::disengage(self.ctx, creature_guid);
-                if !evade.combat_only && super::eventai_on_evade(self.ctx, creature_guid) {
-                    super::eventai_arrived_home(self.ctx, creature_guid);
+                if !evade.combat_only {
+                    if let Some(arrival) = super::eventai_on_evade(self.ctx, creature_guid) {
+                        super::eventai_arrived_home(self.ctx, creature_guid, arrival);
+                    }
                 }
                 true
             }

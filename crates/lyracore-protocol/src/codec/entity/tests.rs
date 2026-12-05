@@ -296,6 +296,62 @@ fn creature_create_carries_its_virtual_items() {
     assert_eq!(create.field(37), None, "the empty main hand is left out");
 }
 
+// Build 5875: UNIT_FIELD_BOUNDINGRADIUS 129, UNIT_FIELD_COMBATREACH 130, UNIT_FIELD_BYTES_1 138,
+// UNIT_NPC_EMOTESTATE 148.
+#[test]
+fn creature_create_carries_its_stand_state_emote_state_and_model_extents() {
+    let miner = EntityView {
+        guid: lyracore_shared::guid::creature(68, 1),
+        type_mask: lyracore_shared::constants::type_mask::CREATURE,
+        entry: 68,
+        scale_x: 1.0,
+        health: 100,
+        max_health: 100,
+        level: 55,
+        run_speed_mult_bp: 10_000,
+        unit_bytes_0: 0x0101,
+        unit_bytes_1: 8,
+        emote_state: 233,
+        model_extents: Some(ModelExtents {
+            bounding_radius: 0.306,
+            combat_reach: 1.5,
+        }),
+        ..Default::default()
+    };
+    let create = peer_sent(&miner, &[]);
+    assert_eq!(create.field(138), Some(8), "kneeling");
+    assert_eq!(create.field(148), Some(233));
+    assert_eq!(create.field(129), Some(0.306_f32.to_bits()));
+    assert_eq!(create.field(130), Some(1.5_f32.to_bits()));
+
+    let plain = EntityView {
+        unit_bytes_1: 0,
+        emote_state: 0,
+        model_extents: None,
+        ..miner
+    };
+    let create = peer_sent(&plain, &[]);
+    for field in [129, 130, 138, 148] {
+        assert_eq!(create.field(field), None, "field {field}");
+    }
+}
+
+#[test]
+fn a_character_create_carries_neither_an_emote_state_nor_model_extents() {
+    let character = EntityView {
+        emote_state: 233,
+        model_extents: Some(ModelExtents {
+            bounding_radius: 0.306,
+            combat_reach: 1.5,
+        }),
+        ..warrior_entity()
+    };
+    let create = peer_sent(&character, &[]);
+    for field in [129, 130, 148] {
+        assert_eq!(create.field(field), None, "field {field}");
+    }
+}
+
 // Build 5875: UNIT_FIELD_POWER1 23, UNIT_FIELD_MAXPOWER1 29.
 #[test]
 fn creature_create_carries_its_mana_and_leaves_out_an_empty_pool() {

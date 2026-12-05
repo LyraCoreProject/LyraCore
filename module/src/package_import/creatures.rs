@@ -158,7 +158,7 @@ fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
         }
         (ClaimTable::CreatureSpawn, Operation::Update) => {
             let spawns = ctx.db.game_creature_spawn();
-            let mut spawn = updated(row, spawns.guid().find(row.row_id()))?;
+            let mut spawn = updated_spawn(row, spawns.guid().find(row.row_id()))?;
             spawn.respawn_at = crate::time::now(ctx);
             spawns.guid().update(spawn);
         }
@@ -172,6 +172,16 @@ fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
         crate::creatures::despawn_creature_entity(ctx, row.row_id());
     }
     Ok(())
+}
+
+/// A delta that retimes a spawn and names no range drops the spawn's.
+fn updated_spawn(row: &TracedRow, stored: Option<CreatureSpawn>) -> Result<CreatureSpawn, String> {
+    let was = stored.as_ref().map(|spawn| spawn.respawn_secs);
+    let mut spawn = updated(row, stored)?;
+    if !row.fields().contains_key("respawn_max_secs") && was != Some(spawn.respawn_secs) {
+        spawn.respawn_max_secs = 0;
+    }
+    Ok(spawn)
 }
 
 /// A new spawn at its key's map and template, due to spawn now and never to despawn.
@@ -296,6 +306,42 @@ mod tests {
         assert_eq!(template.name, "Kindled Sentinel");
         assert_eq!(template.level, 12);
         assert_eq!(template.armor, 120);
+    }
+
+    #[test]
+    fn a_delta_that_retimes_a_spawn_drops_its_range() {
+        let retime = |fields| {
+            let plan = plan(&[artifact(
+                "example.retimer",
+                &creature_spawn_claim(
+                    REAL_MAP,
+                    REAL_CREATURE,
+                    REAL_CREATURE_SPAWN,
+                    "update",
+                    fields,
+                ),
+            )])
+            .expect("plan builds");
+            let stored = CreatureSpawn {
+                respawn_secs: 300,
+                respawn_max_secs: 600,
+                ..defaulted(plan.rows[0].row_id())
+            };
+            let spawn = updated_spawn(&plan.rows[0], Some(stored)).expect("row builds");
+            (spawn.respawn_secs, spawn.respawn_max_secs)
+        };
+
+        assert_eq!(
+            retime(r#"{"respawn_secs":{"type":"u32","value":120}}"#),
+            (120, 0)
+        );
+        assert_eq!(retime(A_POSITION), (300, 600));
+        assert_eq!(
+            retime(
+                r#"{"respawn_secs":{"type":"u32","value":120},"respawn_max_secs":{"type":"u32","value":180}}"#
+            ),
+            (120, 180)
+        );
     }
 
     #[test]

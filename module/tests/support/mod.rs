@@ -7,6 +7,7 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
 pub use lyracore_test_support::*;
 use serde_json::json;
+use wire_client::decode;
 
 pub const LEG_YD: f32 = 20.0;
 
@@ -53,6 +54,19 @@ pub fn world_spawn(
         life_seq: 0,
         source_guid: 0,
         instance_id: 0,
+        wander_distance: 0.0,
+        respawn_max_secs: 0,
+        spawn_flags: 0,
+        health_percent: 100,
+        mana_percent: 100,
+        stand_state: 0,
+        sheath_state: 1,
+        emote_state: 0,
+        mount_display_id: -1,
+        aura_1: 0,
+        aura_2: 0,
+        aura_3: 0,
+        aura_4: 0,
     }
 }
 
@@ -384,6 +398,104 @@ pub fn group_op(node: &Standalone, op: &str, actor_guid: u64, target_guid: u64, 
     let args = group_op_args(op, actor_guid, target_guid, arg_a);
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     node.assert_call("realm_group_op", &args);
+}
+
+/// Enters the world as a new human on its own Account; an Account holds one World Session.
+pub fn enter_viewer(shard: &Standalone, name: &str) -> (u64, ReducerConnection) {
+    let username = name.to_uppercase();
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    shard.assert_call(
+        "provision_account",
+        &[&format!("\"{username}\""), &credentials, &credentials],
+    );
+    let account = shard.query_rows(&format!(
+        "SELECT id FROM game_account WHERE username = '{username}'"
+    ))[0]["id"]
+        .clone();
+    shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            &format!("\"{name}\""),
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let guid: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_character WHERE name = '{name}'"
+        ))[0],
+        "guid",
+    );
+    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    connection.call("native_world_open", json!([42])).unwrap();
+    connection
+        .call("debug_native_enter_world", json!([guid]))
+        .unwrap();
+    (guid, connection)
+}
+
+const SMSG_UPDATE_OBJECT: u16 = 0x00a9;
+const SMSG_COMPRESSED_UPDATE_OBJECT: u16 = 0x01f6;
+
+/// The update kind and unsigned values of each object update for `guid` that `connection` sees.
+pub fn object_updates(
+    packets: &[NativePacket],
+    connection: u128,
+    guid: u64,
+) -> Vec<(u64, BTreeMap<String, u64>)> {
+    let mut packets = packets.to_vec();
+    packets.sort_by_key(|packet| packet.id);
+    packets
+        .into_iter()
+        .filter(|packet| match packet.audience {
+            NativeAudience::Grant(recipient) => recipient.connection == connection,
+            NativeAudience::Aoi { entity_guid, .. } => entity_guid == guid,
+            NativeAudience::Connection(recipient) => recipient == connection,
+            _ => false,
+        })
+        .filter(|packet| {
+            matches!(
+                packet.opcode,
+                Some(SMSG_UPDATE_OBJECT | SMSG_COMPRESSED_UPDATE_OBJECT)
+            )
+        })
+        .flat_map(|packet| {
+            let decoded = decode::decode(packet.opcode.unwrap(), &packet.body).unwrap();
+            let Some(decode::Field::List(objects)) = decoded.fields.get("objects") else {
+                panic!("an object update carries objects: {decoded:?}");
+            };
+            objects.clone()
+        })
+        .filter_map(|object| {
+            let decode::Field::Object(object) = object else {
+                return None;
+            };
+            let unsigned = |field: Option<&decode::Field>| match field {
+                Some(decode::Field::Unsigned(value) | decode::Field::Guid(value)) => Some(*value),
+                _ => None,
+            };
+            if unsigned(object.get("guid")) != Some(guid) {
+                return None;
+            }
+            let Some(decode::Field::Object(values)) = object.get("values") else {
+                return None;
+            };
+            let values = values
+                .iter()
+                .filter_map(|(name, field)| {
+                    unsigned(Some(field)).map(|value| (name.clone(), value))
+                })
+                .collect();
+            Some((unsigned(object.get("kind"))?, values))
+        })
+        .collect()
 }
 
 pub fn stage_group(realm: &Standalone, leader: u64, members: &[u64]) {

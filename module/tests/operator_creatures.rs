@@ -39,6 +39,15 @@ fn fields(shard: &Standalone) -> Value {
                     "unit_class",
                     "civilian",
                     "racial_leader",
+                    "mount_display_id",
+                    "aura_1",
+                    "aura_2",
+                    "aura_3",
+                    "aura_4",
+                    "damage_school",
+                    "immunity_flags",
+                    "spawn_spell_id",
+                    "traits",
                 ]
                 .contains(&key.as_str())
             })

@@ -140,6 +140,22 @@ pub fn build_display_values(guid: u64, display_id: u32) -> (u16, Vec<u8>) {
     })
 }
 
+/// A creature's stand state byte and UNIT_NPC_EMOTESTATE; `None` leaves a field out.
+pub fn build_creature_pose_values(
+    guid: u64,
+    unit_bytes_1: Option<u32>,
+    emote_state: Option<u32>,
+) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        if let Some(bytes) = unit_bytes_1 {
+            fields.set_u32(idx::UNIT_BYTES_1, bytes);
+        }
+        if let Some(emote) = emote_state {
+            fields.set_u32(idx::UNIT_NPC_EMOTESTATE, emote);
+        }
+    })
+}
+
 pub fn build_sheath_values(guid: u64, unit_bytes_2: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(idx::UNIT_BYTES_2, unit_bytes_2);

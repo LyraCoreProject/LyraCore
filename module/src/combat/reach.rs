@@ -107,6 +107,21 @@ pub(crate) fn combat_reach(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
     scaled_reach(&display, native_scale, unit)
 }
 
+/// A creature's combat reach, and its scale over its display's, from one read of the display row.
+pub(crate) fn creature_reach_and_scale(ctx: &ReducerContext, creature: &WorldEntity) -> (f32, f32) {
+    let reaches = ctx.db.game_display_combat_reach();
+    let Some(display) = reaches.display_id().find(creature.display_id) else {
+        return (DEFAULT_COMBAT_REACH_YD, 1.0);
+    };
+    let reach = scaled_reach(&display, None, creature);
+    let scale = if display.combat_reach > 0.0 {
+        reach / display.combat_reach
+    } else {
+        1.0
+    };
+    (reach, scale)
+}
+
 fn scaled_reach(
     display: &DisplayCombatReach,
     native_display_scale: Option<f32>,

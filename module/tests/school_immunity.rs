@@ -2,10 +2,12 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::creature_traits::SESSILE;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
-    A_IMMUNITY, A_MOD_DAMAGE_TAKEN, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
-    E_HEAL, E_NEXT_SWING, P_SCHOOL_MASK, T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
+    A_CONTROL, A_IMMUNITY, A_MOD_DAMAGE_TAKEN, A_MOD_STAT, A_PERIODIC_DAMAGE,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, E_NEXT_SWING, E_TAUNT, M_ROOT, P_SCHOOL_MASK,
+    T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_test_support::NativePacket;
 use serde_json::json;
@@ -38,6 +40,21 @@ const HEAL_FIXTURE: u32 = 5_117_204;
 const FROST_AREA_FIXTURE: u32 = 5_117_205;
 const DEBUFF_FIXTURE: u32 = 5_117_206;
 const FROST_DOT_FIXTURE: u32 = 5_117_207;
+const POISON_FIXTURE: u32 = 5_117_208;
+const TAUNT_FIXTURE: u32 = 5_117_209;
+const NATURE: u32 = 0x08;
+const ROOT_FIXTURE: u32 = 5_117_210;
+const STAT_FIXTURE: u32 = 5_117_211;
+const FIRE: u32 = 0x04;
+// vmangos SpellSchools index of FIRE, as game_world_entity.melee_school stores it.
+const FIRE_SCHOOL: u8 = 2;
+// vmangos CreatureImmunityFlags CREATURE_IMMUNITY_MOD_STAT.
+const IMMUNITY_MOD_STAT: u32 = 0x04;
+// Spell.dbc DispelType DISPEL_POISON.
+const DISPEL_POISON: u8 = 4;
+// vmangos CreatureImmunityFlags CREATURE_IMMUNITY_TAUNT and CREATURE_IMMUNITY_POISON.
+const IMMUNITY_TAUNT: u32 = 0x02;
+const IMMUNITY_POISON: u32 = 0x20;
 const DOT_PERIOD_MS: u32 = 3_000;
 // 50 ms scheduler ticks that pass one DoT period.
 const ONE_PERIOD_TICKS: &str = "61";
@@ -420,6 +437,187 @@ fn a_wand_shot_on_a_creature_whose_template_is_immune_to_the_wands_school_deals_
     assert_eq!(health(&standalone, wolf), WOLF_HEALTH);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_poison_on_a_creature_whose_template_is_immune_to_poison_reports_immune() {
+    let mut standalone = Standalone::start("template-immunity-poison");
+    let wolf = stage(&mut standalone);
+    insert_spell(
+        &standalone,
+        POISON_FIXTURE,
+        &[
+            ("school_mask", &NATURE),
+            ("dispel_type", &DISPEL_POISON),
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+        ],
+        &[
+            ("kind", &E_DAMAGE),
+            ("base_points", &50),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
+    set_template_immunity_flags(&standalone, IMMUNITY_POISON);
+
+    let go = cast_go(&standalone, POISON_FIXTURE, wolf);
+    assert_eq!(
+        go["miss_info"], MISS_IMMUNE,
+        "vmangos Creature::InitEntry makes the template immune to the poison dispel type"
+    );
+    assert_eq!(health(&standalone, wolf), WOLF_HEALTH);
+
+    set_template_immunity_flags(&standalone, 0);
+    let go = cast_go(&standalone, POISON_FIXTURE, wolf);
+    assert_eq!(go["miss_info"], MISS_NONE);
+    assert!(
+        health(&standalone, wolf) < WOLF_HEALTH,
+        "without the flag the same poison lands"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_taunt_on_a_creature_whose_template_is_immune_to_taunt_forces_no_victim() {
+    let mut standalone = Standalone::start("template-immunity-taunt");
+    let wolf = stage(&mut standalone);
+    insert_spell(
+        &standalone,
+        TAUNT_FIXTURE,
+        &[
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+        ],
+        &[("kind", &E_TAUNT), ("target", &T_TARGET_ENEMY)],
+    );
+    let forced_victims = || {
+        standalone.query_rows(&format!(
+            "SELECT forced_target_guid FROM game_taunt_lock WHERE creature_guid = {wolf}"
+        ))
+    };
+    set_template_immunity_flags(&standalone, IMMUNITY_TAUNT);
+
+    cast_go(&standalone, TAUNT_FIXTURE, wolf);
+    assert!(
+        forced_victims().is_empty(),
+        "a template immune to taunt is not forced onto its taunter"
+    );
+
+    set_template_immunity_flags(&standalone, 0);
+    cast_go(&standalone, TAUNT_FIXTURE, wolf);
+    assert_eq!(
+        forced_victims()
+            .first()
+            .map(|lock| lock["forced_target_guid"].as_str()),
+        Some("1"),
+        "without the flag the same taunt forces the creature onto its caster"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_sessile_creature_cannot_be_rooted() {
+    let mut standalone = Standalone::start("template-immunity-sessile");
+    let wolf = stage(&mut standalone);
+    insert_debuff(&standalone, ROOT_FIXTURE, A_CONTROL, M_ROOT);
+    let sessile = |traits: u32| {
+        standalone.assert_sql(&format!(
+            "UPDATE game_world_entity SET traits = {traits} WHERE guid = {wolf}"
+        ));
+    };
+
+    sessile(SESSILE);
+    cast_go(&standalone, ROOT_FIXTURE, wolf);
+    assert!(auras(&standalone, wolf, ROOT_FIXTURE).is_empty());
+
+    sessile(0);
+    cast_go(&standalone, ROOT_FIXTURE, wolf);
+    assert_eq!(
+        auras(&standalone, wolf, ROOT_FIXTURE).len(),
+        1,
+        "without the trait the same root holds the creature"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_template_immune_to_stat_changes_takes_no_stat_aura() {
+    let mut standalone = Standalone::start("template-immunity-mod-stat");
+    let wolf = stage(&mut standalone);
+    insert_debuff(&standalone, STAT_FIXTURE, A_MOD_STAT, 0);
+    set_template_immunity_flags(&standalone, IMMUNITY_MOD_STAT);
+
+    cast_go(&standalone, STAT_FIXTURE, wolf);
+    assert!(auras(&standalone, wolf, STAT_FIXTURE).is_empty());
+
+    set_template_immunity_flags(&standalone, 0);
+    cast_go(&standalone, STAT_FIXTURE, wolf);
+    assert_eq!(
+        auras(&standalone, wolf, STAT_FIXTURE).len(),
+        1,
+        "without the flag the same debuff lands"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creatures_fire_melee_is_fire_damage_to_its_victim() {
+    let mut standalone = Standalone::start("creature-melee-school");
+    let wolf = stage(&mut standalone);
+    standalone.assert_sql(&format!(
+        "UPDATE game_world_entity SET melee_school = {FIRE_SCHOOL} WHERE guid = {wolf}"
+    ));
+    let events = subscribe_with_fence(&standalone, &[SWING_EVENTS]);
+    // Draws at the top of the Attack Table: a normal hit.
+    standalone.assert_call(
+        "debug_script_swing_draws",
+        &[&wolf.to_string(), "[9999,9999,9999,9999]"],
+    );
+    standalone.assert_call("debug_engage", &[&wolf.to_string(), &PLAYER.to_string()]);
+    let next_swing = |seen: usize| {
+        standalone.force_melee_swing(wolf);
+        standalone.assert_call("debug_advance_roll_batch", &["4"]);
+        fence_subscription(&standalone, &events);
+        let swings: Vec<_> = event_rows(&events, "game_combat_event_live")
+            .into_iter()
+            .filter(|row| row["attacker_guid"] == wolf.to_string())
+            .collect();
+        assert_eq!(swings.len(), seen + 1);
+        swings[seen].clone()
+    };
+
+    let landed = next_swing(0);
+    assert_ne!(landed["damage"], "0", "{landed:?}");
+    assert_eq!(landed["resisted"], "0", "the Character has no resistance");
+    assert_eq!(landed["school"], FIRE_SCHOOL.to_string());
+
+    give_immunity_aura(&standalone, PLAYER, FIRE, SOURCE_SCHOOL_IMMUNITY);
+    let before = health(&standalone, PLAYER);
+    let immune = next_swing(1);
+    assert_eq!(immune["hit_info"], HIT_INFO_IMMUNE);
+    assert_eq!(health(&standalone, PLAYER), before);
+}
+
+fn insert_debuff(standalone: &Standalone, spell_id: u32, kind: u8, p0: i32) {
+    insert_spell(
+        standalone,
+        spell_id,
+        &[
+            ("range_yd", &30),
+            ("duration_ms", &30_000),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+        ],
+        &[
+            ("kind", &kind),
+            ("p_0", &p0),
+            ("base_points", &-5),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
+}
+
 fn insert_spell(standalone: &Standalone, spell_id: u32, spell: &[Field], effect: &[Field]) {
     let name = format!("School immunity fixture {spell_id}");
     let mut spell_row: Vec<Field> = vec![("spell_id", &spell_id), ("name", &name)];
@@ -600,6 +798,13 @@ fn spawn_wolf(standalone: &Standalone) -> u64 {
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
     ));
     wolf
+}
+
+fn set_template_immunity_flags(standalone: &Standalone, flags: u32) {
+    standalone.assert_sql(&format!(
+        "UPDATE game_creature_template SET immunity_flags = {flags} \
+         WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
 }
 
 fn set_template_school_immunity(standalone: &Standalone, mask: u32) {

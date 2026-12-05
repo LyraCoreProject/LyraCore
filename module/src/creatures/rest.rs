@@ -1,0 +1,339 @@
+//! A creature's rest state: what vmangos `Creature::LoadCreatureAddon` shows outside combat.
+
+use lyracore_shared::constants::{self, creature_traits, sheath_state, unit_dynamic_flags};
+use lyracore_shared::spell::taxonomy::KIND_AURA_BIT;
+use spacetimedb::ReducerContext;
+
+use super::spawn::{CreatureSpawn, CreatureTemplate};
+use crate::{
+    game_creature_spawn, game_creature_template, game_spell_effect, game_world_entity, WorldEntity,
+};
+
+const STAND_STATE_MASK: u32 = 0xFF;
+
+impl WorldEntity {
+    /// Shows `spawn`'s rest state and notes whether it has one; `holds` picks the spells that count.
+    pub(crate) fn take_rest(
+        &mut self,
+        spawn: &CreatureSpawn,
+        template: &CreatureTemplate,
+        holds: impl Fn(u32) -> bool,
+    ) {
+        self.unit_bytes_1 = (self.unit_bytes_1 & !STAND_STATE_MASK) | u32::from(spawn.stand_state);
+        self.unit_bytes_2 = sheath_state::packed_with(self.unit_bytes_2, spawn.sheath_state);
+        self.emote_state = spawn.emote_state;
+        self.mount_display_id = spawn.rest_mount(template);
+        if template.traits & creature_traits::APPEARS_DEAD != 0 {
+            self.dynamic_flags |= unit_dynamic_flags::DEAD;
+        }
+        let rests = spawn.stand_state != 0
+            || spawn.emote_state != 0
+            || self.mount_display_id != 0
+            || spawn.rest_auras(template).into_iter().any(holds);
+        self.traits = if rests {
+            self.traits | creature_traits::RESTS
+        } else {
+            self.traits & !creature_traits::RESTS
+        };
+    }
+
+    /// vmangos `Creature::OnEnterCombat`: a creature stands up, drops its emote state and dismounts.
+    pub(crate) fn leave_rest(&mut self) {
+        self.unit_bytes_1 &= !STAND_STATE_MASK;
+        self.emote_state = 0;
+        self.mount_display_id = 0;
+    }
+
+    /// vmangos `Pet::Create` gives a pet no rest state; `EffectSummonGuardian` loads a guardian's.
+    pub(crate) fn forgo_rest(&mut self) {
+        self.leave_rest();
+        self.traits &= !creature_traits::RESTS;
+    }
+}
+
+/// Casts a new creature's rest Auras and spawn spell.
+pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
+    let Some(template) = ctx.db.game_creature_template().entry().find(creature.entry) else {
+        return;
+    };
+    if creature.has_trait(creature_traits::RESTS) {
+        let spawn = ctx.db.game_creature_spawn().guid().find(creature.guid);
+        hold_rest_auras(ctx, creature, rest_auras(spawn.as_ref(), &template));
+    }
+    if template.spawn_spell_id == 0 {
+        return;
+    }
+    if let Err(reason) = crate::spell::cast_triggered(
+        ctx,
+        creature.guid,
+        template.spawn_spell_id,
+        creature.level as u8,
+        creature.guid,
+    ) {
+        spacetimedb::log::warn!(
+            "creature {} cannot cast its spawn spell {}: {reason}",
+            creature.guid,
+            template.spawn_spell_id
+        );
+    }
+}
+
+/// vmangos `HomeMovementGenerator::Finalize`: shows the rest state again and recasts its Auras.
+pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
+    let Some(mut creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
+        return;
+    };
+    let (Some(template), Some(spawn)) = (
+        ctx.db.game_creature_template().entry().find(creature.entry),
+        ctx.db.game_creature_spawn().guid().find(creature_guid),
+    ) else {
+        return;
+    };
+    let pose = |unit: &WorldEntity| {
+        (
+            unit.unit_bytes_1,
+            unit.unit_bytes_2,
+            unit.emote_state,
+            unit.mount_display_id,
+            unit.dynamic_flags,
+            unit.traits,
+        )
+    };
+    let before = pose(&creature);
+    creature.take_rest(&spawn, &template, |spell_id| holds_aura(ctx, spell_id));
+    let creature = if pose(&creature) == before {
+        creature
+    } else {
+        creature.update(ctx)
+    };
+    hold_rest_auras(ctx, &creature, spawn.rest_auras(&template));
+}
+
+/// vmangos `HandleEmote`: a creature holds a state emote, 0 clears it, others play once.
+pub(crate) fn play_emote(
+    ctx: &ReducerContext,
+    mut unit: WorldEntity,
+    emote_id: u32,
+    target_guid: u64,
+) -> Result<(), crate::Refusal> {
+    if unit.is_player() || (emote_id != 0 && !constants::emote::is_state(emote_id)) {
+        return crate::chat::apply_send_emote(ctx, unit, 0, emote_id, target_guid);
+    }
+    if unit.dead {
+        return Err("a dead creature cannot emote".into());
+    }
+    if unit.emote_state != emote_id {
+        unit.emote_state = emote_id;
+        unit.update(ctx);
+    }
+    Ok(())
+}
+
+/// Whether `unit_guid` is a creature that keeps its positive Auras through an evade.
+pub(crate) fn keeps_positive_auras_on_evade(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(unit_guid)
+        .is_some_and(|unit| unit.has_trait(creature_traits::KEEPS_POSITIVE_AURAS))
+}
+
+/// The squared distance from spawn that counts as home: the leash, or a longer wander.
+pub(crate) fn home_leash_sq(wander_distance: f32) -> f32 {
+    super::ai::RETURN_LEASH_SQ.max(wander_distance * wander_distance)
+}
+
+fn rest_auras(spawn: Option<&CreatureSpawn>, template: &CreatureTemplate) -> [u32; 4] {
+    match spawn {
+        Some(spawn) => spawn.rest_auras(template),
+        None => [
+            template.aura_1,
+            template.aura_2,
+            template.aura_3,
+            template.aura_4,
+        ],
+    }
+}
+
+// Casting a spell that leaves no Aura would fire it at once, where vmangos holds its Aura.
+pub(crate) fn holds_aura(ctx: &ReducerContext, spell_id: u32) -> bool {
+    spell_id != 0
+        && ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(&spell_id)
+            .any(|effect| effect.kind & KIND_AURA_BIT != 0)
+}
+
+// As vmangos `LoadDefaultAuras`, casts each spell whose Aura the creature does not hold.
+fn hold_rest_auras(ctx: &ReducerContext, creature: &WorldEntity, spells: [u32; 4]) {
+    for spell_id in spells
+        .into_iter()
+        .filter(|&spell_id| holds_aura(ctx, spell_id))
+    {
+        if crate::spell::auras_on(ctx, creature.guid).any(|aura| aura.spell_id == spell_id) {
+            continue;
+        }
+        if let Err(reason) =
+            crate::spell::cast_unseen_on_self(ctx, creature.guid, spell_id, creature.level as u8)
+        {
+            spacetimedb::log::warn!(
+                "creature {} cannot cast its rest Aura {spell_id}: {reason}",
+                creature.guid
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spawn() -> CreatureSpawn {
+        crate::world_rows::defaulted(7)
+    }
+
+    fn template() -> CreatureTemplate {
+        CreatureTemplate::blank(1, "Rester")
+    }
+
+    fn every_spell(spell_id: u32) -> bool {
+        spell_id != 0
+    }
+
+    #[test]
+    fn a_spawn_with_no_rest_state_stands_armed_and_rides_its_templates_mount() {
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        creature.take_rest(
+            &spawn(),
+            &CreatureTemplate {
+                mount_display_id: 2_404,
+                ..template()
+            },
+            every_spell,
+        );
+        assert_eq!(creature.unit_bytes_1 & STAND_STATE_MASK, 0);
+        assert_eq!(creature.unit_bytes_2 & 0xFF, u32::from(sheath_state::MELEE));
+        assert_eq!(creature.emote_state, 0);
+        assert_eq!(creature.mount_display_id, 2_404);
+        assert_ne!(creature.traits & creature_traits::RESTS, 0);
+        creature.forgo_rest();
+        assert_eq!((creature.mount_display_id, creature.traits), (0, 0));
+        creature.take_rest(&spawn(), &template(), every_spell);
+        assert_eq!(creature.traits, 0, "a creature with no rest state");
+    }
+
+    #[test]
+    fn a_rest_spell_that_leaves_no_aura_is_no_rest_state() {
+        let named = CreatureSpawn {
+            aura_1: 11_966,
+            ..spawn()
+        };
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        creature.take_rest(&named, &template(), |_| false);
+        assert_eq!(creature.traits, 0);
+        creature.take_rest(&named, &template(), every_spell);
+        assert_ne!(creature.traits & creature_traits::RESTS, 0);
+    }
+
+    #[test]
+    fn a_spawns_own_rest_state_replaces_its_templates() {
+        let resting = CreatureSpawn {
+            stand_state: 3,
+            sheath_state: sheath_state::UNARMED,
+            emote_state: 233,
+            mount_display_id: 0,
+            aura_1: 11_966,
+            ..spawn()
+        };
+        let mounted = CreatureTemplate {
+            mount_display_id: 2_404,
+            aura_1: 3_616,
+            aura_2: 8_876,
+            ..template()
+        };
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        creature.unit_bytes_1 = 0x0100_0000;
+        creature.take_rest(&resting, &mounted, every_spell);
+        assert_eq!(creature.unit_bytes_1, 0x0100_0003, "the other bytes stay");
+        assert_eq!(creature.unit_bytes_2 & 0xFF, 0);
+        assert_eq!(creature.emote_state, 233);
+        assert_eq!(creature.mount_display_id, 0, "0 rides no mount");
+        assert_eq!(resting.rest_auras(&mounted), [11_966, 0, 0, 0]);
+        assert_eq!(spawn().rest_auras(&mounted), [3_616, 8_876, 0, 0]);
+    }
+
+    #[test]
+    fn combat_stands_a_creature_up_and_takes_its_emote_state_and_mount() {
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        creature.unit_bytes_1 = 0x0100_0008;
+        creature.unit_bytes_2 = u32::from(sheath_state::MELEE);
+        creature.emote_state = 233;
+        creature.mount_display_id = 2_404;
+        creature.leave_rest();
+        assert_eq!(creature.unit_bytes_1, 0x0100_0000);
+        assert_eq!(creature.unit_bytes_2, u32::from(sheath_state::MELEE));
+        assert_eq!((creature.emote_state, creature.mount_display_id), (0, 0));
+    }
+
+    #[test]
+    fn a_template_that_appears_dead_spawns_with_the_dead_flag() {
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        creature.take_rest(
+            &spawn(),
+            &CreatureTemplate {
+                traits: creature_traits::APPEARS_DEAD,
+                ..template()
+            },
+            every_spell,
+        );
+        assert_eq!(creature.dynamic_flags, unit_dynamic_flags::DEAD);
+    }
+
+    #[test]
+    fn a_death_rolls_its_respawn_delay_across_the_spawns_range() {
+        let ranged = CreatureSpawn {
+            respawn_secs: 300,
+            respawn_max_secs: 600,
+            ..spawn()
+        };
+        assert_eq!(ranged.respawn_delay_secs(0, 0), 300);
+        assert_eq!(ranged.respawn_delay_secs(300, 0), 600);
+        assert_eq!(ranged.respawn_delay_secs(301, 0), 300);
+        let fixed = CreatureSpawn {
+            respawn_secs: 300,
+            ..spawn()
+        };
+        assert_eq!(fixed.respawn_delay_secs(12_345, 0), 300);
+        let spread = CreatureSpawn {
+            spawn_flags: constants::creature_spawn_flags::RANDOM_RESPAWN_TIME,
+            ..fixed
+        };
+        assert_eq!(spread.respawn_delay_secs(0, 0), 270);
+        assert_eq!(spread.respawn_delay_secs(0, 20), 330);
+        assert_eq!(spread.respawn_delay_secs(0, 21), 270);
+    }
+
+    #[test]
+    fn an_operators_new_respawn_delay_drops_the_spawns_range() {
+        let ranged = CreatureSpawn {
+            respawn_secs: 300,
+            respawn_max_secs: 600,
+            ..spawn()
+        };
+        let mut moved = ranged.clone();
+        moved.set_respawn_secs(300);
+        assert_eq!((moved.respawn_secs, moved.respawn_max_secs), (300, 600));
+        let mut retimed = ranged;
+        retimed.set_respawn_secs(120);
+        assert_eq!((retimed.respawn_secs, retimed.respawn_max_secs), (120, 0));
+    }
+
+    #[test]
+    fn a_long_wander_widens_the_home_leash() {
+        assert_eq!(home_leash_sq(0.0), super::super::ai::RETURN_LEASH_SQ);
+        assert_eq!(home_leash_sq(5.0), super::super::ai::RETURN_LEASH_SQ);
+        assert_eq!(home_leash_sq(20.0), 400.0);
+    }
+}

@@ -142,6 +142,9 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         } else {
             super::creature::virtual_items(ctx, e.guid)
         },
+        emote_state: e.emote_state,
+        model_extents: (!e.is_player())
+            .then(|| crate::creatures::presentation::model_extents(ctx, e)),
     }
 }
 

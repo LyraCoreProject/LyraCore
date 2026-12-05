@@ -304,6 +304,24 @@
         "spawn_flags": 255
       }
     },
+    "creature_addon": {
+      "columns": {
+        "integer": [
+          "display_id",
+          "emote_state",
+          "equipment_id",
+          "guid",
+          "mount_display_id",
+          "patch",
+          "sheath_state",
+          "stand_state"
+        ],
+        "text": [
+          "auras"
+        ]
+      },
+      "locked_rows": 3425
+    },
     "creature_ai_events": {
       "columns": {
         "integer": [
@@ -1147,6 +1165,7 @@
         "integer": [
           "base_attack_time",
           "civilian",
+          "damage_school",
           "display_id1",
           "display_id2",
           "display_id3",
@@ -1168,6 +1187,7 @@
           "level_min",
           "loot_id",
           "mechanic_immune_mask",
+          "mount_display_id",
           "npc_flags",
           "patch",
           "pet_family",

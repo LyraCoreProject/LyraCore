@@ -1,15 +1,11 @@
 mod support;
 
-use std::collections::BTreeMap;
-
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::packing::power_type::MANA;
 use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, E_SUMMON_PET, P_ENTRY, T_SELF};
-use lyracore_test_support::{NativeAudience, NativePacket};
 use serde_json::json;
-use support::{number, ReducerConnection, Standalone};
-use wire_client::decode::{self, Field};
+use support::{enter_viewer, number, object_updates, Standalone};
 
 const MAX_MANA: u32 = 300;
 const COST: u32 = 10;
@@ -17,8 +13,6 @@ const CREATURE_SPELL: u32 = 5_142_202;
 const SUMMON_PET: u32 = 5_142_203;
 // A Character's pet keeps its owner's low guid under the unit high part.
 const PET: u64 = lyracore_shared::guid::compose(lyracore_shared::guid::UNIT, 1);
-const SMSG_UPDATE_OBJECT: u16 = 0x00a9;
-const SMSG_COMPRESSED_UPDATE_OBJECT: u16 = 0x01f6;
 // Build 5875 UNIT_FIELD_POWER1 and UNIT_FIELD_MAXPOWER1.
 const POWER1: &str = "field_23";
 const MAXPOWER1: &str = "field_29";
@@ -38,47 +32,6 @@ fn fixture(name: &str) -> Standalone {
     shard
 }
 
-/// Enters the world as a new human on its own Account; an Account holds one World Session.
-fn enter_viewer(shard: &Standalone, name: &str) -> (u64, ReducerConnection) {
-    let username = name.to_uppercase();
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    let account = shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone();
-    shard.assert_call(
-        "create_character",
-        &[
-            &account,
-            &format!("\"{name}\""),
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let guid: u64 = number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    );
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
-    (guid, connection)
-}
-
 fn wolf(shard: &Standalone) -> u64 {
     shard
         .query_rows(&format!(
@@ -95,60 +48,6 @@ fn mana(shard: &Standalone, creature: u64) -> (u32, u32) {
         "SELECT power, max_power FROM game_world_entity WHERE guid = {creature}"
     ))[0];
     (number(row, "power"), number(row, "max_power"))
-}
-
-/// The update kind and unsigned values of each object update for `guid` that `connection` sees.
-fn object_updates(
-    packets: &[NativePacket],
-    connection: u128,
-    guid: u64,
-) -> Vec<(u64, BTreeMap<String, u64>)> {
-    let mut packets = packets.to_vec();
-    packets.sort_by_key(|packet| packet.id);
-    packets
-        .into_iter()
-        .filter(|packet| match packet.audience {
-            NativeAudience::Grant(recipient) => recipient.connection == connection,
-            NativeAudience::Aoi { entity_guid, .. } => entity_guid == guid,
-            NativeAudience::Connection(recipient) => recipient == connection,
-            _ => false,
-        })
-        .filter(|packet| {
-            matches!(
-                packet.opcode,
-                Some(SMSG_UPDATE_OBJECT | SMSG_COMPRESSED_UPDATE_OBJECT)
-            )
-        })
-        .flat_map(|packet| {
-            let decoded = decode::decode(packet.opcode.unwrap(), &packet.body).unwrap();
-            let Some(Field::List(objects)) = decoded.fields.get("objects") else {
-                panic!("an object update carries objects: {decoded:?}");
-            };
-            objects.clone()
-        })
-        .filter_map(|object| {
-            let Field::Object(object) = object else {
-                return None;
-            };
-            let unsigned = |field: Option<&Field>| match field {
-                Some(Field::Unsigned(value) | Field::Guid(value)) => Some(*value),
-                _ => None,
-            };
-            if unsigned(object.get("guid")) != Some(guid) {
-                return None;
-            }
-            let Some(Field::Object(values)) = object.get("values") else {
-                return None;
-            };
-            let values = values
-                .iter()
-                .filter_map(|(name, field)| {
-                    unsigned(Some(field)).map(|value| (name.clone(), value))
-                })
-                .collect();
-            Some((unsigned(object.get("kind"))?, values))
-        })
-        .collect()
 }
 
 #[test]

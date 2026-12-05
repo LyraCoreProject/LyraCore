@@ -7,7 +7,7 @@ mod targeting;
 pub(crate) use impact::land_spell_impact;
 pub(crate) use resolve::{
     apply_item_auras, apply_spell_auras, apply_spell_auras_with_amount, begin_cast,
-    begin_loaded_cast, cast_aura_triggered, cast_triggered, charge_spell_cost,
+    begin_loaded_cast, cast_aura_triggered, cast_triggered, cast_unseen_on_self, charge_spell_cost,
     check_cast_start_gates, check_list_cast_gates, clear_dead_callback_cast_admission,
     complete_cast, global_cooldown_end, is_area_spell, record_spell_cooldown, refund_avoided_cost,
     resolve_cast, start_creature_spell, start_list_spell, start_spell_cooldown, CastRequest,

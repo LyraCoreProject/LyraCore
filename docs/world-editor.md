@@ -45,8 +45,8 @@ Refusal rolls back the whole save, and Meld shows its message.
 - A creature changed to another entry is deleted and created again, because its guid holds the entry.
 - The Realm gives new spawns their guids, so Meld reads the region again after a save that added any.
   A new creature's patrol is saved by the next save, once it has a guid.
-- Fields a LyraCore spawn has no column for (scale, equipment and pose, wander distance, formations,
-  pools) are listed as not written.
+- Fields a spawn edit cannot carry (scale, equipment and pose, wander distance, formations, pools)
+  are listed as not written.
 - A region shows only the pooled gameobjects their pools rolled. Saving one moves its pool member
   within its map, so later rolls stand at the new place. Moving one to another map or deleting one
   is refused, because the import owns the pool.

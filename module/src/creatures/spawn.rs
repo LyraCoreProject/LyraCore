@@ -88,6 +88,31 @@ pub struct CreatureTemplate {
     // vmangos `racial_leader`: killing it is an honorable kill worth 488 honor.
     #[default(false)]
     pub racial_leader: bool,
+
+    // The mount a spawn of this entry rides unless its own row names one; 0 for none.
+    #[default(0u32)]
+    pub mount_display_id: u32,
+    // vmangos `auras`: the spells whose Auras a spawn holds unless its own row names any.
+    #[default(0u32)]
+    pub aura_1: u32,
+    #[default(0u32)]
+    pub aura_2: u32,
+    #[default(0u32)]
+    pub aura_3: u32,
+    #[default(0u32)]
+    pub aura_4: u32,
+    // vmangos `damage_school`: the school index of its melee.
+    #[default(0u8)]
+    pub damage_school: u8,
+    // vmangos `immunity_flags` without the area bit: `constants::creature_immunity`.
+    #[default(0u32)]
+    pub immunity_flags: u32,
+    // vmangos `spawn_spell_id`: the spell a creature casts on itself as it spawns.
+    #[default(0u32)]
+    pub spawn_spell_id: u32,
+    // Behavior bits of `constants::creature_traits`.
+    #[default(0u32)]
+    pub traits: u32,
 }
 
 impl CreatureTemplate {
@@ -96,6 +121,15 @@ impl CreatureTemplate {
             name: name.to_string(),
             ..crate::world_rows::defaulted(entry)
         }
+    }
+
+    /// vmangos `InitializeReactState`: whether the creature attacks what only comes near.
+    pub(crate) fn attacks_on_sight(&self) -> bool {
+        self.traits & constants::creature_traits::IGNORES_SIGHT == 0
+    }
+
+    pub(crate) fn gives_kill_xp(&self) -> bool {
+        self.traits & constants::creature_traits::NO_KILL_XP == 0
     }
 }
 
@@ -322,6 +356,40 @@ pub struct CreatureSpawn {
     pub instance_id: u64,
     #[default(0u64)]
     pub source_guid: u64,
+
+    // Yards a wandering spawn strays from its position; 0 takes `ai::WANDER_RADIUS`.
+    #[default(0.0f32)]
+    pub wander_distance: f32,
+    // The longest respawn delay; each death rolls from `respawn_secs` to it, and 0 names no range.
+    #[default(0u32)]
+    pub respawn_max_secs: u32,
+    // vmangos `spawn_flags`: `constants::creature_spawn_flags`.
+    #[default(0u32)]
+    pub spawn_flags: u32,
+    // The share of its health and mana a new life starts with.
+    #[default(100u8)]
+    pub health_percent: u8,
+    #[default(100u8)]
+    pub mana_percent: u8,
+    // vmangos `creature_addon`: what the spawn shows at rest, applied by `creatures/rest.rs`.
+    #[default(0u8)]
+    pub stand_state: u8,
+    #[default(1u8)]
+    pub sheath_state: u8,
+    #[default(0u32)]
+    pub emote_state: u32,
+    // -1 rides the template's mount, 0 rides none.
+    #[default(-1i32)]
+    pub mount_display_id: i32,
+    // The spells whose Auras the spawn holds in place of its template's.
+    #[default(0u32)]
+    pub aura_1: u32,
+    #[default(0u32)]
+    pub aura_2: u32,
+    #[default(0u32)]
+    pub aura_3: u32,
+    #[default(0u32)]
+    pub aura_4: u32,
 }
 
 impl CreatureSpawn {
@@ -344,12 +412,51 @@ impl CreatureSpawn {
             orientation,
             respawn_at: crate::time::timer_never(ctx),
             despawn_at: crate::time::timer_never(ctx),
-            movement_type: MOVEMENT_IDLE,
-            respawn_secs: 0,
-            life_seq: 0,
             instance_id,
-            source_guid: 0,
+            ..crate::world_rows::defaulted(guid)
         }
+    }
+
+    /// The spells whose Auras this spawn holds at rest: its own, else its template's.
+    pub(crate) fn rest_auras(&self, template: &CreatureTemplate) -> [u32; 4] {
+        let own = [self.aura_1, self.aura_2, self.aura_3, self.aura_4];
+        if own != [0; 4] {
+            return own;
+        }
+        [
+            template.aura_1,
+            template.aura_2,
+            template.aura_3,
+            template.aura_4,
+        ]
+    }
+
+    /// The mount this spawn rides at rest; 0 for none.
+    pub(crate) fn rest_mount(&self, template: &CreatureTemplate) -> u32 {
+        u32::try_from(self.mount_display_id).unwrap_or(template.mount_display_id)
+    }
+
+    /// Sets the one respawn delay an Operator names; a changed delay drops the spawn's range.
+    pub(crate) fn set_respawn_secs(&mut self, respawn_secs: u32) {
+        if self.respawn_secs != respawn_secs {
+            self.respawn_max_secs = 0;
+        }
+        self.respawn_secs = respawn_secs;
+    }
+
+    /// One death's delay: a roll across the range, then `RANDOM_RESPAWN_TIME`'s 90 to 110%.
+    pub(crate) fn respawn_delay_secs(&self, roll: u32, spread_roll: u32) -> u32 {
+        let (min, max) = (self.respawn_secs, self.respawn_max_secs);
+        let delay = if max > min {
+            min + roll % (max - min + 1)
+        } else {
+            min
+        };
+        if self.spawn_flags & constants::creature_spawn_flags::RANDOM_RESPAWN_TIME == 0 {
+            return delay;
+        }
+        let percent = u64::from(90 + spread_roll % 21);
+        u32::try_from(u64::from(delay) * percent / 100).unwrap_or(u32::MAX)
     }
 }
 
@@ -430,6 +537,11 @@ pub(crate) fn scale_health_for_rank(base_health: u32, rank: u8) -> u32 {
 )]
 pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut entity: WorldEntity) {
     let worn = super::event_data::wear_at_spawn(ctx, &mut entity);
+    // vmangos `Pet::InitStatsForLevel`: a 1.12 pet or guardian swings physical, whatever school its
+    // template names.
+    if entity.owner_guid != 0 {
+        entity.melee_school = 0;
+    }
     if let Some(floor) = crate::vmap::floor_z(
         ctx,
         entity.map_id,
@@ -452,10 +564,15 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
         &entity,
         super::event_data::worn_equipment(&worn),
     );
-    entity.insert(ctx);
+    let entity = entity.insert(ctx);
+    super::rest::settle_at_spawn(ctx, &entity);
     super::event_data::cast_at_spawn(ctx, payload.guid, &worn);
     // Fire after insertion because handlers may resolve the creature by guid.
     crate::hooks::fire_on_creature_spawn(ctx, &payload);
+}
+
+fn starting_pool(full: u32, percent: u8) -> u32 {
+    (u64::from(full) * u64::from(percent.min(100)) / 100) as u32
 }
 
 pub(crate) fn build_creature_entity(
@@ -466,6 +583,10 @@ pub(crate) fn build_creature_entity(
     instance_id: u64,
 ) -> WorldEntity {
     let mut entity = build_creature_from_template(spawn, tmpl, rand, instance_id);
+    // Only the catalogue says which rest spells leave an Aura.
+    entity.take_rest(spawn, tmpl, |spell_id| {
+        super::rest::holds_aura(ctx, spell_id)
+    });
     if let Some(stats) = super::catalogue::level_stats(ctx, tmpl, entity.level) {
         entity.health = stats.health;
         entity.max_health = stats.health;
@@ -473,6 +594,8 @@ pub(crate) fn build_creature_entity(
         entity.power = stats.mana;
         entity.max_power = stats.mana;
     }
+    entity.health = starting_pool(entity.max_health, spawn.health_percent).max(1);
+    entity.power = starting_pool(entity.power, spawn.mana_percent);
     let (display_id, scale) = super::catalogue::display(ctx, tmpl, ctx.random());
     entity.display_id = display_id;
     entity.native_display_id = display_id;
@@ -495,7 +618,7 @@ pub(crate) fn build_creature_from_template(
     );
     let health = scale_health_for_rank(rolled_health, tmpl.rank);
     let mana = template_mana(tmpl, level);
-    WorldEntity {
+    let mut entity = WorldEntity {
         type_mask: constants::type_mask::CREATURE,
         entry: spawn.entry,
         scale_x: tmpl.scale,
@@ -514,13 +637,17 @@ pub(crate) fn build_creature_from_template(
         off_hand_swing_time_ms: tmpl.base_attack_time_ms,
         npc_flags: tmpl.npc_flags,
         armor: tmpl.armor,
+        melee_school: tmpl.damage_school,
+        traits: tmpl.traits & constants::creature_traits::ON_UNIT,
         ..WorldEntity::blank(
             spawn.guid,
             spawn.map_id,
             instance_id,
             [spawn.x, spawn.y, spawn.z, spawn.orientation],
         )
-    }
+    };
+    entity.take_rest(spawn, tmpl, |spell_id| spell_id != 0);
+    entity
 }
 
 /// A row names its runtime columns as zero; `docs/data-ingestion.md` says what a clear removes.
@@ -607,6 +734,17 @@ fn clear_world_spawns(ctx: &ReducerContext) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{rank_hp_multiplier_permille, rolled_creature_stats, scale_health_for_rank};
+
+    #[test]
+    fn a_template_that_ignores_sight_attacks_nothing_on_sight() {
+        use lyracore_shared::constants::creature_traits::{IGNORES_SIGHT, NO_KILL_XP};
+        let template = |traits| super::CreatureTemplate {
+            traits,
+            ..super::CreatureTemplate::blank(1, "Watcher")
+        };
+        assert!(template(0).attacks_on_sight() && template(NO_KILL_XP).attacks_on_sight());
+        assert!(!template(IGNORES_SIGHT).attacks_on_sight());
+    }
 
     #[test]
     fn level_roll_respects_range_and_interpolates_health() {

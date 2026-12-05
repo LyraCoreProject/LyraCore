@@ -144,22 +144,24 @@ pub(crate) fn single_target_auras_across(ctx: &ReducerContext, unit: u64) -> Vec
         .collect()
 }
 
+/// vmangos `RemoveAurasAtReset`; a template may keep its positive Auras.
 pub(crate) fn remove_auras_on_evade(ctx: &ReducerContext, unit: u64) {
     let spells = ctx.db.game_spell();
+    let keeps_positive = crate::creatures::keeps_positive_auras_on_evade(ctx, unit);
     let shed = ctx
         .db
         .game_aura()
         .by_target()
         .filter(&unit)
         .filter(|a| {
+            let spell = spells.spell_id().find(a.spell_id);
+            if keeps_positive {
+                return spell.is_some_and(|s| s.negative());
+            }
             let player_buff = a.slot < 32
                 && a.expires_at.to_micros_since_unix_epoch() != i64::MAX
                 && crate::helpers::character_by_guid(ctx, a.caster_guid).is_some();
-            !player_buff
-                && spells
-                    .spell_id()
-                    .find(a.spell_id)
-                    .is_none_or(|s| s.custom_flags & custom::NOT_REMOVED_ON_EVADE == 0)
+            !player_buff && spell.is_none_or(|s| s.custom_flags & custom::NOT_REMOVED_ON_EVADE == 0)
         })
         .collect();
     shed_auras(ctx, shed);

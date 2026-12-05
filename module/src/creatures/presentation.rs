@@ -6,6 +6,9 @@ use crate::{
     game_creature_ai_state, game_creature_template, game_item_template, game_world_entity,
 };
 
+// vmangos `DEFAULT_WORLD_OBJECT_SIZE`, which a display without an addon row keeps.
+const DEFAULT_BOUNDING_RADIUS_YD: f32 = 0.389;
+
 const NOT_ATTACKABLE: u32 = 0x0000_0002;
 const IMMUNE_TO_PLAYERS: u32 = 0x0000_0100;
 const IMMUNE_TO_CREATURES: u32 = 0x0000_0200;
@@ -352,6 +355,28 @@ pub(crate) fn clear_relay_temporary_faction(ctx: &ReducerContext, creature_guid:
     table.creature_guid().update(state);
 }
 
+/// vmangos `UpdateModelData`: display extents, scaled by creature scale over display scale.
+pub(crate) fn model_extents(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+) -> lyracore_protocol::codec::ModelExtents {
+    use super::catalogue::game_creature_display;
+    let (combat_reach, scale) = crate::combat::reach::creature_reach_and_scale(ctx, creature);
+    let bounding_radius = ctx
+        .db
+        .game_creature_display()
+        .by_display()
+        .filter(creature.display_id)
+        .next()
+        .map_or(DEFAULT_BOUNDING_RADIUS_YD, |display| {
+            display.bounding_radius
+        });
+    lyracore_protocol::codec::ModelExtents {
+        bounding_radius: bounding_radius * scale,
+        combat_reach,
+    }
+}
+
 pub(crate) fn apply_relay_stand_state(
     ctx: &ReducerContext,
     creature_guid: u64,
@@ -439,6 +464,12 @@ pub(crate) fn take_template(
     entity.npc_flags = template.npc_flags;
     entity.unit_flags = template.unit_flags | in_combat;
     entity.base_attack_time_ms = template.base_attack_time_ms;
+    // A guardian keeps the physical swing it spawned with.
+    if entity.owner_guid == 0 {
+        entity.melee_school = template.damage_school;
+    }
+    entity.traits = (template.traits & lyracore_shared::constants::creature_traits::ON_UNIT)
+        | (entity.traits & lyracore_shared::constants::creature_traits::RESTS);
     (entity.swing_time_ms, entity.off_hand_swing_time_ms) =
         crate::combat::visible_swing_times(ctx, entity);
     let max_mana = stats.as_ref().map_or_else(

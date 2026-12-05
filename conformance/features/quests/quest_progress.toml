@@ -197,12 +197,6 @@ symbol = "start_giver_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.start-script-gameobject-giver and quests.complete-script-gameobject-giver confirms it. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::AddQuest and Player::RewardQuest."
 
 [[known_gaps]]
-description = "A state emote in a kept quest script plays once and does not stay, because creatures have no emote state: 23 of the 126 kept completion scripts and 3 of the 48 kept acceptance scripts play one (emotes 10, 26, 28, 64, 69, 133, 233 and 333). The rest of each script runs as written."
-path = "module/src/creatures/eventai/relay.rs"
-symbol = "apply_leaf_for_pair"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the emote types come from the 1.12.1 client's Emotes.dbc. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Unit.cpp Unit::HandleEmote sets UNIT_NPC_EMOTESTATE for an emote whose EmoteType is not 0."
-
-[[known_gaps]]
 description = "quests.start-spell full-world 4, alliance-single 2: Acceptance spell casts are not represented."
 path = "importer/src/world_import_quests.rs"
 symbol = "plan"

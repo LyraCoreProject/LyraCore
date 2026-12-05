@@ -18,6 +18,7 @@ const LEGACY_NOTIFICATIONS: &[&str] = &[
 
 // Columns END-appended after the upgrade baseline; every other published column must stay intact.
 const APPENDED_NOTIFICATION_COLUMNS: &[(&str, &[&str])] = &[
+    ("game_combat_event", &["school", "resisted"]),
     (
         "game_spell_cast_event",
         &["blocked_amount", "strike_swing_report"],
@@ -293,6 +294,9 @@ fn populated_old_module_upgrades_without_clearing() {
         "sheet_ranged_ap_multiplier",
         "swing_time_ms",
         "off_hand_swing_time_ms",
+        "emote_state",
+        "melee_school",
+        "traits",
     ] {
         assert!(!entity_before.contains_key(column));
         assert_eq!(entity_after.remove(column).as_deref(), Some("0"));

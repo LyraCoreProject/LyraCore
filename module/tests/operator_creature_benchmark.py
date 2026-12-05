@@ -125,7 +125,9 @@ if __name__ == '__main__':
             fields = dict(zip([column['name']['some'] for column in template['schema']['elements']],
                               template['rows'][0]))
             for kept in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask',
-                         'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader'):
+                         'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
+                         'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
+                         'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits'):
                 del fields[kept]
             host.sql('INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3) VALUES (50909,0,0,0,0,0,0,0,0,0,0,0,0)')
             fields['faction_template'] = 50909

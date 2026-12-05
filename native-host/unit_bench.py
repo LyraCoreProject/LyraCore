@@ -354,7 +354,9 @@ def create_template(host, outfit=False):
     fields = dict(zip([column['name']['some'] for column in template['schema']['elements']], template['rows'][0]))
     # The columns `CreatureFields` in module/src/operator_content/creatures.rs does not edit.
     for dropped in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask',
-                    'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader'):
+                    'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
+                    'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
+                    'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits'):
         del fields[dropped]
     host.sql(f'INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,'
              f'friend_0,friend_1,friend_2,friend_3) VALUES ({NEUTRAL_FACTION_TEMPLATE},0,0,0,0,0,0,0,0,0,0,0,0)')

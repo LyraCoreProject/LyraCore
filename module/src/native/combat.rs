@@ -6,7 +6,7 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{game_native_player, Rollback};
 use crate::combat::AttackRefusal;
-use crate::{game_melee_attack, CombatEvent, MeleeAttack};
+use crate::{game_melee_attack, game_world_entity, CombatEvent, MeleeAttack};
 
 pub(super) fn attack(ctx: &ReducerContext, guid: u64, target: u64) -> Result<(), Rollback> {
     super::actor(ctx, guid)?;
@@ -157,6 +157,7 @@ pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent) {
             event.hit_info,
             event.blocked_amount,
             0,
+            (event.school, event.resisted),
         );
         super::visibility::broadcast(ctx, event.attacker_guid, packet.opcode, packet.body, false);
     }
@@ -222,15 +223,17 @@ pub(crate) fn engagement_changed(
                     false,
                 );
             }
-            emit(
-                ctx,
-                row.attacker_guid,
-                ServerOpcodeMessage::SMSG_ATTACKSTART(Box::new(codec::build_attack_start(
+            if sends_attack_start(ctx, row.attacker_guid) {
+                emit(
+                    ctx,
                     row.attacker_guid,
-                    row.target_guid,
-                ))),
-                false,
-            );
+                    ServerOpcodeMessage::SMSG_ATTACKSTART(Box::new(codec::build_attack_start(
+                        row.attacker_guid,
+                        row.target_guid,
+                    ))),
+                    false,
+                );
+            }
         }
     }
     if let Some(row) = row.filter(|row| old.is_none_or(|old| old.swing_error != row.swing_error)) {
@@ -247,6 +250,19 @@ pub(crate) fn engagement_changed(
     }
 }
 
+/// vmangos `Attack(victim, meleeAttack = false)` sends no SMSG_ATTACKSTART.
+fn sends_attack_start(ctx: &ReducerContext, attacker_guid: u64) -> bool {
+    !lyracore_shared::guid::is_unit(attacker_guid)
+        || !ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(attacker_guid)
+            .is_some_and(|attacker| {
+                attacker.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE)
+            })
+}
+
 /// A melee attacker's SMSG_ATTACKSTART, which every viewer but its victim receives after the
 /// attacker's CREATE.
 pub(super) struct AttackReplay {
@@ -260,7 +276,8 @@ pub(super) fn replay_of(ctx: &ReducerContext, guid: u64) -> Option<AttackReplay>
         .game_melee_attack()
         .attacker_guid()
         .find(guid)
-        .filter(|row| row.ranged_spell_id == 0)?;
+        .filter(|row| row.ranged_spell_id == 0)
+        .filter(|_| sends_attack_start(ctx, guid))?;
     Some(AttackReplay {
         target_guid: row.target_guid,
         packet: super::bounded(ServerOpcodeMessage::SMSG_ATTACKSTART(Box::new(

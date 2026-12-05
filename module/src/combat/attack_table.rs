@@ -439,7 +439,11 @@ pub(crate) fn attack_table_for(
             parry,
             block,
             crit,
-            crushing: if !attacker.is_player() && target_is_character {
+            crushing: if !attacker.is_player()
+                && target_is_character
+                && !attacker
+                    .has_trait(lyracore_shared::constants::creature_traits::NO_CRUSHING_BLOWS)
+            {
                 crushing_chance_bp(attacker.level, target.level)
             } else {
                 0
