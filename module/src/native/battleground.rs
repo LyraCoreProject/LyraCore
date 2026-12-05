@@ -386,6 +386,12 @@ pub(crate) fn player_left(ctx: &ReducerContext, recipient_guid: u64, left_guid: 
     super::send_raw_to_character(ctx, recipient_guid, opcode, body);
 }
 
+/// SMSG_CLIENT_CONTROL_UPDATE for the Character's own movement; a teleport gives it back.
+pub(crate) fn client_control(ctx: &ReducerContext, guid: u64, allow_move: bool) {
+    let (opcode, body) = codec::build_client_control_update(guid, allow_move);
+    super::send_raw_to_character(ctx, guid, opcode, body);
+}
+
 pub(crate) fn result(ctx: &ReducerContext, guid: u64, won: bool) {
     let (opcode, body) = codec::build_battlefield_result(won);
     super::send_raw_to_character(ctx, guid, opcode, body);

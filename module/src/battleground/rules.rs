@@ -63,8 +63,14 @@ pub(super) trait Rules {
     );
     /// The world states a Character entering the battleground sees.
     fn world_states(&self, ctx: &ReducerContext, battleground: &Battleground) -> Vec<(u32, i32)>;
-    /// The `game_graveyard` id a ghost of `side` is sent to.
-    fn graveyard(&self, battleground: &Battleground, side: Side) -> u32;
+    /// The `game_graveyard` id a ghost of `side` that died at `at`, x and y, is sent to.
+    fn graveyard(
+        &self,
+        ctx: &ReducerContext,
+        battleground: &Battleground,
+        side: Side,
+        at: (f32, f32),
+    ) -> u32;
     fn spirit_guide_side(&self, creature_entry: u32) -> Option<Side>;
     /// The flag carriers MSG_BATTLEGROUND_PLAYER_POSITIONS shows a Character of `viewer`.
     fn flag_carriers(
@@ -77,11 +83,14 @@ pub(super) trait Rules {
     fn text(&self, announcement: Announcement) -> u32;
     /// The bonus honor each Character of the side earns for `reward` in level bracket `bracket`.
     fn bonus_honor(&self, reward: Reward, bracket: u8) -> u32;
+    /// A Character took `buff`, which now waits hidden for its respawn time.
+    fn buff_taken(&self, _ctx: &ReducerContext, _battleground: &Battleground, _buff: &GameObject) {}
 }
 
 pub(super) fn of(kind: u8) -> Option<&'static dyn Rules> {
     match kind {
         shared::WARSONG_GULCH => Some(&super::warsong::Warsong),
+        shared::ARATHI_BASIN => Some(&super::arathi::Arathi),
         _ => None,
     }
 }

@@ -1139,3 +1139,9 @@ rung = "durable_module"
 path = "module/tests/retaliation.rs"
 function = "retaliation_strikes_back_at_a_melee_ability_hit"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "SPELL_EFFECT_QUEST_COMPLETE, effect 16, completes nothing: the spell family imports it as E_SCRIPTED, which the Module does not run. vmangos Spell::EffectQuestComplete meets the quest's event objective for a Character target. 51 spells carry it, with 55 effects, in the pinned World Source's spell_template at build 5875. Arathi Basin gives its Control quests' credit without the spell."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectQuestComplete; module/src/battleground/arathi.rs node_occupied"

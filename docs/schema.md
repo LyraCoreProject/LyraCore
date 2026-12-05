@@ -1319,8 +1319,9 @@ The `battlegrounds` Import Family owns five of them and loads them through the R
 
 - `game_battleground_template`: one battleground type, keyed by vmangos `BattleGroundTypeId` in
   `kind`. `alliance_start_loc` and `horde_start_loc` are `game_graveyard` ids; `alliance_start_o`
-  and `horde_start_o` are the facings vmangos keeps in `world_safe_locs_facing`. Nothing reads the
-  four win and lose spells yet.
+  and `horde_start_o` are the facings vmangos keeps in `world_safe_locs_facing`. The four win and
+  lose spells name the Marks of Honor a battle's end gives: the Module reads the item and count
+  from each spell's create-item effect instead of casting it.
 - `game_battlemaster`: the battleground type a creature entry is a battlemaster of.
 - `game_battleground_spawn`: one authored spawn that a Battleground Event shows and hides. `spawn`
   is the instance-zero identity the `creatures` or `gameobjects` family gave the spawn, and
@@ -1350,16 +1351,33 @@ The other tables are runtime state and belong to the Shard:
   Character has at most one row. `entered` is false until its client has loaded the map; only
   entered rows count as members of the side's Battleground Raid. A row and a
   `game_battleground_queue_player` row never share a `queue_slot` for one Character.
-- `game_battleground_object` names the Instance copy of each `game_battleground_spawn` row.
+- `game_battleground_opening` names the GameObject of a Character's open-lock cast at a
+  battleground's banner, keyed by the caster, until the `game_pending_cast` row `scheduled_id`
+  completes. A cancelled cast leaves its row until the caster's next opening or the battleground
+  goes.
+- `game_battleground_score` is one scoreboard row as it stood at the end, which MSG_PVP_LOG_DATA
+  shows from then on. The rows go with their battleground.
+- `game_battleground_object` names the Instance copy of each `game_battleground_spawn` row, and
+  each GameObject the rules make themselves: Arathi Basin's fifteen buffs, bound as event 255 with
+  their node as `variant`. `by_event` and `by_copy` serve the lookups by event and by GameObject.
 - `game_warsong_flag` is one flag of a Warsong Gulch battleground, keyed by
   `instance_id * 2 + side`. Exactly one of these holds: the flag stands at its base, `carrier`
   names a Character, `dropped` names its GameObject on the ground, or `due_micros` says when a
   captured flag respawns. The dropped GameObject's identity is `1 << 43 | key` in the GameObject
   low field, a band nothing else allocates.
+- `game_arathi_basin` is one Arathi Basin battleground's progress toward its next resource tick,
+  bonus honor and reputation for each side. `game_battleground.alliance_score` and `horde_score`
+  hold the resources.
+- `game_arathi_node` is one node of an Arathi Basin battleground, keyed by `instance_id * 8 + node`.
+  `state` is the node's Battleground Event variant: 0 neutral, 1 and 2 contested by the Alliance
+  and the Horde, 3 and 4 occupied by them. `previous` is the state before; `capture_due_micros` is
+  when a contested node becomes its side's. A buff's identity is `1 << 42 | instance_id * 16 + slot`
+  in the GameObject low field, a band nothing else allocates.
 
-`game_battleground_queue_player` and `game_battleground_player` are Character-owned. Deleting a
-Character takes it out of its queues and its battleground. Neither table travels in a Character
-Transfer: battlegrounds run only on a Realm of one Shard, where no Transfer happens.
+`game_battleground_queue_player`, `game_battleground_player`, `game_battleground_opening` and
+`game_battleground_score` are Character-owned. Deleting a Character takes it out of its queues, its
+battleground and the final scoreboard. None of them travels in a Character Transfer: battlegrounds
+run only on a Realm of one Shard, where no Transfer happens.
 
 ### Global cooldowns (`module/src/spell/tables.rs`)
 

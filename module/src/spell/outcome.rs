@@ -104,6 +104,7 @@ cast_refusal_reasons! {
     NoPet = 36,
     Fizzle = 37,
     NotHere = 38,
+    TryAgain = 39,
 }
 
 impl CastRefusalReason {

@@ -264,7 +264,10 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         })
         .collect::<Result<_>>()?;
 
-    let mut missing_texts: BTreeSet<u32> = shared::warsong::text::ALL.into_iter().collect();
+    let mut missing_texts: BTreeSet<u32> = shared::warsong::text::ALL
+        .into_iter()
+        .chain(shared::arathi::text::ALL)
+        .collect();
     let mut texts = Vec::new();
     for row in parse_table(dump, "broadcast_text")?.iter() {
         let id: u32 = row.number("entry")?;

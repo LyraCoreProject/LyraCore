@@ -420,15 +420,13 @@ fn capture(ctx: &ReducerContext, battleground: &Battleground, by: &BattlegroundP
             Side::Horde => sound::CAPTURED_HORDE,
         },
     );
-    for mate in battle::players(ctx, instance_id) {
-        if mate.entered && mate.side == by.side {
-            rewards::grant(
-                ctx,
-                &battleground,
-                mate.character_guid,
-                Reward::FlagCaptured,
-            );
-        }
+    let faction = match side {
+        Side::Alliance => ws::SILVERWING_SENTINELS,
+        Side::Horde => ws::WARSONG_OUTRIDERS,
+    };
+    for mate in battle::raid_members(ctx, instance_id, by.side) {
+        rewards::grant(ctx, &battleground, mate, Reward::FlagCaptured);
+        rewards::reputation(ctx, mate, faction, ws::FLAG_CAPTURED_REPUTATION);
     }
     battle::set_world_state(ctx, instance_id, facts.taken_state, 0);
     for owner in Side::BOTH {
@@ -641,7 +639,13 @@ impl Rules for Warsong {
         ]
     }
 
-    fn graveyard(&self, battleground: &Battleground, side: Side) -> u32 {
+    fn graveyard(
+        &self,
+        _ctx: &ReducerContext,
+        battleground: &Battleground,
+        side: Side,
+        _at: (f32, f32),
+    ) -> u32 {
         match (side, in_progress(battleground)) {
             (Side::Alliance, true) => ws::GRAVEYARD_MAIN_ALLIANCE,
             (Side::Alliance, false) => ws::GRAVEYARD_FLAG_ROOM_ALLIANCE,
@@ -685,7 +689,7 @@ impl Rules for Warsong {
         let by_bracket = match reward {
             Reward::FlagCaptured => ws::FLAG_CAPTURED_HONOR,
             Reward::MatchEnded { won: true } => ws::WIN_HONOR,
-            Reward::MatchEnded { won: false } => return 0,
+            Reward::MatchEnded { won: false } | Reward::ResourcesGathered => return 0,
         };
         by_bracket.get(usize::from(bracket)).copied().unwrap_or(0)
     }

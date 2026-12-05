@@ -276,6 +276,17 @@ These rules come from `Creature::GetVendorItemCurrentCount`, `UpdateVendorItemCu
 List zero counts remain visible, as in
 [`SendListInventory`](https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp).
 
+### Arathi Basin migration
+
+`game_arathi_basin`, `game_arathi_node`, `game_battleground_opening` and `game_battleground_score`
+are new private tables, and `game_battleground_object` gains the `by_event` and `by_copy` indexes.
+No column is added and no table removed, so World Sessions stay connected, and
+`debug_repair_after_publish` has nothing to arm. On a Realm of one Shard a publish alone opens the
+Arathi Basin queue and gives Warsong Gulch Marks of Honor and capture reputation; a battleground
+that ended before the publish shows an empty final scoreboard until it closes. Then import
+`--family battlegrounds` for the seven Arathi Basin `broadcast_text` lines; until then those lines
+are missing and the Module logs each one.
+
 ### Attack time migration
 
 `game_world_entity` gains `swing_time_ms` and `off_hand_swing_time_ms`, END-appended with default 0.

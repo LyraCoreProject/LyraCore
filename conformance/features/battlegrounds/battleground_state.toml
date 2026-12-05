@@ -1,14 +1,13 @@
 schema_version = 1
 id = "battleground_state"
 system = "battlegrounds"
-scope = "In Warsong Gulch a side wins with three flag captures after a two-minute preparation. A Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base; each change sends its world states, sound and chat line. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests."
-requests = ["0x02E0", "0x02E2", "0x02E3", "0x02E9"]
-replies = ["0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
+scope = "A battleground opens after a two-minute preparation. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. The end grants Marks of Honor, takes client control, refuses every cast and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests."
+requests = ["0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
+replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
-prerequisites = ["The battlegrounds Import Family, and the spell family for the flag, buff, Deserter and Waiting to Resurrect Auras."]
+prerequisites = ["The battlegrounds Import Family, and the spell family for the flag, buff, Deserter, Waiting to Resurrect and Mark of Honor spells."]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,10 +17,51 @@ symbol = "WorldSession::HandlePVPLogDataOpcode"
 [real_client]
 status = "unverified"
 
+[[deliberate_deviations]]
+id = "arathi_tie_goes_to_the_alliance"
+result = "When both sides reach 2000 Arathi Basin resources on the same tick, the Alliance wins and the battleground ends once."
+reason = "The Reference Server ends the battleground for the Alliance and then a second time for the Horde, which leaves the Horde as the winner after the Alliance was rewarded as one. Ending once gives each Character one result and one set of rewards."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp"
+
 [[tests]]
 path = "crates/lyracore-shared/src/battleground.rs"
 function = "a_flag_shows_taken_dropped_or_home"
 rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "a_banner_claims_assaults_and_defends_as_vmangos_clicks_it"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "each_node_state_has_its_wire_byte_and_map_icon"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "resources_tick_by_the_count_of_occupied_nodes"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "time_saved_toward_a_slow_tick_pays_out_when_more_nodes_are_held"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "resources_stop_at_two_thousand"
+rung = "unit"
+
+[[tests]]
+path = "module/src/battleground/arathi.rs"
+function = "each_battleground_has_its_own_node_keys_and_buff_identities"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/battleground.rs"
+function = "a_control_update_packs_the_mover_and_takes_its_movement"
+rung = "codec"
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/battleground.rs"
@@ -56,6 +96,61 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/battlegrounds.rs"
 function = "a_kill_inside_a_battleground_earns_honor_and_a_win_earns_bonus_honor"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "after_the_end_a_character_stands_still_casts_nothing_and_sees_the_final_scoreboard"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "a_claimed_node_turns_after_a_minute_and_then_gathers_resources"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "a_defender_takes_back_its_assaulted_node_at_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "two_thousand_resources_win_and_marks_that_do_not_fit_come_by_mail"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "a_ghost_rises_at_the_nearest_node_its_side_holds_or_at_its_start"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "each_node_shows_one_of_three_buffs_and_a_taken_buff_comes_back_in_three_minutes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "a_banner_turns_only_when_its_ten_second_opening_completes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "damage_during_an_opening_cancels_it_and_the_banner_stays"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "the_opening_start_goes_to_everyone_who_sees_the_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "a_ghost_waiting_at_a_lost_node_goes_to_the_next_graveyard"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "four_held_nodes_complete_the_control_quest_for_the_side"
 rung = "durable_module"
 
 [[tests]]
@@ -112,10 +207,22 @@ symbol = "graveyard_sql"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RepopAtGraveyard"
 
 [[known_gaps]]
-description = "A Warsong Gulch capture and win give bonus honor, and a kill pays honor through the honor path. Not given: Marks of Honor, which are the template's win and lose spells; the capture reputation; and the holiday amounts for a win and for a completed match."
+description = "No holiday amounts are given for a win or a completed match. vmangos pays them while the battleground's holiday runs, and in Arathi Basin it then gives bonus honor every 200 resources instead of 330, reputation every 150 instead of 200, and the win honor twice. game_event 18, 19 and 20 carry holidays 283, 284 and 285, and 21 of the 94 game_event rows carry a holiday. The Module's Game Event table has no holiday column, so the gameevents Import Family drops it."
 path = "module/src/battleground/rewards.rs"
 symbol = "grant"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundWS.cpp BattleGroundWS::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::RewardMark"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundWS.cpp BattleGroundWS::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp BattleGroundAB::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::IsBGWeekend"
+
+[[known_gaps]]
+description = "Battleground reputation, 35 for a Warsong Gulch capture and 10 for each 200 Arathi Basin resources, is granted as is. vmangos raises it by the Character's SPELL_AURA_MOD_REPUTATION_GAIN, which the Human racial Diplomacy carries."
+path = "module/src/battleground/rewards.rs"
+symbol = "reputation"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::RewardReputationToTeam; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RewardReputation"
+
+[[known_gaps]]
+description = "A Mark of Honor that does not fit the bags comes by mail from the battleground's battlemaster after 15 minutes and expires after 30 days, as all Module mail does. vmangos sends it with a 1-day expiry."
+path = "module/src/battleground/rewards.rs"
+symbol = "mail_marks"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::SendRewardMarkByMail"
 
 [[known_gaps]]
 description = "The spirit guide does not channel Spirit Heal; the battleground's clock resurrects the waiting ghosts within 20 yards every 30 seconds, and a Hunter's or Warlock's pet is not summoned again."
@@ -142,16 +249,10 @@ symbol = "character_killed"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RemovedInsignia"
 
 [[known_gaps]]
-description = "Characters can still move and cast after a battleground ends; vmangos takes client control and refuses every cast until they leave. During the preparation Blink is allowed and Characters far from their start are not sent back when the gates open."
+description = "After a battleground ends the Module takes client control and refuses a cast request, but an item use still casts, and nothing on the server refuses movement from a client that ignores the control update. During the preparation Blink is allowed and Characters far from their start are not sent back when the gates open."
 path = "module/src/battleground/battle.rs"
-symbol = "end"
+symbol = "casts_refused"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::BlockMovement; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CheckCast"
-
-[[known_gaps]]
-description = "The final scoreboard is built when it is asked for, so a Character that left after the end is missing from it; vmangos keeps the scoreboard as it stood at the end."
-path = "module/src/battleground/battle.rs"
-symbol = "scoreboard"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::EndBattleGround"
 
 [[known_gaps]]
 description = "A buff is taken when a position sample of a Character lies within its 3 yards, or once a second for a Character standing there. A Character that crosses a buff between two samples misses it."

@@ -309,7 +309,9 @@ the Row Loader; [Battlegrounds](schema.md#battlegrounds) describes them.
 
 The source tables are listed in `importer/src/world_import_battlegrounds.rs`. A battleground
 type id other than 1, 2 or 3 is the finding `battleground_template_unknown_type`; a missing
-broadcast text is `battleground_text_missing`.
+broadcast text is `battleground_text_missing`. Only the text ids in
+`lyracore_shared::battleground::warsong::text` and `arathi::text` are read; Arathi Basin's node
+lines are vmangos `mangos_string` rows, which the Module writes itself.
 
 A link row names a source spawn guid and a Battleground Event, its `event1` and `event2`. The
 importer keeps a link as vmangos `LoadBattleEventIndexes` does: both events set, and a
@@ -320,7 +322,8 @@ leaves out is `battleground_event_spawn_absent`.
 
 A buff has no link row. The importer writes one row with event 255 for each kept GameObject spawn
 on a battleground map whose template is a trap with a spell, radius 0 and cooldown 3, which is
-how vmangos `GameObject::Update` tells a buff from the other traps there.
+how vmangos `GameObject::Update` tells a buff from the other traps there. Arathi Basin has no buff
+spawns: its rules make the fifteen buffs vmangos `BattleGroundAB::SetupBattleGround` adds.
 
 The family replaces all five tables on each import and stamps `battlegrounds` in
 `game_import_meta`. No Package claims its rows, so it has no Package stage. Start positions and
