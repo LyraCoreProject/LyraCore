@@ -117,10 +117,11 @@ All tables are private.
 
 `module/src/battleground/` runs battlegrounds as vmangos does at d9173eca. `queue.rs` is the
 Battleground Queue, `battle.rs` one battleground from its creation to its last Character's return,
-and `rules.rs` the interface a battleground type implements. `warsong.rs` is the only type so far.
-A new type implements `Rules` and gains an arm in `rules::of`. Arathi Basin and Alterac Valley
-also need changes to the queue and the lifecycle, which the `battleground_entry` Feature Ledger
-entry lists. [Battlegrounds](schema.md#battlegrounds) describes the tables.
+and `rules.rs` the interface a battleground type implements. `warsong.rs` is Warsong Gulch and
+`arathi.rs` Arathi Basin; `rewards.rs` holds the honor, reputation and Marks both give. A new type
+implements `Rules` and gains an arm in `rules::of`. Alterac Valley also needs changes to the queue
+and the lifecycle, which the `battleground_entry` Feature Ledger entry lists.
+[Battlegrounds](schema.md#battlegrounds) describes the tables.
 
 A battleground is an Instance of its map with no Instance Lease. The queue creates it through
 `create_instance` when both sides of one level bracket hold the type's minimum, and
@@ -140,7 +141,9 @@ that a Battleground Event shows and hides opens only when the battleground opens
 One scheduled table, `game_battleground_tick`, drives every deadline once a second. It exists only
 while a queue entry or a battleground does. The deadlines are in `battle.rs` and `queue.rs`. When a
 queue changes, free places of running battlegrounds fill first, newest battleground first, in join
-order; two Groups of six or more that fit meet each other before the entries ahead of them.
+order; two Groups of six or more that fit meet each other before the entries ahead of them. At the
+end the scoreboard is kept as it stands, and every Character is revived, leaves combat, earns its
+Mark of Honor and loses control of its movement.
 
 A Character leaves its battleground when it asks to, when it teleports to another map or Instance
 by any means, when its World Session ends, and when it is deleted. Leaving a battleground that has
@@ -173,9 +176,26 @@ A kill inside a battleground pays honor through `honor::character_died` like any
 attackers of one side share it as their Battleground Raid, not as their own Groups. The
 scoreboard counts kills as vmangos `BattleGround::HandleKillPlayer` does, whatever honor the kill
 paid: the killer gets a killing blow and an honorable kill, and each side mate within 74 yards an
-honorable kill. `rewards::grant` gives the bonus honor of a Warsong Gulch capture and win
-by level bracket through `honor::award_bonus`, and the scoreboard shows what was added. Marks of
-Honor, the capture reputation and the holiday amounts are not given.
+honorable kill. `rewards::grant` gives the bonus honor of a Warsong Gulch capture and win, and
+of an Arathi Basin win and every 330 resources, by level bracket through `honor::award_bonus`;
+the scoreboard shows what was added. A Warsong Gulch capture gives the side 35 reputation, and
+every 200 Arathi Basin resources 10. At the end the winners, and the losers of a battle that lasted
+ten minutes from the first arrival, earn the Marks of Honor of the template's win or lose spell.
+The Marks that the bags cannot hold come from the battlemaster by mail 15 minutes later. The
+holiday amounts are not given: Game Events carry no holiday.
+
+After the end a Character casts nothing: `native::cast` answers every cast with
+`SPELL_FAILED_DONT_REPORT`. `SMSG_CLIENT_CONTROL_UPDATE` takes its movement at the end, or on
+arrival after it, and the teleport out gives it back, as in vmangos.
+
+Arathi Basin keeps each node's state in `game_arathi_node`. An open-lock cast at a locked
+GameObject a battleground holds is a timed cast through the spell path; `game_battleground_opening`
+names the GameObject until `battleground::complete_opening` hands it to the rules as the cast
+completes. A claim or assault makes the node contested for a minute; the side that held it before
+can win it back at once. Each node's Battleground Event variant is its state. A ghost goes to the
+nearest node its side holds, else to its side's start graveyard, and a ghost waiting at a spirit
+guide that goes is released again. Holding four or five nodes gives the Control quests' event
+credit. The rules make fifteen buffs, three a node, and show one a node when the gates open.
 
 Battlegrounds run only on a Realm of one Shard. `battleground::offered` is false on a Shard that
 has a Realm Shard, and every battleground request there answers as it did before battlegrounds

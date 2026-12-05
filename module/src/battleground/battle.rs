@@ -1,6 +1,8 @@
 //! One battleground from creation to its last Character's return, as vmangos `BattleGround`.
 
-use lyracore_protocol::codec::{BattlefieldStatus, BattlegroundChat, BattlegroundScore};
+use lyracore_protocol::codec::{
+    BattlefieldStatus, BattlegroundChat, BattlegroundScore as ScoreRow,
+};
 use lyracore_shared::battleground::{self as shared, event, sound, status, Side};
 use lyracore_shared::constants::npc_flags;
 use lyracore_shared::group::{GroupKind, RaidSlot, RosterMember, RosterPayload};
@@ -9,9 +11,10 @@ use spacetimedb::{ReducerContext, Table};
 use super::rewards::{self, Reward};
 use super::rules::{self, Announcement};
 use super::tables::{
-    ensure_tick, game_battleground, game_battleground_object, game_battleground_player,
-    game_battleground_spawn, game_battleground_text, Battleground, BattlegroundObject,
-    BattlegroundPlayer, BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundTemplate,
+    ensure_tick, game_battleground, game_battleground_object, game_battleground_opening,
+    game_battleground_player, game_battleground_score, game_battleground_spawn,
+    game_battleground_text, Battleground, BattlegroundObject, BattlegroundPlayer,
+    BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundScore, BattlegroundTemplate,
 };
 use super::{elapsed_ms, now_micros, queue};
 use crate::gameobject::{game_gameobject, game_gameobject_trap};
@@ -80,6 +83,14 @@ fn objects(ctx: &ReducerContext, instance_id: u64) -> Vec<BattlegroundObject> {
         .collect()
 }
 
+fn event_objects(ctx: &ReducerContext, instance_id: u64, event: u8) -> Vec<BattlegroundObject> {
+    ctx.db
+        .game_battleground_object()
+        .by_event()
+        .filter((instance_id, event))
+        .collect()
+}
+
 /// A `game_graveyard` row as a pose, facing `facing` when the caller knows better than the row.
 pub(super) fn safe_loc(
     ctx: &ReducerContext,
@@ -120,20 +131,58 @@ fn show_creature(ctx: &ReducerContext, guid: u64, shows: bool) {
     let Some(mut spawn) = spawns.guid().find(guid) else {
         return;
     };
-    let in_world = ctx.db.game_world_entity().guid().find(guid).is_some();
     if shows {
-        if in_world {
+        if ctx.db.game_world_entity().guid().find(guid).is_some() {
             return;
         }
         spawn.respawn_at = crate::time::now(ctx);
     } else {
-        if in_world {
+        if let Some(guide) = ctx.db.game_world_entity().guid().find(guid) {
             crate::creatures::despawn_creature_entity(ctx, guid);
+            if guide.npc_flags & npc_flags::SPIRITGUIDE != 0 {
+                guide_gone(ctx, &guide);
+            }
         }
         spawn.respawn_at = crate::time::timer_never(ctx);
         spawn.despawn_at = crate::time::timer_never(ctx);
     }
     spawns.guid().update(spawn);
+}
+
+/// vmangos `npc_spirit_guideAI::CorpseRemoved`: ghosts waiting at a guide that goes repop.
+fn guide_gone(ctx: &ReducerContext, guide: &WorldEntity) {
+    let reach_sq = shared::SPIRIT_HEAL_RANGE_YD * shared::SPIRIT_HEAL_RANGE_YD;
+    for player in entered(ctx, guide.instance_id) {
+        let near = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(player.character_guid)
+            .is_some_and(|ghost| {
+                ghost.dead
+                    && ghost.map_id == guide.map_id
+                    && crate::world::distance_sq(ctx, &ghost, guide) <= reach_sq
+            });
+        if !player.awaits_resurrection || !near {
+            continue;
+        }
+        let Some((graveyard, instance_id)) = super::release_graveyard(ctx, player.character_guid)
+        else {
+            continue;
+        };
+        if let Err(refusal) = crate::world::teleport(
+            ctx,
+            player.character_guid,
+            graveyard.map,
+            instance_id,
+            [graveyard.x, graveyard.y, graveyard.z, graveyard.o],
+        ) {
+            spacetimedb::log::warn!(
+                "{} stays at its lost graveyard: {refusal}",
+                player.character_guid
+            );
+        }
+    }
 }
 
 pub(super) fn show_event(
@@ -143,21 +192,56 @@ pub(super) fn show_event(
     variant: u8,
     shows: bool,
 ) {
-    for object in objects(ctx, instance_id) {
-        if object.event != event || object.variant != variant {
+    if shows {
+        show_event_after(ctx, instance_id, event, variant, 0);
+        return;
+    }
+    for object in event_objects(ctx, instance_id, event) {
+        if object.variant != variant {
             continue;
         }
         if object.is_gameobject {
-            crate::gameobject::show_for_events(ctx, object.copy, shows);
+            crate::gameobject::show_for_events(ctx, object.copy, false);
         } else {
-            show_creature(ctx, object.copy, shows);
+            show_creature(ctx, object.copy, false);
+        }
+    }
+}
+
+/// vmangos `SpawnEvent` with a delay: creatures show at once, GameObjects `delay_secs` later.
+pub(super) fn show_event_after(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    event: u8,
+    variant: u8,
+    delay_secs: u32,
+) {
+    let shows_at = crate::time::now_micros(ctx) + u64::from(delay_secs) * 1_000_000;
+    for object in event_objects(ctx, instance_id, event) {
+        if object.variant != variant {
+            continue;
+        }
+        if !object.is_gameobject {
+            show_creature(ctx, object.copy, true);
+        } else if delay_secs == 0 {
+            crate::gameobject::show_for_events(ctx, object.copy, true);
+        } else if let Some(mut hidden) = ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(object.copy)
+            .filter(|object| object.despawned && object.respawn_at_micros == 0)
+        {
+            // The respawn pass shows it when the time comes.
+            hidden.respawn_at_micros = shows_at;
+            hidden.update(ctx);
         }
     }
 }
 
 pub(super) fn open_gates(ctx: &ReducerContext, instance_id: u64) {
-    for object in objects(ctx, instance_id) {
-        if object.event != event::DOOR || !object.is_gameobject {
+    for object in event_objects(ctx, instance_id, event::DOOR) {
+        if !object.is_gameobject {
             continue;
         }
         if let Some(mut gate) = ctx.db.game_gameobject().guid().find(object.copy) {
@@ -168,9 +252,11 @@ pub(super) fn open_gates(ctx: &ReducerContext, instance_id: u64) {
 }
 
 pub(super) fn event_of(ctx: &ReducerContext, instance_id: u64, object_guid: u64) -> Option<u8> {
-    objects(ctx, instance_id)
-        .into_iter()
-        .find(|object| object.is_gameobject && object.copy == object_guid)
+    ctx.db
+        .game_battleground_object()
+        .by_copy()
+        .filter(object_guid)
+        .find(|object| object.is_gameobject && object.instance_id == instance_id)
         .map(|object| object.event)
 }
 
@@ -289,6 +375,22 @@ fn destroy(ctx: &ReducerContext, battleground: &Battleground) {
     let bound = ctx.db.game_battleground_object();
     for object in objects(ctx, battleground.instance_id) {
         bound.id().delete(object.id);
+    }
+    let scores = ctx.db.game_battleground_score();
+    for score in scores
+        .by_instance()
+        .filter(battleground.instance_id)
+        .collect::<Vec<_>>()
+    {
+        scores.id().delete(score.id);
+    }
+    let openings = ctx.db.game_battleground_opening();
+    for opening in openings
+        .by_instance()
+        .filter(battleground.instance_id)
+        .collect::<Vec<_>>()
+    {
+        openings.caster_guid().delete(opening.caster_guid);
     }
     crate::instance::teardown_instance(ctx, battleground.instance_id);
     ctx.db
@@ -517,6 +619,7 @@ pub(crate) fn arrived(ctx: &ReducerContext, character_guid: u64) {
     }
     send_rosters(ctx, battleground.instance_id, side);
     if u32::from(battleground.status) == status::WAIT_LEAVE {
+        notify::client_control(ctx, character_guid, false);
         notify::scoreboard(ctx, character_guid);
         if let Some(player) = super::player(ctx, character_guid) {
             notify::status(
@@ -703,8 +806,19 @@ pub(super) fn say(
         spacetimedb::log::warn!("battleground text {text_id} is not imported");
         return;
     };
+    say_line(ctx, instance_id, kind, source_guid, &text.text);
+}
+
+/// Sends every Character in the battleground one line; `$n` names `source_guid`.
+pub(super) fn say_line(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    kind: BattlegroundChat,
+    source_guid: u64,
+    line: &str,
+) {
     for player in entered(ctx, instance_id) {
-        notify::chat(ctx, player.character_guid, kind, source_guid, &text.text);
+        notify::chat(ctx, player.character_guid, kind, source_guid, line);
     }
 }
 
@@ -765,12 +879,29 @@ pub(super) fn end(ctx: &ReducerContext, battleground: &Battleground, winner: Opt
         Some(Side::Horde) => play_sound(ctx, battleground.instance_id, sound::HORDE_WINS),
         None => {}
     }
-    for player in entered(ctx, battleground.instance_id) {
+    let inside = entered(ctx, battleground.instance_id);
+    let won = |player: &BattlegroundPlayer| winner.is_some_and(|side| side.index() == player.side);
+    for player in &inside {
+        let won = won(player);
+        rewards::grant(
+            ctx,
+            &battleground,
+            player.character_guid,
+            Reward::MatchEnded { won },
+        );
+    }
+    freeze_scoreboard(ctx, battleground.instance_id);
+    // Patch 1.8.4: the losing side earns a Mark only after ten minutes, preparation included.
+    let losers_marked = elapsed_ms(battleground.prepared_micros, now) > shared::LOSER_MARK_MIN_MS;
+    for player in inside {
         let guid = player.character_guid;
+        let won = won(&player);
         revive(ctx, guid);
         crate::combat::disengage(ctx, guid);
-        let won = winner.is_some_and(|winner| winner.index() == player.side);
-        rewards::grant(ctx, &battleground, guid, Reward::MatchEnded { won });
+        if won || losers_marked {
+            rewards::mark(ctx, &battleground, guid, won);
+        }
+        notify::client_control(ctx, guid, false);
         notify::result(ctx, guid, won);
         notify::scoreboard(ctx, guid);
         notify::status(ctx, guid, &inside_status(&battleground, &player, now));
@@ -784,6 +915,40 @@ pub(super) fn end(ctx: &ReducerContext, battleground: &Battleground, winner: Opt
             rules.text(Announcement::Wins(winner)),
         );
     }
+}
+
+/// The scoreboard rows of the Characters standing in the battleground now.
+fn live_scores(ctx: &ReducerContext, instance_id: u64) -> Vec<BattlegroundScore> {
+    entered(ctx, instance_id)
+        .into_iter()
+        .map(|row| BattlegroundScore {
+            id: 0,
+            instance_id,
+            character_guid: row.character_guid,
+            rank: crate::honor::current_rank(ctx, row.character_guid),
+            killing_blows: row.killing_blows,
+            honorable_kills: row.honorable_kills,
+            deaths: row.deaths,
+            bonus_honor: row.bonus_honor,
+            objective_1: row.objective_1,
+            objective_2: row.objective_2,
+        })
+        .collect()
+}
+
+/// vmangos keeps the scoreboard of the end as `m_finalScore`.
+fn freeze_scoreboard(ctx: &ReducerContext, instance_id: u64) {
+    let scores = ctx.db.game_battleground_score();
+    for row in live_scores(ctx, instance_id) {
+        scores.insert(row);
+    }
+}
+
+/// vmangos `Spell::CheckCast`: a Character of a battleground that has ended casts nothing.
+pub(crate) fn casts_refused(ctx: &ReducerContext, character_guid: u64) -> bool {
+    super::participation(ctx, character_guid).is_some_and(|(battleground, player)| {
+        player.entered && u32::from(battleground.status) == status::WAIT_LEAVE
+    })
 }
 
 pub(super) fn score(
@@ -934,11 +1099,11 @@ fn resurrect_waiting(ctx: &ReducerContext, battleground: &Battleground) {
         return;
     };
     let entities = ctx.db.game_world_entity();
-    let guides: Vec<(Side, WorldEntity)> = objects(ctx, battleground.instance_id)
-        .into_iter()
-        .filter(|object| !object.is_gameobject)
-        .filter_map(|object| entities.guid().find(object.copy))
-        .filter(|guide| !guide.dead)
+    // Arathi Basin's start guides belong to no Battleground Event, so every guide counts.
+    let guides: Vec<(Side, WorldEntity)> = entities
+        .by_cell()
+        .filter((battleground.map_id, battleground.instance_id))
+        .filter(|guide| !guide.dead && !guide.is_player())
         .filter_map(|guide| Some((rules.spirit_guide_side(guide.entry)?, guide)))
         .collect();
     let reach_sq = shared::SPIRIT_HEAL_RANGE_YD * shared::SPIRIT_HEAL_RANGE_YD;
@@ -976,8 +1141,8 @@ fn take_buffs(ctx: &ReducerContext, instance_id: u64, unit: &WorldEntity) {
         return;
     }
     let stands = crate::world::position(ctx, unit);
-    for object in objects(ctx, instance_id) {
-        if object.event != event::NONE || !object.is_gameobject {
+    for object in event_objects(ctx, instance_id, event::NONE) {
+        if !object.is_gameobject {
             continue;
         }
         let Some(mut buff) = ctx
@@ -1015,7 +1180,16 @@ fn take_buffs(ctx: &ReducerContext, instance_id: u64, unit: &WorldEntity) {
         };
         buff.despawned = true;
         buff.respawn_at_micros = crate::time::now_micros(ctx) + u64::from(respawn_secs) * 1_000_000;
-        buff.update(ctx);
+        let buff = buff.update(ctx);
+        let rules = ctx
+            .db
+            .game_battleground()
+            .instance_id()
+            .find(instance_id)
+            .and_then(|battleground| Some((rules::of(battleground.kind)?, battleground)));
+        if let Some((rules, battleground)) = rules {
+            rules.buff_taken(ctx, &battleground, &buff);
+        }
     }
 }
 
@@ -1071,15 +1245,24 @@ pub(crate) fn team_chat_audience(
 pub(crate) fn scoreboard(
     ctx: &ReducerContext,
     character_guid: u64,
-) -> Option<(Option<u8>, Vec<BattlegroundScore>)> {
+) -> Option<(Option<u8>, Vec<ScoreRow>)> {
     let (battleground, _) = super::participation(ctx, character_guid)?;
-    let mut rows = entered(ctx, battleground.instance_id);
+    let ended = u32::from(battleground.status) == status::WAIT_LEAVE;
+    let mut rows: Vec<BattlegroundScore> = if ended {
+        ctx.db
+            .game_battleground_score()
+            .by_instance()
+            .filter(battleground.instance_id)
+            .collect()
+    } else {
+        live_scores(ctx, battleground.instance_id)
+    };
     rows.sort_unstable_by_key(|row| row.character_guid);
     let scores = rows
         .into_iter()
-        .map(|row| BattlegroundScore {
+        .map(|row| ScoreRow {
             guid: row.character_guid,
-            rank: u32::from(crate::honor::current_rank(ctx, row.character_guid)),
+            rank: u32::from(row.rank),
             killing_blows: row.killing_blows,
             honorable_kills: row.honorable_kills,
             deaths: row.deaths,
@@ -1087,7 +1270,6 @@ pub(crate) fn scoreboard(
             extra: vec![row.objective_1, row.objective_2],
         })
         .collect();
-    let ended = u32::from(battleground.status) == status::WAIT_LEAVE;
     Some((ended.then_some(battleground.winner), scores))
 }
 

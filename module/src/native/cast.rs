@@ -83,6 +83,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::NoPet => code::NO_PET,
         R::Fizzle => code::FIZZLE,
         R::NotHere => code::NOT_HERE,
+        R::TryAgain => code::TRY_AGAIN,
     }
 }
 
@@ -131,6 +132,50 @@ fn refuses_self_cast(header: Option<&Spell>, caster: u64, selected_unit: u64) ->
         && header.is_some_and(|row| row.cast_flags & CAST_FLAG_REFUSES_SELF_CAST != 0)
 }
 
+/// Refusals the client hears before any packet of the cast.
+fn refuse_before_start(
+    ctx: &ReducerContext,
+    guid: u64,
+    spell: u32,
+    header: Option<&Spell>,
+    targets: &SpellCastTargets,
+) -> Result<(), Rollback> {
+    // vmangos Spell::CheckCast: SPELL_FAILED_DONT_REPORT once the battleground has ended.
+    if crate::battleground::casts_refused(ctx, guid) {
+        return Err(Rollback::replies(
+            vec![failure(spell, CastRefusalReason::Unreported)],
+            "the Character's battleground has ended",
+        ));
+    }
+    if crate::spell::knows_spell(ctx, guid, spell)
+        && refuses_self_cast(header, guid, selected_unit(targets, guid))
+    {
+        return Err(Rollback::replies(
+            vec![failure(spell, CastRefusalReason::BadTargets)],
+            "a negative spell cannot target its caster",
+        ));
+    }
+    Ok(())
+}
+
+/// Picks the lock at once, or `true` when a battleground's object takes a timed cast instead.
+fn open_lock(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    spell: u32,
+    targets: &SpellCastTargets,
+) -> Result<bool, CastGateRefusal> {
+    let object = match targets.target_flags.get_gameobject() {
+        Some(GoTarget::Gameobject { gameobject }) => gameobject.guid(),
+        Some(GoTarget::ObjectUnk { object_unk }) => object_unk.guid(),
+        None => return Err("pick_lock: no GameObject target in cast".to_string().into()),
+    };
+    match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
+        Some(started) => started.map(|()| true),
+        None => crate::gameobject::apply_pick_lock(ctx, caster.guid, object).map(|()| false),
+    }
+}
+
 fn route_for(header: Option<&Spell>, effects: &[crate::SpellEffect]) -> Route {
     if header.is_some_and(|row| row.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT != 0) {
         Route::Ranged
@@ -177,14 +222,7 @@ pub(super) fn receive(
         .target_flags
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
-    if crate::spell::knows_spell(ctx, guid, spell)
-        && refuses_self_cast(header.as_ref(), guid, selected_unit(&request.targets, guid))
-    {
-        return Err(Rollback::replies(
-            vec![failure(spell, CastRefusalReason::BadTargets)],
-            "a negative spell cannot target its caster",
-        ));
-    }
+    refuse_before_start(ctx, guid, spell, header.as_ref(), &request.targets)?;
     let route = route_for(header.as_ref(), &effects);
     let dest = request
         .targets
@@ -200,6 +238,7 @@ pub(super) fn receive(
             Some(ItemTarget::Item { .. })
         );
     let mut prelude = Vec::new();
+    let mut timed_opening = false;
     if matches!(route, Route::Ordinary)
         && header.as_ref().is_none_or(|row| row.cast_time_ms == 0)
         && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
@@ -242,14 +281,7 @@ pub(super) fn receive(
             )?),
             Route::Fish => Ok(crate::professions::apply_fish(ctx, guid)?),
             Route::OpenLock => {
-                let object = match request.targets.target_flags.get_gameobject() {
-                    Some(GoTarget::Gameobject { gameobject }) => gameobject.guid(),
-                    Some(GoTarget::ObjectUnk { object_unk }) => object_unk.guid(),
-                    None => {
-                        return Err("pick_lock: no GameObject target in cast".to_string().into())
-                    }
-                };
-                crate::gameobject::apply_pick_lock(ctx, guid, object)
+                open_lock(ctx, &caster, spell, &request.targets).map(|timed| timed_opening = timed)
             }
             Route::Ordinary => {
                 if enchants_temporarily {
@@ -302,6 +334,8 @@ pub(super) fn receive(
     }
     match route {
         Route::Ordinary => {}
+        // The timed cast's own events send its START, and its GO when it completes.
+        Route::OpenLock if timed_opening => {}
         Route::Ranged => {
             let ammo = crate::combat::equipped_ranged_weapon(ctx, guid)
                 .filter(|weapon| matches!(weapon.3, 2 | 3 | 18))
@@ -408,6 +442,7 @@ mod tests {
             (R::NoPet, 0x4C),
             (R::Fizzle, 0x1D),
             (R::NotHere, 0x35),
+            (R::TryAgain, 0x7A),
         ] {
             assert_eq!(cast_result(reason), code, "{reason:?}");
         }

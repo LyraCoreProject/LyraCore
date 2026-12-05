@@ -738,6 +738,28 @@ pub(crate) fn quest_is_taken(ctx: &ReducerContext, character_guid: u64, quest_en
     character_quest_row(ctx, character_guid, quest_entry).is_some_and(|quest| quest.is_active())
 }
 
+/// vmangos `Player::AreaExploredOrEventHappens`: a taken quest's event objective is met.
+pub(crate) fn event_happened(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) {
+    if !quest_is_taken(ctx, character_guid, quest_entry)
+        || ctx
+            .db
+            .game_character_quest_event_credit()
+            .by_character()
+            .filter(&character_guid)
+            .any(|credit| credit.quest_entry == quest_entry)
+    {
+        return;
+    }
+    CharacterQuestEventCredit::insert(
+        ctx,
+        CharacterQuestEventCredit {
+            id: 0,
+            character_guid,
+            quest_entry,
+        },
+    );
+}
+
 enum GiverKind {
     Creature(u32),
     GameObject(u32),
@@ -1615,26 +1637,8 @@ pub(crate) fn apply_eventai_credit(
             {
                 return QuestCreditOutcome::Refused;
             }
-            let credits = ctx.db.game_character_quest_event_credit();
             for character_guid in recipients {
-                if !quest_is_taken(ctx, character_guid, request.quest_entry) {
-                    continue;
-                }
-                if credits
-                    .by_character()
-                    .filter(&character_guid)
-                    .any(|credit| credit.quest_entry == request.quest_entry)
-                {
-                    continue;
-                }
-                CharacterQuestEventCredit::insert(
-                    ctx,
-                    CharacterQuestEventCredit {
-                        id: 0,
-                        character_guid,
-                        quest_entry: request.quest_entry,
-                    },
-                );
+                event_happened(ctx, character_guid, request.quest_entry);
             }
         }
         EventAiQuestCredit::CastCredit(request) => {
