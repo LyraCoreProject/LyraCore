@@ -498,6 +498,15 @@ const GAME_CREATURE_TEMPLATE: &[Column] = &[
     Column { name: "unit_class", ty: FieldType::U8, has_default: true },
     Column { name: "civilian", ty: FieldType::Bool, has_default: true },
     Column { name: "racial_leader", ty: FieldType::Bool, has_default: true },
+    Column { name: "mount_display_id", ty: FieldType::U32, has_default: true },
+    Column { name: "aura_1", ty: FieldType::U32, has_default: true },
+    Column { name: "aura_2", ty: FieldType::U32, has_default: true },
+    Column { name: "aura_3", ty: FieldType::U32, has_default: true },
+    Column { name: "aura_4", ty: FieldType::U32, has_default: true },
+    Column { name: "damage_school", ty: FieldType::U8, has_default: true },
+    Column { name: "immunity_flags", ty: FieldType::U32, has_default: true },
+    Column { name: "spawn_spell_id", ty: FieldType::U32, has_default: true },
+    Column { name: "traits", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_CREATURE_SPAWN: &[Column] = &[
@@ -507,6 +516,19 @@ const GAME_CREATURE_SPAWN: &[Column] = &[
     Column { name: "orientation", ty: FieldType::F32, has_default: false },
     Column { name: "movement_type", ty: FieldType::U8, has_default: true },
     Column { name: "respawn_secs", ty: FieldType::U32, has_default: true },
+    Column { name: "wander_distance", ty: FieldType::F32, has_default: true },
+    Column { name: "respawn_max_secs", ty: FieldType::U32, has_default: true },
+    Column { name: "spawn_flags", ty: FieldType::U32, has_default: true },
+    Column { name: "health_percent", ty: FieldType::U8, has_default: true },
+    Column { name: "mana_percent", ty: FieldType::U8, has_default: true },
+    Column { name: "stand_state", ty: FieldType::U8, has_default: true },
+    Column { name: "sheath_state", ty: FieldType::U8, has_default: true },
+    Column { name: "emote_state", ty: FieldType::U32, has_default: true },
+    Column { name: "mount_display_id", ty: FieldType::I32, has_default: true },
+    Column { name: "aura_1", ty: FieldType::U32, has_default: true },
+    Column { name: "aura_2", ty: FieldType::U32, has_default: true },
+    Column { name: "aura_3", ty: FieldType::U32, has_default: true },
+    Column { name: "aura_4", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_GAMEOBJECT_TEMPLATE: &[Column] = &[

@@ -286,9 +286,26 @@ pub struct WorldEntity {
     /// The off-hand twin; a creature's off hand swings with its main hand.
     #[default(0u32)]
     pub off_hand_swing_time_ms: u32,
+    /// UNIT_NPC_EMOTESTATE: the emote a creature holds until another replaces it.
+    #[default(0u32)]
+    pub emote_state: u32,
+    /// SpellSchool index 0..=6 of a creature's melee damage; 0 is Physical.
+    #[default(0u8)]
+    pub melee_school: u8,
+    /// A creature's `constants::creature_traits` bits; 0 on a Character.
+    #[default(0u32)]
+    pub traits: u32,
 }
 
 impl WorldEntity {
+    pub(crate) fn melee_school_mask(&self) -> u8 {
+        1 << self.melee_school.min(6)
+    }
+
+    pub(crate) fn has_trait(&self, bit: u32) -> bool {
+        self.traits & bit != 0
+    }
+
     /// A unit at `pose` with every other column at its neutral value; builders override the rest.
     pub(crate) fn blank(guid: u64, map_id: u32, instance_id: u64, pose: [f32; 4]) -> Self {
         let [x, y, z, orientation] = pose;
@@ -371,6 +388,9 @@ impl WorldEntity {
             sheet_ranged_ap_multiplier: 0.0,
             swing_time_ms: 0,
             off_hand_swing_time_ms: 0,
+            emote_state: 0,
+            melee_school: 0,
+            traits: 0,
             reserve_power_type: power_pool::NO_RESERVE_POOL,
             reserve_power: 0,
             reserve_max_power: 0,

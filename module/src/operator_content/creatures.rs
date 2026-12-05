@@ -48,6 +48,15 @@ macro_rules! creature_fields {
                     unit_class: kept.unit_class,
                     civilian: kept.civilian,
                     racial_leader: kept.racial_leader,
+                    mount_display_id: kept.mount_display_id,
+                    aura_1: kept.aura_1,
+                    aura_2: kept.aura_2,
+                    aura_3: kept.aura_3,
+                    aura_4: kept.aura_4,
+                    damage_school: kept.damage_school,
+                    immunity_flags: kept.immunity_flags,
+                    spawn_spell_id: kept.spawn_spell_id,
+                    traits: kept.traits,
                     $($field: self.$field,)*
                 }
             }

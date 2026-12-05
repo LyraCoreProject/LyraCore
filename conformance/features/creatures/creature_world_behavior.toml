@@ -23,17 +23,17 @@ result = "A Spell List slot aimed at an injured friend (target types 17 and 18) 
 reason = "vmangos Unit::FindLowestHpFriendlyUnit is documented to return the friend missing the most health and returns `*targets.begin()` of a list it fills in hostile reference order. Unit::AddHatedBy inserts each new reference at the front, so the pick is the newest attacker among the qualifying friends; the Module keeps no such order, and the heal is meant for the most hurt friend. A friend fights the victim when it holds a threat row or a melee row on it: a creature that took its victim by aggro has a melee row and, until the victim hurts it, no threat row, where the Reference Server's AttackStart has already added its hostile reference."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp"
 
+[[deliberate_deviations]]
+id = "respawn_delay_rolled_per_death"
+result = "A spawn with a respawn range waits a delay rolled between its minimum and maximum at each death. The Reference Server rolls the delay when it loads the creature from the database and uses that one delay for every death until the creature's grid unloads and loads again."
+reason = "The Module has no grid load to roll at: a spawn row lives for the Realm's life, so one roll per row would fix each spawn's delay for good and every Character would learn it. A roll per death draws from the same range and keeps a respawn as hard to time as the range was written to make it. Both spread the delay of a spawn flagged RANDOM_RESPAWN_TIME by 90 to 110 percent at each death."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
 [[known_gaps]]
 description = "creatures.alternate-path full-world 2, alliance-single 2: alternate path selection is absent"
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Compatibility Manifest creatures.alternate-path; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "creatures.auras full-world 610, alliance-single 81: template auras are not applied"
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.auras; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "creatures.formation full-world 5781, alliance-single 5781: formation movement is absent"
@@ -54,12 +54,6 @@ symbol = "plan"
 evidence = "Compatibility Manifest creatures.nested-pool; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "creatures.respawn-range full-world 18662, alliance-single 3448: source respawn ranges are not represented"
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.respawn-range; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "creatures.script full-world 664, alliance-single 49: source scripts are not dispatched"
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -72,22 +66,16 @@ symbol = "plan"
 evidence = "Compatibility Manifest creatures.scripted-immunity; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "creatures.spawn-distance full-world 41935, alliance-single 8784: per-spawn movement distance is absent"
+description = "creatures.spawn-distance full-world 1: a spawn's visibility_mod, the distance it is seen from, is absent. Spawn 112998 of General Rajaxx (15341) sets 100."
 path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.spawn-distance; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "spawn_rests"
+evidence = "Compatibility Manifest creatures.spawn-distance; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature.visibility_mod, counted over the retained spawns by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadFromDB SetVisibilityModifier."
 
 [[known_gaps]]
-description = "creatures.spawn-flags full-world 349, alliance-single 23: active and random spawn flags are absent"
+description = "creatures.spawn-flags full-world 349: of a spawn's flags only RANDOM_RESPAWN_TIME is read. ACTIVE (321 spawns) keeps a creature simulated with no Character near, DYNAMIC_RESPAWN_TIME (22) shortens a respawn on a crowded Realm, and FORCE_DYNAMIC_ELITE (2), EVADE_OUT_HOME_AREA (4), NOT_VISIBLE (4) and DEAD (2) are absent. The 6 RANDOM_RESPAWN_TIME spawns also set ACTIVE, so they are still counted."
 path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.spawn-flags; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "creatures.spawn-resources full-world 48456, alliance-single 10391: spawn resource percentages are absent"
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.spawn-resources; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "spawn_rests"
+evidence = "Compatibility Manifest creatures.spawn-flags; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature.spawn_flags, counted per bit over the 65969 retained spawns by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ObjectDefines.h SpawnFlags."
 
 [[known_gaps]]
 description = "creatures.spell-slot-script full-world 12: a Spell List slot's creature_spells_scripts script does not run after its cast. creature_spells_scripts is none of the seven script tables the Relay compiler numbers (ScriptTable), and its ids are their own, so no Relay Definition carries these scripts; the slot still casts."
@@ -138,7 +126,7 @@ symbol = "chase"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ChaseMovementGenerator<T>::Update returns early while owner.IsNoMovementSpellCasted(); module/src/creatures/cycle/mod.rs chase stands a creature still only for PursuitSink::stands_still and a back-off."
 
 [[known_gaps]]
-description = "The main ranged spell's hold and a script's combat-movement or melee switch are separate. In the Reference Server they are one flag pair, so a Spell List pass that fails turns chasing and swinging back on for a creature whose script (commands 42 and 43) had turned them off. At the pin no template with a main ranged slot has a script that turns either off. 5 such templates (2318, 3669, 4052, 5916, 7726) start generic script 1, which turns both on, from an EventAI rule that also changes the creature's Spell List with command 55; in the Reference Server that ends the hold until the next cast of the main ranged spell. The same flag holds a sessile creature in place, so the Reference Server starts Stockade Archer (6237), the one sessile template with a main ranged slot, chasing after a failed cast of that slot; the Module does not read the sessile flag (creatures.static-behavior)."
+description = "The main ranged spell's hold and a script's combat-movement or melee switch are separate. In the Reference Server they are one flag pair, so a Spell List pass that fails turns chasing and swinging back on for a creature whose script (commands 42 and 43) had turned them off. At the pin no template with a main ranged slot has a script that turns either off. 5 such templates (2318, 3669, 4052, 5916, 7726) start generic script 1, which turns both on, from an EventAI rule that also changes the creature's Spell List with command 55; in the Reference Server that ends the hold until the next cast of the main ranged spell. The same flag holds a sessile creature in place, so the Reference Server starts Stockade Archer (6237), the one sessile template with a main ranged slot, chasing after a failed cast of that slot; the Module never moves a sessile creature in combat."
 path = "module/src/creatures/spell_list.rs"
 symbol = "melee_enabled"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::DoSpellsListCasts calls SetCombatMovement(true) and SetMeleeAttack(true) on the members Map::ScriptCommand_SetCombatMovement and ScriptCommand_SetMeleeAttack write, and the CreatureAI constructor clears m_bCombatMovement for CREATURE_STATIC_FLAG_SESSILE; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: 614 templates have a main ranged slot, none of them a creature_ai_scripts or creature_spells_scripts row with command 42 or 43; commands 42 and 43 are also in generic_scripts 1, 4625, 9232, 14508, 14509 and 1450903, which only creature_ai_scripts rows start (command 39), and of the creatures that start them only the five named have a main ranged slot; template 6237 has static_flags1 bit 0x100 and list 62370."
@@ -168,16 +156,76 @@ symbol = "spell_reach"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellEntry::IsTargetInRange; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: of 499 threat-target slots 25 have rangeIndex 1 (16 with an effect radius, 1 with a triggered spell, 8 with neither) and 99 have rangeIndex 2."
 
 [[known_gaps]]
-description = "creatures.static-behavior full-world 8681, alliance-single 1841: source static behavior beyond translated flags is absent"
+description = "creatures.static-behavior full-world 7506: template static flags the Module does not read in full. static_flags1: CAN_WIELD_LOOT 38, CORPSE_RAID 354, CREATOR_LOOT 7, NO_SPELL_DEFENSE 125 (the Reference Server's creature never resists a spell), COMBAT_PING 1, AQUATIC 37 and AMPHIBIOUS 6925 (where it may path), IGNORE_COMBAT 16 (read in part), ONLY_ATTACK_PVP_ENABLING 9, CALLS_GUARDS 2485, FLOATING 51, LARGE_AOI 356. static_flags2: FORCE_RAID_COMBAT 94, LOCK_TAPPERS_TO_RAID_ON_DEATH 119, NO_OWNER_THREAT 7, NO_WOUNDED_SLOWDOWN 283 (such a creature still slows when it flees wounded). Read: NO_XP 4940, UNKILLABLE 227, SESSILE 247, NO_AUTOMATIC_REGEN 179, DESPAWN_INSTANTLY 132, NO_MELEE 217 and NO_CRUSHING_BLOWS 112."
 path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.static-behavior; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "template_findings"
+evidence = "Compatibility Manifest creatures.static-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.static_flags1 and static_flags2 at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureStaticFlags and CreatureStaticFlags2."
 
 [[known_gaps]]
-description = "creatures.template-behavior full-world 5337, alliance-single 1354: extra template behavior is absent"
+description = "creatures.template-behavior full-world 457: template behavior the Module does not read. flags_extra (364 templates): NO_LEASH_EVADE 2, NO_UNREACHABLE_EVADE 2, NO_MOVEMENT_PAUSE 6, ALWAYS_RUN 9, INVISIBLE 32 (the creature is shown to Characters), GIGANTIC_AOI 8, INFINITE_AOI 2, GUARD 78, NO_THREAT_LIST 18, ALWAYS_CRUSH 3, CHASE_GEN_NO_BACKING 145, NO_ASSIST 8, NO_TARGET 19 (read in part), ONLY_VISIBLE_TO_FRIENDLY 2, CAN_ASSIST 58. totem_spell_id (97 templates), the spell a totem of the template casts."
 path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.template-behavior; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "template_findings"
+evidence = "Compatibility Manifest creatures.template-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template flags_extra and totem_spell_id at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureFlagsExtra, Totem.cpp Totem::Update."
+
+[[known_gaps]]
+description = "A template the Reference Server makes passive, by extra flag NO_TARGET (19) or static flag IGNORE_COMBAT (16), 35 in all, attacks nothing that comes near but still fights back when something attacks it. The Reference Server's passive creature does neither."
+path = "module/src/creatures/spawn.rs"
+symbol = "attacks_on_sight"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::InitializeReactState sets REACT_PASSIVE for a creature that cannot have a target or has CREATURE_STATIC_FLAG_IGNORE_COMBAT and REACT_DEFENSIVE for CREATURE_FLAG_EXTRA_NO_AGGRO; module/src/creatures/eventai/mobility.rs react_state reads a creature's react state from its EventAI state row alone, and the cycle's sensor reads attacks_on_sight; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 counted by query."
+
+[[known_gaps]]
+description = "creatures.addon-display full-world 32, creatures.addon-equipment full-world 41: a spawn's own display and its own equipment are absent, so the creature shows its template's model and weapons. Its stand state, sheath state, emote state, mount and Auras are carried."
+path = "importer/src/world_import_creatures.rs"
+symbol = "spawn_rests"
+evidence = "Compatibility Manifest creatures.addon-display and creatures.addon-equipment; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_addon display_id and equipment_id at each retained spawn's highest patch up to 10, counted by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadCreatureAddon and Creature::ChooseDisplayId."
+
+[[known_gaps]]
+description = "A pet takes no mount, stand state or Aura of its template, as the Reference Server's pet takes none. There a totem loads its template's addon, and 5 totem templates carry an auras list (14662, 14663, 14664, 14666, 15112); a mini-pet casts its template's auras, and 8 templates a Summon Critter spell names carry a list (11325, 11326, 11327, 15186, 15361, 15429, 16069, 16445). The Module summons neither totems nor mini-pets yet."
+path = "module/src/creatures/rest.rs"
+symbol = "forgo_rest"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Totem::Create calls LoadCreatureAddon, Pet::Create calls LoadDefaultAuras for a MINI_PET alone and Spell::EffectSummonGuardian calls LoadCreatureAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template rows of type 11 with auras, and spell_template effect 97 (Summon Critter) entries joined to creature_template.auras, by query."
+
+[[known_gaps]]
+description = "A creature that an EventAI or Relay instruction gives a faction, display, flag or mount override shows no mount while the override stands, and none after it is cleared until it next arrives home, even when its rest state has one: the override's mount is one of four named mounts or none, with no value for unchanged. 56 templates and 19 spawns have a rest mount."
+path = "module/src/creatures/presentation.rs"
+symbol = "project"
+evidence = "module/src/creatures/presentation.rs project and restore_base write CreaturePresentationMount::display_id, 0 for Clear; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map::ScriptCommand_Mount changes the mount alone; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.mount_display_id and creature_addon.mount_display_id above 0, by query."
+
+[[known_gaps]]
+description = "The Reference Server evades a creature however its fight ends: it removes Auras, sends the creature home and on arrival restores its rest state and runs its reached-home event. Where the Module's threat pass or a script does not evade a creature, because its victims die or leave or its combat time runs out, only a creature with a rest state returns as an evading creature does and runs the arrival. No creature runs the rest of an evade there (the OnEvade script event, Aura removal), and a creature with no rest state gets no reached-home event. A returning creature on a Route Path or under a script's movement goes to its spawn point, as after any Module evade, where the Reference Server returns it to the point that movement left."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_left_combat"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::OnLeaveCombat calls CreatureAI::EnterEvadeMode, which calls RemoveAurasAtReset and MotionMaster::MoveTargetedHome; HomeMovementGenerator::_setTargetLocation takes the current movement's reset position, else the spawn point, and Finalize calls LoadCreatureAddon(true) and JustReachedHome. module/src/creatures/eventai/edges.rs eventai_on_left_combat writes the returning-home row alone; module/src/creatures/cycle/ctx.rs return_home_of reads the spawn row."
+
+[[known_gaps]]
+description = "A creature with no spawn row, such as a script summon or a guardian, loses its mount, stand state and emote state in combat and never takes them back."
+path = "module/src/creatures/rest.rs"
+symbol = "take_back"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 HomeMovementGenerator::Finalize calls LoadCreatureAddon(true) for any creature; module/src/creatures/rest.rs take_back reads the spawn row and stops without one."
+
+[[known_gaps]]
+description = "A creature with no rest state keeps a stand state or state emote that a script gave it during combat. The Reference Server stands it up, draws its melee weapon and clears its emote state when it arrives home."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_evade"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadCreatureAddon sets UNIT_STAND_STATE_STAND, SHEATH_STATE_MELEE and no emote for a creature with no addon row; the Module reads nothing at arrival for a creature without the RESTS trait."
+
+[[known_gaps]]
+description = "A rest Aura restored when a creature arrives home sends no cast packet. The Reference Server's triggered cast sends SMSG_SPELL_GO there when the spell has a spell visual or a travel speed, or is channeled."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "cast_unseen_on_self"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultAuras casts CastSpell(this, spell, true), Spell::IsNeedSendToClient and Spell::SendSpellGo."
+
+[[known_gaps]]
+description = "A live creature that takes another template in place (script command 27 or a game event) keeps the mount and Auras of its first template. The Reference Server loads the new template's."
+path = "module/src/creatures/presentation.rs"
+symbol = "update_entry"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::UpdateEntry calls LoadCreatureAddon(true); module/src/creatures/presentation.rs update_entry rewrites neither."
+
+[[known_gaps]]
+description = "The Operator Content API cannot set a creature's rest state or the template columns behind it: SetCreatureTemplate keeps a template's mount, Auras, damage school, immunity flags, spawn spell and traits as they are and gives a new template none, and a spawn it places wanders 0 yards, respawns after its one delay, starts at full health and mana and has no rest state of its own. A Package Delta names every one of these columns."
+path = "module/src/operator_content/creatures.rs"
+symbol = "into_template"
+evidence = "module/src/operator_content/creatures.rs into_template copies the columns from the stored row; crates/lyracore-package-delta/src/claim_columns.rs lists them for game_creature_template and game_creature_spawn."
 
 [[known_gaps]]
 description = "creatures.waypoint-detail full-world 60222, alliance-single 60222: waypoint orientation, delay, radius and scripts are absent"
@@ -13850,4 +13898,123 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/load_rows.rs"
 function = "a_casts_clear_reloads_every_spell_list_row"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "A template's spawn spell is cast at once at each spawn and respawn, and never holds the creature unattackable. The Reference Server casts it with its cast time and holds UNIT_FLAG_SPAWNING until it lands. 32 templates name one of 9 spawn spells, all with the Spawn effect; 2 world spawns do."
+path = "module/src/creatures/rest.rs"
+symbol = "settle_at_spawn"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::CastSpawnSpell, called from Map::Add at a spawn and from Creature::Update at a respawn through the same Map::Add; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.spawn_spell_id joined to spell_template, by query."
+
+[[known_gaps]]
+description = "creatures.auras full-world 149: 91 templates and 58 addon rows name a rest spell that holds no Aura here. All 52 such spells are periodic triggers on an unchanneled spell, which import as one instant trigger. The Module does not cast them, so the creature has no Aura and the trigger never fires, where the Reference Server holds the Aura and fires it every period. By spawn, 508 of the 65969 retained spawns name one, and 409 of those name no other rest spell: 11966 is on 120 spawns, 11350 on 64, 9769 on 51, 12187 on 44, 6718 on 33, 12627 on 29, 6821 on 27, 22638 on 24, 18968 on 17, 29402 and 27793 on 16 each, 18148 on 15, 16577 on 10, 21130 on 8, 13377 on 7, 6820 on 6, 24983 on 4, 28362, 16345 and 8713 on 3 each, 17467 and 184 on 2 each, and 23184, 20556, 8434 and 8328 on 1 each. The other 26 spells are on no spawn. Counted over rows instead (spawned templates and retained addon rows), the same 26 spells are named 110 times. Two templates with no spawn, Living Flame (3417) and Son of Flame (12143), name a spell that holds an Aura and also carries such a trigger: it is cast, and the trigger fires once at spawn and at each arrival home. The follow-up is to import an unchanneled periodic trigger as a periodic trigger Aura in importer/src/spell.rs resolve_effect_kind, a change to the shared spell import. Dual Wield (674) is not counted: the Reference Server does nothing with it on a creature either."
+path = "importer/src/world_import_creatures.rs"
+symbol = "unheld_rest_aura_findings"
+evidence = "Compatibility Manifest creatures.auras; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.auras at each entry's highest patch up to 10 and creature_addon.auras of the 65969 retained spawns (a spawn's addon list, else its template's), joined to spell_template effect, effectApplyAuraName, attributesEx and effectTriggerSpell at each spell's highest build up to 5875, by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Spell::EffectDualWield; module/src/creatures/rest.rs holds_aura."
+
+[[known_gaps]]
+description = "creatures.unkillable-script full-world 62: a template with static flag UNKILLABLE and a script_name (29 templates, 14 of them spawned, 83 spawns) or EventAI events (33 templates, 30 spawned, 87 spawns) dies like any creature. The Reference Server holds it at 1 health until its script ends that. The other 165 templates with the flag (95 spawned, 169 spawns) are held at 1 health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_traits"
+evidence = "Compatibility Manifest creatures.unkillable-script; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template static_flags1 bit 0x8, script_name and creature_ai_events.creature_id with creature spawns, counted by query; the Module runs no script that clears the trait."
+
+[[known_gaps]]
+description = "A creature whose display or scale changes after its CREATE does not send UNIT_FIELD_BOUNDINGRADIUS or UNIT_FIELD_COMBATREACH again, so a client that already sees it keeps the old values."
+path = "module/src/native/view.rs"
+symbol = "entity"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Unit::UpdateModelData sets both fields on each display or scale change; module/src/native/view.rs entity fills model_extents for a CREATE."
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_creature_spawns_in_the_rest_state_of_its_spawn_else_of_its_template"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "combat_takes_a_creature_out_of_its_rest_state_and_home_gives_it_back"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_template_that_keeps_its_positive_auras_holds_them_through_an_evade"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_rest_area_aura_reaches_its_creatures_pet"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_periodic_rest_aura_ticks_on_a_creature_that_stays_asleep"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_rest_spell_that_holds_no_aura_is_never_cast"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_creature_that_kills_its_victim_walks_home_and_rests_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_creature_whose_fight_lapses_walks_home_and_rests_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/rest.rs"
+function = "a_rest_spell_that_leaves_no_aura_is_no_rest_state"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "only_a_template_no_script_could_end_stays_unkillable"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_rest_spell_that_holds_no_aura_is_a_finding"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_killed_creature_respawns_inside_its_spawns_range"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_creature_whose_template_does_not_aggro_notices_no_character"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_static_flags.rs"
+function = "an_unkillable_creature_keeps_its_last_point_of_health"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_static_flags.rs"
+function = "a_creature_whose_template_has_no_melee_holds_the_fight_and_never_swings"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_static_flags.rs"
+function = "a_creature_that_does_not_regenerate_stays_hurt"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_static_flags.rs"
+function = "a_spawn_starts_at_its_share_of_health"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_static_flags.rs"
+function = "a_creature_that_despawns_instantly_leaves_no_corpse"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_creatures_fire_melee_is_fire_damage_to_its_victim"
 rung = "durable_module"

@@ -276,7 +276,10 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         });
     let mut units: Vec<WorldEntity> = match area.reach {
         Reach::Pet => owner.into_iter().collect(),
-        Reach::Party => match party_members(ctx, owner_guid).filter(|_| owner_is_player) {
+        Reach::Party => match owner_is_player
+            .then(|| party_members(ctx, owner_guid))
+            .flatten()
+        {
             Some(members) => members
                 .into_iter()
                 .filter(|member| member_gains(ctx, area, owner_guid, member))

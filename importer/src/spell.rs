@@ -73,7 +73,7 @@ use lyracore_shared::spell::taxonomy::{
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
-const ATTR_EX1_CHANNELED_MASK: u32 = 0x0000_0044;
+pub(crate) const ATTR_EX1_CHANNELED_MASK: u32 = 0x0000_0044;
 const ATTR_EX1_EXCLUDE_CASTER: u32 = 0x0008_0000;
 const ATTR_EX1_IMMUNITY_TO_HOSTILE_AND_FRIENDLY: u32 = 0x0001_0000;
 const ATTR_EX1_NO_AURA_ICON: u32 = 0x1000_0000;

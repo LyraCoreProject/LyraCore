@@ -493,6 +493,24 @@ to fill each template's own range. The Operator Content API does not carry it.
 0. Until a `creatures` reimport every creature keeps zero mana; the reimport respawns every
 creature. The Operator Content API does not carry the template columns.
 
+### Creature rest state migration
+
+`game_creature_template` gains `mount_display_id`, `aura_1` to `aura_4`, `damage_school`,
+`immunity_flags`, `spawn_spell_id` and `traits`; `game_creature_spawn` gains `wander_distance`,
+`respawn_max_secs`, `spawn_flags`, `stand_state`, `sheath_state`, `emote_state`,
+`mount_display_id`, `aura_1` to `aura_4`, `health_percent` and `mana_percent`; `game_world_entity`
+gains `emote_state`, `melee_school` and `traits`; `game_combat_event` and `game_combat_event_live`
+gain `school` and `resisted`; `game_creature_ai_returning_home` gains `rests`. All are END-appended
+with defaults, and the publish disconnects every client.
+
+Reimport the `creatures` family on every Shard. Until then creatures have no traits, no rest state,
+a 6 yard wander and one respawn delay. The reimport respawns every creature. The Source Profile now
+approves `creature_addon` and `creature_template.mount_display_id` and `damage_school`.
+
+A Package Delta may claim every new template and spawn column. The Operator Content API carries
+none of them: an update keeps the row's own. A new `respawn_secs` from either, without a
+`respawn_max_secs`, clears the range.
+
 ### Creature school immunity migration
 
 `game_creature_template` gains `school_immune_mask`, END-appended with default 0 (no immunity).

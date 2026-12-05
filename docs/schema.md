@@ -444,6 +444,18 @@ decides which one owns it:
 `run_speed_mult_bp` holds the effective multiplier from the shared move-speed fold while a land
 mount is active (16000 for a nominal 60% mount). A change becomes `SMSG_FORCE_RUN_SPEED_CHANGE`.
 
+A creature's rest state is what it shows outside combat: stand state, sheath, state emote, mount
+and the Auras of up to four spells. `game_creature_spawn` names a spawn's own and
+`game_creature_template` the mount and Auras a spawn takes when it names none.
+`creatures/rest.rs` owns it: a creature takes it as it spawns, loses its stand state, emote state
+and mount as it enters combat, and takes it back when its fight ends and it arrives home. A pet has
+none, and a rest spell that holds no Aura is not cast.
+
+`game_creature_template.traits` holds the vmangos creature flags the Module reads, as
+`constants::creature_traits` bits. A creature's `game_world_entity` row copies the `ON_UNIT` bits
+and the template's damage school (`melee_school`), so a swing or a regeneration reads no template.
+See the [creature rest state migration](danger-zones.md#creature-rest-state-migration).
+
 `power` and `max_power` are the shown pool, whose power type is `unit_bytes_0` byte 3. While a Form
 shows a pool of another power type, `reserve_power_type`, `reserve_power` and `reserve_max_power`
 hold the unit's own pool, the Reserve Pool; `reserve_power_type` 255 means the unit holds none.

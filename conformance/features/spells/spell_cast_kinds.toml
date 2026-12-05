@@ -168,18 +168,6 @@ symbol = "combat_event"
 evidence = "Source reading, not measured. At d9173eca, Spell::DoAllEffectOnTarget calls SendMeleeAttackingStateUpdate for a next-melee-swing spell that deals no damage, with SpellMissInfoToVictimState of its miss; combat_event skips the attack state for a spell swing."
 
 [[known_gaps]]
-description = "A creature's white swing and its victim selection treat its melee as physical: the importer reads no creature_template damage_school."
-path = "module/src/threat.rs"
-symbol = "source_standing"
-evidence = "Source reading, not measured. At d9173eca, Creature.cpp SetMeleeDamageSchool(cinfo->damage_school), and ThreatContainer::selectNextVictim tests IsImmuneToDamage(GetMeleeDamageSchoolMask())."
-
-[[known_gaps]]
-description = "A creature template's immunity_flags for taunt, stat, cast speed, disease, poison and curse are not imported. Only the area-effect bit is, as game_creature_defense.immune_to_area."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "Source reading, not measured. At d9173eca, Creature.cpp reads CreatureImmunityFlags through HasImmunityFlag; 457 creature_template entries in the vmangos 4641790 snapshot set the column. The importer reports each bit but CREATURE_IMMUNITY_AOE as creatures.template-behavior."
-
-[[known_gaps]]
 description = "A Follow-up Cast fires when its spell resolves, not when a spell with travel time reaches the unit; no current follow-up spell has travel time."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "cast_follow_up"
@@ -1145,3 +1133,35 @@ description = "SPELL_EFFECT_QUEST_COMPLETE, effect 16, completes nothing: the sp
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectQuestComplete; module/src/battleground/arathi.rs node_occupied"
+
+[[known_gaps]]
+description = "A creature's type grants it no immunity. The Reference Server makes a mechanical creature immune to heals, periodic heals, periodic leech, poison and disease, and an elemental one to poison and disease; 106 templates are mechanical and 324 elemental."
+path = "module/src/spell/control.rs"
+symbol = "template_immunity_flags"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::InitEntry; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.type at each entry's highest patch up to 10, counted by query."
+
+[[known_gaps]]
+description = "A creature immune to taunts also refuses the other Spells the Module resolves as a taunt: those with a threat effect, such as Distracting Shot. The Reference Server refuses only SPELL_EFFECT_ATTACK_ME and SPELL_AURA_MOD_TAUNT, and adds those threat effects' threat."
+path = "module/src/spell/control.rs"
+symbol = "immunity_flag_of_effect"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::InitEntry; importer/src/spell_kind.rs maps effects 63, 91 and 114 to E_TAUNT."
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_poison_on_a_creature_whose_template_is_immune_to_poison_reports_immune"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_taunt_on_a_creature_whose_template_is_immune_to_taunt_forces_no_victim"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_template_immune_to_stat_changes_takes_no_stat_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_sessile_creature_cannot_be_rooted"
+rung = "durable_module"

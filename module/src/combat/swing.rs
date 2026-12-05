@@ -86,16 +86,18 @@ fn leash_pass(ctx: &ReducerContext) {
 
 pub(crate) fn evade(ctx: &ReducerContext, creature: u64) {
     stop_casting_for_evade(ctx, creature);
-    let at_home = crate::creatures::eventai_on_evade(ctx, creature);
+    let arrival = crate::creatures::eventai_on_evade(ctx, creature);
     disengage(ctx, creature);
     if let Some(mut c) = ctx.db.game_world_entity().guid().find(creature) {
-        if c.health != c.max_health {
+        let regenerates =
+            !c.has_trait(lyracore_shared::constants::creature_traits::NO_REGENERATION);
+        if regenerates && c.health != c.max_health {
             c.health = c.max_health;
             c.update(ctx);
         }
     }
-    if at_home {
-        crate::creatures::eventai_arrived_home(ctx, creature);
+    if let Some(arrival) = arrival {
+        crate::creatures::eventai_arrived_home(ctx, creature, arrival);
     }
 }
 
@@ -767,6 +769,16 @@ fn fire_melee_swing(
     let attacker_guid = attacker.guid;
     let target_guid = target.guid;
     let melee = ctx.db.game_melee_attack();
+    if attacker.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE) {
+        // It keeps the clock and the fight of a swing it never makes.
+        if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
+            fresh.last_swing_ms = now_ms;
+            crate::MeleeAttack::update(ctx, fresh);
+        }
+        enter_combat(ctx, attacker_guid);
+        enter_combat(ctx, target_guid);
+        return;
+    }
     // vmangos UpdateMeleeAttackingState flags a Character's swing, landed or not; DealDamage flags
     // a pet's owner.
     crate::pvp::harmed(ctx, attacker, target);
@@ -808,6 +820,23 @@ fn fire_melee_swing(
         seal_spell = s;
         rolled += seal_portion;
     }
+    // A creature's magic melee is resisted as vmangos `CalculateDamageAbsorbAndResist` does.
+    let school_mask = attacker.melee_school_mask();
+    let dealt_mask = fired.map_or(school_mask, FiredStrike::school_mask);
+    let mut resisted = 0;
+    if school_mask != SCHOOL_MASK_PHYSICAL && dealt_mask == school_mask {
+        let landed = crate::spell::apply_resistance(
+            ctx,
+            target_guid,
+            attacker_guid,
+            school_mask,
+            rolled as i32,
+            0,
+        )
+        .max(0) as u32;
+        resisted = rolled.saturating_sub(landed);
+        rolled = landed;
+    }
 
     if !extra {
         super::queued_strike::clear(ctx, attacker_guid);
@@ -815,13 +844,7 @@ fn fire_melee_swing(
 
     crate::spell::break_stealth(ctx, attacker_guid);
 
-    let damage = resolve_damage(
-        ctx,
-        attacker_guid,
-        target_guid,
-        rolled,
-        fired.map_or(SCHOOL_MASK_PHYSICAL, FiredStrike::school_mask),
-    );
+    let damage = resolve_damage(ctx, attacker_guid, target_guid, rolled, dealt_mask);
     let (projected_swing, projected_seal) = split_damage_projection(damage.amount(), seal_portion);
 
     // vmangos reports a queued strike before the damage lands, so a killing blow follows it.
@@ -860,6 +883,8 @@ fn fire_melee_swing(
             killing_blow: is_killing_blow(ctx, attacker_guid, target, damage.amount()),
             blocked_amount: blocked,
             spell_swing: swing_is_spell,
+            school: attacker.melee_school,
+            resisted,
             ..CombatEvent::signal_at(ctx, attacker, target_guid)
         },
     );

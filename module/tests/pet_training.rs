@@ -721,7 +721,22 @@ fn a_hunter_pet_takes_its_level_rows_stats_and_its_owner_is_sent_the_armor_and_s
         700,
         [70, 80, 90, 25, 35],
     );
+    // SPELL_SCHOOL_FIRE.
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET damage_school = 2 WHERE entry = {BOAR}"
+    ));
+    assert_eq!(
+        hunter.shard.query_rows(&format!(
+            "SELECT damage_school FROM game_creature_template WHERE entry = {BOAR}"
+        ))[0]["damage_school"],
+        "2"
+    );
     hunter.tame();
+    assert_eq!(
+        hunter.pet_values(["melee_school"]),
+        [0],
+        "vmangos Pet::InitStatsForLevel: a 1.12 pet swings physical"
+    );
 
     let stats = [
         "level",

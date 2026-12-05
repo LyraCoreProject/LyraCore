@@ -314,10 +314,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         respawn_at: crate::time::timer_never(ctx),
         despawn_at: crate::time::timer_never(ctx),
         movement_type: crate::creatures::MOVEMENT_RANDOM,
-        respawn_secs: 0,
-        life_seq: 0,
-        source_guid: 0,
-        instance_id: 0,
+        ..crate::world_rows::defaulted(chicken_guid)
     });
     crate::creatures::insert_creature_entity(
         ctx,
@@ -392,10 +389,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         respawn_at: crate::time::timer_never(ctx),
         despawn_at: crate::time::timer_never(ctx),
         movement_type: crate::creatures::MOVEMENT_RANDOM,
-        respawn_secs: 0,
-        life_seq: 0,
-        source_guid: 0,
-        instance_id: 0,
+        ..crate::world_rows::defaulted(wolf_guid)
     });
     crate::creatures::insert_creature_entity(
         ctx,
@@ -418,10 +412,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         respawn_at: crate::time::timer_never(ctx),
         despawn_at: crate::time::timer_never(ctx),
         movement_type: crate::creatures::MOVEMENT_IDLE,
-        respawn_secs: 0,
-        life_seq: 0,
-        source_guid: 0,
-        instance_id: 0,
+        ..crate::world_rows::defaulted(trainer_guid)
     });
     crate::creatures::insert_creature_entity(
         ctx,

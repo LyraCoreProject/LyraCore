@@ -19,6 +19,7 @@ mod pet_stats;
 pub(crate) mod pet_training;
 pub(crate) mod population;
 pub(crate) mod presentation;
+pub(crate) mod rest;
 pub(crate) mod spawn;
 pub(crate) mod spell_list;
 pub(crate) mod stable;
@@ -34,10 +35,10 @@ pub(crate) use eventai::{
     begin_death_dispatch, cancel_relay_runs_for_instance, cancel_relay_runs_for_new_life,
     cancel_relay_runs_for_source, creature_ai_on_aggro, creature_ai_on_creature_death,
     creature_ai_on_creature_spawn, creature_ai_on_unit_death, current_definition_revision,
-    drop_summon_expiry, eventai_arrived_home, eventai_on_evade, eventai_on_reached_home,
-    eventai_on_receive_emote, eventai_on_spell_hit, finish_death_dispatch, place_temporary_summon,
-    react_state, reset_creature_lifecycle, reset_engagement, seed_on_aggro_fixtures, start_script,
-    CreatureInstruction, CreatureReactState, SummonLocation,
+    drop_summon_expiry, eventai_arrived_home, eventai_on_evade, eventai_on_left_combat,
+    eventai_on_reached_home, eventai_on_receive_emote, eventai_on_spell_hit, finish_death_dispatch,
+    place_temporary_summon, react_state, reset_creature_lifecycle, reset_engagement,
+    seed_on_aggro_fixtures, start_script, CreatureInstruction, CreatureReactState, SummonLocation,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use eventai::{
@@ -87,6 +88,7 @@ pub(crate) use pet_progression::{
     award_hunter_pet_kill_progression, pet_xp_to_next_level, update_pet_loyalty_from_care,
 };
 
+pub(crate) use rest::keeps_positive_auras_on_evade;
 pub use spawn::{MOVEMENT_IDLE, MOVEMENT_RANDOM, MOVEMENT_WAYPOINT};
 
 #[cfg(feature = "debug_reducers")]
@@ -98,7 +100,7 @@ pub(crate) use spawn::{
 };
 
 pub(crate) use tick::{
-    corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
+    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
     CREATURE_CORPSE_DECAY_MICROS,
 };
 
