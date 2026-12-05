@@ -195,6 +195,25 @@ pub(crate) fn is_charmed(ctx: &ReducerContext, unit_guid: u64) -> bool {
     held(ctx, unit_guid).is_some()
 }
 
+/// Whether `unit` is a creature a charm holds. vmangos gives it `PetAI`, which melees and chases
+/// whatever its template's NO_MELEE and SESSILE traits say.
+pub(crate) fn runs_pet_ai(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    unit.owner_guid != 0 && !unit.is_player() && is_charmed(ctx, unit.guid)
+}
+
+/// A charm's hit puts the creature in combat, which stands it up, ends its emote state and
+/// dismounts it (vmangos `Creature::OnEnterCombat`); every MOD_CHARM spell at build 5875 has that
+/// threat. A possession's hit does not, and its possessor's first move stands the creature up and
+/// ends its emote state (`HandleInterruptsOnMovement`), so a possessed creature keeps its mount.
+/// The rest trait stays, so a freed creature that evades rests again at home.
+fn leave_rest_for(unit: &mut WorldEntity, hold: Hold) {
+    let mount_display_id = unit.mount_display_id;
+    unit.leave_rest();
+    if hold == Hold::Possession {
+        unit.mount_display_id = mount_display_id;
+    }
+}
+
 /// Whether a charm may hold `unit`, read from its own row; docs/schema.md#charm.
 pub(crate) fn may_be_held(unit: &WorldEntity) -> bool {
     unit.is_player() || unit.owner_guid != 0
@@ -450,6 +469,7 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
     } else {
         crate::creatures::leg::stop(ctx, &mut unit);
         if hold != Hold::PetPossession {
+            leave_rest_for(&mut unit, hold);
             unit.owner_guid = charmer.guid;
             if charmer.is_player() {
                 unit.unit_flags |= PLAYER_CONTROLLED;

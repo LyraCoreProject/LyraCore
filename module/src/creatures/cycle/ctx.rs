@@ -1551,7 +1551,8 @@ impl PursuitSink for CtxWorld<'_> {
                     last_move_ms: c.last_move_ms,
                     routing: tick::creature_is_routing(self.ctx, &c),
                     leg: leg.map(|s| as_leg(s, false)),
-                    sessile: c.has_trait(constants::creature_traits::SESSILE),
+                    sessile: c.has_trait(constants::creature_traits::SESSILE)
+                        && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
                 })
             })
             .collect()

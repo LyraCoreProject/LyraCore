@@ -260,6 +260,7 @@ fn sends_attack_start(ctx: &ReducerContext, attacker_guid: u64) -> bool {
             .find(attacker_guid)
             .is_some_and(|attacker| {
                 attacker.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE)
+                    && !crate::spell::charm::runs_pet_ai(ctx, &attacker)
             })
 }
 

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use lyracore_package_delta::fixture_ids::TEST_TAME_BOAR_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::creature_traits::{NO_MELEE, RESTS, SESSILE};
 use lyracore_shared::constants::unit_flags::{PLAYER_CONTROLLED, POSSESSED, PVP};
 use lyracore_shared::movement_flags::FORWARD;
 use lyracore_shared::opcodes::movement as m;
@@ -1036,5 +1037,52 @@ fn a_possessor_ends_its_channelled_possession_by_cancelling_its_harmful_aura() {
     assert_eq!(
         number::<u32>(&priest.unit(boar), "faction_template"),
         ENEMY_FACTION
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charmed_creature_leaves_its_rest_and_melees_and_chases_whatever_its_template_traits_say() {
+    const SITTING: u32 = 1;
+    const WORKING: u32 = 69;
+    const MOUNT_DISPLAY: u32 = 2_404;
+    let mut warlock = charmer("charm-rest-traits");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    let victim = warlock.boar(12, 10);
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_1 = {SITTING}, emote_state = {WORKING}, \
+         mount_display_id = {MOUNT_DISPLAY}, traits = {} WHERE guid = {boar}",
+        RESTS | NO_MELEE | SESSILE
+    ));
+    let rest = |shard: &Standalone, guid: u64| {
+        let row = &shard.query_rows(&format!(
+            "SELECT unit_bytes_1, emote_state, mount_display_id, traits, health \
+             FROM game_world_entity WHERE guid = {guid}"
+        ))[0];
+        (
+            number::<u32>(row, "unit_bytes_1") & 0xFF,
+            number::<u32>(row, "emote_state"),
+            number::<u32>(row, "mount_display_id"),
+            number::<u32>(row, "traits") & RESTS,
+            number::<u32>(row, "health"),
+        )
+    };
+    let victim_health = rest(&warlock.shard, victim).4;
+
+    warlock.cast(CHARM, boar);
+    let (stand_state, emote_state, mount, rests, _) = rest(&warlock.shard, boar);
+    assert_eq!(
+        (stand_state, emote_state, mount),
+        (0, 0, 0),
+        "vmangos OnEnterCombat stands, unmounts and stills a creature a charm's hit engages"
+    );
+    assert_eq!(rests, RESTS, "the creature rests again once it evades home");
+
+    // Before the first 5 s heartbeat roll; the victim stands out of the boar's reach.
+    warlock.press(boar, button(COMMAND_ATTACK, ACT_COMMAND), victim);
+    warlock.advance_seconds(4);
+    assert!(
+        rest(&warlock.shard, victim).4 < victim_health,
+        "vmangos PetAI chases and swings whatever its template's SESSILE and NO_MELEE say"
     );
 }
