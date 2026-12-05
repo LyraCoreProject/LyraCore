@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use lyracore_shared::condition::{
     self, Condition, ConditionFacts, ConditionKind, ObjectKind, QuestState, Subject, SubjectFacts,
-    Unavailable,
+    Unavailable, GENDER_NONE,
 };
 use spacetimedb::ReducerContext;
 
@@ -22,6 +22,8 @@ use crate::{game_gameobject, game_world_entity};
 /// vmangos `CONDITION_AD_COMMISSION_AURA`: `SPELL_ATTR_IS_ABILITY` or `SPELL_ATTR_CASTABLE_WHILE_MOUNTED`.
 const COMMISSION_ATTRIBUTES: u32 = 0x10 | 0x0100_0000;
 const COMMISSION_VISUAL: u32 = 3580;
+/// vmangos `BANK_SLOT_BAG_START` to `BANK_SLOT_BAG_END`; the Module keeps no item inside a bank bag.
+const BANK_BAG_SLOTS: std::ops::RangeInclusive<u8> = 63..=68;
 
 pub(crate) fn stored(ctx: &ReducerContext, id: u32) -> Option<Condition> {
     ctx.db
@@ -54,8 +56,8 @@ pub(crate) enum Party {
 
 /// A party's row, read on the first fact that needs it.
 enum Body {
-    Unit(WorldEntity),
-    Object(GameObject),
+    Unit(Box<WorldEntity>),
+    Object(Box<GameObject>),
     Gone,
 }
 
@@ -113,11 +115,6 @@ impl<'a> Check<'a> {
         self
     }
 
-    pub(crate) fn on_map(mut self, map_id: u32) -> Self {
-        self.map_id = Some(map_id);
-        self
-    }
-
     /// Only a condition the check answers true passes; 0 is no condition.
     pub(crate) fn holds(&mut self, id: u32) -> bool {
         id == 0 || self.evaluate(id) == Ok(true)
@@ -146,12 +143,12 @@ impl<'a> Check<'a> {
                     .game_world_entity()
                     .guid()
                     .find(guid)
-                    .map_or(Body::Gone, Body::Unit),
+                    .map_or(Body::Gone, |unit| Body::Unit(Box::new(unit))),
                 Party::Object(guid) => db
                     .game_gameobject()
                     .guid()
                     .find(guid)
-                    .map_or(Body::Gone, Body::Object),
+                    .map_or(Body::Gone, |object| Body::Object(Box::new(object))),
             };
             self.bodies[index] = Some(body);
         }
@@ -160,7 +157,7 @@ impl<'a> Check<'a> {
 
     fn unit(&mut self, who: Subject) -> Option<&WorldEntity> {
         match self.body(who)? {
-            Body::Unit(unit) => Some(unit),
+            Body::Unit(unit) => Some(unit.as_ref()),
             Body::Object(_) | Body::Gone => None,
         }
     }
@@ -262,6 +259,7 @@ impl ConditionFacts for Check<'_> {
                 kind: ObjectKind::GameObject,
                 entry: object.template_entry,
                 spawn_guid: gameobject_spawn_guid(object.guid),
+                gender: GENDER_NONE,
                 alive: true,
                 ..SubjectFacts::default()
             }),
@@ -338,7 +336,9 @@ impl ConditionFacts for Check<'_> {
                 .filter(|&&(slot, entry, _)| {
                     entry == item
                         && (crate::items::is_carried_slot(slot)
-                            || with_bank && crate::items::is_bank_slot(slot))
+                            || with_bank
+                                && (crate::items::is_bank_slot(slot)
+                                    || BANK_BAG_SLOTS.contains(&slot)))
                 })
                 .map(|&(_, _, count)| count)
                 .sum(),
@@ -448,14 +448,17 @@ impl Check<'_> {
         }))
     }
 
+    /// vmangos `Player::HasItemCount` leaves out an item in the trade window.
     fn items(&mut self, who: Subject) -> Option<&Vec<(u8, u32, u32)>> {
         let character = self.character(who)?;
         let ctx = self.ctx;
         Some(self.items[slot(who)].get_or_insert_with(|| {
+            let offered = crate::trade::offered_items(ctx, character);
             ctx.db
                 .game_item_instance()
                 .by_owner_guid()
                 .filter(&character)
+                .filter(|item| !offered.contains(&item.guid))
                 .map(|item| (item.slot, item.entry, item.stack_count))
                 .collect()
         }))

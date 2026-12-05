@@ -90,6 +90,9 @@ const CODES: [(i32, ConditionKind); 37] = [
 /// vmangos `CONDITION_WOW_PATCH`; the importer settles it against the pinned patch.
 pub const WOW_PATCH: i32 = 24;
 
+/// vmangos `GENDER_NONE`, which a GameObject reports.
+pub const GENDER_NONE: u8 = 2;
+
 pub mod flag {
     pub const REVERSE_RESULT: u8 = 0x1;
     pub const SWAP_TARGETS: u8 = 0x2;
@@ -238,7 +241,7 @@ pub struct SubjectFacts {
     pub level: u32,
     pub race: u8,
     pub class: u8,
-    /// 0 male, 1 female, 2 none.
+    /// 0 male, 1 female, or `GENDER_NONE`.
     pub gender: u8,
     pub alive: bool,
     pub in_combat: bool,
