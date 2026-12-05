@@ -620,6 +620,23 @@
         }
       ]
     },
+    "creature_charm_spells": {
+      "columns": {
+        "integer": [
+          "cooldown_max",
+          "cooldown_min",
+          "entry",
+          "patch_max",
+          "patch_min",
+          "slot",
+          "spell_id"
+        ],
+        "real": [
+          "availability"
+        ]
+      },
+      "locked_rows": 2641
+    },
     "creature_classlevelstats": {
       "columns": {
         "integer": [

@@ -769,7 +769,9 @@ fn fire_melee_swing(
     let attacker_guid = attacker.guid;
     let target_guid = target.guid;
     let melee = ctx.db.game_melee_attack();
-    if attacker.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE) {
+    if attacker.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE)
+        && !crate::spell::charm::runs_pet_ai(ctx, attacker)
+    {
         // It keeps the clock and the fight of a swing it never makes.
         if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
             fresh.last_swing_ms = now_ms;

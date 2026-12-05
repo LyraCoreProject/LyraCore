@@ -29,6 +29,7 @@ pub(crate) const MANIFEST_EXCLUDE: &[&str] = &[
     "game_native_player",
     "game_native_member_stats",
     "game_native_motion_permit",
+    "game_charm",
     "game_character_relocation",
     "game_combat_check_schedule",
     "game_transport_passenger",

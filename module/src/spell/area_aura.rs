@@ -250,6 +250,9 @@ fn effect_index(effect_id: u64) -> u8 {
 
 /// A unit's own Character, or its owner's: vmangos `GetCharmerOrOwnerPlayerOrPlayerItself`.
 fn character_of(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
+    if unit.is_player() {
+        return Some(crate::spell::charm::answering_character(ctx, unit));
+    }
     crate::pvp::affecting_character(ctx, unit).map(|character| character.guid)
 }
 

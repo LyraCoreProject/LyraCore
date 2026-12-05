@@ -1068,6 +1068,12 @@ symbol = "FORM_FACTS"
 evidence = "Source reading, not measured. At d9173eca, 27827 enters FORM_SPIRITOFREDEMPTION when the priest would die (Unit::Kill) and Aura::HandleShapeshiftBoosts adds 27792 and 27795; the Module has no building block that replaces a death."
 
 [[known_gaps]]
+description = "A creature's or friendly caster's fear, root or polymorph on a Character is shortened by diminishing returns, and refused at the immune level. vmangos shortens those DRTYPE_PLAYER groups only when caster and target are both player-controlled and the caster is not friendly; it still counts the level up. Charm follows vmangos."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "aura_apply_amount"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::ApplyDiminishingToDuration."
+
+[[known_gaps]]
 description = "A creature's channel ends when one of its Auras expires before the others, such as a control Aura that diminishing returns shortened on one target. vmangos ends a channel at an Aura's expiry only for a player-controlled caster; for a creature it drops that Aura and keeps the channel. The early end in LyraCore also sends SMSG_SPELL_FAILED_OTHER."
 path = "module/src/spell/control.rs"
 symbol = "end_channel_that_lost_an_aura"

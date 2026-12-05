@@ -1,6 +1,7 @@
 use spacetimedb::{log, table, ReducerContext, Table};
 
 use crate::game_world_entity;
+use lyracore_shared::spell::taxonomy::M_CHARM;
 
 use super::*;
 use crate::{game_aura, game_spell, game_spell_chain, game_spell_effect, Aura};
@@ -48,6 +49,8 @@ pub(crate) const DR_CAT_STUN: u8 = 1;
 pub(crate) const DR_CAT_FEAR: u8 = 2;
 pub(crate) const DR_CAT_ROOT: u8 = 4;
 pub(crate) const DR_CAT_POLY: u8 = 6;
+/// vmangos `DIMINISHING_CHARM`.
+pub(crate) const DR_CAT_CHARM: u8 = 7;
 
 // The 15-second window starts when crowd control ends.
 pub(crate) const DR_WINDOW_MICROS: i64 = 15_000_000;
@@ -342,12 +345,27 @@ pub(crate) fn dr_category_for_effect(
     dr_category_for_mechanic(eff_p0)
 }
 
+/// vmangos `Unit::ApplyDiminishingToDuration` for charm, a `DRTYPE_PLAYER` group: only a
+/// player-controlled caster shortens it. Its level counts up for every caster.
+pub(crate) fn shortens_for(ctx: &ReducerContext, category: u8, caster_guid: u64) -> bool {
+    category != DR_CAT_CHARM
+        || ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(caster_guid)
+            .is_some_and(|caster| {
+                caster.unit_flags & lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED != 0
+            })
+}
+
 const fn dr_category_for_mechanic(mechanic: i32) -> Option<u8> {
     match mechanic {
         M_STUN => Some(DR_CAT_STUN),
         M_ROOT => Some(DR_CAT_ROOT),
         M_FEAR => Some(DR_CAT_FEAR),
         M_POLY => Some(DR_CAT_POLY),
+        M_CHARM => Some(DR_CAT_CHARM),
         _ => None,
     }
 }
@@ -911,6 +929,7 @@ mod tests {
         assert_eq!(dr_category_for_mechanic(M_ROOT), Some(DR_CAT_ROOT));
         assert_eq!(dr_category_for_mechanic(M_FEAR), Some(DR_CAT_FEAR));
         assert_eq!(dr_category_for_mechanic(M_POLY), Some(DR_CAT_POLY));
+        assert_eq!(dr_category_for_mechanic(M_CHARM), Some(DR_CAT_CHARM));
         assert_eq!(dr_category_for_mechanic(0), None);
         assert_eq!(dr_category_for_mechanic(999), None);
     }

@@ -196,6 +196,15 @@ pub(crate) fn threat_of(ctx: &ReducerContext, creature_guid: u64, source_guid: u
         .unwrap_or(0)
 }
 
+/// How many units `creature_guid` holds on its threat list.
+pub(crate) fn threat_list_len(ctx: &ReducerContext, creature_guid: u64) -> usize {
+    ctx.db
+        .game_threat()
+        .by_creature()
+        .filter(&creature_guid)
+        .count()
+}
+
 /// Orders `(source_guid, threat)` pairs highest threat first; the lower guid wins a tie.
 pub(crate) fn rank(mut sources: Vec<(u64, i64)>) -> Vec<(u64, i64)> {
     sources.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -265,7 +274,8 @@ fn is_low_priority(ctx: &ReducerContext, source: &WorldEntity, melee: u8) -> boo
         })
 }
 
-// vmangos `IsTargetSecondaryThreatFocus`; confuse, pacify and charm import as one control class.
+// vmangos `IsTargetSecondaryThreatFocus`; confuse and pacify import as one control class, `M_POLY`,
+// and a charm, which vmangos leaves out, has its own.
 fn makes_low_priority(harmful: bool, aura_interrupt: u16, kind: u8, control: i32) -> bool {
     harmful
         && (crate::spell::breaks_on_damage(aura_interrupt)

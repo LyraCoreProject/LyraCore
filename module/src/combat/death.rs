@@ -77,6 +77,14 @@ fn kill_creature_with_attribution(
         return false;
     }
     clear_lethal_damage_floor(ctx, target_guid);
+    // A charmed creature dies as its own creature: its charm ends first and keeps its Loot Tag, so
+    // the tag's side gets its loot and experience.
+    if target.owner_guid != 0 && crate::spell::charm::release_dying(ctx, target_guid) {
+        let Some(freed) = entities.guid().find(target_guid) else {
+            return false;
+        };
+        target = freed;
+    }
     if target.owner_guid != 0 {
         let guardian = crate::creatures::guardian::die(ctx, target_guid);
         crate::creatures::begin_death_dispatch(ctx, target_guid, killer);
@@ -385,6 +393,7 @@ fn kill_character(
     disengage(ctx, victim_guid);
     crate::combo::forget(ctx, victim_guid);
     crate::spell::break_channel(ctx, victim_guid);
+    crate::spell::charm::uncharm(ctx, victim_guid);
     crate::spell::record_self_resurrect_option(ctx, victim_guid);
     crate::spell::remove_auras_on_death(ctx, victim_guid);
     crate::trade::cancel_trade_for(ctx, victim_guid);

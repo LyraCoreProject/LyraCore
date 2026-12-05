@@ -372,7 +372,9 @@ pub(crate) fn movable_creature(
         return None;
     }
     let c = ctx.db.game_world_entity().guid().find(guid)?;
-    if c.is_player() || c.dead || !scope.covers(c.instance_id) {
+    // A possessed creature moves and casts by its possessor's client.
+    let possessed = c.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED != 0;
+    if c.is_player() || c.dead || possessed || !scope.covers(c.instance_id) {
         return None;
     }
     Some(c)

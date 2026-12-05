@@ -1046,6 +1046,21 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
     }
 }
 
+/// Where a pet following its owner heads: `PET_TRAIL_YD` short of the owner, or nowhere while it
+/// stays within the follow band.
+pub(crate) fn follow_aim(pet_at: Point, owner_at: Point) -> Option<(f32, f32)> {
+    if dist_sq(pet_at, owner_at) <= PET_FOLLOW_BAND_SQ {
+        return None;
+    }
+    let (dx, dy) = (owner_at.x - pet_at.x, owner_at.y - pet_at.y);
+    let gap = (dx * dx + dy * dy).sqrt();
+    if gap <= PET_TRAIL_YD {
+        return None;
+    }
+    let leg_len = gap - PET_TRAIL_YD;
+    Some((pet_at.x + dx / gap * leg_len, pet_at.y + dy / gap * leg_len))
+}
+
 fn follow<W: IdleSink>(
     w: &W,
     tick: &TickContext,
@@ -1059,16 +1074,7 @@ fn follow<W: IdleSink>(
             instance_id: owner.instance_id,
         });
     }
-    if dist_sq(pet.at, owner.at) <= PET_FOLLOW_BAND_SQ {
-        return None;
-    }
-    let (dx, dy) = (owner.at.x - pet.at.x, owner.at.y - pet.at.y);
-    let gap = (dx * dx + dy * dy).sqrt();
-    if gap <= PET_TRAIL_YD {
-        return None;
-    }
-    let leg_len = gap - PET_TRAIL_YD;
-    let aim = (pet.at.x + dx / gap * leg_len, pet.at.y + dy / gap * leg_len);
+    let aim = follow_aim(pet.at, owner.at)?;
     let run = w.speed_of(pet.guid, Gait::Run);
     let step = w.navigate(pet.guid, aim, run * tick.sense_secs, 0.0);
     let (x, y, dur_ms) = leg_toward((pet.at.x, pet.at.y), step, run)?;

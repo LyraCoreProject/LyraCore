@@ -17,6 +17,7 @@ catalogue floors apply to every profile:
 | TAXI_NODES | 85 source nodes; exclude the two reserved fixture nodes. |
 | GAMEOBJECT_CHEST_LOOT | 13,851 expanded rows; chest templates are global. |
 | FISHING_LOOT | 2,484 rows across all selected fishing zones. |
+| CREATURE_CHARM_SPELLS | 2,638 `creature_charm_spells` rows at patch 10 for 1,367 creature entries; without them a charmed creature's bar holds no spell. |
 | PET_CREATE_SPELLS | 339 pet entries: 332 creature templates whose `pet_spell_list_id` selects one of 315 `pet_spell_data` lists, and 7 `petcreateinfo_spell` rows. The 379 source rows of `pet_spell_data` count every client build. |
 | PET_LEVEL_STATS | 483 `pet_levelstats` rows; without them a demon keeps its template's level. |
 

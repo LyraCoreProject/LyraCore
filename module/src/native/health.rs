@@ -17,7 +17,8 @@ impl VisibleHealth {
         Self {
             health: unit.health,
             max_health: unit.max_health,
-            raw_viewers: health_owner(ctx, unit).map_or_else(Vec::new, |o| raw_viewers(ctx, o)),
+            raw_viewers: health_owner(ctx, unit)
+                .map_or_else(Vec::new, |o| raw_viewers(ctx, o, unit)),
         }
     }
 
@@ -58,7 +59,7 @@ pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
     };
     let (opcode, body) = codec::build_health_values(unit.guid, unit.health, unit.max_health);
     // The raw packet follows the AOI percent, so a group member keeps the raw value.
-    for viewer in raw_viewers(ctx, owner) {
+    for viewer in raw_viewers(ctx, owner, unit) {
         let sees_unit = ctx
             .db
             .game_aoi_grant()
@@ -89,10 +90,12 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
     }
 }
 
-/// The Character that answers for `unit`'s health: the Character itself or a pet's owner.
+/// The Character that answers for `unit`'s health, vmangos
+/// `GetCharmerOrOwnerPlayerOrPlayerItself`: a Character's Character charmer or the Character
+/// itself, or a pet's or charmed creature's Character.
 fn health_owner(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
     if unit.is_player() {
-        return Some(unit.guid);
+        return Some(crate::spell::charm::answering_character(ctx, unit));
     }
     ctx.db
         .game_world_entity()
@@ -102,14 +105,19 @@ fn health_owner(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
         .map(|owner| owner.guid)
 }
 
-fn raw_viewers(ctx: &ReducerContext, owner: u64) -> Vec<u64> {
-    match crate::group::group_of(ctx, owner) {
+/// The owner's group, and a charmed Character, which still sees its own health.
+fn raw_viewers(ctx: &ReducerContext, owner: u64, unit: &WorldEntity) -> Vec<u64> {
+    let mut viewers = match crate::group::group_of(ctx, owner) {
         Some(member) => crate::group::members_of(ctx, member.group_id)
             .into_iter()
             .map(|member| member.character_guid)
             .collect(),
         None => vec![owner],
+    };
+    if unit.is_player() && !viewers.contains(&unit.guid) {
+        viewers.push(unit.guid);
     }
+    viewers
 }
 
 fn hidden_health(health: u32, max_health: u32) -> (u32, u32) {

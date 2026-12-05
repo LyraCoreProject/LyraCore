@@ -1,0 +1,1088 @@
+mod support;
+
+use std::time::Duration;
+
+use lyracore_package_delta::fixture_ids::TEST_TAME_BOAR_ENTRY;
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::creature_traits::{NO_MELEE, RESTS, SESSILE};
+use lyracore_shared::constants::unit_flags::{PLAYER_CONTROLLED, POSSESSED, PVP};
+use lyracore_shared::movement_flags::FORWARD;
+use lyracore_shared::opcodes::movement as m;
+use lyracore_shared::spell::taxonomy::{
+    A_CONTROL, A_INERT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, M_CHARM,
+    P_MECHANIC, SPELL_ATTR_PASSIVE, T_SELF, T_TARGET_ENEMY,
+};
+use lyracore_test_support::{NativeAudience, NativePacket, ReducerConnection};
+use serde_json::json;
+use support::{number, position, refused, Row, Standalone};
+
+/// SPELL_AURA_MOD_CHARM for five minutes on a creature of level 30 or lower.
+const CHARM: u32 = 5_160_001;
+/// SPELL_AURA_MOD_POSSESS for one minute.
+const POSSESS: u32 = 5_160_002;
+/// The boar's first charm spell slot: a harmful instant at a selected enemy.
+const CLAW: u32 = 5_160_003;
+/// The boar's second charm spell slot: a passive Aura.
+const HIDE: u32 = 5_160_004;
+/// POSSESS channelled, as Mind Control is.
+const MIND_CONTROL: u32 = 5_160_005;
+const CHARM_LEVEL_CAP: u32 = 30;
+const CLAW_COOLDOWN_SECS: u32 = 8;
+/// The charmer's faction, and one hostile to it that the boar holds.
+const OWN_FACTION: u32 = 13_761;
+const ENEMY_FACTION: u32 = 13_762;
+
+const AURA_MOD_POSSESS: u32 = 2;
+const AURA_MOD_CHARM: u32 = 6;
+const SPELL_ATTR_HEARTBEAT_RESIST: u32 = 0x4000_0000;
+
+const CMSG_CANCEL_AURA: u32 = 0x0136;
+const CMSG_PET_ACTION: u32 = 0x0175;
+const CMSG_SET_ACTIVE_MOVER: u32 = 0x026A;
+const SMSG_CLIENT_CONTROL_UPDATE: u16 = 0x0159;
+const SMSG_PET_SPELLS: u16 = 0x0179;
+
+// vmangos `ActiveStates`, `CommandStates` and `ReactStates`.
+const ACT_PASSIVE: u32 = 0x01;
+const ACT_DISABLED: u32 = 0x81;
+const ACT_COMMAND: u32 = 0x07;
+const ACT_REACTION: u32 = 0x06;
+const COMMAND_STAY: u32 = 0;
+const COMMAND_FOLLOW: u32 = 1;
+const COMMAND_ATTACK: u32 = 2;
+const COMMAND_DISMISS: u32 = 3;
+const REACT_PASSIVE: u32 = 0;
+const REACT_DEFENSIVE: u32 = 1;
+const REACT_AGGRESSIVE: u32 = 2;
+
+const fn button(action: u32, state: u32) -> u32 {
+    action | state << 24
+}
+
+/// An array column as `query_rows` writes it: its elements run together with nothing between.
+fn column(values: &[u32]) -> String {
+    values.iter().map(u32::to_string).collect()
+}
+
+struct Charmer {
+    shard: Standalone,
+    connection: ReducerConnection,
+    guid: u64,
+    time: u32,
+}
+
+fn seed_spell(
+    shard: &Standalone,
+    spell_id: u32,
+    name: &str,
+    columns: &[(&str, &dyn std::fmt::Display)],
+    effect: &[(&str, &dyn std::fmt::Display)],
+) {
+    let mut row: Vec<(&str, &dyn std::fmt::Display)> =
+        vec![("spell_id", &spell_id), ("name", &name), ("gcd_ms", &0)];
+    row.extend_from_slice(columns);
+    shard.insert_row("game_spell", &row);
+    let id = packed_spell_effect_id(spell_id, 0);
+    let mut row: Vec<(&str, &dyn std::fmt::Display)> =
+        vec![("id", &id), ("spell_id", &spell_id), ("effect_index", &0)];
+    row.extend_from_slice(effect);
+    shard.insert_row("game_spell_effect", &row);
+}
+
+fn seed_charm_fixtures(shard: &Standalone) {
+    let ignores_resistances = CAST_FLAG_IGNORE_RESISTANCES;
+    let channelled = CAST_FLAG_IGNORE_RESISTANCES | CAST_FLAG_CHANNELED;
+    for (spell_id, name, source_aura, duration_ms, cast_flags) in [
+        (
+            CHARM,
+            "Charm fixture",
+            AURA_MOD_CHARM,
+            300_000,
+            &ignores_resistances,
+        ),
+        (
+            POSSESS,
+            "Possess fixture",
+            AURA_MOD_POSSESS,
+            60_000,
+            &ignores_resistances,
+        ),
+        (
+            MIND_CONTROL,
+            "Mind Control fixture",
+            AURA_MOD_POSSESS,
+            60_000,
+            &channelled,
+        ),
+    ] {
+        seed_spell(
+            shard,
+            spell_id,
+            name,
+            &[
+                ("duration_ms", &duration_ms),
+                ("range_yd", &30),
+                ("is_negative", &true),
+                ("attributes", &SPELL_ATTR_HEARTBEAT_RESIST),
+                ("cast_flags", cast_flags),
+            ],
+            &[
+                ("kind", &A_CONTROL),
+                ("target", &T_TARGET_ENEMY),
+                ("p_0", &M_CHARM),
+                ("p_0_kind", &P_MECHANIC),
+                ("p_1", &source_aura),
+                ("base_points", &CHARM_LEVEL_CAP),
+            ],
+        );
+    }
+    seed_spell(
+        shard,
+        CLAW,
+        "Claw fixture",
+        &[("range_yd", &30), ("is_negative", &true)],
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &1),
+        ],
+    );
+    seed_spell(
+        shard,
+        HIDE,
+        "Hide fixture",
+        &[("attributes", &SPELL_ATTR_PASSIVE), ("is_negative", &false)],
+        &[("kind", &A_INERT), ("target", &T_SELF)],
+    );
+    for (slot, spell_id, cooldown_secs) in [(0u32, CLAW, CLAW_COOLDOWN_SECS), (1, HIDE, 0)] {
+        shard.insert_row(
+            "game_creature_charm_spell",
+            &[
+                (
+                    "id",
+                    &(u64::from(TEST_TAME_BOAR_ENTRY) << 8 | u64::from(slot) << 4),
+                ),
+                ("creature_entry", &TEST_TAME_BOAR_ENTRY),
+                ("slot", &slot),
+                ("availability_bp", &10_000),
+                ("spell_id", &spell_id),
+                ("cooldown_min_secs", &cooldown_secs),
+                ("cooldown_max_secs", &cooldown_secs),
+            ],
+        );
+    }
+    for (faction, own_group, enemy_group) in [(OWN_FACTION, 1, 2), (ENEMY_FACTION, 2, 1)] {
+        shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &faction),
+                ("faction", &faction),
+                ("faction_group", &own_group),
+                ("friend_group", &own_group),
+                ("enemy_group", &enemy_group),
+            ],
+        );
+    }
+}
+
+/// A level 60 Character of `OWN_FACTION` in the world on a native connection.
+fn charmer(name: &str) -> Charmer {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    shard.assert_call(
+        "provision_account",
+        &["\"CHARMER\"", &credentials, &credentials],
+    );
+    let account =
+        shard.query_rows("SELECT id FROM game_account WHERE username = 'CHARMER'")[0]["id"].clone();
+    // Race 3 (Dwarf) with class 3 (Hunter); the remaining arguments are appearance.
+    shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            "\"Charmer\"",
+            "3",
+            "3",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let guid: u64 = number(
+        &shard.query_rows("SELECT guid FROM game_character WHERE name = 'Charmer'")[0],
+        "guid",
+    );
+    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    connection.call("native_world_open", json!([42])).unwrap();
+    connection
+        .call("debug_native_enter_world", json!([guid]))
+        .unwrap();
+    shard.assert_call("debug_set_level", &[&guid.to_string(), "60"]);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = true, faction_template = {OWN_FACTION} \
+         WHERE guid = {guid}"
+    ));
+    // Time passes only when a test advances it, so a charm lasts until a test ends it.
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    seed_charm_fixtures(&shard);
+    Charmer {
+        shard,
+        connection,
+        guid,
+        time: 0,
+    }
+}
+
+impl Charmer {
+    /// A wild boar of `ENEMY_FACTION` and `level`, `offset_yd` from the Character.
+    fn boar(&self, offset_yd: u32, level: u32) -> u64 {
+        let boars =
+            format!("SELECT guid FROM game_world_entity WHERE entry = {TEST_TAME_BOAR_ENTRY}");
+        let before = self.shard.query_rows(&boars);
+        self.shard.assert_call(
+            "debug_spawn_at_feet",
+            &[
+                &self.guid.to_string(),
+                &TEST_TAME_BOAR_ENTRY.to_string(),
+                &offset_yd.to_string(),
+            ],
+        );
+        let added: Vec<Row> = self
+            .shard
+            .query_rows(&boars)
+            .into_iter()
+            .filter(|row| !before.contains(row))
+            .collect();
+        assert_eq!(added.len(), 1, "one boar is new: {added:?}");
+        let guid: u64 = number(&added[0], "guid");
+        self.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {ENEMY_FACTION}, level = {level} \
+             WHERE guid = {guid}"
+        ));
+        guid
+    }
+
+    fn cast(&self, spell: u32, target: u64) {
+        self.shard.assert_call(
+            "debug_begin_cast",
+            &[
+                &self.guid.to_string(),
+                &spell.to_string(),
+                &target.to_string(),
+            ],
+        );
+    }
+
+    fn cast_is_refused(&self, spell: u32, target: u64, cause: &str) {
+        refused(
+            &self.shard,
+            "debug_begin_cast",
+            &[
+                &self.guid.to_string(),
+                &spell.to_string(),
+                &target.to_string(),
+            ],
+            cause,
+        );
+    }
+
+    fn end_aura(&self, unit: u64, spell: u32) {
+        self.shard.assert_call(
+            "debug_shed_spell_auras",
+            &[&unit.to_string(), &spell.to_string()],
+        );
+    }
+
+    fn unit(&self, guid: u64) -> Row {
+        let mut rows = self.shard.query_rows(&format!(
+            "SELECT owner_guid, faction_template, unit_flags, dead, x, y, z \
+             FROM game_world_entity WHERE guid = {guid}"
+        ));
+        assert_eq!(rows.len(), 1, "unit {guid} is in the world");
+        rows.remove(0)
+    }
+
+    fn charms(&self) -> Vec<Row> {
+        self.shard.query_rows(
+            "SELECT charmed_guid, charmer_guid, spell_id, kind, own_faction FROM game_charm",
+        )
+    }
+
+    /// The Pet Bar of each charm this Character holds, under the keys `buttons` and `spells`.
+    fn bars(&self) -> Vec<Row> {
+        self.shard
+            .query_rows(&format!(
+                "SELECT bar_buttons, bar_spells FROM game_charm WHERE charmer_guid = {}",
+                self.guid
+            ))
+            .into_iter()
+            .map(|row| {
+                Row::from([
+                    ("buttons".to_owned(), row["bar_buttons"].clone()),
+                    ("spells".to_owned(), row["bar_spells"].clone()),
+                ])
+            })
+            .collect()
+    }
+
+    /// The Character whose Loot Tag `creature` carries.
+    fn tagger(&self, creature: u64) -> Option<u64> {
+        self.shard
+            .query_rows(&format!(
+                "SELECT character_guid FROM game_creature_quest_tap WHERE creature_guid = {creature}"
+            ))
+            .first()
+            .map(|row| number(row, "character_guid"))
+    }
+
+    fn damage(&self, target: u64, attacker: u64) {
+        self.shard.assert_call(
+            "debug_apply_damage",
+            &[&target.to_string(), "1", &attacker.to_string()],
+        );
+    }
+
+    /// A second Character of level `CHARM_LEVEL_CAP` beside this one, with no connection.
+    fn rival(&self) -> u64 {
+        const RIVAL: u64 = 5_160_101;
+        let at = &self.shard.query_rows(&format!(
+            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {}",
+            self.guid
+        ))[0];
+        self.shard.assert_call(
+            "debug_stage_meeting_stone_character",
+            &[
+                &RIVAL.to_string(),
+                &RIVAL.to_string(),
+                "1",
+                "1",
+                &CHARM_LEVEL_CAP.to_string(),
+                &at["map_id"],
+                &at["x"],
+                &at["y"],
+                &at["z"],
+            ],
+        );
+        RIVAL
+    }
+
+    fn holds(&self, unit: u64, spell: u32) -> bool {
+        !self
+            .shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {unit} AND spell_id = {spell}"
+            ))
+            .is_empty()
+    }
+
+    fn threat(&self, creature: u64, source: u64) -> Vec<i64> {
+        self.shard
+            .query_rows(&format!(
+                "SELECT threat FROM game_threat WHERE creature_guid = {creature} \
+                 AND source_guid = {source}"
+            ))
+            .iter()
+            .map(|row| number(row, "threat"))
+            .collect()
+    }
+
+    /// The unit the Motion Permit of the one World Session names; `None` without a permit.
+    fn permitted_mover(&self) -> Option<u64> {
+        self.shard
+            .query_rows("SELECT character_guid FROM game_native_motion_permit")
+            .first()
+            .map(|row| number(row, "character_guid"))
+    }
+
+    fn advance_seconds(&self, seconds: u32) {
+        self.shard
+            .assert_call("debug_advance_roll_batch", &[&(seconds * 20).to_string()]);
+    }
+
+    fn send(&mut self, opcode: u32, body: Vec<u8>) {
+        self.connection
+            .call("native_world_receive", json!([opcode, body]))
+            .unwrap();
+    }
+
+    /// CMSG_PET_ACTION: the unit, the button and the target.
+    fn press(&mut self, unit: u64, data: u32, target: u64) {
+        let mut body = unit.to_le_bytes().to_vec();
+        body.extend_from_slice(&data.to_le_bytes());
+        body.extend_from_slice(&target.to_le_bytes());
+        self.send(CMSG_PET_ACTION, body);
+    }
+
+    /// The unit `attacker` swings at, if any.
+    fn melee_target(&self, attacker: u64) -> Option<u64> {
+        self.shard
+            .query_rows(&format!(
+                "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {attacker}"
+            ))
+            .first()
+            .map(|row| number(row, "target_guid"))
+    }
+
+    fn take_mover(&mut self, unit: u64) {
+        self.send(CMSG_SET_ACTIVE_MOVER, unit.to_le_bytes().to_vec());
+    }
+
+    /// Sends a stop at `at` with a later client time than the last movement.
+    fn stop_at(&mut self, at: (f32, f32, f32)) {
+        self.time += 100;
+        let info = movement_info(0, self.time, at);
+        self.send(m::MSG_MOVE_STOP, info);
+    }
+
+    /// Every packet the connection receives until it has been quiet for a second: a reducer the
+    /// CLI called has committed when the call returns, but its packets reach the socket later.
+    fn settled(&mut self) -> Vec<NativePacket> {
+        let mut packets = Vec::new();
+        loop {
+            let batch = self
+                .connection
+                .wait_for_packets(Duration::from_secs(1))
+                .unwrap();
+            if batch.is_empty() {
+                packets.sort_by_key(|packet: &NativePacket| packet.id);
+                return packets;
+            }
+            packets.extend(batch);
+        }
+    }
+
+    /// The packets sent to the Character's own connection since the last call.
+    fn own_packets(&mut self, opcode: u16) -> Vec<Vec<u8>> {
+        let own = NativeAudience::Connection(self.connection.connection_id());
+        self.settled()
+            .into_iter()
+            .filter(|packet| packet.audience == own && packet.opcode == Some(opcode))
+            .map(|packet| packet.body)
+            .collect()
+    }
+}
+
+// 1.12 MovementInfo without Transport, swim pitch or jump: flags, time, x, y, z, facing, fall time.
+fn movement_info(flags: u32, time: u32, (x, y, z): (f32, f32, f32)) -> Vec<u8> {
+    let mut info = Vec::new();
+    info.extend(flags.to_le_bytes());
+    info.extend(time.to_le_bytes());
+    for value in [x, y, z, 0.0] {
+        info.extend(value.to_le_bytes());
+    }
+    info.extend(0u32.to_le_bytes());
+    info
+}
+
+/// A packed GUID as SMSG_CLIENT_CONTROL_UPDATE carries it.
+fn packed(guid: u64) -> Vec<u8> {
+    let bytes = guid.to_le_bytes();
+    let mask = bytes
+        .iter()
+        .enumerate()
+        .fold(0u8, |mask, (bit, byte)| mask | u8::from(*byte != 0) << bit);
+    let mut out = vec![mask];
+    out.extend(bytes.iter().filter(|byte| **byte != 0));
+    out
+}
+
+fn client_control(guid: u64, allowed: bool) -> Vec<u8> {
+    let mut body = packed(guid);
+    body.push(u8::from(allowed));
+    body
+}
+
+fn flags(row: &Row) -> u32 {
+    number(row, "unit_flags")
+}
+
+/// The ten buttons of a charm's bar with `spells` on its four spell buttons.
+fn charm_bar(spells: [u32; 4]) -> String {
+    let [first, second, third, fourth] = spells;
+    column(&[
+        button(COMMAND_ATTACK, ACT_COMMAND),
+        button(COMMAND_FOLLOW, ACT_COMMAND),
+        button(COMMAND_STAY, ACT_COMMAND),
+        first,
+        second,
+        third,
+        fourth,
+        button(REACT_AGGRESSIVE, ACT_REACTION),
+        button(REACT_DEFENSIVE, ACT_REACTION),
+        button(REACT_PASSIVE, ACT_REACTION),
+    ])
+}
+
+const EMPTY: u32 = button(0, ACT_DISABLED);
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charmed_creature_takes_its_charmers_faction_and_a_bar_of_its_charm_spell_slots() {
+    let mut warlock = charmer("charm-lands");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    warlock.settled();
+
+    warlock.cast(CHARM, boar);
+
+    let unit = warlock.unit(boar);
+    assert_eq!(number::<u64>(&unit, "owner_guid"), warlock.guid);
+    assert_eq!(number::<u32>(&unit, "faction_template"), OWN_FACTION);
+    assert_ne!(
+        flags(&unit) & PLAYER_CONTROLLED,
+        0,
+        "vmangos HandleModCharm sets UNIT_FLAG_PLAYER_CONTROLLED for a Character's charm"
+    );
+    let charms = warlock.charms();
+    assert_eq!(charms.len(), 1, "{charms:?}");
+    assert_eq!(number::<u64>(&charms[0], "charmed_guid"), boar);
+    assert_eq!(number::<u64>(&charms[0], "charmer_guid"), warlock.guid);
+    assert_eq!(number::<u32>(&charms[0], "spell_id"), CHARM);
+    assert_eq!(number::<u32>(&charms[0], "kind"), AURA_MOD_CHARM);
+    assert_eq!(number::<u32>(&charms[0], "own_faction"), ENEMY_FACTION);
+    assert!(
+        warlock.threat(boar, warlock.guid).is_empty(),
+        "vmangos empties the threat list of a charmed creature"
+    );
+
+    let bars = warlock.bars();
+    assert_eq!(bars.len(), 1, "one bar for the one charm: {bars:?}");
+    let claw = button(CLAW, ACT_DISABLED);
+    assert_eq!(
+        bars[0]["spells"],
+        column(&[claw, button(HIDE, ACT_PASSIVE)]),
+        "vmangos InitCharmCreateSpells knows every slot spell, a passive one as passive"
+    );
+    assert_eq!(
+        bars[0]["buttons"],
+        charm_bar([claw, EMPTY, EMPTY, EMPTY]),
+        "a harmful slot spell takes the first spell button with autocast off"
+    );
+    assert!(warlock.holds(boar, HIDE), "a passive slot spell is applied");
+
+    let bar_packets = warlock.own_packets(SMSG_PET_SPELLS);
+    assert_eq!(bar_packets.len(), 1, "the charmer is sent the bar once");
+    let packet = &bar_packets[0];
+    assert_eq!(packet[..8], boar.to_le_bytes());
+    let duration = u32::from_le_bytes(packet[8..12].try_into().unwrap());
+    assert!(
+        (1..=300_000).contains(&duration),
+        "vmangos CharmSpellInitialize sends what is left of the charm Aura: {duration}"
+    );
+    assert_eq!(
+        packet[12..14],
+        [REACT_DEFENSIVE as u8, COMMAND_FOLLOW as u8],
+        "a charm follows and defends"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_freed_from_a_charm_returns_to_its_faction_and_attacks_its_former_charmer() {
+    let mut warlock = charmer("charm-ends");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, boar);
+    let max_health: i64 = number(
+        &warlock.shard.query_rows(&format!(
+            "SELECT max_health FROM game_world_entity WHERE guid = {boar}"
+        ))[0],
+        "max_health",
+    );
+    warlock.settled();
+
+    warlock.end_aura(boar, CHARM);
+
+    let unit = warlock.unit(boar);
+    assert_eq!(number::<u64>(&unit, "owner_guid"), 0);
+    assert_eq!(number::<u32>(&unit, "faction_template"), ENEMY_FACTION);
+    assert_eq!(flags(&unit) & PLAYER_CONTROLLED, 0);
+    assert!(warlock.charms().is_empty());
+    assert!(warlock.bars().is_empty(), "the charm's bar goes with it");
+    assert_eq!(
+        warlock.threat(boar, warlock.guid),
+        vec![max_health],
+        "vmangos AddThreat(caster, GetMaxHealth()) when a charm ends"
+    );
+    let cleared = warlock.own_packets(SMSG_PET_SPELLS);
+    assert_eq!(
+        cleared,
+        vec![0u64.to_le_bytes().to_vec()],
+        "vmangos RemovePetActionBar sends an empty SMSG_PET_SPELLS"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charm_is_refused_above_its_level_cap_and_while_the_caster_holds_another_charm() {
+    let warlock = charmer("charm-gates");
+    let strong = warlock.boar(5, CHARM_LEVEL_CAP + 1);
+    warlock.cast_is_refused(CHARM, strong, "the target's level is above the charm's");
+    assert!(warlock.charms().is_empty());
+
+    let first = warlock.boar(6, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, first);
+    let second = warlock.boar(7, CHARM_LEVEL_CAP);
+    warlock.cast_is_refused(CHARM, second, "the caster holds a charm");
+
+    let charms = warlock.charms();
+    assert_eq!(charms.len(), 1, "{charms:?}");
+    assert_eq!(number::<u64>(&charms[0], "charmed_guid"), first);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charmed_creature_casts_its_slot_spell_by_its_button_and_obeys_dismiss() {
+    let mut warlock = charmer("charm-commands");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    let victim = warlock.boar(8, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, boar);
+
+    warlock.press(boar, button(CLAW, ACT_DISABLED), victim);
+    let cooldowns = warlock.shard.query_rows(&format!(
+        "SELECT spell_id FROM game_spell_cd WHERE caster_guid = {boar} AND spell_id = {CLAW}"
+    ));
+    assert_eq!(
+        cooldowns.len(),
+        1,
+        "the cast starts the cooldown of the charm spell slot, which the spell itself lacks"
+    );
+
+    warlock.press(boar, button(COMMAND_DISMISS, ACT_COMMAND), 0);
+    assert!(
+        warlock.charms().is_empty(),
+        "vmangos HandlePetCommand frees a charm on COMMAND_DISMISS"
+    );
+    assert!(!warlock.holds(boar, CHARM));
+    assert_eq!(number::<u64>(&warlock.unit(boar), "owner_guid"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_heartbeat_breaks_a_charm_its_creature_resists_and_spares_one_it_cannot_resist() {
+    let warlock = charmer("charm-heartbeat");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, boar);
+
+    // The fixture spell ignores resistances, so no heartbeat can break it.
+    warlock.advance_seconds(60);
+    assert_eq!(warlock.charms().len(), 1, "a charm that cannot miss holds");
+
+    // Thirteen levels above the level the Aura was cast at, the spell misses 78 times in 100.
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = 0 WHERE spell_id = {CHARM}"
+    ));
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 73 WHERE guid = {boar}"
+    ));
+    warlock.advance_seconds(40);
+    assert!(
+        warlock.charms().is_empty(),
+        "vmangos rolls the spell's miss chance again every 5 s of a charm with a heartbeat"
+    );
+    assert!(!warlock.holds(boar, CHARM));
+    assert_eq!(
+        number::<u32>(&warlock.unit(boar), "faction_template"),
+        ENEMY_FACTION
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charmed_creature_that_dies_leaves_its_own_corpse_and_its_charmers_death_frees_a_charm() {
+    let warlock = charmer("charm-deaths");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, boar);
+    warlock.shard.assert_call(
+        "debug_kill_creature",
+        &[&warlock.guid.to_string(), &boar.to_string()],
+    );
+    let corpse = warlock.unit(boar);
+    assert_eq!(corpse["dead"], "true", "the creature stays as a corpse");
+    assert_eq!(number::<u64>(&corpse, "owner_guid"), 0);
+    assert_eq!(number::<u32>(&corpse, "faction_template"), ENEMY_FACTION);
+    assert!(warlock.charms().is_empty());
+    assert!(warlock.bars().is_empty());
+    assert!(
+        warlock.threat(boar, warlock.guid).is_empty(),
+        "a creature that death freed does not turn on its charmer"
+    );
+
+    let second = warlock.boar(6, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, second);
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false WHERE guid = {}",
+        warlock.guid
+    ));
+    warlock
+        .shard
+        .assert_call("debug_set_health", &[&warlock.guid.to_string(), "0"]);
+    assert!(
+        warlock.charms().is_empty(),
+        "vmangos Player death calls Unit::Uncharm"
+    );
+    assert_eq!(number::<u64>(&warlock.unit(second), "owner_guid"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_possessor_moves_the_creature_only_after_its_client_takes_the_mover() {
+    let mut priest = charmer("possession-mover");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    priest.stop_at(position(&priest.unit(priest.guid)));
+    assert_eq!(priest.permitted_mover(), Some(priest.guid));
+    priest.settled();
+
+    priest.cast(POSSESS, boar);
+
+    let unit = priest.unit(boar);
+    assert_ne!(flags(&unit) & POSSESSED, 0);
+    assert_eq!(number::<u32>(&unit, "faction_template"), OWN_FACTION);
+    assert_eq!(
+        priest.own_packets(SMSG_CLIENT_CONTROL_UPDATE),
+        vec![client_control(boar, true)],
+        "vmangos Unit::UpdateControl hands the possessor's client the unit"
+    );
+    assert_eq!(
+        priest.permitted_mover(),
+        Some(priest.guid),
+        "vmangos GetConfirmedMover lets the client move its own body until it takes the unit"
+    );
+    let bars = priest.bars();
+    assert_eq!(bars.len(), 1, "{bars:?}");
+    let mut possess_bar = vec![
+        button(COMMAND_ATTACK, ACT_COMMAND),
+        button(CLAW, ACT_PASSIVE),
+    ];
+    possess_bar.resize(10, button(0, ACT_PASSIVE));
+    assert_eq!(
+        bars[0]["buttons"],
+        column(&possess_bar),
+        "vmangos InitPossessCreateSpells: Attack, then each slot spell that is not passive"
+    );
+
+    // A movement the client sends before it takes the unit moves its own body, not the unit.
+    let (start_at, boar_at) = (
+        position(&priest.unit(priest.guid)),
+        position(&priest.unit(boar)),
+    );
+    let body_at = (start_at.0 + 1.0, start_at.1, start_at.2);
+    priest.stop_at(body_at);
+    assert_eq!(position(&priest.unit(priest.guid)), body_at);
+    assert_eq!(position(&priest.unit(boar)), boar_at);
+    let stray = (boar_at.0 + 20.0, boar_at.1, boar_at.2);
+
+    priest.take_mover(boar);
+    assert_eq!(priest.permitted_mover(), Some(boar));
+    priest.settled();
+    let driven = (boar_at.0 + 3.0, boar_at.1, boar_at.2);
+    priest.time += 100;
+    let info = movement_info(FORWARD, priest.time, driven);
+    priest.send(m::MSG_MOVE_START_FORWARD, info.clone());
+    assert_eq!(position(&priest.unit(boar)), driven);
+    assert_eq!(
+        position(&priest.unit(priest.guid)),
+        body_at,
+        "the possessor's body stands"
+    );
+    let relays: Vec<NativePacket> = priest
+        .connection
+        .drain_packets()
+        .into_iter()
+        .filter(|packet| packet.opcode == Some(m::MSG_MOVE_START_FORWARD as u16))
+        .collect();
+    assert_eq!(relays.len(), 1, "{relays:?}");
+    assert_eq!(
+        relays[0].audience,
+        NativeAudience::Aoi {
+            layer: 0,
+            entity_guid: boar,
+            exclude_connection: Some(priest.connection.connection_id()),
+        },
+        "observers of the creature see it move, and its possessor's client is not told again"
+    );
+    assert!(relays[0].body.ends_with(&info));
+
+    priest.end_aura(boar, POSSESS);
+    assert_eq!(flags(&priest.unit(boar)) & POSSESSED, 0);
+    assert_eq!(
+        priest.own_packets(SMSG_CLIENT_CONTROL_UPDATE),
+        vec![
+            client_control(priest.guid, true),
+            client_control(boar, false)
+        ],
+        "vmangos ModPossess unapply: UpdateControl gives the possessor its body, then takes the unit"
+    );
+    assert_eq!(
+        priest.permitted_mover(),
+        None,
+        "the body is not moved by a packet the client sent for the creature"
+    );
+    priest.stop_at(stray);
+    assert_eq!(position(&priest.unit(priest.guid)), body_at);
+    priest.take_mover(priest.guid);
+    assert_eq!(priest.permitted_mover(), Some(priest.guid));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charmed_character_loses_its_client_and_acts_under_its_charmers_faction() {
+    let mut victim = charmer("charmed-character");
+    let boar = victim.boar(5, CHARM_LEVEL_CAP);
+    // The charm's level cap holds for a creature caster too, vmangos SPELL_FAILED_HIGHLEVEL.
+    victim.shard.assert_call(
+        "debug_set_level",
+        &[&victim.guid.to_string(), &CHARM_LEVEL_CAP.to_string()],
+    );
+    let at = position(&victim.unit(victim.guid));
+    victim.stop_at(at);
+    assert_eq!(victim.permitted_mover(), Some(victim.guid));
+    victim.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false WHERE guid = {}",
+        victim.guid
+    ));
+    victim.settled();
+
+    victim.shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &boar.to_string(),
+            &CHARM.to_string(),
+            &victim.guid.to_string(),
+        ],
+    );
+
+    let unit = victim.unit(victim.guid);
+    assert_eq!(number::<u32>(&unit, "faction_template"), ENEMY_FACTION);
+    assert_eq!(
+        flags(&unit) & PLAYER_CONTROLLED,
+        0,
+        "vmangos removes UNIT_FLAG_PLAYER_CONTROLLED from a Character a creature charms"
+    );
+    assert_eq!(number::<u64>(&unit, "owner_guid"), 0);
+    assert_eq!(
+        victim.own_packets(SMSG_CLIENT_CONTROL_UPDATE),
+        vec![client_control(victim.guid, false)]
+    );
+    assert_eq!(victim.permitted_mover(), None);
+    victim.stop_at((at.0 + 5.0, at.1, at.2));
+    assert_eq!(
+        position(&victim.unit(victim.guid)),
+        at,
+        "a charmed Character's client moves nothing"
+    );
+
+    victim.end_aura(victim.guid, CHARM);
+    let unit = victim.unit(victim.guid);
+    assert_eq!(number::<u32>(&unit, "faction_template"), OWN_FACTION);
+    assert_ne!(flags(&unit) & PLAYER_CONTROLLED, 0);
+    assert_eq!(
+        victim.own_packets(SMSG_CLIENT_CONTROL_UPDATE),
+        vec![client_control(victim.guid, true)]
+    );
+    assert_eq!(victim.permitted_mover(), Some(victim.guid));
+    assert!(victim.charms().is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_a_creature_charms_attacks_one_it_fights_and_goes_free_when_it_stops() {
+    let victim = charmer("charmed-character-fights");
+    let boar = victim.boar(5, CHARM_LEVEL_CAP);
+    victim.shard.assert_call(
+        "debug_set_level",
+        &[&victim.guid.to_string(), &CHARM_LEVEL_CAP.to_string()],
+    );
+    let ally = victim.boar(6, CHARM_LEVEL_CAP);
+    victim.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {OWN_FACTION} WHERE guid = {ally}"
+    ));
+    victim.shard.insert_row(
+        "game_threat",
+        &[
+            ("id", &9_001),
+            ("creature_guid", &boar),
+            ("source_guid", &ally),
+            ("threat", &100),
+        ],
+    );
+
+    victim.shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &boar.to_string(),
+            &CHARM.to_string(),
+            &victim.guid.to_string(),
+        ],
+    );
+    assert_eq!(
+        victim.melee_target(victim.guid),
+        Some(ally),
+        "vmangos PlayerControlledAI turns the body on a unit its creature charmer fights"
+    );
+
+    victim.shard.assert_sql(&format!(
+        "DELETE FROM game_threat WHERE creature_guid = {boar}"
+    ));
+    victim.shard.assert_sql(&format!(
+        "DELETE FROM game_melee_attack WHERE attacker_guid = {boar}"
+    ));
+    victim.advance_seconds(2);
+    assert!(
+        victim.charms().is_empty(),
+        "vmangos PlayerControlledAI ends the charm when its creature charmer leaves combat"
+    );
+    assert_eq!(
+        number::<u32>(&victim.unit(victim.guid), "faction_template"),
+        OWN_FACTION
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_mind_controlled_mob_keeps_its_loot_tag_and_its_attackers_turn_on_the_priest() {
+    let priest = charmer("charm-tag-threat");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    priest.damage(boar, priest.guid);
+    priest.cast(CHARM, boar);
+    assert_eq!(
+        priest.tagger(boar),
+        Some(priest.guid),
+        "vmangos keeps the loot recipient through a charm"
+    );
+
+    let wolf = priest.boar(9, CHARM_LEVEL_CAP);
+    priest
+        .shard
+        .assert_call("debug_engage", &[&wolf.to_string(), &boar.to_string()]);
+    priest.shard.insert_row(
+        "game_threat",
+        &[
+            ("id", &9_002),
+            ("creature_guid", &wolf),
+            ("source_guid", &boar),
+            ("threat", &500),
+        ],
+    );
+    priest.end_aura(boar, CHARM);
+    assert!(priest.threat(wolf, boar).is_empty());
+    assert_eq!(
+        priest.threat(wolf, priest.guid),
+        vec![1],
+        "vmangos RemoveAttackersThreat moves each attacker onto the charmer with 1 threat"
+    );
+
+    let rival = priest.rival();
+    // vmangos `IsValidAttackTarget`: the rival may harm what the priest controls once the rival is
+    // hostile to it and the priest is flagged for PvP.
+    let flagged = flags(&priest.unit(priest.guid)) | PVP;
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {flagged} WHERE guid = {}",
+        priest.guid
+    ));
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {ENEMY_FACTION} WHERE guid = {rival}"
+    ));
+    let mob = priest.boar(6, CHARM_LEVEL_CAP);
+    priest.cast(CHARM, mob);
+    priest.damage(mob, rival);
+    assert_eq!(
+        priest.tagger(mob),
+        Some(rival),
+        "vmangos tags a charmed creature that is not a pet on damage"
+    );
+    priest.shard.assert_call(
+        "debug_kill_creature",
+        &[&rival.to_string(), &mob.to_string()],
+    );
+    let eligible = priest.shard.query_rows(&format!(
+        "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {mob}"
+    ));
+    assert_eq!(
+        eligible
+            .iter()
+            .map(|row| number::<u64>(row, "eligible_guid"))
+            .collect::<Vec<_>>(),
+        vec![rival],
+        "the killer's side loots the charmed creature"
+    );
+    let xp: u32 = number(
+        &priest.shard.query_rows(&format!(
+            "SELECT xp FROM game_world_entity WHERE guid = {rival}"
+        ))[0],
+        "xp",
+    );
+    assert!(xp > 0, "the killer's side gets the experience");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_possessor_ends_its_channelled_possession_by_cancelling_its_harmful_aura() {
+    let mut priest = charmer("possession-cancel");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    priest.cast(MIND_CONTROL, boar);
+    assert_eq!(priest.charms().len(), 1);
+
+    priest.send(CMSG_CANCEL_AURA, MIND_CONTROL.to_le_bytes().to_vec());
+    assert!(
+        priest.charms().is_empty(),
+        "vmangos HandleCancelAuraOpcode lets a client that moves another unit end a possess spell"
+    );
+    assert!(!priest.holds(boar, MIND_CONTROL));
+    assert_eq!(
+        number::<u32>(&priest.unit(boar), "faction_template"),
+        ENEMY_FACTION
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_charmed_creature_leaves_its_rest_and_melees_and_chases_whatever_its_template_traits_say() {
+    const SITTING: u32 = 1;
+    const WORKING: u32 = 69;
+    const MOUNT_DISPLAY: u32 = 2_404;
+    let mut warlock = charmer("charm-rest-traits");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    let victim = warlock.boar(12, 10);
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_1 = {SITTING}, emote_state = {WORKING}, \
+         mount_display_id = {MOUNT_DISPLAY}, traits = {} WHERE guid = {boar}",
+        RESTS | NO_MELEE | SESSILE
+    ));
+    let rest = |shard: &Standalone, guid: u64| {
+        let row = &shard.query_rows(&format!(
+            "SELECT unit_bytes_1, emote_state, mount_display_id, traits, health \
+             FROM game_world_entity WHERE guid = {guid}"
+        ))[0];
+        (
+            number::<u32>(row, "unit_bytes_1") & 0xFF,
+            number::<u32>(row, "emote_state"),
+            number::<u32>(row, "mount_display_id"),
+            number::<u32>(row, "traits") & RESTS,
+            number::<u32>(row, "health"),
+        )
+    };
+    let victim_health = rest(&warlock.shard, victim).4;
+
+    warlock.cast(CHARM, boar);
+    let (stand_state, emote_state, mount, rests, _) = rest(&warlock.shard, boar);
+    assert_eq!(
+        (stand_state, emote_state, mount),
+        (0, 0, 0),
+        "vmangos OnEnterCombat stands, unmounts and stills a creature a charm's hit engages"
+    );
+    assert_eq!(rests, RESTS, "the creature rests again once it evades home");
+
+    // Before the first 5 s heartbeat roll; the victim stands out of the boar's reach.
+    warlock.press(boar, button(COMMAND_ATTACK, ACT_COMMAND), victim);
+    warlock.advance_seconds(4);
+    assert!(
+        rest(&warlock.shard, victim).4 < victim_health,
+        "vmangos PetAI chases and swings whatever its template's SESSILE and NO_MELEE say"
+    );
+}

@@ -1,7 +1,7 @@
 schema_version = 1
 id = "remote_camera"
 system = "movement"
-scope = "A Character can use a remote camera when a spell grants that view."
+scope = "A Character can use a remote camera when a spell grants that view. A possession moves the possessor's camera to the possessed unit with PLAYER_FARSIGHT and returns it when the possession ends."
 requests = ["0x027A"]
 replies = []
 dependencies = []
@@ -20,7 +20,7 @@ symbol = "WorldSession::HandleFarSightOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_FAR_SIGHT."
+description = "The Module accepts CMSG_FAR_SIGHT and moves no viewpoint. Only a possession sets PLAYER_FARSIGHT; a far sight or bind sight Aura sets nothing, and the AOI stays centred on the Character's body, so units near the viewed place and outside that AOI are not sent. 6 Spells have a SPELL_AURA_FAR_SIGHT effect and 4 a SPELL_AURA_BIND_SIGHT effect at build 5875."
 path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+symbol = "is_ignored"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp WorldSession::HandleFarSightOpcode moves the camera between grids, and https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleBindSight calls Camera::SetView and Aura::HandleFarSight calls Player::SetLongSight; importer/src/spell_kind.rs imports both Auras as inert. Spell.dbc 1.12.1 build 5875."

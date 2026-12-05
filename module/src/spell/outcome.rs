@@ -109,6 +109,10 @@ cast_refusal_reasons! {
     TooManySkills = 41,
     TrainingPoints = 42,
     NotKnown = 43,
+    AlreadyHaveCharm = 44,
+    Charmed = 45,
+    TargetLevelTooHigh = 46,
+    CantBeCharmed = 47,
 }
 
 impl CastRefusalReason {

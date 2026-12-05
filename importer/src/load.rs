@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     /// Every (Import Family, table) `load_rows` takes.
-    const LOADED: [(&str, &str); 128] = [
+    const LOADED: [(&str, &str); 129] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1144,6 +1144,7 @@ mod tests {
         ("loot", "game_item_loot"),
         ("loot", "game_pickpocket_loot"),
         ("loot", "game_skinning_loot"),
+        ("pets", "game_creature_charm_spell"),
         ("pets", "game_pet_create_spell"),
         ("pets", "game_pet_level_stats"),
         ("pets", "game_pet_owner_aura"),

@@ -20,9 +20,9 @@ use crate::battleground::tables::{
     game_battleground_text, game_battlemaster,
 };
 use crate::creatures::catalogue::{
-    game_creature_defense, game_creature_display, game_creature_equipment,
-    game_creature_level_stats, game_display_combat_reach, game_pet_create_spell,
-    game_pet_level_stats, game_pet_owner_aura, game_pet_teach_spell,
+    game_creature_charm_spell, game_creature_defense, game_creature_display,
+    game_creature_equipment, game_creature_level_stats, game_display_combat_reach,
+    game_pet_create_spell, game_pet_level_stats, game_pet_owner_aura, game_pet_teach_spell,
 };
 use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
 use crate::creatures::population::{
@@ -269,6 +269,10 @@ pub(super) fn load(
             keyed!(db, mode, rows, game_creature_spell.id, |row| {
                 row.id > 0 && row.creature_entry < OPERATOR_TEMPLATE_ID_FLOOR
             })
+        }
+        (PET_FAMILY, "game_creature_charm_spell") => {
+            keyed!(db, mode, rows, game_creature_charm_spell.id, |row| row.id
+                > 0)
         }
         (PET_FAMILY, "game_pet_create_spell") => keyed!(
             db,

@@ -204,7 +204,7 @@ pub(crate) fn is_disarmed(ctx: &ReducerContext, unit_guid: u64) -> bool {
 const AURA_MOD_CONFUSE: i32 = 5;
 
 /// vmangos UNIT_STATE_CAN_NOT_REACT: stunned, confused or fleeing. LyraCore has no Feign Death.
-/// Charm, possession and pacify share Polymorph's mechanic but leave a unit able to react.
+/// Pacify shares Polymorph's mechanic but leaves a unit able to react, as charm and possession do.
 pub(crate) fn cannot_react(ctx: &ReducerContext, unit_guid: u64) -> bool {
     is_stunned(ctx, unit_guid)
         || is_feared(ctx, unit_guid)

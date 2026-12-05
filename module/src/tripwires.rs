@@ -74,6 +74,10 @@ pub(crate) mod character_owned_tripwire {
         ),
         (&["game_instance_entry_lease"], "destination-owned admission reservation expires after sixty seconds or is consumed by Transfer import"),
         (
+            &["game_native_client_mover"],
+            "The unit a native connection's client says it moves, keyed by connection and removed when the client takes its own Character back or the World Session ends",
+        ),
+        (
             &["game_native_away"],
             "Realm Shard World Session routing keyed by Account, removed on return or connection close",
         ),

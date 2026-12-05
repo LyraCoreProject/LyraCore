@@ -697,6 +697,7 @@ pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64) {
         crate::spell::source_behavior::single_target_auras_across(ctx, unit_guid),
     );
     crate::spell::break_auras_on_leaving(ctx, unit_guid);
+    crate::spell::charm::left_world(ctx, unit_guid);
 }
 
 fn relocate(
@@ -851,14 +852,20 @@ pub(crate) fn movement_is_accepted(
         && o.is_finite()
 }
 
-/// `relay_body` is the MovementInfo the motion Relay sends to observers unchanged; None when the
-/// Native Host already relayed it.
+/// What the motion Relay sends observers; None when the Native Host already relayed it.
+pub(crate) struct RelayedMotion<'a> {
+    /// The MovementInfo, unchanged.
+    pub body: &'a [u8],
+    /// The Character whose client sent it: the mover, or the mover's possessor.
+    pub sender_guid: u64,
+}
+
 pub(crate) fn apply_movement_update(
     ctx: &ReducerContext,
     mover: WorldEntity,
     opcode: u16,
     movement: &ClientMovement,
-    relay_body: Option<&[u8]>,
+    relay_body: Option<RelayedMotion<'_>>,
 ) -> Result<(), String> {
     crate::geometry_generation::with_active_generations(|| {
         apply_movement(ctx, mover, opcode, movement, relay_body)
@@ -870,7 +877,7 @@ fn apply_movement(
     mut mover: WorldEntity,
     opcode: u16,
     movement: &ClientMovement,
-    relay_body: Option<&[u8]>,
+    relay_body: Option<RelayedMotion<'_>>,
 ) -> Result<(), String> {
     let info = movement.info();
     let (x, y, z) = (info.position.x, info.position.y, info.position.z);
@@ -1021,7 +1028,7 @@ fn apply_movement(
     }
 
     if let Some(relay_body) = relay_body {
-        crate::native::visibility::motion(ctx, mover_guid, opcode, relay_body);
+        crate::native::visibility::motion(ctx, mover_guid, opcode, &relay_body);
     }
 
     Ok(())

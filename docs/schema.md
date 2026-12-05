@@ -1875,6 +1875,49 @@ goes with the pet's entity (`despawn_creature_entity`, which a pet's death also 
 to the Shard that simulates the pet and is rebuilt with the pet after a Transfer, so nothing crosses
 Shards.
 
+### Charm
+
+A charm or a possession (`module/src/spell/charm/`) is derived from Auras, as a Form is. An
+`A_CONTROL` Aura of class `M_CHARM` holds the unit; the low byte of its `eff_p1` is the source aura:
+6 a charm, 2 a possession, 128 Eyes of the Beast, and 177 a charm for Chains of Kel'Thuzad (28410)
+alone. `game_charm` holds one row per held unit, keyed by `charmed_guid`: the charmer, the spell,
+that source aura as `kind`, the faction template the unit returns to, and a charmed Character's
+heartbeat draw. The row is written when the first such Aura lands and deleted when the last one
+ends, when either unit dies or leaves the world, and with a deleted Character. It is not in the
+Transfer manifest. A Character holds one charm, so a second one releases the first; a creature holds
+any number.
+
+While the row stands, `game_world_entity` of the held unit carries the charm:
+
+- `faction_template` is the charmer's, except under Eyes of the Beast.
+- A creature's `owner_guid` is its charmer, so every rule that reads a pet's owner reads the
+  charmer, and a creature that already has an owner cannot be charmed. A Character keeps
+  `owner_guid` 0; PvP, health, Loot Tag and area Aura rules read its charmer from `game_charm`
+  whenever that table has rows. A Character's charm on a Character, as the Gnomish Mind Control
+  Cap's, changes none of its flags, so no flag can stand in for that read. A creature's charm
+  always names its charmer in `owner_guid`, so a creature with no owner reads nothing.
+- `unit_flags` has `PLAYER_CONTROLLED` when the charmer is a Character, and lacks it on a Character
+  a creature charmed. A creature with that flag and an owner that is no Hunter pet or summoned pet
+  is a Character's charm; no row is read to tell.
+- `unit_flags` has `POSSESSED` under a possession.
+
+A Character's charm of a creature has a Pet Bar in `game_charm.bar_buttons` and `bar_spells`,
+built from the creature's `game_creature_charm_spell` rows; it goes with the row.
+`game_creature_charm_spell` is imported by the `pets` family from `creature_charm_spells`: the
+candidates of each of a creature's four charm slots, each with a share of 10,000, a cooldown
+range in seconds and `only_self_cast`, set when each implicit target A of the spell is the caster
+or none. A slot's spell is drawn when the creature is charmed.
+
+A charmed Character's charm Aura ticks every second. Each tick runs the body's action
+(`charm/body.rs`): it picks a victim, attacks and runs to it, or follows a Character charmer.
+
+Under a possession the possessor's client moves the unit. `game_native_motion_permit.character_guid`
+then names the possessed unit, so the Native Host relays the session's movement under that GUID.
+`game_native_client_mover` holds the unit a client last named in CMSG_SET_ACTIVE_MOVER, and only
+while that is not its own Character. A session without a permit moves a unit only when that client
+mover is the unit the Module gave it, so a packet sent before the client took or gave back the
+possessed unit moves nothing. See the [charm migration](danger-zones.md#charm-migration).
+
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
 One row per enchantment effect. `kind` is the Stat Kind: an append-only code for the effect's
@@ -2306,12 +2349,13 @@ A Spell's `mechanic` and an effect's `effect_mechanic` (zero names none) carry t
 mechanic, as vmangos `SharedDefines.h` numbers it: 5 is fear, 7 root, 12 stun, 17 polymorph. So does
 an `A_IMMUNITY` row with `p0_kind` `P_MECHANIC`: aura 77 keeps its misc value, and aura 147 keeps
 its mask, with the source aura id in the low byte of `p1`. An `A_CONTROL` row's `p0` is not a
-Spell.dbc mechanic but a control class (`M_STUN`, `M_ROOT`, `M_FEAR`, `M_POLY`), which several
-mechanics share: it picks the unit's control state and its diminishing-returns category, and no
-immunity reads it. Its `p1` keeps the source aura id (`EffectApplyAuraName`), and its Aura copies
-it to `eff_p1`. `M_POLY` covers confuse, charm, possess, pacify and Gouge's stun; the Module reads
-the source aura to release a Character's loot on a confuse, charm, possess or stun but not on a
-pacify, as vmangos does.
+Spell.dbc mechanic but a control class (`M_STUN`, `M_ROOT`, `M_FEAR`, `M_POLY`, `M_CHARM`), which
+several mechanics share: it picks the unit's control state and its diminishing-returns category, and
+no immunity reads it. Its `p1` keeps the source aura id (`EffectApplyAuraName`), and its Aura copies
+it to `eff_p1`. `M_POLY` covers confuse, pacify and Gouge's stun, and holds the unit in place.
+`M_CHARM` covers charm, possess, Eyes of the Beast and the area charm, and does not: the
+[charm](#charm) moves the unit. The Module reads the source aura to release a Character's loot on a
+confuse, charm, possess or stun but not on a pacify, as vmangos does.
 
 A target is immune to a whole cast when it holds an immunity Aura that names the Spell's `mechanic`,
 before the hit roll and before any effect runs, as vmangos `IsImmuneToSpell` decides. It is immune

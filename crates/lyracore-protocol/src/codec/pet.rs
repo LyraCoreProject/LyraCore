@@ -63,6 +63,8 @@ fn set_pet_identity(fields: &mut UpdateMaskValues, pet: &HunterPetProtocolView) 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PetSpellsView {
     pub pet_guid: u64,
+    /// What is left of the charm or possession that gives the bar; zero for a pet.
+    pub duration_ms: u32,
     pub react: u8,
     pub command: u8,
     pub buttons: [u32; 10],
@@ -75,7 +77,7 @@ pub fn build_pet_spells(view: &PetSpellsView) -> SMSG_PET_SPELLS {
     SMSG_PET_SPELLS {
         pet: Guid::new(view.pet_guid),
         action_bars: Some(SMSG_PET_SPELLS_action_bars {
-            duration: 0,
+            duration: view.duration_ms,
             react: PetReactState::try_from(view.react).unwrap_or(PetReactState::Defensive),
             command: PetCommandState::try_from(view.command).unwrap_or(PetCommandState::Follow),
             unknown: 0,
@@ -315,6 +317,7 @@ mod tests {
     fn pet_spells_carry_the_states_ten_buttons_known_spells_and_cooldowns() {
         let message = build_pet_spells(&PetSpellsView {
             pet_guid: 0xF130_0000_0000_0007,
+            duration_ms: 0,
             react: 0,
             command: 0,
             buttons: [
@@ -364,9 +367,24 @@ mod tests {
     }
 
     #[test]
+    fn a_charm_bar_carries_what_is_left_of_the_charm() {
+        let message = build_pet_spells(&PetSpellsView {
+            pet_guid: 7,
+            duration_ms: 290_000,
+            react: 1,
+            command: 1,
+            buttons: [0; 10],
+            spells: Vec::new(),
+            cooldowns: Vec::new(),
+        });
+        assert_eq!(message.action_bars.unwrap().duration, 290_000);
+    }
+
+    #[test]
     fn a_cooldown_whose_spell_id_does_not_fit_sixteen_bits_is_left_out() {
         let message = build_pet_spells(&PetSpellsView {
             pet_guid: 7,
+            duration_ms: 0,
             react: 1,
             command: 1,
             buttons: [0; 10],
@@ -382,6 +400,7 @@ mod tests {
     fn an_unknown_react_or_command_code_shows_defensive_and_follow() {
         let message = build_pet_spells(&PetSpellsView {
             pet_guid: 7,
+            duration_ms: 0,
             react: 9,
             command: 9,
             buttons: [0; 10],

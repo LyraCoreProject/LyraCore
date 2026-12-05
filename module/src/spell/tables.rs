@@ -647,19 +647,22 @@ impl Aura {
         aura
     }
 
-    /// vmangos releases a hit Character's loot on a stun, fear, confuse, charm or possess Aura.
+    /// vmangos releases loot on a stun, fear, confuse, charm or possess Aura and on spell 28410.
     fn releases_loot(&self) -> bool {
         use lyracore_shared::spell::taxonomy::{A_CONTROL, M_FEAR, M_STUN};
         const AURA_MOD_POSSESS: i32 = 2;
         const AURA_MOD_CONFUSE: i32 = 5;
         const AURA_MOD_CHARM: i32 = 6;
         const AURA_MOD_STUN: i32 = 12;
+        const AURA_AOE_CHARM: i32 = 177;
+        const CHAINS_OF_KELTHUZAD: u32 = 28410;
         self.eff_kind == A_CONTROL
             && (matches!(self.eff_p0, M_STUN | M_FEAR)
                 || matches!(
                     self.eff_p1,
                     AURA_MOD_POSSESS | AURA_MOD_CONFUSE | AURA_MOD_CHARM | AURA_MOD_STUN
-                ))
+                )
+                || (self.eff_p1 == AURA_AOE_CHARM && self.spell_id == CHAINS_OF_KELTHUZAD))
     }
 
     /// No caller moves an Aura to another unit today; if one does, both units' held rows drop.
@@ -733,6 +736,7 @@ pub(crate) struct AuraProjections {
     mount: bool,
     display: bool,
     form: bool,
+    charm: bool,
 }
 
 impl AuraProjections {
@@ -743,6 +747,7 @@ impl AuraProjections {
             mount: crate::mount::mount_aura_moves_mount(kind, parameter),
             display: kind == lyracore_shared::spell::taxonomy::A_TRANSFORM,
             form: kind == lyracore_shared::spell::taxonomy::A_SHAPESHIFT,
+            charm: super::charm::projects(kind, parameter),
         }
     }
 
@@ -753,6 +758,7 @@ impl AuraProjections {
             mount: self.mount || other.mount,
             display: self.display || other.display,
             form: self.form || other.form,
+            charm: self.charm || other.charm,
         }
     }
 
@@ -771,6 +777,9 @@ impl AuraProjections {
         }
         if self.form {
             crate::form::project_form(ctx, unit_guid);
+        }
+        if self.charm {
+            super::charm::project(ctx, unit_guid);
         }
     }
 }

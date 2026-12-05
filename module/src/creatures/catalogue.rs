@@ -109,7 +109,24 @@ pub(crate) fn pet_teach_key(creature_entry: u32, pet_spell: u32) -> u64 {
     (u64::from(creature_entry) << 32) | u64::from(pet_spell)
 }
 
+/// One candidate of one of a creature's four charm spell slots; docs/schema.md#charm.
+#[table(accessor = game_creature_charm_spell, index(accessor = by_creature_entry, btree(columns = [creature_entry])))]
+pub struct CreatureCharmSpell {
+    /// `creature_entry << 8 | slot << 4 | ordinal`.
+    #[primary_key]
+    pub id: u64,
+    pub creature_entry: u32,
+    pub slot: u8,
+    pub availability_bp: u32,
+    pub spell_id: u32,
+    pub cooldown_min_secs: u32,
+    pub cooldown_max_secs: u32,
+    /// vmangos `onlyselfcast`: every implicit target A of the spell is the caster or none.
+    pub only_self_cast: bool,
+}
+
 crate::outside_table_catalog!(
+    game_creature_charm_spell,
     game_pet_create_spell,
     game_pet_level_stats,
     game_pet_owner_aura,

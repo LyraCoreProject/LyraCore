@@ -96,7 +96,6 @@ pub(super) fn responses(msg: &ClientOpcodeMessage, notices: &mut u8) -> Option<V
         }
         ClientOpcodeMessage::CMSG_SET_AMMO(_) => unavailable("Ammunition selections"),
         ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
-        ClientOpcodeMessage::CMSG_FAR_SIGHT(_) => unavailable("Remote camera requests"),
         ClientOpcodeMessage::CMSG_QUEST_CONFIRM_ACCEPT(_) => {
             unavailable("Quest sharing confirmations")
         }
@@ -207,6 +206,8 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
             | ClientOpcodeMessage::CMSG_MOVE_SPLINE_DONE(_)
             | ClientOpcodeMessage::CMSG_MOVE_TIME_SKIPPED(_)
             | ClientOpcodeMessage::CMSG_MOVE_NOT_ACTIVE_MOVER(_)
+            // The far sight view follows PLAYER_FARSIGHT; remote_camera.toml has what is left.
+            | ClientOpcodeMessage::CMSG_FAR_SIGHT(_)
             | ClientOpcodeMessage::CMSG_NEXT_CINEMATIC_CAMERA
             | ClientOpcodeMessage::CMSG_COMPLETE_CINEMATIC
             | ClientOpcodeMessage::CMSG_CANCEL_GROWTH_AURA

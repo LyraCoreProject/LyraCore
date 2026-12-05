@@ -60,8 +60,9 @@ An acknowledgement that arrives after a same-map teleport and before the client'
 the unroot at the corpse.
 
 Root, stun and polymorph follow the Module's `modifiers::holds_in_place`, the rule its movement gate
-also uses. The importer gives confuse, pacify and charm the polymorph mechanic, so they root the
-client too. Telling them apart needs a distinct mechanic in the imported spell data.
+also uses. The importer gives confuse and pacify the polymorph mechanic, so they root the client
+too. Telling them apart needs a distinct mechanic in the imported spell data. Charm and possession
+have their own class and do not root.
 
 Observers receive another unit's run, backward run and swim speeds as `SMSG_SPLINE_SET_*_SPEED`,
 players included. cmangos relays a player's `MSG_MOVE_SET_*_SPEED` after the owner's acknowledgement

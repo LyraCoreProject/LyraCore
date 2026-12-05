@@ -180,12 +180,84 @@ fn owner_aura_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
     Ok(rows.into_values().collect())
 }
 
+/// One candidate of a charm slot: spell, availability in percent, cooldown bounds in seconds.
+type CharmCandidate = (u32, f64, u32, u32);
+
+/// vmangos `CharmInfo::InitCharmCreateSpells` `onlyselfcast`: every implicit target A is the
+/// caster (1) or none (0).
+fn only_self_cast_spells(dump: &impl TableRows) -> Result<HashMap<u32, bool>> {
+    const TARGETS: [&str; 3] = [
+        "effectImplicitTargetA1",
+        "effectImplicitTargetA2",
+        "effectImplicitTargetA3",
+    ];
+    let mut columns = vec!["entry"];
+    columns.extend(TARGETS);
+    let mut spells = HashMap::new();
+    for row in dump.columns("spell_template", &columns)?.iter() {
+        let mut only_self = true;
+        for column in TARGETS {
+            only_self &= matches!(row.number::<u32>(column)?, 0 | 1);
+        }
+        spells.insert(row.number("entry")?, only_self);
+    }
+    Ok(spells)
+}
+
+/// vmangos `ObjectMgr::LoadCreatureCharmSpells`: each candidate of a creature's four charm slots.
+fn charm_spell_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
+    let only_self_cast = only_self_cast_spells(dump)?;
+    let mut candidates: BTreeMap<(u32, u8), Vec<CharmCandidate>> = BTreeMap::new();
+    for row in dump.rows("creature_charm_spells")?.iter() {
+        let (entry, slot): (u32, u8) = (row.number("entry")?, row.number("slot")?);
+        let availability: f64 = row.number("availability")?;
+        if entry == 0 || slot >= 4 || !(availability > 0.0 && availability <= 100.0) {
+            continue;
+        }
+        let (low, high): (u32, u32) = (row.number("cooldown_min")?, row.number("cooldown_max")?);
+        candidates.entry((entry, slot)).or_default().push((
+            row.number("spell_id")?,
+            availability,
+            low.min(high),
+            low.max(high),
+        ));
+    }
+    let mut rows = Vec::new();
+    for ((entry, slot), mut spells) in candidates {
+        spells.sort_by_key(|&(spell, ..)| spell);
+        for (ordinal, (spell, availability, cooldown_min, cooldown_max)) in (0u64..16).zip(spells) {
+            rows.push(
+                Row::new()
+                    .with(
+                        "id",
+                        (u64::from(entry) << 8) | (u64::from(slot) << 4) | ordinal,
+                    )
+                    .with("creature_entry", entry)
+                    .with("slot", slot)
+                    .with("availability_bp", (availability * 100.0).round() as u32)
+                    .with("spell_id", spell)
+                    .with("cooldown_min_secs", cooldown_min)
+                    .with("cooldown_max_secs", cooldown_max)
+                    .with(
+                        "only_self_cast",
+                        only_self_cast.get(&spell).copied().unwrap_or(false),
+                    ),
+            );
+        }
+    }
+    Ok(rows)
+}
+
 pub(super) fn plan(dump: &impl TableRows) -> Result<DumpPlan> {
     let (create_spells, teach_spells, missing_spells) = create_spell_rows(dump)?;
     let level_stats = level_stat_rows(dump)?;
     let owner_auras = owner_aura_rows(dump)?;
-    let count =
-        (create_spells.len() + level_stats.len() + owner_auras.len() + teach_spells.len()) as u64;
+    let charm_spells = charm_spell_rows(dump)?;
+    let count = (create_spells.len()
+        + level_stats.len()
+        + owner_auras.len()
+        + teach_spells.len()
+        + charm_spells.len()) as u64;
     let manifest = serde_json::json!({
         "format_version": 1,
         "source": "vmangos",
@@ -200,6 +272,7 @@ pub(super) fn plan(dump: &impl TableRows) -> Result<DumpPlan> {
     });
     Ok(DumpPlan {
         loads: vec![
+            TableLoad::new(FAMILY, "game_creature_charm_spell", charm_spells),
             TableLoad::new(FAMILY, "game_pet_create_spell", create_spells),
             TableLoad::new(FAMILY, "game_pet_level_stats", level_stats),
             TableLoad::new(FAMILY, "game_pet_owner_aura", owner_auras),
@@ -226,6 +299,9 @@ pub(crate) mod tests {
                 ("build", N(5875)),
                 ("effect1", N(effect)),
                 ("effectTriggerSpell1", N(trigger)),
+                ("effectImplicitTargetA1", N(if effect == 2 { 6 } else { 1 })),
+                ("effectImplicitTargetA2", N(0)),
+                ("effectImplicitTargetA3", N(0)),
             ]
         };
         let template = |entry, list| {
@@ -256,6 +332,18 @@ pub(crate) mod tests {
                 ("patch_max", N(last_patch)),
             ]
         };
+        let charm = |entry, slot, availability, spell, low, high, last_patch| {
+            [
+                ("entry", N(entry)),
+                ("slot", N(slot)),
+                ("availability", N(availability)),
+                ("spell_id", N(spell)),
+                ("cooldown_min", N(low)),
+                ("cooldown_max", N(high)),
+                ("patch_min", N(0)),
+                ("patch_max", N(last_patch)),
+            ]
+        };
         let stats = |entry, level, mana| {
             [
                 ("entry", N(entry)),
@@ -282,6 +370,9 @@ pub(crate) mod tests {
                     ("build", INTEGER),
                     ("effect1", INTEGER),
                     ("effectTriggerSpell1", INTEGER),
+                    ("effectImplicitTargetA1", INTEGER),
+                    ("effectImplicitTargetA2", INTEGER),
+                    ("effectImplicitTargetA3", INTEGER),
                 ],
                 key: &["entry", "build"],
                 rows: &[
@@ -336,6 +427,28 @@ pub(crate) mod tests {
                     &create(416, 4000, 9999, 10),
                     &create(1201, 3110, 0, 10),
                     &create(1202, 3110, 0, 9),
+                ],
+            },
+            FixtureTable {
+                name: "creature_charm_spells",
+                columns: &[
+                    ("entry", INTEGER),
+                    ("slot", INTEGER),
+                    ("availability", INTEGER),
+                    ("spell_id", INTEGER),
+                    ("cooldown_min", INTEGER),
+                    ("cooldown_max", INTEGER),
+                    ("patch_min", INTEGER),
+                    ("patch_max", INTEGER),
+                ],
+                key: &["entry", "slot", "spell_id"],
+                rows: &[
+                    &charm(1201, 0, 78, 23145, 9, 6, 10),
+                    &charm(1201, 0, 22, 17253, 0, 0, 10),
+                    &charm(1201, 1, 100, 3110, 10, 15, 10),
+                    &charm(1201, 2, 100, 3110, 0, 0, 9),
+                    &charm(1201, 4, 100, 3110, 0, 0, 10),
+                    &charm(1202, 0, 0, 3110, 0, 0, 10),
                 ],
             },
             FixtureTable {
@@ -410,7 +523,19 @@ pub(crate) mod tests {
                 "id=5158255739749,creature_entry=1201,pet_spell=17253,learn_spell=17260",
             ]
         );
-        assert_eq!(plan.stamps, [("pets", 8)]);
+        // A slot's candidates are numbered by spell; slot 4, a zero chance and an old patch go.
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_creature_charm_spell"),
+            [
+                "id=307456,creature_entry=1201,slot=0,availability_bp=2200,spell_id=17253,\
+                 cooldown_min_secs=0,cooldown_max_secs=0,only_self_cast=false",
+                "id=307457,creature_entry=1201,slot=0,availability_bp=7800,spell_id=23145,\
+                 cooldown_min_secs=6,cooldown_max_secs=9,only_self_cast=true",
+                "id=307472,creature_entry=1201,slot=1,availability_bp=10000,spell_id=3110,\
+                 cooldown_min_secs=10,cooldown_max_secs=15,only_self_cast=true",
+            ]
+        );
+        assert_eq!(plan.stamps, [("pets", 11)]);
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert_eq!(manifest["findings"][0]["code"], "pets.missing-spell");

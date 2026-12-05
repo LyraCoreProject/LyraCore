@@ -274,14 +274,25 @@ pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
 }
 
 pub(crate) fn disengage(ctx: &ReducerContext, guid: u64) {
-    disengage_with_combat_check(ctx, guid, false);
+    disengage_with_combat_check(ctx, guid, false, false);
+}
+
+/// `disengage`, but `guid` keeps its Loot Tag: vmangos `CombatStop` leaves the loot recipient,
+/// which only an evade or a respawn resets.
+pub(crate) fn disengage_keeping_tag(ctx: &ReducerContext, guid: u64) {
+    disengage_with_combat_check(ctx, guid, false, true);
 }
 
 pub(crate) fn suspend_hostile_references(ctx: &ReducerContext, guid: u64) {
-    disengage_with_combat_check(ctx, guid, true);
+    disengage_with_combat_check(ctx, guid, true, false);
 }
 
-fn disengage_with_combat_check(ctx: &ReducerContext, guid: u64, defer_character_exit: bool) {
+fn disengage_with_combat_check(
+    ctx: &ReducerContext,
+    guid: u64,
+    defer_character_exit: bool,
+    keeps_own_tag: bool,
+) {
     let melee = ctx.db.game_melee_attack();
     let attackers_of_guid: Vec<u64> = melee
         .by_target()
@@ -325,8 +336,10 @@ fn disengage_with_combat_check(ctx: &ReducerContext, guid: u64, defer_character_
         if is_engaged(ctx, g) {
             continue;
         }
-        // Death clears the Loot Tag after synchronous hooks; live disengage clears it now.
-        if !entities.guid().find(g).is_some_and(|entity| entity.dead) {
+        // Death clears the Loot Tag after synchronous hooks; a live disengage clears it now, except
+        // the unit's own under `disengage_keeping_tag`.
+        let keeps_tag = keeps_own_tag && g == guid;
+        if !keeps_tag && !entities.guid().find(g).is_some_and(|entity| entity.dead) {
             crate::loot::tag::clear(ctx, g);
         }
         crate::creatures::reset_engagement(ctx, g);
