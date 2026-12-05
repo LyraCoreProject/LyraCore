@@ -426,7 +426,6 @@ fn an_events_reimport_replaces_every_game_event_row() {
             whole("game_event_link", "link_id", 900_101),
             whole("game_event_pool", "pool_id", 900_101),
             whole("game_event_quest", "quest_entry", 900_101),
-            whole("game_event_vendor_item", "id", 900_101),
             whole("game_event_creature_data", "data_id", 900_101),
             whole("game_event_mail", "id", 900_101),
         ],

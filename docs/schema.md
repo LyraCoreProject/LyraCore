@@ -1192,6 +1192,42 @@ pool rolling again when no other is free. The replacement's object is despawned 
 own respawn delay passes. A pooled chest in an Instance, or one without a respawn time, despawns in
 place like any chest.
 
+### Conditions
+
+`game_gossip_condition` holds every vmangos `conditions` row. It keeps its gossip-era name:
+SpacetimeDB 2.14 renames no table, so a new name would drop the old table at the publish.
+`crates/lyracore-shared/src/condition.rs` evaluates it for every caller. A missing reference, a
+cycle, an unknown kind, a bad operand or a missing subject leaves the condition unavailable, and
+every caller treats an unavailable condition as failed. `condition_id` 0 always holds. The `gossip` family writes the table, so the other families' conditions read
+nothing until it is imported.
+
+| Caller | Target | Source | Checked |
+| --- | --- | --- | --- |
+| Gossip option, greeting | the Character | the gossip NPC | at the menu and the click |
+| Loot row | each looter | the corpse, chest or creature; none for an item or fishing | at the roll if grouped, then at the fill, view and take |
+| Vendor offer | the Character | the vendor | at the list and the purchase |
+| Quest `condition_id` | the Character | none | at the mark, the offer and the acceptance |
+| AreaTrigger teleport | the Character | the Character | at entry |
+| EventAI script event | the invoker, else the victim, else none | the creature | before the rule runs |
+
+A Character whose Account has a GM level sees every vendor offer and passes every AreaTrigger
+condition, as vmangos `IsGameMaster`.
+
+A grouped loot row follows vmangos `LootStoreItem::AllowedForTeam` at the roll: a root Team
+condition must name the loot owner's team, and a condition that reads no Character must hold with
+no target, or the member weighs nothing. Only body loot has an owner, the team of its looters. A
+chest, gathering node, skinning, fishing, item or pickpocket fill has none, as vmangos
+`TEAM_CROSSFACTION`: every Team condition passes the roll and equal-chance members are picked
+without their conditions. An ungrouped row is not checked at the roll. The import
+skips a reference row whose condition reads a Character, as vmangos `LoadLootTable` does, and gives
+a reference's condition to each item of it. Every dropped row's condition is then checked for each
+looter as target, as vmangos `LootItem::AllowedForPlayer`: held by none, the row is left out; by
+one of several, it is reserved for that looter; by some but not all, the shared row keeps
+`condition_id` and each taker is checked as it views and takes. A chest has no fixed looters, so
+its rows keep `condition_id` and every opener is checked. One fill reads each looter's subject,
+items, Auras, skills, quests and reputation at most once, whatever the number of rows; a fill with
+no conditional row reads nothing.
+
 ### Game events
 
 `module/src/game_events.rs` runs vmangos Game Events for spawns, creature data, quests, vendor
@@ -1202,8 +1238,7 @@ which its script runs instead of the calendar, and `disabled` an event vmangos d
 out of patch 1.12.
 `game_event_link` holds a Game Event Link: a creature spawn's source guid or a world GameObject's
 guid, its event, and `while_inactive` for a negative vmangos id. `game_event_pool` names a top-level
-GameObject pool that rolls only while its event runs. `game_event_quest` ties a quest to its event
-and `game_event_vendor_item` a vendor's item to the event its vmangos condition asks for.
+GameObject pool that rolls only while its event runs. `game_event_quest` ties a quest to its event.
 `game_event_creature_data` holds a vmangos `game_event_creature_data` row: the template, the three
 virtual equipment item entries and the start and end spells a creature spawn's source guid takes
 for its event, each 0 when the row leaves it as it is. `game_event_mail` holds a vmangos
@@ -1266,21 +1301,18 @@ givers show no mark and list no entry for it, start or end. An accept that meets
 requirement is refused with only the gossip close; a failed requirement sends its own message
 first, as vmangos `Player::CanTakeQuest` checks the event last. A Character who took it keeps it
 in the log when the event ends, and a turn-in request at its ender still rewards it, as in
-vmangos. A vendor item tied to an event is left out of the vendor's list and refused as an item the
-vendor does not sell while the event does not run. Both read the event's state at the moment of
-the request, not the minute pass.
+vmangos. It reads the event's state at the moment of the request, not the minute pass.
 
 A vmangos `CONDITION_ACTIVE_GAME_EVENT` holds while its event runs, as vmangos
 `GameEventMgr::IsActiveEvent`, and reversed while it does not, including while the event is
-unscheduled; an Operator hold counts. A gossip option's condition reads it through
-`game_gossip_condition` kind 12, alone or inside a compound condition. A `game_creature_loot` or
-`game_fishing_loot` row with a nonzero `event_entry` drops only while that event runs, or with
-`event_reversed` only while it does not. The condition is checked as the loot rolls. A refused
-ungrouped row still draws its chance and drops nothing. In a group, as vmangos `LootGroup::Roll`, a
-refused member weighs nothing, and the members with `equal_chance` (vmangos chance 0, stored as
-their share of what the explicit chances leave) share equally what the group holds beyond its
-allowed explicit chances; a group with every member allowed rolls its stored chances. An EventAI
-rule whose event condition is `event.N` or `not-event.N` checks the event, whoever invoked it.
+unscheduled; an Operator hold counts. Every [condition](#conditions) caller reads it as kind 12,
+alone or inside a compound condition, at the moment of its check; a vendor offer of an event is so
+left out of the list and refused while the event does not run. A refused ungrouped loot row still
+draws its chance and drops nothing. In a group, as vmangos `LootGroup::Roll`, a refused member
+weighs nothing, and the members with `equal_chance` (vmangos chance 0, stored as their share of
+what the explicit chances leave) share equally what the group holds beyond its allowed explicit
+chances; a group with every member allowed rolls its stored chances. An EventAI rule whose event
+condition is `event.N` or `not-event.N` checks the event, whoever invoked it.
 
 Each pass first follows every event's start, as vmangos `ApplyNewEvent` does. An event that runs
 and is not in `game_event_started` is recorded there, and each of its `game_event_mail` rows is

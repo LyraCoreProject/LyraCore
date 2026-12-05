@@ -27,6 +27,8 @@ tests = [
     { path = "module/src/creatures/eventai/relay.rs", function = "a_summons_script_is_a_graph_dependency", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "a_summon_limit_without_a_distance_searches_from_the_summon_point", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "the_nearest_candidate_comes_first_and_the_lower_guid_wins_a_tie", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "script_condition_reads_the_invoker_and_holds_without_one_when_it_needs_none", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "condition_reader_uses_vmangos_numbers_and_passes_other_translated_conditions_whole", rung = "unit" },
 ]
 
 [vmangos]
@@ -50,10 +52,10 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command-condition; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "eventai.condition full-world 213, alliance-single 59: source predicates cannot be translated"
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.condition; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "eventai.condition: 59 of the 377 creature_ai_events rows with a condition name one the Module cannot read, by kind: nearby creature (20) 15, creature group dead (58) 11, instance data (34) 9, map event active (36) 8, instance script (18) 6, nearby GameObject (21) 6, and saved variable (11), quest available (19), map event data (35) and line of sight (37) once each; the import leaves those rules out. 205 were left out before this change by the same count; the Compatibility Manifest's scoped figure was 213."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
 description = "eventai.encounter full-world 69, alliance-single 1: encounter notification is absent"
