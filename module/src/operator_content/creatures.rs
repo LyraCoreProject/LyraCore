@@ -56,9 +56,7 @@ macro_rules! creature_fields {
                     damage_school: kept.damage_school,
                     immunity_flags: kept.immunity_flags,
                     spawn_spell_id: kept.spawn_spell_id,
-                    extra_flags: kept.extra_flags,
-                    static_flags: kept.static_flags,
-                    static_flags2: kept.static_flags2,
+                    traits: kept.traits,
                     $($field: self.$field,)*
                 }
             }

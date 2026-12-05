@@ -27,6 +27,15 @@ pub struct CreatureAiReturningHome {
     #[primary_key]
     #[unique]
     pub creature_guid: u64,
+    /// Whether the creature takes a rest state back on arrival.
+    #[default(false)]
+    pub rests: bool,
+}
+
+/// A creature that is home after an evade.
+#[must_use]
+pub(crate) struct HomeArrival {
+    rests: bool,
 }
 
 pub(crate) fn begin_death_dispatch(
@@ -219,14 +228,13 @@ pub(crate) fn eventai_on_receive_emote(
     super::evaluate_context(ctx, EventAiRequest::Edge(context));
 }
 
-/// True when the creature evaded at home: the caller fires `eventai_arrived_home` once it is reset.
-pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> bool {
+/// Returns the arrival of a creature that evaded at home; the caller passes it to
+/// `eventai_arrived_home` once the creature is reset.
+pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Option<HomeArrival> {
     crate::spell::source_behavior::remove_auras_on_evade(ctx, creature_guid);
-    let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
-        return false;
-    };
+    let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
     if creature.dead || !runs_eventai(ctx, &creature) {
-        return false;
+        return None;
     }
     evaluate_edge(
         ctx,
@@ -237,36 +245,39 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> bool
         (creature.target_guid != 0).then_some(creature.target_guid),
         false,
     );
-    let Some(home) = ctx.db.game_creature_spawn().guid().find(creature_guid) else {
-        return false;
-    };
+    let home = ctx.db.game_creature_spawn().guid().find(creature_guid)?;
+    let rests = creature.has_trait(lyracore_shared::constants::creature_traits::RESTS);
     let at = crate::world::position(ctx, &creature);
     let (dx, dy) = (home.x - at.x, home.y - at.y);
     // vmangos HomeMovementGenerator arrives next update; within the leash this arrives at once.
     if dx * dx + dy * dy <= crate::creatures::ai::RETURN_LEASH_SQ {
-        return true;
+        return Some(HomeArrival { rests });
     }
     let returning = ctx.db.game_creature_ai_returning_home();
     if returning.creature_guid().find(creature_guid).is_none() {
-        returning.insert(CreatureAiReturningHome { creature_guid });
+        returning.insert(CreatureAiReturningHome {
+            creature_guid,
+            rests,
+        });
     }
-    false
+    None
 }
 
-pub(crate) fn eventai_arrived_home(ctx: &ReducerContext, creature_guid: u64) {
+pub(crate) fn eventai_arrived_home(ctx: &ReducerContext, creature_guid: u64, arrival: HomeArrival) {
+    // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
+    if arrival.rests {
+        crate::creatures::rest::take_back(ctx, creature_guid);
+    }
     fire_reached_home(ctx, creature_guid);
 }
 
 pub(crate) fn eventai_on_reached_home(ctx: &ReducerContext, creature_guid: u64) {
-    if !ctx
-        .db
-        .game_creature_ai_returning_home()
-        .creature_guid()
-        .delete(creature_guid)
-    {
+    let returning = ctx.db.game_creature_ai_returning_home();
+    let Some(row) = returning.creature_guid().find(creature_guid) else {
         return;
-    }
-    fire_reached_home(ctx, creature_guid);
+    };
+    returning.creature_guid().delete(creature_guid);
+    eventai_arrived_home(ctx, creature_guid, HomeArrival { rests: row.rests });
 }
 
 fn fire_reached_home(ctx: &ReducerContext, creature_guid: u64) {

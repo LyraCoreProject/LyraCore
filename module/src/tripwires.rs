@@ -2456,10 +2456,6 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
-            "game_creature_rest_schedule",
-            &[("module/src/creatures/rest.rs", "cancel_return")],
-        ),
-        (
             "game_taunt_lock",
             &[("module/src/threat.rs", "clear_taunt_lock")],
         ),

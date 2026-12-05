@@ -355,8 +355,7 @@ fn disengage_with_combat_check(ctx: &ReducerContext, guid: u64, defer_character_
                     e.unit_flags &= !lyracore_shared::constants::unit_flags::IN_COMBAT;
                     e.combat_until_ms = 0;
                 }
-                let e = e.update(ctx);
-                crate::creatures::rest::combat_ended(ctx, &e);
+                e.update(ctx);
             }
         }
     }

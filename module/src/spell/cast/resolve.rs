@@ -308,6 +308,8 @@ pub(crate) enum CastOrigin {
     },
     DeadCreatureCallbackTriggered,
     ChanceOnHit,
+    /// A Triggered Cast that sends no cast packet.
+    Unseen,
 }
 
 impl CastOrigin {
@@ -318,6 +320,7 @@ impl CastOrigin {
                 | Self::AuraTriggered { .. }
                 | Self::DeadCreatureCallbackTriggered
                 | Self::ChanceOnHit
+                | Self::Unseen
         )
     }
 
@@ -575,7 +578,8 @@ fn reagents_are_paid_elsewhere(ctx: &ReducerContext, origin: CastOrigin) -> bool
         CastOrigin::Direct(CastPhase::Trigger)
         | CastOrigin::Triggered
         | CastOrigin::DeadCreatureCallbackTriggered
-        | CastOrigin::ChanceOnHit => true,
+        | CastOrigin::ChanceOnHit
+        | CastOrigin::Unseen => true,
         CastOrigin::Direct(_) => false,
         CastOrigin::AuraTriggered { source_spell } => has_first_reagent(ctx, source_spell),
     }
@@ -1013,7 +1017,7 @@ fn launch_cast<'a>(
         )
     };
     // A queued strike sends its GO when its swing fires.
-    if !queues_next_swing(&spell.effects) {
+    if !queues_next_swing(&spell.effects) && !matches!(origin, CastOrigin::Unseen) {
         crate::native::spell::cast_launch(ctx, &row, request.dest, &targets.go_units());
     }
     Launched { targets, row }
@@ -1169,6 +1173,10 @@ fn run_spell_effects(
             hdr.spell_id,
             u32::from(hdr.school_mask),
         );
+    }
+    if matches!(origin, CastOrigin::Unseen) {
+        cast_follow_up(ctx, hdr.spell_id, caster_guid, level, &landed);
+        return;
     }
     let selected = unit_logs.take(target_guid);
     crate::SpellCastEvent::insert_at(
@@ -1563,6 +1571,27 @@ pub(crate) fn cast_triggered(
         &CastRequest::new(caster_guid, spell_id, level, target_guid),
         &spell,
         CastOrigin::Triggered,
+    )
+    .map_err(String::from)
+}
+
+/// A creature's addon Aura: its Triggered Cast on itself, which its CREATE already shows.
+pub(crate) fn cast_unseen_on_self(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    spell_id: u32,
+    level: u8,
+) -> Result<(), String> {
+    let mut spell = LoadedSpell::load(ctx, spell_id)?;
+    // A passive Aura of no duration holds until removed, as in `apply_spell_auras`.
+    if spell.header.attributes & SPELL_ATTR_PASSIVE != 0 && spell.header.duration_ms == 0 {
+        spell.header.duration_ms = u32::MAX;
+    }
+    cast_triggered_with_origin(
+        ctx,
+        &CastRequest::new(unit_guid, spell_id, level, unit_guid),
+        &spell,
+        CastOrigin::Unseen,
     )
     .map_err(String::from)
 }

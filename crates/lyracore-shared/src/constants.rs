@@ -100,28 +100,29 @@ pub mod sheath_state {
     }
 }
 
-/// The vmangos `CreatureFlagsExtra` bits the Module reads from a template's `extra_flags`.
-pub mod creature_extra_flags {
-    pub const NO_AGGRO: u32 = 0x0000_0002;
-    pub const KEEP_POSITIVE_AURAS_ON_EVADE: u32 = 0x0000_1000;
-    pub const APPEAR_DEAD: u32 = 0x0000_4000;
-    pub const NO_TARGET: u32 = 0x0002_0000;
-}
-
-/// The vmangos `CreatureStaticFlags` bits a template's `static_flags` carries.
-pub mod creature_static_flags {
-    pub const NO_XP: u32 = 0x0000_0002;
-    pub const UNKILLABLE: u32 = 0x0000_0008;
-    pub const SESSILE: u32 = 0x0000_0100;
-    pub const NO_AUTOMATIC_REGEN: u32 = 0x0000_0400;
-    pub const DESPAWN_INSTANTLY: u32 = 0x0000_0800;
-    pub const NO_MELEE: u32 = 0x0010_0000;
-    pub const IGNORE_COMBAT: u32 = 0x0200_0000;
-}
-
-/// The vmangos `CreatureStaticFlags2` bits a template's `static_flags2` carries.
-pub mod creature_static_flags2 {
-    pub const NO_CRUSHING_BLOWS: u32 = 0x0000_0010;
+/// A creature template's `traits`: behavior bits the Module defines. The importer maps World Source
+/// flags onto them.
+pub mod creature_traits {
+    pub const UNKILLABLE: u32 = 1 << 0;
+    pub const SESSILE: u32 = 1 << 1;
+    pub const NO_REGENERATION: u32 = 1 << 2;
+    pub const DESPAWNS_INSTANTLY: u32 = 1 << 3;
+    pub const NO_MELEE: u32 = 1 << 4;
+    pub const NO_CRUSHING_BLOWS: u32 = 1 << 5;
+    pub const KEEPS_POSITIVE_AURAS: u32 = 1 << 6;
+    pub const NO_KILL_XP: u32 = 1 << 7;
+    pub const IGNORES_SIGHT: u32 = 1 << 8;
+    pub const APPEARS_DEAD: u32 = 1 << 9;
+    /// A unit row only: the creature has a rest state to take back at home.
+    pub const RESTS: u32 = 1 << 10;
+    /// The template bits a creature copies onto its unit row.
+    pub const ON_UNIT: u32 = UNKILLABLE
+        | SESSILE
+        | NO_REGENERATION
+        | DESPAWNS_INSTANTLY
+        | NO_MELEE
+        | NO_CRUSHING_BLOWS
+        | KEEPS_POSITIVE_AURAS;
 }
 
 /// The vmangos `CreatureImmunityFlags` bits the Module reads from a template's `immunity_flags`.

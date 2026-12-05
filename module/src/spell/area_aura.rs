@@ -88,16 +88,6 @@ pub(crate) fn record_source(ctx: &ReducerContext, aura: &Aura) {
     }
 }
 
-/// Stops `unit_guid`'s own Auras of `spells` being sources, so the pass never reads them.
-pub(crate) fn keep_to_holder(ctx: &ReducerContext, unit_guid: u64, spells: &[u32]) {
-    let sources = ctx.db.game_area_aura_source();
-    for aura in ctx.db.game_aura().by_target().filter(unit_guid) {
-        if aura.caster_guid == unit_guid && spells.contains(&aura.spell_id) {
-            sources.aura_id().delete(aura.id);
-        }
-    }
-}
-
 /// Forgets a deleted copy, and removes every copy of a deleted source.
 pub(crate) fn deleted(ctx: &ReducerContext, aura: &Aura) {
     ctx.db.game_area_aura_copy().aura_id().delete(aura.id);
@@ -286,7 +276,10 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         });
     let mut units: Vec<WorldEntity> = match area.reach {
         Reach::Pet => owner.into_iter().collect(),
-        Reach::Party => match party_members(ctx, owner_guid).filter(|_| owner_is_player) {
+        Reach::Party => match owner_is_player
+            .then(|| party_members(ctx, owner_guid))
+            .flatten()
+        {
             Some(members) => members
                 .into_iter()
                 .filter(|member| member_gains(ctx, area, owner_guid, member))

@@ -1,8 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use lyracore_shared::constants::{
-    creature_extra_flags, creature_immunity, creature_spawn_flags, creature_static_flags,
-    creature_static_flags2,
+    creature_immunity, creature_spawn_flags, creature_traits,
 };
 
 use super::*;
@@ -337,22 +336,49 @@ fn level_stats(
         .collect()
 }
 
-const STATIC_FLAGS_KEPT: u32 = creature_static_flags::NO_XP
-    | creature_static_flags::UNKILLABLE
-    | creature_static_flags::SESSILE
-    | creature_static_flags::NO_AUTOMATIC_REGEN
-    | creature_static_flags::DESPAWN_INSTANTLY
-    | creature_static_flags::NO_MELEE
-    | creature_static_flags::IGNORE_COMBAT;
-const STATIC_FLAGS_2_KEPT: u32 = creature_static_flags2::NO_CRUSHING_BLOWS;
+/// vmangos `CreatureStaticFlags` bits and the `constants::creature_traits` bit each imports as.
+const STATIC_FLAGS_1_TRAITS: [(u32, u32); 7] = [
+    (0x0000_0002, creature_traits::NO_KILL_XP),
+    (STATIC_FLAG_UNKILLABLE, creature_traits::UNKILLABLE),
+    (0x0000_0100, creature_traits::SESSILE),
+    (STATIC_FLAG_NO_AUTOMATIC_REGEN, creature_traits::NO_REGENERATION),
+    (0x0000_0800, creature_traits::DESPAWNS_INSTANTLY),
+    (0x0010_0000, creature_traits::NO_MELEE),
+    (STATIC_FLAG_IGNORE_COMBAT, creature_traits::IGNORES_SIGHT),
+];
+const STATIC_FLAGS_2_TRAITS: [(u32, u32); 1] = [(0x0000_0010, creature_traits::NO_CRUSHING_BLOWS)];
+/// vmangos `CreatureFlagsExtra`: `NO_AGGRO`, `KEEP_POSITIVE_AURAS_ON_EVADE`, `APPEAR_DEAD` and
+/// `NO_TARGET`.
+const EXTRA_FLAGS_TRAITS: [(u32, u32); 4] = [
+    (0x0000_0002, creature_traits::IGNORES_SIGHT),
+    (0x0000_1000, creature_traits::KEEPS_POSITIVE_AURAS),
+    (0x0000_4000, creature_traits::APPEARS_DEAD),
+    (0x0002_0000, creature_traits::IGNORES_SIGHT),
+];
+const STATIC_FLAG_UNKILLABLE: u32 = 0x0000_0008;
+const STATIC_FLAG_NO_AUTOMATIC_REGEN: u32 = 0x0000_0400;
+const STATIC_FLAG_IGNORE_COMBAT: u32 = 0x0200_0000;
+
+fn mapped_traits(flags: u32, map: &[(u32, u32)]) -> u32 {
+    map.iter()
+        .filter(|(flag, _)| flags & flag != 0)
+        .fold(0, |traits, (_, bit)| traits | bit)
+}
+
+const fn mapped_flags(map: &[(u32, u32)]) -> u32 {
+    let (mut flags, mut at) = (0, 0);
+    while at < map.len() {
+        flags |= map[at].0;
+        at += 1;
+    }
+    flags
+}
+
 // Counts bits vmangos never reads as read; IGNORE_COMBAT is built only in part.
 const STATIC_FLAGS_1_READ: u32 =
-    0x51e1_4270 | 0x1 | 0x4 | (STATIC_FLAGS_KEPT & !creature_static_flags::IGNORE_COMBAT);
-const STATIC_FLAGS_2_READ: u32 = 0x8 | 0x1 | STATIC_FLAGS_2_KEPT;
-const EXTRA_FLAGS_READ: u32 = 0x14
-    | creature_extra_flags::NO_AGGRO
-    | creature_extra_flags::KEEP_POSITIVE_AURAS_ON_EVADE
-    | creature_extra_flags::APPEAR_DEAD;
+    0x51e1_4270 | 0x1 | 0x4 | (mapped_flags(&STATIC_FLAGS_1_TRAITS) & !STATIC_FLAG_IGNORE_COMBAT);
+const STATIC_FLAGS_2_READ: u32 = 0x8 | 0x1 | mapped_flags(&STATIC_FLAGS_2_TRAITS);
+const EXTRA_FLAGS_READ: u32 = 0x14 | mapped_flags(&EXTRA_FLAGS_TRAITS);
 // A disabled spawn is not retained.
 const SPAWN_FLAG_DISABLED: u32 = 0x2;
 const IMMUNITY_FLAGS_READ: u32 = CREATURE_IMMUNITY_AOE
@@ -403,9 +429,11 @@ fn rest_auras(text: &str) -> ([u32; 4], bool) {
 }
 
 /// Names the template's rest and behaviour columns on `loaded`, and reports what they cannot hold.
+/// `has_events` says the World Source gives the template EventAI events.
 fn with_template_behavior(
     row: &Row,
     entry: u64,
+    has_events: bool,
     loaded: crate::load::Row,
     findings: &mut Findings,
 ) -> Result<crate::load::Row> {
@@ -429,15 +457,28 @@ fn with_template_behavior(
             row.number::<u32>("immunity_flags")? & !CREATURE_IMMUNITY_AOE,
         )
         .with("spawn_spell_id", row.number::<u32>("spawn_spell_id")?)
-        .with("extra_flags", row.number::<u32>("flags_extra")?)
-        .with(
-            "static_flags",
-            row.number::<u32>("static_flags1")? & STATIC_FLAGS_KEPT,
-        )
-        .with(
-            "static_flags2",
-            row.number::<u32>("static_flags2")? & STATIC_FLAGS_2_KEPT,
-        ))
+        .with("traits", template_traits(row, entry, has_events, findings)?))
+}
+
+// A script is what ends an unkillable creature, and the Module runs no ending script.
+fn template_traits(
+    row: &Row,
+    entry: u64,
+    has_events: bool,
+    findings: &mut Findings,
+) -> Result<u32> {
+    let mut traits = mapped_traits(row.number("static_flags1")?, &STATIC_FLAGS_1_TRAITS)
+        | mapped_traits(row.number("static_flags2")?, &STATIC_FLAGS_2_TRAITS)
+        | mapped_traits(row.number("flags_extra")?, &EXTRA_FLAGS_TRAITS);
+    let scripted = !row
+        .optional_text("script_name")?
+        .unwrap_or_default()
+        .is_empty();
+    if traits & creature_traits::UNKILLABLE != 0 && (scripted || has_events) {
+        traits &= !creature_traits::UNKILLABLE;
+        finding(findings, "creatures.unkillable-script", entry);
+    }
+    Ok(traits)
 }
 
 /// What a spawn carries beyond its place: its own `creature` columns and its `creature_addon` row.
@@ -528,7 +569,7 @@ fn spawn_rests(
     let mut rests = HashMap::new();
     let mut unhealing = HashMap::new();
     for row in dump.rows("creature_template")?.iter() {
-        if row.number::<u32>("static_flags1")? & creature_static_flags::NO_AUTOMATIC_REGEN != 0 {
+        if row.number::<u32>("static_flags1")? & STATIC_FLAG_NO_AUTOMATIC_REGEN != 0 {
             unhealing.insert(
                 row.number::<u64>("entry")?,
                 row.number::<u32>("unit_class")?,
@@ -718,6 +759,11 @@ fn templates(
     let mut defenses = Vec::new();
     let mut equipment = Vec::new();
     let choices = equipment_choices(dump)?;
+    let scripted_entries = dump
+        .rows("creature_ai_events")?
+        .iter()
+        .map(|row| row.number("creature_id"))
+        .collect::<Result<HashSet<u64>>>()?;
     for row in dump.rows("creature_template")?.iter() {
         let entry: u64 = row.number("entry")?;
         if u32::try_from(entry).is_ok_and(lyracore_package_delta::ids::is_operator_template_id) {
@@ -867,7 +913,10 @@ fn templates(
             .with("unit_class", unit_class)
             .with("civilian", civilian)
             .with("racial_leader", racial_leader);
-        templates.push(with_template_behavior(row, entry, template, findings)?);
+        let has_events = scripted_entries.contains(&entry);
+        templates.push(with_template_behavior(
+            row, entry, has_events, template, findings,
+        )?);
         template_findings(row, entry, restored, findings)?;
     }
     let load = |table, rows| TableLoad::new(lyracore_package_delta::CREATURE_FAMILY, table, rows);
@@ -1326,7 +1375,7 @@ pub(crate) mod tests {
         "guid INTEGER, patch INTEGER DEFAULT 0, display_id INTEGER DEFAULT 0, \
         mount_display_id INTEGER DEFAULT -1, equipment_id INTEGER DEFAULT -1, \
         stand_state INTEGER DEFAULT 0, sheath_state INTEGER DEFAULT 1, \
-        emote_state INTEGER DEFAULT 0, auras TEXT";
+        emote_state INTEGER DEFAULT 0, auras TEXT, PRIMARY KEY (guid, patch)";
 
     #[test]
     fn a_template_carries_its_rest_and_behaviour_columns() {
@@ -1365,16 +1414,15 @@ pub(crate) mod tests {
             "the area bit stays on the defense row"
         );
         assert_eq!(named("spawn_spell_id"), Value::Int(12_980));
-        assert_eq!(named("extra_flags"), Value::Int(20_502));
+        let traits = creature_traits::NO_KILL_XP
+            | creature_traits::IGNORES_SIGHT
+            | creature_traits::KEEPS_POSITIVE_AURAS
+            | creature_traits::APPEARS_DEAD;
         assert_eq!(
-            named("static_flags"),
-            Value::Int(0x0200_0002),
-            "NO_XP and IGNORE_COMBAT, without MOUNTABLE and NO_LOOT"
-        );
-        assert_eq!(
-            named("static_flags2"),
-            Value::Int(0),
-            "NO_PET_SCALING is not kept"
+            named("traits"),
+            Value::Int(i128::from(traits)),
+            "NO_XP, IGNORE_COMBAT and the read extra flags, without MOUNTABLE, NO_LOOT and \
+             NO_PET_SCALING"
         );
         assert!(
             findings.contains_key("creatures.static-behavior"),
@@ -1404,6 +1452,66 @@ pub(crate) mod tests {
             !findings.contains_key("creatures.static-behavior"),
             "vmangos reads neither MOUNTABLE nor NO_LOOT, and NO_XP is carried"
         );
+    }
+
+    /// The loads and findings of the fixture template flagged `UNKILLABLE`, with `script_name` and
+    /// the `events` statement run on its source.
+    pub(crate) fn unkillable_template(
+        script_name: &str,
+        events: &str,
+    ) -> (Vec<TableLoad>, Findings) {
+        let source = template_source();
+        let connection = source.fixture_connection();
+        connection
+            .execute(
+                "UPDATE creature_template SET static_flags1 = 8, script_name = ?1",
+                [script_name],
+            )
+            .unwrap();
+        connection.execute_batch(events).unwrap();
+        let mut loads = Vec::new();
+        let mut findings = Findings::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut findings,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        (loads, findings)
+    }
+
+    #[test]
+    fn only_a_template_no_script_could_end_stays_unkillable() {
+        for (script_name, events, unkillable) in [
+            ("", "", true),
+            ("boss_jeklik", "", false),
+            (
+                "",
+                "INSERT INTO creature_ai_events (creature_id) VALUES (5090042)",
+                false,
+            ),
+        ] {
+            let (loads, findings) = unkillable_template(script_name, events);
+            let traits = if unkillable {
+                creature_traits::UNKILLABLE
+            } else {
+                0
+            };
+            assert_eq!(
+                template_value(&loads, "traits"),
+                Value::Int(i128::from(traits)),
+                "{script_name} {events}"
+            );
+            assert_eq!(
+                findings.contains_key("creatures.unkillable-script"),
+                !unkillable,
+                "{script_name} {events}"
+            );
+        }
     }
 
     #[test]

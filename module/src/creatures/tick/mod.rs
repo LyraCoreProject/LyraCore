@@ -380,7 +380,7 @@ pub(crate) fn movable_creature(
 
 pub(crate) fn rout_eligible(ctx: &ReducerContext, c: &WorldEntity) -> bool {
     should_flee(c.health, c.max_health)
-        && !c.has_static_flag(lyracore_shared::constants::creature_static_flags::SESSILE)
+        && !c.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
         && ctx
             .db
             .game_creature_template()

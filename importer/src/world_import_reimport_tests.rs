@@ -3,8 +3,11 @@
 use lyracore_package_delta::ids::{
     CURATED_RESERVED_ID_FLOOR, FIXTURE_SPELL_ID_FLOOR, OPERATOR_TEMPLATE_ID_FLOOR,
 };
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spell::taxonomy::{CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, T_TARGET_ENEMY};
 use lyracore_test_support::Standalone;
 
+use super::vmangos_creatures::tests::unkillable_template;
 use super::world_sample_loads;
 use crate::load::{Row, TableLoad, Value};
 use crate::shard::Shard;
@@ -398,6 +401,54 @@ fn a_creatures_reimport_replaces_source_creatures_and_keeps_every_row_of_an_oper
         ],
         none,
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_imported_unkillable_boss_with_a_script_dies() {
+    const ENTRY: &str = "5090042";
+    const LETHAL_SPELL: u32 = 5_150_501;
+    let mut node = Standalone::start("world-import-unkillable-boss");
+    node.publish_module();
+    node.assert_call("claim_operator", &[]);
+    node.assert_call("install_guid_range", &["0"]);
+    let (loads, _) = unkillable_template("boss_jeklik", "");
+    let shard = Shard::on(&node);
+    shard.load(&shard.prepare_loads(&loads).unwrap()).unwrap();
+    node.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &LETHAL_SPELL),
+            ("name", &"Lethal fixture"),
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+        ],
+    );
+    node.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(LETHAL_SPELL, 0)),
+            ("spell_id", &LETHAL_SPELL),
+            ("effect_index", &0),
+            ("kind", &E_DAMAGE),
+            ("base_points", &1_000_000),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
+    node.assert_call("debug_spawn_player_entity", &["1"]);
+    node.assert_call("debug_spawn_at_feet", &["1", ENTRY, "1.0"]);
+    let boss = node.query_rows(&format!(
+        "SELECT guid FROM game_world_entity WHERE entry = {ENTRY}"
+    ))[0]["guid"]
+        .clone();
+
+    node.assert_call("debug_cast_at", &["1", &LETHAL_SPELL.to_string(), &boss]);
+
+    let rows = node.query_rows(&format!(
+        "SELECT dead FROM game_world_entity WHERE guid = {boss}"
+    ));
+    assert_eq!(rows[0]["dead"], "true");
 }
 
 #[test]

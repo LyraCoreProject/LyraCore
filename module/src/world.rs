@@ -292,11 +292,9 @@ pub struct WorldEntity {
     /// SpellSchool index 0..=6 of a creature's melee damage; 0 is Physical.
     #[default(0u8)]
     pub melee_school: u8,
-    /// The creature template's `static_flags` and `static_flags2`; 0 on a Character.
+    /// A creature's `constants::creature_traits` bits; 0 on a Character.
     #[default(0u32)]
-    pub static_flags: u32,
-    #[default(0u32)]
-    pub static_flags2: u32,
+    pub traits: u32,
 }
 
 impl WorldEntity {
@@ -304,8 +302,8 @@ impl WorldEntity {
         1 << self.melee_school.min(6)
     }
 
-    pub(crate) fn has_static_flag(&self, flag: u32) -> bool {
-        self.static_flags & flag != 0
+    pub(crate) fn has_trait(&self, bit: u32) -> bool {
+        self.traits & bit != 0
     }
 
     /// A unit at `pose` with every other column at its neutral value; builders override the rest.
@@ -392,8 +390,7 @@ impl WorldEntity {
             off_hand_swing_time_ms: 0,
             emote_state: 0,
             melee_school: 0,
-            static_flags: 0,
-            static_flags2: 0,
+            traits: 0,
             reserve_power_type: power_pool::NO_RESERVE_POOL,
             reserve_power: 0,
             reserve_max_power: 0,

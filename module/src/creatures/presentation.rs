@@ -360,15 +360,8 @@ pub(crate) fn model_extents(
     ctx: &ReducerContext,
     creature: &crate::WorldEntity,
 ) -> lyracore_protocol::codec::ModelExtents {
-    use super::catalogue::{game_creature_display, game_display_combat_reach};
-    let combat_reach = crate::combat::reach::combat_reach(ctx, creature);
-    let scale = ctx
-        .db
-        .game_display_combat_reach()
-        .display_id()
-        .find(creature.display_id)
-        .filter(|display| display.combat_reach > 0.0)
-        .map_or(1.0, |display| combat_reach / display.combat_reach);
+    use super::catalogue::game_creature_display;
+    let (combat_reach, scale) = crate::combat::reach::creature_reach_and_scale(ctx, creature);
     let bounding_radius = ctx
         .db
         .game_creature_display()
@@ -472,8 +465,8 @@ pub(crate) fn take_template(
     entity.unit_flags = template.unit_flags | in_combat;
     entity.base_attack_time_ms = template.base_attack_time_ms;
     entity.melee_school = template.damage_school;
-    entity.static_flags = template.static_flags;
-    entity.static_flags2 = template.static_flags2;
+    entity.traits = (template.traits & lyracore_shared::constants::creature_traits::ON_UNIT)
+        | (entity.traits & lyracore_shared::constants::creature_traits::RESTS);
     (entity.swing_time_ms, entity.off_hand_swing_time_ms) =
         crate::combat::visible_swing_times(ctx, entity);
     let max_mana = stats.as_ref().map_or_else(

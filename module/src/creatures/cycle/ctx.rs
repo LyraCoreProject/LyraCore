@@ -815,8 +815,7 @@ impl EngageSink for CtxWorld<'_> {
         let entities = self.ctx.db.game_world_entity();
         if let Some(mut e) = entities.guid().find(guid) {
             e.unit_flags &= !constants::unit_flags::IN_COMBAT;
-            let e = e.update(self.ctx);
-            crate::creatures::rest::combat_ended(self.ctx, &e);
+            e.update(self.ctx);
         }
     }
 }
@@ -1543,7 +1542,7 @@ impl PursuitSink for CtxWorld<'_> {
                     last_move_ms: c.last_move_ms,
                     routing: tick::creature_is_routing(self.ctx, &c),
                     leg: leg.map(|s| as_leg(s, false)),
-                    sessile: c.has_static_flag(constants::creature_static_flags::SESSILE),
+                    sessile: c.has_trait(constants::creature_traits::SESSILE),
                 })
             })
             .collect()

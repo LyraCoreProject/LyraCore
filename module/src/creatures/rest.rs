@@ -1,38 +1,32 @@
 //! A creature's rest state: what vmangos `Creature::LoadCreatureAddon` shows outside combat.
 
-use lyracore_shared::constants::{self, creature_extra_flags, sheath_state, unit_dynamic_flags};
-use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
+use lyracore_shared::constants::{self, creature_traits, sheath_state, unit_dynamic_flags};
+use spacetimedb::ReducerContext;
 
-use super::spawn::{CreatureSpawn, CreatureTemplate, MOVEMENT_WAYPOINT};
+use super::spawn::{CreatureSpawn, CreatureTemplate};
 use crate::{game_creature_spawn, game_creature_template, game_world_entity, WorldEntity};
 
 const STAND_STATE_MASK: u32 = 0xFF;
-const SETTLE_RETRY_MS: u32 = 1_000;
-// A creature that cannot reach home is teleported there or killed long before these run out.
-const SETTLE_RETRIES: u8 = 60;
-
-/// One creature's return to its rest state after combat; a creature holds at most one.
-#[table(accessor = game_creature_rest_schedule, scheduled(return_creature_to_rest))]
-pub struct CreatureRestSchedule {
-    #[primary_key]
-    #[auto_inc]
-    pub scheduled_id: u64,
-    pub scheduled_at: ScheduleAt,
-    #[unique]
-    pub creature_guid: u64,
-    pub retries_left: u8,
-}
 
 impl WorldEntity {
-    /// Shows `spawn`'s rest state on a creature of `template`.
+    /// Shows `spawn`'s rest state on a creature of `template`, and notes whether it has one.
     pub(crate) fn take_rest(&mut self, spawn: &CreatureSpawn, template: &CreatureTemplate) {
         self.unit_bytes_1 = (self.unit_bytes_1 & !STAND_STATE_MASK) | u32::from(spawn.stand_state);
         self.unit_bytes_2 = sheath_state::packed_with(self.unit_bytes_2, spawn.sheath_state);
         self.emote_state = spawn.emote_state;
         self.mount_display_id = spawn.rest_mount(template);
-        if template.extra_flags & creature_extra_flags::APPEAR_DEAD != 0 {
+        if template.traits & creature_traits::APPEARS_DEAD != 0 {
             self.dynamic_flags |= unit_dynamic_flags::DEAD;
         }
+        let rests = spawn.stand_state != 0
+            || spawn.emote_state != 0
+            || self.mount_display_id != 0
+            || spawn.rest_auras(template) != [0; 4];
+        self.traits = if rests {
+            self.traits | creature_traits::RESTS
+        } else {
+            self.traits & !creature_traits::RESTS
+        };
     }
 
     /// vmangos `Creature::OnEnterCombat`: a creature stands up, drops its emote state and dismounts.
@@ -41,18 +35,23 @@ impl WorldEntity {
         self.emote_state = 0;
         self.mount_display_id = 0;
     }
+
+    /// An owned unit has no rest state, as vmangos `Pet::Create` gives none.
+    pub(crate) fn forgo_rest(&mut self) {
+        self.leave_rest();
+        self.traits &= !creature_traits::RESTS;
+    }
 }
 
-/// Gives a new creature its rest Auras and spawn spell; vmangos gives an owned one neither.
+/// Casts a new creature's rest Auras and spawn spell; an owned one has no rest Auras.
 pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
-    if creature.owner_guid != 0 {
-        return;
-    }
     let Some(template) = ctx.db.game_creature_template().entry().find(creature.entry) else {
         return;
     };
-    let spawn = ctx.db.game_creature_spawn().guid().find(creature.guid);
-    hold_rest_auras(ctx, creature, rest_auras(spawn.as_ref(), &template));
+    if creature.owner_guid == 0 {
+        let spawn = ctx.db.game_creature_spawn().guid().find(creature.guid);
+        hold_rest_auras(ctx, creature, rest_auras(spawn.as_ref(), &template));
+    }
     if template.spawn_spell_id == 0 {
         return;
     }
@@ -69,6 +68,37 @@ pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
             template.spawn_spell_id
         );
     }
+}
+
+/// vmangos `HomeMovementGenerator::Finalize`: shows the rest state again and recasts its Auras.
+pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
+    let Some(mut creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
+        return;
+    };
+    let (Some(template), Some(spawn)) = (
+        ctx.db.game_creature_template().entry().find(creature.entry),
+        ctx.db.game_creature_spawn().guid().find(creature_guid),
+    ) else {
+        return;
+    };
+    let pose = |unit: &WorldEntity| {
+        (
+            unit.unit_bytes_1,
+            unit.unit_bytes_2,
+            unit.emote_state,
+            unit.mount_display_id,
+            unit.dynamic_flags,
+            unit.traits,
+        )
+    };
+    let before = pose(&creature);
+    creature.take_rest(&spawn, &template);
+    let creature = if pose(&creature) == before {
+        creature
+    } else {
+        creature.update(ctx)
+    };
+    hold_rest_auras(ctx, &creature, spawn.rest_auras(&template));
 }
 
 /// vmangos `HandleEmote`: a creature holds a state emote, 0 clears it, others play once.
@@ -91,121 +121,13 @@ pub(crate) fn play_emote(
     Ok(())
 }
 
-/// Schedules a creature whose combat has ended to take its rest state back when it should be home.
-pub(crate) fn combat_ended(ctx: &ReducerContext, creature: &WorldEntity) {
-    if creature.is_player() || creature.dead || creature.owner_guid != 0 {
-        return;
-    }
-    let schedule = ctx.db.game_creature_rest_schedule();
-    if schedule.creature_guid().find(creature.guid).is_some() {
-        return;
-    }
-    let at = crate::world::position(ctx, creature);
-    let yards = ctx
-        .db
-        .game_creature_spawn()
-        .guid()
-        .find(creature.guid)
-        .map_or(0.0, |home| (home.x - at.x).hypot(home.y - at.y));
-    let run_ms = (yards / constants::speeds::RUN * 1_000.0) as u32;
-    schedule.insert(CreatureRestSchedule {
-        scheduled_id: 0,
-        scheduled_at: after_ms(ctx, run_ms.saturating_add(SETTLE_RETRY_MS / 2)),
-        creature_guid: creature.guid,
-        retries_left: SETTLE_RETRIES,
-    });
-}
-
-/// Drops a despawning creature's pending return to its rest state.
-pub(crate) fn cancel_return(ctx: &ReducerContext, creature_guid: u64) {
-    ctx.db
-        .game_creature_rest_schedule()
-        .creature_guid()
-        .delete(creature_guid);
-}
-
-#[reducer]
-pub fn return_creature_to_rest(ctx: &ReducerContext, row: CreatureRestSchedule) {
-    if !crate::time::scheduler_authorized(ctx) {
-        return;
-    }
-    let Some(creature) = ctx.db.game_world_entity().guid().find(row.creature_guid) else {
-        return;
-    };
-    // A creature that fights again schedules its own return when that combat ends.
-    if creature.dead || creature.unit_flags & constants::unit_flags::IN_COMBAT != 0 {
-        return;
-    }
-    let spawn = ctx.db.game_creature_spawn().guid().find(creature.guid);
-    let away = spawn
-        .as_ref()
-        .is_some_and(|home| !is_home(ctx, &creature, home));
-    if away && row.retries_left > 0 {
-        ctx.db
-            .game_creature_rest_schedule()
-            .insert(CreatureRestSchedule {
-                scheduled_id: 0,
-                scheduled_at: after_ms(ctx, SETTLE_RETRY_MS),
-                creature_guid: row.creature_guid,
-                retries_left: row.retries_left - 1,
-            });
-        return;
-    }
-    settle_at_home(ctx, creature, spawn.as_ref());
-}
-
-/// vmangos `HomeMovementGenerator::Finalize`: shows the rest state and reapplies its Auras.
-fn settle_at_home(ctx: &ReducerContext, mut creature: WorldEntity, spawn: Option<&CreatureSpawn>) {
-    let Some(template) = ctx.db.game_creature_template().entry().find(creature.entry) else {
-        return;
-    };
-    let before = (
-        creature.unit_bytes_1,
-        creature.unit_bytes_2,
-        creature.emote_state,
-        creature.mount_display_id,
-        creature.dynamic_flags,
-    );
-    match spawn {
-        Some(spawn) => creature.take_rest(spawn, &template),
-        None => creature.take_rest(&crate::world_rows::defaulted(creature.guid), &template),
-    }
-    let after = (
-        creature.unit_bytes_1,
-        creature.unit_bytes_2,
-        creature.emote_state,
-        creature.mount_display_id,
-        creature.dynamic_flags,
-    );
-    let creature = if before == after {
-        creature
-    } else {
-        creature.update(ctx)
-    };
-    hold_rest_auras(ctx, &creature, rest_auras(spawn, &template));
-}
-
-/// Whether `unit_guid` is a creature whose template keeps its positive Auras through an evade.
+/// Whether `unit_guid` is a creature that keeps its positive Auras through an evade.
 pub(crate) fn keeps_positive_auras_on_evade(ctx: &ReducerContext, unit_guid: u64) -> bool {
     ctx.db
         .game_world_entity()
         .guid()
         .find(unit_guid)
-        .filter(|unit| !unit.is_player())
-        .and_then(|unit| ctx.db.game_creature_template().entry().find(unit.entry))
-        .is_some_and(|template| {
-            template.extra_flags & creature_extra_flags::KEEP_POSITIVE_AURAS_ON_EVADE != 0
-        })
-}
-
-// A patrol's home is its route, so it is home wherever it stands.
-fn is_home(ctx: &ReducerContext, creature: &WorldEntity, home: &CreatureSpawn) -> bool {
-    if home.movement_type == MOVEMENT_WAYPOINT {
-        return true;
-    }
-    let at = crate::world::position(ctx, creature);
-    let (dx, dy) = (home.x - at.x, home.y - at.y);
-    dx * dx + dy * dy <= home_leash_sq(home.wander_distance)
+        .is_some_and(|unit| unit.has_trait(creature_traits::KEEPS_POSITIVE_AURAS))
 }
 
 /// The squared distance from spawn that counts as home: the leash, or a longer wander.
@@ -225,23 +147,21 @@ fn rest_auras(spawn: Option<&CreatureSpawn>, template: &CreatureTemplate) -> [u3
     }
 }
 
-// As vmangos `LoadDefaultAuras`, skips a held Aura. No cast, as no client need see one.
+// As vmangos `LoadDefaultAuras`, casts each spell whose Aura the creature does not hold.
 fn hold_rest_auras(ctx: &ReducerContext, creature: &WorldEntity, spells: [u32; 4]) {
     for spell_id in spells.into_iter().filter(|&spell_id| spell_id != 0) {
         if crate::spell::auras_on(ctx, creature.guid).any(|aura| aura.spell_id == spell_id) {
             continue;
         }
-        crate::spell::apply_spell_auras(ctx, spell_id, creature.guid, creature.level as u8, 1);
+        if let Err(reason) =
+            crate::spell::cast_unseen_on_self(ctx, creature.guid, spell_id, creature.level as u8)
+        {
+            spacetimedb::log::warn!(
+                "creature {} cannot cast its rest Aura {spell_id}: {reason}",
+                creature.guid
+            );
+        }
     }
-    crate::spell::area_aura::keep_to_holder(ctx, creature.guid, &spells);
-}
-
-fn after_ms(ctx: &ReducerContext, delay_ms: u32) -> ScheduleAt {
-    let now = crate::time::now(ctx);
-    let fire_at = now
-        .checked_add(TimeDuration::from_micros(i64::from(delay_ms) * 1_000))
-        .unwrap_or(now);
-    crate::time::schedule_time(ctx, fire_at)
 }
 
 #[cfg(test)]
@@ -270,6 +190,11 @@ mod tests {
         assert_eq!(creature.unit_bytes_2 & 0xFF, u32::from(sheath_state::MELEE));
         assert_eq!(creature.emote_state, 0);
         assert_eq!(creature.mount_display_id, 2_404);
+        assert_ne!(creature.traits & creature_traits::RESTS, 0);
+        creature.forgo_rest();
+        assert_eq!((creature.mount_display_id, creature.traits), (0, 0));
+        creature.take_rest(&spawn(), &template());
+        assert_eq!(creature.traits, 0, "a creature with no rest state");
     }
 
     #[test]
@@ -318,7 +243,7 @@ mod tests {
         creature.take_rest(
             &spawn(),
             &CreatureTemplate {
-                extra_flags: creature_extra_flags::APPEAR_DEAD,
+                traits: creature_traits::APPEARS_DEAD,
                 ..template()
             },
         );

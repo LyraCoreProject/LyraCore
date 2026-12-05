@@ -110,15 +110,9 @@ pub struct CreatureTemplate {
     // vmangos `spawn_spell_id`: the spell a creature casts on itself as it spawns.
     #[default(0u32)]
     pub spawn_spell_id: u32,
-    // vmangos `flags_extra`: `constants::creature_extra_flags`.
+    // Behavior bits of `constants::creature_traits`.
     #[default(0u32)]
-    pub extra_flags: u32,
-    // The vmangos `static_flags1` bits of `constants::creature_static_flags`.
-    #[default(0u32)]
-    pub static_flags: u32,
-    // The vmangos `static_flags2` bits of `constants::creature_static_flags2`.
-    #[default(0u32)]
-    pub static_flags2: u32,
+    pub traits: u32,
 }
 
 impl CreatureTemplate {
@@ -131,14 +125,11 @@ impl CreatureTemplate {
 
     /// vmangos `InitializeReactState`: whether the creature attacks what only comes near.
     pub(crate) fn attacks_on_sight(&self) -> bool {
-        use constants::creature_extra_flags::{NO_AGGRO, NO_TARGET};
-        self.extra_flags & (NO_AGGRO | NO_TARGET) == 0
-            && self.static_flags & constants::creature_static_flags::IGNORE_COMBAT == 0
+        self.traits & constants::creature_traits::IGNORES_SIGHT == 0
     }
 
-    /// vmangos `MaNGOS::XP::Gain`: a kill of a NO_XP creature pays no experience.
     pub(crate) fn gives_kill_xp(&self) -> bool {
-        self.static_flags & constants::creature_static_flags::NO_XP == 0
+        self.traits & constants::creature_traits::NO_KILL_XP == 0
     }
 }
 
@@ -568,6 +559,10 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
         &entity,
         super::event_data::worn_equipment(&worn),
     );
+    // A guardian or pet has its owner by now.
+    if entity.owner_guid != 0 {
+        entity.forgo_rest();
+    }
     let entity = entity.insert(ctx);
     super::rest::settle_at_spawn(ctx, &entity);
     super::event_data::cast_at_spawn(ctx, payload.guid, &worn);
@@ -638,8 +633,7 @@ pub(crate) fn build_creature_from_template(
         npc_flags: tmpl.npc_flags,
         armor: tmpl.armor,
         melee_school: tmpl.damage_school,
-        static_flags: tmpl.static_flags,
-        static_flags2: tmpl.static_flags2,
+        traits: tmpl.traits & constants::creature_traits::ON_UNIT,
         ..WorldEntity::blank(
             spawn.guid,
             spawn.map_id,
@@ -737,32 +731,14 @@ mod tests {
     use super::{rank_hp_multiplier_permille, rolled_creature_stats, scale_health_for_rank};
 
     #[test]
-    fn a_template_flagged_no_aggro_or_no_target_attacks_nothing_on_sight() {
-        use lyracore_shared::constants::creature_extra_flags::{
-            KEEP_POSITIVE_AURAS_ON_EVADE, NO_AGGRO, NO_TARGET,
-        };
-        use lyracore_shared::constants::creature_static_flags::{IGNORE_COMBAT, NO_XP};
-        let flagged = |extra_flags, static_flags| super::CreatureTemplate {
-            extra_flags,
-            static_flags,
+    fn a_template_that_ignores_sight_attacks_nothing_on_sight() {
+        use lyracore_shared::constants::creature_traits::{IGNORES_SIGHT, NO_KILL_XP};
+        let template = |traits| super::CreatureTemplate {
+            traits,
             ..super::CreatureTemplate::blank(1, "Watcher")
         };
-        assert!(flagged(0, 0).attacks_on_sight());
-        assert!(flagged(KEEP_POSITIVE_AURAS_ON_EVADE, NO_XP).attacks_on_sight());
-        assert!(!flagged(NO_AGGRO, 0).attacks_on_sight());
-        assert!(!flagged(NO_TARGET, 0).attacks_on_sight());
-        assert!(!flagged(0, IGNORE_COMBAT).attacks_on_sight());
-    }
-
-    #[test]
-    fn a_template_flagged_no_xp_pays_no_kill_experience() {
-        use lyracore_shared::constants::creature_static_flags::{IGNORE_COMBAT, NO_XP};
-        let flagged = |static_flags| super::CreatureTemplate {
-            static_flags,
-            ..super::CreatureTemplate::blank(1, "Rabbit")
-        };
-        assert!(flagged(0).gives_kill_xp() && flagged(IGNORE_COMBAT).gives_kill_xp());
-        assert!(!flagged(NO_XP).gives_kill_xp());
+        assert!(template(0).attacks_on_sight() && template(NO_KILL_XP).attacks_on_sight());
+        assert!(!template(IGNORES_SIGHT).attacks_on_sight());
     }
 
     #[test]

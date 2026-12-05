@@ -2,6 +2,7 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::creature_traits::SESSILE;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_IMMUNITY, A_MOD_DAMAGE_TAKEN, A_MOD_STAT, A_PERIODIC_DAMAGE,
@@ -47,9 +48,7 @@ const STAT_FIXTURE: u32 = 5_117_211;
 const FIRE: u32 = 0x04;
 // vmangos SpellSchools index of FIRE, as game_world_entity.melee_school stores it.
 const FIRE_SCHOOL: u8 = 2;
-// vmangos CreatureStaticFlags CREATURE_STATIC_FLAG_SESSILE and CreatureImmunityFlags
-// CREATURE_IMMUNITY_MOD_STAT.
-const SESSILE: u32 = 0x100;
+// vmangos CreatureImmunityFlags CREATURE_IMMUNITY_MOD_STAT.
 const IMMUNITY_MOD_STAT: u32 = 0x04;
 // Spell.dbc DispelType DISPEL_POISON.
 const DISPEL_POISON: u8 = 4;
@@ -522,9 +521,9 @@ fn a_sessile_creature_cannot_be_rooted() {
     let mut standalone = Standalone::start("template-immunity-sessile");
     let wolf = stage(&mut standalone);
     insert_debuff(&standalone, ROOT_FIXTURE, A_CONTROL, M_ROOT);
-    let sessile = |flags: u32| {
+    let sessile = |traits: u32| {
         standalone.assert_sql(&format!(
-            "UPDATE game_world_entity SET static_flags = {flags} WHERE guid = {wolf}"
+            "UPDATE game_world_entity SET traits = {traits} WHERE guid = {wolf}"
         ));
     };
 
@@ -537,7 +536,7 @@ fn a_sessile_creature_cannot_be_rooted() {
     assert_eq!(
         auras(&standalone, wolf, ROOT_FIXTURE).len(),
         1,
-        "without the flag the same root holds the creature"
+        "without the trait the same root holds the creature"
     );
 }
 
@@ -570,6 +569,11 @@ fn a_creatures_fire_melee_is_fire_damage_to_its_victim() {
         "UPDATE game_world_entity SET melee_school = {FIRE_SCHOOL} WHERE guid = {wolf}"
     ));
     let events = subscribe_with_fence(&standalone, &[SWING_EVENTS]);
+    // Draws at the top of the Attack Table: a normal hit.
+    standalone.assert_call(
+        "debug_script_swing_draws",
+        &[&wolf.to_string(), "[9999,9999,9999,9999]"],
+    );
     standalone.assert_call("debug_engage", &[&wolf.to_string(), &PLAYER.to_string()]);
     let next_swing = |seen: usize| {
         standalone.force_melee_swing(wolf);
@@ -583,21 +587,14 @@ fn a_creatures_fire_melee_is_fire_damage_to_its_victim() {
         swings[seen].clone()
     };
 
-    // A white swing can miss or be avoided; one of these lands.
-    let mut seen = 0;
-    let landed = loop {
-        let swing = next_swing(seen);
-        seen += 1;
-        if swing["damage"] != "0" {
-            break swing;
-        }
-        assert!(seen < 20, "no swing of twenty landed: {swing:?}");
-    };
+    let landed = next_swing(0);
+    assert_ne!(landed["damage"], "0", "{landed:?}");
+    assert_eq!(landed["resisted"], "0", "the Character has no resistance");
     assert_eq!(landed["school"], FIRE_SCHOOL.to_string());
 
     give_immunity_aura(&standalone, PLAYER, FIRE, SOURCE_SCHOOL_IMMUNITY);
     let before = health(&standalone, PLAYER);
-    let immune = next_swing(seen);
+    let immune = next_swing(1);
     assert_eq!(immune["hit_info"], HIT_INFO_IMMUNE);
     assert_eq!(health(&standalone, PLAYER), before);
 }

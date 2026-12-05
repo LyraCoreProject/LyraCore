@@ -10,8 +10,7 @@ use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 pub(crate) const CREATURE_CORPSE_DECAY_MICROS: i64 = 60_000_000;
 
 pub(crate) fn corpse_decay_micros(creature: &crate::WorldEntity) -> i64 {
-    let instantly = lyracore_shared::constants::creature_static_flags::DESPAWN_INSTANTLY;
-    if creature.has_static_flag(instantly) {
+    if creature.has_trait(lyracore_shared::constants::creature_traits::DESPAWNS_INSTANTLY) {
         0
     } else {
         CREATURE_CORPSE_DECAY_MICROS
@@ -26,7 +25,6 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     }
     // Combat and threat end before motion and entity state.
     crate::combat::disengage(ctx, guid);
-    crate::creatures::rest::cancel_return(ctx, guid);
     crate::threat::clear_taunt_lock(ctx, guid);
     crate::combat::clear_lethal_damage_floor(ctx, guid);
     crate::world::end_spells_before_leaving(ctx, guid);

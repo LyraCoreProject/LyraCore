@@ -1,6 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_shared::constants::creature_traits::NO_KILL_XP;
 use support::{stage_group, Standalone};
 
 const HUMAN: u8 = 1;
@@ -130,13 +131,11 @@ fn a_two_member_party_splits_the_kill_by_level() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_kill_of_a_creature_whose_template_is_flagged_no_xp_pays_nothing() {
-    // vmangos CREATURE_STATIC_FLAG_NO_XP.
-    const NO_XP: u32 = 0x2;
     let realm = start("kill-xp-no-xp");
     const KILLER: u64 = 509_7021;
     stage(&realm, KILLER, 30);
     realm.assert_sql(&format!(
-        "UPDATE game_creature_template SET static_flags = {NO_XP} WHERE entry = {TEST_WOLF_ENTRY}"
+        "UPDATE game_creature_template SET traits = {NO_KILL_XP} WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     let wolf = spawn_wolf(&realm, KILLER, 27);
     realm.insert_row(
@@ -156,6 +155,6 @@ fn a_kill_of_a_creature_whose_template_is_flagged_no_xp_pays_nothing() {
     assert_eq!(
         xp_of(&realm, KILLER),
         0,
-        "the same kill pays 146 without the flag"
+        "the same kill pays 146 without the trait"
     );
 }

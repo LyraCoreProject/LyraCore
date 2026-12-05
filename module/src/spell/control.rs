@@ -496,11 +496,13 @@ fn template_is_immune_to_mechanic(
 
 // vmangos `InitEntry` immunities refuse the creature's own casts too.
 fn template_immunity_flags(ctx: &ReducerContext, unit_guid: u64) -> u32 {
+    if !lyracore_shared::guid::is_unit(unit_guid) {
+        return 0;
+    }
     ctx.db
         .game_world_entity()
         .guid()
         .find(unit_guid)
-        .filter(|unit| !unit.is_player())
         .and_then(|unit| ctx.db.game_creature_template().entry().find(unit.entry))
         .map_or(0, |template| template.immunity_flags)
 }
@@ -539,13 +541,14 @@ fn sessile_refuses(ctx: &ReducerContext, unit_guid: u64, effect: &crate::SpellEf
             && ([M_FEAR, M_ROOT].contains(&effect.p0)
                 || (effect.p0 == M_POLY && effect.p1 & SOURCE_AURA_MASK == AURA_MOD_CONFUSE)));
     moves
+        && lyracore_shared::guid::is_unit(unit_guid)
         && ctx
             .db
             .game_world_entity()
             .guid()
             .find(unit_guid)
             .is_some_and(|unit| {
-                unit.has_static_flag(lyracore_shared::constants::creature_static_flags::SESSILE)
+                unit.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
             })
 }
 

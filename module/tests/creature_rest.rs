@@ -5,9 +5,15 @@ use std::time::{Duration, Instant};
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::creature_traits::{
+    IGNORES_SIGHT, KEEPS_POSITIVE_AURAS, NO_REGENERATION,
+};
+use lyracore_shared::constants::type_mask;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::guid;
-use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_AREA_AURA, T_SELF};
+use lyracore_shared::spell::taxonomy::{
+    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_DAMAGE, CAST_FLAG_AREA_AURA, T_SELF,
+};
 use spacetimedb::Timestamp;
 use support::{
     enter_viewer, load_spawns, number, object_updates, poll_until, world_spawn, ReducerConnection,
@@ -44,6 +50,7 @@ fn publish(name: &str) -> Standalone {
                 ("spell_id", &spell_id),
                 ("name", &"Rest Aura fixture"),
                 ("gcd_ms", &0),
+                ("duration_ms", &u32::MAX),
             ],
         );
         shard.insert_row(
@@ -324,19 +331,15 @@ fn combat_takes_a_creature_out_of_its_rest_state_and_home_gives_it_back() {
         home_again, at_spawn,
         "the evade removes the Aura and home applies it again"
     );
-    assert!(shard
-        .query_rows("SELECT creature_guid FROM game_creature_rest_schedule")
-        .is_empty());
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_template_that_keeps_its_positive_auras_holds_them_through_an_evade() {
-    const KEEP_POSITIVE_AURAS_ON_EVADE: u32 = 0x1000;
     let shard = stage("creature-rest-keeps-auras");
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET aura_1 = {TEMPLATE_AURA}, \
-         extra_flags = {KEEP_POSITIVE_AURAS_ON_EVADE} WHERE entry = {TEST_WOLF_ENTRY}"
+         traits = {KEEPS_POSITIVE_AURAS} WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     let wolf = wolf_beside(&shard, 0);
     let at_spawn = auras(&shard, wolf);
@@ -378,22 +381,132 @@ fn a_template_that_keeps_its_positive_auras_holds_them_through_an_evade() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_rest_area_aura_stays_on_its_creature_and_gives_the_aura_pass_nothing_to_do() {
+fn a_rest_area_aura_reaches_its_creatures_pet() {
     let shard = stage("creature-rest-area-aura");
     shard.assert_sql(&format!(
         "UPDATE game_spell SET cast_flags = {CAST_FLAG_AREA_AURA} WHERE spell_id = {TEMPLATE_AURA}"
     ));
     shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET radius_yd = 30.0 WHERE spell_id = {TEMPLATE_AURA}"
+    ));
+    shard.assert_sql(&format!(
         "UPDATE game_creature_template SET aura_1 = {TEMPLATE_AURA} \
          WHERE entry = {TEST_WOLF_ENTRY}"
     ));
-
     let wolf = wolf_beside(&shard, 0);
-
     assert_eq!(spells(&auras(&shard, wolf)), [TEMPLATE_AURA]);
-    assert!(shard
-        .query_rows("SELECT aura_id FROM game_area_aura_source")
-        .is_empty());
+
+    let pet = guid::compose(guid::PET, guid::low(wolf));
+    let at = entity(&shard, wolf);
+    let no_identity = format!("0x{}", "00".repeat(32));
+    shard.insert_row(
+        "game_world_entity",
+        &[
+            ("guid", &pet),
+            ("owner_identity", &no_identity),
+            ("owner_guid", &wolf),
+            ("map_id", &at["map_id"]),
+            ("x", &at["x"]),
+            ("y", &at["y"]),
+            ("z", &at["z"]),
+            ("type_mask", &type_mask::CREATURE),
+            ("entry", &TEST_WOLF_ENTRY),
+            ("health", &100),
+            ("max_health", &100),
+        ],
+    );
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+
+    assert_eq!(
+        spells(&auras(&shard, pet)),
+        [TEMPLATE_AURA],
+        "vmangos AreaAura::Update gives a creature's party Aura to its pet"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_periodic_rest_aura_ticks_on_a_creature_that_stays_asleep() {
+    const MOVEMENT_RANDOM: u8 = 1;
+    let shard = stage("creature-rest-periodic");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {A_PERIODIC_DAMAGE}, period_ms = 1000, \
+         base_points = 1 WHERE spell_id = {TEMPLATE_AURA}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET aura_1 = {TEMPLATE_AURA}, traits = {NO_REGENERATION}, \
+         health = 1000, max_level_health = 1000 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let character = entity(&shard, 1);
+    let map_id: u32 = number(&character, "map_id");
+    let beside = |dx: f32| {
+        [
+            number::<f32>(&character, "x") + dx,
+            number(&character, "y"),
+            number(&character, "z"),
+        ]
+    };
+    let near = guid::creature(TEST_WOLF_ENTRY, 900_011);
+    let far = guid::creature(TEST_WOLF_ENTRY, 900_012);
+    load_spawns(
+        &shard,
+        "insert",
+        &[
+            world_spawn(
+                near,
+                TEST_WOLF_ENTRY,
+                map_id,
+                beside(10.0),
+                MOVEMENT_RANDOM,
+                0,
+            ),
+            world_spawn(
+                far,
+                TEST_WOLF_ENTRY,
+                map_id,
+                beside(2_000.0),
+                MOVEMENT_RANDOM,
+                0,
+            ),
+        ],
+    );
+    assert!(
+        poll_until(POLL_TIMEOUT, || {
+            shard
+                .query_rows(&format!(
+                    "SELECT guid FROM game_world_entity WHERE guid = {far}"
+                ))
+                .len()
+                == 1
+        }),
+        "the far spawn must enter the world"
+    );
+    let at_spawn: u32 = number(&entity(&shard, far), "health");
+    let has_leg = |guid: u64| {
+        !shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_creature_spline WHERE guid = {guid}"
+            ))
+            .is_empty()
+    };
+
+    let mut near_wandered = false;
+    for _ in 0..60 {
+        shard.assert_call("debug_advance_roll_batch", &["10"]);
+        near_wandered |= has_leg(near);
+        assert!(
+            !has_leg(far),
+            "a creature no player is near takes no leg while it holds a rest Aura"
+        );
+    }
+
+    assert!(near_wandered, "the same creature near a player wanders");
+    let far_row = entity(&shard, far);
+    assert_eq!(number::<u32>(&far_row, "unit_flags") & IN_COMBAT, 0);
+    assert!(
+        number::<u32>(&far_row, "health") < at_spawn,
+        "the periodic rest Aura ticks on the sleeping creature"
+    );
 }
 
 #[test]
@@ -436,7 +549,6 @@ fn a_killed_creature_respawns_inside_its_spawns_range() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_whose_template_does_not_aggro_notices_no_character() {
-    const NO_AGGRO: u32 = 0x2;
     let shard = stage("creature-rest-no-aggro");
     for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
         shard.assert_sql(&format!(
@@ -454,7 +566,7 @@ fn a_creature_whose_template_does_not_aggro_notices_no_character() {
         );
     }
     shard.assert_sql(&format!(
-        "UPDATE game_creature_template SET aggro_range = 20, extra_flags = {NO_AGGRO} \
+        "UPDATE game_creature_template SET aggro_range = 20, traits = {IGNORES_SIGHT} \
          WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     let wolf = wolf_beside(&shard, 2);
@@ -471,17 +583,17 @@ fn a_creature_whose_template_does_not_aggro_notices_no_character() {
     shard.assert_call("debug_advance_roll_batch", &["60"]);
     assert!(
         attacks().is_empty(),
-        "a hostile creature flagged NO_AGGRO lets a Character stand beside it"
+        "a hostile creature that ignores sight lets a Character stand beside it"
     );
 
     shard.assert_sql(&format!(
-        "UPDATE game_creature_template SET extra_flags = 0 WHERE entry = {TEST_WOLF_ENTRY}"
+        "UPDATE game_creature_template SET traits = 0 WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     shard.assert_call("debug_advance_roll_batch", &["60"]);
     assert_eq!(
         attacks().first().map(|row| row["target_guid"].as_str()),
         Some("1"),
-        "without the flag the same creature attacks"
+        "without the trait the same creature attacks"
     );
 }
 

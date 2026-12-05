@@ -335,8 +335,6 @@ pub(super) fn build_pet_entity(
         respawn_at: crate::time::now(ctx),
         despawn_at: crate::time::now(ctx),
         instance_id: owner.instance_id,
-        // vmangos `Pet::Create` loads no addon: a pet rides no mount of its template.
-        mount_display_id: 0,
         ..crate::world_rows::defaulted(pet_guid)
     };
     let mut pet = build_creature_entity(ctx, &spawn, tmpl, ctx.random(), owner.instance_id);
