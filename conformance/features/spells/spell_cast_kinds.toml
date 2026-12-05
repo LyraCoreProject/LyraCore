@@ -216,10 +216,10 @@ symbol = "spell_is_negative"
 evidence = "Source reading, not measured. At d9173eca, SpellEntry.cpp:1014 SpellEntry::IsPositiveEffect returns false when IsPositiveTarget fails; 19703 effect 0 has targets 22 and 15 (enemy area at the source location)."
 
 [[known_gaps]]
-description = "Tame Beast sends its SMSG_SPELL_START with the channel duration as a cast time, and sends its SMSG_SPELL_GO only when the channel completes. vmangos sends START, then the GO and MSG_CHANNEL_START when the channel begins."
+description = "A channel that carries a tame effect itself sends its SMSG_SPELL_START with the channel duration as a cast time, and sends its SMSG_SPELL_GO only when the channel completes. vmangos sends START, then the GO and MSG_CHANNEL_START when the channel begins. No World Source spell is such a channel: the two spells with effect 55, 2650 and 13481, are not channels, and Tame Beast (1515) tames through its periodic trigger, so it starts as any other channel does. Only the test fixture TEST_TAME_BEAST_SPELL takes this path."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "begin_loaded_cast"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::cast calls handle_immediate for a channeled spell, which sends SMSG_SPELL_GO and then SendChannelStart. LyraCore: begin_loaded_cast schedules a completed_channel cast and inserts a Start row with cast_time_ms set to the duration; launch_cast sends the GO at completion."
+evidence = "Source reading, not measured; the World Source count is a spell_template query at 464179081673cfd240f7ffe7f0daf96bca0b5a70. At d9173eca, Spell.cpp Spell::cast calls handle_immediate for a channeled spell, which sends SMSG_SPELL_GO and then SendChannelStart. LyraCore: begin_loaded_cast schedules a completed_channel cast and inserts a Start row with cast_time_ms set to the duration; launch_cast sends the GO at completion."
 
 [[known_gaps]]
 description = "A Triggered Cast always sends SMSG_SPELL_START and SMSG_SPELL_GO. vmangos sends them for a triggered spell only when it has a spell visual, channels or travels."

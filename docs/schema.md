@@ -509,9 +509,16 @@ through dismissal, stabling and a Transfer and is deleted with the pet. A summon
 GUID, which every pet of that owner shares; `last_out` marks the bar of the pet they belong to, the
 build of another pet deletes them, and so does deleting the Character. `game_pet_create_spell` and
 `game_pet_level_stats` (`module/src/creatures/catalogue.rs`) are imported by the `pets` family: the
-spells a pet of an entry knows at its first build, and a summoned pet's health, mana, armor,
-intellect and spirit by entry and level, keyed `entry << 8 | level`. A Hunter pet's focus and a
-summoned pet's mana are the pet's shown pool on `game_world_entity`.
+spells a pet of an entry knows at its first build, and a pet's health, mana, armor, five stats and,
+for a summoned pet, swing by entry and level, keyed `entry << 8 | level`; every Hunter pet reads
+entry 1. A Hunter pet's focus and a summoned pet's mana are the pet's shown pool on
+`game_world_entity`.
+
+`game_pet_state` (`module/src/creatures/pet_training.rs`) holds a pet's react state and last
+untraining, found as its `game_pet_bar` row is. It is Character-owned: deleting the Character or the
+Hunter pet deletes it, and a Transfer carries it with fresh keys. Training points are computed on
+read, never stored. The `pets` family imports `game_pet_teach_spell` and `game_pet_owner_aura`
+(`catalogue.rs`).
 
 ### Retired motion tables
 
