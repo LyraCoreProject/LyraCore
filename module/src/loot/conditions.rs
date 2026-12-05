@@ -13,6 +13,8 @@ pub(crate) enum Viewers {
     /// Some looters but not all, in looter order.
     Only(Vec<u64>),
     Nobody,
+    /// A fill with no fixed looters, such as a chest: each viewer is checked as it views and takes.
+    Each,
 }
 
 /// The looters and Loot Source of one fill. A fill with no conditional row reads nothing; one with
@@ -21,6 +23,8 @@ pub(crate) struct LootConditions<'a> {
     ctx: &'a ReducerContext,
     source: Option<Party>,
     looters: Vec<u64>,
+    /// The Character the loot is filled for, whose team vmangos `Loot::GetTeam` reads.
+    owner: Option<u64>,
     unattended: Option<Check<'a>>,
     checks: Vec<Check<'a>>,
 }
@@ -31,24 +35,34 @@ impl<'a> LootConditions<'a> {
             ctx,
             source,
             looters: looters.to_vec(),
+            owner: looters.first().copied(),
             unattended: None,
             checks: Vec::new(),
         }
     }
 
-    /// vmangos `LootStoreItem::AllowedForTeam`: a root team condition must name the first looter's
-    /// team, and a condition that reads no Character must hold for the Loot Source.
+    /// A chest filled for `opener`, whose loot any later opener may view.
+    pub(crate) fn for_chest(ctx: &'a ReducerContext, chest_guid: u64, opener: u64) -> Self {
+        Self {
+            owner: Some(opener),
+            ..Self::new(ctx, Some(Party::Object(chest_guid)), &[])
+        }
+    }
+
+    /// vmangos `LootStoreItem::AllowedForTeam`, which only a grouped row asks: a root team
+    /// condition must name the owner's team, and a condition that reads no Character must hold
+    /// with no target.
     pub(crate) fn at_roll(&mut self, id: u32) -> bool {
         if id == 0 {
             return true;
         }
         let ctx = self.ctx;
         if let Some(team) = crate::condition::team(ctx, id) {
-            let loot_team = self.looters.first().and_then(|&looter| {
+            let loot_team = self.owner.and_then(|owner| {
                 ctx.db
                     .game_world_entity()
                     .guid()
-                    .find(looter)
+                    .find(owner)
                     .map(|unit| lyracore_shared::faction::team_for_race(unit.race()))
             });
             if loot_team.is_some_and(|loot_team| loot_team != team) {
@@ -70,11 +84,13 @@ impl<'a> LootConditions<'a> {
             .holds(id)
     }
 
-    /// vmangos `LootItem::AllowedForPlayer` for each looter. A condition that reads no Character was
-    /// settled at the roll.
+    /// vmangos `LootItem::AllowedForPlayer` for each looter, with the looter as target.
     pub(crate) fn viewers(&mut self, id: u32) -> Viewers {
-        if id == 0 || crate::condition::usable_without_character(self.ctx, id) {
+        if id == 0 {
             return Viewers::All;
+        }
+        if self.looters.is_empty() {
+            return Viewers::Each;
         }
         if self.checks.is_empty() {
             let (ctx, source) = (self.ctx, self.source);

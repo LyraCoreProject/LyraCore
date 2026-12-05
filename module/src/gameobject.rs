@@ -1614,12 +1614,8 @@ fn roll_chest_loot(
     } else {
         Vec::new()
     };
-    // vmangos fills a chest for the Character who opens it first.
-    let mut conditions = crate::loot::LootConditions::new(
-        ctx,
-        Some(crate::condition::Party::Object(chest_guid)),
-        &[opener_guid],
-    );
+    // vmangos fills a chest for the Character who opens it first and checks each viewer after.
+    let mut conditions = crate::loot::LootConditions::for_chest(ctx, chest_guid, opener_guid);
     let mut winners = crate::loot::roll_loot_rows(ctx, chest_guid, rows, &mut conditions);
     if winners.is_empty() && template.data0 != 0 {
         winners.push(crate::loot::LootDrop {

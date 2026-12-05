@@ -340,7 +340,8 @@ fn source_draw(ctx: &ReducerContext, source_guid: u64) -> u32 {
 }
 
 /// Draws on `source_guid`'s stream each ungrouped row's chance, then each group's pick; a winner
-/// draws its stack next. A row's condition: docs/schema.md#conditions.
+/// draws its stack next. Only a grouped row's condition is asked at the roll, as vmangos
+/// `LootGroup::Roll`; docs/schema.md#conditions.
 pub(crate) fn roll_loot_rows(
     ctx: &ReducerContext,
     source_guid: u64,
@@ -351,12 +352,12 @@ pub(crate) fn roll_loot_rows(
     let mut grouped: std::collections::BTreeMap<u32, Vec<(LootRow, bool)>> =
         std::collections::BTreeMap::new();
     for row in rows {
-        let allowed = conditions.at_roll(row.condition_id);
         if row.group_id == 0 {
-            if loot_drops(row.chance_bp, source_draw(ctx, source_guid) % 10000) && allowed {
+            if loot_drops(row.chance_bp, source_draw(ctx, source_guid) % 10000) {
                 winners.push(row.drop(ctx, source_guid));
             }
         } else {
+            let allowed = conditions.at_roll(row.condition_id);
             grouped
                 .entry(row.group_id)
                 .or_default()
@@ -573,8 +574,9 @@ pub(crate) enum UnneededQuestDrop {
 }
 
 /// Each needer in `looters` gets a reserved copy of a party-loot quest drop; every other drop is
-/// one shared row. A drop whose condition holds for no looter is left out, and one that holds for
-/// a single looter of several is reserved for that looter.
+/// one shared row. A drop whose condition holds for no looter is left out, one that holds for a
+/// single looter of several is reserved for that looter, and a fill with no looters keeps the
+/// condition on the row.
 pub(crate) fn insert_corpse_rows(
     ctx: &ReducerContext,
     corpse_guid: u64,
@@ -607,6 +609,7 @@ pub(crate) fn insert_corpse_rows(
                     [one] => (one, 0),
                     _ => (0, winner.condition_id),
                 },
+                conditions::Viewers::Each => (reserved_for, winner.condition_id),
                 _ => (reserved_for, 0),
             };
             let row = CorpseLoot {
@@ -657,7 +660,9 @@ fn reservations(
         .copied()
         .filter(|looter| match viewers {
             conditions::Viewers::Only(only) => only.contains(looter),
-            conditions::Viewers::All | conditions::Viewers::Nobody => true,
+            conditions::Viewers::All | conditions::Viewers::Nobody | conditions::Viewers::Each => {
+                true
+            }
         })
         .filter(|&looter| killer_needs_item(ctx, Some(looter), winner.item_entry))
         .collect();
