@@ -22,6 +22,10 @@ pub(crate) mod character_owned_tripwire {
             "A Game Event mailing's next_guid and last_guid are a queue cursor and bound over Character guids, not a Character's rows; a deleted Character is no longer held, so the mailing skips it",
         ),
         (
+            &["game_gameobject_copy", "game_gameobject_summoned_spawn"],
+            "GameObject spawn guids, never a Character's: a summoned spawn and an Instance copy of one name GameObject spawns",
+        ),
+        (
             &["game_instance"],
             "A run's holder_guid outlives its holder: the Transfer cascade runs the delete sweeps when the holder leaves the Instance Shard, and a deleted holder's run routes nobody and is reaped when empty",
         ),
