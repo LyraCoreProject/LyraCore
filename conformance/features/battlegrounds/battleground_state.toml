@@ -21,7 +21,7 @@ status = "unverified"
 id = "arathi_tie_goes_to_the_alliance"
 result = "When both sides reach 2000 Arathi Basin resources on the same tick, the Alliance wins and the battleground ends once."
 reason = "The Reference Server ends the battleground for the Alliance and then a second time for the Horde, which leaves the Horde as the winner after the Alliance was rewarded as one. Ending once gives each Character one result and one set of rewards."
-source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp BattleGroundAB::Update"
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp"
 
 [[tests]]
 path = "crates/lyracore-shared/src/battleground.rs"
