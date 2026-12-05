@@ -5,11 +5,33 @@ use lyracore_package_delta::fixture_ids::{
     TEST_WOLF_ENTRY,
 };
 use lyracore_shared::condition::ConditionKind;
+use lyracore_shared::faction::{TEAM_ALLIANCE, TEAM_HORDE};
 use support::Standalone;
 
+/// The seeded Human Tester, whose Account the tests lower to GM level 0.
 const CHARACTER: u64 = 1;
 /// Holds while the Character carries `FIXTURE_BLADE`.
 const CARRIES_BLADE: u32 = 931_001;
+
+fn insert_condition(
+    shard: &Standalone,
+    id: u32,
+    kind: ConditionKind,
+    [value_1, value_2]: [u32; 2],
+) {
+    shard.insert_row(
+        "game_gossip_condition",
+        &[
+            ("condition_id", &id),
+            ("kind", &kind.code()),
+            ("value_1", &value_1),
+            ("value_2", &value_2),
+            ("value_3", &0u32),
+            ("value_4", &0u32),
+            ("flags", &0u8),
+        ],
+    );
+}
 
 fn realm(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
@@ -18,17 +40,12 @@ fn realm(name: &str) -> Standalone {
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
     shard.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
-    shard.insert_row(
-        "game_gossip_condition",
-        &[
-            ("condition_id", &CARRIES_BLADE),
-            ("kind", &ConditionKind::Item.code()),
-            ("value_1", &FIXTURE_BLADE),
-            ("value_2", &1u32),
-            ("value_3", &0u32),
-            ("value_4", &0u32),
-            ("flags", &0u8),
-        ],
+    shard.assert_call("set_gm_level", &["\"Tester\"", "0"]);
+    insert_condition(
+        &shard,
+        CARRIES_BLADE,
+        ConditionKind::Item,
+        [FIXTURE_BLADE, 1],
     );
     shard
 }
@@ -95,6 +112,9 @@ fn a_vendor_offer_is_sold_only_to_a_character_its_condition_holds_for() {
         refused.contains("vendor does not sell that item"),
         "{refused}"
     );
+    shard.assert_call("set_gm_level", &["\"Tester\"", "3"]);
+    buy().expect("a GM sees every offer");
+    shard.assert_call("set_gm_level", &["\"Tester\"", "0"]);
     grant_blade(&shard, CHARACTER);
     buy().expect("the condition now holds");
 }
@@ -196,7 +216,8 @@ fn an_area_trigger_teleports_only_a_character_its_condition_holds_for() {
 
 const PARTY: u64 = 931_010;
 
-fn provision_second(shard: &Standalone) -> u64 {
+/// A second Character, a Warrior of `race`, on an Account of its own at GM level 0.
+fn provision_second(shard: &Standalone, race: u8) -> u64 {
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     shard.assert_call(
         "provision_account",
@@ -209,7 +230,7 @@ fn provision_second(shard: &Standalone) -> u64 {
         &[
             &account,
             "\"Second\"",
-            "1",
+            &race.to_string(),
             "1",
             "0",
             "0",
@@ -232,7 +253,7 @@ fn provision_second(shard: &Standalone) -> u64 {
 /// Character and the jerky rows as `(reserved_for, condition_id)`.
 fn party_jerky(name: &str, carries: [bool; 2]) -> (u64, Vec<(u64, u32)>) {
     let shard = realm(name);
-    let second = provision_second(&shard);
+    let second = provision_second(&shard, 1);
     let wolf = spawn_beside(&shard, TEST_WOLF_ENTRY);
     for (member, carries) in [CHARACTER, second].into_iter().zip(carries) {
         if carries {
@@ -293,21 +314,7 @@ fn party_jerky(name: &str, carries: [bool; 2]) -> (u64, Vec<(u64, u32)>) {
         "debug_kill_creature",
         &[&CHARACTER.to_string(), &wolf.to_string()],
     );
-    let mut rows: Vec<(u64, u32)> = shard
-        .query_rows(&format!(
-            "SELECT reserved_for, condition_id FROM game_corpse_loot \
-             WHERE corpse_guid = {wolf} AND item_entry = {FIXTURE_JERKY}"
-        ))
-        .iter()
-        .map(|row| {
-            (
-                support::number(row, "reserved_for"),
-                support::number(row, "condition_id"),
-            )
-        })
-        .collect();
-    rows.sort_unstable();
-    (second, rows)
+    (second, jerky_on(&shard, wolf))
 }
 
 #[test]
@@ -326,4 +333,149 @@ fn a_conditional_drop_is_shared_when_it_holds_for_every_party_member_and_absent_
     assert_eq!(rows, [(0, 0)]);
     let (_, rows) = party_jerky("condition-loot-none", [false, false]);
     assert!(rows.is_empty(), "{rows:?}");
+}
+
+fn jerky_on(shard: &Standalone, corpse: u64) -> Vec<(u64, u32)> {
+    let mut rows: Vec<(u64, u32)> = shard
+        .query_rows(&format!(
+            "SELECT reserved_for, condition_id FROM game_corpse_loot \
+             WHERE corpse_guid = {corpse} AND item_entry = {FIXTURE_JERKY}"
+        ))
+        .iter()
+        .map(|row| {
+            (
+                support::number(row, "reserved_for"),
+                support::number(row, "condition_id"),
+            )
+        })
+        .collect();
+    rows.sort_unstable();
+    rows
+}
+
+/// As the Ectoplasmic Distiller rows: an ungrouped row whose condition asks for an Aura on the
+/// looter, which vmangos checks for each looter and never at the roll.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_ungrouped_drop_under_a_looter_aura_drops_only_while_the_looter_has_the_aura() {
+    // `debug_fill_aura_slots` gives buff slot 0 spell 9_000_000.
+    const SLOT_ZERO_BUFF: u32 = 9_000_000;
+    const HAS_BUFF: u32 = 931_050;
+    let shard = realm("condition-loot-aura");
+    insert_condition(&shard, HAS_BUFF, ConditionKind::Aura, [SLOT_ZERO_BUFF, 0]);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_loot WHERE creature_entry = {TEST_WOLF_ENTRY}"
+    ));
+    shard.insert_row(
+        "game_creature_loot",
+        &[
+            ("id", &931_051u64),
+            ("creature_entry", &TEST_WOLF_ENTRY),
+            ("item_entry", &FIXTURE_JERKY),
+            ("chance_bp", &10_000u32),
+            ("count", &1u32),
+            ("condition_id", &HAS_BUFF),
+        ],
+    );
+    let kill = || {
+        let wolf = spawn_beside(&shard, TEST_WOLF_ENTRY);
+        shard.assert_call(
+            "debug_apply_damage",
+            &[&wolf.to_string(), "1", &CHARACTER.to_string()],
+        );
+        shard.assert_call(
+            "debug_kill_creature",
+            &[&CHARACTER.to_string(), &wolf.to_string()],
+        );
+        jerky_on(&shard, wolf)
+    };
+
+    assert!(kill().is_empty(), "the looter has no Aura");
+    shard.assert_call(
+        "debug_fill_aura_slots",
+        &[&CHARACTER.to_string(), &CHARACTER.to_string(), "false", "1"],
+    );
+    assert_eq!(kill(), [(0, 0)]);
+}
+
+/// vmangos fills a chest for its first opener and checks each later viewer's condition.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_chest_shows_each_opener_only_the_rows_its_team_condition_allows() {
+    const ALLIANCE_ONLY: u32 = 931_060;
+    const HORDE_ONLY: u32 = 931_061;
+    const CHEST_ENTRY: u32 = 931_062;
+    const CHEST_LOOT_ID: u32 = 931_063;
+    let shard = realm("condition-chest");
+    let horde = provision_second(&shard, 2);
+    insert_condition(
+        &shard,
+        ALLIANCE_ONLY,
+        ConditionKind::Team,
+        [TEAM_ALLIANCE, 0],
+    );
+    insert_condition(&shard, HORDE_ONLY, ConditionKind::Team, [TEAM_HORDE, 0]);
+    for (id, item, condition) in [
+        (931_064u64, FIXTURE_JERKY, ALLIANCE_ONLY),
+        (931_065, FIXTURE_BLADE, HORDE_ONLY),
+    ] {
+        shard.insert_row(
+            "game_gameobject_loot",
+            &[
+                ("id", &id),
+                ("loot_id", &CHEST_LOOT_ID),
+                ("item_entry", &item),
+                ("chance_bp", &10_000u32),
+                ("count", &1u32),
+                ("condition_id", &condition),
+            ],
+        );
+    }
+    for guid in [CHARACTER, horde] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {guid}"
+        ));
+    }
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            &CHEST_ENTRY.to_string(),
+            "3",
+            "0",
+            "0",
+            "0",
+            "100",
+            "100",
+            "100",
+            &CHEST_LOOT_ID.to_string(),
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let chest = shard.query_rows(&format!(
+        "SELECT guid FROM game_gameobject WHERE template_entry = {CHEST_ENTRY}"
+    ))[0]["guid"]
+        .clone();
+    let open = |guid: u64| shard.assert_call("debug_use_gameobject", &[&guid.to_string(), &chest]);
+    let slot_of = |item: u32| {
+        shard.query_rows(&format!(
+            "SELECT slot, condition_id FROM game_corpse_loot \
+             WHERE corpse_guid = {chest} AND item_entry = {item}"
+        ))[0]["slot"]
+            .clone()
+    };
+    let take = |guid: u64, item: u32| {
+        outcome(
+            &shard,
+            "debug_take_loot",
+            &[&guid.to_string(), &chest, &slot_of(item)],
+        )
+    };
+
+    open(horde);
+    take(horde, FIXTURE_JERKY).expect_err("the jerky is for the Alliance");
+    take(horde, FIXTURE_BLADE).expect("the blade is for the Horde");
+    open(CHARACTER);
+    take(CHARACTER, FIXTURE_JERKY).expect("a later Alliance opener takes the jerky");
 }
