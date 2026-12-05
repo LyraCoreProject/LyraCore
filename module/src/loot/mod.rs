@@ -357,7 +357,7 @@ pub(crate) fn roll_loot_rows(
                 winners.push(row.drop(ctx, source_guid));
             }
         } else {
-            let allowed = conditions.at_roll(row.condition_id);
+            let allowed = conditions.at_roll(&row);
             grouped
                 .entry(row.group_id)
                 .or_default()
@@ -698,7 +698,7 @@ pub(crate) fn roll_creature_loot(
         .filter(&creature_entry)
         .map(LootRow::from);
     let looters = corpse_eligible_recipients(ctx, corpse_guid);
-    let mut conditions = LootConditions::new(ctx, conditions::source_of(corpse_guid), &looters);
+    let mut conditions = LootConditions::for_body(ctx, corpse_guid, &looters);
     let winners = roll_loot_rows(ctx, corpse_guid, rows, &mut conditions);
     insert_corpse_rows(
         ctx,

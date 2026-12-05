@@ -1215,7 +1215,10 @@ condition, as vmangos `IsGameMaster`.
 
 A grouped loot row follows vmangos `LootStoreItem::AllowedForTeam` at the roll: a root Team
 condition must name the loot owner's team, and a condition that reads no Character must hold with
-no target, or the member weighs nothing. An ungrouped row is not checked at the roll. The import
+no target, or the member weighs nothing. Only body loot has an owner, the team of its looters. A
+chest, gathering node, skinning, fishing, item or pickpocket fill has none, as vmangos
+`TEAM_CROSSFACTION`: every Team condition passes the roll and equal-chance members are picked
+without their conditions. An ungrouped row is not checked at the roll. The import
 skips a reference row whose condition reads a Character, as vmangos `LoadLootTable` does, and gives
 a reference's condition to each item of it. Every dropped row's condition is then checked for each
 looter as target, as vmangos `LootItem::AllowedForPlayer`: held by none, the row is left out; by

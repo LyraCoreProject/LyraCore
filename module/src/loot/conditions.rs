@@ -23,37 +23,42 @@ pub(crate) struct LootConditions<'a> {
     ctx: &'a ReducerContext,
     source: Option<Party>,
     looters: Vec<u64>,
-    /// The Character the loot is filled for, whose team vmangos `Loot::GetTeam` reads.
+    /// The Character whose team vmangos `Loot::GetTeam` reads. Only body loot has one; any other
+    /// fill is vmangos `TEAM_CROSSFACTION`.
     owner: Option<u64>,
     unattended: Option<Check<'a>>,
     checks: Vec<Check<'a>>,
 }
 
 impl<'a> LootConditions<'a> {
+    /// A fill with no owner: a chest, gathering node, skinning, fishing, item or pickpocket fill.
     pub(crate) fn new(ctx: &'a ReducerContext, source: Option<Party>, looters: &[u64]) -> Self {
         Self {
             ctx,
             source,
             looters: looters.to_vec(),
-            owner: looters.first().copied(),
+            owner: None,
             unattended: None,
             checks: Vec::new(),
         }
     }
 
-    /// A chest filled for `opener`, whose loot any later opener may view.
-    pub(crate) fn for_chest(ctx: &'a ReducerContext, chest_guid: u64, opener: u64) -> Self {
+    /// A creature's body loot, owned by its looters' team as in vmangos
+    /// `Creature::GenerateLootForBody`.
+    pub(crate) fn for_body(ctx: &'a ReducerContext, corpse_guid: u64, looters: &[u64]) -> Self {
         Self {
-            owner: Some(opener),
-            ..Self::new(ctx, Some(Party::Object(chest_guid)), &[])
+            owner: looters.first().copied(),
+            ..Self::new(ctx, source_of(corpse_guid), looters)
         }
     }
 
-    /// vmangos `LootStoreItem::AllowedForTeam`, which only a grouped row asks: a root team
+    /// vmangos `LootStoreItem::AllowedForTeam`, which only a grouped row asks. A root team
     /// condition must name the owner's team, and a condition that reads no Character must hold
-    /// with no target.
-    pub(crate) fn at_roll(&mut self, id: u32) -> bool {
-        if id == 0 {
+    /// with no target. As in vmangos `LootGroup::Roll`, a fill with no owner picks equal-chance
+    /// members without their conditions, and each viewer's check then hides the ones it refuses.
+    pub(crate) fn at_roll(&mut self, row: &super::LootRow) -> bool {
+        let id = row.condition_id;
+        if id == 0 || (row.equal_chance && self.owner.is_none()) {
             return true;
         }
         let ctx = self.ctx;

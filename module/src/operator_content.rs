@@ -25,17 +25,21 @@ use crate::{
     CreatureSpawn, CreatureSpawnMap, CreatureWaypoint,
 };
 
-/// Each edited row's item and the condition its old row of that item carried. An Operator loot
-/// row or vendor offer names no condition, so an edit keeps the one the import gave the item.
-fn kept_conditions(old: impl Iterator<Item = (u32, u32)>) -> Vec<(u32, u32)> {
-    old.filter(|&(_, condition)| condition != 0).collect()
+/// The old rows' `(item, group, condition)` with a condition. An Operator loot row or vendor offer
+/// names no condition, so an edit keeps the one the import gave the row.
+fn kept_conditions(old: impl Iterator<Item = (u32, u32, u32)>) -> Vec<(u32, u32, u32)> {
+    old.filter(|&(_, _, condition)| condition != 0).collect()
 }
 
-fn kept_condition(conditions: &[(u32, u32)], item_entry: u32) -> u32 {
+/// The condition of the old row with this item and group, else of the first old row with this
+/// item. The import gives each flattened reference its own group, so an item that two references
+/// drop under different conditions keeps each.
+fn kept_condition(conditions: &[(u32, u32, u32)], item_entry: u32, group_id: u32) -> u32 {
     conditions
         .iter()
-        .find(|&&(item, _)| item == item_entry)
-        .map_or(0, |&(_, condition)| condition)
+        .find(|&&(item, group, _)| (item, group) == (item_entry, group_id))
+        .or_else(|| conditions.iter().find(|&&(item, _, _)| item == item_entry))
+        .map_or(0, |&(_, _, condition)| condition)
 }
 
 fn next_template_id(last: u32) -> Result<u32, String> {
@@ -812,6 +816,22 @@ fn describe_route(points: impl Iterator<Item = (f32, f32, f32)>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edited_loot_row_keeps_the_condition_of_its_own_old_row() {
+        // Baron Geddon's item 16836 drops through a Horde and an Alliance reference.
+        let old =
+            kept_conditions([(16836, 1_000_002, 2), (16836, 1_000_004, 3), (1, 0, 0)].into_iter());
+        assert_eq!(kept_condition(&old, 16836, 1_000_002), 2);
+        assert_eq!(kept_condition(&old, 16836, 1_000_004), 3);
+        assert_eq!(
+            kept_condition(&old, 16836, 7),
+            2,
+            "a regrouped item keeps a condition"
+        );
+        assert_eq!(kept_condition(&old, 1, 0), 0);
+        assert_eq!(kept_condition(&old, 9, 0), 0, "a new item has none");
+    }
 
     #[test]
     fn template_allocation_starts_in_range_and_refuses_exhaustion() {

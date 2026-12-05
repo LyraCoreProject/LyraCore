@@ -69,6 +69,11 @@ path = "module/tests/conditions.rs"
 function = "a_vendor_offer_is_sold_only_to_a_character_its_condition_holds_for"
 rung = "durable_module"
 
+[[tests]]
+path = "module/src/operator_content.rs"
+function = "an_edited_loot_row_keeps_the_condition_of_its_own_old_row"
+rung = "unit"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/ItemHandler.cpp"
@@ -78,16 +83,16 @@ symbol = "WorldSession::HandleListInventoryOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The Operator Content API and the World Editor cannot set or clear a vendor offer's or a loot row's condition. An edit that keeps an item keeps the condition the import gave that item's old row; a new item has none."
+description = "The Operator Content API and the World Editor cannot set or clear a vendor offer's or a loot row's condition. An edited row keeps the condition the import gave its old row; a new item has none."
 path = "module/src/operator_content.rs"
 symbol = "kept_condition"
 evidence = "Source reading: VendorOffer and the Operator loot rows have no condition field."
 
 [[known_gaps]]
-description = "An Operator edit gives an item the condition of the first old row of that item, so an item with several rows under different conditions keeps only one of them. The pinned World Source has no such item in npc_vendor or in creature, pickpocket or skinning loot."
+description = "An Operator edit gives a row the condition of the old row with the same item and group, else of the first old row with that item, so an item listed twice in one loot group, twice ungrouped or twice on one vendor under different conditions keeps only one of them. The pinned World Source has no such row. The 24 (creature, item) pairs that carry two conditions, all on Onyxia 10184, Ragnaros 11502 and Baron Geddon 12056, each come through their own reference group, as Baron Geddon's item 16836 does through references 30349 (Horde) and 30351 (Alliance), so each keeps its own."
 path = "module/src/operator_content.rs"
 symbol = "kept_condition"
-evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10: 0 (entry, item) pairs with more than one condition_id in each table."
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10 after the importer's reference flattening: 24 (creature, item) pairs and 0 (creature, item, group) keys with more than one condition in creature loot, 0 of either in pickpocket and skinning loot, and 0 (creature, item) pairs in npc_vendor with npc_vendor_template. operator_content.rs an_edited_loot_row_keeps_the_condition_of_its_own_old_row."
 
 [[known_gaps]]
 description = "Sale value still uses the template sell price without charge or durability adjustments; buyback retains the amount paid at sale time. Exact damaged-item and charged-item sale values need the corresponding item metadata and DBC cost catalogues."

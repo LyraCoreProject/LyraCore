@@ -56,10 +56,10 @@ symbol = "basis_points"
 evidence = "conformance/vmangos-port-census/loot.md: source chance conversion."
 
 [[known_gaps]]
-description = "A corpse loot row whose condition holds for every looter or for exactly one is settled when the loot is filled; vmangos checks it again whenever a looter views the loot (LootItem::AllowedForPlayer), so there an item can appear or vanish while the corpse waits. Only a row that holds for some looters but not all, and every chest row, is checked at each view and take here."
+description = "A loot row whose condition holds for every looter, for exactly one or for none is settled when the loot is filled; vmangos keeps every dropped row and checks it again whenever a looter views or takes it (LootItem::AllowedForPlayer), so there an item can appear or vanish while the loot waits. A row that holds for nobody is deleted at the fill here, so a looter who meets its condition later, for example by using the Ectoplasmic Distiller after the kill, never sees it. Only a row that holds for some looters but not all, and every chest row, is checked at each view and take here."
 path = "module/src/loot/conditions.rs"
 symbol = "LootConditions::viewers"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 LootMgr.cpp LootItem::AllowedForPlayer; docs/schema.md#conditions."
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 LootMgr.cpp LootItem::AllowedForPlayer, asked at each view by LootView::WriteLoot and at take by LootHandler.cpp:158; docs/schema.md#conditions."
 
 [[known_gaps]]
 description = "CONDITION_SPAWN_GUID (52) asks for the source's World Source guid, which an Instance copy of a GameObject does not keep, so it fails there; 68 conditions in the World Source are of that kind."

@@ -398,7 +398,8 @@ fn an_ungrouped_drop_under_a_looter_aura_drops_only_while_the_looter_has_the_aur
     assert_eq!(kill(), [(0, 0)]);
 }
 
-/// vmangos fills a chest for its first opener and checks each later viewer's condition.
+/// A chest has no owner, as vmangos `TEAM_CROSSFACTION`: a Horde opener's fill still rolls the
+/// grouped Alliance row, which only an Alliance viewer sees and takes.
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_chest_shows_each_opener_only_the_rows_its_team_condition_allows() {
@@ -415,9 +416,9 @@ fn a_chest_shows_each_opener_only_the_rows_its_team_condition_allows() {
         [TEAM_ALLIANCE, 0],
     );
     insert_condition(&shard, HORDE_ONLY, ConditionKind::Team, [TEAM_HORDE, 0]);
-    for (id, item, condition) in [
-        (931_064u64, FIXTURE_JERKY, ALLIANCE_ONLY),
-        (931_065, FIXTURE_BLADE, HORDE_ONLY),
+    for (id, item, condition, group) in [
+        (931_064u64, FIXTURE_JERKY, ALLIANCE_ONLY, 1u32),
+        (931_065, FIXTURE_BLADE, HORDE_ONLY, 0),
     ] {
         shard.insert_row(
             "game_gameobject_loot",
@@ -427,6 +428,7 @@ fn a_chest_shows_each_opener_only_the_rows_its_team_condition_allows() {
                 ("item_entry", &item),
                 ("chance_bp", &10_000u32),
                 ("count", &1u32),
+                ("group_id", &group),
                 ("condition_id", &condition),
             ],
         );

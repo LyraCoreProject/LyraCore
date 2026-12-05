@@ -475,7 +475,7 @@ fn a_condition_stays_on_its_row_and_a_reference_passes_its_own_to_its_items() {
             .map(|((name, _), value)| (*name, N(value)))
             .collect::<Vec<_>>()
     };
-    // 108 asks for Hallow's End (12), 109 for it not to run, and 7 is a level condition. A
+    // 108 asks for Hallow's End (12), 109 for it not to run, and 7 for the Alliance (6). A
     // reference under 7 reads a Character, so the import leaves it out as vmangos does.
     let drops = [
         row(1, 20400, 1, 108),
@@ -488,7 +488,7 @@ fn a_condition_stays_on_its_row_and_a_reference_passes_its_own_to_its_items() {
     let conditions = [
         condition(108, 12, 12, 0),
         condition(109, 12, 12, 1),
-        condition(7, 15, 20, 0),
+        condition(7, 6, 469, 0),
     ];
     let source = sqlite_fixture(&[
         FixtureTable {

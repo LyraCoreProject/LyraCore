@@ -1579,7 +1579,7 @@ fn use_chest(
     match chest_phase(chest.state, chest.respawn_at_micros, chest.despawned) {
         ChestPhase::Despawned => return Err("chest already looted".to_string()),
         ChestPhase::Ready => {
-            roll_chest_loot(ctx, chest.guid, template, caster_guid);
+            roll_chest_loot(ctx, chest.guid, template);
             chest.respawn_at_micros = now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS;
         }
         // vmangos SendLoot shows an activated chest's remaining loot to any opener.
@@ -1597,12 +1597,7 @@ fn use_chest(
     Ok(())
 }
 
-fn roll_chest_loot(
-    ctx: &ReducerContext,
-    chest_guid: u64,
-    template: &GameObjectTemplate,
-    opener_guid: u64,
-) {
+fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectTemplate) {
     crate::loot::reap_corpse_loot_family(ctx, chest_guid);
     let rows: Vec<crate::loot::LootRow> = if template.data1 != 0 {
         ctx.db
@@ -1614,8 +1609,13 @@ fn roll_chest_loot(
     } else {
         Vec::new()
     };
-    // vmangos fills a chest for the Character who opens it first and checks each viewer after.
-    let mut conditions = crate::loot::LootConditions::for_chest(ctx, chest_guid, opener_guid);
+    // A chest has no owner, as vmangos `TEAM_CROSSFACTION`: it rolls every team's rows and checks
+    // each viewer after.
+    let mut conditions = crate::loot::LootConditions::new(
+        ctx,
+        Some(crate::condition::Party::Object(chest_guid)),
+        &[],
+    );
     let mut winners = crate::loot::roll_loot_rows(ctx, chest_guid, rows, &mut conditions);
     if winners.is_empty() && template.data0 != 0 {
         winners.push(crate::loot::LootDrop {
