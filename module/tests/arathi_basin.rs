@@ -1,9 +1,9 @@
 mod support;
 
 use lyracore_package_delta::{packed_gameobject_spawn_guid, packed_spell_effect_id};
-use lyracore_shared::constants::npc_flags;
+use lyracore_shared::constants::{npc_flags, unit_flags};
 use lyracore_shared::spell::taxonomy::{E_CREATE_ITEM, E_OPEN_LOCK, T_SCRIPTED, T_SELF};
-use lyracore_test_support::ReducerConnection;
+use lyracore_test_support::{NativeAudience, NativePacket, ReducerConnection};
 use serde_json::json;
 use support::{number, Row, Standalone};
 
@@ -47,8 +47,8 @@ const ALLIANCE_SPIRIT_GUIDE: u32 = 13_116;
 const STABLES_GUIDE_SPAWN: u64 = 5_529_100;
 const STABLES_GUIDE: [f32; 3] = [1200.0, 1155.0, -50.0];
 const SMSG_SPELL_START: u16 = 0x0131;
-const CMSG_BATTLEFIELD_PORT: u32 = 0x02D5;
-const MSG_MOVE_WORLDPORT_ACK: u32 = 0xDC;
+const ALLIANCE_FACTION: u32 = 5_529_020;
+const HORDE_FACTION: u32 = 5_529_021;
 
 fn graveyard(shard: &Standalone, id: u32, at: [f32; 3]) {
     shard.insert_row(
@@ -184,13 +184,10 @@ fn stables_guide(shard: &Standalone) {
 
 /// A Shard that can run Arathi Basin with one Character a side, on the virtual clock.
 fn arathi(name: &str) -> Standalone {
-    arathi_from_level(name, 20)
-}
-
-fn arathi_from_level(name: &str, min_level: u32) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.insert_row(
         "game_battleground_template",
@@ -199,7 +196,7 @@ fn arathi_from_level(name: &str, min_level: u32) -> Standalone {
             ("map_id", &ARATHI_BASIN),
             ("min_players_per_team", &1),
             ("max_players_per_team", &15),
-            ("min_level", &min_level),
+            ("min_level", &20u32),
             ("max_level", &60),
             ("alliance_win_spell", &WIN_MARKS),
             ("alliance_lose_spell", &LOSE_MARKS),
@@ -353,6 +350,42 @@ fn opening_casts(shard: &Standalone, guid: u64) -> usize {
             "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {guid}"
         ))
         .len()
+}
+
+/// Hostile factions, and the PvP flag the battleground's zone gives the Alliance Character.
+fn rivals(shard: &Standalone) {
+    shard.insert_rows(
+        "game_faction_template",
+        &[
+            &[
+                ("id", &ALLIANCE_FACTION),
+                ("faction", &ALLIANCE_FACTION),
+                ("faction_group", &1),
+                ("friend_group", &1),
+                ("enemy_group", &2),
+            ],
+            &[
+                ("id", &HORDE_FACTION),
+                ("faction", &HORDE_FACTION),
+                ("faction_group", &2),
+                ("friend_group", &2),
+                ("enemy_group", &1),
+            ],
+        ],
+    );
+    for (guid, faction) in [(ALLIANCE, ALLIANCE_FACTION), (HORDE, HORDE_FACTION)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
+        ));
+    }
+    let rows = shard.query_rows(&format!(
+        "SELECT unit_flags FROM game_world_entity WHERE guid = {ALLIANCE}"
+    ));
+    let flags: u32 = number(&rows[0], "unit_flags");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {ALLIANCE}",
+        flags | unit_flags::PVP
+    ));
 }
 
 fn place(shard: &Standalone, guid: u64) -> [f32; 3] {
@@ -661,6 +694,7 @@ fn damage_during_an_opening_cancels_it_and_the_banner_stays() {
     let (shard, instance_id) = started("arathi-opening-damage");
     begin_opening(&shard, ALLIANCE, instance_id, NEUTRAL_BANNER);
     advance(&shard, 3);
+    rivals(&shard);
     shard.assert_call(
         "debug_apply_damage",
         &[&ALLIANCE.to_string(), "10", &HORDE.to_string()],
@@ -674,53 +708,35 @@ fn damage_during_an_opening_cancels_it_and_the_banner_stays() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn another_character_sees_the_opening_start() {
-    let shard = arathi_from_level("arathi-opening-seen", 1);
-    let (mut connection, guid) = world_session(&shard);
-    shard.assert_call(
-        "debug_fill_battleground_queue",
-        &[&ARATHI_BASIN.to_string(), "0", "1", "1"],
-    );
-    connection
-        .call(
-            "debug_queue_for_battleground",
-            json!([guid, ARATHI_BASIN, false]),
-        )
-        .unwrap();
-    let mut port = ARATHI_BASIN.to_le_bytes().to_vec();
-    port.push(1);
-    connection
-        .call("native_world_receive", json!([CMSG_BATTLEFIELD_PORT, port]))
-        .unwrap();
-    connection
-        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
-        .unwrap();
-    shard.assert_call("debug_accept_battleground_invitations", &[]);
-    let instance_id: u64 = number(&battleground(&shard), "instance_id");
-    shard.assert_call(
-        "debug_skip_battleground_preparation",
-        &[&instance_id.to_string()],
-    );
-    let horde: u64 = number(
-        &shard.query_rows("SELECT character_guid FROM game_battleground_player WHERE side = 1")[0],
-        "character_guid",
-    );
-
+fn the_opening_start_goes_to_everyone_who_sees_the_caster() {
+    let (shard, instance_id) = started("arathi-opening-seen");
+    let (mut connection, _) = world_session(&shard);
     let banner = copy_of(&shard, instance_id, NEUTRAL_BANNER);
     let started = connection
         .call(
             "debug_open_battleground_object",
-            json!([horde, number::<u64>(&banner, "guid"), OPENING]),
+            json!([HORDE, number::<u64>(&banner, "guid"), OPENING]),
         )
         .unwrap();
-    let starts: Vec<Vec<u8>> = started
+    let starts: Vec<&NativePacket> = started
         .packets()
         .iter()
         .filter(|packet| packet.opcode == Some(SMSG_SPELL_START))
-        .map(|packet| packet.body.clone())
         .collect();
-    assert_eq!(starts.len(), 1, "the Alliance Character sees one START");
-    let caster = packed_guid(horde);
+    assert_eq!(starts.len(), 1, "one START: {starts:?}");
+    assert!(
+        matches!(
+            starts[0].audience,
+            NativeAudience::Aoi {
+                entity_guid: HORDE,
+                exclude_connection: None,
+                ..
+            }
+        ),
+        "every World Session that sees the caster: {:?}",
+        starts[0].audience
+    );
+    let caster = packed_guid(HORDE);
     // Cast item and caster, then the spell, CAST_FLAG_UNKNOWN2, the cast time and no target.
     let expected = [
         &caster[..],
@@ -731,7 +747,7 @@ fn another_character_sees_the_opening_start() {
         &0u16.to_le_bytes(),
     ]
     .concat();
-    assert_eq!(starts[0], expected);
+    assert_eq!(starts[0].body, expected);
 }
 
 #[test]
@@ -811,7 +827,6 @@ fn packed_guid(guid: u64) -> Vec<u8> {
 
 /// A level 1 human Character of a new Account, in the world through a World Session.
 fn world_session(shard: &Standalone) -> (ReducerConnection, u64) {
-    shard.assert_call("install_guid_range", &["0"]);
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     shard.assert_call(
         "provision_account",

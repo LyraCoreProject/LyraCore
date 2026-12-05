@@ -296,16 +296,13 @@ fn gather(ctx: &ReducerContext, instance_id: u64, now_micros: i64) {
     let Some(mut basin) = ctx.db.game_arathi_basin().instance_id().find(instance_id) else {
         return;
     };
-    let diff_ms = match basin.gathered_at_micros {
-        0 => 0,
-        since => super::elapsed_ms(since, now_micros),
-    };
-    basin.gathered_at_micros = now_micros;
     let Some(mut battleground) = ctx.db.game_battleground().instance_id().find(instance_id) else {
         return;
     };
+    let since = basin.gathered_at_micros.max(battleground.started_micros);
+    let diff_ms = super::elapsed_ms(since, now_micros);
+    basin.gathered_at_micros = now_micros;
     let held = states(ctx, instance_id);
-    let before = basin.clone();
     for side in Side::BOTH {
         let mut gathered = gathering(&basin, &battleground, side);
         let earned = gathered.advance(occupied(&held, side), diff_ms);
@@ -319,9 +316,7 @@ fn gather(ctx: &ReducerContext, instance_id: u64, now_micros: i64) {
             ticked(ctx, &battleground, &mut basin, side, earned);
         }
     }
-    if basin != before {
-        ctx.db.game_arathi_basin().instance_id().update(basin);
-    }
+    ctx.db.game_arathi_basin().instance_id().update(basin);
     let winner = [Side::Alliance, Side::Horde].into_iter().find(|side| {
         let resources = match side {
             Side::Alliance => battleground.alliance_score,

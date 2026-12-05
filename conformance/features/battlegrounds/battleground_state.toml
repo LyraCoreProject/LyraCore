@@ -140,7 +140,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/arathi_basin.rs"
-function = "another_character_sees_the_opening_start"
+function = "the_opening_start_goes_to_everyone_who_sees_the_caster"
 rung = "durable_module"
 
 [[tests]]
