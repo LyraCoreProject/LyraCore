@@ -35,8 +35,8 @@ impl WorldEntity {
         let reserve_pending = self
             .reserve_pool()
             .is_some_and(|pool| pool.power_type == power_type::MANA && pool.current < pool.max);
-        let regenerates = !self
-            .has_trait(lyracore_shared::constants::creature_traits::NO_REGENERATION);
+        let regenerates =
+            !self.has_trait(lyracore_shared::constants::creature_traits::NO_REGENERATION);
         self.regeneration_pending = regenerates
             && !self.dead
             && (self.health < self.max_health || power_pending || reserve_pending);

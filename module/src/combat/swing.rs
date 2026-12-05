@@ -89,8 +89,8 @@ pub(crate) fn evade(ctx: &ReducerContext, creature: u64) {
     let arrival = crate::creatures::eventai_on_evade(ctx, creature);
     disengage(ctx, creature);
     if let Some(mut c) = ctx.db.game_world_entity().guid().find(creature) {
-        let regenerates = !c
-            .has_trait(lyracore_shared::constants::creature_traits::NO_REGENERATION);
+        let regenerates =
+            !c.has_trait(lyracore_shared::constants::creature_traits::NO_REGENERATION);
         if regenerates && c.health != c.max_health {
             c.health = c.max_health;
             c.update(ctx);

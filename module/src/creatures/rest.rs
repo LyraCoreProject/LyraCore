@@ -36,19 +36,19 @@ impl WorldEntity {
         self.mount_display_id = 0;
     }
 
-    /// An owned unit has no rest state, as vmangos `Pet::Create` gives none.
+    /// vmangos `Pet::Create` gives a pet no rest state; `EffectSummonGuardian` loads a guardian's.
     pub(crate) fn forgo_rest(&mut self) {
         self.leave_rest();
         self.traits &= !creature_traits::RESTS;
     }
 }
 
-/// Casts a new creature's rest Auras and spawn spell; an owned one has no rest Auras.
+/// Casts a new creature's rest Auras and spawn spell.
 pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
     let Some(template) = ctx.db.game_creature_template().entry().find(creature.entry) else {
         return;
     };
-    if creature.owner_guid == 0 {
+    if creature.has_trait(creature_traits::RESTS) {
         let spawn = ctx.db.game_creature_spawn().guid().find(creature.guid);
         hold_rest_auras(ctx, creature, rest_auras(spawn.as_ref(), &template));
     }

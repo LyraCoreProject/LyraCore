@@ -1,8 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use lyracore_shared::constants::{
-    creature_immunity, creature_spawn_flags, creature_traits,
-};
+use lyracore_shared::constants::{creature_immunity, creature_spawn_flags, creature_traits};
 
 use super::*;
 use crate::world_source::Row;
@@ -341,7 +339,10 @@ const STATIC_FLAGS_1_TRAITS: [(u32, u32); 7] = [
     (0x0000_0002, creature_traits::NO_KILL_XP),
     (STATIC_FLAG_UNKILLABLE, creature_traits::UNKILLABLE),
     (0x0000_0100, creature_traits::SESSILE),
-    (STATIC_FLAG_NO_AUTOMATIC_REGEN, creature_traits::NO_REGENERATION),
+    (
+        STATIC_FLAG_NO_AUTOMATIC_REGEN,
+        creature_traits::NO_REGENERATION,
+    ),
     (0x0000_0800, creature_traits::DESPAWNS_INSTANTLY),
     (0x0010_0000, creature_traits::NO_MELEE),
     (STATIC_FLAG_IGNORE_COMBAT, creature_traits::IGNORES_SIGHT),
@@ -439,7 +440,11 @@ fn with_template_behavior(
 ) -> Result<crate::load::Row> {
     let (auras, whole) = rest_auras(row.optional_text("auras")?.unwrap_or_default());
     if !whole {
-        finding(findings, "creatures.auras", entry);
+        finding(
+            findings,
+            "creatures.auras",
+            format!("creature_template:{entry}"),
+        );
     }
     let mut damage_school: u8 = row.number("damage_school")?;
     if damage_school > 6 {
@@ -645,7 +650,11 @@ fn spawn_rests(
         let (auras, whole) = rest_auras(row.optional_text("auras")?.unwrap_or_default());
         rest.auras = auras;
         if !whole {
-            finding(findings, "creatures.auras", guid);
+            finding(
+                findings,
+                "creatures.auras",
+                format!("creature_addon:{guid}"),
+            );
         }
         if row.number::<u32>("display_id")? != 0 {
             finding(findings, "creatures.addon-display", guid);
@@ -658,6 +667,72 @@ fn spawn_rests(
         }
     }
     Ok(rests)
+}
+
+/// The spells that hold an Aura on a creature that casts them on itself. A periodic trigger on a
+/// spell that is not channeled imports as one instant trigger and holds none.
+fn aura_holding_spells(dump: &impl TableRows) -> Result<HashSet<u32>> {
+    // vmangos SPELL_EFFECT_APPLY_AURA and its area forms, and SPELL_AURA_PERIODIC_TRIGGER_SPELL.
+    const AURA_EFFECTS: [u32; 5] = [6, 35, 119, 128, 129];
+    const PERIODIC_TRIGGER_SPELL: u32 = 23;
+    let columns = [
+        "entry",
+        "attributesEx",
+        "effect1",
+        "effect2",
+        "effect3",
+        "effectApplyAuraName1",
+        "effectApplyAuraName2",
+        "effectApplyAuraName3",
+    ];
+    let mut holding = HashSet::new();
+    for row in dump.columns("spell_template", &columns)?.iter() {
+        let channeled =
+            row.number::<u32>("attributesEx")? & crate::spell::ATTR_EX1_CHANNELED_MASK != 0;
+        for slot in 1..=3 {
+            let effect: u32 = row.number(&format!("effect{slot}"))?;
+            let aura: u32 = row.number(&format!("effectApplyAuraName{slot}"))?;
+            if AURA_EFFECTS.contains(&effect) && (channeled || aura != PERIODIC_TRIGGER_SPELL) {
+                holding.insert(row.number::<u32>("entry")?);
+            }
+        }
+    }
+    Ok(holding)
+}
+
+/// Reports each kept template and retained addon row that names a rest spell holding no Aura.
+fn unheld_rest_aura_findings(
+    dump: &impl TableRows,
+    entries: &HashSet<u64>,
+    retained: &HashSet<u64>,
+    findings: &mut Findings,
+) -> Result<()> {
+    let mut named = Vec::new();
+    for (table, key, kept) in [
+        ("creature_template", "entry", entries),
+        ("creature_addon", "guid", retained),
+    ] {
+        for row in dump.rows(table)?.iter() {
+            let id: u64 = row.number(key)?;
+            let (auras, _) = rest_auras(row.optional_text("auras")?.unwrap_or_default());
+            if kept.contains(&id) && auras != [0; 4] {
+                named.push((format!("{table}:{id}"), auras));
+            }
+        }
+    }
+    if named.is_empty() {
+        return Ok(());
+    }
+    let holding = aura_holding_spells(dump)?;
+    for (key, auras) in named {
+        if auras
+            .iter()
+            .any(|spell| *spell != 0 && !holding.contains(spell))
+        {
+            finding(findings, "creatures.auras", key);
+        }
+    }
+    Ok(())
 }
 
 /// The template's `game_creature_display` rows, one for each filled source display slot, and the
@@ -1213,6 +1288,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             .map(|s| s.0)
             .collect::<HashSet<_>>();
         let rests = spawn_rests(dump, &retained, &mut findings)?;
+        unheld_rest_aura_findings(dump, &entries, &retained, &mut findings)?;
         plan.spawns = Some(spawn_load(&population.spawns, &rests));
         for row in dump.rows("creature_groups")?.iter() {
             finding(
@@ -1653,8 +1729,48 @@ pub(crate) mod tests {
         assert_eq!(reported("creatures.addon-state"), ["1"]);
         assert_eq!(reported("creatures.addon-display"), ["1"]);
         assert_eq!(reported("creatures.addon-equipment"), ["1"]);
-        assert_eq!(reported("creatures.auras"), ["1"]);
+        assert_eq!(reported("creatures.auras"), ["creature_addon:1"]);
         assert_eq!(reported("creatures.spawn-resources"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_rest_spell_that_holds_no_aura_is_a_finding() {
+        let source = spawn_source(
+            "",
+            "INSERT INTO creature_addon (guid, auras) VALUES (1, '1 3'), (2, '4'), (3, '4');",
+        );
+        let columns = "attributesEx effect1 effect2 effect3 effectApplyAuraName1 \
+                       effectApplyAuraName2 effectApplyAuraName3"
+            .split_whitespace()
+            .map(|name| format!("{name} INTEGER DEFAULT 0"))
+            .collect::<Vec<_>>()
+            .join(",");
+        source
+            .fixture_connection()
+            .execute_batch(&format!(
+                "CREATE TABLE spell_template (entry INTEGER, build INTEGER DEFAULT 5875, \
+                 {columns}, PRIMARY KEY (entry,build));
+                 INSERT INTO spell_template (entry, attributesEx, effect1, effectApplyAuraName1) \
+                 VALUES (1, 0, 6, 4), (2, 0, 6, 23), (3, 4, 6, 23), (4, 0, 40, 0);
+                 UPDATE creature_template SET auras = '2';"
+            ))
+            .unwrap();
+        let mut findings = Findings::new();
+        unheld_rest_aura_findings(
+            &source,
+            &HashSet::from([5_090_042]),
+            &HashSet::from([1, 2]),
+            &mut findings,
+        )
+        .unwrap();
+
+        assert_eq!(
+            findings["creatures.auras"],
+            BTreeSet::from([
+                "creature_addon:2".to_string(),
+                "creature_template:5090042".to_string()
+            ])
+        );
     }
 
     #[test]

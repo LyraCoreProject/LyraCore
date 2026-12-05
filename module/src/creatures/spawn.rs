@@ -559,10 +559,6 @@ pub(crate) fn insert_creature_entity(ctx: &spacetimedb::ReducerContext, mut enti
         &entity,
         super::event_data::worn_equipment(&worn),
     );
-    // A guardian or pet has its owner by now.
-    if entity.owner_guid != 0 {
-        entity.forgo_rest();
-    }
     let entity = entity.insert(ctx);
     super::rest::settle_at_spawn(ctx, &entity);
     super::event_data::cast_at_spawn(ctx, payload.guid, &worn);

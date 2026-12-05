@@ -69,6 +69,9 @@ The `creatures` and `casts` families use selected creature templates, spawn rang
 paths and spell lists. Nested pools that the current population model cannot express stay inactive
 and appear in the Compatibility Manifest.
 
+A template keeps the `UNKILLABLE` trait only when it names no `script_name` and has no
+`creature_ai_events` rows, because the Module runs no script that ends it.
+
 The `casts` family imports each selected template's Spell List into `game_creature_spell_list`
 and `game_creature_spell_list_slot`, as `ObjectMgr::LoadCreatureSpells` loads it. The family writes
 no row to `game_creature_cast` or `game_creature_spell`: a row in one of them is an authored Flat

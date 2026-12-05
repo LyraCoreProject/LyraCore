@@ -339,6 +339,7 @@ pub(super) fn build_pet_entity(
     };
     let mut pet = build_creature_entity(ctx, &spawn, tmpl, ctx.random(), owner.instance_id);
     pet.owner_guid = owner.guid;
+    pet.forgo_rest();
     // vmangos `Pet::LoadPetFromDB` and `Unit::SummonPet`: every pet takes its owner's faction.
     pet.faction_template = owner.faction_template;
     crate::pvp::inherit_flag(owner, &mut pet);

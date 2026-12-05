@@ -108,7 +108,10 @@ fn attack_starters(viewer: &mut ReducerConnection, last: u64) -> Vec<u64> {
         if starters.contains(&last) {
             return starters;
         }
-        assert!(Instant::now() < deadline, "{last} must send SMSG_ATTACKSTART");
+        assert!(
+            Instant::now() < deadline,
+            "{last} must send SMSG_ATTACKSTART"
+        );
         packets.extend(viewer.wait_for_packets(Duration::from_secs(1)).unwrap());
     }
 }
