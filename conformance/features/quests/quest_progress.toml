@@ -161,7 +161,7 @@ symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.complete-script confirms it. conformance/vmangos-port-census/quests.md holds the 252 before the change."
 
 [[known_gaps]]
-description = "quests.condition full-world 8 of 76: 8 quests name a condition the Module cannot read, so no Character is offered them: 4463, 4481 to 4484 (CONDITION_MAP_EVENT_ACTIVE, 36), 5122 and 5125 (CONDITION_INSTANCE_DATA, 34) and 1191 (CONDITION_QUESTAVAILABLE, 19, inside condition 20227)."
+description = "quests.condition full-world 8 of 76: 8 quests name a condition the Module cannot read, so no Character is offered them: 4463, 4481 to 4484 (CONDITION_MAP_EVENT_ACTIVE, 36), 5122 and 5125 (CONDITION_INSTANCE_DATA, 34) and 1191 (CONDITION_QUESTAVAILABLE, 19, inside condition 20227). All 8 were offered before conditions were checked."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."

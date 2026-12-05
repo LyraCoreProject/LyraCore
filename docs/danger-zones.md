@@ -459,6 +459,11 @@ every quest and portal admits, and creature and fishing loot tied to a Game Even
 Reimport `gossip` first, since every caller reads its conditions, then `items` (creature loot and
 vendor offers; a cold import), `loot`, `quests`, `globals` and `creature-ai`.
 
+Run the publish and at least the `gossip`, `items` and `loot` reimports in one maintenance window.
+The publish stops reading `event_entry` and `event_reversed`, and nothing replaces them until those
+reimports run: in between, festival vendor goods are sold and Game Event creature and fishing
+loot drops whether its event runs or not.
+
 ### Corpse AOI migration
 
 `game_corpse` has a map, Instance and `cell` index, and its `cell` default 0 is a valid cell (see

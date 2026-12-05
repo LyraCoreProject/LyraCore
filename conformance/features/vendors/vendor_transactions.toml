@@ -84,6 +84,12 @@ symbol = "kept_condition"
 evidence = "Source reading: VendorOffer and the Operator loot rows have no condition field."
 
 [[known_gaps]]
+description = "An Operator edit gives an item the condition of the first old row of that item, so an item with several rows under different conditions keeps only one of them. The pinned World Source has no such item in npc_vendor or in creature, pickpocket or skinning loot."
+path = "module/src/operator_content.rs"
+symbol = "kept_condition"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10: 0 (entry, item) pairs with more than one condition_id in each table."
+
+[[known_gaps]]
 description = "Sale value still uses the template sell price without charge or durability adjustments; buyback retains the amount paid at sale time. Exact damaged-item and charged-item sale values need the corresponding item metadata and DBC cost catalogues."
 path = "module/src/items/economy.rs"
 symbol = "apply_item_sell_count"

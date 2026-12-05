@@ -1204,21 +1204,26 @@ nothing until it is imported.
 | Caller | Target | Source | Checked |
 | --- | --- | --- | --- |
 | Gossip option, greeting | the Character | the gossip NPC | at the menu and the click |
-| Loot row | each looter | the corpse, chest or creature; none for an item or fishing | at the roll, then at each view and take |
+| Loot row | each looter | the corpse, chest or creature; none for an item or fishing | at the roll if grouped, then at the fill, view and take |
 | Vendor offer | the Character | the vendor | at the list and the purchase |
 | Quest `condition_id` | the Character | none | at the mark, the offer and the acceptance |
 | AreaTrigger teleport | the Character | the Character | at entry |
 | EventAI script event | the invoker, else the victim, else none | the creature | before the rule runs |
 
-A loot condition follows vmangos `LootStoreItem::AllowedForTeam` at the roll: a root Team condition
-must name the first looter's team, and a condition that reads no Character must hold, or the row
-does not roll and a group member weighs nothing. The import skips a reference row whose condition
-reads a Character, as vmangos `LoadLootTable` does, and gives a reference's condition to each item
-of it. A dropped row's Character condition is then checked once per looter, as vmangos
-`LootItem::AllowedForPlayer`: held by none, the row is left out; by one of several, it is reserved
-for that looter; by some but not all, the shared row keeps `condition_id` and each taker is checked
-as it views and takes. One fill reads each looter's subject, items, auras, skills, quests and
-reputation at most once, whatever the number of rows; a fill with no conditional row reads nothing.
+A Character whose Account has a GM level sees every vendor offer and passes every AreaTrigger
+condition, as vmangos `IsGameMaster`.
+
+A grouped loot row follows vmangos `LootStoreItem::AllowedForTeam` at the roll: a root Team
+condition must name the loot owner's team, and a condition that reads no Character must hold with
+no target, or the member weighs nothing. An ungrouped row is not checked at the roll. The import
+skips a reference row whose condition reads a Character, as vmangos `LoadLootTable` does, and gives
+a reference's condition to each item of it. Every dropped row's condition is then checked for each
+looter as target, as vmangos `LootItem::AllowedForPlayer`: held by none, the row is left out; by
+one of several, it is reserved for that looter; by some but not all, the shared row keeps
+`condition_id` and each taker is checked as it views and takes. A chest has no fixed looters, so
+its rows keep `condition_id` and every opener is checked. One fill reads each looter's subject,
+items, Auras, skills, quests and reputation at most once, whatever the number of rows; a fill with
+no conditional row reads nothing.
 
 ### Game events
 
