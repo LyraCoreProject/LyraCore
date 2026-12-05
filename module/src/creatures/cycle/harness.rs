@@ -240,6 +240,7 @@ struct Scenario {
     eventai_exclude_caster_spells: RefCell<HashSet<u32>>,
     eventai_quests_taken: RefCell<HashSet<(u64, u32)>>,
     eventai_running_events: RefCell<HashSet<u32>>,
+    eventai_held_conditions: RefCell<HashSet<(u32, Option<u64>)>>,
     eventai_areas: RefCell<HashMap<u64, u32>>,
     eventai_returning_home: RefCell<HashSet<u64>>,
     eventai_movement: RefCell<HashMap<u64, ScenarioMovement>>,
@@ -379,6 +380,13 @@ impl Scenario {
 
     fn eventai_game_event_running(self, event_entry: u32) -> Self {
         self.eventai_running_events.borrow_mut().insert(event_entry);
+        self
+    }
+
+    fn eventai_condition_held(self, id: u32, target: Option<u64>) -> Self {
+        self.eventai_held_conditions
+            .borrow_mut()
+            .insert((id, target));
         self
     }
 
@@ -1761,7 +1769,14 @@ impl EventAiWorld for Scenario {
             EventPredicate::GameEventNotRunning(event_entry) => {
                 !self.eventai_running_events.borrow().contains(&event_entry)
             }
+            EventPredicate::Condition(_) => false,
         }
+    }
+
+    fn eventai_condition_holds(&self, _creature_guid: u64, target: Option<u64>, id: u32) -> bool {
+        self.eventai_held_conditions
+            .borrow()
+            .contains(&(id, target))
     }
 
     fn eventai_in_zone_or_area(&self, unit: &EventAiUnit, zone_or_area_id: u32) -> bool {

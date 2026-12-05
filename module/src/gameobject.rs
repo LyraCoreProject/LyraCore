@@ -1579,7 +1579,7 @@ fn use_chest(
     match chest_phase(chest.state, chest.respawn_at_micros, chest.despawned) {
         ChestPhase::Despawned => return Err("chest already looted".to_string()),
         ChestPhase::Ready => {
-            roll_chest_loot(ctx, chest.guid, template);
+            roll_chest_loot(ctx, chest.guid, template, caster_guid);
             chest.respawn_at_micros = now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS;
         }
         // vmangos SendLoot shows an activated chest's remaining loot to any opener.
@@ -1597,7 +1597,12 @@ fn use_chest(
     Ok(())
 }
 
-fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectTemplate) {
+fn roll_chest_loot(
+    ctx: &ReducerContext,
+    chest_guid: u64,
+    template: &GameObjectTemplate,
+    opener_guid: u64,
+) {
     crate::loot::reap_corpse_loot_family(ctx, chest_guid);
     let rows: Vec<crate::loot::LootRow> = if template.data1 != 0 {
         ctx.db
@@ -1609,12 +1614,19 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
     } else {
         Vec::new()
     };
-    let mut winners = crate::loot::roll_loot_rows(ctx, chest_guid, rows);
+    // vmangos fills a chest for the Character who opens it first.
+    let mut conditions = crate::loot::LootConditions::new(
+        ctx,
+        Some(crate::condition::Party::Object(chest_guid)),
+        &[opener_guid],
+    );
+    let mut winners = crate::loot::roll_loot_rows(ctx, chest_guid, rows, &mut conditions);
     if winners.is_empty() && template.data0 != 0 {
         winners.push(crate::loot::LootDrop {
             item_entry: template.data0,
             count: 1,
             quest_only: false,
+            condition_id: 0,
         });
     }
     crate::loot::insert_corpse_rows(
@@ -1623,6 +1635,7 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
         winners,
         &[],
         crate::loot::UnneededQuestDrop::KeepShared,
+        &mut conditions,
     );
     crate::loot::stock_purse(ctx, chest_guid, 0, (template.money_min, template.money_max));
 }

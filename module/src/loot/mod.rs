@@ -25,6 +25,9 @@ pub(crate) use tag::{
 mod take;
 pub(crate) use take::{apply_take_loot, request_take_loot, take_item};
 
+pub(crate) mod conditions;
+pub(crate) use conditions::LootConditions;
+
 mod item;
 pub(crate) use item::{
     forget_item_loot, has_generated_loot, open_item, release_item, OpenItemRefusal,
@@ -123,6 +126,10 @@ pub struct CorpseLoot {
     pub withheld: bool,
     #[default(0)]
     pub random_property_id: u32,
+    // Nonzero when the row's condition holds for some of its looters but not all; each taker is
+    // checked against it.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 #[table(accessor = game_creature_loot, public, index(accessor = by_creature, btree(columns = [creature_entry])))]
@@ -139,7 +146,7 @@ pub struct CreatureLoot {
     pub quest_only: bool,
     #[default(0)]
     pub min_count: u32,
-    // 0, or the Game Event the row drops while it runs; reversed, while it does not.
+    // Retired: the import writes 0 and false; `condition_id` carries a Game Event condition.
     #[default(0)]
     pub event_entry: u32,
     #[default(false)]
@@ -147,6 +154,9 @@ pub struct CreatureLoot {
     // vmangos chance 0 in a group: an equal part of what the group's explicit chances leave.
     #[default(false)]
     pub equal_chance: bool,
+    // 0, or the `game_gossip_condition` row the row drops under.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 // vmangos ItemPrototype.h: each looter gets their own copy of such an item.
@@ -194,8 +204,8 @@ pub(crate) struct LootRow {
     // Zero is independent; nonzero selects a pool with at most one drop.
     pub(crate) group_id: u32,
     pub(crate) quest_only: bool,
-    pub(crate) event: Option<crate::game_events::GameEventCondition>,
     pub(crate) equal_chance: bool,
+    pub(crate) condition_id: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +213,7 @@ pub(crate) struct LootDrop {
     pub(crate) item_entry: u32,
     pub(crate) count: u32,
     pub(crate) quest_only: bool,
+    pub(crate) condition_id: u32,
 }
 
 impl LootRow {
@@ -226,6 +237,7 @@ impl LootRow {
             item_entry: self.item_entry,
             count,
             quest_only: self.quest_only,
+            condition_id: self.condition_id,
         }
     }
 }
@@ -239,11 +251,8 @@ impl From<CreatureLoot> for LootRow {
             count: row.count,
             group_id: row.group_id,
             quest_only: row.quest_only,
-            event: crate::game_events::GameEventCondition::of_row(
-                row.event_entry,
-                row.event_reversed,
-            ),
             equal_chance: row.equal_chance,
+            condition_id: row.condition_id,
         }
     }
 }
@@ -257,8 +266,8 @@ impl From<GamePickpocketLoot> for LootRow {
             count: row.count,
             group_id: row.group_id,
             quest_only: row.quest_only,
-            event: None,
             equal_chance: false,
+            condition_id: row.condition_id,
         }
     }
 }
@@ -272,8 +281,8 @@ impl From<GameObjectLoot> for LootRow {
             count: row.count,
             group_id: row.group_id,
             quest_only: row.quest_only,
-            event: None,
             equal_chance: false,
+            condition_id: row.condition_id,
         }
     }
 }
@@ -287,8 +296,8 @@ impl From<GameItemLoot> for LootRow {
             count: row.count,
             group_id: row.group_id,
             quest_only: row.quest_only,
-            event: None,
             equal_chance: false,
+            condition_id: row.condition_id,
         }
     }
 }
@@ -302,8 +311,8 @@ impl From<GameSkinningLoot> for LootRow {
             count: row.count,
             group_id: row.group_id,
             quest_only: false,
-            event: None,
             equal_chance: false,
+            condition_id: row.condition_id,
         }
     }
 }
@@ -317,11 +326,8 @@ impl From<GameFishingLoot> for LootRow {
             count: row.count,
             group_id: row.group_id,
             quest_only: false,
-            event: crate::game_events::GameEventCondition::of_row(
-                row.event_entry,
-                row.event_reversed,
-            ),
             equal_chance: row.equal_chance,
+            condition_id: row.condition_id,
         }
     }
 }
@@ -334,17 +340,18 @@ fn source_draw(ctx: &ReducerContext, source_guid: u64) -> u32 {
 }
 
 /// Draws on `source_guid`'s stream each ungrouped row's chance, then each group's pick; a winner
-/// draws its stack next. Game Event conditions: docs/schema.md#game-events.
+/// draws its stack next. A row's condition: docs/schema.md#conditions.
 pub(crate) fn roll_loot_rows(
     ctx: &ReducerContext,
     source_guid: u64,
     rows: impl IntoIterator<Item = LootRow>,
+    conditions: &mut LootConditions,
 ) -> Vec<LootDrop> {
     let mut winners = Vec::new();
     let mut grouped: std::collections::BTreeMap<u32, Vec<(LootRow, bool)>> =
         std::collections::BTreeMap::new();
     for row in rows {
-        let allowed = row.event.is_none_or(|event| event.holds(ctx));
+        let allowed = conditions.at_roll(row.condition_id);
         if row.group_id == 0 {
             if loot_drops(row.chance_bp, source_draw(ctx, source_guid) % 10000) && allowed {
                 winners.push(row.drop(ctx, source_guid));
@@ -422,6 +429,11 @@ fn group_loot_take_allowed(
 
 impl CorpseLoot {
     pub(crate) fn takeable_by(&self, ctx: &ReducerContext, taker_guid: u64) -> bool {
+        if self.condition_id != 0
+            && !conditions::holds_for(ctx, self.corpse_guid, taker_guid, self.condition_id)
+        {
+            return false;
+        }
         if self.quest_only {
             quest_take_allowed(
                 self.reserved_for,
@@ -561,18 +573,24 @@ pub(crate) enum UnneededQuestDrop {
 }
 
 /// Each needer in `looters` gets a reserved copy of a party-loot quest drop; every other drop is
-/// one shared row.
+/// one shared row. A drop whose condition holds for no looter is left out, and one that holds for
+/// a single looter of several is reserved for that looter.
 pub(crate) fn insert_corpse_rows(
     ctx: &ReducerContext,
     corpse_guid: u64,
     winners: Vec<LootDrop>,
     looters: &[u64],
     unneeded: UnneededQuestDrop,
+    conditions: &mut LootConditions,
 ) -> bool {
     let (mut shared, mut reserved) = (Vec::new(), Vec::new());
     for winner in winners {
         let item_entry = winner.item_entry;
-        let copies = reservations(ctx, winner, looters, unneeded);
+        let viewers = conditions.viewers(winner.condition_id);
+        if viewers == conditions::Viewers::Nobody {
+            continue;
+        }
+        let copies = reservations(ctx, winner, looters, unneeded, &viewers);
         if copies.is_empty() {
             continue;
         }
@@ -584,6 +602,13 @@ pub(crate) fn insert_corpse_rows(
             }
         };
         for reserved_for in copies {
+            let (reserved_for, condition_id) = match &viewers {
+                conditions::Viewers::Only(only) if reserved_for == 0 => match only[..] {
+                    [one] => (one, 0),
+                    _ => (0, winner.condition_id),
+                },
+                _ => (reserved_for, 0),
+            };
             let row = CorpseLoot {
                 id: 0,
                 corpse_guid,
@@ -596,6 +621,7 @@ pub(crate) fn insert_corpse_rows(
                 master_only: false,
                 withheld: false,
                 random_property_id,
+                condition_id,
             };
             if reserved_for == 0 {
                 shared.push(row);
@@ -614,12 +640,14 @@ pub(crate) fn insert_corpse_rows(
     inserted
 }
 
-// vmangos Loot::FillQuestLoot offers a quest-only drop only to looters who need it at fill.
+// vmangos Loot::FillQuestLoot offers a quest-only drop only to looters who need it at fill and
+// whom its condition allows.
 fn reservations(
     ctx: &ReducerContext,
     winner: LootDrop,
     looters: &[u64],
     unneeded: UnneededQuestDrop,
+    viewers: &conditions::Viewers,
 ) -> Vec<u64> {
     if !winner.quest_only {
         return vec![0];
@@ -627,6 +655,10 @@ fn reservations(
     let needers: Vec<u64> = looters
         .iter()
         .copied()
+        .filter(|looter| match viewers {
+            conditions::Viewers::Only(only) => only.contains(looter),
+            conditions::Viewers::All | conditions::Viewers::Nobody => true,
+        })
         .filter(|&looter| killer_needs_item(ctx, Some(looter), winner.item_entry))
         .collect();
     if needers.is_empty() {
@@ -660,9 +692,17 @@ pub(crate) fn roll_creature_loot(
         .by_creature()
         .filter(&creature_entry)
         .map(LootRow::from);
-    let winners = roll_loot_rows(ctx, corpse_guid, rows);
     let looters = corpse_eligible_recipients(ctx, corpse_guid);
-    insert_corpse_rows(ctx, corpse_guid, winners, &looters, UnneededQuestDrop::Drop)
+    let mut conditions = LootConditions::new(ctx, conditions::source_of(corpse_guid), &looters);
+    let winners = roll_loot_rows(ctx, corpse_guid, rows, &mut conditions);
+    insert_corpse_rows(
+        ctx,
+        corpse_guid,
+        winners,
+        &looters,
+        UnneededQuestDrop::Drop,
+        &mut conditions,
+    )
 }
 
 // The importer resolves PickpocketLootId to creature_entry before storage.
@@ -679,6 +719,9 @@ pub struct GamePickpocketLoot {
     pub quest_only: bool,
     #[default(0)]
     pub min_count: u32,
+    // As on `CreatureLoot`.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 #[table(accessor = game_gameobject_loot, public, index(accessor = by_loot, btree(columns = [loot_id])))]
@@ -694,6 +737,9 @@ pub struct GameObjectLoot {
     pub quest_only: bool,
     #[default(0)]
     pub min_count: u32,
+    // As on `CreatureLoot`.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 // vmangos item_loot_template: what opening a lootable item of `lootable_entry` can give.
@@ -710,6 +756,9 @@ pub struct GameItemLoot {
     pub quest_only: bool,
     #[default(0)]
     pub min_count: u32,
+    // As on `CreatureLoot`.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 /// The copper a chest or an opened item still holds. An item's row marks its loot as rolled.
@@ -755,6 +804,9 @@ pub struct GameSkinningLoot {
     pub group_id: u32,
     #[default(0)]
     pub min_count: u32,
+    // As on `CreatureLoot`.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 #[table(accessor = game_fishing_loot, public, index(accessor = by_zone, btree(columns = [zone_id])))]
@@ -776,6 +828,9 @@ pub struct GameFishingLoot {
     pub event_reversed: bool,
     #[default(false)]
     pub equal_chance: bool,
+    // As on `CreatureLoot`.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 pub(crate) fn roll_pickpocket_loot(
@@ -790,7 +845,9 @@ pub(crate) fn roll_pickpocket_loot(
         .by_creature()
         .filter(&creature_entry)
         .map(LootRow::from);
-    let winners = roll_loot_rows(ctx, target_guid, rows);
+    let mut conditions =
+        LootConditions::new(ctx, conditions::source_of(target_guid), &[pickpocket_guid]);
+    let winners = roll_loot_rows(ctx, target_guid, rows, &mut conditions);
     if winners.is_empty() {
         return;
     }
@@ -800,6 +857,7 @@ pub(crate) fn roll_pickpocket_loot(
         winners,
         &[pickpocket_guid],
         UnneededQuestDrop::Drop,
+        &mut conditions,
     );
     refresh_lootable(ctx, target_guid);
 }
@@ -1186,8 +1244,8 @@ mod tests {
             count: 1,
             group_id: 1,
             quest_only: false,
-            event: None,
             equal_chance,
+            condition_id: 0,
         };
         (row, allowed)
     }
@@ -1233,8 +1291,8 @@ mod tests {
             count,
             group_id: 0,
             quest_only: false,
-            event: None,
             equal_chance: false,
+            condition_id: 0,
         };
         assert_eq!(row(1, 3).stack_range(), (1, 3));
         assert_eq!(row(2, 2).stack_range(), (2, 2));

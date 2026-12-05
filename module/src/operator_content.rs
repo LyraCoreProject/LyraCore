@@ -25,6 +25,19 @@ use crate::{
     CreatureSpawn, CreatureSpawnMap, CreatureWaypoint,
 };
 
+/// Each edited row's item and the condition its old row of that item carried. An Operator loot
+/// row or vendor offer names no condition, so an edit keeps the one the import gave the item.
+fn kept_conditions(old: impl Iterator<Item = (u32, u32)>) -> Vec<(u32, u32)> {
+    old.filter(|&(_, condition)| condition != 0).collect()
+}
+
+fn kept_condition(conditions: &[(u32, u32)], item_entry: u32) -> u32 {
+    conditions
+        .iter()
+        .find(|&&(item, _)| item == item_entry)
+        .map_or(0, |&(_, condition)| condition)
+}
+
 fn next_template_id(last: u32) -> Result<u32, String> {
     use lyracore_package_delta::ids::{OPERATOR_TEMPLATE_ID_CEIL, OPERATOR_TEMPLATE_ID_FLOOR};
     let next = last.saturating_add(1);

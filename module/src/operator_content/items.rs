@@ -318,6 +318,8 @@ fn replace_vendor(
     let table = ctx.db.game_npc_vendor();
     let mut old: Vec<_> = table.by_vendor().filter(entry).collect();
     old.sort_by_key(|row| (row.slot, row.id));
+    let conditions =
+        super::kept_conditions(old.iter().map(|row| (row.item_entry, row.condition_id)));
     // Allocate before deleting: imported explicit ids do not advance auto_inc.
     let rows: Vec<_> = vendor
         .offers
@@ -332,6 +334,7 @@ fn replace_vendor(
                 max_count: offer.max_count,
                 restock_seconds: 0,
                 stock_flags: 0,
+                condition_id: super::kept_condition(&conditions, offer.item_entry),
             })
         })
         .collect::<Result<_, String>>()?;

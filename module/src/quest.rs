@@ -199,6 +199,9 @@ pub struct QuestTemplate {
     pub reward_spell: u32,
     #[default(0)]
     pub reward_spell_cast: u32,
+    /// vmangos `RequiredCondition`, a `game_gossip_condition` entry; 0 for none.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 #[table(accessor = game_quest_flags)]
@@ -926,6 +929,10 @@ impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
     fn skill_value(&self, skill_line: u32) -> u32 {
         crate::skill::skill_value(self.ctx, self.character_guid, skill_line, false)
     }
+
+    fn condition_met(&self, condition_id: u32) -> bool {
+        crate::condition::Check::for_character(self.ctx, self.character_guid).holds(condition_id)
+    }
 }
 
 struct AcceptanceInputs<'a> {
@@ -1017,6 +1024,7 @@ fn acceptance_inputs<'a>(
             }),
             min_reputation: reputation(tmpl.required_min_rep_faction, tmpl.required_min_rep_value),
             max_reputation: reputation(tmpl.required_max_rep_faction, tmpl.required_max_rep_value),
+            condition_id: tmpl.condition_id,
         },
         applicant: Applicant {
             level: player.level,

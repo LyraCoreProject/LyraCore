@@ -45,6 +45,8 @@ pub(crate) trait EventAiWorld {
     fn eventai_is_engaged(&self, guid: u64) -> bool;
     fn eventai_is_evading(&self, guid: u64) -> bool;
     fn eventai_matches_predicate(&self, guid: u64, predicate: EventPredicate) -> bool;
+    /// vmangos `IsConditionSatisfied(id, target, map, creature, CONDITION_FROM_EVENTAI)`.
+    fn eventai_condition_holds(&self, creature_guid: u64, target: Option<u64>, id: u32) -> bool;
     fn eventai_in_zone_or_area(&self, unit: &EventAiUnit, zone_or_area_id: u32) -> bool;
     fn eventai_combat_action_ready(&self, guid: u64) -> bool;
     fn eventai_rout_ends_ms(&self, creature_guid: u64) -> Option<u32>;
@@ -301,10 +303,17 @@ fn evaluate_rule<W: EventAiWorld>(
             | EventPredicate::GameEventNotRunning(_) => Some(context.creature_guid),
             _ => context.invoker_guid.or(context.current_target_guid),
         };
-        if policy.predicate != EventPredicate::Always
-            && !predicate_subject
-                .is_some_and(|guid| world.eventai_matches_predicate(guid, policy.predicate))
-        {
+        let held = match policy.predicate {
+            EventPredicate::Always => true,
+            EventPredicate::Condition(id) => world.eventai_condition_holds(
+                context.creature_guid,
+                context.invoker_guid.or(context.current_target_guid),
+                id,
+            ),
+            predicate => predicate_subject
+                .is_some_and(|guid| world.eventai_matches_predicate(guid, predicate)),
+        };
+        if !held {
             return;
         }
     }
@@ -1284,7 +1293,19 @@ impl EventAiWorld for DatabaseWorld<'_> {
             EventPredicate::GameEventNotRunning(event_entry) => {
                 !crate::game_events::running(self.ctx, event_entry)
             }
+            // Only a script event carries a full condition; `eventai_condition_holds` reads it.
+            EventPredicate::Condition(_) => false,
         }
+    }
+
+    fn eventai_condition_holds(&self, creature_guid: u64, target: Option<u64>, id: u32) -> bool {
+        use crate::condition::{Check, Party};
+        let check = Check::new(self.ctx).source(Party::Unit(creature_guid));
+        match target {
+            Some(target) => check.target(Party::Unit(target)),
+            None => check,
+        }
+        .holds(id)
     }
 
     fn eventai_in_zone_or_area(&self, unit: &EventAiUnit, zone_or_area_id: u32) -> bool {

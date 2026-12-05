@@ -723,6 +723,8 @@ fn replace_creature_loot(
     check_loot(ctx, rows.iter().cloned())?;
     let table = ctx.db.game_creature_loot();
     let old: Vec<_> = table.by_creature().filter(entry).collect();
+    let conditions =
+        super::kept_conditions(old.iter().map(|row| (row.item_entry, row.condition_id)));
     replace_rows!(
         table,
         old,
@@ -741,6 +743,7 @@ fn replace_creature_loot(
             event_entry: 0,
             event_reversed: false,
             equal_chance: false,
+            condition_id: super::kept_condition(&conditions, row.item_entry),
         }
     );
     let old: Vec<_> = old
@@ -768,6 +771,8 @@ fn replace_pickpocket_loot(
     check_loot(ctx, rows.iter().cloned())?;
     let table = ctx.db.game_pickpocket_loot();
     let old: Vec<_> = table.by_creature().filter(entry).collect();
+    let conditions =
+        super::kept_conditions(old.iter().map(|row| (row.item_entry, row.condition_id)));
     replace_rows!(
         table,
         old,
@@ -783,6 +788,7 @@ fn replace_pickpocket_loot(
             group_id: row.group_id,
             quest_only: row.quest_only,
             min_count: row.min_count,
+            condition_id: super::kept_condition(&conditions, row.item_entry),
         }
     );
     let old: Vec<_> = old
@@ -814,6 +820,8 @@ fn replace_skinning_loot(
     check_loot(ctx, rows.iter().map(LootRow::from))?;
     let table = ctx.db.game_skinning_loot();
     let old: Vec<_> = table.by_skin().filter(skin).collect();
+    let conditions =
+        super::kept_conditions(old.iter().map(|row| (row.item_entry, row.condition_id)));
     replace_rows!(
         table,
         old,
@@ -828,6 +836,7 @@ fn replace_skinning_loot(
             count: row.count,
             group_id: row.group_id,
             min_count: row.min_count,
+            condition_id: super::kept_condition(&conditions, row.item_entry),
         }
     );
     let old: Vec<_> = old

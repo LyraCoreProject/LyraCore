@@ -1,0 +1,496 @@
+//! The Module's reader for vmangos Conditions: one `Check` per checked Character and source,
+//! reused across every row it gates. docs/schema.md#conditions lists the callers and their subjects.
+
+use std::collections::BTreeMap;
+
+use lyracore_shared::condition::{
+    self, Condition, ConditionFacts, ConditionKind, ObjectKind, QuestState, Subject, SubjectFacts,
+    Unavailable,
+};
+use spacetimedb::ReducerContext;
+
+use crate::creatures::spawn::game_creature_spawn;
+use crate::exploration::game_character_explored;
+use crate::gameobject::GameObject;
+use crate::gossip::game_gossip_condition;
+use crate::quest::{game_character_quest, game_quest_template};
+use crate::spell::spellbook::game_player_spell;
+use crate::world::WorldEntity;
+use crate::{game_area, game_item_instance, game_player_skill, game_spell};
+use crate::{game_gameobject, game_world_entity};
+
+/// vmangos `CONDITION_AD_COMMISSION_AURA`: `SPELL_ATTR_IS_ABILITY` or `SPELL_ATTR_CASTABLE_WHILE_MOUNTED`.
+const COMMISSION_ATTRIBUTES: u32 = 0x10 | 0x0100_0000;
+const COMMISSION_VISUAL: u32 = 3580;
+
+pub(crate) fn stored(ctx: &ReducerContext, id: u32) -> Option<Condition> {
+    ctx.db
+        .game_gossip_condition()
+        .condition_id()
+        .find(id)
+        .map(|row| Condition {
+            kind: ConditionKind::from_code(row.kind),
+            values: [row.value1, row.value2, row.value3, row.value4],
+            flags: row.flags,
+        })
+}
+
+/// vmangos `ConditionEntry::CanBeUsedWithoutPlayer`.
+pub(crate) fn usable_without_character(ctx: &ReducerContext, id: u32) -> bool {
+    condition::usable_without_character(id, |id| stored(ctx, id))
+}
+
+/// The team a root team condition names: vmangos `ConditionEntry::GetTeam`.
+pub(crate) fn team(ctx: &ReducerContext, id: u32) -> Option<u32> {
+    condition::team(id, |id| stored(ctx, id))
+}
+
+/// A unit or a placed object a condition reads, by guid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Party {
+    Unit(u64),
+    Object(u64),
+}
+
+/// A party's row, read on the first fact that needs it.
+enum Body {
+    Unit(WorldEntity),
+    Object(GameObject),
+    Gone,
+}
+
+/// The facts of one check. Each kind of fact is read at most once per subject, so one `Check`
+/// gates any number of rows for the same Character and source; a check reads nothing until a
+/// condition asks.
+pub(crate) struct Check<'a> {
+    ctx: &'a ReducerContext,
+    parties: [Option<Party>; 2],
+    bodies: [Option<Body>; 2],
+    map_id: Option<u32>,
+    subjects: [Option<Option<SubjectFacts>>; 2],
+    items: [Option<Vec<(u8, u32, u32)>>; 2],
+    auras: [Option<Vec<(u32, u8)>>; 2],
+    skills: [Option<Vec<(u32, u16)>>; 2],
+    quests: BTreeMap<(usize, u32), QuestState>,
+    reputation: BTreeMap<(usize, u32), Option<u8>>,
+}
+
+fn slot(who: Subject) -> usize {
+    match who {
+        Subject::Target => 0,
+        Subject::Source => 1,
+    }
+}
+
+impl<'a> Check<'a> {
+    pub(crate) fn new(ctx: &'a ReducerContext) -> Self {
+        Self {
+            ctx,
+            parties: [None, None],
+            bodies: [None, None],
+            map_id: None,
+            subjects: [None, None],
+            items: [None, None],
+            auras: [None, None],
+            skills: [None, None],
+            quests: BTreeMap::new(),
+            reputation: BTreeMap::new(),
+        }
+    }
+
+    /// A check on Character `character_guid` with no source, as vmangos checks quest conditions.
+    pub(crate) fn for_character(ctx: &'a ReducerContext, character_guid: u64) -> Self {
+        Self::new(ctx).target(Party::Unit(character_guid))
+    }
+
+    pub(crate) fn target(mut self, party: Party) -> Self {
+        self.parties[0] = Some(party);
+        self
+    }
+
+    pub(crate) fn source(mut self, party: Party) -> Self {
+        self.parties[1] = Some(party);
+        self
+    }
+
+    pub(crate) fn on_map(mut self, map_id: u32) -> Self {
+        self.map_id = Some(map_id);
+        self
+    }
+
+    /// Only a condition the check answers true passes; 0 is no condition.
+    pub(crate) fn holds(&mut self, id: u32) -> bool {
+        id == 0 || self.evaluate(id) == Ok(true)
+    }
+
+    pub(crate) fn evaluate(&mut self, id: u32) -> Result<bool, Unavailable> {
+        let ctx = self.ctx;
+        condition::evaluate(id, self, |id| stored(ctx, id))
+    }
+
+    /// A gossip option's stored `(cond_type, value1, value2)`.
+    pub(crate) fn evaluate_option(
+        &mut self,
+        (kind, value1, value2): (u32, u32, u32),
+    ) -> Result<bool, Unavailable> {
+        let ctx = self.ctx;
+        condition::evaluate_option(kind, value1, value2, self, |id| stored(ctx, id))
+    }
+
+    fn body(&mut self, who: Subject) -> Option<&Body> {
+        let index = slot(who);
+        if self.bodies[index].is_none() {
+            let db = &self.ctx.db;
+            let body = match self.parties[index]? {
+                Party::Unit(guid) => db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .map_or(Body::Gone, Body::Unit),
+                Party::Object(guid) => db
+                    .game_gameobject()
+                    .guid()
+                    .find(guid)
+                    .map_or(Body::Gone, Body::Object),
+            };
+            self.bodies[index] = Some(body);
+        }
+        self.bodies[index].as_ref()
+    }
+
+    fn unit(&mut self, who: Subject) -> Option<&WorldEntity> {
+        match self.body(who)? {
+            Body::Unit(unit) => Some(unit),
+            Body::Object(_) | Body::Gone => None,
+        }
+    }
+
+    fn character(&mut self, who: Subject) -> Option<u64> {
+        self.unit(who)
+            .filter(|unit| unit.is_player())
+            .map(|unit| unit.guid)
+    }
+
+    /// The map and point of a subject.
+    fn place(&mut self, who: Subject) -> Option<(u32, [f32; 3])> {
+        let ctx = self.ctx;
+        Some(match self.body(who)? {
+            Body::Unit(unit) => {
+                let at = crate::world::position(ctx, unit);
+                (unit.map_id, [at.x, at.y, at.z])
+            }
+            Body::Object(object) => (object.map_id, [object.x, object.y, object.z]),
+            Body::Gone => return None,
+        })
+    }
+}
+
+fn unit_facts(ctx: &ReducerContext, unit: &WorldEntity) -> SubjectFacts {
+    let percent = |value: u32, max: u32| {
+        if max == 0 {
+            0.0
+        } else {
+            value as f32 * 100.0 / max as f32
+        }
+    };
+    let mana = if unit.power_type() == lyracore_shared::packing::power_type::MANA {
+        percent(unit.power, unit.max_power)
+    } else if unit.reserve_power_type == lyracore_shared::packing::power_type::MANA {
+        percent(unit.reserve_power, unit.reserve_max_power)
+    } else {
+        0.0
+    };
+    let player = unit.is_player();
+    SubjectFacts {
+        kind: if player {
+            ObjectKind::Character
+        } else {
+            ObjectKind::Creature
+        },
+        entry: if player { 0 } else { unit.entry },
+        spawn_guid: if player {
+            0
+        } else {
+            creature_spawn_guid(ctx, unit.guid)
+        },
+        level: unit.level,
+        race: unit.race(),
+        class: unit.class(),
+        gender: ((unit.unit_bytes_0 >> 16) & 0xff) as u8,
+        alive: !unit.dead && unit.health > 0,
+        in_combat: unit.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0,
+        health_percent: percent(unit.health, unit.max_health),
+        mana_percent: mana,
+        player_owned: player || unit.has_character_owner(),
+    }
+}
+
+/// The World Source guid of a creature, or of the spawn an Instance copied it from; 0 for a
+/// creature with no World Source spawn.
+fn creature_spawn_guid(ctx: &ReducerContext, guid: u64) -> u32 {
+    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(guid) else {
+        return 0;
+    };
+    let placed = if spawn.source_guid != 0 {
+        spawn.source_guid
+    } else {
+        spawn.guid
+    };
+    lyracore_shared::guid::creature_spawn_id(placed)
+}
+
+/// The World Source guid of a placed object; 0 for an Instance copy, a pool point or a Shard-local
+/// object, which keep no World Source guid.
+fn gameobject_spawn_guid(guid: u64) -> u32 {
+    let low = lyracore_shared::guid::low(guid);
+    if low >> 32 != 0 {
+        0
+    } else {
+        low as u32
+    }
+}
+
+impl ConditionFacts for Check<'_> {
+    fn subject(&mut self, who: Subject) -> Option<SubjectFacts> {
+        if let Some(facts) = self.subjects[slot(who)] {
+            return facts;
+        }
+        let ctx = self.ctx;
+        let facts = match self.body(who) {
+            Some(Body::Unit(unit)) => Some(unit_facts(ctx, unit)),
+            Some(Body::Object(object)) => Some(SubjectFacts {
+                kind: ObjectKind::GameObject,
+                entry: object.template_entry,
+                spawn_guid: gameobject_spawn_guid(object.guid),
+                alive: true,
+                ..SubjectFacts::default()
+            }),
+            Some(Body::Gone) | None => None,
+        };
+        self.subjects[slot(who)] = Some(facts);
+        facts
+    }
+
+    fn map_id(&mut self) -> Option<u32> {
+        if self.map_id.is_none() {
+            let map_id = [Subject::Source, Subject::Target]
+                .into_iter()
+                .find_map(|who| self.place(who).map(|(map_id, _)| map_id));
+            self.map_id = map_id;
+        }
+        self.map_id
+    }
+
+    fn position(&mut self, who: Subject) -> Option<[f32; 3]> {
+        self.place(who).map(|(_, at)| at)
+    }
+
+    fn zone_and_area(&mut self, who: Subject) -> Option<(u32, u32)> {
+        let (map_id, [x, y, _]) = self.place(who)?;
+        let area = crate::terrain::area_at(self.ctx, map_id, x, y)?;
+        Some((crate::terrain::zone_of(&area), area.id))
+    }
+
+    fn quest(&mut self, who: Subject, quest: u32) -> Option<QuestState> {
+        let character = self.character(who)?;
+        let key = (slot(who), quest);
+        if let Some(state) = self.quests.get(&key) {
+            return Some(*state);
+        }
+        let state = quest_state(self.ctx, character, quest);
+        self.quests.insert(key, state);
+        Some(state)
+    }
+
+    fn game_event_running(&mut self, event: u32) -> Option<bool> {
+        Some(crate::game_events::running(self.ctx, event))
+    }
+
+    fn has_aura(&mut self, who: Subject, spell: u32, effect: Option<u8>) -> Option<bool> {
+        let auras = self.auras(who)?;
+        Some(
+            auras
+                .iter()
+                .any(|&(id, index)| id == spell && effect.is_none_or(|effect| effect == index)),
+        )
+    }
+
+    fn argent_dawn_commission(&mut self, who: Subject) -> Option<bool> {
+        let ctx = self.ctx;
+        let auras = self.auras(who)?;
+        Some(auras.iter().any(|&(spell, _)| {
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(spell)
+                .is_some_and(|spell| {
+                    spell.attributes & COMMISSION_ATTRIBUTES != 0
+                        && spell.visual_id == COMMISSION_VISUAL
+                })
+        }))
+    }
+
+    fn item_count(&mut self, who: Subject, item: u32, with_bank: bool) -> Option<u32> {
+        let items = self.items(who)?;
+        Some(
+            items
+                .iter()
+                .filter(|&&(slot, entry, _)| {
+                    entry == item
+                        && (crate::items::is_carried_slot(slot)
+                            || with_bank && crate::items::is_bank_slot(slot))
+                })
+                .map(|&(_, _, count)| count)
+                .sum(),
+        )
+    }
+
+    fn item_equipped(&mut self, who: Subject, item: u32) -> Option<bool> {
+        let items = self.items(who)?;
+        Some(
+            items
+                .iter()
+                .any(|&(slot, entry, _)| entry == item && slot <= crate::items::equip_slot::END),
+        )
+    }
+
+    fn reputation_rank(&mut self, who: Subject, faction: u32) -> Option<u8> {
+        let character = self.character(who)?;
+        let key = (slot(who), faction);
+        if let Some(rank) = self.reputation.get(&key) {
+            return *rank;
+        }
+        let rank =
+            crate::reputation::rank_and_war(self.ctx, character, faction).map(|(rank, _)| rank);
+        self.reputation.insert(key, rank);
+        rank
+    }
+
+    fn skill(&mut self, who: Subject, skill: u32) -> Option<Option<u16>> {
+        let character = self.character(who)?;
+        let ctx = self.ctx;
+        let skills = self.skills[slot(who)].get_or_insert_with(|| {
+            ctx.db
+                .game_player_skill()
+                .by_character()
+                .filter(&character)
+                .map(|row| (row.skill_line, row.current))
+                .collect()
+        });
+        Some(
+            skills
+                .iter()
+                .find(|&&(line, _)| line == skill)
+                .map(|&(_, value)| value),
+        )
+    }
+
+    fn knows_spell(&mut self, who: Subject, spell: u32) -> Option<bool> {
+        let character = self.character(who)?;
+        Some(
+            self.ctx
+                .db
+                .game_player_spell()
+                .by_character_spell()
+                .filter((character, spell))
+                .next()
+                .is_some(),
+        )
+    }
+
+    fn has_pet(&mut self, who: Subject) -> Option<bool> {
+        let unit = self.unit(who)?.guid;
+        Some(crate::creatures::pet::pet_of(self.ctx, unit).is_some())
+    }
+
+    fn in_group(&mut self, who: Subject) -> Option<bool> {
+        let character = self.character(who)?;
+        Some(crate::group::group_of(self.ctx, character).is_some())
+    }
+
+    fn honor_rank(&mut self, who: Subject) -> Option<u8> {
+        let character = self.character(who)?;
+        Some(crate::honor::current_visual_rank(self.ctx, character))
+    }
+
+    fn area_explored(&mut self, who: Subject, area: u32) -> Option<bool> {
+        let character = self.character(who)?;
+        let Some(area) = self.ctx.db.game_area().id().find(area) else {
+            return Some(false);
+        };
+        Some(
+            area.area_bit >= 0
+                && self
+                    .ctx
+                    .db
+                    .game_character_explored()
+                    .by_character()
+                    .filter(&character)
+                    .any(|row| row.area_bit == area.area_bit),
+        )
+    }
+
+    /// The Realm Clock runs on UTC.
+    fn clock(&mut self) -> Option<(u32, u32)> {
+        let minutes = crate::time::now_secs(self.ctx) / 60;
+        Some((((minutes / 60) % 24) as u32, (minutes % 60) as u32))
+    }
+}
+
+impl Check<'_> {
+    fn auras(&mut self, who: Subject) -> Option<&Vec<(u32, u8)>> {
+        let guid = self.unit(who)?.guid;
+        let ctx = self.ctx;
+        Some(self.auras[slot(who)].get_or_insert_with(|| {
+            crate::spell::tables::auras_on(ctx, guid)
+                .map(|aura| (aura.spell_id, (aura.effect_id & 0b11) as u8))
+                .collect()
+        }))
+    }
+
+    fn items(&mut self, who: Subject) -> Option<&Vec<(u8, u32, u32)>> {
+        let character = self.character(who)?;
+        let ctx = self.ctx;
+        Some(self.items[slot(who)].get_or_insert_with(|| {
+            ctx.db
+                .game_item_instance()
+                .by_owner_guid()
+                .filter(&character)
+                .map(|item| (item.slot, item.entry, item.stack_count))
+                .collect()
+        }))
+    }
+}
+
+/// vmangos `Player` quest status: a rewarded repeatable quest reads as never taken.
+pub(crate) fn quest_state(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    quest_entry: u32,
+) -> QuestState {
+    let Some(template) = ctx.db.game_quest_template().entry().find(quest_entry) else {
+        return QuestState::Missing;
+    };
+    let Some(quest) = ctx
+        .db
+        .game_character_quest()
+        .by_character_quest()
+        .filter((character_guid, quest_entry))
+        .next()
+    else {
+        return QuestState::Absent;
+    };
+    if quest.rewarded {
+        if template.repeatable {
+            QuestState::Absent
+        } else {
+            QuestState::Rewarded
+        }
+    } else if quest.failed {
+        QuestState::Failed
+    } else if crate::quest::quest_is_complete(ctx, &quest) {
+        QuestState::Complete
+    } else {
+        QuestState::Incomplete
+    }
+}

@@ -313,6 +313,11 @@ pub(crate) fn current_rank(ctx: &ReducerContext, character_guid: u64) -> u8 {
         .map_or(0, |row| row.rank())
 }
 
+/// The rank number the client shows for the Honor Rank a Character holds now, 0 to 14.
+pub(crate) fn current_visual_rank(ctx: &ReducerContext, character_guid: u64) -> u8 {
+    rank::visual_rank(current_rank(ctx, character_guid))
+}
+
 /// The highest Honor Rank a Character has held; an item's rank requirement reads it.
 pub(crate) fn highest_rank(ctx: &ReducerContext, character_guid: u64) -> u8 {
     ctx.db
@@ -339,7 +344,7 @@ pub(crate) fn vendor_discount_pct(
         .id()
         .find(faction_template)
         .is_some_and(|template| RANK_DISCOUNT_FACTIONS.contains(&template.faction));
-    let visual_rank = rank::visual_rank(current_rank(ctx, character_guid));
+    let visual_rank = current_visual_rank(ctx, character_guid);
     if ranked_faction && visual_rank >= RANK_DISCOUNT_VISUAL_RANK {
         10
     } else {
