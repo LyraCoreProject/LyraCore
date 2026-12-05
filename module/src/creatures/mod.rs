@@ -15,6 +15,8 @@ pub(crate) mod pet_care;
 pub(crate) mod pet_power;
 mod pet_progression;
 pub(crate) mod pet_spell;
+mod pet_stats;
+pub(crate) mod pet_training;
 pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod spawn;
@@ -61,7 +63,7 @@ pub use hunter_pet::PetKind;
 pub(crate) use hunter_pet::{
     abandon_pet, call_hunter_pet, check_pet_gates, clear_live_pet_kind, hunter_pet_for_owner,
     live_pet_kind, mark_summoned_pet, publish_hunter_pet_protocol, rename_hunter_pet,
-    restore_hunter_pet, revive_hunter_pet, tame_creature, PetRenameRefusal, PetSummonRefusal,
+    restore_hunter_pet, revive_hunter_pet, tame_effect, PetRenameRefusal, PetSummonRefusal,
     PET_NAME_INVALID,
 };
 
@@ -76,6 +78,10 @@ pub(crate) use pet_care::{
     apply_item_target_spell, drain_pet_happiness, on_pet_death, scale_hunter_pet_swing,
 };
 
+pub(crate) use pet_stats::{
+    agility_armor as pet_agility_armor, owner_levelled, pet_sheet, pet_swing_range,
+};
+
 pub use pet_progression::PetHappinessState;
 pub(crate) use pet_progression::{
     award_hunter_pet_kill_progression, pet_xp_to_next_level, update_pet_loyalty_from_care,
@@ -88,8 +94,7 @@ pub(crate) use spawn::build_creature_from_template;
 pub(crate) use spawn::{
     build_creature_entity, clear_gossip_menu_override, clear_gossip_menu_overrides_for_instance,
     creature_spawn_evidence, current_life_seq, insert_creature_entity, rolled_creature_stats,
-    scale_creature_damage_for_level, scale_health_for_rank, set_creature_gossip_menu,
-    template_mana,
+    scale_health_for_rank, set_creature_gossip_menu, template_mana,
 };
 
 pub(crate) use tick::{
@@ -109,6 +114,8 @@ pub(crate) use hunter_pet_aura::{
 pub(crate) use pet::{sweep_delete_game_pet_command, sweep_transfer_game_pet_command};
 
 pub(crate) use pet_spell::{sweep_delete_game_pet_bar, sweep_transfer_game_pet_bar};
+
+pub(crate) use pet_training::{sweep_delete_game_pet_state, sweep_transfer_game_pet_state};
 
 pub(crate) use stable::{sweep_delete_game_character_stable, sweep_transfer_game_character_stable};
 

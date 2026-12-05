@@ -431,6 +431,19 @@ fn service_available(
                 })
                 && crate::trainer::validate_trainer_interaction(ctx, actor, npc.guid).is_ok()
         }
+        // vmangos `Player::PrepareGossipMenu`: a Hunter's pet trainer, for a pet with spells.
+        gossip_option::UNLEARNPETSKILLS => {
+            use crate::game_creature_template;
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(npc.entry)
+                .is_some_and(|trainer| {
+                    trainer.trainer_type == lyracore_shared::trainer::trainer_type::PETS
+                        && trainer.trainer_class == crate::creatures::hunter_pet::CLASS_HUNTER
+                })
+                && crate::creatures::pet_training::untrain_offer(ctx, actor.guid).is_some()
+        }
         gossip_option::TAXI => npc.npc_flags & npc_flags::TAXI != 0,
         gossip_option::BANKER => npc.npc_flags & npc_flags::BANKER != 0,
         gossip_option::PETITIONER => npc.npc_flags & npc_flags::PETITIONER != 0,

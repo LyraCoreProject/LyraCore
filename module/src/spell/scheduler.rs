@@ -282,6 +282,25 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
     expires_at <= now && eff_kind != A_STEALTH
 }
 
+/// A channelled spell's periodic trigger that fell due no later than its Aura's end is still owed
+/// when the pass runs after that end, as vmangos `Aura::Update` delivers it: the one tick of Tame
+/// Beast falls on the last instant of its channel. The spell row is read only for such an Aura.
+fn owes_channel_trigger(ctx: &ReducerContext, aura: &Aura) -> bool {
+    channel_trigger_owed(aura, |spell_id| {
+        ctx.db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .is_some_and(|spell| spell.channelled())
+    })
+}
+
+fn channel_trigger_owed(aura: &Aura, channelled: impl FnOnce(u32) -> bool) -> bool {
+    aura.eff_kind == A_PERIODIC_TRIGGER
+        && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch()
+        && channelled(aura.spell_id)
+}
+
 // Run periodic effects before expiry so the final tick at the boundary is delivered.
 #[reducer]
 pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
@@ -299,7 +318,7 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
     let mut due: Vec<Aura> = auras
         .by_next_tick()
         .filter(1..=now_micros)
-        .filter(|a| a.expires_at >= now && a.period_ms > 0)
+        .filter(|a| a.period_ms > 0 && (a.expires_at >= now || owes_channel_trigger(ctx, a)))
         .filter(|a| !ground_area::gave(ctx, a.id))
         .collect();
     super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
@@ -740,6 +759,10 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             log::info!(
                 "channel tick: caster {caster_guid}'s trigger {trigger_spell} at {channel_target} did not resolve: {e}"
             );
+            // vmangos `Spell::CheckCast` sends a triggered tame's failure as well.
+            if let Some(refusal) = e.pet_refusal {
+                crate::native::pet::pet_refused(ctx, caster_guid, refusal);
+            }
         }
     }
 
@@ -881,5 +904,64 @@ mod expiry_tests {
         assert!(!is_due_for_expiry(A_STEALTH, expires_at, expires_at));
         assert!(!is_due_for_expiry(A_STEALTH, expires_at, long_past));
         assert!(is_due_for_expiry(A_MOD_STAT, expires_at, long_past));
+    }
+
+    fn trigger(eff_kind: u8, next_tick_micros: i64) -> Aura {
+        Aura {
+            id: 1,
+            target_guid: 7,
+            caster_guid: 3,
+            spell_id: 1515,
+            slot: 0,
+            level: 10,
+            flags: 0,
+            applied_at: Timestamp::from_micros_since_unix_epoch(0),
+            expires_at: Timestamp::from_micros_since_unix_epoch(20_000_000),
+            effect_id: 1515 << 2,
+            eff_kind,
+            amount: 0,
+            eff_p0: 0,
+            eff_p0_kind: 0,
+            eff_p1: 13481,
+            period_ms: 20_000,
+            amount_remaining: 0,
+            stacks: 1,
+            next_tick_micros,
+            // Every periodic trigger aims at a unit, channelled or not.
+            channel_target: 7,
+            enters_combat: false,
+            proc_flags: 0,
+            proc_chance: 0,
+            proc_ppm: 0.0,
+            proc_ex: 0,
+            proc_school_mask: 0,
+            proc_family_name: 0,
+            proc_family_flags: 0,
+            proc_charges: 0,
+            proc_icd_ms: 0,
+            proc_ready_micros: 0,
+        }
+    }
+
+    #[test]
+    fn only_a_channels_trigger_due_at_its_end_is_owed() {
+        let channel = |_| true;
+        let not_channel = |_| false;
+        assert!(channel_trigger_owed(
+            &trigger(A_PERIODIC_TRIGGER, 20_000_000),
+            channel
+        ));
+        assert!(!channel_trigger_owed(
+            &trigger(A_PERIODIC_TRIGGER, 20_000_001),
+            channel
+        ));
+        assert!(!channel_trigger_owed(
+            &trigger(A_PERIODIC_TRIGGER, 20_000_000),
+            not_channel
+        ));
+        assert!(!channel_trigger_owed(
+            &trigger(A_PERIODIC_DAMAGE, 20_000_000),
+            channel
+        ));
     }
 }

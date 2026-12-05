@@ -348,12 +348,14 @@ fn a_creature_ai_reimport_replaces_every_relay_row_package_texts_included() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_pets_reimport_replaces_every_pet_create_spell_and_level_stat() {
+fn a_pets_reimport_replaces_every_table_of_the_pets_family() {
     reimport(
         "pets",
         &[
             over("game_pet_create_spell", "creature_entry", 900_001),
             over("game_pet_level_stats", "id", 900_001),
+            over("game_pet_owner_aura", "id", 900_001),
+            over("game_pet_teach_spell", "id", 900_001),
         ],
         none,
     );

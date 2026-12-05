@@ -97,12 +97,36 @@ fn is_valid_pet_target(
                     && t.unit_flags & 0x0000_0202 == 0
                     && crate::combat::is_hostile_target(ctx, owner, &t);
             }
-            !t.dead
+            // vmangos `PetAI`: a pet whose owner is mounted attacks nothing.
+            owner.mount_display_id == 0
+                && !t.dead
                 && !t.is_player()
                 && !crate::faction::is_friendly(ctx, owner.faction_template, t.faction_template)
         }
         None => false,
     }
+}
+
+/// vmangos `Pet::IsEnabled`: a pet's bar takes no order while its owner is mounted.
+pub(crate) fn bar_enabled(ctx: &ReducerContext, pet: &WorldEntity) -> bool {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(pet.owner_guid)
+        .is_none_or(|owner| owner.mount_display_id == 0)
+}
+
+/// vmangos `Pet::SetEnabled`: mounting calls the pet off and disables its bar, and dismounting
+/// enables it again.
+pub(crate) fn owner_mount_changed(ctx: &ReducerContext, owner: &WorldEntity) {
+    let Some(pet) = pet_of(ctx, owner.guid) else {
+        return;
+    };
+    if owner.mount_display_id != 0 {
+        call_off(ctx, pet.guid);
+        cancel_attack_order(ctx, owner.guid);
+    }
+    crate::native::pet::mode_changed(ctx, &pet);
 }
 
 fn nearest_hostile_near(
@@ -112,6 +136,9 @@ fn nearest_hostile_near(
 ) -> Option<u64> {
     let mut best: Option<(u64, f32)> = None;
     let guardian = super::guardian::is_guardian(ctx, pet.guid);
+    if !guardian && owner.mount_display_id != 0 {
+        return None;
+    }
     let pet_at = crate::world::position(ctx, pet);
     for e in crate::helpers::entities_near(
         ctx,
@@ -182,10 +209,19 @@ pub(crate) fn apply_pet_command(
             } else {
                 set_pet_command(ctx, owner_guid, cmd, id, cmd_target);
             }
+            super::pet_training::remember_react(ctx, &pet, id);
         }
         _ => {}
     }
     Ok(())
+}
+
+/// A built pet takes the react state it left the world with.
+pub(super) fn restore_react(ctx: &ReducerContext, owner_guid: u64, react: u8) {
+    let (command, held, target) = pet_command_state(ctx, owner_guid);
+    if held != react {
+        set_pet_command(ctx, owner_guid, command, react, target);
+    }
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -331,7 +367,7 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
         Some(tmpl) => {
             let at = crate::world::position(ctx, &caster).pose();
             let mut pet = build_pet_entity(ctx, &caster, &tmpl, at);
-            super::pet_power::take_owner_level(ctx, &mut pet, caster.level);
+            super::pet_stats::take_level(ctx, &mut pet, PetKind::Summoned, caster.level);
             let pet_guid = pet.guid;
             super::spawn::insert_creature_entity(ctx, pet);
             super::mark_summoned_pet(ctx, pet_guid);

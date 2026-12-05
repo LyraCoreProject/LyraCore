@@ -156,8 +156,10 @@ def check_pet_level_scaling(host):
     entry = 51006
     host.restore('game_creature_template', f'entry = {entry}')
     host.restore('game_creature_level_stats', f'entry = {entry}')
-    host.sql(f'UPDATE game_creature_template SET creature_family = 5, level = 10, max_level = 10, health = 100, max_level_health = 100, npc_flags = 0, rank = 3, damage_min = 20, damage_max = 30 WHERE entry = {entry}')
-    for source, name, expected in [('vmangos', 'Petimport', (22, 33)), ('classic-db', 'Petclassic', (55, 82))]:
+    host.sql(f'UPDATE game_creature_template SET creature_type = 1, type_flags = 1, creature_family = 5, level = 10, max_level = 10, health = 100, max_level_health = 100, npc_flags = 0, rank = 3, damage_min = 20, damage_max = 30, base_attack_time_ms = 2000 WHERE entry = {entry}')
+    # vmangos `Pet::InitStatsForLevel`: a level 11 Hunter pet on a 2 s swing deals 11 * 1.05 * 1.15
+    # to 11 * 1.05 * 1.45, whatever creature stats the source gave its beast.
+    for source, name, expected in [('vmangos', 'Petimport', (13, 16)), ('classic-db', 'Petclassic', (13, 16))]:
         host.sql(f'DELETE FROM game_creature_level_stats WHERE entry = {entry}')
         if source == 'vmangos':
             host.sql(f'INSERT INTO game_creature_level_stats (id,entry,level,health,damage_min,damage_max,armor) VALUES ({(entry << 8) | 10},{entry},10,100,20,30,0)')
@@ -2243,8 +2245,8 @@ def check_pets(host):
         worlds.append((world, world.guid))
     (owner, owner_guid), (observer, observer_guid) = worlds
     host.call('debug_set_level', [owner_guid, 60])
-    host.restore('game_creature_template', 'entry = 51006', 'creature_family', 'level', 'health', 'npc_flags')
-    host.sql('UPDATE game_creature_template SET creature_family = 5, level = 5, health = 100, npc_flags = 0 WHERE entry = 51006')
+    host.restore('game_creature_template', 'entry = 51006', 'creature_type', 'type_flags', 'creature_family', 'level', 'health', 'npc_flags')
+    host.sql('UPDATE game_creature_template SET creature_type = 1, type_flags = 1, creature_family = 5, level = 5, health = 100, npc_flags = 0 WHERE entry = 51006')
     wild = spawn(host, owner_guid, 51006, 5)
     owner.collect()
     observer.collect()
@@ -2939,8 +2941,8 @@ def check_member_stats(host):
 
     unit_bytes = host.rows(f'SELECT unit_bytes_0 FROM game_world_entity WHERE guid = {peer_guid}')[0][0]
     host.sql(f'UPDATE game_world_entity SET unit_bytes_0 = {(unit_bytes & ~0xff00) | 0x0300} WHERE guid = {peer_guid}')
-    host.restore('game_creature_template', 'entry = 51006', 'creature_family', 'npc_flags')
-    host.sql('UPDATE game_creature_template SET creature_family = 5, npc_flags = 0 WHERE entry = 51006')
+    host.restore('game_creature_template', 'entry = 51006', 'creature_type', 'type_flags', 'creature_family', 'npc_flags')
+    host.sql('UPDATE game_creature_template SET creature_type = 1, type_flags = 1, creature_family = 5, npc_flags = 0 WHERE entry = 51006')
     wild = spawn(host, peer_guid, 51006, 3)
     host.sql(f'UPDATE game_world_entity SET level = 1 WHERE guid = {wild}')
     host.call('debug_force_cast_at', [peer_guid, 50300, wild])

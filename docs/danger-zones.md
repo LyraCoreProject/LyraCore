@@ -1033,6 +1033,20 @@ cooldowns under its owner's pet GUID. `import-world.sh` fails below 330 `game_pe
 or 470 `game_pet_level_stats` rows ([floors](../importer/manifests/vmangos-floors.md)). A blob from
 an older Shard has no bars, so each pet takes a new bar at its next build.
 
+### Pet training migration
+
+`game_pet_level_stats` gains `strength`, `agility`, `stamina`, `damage_min` and `damage_max`,
+`game_creature_family` gains `skill_line` and `game_skill_ability` gains `training_points`, all
+END-appended with zero defaults, so the publish disconnects every client; no repair is needed.
+`game_pet_state`, `game_pet_teach_spell` and `game_pet_owner_aura` are new private tables. Reimport
+`dbc`, `pets` and `spell` after the publish
+([data ingestion](data-ingestion.md#full-source-import)): until then no spell costs training
+points and no family passive applies, a pet's Strength, Agility and Stamina read 0, and Tame Beast
+tames nothing. A blob from an older Shard has no `game_pet_state`, so each pet arrives Defensive.
+The `migrate_character` argument's `hunter_pet` gains `spells`, `buttons`, `react_state`,
+`untrain_cost` and `untrained_at_secs`, so use the Character Migration tool from the same revision
+as the Module.
+
 ### PvP Flag persistence migration
 
 `game_character` gains `pvp_flagged` and `pvp_desired`, END-appended with default false. An older

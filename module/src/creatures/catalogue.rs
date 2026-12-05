@@ -51,7 +51,8 @@ impl PetCreateSpell {
     }
 }
 
-/// A summoned pet's stats at its owner's level, as vmangos `pet_levelstats` holds them.
+/// A pet's stats at a level, as vmangos `pet_levelstats` holds them: a summoned pet's under its
+/// own entry, every Hunter pet's under `HUNTER_PET_STATS_ENTRY`.
 #[table(accessor = game_pet_level_stats)]
 pub struct PetLevelStats {
     /// `entry << 8 | level`.
@@ -64,9 +65,56 @@ pub struct PetLevelStats {
     pub armor: u32,
     pub intellect: u32,
     pub spirit: u32,
+    #[default(0u32)]
+    pub strength: u32,
+    #[default(0u32)]
+    pub agility: u32,
+    #[default(0u32)]
+    pub stamina: u32,
+    /// The swing range of a summoned pet; zero in either leaves the creature's own range.
+    #[default(0.0f32)]
+    pub damage_min: f32,
+    #[default(0.0f32)]
+    pub damage_max: f32,
 }
 
-crate::outside_table_catalog!(game_pet_create_spell, game_pet_level_stats);
+/// vmangos `Pet::InitStatsForLevel`: every Hunter pet reads the rows of entry 1.
+pub(crate) const HUNTER_PET_STATS_ENTRY: u32 = 1;
+
+/// The Aura a pet takes while its owner knows or holds `spell_id`, as vmangos `spell_pet_auras`
+/// holds it; `pet_entry` 0 is every pet.
+#[table(accessor = game_pet_owner_aura)]
+pub struct PetOwnerAura {
+    /// `spell_id << 32 | pet_entry`.
+    #[primary_key]
+    pub id: u64,
+    pub spell_id: u32,
+    pub pet_entry: u32,
+    pub aura_spell: u32,
+}
+
+/// The learn spell a pet of `creature_entry` came with for one of its create spells: vmangos
+/// `Pet::InitPetCreateSpells` makes it a teach spell of the tamed pet.
+#[table(accessor = game_pet_teach_spell)]
+pub struct PetTeachSpell {
+    /// `creature_entry << 32 | pet_spell`.
+    #[primary_key]
+    pub id: u64,
+    pub creature_entry: u32,
+    pub pet_spell: u32,
+    pub learn_spell: u32,
+}
+
+pub(crate) fn pet_teach_key(creature_entry: u32, pet_spell: u32) -> u64 {
+    (u64::from(creature_entry) << 32) | u64::from(pet_spell)
+}
+
+crate::outside_table_catalog!(
+    game_pet_create_spell,
+    game_pet_level_stats,
+    game_pet_owner_aura,
+    game_pet_teach_spell
+);
 
 pub(crate) fn pet_level_stats(
     ctx: &ReducerContext,

@@ -2105,6 +2105,12 @@ fn apply_delegating_effect(
             }
             EffectHit::none()
         }
+        E_SCRIPTED if lyracore_shared::trainer::teaches_pet(e.kind, e.target) => {
+            if e.trigger_spell != 0 {
+                crate::creatures::pet_training::teach(ctx, target_guid, e.trigger_spell);
+            }
+            EffectHit::none()
+        }
         E_SCRIPTED => {
             if e.script_id != 0 {
                 // An earlier effect can change or remove this script after the cast Gates ran.
@@ -2185,9 +2191,7 @@ fn apply_character_effect(
             EffectHit::none()
         }
         E_TAME_CREATURE => {
-            if let Err(error) = crate::creatures::tame_creature(ctx, caster_guid, target_guid) {
-                log::info!("tame completion for caster {caster_guid} and target {target_guid} failed: {error}");
-            }
+            crate::creatures::tame_effect(ctx, caster_guid, target_guid);
             EffectHit::none()
         }
         E_SUMMON_OBJECT => {

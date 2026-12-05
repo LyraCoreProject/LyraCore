@@ -628,8 +628,9 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_PET_CANCEL_AURA(request) => {
             return super::pet::cancel_aura(ctx, guid, request.guid.guid(), request.id);
         }
-        // No pet has training points, so no pet has a spell to unlearn; pet_commands.toml.
-        ClientOpcodeMessage::CMSG_PET_UNLEARN(_) => return Ok(()),
+        ClientOpcodeMessage::CMSG_PET_UNLEARN(request) => {
+            return super::pet::unlearn(ctx, guid, request.pet.guid());
+        }
         ClientOpcodeMessage::CMSG_REQUEST_PET_INFO => {
             return super::pet::info(ctx, connection.connection_id, guid);
         }

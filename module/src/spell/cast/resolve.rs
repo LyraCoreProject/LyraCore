@@ -2171,13 +2171,9 @@ impl GateCheck<'_> {
                 }
                 Ok(())
             }
-            CastGate::Tame => crate::creatures::check_pet_gates(
-                ctx,
-                caster,
-                hdr.attributes_ex_2,
-                effects,
-                target_guid,
-            ),
+            CastGate::Tame => {
+                crate::creatures::check_pet_gates(ctx, caster, hdr, effects, target_guid)
+            }
             CastGate::Guardian => effects
                 .iter()
                 .filter(|effect| effect.kind == E_SUMMON_GUARDIANS)

@@ -507,6 +507,7 @@ pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
                 *p = fresh;
             }
         }
+        crate::creatures::owner_levelled(ctx, p.guid, p.level);
     }
     if leveled && p.level >= LEVEL_CAP {
         if let Some(mut character) = crate::helpers::character_by_guid(ctx, p.guid) {

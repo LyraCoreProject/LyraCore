@@ -105,6 +105,10 @@ cast_refusal_reasons! {
     Fizzle = 37,
     NotHere = 38,
     TryAgain = 39,
+    AlreadyBeingTamed = 40,
+    TooManySkills = 41,
+    TrainingPoints = 42,
+    NotKnown = 43,
 }
 
 impl CastRefusalReason {
