@@ -215,7 +215,7 @@ symbol = "plan"
 evidence = "Compatibility Manifest quests.unavailable-collect-objective; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Training the Beast 6086 cannot complete its taming sequence: the rod use loses its target, the reward wrapper is refused and the C++ aura callback is absent."
+description = "Training the Beast 6086 cannot complete its taming sequence: the rod use loses its target, the reward wrapper is refused and the C++ aura callback is absent. A taming rod spell carries SPELL_ATTR_EX2_SPECIAL_TAMING, so its start now runs the taming check that Tame Beast runs, but nothing casts the quest credit spell when its Aura ends: vmangos does that in the taming Aura callback in SpellAuras.cpp, which has no imported form."
 path = "module/src/items/ops.rs"
 symbol = "apply_item_use"
 evidence = "conformance/vmangos-port-census/event-credit-m4.md: quest 6086 source sequence."

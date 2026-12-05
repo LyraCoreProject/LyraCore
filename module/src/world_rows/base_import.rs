@@ -22,7 +22,7 @@ use crate::battleground::tables::{
 use crate::creatures::catalogue::{
     game_creature_defense, game_creature_display, game_creature_equipment,
     game_creature_level_stats, game_display_combat_reach, game_pet_create_spell,
-    game_pet_level_stats,
+    game_pet_level_stats, game_pet_owner_aura, game_pet_teach_spell,
 };
 use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
 use crate::creatures::population::{
@@ -279,6 +279,12 @@ pub(super) fn load(
         ),
         (PET_FAMILY, "game_pet_level_stats") => {
             keyed!(db, mode, rows, game_pet_level_stats.id, |row| row.id > 0)
+        }
+        (PET_FAMILY, "game_pet_owner_aura") => {
+            keyed!(db, mode, rows, game_pet_owner_aura.id, |row| row.id > 0)
+        }
+        (PET_FAMILY, "game_pet_teach_spell") => {
+            keyed!(db, mode, rows, game_pet_teach_spell.id, |row| row.id > 0)
         }
         (GLOBALS_FAMILY, table) => whole_globals_table(db, table, mode, rows),
         (CREATURE_FAMILY, "game_creature_spawn") => {

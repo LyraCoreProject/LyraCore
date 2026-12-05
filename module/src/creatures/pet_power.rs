@@ -1,5 +1,4 @@
 use lyracore_shared::packing::power_type::FOCUS;
-use spacetimedb::ReducerContext;
 
 use crate::WorldEntity;
 
@@ -19,19 +18,6 @@ pub(super) fn give_focus(pet: &mut WorldEntity) {
     pet.unit_bytes_0 = (pet.unit_bytes_0 & 0x00FF_FFFF) | u32::from(FOCUS) << 24;
     pet.max_power = MAX_FOCUS;
     pet.power = MAX_FOCUS;
-}
-
-/// A summoned pet with a stats row for its owner's level takes that level and the row's stats.
-pub(super) fn take_owner_level(ctx: &ReducerContext, pet: &mut WorldEntity, owner_level: u32) {
-    let Some(stats) = super::catalogue::pet_level_stats(ctx, pet.entry, owner_level) else {
-        return;
-    };
-    pet.level = owner_level;
-    pet.health = stats.health.max(1);
-    pet.max_health = pet.health;
-    pet.armor = stats.armor;
-    pet.power = stats.mana;
-    pet.max_power = stats.mana;
 }
 
 /// A Hunter pet's focus after `regenerations` focus ticks; `regen_rate` scales each tick.

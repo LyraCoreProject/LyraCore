@@ -1,7 +1,7 @@
 schema_version = 1
 id = "cast_and_interrupt"
 system = "spells"
-scope = "A Character can cast and interrupt spells and cancel active auras."
+scope = "A Character can cast and interrupt spells and cancel active auras. A channelled spell's periodic trigger delivers the tick that falls due at the channel's end, though no Aura pass runs at that instant, as vmangos Aura::Update does."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
 replies = ["0x0131", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
@@ -1020,6 +1020,12 @@ symbol = "WorldSession::HandleCastSpellOpcode"
 status = "unverified"
 
 [[known_gaps]]
+description = "A periodic Aura that is not a channelled spell's periodic trigger loses a tick that falls due exactly at its expiry unless an Aura pass runs at that instant; the pass runs every second. vmangos Aura::Update delivers it for every periodic Aura. In the World Source this is 1183 spells with a periodic Aura that are not channels, 415 of them periodic triggers such as Frost Trap Aura and Abolish Poison, and 120 channels whose periodic Aura is not a trigger, such as Mind Flay and Drain Life; 63 channels with a periodic trigger deliver the tick. The general rule is a follow-up for the Aura scheduler."
+path = "module/src/spell/scheduler.rs"
+symbol = "owes_channel_trigger"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::Update ticks while m_periodicTimer <= 0 to prevent a lost last tick. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, Aura types 3, 8, 20, 21, 23, 24, 53, 62, 64 and 89 under effects 6 and 35, a channel being attributesEx & 0x44."
+
+[[known_gaps]]
 description = "Only a create-item effect sends the SMSG_SPELLLOGEXECUTE execute log; vmangos also logs power drain (including Dismiss Pet's happiness drain, EffectPowerDrain), heal, energize, extra attacks, interrupt, dispel, resurrect, summon and other effects."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "finish_item_creation"
@@ -1198,3 +1204,13 @@ description = "A unit that holds its own Aura of a party Aura's family, such as 
 path = "module/src/spell/area_aura.rs"
 symbol = "give_copy"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp AreaAura::Update skips a unit only when it holds the rank SelectAuraRankForLevel picks, and Unit.cpp RemoveNoStackAurasDueToAuraHolder removes the lower rank of one chain."
+
+[[tests]]
+path = "module/tests/trigger_child_cast.rs"
+function = "a_channel_delivers_the_trigger_that_falls_due_at_its_end_between_aura_passes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "only_a_channels_trigger_due_at_its_end_is_owed"
+rung = "unit"

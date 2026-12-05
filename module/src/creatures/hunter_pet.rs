@@ -4,11 +4,11 @@ use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration, Timestamp
 use super::pet::game_pet_command;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 use crate::{
-    game_creature_family, game_creature_spawn, game_creature_template, game_spell_effect,
-    game_world_entity, CreatureTemplate, SpellEffect, WorldEntity,
+    game_aura, game_creature_family, game_creature_spawn, game_creature_template, game_spell,
+    game_spell_effect, game_world_entity, CreatureTemplate, Spell, SpellEffect, WorldEntity,
 };
 
-pub(super) const CLASS_HUNTER: u8 = 3;
+pub(crate) const CLASS_HUNTER: u8 = 3;
 const INITIAL_HAPPINESS: u32 = 166_500;
 const REVIVE_PET_SPELL: u32 = 982;
 // In 1.12, Rename Pet eligibility uses UNIT_FIELD_FLAGS rather than UNIT_FIELD_BYTES_2.
@@ -279,8 +279,7 @@ struct TameEligibility {
     target_level: u32,
     owner_level: u32,
     has_pet: bool,
-    family_present: bool,
-    family_tameable: bool,
+    tameable: bool,
 }
 
 impl TameEligibility {
@@ -317,7 +316,7 @@ impl TameEligibility {
             PetSummonRefusal::CreatureAlreadyOwned
         } else if self.target_level > self.owner_level {
             PetSummonRefusal::TooHighLevel
-        } else if !self.family_present || !self.family_tameable {
+        } else if !self.tameable {
             PetSummonRefusal::NotTameable
         } else {
             return Ok(());
@@ -332,9 +331,6 @@ fn eligibility(
     target: Option<&WorldEntity>,
 ) -> TameEligibility {
     let template = target.and_then(|row| ctx.db.game_creature_template().entry().find(row.entry));
-    let family = template
-        .as_ref()
-        .and_then(|template| creature_family(ctx, template));
     TameEligibility {
         caster_is_player: caster.is_player(),
         caster_owned: crate::helpers::character_by_guid(ctx, caster.guid).is_some(),
@@ -348,33 +344,37 @@ fn eligibility(
         owner_level: caster.level,
         has_pet: super::pet_of(ctx, caster.guid).is_some()
             || hunter_pet_for_owner(ctx, caster.guid).is_some_and(|pet| !tame_replaces(ctx, &pet)),
-        family_present: family.is_some(),
-        family_tameable: family.is_some_and(|row| row.pet_talent_type >= 0),
+        tameable: template.as_ref().is_some_and(tameable),
     }
 }
 
-fn creature_family(
+pub(super) fn creature_family(
     ctx: &ReducerContext,
-    template: &CreatureTemplate,
+    family_id: u32,
 ) -> Option<super::spawn::CreatureFamily> {
-    (template.creature_family != 0)
-        .then(|| {
-            ctx.db
-                .game_creature_family()
-                .family_id()
-                .find(template.creature_family as u32)
-        })
+    (family_id != 0)
+        .then(|| ctx.db.game_creature_family().family_id().find(family_id))
         .flatten()
 }
 
-/// Whether the entry's family is tameable (`pet_talent_type >= 0`), as the tame Gate decides.
+const CREATURE_TYPE_BEAST: u8 = 1;
+/// The client's CREATURE_TYPEFLAGS_TAMEABLE, imported from vmangos CREATURE_STATIC_FLAG_TAMEABLE.
+const TYPE_FLAG_TAMEABLE: u32 = 0x1;
+
+/// vmangos `CreatureInfo::isTameable`: a beast with a pet family and the tameable flag.
+fn tameable(template: &CreatureTemplate) -> bool {
+    template.creature_type == CREATURE_TYPE_BEAST
+        && template.creature_family != 0
+        && template.type_flags & TYPE_FLAG_TAMEABLE != 0
+}
+
+/// Whether a creature of the entry can be a Hunter pet, as the tame Gate decides.
 pub(crate) fn is_tameable(ctx: &ReducerContext, creature_entry: u32) -> bool {
     ctx.db
         .game_creature_template()
         .entry()
         .find(creature_entry)
-        .and_then(|template| creature_family(ctx, &template))
-        .is_some_and(|family| family.pet_talent_type >= 0)
+        .is_some_and(|template| tameable(&template))
 }
 
 // Until a `spell` reimport writes Revive Pet as E_REVIVE_PET, a tame replaces a dead pet.
@@ -412,21 +412,34 @@ fn validate_tame(
     eligibility(ctx, caster, target.as_ref()).validate()
 }
 
-pub(crate) fn tame_creature(
+/// The tame effect: tames the creature, or sends the Hunter the tame failure of a refused tame.
+pub(crate) fn tame_effect(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
+    if let Err(refusal) = tame_creature(ctx, caster_guid, target_guid) {
+        spacetimedb::log::info!("tame of {target_guid} by {caster_guid} failed: {refusal}");
+        if let Some(reason) = refusal.pet_refusal {
+            crate::native::pet::pet_refused(ctx, caster_guid, reason);
+        }
+    }
+}
+
+/// vmangos `Pet::CreateBaseAtCreature`: `m_loyaltyPoints = 1000` under loyalty level 1.
+const INITIAL_LOYALTY_POINTS: u32 = 1_000;
+
+fn tame_creature(
     ctx: &ReducerContext,
     caster_guid: u64,
     target_guid: u64,
-) -> Result<(), String> {
+) -> Result<(), CastGateRefusal> {
     let entities = ctx.db.game_world_entity();
     let caster = entities
         .guid()
         .find(caster_guid)
         .ok_or_else(|| "tame caster is not in world".to_string())?;
+    validate_tame(ctx, &caster, target_guid)?;
     let target = entities
         .guid()
         .find(target_guid)
         .ok_or_else(|| "tame target is not in world".to_string())?;
-    validate_tame(ctx, &caster, target_guid)?;
     // Stabled pets keep their numbers, so a new pet takes one the GUID Range has not issued.
     let pet_id = *crate::auth::reserve_guids(ctx, 1, u64::MAX)?.start();
 
@@ -460,12 +473,14 @@ pub(crate) fn tame_creature(
         owner_guid: caster.guid,
         creature_entry: target.entry,
         creature_family: template.creature_family as u32,
-        name: template.name.clone(),
+        // vmangos `Pet::CreateBaseAtCreature` names a new pet after its family.
+        name: creature_family(ctx, u32::from(template.creature_family))
+            .map_or_else(|| template.name.clone(), |family| family.name),
         rename_allowed: true,
         level: target.level,
         pet_xp: 0,
         loyalty_level: 1,
-        loyalty_progress: 0,
+        loyalty_progress: INITIAL_LOYALTY_POINTS,
         happiness: INITIAL_HAPPINESS,
         created_at: now,
         care_updated_at: now,
@@ -485,6 +500,9 @@ pub(crate) fn tame_creature(
         crate::world::position(ctx, &target).pose(),
         None,
     );
+    if let Some(live) = super::pet_of(ctx, caster.guid) {
+        super::pet_training::tamed(ctx, &live);
+    }
     Ok(())
 }
 
@@ -550,22 +568,66 @@ fn owner_pets(ctx: &ReducerContext, owner_guid: u64) -> (bool, Option<HunterPet>
 
 // vmangos `SPELL_ATTR_EX2_NO_ACTIVE_PETS`, 0x10000, which Tame Beast (1515) carries.
 const SPELL_ATTR_EX2_NO_ACTIVE_PETS: u32 = 0x0001_0000;
+// vmangos `SPELL_ATTR_EX2_SPECIAL_TAMING_FLAG`: Tame Beast, the 12 taming rod spells and Taming
+// Lesson (23356).
+const SPELL_ATTR_EX2_SPECIAL_TAMING: u32 = 0x0000_0400;
+
+/// Whether `target_guid` holds the Aura of a taming channel, its caster's included.
+fn being_tamed(ctx: &ReducerContext, target_guid: u64) -> bool {
+    let mut checked = Vec::new();
+    ctx.db
+        .game_aura()
+        .by_target()
+        .filter(&target_guid)
+        .any(|aura| {
+            if checked.contains(&aura.spell_id) {
+                return false;
+            }
+            checked.push(aura.spell_id);
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(aura.spell_id)
+                .is_some_and(|spell| spell.attributes_ex_2 & SPELL_ATTR_EX2_SPECIAL_TAMING != 0)
+        })
+}
+
+/// The Gate of a taming channel: vmangos `Spell::CheckCast` runs `CheckTamingSpell` when the
+/// channel starts, then refuses a beast another channel is taming.
+fn validate_taming_channel(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target_guid: u64,
+) -> Result<(), CastGateRefusal> {
+    validate_tame(ctx, caster, target_guid)?;
+    if being_tamed(ctx, target_guid) {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::AlreadyBeingTamed,
+            "the creature is already being tamed",
+        ));
+    }
+    Ok(())
+}
 
 /// The pet Gates of a cast, in vmangos `Spell::CheckCast` order: a spell that forbids an active
 /// pet, then each pet effect it holds.
 pub(crate) fn check_pet_gates(
     ctx: &ReducerContext,
     caster: &WorldEntity,
-    attributes_ex_2: u32,
+    spell: &Spell,
     effects: &[SpellEffect],
     target_guid: u64,
 ) -> Result<(), CastGateRefusal> {
+    let attributes_ex_2 = spell.attributes_ex_2;
     let has_effect = |kind| effects.iter().any(|effect| effect.kind == kind);
     if attributes_ex_2 & SPELL_ATTR_EX2_NO_ACTIVE_PETS != 0
         && caster.is_player()
         && super::pet_of(ctx, caster.guid).is_some()
     {
         return Err(PetSummonRefusal::AnotherPetOut.into());
+    }
+    if attributes_ex_2 & SPELL_ATTR_EX2_SPECIAL_TAMING != 0 {
+        validate_taming_channel(ctx, caster, target_guid)?;
     }
     if has_effect(E_TAME_CREATURE) {
         validate_tame(ctx, caster, target_guid)?;
@@ -575,6 +637,9 @@ pub(crate) fn check_pet_gates(
     }
     if effects.iter().any(is_call_pet) {
         validate_call_pet(ctx, caster)?;
+    }
+    if let Some(taught) = super::pet_training::taught_spell(effects) {
+        super::pet_training::check_learn(ctx, caster, spell, taught)?;
     }
     Ok(())
 }
@@ -762,10 +827,14 @@ fn materialize(
 ) {
     let mut live = super::pet::build_pet_entity(ctx, owner, template, at);
     live.level = pet.level;
-    if let Some(max_health) =
-        super::pet_progression::hunter_pet_max_health(ctx, template, pet.level)
-    {
-        live.max_health = max_health;
+    let kind = PetKind::Hunter { pet_id: pet.pet_id };
+    // A Shard that has not imported the Hunter pet level rows scales the template's health.
+    if !super::pet_stats::take_level(ctx, &mut live, kind, pet.level) {
+        if let Some(max_health) =
+            super::pet_progression::hunter_pet_max_health(ctx, template, pet.level)
+        {
+            live.max_health = max_health;
+        }
     }
     live.health = restored_health(live.max_health, pet.saved_health, revive_percent);
     // vmangos `Pet::LoadPetFromDB`: `SetPowerType(POWER_FOCUS)` fills focus at every load.
@@ -939,8 +1008,7 @@ mod tests {
             target_level: 9,
             owner_level: 10,
             has_pet: false,
-            family_present: true,
-            family_tameable: true,
+            tameable: true,
         }
     }
 
@@ -964,8 +1032,7 @@ mod tests {
             Box::new(|v| v.target_is_player = true),
             Box::new(|v| v.target_owned = true),
             Box::new(|v| v.target_level = v.owner_level + 1),
-            Box::new(|v| v.family_present = false),
-            Box::new(|v| v.family_tameable = false),
+            Box::new(|v| v.tameable = false),
         ];
         for mutate in cases {
             let mut value = eligible();
@@ -990,14 +1057,13 @@ mod tests {
                 Box::new(|v| v.target_level = v.owner_level + 1),
                 TooHighLevel,
             ),
-            (Box::new(|v| v.family_present = false), NotTameable),
-            (Box::new(|v| v.family_tameable = false), NotTameable),
+            (Box::new(|v| v.tameable = false), NotTameable),
             (
                 Box::new(|v| {
                     v.caster_class = 9;
                     v.has_pet = true;
                     v.target_owned = true;
-                    v.family_tameable = false;
+                    v.tameable = false;
                 }),
                 UnitsCantTame,
             ),
@@ -1018,7 +1084,7 @@ mod tests {
             (
                 Box::new(|v| {
                     v.target_level = v.owner_level + 1;
-                    v.family_tameable = false;
+                    v.tameable = false;
                 }),
                 TooHighLevel,
             ),

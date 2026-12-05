@@ -21,6 +21,9 @@ pub struct SkillAbility {
     pub acquire_method: i32,
     pub gray: i32,
     pub green: i32,
+    /// SkillLineAbility.dbc reqtrainpoints: the training points a pet spends on the spell.
+    #[default(0u32)]
+    pub training_points: u32,
 }
 
 #[table(accessor = game_skill_availability, public, index(accessor = by_skill_line, btree(columns = [skill_line])))]

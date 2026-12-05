@@ -286,6 +286,10 @@ fn select(
             );
             Ok(())
         }
+        gossip_option::UNLEARNPETSKILLS => {
+            complete(ctx, connection)?;
+            super::pet::untrain_confirm(ctx, connection, guid)
+        }
         gossip_option::SPIRITHEALER => {
             complete(ctx, connection)?;
             super::death::confirm_spirit_healer(ctx, connection, npc)

@@ -1163,6 +1163,9 @@ fn push_spell_effect_rows(
                 .filter(|_| kind == E_CAST_FRIEND_OR_FOE)
                 .map_or(s.effect_trigger_spell[i], |cast| cast.friend),
         };
+        let trigger_spell = spell_overrides::channel_target_cast(trigger_spell)
+            .filter(|_| kind == A_PERIODIC_TRIGGER)
+            .unwrap_or(trigger_spell);
         let learn_kind = lyracore_shared::trainer::learn_kind(kind, target);
         if lyracore_shared::trainer::learn_target_trigger(learn_kind, trigger_spell).is_some() {
             wrapper_to_rank.entry(spell_id).or_insert(trigger_spell);
@@ -1428,7 +1431,7 @@ fn resolve_effect_kind(
         } else if effect_id == 5 && (s.implicit_target_a[i] == 9 || s.implicit_target_b[i] == 9) {
             E_RECALL_HOME
         } else if teaches_caster_pet(effect_id, s.implicit_target_a[i]) {
-            // vmangos teaches a grimoire's spell to the caster's pet, which LyraCore cannot do.
+            // `creatures::pet_training::teach` gives a grimoire's spell to the caster's pet.
             E_SCRIPTED
         } else {
             instant_effect_to_kind(effect_id)
@@ -2448,7 +2451,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_learn_effect_teaches_its_target_but_a_grimoire_effect_stays_inert() {
+    fn a_learn_effect_teaches_its_target_and_a_grimoire_effect_is_aimed_at_the_caster_pet() {
         // vmangos spell 28285 of Tome of Polymorph: Pig 4142 teaches 28272 to its user.
         let tome = temporary_enchantment_effect("UPDATE spell_template SET effect1=36, effectApplyAuraName1=0, effectTriggerSpell1=28272, effectImplicitTargetA1=0, effectImplicitTargetB1=0, targets=0, spellFamilyName=0, effect2=0 WHERE build=5875");
         assert_eq!(

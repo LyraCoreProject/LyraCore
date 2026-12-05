@@ -242,7 +242,7 @@ fn options(
         {
             finding(findings, "gossip.option-confirmation", &key);
         }
-        if !matches!(action, 1 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 11 | 16) {
+        if !matches!(action, 1 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 11 | 16 | 17) {
             finding(findings, "gossip.option-action", &key);
             (kind, a, b) = (gossip_condition::NEVER, 0, 0);
         }

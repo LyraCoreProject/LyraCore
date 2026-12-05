@@ -52,19 +52,29 @@ pub(crate) fn scale_hunter_pet_swing(
     attacker_guid: u64,
     range: (u32, u32),
 ) -> (u32, u32) {
-    let Some(kind) = ctx
+    hunter_pet_happiness(ctx, attacker_guid)
+        .map_or(range, |happiness| scale_damage(range, happiness))
+}
+
+/// The share of its swing a unit deals for its happiness: all of it for any unit but a Hunter pet.
+pub(crate) fn swing_happiness_scale(ctx: &ReducerContext, attacker_guid: u64) -> f32 {
+    hunter_pet_happiness(ctx, attacker_guid).map_or(1.0, |happiness| {
+        happiness_damage_pct(happiness) as f32 / 100.0
+    })
+}
+
+fn hunter_pet_happiness(ctx: &ReducerContext, attacker_guid: u64) -> Option<u32> {
+    let kind = ctx
         .db
         .game_live_pet_kind()
         .pet_guid()
         .find(attacker_guid)
-        .filter(|row| row.hunter_pet_id != 0)
-    else {
-        return range;
-    };
-    let Some(pet) = ctx.db.game_hunter_pet().pet_id().find(kind.hunter_pet_id) else {
-        return range;
-    };
-    scale_damage(range, pet.happiness)
+        .filter(|row| row.hunter_pet_id != 0)?;
+    ctx.db
+        .game_hunter_pet()
+        .pet_id()
+        .find(kind.hunter_pet_id)
+        .map(|pet| pet.happiness)
 }
 
 fn care_intervals_due(last_micros: i64, now_micros: i64) -> i64 {

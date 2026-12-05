@@ -74,11 +74,13 @@ struct ResistanceTerms {
 
 /// What a unit's own stats add to armor: a Character gets 2 per point of effective Agility, a flat
 /// term the percents of the base value never multiply, and a creature its template armor, which
-/// is part of the base value. Magic schools take nothing from it.
+/// is part of the base value. A Character's pet gets both: its level's armor and its Agility's.
+/// Magic schools take nothing from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EntityArmor {
     AgilityArmor(u32),
     TemplateArmor(u32),
+    PetArmor { create: u32, agility: u32 },
     None,
 }
 
@@ -89,6 +91,13 @@ impl EntityArmor {
             (true, true) => Self::AgilityArmor(
                 super::effective_stat(ctx, unit, STAT_AGI).saturating_mul(AGILITY_ARMOR),
             ),
+            (true, false) if crate::creatures::pet_power::is_character_pet(unit) => {
+                Self::PetArmor {
+                    create: unit.armor,
+                    agility: super::effective_stat(ctx, unit, STAT_AGI)
+                        .saturating_mul(crate::creatures::pet_agility_armor(unit)),
+                }
+            }
             (true, false) => Self::TemplateArmor(unit.armor),
         }
     }
@@ -133,6 +142,7 @@ impl ResistanceTerms {
         let (create, agility) = match entity_armor {
             EntityArmor::TemplateArmor(armor) => (armor, 0),
             EntityArmor::AgilityArmor(armor) => (0, armor),
+            EntityArmor::PetArmor { create, agility } => (create, agility),
             EntityArmor::None => (0, 0),
         };
         let base = create as f32 + self.base as f32;
@@ -451,6 +461,14 @@ mod tests {
         assert_eq!(
             terms.resolve(EntityArmor::TemplateArmor(40)),
             420 + 30 + 11 + 7 - 2
+        );
+        // A pet's level armor is base value; its Agility's armor is flat, as a Character's is.
+        assert_eq!(
+            terms.resolve(EntityArmor::PetArmor {
+                create: 40,
+                agility: 25
+            }),
+            420 + 30 + 11 + 7 - 2 + 25
         );
         assert_eq!(positive(&auras), 30.0);
     }

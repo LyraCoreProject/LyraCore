@@ -17,6 +17,8 @@ use crate::{
 };
 
 const TEST_TAME_BOAR_FAMILY: u32 = 5;
+/// CreatureFamily.dbc gives the Boar family skill line 211.
+const TEST_TAME_BOAR_SKILL_LINE: u32 = 211;
 // vmangos SharedDefines.h MECHANIC_SHIELD.
 const MECHANIC_SHIELD: u8 = 19;
 const TEST_HUNTER_CLASS: u8 = 3;
@@ -73,6 +75,8 @@ fn test_tame_boar_template() -> CreatureTemplate {
         faction_template: 14,
         creature_type: 1,
         creature_family: TEST_TAME_BOAR_FAMILY as u8,
+        // CREATURE_TYPEFLAGS_TAMEABLE beside the wolf's flag.
+        type_flags: 0x101,
         base_attack_time_ms: 2000,
         scale: 1.0,
         ..test_wolf_template()
@@ -110,21 +114,34 @@ pub(crate) fn seed_boar_family(ctx: &ReducerContext) {
             pet_food_mask: 0x59,
             pet_talent_type: 0,
             category: 0,
+            skill_line: TEST_TAME_BOAR_SKILL_LINE,
         });
     }
 }
 
 pub(crate) fn seed_hunter_tame_fixture(ctx: &ReducerContext) {
-    if ctx
+    // A fixture seeded before the tameable flag decided the tame Gate lacks it.
+    match ctx
         .db
         .game_creature_template()
         .entry()
         .find(TEST_TAME_BOAR_ENTRY)
-        .is_none()
     {
-        ctx.db
-            .game_creature_template()
-            .insert(test_tame_boar_template());
+        None => {
+            ctx.db
+                .game_creature_template()
+                .insert(test_tame_boar_template());
+        }
+        Some(template) if template.type_flags & 1 == 0 => {
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .update(CreatureTemplate {
+                    type_flags: template.type_flags | 1,
+                    ..template
+                });
+        }
+        Some(_) => {}
     }
 
     let header = Spell {
@@ -810,6 +827,7 @@ pub(crate) fn seed_mount_fixture(ctx: &ReducerContext) {
         acquire_method: 0,
         gray: 0,
         green: 0,
+        training_points: 0,
     });
 
     let dazed = Spell {

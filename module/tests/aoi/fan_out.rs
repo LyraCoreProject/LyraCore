@@ -826,6 +826,7 @@ fn the_party_sees_a_pets_real_health_and_its_owner_alone_its_owner_values() {
         &[
             CREATED,
             Delivery::Packet(SMSG_UPDATE_OBJECT),
+            Delivery::Packet(SMSG_UPDATE_OBJECT),
             Delivery::Packet(SMSG_PET_SPELLS),
         ],
     );
@@ -862,11 +863,19 @@ fn the_party_sees_a_pets_real_health_and_its_owner_alone_its_owner_values() {
             .filter(|packet| packet.opcode == Some(SMSG_UPDATE_OBJECT))
             .map(|packet| values_of(packet, pet))
             .collect();
-        assert_eq!(values.len(), 1, "{name} gets one pet VALUES");
+        assert_eq!(
+            values.len(),
+            if name == "Hunter" { 2 } else { 1 },
+            "{name} gets one pet VALUES, and the owner the pet's sheet after it"
+        );
         assert!(
             values[0].contains_key(&idx::UNIT_PETNUMBER),
             "{name} learns the pet's name"
         );
+        if let Some(sheet) = values.get(1) {
+            // A new pet at loyalty level 1 has earned no training points: vmangos shows -(0 + 1).
+            assert_eq!(sheet.get(&idx::UNIT_TRAINING_POINTS), Some(&u32::MAX));
+        }
         assert_eq!(
             owner_only.iter().any(|field| values[0].contains_key(field)),
             name == "Hunter",

@@ -84,6 +84,10 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::Fizzle => code::FIZZLE,
         R::NotHere => code::NOT_HERE,
         R::TryAgain => code::TRY_AGAIN,
+        R::AlreadyBeingTamed => code::ALREADY_BEING_TAMED,
+        R::TooManySkills => code::TOO_MANY_SKILLS,
+        R::TrainingPoints => code::TRAINING_POINTS,
+        R::NotKnown => code::NOT_KNOWN,
     }
 }
 
@@ -443,6 +447,10 @@ mod tests {
             (R::Fizzle, 0x1D),
             (R::NotHere, 0x35),
             (R::TryAgain, 0x7A),
+            (R::AlreadyBeingTamed, 0x03),
+            (R::TooManySkills, 0x89),
+            (R::TrainingPoints, 0x79),
+            (R::NotKnown, 0x38),
         ] {
             assert_eq!(cast_result(reason), code, "{reason:?}");
         }

@@ -1,10 +1,11 @@
 use crate::creatures::pet_spell::{self, PetCastRefusal, PetCastRequest};
+use crate::creatures::pet_training::{self, UntrainRefusal};
 use crate::creatures::{pet_guid_for, PetSummonRefusal, PET_NAME_INVALID};
 use lyracore_protocol::{
     codec,
     messages::vanilla::{
-        opcodes::ServerOpcodeMessage, PetTameFailureReason, CMSG_PET_CAST_SPELL,
-        CMSG_PET_SET_ACTION, SMSG_PET_TAME_FAILURE,
+        opcodes::ServerOpcodeMessage, BuyResult, PetTameFailureReason, CMSG_PET_CAST_SPELL,
+        CMSG_PET_SET_ACTION, SMSG_BUY_FAILED, SMSG_PET_TAME_FAILURE,
     },
     world::Packet,
 };
@@ -80,7 +81,46 @@ fn own_pet(ctx: &ReducerContext, owner: u64, pet: u64) -> Option<crate::WorldEnt
     crate::creatures::pet_of(ctx, owner).filter(|live| live.guid == pet)
 }
 
+/// CMSG_PET_UNLEARN: untrains the Hunter pet. vmangos `HandlePetUnlearnOpcode` answers only a
+/// Hunter short of the cost, with a buy failure.
+pub(super) fn unlearn(ctx: &ReducerContext, owner: u64, pet: u64) -> Result<(), Rollback> {
+    super::actor(ctx, owner)?;
+    if pet_training::untrain(ctx, owner, pet) == Err(UntrainRefusal::NotEnoughMoney) {
+        super::send_to_character(
+            ctx,
+            owner,
+            ServerOpcodeMessage::SMSG_BUY_FAILED(Box::new(SMSG_BUY_FAILED {
+                guid: lyracore_protocol::messages::Guid::new(0),
+                item: 0,
+                result: BuyResult::NotEnoughMoney,
+            })),
+            super::EncodeFailure::Panic,
+        );
+    }
+    Ok(())
+}
+
+/// vmangos `Player::SendPetSkillWipeConfirm`: the pet a pet trainer untrains and what it costs.
+pub(super) fn untrain_confirm(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    owner: u64,
+) -> Result<(), String> {
+    match pet_training::untrain_offer(ctx, owner) {
+        Some((pet, cost)) => super::send(
+            ctx,
+            connection,
+            ServerOpcodeMessage::SMSG_PET_UNLEARN_CONFIRM(Box::new(
+                codec::build_pet_unlearn_confirm(pet, cost),
+            )),
+            false,
+        ),
+        None => Ok(()),
+    }
+}
+
 /// CMSG_PET_ACTION: a spell button casts the spell; a command or reaction button sets the state.
+/// vmangos `HandlePetAction` drops every request while the bar is disabled.
 pub(super) fn action(
     ctx: &ReducerContext,
     owner: u64,
@@ -88,7 +128,9 @@ pub(super) fn action(
     data: u32,
     target: u64,
 ) -> Result<(), Rollback> {
-    super::actor(ctx, owner)?;
+    if super::actor(ctx, owner)?.mount_display_id != 0 {
+        return Ok(());
+    }
     if pet_spell::holds_spell(data) {
         let spell = data & 0x00FF_FFFF;
         return pet_spell::cast_by_command(ctx, owner, pet, spell, target, PetCastRequest::Button)
@@ -109,7 +151,10 @@ pub(super) fn cast_spell(
     owner: u64,
     request: &CMSG_PET_CAST_SPELL,
 ) -> Result<(), Rollback> {
-    super::actor(ctx, owner)?;
+    // vmangos `HandlePetCastSpell` drops the request while the bar is disabled.
+    if super::actor(ctx, owner)?.mount_display_id != 0 {
+        return Ok(());
+    }
     let (pet, spell) = (request.guid.guid(), request.id);
     let flags = &request.targets.target_flags;
     let target = if flags.is_empty() {
@@ -189,21 +234,31 @@ pub(super) fn info(
 ) -> Result<(), Rollback> {
     super::actor(ctx, owner)?;
     match crate::creatures::pet_of(ctx, owner) {
-        Some(pet) => Ok(super::send(ctx, connection, pet_spells(ctx, &pet), false)?),
+        Some(pet) => {
+            super::send(ctx, connection, pet_spells(ctx, &pet), false)?;
+            match disabled_mode(ctx, &pet) {
+                Some(mode) => Ok(super::send(ctx, connection, mode, false)?),
+                None => Ok(()),
+            }
+        }
         None => Ok(()),
     }
 }
 
-/// Sends the owner its pet's bar again after the bar or the pet's spells changed.
-pub(crate) fn bar_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
-    if ctx.db.game_native_player().count() == 0
-        || !ctx
+/// Whether the pet's owner has a World Session that was sent the pet.
+fn owner_sees(ctx: &ReducerContext, pet: &crate::WorldEntity) -> bool {
+    ctx.db.game_native_player().count() != 0
+        && ctx
             .db
             .game_aoi_grant()
             .by_viewer()
             .filter(pet.owner_guid)
             .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == pet.guid)
-    {
+}
+
+/// Sends the owner its pet's bar again after the bar or the pet's spells changed.
+pub(crate) fn bar_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
+    if !owner_sees(ctx, pet) {
         return;
     }
     super::send_to_character(
@@ -212,6 +267,73 @@ pub(crate) fn bar_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
         pet_spells(ctx, pet),
         super::EncodeFailure::Log,
     );
+    if let Some(mode) = disabled_mode(ctx, pet) {
+        super::send_to_character(ctx, pet.owner_guid, mode, super::EncodeFailure::Log);
+    }
+}
+
+fn pet_mode(ctx: &ReducerContext, pet: &crate::WorldEntity, enabled: bool) -> ServerOpcodeMessage {
+    use crate::creatures::pet::{pet_command_state, CMD_FOLLOW, CMD_STAY};
+    let (command, react, _) = pet_command_state(ctx, pet.owner_guid);
+    let command = if command == CMD_STAY {
+        CMD_STAY
+    } else {
+        CMD_FOLLOW
+    };
+    ServerOpcodeMessage::SMSG_PET_MODE(Box::new(codec::build_pet_mode(
+        pet.guid, react, command, enabled,
+    )))
+}
+
+/// SMSG_PET_MODE for a bar its owner's mount disables; SMSG_PET_SPELLS always shows it enabled.
+fn disabled_mode(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Option<ServerOpcodeMessage> {
+    (!crate::creatures::pet::bar_enabled(ctx, pet)).then(|| pet_mode(ctx, pet, false))
+}
+
+/// vmangos `Pet::SetEnabled`: tells the owner its pet's bar was disabled or enabled again.
+pub(crate) fn mode_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
+    if owner_sees(ctx, pet) {
+        let enabled = crate::creatures::pet::bar_enabled(ctx, pet);
+        super::send_to_character(
+            ctx,
+            pet.owner_guid,
+            pet_mode(ctx, pet, enabled),
+            super::EncodeFailure::Log,
+        );
+    }
+}
+
+fn sheet(ctx: &ReducerContext, pet: &crate::WorldEntity) -> (u16, Vec<u8>) {
+    let sheet = crate::creatures::pet_sheet(ctx, pet);
+    codec::build_pet_sheet_values(&codec::PetSheetView {
+        pet_guid: pet.guid,
+        training_points: pet_training::training_points_field(ctx, pet),
+        stats: sheet.stats,
+        armor: sheet.armor,
+        attack_power: sheet.attack_power,
+        attack_power_mods: sheet.attack_power_mods,
+        attack_power_multiplier: sheet.attack_power_multiplier,
+        damage: sheet.damage,
+    })
+}
+
+/// Sends the owner the pet tab fields no stored row holds: its pet's training points, stats,
+/// armor, attack power and swing range.
+pub(crate) fn sheet_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
+    if owner_sees(ctx, pet) {
+        let (opcode, body) = sheet(ctx, pet);
+        super::send_raw_to_character(ctx, pet.owner_guid, opcode, body);
+    }
+}
+
+/// vmangos `Pet::GetHappinessState`: a third of the happiness range is one state.
+const HAPPINESS_STATE_SIZE: u32 = 333_000;
+
+/// Whether the pet tab's training points or swing range moved with the stored pet row.
+fn moves_sheet(old: &HunterPetProtocol, new: &HunterPetProtocol) -> bool {
+    old.level != new.level
+        || old.loyalty_level != new.loyalty_level
+        || old.happiness / HAPPINESS_STATE_SIZE != new.happiness / HAPPINESS_STATE_SIZE
 }
 
 fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMessage {
@@ -329,8 +451,14 @@ impl PetReplay {
         }
         let (opcode, body) = codec::build_owner_summon_values(viewer, self.guid);
         super::send_raw(ctx, connection, opcode, body, false);
-        match ctx.db.game_world_entity().guid().find(self.guid) {
-            Some(pet) => super::send(ctx, connection, pet_spells(ctx, &pet), false),
+        let Some(pet) = ctx.db.game_world_entity().guid().find(self.guid) else {
+            return Ok(());
+        };
+        let (opcode, body) = sheet(ctx, &pet);
+        super::send_raw(ctx, connection, opcode, body, false);
+        super::send(ctx, connection, pet_spells(ctx, &pet), false)?;
+        match disabled_mode(ctx, &pet) {
+            Some(mode) => super::send(ctx, connection, mode, false),
             None => Ok(()),
         }
     }
@@ -367,6 +495,12 @@ pub(crate) fn changed(
     {
         let (opcode, body) = values(row, true);
         super::send_raw_to_character(ctx, row.owner_guid, opcode, body);
+        if previous.is_some_and(|old| moves_sheet(old, row)) {
+            if let Some(pet) = ctx.db.game_world_entity().guid().find(row.live_pet_guid) {
+                let (opcode, body) = sheet(ctx, &pet);
+                super::send_raw_to_character(ctx, row.owner_guid, opcode, body);
+            }
+        }
     }
     if previous.is_none_or(|old| {
         old.pet_id != row.pet_id

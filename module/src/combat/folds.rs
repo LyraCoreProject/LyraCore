@@ -367,23 +367,19 @@ fn melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -
 fn base_melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -> (u32, u32) {
     let disarmed = crate::spell::is_disarmed(ctx, attacker.guid);
     if !attacker.is_player() {
+        if let Some((min, max)) = crate::creatures::pet_swing_range(ctx, attacker) {
+            let pct = if disarmed {
+                crate::spell::DISARM_SWING_RETAINED_PCT
+            } else {
+                100
+            };
+            return (min * pct / 100, max * pct / 100);
+        }
         let tmpl = ctx.db.game_creature_template().entry().find(attacker.entry);
         let (base_min, base_max) = match &tmpl {
             Some(t) if t.damage_max > 0 => (t.damage_min, t.damage_max),
             _ => (CREATURE_MELEE_MIN, CREATURE_MELEE_MAX),
         };
-        let (base_min, base_max) =
-            match (&tmpl, crate::creatures::live_pet_kind(ctx, attacker.guid)) {
-                (Some(t), crate::creatures::PetKind::Hunter { .. }) => {
-                    crate::creatures::scale_creature_damage_for_level(
-                        base_min,
-                        base_max,
-                        t.level,
-                        attacker.level,
-                    )
-                }
-                _ => (base_min, base_max),
-            };
         let stats = tmpl
             .as_ref()
             .and_then(|t| crate::creatures::catalogue::level_stats(ctx, t, attacker.level));

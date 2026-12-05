@@ -209,6 +209,18 @@ pub fn script_follow_up(script_name: &str) -> Option<u32> {
         .map(|&(_, spell)| spell)
 }
 
+/// A dummy spell a channel's periodic trigger names, and the spell vmangos `Spell::EffectDummy`
+/// casts for it at the channel target: Tame Beast (1515) triggers 13535, which casts 13481.
+const CHANNEL_TARGET_CASTS: &[(u32, u32)] = &[(13535, 13481)];
+
+/// The spell a channel's periodic trigger casts at the channel target in place of `dummy`.
+pub fn channel_target_cast(dummy: u32) -> Option<u32> {
+    CHANNEL_TARGET_CASTS
+        .iter()
+        .find(|&&(spell, _)| spell == dummy)
+        .map(|&(_, cast)| cast)
+}
+
 /// A spell whose vmangos script casts one spell at a friendly target and another at any other.
 pub struct FriendOrFoeCast {
     pub spell: u32,
@@ -334,6 +346,13 @@ pub const BINARY_SPELLS: &[u32] = &[26143, 26478];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tame_beasts_periodic_dummy_resolves_to_the_tame_it_casts_and_no_other_spell_does() {
+        assert_eq!(channel_target_cast(13535), Some(13481));
+        assert_eq!(channel_target_cast(1515), None);
+        assert_eq!(channel_target_cast(13481), None);
+    }
 
     #[test]
     fn each_spell_name_and_id_has_one_entry() {

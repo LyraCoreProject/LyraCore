@@ -52,9 +52,13 @@ pub(crate) fn recompute_mount(ctx: &ReducerContext, guid: u64) {
     if e.mount_display_id == display && e.run_speed_mult_bp == speed_bp {
         return;
     }
+    let mounted_changed = (e.mount_display_id != 0) != (display != 0);
     e.mount_display_id = display;
     e.run_speed_mult_bp = speed_bp;
-    e.update(ctx);
+    let e = e.update(ctx);
+    if mounted_changed {
+        crate::creatures::pet::owner_mount_changed(ctx, &e);
+    }
 }
 
 pub(crate) fn dismount(ctx: &ReducerContext, guid: u64) {
