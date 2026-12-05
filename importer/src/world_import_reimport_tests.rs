@@ -504,6 +504,15 @@ fn operator_creature_fields(node: &Standalone) -> serde_json::Value {
                 "unit_class",
                 "civilian",
                 "racial_leader",
+                "mount_display_id",
+                "aura_1",
+                "aura_2",
+                "aura_3",
+                "aura_4",
+                "damage_school",
+                "immunity_flags",
+                "spawn_spell_id",
+                "traits",
             ]
             .contains(&column.as_str())
         })

@@ -693,13 +693,19 @@ fn a_creature_whose_fight_lapses_walks_home_and_rests_again() {
     shard.assert_sql(&format!(
         "DELETE FROM game_threat WHERE creature_guid = {wolf}"
     ));
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    assert_eq!(
+        pose(&shard, wolf),
+        (0, SHEATH_MELEE, 0, 0),
+        "its combat time has not run out"
+    );
+    // The idle walk has it near home by the lapse, so its returning-home row lasts one firing.
     for _ in 0..15 {
-        if returning_home(&shard, wolf) {
+        if pose(&shard, wolf).3 == MOUNT_DISPLAY {
             break;
         }
         shard.assert_call("debug_advance_roll_batch", &["20"]);
     }
-    assert!(returning_home(&shard, wolf));
 
     rests_again(&shard, wolf);
 }
