@@ -2419,7 +2419,7 @@ invisibility, and Stoneform keeps poison and disease spells off its unit.
 
 A helpful spell aimed at a target that is immune to its header mechanic or dispel type is refused
 when the cast starts, with `SPELL_FAILED_TARGET_AURASTATE`, so no item, power or cooldown is spent,
-as vmangos `Spell::CheckCast` does. A cast that names no unit and no ground point is checked
+as vmangos `Spell::CheckCast` does. A cast that names no unit, item or ground point is checked
 against its caster, as vmangos reads `TARGET_FLAG_SELF`. A harmful one is refused after it starts.
 
 A cast that was refused whole on a target reports it as immune (`SpellMissInfo` Immune, for the

@@ -456,20 +456,29 @@ fn is_immune_to_mechanic(
     harmful: bool,
 ) -> bool {
     mechanic != 0
-        && auras_on(ctx, unit_guid).any(|aura| {
-            if aura.eff_kind != A_IMMUNITY
-                || aura.eff_p0_kind != P_MECHANIC
-                || !immunity_names_mechanic(aura.eff_p1 & SOURCE_AURA_MASK, aura.eff_p0, mechanic)
-            {
-                return false;
-            }
-            let source = ctx.db.game_spell().spell_id().find(aura.spell_id);
-            aura.eff_p1 & IMMUNE_TO_HOSTILE_AND_FRIENDLY != 0
-                || match source.map(|source| !source.negative()) {
-                    Some(helpful) => helpful == harmful,
-                    None => !is_mechanic_immunity_mask(aura.eff_p1) || !harmful,
-                }
-        })
+        && auras_on(ctx, unit_guid)
+            .any(|aura| mechanic_immunity_refuses(ctx, &aura, mechanic, harmful))
+}
+
+fn mechanic_immunity_refuses(
+    ctx: &ReducerContext,
+    aura: &crate::Aura,
+    mechanic: u8,
+    harmful: bool,
+) -> bool {
+    if mechanic == 0
+        || aura.eff_kind != A_IMMUNITY
+        || aura.eff_p0_kind != P_MECHANIC
+        || !immunity_names_mechanic(aura.eff_p1 & SOURCE_AURA_MASK, aura.eff_p0, mechanic)
+    {
+        return false;
+    }
+    let source = ctx.db.game_spell().spell_id().find(aura.spell_id);
+    aura.eff_p1 & IMMUNE_TO_HOSTILE_AND_FRIENDLY != 0
+        || match source.map(|source| !source.negative()) {
+            Some(helpful) => helpful == harmful,
+            None => !is_mechanic_immunity_mask(aura.eff_p1) || !harmful,
+        }
 }
 
 // vmangos AuraType SPELL_AURA_DISPEL_IMMUNITY, kept in an A_FLAG effect's p1.
@@ -480,30 +489,47 @@ const SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY: u32 = 0x0001_0000;
 /// vmangos `IsImmuneToSpell` dispel list: a dispel immunity Aura, such as Flare's or Faerie Fire's,
 /// refuses a spell of its dispel type when one spell is helpful and the other harmful, or always
 /// when the immunity's Spell carries SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY_EFFECTS.
-fn is_immune_to_dispel_type(
+fn dispel_immunity_refuses(
+    ctx: &ReducerContext,
+    aura: &crate::Aura,
+    dispel_type: u8,
+    harmful: bool,
+) -> bool {
+    dispel_type != 0
+        && aura.eff_kind == A_FLAG
+        && aura.eff_p1 & SOURCE_AURA_MASK == AURA_DISPEL_IMMUNITY
+        && aura.eff_p0 == i32::from(dispel_type)
+        && ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(aura.spell_id)
+            .is_none_or(|source| {
+                source.negative() != harmful
+                    || source.attributes_ex & SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY != 0
+            })
+}
+
+/// The unit's immunity Auras, read once: one refuses the spell's header mechanic or, unless the
+/// spell is passive, its dispel type.
+fn held_immunity_refuses(
     ctx: &ReducerContext,
     unit_guid: u64,
     spell: &crate::Spell,
     effects: &[crate::SpellEffect],
 ) -> bool {
-    if spell.dispel_type == 0 {
+    let dispel_type = if spell.attributes & SPELL_ATTR_PASSIVE == 0 {
+        spell.dispel_type
+    } else {
+        0
+    };
+    if spell.mechanic == 0 && dispel_type == 0 {
         return false;
     }
     let harmful = spell_is_harmful(spell, effects);
     auras_on(ctx, unit_guid).any(|aura| {
-        aura.eff_kind == A_FLAG
-            && aura.eff_p1 & SOURCE_AURA_MASK == AURA_DISPEL_IMMUNITY
-            && aura.eff_p0 == i32::from(spell.dispel_type)
-            && ctx
-                .db
-                .game_spell()
-                .spell_id()
-                .find(aura.spell_id)
-                .is_none_or(|source| {
-                    source.negative() != harmful
-                        || source.attributes_ex & SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY
-                            != 0
-                })
+        mechanic_immunity_refuses(ctx, &aura, spell.mechanic, harmful)
+            || dispel_immunity_refuses(ctx, &aura, dispel_type, harmful)
     })
 }
 
@@ -600,17 +626,12 @@ pub(crate) fn is_immune_to_spell(
         && spell.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_RESTRICTIONS == 0
         && (template_is_immune_to_mechanic(ctx, caster_guid, unit_guid, spell.mechanic)
             || (spell.attributes & SPELL_ATTR_PASSIVE == 0
-                && (template_immunity_refuses(
+                && template_immunity_refuses(
                     ctx,
                     unit_guid,
                     immunity_flag_of_dispel_type(spell.dispel_type),
-                ) || is_immune_to_dispel_type(ctx, unit_guid, spell, effects)))
-            || is_immune_to_mechanic(
-                ctx,
-                unit_guid,
-                spell.mechanic,
-                spell_is_harmful(spell, effects),
-            ))
+                ))
+            || held_immunity_refuses(ctx, unit_guid, spell, effects))
 }
 
 /// vmangos `Spell::CheckCast` refuses a helpful spell on a target that is immune to its header.

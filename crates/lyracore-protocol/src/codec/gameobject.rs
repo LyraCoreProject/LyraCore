@@ -184,7 +184,7 @@ pub fn build_gameobject_query_response(
 }
 
 // vmangos `DynamicObject::Create`: DYNAMIC_OBJECT_AREA_SPELL, and for Flare bytes 0x10 with the
-// radius doubled, which draws its flare at its true size.
+// radius doubled.
 const FLARE: u32 = 1543;
 
 fn dynamicobject_bytes_and_radius(spell_id: u32, radius: f32) -> (u32, f32) {

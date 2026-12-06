@@ -765,7 +765,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         {
             continue;
         }
-        let result = cast_aura_triggered(
+        let result = cast_periodic_trigger(
             ctx,
             source_spell,
             caster_guid,
@@ -810,7 +810,7 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
         return;
     };
     let level = unit.level.min(u32::from(u8::MAX)) as u8;
-    if let Err(e) = cast_aura_triggered(
+    if let Err(e) = cast_periodic_trigger(
         ctx,
         aura.spell_id,
         unit.guid,

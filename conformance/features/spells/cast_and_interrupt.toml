@@ -1161,10 +1161,10 @@ symbol = "fire_self_trigger"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::TriggerSpell returns for UNIT_STATE_ISOLATED (1135), skips SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL in combat (1556) and casts with casterGUID as the original caster (1570)."
 
 [[known_gaps]]
-description = "SPELL_EFFECT_TELEPORT_UNITS aimed at TARGET_LOCATION_DATABASE (17) does not read the spell's spell_target_position row: 137 effects in 137 spells, such as the mage portals. Only a Ground Area reads the position. vmangos teleports the unit there."
-path = "importer/src/spell.rs"
-symbol = "ground_area_target"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::SetTargetMap sets the destination of TARGET_LOCATION_DATABASE from sSpellMgr.GetSpellTargetPosition, and SpellEffects.cpp Spell::EffectTeleportUnits moves the unit to it. The importer writes effect 5 with a target of 17 through instant_effect_to_kind and loads the rows into game_spell_target_position, which only ground_area::place reads."
+description = "SPELL_EFFECT_TELEPORT_UNITS aimed at TARGET_LOCATION_DATABASE (17) does not read the spell's spell_target_position row, because a teleport that is not a Hearthstone's imports as E_SCRIPTED. 137 effects in 137 spells name target 17 in A or B: 3 in A alone, such as Teleport to Blackwing Lair DND, and 134 in B alone, such as the Mage Teleport spells and Teleport: Moonglade. Only a Ground Area reads the position. vmangos teleports the unit there."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::SetTargetMap sets the destination of TARGET_LOCATION_DATABASE from sSpellMgr.GetSpellTargetPosition, and SpellEffects.cpp Spell::EffectTeleportUnits moves the unit to it. instant_effect_to_kind maps effect 5 to E_SCRIPTED; the rows load into game_spell_target_position, which only ground_area::place reads."
 
 [[known_gaps]]
 description = "A Ground Area picks its units with no contested PvP and no forced reaction, measures its radius to the unit's centre, and takes no SPELLMOD_RADIUS modifier. Its Aura takes the amount that the cast rolled once, with the caster's bonus at the cast, and shows the area's remaining time. vmangos reads contested PvP and forced ranks in GetReactionTo, adds the unit's bounding radius, applies the caster's radius modifiers, rolls each unit's amount when the unit enters, and gives an Aura of an area that is not channelled the spell's full duration. A Character that hides with GM visibility off is not modelled; godmode stands for the Game Master state."

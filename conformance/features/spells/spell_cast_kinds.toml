@@ -23,6 +23,16 @@ symbol = "Spell::cast"
 [real_client]
 status = "unverified"
 
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "a_periodic_trigger_with_no_visual_channel_or_speed_sends_no_launch"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "a_proc_or_other_triggered_cast_still_sends_its_launch"
+rung = "unit"
+
 [[known_gaps]]
 description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
 path = "importer/src/vmangos_spell.rs"
@@ -210,9 +220,9 @@ symbol = "begin_loaded_cast"
 evidence = "Source reading, not measured; the World Source count is a spell_template query at 464179081673cfd240f7ffe7f0daf96bca0b5a70. At d9173eca, Spell.cpp Spell::cast calls handle_immediate for a channeled spell, which sends SMSG_SPELL_GO and then SendChannelStart. LyraCore: begin_loaded_cast schedules a completed_channel cast and inserts a Start row with cast_time_ms set to the duration; launch_cast sends the GO at completion."
 
 [[known_gaps]]
-description = "A Triggered Cast always sends SMSG_SPELL_START and SMSG_SPELL_GO. vmangos sends them for a triggered spell only when it has a spell visual, channels or travels."
+description = "A Triggered Cast that is not a periodic trigger's tick, such as a Proc or a spell another spell triggers, always sends SMSG_SPELL_START and SMSG_SPELL_GO. vmangos sends them for a triggered spell only when it has a spell visual, channels or travels. A periodic trigger's tick, a channel's or a Ground Area's, already follows that rule."
 path = "module/src/spell/cast/resolve.rs"
-symbol = "launch_cast"
+symbol = "sends_launch"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp:7705 Spell::IsNeedSendToClient returns true for a triggered spell only with SpellVisual, m_channeled or speed; SendSpellStart and SendSpellGo return early otherwise (Spell.cpp:4494, 4532)."
 
 [[known_gaps]]
