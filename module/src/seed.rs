@@ -276,6 +276,7 @@ fn seed_production_core(ctx: &ReducerContext) {
         hide_equipment_flags: 0,
         pvp_flagged: false,
         pvp_desired: false,
+        form_power: 0,
     });
     crate::creatures::seed_on_aggro_fixtures(ctx);
 }

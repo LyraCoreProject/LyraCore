@@ -1,7 +1,7 @@
 use lyracore_shared::{constants, packing};
 use spacetimedb::ReducerContext;
 
-use crate::{game_active_taxi_flight, game_race_info, Character, WorldEntity};
+use crate::{game_active_taxi_flight, game_race_info, game_world_entity, Character, WorldEntity};
 
 pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -> WorldEntity {
     let level = character.level as u32;
@@ -87,7 +87,7 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
     } else {
         character.health.clamp(1, entity.max_health)
     };
-    entity.power = if character.health != 0 && power_type == packing::power_type::MANA {
+    entity.power = if character.health != 0 {
         character.power.min(entity.max_power)
     } else {
         crate::stats::starting_power(power_type, entity.max_power)
@@ -96,6 +96,26 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
     (entity.swing_time_ms, entity.off_hand_swing_time_ms) =
         crate::combat::visible_swing_times(ctx, &entity);
     entity
+}
+
+/// Call after world entry's Auras and gear have set each max: docs/schema.md#saved-vitals.
+pub(crate) fn restore_vitals(ctx: &ReducerContext, character: &Character) {
+    crate::spell::recompute_vitals(ctx, character.guid);
+    // Health zero marks a row never saved from the world.
+    if character.health == 0 {
+        return;
+    }
+    let Some(mut entity) = ctx.db.game_world_entity().guid().find(character.guid) else {
+        return;
+    };
+    let entered = (entity.health, entity.power, entity.reserve_power);
+    if !entity.dead {
+        entity.health = character.health.min(entity.max_health);
+    }
+    entity.restore_pools(character.power, character.form_power);
+    if (entity.health, entity.power, entity.reserve_power) != entered {
+        entity.update(ctx);
+    }
 }
 
 #[cfg(test)]

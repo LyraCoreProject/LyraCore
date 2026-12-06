@@ -360,6 +360,46 @@ path = "module/tests/creature_mana.rs"
 function = "a_viewer_sees_a_caster_creatures_mana_fall_when_it_casts"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/forms.rs"
+function = "a_druid_logs_back_into_cat_form_with_its_energy_which_then_regenerates"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "a_druid_logs_back_into_bear_form_with_its_rage_which_then_decays"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "a_transfer_carries_the_bear_forms_rage_and_the_reserved_mana"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "a_warrior_logs_back_in_with_its_rage_even_when_entry_casts_battle_stance"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "a_rogue_logs_back_in_with_its_saved_energy"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "health_and_mana_above_the_base_max_survive_relog"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/world/power_pool.rs"
+function = "saved_power_returns_to_the_pool_it_was_saved_from"
+rung = "unit"
+
+[[tests]]
+path = "module/src/transfer/harness.rs"
+function = "the_own_pool_and_the_form_pool_cross_with_the_character"
+rung = "unit"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/CharacterHandler.cpp"
@@ -427,12 +467,6 @@ description = "A creature's ranged strike takes its damage from the melee range,
 path = "module/src/combat/folds.rs"
 symbol = "strike_weapon_range"
 evidence = "Source reading, not measured. At d9173eca, StatSystem.cpp Creature::UpdateDamagePhysical scales RANGED_ATTACK damage by GetTotalAttackPowerValue at lines 925-929; Pet::UpdateAttackPowerAndDamage returns early for ranged at line 1027."
-
-[[known_gaps]]
-description = "A Form's own pool does not survive relog: a druid who logs out in a Form that shows rage or energy comes back with that pool empty. vmangos saves and restores every pool, so Bear rage and Cat energy return. The Reserve Pool (the druid's mana) does survive."
-path = "module/src/character.rs"
-symbol = "persist_entity"
-evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::SaveToDB writes power1 to power5 and Player::LoadFromDB restores each with SetPower after the Auras load; game_character keeps one power column, which holds the own pool."
 
 [[known_gaps]]
 description = "A reserved rage or energy pool neither decays nor regenerates; only reserved mana regenerates. No 1.12 Form reserves rage or energy, so this shows only with a Package Form on a warrior or rogue."

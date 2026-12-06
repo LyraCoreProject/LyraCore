@@ -704,7 +704,7 @@ _Avoid_: stance mask (for the set)
 A unit's own power pool, such as a druid's mana, held aside while its Form shows a pool of another
 power type. It pays costs and takes energizes in its power type, reserved mana keeps regenerating,
 the Character saves it and it is shown again when the unit leaves the Form. The Form's pool starts
-empty and ends with the Form.
+empty, ends with the Form and is saved with the Character.
 _Avoid_: secondary power, druid mana (for the general pool)
 
 ### Transports

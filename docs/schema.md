@@ -497,10 +497,10 @@ hold the unit's own pool, the Reserve Pool; `reserve_power_type` 255 means the u
 `world::power_pool` keeps the pair consistent. A change to either pool, or to the power type, goes
 out in one partial VALUES mask to the owner and peers, as vmangos marks every `UNIT_FIELD_POWERn`
 and `MAXPOWERn` public. A Character's CREATE carries both pools; a creature's CREATE carries the
-non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. Logout
-saves the own pool to `game_character.power`; a Form's pool is not saved and starts empty when world
-entry shows it again. A pool that appears sends its current value, so the client never keeps the
-full energy that Character CREATE writes. A spell cost, an energize and an energize tick reach the
+non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. A save
+writes the own pool to `game_character.power` and a Form's pool to `form_power`
+([saved vitals](#saved-vitals)). A pool that appears sends its current value, so the client never
+keeps the full energy that Character CREATE writes. A spell cost, an energize and an energize tick reach the
 pool of their power type, shown or reserved; an energize skips a pool whose max is 0. A Character's
 cost in a power type it holds in neither pool is refused with `NoPower`, as vmangos
 `Spell::CheckPower` does. Any other unit pays a cost from a pool it holds with a max above 0, down
@@ -709,6 +709,14 @@ WorldPort resumes it, as vmangos counts the flag down only for a Player in the w
 crosses a Transfer, and a login drops it. A Character with no World Session keeps its entity through
 a far teleport, so it starts a fresh countdown on another Shard. A taxi take-off drops the flag and
 its countdown unless `PVP_DESIRED` is set.
+
+#### Saved vitals
+
+Logout, WorldPort and Transfer save health, the own pool (`power`) and the Form's pool
+(`form_power`, 0 without one). World entry restores them after the Character's Auras and gear have
+set each max, so nothing a Form or its default grants on entry replaces them, as vmangos
+`Player::LoadFromDB` restores every power last. A row with `health` 0 was never saved from the world
+and enters with full health, mana and energy and no rage.
 
 #### Drunk value
 

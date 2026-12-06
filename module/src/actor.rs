@@ -276,7 +276,7 @@ pub(crate) fn restore_sessionless_body(
     ctx: &ReducerContext,
     character_guid: u64,
 ) -> Option<crate::tables::WorldEntity> {
-    use crate::tables::game_creature_spline;
+    use crate::tables::{game_creature_spline, game_world_entity};
 
     if let Ok(entity) = crate::helpers::live_entity(ctx, character_guid) {
         return Some(entity);
@@ -292,9 +292,10 @@ pub(crate) fn restore_sessionless_body(
         entity.unit_bytes_1 = unit_bytes_1;
     }
     crate::pvp::enter_world(ctx, &character, &mut entity, false);
-    let entity = entity.insert(ctx);
+    entity.insert(ctx);
+    crate::world::restore_vitals(ctx, &character);
     ctx.db.game_creature_spline().guid().delete(character_guid);
-    Some(entity)
+    ctx.db.game_world_entity().guid().find(character_guid)
 }
 
 pub(crate) fn stop_movement(ctx: &ReducerContext, actor_guid: u64) {

@@ -99,6 +99,9 @@ pub struct Character {
     pub pvp_flagged: bool,
     #[default(false)]
     pub pvp_desired: bool,
+    // The Form's pool at the last save, 0 without one; `power` holds the own pool.
+    #[default(0u32)]
+    pub form_power: u32,
 }
 
 // The 5875 client refuses a Character list longer than this limit.
@@ -305,6 +308,7 @@ pub(crate) fn insert_new_character(
         hide_equipment_flags: 0,
         pvp_flagged: false,
         pvp_desired: false,
+        form_power: 0,
     };
 
     if chars.try_insert(row).is_err() {
@@ -616,7 +620,7 @@ pub(crate) fn apply_player_login(
         );
         crate::form::project_form(ctx, character.guid);
     });
-    crate::spell::recompute_vitals(ctx, character.guid);
+    crate::world::restore_vitals(ctx, &character);
     crate::spell::recompute_sheet(ctx, character.guid);
     if entry == WorldEntry::Login && crate::corpse::revive_ghost_without_corpse(ctx, character_guid)
     {
@@ -770,6 +774,7 @@ pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_off
         // Zero means uninitialized health; pending_ghost restores a released ghost separately.
         c.health = entity.health.max(1);
         c.power = entity.own_pool().current;
+        c.form_power = entity.form_pool_power();
 
         c.death_expire_micros = entity.death_expire_micros;
         c.drunk_value = crate::drunk::drunk_value(entity);
