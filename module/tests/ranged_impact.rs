@@ -2,7 +2,7 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
-use lyracore_shared::item::weapon_subclass::{THROWN, WAND};
+use lyracore_shared::item::weapon_subclass::{BOW, THROWN, WAND};
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_INERT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_RANGED_AUTO_REPEAT,
     E_WEAPON_STRIKE, P_NONE, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
@@ -45,6 +45,9 @@ const AUTO_SHOT_ROW_SPEED: (u32, &str) = (30, "500");
 const SHOOT_ROW_SPEED: (u32, &str) = (25, "600");
 const SHOT_EVENTS: &str = "SELECT * FROM game_combat_event_live WHERE attacker_guid = 1";
 const STRIKE: u32 = 5_121_201;
+const LIGHT_ARROWS: u32 = 5_121_204;
+const HEAVY_ARROWS: u32 = 5_121_205;
+const BULLETS: u32 = 5_121_206;
 const PROC_WATCH: u32 = 5_121_202;
 const ABSORB_SHIELD: u32 = 5_121_203;
 const SHIELD_POINTS: i32 = 100_000;
@@ -456,6 +459,98 @@ fn a_missed_auto_shot_fires_the_victims_miss_proc() {
     assert_eq!(health(&standalone, wolf), WOLF_HEALTH);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_chosen_arrows_damage_per_second_joins_the_sheet_an_auto_shot_and_a_ranged_strike() {
+    let mut standalone = Standalone::start("ranged-impact-ammunition-damage");
+    let wolf = stage(&mut standalone);
+    insert_shot_spell(&standalone, AUTO_SHOT, PHYSICAL, DAMAGE_CLASS_RANGED);
+    insert_strike_spell(&standalone);
+    equip_ranged(&standalone, BOW, 0);
+    // Over a 10 s delay, projectiles of 1 to 2 and 17 to 18 damage add 15 and 175.
+    standalone.assert_sql(&format!(
+        "UPDATE game_item_template SET delay_ms = 10000 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    insert_projectile(&standalone, LIGHT_ARROWS, 2, (1.0, 2.0));
+    insert_projectile(&standalone, HEAVY_ARROWS, 2, (17.0, 18.0));
+    insert_projectile(&standalone, BULLETS, 3, (17.0, 18.0));
+    for arrows in [LIGHT_ARROWS, HEAVY_ARROWS] {
+        standalone.assert_call("debug_grant_item", &["1", &arrows.to_string(), "20"]);
+    }
+    let choose = |ammo: u32| {
+        standalone.assert_call("debug_set_ammo", &["1", &ammo.to_string()]);
+        sheet_ranged_damage(&standalone)
+    };
+    let unloaded = choose(0);
+    let bullets = choose(BULLETS);
+    assert_eq!(bullets, unloaded, "a bow does not fire bullets");
+
+    aim(&standalone, wolf, AUTO_SHOT);
+    let mut fired = Vec::new();
+    for (arrows, added) in [(LIGHT_ARROWS, 15.0), (HEAVY_ARROWS, 175.0)] {
+        let sheet = choose(arrows);
+        for (loaded, empty) in [(sheet.0, unloaded.0), (sheet.1, unloaded.1)] {
+            assert!(
+                (loaded - empty - added).abs() < 0.001,
+                "the owner's ranged damage includes the arrows: {unloaded:?} {sheet:?}"
+            );
+        }
+        let shot = health_lost(&standalone, wolf, || {
+            shoot(&standalone, &[NORMAL_TABLE_ROLL, 0, NOT_BLOCKING_ROLL])
+        });
+        // The bow's damage has no spread, so a hit deals the whole of the shown minimum.
+        assert_eq!(shot, sheet.0 as u32);
+        fired.push((arrows, shot));
+    }
+    assert_eq!(fired[1].1 - fired[0].1, 160);
+
+    seed_caster(&standalone, wolf, CLEAR_CASTER_STATE);
+    for (arrows, shot) in fired {
+        choose(arrows);
+        standalone.assert_sql(&format!(
+            "UPDATE game_conformance_spell_random SET state = {CLEAR_CASTER_STATE} \
+             WHERE character_guid = {PLAYER}"
+        ));
+        let strike = health_lost(&standalone, wolf, || throw(&standalone, wolf));
+        assert_eq!(strike, shot, "a ranged weapon strike takes the same arrows");
+    }
+}
+
+fn health_lost(standalone: &Standalone, wolf: u64, hit: impl FnOnce()) -> u32 {
+    let before = health(standalone, wolf);
+    hit();
+    before - health(standalone, wolf)
+}
+
+fn insert_projectile(standalone: &Standalone, entry: u32, subclass: u8, damage: (f32, f32)) {
+    standalone.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &entry),
+            ("name", &"Fixture projectile"),
+            ("class", &6u8),
+            ("subclass", &subclass),
+            ("inventory_type", &24u8),
+            ("max_stack", &200u32),
+            ("damage_min", &damage.0),
+            ("damage_max", &damage.1),
+        ],
+    );
+}
+
+// UNIT_FIELD_MINRANGEDDAMAGE and MAXRANGEDDAMAGE as the owner receives them.
+fn sheet_ranged_damage(standalone: &Standalone) -> (f32, f32) {
+    let rows = standalone.query_rows(&format!(
+        "SELECT sheet_ranged_dmg_min, sheet_ranged_dmg_min_fraction, sheet_ranged_dmg_max, \
+         sheet_ranged_dmg_max_fraction FROM game_world_entity WHERE guid = {PLAYER}"
+    ));
+    let column = |name: &str| rows[0][name].parse::<f32>().unwrap();
+    (
+        column("sheet_ranged_dmg_min") + column("sheet_ranged_dmg_min_fraction"),
+        column("sheet_ranged_dmg_max") + column("sheet_ranged_dmg_max_fraction"),
+    )
+}
+
 fn number(row: &Row, column: &str) -> u32 {
     row[column].parse().unwrap()
 }
@@ -563,6 +658,19 @@ fn shoot(standalone: &Standalone, draws: &[u32]) {
 }
 
 fn stage_strike(standalone: &Standalone, weapon_damage: u32) {
+    insert_strike_spell(standalone);
+    standalone.assert_sql(&format!(
+        "UPDATE game_item_template SET subclass = {THROWN}, inventory_type = {INVTYPE_THROWN}, \
+         max_stack = 200, damage_min = {weapon_damage}.0, damage_max = {weapon_damage}.0 \
+         WHERE entry = {FIXTURE_BLADE}"
+    ));
+    standalone.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = {RANGED_SLOT}, stack_count = {THROWN_STACK} \
+         WHERE owner_guid = {PLAYER} AND entry = {FIXTURE_BLADE}"
+    ));
+}
+
+fn insert_strike_spell(standalone: &Standalone) {
     standalone.insert_row(
         "game_spell",
         &[
@@ -592,15 +700,6 @@ fn stage_strike(standalone: &Standalone, weapon_damage: u32) {
             ("p_0_kind", &255),
         ],
     );
-    standalone.assert_sql(&format!(
-        "UPDATE game_item_template SET subclass = {THROWN}, inventory_type = {INVTYPE_THROWN}, \
-         max_stack = 200, damage_min = {weapon_damage}.0, damage_max = {weapon_damage}.0 \
-         WHERE entry = {FIXTURE_BLADE}"
-    ));
-    standalone.assert_sql(&format!(
-        "UPDATE game_item_instance SET slot = {RANGED_SLOT}, stack_count = {THROWN_STACK} \
-         WHERE owner_guid = {PLAYER} AND entry = {FIXTURE_BLADE}"
-    ));
 }
 
 // A Charged Aura on the wolf that spends a charge on a ranged hit it takes; without a proc_ex

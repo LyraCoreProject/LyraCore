@@ -161,7 +161,9 @@ pub fn operator_apply_item_edits(ctx: &ReducerContext, edits: Vec<ItemEdit>) -> 
     }
     if !updated.is_empty() {
         for guid in crate::native::world_session_characters(ctx) {
-            if crate::items::equipped_items(ctx, guid).any(|item| updated.contains(&item.entry)) {
+            if crate::items::equipped_items(ctx, guid).any(|item| updated.contains(&item.entry))
+                || updated.contains(&crate::client_state::ammo(ctx, guid))
+            {
                 crate::spell::recompute_vitals(ctx, guid);
                 crate::spell::recompute_sheet(ctx, guid);
             }
