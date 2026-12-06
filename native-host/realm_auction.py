@@ -182,7 +182,7 @@ def check(host, worlds, character, received):
     bid(bidder, remote_npc, pending, 700)
     host.wait_until(lambda: host.rows(f'SELECT operation FROM game_auction_transaction WHERE guid = {buyer}', west), 'bid was not retained pending its answer')
     host.wait_until(lambda: not host.rows(f'SELECT id FROM game_auction WHERE id = {pending}'), 'Realm did not commit the buyout')
-    host.wait_until(lambda: host.rows('SELECT id FROM game_peer_call_retry'), 'the answer did not wait to resend')
+    host.wait_until(lambda: host.retried_calls(10), 'the answer did not wait to resend')
     assert money(west, buyer) == 8600
     try:
         host.call('debug_teleport', [buyer, 0, 0, 0, 0, 0], database=west)

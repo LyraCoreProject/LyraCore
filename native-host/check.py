@@ -4723,13 +4723,46 @@ def check_group_loot(host):
     peer.collect()
     purse = host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}')[0][0]
     peer_purse = host.rows(f'SELECT money FROM game_world_entity WHERE guid = {peer_guid}')[0][0]
+    # vmangos HandleLootMoneyOpcode pays each member 17 / 2 and drops the odd copper.
     client.send(0x15e)
-    assert (0x163, struct.pack('<I', 9)) in client.collect()
+    assert (0x163, struct.pack('<I', 8)) in client.collect()
     shared = peer.collect()
     assert (0x163, struct.pack('<I', 8)) in shared
     assert (0x165, b'') in shared
-    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[purse + 9]]
+    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[purse + 8]]
     assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {peer_guid}') == [[peer_purse + 8]]
+
+    # Without the Item no Loot Roll opens that nothing would settle.
+    host.sql('DELETE FROM game_creature_loot WHERE creature_entry = 51000')
+
+    def loot_money():
+        corpse = spawn(host, guid, 51000, 3)
+        host.call('debug_apply_damage', [corpse, 1, guid])
+        host.call('debug_kill_creature', [guid, corpse])
+        client.send(0x15d, struct.pack('<Q', corpse))
+        client.collect()
+        peer.collect()
+        client.send(0x15e)
+        host.wait_until(lambda: host.rows(f'SELECT money FROM game_world_entity WHERE guid = {corpse}') in ([], [[0]]),
+                        'the purse was not taken')
+
+    # A member beyond loot range, as vmangos IsWithinLootXPDist counts it, gets no share; the
+    # looter, alone in range, takes the purse and is still told its share.
+    purse, peer_purse = purse + 8, peer_purse + 8
+    host.call('debug_teleport', [peer_guid, 0, 200, 0, 0, 0])
+    loot_money()
+    assert (0x163, struct.pack('<I', 17)) in client.collect()
+    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[purse + 17]]
+    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {peer_guid}') == [[peer_purse]]
+
+    # One copper over two members is a share of 0 each, and each is told so.
+    host.call('debug_teleport', [peer_guid, 0, 0, 0, 0, 0])
+    host.sql('UPDATE game_creature_template SET money_min = 1, money_max = 1 WHERE entry = 51000')
+    loot_money()
+    assert (0x163, struct.pack('<I', 0)) in client.collect()
+    assert (0x163, struct.pack('<I', 0)) in peer.collect()
+    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[purse + 17]]
+    assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {peer_guid}') == [[peer_purse]]
 
 
 def check_aoi(host):

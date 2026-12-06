@@ -1135,6 +1135,12 @@ symbol = "instant_effect_to_kind"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectQuestComplete; module/src/battleground/arathi.rs node_occupied"
 
 [[known_gaps]]
+description = "SPELL_EFFECT_KNOCK_BACK, effect 98, moves no unit: the spell family imports it as E_SCRIPTED, which the Module does not run, so the quest start spell 17168 applies its auras and throws nobody."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectKnockBack; effect 98 on spell 17168 in the pinned World Source's spell_template at build 5302."
+
+[[known_gaps]]
 description = "A creature's type grants it no immunity. The Reference Server makes a mechanical creature immune to heals, periodic heals, periodic leech, poison and disease, and an elemental one to poison and disease; 106 templates are mechanical and 324 elemental."
 path = "module/src/spell/control.rs"
 symbol = "template_immunity_flags"

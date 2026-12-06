@@ -3014,6 +3014,7 @@
           "IncompleteEmote",
           "LimitTime",
           "MaxLevel",
+          "Method",
           "MinLevel",
           "NextQuestId",
           "NextQuestInChain",

@@ -108,6 +108,14 @@ Prerequisite rows hold the predecessors vmangos adds beyond a positive `PrevQues
 `PrevQuestId` and each quest whose `NextQuestId` names the quest, with `must_be_active` for a
 negative link. `prev_quest_id` keeps the positive `PrevQuestId`, so Packages can still set one.
 
+`game_quest_acceptance` holds the three source rules a quest has beyond its template, one row for a
+quest with any of them: `auto_complete` (`Method` 0, which makes the giver mark the quest as
+complete before it is taken, and its ender too), `start_spell` (`SrcSpell`, cast on the Character at
+acceptance) and `breadcrumb_for` (`BreadcrumbForQuestId`). A breadcrumb is offered only while its
+target can be taken, and its target closes while a breadcrumb to it, direct or through other
+breadcrumbs, is in the log unrewarded. The import keeps a breadcrumb row only for a target it
+imports.
+
 `game_quest_script` and `game_gossip_script` hold the source scripts a creature starts. A quest's
 row holds its `StartScript` and `CompleteScript`, 0 for none, and `start_script_credits`: the
 acceptance script gives the quest's own event credit, so the quest cannot be shared. A gossip row
@@ -306,16 +314,16 @@ refuses that Transfer's Import for good. Both are private. See
 `game_package_party_authority`, declared in `native/package_actor.rs`, is a private table on the
 World and Realm. It retains the Character guid, World, authority revision and active state. Body and
 consent changes advance the revision on the owning World; the Realm keeps it after presence becomes
-inactive to fence delayed commands. Opcode zero in `game_realm_party_command` carries a Package
-command and its authority. A zero connection alone does not grant Group or guild authority. The
-Realm also requires Package Account ownership and the current Character directory owner. See [the
-Package contract](package-api.md#session-less-action-consent) for upgrade and completion
-obligations.
+inactive to fence delayed commands. A Package command travels with its authority as a Peer Call of
+the Party kind; opcode zero in `game_realm_party_command` carries one queued before that. A zero
+connection alone does not grant Group or guild authority. The Realm also requires Package Account
+ownership and the current Character directory owner. See [the Package
+contract](package-api.md#session-less-action-consent) for upgrade and completion obligations.
 
 `game_package_party_refresh` is a private scheduled table with at most one row per World. It
 refreshes statistics for active Package Group members every five seconds, keeping their authority
-revisions unchanged. Outstanding Package commands delay a refresh batch. The timer removes itself
-when no active Package Group members remain.
+revisions unchanged. The statistics travel as Character facts in Peer Reports. The timer removes
+itself when no active Package Group members remain.
 
 ### Package guilds (`module/src/native/package_guild.rs`)
 

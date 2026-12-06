@@ -38,8 +38,12 @@ impl Realm {
             )],
         );
         realm.join(&realm.world);
+        // The World Shard's full profile report marks keys when it lands, after joining returns.
         assert!(
-            poll_until(Duration::from_secs(30), || realm.idle()),
+            poll_until(Duration::from_secs(30), || realm
+                .count(&realm.realm, "game_character_names_ready")
+                == 1
+                && realm.idle()),
             "the Realm Shard did not settle its first reports"
         );
         realm
@@ -287,6 +291,7 @@ fn a_refusing_world_shard_holds_one_due_row_and_receives_only_the_latest_value()
         "the World Shard never received the latest profile",
         || realm.world_name(900).as_deref() == Some("Gamma"),
     );
+    realm.settles("the Realm Shard did not see its report accepted");
     realm.stays_idle("the Realm Shard kept reporting after the World Shard accepted");
     assert_eq!(
         realm.received(&realm.world)[before..],
@@ -336,6 +341,7 @@ fn a_group_event_reaches_a_refusing_world_shard_exactly_once() {
         "the World Shard did not receive the event stored after its outage",
         || delivered().len() >= 6,
     );
+    realm.settles("the Realm Shard did not see its report accepted");
     realm.stays_idle("the Realm Shard kept reporting after the World Shard accepted");
     assert!(
         exactly_once(delivered(), 6),
@@ -374,6 +380,7 @@ fn world_shards_at_different_accepted_events_each_receive_every_group_event_once
     realm.eventually(45, "the second World Shard did not catch up", || {
         realm.delivered_events(&second).len() >= 5
     });
+    realm.settles("the Realm Shard did not see its report accepted");
     realm.stays_idle("the Realm Shard kept reporting after both World Shards accepted");
     for world in [&realm.world, &second] {
         let events = realm.delivered_events(world);
@@ -1032,25 +1039,23 @@ fn a_world_shard_holds_one_fact_row_per_character_while_its_realm_shard_refuses(
 
     let before = realm.facts_received().len();
     realm.outage(&realm.realm, false);
+    // After a refusal the keys go one per report, so the guild facts can land after the Group's.
     realm.eventually(
         45,
-        "the Realm Shard did not receive the latest facts",
+        "the Realm Shard did not receive the latest presence and guild facts",
         || {
             realm
                 .realm_copy(8001)
                 .is_some_and(|(name, _)| name == "Third")
+                && realm
+                    .value(
+                        &realm.realm,
+                        "SELECT level FROM game_guild_character WHERE guid = 8001",
+                        "level",
+                    )
+                    .as_deref()
+                    == Some("12")
         },
-    );
-    assert_eq!(
-        realm
-            .value(
-                &realm.realm,
-                "SELECT level FROM game_guild_character WHERE guid = 8001",
-                "level"
-            )
-            .as_deref(),
-        Some("12"),
-        "the guild facts did not arrive with the Group facts"
     );
     realm.eventually(20, "the World Shard kept its facts", || {
         realm.world_idle(&realm.world)
@@ -1425,9 +1430,11 @@ fn a_profile_change_the_realm_shard_does_not_run_resends_until_it_lands() {
     realm.eventually(45, "the resent profile change did not land", || {
         realm_deleted(&realm, 8201).as_deref() == Some("true")
     });
+    // Retry, call, retry: a call that moves between the tables during the reads is still seen.
     realm.eventually(20, "the profile change left a call behind", || {
         realm.count(&realm.world, "game_peer_call_retry") == 0
             && realm.count(&realm.world, "game_peer_call") == 0
+            && realm.count(&realm.world, "game_peer_call_retry") == 0
     });
 }
 
@@ -1439,17 +1446,22 @@ fn an_abandoned_deletion_goes_again_with_the_next_full_profile_report() {
     realm
         .shard
         .assert_call_database(&realm.world, "debug_report_character_deleted", &["8203"]);
+    // A retry row can fire and be replaced between reading its id and abandoning it.
     realm.eventually(
         20,
         "the undelivered deletion was not scheduled to resend",
-        || realm.count(&realm.world, "game_peer_call_retry") > 0,
+        || {
+            realm
+                .value(&realm.world, "SELECT id FROM game_peer_call_retry", "id")
+                .is_some_and(|retry| {
+                    realm
+                        .shard
+                        .call_database(&realm.world, "operator_abandon_peer_call", &[&retry])
+                        .status
+                        .success()
+                })
+        },
     );
-    let retry = realm
-        .value(&realm.world, "SELECT id FROM game_peer_call_retry", "id")
-        .unwrap();
-    realm
-        .shard
-        .assert_call_database(&realm.world, "operator_abandon_peer_call", &[&retry]);
     assert_eq!(
         realm.count(&realm.world, "game_unconfirmed_deletion"),
         1,
@@ -1553,10 +1565,15 @@ fn an_older_profile_does_not_undo_a_newer_deletion() {
         "debug_queue_profile_before_calls",
         &[&realm.id(&realm.realm), "8204", r#""Revived""#, "1"],
     );
+    // A refusal would keep a retry row for its 1 s wait, so it is read once the row has gone.
     realm.eventually(30, "the older profile was not delivered", || {
         realm.count(&realm.world, "game_character_profiles") == 0
-            && realm.count(&realm.world, "game_character_profiles_retry") == 0
     });
+    assert_eq!(
+        realm.count(&realm.world, "game_character_profiles_retry"),
+        0,
+        "the Realm Shard refused the older profile"
+    );
     assert_eq!(
         realm_deleted(&realm, 8204).as_deref(),
         Some("true"),
