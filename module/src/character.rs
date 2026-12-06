@@ -810,8 +810,10 @@ pub(crate) fn remove_live_character(
 ) {
     if departure == CharacterDeparture::Logout {
         crate::battleground::logged_out(ctx, entity.guid);
+        // vmangos `WorldSession::LogoutPlayer` releases a dead body; an Err means it already left.
+        let _ = crate::ghost::do_repop(ctx, entity.guid);
     }
-    // A battleground sends its leaver to where it queued, and it rests there without an entity.
+    // A battleground or a release can send its leaver to another map, to rest without an entity.
     let Some(entity) = ctx.db.game_world_entity().guid().find(entity.guid) else {
         return remove_loading_character(ctx, entity.guid, departure);
     };
@@ -823,16 +825,6 @@ pub(crate) fn remove_live_character(
         },
     );
     crate::duel::interrupt_duel_for(ctx, entity.guid);
-    // vmangos `WorldSession::LogoutPlayer` releases a dead body's spirit before the save.
-    if departure == CharacterDeparture::Logout {
-        if let Err(refusal) = crate::ghost::do_repop(ctx, entity.guid) {
-            spacetimedb::log::warn!("{} logged out unreleased: {refusal}", entity.guid);
-        }
-    }
-    // A graveyard on another map takes the Character out of the world, already stored there.
-    let Some(entity) = ctx.db.game_world_entity().guid().find(entity.guid) else {
-        return store_offline(ctx, entity.guid, departure);
-    };
     persist_entity(ctx, &entity, true);
 
     finish_logout(
@@ -863,10 +855,6 @@ pub(crate) fn remove_loading_character(
             character_guid: guid,
         },
     );
-    store_offline(ctx, guid, departure);
-}
-
-fn store_offline(ctx: &ReducerContext, guid: u64, departure: CharacterDeparture) {
     let Some(mut character) = crate::helpers::character_by_guid(ctx, guid) else {
         return;
     };
