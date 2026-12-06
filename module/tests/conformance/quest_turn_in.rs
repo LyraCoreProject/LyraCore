@@ -42,6 +42,8 @@ const SMSG_SET_FACTION_STANDING: u16 = 0x124;
 const CMSG_GOSSIP_HELLO: u32 = 0x17B;
 const SMSG_GOSSIP_MESSAGE: u16 = 0x17D;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x112;
+const SMSG_QUESTGIVER_QUEST_INVALID: u16 = 0x18F;
+const NOT_ENOUGH_MONEY_REASON: u32 = 22;
 const EQUIP_ERR_ITEM_NOT_FOUND: u8 = 0x17;
 const EQUIP_ERR_INVENTORY_FULL: u8 = 0x32;
 const SMSG_UPDATE_OBJECT: u16 = 0xA9;
@@ -1121,11 +1123,9 @@ fn rewards_that_fit_one_by_one_but_not_together_show_the_inventory_full_equip_er
     assert_eq!(rewarded(&shard), "false");
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again() {
-    let (shard, mut connection, guid, giver) = stage("quest-turn-in-auto-complete");
-    seed_quest(&shard, AUTO_QUEST, FIXTURE_REINS, true);
+/// A repeatable auto-complete quest for items, the only quest the giver starts and ends.
+fn seed_auto_complete(shard: &Standalone) {
+    seed_quest(shard, AUTO_QUEST, FIXTURE_REINS, true);
     shard.assert_sql(&format!(
         "UPDATE game_quest_template SET repeatable = true WHERE entry = {AUTO_QUEST}"
     ));
@@ -1147,7 +1147,53 @@ fn an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again() {
             ("role", &0),
         ],
     );
-    only_ends(&shard, AUTO_QUEST);
+    only_ends(shard, AUTO_QUEST);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_unpaid_auto_complete_cost_is_announced_on_hello_and_on_complete() {
+    let (shard, mut connection, guid, giver) = stage("quest-auto-complete-cost");
+    seed_auto_complete(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET required_money = {QUEST_COST} WHERE entry = {AUTO_QUEST}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = 0 WHERE guid = {guid}"
+    ));
+    shard.assert_call(
+        "debug_grant_item",
+        &[
+            &guid.to_string(),
+            &FIXTURE_REINS.to_string(),
+            &REQUIRED_COUNT.to_string(),
+        ],
+    );
+
+    let greeted = hello(&mut connection, giver);
+    let asked = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_COMPLETE_QUEST,
+        giver,
+        AUTO_QUEST,
+        None,
+    );
+
+    for replies in [greeted, asked] {
+        assert_eq!(
+            opcodes(&replies),
+            [SMSG_QUESTGIVER_QUEST_INVALID, SMSG_QUESTGIVER_REQUEST_ITEMS]
+        );
+        assert_eq!(word(&replies[0].1, 0), NOT_ENOUGH_MONEY_REASON);
+        assert_eq!(completable(after_request_strings(&replies[1].1)), 0);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again() {
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-auto-complete");
+    seed_auto_complete(&shard);
     let turn_in = |connection: &mut ReducerConnection| {
         quest_request(
             connection,
@@ -1216,11 +1262,19 @@ fn a_failed_quest_in_the_log_takes_no_kill_credit() {
         "debug_spawn_at_feet",
         &[&guid.to_string(), &TEST_WOLF_ENTRY.to_string(), "3.0"],
     );
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .map(|row| row["guid"].parse::<u64>().unwrap())
+        .max()
+        .unwrap()
+        .to_string();
+    // A death credits only the Characters that tapped the creature.
+    shard.assert_call("debug_apply_damage", &[&wolf, "1", &guid.to_string()]);
 
-    shard.assert_call(
-        "debug_kill_nearest",
-        &[&guid.to_string(), &TEST_WOLF_ENTRY.to_string()],
-    );
+    shard.assert_call("debug_kill_creature", &[&guid.to_string(), &wolf]);
 
     let count = |quest: u32| {
         shard.query_rows(&format!(
@@ -1236,6 +1290,7 @@ fn a_failed_quest_in_the_log_takes_no_kill_credit() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_dead_character_turns_in_only_at_a_giver_that_serves_the_dead() {
     let (shard, mut connection, guid, giver) = stage("quest-turn-in-ghost");
+    only_ends(&shard, QUEST);
     buff(&shard, CREATURE_GHOST_AURA, T_SELF);
     grant_quest(&shard, guid, QUEST);
     shard.assert_sql(&format!(

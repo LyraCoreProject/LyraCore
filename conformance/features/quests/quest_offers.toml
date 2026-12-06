@@ -62,7 +62,13 @@ symbol = "build_quests"
 evidence = "vmangos d9173eca QuestHandler.cpp HandleQuestgiverQueryQuestOpcode shows any quest template, and Player::CanTakeQuest refuses an inactive one. Counted against the pinned World Source at patch 10, because local imports are paused."
 
 [[known_gaps]]
-description = "The living see and can talk to a creature the Reference Server hides from them. 2 placed quest givers hold the creature ghost Aura 9036: Franclorn Forgewright (8888) and Gaeriyan (9299). Only spirit healers are hidden."
+description = "The living see a creature the Reference Server hides from them. 2 placed quest givers hold the creature ghost Aura 9036: Franclorn Forgewright (8888) and Gaeriyan (9299). Only spirit healers are hidden."
 path = "module/src/aoi.rs"
 symbol = "sees_entity"
 evidence = "vmangos d9173eca Unit::IsInvisibleForAlive and Unit::IsVisibleForOrDetect. Counted against the pinned World Source at patch 10, because local imports are paused."
+
+[[known_gaps]]
+description = "The living can talk to a creature that holds the creature ghost Aura 9036, as with the 2 placed quest givers Franclorn Forgewright (8888) and Gaeriyan (9299). The Reference Server refuses every NPC service of such a creature to the living."
+path = "module/src/npc_interaction.rs"
+symbol = "serving_npc"
+evidence = "vmangos d9173eca Player.cpp:2494, Player::CanInteractWithNPC refuses a living Character a creature that is IsInvisibleForAlive. Counted against the pinned World Source at patch 10, because local imports are paused."

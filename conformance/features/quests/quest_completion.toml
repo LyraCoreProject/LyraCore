@@ -3,7 +3,7 @@ id = "quest_completion"
 system = "quests"
 scope = "A Character can ask for quest completion and inspect the offered reward."
 requests = ["0x018A", "0x018C"]
-replies = ["0x018B", "0x018D"]
+replies = ["0x018B", "0x018D", "0x018F"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_completion"]
@@ -46,6 +46,11 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/conformance/quest_turn_in.rs"
 function = "a_dead_character_turns_in_only_at_a_giver_that_serves_the_dead"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "an_unpaid_auto_complete_cost_is_announced_on_hello_and_on_complete"
 rung = "durable_module"
 
 [[known_gaps]]

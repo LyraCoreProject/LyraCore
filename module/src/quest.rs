@@ -1606,6 +1606,13 @@ pub(crate) struct RewardAftermath {
 
 impl RewardAftermath {
     pub(crate) fn run(self, ctx: &ReducerContext) {
+        crate::hooks::fire_on_quest_turnin(
+            ctx,
+            &crate::hooks::QuestTurninPayload {
+                character_guid: self.character_guid,
+                quest_entry: self.tmpl.entry,
+            },
+        );
         start_giver_script(
             ctx,
             &self.giver,
@@ -1828,13 +1835,6 @@ pub(crate) fn turn_in_offered_quest(
     }
     CharacterQuestRetake::clear(ctx, player_guid, quest_entry);
     player.update(ctx);
-    crate::hooks::fire_on_quest_turnin(
-        ctx,
-        &crate::hooks::QuestTurninPayload {
-            character_guid: player_guid,
-            quest_entry,
-        },
-    );
     Ok(RewardAftermath {
         giver,
         giver_guid,
