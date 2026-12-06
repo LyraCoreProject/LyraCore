@@ -1,7 +1,7 @@
 use super::entity::SkillSlot;
 use super::item::ItemInstanceView;
 use super::update_mask::{idx, UpdateMaskValues};
-use super::update_object::UpdateObject;
+use super::update_object::{ObjectCreate, UpdateObject};
 use wow_world_messages::vanilla::SMSG_UPDATE_AURA_DURATION;
 
 fn values(guid: u64, set: impl FnOnce(&mut UpdateMaskValues)) -> (u16, Vec<u8>) {
@@ -77,16 +77,18 @@ pub fn build_explored_zones_values(guid: u64, word_idx: u16, word_value: u32) ->
     build_values_update_raw(guid, &mask)
 }
 
-/// Replaces all of PLAYER_FIELD_BYTES, so it also carries the highest Honor Rank in byte 3.
+/// Replaces all of PLAYER_FIELD_BYTES, so it also carries the action bar toggles in byte 2 and the
+/// highest Honor Rank in byte 3.
 pub fn build_combo_points_values(
     guid: u64,
     target_guid: u64,
     points: u8,
+    action_bars: u8,
     highest_honor_rank: u8,
 ) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     mask.set_u64(idx::PLAYER_FIELD_COMBO_TARGET, target_guid);
-    super::honor::set_player_field_bytes(&mut mask, points, highest_honor_rank);
+    super::honor::set_player_field_bytes(&mut mask, points, action_bars, highest_honor_rank);
     build_values_update_raw(guid, &mask)
 }
 
@@ -373,6 +375,10 @@ pub fn build_player_ammo_id_values(guid: u64, ammo_entry: u32) -> (u16, Vec<u8>)
     values(guid, |fields| {
         fields.set_u32(idx::PLAYER_AMMO_ID, ammo_entry);
     })
+}
+
+pub fn set_create_ammo(create: &mut ObjectCreate, ammo_entry: u32) {
+    create.fields_mut().set_u32(idx::PLAYER_AMMO_ID, ammo_entry);
 }
 
 pub fn build_self_res_spell_values(guid: u64, spell_id: u32) -> (u16, Vec<u8>) {

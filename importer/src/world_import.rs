@@ -2213,6 +2213,55 @@ fn item_loads(items: ItemRows) -> Vec<TableLoad> {
     ]
 }
 
+/// vmangos `ObjectMgr::LoadPageTexts`: every page, with a next page that closes a loop cut to 0.
+/// A next page the source lacks stays; the Module answers it with the missing-page text.
+fn page_text_load(dump: &impl TableRows) -> Result<TableLoad> {
+    let mut pages = std::collections::BTreeMap::new();
+    for row in dump.rows("page_text")?.iter() {
+        let page_id: u32 = row.number("entry")?;
+        if page_id != 0 {
+            pages.insert(
+                page_id,
+                (
+                    row.text("text")?.to_owned(),
+                    row.number::<u32>("next_page")?,
+                ),
+            );
+        }
+    }
+    let page_ids: Vec<u32> = pages.keys().copied().collect();
+    for page_id in page_ids {
+        let mut visited = std::collections::BTreeSet::new();
+        let mut at = page_id;
+        while let Some(&(_, next_page)) = pages.get(&at) {
+            if next_page == 0 {
+                break;
+            }
+            visited.insert(at);
+            if visited.contains(&next_page) {
+                if let Some(page) = pages.get_mut(&at) {
+                    page.1 = 0;
+                }
+                break;
+            }
+            at = next_page;
+        }
+    }
+    Ok(TableLoad::new(
+        lyracore_package_delta::ITEM_FAMILY,
+        "game_page_text",
+        pages
+            .into_iter()
+            .map(|(page_id, (text, next_page))| {
+                Row::new()
+                    .with("page_id", page_id)
+                    .with("text", text)
+                    .with("next_page", next_page)
+            })
+            .collect(),
+    ))
+}
+
 fn loot_loads(loot: LootFamilyRows) -> Vec<TableLoad> {
     let load = |table, rows| TableLoad::new(lyracore_package_delta::LOOT_FAMILY, table, rows);
     vec![
@@ -2429,11 +2478,14 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
     let mut loads = item_loads(items);
     let weight_count = weights.as_ref().map_or(0, |load| load.rows.len() as u64);
     loads.extend(weights);
+    let pages = page_text_load(dump)?;
+    let page_count = pages.rows.len() as u64;
+    loads.push(pages);
     Ok(DumpPlan {
         loads,
         stamps: vec![(
             lyracore_package_delta::ITEM_FAMILY,
-            template_count + weight_count,
+            template_count + weight_count + page_count,
         )],
         item_replacement: Some(replacement),
         world_source_manifest: Some(serde_json::to_string_pretty(&items_findings(

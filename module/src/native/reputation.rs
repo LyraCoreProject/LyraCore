@@ -49,6 +49,18 @@ pub(super) fn receive(
                     crate::reputation::apply_set_faction_at_war(ctx, actor, index, body[4] != 0)
                 })
         }
+        codec::CMSG_SET_FACTION_INACTIVE_OPCODE => {
+            if body.len() != 5 || body[4] > 1 {
+                return Err("invalid faction inactive request".into());
+            }
+            let index =
+                u32::from_le_bytes(body[..4].try_into().expect("checked faction index length"));
+            super::available_character(ctx, guid)
+                .map_err(String::from)
+                .map(|_| {
+                    crate::reputation::apply_set_faction_inactive(ctx, guid, index, body[4] != 0)
+                })
+        }
         codec::CMSG_SET_WATCHED_FACTION_OPCODE => {
             let index = i32::from_le_bytes(
                 body.try_into()

@@ -467,6 +467,18 @@ pub struct VendorStockRuntime {
 
 crate::outside_table_catalog!(game_vendor_stock, game_vendor_stock_runtime);
 
+/// One page of a book, plaque or letter, as vmangos `page_text` holds it; a chain follows
+/// `next_page` until it is 0.
+#[table(accessor = game_page_text)]
+pub struct PageText {
+    #[primary_key]
+    pub page_id: u32,
+    pub text: String,
+    pub next_page: u32,
+}
+
+crate::outside_table_catalog!(game_page_text);
+
 // DurabilityCosts.dbc: one repair price multiplier per item level and column.
 // Column 0..=20 is a weapon subclass and 21..=28 an armor subclass; id is item_level * 32 + column.
 #[table(accessor = game_durability_cost, index(accessor = by_level_multiplier, btree(columns = [item_level, multiplier_id])))]

@@ -1,10 +1,11 @@
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
-use spacetimedb::{ReducerContext, Table};
+use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::game_native_world_connection;
 use crate::game_hunter_pet_protocol;
 use crate::game_item_template;
 use crate::gameobject::{game_gameobject_ritual, game_gameobject_template};
+use crate::items::tables::game_page_text;
 use crate::transport::game_transport;
 use crate::{
     game_creature_template, game_meeting_stone, game_npc_text, game_npc_text_slot,
@@ -208,4 +209,35 @@ pub(super) fn pet_name(
     Some(ServerOpcodeMessage::SMSG_PET_NAME_QUERY_RESPONSE(Box::new(
         codec::build_pet_name_query_response(&view),
     )))
+}
+
+// vmangos `HandlePageTextQueryOpcode` words the answer for a page the World Source lacks.
+const MISSING_PAGE_TEXT: &str = "Item page missing.";
+
+/// CMSG_PAGE_TEXT_QUERY: the page id, then the guid of the object that holds the page. Each page
+/// of the chain from that page gets its own response, as vmangos sends them, so the client reads
+/// the whole book at once. A page that repeats ends the chain, which vmangos never reaches because
+/// its loader cuts a loop.
+pub(super) fn page_text(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    body: &[u8],
+) -> Result<(), String> {
+    if body.len() != 12 {
+        return Err("invalid CMSG_PAGE_TEXT_QUERY body".into());
+    }
+    let mut next_page = u32::from_le_bytes(body[..4].try_into().map_err(|_| "short body")?);
+    let pages = ctx.db.game_page_text();
+    let mut sent = Vec::new();
+    while next_page != 0 && !sent.contains(&next_page) {
+        sent.push(next_page);
+        let (text, following) = match pages.page_id().find(next_page) {
+            Some(page) => (page.text, page.next_page),
+            None => (MISSING_PAGE_TEXT.to_owned(), 0),
+        };
+        let (opcode, body) = codec::build_page_text_query_response(next_page, &text, following);
+        super::send_raw(ctx, connection, opcode, body, false);
+        next_page = following;
+    }
+    Ok(())
 }

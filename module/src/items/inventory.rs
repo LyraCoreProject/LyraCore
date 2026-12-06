@@ -346,6 +346,39 @@ fn equipment_refusal(result: lyracore_protocol::messages::vanilla::InventoryResu
     }
 }
 
+/// vmangos `Player::CanUseAmmo`: `CanUseItem` without the reputation check.
+pub(crate) fn check_can_use_ammo(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    template: &crate::ItemTemplate,
+) -> Result<(), ItemRefusal> {
+    if user.dead {
+        return Err(ItemRefusal::PlayerDead);
+    }
+    check_user_requirements(ctx, user, template).map_err(equipment_refusal)?;
+    if !meets_required_level(user.level, template.required_level) {
+        return Err(ItemRefusal::CantEquipLevel(template.required_level));
+    }
+    Ok(())
+}
+
+/// vmangos `Player::CanUseItem`: whether the user may read `template`.
+pub(crate) fn check_can_use(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    template: &crate::ItemTemplate,
+) -> Result<(), ItemRefusal> {
+    check_can_use_ammo(ctx, user, template)?;
+    if !meets_required_reputation(
+        template.required_reputation_faction,
+        template.required_reputation_rank,
+        crate::reputation::reputation(ctx, user.guid, template.required_reputation_faction),
+    ) {
+        return Err(ItemRefusal::RequiredReputation);
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_equip_item(
     ctx: &ReducerContext,
     player_guid: u64,

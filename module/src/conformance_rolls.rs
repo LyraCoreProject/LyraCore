@@ -387,6 +387,7 @@ mod fixture {
             lyracore_shared::constants::starter_item::BACKPACK_SLOT_0,
             10_000,
         )?;
+        crate::client_state::set_ammo(ctx, character_guid, 2516);
         let mut spell = crate::Spell::blank(75, "Fixture spell 75");
         spell.range_yd = 35;
         spell.school_mask = 1;

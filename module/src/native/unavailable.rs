@@ -57,27 +57,8 @@ fn word(opcode: u16, value: u32) -> Packet {
     }
 }
 
-pub(super) fn responses(msg: &ClientOpcodeMessage, notices: &mut u8) -> Option<Vec<Packet>> {
-    let notice = match msg {
-        ClientOpcodeMessage::CMSG_SET_ACTIONBAR_TOGGLES(_) => {
-            Some((1, "Action bar visibility preferences"))
-        }
-        ClientOpcodeMessage::CMSG_TUTORIAL_RESET => Some((2, "Tutorial resets")),
-        _ => None,
-    };
-    if let Some((notice, service)) = notice {
-        return Some(if *notices & notice == 0 {
-            *notices |= notice;
-            vec![unavailable(service)]
-        } else {
-            vec![]
-        });
-    }
+pub(super) fn responses(msg: &ClientOpcodeMessage) -> Option<Vec<Packet>> {
     let response = match msg {
-        // SMSG_TUTORIAL_FLAGS at login already marks every tutorial seen.
-        ClientOpcodeMessage::CMSG_TUTORIAL_FLAG(_) | ClientOpcodeMessage::CMSG_TUTORIAL_CLEAR => {
-            return Some(vec![])
-        }
         ClientOpcodeMessage::CMSG_GMTICKET_SYSTEMSTATUS => {
             word(SMSG_GMTICKET_SYSTEMSTATUS_OPCODE, 0)
         }
@@ -94,7 +75,6 @@ pub(super) fn responses(msg: &ClientOpcodeMessage, notices: &mut u8) -> Option<V
                 )),
             ))
         }
-        ClientOpcodeMessage::CMSG_SET_AMMO(_) => unavailable("Ammunition selections"),
         ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
         ClientOpcodeMessage::CMSG_QUEST_CONFIRM_ACCEPT(_) => {
             unavailable("Quest sharing confirmations")
@@ -147,25 +127,12 @@ fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
             std::str::from_utf8(&body[12..body.len() - 1])?;
             Ok(Some(vec![unavailable("Looking-for-group preferences")]))
         }
-        CMSG_SET_FACTION_INACTIVE_OPCODE => {
-            anyhow::ensure!(
-                body.len() == 5 && body[4] <= 1,
-                "invalid CMSG_SET_FACTION_INACTIVE body"
-            );
-            Ok(Some(vec![unavailable("Reputation display preferences")]))
-        }
         // Unhandled in vmangos and cmangos: ground-item and loot-slot stores, skill-point purchases, lottery.
         CMSG_AUTOSTORE_GROUND_ITEM_OPCODE
         | CMSG_STORE_LOOT_IN_SLOT_OPCODE
         | CMSG_SKILL_BUY_STEP_OPCODE
         | CMSG_SKILL_BUY_RANK_OPCODE
         | CMSG_BUY_LOTTERY_TICKET_OBSOLETE_OPCODE => Ok(Some(vec![])),
-        CMSG_PAGE_TEXT_QUERY_OPCODE => {
-            anyhow::ensure!(body.len() == 12, "invalid CMSG_PAGE_TEXT_QUERY body");
-            Ok(Some(vec![page_unavailable(u32::from_le_bytes(
-                body[..4].try_into()?,
-            ))]))
-        }
         _ => Ok(None),
     }
 }
@@ -177,16 +144,6 @@ fn after_cstring(body: &[u8]) -> Result<&[u8]> {
         .ok_or_else(|| anyhow!("unterminated ticket text"))?;
     std::str::from_utf8(&body[..end])?;
     Ok(&body[end + 1..])
-}
-
-fn page_unavailable(page_id: u32) -> Packet {
-    let mut body = page_id.to_le_bytes().to_vec();
-    body.extend_from_slice(b"Page text is not available on this realm.\0");
-    body.extend_from_slice(&0u32.to_le_bytes());
-    Packet {
-        opcode: SMSG_PAGE_TEXT_QUERY_RESPONSE_OPCODE,
-        body,
-    }
 }
 
 /// In-world requests the Realm accepts without an answer.

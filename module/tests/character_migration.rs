@@ -206,7 +206,7 @@ fn migration(catalogue: &Catalogue, source_guid: u64, name: &str) -> Value {
         ],
         "spells": [catalogue.spell, catalogue.talent_spell],
         "skills": [{"skill_line": SKILL, "current": 40, "max_rank": 100}],
-        "reputations": [{"faction_id": FACTION, "earned_standing": 250, "at_war": false}],
+        "reputations": [{"faction_id": FACTION, "earned_standing": 250, "at_war": false, "inactive": true}],
         "actions": [{"button": 0, "action": catalogue.spell, "action_type": 0}],
         "quests": [
             {"quest_entry": REWARDED_QUEST, "rewarded": true, "log": {"some": {
@@ -226,6 +226,8 @@ fn migration(catalogue: &Catalogue, source_guid: u64, name: &str) -> Value {
         "hide_equipment_flags": 0x400,
         "pvp_flagged": true,
         "pvp_desired": false,
+        "ammo_id": 2516,
+        "action_bars": 3,
     })
 }
 
@@ -311,6 +313,13 @@ fn a_migrated_character_arrives_with_its_source_state() {
         ))[0]["standing"],
         (FACTION_BASE + 250).to_string()
     );
+    // The chosen ammunition, the action bar toggles and the inactive faction arrive in one row.
+    let client_state = shard.query_rows(&format!(
+        "SELECT ammo_id, action_bars FROM game_character_client_state WHERE character_guid = {guid}"
+    ));
+    assert_eq!(client_state.len(), 1);
+    assert_eq!(client_state[0]["ammo_id"], "2516");
+    assert_eq!(client_state[0]["action_bars"], "3");
     let quests = shard.query_rows(&format!(
         "SELECT quest_entry, rewarded, failed, deadline_micros, counts FROM game_character_quest WHERE character_guid = {guid}"
     ));

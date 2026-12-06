@@ -21,6 +21,8 @@ pub struct HonorView {
     pub highest_rank: u8,
     /// How far the rank points reach into the current rank, 0 to 255.
     pub rank_progress: u8,
+    /// The action bar toggles the client chose, which share PLAYER_FIELD_BYTES with the rank.
+    pub action_bars: u8,
 }
 
 impl HonorView {
@@ -29,23 +31,25 @@ impl HonorView {
     }
 }
 
-/// PLAYER_FIELD_BYTES is one word: byte 1 the combo points, byte 3 the highest Honor Rank.
+/// PLAYER_FIELD_BYTES is one word: byte 1 the combo points, byte 2 the action bar toggles, byte 3
+/// the highest Honor Rank.
 pub(super) fn set_player_field_bytes(
     fields: &mut UpdateMaskValues,
     combo_points: u8,
+    action_bars: u8,
     highest_honor_rank: u8,
 ) {
     fields.set_bytes(
         idx::PLAYER_FIELD_BYTES,
         0,
         combo_points,
-        0,
+        action_bars,
         highest_honor_rank,
     );
 }
 
 fn set_honor(fields: &mut UpdateMaskValues, honor: &HonorView, combo_points: u8) {
-    set_player_field_bytes(fields, combo_points, honor.highest_rank);
+    set_player_field_bytes(fields, combo_points, honor.action_bars, honor.highest_rank);
     fields
         .set_u32(idx::PLAYER_FIELD_SESSION_KILLS, honor.session_kills())
         .set_u32(
@@ -150,6 +154,7 @@ mod tests {
             lifetime_dishonorable_kills: 2,
             highest_rank: 8,
             rank_progress: 127,
+            action_bars: 3,
         }
     }
 
@@ -157,8 +162,9 @@ mod tests {
     fn honor_values_write_the_build_5875_fields() {
         let update = sent_raw(&build_honor_values(9, &honor(), 4));
         assert_eq!(update.guid, 9);
-        // PLAYER_FIELD_BYTES 0x4C6: combo points in byte 1, the highest rank in byte 3.
-        assert_eq!(update.field(1222), Some(0x0800_0400));
+        // PLAYER_FIELD_BYTES 0x4C6: combo points in byte 1, the action bars in byte 2, the highest
+        // rank in byte 3.
+        assert_eq!(update.field(1222), Some(0x0803_0400));
         // PLAYER_FIELD_SESSION_KILLS 0x4E2: honorable kills low, dishonorable kills high.
         assert_eq!(update.field(1250), Some(0x0001_0003));
         assert_eq!(update.field(1251), Some(7));

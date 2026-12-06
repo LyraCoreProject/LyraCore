@@ -2449,6 +2449,18 @@
         "itemflags": 0
       }
     },
+    "page_text": {
+      "columns": {
+        "integer": [
+          "entry",
+          "next_page"
+        ],
+        "text": [
+          "text"
+        ]
+      },
+      "locked_rows": 1257
+    },
     "pet_levelstats": {
       "columns": {
         "integer": [

@@ -530,6 +530,7 @@ chk "spell chain rows (game_spell_chain) [V]"            "$FLOOR_SPELL_CHAIN" "$
 chk "spell auto-learn dependents (game_spell_learn) [V]" "$FLOOR_SPELL_LEARN" "$(n "SELECT id FROM game_spell_learn")"
 chk "proc overlay rows (game_spell_proc_event) [V]"      "$FLOOR_SPELL_PROC_EVENT" "$(n "SELECT spell_id FROM game_spell_proc_event")"
 chk "creature charm spells (game_creature_charm_spell) [V]" "$FLOOR_CREATURE_CHARM_SPELLS" "$(n "SELECT id FROM game_creature_charm_spell")"
+chk "page texts (game_page_text) [V]"                    "$FLOOR_PAGE_TEXTS" "$(n "SELECT page_id FROM game_page_text")"
 chk "pet create spells (game_pet_create_spell) [V]"      "$FLOOR_PET_CREATE_SPELLS" "$(n "SELECT creature_entry FROM game_pet_create_spell")"
 chk "pet level stats (game_pet_level_stats) [V]"         "$FLOOR_PET_LEVEL_STATS" "$(n "SELECT id FROM game_pet_level_stats")"
 chk "476 Geomancer cast spell present"    "$FLOOR_GEOMANCER_CAST_SPELL" "$(n "SELECT spell_id FROM game_spell WHERE spell_id=20793")"

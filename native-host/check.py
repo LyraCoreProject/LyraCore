@@ -4092,13 +4092,24 @@ def check_queries(host):
         assert client.collect() == []
         assert host.rows('SELECT character_guid FROM game_native_motion_permit') == permit
         assert not host.rows('SELECT * FROM game_native_client_mover')
+    # vmangos HandleTutorialFlagOpcode, ClearOpcode and ResetOpcode answer nothing: the words are kept
+    # for the Account and sent at the next login.
+    account = host.rows(f'SELECT account_id FROM game_character WHERE guid = {guid}')[0][0]
+    host.restore('game_account_tutorial', f'account_id = {account}')
+    tutorial = f'SELECT flags FROM game_account_tutorial WHERE account_id = {account}'
     client.send(0xfe, struct.pack('<I', 15))
+    assert client.collect() == []
+    assert host.rows(tutorial) == [[[1 << 15, 0, 0, 0, 0, 0, 0, 0]]]
     client.send(0xff)
     assert client.collect() == []
+    assert host.rows(tutorial) == [[[0xffff_ffff] * 8]]
     client.send(0x100)
-    assert sum(opcode == 0x96 for opcode, _ in client.collect()) == 1
-    client.send(0x100)
-    assert not any(opcode == 0x96 for opcode, _ in client.collect())
+    assert client.collect() == []
+    assert host.rows(tutorial) == []
+    # HandleSetActionBarTogglesOpcode keeps the byte for the Character and answers nothing.
+    client.send(0x2bf, bytes([3]))
+    assert client.collect() == []
+    assert host.rows(f'SELECT action_bars FROM game_character_client_state WHERE character_guid = {guid}') == [[3]]
     client.send(0x2cd)
     assert client.collect() == [(0x2cc, bytes(4))]
     client.send(0x21a)

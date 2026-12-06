@@ -46,7 +46,11 @@ pub(crate) fn honor_changed(
     };
     // PLAYER_FIELD_BYTES holds the combo points beside the highest rank, so they go along.
     let combo_points = crate::combo::held_points(ctx, guid).min(crate::combo::MAX_COMBO) as u8;
-    let (opcode, body) = codec::build_honor_values(guid, &honor(), combo_points);
+    let honor = codec::HonorView {
+        action_bars: crate::client_state::action_bars(ctx, guid),
+        ..honor()
+    };
+    let (opcode, body) = codec::build_honor_values(guid, &honor, combo_points);
     super::send_raw(ctx, owner.connection_id, opcode, body, false);
 }
 

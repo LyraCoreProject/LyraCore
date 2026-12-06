@@ -61,11 +61,11 @@ pub(crate) use engage::{
 pub(crate) use folds::defender_block_value;
 pub(crate) use folds::{
     arm_react, attack_power_modifiers, attack_time, base_melee_attack_power, block_cast_spell,
-    deal_blocked_spell_damage, effective_crit_bp, effective_ranged_crit_bp, effective_swing_time,
-    equipped_offhand_weapon_damage, equipped_ranged_weapon, find_ammo, melee_attack_power,
-    melee_attack_power_multiplier, ranged_attack_power_multiplier, ranged_projectile,
-    ranged_values, react_window_active, roll_money, roll_ranged_swing, roll_swing,
-    roll_swing_with_range, seal_holy_on_swing, spend_ranged_ammo, swing_range_ctx,
+    deal_blocked_spell_damage, default_ammo, effective_crit_bp, effective_ranged_crit_bp,
+    effective_swing_time, equipped_offhand_weapon_damage, equipped_ranged_weapon, find_ammo,
+    melee_attack_power, melee_attack_power_multiplier, ranged_attack_power_multiplier,
+    ranged_projectile, ranged_values, react_window_active, roll_money, roll_ranged_swing,
+    roll_swing, roll_swing_with_range, seal_holy_on_swing, spend_ranged_ammo, swing_range_ctx,
     visible_swing_times, weapon_strike_spell_damage, ReactKind, WeaponStrike,
 };
 

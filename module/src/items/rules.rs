@@ -153,6 +153,7 @@ pub mod invtype {
     pub const WEAPON_MAINHAND: u8 = 21;
     pub const WEAPON_OFFHAND: u8 = 22;
     pub const HOLDABLE: u8 = 23;
+    pub const AMMO: u8 = 24;
     pub const THROWN: u8 = 25;
     pub const RANGED_RIGHT: u8 = 26; // Gun or wand.
 }

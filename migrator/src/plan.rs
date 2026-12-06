@@ -13,6 +13,7 @@ const MAX_REDUCER_ARGUMENT_BYTES: usize = 120_000;
 const SOULBOUND_FLAG: u32 = 0x1;
 const VISIBLE_FLAG: u32 = 0x1;
 const AT_WAR_FLAG: u32 = 0x2;
+const INACTIVE_FLAG: u32 = 0x20;
 const ACTION_BUTTONS: u8 = 120;
 const MAX_BANK_BAG_SLOTS: u8 = 6;
 const QUEST_STATUS_COMPLETE: u32 = 1;
@@ -160,6 +161,7 @@ pub(crate) struct MigratedReputation {
     pub(crate) faction_id: u32,
     pub(crate) earned_standing: i32,
     pub(crate) at_war: bool,
+    pub(crate) inactive: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +227,11 @@ pub(crate) struct CharacterMigration {
     pub(crate) pvp_flagged: bool,
     #[serde(default)]
     pub(crate) pvp_desired: bool,
+    // Absent from a plan written before these fields: no chosen ammunition, no extra action bars.
+    #[serde(default)]
+    pub(crate) ammo_id: u32,
+    #[serde(default)]
+    pub(crate) action_bars: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -732,6 +739,8 @@ fn migrated_character(
         hide_equipment_flags: character.hide_equipment_flags,
         pvp_flagged: character.pvp_flagged,
         pvp_desired: character.pvp_desired,
+        ammo_id: character.ammo_id,
+        action_bars: character.action_bars,
     };
     fits_one_call(&migration)?;
     Ok(migration)
@@ -758,6 +767,7 @@ fn reputations(
         faction_id: reputation.faction,
         earned_standing: reputation.standing,
         at_war: reputation.flags & AT_WAR_FLAG != 0,
+        inactive: reputation.flags & INACTIVE_FLAG != 0,
     })
     .collect()
 }
@@ -1350,6 +1360,8 @@ mod tests {
             rest_bonus: 12.7,
             bank_bag_slots: 1,
             watched_faction: -1,
+            ammo_id: 0,
+            action_bars: 0,
             taxi_mask: vec![0b110],
             explored_zones: vec![0b11],
             home: Some(here(0)),
@@ -1638,6 +1650,23 @@ mod tests {
     }
 
     #[test]
+    fn a_character_keeps_its_chosen_ammunition_and_action_bars_in_the_plan() {
+        let mut source = character();
+        (source.ammo_id, source.action_bars) = (2516, 3);
+        let plan = plan_one(source);
+        assert_eq!(
+            (plan.characters[0].ammo_id, plan.characters[0].action_bars),
+            (2516, 3)
+        );
+        let mut written = serde_json::to_value(&plan.characters[0]).unwrap();
+        for field in ["ammo_id", "action_bars"] {
+            assert!(written.as_object_mut().unwrap().remove(field).is_some());
+        }
+        let read: CharacterMigration = serde_json::from_value(written).unwrap();
+        assert_eq!((read.ammo_id, read.action_bars), (0, 0));
+    }
+
+    #[test]
     fn an_inventory_row_without_its_item_is_dropped_and_reported() {
         let mut source = character();
         source.orphan_items = vec![9_000_000_001];
@@ -1680,7 +1709,28 @@ mod tests {
             &[MigratedReputation {
                 faction_id: 72,
                 earned_standing: 3000,
-                at_war: true
+                at_war: true,
+                inactive: false
+            }]
+        );
+    }
+
+    #[test]
+    fn reputation_inactive_comes_from_the_source_flags() {
+        let mut source = character();
+        source.reputations = vec![LegacyReputation {
+            faction: 72,
+            standing: 3000,
+            flags: INACTIVE_FLAG | 1,
+        }];
+        let reputations = &plan_one(source).characters[0].reputations;
+        assert_eq!(
+            reputations,
+            &[MigratedReputation {
+                faction_id: 72,
+                earned_standing: 3000,
+                at_war: false,
+                inactive: true
             }]
         );
     }
@@ -1706,7 +1756,8 @@ mod tests {
             &[MigratedReputation {
                 faction_id: 72,
                 earned_standing: -50,
-                at_war: false
+                at_war: false,
+                inactive: false
             }]
         );
     }

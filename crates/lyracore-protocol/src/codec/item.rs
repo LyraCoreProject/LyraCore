@@ -412,6 +412,14 @@ pub fn build_inventory_refusal(
             item2,
             bag_type_subclass,
         },
+        ItemRefusal::CantEquipLevel(required_level) => {
+            SMSG_INVENTORY_CHANGE_FAILURE::CantEquipLevelI {
+                item1,
+                item2,
+                bag_type_subclass,
+                required_level: Level::new(required_level),
+            }
+        }
         ItemRefusal::PlayerDead => SMSG_INVENTORY_CHANGE_FAILURE::YouAreDead {
             item1,
             item2,
@@ -445,6 +453,11 @@ pub fn build_inventory_refusal(
             bag_type_subclass,
         },
         ItemRefusal::AlreadyLooted => SMSG_INVENTORY_CHANGE_FAILURE::AlreadyLooted {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+        ItemRefusal::OnlyAmmoGoesHere => SMSG_INVENTORY_CHANGE_FAILURE::OnlyAmmoCanGoHere {
             item1,
             item2,
             bag_type_subclass,
@@ -508,6 +521,12 @@ pub fn build_item_name_query_response(
     SMSG_ITEM_NAME_QUERY_RESPONSE { item, item_name }
 }
 
+pub const SMSG_READ_ITEM_OK_OPCODE: u16 = 0x00AE;
+
+pub fn build_read_item_ok_raw(item_guid: u64) -> (u16, Vec<u8>) {
+    (SMSG_READ_ITEM_OK_OPCODE, item_guid.to_le_bytes().to_vec())
+}
+
 pub const SMSG_READ_ITEM_FAILED_OPCODE: u16 = 0x00AF;
 
 /// 5875 body: item guid, then a reason byte; gtker omits the byte. Reasons above 1 close the text.
@@ -515,6 +534,16 @@ pub fn build_read_item_failed_raw(item_guid: u64) -> (u16, Vec<u8>) {
     let mut body = item_guid.to_le_bytes().to_vec();
     body.push(2);
     (SMSG_READ_ITEM_FAILED_OPCODE, body)
+}
+
+/// SMSG_PAGE_TEXT_QUERY_RESPONSE: the page id, its text as a C string, and the next page id.
+pub fn build_page_text_query_response(page_id: u32, text: &str, next_page: u32) -> (u16, Vec<u8>) {
+    let text = text.split('\0').next().unwrap_or_default();
+    let mut body = page_id.to_le_bytes().to_vec();
+    body.extend_from_slice(text.as_bytes());
+    body.push(0);
+    body.extend_from_slice(&next_page.to_le_bytes());
+    (super::opcodes::SMSG_PAGE_TEXT_QUERY_RESPONSE_OPCODE, body)
 }
 
 pub fn build_show_bank(banker_guid: u64) -> SMSG_SHOW_BANK {
