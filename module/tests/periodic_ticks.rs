@@ -26,6 +26,7 @@ const DEALT_PERIODIC_PROC: u32 = 5_153_508;
 const DEALT_PERIODIC_STACK: u32 = 5_153_509;
 const TAKEN_DAMAGE_PROC: u32 = 5_153_510;
 const TAKEN_DAMAGE_STACK: u32 = 5_153_511;
+const RANGED_DRAIN: u32 = 5_153_512;
 // Two ticks 1.25 s apart: the second falls due at the Aura's end, half a second before a pass.
 const DURATION_MS: u32 = 2_500;
 const PERIOD_MS: u32 = 1_250;
@@ -33,6 +34,10 @@ const TICK: i32 = 10;
 // 50 ms scheduler ticks from the cast: 2.3 s holds the pass at 2 s, 5.3 s every later pass.
 const PAST_FIRST_TICK: &str = "46";
 const PAST_EXPIRY: &str = "60";
+// 2.6 s from the cast: past the Aura's end, before the pass at 3 s.
+const PAST_END: &str = "52";
+const PAST_NEXT_PASS: &str = "10";
+const RANGE_YD: u32 = 30;
 // vmangos PROC_FLAG_DEAL_HARMFUL_PERIODIC, PROC_FLAG_TAKE_HARMFUL_PERIODIC and
 // PROC_FLAG_TAKEN_ANY_DAMAGE.
 const DEAL_HARMFUL_PERIODIC: u32 = 0x4_0000;
@@ -43,6 +48,8 @@ const SHIELD: u32 = 9_000_000;
 // Absorbs the whole first tick and part of the second.
 const SHIELD_POOL: i32 = 15;
 const ALL_SCHOOLS: i32 = 127;
+/// `SpellCastEventKind::Interrupt`.
+const INTERRUPT: u8 = 3;
 /// `SpellCastEventKind::PeriodicLog`.
 const PERIODIC_LOG: u8 = 6;
 /// `SpellCastEventKind::LeechLog`, the damage log of a leech tick.
@@ -55,7 +62,7 @@ const WOLF_FACTION: u32 = 9_302;
 fn a_damage_over_time_aura_deals_the_tick_due_at_its_end_between_aura_passes() {
     let (shard, wolf) = stage("periodic-last-tick-damage");
     dot(&shard);
-    let logs = tick_logs(&shard, DOT, PERIODIC_LOG);
+    let logs = spell_events(&shard, DOT, PERIODIC_LOG);
 
     cast(&shard, CHARACTER, DOT, wolf);
 
@@ -71,7 +78,7 @@ fn a_heal_over_time_aura_heals_the_tick_due_at_its_end_between_aura_passes() {
         HEALTH / 2
     ));
     periodic_spell(&shard, HOT, 0, A_PERIODIC_HEAL, T_SELF, &[]);
-    let logs = tick_logs(&shard, HOT, PERIODIC_LOG);
+    let logs = spell_events(&shard, HOT, PERIODIC_LOG);
 
     cast(&shard, CHARACTER, HOT, CHARACTER);
 
@@ -118,11 +125,62 @@ fn a_drain_life_channel_drains_the_tick_due_at_its_end_between_aura_passes() {
         T_TARGET_ENEMY,
         &[("p_1", &100)],
     );
-    let logs = tick_logs(&shard, DRAIN, LEECH_LOG);
+    let logs = spell_events(&shard, DRAIN, LEECH_LOG);
 
     cast(&shard, CHARACTER, DRAIN, wolf);
 
     assert_ticks(&shard, &logs, DRAIN, wolf);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_channel_whose_target_leaves_range_after_its_end_is_not_cancelled() {
+    let (shard, wolf) = stage("periodic-ended-channel-out-of-range");
+    periodic_spell(
+        &shard,
+        RANGED_DRAIN,
+        CAST_FLAG_CHANNELED,
+        A_PERIODIC_DAMAGE,
+        T_TARGET_ENEMY,
+        &[("p_1", &100)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET custom_flags = 0, range_yd = {RANGE_YD} \
+         WHERE spell_id = {RANGED_DRAIN}"
+    ));
+    let interrupts = spell_events(&shard, RANGED_DRAIN, INTERRUPT);
+
+    cast(&shard, CHARACTER, RANGED_DRAIN, wolf);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_END]);
+    assert_eq!(
+        auras(&shard, wolf, RANGED_DRAIN),
+        1,
+        "no pass has shed the ended channel yet"
+    );
+    let x: f32 = number(
+        &shard
+            .query_rows(&format!(
+                "SELECT x FROM game_world_entity WHERE guid = {wolf}"
+            ))
+            .remove(0),
+        "x",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = {wolf}",
+        x + 100.0
+    ));
+    shard.assert_call("debug_advance_roll_batch", &[PAST_NEXT_PASS]);
+
+    assert_eq!(
+        auras(&shard, wolf, RANGED_DRAIN),
+        0,
+        "the channel has ended"
+    );
+    assert_eq!(
+        event_count(&shard, &interrupts),
+        0,
+        "vmangos finishes a channel at its end, so its range check cancels nothing"
+    );
 }
 
 #[test]
@@ -146,8 +204,7 @@ fn a_periodic_damage_tick_raises_the_dealers_periodic_proc() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_periodic_damage_tick_raises_the_victims_periodic_proc_and_any_damage_proc_only_past_the_absorb(
-) {
+fn a_periodic_damage_tick_raises_the_victims_procs_only_past_the_absorb() {
     let (shard, wolf) = stage("periodic-proc-taken");
     dot(&shard);
     shard.assert_call(
@@ -181,7 +238,11 @@ fn a_periodic_damage_tick_raises_the_victims_periodic_proc_and_any_damage_proc_o
         HEALTH,
         "the shield takes the first tick"
     );
-    assert_eq!(stacks(&shard, wolf, TAKEN_PERIODIC_STACK), 1);
+    assert_eq!(
+        stacks(&shard, wolf, TAKEN_PERIODIC_STACK),
+        0,
+        "vmangos Aura::CanProcFrom fires no Proc without a family mask on a tick that dealt nothing"
+    );
     assert_eq!(
         stacks(&shard, wolf, TAKEN_DAMAGE_STACK),
         0,
@@ -192,7 +253,7 @@ fn a_periodic_damage_tick_raises_the_victims_periodic_proc_and_any_damage_proc_o
         health(&shard, wolf) < HEALTH,
         "the second tick passes the shield"
     );
-    assert_eq!(stacks(&shard, wolf, TAKEN_PERIODIC_STACK), 2);
+    assert_eq!(stacks(&shard, wolf, TAKEN_PERIODIC_STACK), 1);
     assert_eq!(stacks(&shard, wolf, TAKEN_DAMAGE_STACK), 1);
 }
 
@@ -349,7 +410,7 @@ fn cast(shard: &Standalone, caster: u64, spell_id: u32, target: u64) {
     );
 }
 
-fn tick_logs(shard: &Standalone, spell_id: u32, kind: u8) -> TableSubscription {
+fn spell_events(shard: &Standalone, spell_id: u32, kind: u8) -> TableSubscription {
     subscribe_with_fence(
         shard,
         &[&format!(
@@ -362,17 +423,17 @@ fn tick_logs(shard: &Standalone, spell_id: u32, kind: u8) -> TableSubscription {
 /// end, `DURATION_MS / PERIOD_MS` times in all.
 fn assert_ticks(shard: &Standalone, logs: &TableSubscription, spell_id: u32, holder: u64) {
     shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
-    assert_eq!(logged_ticks(shard, logs), 1);
+    assert_eq!(event_count(shard, logs), 1);
     shard.assert_call("debug_advance_roll_batch", &[PAST_EXPIRY]);
     assert_eq!(auras(shard, holder, spell_id), 0, "the Aura has ended");
     assert_eq!(
-        logged_ticks(shard, logs),
+        event_count(shard, logs),
         (DURATION_MS / PERIOD_MS) as usize,
         "vmangos Aura::Update deals the tick due at the Aura's last instant"
     );
 }
 
-fn logged_ticks(shard: &Standalone, logs: &TableSubscription) -> usize {
+fn event_count(shard: &Standalone, logs: &TableSubscription) -> usize {
     fence_subscription(shard, logs);
     event_rows(logs, "game_spell_cast_event_live").len()
 }

@@ -288,10 +288,21 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
     expires_at <= now && eff_kind != A_STEALTH
 }
 
-/// vmangos `Aura::Update` ticks at `m_periodicTimer == 0`, so a tick due no later than the Aura's
-/// end is owed to the first pass after it: Corruption's fourth tick lands at its twelfth second.
-fn owes_tick(aura: &Aura) -> bool {
-    aura.period_ms > 0 && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch()
+/// vmangos `Aura::Update` ticks at `m_periodicTimer == 0`, so a periodic effect's tick due no later
+/// than its Aura's end is owed to the first pass after it: Corruption's fourth tick lands at its
+/// twelfth second. A charm's heartbeat or a channel's range check ends with its Aura.
+pub(crate) fn owes_last_tick(aura: &Aura) -> bool {
+    matches!(
+        aura.eff_kind,
+        A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_PERIODIC_ENERGIZE | A_PERIODIC_TRIGGER
+    ) && aura.period_ms > 0
+        && aura.next_tick_micros != 0
+        && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch()
+}
+
+/// Whether the pass at `now` ticks the Aura: up to its end, and past it only for a tick owed.
+fn ticks_at(aura: &Aura, now: Timestamp) -> bool {
+    aura.period_ms > 0 && (aura.expires_at >= now || owes_last_tick(aura))
 }
 
 // Run periodic effects before expiry so the final tick at the boundary is delivered.
@@ -311,7 +322,7 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
     let mut due: Vec<Aura> = auras
         .by_next_tick()
         .filter(1..=now_micros)
-        .filter(owes_tick)
+        .filter(|a| ticks_at(a, now))
         .filter(|a| !ground_area::gave(ctx, a.id))
         .collect();
     super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
@@ -359,6 +370,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     let mut channel_end: Vec<u64> = Vec::new();
     let mut charm_ticks: Vec<u64> = Vec::new();
     let mut targets_gone: Vec<(u64, u32)> = Vec::new();
+    let now = crate::time::now(ctx);
     for a in &due {
         let Some(target) = entities.guid().find(a.target_guid) else {
             continue;
@@ -367,6 +379,11 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             continue;
         }
         if !crate::spell::source_behavior::channel_target_in_range(ctx, a) {
+            // vmangos finishes a channel at its end, so a pass after it deals no tick out of range
+            // and breaks nothing: the caster may be casting its next spell.
+            if a.expires_at < now {
+                continue;
+            }
             if channel_target_gone(ctx, a) {
                 targets_gone.push((a.caster_guid, a.spell_id));
             } else {
@@ -955,14 +972,33 @@ mod expiry_tests {
 
     #[test]
     fn a_periodic_aura_owes_each_tick_due_no_later_than_its_end() {
-        for kind in [A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_TRIGGER] {
-            assert!(owes_tick(&periodic(kind, 20_000_000)));
-            assert!(!owes_tick(&periodic(kind, 20_000_001)));
+        let kinds = [
+            A_PERIODIC_DAMAGE,
+            A_PERIODIC_HEAL,
+            A_PERIODIC_ENERGIZE,
+            A_PERIODIC_TRIGGER,
+        ];
+        for kind in kinds {
+            assert!(owes_last_tick(&periodic(kind, 20_000_000)));
+            assert!(!owes_last_tick(&periodic(kind, 20_000_001)));
         }
-        let not_periodic = Aura {
-            period_ms: 0,
-            ..periodic(A_MOD_STAT, 20_000_000)
+        let never_placed = periodic(A_PERIODIC_DAMAGE, 0);
+        assert!(!owes_last_tick(&never_placed));
+    }
+
+    #[test]
+    fn a_charm_or_a_channels_range_check_owes_no_tick_past_its_end() {
+        let end = Timestamp::from_micros_since_unix_epoch(20_000_000);
+        let past_end = Timestamp::from_micros_since_unix_epoch(20_500_000);
+        let range_check = Aura {
+            period_ms: 100,
+            ..periodic(A_MOD_SPEED, 19_900_000)
         };
-        assert!(!owes_tick(&not_periodic));
+        for aura in [periodic(A_CONTROL, 20_000_000), range_check] {
+            assert!(!owes_last_tick(&aura));
+            assert!(ticks_at(&aura, end));
+            assert!(!ticks_at(&aura, past_end));
+        }
+        assert!(ticks_at(&periodic(A_PERIODIC_DAMAGE, 20_000_000), past_end));
     }
 }

@@ -6,7 +6,7 @@ use crate::combat::{AttackOutcome, Hit, HitSource};
 use lyracore_shared::spell::taxonomy::{
     A_FLAG, A_IMMUNITY, A_MOD_DAMAGE_DONE_FLAT, A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT,
     A_MOD_RESISTANCE, A_MOD_SPEED, A_PROC_DAMAGE, A_PROC_TRIGGER, A_RETALIATE, A_SPELLMOD_FLAT,
-    A_SPELLMOD_PCT, P_MECHANIC, SPEED_CAST, SPEED_SWING,
+    A_SPELLMOD_PCT, E_SCRIPTED, P_MECHANIC, SPEED_CAST, SPEED_SWING,
 };
 
 // vmangos SpellDefines.h SpellModOp SPELLMOD_CHARGES.
@@ -46,6 +46,8 @@ pub(crate) const PROC_EX_ABSORB: u32 = 0x0000_0400;
 // procEx bits below this name hit results; the bits above it are conditions.
 const PROC_EX_RESULTS: u32 = 0x0000_0FFF;
 pub(crate) const PROC_EX_TRIGGER_ALWAYS: u32 = 0x0001_0000;
+// vmangos PROX_EX_NO_DAMAGE_MASK: every result from PROC_EX_MISS to PROC_EX_REFLECT.
+const PROC_EX_NO_DAMAGE: u32 = 0x0000_0FFC;
 
 pub(crate) const BASIS_POINTS: u32 = 10_000;
 
@@ -110,6 +112,7 @@ pub(crate) struct ProcHit {
     pub result: u32,
     /// Whether any damage landed; a fully absorbed hit still raises PROC_EX_NORMAL_HIT.
     pub dealt_damage: bool,
+    pub periodic: bool,
     pub attack_time_ms: u32,
 }
 
@@ -261,6 +264,21 @@ fn proc_ex_allows(proc_ex: u32, result: u32) -> bool {
     }
 }
 
+// vmangos Unit::HandleTriggers hands Aura::CanProcFrom `active` false for a Spell that left no
+// damage past the absorb and resist. An Aura with no family mask then fires only if it triggers
+// always, or its procEx names no hit quality the Spell raised, or names a result it raised that
+// deals no damage. LyraCore holds only periodic ticks to it so far.
+fn fires_without_damage(profile: &ProcProfile, result: u32) -> bool {
+    if profile.family_flags != 0 || profile.proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
+        return true;
+    }
+    if profile.proc_ex == 0 {
+        return false;
+    }
+    profile.proc_ex & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) & result == 0
+        || profile.proc_ex & PROC_EX_NO_DAMAGE & result != 0
+}
+
 pub(crate) fn decide(
     profile: &ProcProfile,
     side: ProcSide,
@@ -275,6 +293,9 @@ pub(crate) fn decide(
         return None;
     }
     if !proc_ex_allows(profile.proc_ex, hit.result) {
+        return None;
+    }
+    if hit.periodic && !hit.dealt_damage && !fires_without_damage(profile, hit.result) {
         return None;
     }
     if profile.ready_micros > now_micros {
@@ -542,6 +563,7 @@ fn fire_aura_procs(
         spell: triggering_spell(ctx, hit.spell_id),
         result,
         dealt_damage,
+        periodic: hit.periodic,
         attack_time_ms: ctx
             .db
             .game_world_entity()
@@ -939,6 +961,14 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
                 );
                 return false;
             }
+            if does_nothing(ctx, trigger_spell) {
+                log::info!(
+                    "proc: spell {} on {} skips {trigger_spell}, which does nothing",
+                    row.spell_id,
+                    row.target_guid
+                );
+                return true;
+            }
             match crate::spell::cast_aura_triggered(
                 ctx,
                 row.spell_id,
@@ -961,6 +991,25 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
         A_PROC_DAMAGE => fire_proc_damage(ctx, row, counterparty_guid),
         _ => false,
     }
+}
+
+/// Whether every effect of the spell is a script effect with no script, as Dummy Trigger 18350:
+/// vmangos never casts it, as each Proc that names it has a handler casting another spell instead
+/// (Pyroclasm's casts 18093). With that handler not modelled, the Proc fires and casts nothing.
+fn does_nothing(ctx: &ReducerContext, spell_id: u32) -> bool {
+    let mut effects = ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&spell_id)
+        .peekable();
+    effects.peek().is_some()
+        && effects.all(|e| {
+            e.kind == E_SCRIPTED
+                && e.script_id == 0
+                && e.trigger_spell == 0
+                && !lyracore_shared::trainer::teaches_pet(e.kind, e.target)
+        })
 }
 
 fn fire_proc_damage(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
@@ -1095,6 +1144,7 @@ mod tests {
             spell: None,
             result: PROC_EX_NORMAL_HIT,
             dealt_damage: true,
+            periodic: false,
             attack_time_ms: 2000,
         }
     }
@@ -1133,8 +1183,8 @@ mod tests {
     }
 
     #[test]
-    fn a_periodic_proc_fires_on_a_tick_an_absorb_took_whole() {
-        let profile = ProcProfile {
+    fn a_periodic_proc_fires_on_a_tick_an_absorb_took_whole_only_by_family_or_always() {
+        let plain = ProcProfile {
             flags: PROC_FLAG_TAKE_HARMFUL_PERIODIC,
             chance: 100,
             ..ProcProfile::default()
@@ -1145,10 +1195,39 @@ mod tests {
             spell: Some(spell_facts()),
             result: PROC_EX_NORMAL_HIT,
             dealt_damage: false,
+            periodic: true,
             attack_time_ms: 2000,
         };
-        assert!(decide(&profile, ProcSide::Victim, &absorbed_tick, 0, 9_999).is_some());
-        assert!(decide(&profile, ProcSide::Dealer, &absorbed_tick, 0, 0).is_none());
+        let damaging_tick = ProcHit {
+            dealt_damage: true,
+            ..absorbed_tick
+        };
+        assert!(decide(&plain, ProcSide::Victim, &damaging_tick, 0, 9_999).is_some());
+        assert!(decide(&plain, ProcSide::Dealer, &damaging_tick, 0, 0).is_none());
+        assert!(decide(&plain, ProcSide::Victim, &absorbed_tick, 0, 0).is_none());
+        let on_hit = ProcProfile {
+            proc_ex: PROC_EX_NORMAL_HIT,
+            ..plain
+        };
+        assert!(decide(&on_hit, ProcSide::Victim, &absorbed_tick, 0, 0).is_none());
+
+        let family = ProcProfile {
+            family_flags: 0x2,
+            ..plain
+        };
+        let tick_in_family = ProcHit {
+            spell: Some(TriggeringSpell {
+                family_flags: 0x2,
+                ..spell_facts()
+            }),
+            ..absorbed_tick
+        };
+        assert!(decide(&family, ProcSide::Victim, &tick_in_family, 0, 0).is_some());
+        let always = ProcProfile {
+            proc_ex: PROC_EX_TRIGGER_ALWAYS,
+            ..plain
+        };
+        assert!(decide(&always, ProcSide::Victim, &absorbed_tick, 0, 0).is_some());
     }
 
     #[test]
