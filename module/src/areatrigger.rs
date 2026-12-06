@@ -1,7 +1,7 @@
-use spacetimedb::{table, ReducerContext};
+use spacetimedb::{table, ReducerContext, Table};
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
-use crate::game_area_trigger;
+use crate::{game_area_trigger, game_world_entity};
 
 #[table(accessor = game_areatrigger_teleport)]
 pub struct AreatriggerTeleport {
@@ -301,6 +301,82 @@ pub(crate) fn request_enter_areatrigger(
     Ok(())
 }
 
+// Longer than any chain of dungeon entrances, so a cyclic import cannot loop.
+const MAX_LINKED_DUNGEONS: usize = 4;
+
+/// Every portal into `map_id`, with the map its AreaTrigger stands on.
+fn entrances(ctx: &ReducerContext, map_id: u32) -> Vec<(AreatriggerTeleport, u32)> {
+    ctx.db
+        .game_areatrigger_teleport()
+        .iter()
+        .filter(|portal| portal.target_map == map_id)
+        .filter_map(|portal| {
+            let trigger = ctx.db.game_area_trigger().id().find(portal.trigger_id)?;
+            Some((portal, trigger.map_id))
+        })
+        .collect()
+}
+
+/// The dungeon `map_id` lies behind: its imported parent, else the one an entrance stands in.
+fn outer_dungeon(ctx: &ReducerContext, map_id: u32) -> Option<u32> {
+    let map = crate::instance::dungeon_row(ctx, map_id)?;
+    if map.parent != 0 {
+        return Some(map.parent);
+    }
+    entrances(ctx, map_id)
+        .into_iter()
+        .filter(|(_, from)| *from != map_id)
+        .find_map(|(_, from)| crate::instance::dungeon_row(ctx, from).map(|outer| outer.id))
+}
+
+fn is_on_the_way_to(ctx: &ReducerContext, dungeon: u32, corpse_map: u32) -> bool {
+    let mut map = corpse_map;
+    for _ in 0..MAX_LINKED_DUNGEONS {
+        if map == dungeon {
+            return true;
+        }
+        let Some(outer) = outer_dungeon(ctx, map) else {
+            break;
+        };
+        map = outer;
+    }
+    false
+}
+
+/// The portal a dead Character takes, or `None` once it has been told it cannot enter.
+fn dead_character_portal(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    portal: AreatriggerTeleport,
+) -> Option<AreatriggerTeleport> {
+    let Some(dungeon) = crate::instance::dungeon_row(ctx, portal.target_map) else {
+        return Some(portal);
+    };
+    if let Some(corpse_map) = crate::corpse::resurrectable_corpse_map(ctx, character_guid) {
+        if corpse_map == dungeon.id {
+            return Some(portal);
+        }
+        if is_on_the_way_to(ctx, dungeon.id, corpse_map) {
+            // vmangos `ObjectMgr::GetMapEntranceTrigger` takes the lowest trigger id.
+            let inner = entrances(ctx, corpse_map)
+                .into_iter()
+                .map(|(entrance, _)| entrance)
+                .min_by_key(|entrance| entrance.trigger_id);
+            return Some(inner.unwrap_or(portal));
+        }
+    }
+    // A World Shard of a split Realm cannot see a corpse that another Shard holds.
+    if crate::peer::realm_shard(ctx).is_some() {
+        return Some(portal);
+    }
+    crate::native::battleground::area_trigger_message(
+        ctx,
+        character_guid,
+        &format!("You cannot enter {} while in ghost form.", dungeon.name),
+    );
+    None
+}
+
 // A trigger may grant exploration credit and teleport; both effects are independent.
 pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, trigger_id: u32) {
     if crate::taxi::is_in_flight(ctx, player_guid) {
@@ -309,60 +385,83 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
     if crate::battleground::area_trigger_entered(ctx, player_guid, trigger_id) {
         return;
     }
-    let teleport_target = ctx
+    let portal = ctx
         .db
         .game_areatrigger_teleport()
         .trigger_id()
-        .find(trigger_id)
-        .map(|t| (t.target_map, t.x, t.y, t.z, t.o, t.condition_id));
-    crate::quest::on_areatrigger_entered(ctx, player_guid, trigger_id);
-    if let Some((target_map, x, y, z, o, condition_id)) = teleport_target {
-        // vmangos checks the condition with the Character as target and source, except for a GM,
-        // and shows the trigger's message, which the import does not carry.
-        if condition_id != 0
-            && !crate::auth::is_game_master(ctx, player_guid)
-            && !crate::condition::Check::for_character(ctx, player_guid)
-                .source(crate::condition::Party::Unit(player_guid))
-                .holds(condition_id)
-        {
+        .find(trigger_id);
+    let dead = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(player_guid)
+        .is_some_and(|entity| entity.dead);
+    // vmangos credits an exploration objective to a living Character only.
+    if !dead {
+        crate::quest::on_areatrigger_entered(ctx, player_guid, trigger_id);
+    }
+    let portal = match portal {
+        Some(portal) if dead => dead_character_portal(ctx, player_guid, portal),
+        portal => portal,
+    };
+    let Some(AreatriggerTeleport {
+        target_map,
+        x,
+        y,
+        z,
+        o,
+        condition_id,
+        ..
+    }) = portal
+    else {
+        return;
+    };
+    // vmangos checks the condition with the Character as target and source, except for a GM,
+    // and shows the trigger's message, which the import does not carry.
+    if condition_id != 0
+        && !crate::auth::is_game_master(ctx, player_guid)
+        && !crate::condition::Check::for_character(ctx, player_guid)
+            .source(crate::condition::Party::Unit(player_guid))
+            .holds(condition_id)
+    {
+        return;
+    }
+    crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, target_map);
+    if crate::instance::raid_entry_refused(ctx, player_guid, target_map) {
+        crate::native::instance::raid_group_required(ctx, player_guid);
+        return;
+    }
+    let instance_id = if crate::instance::is_dungeon_map(target_map) {
+        // Admission checks that the Character stands in this trigger, not an inner entrance's.
+        if crate::native::instance_shard::enter(
+            ctx,
+            player_guid,
+            trigger_id,
+            target_map,
+            [x, y, z, o],
+        ) {
             return;
         }
-        crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, target_map);
-        if crate::instance::raid_entry_refused(ctx, player_guid, target_map) {
-            crate::native::instance::raid_group_required(ctx, player_guid);
-            return;
-        }
-        let instance_id = if crate::instance::is_dungeon_map(target_map) {
-            if crate::native::instance_shard::enter(
-                ctx,
-                player_guid,
-                trigger_id,
-                target_map,
-                [x, y, z, o],
-            ) {
+        match crate::instance::resolve_or_create_instance(ctx, player_guid, target_map) {
+            Ok(id) => id,
+            Err(e) => {
+                spacetimedb::log::warn!(
+                    "areatrigger {trigger_id}: dungeon entry refused for {player_guid}: {e}"
+                );
+                crate::native::teleport::area_trigger_refused(ctx, player_guid, target_map);
                 return;
             }
-            match crate::instance::resolve_or_create_instance(ctx, player_guid, target_map) {
-                Ok(id) => id,
-                Err(e) => {
-                    spacetimedb::log::warn!(
-                        "areatrigger {trigger_id}: dungeon entry refused for {player_guid}: {e}"
-                    );
-                    crate::native::teleport::area_trigger_refused(ctx, player_guid, target_map);
-                    return;
-                }
-            }
-        } else {
-            0
-        };
-        if let Err(refusal) =
-            crate::world::teleport(ctx, player_guid, target_map, instance_id, [x, y, z, o])
-        {
-            spacetimedb::log::info!(
-                "areatrigger {trigger_id}: teleport refused for {player_guid}: {refusal}"
-            );
-            crate::native::teleport::area_trigger_refused(ctx, player_guid, target_map);
         }
+    } else {
+        0
+    };
+    if let Err(refusal) =
+        crate::world::teleport(ctx, player_guid, target_map, instance_id, [x, y, z, o])
+    {
+        spacetimedb::log::info!(
+            "areatrigger {trigger_id}: teleport refused for {player_guid}: {refusal}"
+        );
+        crate::native::teleport::area_trigger_refused(ctx, player_guid, target_map);
     }
 }
 

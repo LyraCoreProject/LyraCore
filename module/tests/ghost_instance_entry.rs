@@ -1,7 +1,9 @@
 mod support;
 
 use lyracore_shared::constants::player_flags;
+use lyracore_shared::quest::objective_kind;
 use lyracore_shared::spell::taxonomy::*;
+use serde_json::json;
 use support::{actor, number, Row, Standalone};
 
 const DEADMINES_GHOST: u64 = 1;
@@ -12,6 +14,16 @@ const TO_DEADMINES: u32 = 5_340_001;
 const TO_RAID: u32 = 5_340_002;
 const GHOST_SPELL: u32 = 8326;
 const REAPED_RUN: u64 = 901;
+const BLACKROCK_DEPTHS: u32 = 230;
+const TO_BLACKROCK_DEPTHS: u32 = 5_340_003;
+// Below `TO_RAID`, as the entrance in Blackrock Depths is the raid's lowest trigger id.
+const RAID_ENTRANCE_IN_DEPTHS: u32 = 5_340_000;
+const EXPLORE_TRIGGER: u32 = 5_340_004;
+const EXPLORE_QUEST: u32 = 5_340_100;
+const AREA_TRIGGER_MESSAGE: u16 = 0x2b8;
+const INVITE: &str = "0";
+const ACCEPT: &str = "1";
+const RAID_CONVERT: &str = "6";
 
 fn entity(shard: &Standalone, guid: u64) -> Row {
     shard
@@ -144,43 +156,183 @@ fn realm(name: &str) -> Standalone {
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("set_gm_level", &["\"Tester\"", "0"]);
     insert_ghost_spell(&shard);
-    for (map, map_type) in [(RAID_MAP, 2), (DEADMINES, 1)] {
-        shard.insert_row(
-            "game_map",
-            &[
-                ("id", &map),
-                ("internal_name", &"Fixture"),
-                ("name", &"Fixture"),
-                ("map_type", &map_type),
-            ],
-        );
-    }
-    for (trigger, target_map) in [(TO_DEADMINES, DEADMINES), (TO_RAID, RAID_MAP)] {
-        shard.insert_row(
-            "game_area_trigger",
-            &[
-                ("id", &trigger),
-                ("map_id", &0),
-                ("x", &0.0f32),
-                ("y", &0.0f32),
-                ("z", &0.0f32),
-                ("radius", &5.0f32),
-            ],
-        );
-        shard.insert_row(
-            "game_areatrigger_teleport",
-            &[
-                ("trigger_id", &trigger),
-                ("target_map", &target_map),
-                ("x", &10.0f32),
-                ("y", &20.0f32),
-                ("z", &30.0f32),
-                ("o", &0.0f32),
-                ("name", &"Fixture entrance"),
-            ],
-        );
-    }
+    insert_map(&shard, RAID_MAP, 2, "Molten Core");
+    insert_map(&shard, DEADMINES, 1, "Deadmines");
+    insert_portal(&shard, TO_DEADMINES, 0, DEADMINES, [10.0, 20.0, 30.0]);
+    insert_portal(&shard, TO_RAID, 0, RAID_MAP, [10.0, 20.0, 30.0]);
     shard
+}
+
+fn insert_map(shard: &Standalone, map: u32, map_type: u32, name: &str) {
+    shard.insert_row(
+        "game_map",
+        &[
+            ("id", &map),
+            ("internal_name", &"Fixture"),
+            ("name", &name),
+            ("map_type", &map_type),
+        ],
+    );
+}
+
+fn insert_portal(shard: &Standalone, trigger: u32, from: u32, to: u32, [x, y, z]: [f32; 3]) {
+    shard.insert_row(
+        "game_area_trigger",
+        &[
+            ("id", &trigger),
+            ("map_id", &from),
+            ("x", &0.0f32),
+            ("y", &0.0f32),
+            ("z", &0.0f32),
+            ("radius", &5.0f32),
+        ],
+    );
+    shard.insert_row(
+        "game_areatrigger_teleport",
+        &[
+            ("trigger_id", &trigger),
+            ("target_map", &to),
+            ("x", &x),
+            ("y", &y),
+            ("z", &z),
+            ("o", &0.0f32),
+            ("name", &"Fixture entrance"),
+        ],
+    );
+}
+
+fn enter_trigger(shard: &Standalone, guid: u64, trigger: u32) {
+    shard.assert_call(
+        "debug_enter_areatrigger",
+        &[&guid.to_string(), &trigger.to_string()],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ghost_whose_corpse_is_outside_is_refused_the_dungeon_with_a_message() {
+    let shard = realm("ghost-refused-dungeon");
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([DEADMINES_GHOST]))
+        .unwrap();
+    release_with_corpse_on(&shard, DEADMINES_GHOST, 0);
+
+    let messages: Vec<Vec<u8>> = wire
+        .call(
+            "debug_enter_areatrigger",
+            json!([DEADMINES_GHOST, TO_DEADMINES]),
+        )
+        .unwrap()
+        .packets()
+        .iter()
+        .filter(|packet| packet.opcode == Some(AREA_TRIGGER_MESSAGE))
+        .map(|packet| packet.body.clone())
+        .collect();
+
+    // SMSG_AREA_TRIGGER_MESSAGE: u32 length with its terminator, then the text.
+    let text = b"You cannot enter Deadmines while in ghost form.\0";
+    let mut expected = (text.len() as u32).to_le_bytes().to_vec();
+    expected.extend_from_slice(text);
+    assert_eq!(messages, [expected]);
+    let ghost = entity(&shard, DEADMINES_GHOST);
+    assert_eq!(ghost["map_id"], "0");
+    assert_eq!(ghost["dead"], "true");
+    assert!(has_ghost_aura(&shard, DEADMINES_GHOST));
+    assert!(has_resurrectable_corpse(&shard, DEADMINES_GHOST));
+    assert!(dungeon_runs(&shard).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ghost_whose_corpse_is_in_an_inner_dungeon_lands_at_its_entrance() {
+    let shard = realm("ghost-inner-dungeon");
+    insert_map(&shard, BLACKROCK_DEPTHS, 1, "Blackrock Depths");
+    insert_portal(
+        &shard,
+        TO_BLACKROCK_DEPTHS,
+        0,
+        BLACKROCK_DEPTHS,
+        [1.0, 2.0, 3.0],
+    );
+    insert_portal(
+        &shard,
+        RAID_ENTRANCE_IN_DEPTHS,
+        BLACKROCK_DEPTHS,
+        RAID_MAP,
+        [40.0, 50.0, 60.0],
+    );
+    let member = create_character(&shard, "RaidMember");
+    for guid in [DEADMINES_GHOST, member] {
+        shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    }
+    for (op, actor_guid, target) in [
+        (INVITE, DEADMINES_GHOST, member),
+        (ACCEPT, member, 0),
+        (RAID_CONVERT, DEADMINES_GHOST, 0),
+    ] {
+        shard.assert_call(
+            "realm_group_op",
+            &[op, &actor(actor_guid), &target.to_string(), "0", "0", "0"],
+        );
+    }
+    let max_health = release_with_corpse_on(&shard, DEADMINES_GHOST, RAID_MAP);
+
+    enter_trigger(&shard, DEADMINES_GHOST, TO_BLACKROCK_DEPTHS);
+
+    let landed = character(&shard, DEADMINES_GHOST);
+    assert_eq!(landed["map_id"], RAID_MAP.to_string());
+    assert_eq!(
+        ["x", "y", "z"].map(|axis| number::<f32>(&landed, axis)),
+        [40.0, 50.0, 60.0]
+    );
+    assert_eq!(landed["pending_ghost"], "false");
+    assert_eq!(number::<u32>(&landed, "health"), max_health / 2);
+    assert!(!has_resurrectable_corpse(&shard, DEADMINES_GHOST));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ghost_gets_no_exploration_credit_from_an_area_trigger() {
+    let shard = realm("ghost-exploration");
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &EXPLORE_QUEST),
+            ("quest_level", &10),
+            ("title", &"Explore"),
+        ],
+    );
+    shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &EXPLORE_QUEST),
+            ("quest_entry", &EXPLORE_QUEST),
+            ("kind", &objective_kind::EXPLORE_AREATRIGGER),
+            ("target_entry", &EXPLORE_TRIGGER),
+            ("required_count", &2),
+        ],
+    );
+    shard.assert_call("debug_spawn_player_entity", &[&DEADMINES_GHOST.to_string()]);
+    shard.assert_call(
+        "debug_grant_quest",
+        &[&DEADMINES_GHOST.to_string(), &EXPLORE_QUEST.to_string()],
+    );
+    let counts = || {
+        shard.query_rows(&format!(
+            "SELECT counts FROM game_character_quest WHERE character_guid = {DEADMINES_GHOST}"
+        ))[0]["counts"]
+            .clone()
+    };
+    let untouched = counts();
+    enter_trigger(&shard, DEADMINES_GHOST, EXPLORE_TRIGGER);
+    let credited = counts();
+    assert_ne!(credited, untouched);
+
+    release_with_corpse_on(&shard, DEADMINES_GHOST, 0);
+    enter_trigger(&shard, DEADMINES_GHOST, EXPLORE_TRIGGER);
+
+    assert_eq!(counts(), credited);
 }
 
 #[test]

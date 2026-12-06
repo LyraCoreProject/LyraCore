@@ -263,7 +263,11 @@ fn zone_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<GameArea> {
 
 /// vmangos `Player::UpdateZone`: an enemy capital enforces PvP, a battleground does for its
 /// Characters, and on a PvP Realm so does every zone the Character's team does not control.
-fn in_enforced_zone(ctx: &ReducerContext, character: &WorldEntity, zone: &GameArea) -> bool {
+pub(crate) fn in_enforced_zone(
+    ctx: &ReducerContext,
+    character: &WorldEntity,
+    zone: &GameArea,
+) -> bool {
     let team = faction::team_for_race(character.race());
     let enemy_ground =
         |owner: u32| team != owner && (zone.flags & AREA_FLAG_CAPITAL != 0 || is_pvp_realm(ctx));
