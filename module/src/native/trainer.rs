@@ -20,6 +20,7 @@ pub(super) fn list(
     let character = super::actor(ctx, guid)?;
     let trainer = crate::trainer::validate_trainer_interaction(ctx, &character, trainer)?;
     let trainee = crate::trainer::Trainee::load(ctx, guid);
+    let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, &trainer);
     let mut spells: Vec<_> = ctx
         .db
         .game_trainer_spell()
@@ -33,7 +34,7 @@ pub(super) fn list(
             );
             codec::TrainerSpellView {
                 spell_id: row.spell_id,
-                cost: row.cost,
+                cost: crate::reputation::discounted(row.cost, price_modifier),
                 required_level: row.required_level,
                 player_level: character.level,
                 known: assessment.known,

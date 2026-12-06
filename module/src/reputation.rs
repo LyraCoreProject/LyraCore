@@ -294,25 +294,70 @@ pub(crate) fn reputation_rank(standing: i32) -> u8 {
     lyracore_shared::faction::reputation_rank(standing)
 }
 
-pub(crate) fn reputation_discount_pct(standing: i32) -> u32 {
-    if reputation_rank(standing) >= 5 {
-        10
-    } else {
-        0
-    }
+const HONORED_RANK: u8 = 5;
+
+/// Which vmangos `GetReputationPriceDiscount` schedule prices a service; `Purchase` is a vendor,
+/// repair or trainer price.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PriceService {
+    Purchase,
+    Taxi,
 }
 
-pub(crate) fn vendor_discount_pct(
+/// vmangos `Player::GetReputationPriceDiscount`: the price modifier a service takes, subtracted
+/// step by step in `f32` like vmangos, so `discounted` rounds the same.
+fn price_modifier_for(honored: bool, visual_rank: u8, service: PriceService) -> f32 {
+    let mut modifier = 1.0_f32;
+    if honored {
+        modifier -= 0.1;
+    }
+    match service {
+        PriceService::Purchase => {
+            if visual_rank >= 3 {
+                modifier -= 0.1;
+            }
+        }
+        PriceService::Taxi => {
+            if visual_rank >= 2 {
+                modifier -= 0.05;
+                if visual_rank >= 4 {
+                    modifier -= 0.05;
+                }
+            }
+        }
+    }
+    modifier
+}
+
+/// The modifier a Character's reputation and Honor Rank give a service of `faction_template`.
+pub(crate) fn price_modifier(
     ctx: &ReducerContext,
-    player_guid: u64,
+    character_guid: u64,
     faction_template_id: u32,
-) -> u32 {
-    ctx.db
+    service: PriceService,
+) -> f32 {
+    let Some(template) = ctx
+        .db
         .game_faction_template()
         .id()
         .find(faction_template_id)
-        .and_then(|tmpl| reputation(ctx, player_guid, tmpl.faction))
-        .map_or(0, reputation_discount_pct)
+        .filter(|template| template.faction != 0)
+    else {
+        return 1.0;
+    };
+    let honored = reputation(ctx, character_guid, template.faction)
+        .is_some_and(|standing| reputation_rank(standing) >= HONORED_RANK);
+    let visual_rank = if crate::honor::is_rank_discount_faction(template.faction) {
+        crate::honor::current_visual_rank(ctx, character_guid)
+    } else {
+        0
+    };
+    price_modifier_for(honored, visual_rank, service)
+}
+
+/// vmangos prices a service as `uint32(price * modifier + 0.5f)`.
+pub(crate) fn discounted(price: u32, modifier: f32) -> u32 {
+    (price as f32 * modifier + 0.5) as u32
 }
 
 // A reputation rank at or below `limit`, else hostile templates; at war never refuses alone.
@@ -499,9 +544,9 @@ pub(crate) fn apply_set_watched_faction(
 #[cfg(test)]
 mod rep_tests {
     use super::{
-        clamped_standing, faction_flags, rank_refuses, reputation_discount_pct, reputation_rank,
-        StoredReputation, AT_WAR, HIDDEN, HOSTILE, INVISIBLE_FORCED, PEACE_FORCED, UNFRIENDLY,
-        VISIBLE,
+        clamped_standing, discounted, faction_flags, price_modifier_for, rank_refuses,
+        reputation_rank, PriceService, StoredReputation, AT_WAR, HIDDEN, HOSTILE, INVISIBLE_FORCED,
+        PEACE_FORCED, UNFRIENDLY, VISIBLE,
     };
 
     fn stored(standing: i32, at_war: bool) -> Option<StoredReputation> {
@@ -596,13 +641,44 @@ mod rep_tests {
     }
 
     #[test]
-    fn discount_is_ten_percent_from_honored() {
-        assert_eq!(reputation_discount_pct(0), 0);
-        assert_eq!(reputation_discount_pct(-10000), 0);
-        assert_eq!(reputation_discount_pct(3000), 0);
-        assert_eq!(reputation_discount_pct(8999), 0);
-        assert_eq!(reputation_discount_pct(9000), 10);
-        assert_eq!(reputation_discount_pct(21000), 10);
-        assert_eq!(reputation_discount_pct(42000), 10);
+    fn honored_takes_a_tenth_off_every_service() {
+        for service in [PriceService::Purchase, PriceService::Taxi] {
+            assert_eq!(price_modifier_for(false, 0, service), 1.0);
+            assert_eq!(price_modifier_for(true, 0, service), 0.9);
+        }
+        assert_eq!(reputation_rank(8999), 4);
+        assert_eq!(reputation_rank(9000), 5);
+    }
+
+    #[test]
+    fn a_purchase_takes_a_tenth_more_from_visual_rank_three() {
+        assert_eq!(price_modifier_for(false, 2, PriceService::Purchase), 1.0);
+        assert_eq!(price_modifier_for(false, 3, PriceService::Purchase), 0.9);
+        assert_eq!(price_modifier_for(false, 14, PriceService::Purchase), 0.9);
+        assert_eq!(
+            discounted(1000, price_modifier_for(true, 3, PriceService::Purchase)),
+            800
+        );
+    }
+
+    #[test]
+    fn a_taxi_takes_five_percent_from_visual_rank_two_and_ten_from_rank_four() {
+        assert_eq!(price_modifier_for(false, 1, PriceService::Taxi), 1.0);
+        assert_eq!(price_modifier_for(false, 2, PriceService::Taxi), 0.95);
+        assert_eq!(price_modifier_for(false, 3, PriceService::Taxi), 0.95);
+        assert_eq!(price_modifier_for(false, 4, PriceService::Taxi), 0.9);
+        assert_eq!(
+            discounted(1000, price_modifier_for(true, 4, PriceService::Taxi)),
+            800
+        );
+    }
+
+    #[test]
+    fn a_discounted_price_rounds_half_up_in_f32_like_vmangos() {
+        assert_eq!(discounted(10, 0.95), 10);
+        assert_eq!(discounted(15, 0.9), 14);
+        assert_eq!(discounted(1, 0.9), 1);
+        assert_eq!(discounted(0, 0.8), 0);
+        assert_eq!(discounted(99, 1.0), 99);
     }
 }

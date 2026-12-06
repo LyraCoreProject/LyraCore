@@ -53,6 +53,7 @@ fn assert_saved_taxi_flight_upgrade(baseline: &[u8]) {
         .unwrap();
     assert_eq!(after["first_destination_node_index"], "1");
     assert_eq!(after["current_leg_index"], "0");
+    assert_eq!(after["fare_modifier"].parse::<f32>().unwrap(), 1.0);
     for (column, value) in before {
         assert_eq!(after[&column], value, "{column}");
     }

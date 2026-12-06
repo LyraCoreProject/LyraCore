@@ -1490,3 +1490,135 @@ fn seed_hostile_factions(shard: &Standalone) {
         );
     }
 }
+
+const DISCOUNT_TEMPLATE: u32 = 5_090_501;
+const STORMWIND_FACTION: u32 = 72;
+const FIXTURE_FACTION: u32 = 50900;
+const NON_CAPITAL_FACTION: u32 = 5_090_502;
+const PRICED_FARES: [u32; 2] = [1000, 2000];
+
+/// The flight master serves for `faction`, and each hop's fare is a round `PRICED_FARES` figure.
+fn price_flights_at(shard: &Standalone, master: &str, faction: u32) {
+    shard.insert_row(
+        "game_faction_template",
+        &[("id", &DISCOUNT_TEMPLATE), ("faction", &faction)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {DISCOUNT_TEMPLATE} WHERE guid = {master}"
+    ));
+    for (path, fare) in HOP_PATHS.into_iter().zip(PRICED_FARES) {
+        shard.assert_sql(&format!(
+            "UPDATE game_taxi_path SET fare = {fare} WHERE id = {path}"
+        ));
+    }
+}
+
+fn set_honor(shard: &Standalone, rank_points: &str) {
+    shard.assert_call("debug_set_honor", &["1", rank_points, "0", "0"]);
+}
+
+fn fly_the_first_leg(wire: &mut support::ReducerConnection, master: &str) {
+    assert_eq!(
+        replies(&express(
+            wire,
+            master.parse().unwrap(),
+            &HOP_CLIENT_NODES[..2]
+        )),
+        [status(0)]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_honored_character_pays_ten_percent_less_for_a_flight() {
+    let (shard, mut wire, master) = stage("taxi-fare-honored", 10_000);
+    insert_hops(&shard, &[0, 1]);
+    price_flights_at(&shard, &master, FIXTURE_FACTION);
+    shard.assert_call(
+        "debug_grant_reputation",
+        &["1", &FIXTURE_FACTION.to_string(), "9000"],
+    );
+
+    fly_the_first_leg(&mut wire, &master);
+
+    assert_eq!(
+        money(&shard),
+        10_000 - 900,
+        "vmangos GetReputationPriceDiscount"
+    );
+    assert_eq!(
+        column(
+            &shard,
+            "game_active_taxi_flight",
+            "character_guid = 1",
+            "fare"
+        ),
+        "900"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_rank_three_character_pays_five_percent_less_at_a_capital_flight_master() {
+    let (shard, mut wire, master) = stage("taxi-fare-rank-three", 10_000);
+    insert_hops(&shard, &[0, 1]);
+    price_flights_at(&shard, &master, STORMWIND_FACTION);
+    set_honor(&shard, "5000.0");
+
+    fly_the_first_leg(&mut wire, &master);
+
+    assert_eq!(money(&shard), 10_000 - 950);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_rank_four_character_pays_full_fare_at_a_flight_master_outside_the_capitals() {
+    let (shard, mut wire, master) = stage("taxi-fare-rank-four-other-faction", 10_000);
+    insert_hops(&shard, &[0, 1]);
+    price_flights_at(&shard, &master, NON_CAPITAL_FACTION);
+    set_honor(&shard, "10000.0");
+
+    fly_the_first_leg(&mut wire, &master);
+
+    assert_eq!(money(&shard), 10_000 - 1000);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_rank_four_route_pays_every_leg_at_ten_percent_off() {
+    let (shard, mut wire, master) = stage("taxi-fare-rank-four-route", 10_000);
+    insert_hops(&shard, &[0, 1, 2]);
+    price_flights_at(&shard, &master, STORMWIND_FACTION);
+    set_honor(&shard, "10000.0");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    assert_eq!(
+        replies(&express(
+            &mut wire,
+            master.parse().unwrap(),
+            &HOP_CLIENT_NODES
+        )),
+        [status(0)]
+    );
+    assert_eq!((flights(&shard), money(&shard)), (1, 10_000 - 900));
+
+    advance(&mut wire, 40);
+    assert_eq!((flights(&shard), money(&shard)), (1, 10_000 - 900 - 1800));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_route_needs_the_discounted_money_for_every_leg() {
+    let (shard, mut wire, master) = stage("taxi-fare-discounted-route-money", 900 + 1800 - 1);
+    insert_hops(&shard, &[0, 1, 2]);
+    price_flights_at(&shard, &master, STORMWIND_FACTION);
+    set_honor(&shard, "10000.0");
+    assert_eq!(
+        replies(&express(
+            &mut wire,
+            master.parse().unwrap(),
+            &HOP_CLIENT_NODES
+        )),
+        [status(3)]
+    );
+    assert_eq!((flights(&shard), money(&shard)), (0, 900 + 1800 - 1));
+}

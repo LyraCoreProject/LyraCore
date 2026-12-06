@@ -397,8 +397,10 @@ announces it; the taxi menu opens only on a known node. A status query only read
 
 `game_active_taxi_flight` has at most one row per Character, because `character_guid` is its
 primary key. A successful activation creates the row in the same transaction that deducts the
-fare, so a duplicate activation sees the row before it can charge again. The Module queues the
-activation reply before it arms the flight schedule. `game_taxi_flight_schedule` is the route clock:
+fare, so a duplicate activation sees the row before it can charge again. `fare_modifier` is the
+reputation and Honor Rank price modifier of the flight master's faction; each later leg pays by it.
+The Module queues the activation reply before it arms the flight schedule.
+`game_taxi_flight_schedule` is the route clock:
 one row per flyer, an interval that each firing rewrites with its wait to the next due tick. A
 firing moves the flyer to its place on the route, then waits for the first 100 ms tick that lands,
 enters a route point, moves the flyer to another AOI cell, or takes it past its AOI viewer's

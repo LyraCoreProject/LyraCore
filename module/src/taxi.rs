@@ -57,6 +57,9 @@ pub struct ActiveTaxiFlight {
     pub first_destination_node_index: u32,
     #[default(0u32)]
     pub current_leg_index: u32,
+    /// The price modifier the flight master's service gave; each later leg pays by it.
+    #[default(1.0f32)]
+    pub fare_modifier: f32,
 }
 
 /// A leg after the first of a multi-hop flight; leg 0 is the flight's `path_id`.
@@ -888,13 +891,16 @@ fn pay_entered_legs(
     leg: u32,
 ) {
     let paid = flight.current_leg_index as usize;
+    let fare_modifier = flight.fare_modifier;
     for &path_id in legs.iter().take(leg as usize + 1).skip(paid + 1) {
         let fare = ctx
             .db
             .game_taxi_path()
             .id()
             .find(path_id)
-            .map_or(0, |path| path.fare);
+            .map_or(0, |path| {
+                crate::reputation::discounted(path.fare, fare_modifier)
+            });
         player.money = player.money.saturating_sub(fare);
     }
     flight.current_leg_index = flight.current_leg_index.max(leg);
@@ -1621,7 +1627,7 @@ pub(crate) fn activate_route(
         if has_active_flight(ctx, character_guid) {
             return Err(TaxiGateDenied::Flying);
         }
-        let (mut player, _) = interacting_flight_master(ctx, character_guid, npc_guid)?;
+        let (mut player, flight_master) = interacting_flight_master(ctx, character_guid, npc_guid)?;
         if client_nodes.len() < 2 {
             return Err(TaxiGateDenied::NoPath);
         }
@@ -1643,7 +1649,16 @@ pub(crate) fn activate_route(
         let legs = route_legs(ctx, &nodes)?;
         let (source, destination) = (&nodes[0], &nodes[nodes.len() - 1]);
         let mount_display_id = faction_mount_display(player.race(), source);
-        let leg_fares: Vec<u32> = legs.iter().map(|leg| leg.fare).collect();
+        let fare_modifier = crate::reputation::price_modifier(
+            ctx,
+            character_guid,
+            flight_master.faction_template,
+            crate::reputation::PriceService::Taxi,
+        );
+        let leg_fares: Vec<u32> = legs
+            .iter()
+            .map(|leg| crate::reputation::discounted(leg.fare, fare_modifier))
+            .collect();
         player_state.activate(&leg_fares, mount_display_id)?;
 
         // vmangos `ClearTaxiDestinations` drops any unfinished route before the new one.
@@ -1662,7 +1677,7 @@ pub(crate) fn activate_route(
             source_node_id: source.id,
             destination_node_id: destination.id,
             mount_display_id,
-            fare: legs[0].fare,
+            fare: leg_fares[0],
             current_node_index: 0,
             // Queue the paid reply before arming motion so movement cannot overtake it.
             started_micros: 0,
@@ -1672,6 +1687,7 @@ pub(crate) fn activate_route(
             origin_recorded: true,
             first_destination_node_index: 1,
             current_leg_index: 0,
+            fare_modifier,
         };
         ctx.db.game_active_taxi_flight().insert(flight);
         crate::native::motion_permit::refresh_character(ctx, character_guid);
@@ -2515,6 +2531,7 @@ mod tests {
             origin_recorded: false,
             first_destination_node_index: 1,
             current_leg_index: 0,
+            fare_modifier: 1.0,
         };
 
         let points = || RoutePoints::join(vec![vec![point(1, 99, 0, 0), point(2, 99, 1, 0)]]);
