@@ -219,6 +219,8 @@ pub(super) fn release_source(ctx: &ReducerContext, looter_guid: u64, source: u64
         crate::loot::release_item(ctx, looter_guid, source);
     } else if guid::is_gameobject(source) {
         crate::gameobject::chest_loot_released(ctx, looter_guid, source);
+    } else {
+        crate::loot::release_designated_rows(ctx, looter_guid, source);
     }
 }
 

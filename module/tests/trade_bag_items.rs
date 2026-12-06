@@ -487,3 +487,43 @@ fn a_traded_weapon_keeps_its_temporary_enchantment_and_the_time_left_on_it() {
         "the time left at the Trade Commit is the time left on the receiver"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_partners_free_quiver_slots_are_no_room_for_an_offered_blade() {
+    let f = fixture("trade-quiver-room");
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 11, subclass = 2, inventory_type = 18, \
+         container_slots = 4, max_stack = 1, bag_family = 1 WHERE entry = {FIXTURE_REINS}"
+    ));
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    f.shard.assert_call(
+        "debug_grant_item",
+        &[&f.other, &FIXTURE_REINS.to_string(), "1"],
+    );
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = 19 WHERE owner_guid = {}",
+        f.other
+    ));
+    f.shard.assert_call(
+        "debug_grant_item",
+        &[&f.other, &FIXTURE_BLADE.to_string(), "16"],
+    );
+    f.grant_at(FIXTURE_BLADE, 1, "23", false);
+
+    f.open_trade();
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
+    f.accept_both();
+
+    assert_eq!(f.events(&f.other, event_kind::INV_FULL_SELF).len(), 1);
+    assert_eq!(f.events("1", event_kind::INV_FULL_PARTNER).len(), 1);
+    assert_eq!(
+        f.shard
+            .query_rows("SELECT guid FROM game_item_instance WHERE owner_guid = 1")
+            .len(),
+        1
+    );
+}

@@ -1660,6 +1660,7 @@ pub(crate) fn activate_route(
             .map(|leg| crate::reputation::discounted(leg.fare, fare_modifier))
             .collect();
         player_state.activate(&leg_fares, mount_display_id)?;
+        crate::trade::cancel_trade_for(ctx, character_guid);
 
         // vmangos `ClearTaxiDestinations` drops any unfinished route before the new one.
         delete_onward_legs(ctx, character_guid);

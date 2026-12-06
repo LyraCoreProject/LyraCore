@@ -50,11 +50,11 @@ pub(crate) use area_target::{
 pub use engage::AttackStart;
 pub(crate) use engage::{
     answer_creature_assistance, answer_creature_help, apply_start_attack,
-    apply_start_ranged_attack, arm_creature_engagement, break_own_attacks, disengage,
-    disengage_keeping_tag, engage_passive_creature, enter_combat, is_engaged, is_hostile_target,
-    may_harm, may_help, refresh_leash, relation, request_attack, resume_creature_engagement,
-    start_melee_attack, stop_attack_for, stop_combat_with_pets, stop_duel_combat,
-    suspend_hostile_references, sweep_delete_game_combat_check_schedule,
+    apply_start_ranged_attack, arm_creature_engagement, break_own_attacks, disarm_changed,
+    disengage, disengage_keeping_tag, engage_passive_creature, enter_combat, is_engaged,
+    is_hostile_target, may_harm, may_help, refresh_leash, relation, request_attack,
+    resume_creature_engagement, start_melee_attack, stop_attack_for, stop_combat_with_pets,
+    stop_duel_combat, suspend_hostile_references, sweep_delete_game_combat_check_schedule,
     sweep_transfer_game_combat_check_schedule, validate_attack_target, weapon_changed,
     AttackRefusal, Relation, COMBAT_DROP_MS, SWING_ERROR_BAD_FACING, SWING_ERROR_NONE,
     SWING_ERROR_NOT_IN_RANGE,
@@ -65,9 +65,10 @@ pub(crate) use folds::{
     arm_react, attack_power_modifiers, attack_time, base_melee_attack_power, block_cast_spell,
     deal_blocked_spell_damage, default_ammo, effective_crit_bp, effective_ranged_crit_bp,
     effective_swing_time, equipped_offhand_weapon_damage, equipped_ranged_weapon, find_ammo,
-    melee_attack_power, melee_attack_power_multiplier, ranged_attack_power_multiplier,
-    ranged_projectile, ranged_values, react_window_active, roll_money, roll_ranged_swing,
-    roll_swing, roll_swing_with_range, seal_holy_on_swing, spend_ranged_ammo, swing_range_ctx,
+    melee_attack_power, melee_attack_power_multiplier, melee_swing_interval,
+    ranged_attack_power_multiplier, ranged_projectile, ranged_swing_interval, ranged_values,
+    react_window_active, roll_money, roll_ranged_swing, roll_swing, roll_swing_with_range,
+    seal_holy_on_swing, spend_ranged_ammo, swing_range_ctx, visible_ranged_swing_time,
     visible_swing_times, weapon_strike_spell_damage, ReactKind, WeaponStrike,
 };
 

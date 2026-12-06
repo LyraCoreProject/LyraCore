@@ -4,11 +4,18 @@ use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
+use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags;
-use lyracore_shared::spell::taxonomy::CAST_FLAG_RANGED_AUTO_REPEAT;
+use lyracore_shared::spell::taxonomy::{
+    A_DISARM, A_MOD_SPEED, CAST_FLAG_RANGED_AUTO_REPEAT, P_NONE, P_SPEED_KIND, SPEED_RANGED_SWING,
+    SPEED_SWING, T_SELF,
+};
 use lyracore_test_support::{ReducerConnection, TableSubscription};
 use serde_json::json;
-use support::{event_rows, fence_subscription, number, subscribe_with_fence, Row, Standalone};
+use support::{
+    event_rows, fence_subscription, number, object_updates, subscribe_with_fence, NativePacket,
+    Row, Standalone,
+};
 use wow_world_messages::vanilla::{
     ClientMessage, SpellCastTargets, SpellCastTargets_SpellCastTargetFlags,
     SpellCastTargets_SpellCastTargetFlags_Unit, CMSG_CAST_SPELL,
@@ -29,6 +36,16 @@ const SHOOT: u32 = 5019;
 const MAIN_HAND_SLOT: &str = "15";
 const RANGED_SLOT: u8 = 17;
 const WAND_SUBCLASS: u8 = 19;
+const DISARM: u32 = 5_091_903;
+const SLOW: u32 = 5_091_904;
+const RAPID_FIRE: u32 = 5_091_905;
+const HASTE: u32 = 5_091_906;
+// vmangos BASE_ATTACK_TIME: an unarmed or disarmed hand, and a Character's empty ranged slot.
+const BASE_ATTACK_TIME_MS: u64 = 2_000;
+// Build 5875 UNIT_FIELD_RANGEDATTACKTIME, which only the owner receives.
+const RANGEDATTACKTIME: &str = "field_128";
+// UPDATETYPE_VALUES; 2 and 3 are the CREATE kinds.
+const VALUES: u64 = 0;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -202,12 +219,7 @@ fn recasting_auto_shot_keeps_the_ranged_swing_clock() {
         fight.advance(600);
         fight.shoot(fight.far);
     }
-    fence_subscription(&fight.shard, &events);
-    let shots: Vec<u64> = event_rows(&events, "game_combat_event_live")
-        .iter()
-        .filter(|row| row["ranged_spell_id"] != "0")
-        .map(|row| fight.offset_ms(row))
-        .collect();
+    let shots = ranged_shot_times(&fight, &events);
     assert_eq!(
         shots.len(),
         2,
@@ -217,9 +229,214 @@ fn recasting_auto_shot_keeps_the_ranged_swing_clock() {
     assert_fired_at(shots[1], 3_500, "the second shot waits the wand's delay");
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_disarm_restarts_the_main_hand_swing() {
+    let fight = Fight::start("swing-clock-disarm");
+    fight.stage_self_aura(DISARM, "Swing clock disarm", (A_DISARM, 0, 0, P_NONE));
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(2_000);
+    fight.cast_on_self(DISARM);
+    fight.advance(2_400);
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 2, "{swings:?}");
+    assert_fired_at(swings[0], 0, "the first swing");
+    assert_fired_at(
+        swings[1],
+        2_000 + BASE_ATTACK_TIME_MS,
+        "vmangos SetAttackTime(BASE_ATTACK, BASE_ATTACK_TIME) resets the main-hand timer",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_last_disarm_to_end_restarts_each_hand_that_holds_a_weapon() {
+    let fight = Fight::start("swing-clock-disarm-ends");
+    fight.equip_off_hand(1_000);
+    fight.stage_self_aura(DISARM, "Swing clock disarm", (A_DISARM, 0, 0, P_NONE));
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(STEP_MS);
+    fight.cast_on_self(DISARM);
+    fight.advance(STEP_MS);
+    fight.shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&fight.warrior.to_string(), &DISARM.to_string()],
+    );
+    fight.advance(3_800);
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 5, "{swings:?}");
+    assert_fired_at(swings[0], 0, "the first main-hand swing");
+    for (swing, due_ms) in swings[1..4].iter().zip([1_400, 2_400, 3_400]) {
+        assert_fired_at(
+            *swing,
+            due_ms,
+            "Player::SetRegularAttackTime restarts the off hand when the Disarm ends at 400 ms",
+        );
+    }
+    assert_fired_at(
+        swings[4],
+        400 + MAIN_HAND_MS,
+        "and the main hand with the blade's delay",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_slow_while_the_main_hand_waits_applies_from_its_next_swing() {
+    let fight = Fight::start("swing-clock-slow");
+    fight.stage_self_aura(
+        SLOW,
+        "Swing clock slow",
+        (A_MOD_SPEED, -50, i32::from(SPEED_SWING), P_SPEED_KIND),
+    );
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(1_000);
+    fight.cast_on_self(SLOW);
+    for _ in 0..4 {
+        fight.advance(2_050);
+    }
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 3, "{swings:?}");
+    assert_fired_at(swings[0], 0, "the first swing");
+    assert_fired_at(
+        swings[1],
+        MAIN_HAND_MS,
+        "vmangos ApplyAttackTimePercentMod leaves the running attack timer alone",
+    );
+    assert_fired_at(
+        swings[2],
+        swings[1] + MAIN_HAND_MS * 3 / 2,
+        "the swing after waits the slowed interval",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ranged_haste_leaves_the_melee_swing_alone() {
+    let fight = Fight::start("swing-clock-ranged-haste");
+    fight.stage_self_aura(
+        RAPID_FIRE,
+        "Swing clock rapid fire",
+        (A_MOD_SPEED, 40, i32::from(SPEED_RANGED_SWING), P_SPEED_KIND),
+    );
+    fight.cast_on_self(RAPID_FIRE);
+    let sheet = fight.shard.query_rows(&format!(
+        "SELECT swing_time_ms, ranged_swing_time_ms FROM game_world_entity WHERE guid = {}",
+        fight.warrior
+    ));
+    assert_eq!(
+        number::<u64>(&sheet[0], "swing_time_ms"),
+        MAIN_HAND_MS,
+        "viewers still see the blade's delay"
+    );
+    assert_eq!(
+        number::<u64>(&sheet[0], "ranged_swing_time_ms"),
+        1_428,
+        "vmangos HandleAuraModRangedHaste hastes only RANGED_ATTACK: 2000 * 100 / 140"
+    );
+    let swings = fight.melee_swings_over(25, |_, _| {});
+    assert_main_hand_kept(&swings);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ranged_haste_between_two_auto_shots_speeds_the_shot_after_the_next() {
+    let fight = Fight::start("swing-clock-auto-shot-haste");
+    fight.equip_wand(3_000);
+    fight.stage_self_aura(
+        RAPID_FIRE,
+        "Swing clock rapid fire",
+        (A_MOD_SPEED, 40, i32::from(SPEED_RANGED_SWING), P_SPEED_KIND),
+    );
+    let events = fight.watch();
+    fight.shoot(fight.far);
+    fight.advance(1_000);
+    fight.cast_on_self(RAPID_FIRE);
+    for _ in 0..3 {
+        fight.advance(1_800);
+    }
+    let shots = ranged_shot_times(&fight, &events);
+    assert_eq!(shots.len(), 3, "{shots:?}");
+    assert_fired_at(shots[0], 500, "the first shot waits its wind-up");
+    assert_fired_at(
+        shots[1],
+        3_500,
+        "vmangos ApplyAttackTimePercentMod leaves the running ranged timer alone",
+    );
+    assert_fired_at(
+        shots[2],
+        shots[1] + 3_000 * 100 / 140,
+        "the shot after waits the hasted interval",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_off_hand_swings_at_its_hasted_interval() {
+    let fight = Fight::start("swing-clock-off-hand-haste");
+    fight.equip_off_hand(1_000);
+    fight.stage_self_aura(
+        HASTE,
+        "Swing clock haste",
+        (A_MOD_SPEED, 25, i32::from(SPEED_SWING), P_SPEED_KIND),
+    );
+    fight.cast_on_self(HASTE);
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(2_500);
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 4, "{swings:?}");
+    assert_fired_at(swings[0], 0, "the main hand of a new attack swings at once");
+    for (swing, due_ms) in swings[1..].iter().zip([800, 1_600, 2_400]) {
+        assert_fired_at(
+            *swing,
+            due_ms,
+            "vmangos HandleModMeleeSpeedPct hastes OFF_ATTACK too: 1000 * 100 / 125",
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_owner_reads_its_ranged_attack_time_in_create_and_values() {
+    let fight = Fight::start("swing-clock-ranged-attack-time");
+    let connection = fight.connection.borrow().connection_id();
+    let created: Vec<u64> = object_updates(&fight.entered, connection, fight.warrior)
+        .into_iter()
+        .filter(|(kind, _)| *kind != VALUES)
+        .filter_map(|(_, values)| values.get(RANGEDATTACKTIME).copied())
+        .collect();
+    assert_eq!(
+        created,
+        [BASE_ATTACK_TIME_MS],
+        "the warrior's own CREATE; an empty ranged slot keeps vmangos BASE_ATTACK_TIME"
+    );
+    fight.stage_self_aura(
+        RAPID_FIRE,
+        "Swing clock rapid fire",
+        (A_MOD_SPEED, 40, i32::from(SPEED_RANGED_SWING), P_SPEED_KIND),
+    );
+    let cast = fight
+        .connection
+        .borrow_mut()
+        .call("debug_force_cast", json!([fight.warrior, RAPID_FIRE]))
+        .unwrap();
+    let sent: Vec<u64> = object_updates(cast.packets(), connection, fight.warrior)
+        .into_iter()
+        .filter(|(kind, _)| *kind == VALUES)
+        .filter_map(|(_, values)| values.get(RANGEDATTACKTIME).copied())
+        .collect();
+    // vmangos ApplyPercentModFloatValue: 2000 * 100 / 140, truncated.
+    assert_eq!(sent, [1_428]);
+}
+
 struct Fight {
     shard: Standalone,
     connection: RefCell<ReducerConnection>,
+    entered: Vec<NativePacket>,
     warrior: u64,
     near: [u64; 2],
     far: u64,
@@ -267,9 +484,11 @@ impl Fight {
         ));
         let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
         connection.call("native_world_open", json!([42])).unwrap();
-        connection
+        let entered = connection
             .call("debug_native_enter_world", json!([warrior]))
-            .unwrap();
+            .unwrap()
+            .packets()
+            .to_vec();
 
         shard.assert_sql(&format!(
             "UPDATE game_item_template SET delay_ms = {MAIN_HAND_MS} WHERE entry = {FIXTURE_BLADE}"
@@ -332,6 +551,7 @@ impl Fight {
         Self {
             shard,
             connection: RefCell::new(connection),
+            entered,
             warrior,
             near: [wolves[0], wolves[1]],
             far: wolves[2],
@@ -435,6 +655,46 @@ impl Fight {
         );
     }
 
+    /// A spell that puts one Aura, `(kind, amount, parameter, parameter kind)`, on its caster.
+    fn stage_self_aura(
+        &self,
+        spell: u32,
+        name: &str,
+        (kind, amount, parameter, parameter_kind): (u8, i32, i32, u8),
+    ) {
+        self.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &name),
+                ("school_mask", &1),
+                ("duration_ms", &600_000),
+                ("spell_level", &1),
+                ("gcd_ms", &0),
+            ],
+        );
+        self.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("effect_index", &0),
+                ("kind", &kind),
+                ("base_points", &amount),
+                ("target", &T_SELF),
+                ("p_0", &parameter),
+                ("p_0_kind", &parameter_kind),
+            ],
+        );
+    }
+
+    fn cast_on_self(&self, spell: u32) {
+        self.shard.assert_call(
+            "debug_force_cast",
+            &[&self.warrior.to_string(), &spell.to_string()],
+        );
+    }
+
     fn watch(&self) -> TableSubscription {
         subscribe_with_fence(
             &self.shard,
@@ -477,11 +737,24 @@ impl Fight {
 
 fn melee_swing_times(fight: &Fight, events: &TableSubscription) -> Vec<u64> {
     fence_subscription(&fight.shard, events);
-    event_rows(events, "game_combat_event_live")
+    let mut swings: Vec<u64> = event_rows(events, "game_combat_event_live")
         .iter()
         .filter(|row| row["ranged_spell_id"] == "0")
         .map(|row| fight.offset_ms(row))
-        .collect()
+        .collect();
+    swings.sort_unstable();
+    swings
+}
+
+fn ranged_shot_times(fight: &Fight, events: &TableSubscription) -> Vec<u64> {
+    fence_subscription(&fight.shard, events);
+    let mut shots: Vec<u64> = event_rows(events, "game_combat_event_live")
+        .iter()
+        .filter(|row| row["ranged_spell_id"] != "0")
+        .map(|row| fight.offset_ms(row))
+        .collect();
+    shots.sort_unstable();
+    shots
 }
 
 fn assert_fired_at(fired_ms: u64, due_ms: u64, what: &str) {

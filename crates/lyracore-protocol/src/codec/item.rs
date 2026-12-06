@@ -457,6 +457,11 @@ pub fn build_inventory_refusal(
             item2,
             bag_type_subclass,
         },
+        ItemRefusal::WrongBag => SMSG_INVENTORY_CHANGE_FAILURE::ItemDoesntGoIntoBag2 {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
         ItemRefusal::OnlyAmmoGoesHere => SMSG_INVENTORY_CHANGE_FAILURE::OnlyAmmoCanGoHere {
             item1,
             item2,
