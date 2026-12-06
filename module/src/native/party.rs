@@ -152,6 +152,12 @@ pub(super) fn receive(
         return Err(Unhandled::Declined(message));
     };
     let actor = super::available_entity(ctx, guid)?;
+    // vmangos `HandleGroupDisbandOpcode` and `HandleGroupRaidConvertOpcode` ignore these there.
+    if matches!(request, PartyRequest::Disband | PartyRequest::RaidConvert)
+        && crate::battleground::participates(ctx, guid)
+    {
+        return Ok(());
+    }
     let limited_action = match &request {
         PartyRequest::ReadyCheck(check) if check.answer.is_none() => Some(A::ReadyCheckStart),
         PartyRequest::MinimapPing(_) => Some(A::MinimapPing {

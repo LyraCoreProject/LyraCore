@@ -1,7 +1,7 @@
 use spacetimedb::{table, ReducerContext, Table};
 
 use lyracore_shared::chat::chat_kind;
-use lyracore_shared::constants::player_flags;
+use lyracore_shared::constants::{player_flags, unit_flags};
 
 #[table(accessor = game_character_away)]
 pub struct CharacterAway {
@@ -69,13 +69,22 @@ pub(crate) fn apply_set_away(
     if kind != chat_kind::AFK && kind != chat_kind::DND {
         return Err(format!("away kind {kind} is neither AFK nor DND").into());
     }
+    // vmangos `HandleChatMessageOpcode` ignores an AFK request in combat.
+    if kind == chat_kind::AFK && entity.unit_flags & unit_flags::IN_COMBAT != 0 {
+        return Ok(());
+    }
     let change = next_away(entity.player_flags, kind, &message);
+    let goes_afk = change.player_flags & !entity.player_flags & player_flags::AFK != 0;
     let character_guid = entity.guid;
     if change.player_flags != entity.player_flags {
         entity.player_flags = change.player_flags;
         entity.update(ctx);
     }
     write_reply(ctx, character_guid, change.reply);
+    // vmangos `Player::ToggleAFK` removes it from its battleground.
+    if goes_afk {
+        crate::battleground::leave(ctx, character_guid, crate::battleground::Departure::Deserts);
+    }
     Ok(())
 }
 

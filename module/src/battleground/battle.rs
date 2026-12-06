@@ -436,19 +436,15 @@ fn shed_spell(ctx: &ReducerContext, unit_guid: u64, spell_id: u32) {
 
 /// Resurrects a dead Character with full health, as vmangos `ResurrectPlayer(1.0f)`.
 fn revive(ctx: &ReducerContext, character_guid: u64) {
-    let Some(mut entity) = ctx
+    if let Some(entity) = ctx
         .db
         .game_world_entity()
         .guid()
         .find(character_guid)
         .filter(|entity| entity.dead)
-    else {
-        return;
-    };
-    entity.health = entity.max_health;
-    entity.set_each_pool(|pool| crate::world::power_pool::resurrected_power(pool, 100));
-    entity.update(ctx);
-    crate::ghost::finish_resurrection(ctx, character_guid);
+    {
+        crate::corpse::revive_at(ctx, entity, 100);
+    }
 }
 
 /// Accepts an invitation. Returns whether the Character's queue place is used up.
@@ -495,6 +491,8 @@ pub(super) fn admit(
             return_z: row.return_z,
             return_o: row.return_o,
         });
+    // vmangos `HandleBattleFieldPortOpcode` ends a taxi flight; the teleport Gate refuses a flyer.
+    crate::taxi::end_flight(ctx, guid);
     if let Err(refusal) =
         crate::world::teleport_gate(ctx, guid, battleground.map_id, battleground.instance_id)
     {
@@ -694,22 +692,25 @@ fn depart(ctx: &ReducerContext, character_guid: u64, departure: Departure, retur
             rules.player_left(ctx, battleground, &player);
         }
     }
-    if let Some(entity) = &in_world {
+    if in_world.is_some() {
         shed_spell(ctx, character_guid, shared::WAITING_TO_RESURRECT_SPELL);
         revive(ctx, character_guid);
-        let marked = departure == Departure::Deserts
-            && battleground
-                .as_ref()
-                .is_some_and(|battleground| deserts(ctx, battleground, character_guid));
-        if marked {
-            crate::spell::apply_spell_auras(
-                ctx,
-                shared::DESERTER_SPELL,
-                character_guid,
-                entity.level.min(255) as u8,
-                1,
-            );
-        }
+    }
+    let marked = departure == Departure::Deserts
+        && battleground
+            .as_ref()
+            .is_some_and(|battleground| deserts(ctx, battleground, character_guid));
+    // A client that disconnects while it loads has no entity, and its Character still deserts.
+    if let Some(character) =
+        crate::helpers::character_by_guid(ctx, character_guid).filter(|_| marked)
+    {
+        crate::spell::apply_spell_auras(
+            ctx,
+            shared::DESERTER_SPELL,
+            character_guid,
+            character.level,
+            1,
+        );
     }
     notify::status_none(ctx, character_guid, player.queue_slot);
     if player.entered {

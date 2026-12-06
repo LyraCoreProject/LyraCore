@@ -214,7 +214,7 @@ pub(super) fn receive(
             );
         }
         ClientOpcodeMessage::CMSG_BATTLEFIELD_PORT(request) => {
-            super::actor(ctx, guid)?;
+            super::settled_actor(ctx, guid)?;
             let map_id = request.map.as_int();
             if crate::battleground::playable_on(ctx, map_id).is_none() {
                 send_all(ctx, connection, unoffered);

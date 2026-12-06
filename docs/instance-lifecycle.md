@@ -145,10 +145,10 @@ order; two Groups of six or more that fit meet each other before the entries ahe
 end the scoreboard is kept as it stands, and every Character is revived, leaves combat, earns its
 Mark of Honor and loses control of its movement.
 
-A Character leaves its battleground when it asks to, when it teleports to another map or Instance
-by any means, when its World Session ends, and when it is deleted. Leaving a battleground that has
-not ended applies Deserter, except for a Character the battleground removes and one whose Account
-has a GM level. Each queue place stores where the Character stood when it joined, or a dungeon's
+A Character leaves its battleground when it asks to, when it goes AFK, when it teleports to another
+map or Instance by any means, when its World Session ends, and when it is deleted. Leaving a
+battleground that has not ended applies Deserter, except for a Character the battleground removes
+and one whose Account has a GM level. Each queue place stores where the Character stood when it joined, or a dungeon's
 graveyard outside, and the Character returns there, or to its home when that place refuses it.
 `world::relocate` reports the teleport, so no caller needs its own check. A Character whose World
 Session ends keeps its queue places for 60 s.
@@ -164,13 +164,13 @@ A side's Battleground Raid is a roster the battleground keeps in `game_battlegro
 shows the client as its raid with `SMSG_GROUP_LIST`. The last arrival that leads its own Group
 leads the raid, else the first arrival. The Character's own Group is untouched: its
 roster packets wait until the Character leaves, and `/p` and `/raid` still reach it, as in
-vmangos. Member Stats and `/bg` go to the side. Group rules that read `game_group` still see the
-own Group inside a battleground; the `battleground_entry` Feature Ledger entry lists what that
-leaves out.
+vmangos. A request to leave that Group or to make it a Raid does nothing inside. Member Stats and
+`/bg` go to the side. Group rules that read `game_group` still see the own Group inside a
+battleground; the `battleground_entry` Feature Ledger entry lists what that leaves out.
 
 A Character that releases its spirit goes to its side's graveyard inside the Instance and loses no
 durability. A ghost within 20 yards of its side's spirit guide revives at full health with the
-next wave.
+next wave. It can reclaim its corpse only while the battle is in progress, also at full health.
 
 A kill inside a battleground pays honor through `honor::character_died` like any other kill; the
 attackers of one side share it as their Battleground Raid, not as their own Groups. The
