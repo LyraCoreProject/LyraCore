@@ -1,9 +1,13 @@
-use lyracore_shared::quest::{share_event_kind, share_result, ShareCandidate};
+use lyracore_shared::quest::{
+    confirm_reaches_subgroup, share_event_kind, share_result, ShareCandidate,
+    QUEST_FLAG_PARTY_ACCEPT,
+};
 use spacetimedb::{table, ReducerContext, Table};
 
 use super::{
-    accept_gates, character_quest_row, game_quest_flags, game_quest_script, game_quest_template,
-    quest_is_complete, quest_slots_used, QuestTemplate, MAX_QUEST_LOG_SIZE,
+    accept_deadline, accept_gates, acceptance_gate, apply_accept_effects, character_quest_row,
+    game_quest_flags, game_quest_script, game_quest_template, log_full, quest_flags,
+    quest_is_complete, AcceptQuestRefusal, QuestTemplate,
 };
 use crate::game_world_entity;
 use crate::online::{is_online, Online};
@@ -70,21 +74,106 @@ pub(crate) fn apply_push_quest_to_party(
             push_result(ctx, sender_guid, receiver_guid, result);
             continue;
         }
-        let shares = ctx.db.game_quest_share();
-        shares.receiver_guid().delete(receiver_guid);
-        shares.insert(QuestShare {
-            receiver_guid,
-            sharer_guid: sender_guid,
-            quest_entry,
-        });
-        crate::group::push_event(
+        hold_share(
             ctx,
             receiver_guid,
-            share_event_kind::QUEST_SHARE,
             sender_guid,
-            quest_entry.to_string(),
+            quest_entry,
+            share_event_kind::QUEST_SHARE,
         );
     }
+    Ok(())
+}
+
+/// vmangos `QUEST_FLAGS_PARTY_ACCEPT`: asks the Group on the starter's map; no range applies.
+pub(super) fn offer_to_party(ctx: &ReducerContext, starter_guid: u64, tmpl: &QuestTemplate) {
+    if quest_flags(ctx, tmpl.entry) & QUEST_FLAG_PARTY_ACCEPT == 0 {
+        return;
+    }
+    let Some(membership) = crate::group::group_of(ctx, starter_guid) else {
+        return;
+    };
+    let entities = ctx.db.game_world_entity();
+    let Some(starter) = entities.guid().find(starter_guid) else {
+        return;
+    };
+    for member in crate::group::members_of(ctx, membership.group_id) {
+        let Some(receiver) = entities
+            .guid()
+            .find(member.character_guid)
+            .filter(|receiver| receiver.guid != starter_guid && same_partition(receiver, &starter))
+        else {
+            continue;
+        };
+        match acceptance_gate(ctx, &receiver, tmpl) {
+            Err(refusal) => crate::native::quest::take_refused(ctx, receiver.guid, refusal),
+            Ok(_) if crate::game_events::quest_offered(ctx, tmpl.entry) => hold_share(
+                ctx,
+                receiver.guid,
+                starter_guid,
+                tmpl.entry,
+                share_event_kind::QUEST_CONFIRM_ACCEPT,
+            ),
+            Ok(_) => {}
+        }
+    }
+}
+
+/// An `Err` is the receiver's notice and leaves its quest log and bags unchanged: commit it.
+pub(crate) fn confirm_party_accept(
+    ctx: &ReducerContext,
+    receiver_guid: u64,
+    quest_entry: u32,
+) -> Result<(), AcceptQuestRefusal> {
+    let flags = quest_flags(ctx, quest_entry);
+    if flags & QUEST_FLAG_PARTY_ACCEPT == 0 {
+        return Ok(());
+    }
+    let Some(share) =
+        held_share(ctx, receiver_guid).filter(|share| share.quest_entry == quest_entry)
+    else {
+        return Ok(());
+    };
+    let Some(tmpl) = ctx.db.game_quest_template().entry().find(quest_entry) else {
+        return Ok(());
+    };
+    let subgroup = |guid| {
+        crate::group::group_of(ctx, guid)
+            .map(|member| crate::group::raid_slot_of(&member).subgroup())
+    };
+    let same_subgroup = subgroup(receiver_guid) == subgroup(share.sharer_guid);
+    if !confirm_reaches_subgroup(tmpl.quest_type, flags, same_subgroup)
+        || (lyracore_shared::quest::shareable(flags)
+            && !super::quest_is_taken(ctx, share.sharer_guid, quest_entry))
+    {
+        return Ok(());
+    }
+    let Some(receiver) = ctx.db.game_world_entity().guid().find(receiver_guid) else {
+        return Ok(());
+    };
+    let existing = acceptance_gate(ctx, &receiver, &tmpl).map_err(|refusal| {
+        AcceptQuestRefusal::Acceptance {
+            refusal,
+            min_level: tmpl.min_level,
+        }
+    })?;
+    if !crate::game_events::quest_offered(ctx, quest_entry) {
+        return Ok(());
+    }
+    take(ctx, receiver_guid);
+    if log_full(ctx, receiver_guid, existing.as_ref()) {
+        return Err(AcceptQuestRefusal::LogFull);
+    }
+    let deadline_micros = accept_deadline(ctx, &tmpl);
+    // vmangos `HandleQuestConfirmAccept` runs no giver script and no start spell.
+    apply_accept_effects(
+        ctx,
+        receiver_guid,
+        quest_entry,
+        &tmpl,
+        existing,
+        deadline_micros,
+    )?;
     Ok(())
 }
 
@@ -103,7 +192,7 @@ fn evaluate_share(
         finished: existing.as_ref().is_some_and(|q| {
             (q.rewarded && !tmpl.repeatable) || (q.is_active() && quest_is_complete(ctx, q))
         }),
-        log_full: quest_slots_used(ctx, member.guid) >= MAX_QUEST_LOG_SIZE,
+        log_full: log_full(ctx, member.guid, None),
         gates_ok: accept_gates(ctx, member, tmpl).is_ok(),
         holds_quest_share: held_share(ctx, member.guid).is_some(),
     })
@@ -240,6 +329,30 @@ fn take(ctx: &ReducerContext, receiver_guid: u64) -> Option<QuestShare> {
     let share = shares.receiver_guid().find(receiver_guid)?;
     shares.receiver_guid().delete(receiver_guid);
     Some(share)
+}
+
+/// Replaces the receiver's Quest Share and sends it the window `kind` names.
+fn hold_share(
+    ctx: &ReducerContext,
+    receiver_guid: u64,
+    sharer_guid: u64,
+    quest_entry: u32,
+    kind: u8,
+) {
+    let shares = ctx.db.game_quest_share();
+    shares.receiver_guid().delete(receiver_guid);
+    shares.insert(QuestShare {
+        receiver_guid,
+        sharer_guid,
+        quest_entry,
+    });
+    crate::group::push_event(
+        ctx,
+        receiver_guid,
+        kind,
+        sharer_guid,
+        quest_entry.to_string(),
+    );
 }
 
 fn push_result(ctx: &ReducerContext, sharer_guid: u64, receiver_guid: u64, result: u8) {

@@ -434,6 +434,7 @@ mod tests {
             event_kind::DEATH_DURABILITY,
             share::QUEST_SHARE,
             share::QUEST_PUSH_RESULT,
+            share::QUEST_CONFIRM_ACCEPT,
             event_kind::SET_LEADER,
             event_kind::READY_CHECK,
             event_kind::READY_CHECK_ANSWER,
@@ -451,8 +452,8 @@ mod tests {
         assert_eq!(
             sorted,
             [
-                0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-                30
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+                29, 30
             ]
         );
         assert_eq!(event_kind::LOOT_ROLL_RESERVED_START, roll::ROLL_START);

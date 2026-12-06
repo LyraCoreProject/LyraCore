@@ -1,9 +1,10 @@
 use crate::race_class::{mask_admits, ZeroMask};
 
-// game_group_event kind 9 is retired; quest sharing uses 10 and 11.
+// game_group_event kind 9 is retired; quest sharing uses 10, 11 and 14.
 pub mod share_event_kind {
     pub const QUEST_SHARE: u8 = 10;
     pub const QUEST_PUSH_RESULT: u8 = 11;
+    pub const QUEST_CONFIRM_ACCEPT: u8 = 14;
 }
 
 pub mod share_result {
@@ -18,8 +19,14 @@ pub mod share_result {
     pub const FINISH_QUEST: u8 = 8;
 }
 
+/// vmangos `QUEST_FLAGS_PARTY_ACCEPT`: an accept offers the quest to the Group.
+pub const QUEST_FLAG_PARTY_ACCEPT: u32 = 0x2;
+
 /// vmangos `QUEST_FLAGS_SHARABLE`.
 pub const QUEST_FLAG_SHARABLE: u32 = 0x8;
+
+/// vmangos `QUEST_FLAGS_RAID`.
+pub const QUEST_FLAG_RAID: u32 = 0x40;
 
 /// vmangos `QUEST_FLAGS_UNK2`: a rewarded repeatable quest with it shows no blue mark.
 pub const QUEST_FLAG_DELIVER_MORE: u32 = 0x100;
@@ -68,6 +75,11 @@ pub fn quest_progresses_for_raid(in_raid: bool, quest_type: u32) -> bool {
     !in_raid || allowed_in_raid(quest_type)
 }
 
+/// vmangos `HandleQuestConfirmAccept`: whether a Group member may confirm from its subgroup.
+pub fn confirm_reaches_subgroup(quest_type: u32, quest_flags: u32, same_subgroup: bool) -> bool {
+    same_subgroup || allowed_in_raid(quest_type) || quest_flags & QUEST_FLAG_RAID != 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,6 +97,14 @@ mod tests {
         assert!(quest_progresses_for_raid(false, QUEST_TYPE_RAID));
         assert!(!quest_progresses_for_raid(true, 0));
         assert!(quest_progresses_for_raid(true, QUEST_TYPE_RAID));
+    }
+
+    #[test]
+    fn another_subgroup_confirms_only_a_quest_allowed_in_raids() {
+        assert!(confirm_reaches_subgroup(0, 0, true));
+        assert!(!confirm_reaches_subgroup(0, QUEST_FLAG_PARTY_ACCEPT, false));
+        assert!(confirm_reaches_subgroup(QUEST_TYPE_RAID, 0, false));
+        assert!(confirm_reaches_subgroup(0, QUEST_FLAG_RAID, false));
     }
 
     #[test]
