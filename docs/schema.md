@@ -718,7 +718,8 @@ the Form shows at entry. World entry restores all three after the Character's Au
 set each max, so nothing a Form or its default grants on entry replaces them, as vmangos
 `Player::LoadFromDB` restores every power last. A row with `health` 0 was never saved from the
 world. It enters with full energy, no rage, and health and mana full at the max that its level and
-base attributes give; gear and Auras can then raise a max above that value. See the
+base attributes give; gear and Auras can then raise a max above that value. A saved Character that
+enters short of a max regenerates on the first tick. See the
 [Form pool persistence migration](danger-zones.md#form-pool-persistence-migration).
 
 #### Drunk value

@@ -1380,6 +1380,29 @@ fn a_rogue_logs_back_in_with_its_saved_energy() {
     assert_eq!(pools(&shard).0, (ENERGY, 30, 100));
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_druid_logged_in_hurt_regenerates_on_the_first_tick() {
+    let (shard, _first) = druid("forms-relog-first-tick");
+    shard.assert_call("debug_set_health", &[DRUID_GUID, "100"]);
+    let _second = relog(&shard);
+    let vitals = || {
+        (
+            number::<u32>(&warrior(&shard), "health"),
+            pools(&shard).0 .1,
+        )
+    };
+    assert_eq!(vitals(), (100, 700));
+
+    // Half a second: under the two-second period, so only a tick due at entry lands.
+    shard.assert_call("debug_advance_roll_batch", &["10"]);
+    assert_eq!(
+        vitals(),
+        (101, 715),
+        "one druid tick at zero Spirit: 1 health and 15 mana"
+    );
+}
+
 const VITALITY: u32 = 5090992;
 
 #[test]

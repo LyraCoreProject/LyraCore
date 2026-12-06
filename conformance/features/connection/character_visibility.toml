@@ -392,6 +392,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/forms.rs"
+function = "a_druid_logged_in_hurt_regenerates_on_the_first_tick"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
 function = "health_and_mana_above_the_base_max_survive_relog"
 rung = "durable_module"
 

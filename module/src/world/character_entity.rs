@@ -106,7 +106,11 @@ pub(crate) fn restore_vitals(ctx: &ReducerContext, character: &Character) {
     }
     entity.restore_pools(character.power, character.form_power);
     if (entity.health, entity.power, entity.reserve_power) != entered {
-        entity.update(ctx);
+        entity = entity.update(ctx);
+    }
+    // vmangos regenerates on a Character's first update in the world.
+    if entity.regeneration_pending {
+        crate::combat::regenerate_at_once(ctx, &entity);
     }
 }
 
