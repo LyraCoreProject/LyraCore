@@ -20,6 +20,10 @@ tests = [
     { path = "module/tests/ghost.rs", function = "bones_of_a_revived_character_disappear_after_an_hour", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "a_viewer_sees_a_revived_characters_corpse_destroyed_then_created_as_bones", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "a_corpse_looks_like_its_character_and_its_bones_keep_only_the_guild", rung = "durable_module" },
+    { path = "module/tests/ghost.rs", function = "a_character_that_logs_out_dead_logs_in_as_a_ghost_at_the_graveyard", rung = "durable_module" },
+    { path = "module/tests/ghost.rs", function = "wisp_and_corpse_survive_logout_and_world_entry", rung = "durable_module" },
+    { path = "module/tests/ghost_instance_entry.rs", function = "a_character_that_logs_out_dead_in_a_dungeon_leaves_its_corpse_there_and_returns_a_ghost", rung = "durable_module" },
+    { path = "module/tests/battlegrounds.rs", function = "a_character_that_logs_out_dead_in_a_battleground_is_stored_alive_where_it_queued", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -54,3 +58,27 @@ description = "Accepting a Character's resurrection revives where the dead Chara
 path = "module/src/spell/scheduler.rs"
 symbol = "do_resurrect_response"
 evidence = "At d9173eca, SpellEffects.cpp Spell::EffectResurrect stores the caster's position with SetResurrectRequestData, and Player.cpp Player::ResurrectUsingRequestData teleports there when the resurrector is a Player. game_resurrect_request holds no position."
+
+[[known_gaps]]
+description = "A dead Character that has not released comes back alive with 1 health after a map change, because no column stores an unreleased death. This reaches a body that a Transport carries to another map (5 of the 9 Transports), that Instance Removal sends home, or that moves to another Shard. vmangos keeps it dead."
+path = "module/src/character.rs"
+symbol = "persist_entity"
+evidence = "At d9173eca, Player.cpp Player::TeleportTo changes the death state only of a released ghost. TaxiPathNode.dbc puts the paths of 5 of the 9 `transports` rows on two maps."
+
+[[known_gaps]]
+description = "On a split Realm, a dead Character that logs out where another Shard owns the graveyard's map becomes a ghost where it died, not at the graveyard, because no World Session is left to Transfer. With an Instance Shard this is each death on the 22 dungeon and 8 raid maps."
+path = "module/src/character.rs"
+symbol = "remove_live_character"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/WorldSession.cpp"
+
+[[known_gaps]]
+description = "On a Realm with an Instance Shard, a ghost whose corpse is on one of the 22 dungeon or 8 raid maps logs in on the World Shard alive at half health, because the corpse row stays on the Instance Shard. vmangos keeps it a ghost."
+path = "module/src/corpse.rs"
+symbol = "revive_ghost_without_corpse"
+evidence = "At d9173eca, Player.cpp Player::LoadCorpse revives only a ghost that has no corpse."
+
+[[known_gaps]]
+description = "A Character that releases aboard one of the 9 Transports, or logs out dead aboard one, becomes a ghost at the graveyard. vmangos revives it there with full health."
+path = "module/src/ghost.rs"
+symbol = "do_repop"
+evidence = "At d9173eca, Player.cpp Player::RepopAtGraveyard calls ResurrectPlayer(1.0f) for a dead passenger."
