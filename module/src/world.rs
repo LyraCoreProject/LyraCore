@@ -939,7 +939,9 @@ fn apply_movement(
         && !movement.carries(movement_flags::ON_TRANSPORT)
         && !crate::combat::immune_to_environmental_damage(ctx, &mover)
     {
-        fall_dmg = fall_damage(movement.fall_time_ms(), mover.max_health);
+        let falling_ms =
+            crate::spell::knock_back::falling_ms(ctx, mover.guid, movement.fall_time_ms());
+        fall_dmg = fall_damage(falling_ms, mover.max_health);
         crate::native::environment::fall_damage(ctx, mover.guid, fall_dmg);
     }
     crossing.explore(ctx, &mut mover);
@@ -1023,7 +1025,7 @@ fn apply_movement(
     }
     // After the score, which forgives the report that ends a server leg or a knock back.
     crate::creatures::leg::drop_finished(ctx, &mover);
-    crate::spell::knock_back::landed(ctx, mover_guid, opcode);
+    crate::spell::knock_back::landed(ctx, mover_guid, opcode, delta.flags);
     if moved {
         crate::battleground::moved(ctx, &mover);
     }
@@ -1105,7 +1107,7 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     }
 }
 
-const GRAVITY_YD_PER_S2: f32 = 19.29;
+pub(crate) const GRAVITY_YD_PER_S2: f32 = 19.29;
 
 // Client fall_time_ms includes jump ascent.
 fn fall_damage(fall_time_ms: u32, max_health: u32) -> u32 {

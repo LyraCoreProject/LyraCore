@@ -1199,7 +1199,7 @@ symbol = "taunt"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectTaunt; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModTaunt; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::TauntApply and Unit::TauntFadeOut; ThreatManager.cpp ThreatManager::tauntApply; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 114 counted by query."
 
 [[known_gaps]]
-description = "A threat effect with a script target (38) lands only on the cast's target, where vmangos selects the spell_script_target units. 4 of the 119 threat effects (Spell.dbc effect 63) name one: Crystal Prison 23015 and Dirk's Rememberin' Poison Effect DND 27583 with targets (38, 0), Frostwolf Muzzle DND 21794 and Alterac Ram Collar DND 21866 with (25, 38). The 30 that name an area reach every unit in it."
+description = "A threat effect with a script target (38) lands only on the cast's target, where vmangos selects the spell_script_target units. 4 of the 119 threat effects (Spell.dbc effect 63) name one: Crystal Prison 23015 and Dirk's Rememberin' Poison Effect DND 27583 with targets (38, 0), Frostwolf Muzzle DND 21794 and Alterac Ram Collar DND 21866 with (25, 38). The 3 with targets (22, 7), Sacred Cleansing 8913, Attract Rager 20544 and Mark of Arlokk 24211, also select spell_script_target units in vmangos: a harmful one here reaches every enemy in its area and a helpful one only the cast's target. The 27 with an enemy area, (22, 15) and (18, 16), reach every enemy in it."
 path = "importer/src/spell.rs"
 symbol = "resolve_effect_target"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectThreat runs at each unit its implicit targets select; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 63 grouped by implicit targets, counted by query."
@@ -1209,6 +1209,24 @@ description = "A knock back in a cone (target 24) throws nobody: the target impo
 path = "importer/src/spell.rs"
 symbol = "resolve_target"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectKnockBack; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 98 grouped by implicit targets, counted by query."
+
+[[known_gaps]]
+description = "A taunt Aura forces a creature with CREATURE_FLAG_EXTRA_NO_THREAT_LIST (0x800), which the import drops; vmangos Unit::CanHaveThreatList refuses it a threat list, so Aura::HandleModTaunt leaves it alone. 18 of the 10381 creature templates carry the flag, among them Sul'lithuz Warder 8149, Crimson Cannon 11199 and the Alterac Valley battle standards 14465 and 14466."
+path = "module/src/threat.rs"
+symbol = "can_have_threat_list"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::CanHaveThreatList; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/CreatureDefines.h CREATURE_FLAG_EXTRA_NO_THREAT_LIST; creature_template at patch 10 or lower in the vmangos 4641790 snapshot, flags_extra & 0x800 counted by query."
+
+[[known_gaps]]
+description = "A queued on-next-swing strike runs only its weapon damage, so the knock back of Cleave 20666 (effects 58 and 98) throws nobody; vmangos casts the whole spell at the swing. It is the one physical on-next-swing spell with effect 98."
+path = "module/src/combat/queued_strike.rs"
+symbol = "damage"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectKnockBack; spell_template at build 5875 in the vmangos 4641790 snapshot, attributes & 0x404 with effect 98 and school 0 counted by query."
+
+[[known_gaps]]
+description = "A trap's spell is cast by the unit that sprang it, so a trap's knock back throws that unit backwards from its own facing; vmangos Unit::KnockBackFrom measures the angle from the GameObject that casts it. 1 trap GameObject carries a knock back: Might of Ragnaros 178424, spell 21155."
+path = "module/src/gameobject.rs"
+symbol = "activate_trap_from_relay"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::KnockBackFrom; gameobject_template type 6 whose data3 spell carries effect 98 in the vmangos 4641790 snapshot, counted by query."
 
 [[known_gaps]]
 description = "A knock back throws no creature a Character possesses: only a Character with a world session gets SMSG_MOVE_KNOCK_BACK. vmangos Unit::KnockBack sends it to the Character that moves the unit, so a possessed creature flies."
@@ -1290,3 +1308,13 @@ rung = "unit"
 path = "importer/src/spell.rs"
 function = "a_knock_back_keeps_its_horizontal_speed_and_its_area"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/knock_back.rs"
+function = "a_knock_back_that_lands_where_it_rose_deals_no_fall_damage"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_victim_margin.rs"
+function = "a_taunt_aura_leaves_a_characters_pet_on_its_own_target"
+rung = "durable_module"

@@ -148,13 +148,14 @@ fn is_combo_finisher(s: &Spell) -> bool {
 }
 
 // A queued strike is one physical weapon swing plus flat damage; any other spell stays instant.
+// A knock back, as on Cleave 20666, does not keep the strike from waiting for the next swing.
 fn queues_on_next_swing(attributes: u32, school_mask: u8, kinds: &[u8]) -> bool {
     attributes & ATTR_ON_NEXT_SWING_MASK != 0
         && school_mask == SCHOOL_MASK_PHYSICAL
         && kinds.contains(&E_WEAPON_STRIKE)
         && kinds
             .iter()
-            .all(|&kind| kind == E_WEAPON_STRIKE || kind == E_SCRIPTED)
+            .all(|&kind| matches!(kind, E_WEAPON_STRIKE | E_SCRIPTED | E_KNOCK_BACK))
 }
 
 struct WeaponStrikeRow {
@@ -1558,8 +1559,8 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         unit_selection_target(selection, s.effect_chain_target[i], is_negative)
     };
     let target = match kind {
-        // vmangos `Spell::EffectThreat` runs at each unit an area's implicit targets select.
-        E_THREAT if matches!(target, T_AREA_ENEMY | T_AREA_ALLY | T_AREA_NOT_HOSTILE) => target,
+        // vmangos `Spell::EffectThreat` runs at each enemy an area's implicit targets select.
+        E_THREAT if target == T_AREA_ENEMY => target,
         E_CHARGE | E_JUDGEMENT | E_PICKPOCKET | E_INTERRUPT | E_NEXT_SWING | E_TAUNT | E_THREAT
         | E_TAME_CREATURE => T_TARGET_ENEMY,
         E_RESURRECT => T_TARGET_ALLY,

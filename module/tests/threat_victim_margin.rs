@@ -433,6 +433,48 @@ fn an_area_taunt_aura_turns_every_enemy_around_its_caster() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_taunt_aura_leaves_a_characters_pet_on_its_own_target() {
+    let fight = Fight::start("taunt-aura-pet", 3.0);
+    let pet = spawn_defensive_wolf(&fight.shard);
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET owner_guid = {VICTIM} WHERE guid = {pet}"
+    ));
+    fight.insert_taunt_aura(MOCKING_BLOW, T_TARGET_ENEMY);
+
+    fight.shard.assert_call(
+        "debug_cast_at",
+        &[CHALLENGER, &MOCKING_BLOW.to_string(), &pet],
+    );
+    fight.advance(ONE_SECOND);
+    assert!(
+        !fight
+            .row(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {pet} AND spell_id = {MOCKING_BLOW}"
+            ))
+            .is_empty(),
+        "the taunt Aura lands on the pet"
+    );
+    assert!(
+        fight
+            .row(&format!(
+                "SELECT creature_guid FROM game_taunt_lock WHERE creature_guid = {pet}"
+            ))
+            .is_empty(),
+        "vmangos Unit::CanHaveThreatList: a Character's pet keeps no threat list to taunt"
+    );
+    assert!(
+        fight
+            .row(&format!(
+                "SELECT target_guid FROM game_melee_attack \
+                 WHERE attacker_guid = {pet} AND target_guid = {CHALLENGER}"
+            ))
+            .is_empty(),
+        "the pet does not turn on the taunter"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_turns_from_its_feared_victim_to_a_free_source() {
     let fight = Fight::start("threat-priority-fear", 3.0);
     fight.set_threat(CHALLENGER, 100);

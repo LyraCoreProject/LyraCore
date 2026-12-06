@@ -449,7 +449,7 @@ fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
     let forced = entities
         .guid()
         .find(aura.target_guid)
-        .filter(|creature| !creature.is_player() && !creature.dead)
+        .filter(|creature| can_have_threat_list(ctx, creature))
         .is_some_and(|creature| {
             entities
                 .guid()
@@ -461,6 +461,17 @@ fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
     }
     add_threat(ctx, aura.target_guid, aura.caster_guid, 0);
     force_victim(ctx, aura.target_guid, aura.caster_guid, aura_end_ms(aura));
+}
+
+/// vmangos `Unit::CanHaveThreatList`: a living creature that is no totem and that no Character owns
+/// or charms. The import drops CREATURE_FLAG_EXTRA_NO_THREAT_LIST.
+fn can_have_threat_list(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
+    !creature.is_player()
+        && !creature.dead
+        && !creature.has_character_owner()
+        && !crate::combat::is_totem(ctx, creature)
+        && !crate::spell::charm::held(ctx, creature.guid)
+            .is_some_and(|charm| lyracore_shared::guid::high(charm.charmer_guid) == 0)
 }
 
 fn taunt_ends(ctx: &ReducerContext, aura: &Aura) {

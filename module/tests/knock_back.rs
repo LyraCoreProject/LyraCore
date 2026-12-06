@@ -20,6 +20,11 @@ const LAUNCH_TENTHS: i32 = 500;
 const KNOCK_AWAY: u32 = 5_117_217;
 const LONG_CAST: u32 = 5_117_218;
 const LONG_CAST_MS: u32 = 10_000;
+// 20 yd/s straight up: 2.07 s in the air on flat ground. Counted from the launch that is a 41.5 yd
+// fall; from the highest point it is 10.4 yd, too short to hurt.
+const HIGH_THROW: u32 = 5_117_219;
+const HIGH_THROW_TENTHS: i32 = 200;
+const HIGH_THROW_AIRTIME_MS: u32 = 2_074;
 const FORWARD: u32 = 1;
 // `game_movement_violation.kind` MOVE_VIOLATION_SPEED.
 const MOVE_VIOLATION_SPEED: u8 = 1;
@@ -105,6 +110,40 @@ fn a_knock_back_throws_a_character_whose_flight_is_excused_until_it_lands() {
         0,
     );
     assert_eq!(violations(&shard), vec![MOVE_VIOLATION_SPEED]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_knock_back_that_lands_where_it_rose_deals_no_fall_damage() {
+    let shard = stage("knock-back-fall");
+    insert_knock_back(&shard, HIGH_THROW, T_SELF, 0, HIGH_THROW_TENTHS);
+    let mut wire = enter_world(&shard);
+    let health = format!("SELECT health FROM game_world_entity WHERE guid = {CHARACTER}");
+    let before = shard.query_rows(&health);
+    let at = shard.query_rows(&format!(
+        "SELECT x, y, z FROM game_world_entity WHERE guid = {CHARACTER}"
+    ));
+    let [x, y, z] = ["x", "y", "z"].map(|c| number::<f32>(&at[0], c));
+
+    shard.assert_call(
+        "debug_force_cast",
+        &[&CHARACTER.to_string(), &HIGH_THROW.to_string()],
+    );
+    wait_for(&mut wire, SMSG_MOVE_KNOCK_BACK);
+    send_move(&mut wire, m::MSG_MOVE_HEARTBEAT, 0, [x, y, z], 1_000, 0);
+    send_move(
+        &mut wire,
+        m::MSG_MOVE_FALL_LAND,
+        0,
+        [x, y, z],
+        1_000 + HIGH_THROW_AIRTIME_MS,
+        HIGH_THROW_AIRTIME_MS,
+    );
+    assert_eq!(
+        shard.query_rows(&health),
+        before,
+        "vmangos measures a fall from its highest point"
+    );
 }
 
 #[test]
