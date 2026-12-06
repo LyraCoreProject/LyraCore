@@ -1,6 +1,5 @@
 use lyracore_shared::quest::{
-    confirm_reaches_subgroup, share_event_kind, share_result, ShareCandidate,
-    QUEST_FLAG_PARTY_ACCEPT,
+    allowed_in_raid, share_event_kind, share_result, ShareCandidate, QUEST_FLAG_PARTY_ACCEPT,
 };
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -142,7 +141,7 @@ pub(crate) fn confirm_party_accept(
             .map(|member| crate::group::raid_slot_of(&member).subgroup())
     };
     let same_subgroup = subgroup(receiver_guid) == subgroup(share.sharer_guid);
-    if !confirm_reaches_subgroup(tmpl.quest_type, flags, same_subgroup)
+    if !(same_subgroup || allowed_in_raid(tmpl.quest_type, flags))
         || (lyracore_shared::quest::shareable(flags)
             && !super::quest_is_taken(ctx, share.sharer_guid, quest_entry))
     {

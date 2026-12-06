@@ -10,6 +10,7 @@ const CMSG_PING: u32 = 0x01DC;
 const CMSG_QUESTGIVER_ACCEPT_QUEST: u32 = 0x0189;
 const CMSG_QUEST_CONFIRM_ACCEPT: u32 = 0x019B;
 const SMSG_GOSSIP_COMPLETE: u16 = 0x017E;
+const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x0112;
 const SMSG_QUESTGIVER_QUEST_INVALID: u16 = 0x018F;
 const SMSG_QUESTGIVER_QUEST_FAILED: u16 = 0x0192;
 const SMSG_QUESTLOG_FULL: u16 = 0x0195;
@@ -17,10 +18,13 @@ const SMSG_QUEST_CONFIRM_ACCEPT: u16 = 0x019C;
 const DONT_HAVE_REQ: u32 = 0;
 const ALREADY_ON: u32 = 13;
 const DUPLICATE_ITEM: u32 = 17;
+const ITEM_NOT_FOUND: u8 = 23;
 
 const ESCORT: u32 = 5_097_000;
 const ESCORT_ITEM: u32 = 900_971;
+const MISSING_ITEM: u32 = 900_972;
 const FIRST_FILLER: u32 = ESCORT + 100;
+const BANK_SLOT: u8 = 39;
 const LOG_SIZE: u32 = 20;
 
 struct Player {
@@ -30,8 +34,17 @@ struct Player {
 
 impl Player {
     fn send(&mut self, opcode: u32, body: Vec<u8>) {
-        self.connection
+        let Err(reason) = self
+            .connection
             .call("native_world_receive", json!([opcode, body]))
+        else {
+            return;
+        };
+        // A rolled-back refusal hands its replies to the Host to deliver.
+        let replies: Vec<(u16, Vec<u8>)> =
+            serde_json::from_str(reason.strip_prefix("native_reply:").expect(&reason)).unwrap();
+        self.connection
+            .call("native_world_reply", json!([replies]))
             .unwrap();
     }
 
@@ -49,6 +62,7 @@ impl Player {
             .filter(|(opcode, _)| {
                 [
                     SMSG_GOSSIP_COMPLETE,
+                    SMSG_INVENTORY_CHANGE_FAILURE,
                     SMSG_QUESTGIVER_QUEST_INVALID,
                     SMSG_QUESTGIVER_QUEST_FAILED,
                     SMSG_QUESTLOG_FULL,
@@ -110,7 +124,7 @@ fn quest(realm: &Standalone, entry: u32, flags: u32, source_item: u32) {
 }
 
 /// A quest giver for the escort at the starter's feet, which the starter accepts from.
-fn accept_escort(realm: &Standalone, starter: &mut Player) {
+fn accept_escort(realm: &Standalone, starter: &mut Player) -> u64 {
     realm.assert_call("debug_seed_scenario_fixtures", &[]);
     realm.assert_sql(&format!(
         "DELETE FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
@@ -138,10 +152,36 @@ fn accept_escort(realm: &Standalone, starter: &mut Player) {
             ("quest_entry", &ESCORT),
         ],
     );
+    starter.send(CMSG_QUESTGIVER_ACCEPT_QUEST, accept_body(giver));
+    assert_eq!(quests(realm, starter.guid), [ESCORT]);
+    giver
+}
+
+fn accept_body(giver: u64) -> Vec<u8> {
     let mut body = giver.to_le_bytes().to_vec();
     body.extend(ESCORT.to_le_bytes());
-    starter.send(CMSG_QUESTGIVER_ACCEPT_QUEST, body);
-    assert_eq!(quests(realm, starter.guid), [ESCORT]);
+    body
+}
+
+fn escort_item(realm: &Standalone) {
+    realm.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &ESCORT_ITEM),
+            ("class", &12),
+            ("name", &"Escort token"),
+            ("max_stack", &1),
+            ("max_count", &1),
+        ],
+    );
+}
+
+fn escort_items(realm: &Standalone, guid: u64) -> usize {
+    realm
+        .query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = {ESCORT_ITEM}"
+        ))
+        .len()
 }
 
 fn prompt(starter: u64) -> Vec<(u16, Vec<u8>)> {
@@ -193,15 +233,7 @@ fn a_member_on_the_map_is_asked_and_confirming_takes_the_quest() {
     let mut starter = player(&realm, "Questor");
     let mut member = player(&realm, "Partymate");
     group(&realm, &starter, &[&member], false);
-    realm.insert_row(
-        "game_item_template",
-        &[
-            ("entry", &ESCORT_ITEM),
-            ("class", &12),
-            ("name", &"Escort token"),
-            ("max_stack", &1),
-        ],
-    );
+    escort_item(&realm);
     quest(&realm, ESCORT, QUEST_FLAG_PARTY_ACCEPT, ESCORT_ITEM);
     // Far beyond the 14 yards of a Quest Share push: only the map matters here.
     realm.assert_sql(&format!(
@@ -219,11 +251,7 @@ fn a_member_on_the_map_is_asked_and_confirming_takes_the_quest() {
     assert_eq!(member.confirm(), []);
     assert_eq!(quests(&realm, member.guid), [ESCORT]);
     assert!(offers(&realm).is_empty());
-    let items = realm.query_rows(&format!(
-        "SELECT stack_count FROM game_item_instance WHERE owner_guid = {} AND entry = {ESCORT_ITEM}",
-        member.guid
-    ));
-    assert_eq!(items.len(), 1);
+    assert_eq!(escort_items(&realm, member.guid), 1);
 }
 
 #[test]
@@ -313,33 +341,69 @@ fn a_refused_confirm_says_why_and_only_a_full_log_ends_the_offer() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_confirm_whose_source_item_is_already_held_hears_why() {
-    let realm = realm("quest-party-accept-item");
+fn a_source_item_already_in_the_bank_is_not_given_again() {
+    let realm = realm("quest-party-accept-item-held");
     let mut starter = player(&realm, "Questor");
     let mut member = player(&realm, "Partymate");
     group(&realm, &starter, &[&member], false);
-    realm.insert_row(
-        "game_item_template",
-        &[
-            ("entry", &ESCORT_ITEM),
-            ("class", &12),
-            ("name", &"Escort token"),
-            ("max_stack", &1),
-            ("max_count", &1),
-        ],
-    );
+    escort_item(&realm);
     quest(&realm, ESCORT, QUEST_FLAG_PARTY_ACCEPT, ESCORT_ITEM);
     accept_escort(&realm, &mut starter);
     realm.assert_call(
         "debug_grant_item",
         &[&member.guid.to_string(), &ESCORT_ITEM.to_string(), "1"],
     );
+    realm.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = {BANK_SLOT} WHERE owner_guid = {} AND entry = {ESCORT_ITEM}",
+        member.guid
+    ));
 
+    assert_eq!(member.confirm(), []);
+
+    assert_eq!(quests(&realm, member.guid), [ESCORT]);
+    assert_eq!(escort_items(&realm, member.guid), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_source_item_that_cannot_be_stored_says_why_to_a_confirm_and_to_a_giver_accept() {
+    let realm = realm("quest-party-accept-item-refused");
+    let mut starter = player(&realm, "Questor");
+    let mut member = player(&realm, "Partymate");
+    group(&realm, &starter, &[&member], false);
+    escort_item(&realm);
+    quest(&realm, ESCORT, QUEST_FLAG_PARTY_ACCEPT, ESCORT_ITEM);
+    let giver = accept_escort(&realm, &mut starter);
+    // Two of an item limited to one.
+    realm.assert_sql(&format!(
+        "UPDATE game_quest_template SET src_item_count = 2 WHERE entry = {ESCORT}"
+    ));
     let mut failed = ESCORT.to_le_bytes().to_vec();
     failed.extend(DUPLICATE_ITEM.to_le_bytes());
-    assert_eq!(member.confirm(), [(SMSG_QUESTGIVER_QUEST_FAILED, failed)]);
-    assert!(quests(&realm, member.guid).is_empty());
+
+    assert_eq!(
+        member.confirm(),
+        [(SMSG_QUESTGIVER_QUEST_FAILED, failed.clone())]
+    );
     assert!(offers(&realm).is_empty());
+
+    member.send(CMSG_QUESTGIVER_ACCEPT_QUEST, accept_body(giver));
+    assert_eq!(
+        member.windows(),
+        [
+            (SMSG_QUESTGIVER_QUEST_FAILED, failed),
+            (SMSG_GOSSIP_COMPLETE, Vec::new()),
+        ]
+    );
+
+    realm.assert_sql(&format!(
+        "UPDATE game_quest_template SET src_item = {MISSING_ITEM} WHERE entry = {ESCORT}"
+    ));
+    member.send(CMSG_QUESTGIVER_ACCEPT_QUEST, accept_body(giver));
+    let refused = member.windows();
+    assert_eq!(refused[0].0, SMSG_INVENTORY_CHANGE_FAILURE);
+    assert_eq!(refused[0].1[0], ITEM_NOT_FOUND);
+    assert!(quests(&realm, member.guid).is_empty());
 }
 
 #[test]

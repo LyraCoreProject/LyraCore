@@ -2,6 +2,7 @@ use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::npc_interaction::NpcService;
 use crate::quest::*;
 use crate::{game_creature_template, game_item_template};
+use lyracore_shared::item::ItemRefusal;
 use lyracore_shared::quest::{AcceptanceRefusal, StartSighting};
 use spacetimedb::{ConnectionId, ReducerContext};
 
@@ -502,17 +503,11 @@ fn refused_turn_in_screen(
     quest: u32,
     refusal: &TurnInRefusal,
 ) -> Result<Vec<Packet>, String> {
-    use lyracore_shared::item::ItemRefusal;
     let reached = reachable(ctx, giver, guid, crate::npc_interaction::visible_to_dead);
     let Some(detail) =
         quest_detail_view(ctx, quest).filter(|_| ends_quest(ctx, giver, quest) && reached)
     else {
         return Ok(Vec::new());
-    };
-    let equip_error = |reason| {
-        ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
-            codec::build_inventory_refusal(reason, 0, 0),
-        ))
     };
     let notice = match refusal {
         TurnInRefusal::MissingItems => Some(equip_error(ItemRefusal::ItemNotFound)),
@@ -565,6 +560,12 @@ fn choose_reward(
         .unwrap_or_default())
 }
 
+fn equip_error(reason: ItemRefusal) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(codec::build_inventory_refusal(
+        reason, 0, 0,
+    )))
+}
+
 // vmangos `SendCanTakeQuestResponse`; a Character above the maximum level hears nothing.
 fn take_notice(refusal: AcceptanceRefusal) -> Option<ServerOpcodeMessage> {
     use lyracore_protocol::messages::vanilla::QuestFailedReason as Reason;
@@ -606,6 +607,12 @@ fn accept_notice(quest: u32, refusal: &AcceptQuestRefusal) -> Option<ServerOpcod
     match refusal {
         AcceptQuestRefusal::LogFull => Some(ServerOpcodeMessage::SMSG_QUESTLOG_FULL),
         AcceptQuestRefusal::Acceptance { refusal, .. } => take_notice(*refusal),
+        // The source item has no template.
+        AcceptQuestRefusal::Refused(refusal)
+            if refusal.kind == ActionRefusalKind::MissingResource =>
+        {
+            Some(equip_error(ItemRefusal::ItemNotFound))
+        }
         AcceptQuestRefusal::Refused(refusal) => item_notice(quest, refusal.kind),
     }
 }

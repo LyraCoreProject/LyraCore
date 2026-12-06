@@ -421,8 +421,9 @@ A Group its leader converted. Up to 40 members in 8 Subgroups. It never converts
 _Avoid_: raid group
 
 **Raid Quest**:
-A quest whose template type is 62. In a Raid, only Raid Quests take kill credit, quest-item drops
-and quest-object use.
+A quest whose template type is 62 or whose quest flags carry the raid bit (0x40). In a Raid, only
+Raid Quests take kill credit, quest-item drops and quest-object use, and only a Raid Quest can be
+confirmed from another Subgroup.
 _Avoid_: raid-only quest
 
 **Quest Share**:

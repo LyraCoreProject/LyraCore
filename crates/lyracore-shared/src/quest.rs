@@ -67,17 +67,13 @@ pub fn share_result(member: ShareCandidate) -> u8 {
 
 pub const QUEST_TYPE_RAID: u32 = 62;
 
-pub fn allowed_in_raid(quest_type: u32) -> bool {
-    quest_type == QUEST_TYPE_RAID
+/// vmangos `Quest::IsAllowedInRaid`, with its `QuestIgnoreRaid` setting off.
+pub fn allowed_in_raid(quest_type: u32, quest_flags: u32) -> bool {
+    quest_type == QUEST_TYPE_RAID || quest_flags & QUEST_FLAG_RAID != 0
 }
 
-pub fn quest_progresses_for_raid(in_raid: bool, quest_type: u32) -> bool {
-    !in_raid || allowed_in_raid(quest_type)
-}
-
-/// vmangos `HandleQuestConfirmAccept`: whether a Group member may confirm from its subgroup.
-pub fn confirm_reaches_subgroup(quest_type: u32, quest_flags: u32, same_subgroup: bool) -> bool {
-    same_subgroup || allowed_in_raid(quest_type) || quest_flags & QUEST_FLAG_RAID != 0
+pub fn quest_progresses_for_raid(in_raid: bool, quest_type: u32, quest_flags: u32) -> bool {
+    !in_raid || allowed_in_raid(quest_type, quest_flags)
 }
 
 #[cfg(test)]
@@ -85,26 +81,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn allowed_in_raid_only_accepts_the_raid_quest_type() {
-        assert!(!allowed_in_raid(0));
-        assert!(allowed_in_raid(QUEST_TYPE_RAID));
-        assert!(!allowed_in_raid(81));
+    fn only_the_raid_quest_type_or_the_raid_flag_allows_a_quest_in_raids() {
+        assert!(!allowed_in_raid(0, 0));
+        assert!(!allowed_in_raid(81, QUEST_FLAG_SHARABLE));
+        assert!(allowed_in_raid(QUEST_TYPE_RAID, 0));
+        assert!(allowed_in_raid(0, QUEST_FLAG_RAID));
     }
 
     #[test]
     fn quest_progresses_for_raid_gates_only_a_raid_members_non_raid_quest() {
-        assert!(quest_progresses_for_raid(false, 0));
-        assert!(quest_progresses_for_raid(false, QUEST_TYPE_RAID));
-        assert!(!quest_progresses_for_raid(true, 0));
-        assert!(quest_progresses_for_raid(true, QUEST_TYPE_RAID));
-    }
-
-    #[test]
-    fn another_subgroup_confirms_only_a_quest_allowed_in_raids() {
-        assert!(confirm_reaches_subgroup(0, 0, true));
-        assert!(!confirm_reaches_subgroup(0, QUEST_FLAG_PARTY_ACCEPT, false));
-        assert!(confirm_reaches_subgroup(QUEST_TYPE_RAID, 0, false));
-        assert!(confirm_reaches_subgroup(0, QUEST_FLAG_RAID, false));
+        assert!(quest_progresses_for_raid(false, 0, 0));
+        assert!(quest_progresses_for_raid(false, QUEST_TYPE_RAID, 0));
+        assert!(!quest_progresses_for_raid(true, 0, 0));
+        assert!(quest_progresses_for_raid(true, QUEST_TYPE_RAID, 0));
+        assert!(quest_progresses_for_raid(true, 0, QUEST_FLAG_RAID));
     }
 
     #[test]

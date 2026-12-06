@@ -1454,12 +1454,12 @@ fn apply_accept_effects(
     deadline_micros: i64,
 ) -> Result<(), ActionRefusal> {
     if tmpl.src_item != 0 {
-        crate::items::request_grant_item(
+        // vmangos reads a source item count of 0 as 1.
+        crate::items::request_missing_items(
             ctx,
             character_guid,
             tmpl.src_item,
-            tmpl.src_item_count,
-            None,
+            tmpl.src_item_count.max(1),
         )?;
     }
     let num_objectives = ctx
@@ -1932,7 +1932,12 @@ fn credit_objective(
         .filter((character_guid, false, false))
         .collect();
     for mut cq in active {
-        if in_raid && !allowed_in_raid(quest_type_of(ctx, cq.quest_entry)) {
+        if in_raid
+            && !allowed_in_raid(
+                quest_type_of(ctx, cq.quest_entry),
+                quest_flags(ctx, cq.quest_entry),
+            )
+        {
             continue;
         }
         let mut changed = false;
