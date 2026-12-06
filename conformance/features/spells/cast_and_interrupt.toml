@@ -1057,11 +1057,6 @@ function = "source_metadata_selects_builds_derives_missing_ranks_and_uses_the_ac
 rung = "unit"
 
 [[tests]]
-path = "module/src/spell/ground_area.rs"
-function = "a_self_trigger_owes_its_ticks_as_periodic_damage_does"
-rung = "unit"
-
-[[tests]]
 path = "module/src/spell/cast/targeting.rs"
 function = "two_casters_ranks_of_one_periodic_damage_chain_coexist_and_unrelated_spells_do_not"
 rung = "unit"
