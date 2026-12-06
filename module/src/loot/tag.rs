@@ -690,6 +690,8 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
             leash_y: 0.0,
             swing_error: 0,
             swing_check_ms: 0,
+            swing_interval_ms: 0,
+            offhand_swing_interval_ms: 0,
         },
     );
     crate::combat::kill_player(
