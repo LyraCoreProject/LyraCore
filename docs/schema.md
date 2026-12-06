@@ -759,7 +759,8 @@ band, the experience factor of the level difference, e^(0.05331 x the victim's v
 one tenth less for each earlier kill of that victim today. A share below 1 honor is no kill. A
 victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport or
 WorldPort that lands a living Character in a PvP-enforced area casts Honorless Target 2479 on it
-(`pvp::landed`). A spell leap (`world::leap`) and a login cast none.
+(`pvp::landed`), and so does accepting a Character's resurrection. A spell leap (`world::leap`) and
+a login cast none.
 
 `honor::award_bonus` is vmangos `HonorMgr::Add` with `BONUS`: honor that joins today's and the
 week's honor, counts no kill and names no victim in `SMSG_PVP_CREDIT`. A battleground calls it for
@@ -769,8 +770,9 @@ A creature with kill credit pays through `honor::creature_killed`, as `Player::R
 A `civilian` template that is grey to the killer, or whose vmangos `xp_multiplier` is 0, is a
 Dishonorable Kill: it takes `DishonorableKillPoints` of the killer's level from the rank points at
 once and counts in the week. A `racial_leader` template is an honorable kill worth 488. A Loot Tag
-with no Group pays its Character wherever it is on the Shard, dead or alive. `SMSG_PVP_CREDIT`
-carries each kill's honor, negative for a Dishonorable Kill.
+with no Group pays its Character wherever it is on the Shard, dead or alive, unless that Character
+has joined a Group since. `SMSG_PVP_CREDIT` carries each kill's honor, negative for a Dishonorable
+Kill.
 
 `game_honor_roll_schedule` is one interval row that fires `roll_honor` every minute, as vmangos
 `HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute. A firing returns at once

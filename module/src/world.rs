@@ -518,8 +518,12 @@ pub(crate) fn apply_zone_transition(
     }
 }
 
-/// Moves a Character to `pose`. A ghost bound for its corpse's map revives before the raid gate
-/// runs; any other `teleport_gate` refusal leaves everything unchanged.
+/// Moves a Character to `pose` and casts Honorless Target on one that lands alive in a PvP-enforced
+/// area. A ghost bound for its corpse's map revives before the raid gate runs; any other
+/// `teleport_gate` refusal leaves everything unchanged.
+///
+/// Use this for what vmangos moves with `TeleportTo`, including every map change. Use `leap` for
+/// what it moves with `NearTeleportTo` on the same map, which casts no Honorless Target.
 pub(crate) fn teleport(
     ctx: &ReducerContext,
     player_guid: u64,

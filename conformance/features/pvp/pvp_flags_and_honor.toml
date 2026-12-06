@@ -141,12 +141,22 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/honor.rs"
+function = "a_resurrection_from_a_player_in_an_enemy_capital_casts_honorless_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
 function = "a_civilian_with_no_experience_multiplier_is_a_dishonorable_kill"
 rung = "durable_module"
 
 [[tests]]
 path = "module/tests/honor.rs"
 function = "a_lone_tagger_gets_a_racial_leaders_honor_dead_and_out_of_reward_range"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_tagger_that_has_since_joined_a_group_gets_no_honor_out_of_reward_range"
 rung = "durable_module"
 
 [[tests]]
@@ -446,6 +456,18 @@ description = "A lone tagger gets quest kill credit and experience only while al
 path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
 evidence = "At d9173eca, Unit.cpp Unit::Kill calls Player::RewardSinglePlayerAtKill for a tagger without a Group with no distance or alive check. death_entitlement keeps only living recipients in reward range; honor/mod.rs creature_killed alone pays loot/tag.rs lone_tagger, and only while it has an entity on the Shard."
+
+[[known_gaps]]
+description = "A Group joined after a creature was tagged gets no share of it: only the tagger earns honor, experience and quest credit and may loot. vmangos pays the tagger's Group at the death."
+path = "module/src/loot/tag.rs"
+symbol = "has_tag_rights"
+evidence = "At d9173eca, Unit.cpp Unit::Kill takes pPlayerTap->GetGroup() for a Loot Tag recorded without a Group. record_first_threat writes the tag's members when the tag is made, and has_tag_rights admits only the tagger and members of the tag-time Group."
+
+[[known_gaps]]
+description = "A creature that Players dealt 35% or less of the damage to still pays its Loot Tag: loot, experience, quest credit and honor, a lone tagger's honor wherever it is. vmangos drops the tag and rewards only the Character that lands the killing blow, if one does, as though it had no Group."
+path = "module/src/loot/tag.rs"
+symbol = "death_entitlement"
+evidence = "At d9173eca, Unit.cpp Unit::Kill clears the loot recipient when Creature.h Creature::IsLootAllowedDueToDamageOrigin fails: 65 times the damage Players dealt is not above 35 times the rest, and the creature lacks CREATURE_STATIC_FLAG_CORPSE_RAID. The Module keeps no damage total by origin."
 
 [[known_gaps]]
 description = "Character Migration brings no honor: a migrated Character starts without rank points, kills or a highest rank."

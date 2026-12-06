@@ -9,8 +9,8 @@ use lyracore_protocol::codec::{self, HonorView};
 use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
 use lyracore_shared::constants::{creature_traits, unit_flags};
 use lyracore_shared::spell::taxonomy::{
-    A_FLAG, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_BLINK, E_DAMAGE,
-    T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ENEMY,
+    A_FLAG, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_BLINK, E_DAMAGE, E_RESURRECT,
+    T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
@@ -23,6 +23,7 @@ const SMITE: u32 = 5_200_403;
 const GROUP: u64 = 5_200_404;
 const BURNING_GROUND: u32 = 5_200_405;
 const LEAP: u32 = 5_200_406;
+const RESURRECTION: u32 = 5_200_407;
 // Faction.dbc Stormwind, one of the factions vmangos GetReputationPriceDiscount names.
 const STORMWIND: u32 = 72;
 // vmangos Player::ExecuteTeleportFar casts Honorless Target; its Aura is SPELL_AURA_NO_PVP_CREDIT.
@@ -285,6 +286,38 @@ fn a_spell_leap_inside_an_enemy_capital_casts_no_honorless_target() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_resurrection_from_a_player_in_an_enemy_capital_casts_honorless_target() {
+    let (shard, account) = realm("honor-resurrection");
+    let raider = character(&shard, &account, "Raider", ORC);
+    let healer = character(&shard, &account, "Healer", ORC);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET map_id = 0, x = 10.0, y = 10.0, z = 0.0 WHERE guid = {raider}"
+    ));
+    spawn(&shard, raider);
+    spawn_beside(&shard, healer, raider, 1.0);
+    honorless_target_spell(&shard);
+    resurrection_spell(&shard);
+    stormwind(&shard, 10.0, 10.0);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {raider}"
+    ));
+    shard.assert_call(
+        "debug_cast_at",
+        &[
+            &healer.to_string(),
+            &RESURRECTION.to_string(),
+            &raider.to_string(),
+        ],
+    );
+
+    shard.assert_call("debug_resurrect_response", &[&raider.to_string(), "true"]);
+
+    assert!(!dead(&shard, raider));
+    assert!(holds_honorless_target(&shard, raider));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_civilian_with_no_experience_multiplier_is_a_dishonorable_kill() {
     let (shard, account) = realm("honor-civilian-zero-xp");
     let killer = character(&shard, &account, "Killer", HUMAN);
@@ -326,6 +359,32 @@ fn a_lone_tagger_gets_a_racial_leaders_honor_dead_and_out_of_reward_range() {
 
     let earned = honor(&shard, killer).expect("vmangos Unit::Kill still rewards the tagger");
     assert_eq!(count(&earned, "week_honor"), 488);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_tagger_that_has_since_joined_a_group_gets_no_honor_out_of_reward_range() {
+    let (shard, account) = realm("honor-late-group");
+    let killer = character(&shard, &account, "Killer", HUMAN);
+    let friend = character(&shard, &account, "Friend", HUMAN);
+    spawn(&shard, killer);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET racial_leader = true WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    tagged_wolf(&shard, killer);
+    group(&shard, &[killer, friend]);
+    let (_, x, _, _) = position(&shard, killer);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = {killer}",
+        x + 500.0
+    ));
+
+    kill_wolf(&shard, killer);
+
+    assert!(
+        honor(&shard, killer).is_none(),
+        "vmangos RewardGroupAtKill skips a member out of range"
+    );
 }
 
 #[test]
@@ -954,6 +1013,29 @@ fn teleport_into_stormwind(shard: &Standalone, guid: u64) {
     shard.assert_call(
         "debug_teleport",
         &[&guid.to_string(), "0", "10.0", "10.0", "0.0", "0.0"],
+    );
+}
+
+fn resurrection_spell(shard: &Standalone) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &RESURRECTION),
+            ("name", &"Honor resurrection fixture"),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+            ("range_yd", &40),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(RESURRECTION, 0)),
+            ("spell_id", &RESURRECTION),
+            ("kind", &E_RESURRECT),
+            ("target", &T_TARGET_ALLY),
+            ("base_points", &50),
+        ],
     );
 }
 

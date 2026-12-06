@@ -544,9 +544,10 @@ pub(crate) fn creature_killed(
     if has_no_pvp_credit(ctx, creature.guid) {
         return;
     }
-    // vmangos `Unit::Kill` gives a tagger with no Group the kill wherever it is, even dead.
+    // vmangos `Unit::Kill` gives a tagger with no Group the kill wherever it is, even dead. One
+    // who has joined a Group since tagging is held to the Group's reward range.
     let alone = crate::loot::tag::lone_tagger(ctx, creature.guid)
-        .filter(|&tagger| crate::battleground::raid_of(ctx, tagger).is_none());
+        .filter(|&tagger| KillParty::of(ctx, tagger).is_none());
     for &killer_guid in alone.as_ref().map_or(recipients, std::slice::from_ref) {
         let Some(killer) = ctx.db.game_world_entity().guid().find(killer_guid) else {
             continue;
