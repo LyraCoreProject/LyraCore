@@ -130,8 +130,7 @@ def check(host):
     # The outage stands in for an east Shard on an older Module.
     host.call('debug_set_peer_call_outage', [True], database=east)
     returning = request(west, alpha, backward)
-    host.wait_until(lambda: host.rows('SELECT id FROM game_peer_call_retry', west),
-                    'the undelivered import was not scheduled to resend')
+    host.wait_until(lambda: host.retried_calls(3, west), 'the undelivered import was not scheduled to resend')
     assert host.rows(f'SELECT result FROM game_package_relocation WHERE id = {returning}', west)[0][0][0] == 0
     assert not host.rows(f'SELECT guid FROM game_character WHERE guid = {alpha}', east)
     host.call('debug_set_peer_call_outage', [False], database=east)
