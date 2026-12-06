@@ -1000,6 +1000,7 @@ pub fn idc_native_transfer_moved(
     super::replacement::moved(ctx, account_id, connection, ctx.sender(), world);
     directory::observe_revision(ctx, revision);
     super::realm_party::moved(ctx, character_guid);
+    super::realm_communication::moved(ctx, character_guid);
     let _ = transfer_id;
     Ok(())
 }
@@ -1383,6 +1384,7 @@ fn released(ctx: &ReducerContext, crossing: Crossing, connection: u128, connecte
         .is_some()
     {
         super::handoff::write_marker(ctx, connection_id, crossing.target);
+        super::realm_communication::released(ctx, connection_id);
     } else {
         ctx.db
             .game_native_transfer_pending()
