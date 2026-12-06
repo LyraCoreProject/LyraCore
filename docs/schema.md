@@ -1329,9 +1329,10 @@ items, mail and the conditions that ask for one, as `GameEventMgr` does.
 `occurrence_mins` the event runs for `length_mins`. `scripted` marks a vmangos `hardcoded` event,
 which its script runs instead of the calendar, and `disabled` an event vmangos disables or leaves
 out of patch 1.12.
-`game_event_link` holds a Game Event Link: a creature spawn's source guid or a world GameObject's
-guid, its event, and `while_inactive` for a negative vmangos id. `game_event_pool` names a top-level
-GameObject pool that rolls only while its event runs. `game_event_quest` ties a quest to its event.
+`game_event_link` holds a Game Event Link: a creature spawn's source guid, a world GameObject's
+guid or, for a pooled placement tied to an event's absence, its pool point's guid; its event; and
+`while_inactive` for a negative vmangos id. `game_event_pool` names a top-level GameObject pool that
+rolls only while its event runs. `game_event_quest` ties a quest to its event.
 `game_event_creature_data` holds a vmangos `game_event_creature_data` row: the template, the three
 virtual equipment item entries and the start and end spells a creature spawn's source guid takes
 for its event, each 0 when the row leaves it as it is. `game_event_mail` holds a vmangos
@@ -1381,6 +1382,15 @@ corpse waits for its respawn. `insert_creature_entity` gives every creature that
 the data its spawn wears, the template and equipment before it is inserted and the start spells
 after, so a respawn or an Instance copy comes in its event's data. See the
 deliberate deviations in `conformance/features/world/game_events.toml`.
+
+A pooled member whose `while_inactive` event is not stopped is out of every roll of its pool. When
+the event starts it leaves at once and another member takes its place after that member's respawn
+delay; the place stays empty when none is free. When the event stops, the member can take an empty
+place, and a full pool keeps its members. While a creature pool has a member tied to an absence, a
+dead member's place rolls again, so the returned one can win it. A creature pool tied to an event
+has no event pool row: its members carry the event's links, and the stop that hides one of them
+takes the whole pool down and drops its open-world selection, so the next start rolls it afresh.
+A running Instance keeps its selection.
 
 Every path that brings a spawn up asks the same question: the creature respawn pass, the GameObject
 respawn timer, import and Package insert claims, pool rolls (`arm_pools`, `arm_all_pools` and an

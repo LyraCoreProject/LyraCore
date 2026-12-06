@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use spacetimedb::{log, table, ReducerContext, SpacetimeType, Table};
+use spacetimedb::{log, table, ReducerContext, SpacetimeType, Table, TimeDuration, Timestamp};
 
-use crate::{game_creature_template, CreatureSpawn};
+use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 
 // Creature guid lows below these bits belong to authored, Operator, Package and wave spawns.
 // Bit 23 holds Instance copies; respawning copies still reserve their sequence.
@@ -82,7 +82,7 @@ struct Member {
     entry: u32,
     choices: Vec<u32>,
     chance_bp: u32,
-    requires_event: bool,
+    kept_out: bool,
 }
 
 fn numbers<T: std::str::FromStr>(text: &str) -> Result<Vec<T>, String> {
@@ -134,7 +134,7 @@ fn decode_member(
         entry: member.entry,
         choices,
         chance_bp: member.chance_bp,
-        requires_event: honour_event_ids && events.iter().any(|event| *event > 0),
+        kept_out: honour_event_ids && events.iter().any(|event| *event > 0),
     })
 }
 
@@ -235,10 +235,7 @@ fn select_pool(
     members: &[Member],
     draw: &mut impl FnMut() -> u64,
 ) -> Vec<PopulationAssignment> {
-    let mut eligible: Vec<_> = members
-        .iter()
-        .filter(|member| !member.requires_event)
-        .collect();
+    let mut eligible: Vec<_> = members.iter().filter(|member| !member.kept_out).collect();
     for index in (1..eligible.len()).rev() {
         let other = choose_index(index + 1, draw);
         eligible.swap(index, other);
@@ -284,7 +281,7 @@ fn select(
     let mut eligible: Vec<&Member> = members
         .iter()
         .filter(|member| {
-            !member.requires_event
+            !member.kept_out
                 && (member.chance_bp == 0 || draw() % 10_000 < u64::from(member.chance_bp))
         })
         .collect();
@@ -354,12 +351,31 @@ fn select(
     selected
 }
 
+/// The population's members, with those a Game Event's absence keeps out of a pool's rolls.
+fn rollable_members(
+    ctx: &ReducerContext,
+    population: &CreaturePopulation,
+    honour_event_ids: bool,
+) -> Result<Vec<Member>, String> {
+    ctx.db
+        .game_creature_population_member()
+        .by_population()
+        .filter(population.population_id)
+        .map(|row| {
+            let mut member = decode_member(&row, honour_event_ids)?;
+            member.kept_out |=
+                population.is_pool && crate::game_events::kept_out_of_pools(ctx, member.guid);
+            Ok::<_, String>(member)
+        })
+        .collect()
+}
+
+fn selection_id(population_id: u64, instance_id: u64) -> String {
+    format!("{population_id}:{instance_id}")
+}
+
 pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Option<u32> {
-    let source_guid = if spawn.source_guid == 0 {
-        spawn.guid
-    } else {
-        spawn.source_guid
-    };
+    let source_guid = crate::creatures::source_of(spawn);
     let Some(member) = ctx
         .db
         .game_creature_population_member()
@@ -374,7 +390,7 @@ pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Op
         forget_event_id_selections(ctx, member.population_id);
     }
     let selections = ctx.db.game_creature_population_selection();
-    let id = format!("{}:{}", member.population_id, spawn.instance_id);
+    let id = selection_id(member.population_id, spawn.instance_id);
     if let Some(selection) = selections.id().find(&id) {
         return selection
             .assignments
@@ -389,13 +405,7 @@ pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Op
         .find(member.population_id)?;
     let parsed = (|| {
         let entries = decode_entries(&definition.entries)?;
-        let members = ctx
-            .db
-            .game_creature_population_member()
-            .by_population()
-            .filter(member.population_id)
-            .map(|member| decode_member(&member, !links_exist))
-            .collect::<Result<Vec<_>, _>>()?;
+        let members = rollable_members(ctx, &definition, !links_exist)?;
         Ok::<_, String>(select(&definition, &members, &entries, || {
             ctx.random::<u64>()
         }))
@@ -421,6 +431,167 @@ pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Op
         assignments,
     });
     entry
+}
+
+/// The rolled open-world pool the creature spawn source is a member of.
+fn rolled_world_pool(
+    ctx: &ReducerContext,
+    source_guid: u64,
+) -> Option<(CreaturePopulation, CreaturePopulationSelection)> {
+    let member = ctx
+        .db
+        .game_creature_population_member()
+        .source_guid()
+        .find(source_guid)?;
+    let population = ctx
+        .db
+        .game_creature_population()
+        .population_id()
+        .find(member.population_id)
+        .filter(|population| {
+            population.is_pool
+                && population.world_state_condition == 0
+                && population.world_state_expression == 0
+        })?;
+    let selection = ctx
+        .db
+        .game_creature_population_selection()
+        .id()
+        .find(selection_id(member.population_id, 0))?;
+    Some((population, selection))
+}
+
+/// A roll for one more place among the members that hold none.
+fn roll_place(
+    ctx: &ReducerContext,
+    members: &mut Vec<Member>,
+    held: &[PopulationAssignment],
+) -> Option<PopulationAssignment> {
+    members.retain(|member| held.iter().all(|place| place.source_guid != member.guid));
+    select_pool(1, members, &mut || ctx.random::<u64>()).pop()
+}
+
+/// Arms the open-world spawn that stands for `place` to come up one respawn delay after `from`.
+fn arm_place(ctx: &ReducerContext, place: &PopulationAssignment, from: Timestamp) {
+    let spawns = ctx.db.game_creature_spawn();
+    let copy = spawns
+        .by_source_guid()
+        .filter(place.source_guid)
+        .find(|spawn| spawn.instance_id == 0 && spawn.entry == place.entry);
+    let Some(mut spawn) = copy.or_else(|| spawns.guid().find(place.source_guid)) else {
+        return;
+    };
+    let delay_micros = if spawn.respawn_secs == 0 && spawn.respawn_max_secs == 0 {
+        crate::combat::RESPAWN_MICROS
+    } else {
+        i64::from(spawn.respawn_delay_secs(ctx.random(), ctx.random())) * 1_000_000
+    };
+    spawn.respawn_at = from
+        .checked_add(TimeDuration::from_micros(delay_micros))
+        .unwrap_or(from);
+    spawns.guid().update(spawn);
+}
+
+/// Moves the open-world places of the spawn's pool after the Game Event pass shows or hides it;
+/// docs/schema.md#game-events. Returns the spawn rows it changed.
+pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool) -> usize {
+    let Some((population, mut selection)) = rolled_world_pool(ctx, source_guid) else {
+        return 0;
+    };
+    let selections = ctx.db.game_creature_population_selection();
+    if !shows && crate::game_events::pool_event_stopped(ctx, source_guid) {
+        selections.id().delete(&selection.id);
+        let members: Vec<u64> = ctx
+            .db
+            .game_creature_population_member()
+            .by_population()
+            .filter(population.population_id)
+            .map(|member| member.source_guid)
+            .collect();
+        return members
+            .into_iter()
+            .map(|guid| crate::creatures::hide_spawn_for_events(ctx, guid))
+            .sum();
+    }
+    let held = selection.assignments.len();
+    if !shows {
+        selection
+            .assignments
+            .retain(|place| place.source_guid != source_guid);
+    }
+    let released = selection.assignments.len() < held;
+    if !released && held >= population.max_count as usize {
+        return 0;
+    }
+    let mut members = match rollable_members(ctx, &population, false) {
+        Ok(members) => members,
+        Err(error) => {
+            log::error!(
+                "population {} cannot select creatures: {error}",
+                population.population_id
+            );
+            return 0;
+        }
+    };
+    let mut taken = 0;
+    while selection.assignments.len() < population.max_count as usize {
+        let Some(place) = roll_place(ctx, &mut members, &selection.assignments) else {
+            break;
+        };
+        arm_place(ctx, &place, crate::time::now(ctx));
+        selection.assignments.push(place);
+        taken += 1;
+    }
+    if released || taken > 0 {
+        selections.id().update(selection);
+    }
+    taken
+}
+
+/// Rolls a dead member's place again where an event's absence takes members out of the pool, so a
+/// returned member can win it back (vmangos `PoolManager::UpdatePool`). `spawn` holds the dead
+/// member's armed respawn, which moves to the winner.
+pub(crate) fn reroll_dead_members_place(ctx: &ReducerContext, spawn: &mut CreatureSpawn) {
+    if spawn.instance_id != 0 {
+        return;
+    }
+    let source_guid = crate::creatures::source_of(spawn);
+    let Some((population, mut selection)) = rolled_world_pool(ctx, source_guid) else {
+        return;
+    };
+    let Some(place) = selection
+        .assignments
+        .iter()
+        .position(|place| place.source_guid == source_guid)
+    else {
+        return;
+    };
+    let loses_members_to_events = ctx
+        .db
+        .game_creature_population_member()
+        .by_population()
+        .filter(population.population_id)
+        .any(|member| crate::game_events::has_absence_link(ctx, member.source_guid));
+    if !loses_members_to_events {
+        return;
+    }
+    let Ok(mut members) = rollable_members(ctx, &population, false) else {
+        return;
+    };
+    selection.assignments.remove(place);
+    let Some(next) = roll_place(ctx, &mut members, &selection.assignments) else {
+        return;
+    };
+    if next.source_guid == source_guid {
+        return;
+    }
+    arm_place(ctx, &next, spawn.respawn_at);
+    spawn.respawn_at = crate::time::timer_never(ctx);
+    selection.assignments.push(next);
+    ctx.db
+        .game_creature_population_selection()
+        .id()
+        .update(selection);
 }
 
 pub(crate) fn clear_instance(ctx: &ReducerContext, instance_id: u64) {
@@ -465,7 +636,7 @@ mod tests {
             entry,
             choices: Vec::new(),
             chance_bp: 0,
-            requires_event: false,
+            kept_out: false,
         }
     }
 
@@ -485,7 +656,7 @@ mod tests {
             .map(|guid| {
                 let mut member = member(guid, 10);
                 member.chance_bp = 75;
-                member.requires_event = guid > 6;
+                member.kept_out = guid > 6;
                 member
             })
             .collect();
@@ -553,7 +724,7 @@ mod tests {
     fn positive_event_membership_and_failed_slot_chance_remain_dormant() {
         let group = definition(0, "");
         let mut event = member(1, 10);
-        event.requires_event = true;
+        event.kept_out = true;
         let mut chance = member(2, 20);
         chance.chance_bp = 1_000;
         let selected = select(&group, &[event, chance, member(3, 30)], &[], || 5_000);
@@ -584,7 +755,7 @@ mod tests {
     fn event_ids_keep_no_member_out_once_game_event_links_decide() {
         let source = event_member("7");
         assert!(held_out_by_event_ids(&source));
-        assert!(decode_member(&source, true).unwrap().requires_event);
+        assert!(decode_member(&source, true).unwrap().kept_out);
         let member = decode_member(&source, false).unwrap();
         assert_eq!(select(&definition(0, ""), &[member], &[], || 0).len(), 1);
     }

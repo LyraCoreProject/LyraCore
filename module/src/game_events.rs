@@ -35,7 +35,7 @@ pub struct GameEvent {
 pub struct GameEventLink {
     #[primary_key]
     pub link_id: u64,
-    // A creature spawn's source guid or a world GameObject's guid.
+    // A creature spawn's source guid, or a world GameObject's guid or pool point guid.
     pub spawn_guid: u64,
     pub event_entry: u32,
     // A negative vmangos event id: the spawn shows while the event does not run.
@@ -322,6 +322,37 @@ pub(crate) fn spawn_shows(ctx: &ReducerContext, spawn_guid: u64) -> bool {
             .filter(spawn_guid)
             .map(|link| (link.while_inactive, state_of(ctx, link.event_entry, now))),
     )
+}
+
+/// Whether the spawn's links of one sign let it show now.
+fn links_show(ctx: &ReducerContext, spawn_guid: u64, while_inactive: bool) -> bool {
+    let now = crate::time::now_secs(ctx) as i64;
+    shows_for(
+        ctx.db
+            .game_event_link()
+            .by_spawn()
+            .filter(spawn_guid)
+            .filter(|link| link.while_inactive == while_inactive)
+            .map(|link| (while_inactive, state_of(ctx, link.event_entry, now))),
+    )
+}
+
+/// vmangos `PoolManager::SetExcludeObject`: an event the pool member shows without is not stopped.
+pub(crate) fn kept_out_of_pools(ctx: &ReducerContext, spawn_guid: u64) -> bool {
+    !links_show(ctx, spawn_guid, true)
+}
+
+/// Whether the event that gates the creature pool member's whole pool does not run.
+pub(crate) fn pool_event_stopped(ctx: &ReducerContext, spawn_guid: u64) -> bool {
+    !links_show(ctx, spawn_guid, false)
+}
+
+pub(crate) fn has_absence_link(ctx: &ReducerContext, spawn_guid: u64) -> bool {
+    ctx.db
+        .game_event_link()
+        .by_spawn()
+        .filter(spawn_guid)
+        .any(|link| link.while_inactive)
 }
 
 /// Whether the top-level GameObject pool `pool_id` may roll now.

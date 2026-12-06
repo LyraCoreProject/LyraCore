@@ -66,6 +66,18 @@ symbol = "plan"
 evidence = "Compatibility Manifest creatures.nested-pool; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
+description = "A creature pool keeps the positions it rolled: it rolls a place again at a member's death only when a member is tied to the absence of a Game Event, and the whole pool only when its own Game Event starts. The Reference Server rolls the place at every respawn, so a rare creature moves between its pool's positions. 95 of the 96 top-level creature pools in the pinned World Source hold more positions than their limit."
+path = "module/src/creatures/population.rs"
+symbol = "reroll_dead_members_place"
+evidence = "vmangos PoolManager::UpdatePool and Creature::Update at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
+
+[[known_gaps]]
+description = "A creature pool with a limit of 1 tests each member's chance against one draw in a shuffled order, then falls back to a member without one. The Reference Server subtracts the chances in turn from one draw, so the odds differ in 23 pools of the pinned World Source that give several members a chance."
+path = "module/src/creatures/population.rs"
+symbol = "select_pool"
+evidence = "vmangos PoolGroup::RollOne at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
+
+[[known_gaps]]
 description = "creatures.script full-world 664, alliance-single 49: source scripts are not dispatched"
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
