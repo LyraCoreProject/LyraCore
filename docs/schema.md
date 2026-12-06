@@ -126,6 +126,11 @@ script whose Relay Definition the `creature-ai` catalogue carries, and the Modul
 definition by the script's table and id; a row without one starts nothing. [Script
 tables](data-ingestion.md#script-tables) has the rules.
 
+`game_point_of_interest` holds the source map flags, and `game_gossip_option_detail` what an option
+has beyond its row, keyed like a gossip script by `scope` and `owner`: the point that choosing a
+plain gossip option marks, and the label a female Character reads. The female label applies only
+while the option still reads `male_text`, so a Package `update` of the text shows to everyone.
+
 `game_quest_template.reward_spell` is the source `RewSpell`, which the quest details, offer-reward
 and quest-query packets show. A turn-in casts `reward_spell_cast`, or `reward_spell` when that is 0,
 as a triggered cast on the Character after its other rewards and the turn-in hook, as vmangos

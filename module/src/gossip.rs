@@ -137,7 +137,78 @@ pub struct GossipScript {
     pub script_id: u32,
 }
 
-crate::outside_table_catalog!(game_gossip_script);
+#[table(accessor = game_point_of_interest)]
+pub struct PointOfInterest {
+    #[primary_key]
+    pub entry: u32,
+    pub x: f32,
+    pub y: f32,
+    pub icon: u32,
+    pub flags: u32,
+    pub data: u32,
+    pub name: String,
+}
+
+/// What an option has beyond its row; `scope` is one of the option kinds of `gossip_script_scope`.
+#[table(
+    accessor = game_gossip_option_detail,
+    index(accessor = by_owner, btree(columns = [scope, owner]))
+)]
+pub struct GossipOptionDetail {
+    #[primary_key]
+    pub id: u32,
+    pub scope: u8,
+    pub owner: u32,
+    // 0 marks no point.
+    pub poi_id: u32,
+    // The imported label and its female form; both empty when the source has one label.
+    pub male_text: String,
+    pub female_text: String,
+}
+
+crate::outside_table_catalog!(
+    game_gossip_script,
+    game_point_of_interest,
+    game_gossip_option_detail
+);
+
+fn option_scope(menu_id: u32) -> u8 {
+    if menu_id == 0 {
+        gossip_script_scope::ENTRY_OPTION
+    } else {
+        gossip_script_scope::PROFILE_OPTION
+    }
+}
+
+/// `menu_id` is 0 for the creature entry menu, as in `Selection`.
+fn option_detail(ctx: &ReducerContext, menu_id: u32, row_id: u32) -> Option<GossipOptionDetail> {
+    ctx.db
+        .game_gossip_option_detail()
+        .by_owner()
+        .filter((option_scope(menu_id), row_id))
+        .next()
+}
+
+pub(crate) fn option_point_of_interest(
+    ctx: &ReducerContext,
+    menu_id: u32,
+    row_id: u32,
+) -> Option<PointOfInterest> {
+    let detail = option_detail(ctx, menu_id, row_id)?;
+    ctx.db.game_point_of_interest().entry().find(detail.poi_id)
+}
+
+/// vmangos `BroadcastText::GetText`. A label changed since the import keeps its new text.
+pub(crate) fn female_label(
+    ctx: &ReducerContext,
+    menu_id: u32,
+    row_id: u32,
+    label: &str,
+) -> Option<String> {
+    option_detail(ctx, menu_id, row_id)
+        .filter(|detail| !detail.female_text.is_empty() && detail.male_text == label)
+        .map(|detail| detail.female_text)
+}
 
 /// The creature is source and the Character target, as vmangos `Player::OnGossipSelect` has them.
 fn start_script(
@@ -470,11 +541,7 @@ pub(crate) fn apply_gossip_select(
     );
     // u32::MAX denotes a synthesized service line, which has no source option.
     if selection.row_id != u32::MAX {
-        let scope = if selection.menu_id == 0 {
-            gossip_script_scope::ENTRY_OPTION
-        } else {
-            gossip_script_scope::PROFILE_OPTION
-        };
+        let scope = option_scope(selection.menu_id);
         start_script(ctx, (scope, selection.row_id, 0), npc_guid, character_guid);
     }
     Ok(target_menu)

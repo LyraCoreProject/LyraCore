@@ -1018,6 +1018,13 @@ Character Migration tool from the same revision as the Module.
 The public `game_gossip_greeting` and `game_gossip_menu_profile_greeting` tables start empty, so
 every greeting stays the last unconditional text. Reimport the `gossip` family.
 
+### Gossip option migration
+
+The private `game_point_of_interest` and `game_gossip_option_detail` tables are new and start empty;
+a new table disconnects no client. Reimport the `gossip` family, on each Shard of a split Realm;
+until then no option marks the map and every Character reads the male label. No
+`debug_repair_after_publish` is needed.
+
 ### Ground Area Aura migration
 
 The private `game_ground_area_aura` and `game_ground_area_pass` tables start empty, and
