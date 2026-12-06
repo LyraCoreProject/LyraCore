@@ -1156,8 +1156,8 @@ impl LootRewardReach {
     fn of_corpse(ctx: &ReducerContext, corpse: &WorldEntity) -> Self {
         const CREATURE_ELITE_WORLDBOSS: u8 = 3;
         let raid = raid_map(corpse.map_id);
-        let (world_boss, corpse_radius, corpse_at) = if raid {
-            (false, 0.0, crate::world::Position::stored(corpse))
+        let (world_boss, corpse_radius) = if raid {
+            (false, 0.0)
         } else {
             (
                 ctx.db
@@ -1166,9 +1166,9 @@ impl LootRewardReach {
                     .find(corpse.entry)
                     .is_some_and(|template| template.rank == CREATURE_ELITE_WORLDBOSS),
                 crate::creatures::presentation::model_extents(ctx, corpse).bounding_radius,
-                crate::world::position(ctx, corpse),
             )
         };
+        let corpse_at = crate::world::position(ctx, corpse);
         Self {
             map_id: corpse.map_id,
             instance_id: corpse.instance_id,
