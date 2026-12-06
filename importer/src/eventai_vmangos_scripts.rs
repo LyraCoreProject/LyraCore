@@ -7,22 +7,24 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 enum Kind {
     Creature,
     Character,
-    /// A generic script's target: whatever its caller passed, which can be nothing.
+    /// A unit of either kind: a generic script's target, which can also be nothing.
     Unit,
     GameObject,
+    /// An event script's target: a unit, a GameObject or nothing.
+    Any,
 }
 
 impl Kind {
     fn is_unit(self) -> bool {
-        self != Self::GameObject
+        matches!(self, Self::Creature | Self::Character | Self::Unit)
     }
 }
 
 /// One side of a command after vmangos `Map::FindScriptFinalTargets`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Party {
-    /// The creature the script started from.
-    Source,
+    /// The unit the script started from.
+    Source(Kind),
     /// Who the script started for.
     Target(Kind),
     Found {
@@ -34,14 +36,13 @@ enum Party {
 impl Party {
     fn kind(&self) -> Kind {
         match self {
-            Self::Source => Kind::Creature,
-            Self::Target(kind) | Self::Found { kind, .. } => *kind,
+            Self::Source(kind) | Self::Target(kind) | Self::Found { kind, .. } => *kind,
         }
     }
 
     fn acts(&self) -> String {
         match self {
-            Self::Source => "source".into(),
+            Self::Source(_) => "source".into(),
             Self::Target(_) => "selected".into(),
             Self::Found { subject, .. } => subject.clone(),
         }
@@ -55,16 +56,19 @@ impl Party {
     }
 }
 
-/// The source and target a table's scripts start with, for the tables the Module dispatches.
-fn roles(table: ScriptTable) -> Option<(Party, Party)> {
-    let target = match table {
-        ScriptTable::Generic => Kind::Unit,
-        ScriptTable::QuestStart | ScriptTable::QuestEnd | ScriptTable::Gossip => Kind::Character,
-        ScriptTable::Event | ScriptTable::CreatureMovement | ScriptTable::GameObject => {
-            return None
+/// The source and target a table's scripts start with: a waypoint arrival starts its creature's,
+/// a use starts a GameObject's for its user, and a spell, use or loot starts an event's.
+fn roles(table: ScriptTable) -> (Party, Party) {
+    let (source, target) = match table {
+        ScriptTable::Generic => (Kind::Creature, Kind::Unit),
+        ScriptTable::QuestStart | ScriptTable::QuestEnd | ScriptTable::Gossip => {
+            (Kind::Creature, Kind::Character)
         }
+        ScriptTable::CreatureMovement => (Kind::Creature, Kind::Creature),
+        ScriptTable::GameObject => (Kind::Character, Kind::GameObject),
+        ScriptTable::Event => (Kind::Unit, Kind::Any),
     };
-    Some((Party::Source, Party::Target(target)))
+    (Party::Source(source), Party::Target(target))
 }
 
 #[derive(Default)]
@@ -183,11 +187,7 @@ impl Scripts {
             let name = table.source_table();
             let groups = tables.get(name)?;
             let findings = groups.keys().filter(|id| !table.relay_id(**id).is_some_and(|relay| used.contains(&relay))).map(|id| {
-                let reason = if roles(table).is_none() {
-                    "no-dispatcher".into()
-                } else {
-                    self.refusal(table, *id).unwrap_or_else(|| if table == ScriptTable::Generic { "no-translated-event-starts-script" } else { "no-imported-row-starts-script" }.into())
-                };
+                let reason = self.refusal(table, *id).unwrap_or_else(|| if table == ScriptTable::Generic { "no-translated-event-starts-script" } else { "no-imported-row-starts-script" }.into());
                 serde_json::json!({"id":id,"reason":reason})
             }).collect::<Vec<_>>();
             Some((name.to_owned(), serde_json::json!({
@@ -239,9 +239,9 @@ fn parties(
         std::mem::swap(&mut actor, &mut target);
     }
     let [first, second] = command.target_params;
-    // The Relay searches around the creature the script started from.
+    // The Relay searches around the unit the script started from.
     let searches_from_source = || {
-        (actor == Party::Source)
+        matches!(actor, Party::Source(_))
             .then_some(())
             .ok_or_else(|| format!("target:{}:search-from-target", command.target))
     };
@@ -322,19 +322,11 @@ fn compile_script(
     if id == 0 || super::super::fixture_id(id) {
         return Err("script-id".into());
     }
-    let roles = roles(table).ok_or("no-dispatcher")?;
+    let roles = roles(table);
     let mut script = Script::default();
     let mut policy = None;
     for (order, command) in commands.iter().enumerate() {
         let (actor, target) = parties(source, imported, roles.clone(), command)?;
-        if source
-            .predicates
-            .get(&command.condition)
-            .and_then(Option::as_deref)
-            != Some("always")
-        {
-            return Err(format!("condition:{}", command.condition));
-        }
         let offset = command.delay.checked_mul(1000).ok_or("delay-overflow")?;
         let aborts = command.flags & ABORT_ON_FAILURE != 0;
         let header = |step_order| format!("{offset},{},{step_order}", command.priority);
@@ -347,6 +339,17 @@ fn compile_script(
             script.scheduled += usize::from(offset != 0);
             policy = Some(aborts);
         }
+        let pair = format!("{}>{}", actor.acts(), target.is_acted_on());
+        // vmangos `Map::ScriptsProcess` checks a command's condition on its final source and
+        // target, and a failed condition fails the command; the guard shares the failure-policy
+        // step's place.
+        if let Some(condition) = guard(source, command.condition)? {
+            script.steps.push(format!(
+                "{},{pair},skip-unless:{condition}",
+                header(order * 2)
+            ));
+            script.scheduled += usize::from(offset != 0);
+        }
         let compiling = Compiling {
             source,
             imported,
@@ -355,18 +358,26 @@ fn compile_script(
             target: &target,
         };
         let instruction = compiling.instruction(&mut script)?;
-        if command.kind == 18 && actor == Party::Source {
+        if command.kind == 18 && matches!(actor, Party::Source(_)) {
             source_stays_for(command, &commands[order + 1..])?;
         }
-        script.steps.push(format!(
-            "{},{}>{},{instruction}",
-            header(order * 2 + 1),
-            actor.acts(),
-            target.is_acted_on(),
-        ));
+        script
+            .steps
+            .push(format!("{},{pair},{instruction}", header(order * 2 + 1)));
         script.scheduled += usize::from(offset != 0);
     }
     Ok(script)
+}
+
+/// The condition a command's step is guarded by; `None` when it always holds.
+fn guard(source: &Source, condition: u32) -> Result<Option<u32>, String> {
+    if source.predicates.get(&condition).and_then(Option::as_deref) == Some("always") {
+        Ok(None)
+    } else if source.evaluable.contains(&condition) {
+        Ok(Some(condition))
+    } else {
+        Err(format!("condition:{condition}"))
+    }
 }
 
 /// A despawned source can run no later command, so none may come after the despawn.
@@ -489,7 +500,9 @@ impl Compiling<'_> {
                 self.unit_target()?;
                 Ok(format!("creature-control:kill-credit:{a}"))
             }
+            9 => self.respawn_gameobject(),
             10 => self.summon(script),
+            11 => self.open_door(),
             14 if b == 0 && source.spells.contains(&a) => {
                 Ok(format!("creature-control:remove-aura:{a}"))
             }
@@ -530,7 +543,7 @@ impl Compiling<'_> {
             }
             28 if a <= 8 => Ok(format!("set-stand-state:{a}")),
             // vmangos eTerminateScriptOptions: 0 ends the script when no such creature is near.
-            31 if a != 0 && d <= 1 && *self.actor == Party::Source => {
+            31 if a != 0 && d <= 1 && matches!(self.actor, Party::Source(_)) => {
                 self.imported_template(a)?;
                 Ok(format!(
                     "terminate-if-{}:nearby-creature:{a}:{b}",
@@ -563,11 +576,43 @@ impl Compiling<'_> {
             }
             _ => Err(self.refused("parameters")),
         }?;
-        // TERMINATE_SCRIPT only searches; every other translated command needs a creature to act.
-        if c.kind != 31 {
-            self.creature_acts()?;
+        match c.kind {
+            // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
+            9 | 11 | 31 => {}
+            // The Relay summons for a creature or a Character.
+            10 if self.actor.kind().is_unit() => {}
+            10 => return Err(self.refused("source-kind")),
+            _ => self.creature_acts()?,
         }
         Ok(instruction)
+    }
+
+    /// vmangos `Map::ScriptCommand_RespawnGameObject` naming a spawn: a summoned spawn shows for
+    /// at least 5 seconds. Every such command in the World Source names its spawn.
+    fn respawn_gameobject(&self) -> Result<String, String> {
+        let [spawn, secs, ..] = self.command.longs;
+        if !self.source.world.summoned_gameobjects.contains(&spawn) {
+            return Err(self.refused("spawn"));
+        }
+        Ok(format!(
+            "respawn-gameobject:{}:{}",
+            crate::world_import::go_guid(spawn),
+            secs.max(5)
+        ))
+    }
+
+    /// vmangos `Map::ScriptCommand_OpenDoor` naming a spawn: a closed door opens for at least 3
+    /// seconds.
+    fn open_door(&self) -> Result<String, String> {
+        let [door, secs, ..] = self.command.longs;
+        if !self.source.world.doors.contains(&door) {
+            return Err(self.refused("door"));
+        }
+        Ok(format!(
+            "open-door:{}:{}",
+            crate::world_import::go_guid(door),
+            secs.max(3)
+        ))
     }
 
     /// vmangos `Map::ScriptCommand_MoveTo`; docs/data-ingestion.md#script-tables has what is kept.
@@ -641,6 +686,8 @@ impl Compiling<'_> {
         };
         let attacks = match attack_target {
             -1 => false,
+            // vmangos `ToUnit` of a GameObject target leaves the summon no one to attack.
+            0 if self.target.kind() == Kind::GameObject => false,
             0 => {
                 self.unit_target()?;
                 true
@@ -808,21 +855,91 @@ mod tests {
         assert_eq!(ids, [20, ScriptTable::Gossip.relay_id(30).unwrap()]);
     }
 
+    fn compiled_for(
+        source: &Source,
+        table: ScriptTable,
+        command: Command,
+    ) -> Result<String, String> {
+        compile_script(source, &HashSet::from([100]), table, 5, &[command]).map(|script| {
+            script
+                .steps
+                .iter()
+                .filter(|step| !step.contains("failure-policy"))
+                .map(|step| step.splitn(4, ',').nth(3).unwrap())
+                .collect::<Vec<_>>()
+                .join("~")
+        })
+    }
+
     #[test]
-    fn a_table_without_a_dispatcher_keeps_its_scripts_out_of_the_catalogue() {
+    fn each_table_starts_its_scripts_from_its_own_source() {
         let mut source = source();
-        start_from(
-            &mut source,
-            ScriptTable::Event,
-            7,
-            vec![step(28, [3, 0, 0, 0])],
-        );
-        let (plan, manifest) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
-        assert!(plan.scripts.is_empty());
-        assert!(plan.relay_definition_rows.is_empty());
+        source.world.summoned_gameobjects.insert(900);
+        source.world.doors.insert(901);
+        let sit = || step(28, [3, 0, 0, 0]);
         assert_eq!(
-            manifest["scripts"]["event_scripts"]["unsupported"][0]["reason"],
-            "no-dispatcher"
+            compiled_for(&source, ScriptTable::CreatureMovement, sit()),
+            Ok("source>optional-selected,set-stand-state:3".into()),
+            "a waypoint's creature acts in its own script"
+        );
+        for table in [ScriptTable::GameObject, ScriptTable::Event] {
+            assert_eq!(
+                compiled_for(&source, table, sit()),
+                Err("command:28:source-kind".into()),
+                "a Character or any unit starts {table:?} scripts, so a creature's command refuses"
+            );
+        }
+        let spawn = crate::world_import::go_guid(900);
+        let door = crate::world_import::go_guid(901);
+        assert_eq!(
+            compiled_for(&source, ScriptTable::GameObject, step(9, [900, 0, 0, 0])),
+            Ok(format!(
+                "source>optional-selected,respawn-gameobject:{spawn}:5"
+            )),
+            "a summoned spawn shows for at least 5 seconds"
+        );
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Event, step(11, [901, 10, 0, 0])),
+            Ok(format!("source>optional-selected,open-door:{door}:10"))
+        );
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Event, step(9, [901, 0, 0, 0])),
+            Err("command:9:spawn".into()),
+            "only a summoned spawn that is not a door can be respawned"
+        );
+    }
+
+    #[test]
+    fn a_condition_the_evaluator_answers_guards_its_command() {
+        let mut source = source();
+        source.evaluable.insert(7);
+        let mut sit = step(28, [3, 0, 0, 0]);
+        sit.condition = 7;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::QuestEnd, sit.clone()),
+            Ok(
+                "source>optional-selected,skip-unless:7~source>optional-selected,set-stand-state:3"
+                    .into()
+            )
+        );
+        sit.condition = 8;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::QuestEnd, sit),
+            Err("condition:8".into())
+        );
+    }
+
+    // Scripts 1042401, 1042402, 1104301, 1104302 and 15981 guard a TARGET_SELF command with a
+    // reversed condition 117, which vmangos checks on the creature itself.
+    #[test]
+    fn a_guard_checks_the_parties_its_command_resolves_to() {
+        let mut source = source();
+        source.evaluable.insert(117);
+        let mut sit = aimed(28, [3, 0, 0, 0], (0, [0, 0]), TARGET_SELF);
+        sit.condition = 117;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Generic, sit),
+            Ok("source>source,skip-unless:117~source>source,set-stand-state:3".into())
         );
     }
 

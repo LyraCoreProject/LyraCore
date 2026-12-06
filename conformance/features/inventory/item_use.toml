@@ -25,7 +25,7 @@ tests = [
     { path = "module/tests/conformance/item_learn.rs", function = "a_warrior_can_never_use_a_mage_tome", rung = "durable_module" },
     { path = "module/tests/conformance/item_learn.rs", function = "a_grimoire_teaches_its_user_nothing", rung = "durable_module" },
     { path = "module/tests/conformance/item_learn.rs", function = "a_reputation_pattern_teaches_only_from_its_required_rank", rung = "durable_module" },
-    { path = "importer/src/spell.rs", function = "a_learn_effect_teaches_its_target_but_a_grimoire_effect_stays_inert", rung = "unit" },
+    { path = "importer/src/spell.rs", function = "a_learn_effect_teaches_its_target_and_a_grimoire_effect_is_aimed_at_the_caster_pet", rung = "unit" },
     { path = "module/tests/conformance/item_learn.rs", function = "an_item_needing_a_spell_teaches_only_a_character_who_knows_it", rung = "durable_module" },
     { path = "module/tests/conformance/item_learn.rs", function = "an_item_needing_an_honor_rank_is_refused_a_character_without_one", rung = "durable_module" },
     { path = "module/tests/conformance/item_learn.rs", function = "an_item_needing_an_honor_rank_serves_a_character_that_has_held_it", rung = "durable_module" },

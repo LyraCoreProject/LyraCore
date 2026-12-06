@@ -104,6 +104,15 @@ cast_refusal_reasons! {
     NoPet = 36,
     Fizzle = 37,
     NotHere = 38,
+    TryAgain = 39,
+    AlreadyBeingTamed = 40,
+    TooManySkills = 41,
+    TrainingPoints = 42,
+    NotKnown = 43,
+    AlreadyHaveCharm = 44,
+    Charmed = 45,
+    TargetLevelTooHigh = 46,
+    CantBeCharmed = 47,
 }
 
 impl CastRefusalReason {

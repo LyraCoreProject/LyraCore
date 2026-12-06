@@ -668,10 +668,12 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
         &source,
         "INSERT INTO gameobject_template (entry,patch,type,displayId,name,data0,data1,data2,data3,data5,data6,size,script_name,mingold,maxgold)
          VALUES (5090060,0,6,1,'Fixture trap',0,0,0,1234,5,0,1,'',0,0),
-                (5090061,0,23,1,'Fixture stone',15,25,1581,0,0,0,1,'',0,0);
+                (5090061,0,23,1,'Fixture stone',15,25,1581,0,0,0,1,'',0,0),
+                (5090062,0,10,1,'Fixture goober',0,0,77,0,0,0,1,'',0,0);
          INSERT INTO gameobject (guid,id,map,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3,state,spawn_flags,patch_min,patch_max,visibility_mod,spawntimesecsmin,spawntimesecsmax,animprogress)
          VALUES (5090060,5090060,0,0,0,0,0,0,0,0,0,1,0,0,10,0,300,300,100),
-                (5090061,5090061,0,0,0,0,0,0,0,0,0,1,0,0,10,0,300,300,100)",
+                (5090061,5090061,0,0,0,0,0,0,0,0,0,1,0,0,10,0,300,300,100),
+                (5090062,5090062,0,0,0,0,0,0,0,0,0,1,0,0,10,0,-60,-60,100)",
     );
     let plan = gameobject_plan(&source);
     plan.loads.into_iter().chain(plan.placements).collect()

@@ -22,6 +22,10 @@ pub(crate) mod character_owned_tripwire {
             "A Game Event mailing's next_guid and last_guid are a queue cursor and bound over Character guids, not a Character's rows; a deleted Character is no longer held, so the mailing skips it",
         ),
         (
+            &["game_gameobject_copy", "game_gameobject_summoned_spawn"],
+            "GameObject spawn guids, never a Character's: a summoned spawn and an Instance copy of one name GameObject spawns",
+        ),
+        (
             &["game_instance"],
             "A run's holder_guid outlives its holder: the Transfer cascade runs the delete sweeps when the holder leaves the Instance Shard, and a deleted holder's run routes nobody and is reaped when empty",
         ),
@@ -73,6 +77,10 @@ pub(crate) mod character_owned_tripwire {
             "Shard-owned relocation results survive source Character cleanup until the Package consumes them",
         ),
         (&["game_instance_entry_lease"], "destination-owned admission reservation expires after sixty seconds or is consumed by Transfer import"),
+        (
+            &["game_native_client_mover"],
+            "The unit a native connection's client says it moves, keyed by connection and removed when the client takes its own Character back or the World Session ends",
+        ),
         (
             &["game_native_away"],
             "Realm Shard World Session routing keyed by Account, removed on return or connection close",
@@ -2586,6 +2594,16 @@ mod creature_teardown_architecture_test {
             )],
         ),
         (
+            "game_creature_patrol",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/patrol.rs", "forget"),
+            ],
+        ),
+        (
             "game_creature_ai_rule_state",
             &[(
                 "module/src/creatures/eventai/edges.rs",
@@ -2870,6 +2888,7 @@ mod combat_rows_forget_tripwire {
         "face",
         "follow_leg",
         "halt",
+        "patrol_step",
         "restore",
         "set_autocast_due",
         "store_list_timers",

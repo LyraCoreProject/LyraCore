@@ -1,9 +1,7 @@
 use lyracore_shared::constants::{gossip_option, npc_flags, MIN_TALENT_LEVEL};
 use lyracore_shared::eventai::{gossip_script_scope, ScriptTable};
-use lyracore_shared::gossip::{self, CharacterFacts, Condition, ConditionKind, QuestState};
 use spacetimedb::{table, ReducerContext};
 
-use crate::quest::{game_character_quest, game_quest_template};
 use crate::{game_item_template, game_npc_vendor};
 
 #[table(accessor = game_gossip_menu, public)]
@@ -252,7 +250,7 @@ pub(crate) fn select_gate(
     if action != selected_action {
         return Err("gossip option action has changed".into());
     }
-    condition_gate(ctx, character_guid, actor.level, (kind, value1, value2))?;
+    condition_gate(ctx, &actor, &npc, (kind, value1, value2))?;
     Ok(target_menu)
 }
 
@@ -273,49 +271,23 @@ pub(crate) fn active_menu(
         })
 }
 
-fn stored_condition(ctx: &ReducerContext, id: u32) -> Option<Condition> {
-    ctx.db
-        .game_gossip_condition()
-        .condition_id()
-        .find(id)
-        .map(|row| Condition {
-            kind: ConditionKind::from_code(row.kind),
-            values: [row.value1, row.value2, row.value3, row.value4],
-            flags: row.flags,
-        })
-}
-
-fn character_facts(
-    ctx: &ReducerContext,
-    character_guid: u64,
-    level: u32,
-) -> Option<CharacterFacts> {
-    let character = crate::helpers::character_by_guid(ctx, character_guid)?;
-    Some(CharacterFacts {
-        level,
-        race: character.race,
-        class: character.class,
-    })
+/// vmangos `PrepareGossipMenu`: the Character is the target and the NPC the source.
+fn condition_check<'a>(
+    ctx: &'a ReducerContext,
+    actor: &crate::WorldEntity,
+    npc: &crate::WorldEntity,
+) -> crate::condition::Check<'a> {
+    crate::condition::Check::for_character(ctx, actor.guid)
+        .source(crate::condition::Party::Unit(npc.guid))
 }
 
 fn condition_gate(
     ctx: &ReducerContext,
-    character_guid: u64,
-    level: u32,
-    (kind, value1, value2): (u32, u32, u32),
+    actor: &crate::WorldEntity,
+    npc: &crate::WorldEntity,
+    option: (u32, u32, u32),
 ) -> Result<(), String> {
-    let facts = character_facts(ctx, character_guid, level)
-        .ok_or_else(|| "gossip Character is unavailable".to_string())?;
-    let result = gossip::evaluate_option(
-        kind,
-        value1,
-        value2,
-        facts,
-        |quest_entry| quest_state(ctx, character_guid, quest_entry),
-        |event_entry| crate::game_events::running(ctx, event_entry),
-        |id| stored_condition(ctx, id),
-    );
-    match result {
+    match condition_check(ctx, actor, npc).evaluate_option(option) {
         Ok(true) => Ok(()),
         Ok(false) => Err("gossip option is no longer available".into()),
         Err(reason) => Err(format!(
@@ -328,28 +300,14 @@ fn condition_gate(
 fn winning_greeting(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
+    npc: &crate::WorldEntity,
     fallback: u32,
     rows: impl Iterator<Item = (u32, u32, u32)>,
 ) -> u32 {
-    let mut rows = rows.peekable();
-    if rows.peek().is_none() {
-        return fallback;
-    }
-    let Some(facts) = character_facts(ctx, actor.guid, actor.level) else {
-        return fallback;
-    };
-    rows.filter(|&(_, _, condition_id)| {
-        gossip::evaluate_reference(
-            condition_id,
-            facts,
-            |quest_entry| quest_state(ctx, actor.guid, quest_entry),
-            |event_entry| crate::game_events::running(ctx, event_entry),
-            |id| stored_condition(ctx, id),
-        )
-        .unwrap_or(false)
-    })
-    .min_by_key(|&(row_id, _, condition_id)| (std::cmp::Reverse(condition_id), row_id))
-    .map_or(fallback, |(_, text_id, _)| text_id)
+    let mut check = condition_check(ctx, actor, npc);
+    rows.filter(|&(_, _, condition_id)| check.evaluate(condition_id) == Ok(true))
+        .min_by_key(|&(row_id, _, condition_id)| (std::cmp::Reverse(condition_id), row_id))
+        .map_or(fallback, |(_, text_id, _)| text_id)
 }
 
 /// The greeting `npc` opens its entry menu with for `actor`; starts that greeting's script.
@@ -363,6 +321,7 @@ pub(crate) fn open_entry_greeting(
     let text_id = winning_greeting(
         ctx,
         actor,
+        npc,
         fallback,
         rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
     );
@@ -390,6 +349,7 @@ pub(crate) fn open_menu_greeting(
     let text_id = winning_greeting(
         ctx,
         actor,
+        npc,
         menu.text_id,
         rows.map(|row| (row.row_id, row.text_id, row.condition_id)),
     );
@@ -471,39 +431,24 @@ fn service_available(
                 })
                 && crate::trainer::validate_trainer_interaction(ctx, actor, npc.guid).is_ok()
         }
+        // vmangos `Player::PrepareGossipMenu`: a Hunter's pet trainer, for a pet with spells.
+        gossip_option::UNLEARNPETSKILLS => {
+            use crate::game_creature_template;
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(npc.entry)
+                .is_some_and(|trainer| {
+                    trainer.trainer_type == lyracore_shared::trainer::trainer_type::PETS
+                        && trainer.trainer_class == crate::creatures::hunter_pet::CLASS_HUNTER
+                })
+                && crate::creatures::pet_training::untrain_offer(ctx, actor.guid).is_some()
+        }
         gossip_option::TAXI => npc.npc_flags & npc_flags::TAXI != 0,
         gossip_option::BANKER => npc.npc_flags & npc_flags::BANKER != 0,
         gossip_option::PETITIONER => npc.npc_flags & npc_flags::PETITIONER != 0,
         gossip_option::TABARDDESIGNER => npc.npc_flags & npc_flags::TABARDDESIGNER != 0,
         _ => true,
-    }
-}
-
-fn quest_state(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) -> QuestState {
-    let Some(template) = ctx.db.game_quest_template().entry().find(quest_entry) else {
-        return QuestState::Missing;
-    };
-    let Some(quest) = ctx
-        .db
-        .game_character_quest()
-        .by_character_quest()
-        .filter((character_guid, quest_entry))
-        .next()
-    else {
-        return QuestState::Absent;
-    };
-    if quest.rewarded {
-        if template.repeatable {
-            QuestState::Absent
-        } else {
-            QuestState::Rewarded
-        }
-    } else if quest.failed {
-        QuestState::Failed
-    } else if crate::quest::quest_is_complete(ctx, &quest) {
-        QuestState::Complete
-    } else {
-        QuestState::Incomplete
     }
 }
 

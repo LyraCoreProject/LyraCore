@@ -10,10 +10,10 @@ use spacetimedb::{ReducerContext, Table};
 use super::{
     run_cycle, AggroTarget, CastSink, CastWhen, Caster, Combatant, CreatureWorld, CycleOutcome,
     EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink, Leg,
-    LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, Pet,
-    PetAutocastSink, PetOrder, PetOwner, PetReact, PetSink, Point, Pull, Pursuit, PursuitSink,
-    Recovering, RegenSink, RoutSink, Router, Sensor, SpellListSink, SpellOption, Stance, Stop,
-    ThreatSink, TickContext, Waypoint,
+    LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, PatrolProgress,
+    PatrolStep, Pet, PetAutocastSink, PetOrder, PetOwner, PetReact, PetSink, Point, Pull, Pursuit,
+    PursuitSink, Recovering, RegenSink, RoutSink, Router, Sensor, SpellListSink, SpellOption,
+    Stance, Stop, ThreatSink, TickContext, Waypoint,
 };
 use crate::combat::reach::{combat_reach, in_melee_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
@@ -435,13 +435,15 @@ impl IdleSink for CtxWorld<'_> {
             {
                 return eventai::movement::explicit_route(self.ctx, &intent)
                     .into_iter()
-                    .map(|waypoint| Waypoint {
-                        id: u64::from(waypoint.point),
-                        at: Point {
-                            x: waypoint.x,
-                            y: waypoint.y,
-                            z: waypoint.z,
-                        },
+                    .map(|waypoint| {
+                        Waypoint::passing(
+                            u64::from(waypoint.point),
+                            Point {
+                                x: waypoint.x,
+                                y: waypoint.y,
+                                z: waypoint.z,
+                            },
+                        )
                     })
                     .collect();
             }
@@ -451,14 +453,7 @@ impl IdleSink for CtxWorld<'_> {
             .game_creature_waypoint()
             .by_creature()
             .filter(&guid)
-            .map(|w| Waypoint {
-                id: w.id,
-                at: Point {
-                    x: w.x,
-                    y: w.y,
-                    z: w.z,
-                },
-            })
+            .map(|w| crate::creatures::patrol::waypoint(&w))
             .collect()
     }
     fn patrol_paused(&self, guid: u64) -> bool {
@@ -530,6 +525,7 @@ impl IdleSink for CtxWorld<'_> {
                     z: intent.anchor_z,
                 },
                 wanders: true,
+                wander_yd: 0.0,
             });
         }
         let authored_home = authored_idle
@@ -546,22 +542,19 @@ impl IdleSink for CtxWorld<'_> {
                     z: spawn.z,
                 },
                 wanders: authored_home || spawn.movement_type == crate::creatures::MOVEMENT_RANDOM,
+                wander_yd: if authored_home {
+                    0.0
+                } else {
+                    spawn.wander_distance
+                },
             })
     }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
-        self.ctx
-            .db
-            .game_creature_spawn()
-            .guid()
-            .find(guid)
-            .map(|spawn| Home {
-                at: Point {
-                    x: spawn.x,
-                    y: spawn.y,
-                    z: spawn.z,
-                },
-                wanders: false,
-            })
+        crate::creatures::patrol::return_point(self.ctx, guid).map(|at| Home {
+            at,
+            wanders: false,
+            wander_yd: 0.0,
+        })
     }
     fn engaged(&self, guid: u64) -> bool {
         crate::combat::is_engaged(self.ctx, guid)
@@ -635,6 +628,12 @@ impl IdleSink for CtxWorld<'_> {
             e.update(self.ctx);
         }
     }
+    fn patrol_progress(&self, guid: u64) -> PatrolProgress {
+        crate::creatures::patrol::progress(self.ctx, guid)
+    }
+    fn patrol_step(&mut self, guid: u64, step: PatrolStep) {
+        crate::creatures::patrol::take_step(self.ctx, guid, step);
+    }
     fn teleport(&mut self, guid: u64, at: Point) {
         if let Some(e) = self.place(guid, at, None, None) {
             leg::park(self.ctx, &e);
@@ -699,7 +698,11 @@ impl EngageSink for CtxWorld<'_> {
                 faction_template: c.faction_template,
                 map_id: c.map_id,
                 instance_id: c.instance_id,
-                aggro_range: templates.entry().find(c.entry).map(|t| t.aggro_range),
+                aggro_range: templates
+                    .entry()
+                    .find(c.entry)
+                    .filter(crate::CreatureTemplate::attacks_on_sight)
+                    .map(|t| t.aggro_range),
                 detect_range_mod: crate::modifiers::detect_range_mod(self.ctx, c.guid),
                 would_rout: tick::rout_eligible(self.ctx, &c),
                 cannot_act: crate::spell::is_action_blocked(self.ctx, c.guid),
@@ -796,7 +799,8 @@ impl EngageSink for CtxWorld<'_> {
         let entities = self.ctx.db.game_world_entity();
         if let Some(mut e) = entities.guid().find(guid) {
             e.unit_flags &= !constants::unit_flags::IN_COMBAT;
-            e.update(self.ctx);
+            let e = e.update(self.ctx);
+            crate::creatures::eventai_on_left_combat(self.ctx, &e);
         }
     }
 }
@@ -938,8 +942,10 @@ impl CastSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
-                // A Character's pet casts from its bar and its autocast spells instead.
-                if crate::creatures::pet_power::is_character_pet(&c) {
+                // A Character's pet or charm casts from its bar and its autocast spells instead.
+                if crate::creatures::pet_power::is_character_pet(&c)
+                    || crate::spell::charm::is_character_charm(&c)
+                {
                     return None;
                 }
                 let guid = c.guid;
@@ -1111,7 +1117,9 @@ impl CtxWorld<'_> {
             selectable,
             attackable: !unit.dead && selectable && crate::combat::may_harm(ctx, caster, unit),
             missing_health_pct: missing_health_pct(unit.health, unit.max_health),
-            controlled: crate::spell::cannot_react(ctx, unit.guid),
+            controlled: crate::spell::cannot_react(ctx, unit.guid)
+                || (crate::spell::charm::may_be_held(unit)
+                    && crate::spell::charm::is_charmed(ctx, unit.guid)),
             fights_victim,
         }
     }
@@ -1131,7 +1139,11 @@ impl CtxWorld<'_> {
         let immune = target.guid != caster.guid
             && crate::spell::spell_is_harmful(hdr, effects)
             && crate::spell::school_refuses_spell(ctx, caster.guid, target, hdr, true);
+        // A charm would take the only unit the caster fights.
+        let charms_its_only_enemy = effects.iter().any(crate::spell::charm::is_charm_effect)
+            && crate::threat::threat_list_len(ctx, caster.guid) == 1;
         immune
+            || charms_its_only_enemy
             || effects.iter().any(|effect| {
                 effect.kind == E_SUMMON_GUARDIANS
                     && u32::try_from(effect.p0).is_ok_and(|entry| {
@@ -1523,6 +1535,8 @@ impl PursuitSink for CtxWorld<'_> {
                     last_move_ms: c.last_move_ms,
                     routing: tick::creature_is_routing(self.ctx, &c),
                     leg: leg.map(|s| as_leg(s, false)),
+                    sessile: c.has_trait(constants::creature_traits::SESSILE)
+                        && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
                 })
             })
             .collect()
@@ -1714,8 +1728,10 @@ impl PetSink for CtxWorld<'_> {
                             combat_target: pet::owner_combat_target(self.ctx, &o),
                         }),
                     dead: p.dead,
-                    suppressed: crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
-                    casting: crate::creatures::pet_power::is_character_pet(&p)
+                    suppressed: p.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED
+                        != 0
+                        || crate::spell::is_self_movement_suppressed(self.ctx, p.guid),
+                    casting: pet_spell::has_bar(&p)
                         && crate::spell::is_non_melee_spell_casting(self.ctx, p.guid),
                     command: PetOrder::of(command, command_target),
                     react: PetReact::of(react),

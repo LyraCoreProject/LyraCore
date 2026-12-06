@@ -30,6 +30,7 @@ pub mod idx {
 
     pub const UNIT_CHARM: u16 = 6;
     pub const UNIT_SUMMON: u16 = 8;
+    pub const UNIT_CHARMEDBY: u16 = 10;
     pub const UNIT_SUMMONEDBY: u16 = 12;
     pub const UNIT_CREATEDBY: u16 = 14;
     pub const UNIT_TARGET: u16 = 16;
@@ -58,6 +59,8 @@ pub mod idx {
     /// Main hand, then off hand, in milliseconds.
     pub const UNIT_BASEATTACKTIME: u16 = 126;
     pub const UNIT_OFFHANDATTACKTIME: u16 = 127;
+    pub const UNIT_BOUNDINGRADIUS: u16 = 129;
+    pub const UNIT_COMBATREACH: u16 = 130;
     pub const UNIT_DISPLAYID: u16 = 131;
     pub const UNIT_NATIVEDISPLAYID: u16 = 132;
     pub const UNIT_MOUNTDISPLAYID: u16 = 133;
@@ -72,6 +75,10 @@ pub mod idx {
     pub const UNIT_DYNAMIC_FLAGS: u16 = 143;
     pub const UNIT_MOD_CAST_SPEED: u16 = 145;
     pub const UNIT_NPC_FLAGS: u16 = 147;
+    /// The emote a unit holds until another replaces it.
+    pub const UNIT_NPC_EMOTESTATE: u16 = 148;
+    /// One 32-bit value, vmangos `Pet::GetDispTP`: -(points + 1), or the debt when points < 0.
+    pub const UNIT_TRAINING_POINTS: u16 = 149;
     /// Strength, agility, stamina, intellect and spirit.
     pub const UNIT_STAT0: u16 = 150;
     /// Seven schools; school 0 is armor.
