@@ -329,7 +329,7 @@ one Account, Character and connection, with a 15-second expiry; `game_realm_deli
 schedules another attempt only after a refused IDC. Successful delivery removes the pending batch.
 `game_realm_fan_out` holds a [Fan-out](../CONTEXT.md#chat) for one World Shard until it expires 15
 seconds after it was sent; one a recipient in transit may need stays, marked `answered`, until
-then, at most 8 MB of them per World Shard (`game_realm_fan_out_lane.kept`), and
+then, about 8 MB of them at most per World Shard (`game_realm_fan_out_lane.kept`), and
 `game_realm_fan_out_reaper` deletes expired rows once a second while any exist.
 `game_world_fan_out` is its IDC outbox, and `game_realm_fan_out_retry` schedules another attempt
 after a refused IDC. `game_realm_fan_out_lane` counts, per World Shard, the Fan-outs without a

@@ -953,8 +953,7 @@ pub struct RealmFanOutLane {
     pub kept: u64,
 }
 
-// The most bytes of answered Fan-outs the Realm Shard keeps for one World Shard's hand-backs; past
-// it, an answered Fan-out goes at once and a recipient in transit misses that line.
+// About the most bytes of answered Fan-outs kept for one World Shard's hand-backs.
 const KEPT_BYTES: u64 = 8 * 1024 * 1024;
 
 fn kept_bytes(fan_out: &FanOut) -> u64 {
@@ -1042,6 +1041,18 @@ pub(super) fn fan_out(
     ignores: Option<u64>,
     parkable: bool,
 ) {
+    let expires_micros = ctx.timestamp.to_micros_since_unix_epoch() + REQUEST_LIFETIME_MICROS;
+    fan_out_until(ctx, recipients, packets, ignores, parkable, expires_micros);
+}
+
+fn fan_out_until(
+    ctx: &ReducerContext,
+    recipients: Vec<Participant>,
+    packets: Vec<(u16, Vec<u8>)>,
+    ignores: Option<u64>,
+    parkable: bool,
+    expires_micros: i64,
+) {
     if packets.is_empty() {
         return;
     }
@@ -1055,7 +1066,6 @@ pub(super) fn fan_out(
         .into_iter()
         .map(|(opcode, body)| ReplyPacket { opcode, body })
         .collect();
-    let expires_micros = ctx.timestamp.to_micros_since_unix_epoch() + REQUEST_LIFETIME_MICROS;
     for (world, recipients) in by_world {
         for recipients in recipients.chunks(FAN_OUT_RECIPIENTS) {
             #[cfg(feature = "package_test_fixture")]
@@ -1321,9 +1331,7 @@ fn park(ctx: &ReducerContext, fan_out_id: u64, recipient: &Participant, fan_out:
     });
 }
 
-/// The ids of `parked` (sequence, id, bytes) to drop so a new line of `sequence` and `bytes` fits
-/// in 32 lines and 32 KB, dropping the lowest sequences first; None when the new line is one of
-/// them, which drops nothing.
+/// Ids of `parked` (sequence, id, bytes) to drop, lowest first, to fit a line; None drops it.
 fn make_room(mut parked: Vec<(u64, u64, u32)>, sequence: u64, bytes: u32) -> Option<Vec<u64>> {
     parked.sort_unstable();
     let mut count = parked.len() + 1;
@@ -1343,9 +1351,7 @@ fn make_room(mut parked: Vec<(u64, u64, u32)>, sequence: u64, bytes: u32) -> Opt
     Some(dropped)
 }
 
-/// Sends Character `guid`'s Parked Lines to `connection_id` in Fan-out order. A Character that a
-/// reaped Instance sends on hands them back instead, for its next World Shard. Lines parked for
-/// another Character of a Handoff that `handoff::expect` replaced are never sent and expire.
+/// Sends Character `guid`'s Parked Lines in Fan-out order, or hands them back if it departs.
 pub(super) fn adopted(ctx: &ReducerContext, guid: u64, connection_id: ConnectionId) {
     let entered = local_participant(ctx, connection_id).is_some_and(|actor| actor.guid == guid);
     let departing = !entered && super::transfer::pending(ctx, connection_id);
@@ -1401,8 +1407,7 @@ pub fn expire_parked_line(ctx: &ReducerContext, line: ParkedLine) -> Result<(), 
     Ok(())
 }
 
-/// A handed-back line the Realm Shard keeps until its recipient arrives somewhere after the line was
-/// sent; it goes on at that directory move.
+/// A handed-back line kept until its recipient arrives somewhere after the line was sent.
 #[table(
     accessor = game_realm_handed_back,
     scheduled(recheck_handed_back),
@@ -1422,8 +1427,7 @@ crate::virtual_clock_exempt!(game_realm_handed_back);
 // A directory move sends kept lines on at once; this catches any other new arrival.
 const HANDED_BACK_RECHECK_MICROS: i64 = 1_000_000;
 
-// Sends on only a line this Realm Shard sent the handing World Shard for that recipient. No honest
-// World Shard hands one line back twice for one recipient, so this does not look for a repeat.
+// Sends on only a line sent to the handing World Shard for that recipient; repeats are not checked.
 fn handed_back(ctx: &ReducerContext, call: HandBackCall) -> Result<(), String> {
     directory::require_world(ctx)?;
     if !ctx
@@ -1443,8 +1447,7 @@ fn handed_back(ctx: &ReducerContext, call: HandBackCall) -> Result<(), String> {
     Ok(())
 }
 
-// Sends `recipient` its own copy of the line once it arrived somewhere after the line was sent,
-// keeps the line until then, and drops it when it expired or the Character is on no World Shard.
+// Sends `recipient` its copy once it arrived after the line was sent; keeps it until then.
 fn hand_on(ctx: &ReducerContext, fan_out_id: u64, recipient: Participant) {
     let Some(row) = ctx.db.game_realm_fan_out().id().find(fan_out_id) else {
         return;
@@ -1790,7 +1793,7 @@ pub(super) mod fixture_parts {
         super::hand_back(ctx, fan_out_id, participant(guid));
     }
 
-    /// Records that a Transfer released fixture Character `guid`'s connection from this World Shard.
+    /// Records that a Transfer released fixture Character `guid`'s connection from here.
     pub(in crate::native) fn released(ctx: &ReducerContext, guid: u64) {
         super::released(
             ctx,
@@ -1798,8 +1801,7 @@ pub(super) mod fixture_parts {
         );
     }
 
-    /// Adopts fixture Character `guid`'s Handoff as a reaped Instance does, sending it on: its
-    /// Transfer is pending and it does not enter.
+    /// Adopts fixture Character `guid`'s Handoff as a reaped Instance does, sending it on.
     pub(in crate::native) fn depart_at_adoption(ctx: &ReducerContext, guid: u64) {
         use crate::native::transfer::{game_native_transfer_pending, NativeTransferPending};
         let connection_id = spacetimedb::ConnectionId::from_u128(participant(guid).connection);
@@ -1813,8 +1815,7 @@ pub(super) mod fixture_parts {
         super::adopted(ctx, guid, connection_id);
     }
 
-    /// On the Realm Shard, sends one line to fixture Character `guid`, as a Realm Chat Line when
-    /// `parkable` and as a Guild Event otherwise.
+    /// On the Realm Shard, sends one Realm Chat Line or Guild Event to fixture Character `guid`.
     pub(in crate::native) fn line(ctx: &ReducerContext, guid: u64, parkable: bool) {
         super::fan_out(
             ctx,
@@ -1822,6 +1823,18 @@ pub(super) mod fixture_parts {
             vec![(0x96, b"fixture line".to_vec())],
             None,
             parkable,
+        );
+    }
+
+    /// On the Realm Shard, sends one Realm Chat Line that never expires to `first..first + count`.
+    pub(in crate::native) fn lasting_line(ctx: &ReducerContext, first: u64, count: u32) {
+        super::fan_out_until(
+            ctx,
+            (first..first + u64::from(count)).map(participant).collect(),
+            vec![(0x96, b"fixture line".to_vec())],
+            None,
+            true,
+            i64::MAX,
         );
     }
 

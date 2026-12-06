@@ -761,15 +761,18 @@ Found in step 4.1; not done there.
   need until the line expires, 15 s after it was spoken. A row carries the packets and 32 bytes a
   recipient, about 0.9 KB with the mix above; at P = 2,000 and N = 4 a World Shard's rows come to
   about 1,050 (0.9 MB), and the Realm Shard holds every World Shard's, about 3.7 MB, three times
-  that in a burst. The Realm Shard keeps at most 8 MB of answered rows per World Shard
-  (`game_realm_fan_out_lane.kept`); past that an answered row goes at once, and a recipient in
-  transit misses that line. With the 1,000 unanswered rows of at most about 32 KB each, the Realm
-  Shard holds at most about 40 MB of Fan-outs per World Shard. One reaper deletes expired rows
+  that in a burst. The Realm Shard keeps about 8 MB of answered rows per World Shard
+  (`game_realm_fan_out_lane.kept`, which counts packets and recipients but not each row's own
+  fields); past that an answered row goes at once, and a recipient in transit misses that line.
+  The 1,000 Fan-outs `queued` counts, at most about 32 KB each, and the kept rows come to about
+  40 MB per World Shard, but that is not a bound: `queued` does not count a refused Fan-out waiting
+  250 ms to go again, so a World Shard that refuses every Fan-out leaves the Realm Shard holding
+  every line sent to it in the last 15 s. One reaper deletes expired rows
   once a second while any exist, instead of one scheduled reducer per row, which would be about 280
   a second at P = 2,000 and N = 4.
-  A Realm with Shards
-  on different hosts must measure its round trip before it relies on one lane of either kind. Step
-  4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
+
+  A Realm with Shards on different hosts must measure its round trip before it relies on one lane of
+  either kind. Step 4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
   [decision 8](#8-one-transfer-saga).
 - Whether dropping an outbox table removes its `st_outbound_stream` rows.
 - Row counts of the old tables on the production Shard. This proposal read no production state.

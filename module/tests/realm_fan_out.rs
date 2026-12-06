@@ -772,7 +772,8 @@ fn the_realm_shard_sends_on_only_its_own_line_to_the_shard_that_hands_it_back() 
     let (first, second) = (realm.worlds[0].clone(), realm.worlds[1].clone());
     // 510000 and 510001 are on the first World Shard, 510002 and 510003 on the second.
     realm.guild(79, 510_000, 4, 2);
-    realm.speak();
+    // The line never expires: every step below needs it, and together they can outlast 15 s.
+    realm.call(&realm.realm, "debug_lasting_fan_out_line", &["510000", "4"]);
     assert!(
         poll_until(Duration::from_secs(30), || realm.fan_outs_answered()),
         "a Fan-out waited for its World Shard"

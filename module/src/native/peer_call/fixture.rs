@@ -2111,6 +2111,19 @@ pub fn debug_fan_out_line(ctx: &ReducerContext, guid: u64, parkable: bool) -> Re
     Ok(())
 }
 
+/// On the Realm Shard, sends fixture Characters `first..first + count` one Realm Chat Line that
+/// never expires.
+#[reducer]
+pub fn debug_lasting_fan_out_line(
+    ctx: &ReducerContext,
+    first: u64,
+    count: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::native::realm_communication::fixture_parts::lasting_line(ctx, first, count);
+    Ok(())
+}
+
 /// On a World Shard, gives fixture Characters `first..first + count` a Handoff that waits for
 /// adoption, so a Fan-out to them parks its line.
 #[reducer]

@@ -473,10 +473,10 @@ as vmangos delivers to every Group or guild member's session:
   recipient's connection from there in the last 15 seconds (`game_world_released_connection`). It
   skips a recipient whose connection simply ended.
 - The Realm Shard sends on only a line it sent to that World Shard for that recipient, from its own
-  copy, which it keeps until the line expires 15 seconds after it was spoken, at most 8 MB of them
-  per World Shard. It keeps the handed-back line until the recipient arrives somewhere after the
-  line was sent, so it never sends it to a World Shard the recipient has not arrived at since, then
-  sends it on as a Fan-out to that one recipient with the line's own sequence number.
+  copy, which it keeps until the line expires 15 seconds after it was spoken, about 8 MB of them at
+  most per World Shard. It keeps the handed-back line until the recipient arrives somewhere after
+  the line was sent, so it never sends it to a World Shard the recipient has not arrived at since,
+  then sends it on as a Fan-out to that one recipient with the line's own sequence number.
 - A World Shard whose Handoff for the recipient waits for adoption keeps the line as a [Parked
   Line](../CONTEXT.md#chat), at most 32 lines and 32 KB a Character; past that the lowest sequence
   numbers go. At adoption it sends them in sequence order, with the ignore Gate, so lines that came
@@ -485,10 +485,12 @@ as vmangos delivers to every Group or guild member's session:
 Each line reaches a recipient at most once: each recipient is in one Fan-out, a refused Fan-out
 committed nothing, a hand-back is never resent, and a kept or parked line is deleted in the
 transaction that sends it on. A handed-back line that reaches the target after adoption goes at
-once, after the newer lines sent straight there. The source sends a hand-back and the Transfer's
-kind 13 directory move on its one Peer Call lane, so a hand-back queued before the move reaches the
-Realm Shard first. Without #1520 the move has its own outbox, so a member can hear lines spoken
-after the move before older handed-back ones.
+once, after the newer lines sent straight there. The source sends a hand-back on its Peer Call
+lane and the Transfer's directory move on its own outbox (`game_native_transfer_moved`), so a
+hand-back can trail the move by the source's whole call-lane backlog, at most the line's 15
+seconds, and a member can hear lines spoken after the move before older handed-back ones. Once
+#1520 lands, the move is kind 13 on the same lane, so a hand-back queued before it reaches the
+Realm Shard first.
 
 Still lost: a line whose Fan-out expires before the recipient's World Shard can send it, which
 includes a crossing longer than 15 seconds; a line past the 8 MB or Parked Line caps; a Parked Line
