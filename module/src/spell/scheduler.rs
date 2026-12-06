@@ -288,23 +288,21 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
     expires_at <= now && eff_kind != A_STEALTH
 }
 
-/// A channelled spell's periodic trigger that fell due no later than its Aura's end is still owed
-/// when the pass runs after that end, as vmangos `Aura::Update` delivers it: the one tick of Tame
-/// Beast falls on the last instant of its channel. The spell row is read only for such an Aura.
-fn owes_channel_trigger(ctx: &ReducerContext, aura: &Aura) -> bool {
-    channel_trigger_owed(aura, |spell_id| {
-        ctx.db
-            .game_spell()
-            .spell_id()
-            .find(spell_id)
-            .is_some_and(|spell| spell.channelled())
-    })
+/// vmangos `Aura::Update` ticks at `m_periodicTimer == 0`, so a periodic effect's tick due no later
+/// than its Aura's end is owed to the first pass after it: Corruption's fourth tick lands at its
+/// twelfth second. A charm's heartbeat or a channel's range check ends with its Aura.
+pub(crate) fn owes_last_tick(aura: &Aura) -> bool {
+    matches!(
+        aura.eff_kind,
+        A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_PERIODIC_ENERGIZE | A_PERIODIC_TRIGGER
+    ) && aura.period_ms > 0
+        && aura.next_tick_micros != 0
+        && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch()
 }
 
-fn channel_trigger_owed(aura: &Aura, channelled: impl FnOnce(u32) -> bool) -> bool {
-    aura.eff_kind == A_PERIODIC_TRIGGER
-        && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch()
-        && channelled(aura.spell_id)
+/// Whether the pass at `now` ticks the Aura: up to its end, and past it only for a tick owed.
+fn ticks_at(aura: &Aura, now: Timestamp) -> bool {
+    aura.period_ms > 0 && (aura.expires_at >= now || owes_last_tick(aura))
 }
 
 // Run periodic effects before expiry so the final tick at the boundary is delivered.
@@ -324,7 +322,7 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
     let mut due: Vec<Aura> = auras
         .by_next_tick()
         .filter(1..=now_micros)
-        .filter(|a| a.period_ms > 0 && (a.expires_at >= now || owes_channel_trigger(ctx, a)))
+        .filter(|a| ticks_at(a, now))
         .filter(|a| !ground_area::gave(ctx, a.id))
         .collect();
     super::channel_cost::charge_per_second_costs(ctx, &mut due, now_micros);
@@ -362,6 +360,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         std::collections::HashMap::new();
     let mut dot_damaged = TickedSpells::new();
     let mut dot_absorbed = TickedSpells::new();
+    let mut periodic_hits = super::proc::PeriodicHits::new();
     let mut dying: std::collections::HashMap<u64, PeriodicDeath> = std::collections::HashMap::new();
     let mut finishing_duels: std::collections::HashSet<u64> = std::collections::HashSet::new();
     let mut duel_losers: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -371,6 +370,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     let mut channel_end: Vec<u64> = Vec::new();
     let mut charm_ticks: Vec<u64> = Vec::new();
     let mut targets_gone: Vec<(u64, u32)> = Vec::new();
+    let now = crate::time::now(ctx);
     for a in &due {
         let Some(target) = entities.guid().find(a.target_guid) else {
             continue;
@@ -379,6 +379,11 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             continue;
         }
         if !crate::spell::source_behavior::channel_target_in_range(ctx, a) {
+            // vmangos finishes a channel at its end, so a pass after it deals no tick out of range
+            // and breaks nothing: the caster may be casting its next spell.
+            if a.expires_at < now {
+                continue;
+            }
             if channel_target_gone(ctx, a) {
                 targets_gone.push((a.caster_guid, a.spell_id));
             } else {
@@ -498,6 +503,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                             tick_kind,
                         )
                     },
+                );
+                periodic_hits.note(
+                    a.caster_guid,
+                    a.target_guid,
+                    tick_hit(a.spell_id),
+                    amount > 0,
                 );
                 if amount > 0 {
                     dot_damaged.note(a.target_guid, a.spell_id);
@@ -743,6 +754,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         a2.next_tick_micros += (a2.period_ms as i64) * 1000;
         a2.update(ctx);
     }
+    periodic_hits.fire(ctx, |guid| dying.contains_key(&guid));
 
     let ended = channel_end
         .into_iter()
@@ -922,7 +934,7 @@ mod expiry_tests {
         assert!(is_due_for_expiry(A_MOD_STAT, expires_at, long_past));
     }
 
-    fn trigger(eff_kind: u8, next_tick_micros: i64) -> Aura {
+    fn periodic(eff_kind: u8, next_tick_micros: i64) -> Aura {
         Aura {
             id: 1,
             target_guid: 7,
@@ -943,7 +955,6 @@ mod expiry_tests {
             amount_remaining: 0,
             stacks: 1,
             next_tick_micros,
-            // Every periodic trigger aims at a unit, channelled or not.
             channel_target: 7,
             enters_combat: false,
             proc_flags: 0,
@@ -960,24 +971,34 @@ mod expiry_tests {
     }
 
     #[test]
-    fn only_a_channels_trigger_due_at_its_end_is_owed() {
-        let channel = |_| true;
-        let not_channel = |_| false;
-        assert!(channel_trigger_owed(
-            &trigger(A_PERIODIC_TRIGGER, 20_000_000),
-            channel
-        ));
-        assert!(!channel_trigger_owed(
-            &trigger(A_PERIODIC_TRIGGER, 20_000_001),
-            channel
-        ));
-        assert!(!channel_trigger_owed(
-            &trigger(A_PERIODIC_TRIGGER, 20_000_000),
-            not_channel
-        ));
-        assert!(!channel_trigger_owed(
-            &trigger(A_PERIODIC_DAMAGE, 20_000_000),
-            channel
-        ));
+    fn a_periodic_aura_owes_each_tick_due_no_later_than_its_end() {
+        let kinds = [
+            A_PERIODIC_DAMAGE,
+            A_PERIODIC_HEAL,
+            A_PERIODIC_ENERGIZE,
+            A_PERIODIC_TRIGGER,
+        ];
+        for kind in kinds {
+            assert!(owes_last_tick(&periodic(kind, 20_000_000)));
+            assert!(!owes_last_tick(&periodic(kind, 20_000_001)));
+        }
+        let never_placed = periodic(A_PERIODIC_DAMAGE, 0);
+        assert!(!owes_last_tick(&never_placed));
+    }
+
+    #[test]
+    fn a_charm_or_a_channels_range_check_owes_no_tick_past_its_end() {
+        let end = Timestamp::from_micros_since_unix_epoch(20_000_000);
+        let past_end = Timestamp::from_micros_since_unix_epoch(20_500_000);
+        let range_check = Aura {
+            period_ms: 100,
+            ..periodic(A_MOD_SPEED, 19_900_000)
+        };
+        for aura in [periodic(A_CONTROL, 20_000_000), range_check] {
+            assert!(!owes_last_tick(&aura));
+            assert!(ticks_at(&aura, end));
+            assert!(!ticks_at(&aura, past_end));
+        }
+        assert!(ticks_at(&periodic(A_PERIODIC_DAMAGE, 20_000_000), past_end));
     }
 }

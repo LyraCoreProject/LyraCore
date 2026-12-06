@@ -228,7 +228,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/scheduler.rs"
-function = "only_a_channels_trigger_due_at_its_end_is_owed"
+function = "a_periodic_aura_owes_each_tick_due_no_later_than_its_end"
 rung = "unit"
 
 [[tests]]

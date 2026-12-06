@@ -6,7 +6,7 @@ use crate::combat::{AttackOutcome, Hit, HitSource};
 use lyracore_shared::spell::taxonomy::{
     A_FLAG, A_IMMUNITY, A_MOD_DAMAGE_DONE_FLAT, A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT,
     A_MOD_RESISTANCE, A_MOD_SPEED, A_PROC_DAMAGE, A_PROC_TRIGGER, A_RETALIATE, A_SPELLMOD_FLAT,
-    A_SPELLMOD_PCT, P_MECHANIC, SPEED_CAST, SPEED_SWING,
+    A_SPELLMOD_PCT, E_SCRIPTED, P_MECHANIC, SPEED_CAST, SPEED_SWING,
 };
 
 // vmangos SpellDefines.h SpellModOp SPELLMOD_CHARGES.
@@ -16,7 +16,7 @@ use super::control::is_mechanic_immunity_mask;
 use super::*;
 use crate::{
     game_aura, game_spell, game_spell_effect, game_spell_proc_event, Aura, Spell, SpellCastEvent,
-    SpellProcEvent,
+    SpellEffect, SpellProcEvent,
 };
 
 // Bit values match procFlags and procEx in cmangos SpellMgr.h.
@@ -30,6 +30,9 @@ pub(crate) const PROC_FLAG_SUCCESSFUL_RANGED_HIT: u32 = 0x0000_0040;
 pub(crate) const PROC_FLAG_TAKEN_RANGED_HIT: u32 = 0x0000_0080;
 pub(crate) const PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT: u32 = 0x0001_0000;
 pub(crate) const PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT: u32 = 0x0002_0000;
+pub(crate) const PROC_FLAG_DEAL_HARMFUL_PERIODIC: u32 = 0x0004_0000;
+pub(crate) const PROC_FLAG_TAKE_HARMFUL_PERIODIC: u32 = 0x0008_0000;
+pub(crate) const PROC_FLAG_TAKEN_ANY_DAMAGE: u32 = 0x0010_0000;
 pub(crate) const PROC_FLAG_SUCCESSFUL_OFFHAND_HIT: u32 = 0x0080_0000;
 
 pub(crate) const PROC_EX_NORMAL_HIT: u32 = 0x0000_0001;
@@ -43,6 +46,8 @@ pub(crate) const PROC_EX_ABSORB: u32 = 0x0000_0400;
 // procEx bits below this name hit results; the bits above it are conditions.
 const PROC_EX_RESULTS: u32 = 0x0000_0FFF;
 pub(crate) const PROC_EX_TRIGGER_ALWAYS: u32 = 0x0001_0000;
+// vmangos PROX_EX_NO_DAMAGE_MASK: every result from PROC_EX_MISS to PROC_EX_REFLECT.
+const PROC_EX_NO_DAMAGE: u32 = 0x0000_0FFC;
 
 pub(crate) const BASIS_POINTS: u32 = 10_000;
 
@@ -107,6 +112,7 @@ pub(crate) struct ProcHit {
     pub result: u32,
     /// Whether any damage landed; a fully absorbed hit still raises PROC_EX_NORMAL_HIT.
     pub dealt_damage: bool,
+    pub periodic: bool,
     pub attack_time_ms: u32,
 }
 
@@ -188,6 +194,10 @@ pub(crate) fn hit_bits(hit: &Hit) -> (u32, u32) {
             PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT,
             PROC_FLAG_TAKEN_MELEE_SPELL_HIT,
         ),
+        HitSource::Spell if hit.periodic => (
+            PROC_FLAG_DEAL_HARMFUL_PERIODIC,
+            PROC_FLAG_TAKE_HARMFUL_PERIODIC,
+        ),
         HitSource::Spell => (
             PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT,
             PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT,
@@ -204,6 +214,15 @@ fn secondary_target_dealer_bits(hit: &Hit, dealer_bits: u32) -> u32 {
             | PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT
     } else {
         dealer_bits
+    }
+}
+
+/// vmangos `Aura::PeriodicTick` adds PROC_FLAG_TAKEN_ANY_DAMAGE when damage passes the absorb.
+fn taken_damage_bits(hit: &Hit, victim_bits: u32, dealt_damage: bool) -> u32 {
+    if hit.periodic && dealt_damage {
+        victim_bits | PROC_FLAG_TAKEN_ANY_DAMAGE
+    } else {
+        victim_bits
     }
 }
 
@@ -245,6 +264,21 @@ fn proc_ex_allows(proc_ex: u32, result: u32) -> bool {
     }
 }
 
+// vmangos Unit::HandleTriggers hands Aura::CanProcFrom `active` false for a Spell that left no
+// damage past the absorb and resist. An Aura with no family mask then fires only if it triggers
+// always, or its procEx names no hit quality the Spell raised, or names a result it raised that
+// deals no damage. LyraCore holds only periodic ticks to it so far.
+fn fires_without_damage(profile: &ProcProfile, result: u32) -> bool {
+    if profile.family_flags != 0 || profile.proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
+        return true;
+    }
+    if profile.proc_ex == 0 {
+        return false;
+    }
+    profile.proc_ex & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) & result == 0
+        || profile.proc_ex & PROC_EX_NO_DAMAGE & result != 0
+}
+
 pub(crate) fn decide(
     profile: &ProcProfile,
     side: ProcSide,
@@ -259,6 +293,9 @@ pub(crate) fn decide(
         return None;
     }
     if !proc_ex_allows(profile.proc_ex, hit.result) {
+        return None;
+    }
+    if hit.periodic && !hit.dealt_damage && !fires_without_damage(profile, hit.result) {
         return None;
     }
     if profile.ready_micros > now_micros {
@@ -414,6 +451,67 @@ pub(crate) fn run_immune_proc_pass(
     );
 }
 
+/// The periodic damage ticks of one Aura pass, whose procs fire once the pass has dealt them all.
+pub(crate) struct PeriodicHits(Vec<PeriodicHit>);
+
+struct PeriodicHit {
+    caster_guid: u64,
+    target_guid: u64,
+    hit: Hit,
+    dealt_damage: bool,
+}
+
+impl PeriodicHits {
+    pub(crate) fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    /// `dealt_damage` is whether damage remained after the absorb.
+    pub(crate) fn note(
+        &mut self,
+        caster_guid: u64,
+        target_guid: u64,
+        hit: Hit,
+        dealt_damage: bool,
+    ) {
+        self.0.push(PeriodicHit {
+            caster_guid,
+            target_guid,
+            hit,
+            dealt_damage,
+        });
+    }
+
+    /// vmangos `Aura::PeriodicTick` raises PROC_EX_NORMAL_HIT, never PROC_EX_ABSORB. Each unit's
+    /// Auras are read once a pass to skip a tick no proc Aura on either side can match.
+    pub(crate) fn fire(self, ctx: &ReducerContext, killed: impl Fn(u64) -> bool) {
+        let mut carried_flags: std::collections::HashMap<u64, u32> =
+            std::collections::HashMap::new();
+        let mut proc_flags_on = |guid: u64| {
+            *carried_flags
+                .entry(guid)
+                .or_insert_with(|| auras_on(ctx, guid).fold(0, |bits, a| bits | a.proc_flags))
+        };
+        for tick in self.0 {
+            let (dealer_bits, victim_bits) = hit_bits(&tick.hit);
+            let victim_bits = taken_damage_bits(&tick.hit, victim_bits, tick.dealt_damage);
+            if proc_flags_on(tick.caster_guid) & dealer_bits == 0
+                && proc_flags_on(tick.target_guid) & victim_bits == 0
+            {
+                continue;
+            }
+            fire_aura_procs(
+                ctx,
+                tick.caster_guid,
+                tick.target_guid,
+                &tick.hit,
+                (PROC_EX_NORMAL_HIT, tick.dealt_damage),
+                !killed(tick.target_guid),
+            );
+        }
+    }
+}
+
 pub(crate) const DAMAGE_CLASS_MAGIC: u8 = 1;
 
 pub(crate) const DAMAGE_CLASS_MELEE: u8 = 2;
@@ -439,6 +537,7 @@ fn fire_aura_procs(
 ) {
     let (dealer_bits, victim_bits) = hit_bits(hit);
     let dealer_bits = secondary_target_dealer_bits(hit, dealer_bits);
+    let victim_bits = taken_damage_bits(hit, victim_bits, dealt_damage);
     if dealer_bits == 0 && victim_bits == 0 {
         return;
     }
@@ -464,6 +563,7 @@ fn fire_aura_procs(
         spell: triggering_spell(ctx, hit.spell_id),
         result,
         dealt_damage,
+        periodic: hit.periodic,
         attack_time_ms: ctx
             .db
             .game_world_entity()
@@ -861,6 +961,14 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
                 );
                 return false;
             }
+            if does_nothing(ctx, trigger_spell) {
+                log::info!(
+                    "proc: spell {} on {} skips {trigger_spell}, which does nothing",
+                    row.spell_id,
+                    row.target_guid
+                );
+                return true;
+            }
             match crate::spell::cast_aura_triggered(
                 ctx,
                 row.spell_id,
@@ -883,6 +991,40 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
         A_PROC_DAMAGE => fire_proc_damage(ctx, row, counterparty_guid),
         _ => false,
     }
+}
+
+/// Whether casting the spell would show and do nothing: it has no visual and every effect is a
+/// script effect with no script, as Dummy Trigger 18350. vmangos never casts such a placeholder,
+/// as each Proc naming it has a handler that casts another spell in its place (Pyroclasm's casts
+/// 18093). With that handler not modelled, the Proc fires and casts nothing. A spell with a visual
+/// is cast, as vmangos sends its SMSG_SPELL_GO even where LyraCore models none of its effects.
+fn does_nothing(ctx: &ReducerContext, spell_id: u32) -> bool {
+    let effects: Vec<SpellEffect> = ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&spell_id)
+        .collect();
+    placeholder(&effects, || {
+        ctx.db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .map_or(0, |spell| spell.visual_id)
+    })
+}
+
+/// Whether the spell has effects, each a script effect LyraCore runs nothing for, and no visual;
+/// the visual is read only for such a spell.
+fn placeholder(effects: &[SpellEffect], visual_id: impl FnOnce() -> u32) -> bool {
+    !effects.is_empty()
+        && effects.iter().all(|e| {
+            e.kind == E_SCRIPTED
+                && e.script_id == 0
+                && e.trigger_spell == 0
+                && !lyracore_shared::trainer::teaches_pet(e.kind, e.target)
+        })
+        && visual_id() == 0
 }
 
 fn fire_proc_damage(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
@@ -1017,6 +1159,7 @@ mod tests {
             spell: None,
             result: PROC_EX_NORMAL_HIT,
             dealt_damage: true,
+            periodic: false,
             attack_time_ms: 2000,
         }
     }
@@ -1024,6 +1167,96 @@ mod tests {
     #[test]
     fn a_main_hand_swing_raises_the_melee_hit_event_on_both_sides() {
         assert_eq!(hit_bits(&swing(HitSource::MainHand)), (0x4, 0x8));
+    }
+
+    fn periodic_tick() -> Hit {
+        Hit {
+            periodic: true,
+            ..Hit::spell(HitSource::Spell, 172, false)
+        }
+    }
+
+    #[test]
+    fn a_periodic_tick_raises_the_periodic_events_on_both_sides() {
+        assert_eq!(hit_bits(&periodic_tick()), (0x4_0000, 0x8_0000));
+    }
+
+    #[test]
+    fn only_a_periodic_tick_that_leaves_damage_after_the_absorb_raises_taken_any_damage() {
+        assert_eq!(
+            taken_damage_bits(&periodic_tick(), 0x8_0000, true),
+            0x18_0000
+        );
+        assert_eq!(
+            taken_damage_bits(&periodic_tick(), 0x8_0000, false),
+            0x8_0000
+        );
+        assert_eq!(
+            taken_damage_bits(&Hit::spell(HitSource::Spell, 686, false), 0x2_0000, true),
+            0x2_0000
+        );
+    }
+
+    #[test]
+    fn a_periodic_proc_fires_on_a_tick_an_absorb_took_whole_only_by_family_or_always() {
+        let plain = ProcProfile {
+            flags: PROC_FLAG_TAKE_HARMFUL_PERIODIC,
+            chance: 100,
+            ..ProcProfile::default()
+        };
+        let absorbed_tick = ProcHit {
+            dealer_bits: PROC_FLAG_DEAL_HARMFUL_PERIODIC,
+            victim_bits: PROC_FLAG_TAKE_HARMFUL_PERIODIC,
+            spell: Some(spell_facts()),
+            result: PROC_EX_NORMAL_HIT,
+            dealt_damage: false,
+            periodic: true,
+            attack_time_ms: 2000,
+        };
+        let damaging_tick = ProcHit {
+            dealt_damage: true,
+            ..absorbed_tick
+        };
+        assert!(decide(&plain, ProcSide::Victim, &damaging_tick, 0, 9_999).is_some());
+        assert!(decide(&plain, ProcSide::Dealer, &damaging_tick, 0, 0).is_none());
+        assert!(decide(&plain, ProcSide::Victim, &absorbed_tick, 0, 0).is_none());
+        let on_hit = ProcProfile {
+            proc_ex: PROC_EX_NORMAL_HIT,
+            ..plain
+        };
+        assert!(decide(&on_hit, ProcSide::Victim, &absorbed_tick, 0, 0).is_none());
+
+        let family = ProcProfile {
+            family_flags: 0x2,
+            ..plain
+        };
+        let tick_in_family = ProcHit {
+            spell: Some(TriggeringSpell {
+                family_flags: 0x2,
+                ..spell_facts()
+            }),
+            ..absorbed_tick
+        };
+        assert!(decide(&family, ProcSide::Victim, &tick_in_family, 0, 0).is_some());
+        let always = ProcProfile {
+            proc_ex: PROC_EX_TRIGGER_ALWAYS,
+            ..plain
+        };
+        assert!(decide(&always, ProcSide::Victim, &absorbed_tick, 0, 0).is_some());
+    }
+
+    #[test]
+    fn a_proc_casts_a_scripted_trigger_spell_unless_it_is_an_unscripted_one_with_no_visual() {
+        let effect = |effect_index: u8, script_id: u32| SpellEffect {
+            kind: E_SCRIPTED,
+            script_id,
+            ..SpellEffect::blank(18350, effect_index)
+        };
+        assert!(placeholder(&[effect(0, 0)], || 0));
+        // Flame Attack Visual Effect (15651) has visual 2519: vmangos sends its SMSG_SPELL_GO.
+        assert!(!placeholder(&[effect(0, 0)], || 2519));
+        assert!(!placeholder(&[effect(0, 0), effect(1, 1)], || 0));
+        assert!(!placeholder(&[], || 0));
     }
 
     #[test]
