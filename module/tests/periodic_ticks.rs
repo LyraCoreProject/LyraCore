@@ -44,12 +44,14 @@ const LONG_DURATION_MS: u32 = 15_000;
 const LONG_PERIOD_MS: u32 = 3_000;
 // Half a second, so a cast after it ticks between Aura passes.
 const OFF_PASS: &str = "10";
-// One step short of a long period, and the long Aura's whole duration.
+// One step short of a long period, the long Aura's whole duration, and 14 s.
 const BEFORE_LONG_TICK: &str = "59";
 const LONG_DURATION: &str = "300";
-// One step short of a short period, from a cast on a pass.
-const BEFORE_FIRST_TICK: &str = "24";
-const NEXT_PERIOD: &str = "25";
+const BEFORE_LONG_END: &str = "280";
+// From a cast on a pass: 1.25 s, when the first short tick falls due between two 100 ms map
+// updates, then from the next map update at 1.3 s to the end at 2.5 s.
+const FIRST_TICK_DUE: &str = "25";
+const TO_SHORT_END: &str = "24";
 const RANGE_YD: u32 = 30;
 // vmangos PROC_FLAG_DEAL_HARMFUL_PERIODIC, PROC_FLAG_TAKE_HARMFUL_PERIODIC and
 // PROC_FLAG_TAKEN_ANY_DAMAGE.
@@ -216,7 +218,7 @@ fn a_damage_over_time_aura_ticks_when_each_tick_falls_due() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn the_tick_due_at_an_auras_end_lands_before_a_dispel_at_that_instant() {
+fn the_tick_due_at_an_auras_end_lands_before_a_dispel_right_after_the_end() {
     let (shard, wolf) = stage("periodic-last-tick-before-dispel");
     long_dot(&shard);
     let logs = spell_events(&shard, LONG_DOT, PERIODIC_LOG);
@@ -233,33 +235,33 @@ fn the_tick_due_at_an_auras_end_lands_before_a_dispel_at_that_instant() {
     assert_eq!(
         event_count(&shard, &logs),
         (LONG_DURATION_MS / LONG_PERIOD_MS) as usize,
-        "vmangos deals the tick due at the Aura's end before anything can remove it"
+        "vmangos deals the tick due at the Aura's end on its map update, before a later dispel"
     );
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn the_tick_due_at_an_auras_end_lands_before_a_refresh_at_that_instant() {
-    let (shard, wolf) = stage("periodic-last-tick-before-refresh");
+fn a_refresh_restarts_the_tick_timer() {
+    let (shard, wolf) = stage("periodic-refresh-restarts-ticks");
     long_dot(&shard);
     let logs = spell_events(&shard, LONG_DOT, PERIODIC_LOG);
     shard.assert_call("debug_advance_roll_batch", &[OFF_PASS]);
     cast(&shard, CHARACTER, LONG_DOT, wolf);
-    shard.assert_call("debug_advance_roll_batch", &[LONG_DURATION]);
+    shard.assert_call("debug_advance_roll_batch", &[BEFORE_LONG_END]);
+    assert_eq!(event_count(&shard, &logs), 4, "ticks at 3, 6, 9 and 12 s");
 
     cast(&shard, CHARACTER, LONG_DOT, wolf);
 
-    let ticks = (LONG_DURATION_MS / LONG_PERIOD_MS) as usize;
+    shard.assert_call("debug_advance_roll_batch", &[BEFORE_LONG_TICK]);
     assert_eq!(
         event_count(&shard, &logs),
-        ticks,
-        "vmangos deals the tick due at the Aura's end before the refresh restarts its timer"
+        4,
+        "vmangos Aura::Refresh restarts the timer, so no tick lands at the old 15 s"
     );
-    shard.assert_call("debug_advance_roll_batch", &[BEFORE_LONG_TICK]);
     shard.assert_call("debug_advance_roll_batch", &["1"]);
     assert_eq!(
         event_count(&shard, &logs),
-        ticks + 1,
+        5,
         "the refreshed Aura ticks one period after the refresh"
     );
 }
@@ -273,15 +275,19 @@ fn a_drain_life_channel_drains_each_tick_when_it_falls_due() {
 
     cast(&shard, CHARACTER, DRAIN, wolf);
 
-    shard.assert_call("debug_advance_roll_batch", &[BEFORE_FIRST_TICK]);
-    assert_eq!(event_count(&shard, &logs), 0);
+    shard.assert_call("debug_advance_roll_batch", &[FIRST_TICK_DUE]);
+    assert_eq!(
+        event_count(&shard, &logs),
+        0,
+        "no map update falls at 1.25 s"
+    );
     shard.assert_call("debug_advance_roll_batch", &["1"]);
     assert_eq!(
         event_count(&shard, &logs),
         1,
-        "the first tick lands at 1.25 s, between the passes at 1 s and 2 s"
+        "the first tick lands on the map update at 1.3 s, before the pass at 2 s"
     );
-    shard.assert_call("debug_advance_roll_batch", &[NEXT_PERIOD]);
+    shard.assert_call("debug_advance_roll_batch", &[TO_SHORT_END]);
     assert_eq!(
         event_count(&shard, &logs),
         2,
@@ -305,11 +311,11 @@ fn an_arcane_missiles_channel_casts_each_trigger_when_it_falls_due() {
 
     cast(&shard, CHARACTER, CHANNEL_TRIGGER, CHARACTER);
 
-    shard.assert_call("debug_advance_roll_batch", &[BEFORE_FIRST_TICK]);
+    shard.assert_call("debug_advance_roll_batch", &[FIRST_TICK_DUE]);
     assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 0);
     shard.assert_call("debug_advance_roll_batch", &["1"]);
     assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 1);
-    shard.assert_call("debug_advance_roll_batch", &[NEXT_PERIOD]);
+    shard.assert_call("debug_advance_roll_batch", &[TO_SHORT_END]);
     assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 2);
 }
 

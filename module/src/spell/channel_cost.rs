@@ -41,18 +41,26 @@ pub(super) fn charge_per_second_costs(ctx: &ReducerContext, due: &mut Vec<Aura>,
     }
 }
 
-/// A channel pays as its periodic effect ticks; one without a periodic effect pays at each Aura
-/// pass that finds its range check due.
+/// A channel whose periodic effect ticks once a second pays at that tick; any other channel pays at
+/// each Aura pass that finds one of its other Auras due.
 fn pays_now(ctx: &ReducerContext, due: &[Aura], caster_guid: u64, spell_id: u32) -> bool {
     let of_channel = |aura: &Aura| aura.caster_guid == caster_guid && aura.spell_id == spell_id;
+    let pays_on_tick = |aura: &Aura| {
+        of_channel(aura)
+            && is_periodic_effect(aura)
+            && i64::from(aura.period_ms) * 1_000 == SECOND_MICROS
+    };
+    if due.iter().any(&pays_on_tick) {
+        return true;
+    }
     due.iter()
-        .any(|aura| of_channel(aura) && is_periodic_effect(aura))
-        || !ctx
+        .any(|aura| of_channel(aura) && !is_periodic_effect(aura))
+        && !ctx
             .db
             .game_aura()
             .by_caster()
             .filter(caster_guid)
-            .any(|aura| of_channel(&aura) && is_periodic_effect(&aura))
+            .any(|aura| pays_on_tick(&aura))
 }
 
 /// False when the caster could not pay and the channel ended.

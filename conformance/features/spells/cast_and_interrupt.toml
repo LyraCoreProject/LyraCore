@@ -1,7 +1,7 @@
 schema_version = 1
 id = "cast_and_interrupt"
 system = "spells"
-scope = "A Character can cast and interrupt spells and cancel active auras. A periodic Aura deals each tick when it falls due, the last one at the Aura's end, as vmangos Aura::Update does."
+scope = "A Character can cast and interrupt spells and cancel active auras. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
 replies = ["0x0131", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
@@ -718,12 +718,12 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/periodic_ticks.rs"
-function = "the_tick_due_at_an_auras_end_lands_before_a_dispel_at_that_instant"
+function = "the_tick_due_at_an_auras_end_lands_before_a_dispel_right_after_the_end"
 rung = "durable_module"
 
 [[tests]]
 path = "module/tests/periodic_ticks.rs"
-function = "the_tick_due_at_an_auras_end_lands_before_a_refresh_at_that_instant"
+function = "a_refresh_restarts_the_tick_timer"
 rung = "durable_module"
 
 [[tests]]
@@ -1108,6 +1108,18 @@ symbol = "WorldSession::HandleCastSpellOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "An Aura of type 20 or 21 (ObsModHealth, ObsModMana), imported as A_MOD_HEALTH_POWER, or of type 62 (PeriodicHealthFunnel), imported as A_INERT, never ticks: food and drink such as Refreshing Red Apple (29055), Cannibalize (20578), Blood Siphon (24322) and Blood Funnel (24617) restore or move nothing over time. vmangos Aura::PeriodicTick deals each of these types. In the World Source 16 spells carry type 20 or 21 and 2 carry type 62 with a positive amplitude, and 18 carry no other periodic type."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Source reading, not measured. aura_mod_to_kind maps ObsModHealth and ObsModMana to A_MOD_HEALTH_POWER and leaves type 62 to A_INERT; module/src/spell/scheduler.rs tick_due deals only A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_ENERGIZE and the two trigger kinds. At d9173eca, SpellAuras.cpp Aura::PeriodicTick handles SPELL_AURA_OBS_MOD_HEALTH, SPELL_AURA_OBS_MOD_MANA and SPELL_AURA_PERIODIC_HEALTH_FUNNEL. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the Aura type under effect 6 or 35 with a positive amplitude."
+
+[[known_gaps]]
+description = "A periodic Aura left behind after a stall, such as a Shard that was down, deals every missed tick in quick succession, one for each wake firing, until it catches up. vmangos Aura::Update deals one tick and restarts the timer at zero when the timer is more than a period behind, so it drops the backlog."
+path = "module/src/spell/periodic_tick.rs"
+symbol = "tick_periodic_effects"
+evidence = "Source reading, not measured. tick_due moves next_tick_micros by one period per tick, so a tick still in the past arms the wake again at once. At d9173eca, SpellAuras.cpp 561-564 sets m_periodicTimer to 0 when it is below -periodictime."
 
 [[known_gaps]]
 description = "An Aura goes at the first Aura pass at or after its end, up to a second late, so its holder keeps its effect, and a channel's caster keeps channelling, until then. vmangos Unit::_UpdateSpells removes a holder on the map update its duration reaches zero. In the World Source 4,305 spells apply an Aura with a finite duration."

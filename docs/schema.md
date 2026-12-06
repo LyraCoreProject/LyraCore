@@ -1686,14 +1686,17 @@ both default to 0 and a CREATE carries only the nonzero fields.
 
 ### Periodic ticks
 
-A periodic damage, heal, energize, trigger or self-trigger Aura ticks at its due time, as vmangos
-`Aura::Update` does on its 100 ms map update. `game_periodic_tick_schedule` holds at most one row,
-due at the earliest such tick to come: an Aura write that sets a sooner `next_tick_micros` brings it
-forward, and each firing deals every tick due, then arms the next. A firing reads
-`game_aura.by_next_tick` from its own due time to now, then on to the next periodic Aura; once none
-is left, the wake fires at most once more and stays gone. The tick due at an Aura's end lands at
-that end, so a dispel, refresh, death, Transfer or new cast after the end cannot lose it. The table
-holds no Character's rows.
+A periodic damage, heal, energize, trigger or self-trigger Aura ticks on the first 100 ms map update
+at or after its due time, as vmangos `Aura::Update` does on its map update (`MapUpdateInterval`
+100). The next tick keeps the due time's cadence, not the update's. `game_periodic_tick_schedule`
+holds at most one row, on the map update of the earliest tick owed (a tick due no later than its
+Aura's end, outside a Ground Area): an Aura write that sets a sooner `next_tick_micros` brings it
+forward, and each firing deals every tick due, then arms the next. The wake fires at most 10 times a
+second however many Auras tick. A firing reads `game_aura.by_next_tick` from the earliest due time
+it holds to now, then on to the next owed tick. Once no owed tick is left, it fires at most once
+more and is gone. The tick due at an Aura's end lands on that end's map update, so a dispel,
+refresh, death, Transfer or new cast after it cannot lose the tick. The table holds no Character's
+rows.
 
 The Aura pass, `game_aura_schedule` once a second, sheds expired Auras, spreads area Auras, runs
 channel range checks and charm heartbeats, and deals any periodic tick still overdue, as after the
@@ -1706,12 +1709,14 @@ publish that adds the wake. A Ground Area's Auras tick in the Ground Area pass.
 the spell's Auras. Health pays while it exceeds the cost and power while it covers it; otherwise the
 channel ends, its Auras go and the caster gets `SPELL_FAILED_FIZZLE`.
 
-A channel pays as its periodic effect ticks, once for each holder whose Aura is a second old or
-more. Every 1.12 spell with the cost, each Health Funnel rank and Reconstruct, ticks once a second,
-so it pays at each whole second of the channel, as vmangos does. A channel without a periodic effect
-pays at each Aura pass, once a second, so its first charge lands 1 to 2 seconds after the Aura, and
-a skipped pass loses its charge, as vmangos resets its timer to one second instead of carrying the
-late time. A dead holder pays nothing.
+A channel whose periodic effect ticks every 1,000 ms pays at that tick, once for each holder whose
+Aura is a second old or more. Every 1.12 spell with the cost, each Health Funnel rank and
+Reconstruct, ticks so, and pays on the map update after each whole second of the channel, as vmangos
+does. Any other channel pays at each Aura pass that finds one of its Auras without a periodic effect
+due, as a channel range check is: once a second, so its first charge lands 1 to 2 seconds after the
+Aura, and a skipped pass loses its charge, as vmangos resets its timer to one second instead of
+carrying the late time. A channel whose Auras all tick at another period pays nothing; no 1.12
+spell is one. A dead holder pays nothing.
 
 A spell with `SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS` (0x800), such as every Health Funnel rank,
 pays once a charge while its Aura stays on its channel target, the caster for a self channel. This

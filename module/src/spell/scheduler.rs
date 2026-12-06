@@ -288,8 +288,7 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
     expires_at <= now && eff_kind != A_STEALTH
 }
 
-/// Whether the Aura deals, heals, energizes or triggers on a tick still to come; the periodic tick
-/// wake deals those ticks when they fall due.
+/// Whether the Aura deals, heals, energizes or triggers on a tick still to come.
 pub(crate) fn is_periodic_effect(aura: &Aura) -> bool {
     matches!(
         aura.eff_kind,
@@ -311,7 +310,7 @@ pub(crate) fn owes_last_tick(aura: &Aura) -> bool {
 }
 
 /// Whether the pass at `now` ticks the Aura: up to its end, and past it only for a tick owed.
-pub(super) fn ticks_at(aura: &Aura, now: Timestamp) -> bool {
+fn ticks_at(aura: &Aura, now: Timestamp) -> bool {
     aura.period_ms > 0 && (aura.expires_at >= now || owes_last_tick(aura))
 }
 
