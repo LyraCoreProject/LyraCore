@@ -1,9 +1,7 @@
-use spacetimedb::{
-    reducer, sats::bsatn, table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration,
-};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration};
 
 use super::super::package_actor::{facts, game_package_party_authority, PackagePartyAuthority};
-use super::{encode, game_party_character, game_realm_party_command, PartyCharacter};
+use super::{game_party_character, PartyCharacter};
 use crate::{
     group::{self, game_group_invite, GroupAction, Plane},
     package_account::game_package_account,
@@ -77,6 +75,7 @@ pub fn refresh_package_party(ctx: &ReducerContext, refresh: PackagePartyRefresh)
 
 #[derive(SpacetimeType, Clone, Copy)]
 pub(crate) enum Action {
+    /// Sent before Peer Reports carried Package presence; a call from then still applies.
     Presence,
     Invite(u64),
     Accept,
@@ -90,32 +89,54 @@ pub(crate) struct Invitation {
     pub inviter: u64,
 }
 
+/// The body of a Package command in the outbox from before Peer Calls.
 #[derive(SpacetimeType)]
-struct Command {
+pub(super) struct Command {
     authority: PackagePartyAuthority,
     action: Action,
 }
 
+#[derive(SpacetimeType)]
+pub(crate) struct PackageCall {
+    pub character: PartyCharacter,
+    pub authority: PackagePartyAuthority,
+    pub action: Action,
+}
+
+impl PackageCall {
+    pub(super) fn before_calls(character: PartyCharacter, command: Command) -> Self {
+        Self {
+            character,
+            authority: command.authority,
+            action: command.action,
+        }
+    }
+}
+
+// A Package command goes only to a Realm Shard that is a Peer Shard; one that cannot go, or is too
+// large to send, is logged and dropped, as a refused one is.
 fn queue(
     ctx: &ReducerContext,
     character: PartyCharacter,
     authority: PackagePartyAuthority,
     action: Action,
 ) {
-    let Some(realm) = realm_shard(ctx) else {
+    let Some(realm) = realm_shard(ctx).filter(|realm| crate::peer::is_peer(ctx, *realm)) else {
+        spacetimedb::log::warn!(
+            "a Package Group command of Character {} is dropped: no Peer Realm Shard",
+            authority.guid
+        );
         return;
     };
     let guid = authority.guid;
-    let command = super::RealmPartyCommand {
-        id: 0,
-        database: crate::remote_bindings::peer::Identity(realm),
-        character: encode(&character),
-        opcode: super::PACKAGE_COMMAND,
-        body: encode(&Command { authority, action }),
-    };
-    if let Err(oversized) = crate::peer::queue(ctx.db.game_realm_party_command(), command) {
+    let call = super::Message::Package(PackageCall {
+        character,
+        authority,
+        action,
+    });
+    if let Err(oversized) = super::super::peer_call::try_send(ctx, realm, &call) {
         spacetimedb::log::error!(
-            "a Package party command of Character {guid} is dropped: {oversized}"
+            "a Package Group command of Character {guid} is dropped: {oversized}"
         );
     }
 }
@@ -172,14 +193,14 @@ pub(crate) fn submit(ctx: &ReducerContext, guid: u64, action: Action) -> Result<
     Ok(true)
 }
 
-pub(super) fn apply(
-    ctx: &ReducerContext,
-    character: PartyCharacter,
-    body: &[u8],
-) -> Result<(), String> {
-    let command: Command = bsatn::from_slice(body).map_err(|error| error.to_string())?;
-    super::super::package_actor::admit(ctx, &character, command.authority)?;
-    if let Action::Presence = command.action {
+pub(super) fn apply(ctx: &ReducerContext, call: PackageCall) -> Result<(), String> {
+    let PackageCall {
+        character,
+        authority,
+        action,
+    } = call;
+    super::super::package_actor::admit(ctx, &character, authority)?;
+    if let Action::Presence = action {
         record_presence(ctx, character);
         return Ok(());
     }
@@ -191,7 +212,8 @@ pub(super) fn apply(
     if !super::online(ctx, guid) {
         return Err("Package Character is not active".into());
     }
-    let action = match command.action {
+    let action_kind = action;
+    let action = match action {
         Action::Invite(target) => GroupAction::Invite(target),
         Action::Accept | Action::Answer(_) => {
             let invite = ctx
@@ -201,7 +223,7 @@ pub(super) fn apply(
                 .filter(guid)
                 .next()
                 .ok_or("Group invitation expired")?;
-            if matches!(command.action, Action::Answer(expected) if invite.inviter_guid != expected.inviter || invite.id != expected.id)
+            if matches!(action_kind, Action::Answer(expected) if invite.inviter_guid != expected.inviter || invite.id != expected.id)
             {
                 return Err("Group invitation changed".into());
             }

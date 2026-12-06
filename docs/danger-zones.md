@@ -827,6 +827,24 @@ lease until the entry expires. Publish the Realm Shard and its World Shards toge
 
 Publish B deletes the five outboxes, their receivers and result reducers.
 
+### Party outbox removal
+
+Group requests, Realm chat lines, Meeting Stone requests, the first leg of an Instance reset and
+Package Group commands travel as [Peer Calls](architecture.md#peer-calls) of the Party kind (7).
+This release is publish A ([Removing a table](#removing-a-table)) for `game_realm_party_command`;
+it keeps `idc_realm_party_command` and `realm_party_command_answered`, so a command queued before
+the publish still completes and its player hears its result.
+
+On a split Realm, a Realm Shard on the older Module cannot decode the new kind: Group requests and
+chat lines answer unavailable, and a Package Group command is logged and dropped. Nothing is
+resent. Publish the Realm Shard and its World Shards together, with gameplay closed: a command still
+queued in `game_realm_party_command` (a kick) could land after a newer Peer Call (an invite of the
+same Character), and chat lines could reorder the same way.
+
+This release completes ADR 0010 step 2. Publish B deletes the outbox and its two reducers, and can
+drop every outbox of steps 2 and 3 in one client-breaking publish, with gameplay closed, once every
+Shard runs each step's publish A.
+
 ### Guild outbox removal
 
 Guild and petition commands travel as [Peer Calls](architecture.md#peer-calls) of the Guild kind
@@ -838,7 +856,8 @@ Character's next login reconciles its charters.
 
 On a split Realm, a Realm Shard on the older Module cannot decode the new kind: a command answers
 unavailable, a charter purchase or emblem refunds at once, and a Close or Reconcile resends until
-it is published. Publish the Realm Shard and its World Shards together.
+it is published. Publish the Realm Shard and its World Shards together, with gameplay closed: a
+command still queued in `game_realm_guild_command` could land after a newer one.
 
 Publish B deletes the outbox and its two reducers. It also needs no `game_guild_transaction` row
 with a refused Close or Reconcile, which only a Shard on the older Module writes:
@@ -1377,6 +1396,13 @@ trap after the rewrite can leave that stale entry in place of the retry.
 `game_trainer_spell` gains `required_skill` and `required_skill_value`, END-appended with default
 0. Reimport the `trainers` family straight after the publish; until then a Character can buy any
 rank or recipe its level allows.
+
+### Quest acceptance migration
+
+The private `game_quest_acceptance` table is new and starts empty; a new table disconnects no
+client. It holds each quest's auto-complete mark, start spell and breadcrumb target. Reimport the
+`quests` family straight after the publish; until then no quest is auto-complete, casts a start
+spell or is a breadcrumb. No `debug_repair_after_publish` is needed.
 
 ### Quest and gossip script migration
 

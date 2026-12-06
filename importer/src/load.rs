@@ -1154,6 +1154,7 @@ mod tests {
         ("quests", "game_creature_quest"),
         ("quests", "game_gameobject_quest"),
         ("quests", "game_mail_loot"),
+        ("quests", "game_quest_acceptance"),
         ("quests", "game_quest_availability"),
         ("quests", "game_quest_cast_objective"),
         ("quests", "game_quest_emote"),
