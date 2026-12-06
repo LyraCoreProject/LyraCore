@@ -58,9 +58,9 @@ symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.menu-script confirms it. conformance/vmangos-port-census/gossip.md holds the 8 before the change."
 
 [[known_gaps]]
-description = "A quest giver hello starts no greeting script. vmangos runs the gossip hello flow there, which reaches Player::GetGossipTextId when the Character has no quest to see, or two or more at a creature without the gossip flag. 1 source creature template with a scripted greeting is a quest giver (11064), and it also has the gossip flag."
+description = "A quest giver hello does not run the gossip hello flow that vmangos runs there. The Module opens the window of a single quest, else it sends SMSG_QUESTGIVER_QUEST_LIST titled \"Greetings.\" with no emote, and it starts no greeting script. vmangos takes the quest route only for a creature that has a quest and neither the gossip nor the vendor flag, and its list of two or more takes the title and emote from the greeting's broadcast text. Otherwise it sends SMSG_GOSSIP_MESSAGE with the options and the greeting, so a quest giver with no quest left shows its greeting there and an empty list here. vmangos starts the greeting script on every such hello except two: one that only teaches a flight path with no quest to see, and one for a single quest at a creature with neither flag. At the pin 1209 creature templates are quest givers with neither flag, 3 of them with a gossip menu, and 296 more have the vendor flag and no gossip flag. The 1 quest giver with a scripted greeting (11064) has the gossip flag, so vmangos always starts its script and the Module only on a gossip hello."
 path = "module/src/native/quest.rs"
-symbol = "receive"
+symbol = "menu"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 QuestHandler.cpp WorldSession::HandleQuestgiverHelloOpcode, Player.cpp Player::SendPreparedGossip and Player::SendPreparedQuest."
 
 [[known_gaps]]
