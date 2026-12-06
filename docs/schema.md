@@ -108,6 +108,14 @@ Prerequisite rows hold the predecessors vmangos adds beyond a positive `PrevQues
 `PrevQuestId` and each quest whose `NextQuestId` names the quest, with `must_be_active` for a
 negative link. `prev_quest_id` keeps the positive `PrevQuestId`, so Packages can still set one.
 
+`game_quest_acceptance` holds the three source rules a quest has beyond its template, one row for a
+quest with any of them: `auto_complete` (`Method` 0, which makes the giver mark the quest as
+complete before it is taken, and its ender too), `start_spell` (`SrcSpell`, cast on the Character at
+acceptance) and `breadcrumb_for` (`BreadcrumbForQuestId`). A breadcrumb is offered only while its
+target can be taken, and its target closes while a breadcrumb to it, direct or through other
+breadcrumbs, is in the log unrewarded. The import keeps a breadcrumb row only for a target it
+imports.
+
 `game_quest_script` and `game_gossip_script` hold the source scripts a creature starts. A quest's
 row holds its `StartScript` and `CompleteScript`, 0 for none, and `start_script_credits`: the
 acceptance script gives the quest's own event credit, so the quest cannot be shared. A gossip row
