@@ -464,6 +464,17 @@ pub struct SpellThreat {
     pub inverse_effect_mask: u8,
 }
 
+// vmangos `spell_target_position`: where a spell aimed at TARGET_LOCATION_DATABASE (17) goes.
+#[table(accessor = game_spell_target_position)]
+pub struct SpellTargetPosition {
+    #[primary_key]
+    pub spell_id: u32,
+    pub map_id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
 #[table(accessor = game_spell_proc_event)]
 pub struct SpellProcEvent {
     #[primary_key]
@@ -568,6 +579,7 @@ crate::outside_table_catalog!(
     game_item_aura,
     game_item_aura_expiry,
     game_spell_form,
+    game_spell_target_position,
     game_spell_threat
 );
 

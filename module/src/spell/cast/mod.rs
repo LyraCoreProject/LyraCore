@@ -7,17 +7,18 @@ mod targeting;
 pub(crate) use impact::land_spell_impact;
 pub(crate) use resolve::{
     apply_item_auras, apply_spell_auras, apply_spell_auras_with_amount, begin_cast,
-    begin_loaded_cast, cast_aura_triggered, cast_triggered, cast_unseen_on_self, charge_spell_cost,
-    check_cast_start_gates, check_list_cast_gates, clear_dead_callback_cast_admission,
-    complete_cast, global_cooldown_end, is_area_spell, record_spell_cooldown, refund_avoided_cost,
-    resolve_cast, start_creature_spell, start_list_spell, start_spell_cooldown, CastRequest,
-    CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget,
-    LoadedSpell,
+    begin_loaded_cast, cast_aura_triggered, cast_periodic_trigger, cast_triggered,
+    cast_unseen_on_self, charge_spell_cost, check_cast_start_gates, check_list_cast_gates,
+    clear_dead_callback_cast_admission, complete_cast, global_cooldown_end, is_area_spell,
+    record_spell_cooldown, refund_avoided_cost, resolve_cast, start_creature_spell,
+    start_list_spell, start_spell_cooldown, CastRequest, CreatureSpellCasterAdmission,
+    CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget, LoadedSpell,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use targeting::blink_forward;
 pub(crate) use targeting::{
     apply_direct_heal, apply_effect, aura_apply, aura_has_visible_slot, aura_points,
-    displaces_other_rank, faction_target_violation, helps_units, place_aura, queued_strike_chain,
-    recipe_reagents, revive_amount, select_targets, spell_misses, AuraPlacement, ItemGrantOutcome,
+    displaces_other_rank, faction_target_violation, frozen_eff_p1, helps_units, place_aura,
+    queued_strike_chain, recipe_reagents, revive_amount, select_targets, spell_misses,
+    AuraPlacement, ItemGrantOutcome,
 };
