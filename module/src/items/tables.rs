@@ -443,6 +443,9 @@ pub struct NpcVendor {
     pub restock_seconds: u32,
     #[default(0u32)]
     pub stock_flags: u32,
+    /// vmangos `npc_vendor.condition_id`, held by the buyer with the vendor as source; 0 for none.
+    #[default(0u32)]
+    pub condition_id: u32,
 }
 
 #[table(accessor = game_vendor_stock, index(accessor = by_vendor, btree(columns = [vendor_guid])))]

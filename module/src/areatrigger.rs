@@ -13,6 +13,9 @@ pub struct AreatriggerTeleport {
     pub z: f32,
     pub o: f32,
     pub name: String,
+    /// vmangos `required_condition`, held by the Character entering; 0 for none.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -311,9 +314,19 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
         .game_areatrigger_teleport()
         .trigger_id()
         .find(trigger_id)
-        .map(|t| (t.target_map, t.x, t.y, t.z, t.o));
+        .map(|t| (t.target_map, t.x, t.y, t.z, t.o, t.condition_id));
     crate::quest::on_areatrigger_entered(ctx, player_guid, trigger_id);
-    if let Some((target_map, x, y, z, o)) = teleport_target {
+    if let Some((target_map, x, y, z, o, condition_id)) = teleport_target {
+        // vmangos checks the condition with the Character as target and source, except for a GM,
+        // and shows the trigger's message, which the import does not carry.
+        if condition_id != 0
+            && !crate::auth::is_game_master(ctx, player_guid)
+            && !crate::condition::Check::for_character(ctx, player_guid)
+                .source(crate::condition::Party::Unit(player_guid))
+                .holds(condition_id)
+        {
+            return;
+        }
         crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, target_map);
         if crate::instance::raid_entry_refused(ctx, player_guid, target_map) {
             crate::native::instance::raid_group_required(ctx, player_guid);

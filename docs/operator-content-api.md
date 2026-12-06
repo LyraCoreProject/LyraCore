@@ -15,7 +15,7 @@ durable tests are in `module/tests/operator_content.rs` and `module/tests/operat
 
 ## Which database
 
-Call the Realm's Shard, `lyracore` on a local Realm. Every map is in that one Shard.
+Call the Shard that holds the map you edit. A local Realm has one Shard, `lyracore`.
 
 ## Who can call
 
@@ -37,37 +37,9 @@ safe as that claim. Claim the Operator immediately after each publish.
 | `operator_apply_spawn_edits` | `edits: Vec<SpawnEdit>` | Applies a list of spawn edits, in order, in one transaction. |
 | `operator_apply_item_edits` | `edits: Vec<ItemEdit>` | Creates or updates item templates and replaces vendor offers, in order, in one transaction. |
 
-The argument types:
+The argument and `SpawnEdit` types are in `module/src/operator_content.rs`.
 
-```text
-CreatureSpawnPlacement { map_id: u32, x: f32, y: f32, z: f32, orientation: f32,
-                         movement_type: u8, respawn_secs: u32 }
-WaypointPoint          { x: f32, y: f32, z: f32 }
-GameObjectSpawnFields  { template_entry: u32, map_id: u32, x: f32, y: f32, z: f32,
-                         orientation: f32, state: u8,
-                         rotation_0: f32, rotation_1: f32, rotation_2: f32, rotation_3: f32 }
-SpawnEdit = createCreature       { entry, placement }
-          | updateCreature       { guid, placement }
-          | deleteCreature       guid
-          | setCreatureWaypoints { guid, points }
-          | createGameObject     GameObjectSpawnFields
-          | updateGameObject     { guid, fields }
-          | deleteGameObject     guid
-```
-
-SpacetimeDB 2.7 names enum variants in camelCase in JSON. A call through the HTTP API or the CLI
-looks like this:
-
-```bash
-spacetime call <db> operator_update_creature_spawn -- 17379390972424617985 \
-  '{"map_id":0,"x":-8930.0,"y":-130.0,"z":82.5,"orientation":1.5,"movement_type":0,"respawn_secs":120}'
-
-spacetime call <db> operator_apply_spawn_edits -- '[
-  {"createCreature": {"entry": 620, "placement": {"map_id":0,"x":-8925.0,"y":-132.0,"z":82.0,
-                                                   "orientation":0.0,"movement_type":1,"respawn_secs":0}}},
-  {"deleteGameObject": 17370383762768003073}
-]'
-```
+JSON names enum variants in camelCase.
 
 ## Character teleport
 
@@ -148,92 +120,13 @@ values. `{name:?}` is Rust debug string formatting, including quotes and escapin
 One `info` line after success records the caller, Character guid, escaped requested name,
 online or offline path, and destination. A Refusal emits no successful teleport log.
 
-### Call example
-
-Use the CLI identity for the Realm's Owner Token and select the intended Realm server:
-
-```bash
-spacetime call --server <server-url> <db> operator_teleport_character -- \
-  '"Tester"' 0 -8949.95 -132.493 83.5312 0.0
-```
-
-The positional JSON argument array, also used by the HTTP reducer endpoint, is:
-
-```json
-["Tester",0,-8949.95,-132.493,83.5312,0.0]
-```
-
-The CLI takes each array element as a separate argument. It does not take the whole array as
-one argument. Saved Character positions survive content imports.
+Saved Character positions survive content imports.
 
 ## Item arguments
 
 ```text
 operator_apply_item_edits(edits: Vec<ItemEdit>) -> Result<(), String>
-ItemEdit = createItem      { fields: ItemFields }
-         | updateItem      { entry: u32, fields: ItemFields }
-         | setVendorOffers { creature_entry: u32, offers: Vec<VendorOffer> }
-VendorOffer { item_entry: u32, max_count: u32 }
-ItemFields {
-    class: u8,
-    subclass: u8,
-    name: String,
-    display_id: u32,
-    quality: u8,
-    inventory_type: u8,
-    item_level: u8,
-    required_level: u8,
-    max_durability: u32,
-    buy_price: u32,
-    sell_price: u32,
-    max_stack: u32,
-    damage_min: f32,
-    damage_max: f32,
-    delay_ms: u32,
-    stat_strength: i32,
-    stat_agility: i32,
-    stat_stamina: i32,
-    stat_intellect: i32,
-    stat_spirit: i32,
-    stat_crit: i32,
-    stat_hit: i32,
-    stat_armor: i32,
-    block_value: i32,
-    restores_power: bool,
-    spellid_1: u32,
-    spelltrigger_1: u8,
-    spellid_2: u32,
-    spelltrigger_2: u8,
-    container_slots: u8,
-    sheath: u8,
-    bonding: u8,
-    holy_res: i32,
-    fire_res: i32,
-    nature_res: i32,
-    frost_res: i32,
-    shadow_res: i32,
-    arcane_res: i32,
-    spellid_3: u32,
-    spelltrigger_3: u8,
-    spellid_4: u32,
-    spelltrigger_4: u8,
-    spellid_5: u32,
-    spelltrigger_5: u8,
-    required_skill: u32,
-    required_skill_rank: u32,
-    required_reputation_faction: u32,
-    required_reputation_rank: u32,
-    max_count: u32,
-    item_flags: u32,
-    page_text: u32,
-    start_quest: u32,
-    bag_family: u32,
-    buy_count: u32,
-    food_type: u8,
-    allowed_class: u32,
-    allowed_race: u32,
-    random_property: u32,
-}
+ItemEdit, VendorOffer and ItemFields are in `module/src/operator_content/items.rs`
 ```
 
 Every `ItemFields` member is required. An update replaces every column except `entry` and the kept
@@ -246,86 +139,6 @@ so a created item's Chance on Hit rolls the spell's proc chance, its spells have
 and it needs no spell or honor rank. The exhaustive constructor in the Module keeps this type in
 step with the table.
 There is no item delete. Instances, loot, quests and vendors can refer to an item.
-
-This is a complete create edit. Pass an array of edits as the reducer's sole argument. The HTTP
-call body wraps that argument once more, as `[[edit, ...]]`.
-
-```json
-{
-  "createItem": {
-    "fields": {
-      "class": 2,
-      "subclass": 7,
-      "name": "Meld blade",
-      "display_id": 0,
-      "quality": 1,
-      "inventory_type": 21,
-      "item_level": 0,
-      "required_level": 0,
-      "max_durability": 0,
-      "buy_price": 0,
-      "sell_price": 0,
-      "max_stack": 1,
-      "damage_min": 2.0,
-      "damage_max": 4.0,
-      "delay_ms": 2000,
-      "stat_strength": 0,
-      "stat_agility": 0,
-      "stat_stamina": 0,
-      "stat_intellect": 0,
-      "stat_spirit": 0,
-      "stat_crit": 0,
-      "stat_hit": 0,
-      "stat_armor": 0,
-      "block_value": 0,
-      "restores_power": false,
-      "spellid_1": 0,
-      "spelltrigger_1": 0,
-      "spellid_2": 0,
-      "spelltrigger_2": 0,
-      "container_slots": 0,
-      "sheath": 0,
-      "bonding": 0,
-      "holy_res": 0,
-      "fire_res": 0,
-      "nature_res": 0,
-      "frost_res": 0,
-      "shadow_res": 0,
-      "arcane_res": 0,
-      "spellid_3": 0,
-      "spelltrigger_3": 0,
-      "spellid_4": 0,
-      "spelltrigger_4": 0,
-      "spellid_5": 0,
-      "spelltrigger_5": 0,
-      "required_skill": 0,
-      "required_skill_rank": 0,
-      "required_reputation_faction": 0,
-      "required_reputation_rank": 0,
-      "max_count": 0,
-      "item_flags": 0,
-      "page_text": 0,
-      "start_quest": 0,
-      "bag_family": 0,
-      "buy_count": 1,
-      "food_type": 0,
-      "allowed_class": 1503,
-      "allowed_race": 255,
-      "random_property": 0
-    }
-  }
-}
-```
-
-The other variants have these shapes, with the same complete fields object for an update:
-
-```text
-{"updateItem": {"entry": 5200500, "fields": ItemFields}}
-{"setVendorOffers": {"creature_entry": 620, "offers": [
-  {"item_entry": 5200500, "max_count": 0},
-  {"item_entry": 25, "max_count": 3}
-]}}
-```
 
 An empty `offers` list clears the vendor. `slot` is the zero-based list index. Vendor row IDs are
 explicit `max + 1` values, allocated before deleting the old rows. Imported explicit IDs do not
@@ -341,8 +154,7 @@ non-spatial vendor table at most once. These reads do not change the spatial sca
 
 The range starts after the curated range, which ends at 5,200,499. Trainer overrides use
 5,200,000 through 5,200,499. Fixture-Reserved items use 5,090,000 through 5,099,999, and the next
-reserved band is the Package Spell Range at 6,000,000. The local vmangos snapshot at source revision `4641790`
-had 20,034 item rows, a highest entry of 25,818, and no entries in this range. The ceiling also fits
+reserved band is the Package Spell Range at 6,000,000. The ceiling also fits
 the 24-bit creature-entry limit, 16,777,215. Creature, gameobject and quest template allocation can
 use this range later; this reducer allocates only item entries.
 
@@ -482,7 +294,9 @@ Spawn reducers refuse:
   [pooled gameobject update](#what-an-edit-does-to-the-world).
 
 `respawn_secs` takes any value. `u32::MAX` means the creature does not come back after it dies, the
-same value an encounter wave uses.
+same value an encounter wave uses. An update that changes it drops the spawn's respawn range. A
+created spawn has no wander distance, spawn flags or rest state of its own and starts full; an
+update keeps the spawn's.
 
 ## Spawn limits
 
@@ -607,39 +421,22 @@ The JSON variant names use camelCase; payload fields use snake_case. Send the ar
 reducer's sole argument. All fields are required, including zero values. The examples below are
 complete JSON payloads. Use a faction template, items and spells present in the target Realm.
 
-### Types and examples
+### Fields and lists
 
 `CreatureFields` contains every `game_creature_template` column except `entry`,
 `mechanic_immune_mask`, `call_for_help_range`, `school_immune_mask`, `mana`, `max_level_mana`,
-`unit_class`, `civilian` and `racial_leader`. A created template has no mechanic or school
-immunity, a call for help range of 5 yards, no mana and unit class 0, and is neither a civilian nor
-a racial leader, and an update keeps the template's own. A template copied from an
+`unit_class`, `civilian`, `racial_leader`, `mount_display_id`, `aura_1` to `aura_4`,
+`damage_school`, `immunity_flags`, `spawn_spell_id` and `traits`. A created template has no
+mechanic or school immunity, a call for help range of 5 yards, no mana and unit class 0, is neither
+a civilian nor a racial leader, deals physical melee damage, and has no mount, Auras, spawn spell,
+immunity flags or traits, and an update keeps the template's own. A template copied from an
 imported boss, such as Meld's new creature from a base, can therefore be stunned, feared and
 polymorphed. A client that builds `CreatureFields` from a `game_creature_template` row leaves those
 columns out.
 
-| Type | Fields |
-| --- | --- |
-| `String` | `name`, `subname` |
-| `f32` | `scale` |
-| `u8` | `creature_type`, `creature_family`, `rank`, `trainer_type`, `trainer_class` |
-| `u32` | `display_id`, `level`, `health`, `faction_template`, `npc_flags`, `unit_flags`, `type_flags`, `base_attack_time_ms`, `money_min`, `money_max`, `max_level`, `max_level_health`, `aggro_range`, `damage_min`, `damage_max`, `armor`, `pickpocket_loot_id`, `skin_loot_id` |
-
-Create a template:
-
-```json
-[{"createCreature":{"fields":{"name":"Meld scout","subname":"Watchkeeper","display_id":100,"level":10,"health":250,"faction_template":35,"npc_flags":1,"unit_flags":0,"creature_type":7,"creature_family":0,"type_flags":0,"rank":0,"scale":1.0,"base_attack_time_ms":2000,"money_min":0,"money_max":10,"max_level":10,"max_level_health":250,"aggro_range":0,"damage_min":5,"damage_max":10,"armor":50,"pickpocket_loot_id":0,"skin_loot_id":0,"trainer_type":0,"trainer_class":0}}}]
-```
-
 The first empty-range allocation is 5,200,500. Later allocations use the highest existing creature
 entry in 5,200,500 through 5,999,999 plus one. Item entries have their own high-water mark. Read
 `game_creature_template` to get the created entry; reducers do not return it.
-
-Update that template:
-
-```json
-[{"updateCreature":{"entry":5200500,"fields":{"name":"Meld captain","subname":"Watchkeeper","display_id":200,"level":10,"health":300,"faction_template":35,"npc_flags":129,"unit_flags":0,"creature_type":7,"creature_family":0,"type_flags":0,"rank":0,"scale":1.0,"base_attack_time_ms":2000,"money_min":0,"money_max":10,"max_level":10,"max_level_health":300,"aggro_range":0,"damage_min":5,"damage_max":10,"armor":50,"pickpocket_loot_id":0,"skin_loot_id":0,"trainer_type":0,"trainer_class":0}}}]
-```
 
 The published input types are `OperatorCreatureDisplay` and `OperatorCreatureSpell`, distinct
 from the table row types. In the reducer source they are `CreatureDisplay` and `CreatureSpell`.
@@ -654,10 +451,6 @@ it is set again. No client display catalogue is required in the Realm; display i
 nonzero, but the Operator must choose models that the client has. Gender and bounding radius
 lookups use the display id across entries, so keep metadata for the same model consistent.
 
-```json
-[{"setCreatureDisplays":{"entry":5200500,"displays":[{"display_id":100,"scale":1.0,"weight":1,"gender":0,"bounding_radius":0.389},{"display_id":200,"scale":1.5,"weight":3,"gender":1,"bounding_radius":0.5}]}}]
-```
-
 `LootRow` has `item_entry: u32`, `chance_bp: u32`, `min_count: u32`, `count: u32`,
 `group_id: u32`, and `quest_only: bool`. `SkinRow` has the same fields except `quest_only`.
 Every field of a loot row is required. A dropped row gives a stack drawn evenly from `min_count`
@@ -669,46 +462,20 @@ and zero never drops. A nonzero group gets one roll over cumulative weights on t
 leaves a 25% chance of no drop. A total above 10,000 is refused so later rows remain reachable.
 Counts must be positive, and a `min_count` above `count` is refused. Empty lists remove all rows.
 
-```json
-[{"setCreatureLoot":{"creature_entry":5200500,"rows":[{"item_entry":25,"chance_bp":7500,"min_count":1,"count":3,"group_id":1,"quest_only":false}]}}]
-```
-
 Pickpocket lists are keyed by creature entry. `pickpocket_loot_id` records the import source's
 identifier; the importer resolves it before storing rows. Editing that template field does not
 select a different pickpocket list.
-
-```json
-[{"setPickpocketLoot":{"creature_entry":5200500,"rows":[{"item_entry":25,"chance_bp":10000,"min_count":0,"count":1,"group_id":0,"quest_only":false}]}}]
-```
 
 Skinning lists use a nonzero `skin_loot_id`, shared by every template that names it. This variant
 can create a list before a template refers to it. Set the template's `skin_loot_id` separately. When a skinning roll produces no winner, the
 existing profession logic grants one Light Leather, item 2318. Removing the list preserves that
 fallback.
 
-```json
-[{"setSkinningLoot":{"skin_loot_id":42,"rows":[{"item_entry":25,"chance_bp":10000,"min_count":0,"count":1,"group_id":0}]}}]
-```
-
 `CreatureSpell` has `spell_id: u32`, `priority: u8`, `condition: u8`, and `condition_value: u8`.
 Condition 0 is always, 1 is self health below the given percent from 0 through 100, 2 is target
 missing this spell's aura, and 3 is self missing this spell's aura. Higher priorities run first. Only condition 1 reads
 `condition_value`. The AI reads both spell tables fresh when choosing a cast. Authored Casting
 can suppress these lists. Existing casts and cooldowns remain.
-
-```json
-[{"setCreatureSpells":{"creature_entry":5200500,"spells":[{"spell_id":133,"priority":7,"condition":1,"condition_value":25}]}}]
-```
-
-```json
-[{"setCreatureCast":{"creature_entry":5200500,"spell_id":{"some":133}}}]
-```
-
-To remove the fallback cast:
-
-```json
-[{"setCreatureCast":{"creature_entry":5200500,"spell_id":null}}]
-```
 
 ### World effects and limits
 
@@ -725,7 +492,7 @@ Refusal names the edit index, the entry that crossed the limit and the cap. A ba
 is refused in full before any despawn. Repeating an entry in the batch counts its creatures once.
 `pass_respawn` still rebuilds at most 256 creatures per 500 ms creature tick, so a full batch
 needs at least eight ticks, about four seconds. Other due spawns may delay the new lives.
-[Respawn measurements](#respawn-measurements) explain the cap and its limits.
+The cap is a count limit, not a time limit. It covers the largest vmangos source count for one entry, 1,129 positions.
 
 Creature level-stat rows stay unchanged. The catalogue uses stored stats only while their
 endpoints agree with the template; otherwise it synthesizes stats from the edited template.
@@ -793,122 +560,6 @@ Range, so an imported template never takes an Operator entry. A display row numb
 display id floor above can share an id with a display row a later import writes; the creatures
 import then refuses to run, names the creatures, and asks for their displays to be emptied for the
 import and set again after it.
-
-### Respawn measurements
-
-Measured on 2026-10-28 with an Intel Core i7-7820HQ, Linux x86_64, the release Wasm Module and
-SpacetimeDB Standalone 2.7.1. Each case had one idle template with N live instance-zero Authored
-Spawns, no imported world, combat, Package AI or clients. Five updates changed template health
-and waited for every creature to return with the new health. Other processes were running on
-this machine; these are observed durations, not a capacity guarantee.
-
-| Live spawns | Empty batch median ms | Edit median / max ms | Recovery median s | Respawn ticks | Tick mean / upper bound ms |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 256 | 0.015 | 8.544 / 9.506 | 0.466 | 1 | 7.571 / <=10 |
-| 1,000 | 0.013 | 34.514 / 36.250 | 1.920 | 4 | 7.881 / <=25 |
-| 2,000 | 0.017 | 73.290 / 86.675 | 3.885 | 8 | 9.669 / <=50 |
-| 4,000 | 0.019 | 204.285 / 226.194 | 7.738 | 16 | 12.775 / <=50 |
-
-The final durable-suite run repeated the accepted sizes with the shipped cap. Other jobs
-continued running; the larger peaks show why the initial curve needs headroom.
-
-| Live spawns | Empty batch median ms | Edit median / max ms | Recovery median s | Respawn ticks | Tick mean / upper bound ms |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 256 | 0.023 | 12.050 / 14.960 | 0.429 | 1 | 13.049 / <=25 |
-| 1,000 | 0.025 | 58.133 / 63.079 | 1.912 | 4 | 13.366 / <=25 |
-| 1,129 | 0.020 | 41.779 / 65.225 | 2.414 | 5 | 10.282 / <=25 |
-| 2,000 | 0.018 | 89.699 / 160.897 | 3.858 | 8 | 13.149 / <=50 |
-
-The 4,000 case used a temporary measurement cap of 4,000; the shipped cap refuses it. Across
-both runs, the 2,000 case's maximum used 32.2% of the 500 ms creature interval, leaving 67.8%
-headroom. The interval is over three times that observed peak. Even the initial 4,000 case used
-45.3%. The cap is a count limit, not an elapsed-time deadline.
-The code and danger-zone guidance define no general reducer-duration target. The 256-per-tick
-respawn limit bounds reconstruction work after a world import and remains unchanged. Melee runs
-every 100 ms, so an edit can delay that shorter schedule, and movement that reaches the Module waits
-behind it.
-This measurement does not promise uninterrupted movement during an Operator edit.
-
-Edit and empty-batch times come directly from the HTTP `spacetime-execution-duration-micros`
-header, so no wall-clock baseline subtraction is needed. Recovery starts after the edit response
-and polls at 50 ms intervals. Tick durations come from differences in the
-`spacetime_reducer_plus_query_duration_sec` histogram at `/v1/metrics`, including subscription
-query work. The upper bound is a histogram bucket boundary, not an exact maximum. Tick means
-include every creature tick during recovery. The benchmark has no elapsed-time assertions;
-it checks successful edits and complete reconstruction.
-
-Run the durable benchmark on its own, with Python 3 and the prerequisites in
-[Testing](testing.md#durable-tier):
-
-```bash
-mkdir -p target/measure-tmp
-TMPDIR="$PWD/target/measure-tmp" cargo test -p lyracore-module --test operator_creatures \
-  benchmark_creature_template_respawns -- --ignored --nocapture
-```
-
-`LYRACORE_BENCH_SIZES` defaults to `256,1000,1129,2000`; `LYRACORE_BENCH_REPEATS` defaults to 5.
-Use increasing sizes within the cap. The test owns a Standalone on a free loopback port.
-The same driver can use a Disposable Native Host and one Headless Client. By default, 32
-creatures are in the client's AOI and the rest are distant. It checks a destroy/create pair for
-each visible creature and one template response per edit, and reports wire bytes.
-
-```bash
-TMPDIR="$PWD/target/measure-tmp" LYRACORE_BENCH_SIZES=1129,2000 \
-  python3 module/tests/operator_creature_benchmark.py --native-host /path/to/spacetimedb-standalone
-```
-
-The pinned Native Host, SpacetimeDB 2.13.0 with LyraCore extensions, gave these additional
-five-update results on the same machine:
-
-| Live / visible spawns | Edit median / max ms | Recovery median s | Ticks | Tick mean / upper bound ms | Wire bytes per edit |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,129 / 32 | 44.946 / 53.924 | 2.358 | 5 | 13.383 / <=25 | 6,130 |
-| 2,000 / 32 | 82.676 / 83.913 | 3.837 | 8 | 15.058 / <=25 | 6,130 |
-| 2,000 / 2,000 | 100.403 / 105.121 | 3.796 | 8 | 58.802 / <=100 | 380,042 |
-
-Every edit delivered exactly the expected destroy/create pairs and one template response.
-Wire totals include four-byte packet headers. The dense case's 105.121 ms maximum leaves 79%
-of the 500 ms creature interval. Its reconstruction ticks all stayed within the 100 ms histogram
-bucket. The durable-suite peak above remains the limiting measurement. The 2,000 cap is about
-1.77 times the largest source entry; raising it to 4,000 spends headroom without helping that snapshot's entries.
-The Host binary SHA-256 was
-`2d8a48c830cc6b7e4c17efe5272cf6b1b6eacb8eafe9334ce55373790936adce`.
-
-`LYRACORE_BENCH_VISIBLE=2000` puts every creature in this run in the client's AOI. Native delivery
-cost scales with observer grants: each visible life produces one destroy and one create per
-observer. Template responses scale with authenticated World Sessions, once per edited entry.
-The ordinary cleanup path uses indexed entity, spawn, threat, loot and AOI lookups. One broader
-read remains: `combo::forget` scans all combo-point rows for each despawn. Relay cancellation can
-also scan active Relay definitions when it releases references. Removing these costs requires
-changes outside the template editor; neither dominates the empty-state measurement above.
-
-The cached vmangos SQLite snapshot had 1,141 migrations, highest id `20260913120518`, matching
-`importer/scripts/vmangos.lock`. Its SHA-256 was
-`a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
-A read-only SQL census applied patch 10 and the importer's `spawn_flags & 2 = 0` and nonzero-entry
-filters. All retained source rows import with instance zero; Instance-map rows stay dormant.
-The largest entry was **16356**, Scourge Invasion Minion, finder, with **1,129 positions**, all on
-maps 0 and 1. These belong to events 90 through 95, so this is a source-count upper bound,
-not a claim that all 1,129 are normally live together. Rabbit, entry 721, had 456 source positions,
-of which 452 were on open-world maps. The 2,000 cap covers the largest source count with 871
-positions to spare. No full world import was run for this census.
-
-This query reproduces the source-count upper bound on `mangos.sqlite`:
-
-```sql
-SELECT id AS entry, COUNT(*) AS source_positions
-FROM creature
-WHERE patch_min <= 10 AND patch_max >= 10
-  AND (spawn_flags & 2) = 0 AND id <> 0
-GROUP BY id
-ORDER BY source_positions DESC
-LIMIT 10;
-```
-
-The boundary test verifies that 2,001 live creatures refuse the whole batch without changing
-lives or templates, then removes one spawn and verifies that two updates to the same entry
-rebuild exactly 2,000 creatures once. Populated-world combat, many simultaneous observers,
-production hardware and real build 5875 presentation remain unmeasured.
 
 ## Spell edits
 

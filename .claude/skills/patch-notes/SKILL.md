@@ -73,7 +73,6 @@ note about something the reader cannot see:
 | --- | --- |
 | reducer, module, SpacetimeDB | the server |
 | shard, world database | the realm |
-| gateway | the connection to the realm |
 | escrow, fence, commit | the outcome only: "your copper is never lost part-way through a trade" |
 | binding, codec, opcode, SMSG/CMSG | drop the note |
 

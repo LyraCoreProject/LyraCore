@@ -6,6 +6,8 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 
 | Doc | Kind | Read it when |
 | --- | --- | --- |
+| [CODING_STANDARDS.md](../CODING_STANDARDS.md) | Reference | You implement, refactor or review code, or run the comment review |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | Reference | You file an issue or open a pull request (issue shape, what gets in) |
 | [quickstart.md](./quickstart.md) | How-to | You set up a local Realm and connect a client |
 | [windows.md](./windows.md) | How-to | You run the Realm in WSL2 on Windows |
 | [triage.md](./triage.md) | Runbook | An agent helps a user diagnose a local problem |
@@ -13,7 +15,6 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [architecture.md](./architecture.md) | Reference | You need to know where a responsibility lives |
 | [schema.md](./schema.md) | Reference | You add or change a table |
 | [Conformance Audit baseline](../conformance/reports/2026-10-28-c5.md) | Verification | You check measured rule and data signatures and reference stability |
-| [T2d taxi comparison](../conformance/reports/2026-10-27-t2d.md) | Verification | You investigate the first taxi conformance differences |
 | [White melee Roll Conformance](../conformance/reports/2026-11-05-white-melee.md) | Verification | You check source-derived rates, delivered counts, cost or strictness |
 | [Spell Roll Conformance](../conformance/reports/2026-11-05-spell-rolls.md) | Verification | You check the pinned spell rates or the blocked core measurement |
 | [Feature Ledger](../conformance/README.md) | Reference | You add or assess a conformance Behavior and its evidence requirements |

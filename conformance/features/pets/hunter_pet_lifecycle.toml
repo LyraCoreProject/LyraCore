@@ -1,13 +1,13 @@
 schema_version = 1
 id = "hunter_pet_lifecycle"
 system = "pets"
-scope = "A Hunter tames an eligible creature and commands, dismisses or abandons the pet with the corresponding ownership and persistence rules. Taming is refused while the Hunter has a pet, live or durable. A cast of a spell with a tame effect that the Gate refuses sends the SMSG_PET_TAME_FAILURE reason of the taming check before SPELL_FAILED_DONT_REPORT, at the start of the cast and at its completion, and a spell that forbids an active pet is refused the same way while a pet is out. Abandon removes the live Hunter pet and its durable identity for good, so the Hunter can tame again. A spell with a Dismiss Pet effect dismisses the live pet, so Call Pet brings it back with the state it left with, and is refused with SPELL_FAILED_NO_PET when no pet is out. Dismiss Pet (2641) first drains 50000 happiness from the pet (SPELL_EFFECT_POWER_DRAIN of happiness, to at most what the pet has), and Call Pet brings the pet back with that loss. The pet bar's dismiss dismisses a summoned pet and leaves a Hunter pet in place. Any spell aimed at the caster's pet (implicit target 5) reaches the live pet on the caster's map, measures its range to the pet, and is refused with SPELL_FAILED_NO_PET without one, SPELL_FAILED_TARGETS_DEAD for a dead Hunter pet and SPELL_FAILED_LINE_OF_SIGHT when the pet cannot see the caster; a channel whose first effect aims at the pet is channelled at the pet. Call Pet brings a dismissed pet back with its level, loyalty, happiness, name, model, bar, spells, the health it left with and a full focus pool, refuses with a tame failure when the Hunter has no pet or the pet is dead, and is refused with SPELL_FAILED_ALREADY_HAVE_SUMMON while a pet is out. Revive Pet brings a dead pet back beside the Hunter with the effect's percent of its maximum health, and is refused with a tame failure when the Hunter has a pet out, has no pet or the pet is not dead. A pet that was out at logout is out again at world entry. A pet that leaves the world takes its Auras with it, so a channel aimed at it ends, and it takes its ground areas, its travelling spells and the single-target Auras it cast on other units. Call Pet and world entry give a Hunter pet back the Auras vmangos saves: a positive Aura with the time it had left, a negative one less the time it was away. A summoned pet comes back with none. Stables and action-bar editing are separate Behaviors."
+scope = "A Hunter tames an eligible creature and commands, dismisses or abandons the pet with the corresponding ownership and persistence rules. Taming is refused while the Hunter has a pet, live or durable. Tame Beast (1515) is a 20 s channel at the beast: its start runs the taming check, as does every spell with SPELL_ATTR_EX2_SPECIAL_TAMING, and is refused with SPELL_FAILED_ALREADY_BEING_TAMED while another taming channel holds the beast; its periodic trigger 13535 fires at the channel's end and casts 13481 at the channel target, whose tame effect tames the beast. A tameable creature is a beast of a creature family whose template carries the tameable type flag. A new pet takes its family's name, loyalty level 1 with 1000 loyalty points and 166500 happiness. A cast of a spell with a tame effect that the Gate refuses sends the SMSG_PET_TAME_FAILURE reason of the taming check before SPELL_FAILED_DONT_REPORT, at the start of the cast and at its completion, and a spell that forbids an active pet is refused the same way while a pet is out. Abandon removes the live Hunter pet and its durable identity for good, so the Hunter can tame again. A spell with a Dismiss Pet effect dismisses the live pet, so Call Pet brings it back with the state it left with, and is refused with SPELL_FAILED_NO_PET when no pet is out. Dismiss Pet (2641) first drains 50000 happiness from the pet (SPELL_EFFECT_POWER_DRAIN of happiness, to at most what the pet has), and Call Pet brings the pet back with that loss. The pet bar's dismiss dismisses a summoned pet and leaves a Hunter pet in place. Any spell aimed at the caster's pet (implicit target 5) reaches the live pet on the caster's map, measures its range to the pet, and is refused with SPELL_FAILED_NO_PET without one, SPELL_FAILED_TARGETS_DEAD for a dead Hunter pet and SPELL_FAILED_LINE_OF_SIGHT when the pet cannot see the caster; a channel whose first effect aims at the pet is channelled at the pet. Call Pet brings a dismissed pet back with its level, loyalty, happiness, name, model, bar, spells, the health it left with and a full focus pool, refuses with a tame failure when the Hunter has no pet or the pet is dead, and is refused with SPELL_FAILED_ALREADY_HAVE_SUMMON while a pet is out. Revive Pet brings a dead pet back beside the Hunter with the effect's percent of its maximum health, and is refused with a tame failure when the Hunter has a pet out, has no pet or the pet is not dead. A pet that was out at logout is out again at world entry. A pet that leaves the world takes its Auras with it, so a channel aimed at it ends, and it takes its ground areas, its travelling spells and the single-target Auras it cast on other units. Call Pet and world entry give a Hunter pet back the Auras vmangos saves: a positive Aura with the time it had left, a negative one less the time it was away. A summoned pet comes back with none. Stables and action-bar editing are separate Behaviors."
 requests = ["0x012E", "0x0175", "0x0176"]
 replies = ["0x0173", "0x0179"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = []
-prerequisites = ["A tameable creature, its template and the Hunter's spells are present.", "Revive Pet (982) is imported by an importer that maps SPELL_EFFECT_SUMMON_DEAD_PET to E_REVIVE_PET, and Dismiss Pet (2641) by one that maps SPELL_EFFECT_DISMISS_PET to E_DISMISS_PET and its SPELL_EFFECT_POWER_DRAIN of happiness to E_DRAIN_HAPPINESS; older imports hold them as E_SCRIPTED until the spell family is reimported.", "Spells aimed at the caster's pet are imported by an importer that maps implicit target 5 to T_CASTER_PET; older imports hold their effects as T_SCRIPTED until the spell family is reimported."]
+prerequisites = ["A tameable creature, its template and the Hunter's spells are present.", "Tame Beast's periodic trigger casts 13481 only after a `spell` reimport; an older import holds trigger 13535, a dummy that does nothing, so the channel ends with no pet.", "The tame check reads the creature family through a `dbc` import that takes its skill lines from the 1.12 columns.", "Revive Pet (982) is imported by an importer that maps SPELL_EFFECT_SUMMON_DEAD_PET to E_REVIVE_PET, and Dismiss Pet (2641) by one that maps SPELL_EFFECT_DISMISS_PET to E_DISMISS_PET and its SPELL_EFFECT_POWER_DRAIN of happiness to E_DRAIN_HAPPINESS; older imports hold them as E_SCRIPTED until the spell family is reimported.", "Spells aimed at the caster's pet are imported by an importer that maps implicit target 5 to T_CASTER_PET; older imports hold their effects as T_SCRIPTED until the spell family is reimported."]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -28,12 +28,6 @@ description = "A dead pet cannot be abandoned: LyraCore removes the pet at death
 path = "module/src/creatures/hunter_pet.rs"
 symbol = "abandon_pet"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/PetHandler.cpp WorldSession::HandlePetAbandon"
-
-[[known_gaps]]
-description = "Tame Beast (1515) never reaches the tame Gate: it has no effect 55, and its periodic trigger 13535, which casts 13481 on the channel target, is not handled. Only a spell that carries E_TAME_CREATURE is tamed."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectDummy case 13535"
 
 [[known_gaps]]
 description = "A Hunter pet keeps no Aura cast from an item across Call Pet, and a dead pet keeps none for Revive Pet. vmangos saves an item Aura with its cast item, and a pet that dies saves the death-persistent Auras it still holds."
@@ -221,3 +215,28 @@ rung = "durable_module"
 path = "module/tests/leave_world.rs"
 function = "a_dismissed_pets_travelling_spell_does_not_land"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_training.rs"
+function = "tame_beast_tames_at_the_end_of_its_channel_and_a_beast_being_tamed_refuses_a_second_channel"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell_overrides.rs"
+function = "tame_beasts_periodic_dummy_resolves_to_the_tame_it_casts_and_no_other_spell_does"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "only_a_channels_trigger_due_at_its_end_is_owed"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/dbc.rs"
+function = "creature_family_rows_take_the_diet_and_skill_line_from_the_1_12_columns"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/cast.rs"
+function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result"
+rung = "unit"

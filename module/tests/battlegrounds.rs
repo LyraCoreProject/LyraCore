@@ -1,5 +1,7 @@
 mod support;
 
+use std::io::Cursor;
+
 use lyracore_package_delta::{packed_gameobject_spawn_guid, packed_spell_effect_id};
 use lyracore_shared::constants::unit_flags;
 use lyracore_shared::guid;
@@ -10,6 +12,9 @@ use lyracore_shared::spell::taxonomy::{
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
 use support::{number, stage_group, Row, Standalone};
+use wow_world_messages::vanilla::{
+    ClientMessage, SpellCastTargets, SpellCastTargets_SpellCastTargetFlags, CMSG_CAST_SPELL,
+};
 
 const WARSONG_GULCH: u32 = 489;
 // vmangos `STATUS_WAIT_QUEUE` to `STATUS_WAIT_LEAVE`.
@@ -58,6 +63,8 @@ const SMSG_BATTLEFIELD_STATUS: u16 = 0x02D4;
 const CMSG_BATTLEFIELD_PORT: u32 = 0x02D5;
 const CMSG_LEAVE_BATTLEFIELD: u32 = 0x02E1;
 const MSG_MOVE_WORLDPORT_ACK: u32 = 0xDC;
+const CMSG_CAST_SPELL_OPCODE: u32 = 0x12E;
+const SMSG_CLIENT_CONTROL_UPDATE: u16 = 0x0159;
 // One debug_advance_roll_batch tick is 50 ms of the virtual clock.
 const TICKS_PER_SECOND: u32 = 20;
 
@@ -1270,5 +1277,103 @@ fn a_pet_leaves_the_battleground_with_its_owner_when_the_match_ends() {
         battlegrounds(&shard),
         [],
         "the battleground goes once no pet stands in it"
+    );
+}
+
+/// vmangos `ByteBuffer::appendPackGUID`: a mask of the non-zero bytes, then those bytes.
+fn packed_guid(guid: u64) -> Vec<u8> {
+    let mut packed = vec![0u8];
+    for (index, byte) in guid.to_le_bytes().into_iter().enumerate() {
+        if byte != 0 {
+            packed[0] |= 1 << index;
+            packed.push(byte);
+        }
+    }
+    packed
+}
+
+fn cast(connection: &mut ReducerConnection, spell: u32) -> Result<(), String> {
+    let mut frame = Vec::new();
+    CMSG_CAST_SPELL {
+        spell,
+        targets: SpellCastTargets {
+            target_flags: SpellCastTargets_SpellCastTargetFlags::empty(),
+        },
+    }
+    .write_unencrypted_client(&mut Cursor::new(&mut frame))
+    .unwrap();
+    // A client frame is a two-byte size and a four-byte opcode before the body.
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_CAST_SPELL_OPCODE, &frame[6..]]),
+        )
+        .map(|_| ())
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn after_the_end_a_character_stands_still_casts_nothing_and_sees_the_final_scoreboard() {
+    let shard = warsong("battleground-after-the-end", 1);
+    let (mut connection, guid) = world_session(&shard);
+    // A new Character is level 1, so its opponent queues in the same bracket.
+    fill_at_level(&shard, 0, 1, 1);
+    connection
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
+        )
+        .unwrap();
+    connection
+        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+
+    let ended = connection
+        .call("debug_end_battleground", json!([instance_id, 0]))
+        .unwrap();
+    let control: Vec<Vec<u8>> = ended
+        .packets()
+        .iter()
+        .filter(|packet| packet.opcode == Some(SMSG_CLIENT_CONTROL_UPDATE))
+        .map(|packet| packet.body.clone())
+        .collect();
+    let mut stand_still = packed_guid(guid);
+    stand_still.push(0);
+    assert_eq!(control, [stand_still], "vmangos BlockMovement");
+
+    let refused = cast(&mut connection, SMITE_FIXTURE).expect_err("the battleground has ended");
+    let dont_report = [SMITE_FIXTURE.to_le_bytes().as_slice(), &[2, 0x17]]
+        .concat()
+        .iter()
+        .map(u8::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(
+        refused.contains(&format!("[304, [{dont_report}]]]")),
+        "SPELL_FAILED_DONT_REPORT: {refused}"
+    );
+
+    shard.assert_call("debug_logout_character", &[&FILLED.to_string()]);
+    assert!(player(&shard, FILLED).is_none(), "the Horde Character left");
+    let scoreboard = connection
+        .call("native_world_receive", json!([MSG_PVP_LOG_DATA, []]))
+        .unwrap()
+        .packets()
+        .iter()
+        .find(|packet| packet.opcode == Some(MSG_PVP_LOG_DATA))
+        .map(|packet| packet.body.clone())
+        .expect("the scoreboard answers its request");
+    assert_eq!(
+        scoreboard[..6],
+        [&[1u8, 1][..], &2u32.to_le_bytes()[..]].concat(),
+        "the Alliance won, and the scoreboard keeps both rows of the end"
     );
 }

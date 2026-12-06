@@ -290,6 +290,7 @@ mod fixture {
                 rew_rep_value_5: 0,
                 reward_spell: 0,
                 reward_spell_cast: 0,
+                condition_id: 0,
             });
             let relations = ctx.db.game_creature_quest();
             relations.id().delete(relation);
