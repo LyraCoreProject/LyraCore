@@ -26,7 +26,7 @@ fn greeting(entry: i64, text: i64, condition: i64, script: i64) -> [(&'static st
 
 fn option(
     columns: &[(&'static str, &str)],
-    [menu, id, action, reference, condition, flags, money, script]: [i64; 8],
+    [menu, id, action, reference, condition, flags, coded, script, point]: [i64; 9],
 ) -> Vec<(&'static str, Value)> {
     let mut row = columns
         .iter()
@@ -39,8 +39,9 @@ fn option(
         ("option_broadcast_text", reference),
         ("condition_id", condition),
         ("npc_option_npcflag", flags),
-        ("box_money", money),
+        ("box_coded", coded),
         ("action_script_id", script),
+        ("action_poi_id", point),
     ] {
         row.iter_mut()
             .find(|(column, _)| *column == name)
@@ -157,19 +158,19 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
         "action_poi_id",
         "action_script_id",
         "box_coded",
-        "box_money",
-        "box_broadcast_text",
         "condition_id",
     ]
     .map(|name| (name, "INTEGER"))
     .to_vec();
-    option_columns.extend([("option_text", "TEXT"), ("box_text", "TEXT")]);
+    option_columns.push(("option_text", "TEXT"));
     option_columns.reverse();
-    let option = |menu, id, action, reference, condition, flags, money| {
+    let option = |menu, id, action, reference, condition, flags, coded, point| {
         let script = script_of(option_scripts, [menu, id]);
         option(
             &option_columns,
-            [menu, id, action, reference, condition, flags, money, script],
+            [
+                menu, id, action, reference, condition, flags, coded, script, point,
+            ],
         )
     };
     let greeting = |entry, text, condition| {
@@ -254,12 +255,34 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
             columns: &option_columns,
             key: &["menu_id", "id"],
             rows: &[
-                &option(900, 7, 3, 50, 1, 4, 0),
-                &option(900, 2, 1, 0, 2, 1, 0),
-                &option(900, 4, 2, 0, 0, 2, 0),
-                &option(900, 9, 1, 0, 0, 1, 100),
-                &option(0, 0, 1, 0, 0, 1, 0),
+                &option(900, 7, 3, 50, 1, 4, 0, 0),
+                &option(900, 2, 1, 0, 2, 1, 0, 600),
+                &option(900, 4, 2, 0, 0, 2, 0, 0),
+                &option(900, 9, 1, 0, 0, 1, 1, 601),
+                &option(0, 0, 1, 0, 0, 1, 0, 0),
             ],
+        },
+        FixtureTable {
+            name: "points_of_interest",
+            columns: &[
+                ("entry", "INTEGER"),
+                ("x", "REAL"),
+                ("y", "REAL"),
+                ("icon", "INTEGER"),
+                ("flags", "INTEGER"),
+                ("data", "INTEGER"),
+                ("icon_name", "TEXT"),
+            ],
+            key: &["entry"],
+            rows: &[&[
+                ("entry", N(600)),
+                ("x", Value::Real(-8885.5)),
+                ("y", Value::Real(640.0)),
+                ("icon", N(6)),
+                ("flags", N(99)),
+                ("data", N(0)),
+                ("icon_name", Text("Stormwind Bank".into())),
+            ]],
         },
         FixtureTable {
             name: "creature_template",
@@ -370,11 +393,48 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     let manifest = plan.world_source_manifest.unwrap();
     for code in [
         "gossip.conditional-greeting",
-        "gossip.option-payment",
+        "gossip.option-input",
         "gossip.condition-kind",
     ] {
         assert!(manifest.contains(code));
     }
+}
+
+#[test]
+fn an_option_keeps_its_point_of_interest_and_female_label_beside_its_row() {
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = plan_with_scripts(&source(), &args, &BTreeSet::new()).unwrap();
+    let rows = |table| crate::load::loaded_text(&plan.loads, table);
+
+    assert_eq!(
+        rows("game_point_of_interest"),
+        ["entry=600,x=-8885.5,y=640,icon=6,flags=99,data=0,name='Stormwind Bank'"]
+    );
+    // Option 900:2 is entry 100's first row and menu 900's first; 900:7 has a female label.
+    assert_eq!(
+        rows("game_gossip_option_detail"),
+        [
+            "id=1,scope=0,owner=1,poi_id=600,male_text='',female_text=''",
+            "id=2,scope=1,owner=1,poi_id=600,male_text='',female_text=''",
+            "id=3,scope=1,owner=2,poi_id=0,male_text='雪''s greeting',female_text='NULL'",
+        ]
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(&plan.world_source_manifest.unwrap()).unwrap();
+    let finding = manifest["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["code"] == "gossip.missing-poi")
+        .unwrap();
+    assert_eq!(finding["occurrences"], 1);
 }
 
 #[test]

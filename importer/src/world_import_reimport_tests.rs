@@ -242,6 +242,8 @@ fn a_gossip_reimport_replaces_menus_texts_and_options_below_1_000_000_and_every_
             over("game_gossip_menu_profile", "menu_id", 12_000_001),
             over("game_gossip_menu_profile_greeting", "row_id", 12_000_001),
             over("game_gossip_menu_profile_option", "row_id", 12_000_001),
+            over("game_gossip_option_detail", "id", 12_000_001),
+            over("game_point_of_interest", "entry", 12_000_001),
         ],
         none,
     );
