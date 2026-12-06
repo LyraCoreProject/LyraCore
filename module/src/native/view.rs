@@ -48,6 +48,7 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
         session_start_micros: character.session_start_micros,
         guild_id,
         hide_equipment_flags: character.hide_equipment_flags,
+        has_honor_rank: crate::honor::highest_rank(ctx, character.guid) != 0,
     }
 }
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {

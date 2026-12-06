@@ -43,10 +43,17 @@ fn hello(
     npc: u64,
 ) -> Result<(), Refusal> {
     let character = super::actor(ctx, guid)?;
-    let (actor, npc) = if character.player_flags & player_flags::GHOST != 0 {
-        crate::ghost::spirit_healer_gate(ctx, guid, npc)?
-    } else {
-        crate::npc_interaction::gate(ctx, guid, npc, crate::npc_interaction::NpcService::Gossip)?
+    let spirit_healer = (character.player_flags & player_flags::GHOST != 0)
+        .then(|| crate::ghost::spirit_healer_gate(ctx, guid, npc))
+        .and_then(Result::ok);
+    let (actor, npc) = match spirit_healer {
+        Some(pair) => pair,
+        None => crate::npc_interaction::gate(
+            ctx,
+            guid,
+            npc,
+            crate::npc_interaction::NpcService::Gossip,
+        )?,
     };
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let menu = crate::gossip::active_menu(ctx, &npc);
@@ -121,7 +128,7 @@ fn send_menu(
     options.sort_by_key(|(index, option)| (*index, option.row_id));
     // Quests and the synthesized service options belong to the menu the creature opens with.
     let opening = source == root;
-    let options: Vec<_> = codec::gossip_menu_options(
+    let mut options: Vec<_> = codec::gossip_menu_options(
         options.into_iter().map(|(_, option)| option).collect(),
         opening && npc.npc_flags & npc_flags::VENDOR != 0,
         opening && npc.npc_flags & npc_flags::INNKEEPER != 0,
@@ -143,6 +150,7 @@ fn send_menu(
         .is_ok()
     })
     .collect();
+    use_female_labels(ctx, guid, source, &mut options);
     let quests = if opening {
         codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid))
     } else {
@@ -190,6 +198,48 @@ fn send_menu(
     )?)
 }
 
+fn use_female_labels(
+    ctx: &ReducerContext,
+    guid: u64,
+    source: u32,
+    options: &mut [codec::GossipOptionView],
+) {
+    const FEMALE: u8 = 1;
+    if !crate::helpers::character_by_guid(ctx, guid)
+        .is_some_and(|character| character.gender == FEMALE)
+    {
+        return;
+    }
+    for option in options {
+        if let Some(label) = crate::gossip::female_label(ctx, source, option.row_id, &option.text) {
+            option.text = label;
+        }
+    }
+}
+
+fn mark_point_of_interest(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    source: u32,
+    row_id: u32,
+) -> Result<(), String> {
+    let Some(point) = crate::gossip::option_point_of_interest(ctx, source, row_id) else {
+        return Ok(());
+    };
+    super::send(
+        ctx,
+        connection,
+        ServerOpcodeMessage::SMSG_GOSSIP_POI(Box::new(codec::build_gossip_poi(
+            (point.x, point.y),
+            point.icon,
+            point.flags,
+            point.data,
+            point.name,
+        ))),
+        false,
+    )
+}
+
 fn select(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -231,6 +281,10 @@ fn select(
             action,
         },
     )?;
+    // vmangos `Player::OnGossipSelect` marks the point before the next menu, for this action only.
+    if action == gossip_option::GOSSIP {
+        mark_point_of_interest(ctx, connection, source, row_id)?;
+    }
     match action {
         gossip_option::GOSSIP if target_menu != 0 => {
             use crate::game_gossip_menu_profile;

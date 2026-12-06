@@ -1235,7 +1235,8 @@
           "display_scale3",
           "display_scale4",
           "health_multiplier",
-          "mana_multiplier"
+          "mana_multiplier",
+          "xp_multiplier"
         ],
         "text": [
           "ai_name",
@@ -1997,9 +1998,7 @@
           "action_menu_id",
           "action_poi_id",
           "action_script_id",
-          "box_broadcast_text",
           "box_coded",
-          "box_money",
           "condition_id",
           "id",
           "menu_id",
@@ -2009,7 +2008,6 @@
           "option_id"
         ],
         "text": [
-          "box_text",
           "option_text"
         ]
       },
@@ -2604,6 +2602,24 @@
         ]
       },
       "locked_rows": 1499
+    },
+    "points_of_interest": {
+      "columns": {
+        "integer": [
+          "data",
+          "entry",
+          "flags",
+          "icon"
+        ],
+        "real": [
+          "x",
+          "y"
+        ],
+        "text": [
+          "icon_name"
+        ]
+      },
+      "locked_rows": 250
     },
     "pool_creature": {
       "columns": {

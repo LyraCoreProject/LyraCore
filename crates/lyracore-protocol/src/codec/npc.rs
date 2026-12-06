@@ -1,6 +1,7 @@
 use wow_world_messages::vanilla::{
     CreatureFamily, GossipItem, NpcTextUpdate, QuestItem, SMSG_CREATURE_QUERY_RESPONSE_found,
-    SMSG_CREATURE_QUERY_RESPONSE, SMSG_GOSSIP_MESSAGE, SMSG_NPC_TEXT_UPDATE,
+    Vector2d, SMSG_CREATURE_QUERY_RESPONSE, SMSG_GOSSIP_MESSAGE, SMSG_GOSSIP_POI,
+    SMSG_NPC_TEXT_UPDATE,
 };
 use wow_world_messages::Guid;
 
@@ -120,6 +121,23 @@ pub fn build_gossip_message(
     }
 }
 
+/// The map flag a guard's directions place; `icon`, `flags` and `data` are the source values.
+pub fn build_gossip_poi(
+    (x, y): (f32, f32),
+    icon: u32,
+    flags: u32,
+    data: u32,
+    name: String,
+) -> SMSG_GOSSIP_POI {
+    SMSG_GOSSIP_POI {
+        flags,
+        position: Vector2d { x, y },
+        icon,
+        data,
+        location_name: name,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NpcTextView {
     pub slots: [(String, String, f32); 8],
@@ -189,6 +207,24 @@ mod tests {
     use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
     use wow_world_messages::vanilla::{GossipItem, Level, QuestItem, SMSG_GOSSIP_MESSAGE};
     use wow_world_messages::Guid;
+
+    // vmangos `PlayerMenu::SendPointOfInterest`: flags, x, y, icon, data, name.
+    #[test]
+    fn gossip_poi_bytes_follow_the_5875_field_order() {
+        use wow_world_messages::vanilla::ServerMessage;
+        let mut framed = Vec::new();
+        build_gossip_poi((-8885.5, 640.0), 6, 99, 0, "Stormwind Bank".into())
+            .write_unencrypted_server(&mut framed)
+            .unwrap();
+
+        let mut expected = vec![0x00, 0x25, 0x24, 0x02];
+        expected.extend([99, 0, 0, 0]);
+        expected.extend([0x00, 0xd6, 0x0a, 0xc6, 0x00, 0x00, 0x20, 0x44]);
+        expected.extend([6, 0, 0, 0]);
+        expected.extend([0, 0, 0, 0]);
+        expected.extend(b"Stormwind Bank\0");
+        assert_eq!(framed, expected);
+    }
 
     #[test]
     fn gossip_message_echoes_guid_with_a_greeting_option() {

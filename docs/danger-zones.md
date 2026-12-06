@@ -1018,6 +1018,13 @@ Character Migration tool from the same revision as the Module.
 The public `game_gossip_greeting` and `game_gossip_menu_profile_greeting` tables start empty, so
 every greeting stays the last unconditional text. Reimport the `gossip` family.
 
+### Gossip option migration
+
+The private `game_point_of_interest` and `game_gossip_option_detail` tables are new and start empty;
+a new table disconnects no client. Reimport the `gossip` family, on each Shard of a split Realm;
+until then no option marks the map and every Character reads the male label. No
+`debug_repair_after_publish` is needed.
+
 ### Ground Area Aura migration
 
 The private `game_ground_area_aura` and `game_ground_area_pass` tables start empty, and
@@ -1574,6 +1581,14 @@ publish. No repair or reimport is needed.
 `game_pvp_flag_timer` is a new private one-shot schedule. A Character online at the publish carries
 no PvP Flag until it toggles PvP, moves in a PvP-enforced zone or joins PvP combat. No repair or
 reimport is needed.
+
+### PvP countdown pause migration
+
+The private `game_pvp_countdown_pause` table is new, and the Transfer manifest names it. A World
+Shard on an older Module refuses such a Transfer, so publish every World Shard before Transfers
+resume. Reimport the `creatures` family so templates with vmangos `xp_multiplier` 0 carry their
+trait; until then they give kill experience, and such a civilian is a Dishonorable Kill only when
+grey. No repair is needed.
 
 ### Spell threat migration
 

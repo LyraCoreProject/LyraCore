@@ -807,17 +807,21 @@ pub(super) fn free_slot_for(
         .copied()
 }
 
-/// Whether an item of no bag family fits the backpack or a bag.
-pub(crate) fn has_free_slot(ctx: &ReducerContext, owner_guid: u64) -> bool {
+/// vmangos `CountFreeInventorySlots`: the backpack and ordinary bags, no quiver or craft bag.
+pub(super) fn free_ordinary_slots(ctx: &ReducerContext, owned: &[ItemInstance]) -> Vec<u8> {
     let templates = ctx.db.game_item_template();
-    !free_inventory_slots(&owned_items(ctx, owner_guid), |entry| {
+    free_inventory_slots(owned, |entry| {
         templates
             .entry()
             .find(entry)
             .filter(is_plain_bag)
             .map_or(0, |bag| bag.container_slots)
     })
-    .is_empty()
+}
+
+/// Whether an item of no bag family fits the backpack or a bag.
+pub(crate) fn has_free_slot(ctx: &ReducerContext, owner_guid: u64) -> bool {
+    !free_ordinary_slots(ctx, &owned_items(ctx, owner_guid)).is_empty()
 }
 
 /// Whether each of `arriving` finds an empty slot once `leaving` is gone. Unlike vmangos

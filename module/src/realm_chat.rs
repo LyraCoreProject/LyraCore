@@ -51,6 +51,8 @@ pub(crate) struct RealmChatLine {
     pub(crate) message: String,
     pub(crate) recipients: Vec<u64>,
     pub(crate) ignorable: bool,
+    /// The speaker's Honor Rank, which only a channel line shows.
+    pub(crate) speaker_rank: u8,
 }
 
 #[reducer]
@@ -69,9 +71,12 @@ pub(crate) fn apply_chat(
     speaker_guid: u64,
     request: RealmChatRequest,
 ) -> Result<(), ChatRefusal> {
-    let line = compose(speaker_guid, request, |request| {
+    let mut line = compose(speaker_guid, request, |request| {
         audience(ctx, speaker_guid, request)
     })?;
+    if line.kind == chat_kind::CHANNEL {
+        line.speaker_rank = crate::honor::current_rank(ctx, speaker_guid);
+    }
     emit(ctx, line);
     Ok(())
 }
@@ -102,6 +107,7 @@ fn compose(
         message,
         recipients: audience.recipients,
         ignorable: audience.ignorable,
+        speaker_rank: 0,
     })
 }
 
@@ -223,6 +229,7 @@ pub(crate) fn whisper_lines(
         message: text,
         recipients: vec![recipient],
         ignorable: false,
+        speaker_rank: 0,
     };
     let mut lines = Vec::with_capacity(3);
     if !target.ignores_speaker {
@@ -357,6 +364,7 @@ mod tests {
                 message: "form up".to_string(),
                 recipients: vec![10, 20],
                 ignorable: false,
+                speaker_rank: 0,
             }
         );
     }
@@ -429,6 +437,7 @@ mod tests {
                 message: "Ignorer".to_string(),
                 recipients: vec![10],
                 ignorable: false,
+                speaker_rank: 0,
             }
         );
     }
@@ -478,6 +487,7 @@ mod tests {
             message: message.to_string(),
             recipients: vec![recipient],
             ignorable: false,
+            speaker_rank: 0,
         }
     }
 

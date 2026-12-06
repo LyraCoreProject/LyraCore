@@ -2,7 +2,8 @@ use crate::actor::{ActionRefusal, ActionRefusalKind};
 use spacetimedb::{ReducerContext, Timestamp};
 
 use super::inventory::{
-    free_slots_in, is_carried_slot, is_keyring_slot, is_plain_bag, item_fits_bag, BAG_FAMILY_KEYS,
+    free_ordinary_slots, free_slots_in, is_carried_slot, is_keyring_slot, is_plain_bag,
+    item_fits_bag, BAG_FAMILY_KEYS,
 };
 use super::ItemPush;
 use super::{allocate_item_guids, binds_on_grant, merge_amount, select_property};
@@ -206,6 +207,27 @@ impl ItemStoragePlan {
                 ActionRefusalKind::DuplicateItem => ItemRefusal::CantCarryMore,
                 _ => ItemRefusal::InventoryFull,
             })
+    }
+
+    /// The size of vmangos `CanStoreNewItem`'s `dest`: the stacks `count` new items would fill.
+    pub(crate) fn positions_for_new(
+        mut self,
+        ctx: &ReducerContext,
+        template: &ItemTemplate,
+        count: u32,
+    ) -> Result<usize, ActionRefusal> {
+        self.grant(ctx, template, count, false, Some(0))?;
+        let topped_up = self
+            .items
+            .iter()
+            .zip(&self.original_stacks)
+            .filter(|(item, original)| item.stack_count != original.1)
+            .count();
+        Ok(topped_up + self.items.len() - self.original_stacks.len())
+    }
+
+    pub(crate) fn free_ordinary_slots(&self, ctx: &ReducerContext) -> usize {
+        free_ordinary_slots(ctx, &self.items).len()
     }
 
     pub(crate) fn purchase(

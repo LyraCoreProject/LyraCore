@@ -129,7 +129,9 @@ impl CreatureTemplate {
     }
 
     pub(crate) fn gives_kill_xp(&self) -> bool {
-        self.traits & constants::creature_traits::NO_KILL_XP == 0
+        let no_experience =
+            constants::creature_traits::NO_KILL_XP | constants::creature_traits::ZERO_XP_MULTIPLIER;
+        self.traits & no_experience == 0
     }
 }
 

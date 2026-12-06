@@ -17,6 +17,8 @@ struct OptionRow {
     /// The option's own columns, from `icon` to `cond_value_2`.
     fields: NamedRow,
     script: u32,
+    /// The columns of its `game_gossip_option_detail` row after `owner`, when it has one.
+    detail: Option<NamedRow>,
 }
 
 /// The menus a creature of `entries` opens: its own, menu 0 and the submenus options lead to.
@@ -95,6 +97,46 @@ impl ScriptRows {
     }
 }
 
+/// The rows that name an option or a greeting beside its own row.
+#[derive(Default)]
+struct SideRows {
+    scripts: ScriptRows,
+    details: Vec<NamedRow>,
+}
+
+impl SideRows {
+    fn push_option(
+        &mut self,
+        options: &mut Vec<NamedRow>,
+        scope: u8,
+        (owner_column, owner): (&'static str, u64),
+        index: usize,
+        option: &OptionRow,
+    ) {
+        let row_id = options.len() as u64 + 1;
+        options.push(
+            NamedRow::new()
+                .with("row_id", row_id)
+                .with(owner_column, owner)
+                .with("option_index", index)
+                .and(&option.fields),
+        );
+        if option.script != 0 {
+            self.scripts.push(scope, row_id, 0, option.script);
+        }
+        if let Some(detail) = &option.detail {
+            let id = self.details.len() + 1;
+            self.details.push(
+                NamedRow::new()
+                    .with("id", id)
+                    .with("scope", scope)
+                    .with("owner", row_id)
+                    .and(detail),
+            );
+        }
+    }
+}
+
 type Broadcast = BTreeMap<u64, (String, String)>;
 
 fn finding(findings: &mut Findings, code: &'static str, key: impl ToString) {
@@ -166,21 +208,63 @@ fn slots(
     Ok(output)
 }
 
-fn option_text(row: &Row, broadcast: &Broadcast, findings: &mut Findings) -> Result<String> {
+/// The option's label, and the label a female Character reads when that is another one.
+fn option_labels(
+    row: &Row,
+    broadcast: &Broadcast,
+    findings: &mut Findings,
+) -> Result<(String, String)> {
     let reference = row.number::<u64>("option_broadcast_text")?;
     if reference != 0 {
         if let Some((male, female)) = broadcast.get(&reference) {
-            if !male.is_empty() && !female.is_empty() && male != female {
-                finding(findings, "gossip.option-gender", reference);
-            }
-            return Ok(if male.is_empty() { female } else { male }.clone());
+            let label = if male.is_empty() { female } else { male };
+            let other = if female == label { "" } else { female };
+            return Ok((label.clone(), other.to_string()));
         }
         finding(findings, "gossip.missing-option-broadcast", reference);
     }
-    Ok(row
-        .optional_text("option_text")?
-        .unwrap_or_default()
-        .to_string())
+    let label = row.optional_text("option_text")?.unwrap_or_default();
+    Ok((label.to_string(), String::new()))
+}
+
+fn points_of_interest(dump: &impl TableRows) -> Result<BTreeMap<u32, NamedRow>> {
+    dump.rows("points_of_interest")?
+        .iter()
+        .map(|row| {
+            let entry = row.number::<u32>("entry")?;
+            let point = NamedRow::new()
+                .with("entry", entry)
+                .with("x", row.number::<f32>("x")?)
+                .with("y", row.number::<f32>("y")?)
+                .with("icon", row.number::<u32>("icon")?)
+                .with("flags", row.number::<u32>("flags")?)
+                .with("data", row.number::<u32>("data")?)
+                .with("name", row.optional_text("icon_name")?.unwrap_or_default());
+            Ok((entry, point))
+        })
+        .collect()
+}
+
+/// vmangos `ObjectMgr::LoadGossipMenuItems` drops a point of interest the source lacks.
+fn option_detail(
+    row: &Row,
+    key: &str,
+    (label, female_label): (&str, &str),
+    points: &BTreeMap<u32, NamedRow>,
+    findings: &mut Findings,
+) -> Result<Option<NamedRow>> {
+    let mut point = row.number::<u32>("action_poi_id")?;
+    if point != 0 && !points.contains_key(&point) {
+        finding(findings, "gossip.missing-poi", key);
+        point = 0;
+    }
+    let male_label = if female_label.is_empty() { "" } else { label };
+    Ok((point != 0 || !female_label.is_empty()).then(|| {
+        NamedRow::new()
+            .with("poi_id", point)
+            .with("male_text", male_label)
+            .with("female_text", female_label)
+    }))
 }
 
 fn condition_unavailable(id: u32, conditions: &conditions::Conditions) -> bool {
@@ -193,6 +277,7 @@ fn options(
     broadcast: &Broadcast,
     conditions: &conditions::Conditions,
     runs: &dyn Fn(u64, u32) -> bool,
+    points: &BTreeMap<u32, NamedRow>,
     findings: &mut Findings,
 ) -> Result<BTreeMap<u64, Vec<OptionRow>>> {
     let mut menus: BTreeMap<u64, Vec<OptionRow>> = BTreeMap::new();
@@ -214,7 +299,8 @@ fn options(
             continue;
         }
         let key = format!("{menu}:{id}");
-        let text = option_text(row, broadcast, findings)?;
+        let (text, female_text) = option_labels(row, broadcast, findings)?;
+        let detail = option_detail(row, &key, (&text, &female_text), points, findings)?;
         let icon = row.number::<u32>("option_icon")?;
         let target = row.number::<i64>("action_menu_id")?;
         let (mut kind, mut a, mut b) = conditions::resolve(row, conditions)?;
@@ -222,25 +308,9 @@ fn options(
         if script != 0 && !runs(menu, script) {
             finding(findings, "gossip.option-script", &key);
         }
-        for (column, code) in [
-            ("action_poi_id", "gossip.option-poi"),
-            ("box_coded", "gossip.option-input"),
-            ("box_money", "gossip.option-payment"),
-        ] {
-            if row.number::<u64>(column)? != 0 {
-                finding(findings, code, &key);
-                if matches!(column, "box_money" | "box_coded") {
-                    (kind, a, b) = (gossip_condition::NEVER, 0, 0);
-                }
-            }
-        }
-        if row.number::<u64>("box_broadcast_text")? != 0
-            || !row
-                .optional_text("box_text")?
-                .unwrap_or_default()
-                .is_empty()
-        {
-            finding(findings, "gossip.option-confirmation", &key);
+        if row.number::<u64>("box_coded")? != 0 {
+            finding(findings, "gossip.option-input", &key);
+            (kind, a, b) = (gossip_condition::NEVER, 0, 0);
         }
         if !matches!(action, 1 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 11 | 16 | 17) {
             finding(findings, "gossip.option-action", &key);
@@ -268,6 +338,7 @@ fn options(
                 .with("cond_value_1", a)
                 .with("cond_value_2", b),
             script: if runs(menu, script) { script } else { 0 },
+            detail,
         });
     }
     Ok(menus)
@@ -339,7 +410,7 @@ fn plan_with_scripts(
             && creature_menus.contains(&menu)
             && accepted.contains(&(ScriptTable::Gossip, script))
     };
-    let mut scripts = ScriptRows::default();
+    let mut side = SideRows::default();
     let mut findings = Findings::new();
     for row in dump.rows("npc_gossip")?.iter() {
         let guid = row.number::<u32>("npc_guid")?;
@@ -350,7 +421,8 @@ fn plan_with_scripts(
     let texts = slots(dump, &broadcast, &mut findings)?;
     let conditions = conditions::read(dump)?;
     condition_findings(&conditions, &mut findings);
-    let options = options(dump, &broadcast, &conditions, &runs, &mut findings)?;
+    let points = points_of_interest(dump)?;
+    let options = options(dump, &broadcast, &conditions, &runs, &points, &mut findings)?;
     let mut menus = BTreeMap::new();
     let rows = dump.rows("gossip_menu")?;
     let mut greetings = rows
@@ -412,6 +484,7 @@ fn plan_with_scripts(
         greeting_rows: Vec::new(),
         profile_greeting_rows: Vec::new(),
         condition_rows: conditions::rows_of(&conditions),
+        point_of_interest_rows: points.into_values().collect(),
     };
     for creature in dump
         .columns(
@@ -439,7 +512,8 @@ fn plan_with_scripts(
                 .push(greeting(row_id, "entry", entry, text, condition));
         }
         for &(text, script) in greeting_scripts.get(&menu).into_iter().flatten() {
-            scripts.push(gossip_script_scope::ENTRY_GREETING, entry, text, script);
+            side.scripts
+                .push(gossip_script_scope::ENTRY_GREETING, entry, text, script);
         }
         if let Some(options) = options.get(&menu).or_else(|| options.get(&0)) {
             let npc_flags = creature.number::<u32>("npc_flags")?;
@@ -448,17 +522,13 @@ fn plan_with_scripts(
                 .filter(|option| option.npc_flags & npc_flags != 0)
                 .enumerate()
             {
-                let row_id = gossip.option_rows.len() as u64 + 1;
-                gossip.option_rows.push(
-                    NamedRow::new()
-                        .with("row_id", row_id)
-                        .with("entry", entry)
-                        .with("option_index", index)
-                        .and(&option.fields),
+                side.push_option(
+                    &mut gossip.option_rows,
+                    gossip_script_scope::ENTRY_OPTION,
+                    ("entry", entry),
+                    index,
+                    option,
                 );
-                if option.script != 0 {
-                    scripts.push(gossip_script_scope::ENTRY_OPTION, row_id, 0, option.script);
-                }
             }
         }
     }
@@ -473,29 +543,21 @@ fn plan_with_scripts(
                 .push(greeting(row_id, "menu_id", menu, text, condition));
         }
         for &(text, script) in greeting_scripts.get(&menu).into_iter().flatten() {
-            scripts.push(gossip_script_scope::PROFILE_GREETING, menu, text, script);
+            side.scripts
+                .push(gossip_script_scope::PROFILE_GREETING, menu, text, script);
         }
         if let Some(options) = options.get(&menu) {
             for (index, option) in options.iter().enumerate() {
                 if option.npc_flags != 0 {
                     finding(&mut findings, "gossip.profile-npc-flags", &option.key);
                 }
-                let row_id = gossip.profile_option_rows.len() as u64 + 1;
-                gossip.profile_option_rows.push(
-                    NamedRow::new()
-                        .with("row_id", row_id)
-                        .with("menu_id", menu)
-                        .with("option_index", index)
-                        .and(&option.fields),
+                side.push_option(
+                    &mut gossip.profile_option_rows,
+                    gossip_script_scope::PROFILE_OPTION,
+                    ("menu_id", menu),
+                    index,
+                    option,
                 );
-                if option.script != 0 {
-                    scripts.push(
-                        gossip_script_scope::PROFILE_OPTION,
-                        row_id,
-                        0,
-                        option.script,
-                    );
-                }
             }
         }
     }
@@ -507,11 +569,16 @@ fn plan_with_scripts(
         .collect::<BTreeSet<_>>();
     push_npc_texts(needed, &texts, &mut gossip, &mut findings);
     let mut loads = gossip_loads(gossip);
-    loads.push(TableLoad::new(
-        lyracore_package_delta::GOSSIP_FAMILY,
-        "game_gossip_script",
-        scripts.0,
-    ));
+    for (table, rows) in [
+        ("game_gossip_script", side.scripts.0),
+        ("game_gossip_option_detail", side.details),
+    ] {
+        loads.push(TableLoad::new(
+            lyracore_package_delta::GOSSIP_FAMILY,
+            table,
+            rows,
+        ));
+    }
     let count = crate::load::row_count(&loads);
     let findings = findings.into_iter().map(|(code, keys)| serde_json::json!({"code":code,"classification":"unsupported","occurrences":keys.len()})).collect::<Vec<_>>();
     Ok(DumpPlan {

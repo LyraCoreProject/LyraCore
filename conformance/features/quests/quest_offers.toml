@@ -31,6 +31,8 @@ tests = [
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "a_taken_complete_repeatable_auto_complete_quest_marks_its_ender_with_the_reward_rep_status", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "the_quest_list_offers_an_auto_complete_quest_with_the_reward_icon_from_its_starter_only", rung = "codec" },
     { path = "importer/src/world_import_quests_tests.rs", function = "acceptance_rows_keep_auto_complete_start_spells_and_breadcrumbs_to_imported_quests", rung = "unit" },
+    { path = "module/tests/conformance/quest_turn_in.rs", function = "an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again", rung = "durable_module" },
+    { path = "importer/src/world_import_quests_tests.rs", function = "a_disabled_quest_is_not_imported", rung = "unit" },
 ]
 
 [vmangos]
@@ -48,22 +50,28 @@ reason = "The mark follows the LyraCore failed-quest retry, which the maintainer
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp"
 
 [[known_gaps]]
-description = "A Character cannot turn in an auto-complete quest (Method 0) without taking it: vmangos CanRewardQuest lets the ender reward it untaken, and a giver with one such quest opens the request-items window. 681 of the 4,225 quests with a placed giver or ender are auto-complete, 411 of them repeatable; the mark and the quest list show them as ready, and the details window still asks for an accept."
-path = "module/src/quest.rs"
-symbol = "request_turn_in_quest"
-evidence = "vmangos d9173eca Player.cpp Player::CanRewardQuest, Player::CanCompleteQuest, Player::SendPreparedQuest. Counted against the pinned World Source at patch 10 for quests whose creature or GameObject giver has a spawn, because local imports are paused."
-
-[[known_gaps]]
-description = "A disabled quest (Method 1 or 3, Quest::IsActive false) is still offered. 30 quests with a placed giver are disabled."
-path = "importer/src/world_import.rs"
-symbol = "build_quests"
-evidence = "vmangos d9173eca QuestDef.cpp Quest::Quest, Player.cpp Player::CanSeeStartQuest and Player::CanTakeQuest. Counted against the pinned World Source at patch 10 for quests whose creature or GameObject giver has a spawn, because local imports are paused."
-
-[[known_gaps]]
 description = "quests.breadcrumb-target-not-imported full-world 0, alliance-single not measured: A breadcrumb whose target quest is in the source but not imported keeps no breadcrumb target, so the Character is offered it whatever the target's rules say."
 path = "importer/src/world_import_quests.rs"
 symbol = "acceptance_rows"
 evidence = "Compatibility Manifest quests.breadcrumb-target-not-imported. All 23 breadcrumb targets at patch 10 have a placed giver in the full world, counted against the pinned World Source because local imports are paused; the alliance-single profile needs the importer's scope logic."
+
+[[known_gaps]]
+description = "Item 6075 and item 6497 start a disabled quest (1288 and 1). The Reference Server opens the quest details from the item and refuses the accept; the import drops a disabled quest, so the item opens nothing."
+path = "importer/src/world_import.rs"
+symbol = "build_quests"
+evidence = "vmangos d9173eca QuestHandler.cpp HandleQuestgiverQueryQuestOpcode shows any quest template, and Player::CanTakeQuest refuses an inactive one. Counted against the pinned World Source at patch 10, because local imports are paused."
+
+[[known_gaps]]
+description = "The living see a creature the Reference Server hides from them. 2 placed quest givers hold the creature ghost Aura 9036: Franclorn Forgewright (8888) and Gaeriyan (9299). Only spirit healers are hidden."
+path = "module/src/aoi.rs"
+symbol = "sees_entity"
+evidence = "vmangos d9173eca Unit::IsInvisibleForAlive and Unit::IsVisibleForOrDetect. Counted against the pinned World Source at patch 10, because local imports are paused."
+
+[[known_gaps]]
+description = "The living can talk to a creature that holds the creature ghost Aura 9036, as with the 2 placed quest givers Franclorn Forgewright (8888) and Gaeriyan (9299). The Reference Server refuses every NPC service of such a creature to the living."
+path = "module/src/npc_interaction.rs"
+symbol = "serving_npc"
+evidence = "vmangos d9173eca Player.cpp:2494, Player::CanInteractWithNPC refuses a living Character a creature that is IsInvisibleForAlive. Counted against the pinned World Source at patch 10, because local imports are paused."
 
 [[known_gaps]]
 description = "A quest giver hello removes only a Feign Death Aura that carries AURA_INTERRUPT_INTERACTING_CANCELS. 5 of the 6 spells with SPELL_AURA_FEIGN_DEATH in the World Source carry it; Play Dead (19822) does not and stays. vmangos HandleQuestgiverHelloOpcode removes every Feign Death Aura."
