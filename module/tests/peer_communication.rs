@@ -302,13 +302,17 @@ fn a_request_queued_before_peer_calls_is_still_answered() {
         &[&ACTOR.to_string(), "true"],
     );
     realm.settles(("who", 3, 3));
-    assert!(realm
-        .shard
-        .query_database_rows(
-            &realm.first,
-            "SELECT id FROM game_realm_communication_request"
-        )
-        .is_empty());
+    // The old request's row goes when its result reaches the first Shard, beside the query.
+    assert!(
+        poll_until(Duration::from_secs(10), || realm
+            .shard
+            .query_database_rows(
+                &realm.first,
+                "SELECT id FROM game_realm_communication_request"
+            )
+            .is_empty()),
+        "the request from before Peer Calls stayed queued"
+    );
 }
 
 #[test]
@@ -354,7 +358,17 @@ fn a_who_settles_at_its_deadline_from_the_shards_that_answered_and_ignores_a_lat
     );
     realm.settles_within(10, ("who", 4, 4));
     realm.call(&realm.second, "debug_answer_late", &[&query, "50"]);
-    std::thread::sleep(Duration::from_secs(3));
+    // The late answer's call goes once its result is back from the Realm Shard.
+    assert!(
+        poll_until(Duration::from_secs(20), || realm
+            .shard
+            .query_database_rows(
+                &realm.second,
+                "SELECT id FROM game_peer_call WHERE kind = 9"
+            )
+            .is_empty()),
+        "the late answer never reached the Realm Shard"
+    );
     assert_eq!(
         realm.settled().len(),
         1,
@@ -381,6 +395,19 @@ fn a_whisper_asks_only_its_known_targets_shard_and_is_unavailable_when_that_shar
     );
     realm.query_id();
     // Routed: the query waits for the target's Shard alone, and the first Shard is never asked.
+    let hex = |database: &str| {
+        let id = realm.id(database);
+        id[id.find("0x").unwrap() + 2..id.len() - 2].to_lowercase()
+    };
+    let remaining = realm
+        .shard
+        .query_database_rows(&realm.realm, "SELECT remaining FROM game_realm_query")[0]
+        ["remaining"]
+        .to_lowercase();
+    assert!(
+        remaining.contains(&hex(&realm.second)) && !remaining.contains(&hex(&realm.first)),
+        "the whisper did not ask only its target's Shard: {remaining}"
+    );
     std::thread::sleep(Duration::from_secs(4));
     assert!(
         realm.settled().is_empty(),
