@@ -120,9 +120,14 @@ fn poi_body(x: f32, y: f32, name: &str) -> Vec<u8> {
 
 /// The gossip packets one request returns, in order.
 fn gossip_packets(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> Vec<(u16, Vec<u8>)> {
-    wire.call("native_world_receive", json!([opcode, body]))
+    let mut packets = wire
+        .call("native_world_receive", json!([opcode, body]))
         .unwrap()
         .packets()
+        .to_vec();
+    // The Host sends one transaction's packets in id order.
+    packets.sort_by_key(|packet| packet.id);
+    packets
         .iter()
         .filter_map(|packet| {
             let opcode = packet.opcode?;
