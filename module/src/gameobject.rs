@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use lyracore_shared::constants::go_type;
+use lyracore_shared::eventai::ScriptTable;
 use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::game_corpse_loot;
@@ -328,6 +329,42 @@ pub struct GameObjectPoolCopy {
     pub instance_id: u64,
     pub point_id: u64,
 }
+
+/// A world spawn that shows only while summoned; docs/schema.md#summoned-gameobject-spawns.
+#[table(accessor = game_gameobject_summoned_spawn)]
+pub struct GameObjectSummonedSpawn {
+    #[primary_key]
+    pub guid: u64,
+}
+
+/// What a goober's use or a chest's emptying starts: goober `data1` and `data2`, chest `data6`.
+#[table(accessor = game_gameobject_script_start)]
+pub struct GameObjectScriptStart {
+    #[primary_key]
+    pub entry: u32,
+    // The `event_scripts` script; 0 leaves a goober its spawn's `gameobject_scripts` script.
+    pub event_id: u32,
+    // The quest a Character must hold incomplete for a goober's script to start; 0 for none.
+    pub quest_id: u32,
+}
+
+/// The world spawn an Instance's copy was made from, so a script naming the spawn finds the copy.
+#[table(
+    accessor = game_gameobject_copy,
+    index(accessor = by_source, btree(columns = [source_guid, instance_id]))
+)]
+pub struct GameObjectCopy {
+    #[primary_key]
+    pub guid: u64,
+    pub source_guid: u64,
+    pub instance_id: u64,
+}
+
+crate::outside_table_catalog!(
+    game_gameobject_copy,
+    game_gameobject_script_start,
+    game_gameobject_summoned_spawn
+);
 
 // Bit 47 keeps pool-point guids disjoint from imported and standalone gameobjects.
 pub const POOL_TAG: u64 = 1 << 47;
@@ -1144,6 +1181,10 @@ fn close_loot_windows(ctx: &ReducerContext, go_guid: u64) {
 
 /// Drops a looted chest's loot and hides it until its respawn, as vmangos GO_JUST_DEACTIVATED.
 fn despawn_chest(ctx: &ReducerContext, mut chest: GameObject, template: &GameObjectTemplate) {
+    if summoned_only(ctx, &chest) {
+        hide(ctx, chest);
+        return;
+    }
     crate::loot::reap_corpse_loot_family(ctx, chest.guid);
     close_loot_windows(ctx, chest.guid);
     let delay = spawn_respawn_secs(
@@ -1162,7 +1203,7 @@ fn despawn_chest(ctx: &ReducerContext, mut chest: GameObject, template: &GameObj
 }
 
 /// A Loot Release on an opened chest: an emptied chest despawns, and one with loot left closes and
-/// despawns 5 minutes later.
+/// despawns 5 minutes later, or when its summon ends.
 pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_guid: u64) {
     let Some(mut chest) = ctx.db.game_gameobject().guid().find(go_guid) else {
         return;
@@ -1182,11 +1223,30 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
     }
     if chest_holds_loot(ctx, go_guid, looter_guid) {
         chest.state = 0;
-        chest.respawn_at_micros = now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS;
+        if !summoned_only(ctx, &chest) {
+            chest.respawn_at_micros = now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS;
+        }
         chest.update(ctx);
     } else {
-        despawn_chest(ctx, chest, &template);
+        chest_emptied(ctx, looter_guid, chest, &template);
     }
+}
+
+/// vmangos `DoLootRelease`: a chest its looter emptied starts its event script and despawns.
+fn chest_emptied(
+    ctx: &ReducerContext,
+    looter_guid: u64,
+    chest: GameObject,
+    template: &GameObjectTemplate,
+) {
+    let event_id = ctx
+        .db
+        .game_gameobject_script_start()
+        .entry()
+        .find(template.entry)
+        .map_or(0, |start| start.event_id);
+    crate::creatures::start_script(ctx, ScriptTable::Event, event_id, looter_guid, chest.guid);
+    despawn_chest(ctx, chest, template);
 }
 
 pub(crate) fn loot_window_open(ctx: &ReducerContext, go_guid: u64) -> bool {
@@ -1199,13 +1259,20 @@ pub(crate) fn loot_window_open(ctx: &ReducerContext, go_guid: u64) -> bool {
 }
 
 /// Runs an object's elapsed respawn timer: an opened chest despawns once no Loot Window is open on
-/// it, and a despawned or used object respawns.
+/// it, a summoned spawn hides again, and a despawned or used object respawns.
 pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
     let Some(object) = ctx.db.game_gameobject().guid().find(go_guid) else {
         return;
     };
     if !crate::game_events::spawn_shows(ctx, go_guid) {
-        hide_for_events(ctx, object);
+        hide(ctx, object);
+        return;
+    }
+    if summoned_only(ctx, &object) {
+        // An opened chest stays for the Character looting it, as a vmangos GO_ACTIVATED chest does.
+        if !loot_window_open(ctx, go_guid) {
+            hide(ctx, object);
+        }
         return;
     }
     if let Some(template) = ctx
@@ -1230,16 +1297,17 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
 }
 
 /// Shows or hides a world object as its Game Events decide: a hidden one waits despawned with no
-/// respawn time, and shows again in the state it had, a chest or node unused. Returns whether it
-/// changed.
+/// respawn time, and shows again in the state it had, a chest or node unused. A summoned spawn
+/// waits for its summon. Returns whether it changed.
 pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> bool {
     let Some(object) = ctx.db.game_gameobject().guid().find(guid) else {
         return false;
     };
     let hidden = object.despawned && object.respawn_at_micros == 0;
     match (shows, hidden) {
+        (true, true) if summoned_only(ctx, &object) => return false,
         (true, true) => reveal_for_events(ctx, object),
-        (false, false) => hide_for_events(ctx, object),
+        (false, false) => hide(ctx, object),
         _ => return false,
     }
     true
@@ -1260,7 +1328,8 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) {
     object.update(ctx);
 }
 
-fn hide_for_events(ctx: &ReducerContext, mut object: GameObject) {
+/// Hides the object with no respawn time: until its Game Events show it or a script summons it.
+fn hide(ctx: &ReducerContext, mut object: GameObject) {
     crate::loot::reap_corpse_loot_family(ctx, object.guid);
     close_loot_windows(ctx, object.guid);
     object.despawned = true;
@@ -1279,6 +1348,181 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
     object.despawned = false;
     object.respawn_at_micros = 0;
     object.update(ctx);
+}
+
+/// The world spawn `object` stands for: itself, or the spawn an Instance copied it from.
+fn spawn_guid_of(ctx: &ReducerContext, object: &GameObject) -> u64 {
+    if object.instance_id == 0 {
+        return object.guid;
+    }
+    ctx.db
+        .game_gameobject_copy()
+        .guid()
+        .find(object.guid)
+        .map_or(object.guid, |copy| copy.source_guid)
+}
+
+/// The object that stands for world spawn `spawn_guid` in `instance_id`: its copy, or itself.
+pub(crate) fn spawn_in(ctx: &ReducerContext, spawn_guid: u64, instance_id: u64) -> u64 {
+    if instance_id == 0 {
+        return spawn_guid;
+    }
+    ctx.db
+        .game_gameobject_copy()
+        .by_source()
+        .filter((spawn_guid, instance_id))
+        .next()
+        .map_or(spawn_guid, |copy| copy.guid)
+}
+
+pub(crate) fn summoned_only_spawn(ctx: &ReducerContext, spawn_guid: u64) -> bool {
+    ctx.db
+        .game_gameobject_summoned_spawn()
+        .guid()
+        .find(spawn_guid)
+        .is_some()
+}
+
+fn summoned_only(ctx: &ReducerContext, object: &GameObject) -> bool {
+    summoned_only_spawn(ctx, spawn_guid_of(ctx, object))
+}
+
+/// Whether world spawn `guid` waits hidden: its Game Events hide it, or only a summon shows it.
+pub(crate) fn rests_hidden(ctx: &ReducerContext, guid: u64) -> bool {
+    !crate::game_events::spawn_shows(ctx, guid) || summoned_only_spawn(ctx, guid)
+}
+
+pub(crate) fn link_copy(ctx: &ReducerContext, copy: &GameObject, source_guid: u64) {
+    ctx.db.game_gameobject_copy().insert(GameObjectCopy {
+        guid: copy.guid,
+        source_guid,
+        instance_id: copy.instance_id,
+    });
+}
+
+pub(crate) fn unlink_copy(ctx: &ReducerContext, copy_guid: u64) {
+    ctx.db.game_gameobject_copy().guid().delete(copy_guid);
+}
+
+/// vmangos `Map::ScriptCommand_RespawnGameObject`: shows summoned spawn `spawn_guid` for `secs`.
+pub(crate) fn summon_from_relay(
+    ctx: &ReducerContext,
+    (map_id, instance_id): (u32, u64),
+    spawn_guid: u64,
+    secs: u32,
+) -> Result<(), String> {
+    let guid = spawn_in(ctx, spawn_guid, instance_id);
+    let mut object = ctx
+        .db
+        .game_gameobject()
+        .guid()
+        .find(guid)
+        .filter(|object| object.map_id == map_id && object.instance_id == instance_id)
+        .ok_or_else(|| format!("relay summoned gameobject {spawn_guid} is not on this map"))?;
+    if !summoned_only_spawn(ctx, spawn_guid) {
+        return Err(format!(
+            "relay gameobject {spawn_guid} is not a summoned spawn"
+        ));
+    }
+    if !object.despawned {
+        return Err(format!("relay gameobject {spawn_guid} is already shown"));
+    }
+    if !crate::game_events::spawn_shows(ctx, spawn_guid) {
+        return Err(format!(
+            "relay gameobject {spawn_guid} is hidden by its Game Events"
+        ));
+    }
+    let type_id = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .map(|template| template.type_id);
+    if type_id == Some(go_type::DOOR) {
+        return Err(format!("relay gameobject {spawn_guid} is a door"));
+    }
+    crate::loot::reap_corpse_loot_family(ctx, guid);
+    ctx.db.game_gameobject_unlocked().go_guid().delete(guid);
+    if matches!(type_id, Some(go_type::CHEST | go_type::GATHER)) {
+        object.state = 0;
+    }
+    object.despawned = false;
+    object.respawn_at_micros = now_micros(ctx) + u64::from(secs) * 1_000_000;
+    object.update(ctx);
+    Ok(())
+}
+
+/// vmangos `Map::ScriptCommand_OpenDoor`: opens closed door `spawn_guid` for `secs`.
+pub(crate) fn open_door_from_relay(
+    ctx: &ReducerContext,
+    (map_id, instance_id): (u32, u64),
+    spawn_guid: u64,
+    secs: u32,
+) -> Result<(), String> {
+    let guid = spawn_in(ctx, spawn_guid, instance_id);
+    let mut door = ctx
+        .db
+        .game_gameobject()
+        .guid()
+        .find(guid)
+        .filter(|door| !door.despawned && door.map_id == map_id && door.instance_id == instance_id)
+        .ok_or_else(|| format!("relay door {spawn_guid} is not on this map"))?;
+    let is_door = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(door.template_entry)
+        .is_some_and(|template| template.type_id == go_type::DOOR);
+    if !is_door {
+        return Err(format!("relay gameobject {spawn_guid} is not a door"));
+    }
+    if door.state != 0 {
+        return Err(format!("relay door {spawn_guid} is already open"));
+    }
+    door.state = 1;
+    door.respawn_at_micros = now_micros(ctx) + u64::from(secs) * 1_000_000;
+    door.update(ctx);
+    Ok(())
+}
+
+/// Links each Instance copy made before `game_gameobject_copy` existed to the summoned world spawn
+/// at its place, and hides it until a script shows it. Returns the number linked. Idempotent.
+pub(crate) fn link_summoned_copies(ctx: &ReducerContext) -> u64 {
+    let mut linked = 0;
+    let summoned: Vec<u64> = ctx
+        .db
+        .game_gameobject_summoned_spawn()
+        .iter()
+        .map(|row| row.guid)
+        .collect();
+    for spawn_guid in summoned {
+        let Some(spawn) = ctx.db.game_gameobject().guid().find(spawn_guid) else {
+            continue;
+        };
+        let copies: Vec<GameObject> = ctx
+            .db
+            .game_gameobject()
+            .by_template_scope()
+            .filter(spawn.template_entry)
+            .filter(|copy| {
+                copy.map_id == spawn.map_id
+                    && copy.instance_id != 0
+                    && (copy.x, copy.y, copy.z) == (spawn.x, spawn.y, spawn.z)
+                    && ctx
+                        .db
+                        .game_gameobject_copy()
+                        .guid()
+                        .find(copy.guid)
+                        .is_none()
+            })
+            .collect();
+        for copy in copies {
+            link_copy(ctx, &copy, spawn_guid);
+            hide(ctx, copy);
+            linked += 1;
+        }
+    }
+    linked
 }
 
 /// Stamps an opened or despawned world chest that has no respawn time, so the respawn pass can
@@ -1305,6 +1549,7 @@ pub(crate) fn stamp_opened_chests(ctx: &ReducerContext) -> u64 {
                     && chest_phase(chest.state, chest.respawn_at_micros, chest.despawned)
                         != ChestPhase::Ready
                     && crate::game_events::spawn_shows(ctx, chest.guid)
+                    && !summoned_only(ctx, chest)
             })
             .collect();
         for mut chest in opened {
@@ -1502,6 +1747,8 @@ fn use_resolved_gameobject(
 ) -> Result<(), String> {
     let (used_go_guid, used_go_entry, used_go_instance) =
         (go.guid, go.template_entry, go.instance_id);
+    // A goober's quest must be incomplete, which the use itself can end.
+    let script = use_script(ctx, caster_guid, &go, &tmpl);
     match tmpl.type_id {
         go_type::CHEST => use_chest(ctx, caster_guid, go, &tmpl)?,
         go_type::GOOBER => {
@@ -1555,6 +1802,9 @@ fn use_resolved_gameobject(
         }
         _ => {}
     }
+    if let Some((table, script_id)) = script {
+        crate::creatures::start_script(ctx, table, script_id, caster_guid, used_go_guid);
+    }
     crate::hooks::fire_on_go_used(
         ctx,
         &crate::hooks::GoUsedPayload {
@@ -1567,6 +1817,64 @@ fn use_resolved_gameobject(
     Ok(())
 }
 
+/// The script a use of `object` by `user_guid` starts, as vmangos `GameObject::Use` chooses it.
+fn use_script(
+    ctx: &ReducerContext,
+    user_guid: u64,
+    object: &GameObject,
+    template: &GameObjectTemplate,
+) -> Option<(ScriptTable, u32)> {
+    // vmangos keys `gameobject_scripts` by the spawn's guid.
+    let own = || {
+        u32::try_from(lyracore_shared::guid::low(spawn_guid_of(ctx, object)))
+            .ok()
+            .map(|spawn| (ScriptTable::GameObject, spawn))
+    };
+    match template.type_id {
+        go_type::DOOR | go_type::BUTTON | go_type::CHEST => own(),
+        go_type::GOOBER => {
+            let Some(start) = ctx
+                .db
+                .game_gameobject_script_start()
+                .entry()
+                .find(template.entry)
+            else {
+                return own();
+            };
+            if start.quest_id != 0
+                && !crate::quest::quest_is_incomplete(ctx, user_guid, start.quest_id)
+            {
+                return None;
+            }
+            if start.event_id == 0 {
+                own()
+            } else {
+                Some((ScriptTable::Event, start.event_id))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// A summoned chest's timer counts down to its hiding, so only an opener shows it was opened.
+fn opened_phase(ctx: &ReducerContext, chest: &GameObject) -> ChestPhase {
+    let phase = chest_phase(chest.state, chest.respawn_at_micros, chest.despawned);
+    if phase == ChestPhase::Opened
+        && chest.state == 0
+        && summoned_only(ctx, chest)
+        && ctx
+            .db
+            .game_corpse_loot_eligible()
+            .by_corpse()
+            .filter(&chest.guid)
+            .next()
+            .is_none()
+    {
+        return ChestPhase::Ready;
+    }
+    phase
+}
+
 fn use_chest(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -1576,11 +1884,14 @@ fn use_chest(
     if locked_shut(ctx, chest.guid, template.lock_id) {
         return Err("it is locked".to_string());
     }
-    match chest_phase(chest.state, chest.respawn_at_micros, chest.despawned) {
+    match opened_phase(ctx, &chest) {
         ChestPhase::Despawned => return Err("chest already looted".to_string()),
         ChestPhase::Ready => {
             roll_chest_loot(ctx, chest.guid, template);
-            chest.respawn_at_micros = now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS;
+            // A summoned chest keeps its summon's end.
+            if !summoned_only(ctx, &chest) {
+                chest.respawn_at_micros = now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS;
+            }
         }
         // vmangos SendLoot shows an activated chest's remaining loot to any opener.
         ChestPhase::Opened => {}
@@ -1592,7 +1903,7 @@ fn use_chest(
     {
         chest.update(ctx);
     } else {
-        despawn_chest(ctx, chest, template);
+        chest_emptied(ctx, caster_guid, chest, template);
     }
     Ok(())
 }
@@ -1609,12 +1920,20 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
     } else {
         Vec::new()
     };
-    let mut winners = crate::loot::roll_loot_rows(ctx, chest_guid, rows);
+    // A chest has no owner, as vmangos `TEAM_CROSSFACTION`: it rolls every team's rows and checks
+    // each viewer after.
+    let mut conditions = crate::loot::LootConditions::new(
+        ctx,
+        Some(crate::condition::Party::Object(chest_guid)),
+        &[],
+    );
+    let mut winners = crate::loot::roll_loot_rows(ctx, chest_guid, rows, &mut conditions);
     if winners.is_empty() && template.data0 != 0 {
         winners.push(crate::loot::LootDrop {
             item_entry: template.data0,
             count: 1,
             quest_only: false,
+            condition_id: 0,
         });
     }
     crate::loot::insert_corpse_rows(
@@ -1623,6 +1942,7 @@ fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectT
         winners,
         &[],
         crate::loot::UnneededQuestDrop::KeepShared,
+        &mut conditions,
     );
     crate::loot::stock_purse(ctx, chest_guid, 0, (template.money_min, template.money_max));
 }
@@ -1796,7 +2116,7 @@ pub(crate) fn load_placements(
     for mut object in rows {
         let guid = object.guid;
         object.created_at = now;
-        object.despawned = !crate::game_events::spawn_shows(ctx, guid);
+        object.despawned = rests_hidden(ctx, guid);
         object
             .try_insert(ctx)
             .map_err(|e| format!("`game_gameobject` row {guid}: {e}"))?;
@@ -1818,6 +2138,11 @@ fn clear_placements(ctx: &ReducerContext) {
     let copy_ids: Vec<u64> = pool_copies.iter().map(|copy| copy.copy_id).collect();
     for copy_id in copy_ids {
         pool_copies.copy_id().delete(copy_id);
+    }
+    let copies = ctx.db.game_gameobject_copy();
+    let copied: Vec<u64> = copies.iter().map(|copy| copy.guid).collect();
+    for guid in copied {
+        copies.guid().delete(guid);
     }
 }
 

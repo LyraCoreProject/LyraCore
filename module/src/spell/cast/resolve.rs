@@ -274,7 +274,9 @@ fn resolve_in_pass(
     if caster_is_player && is_ranged_weapon_strike(hdr, effects) {
         crate::combat::spend_ranged_ammo(ctx, caster_guid);
     }
-    if caster_is_player && cast_hits_enemy {
+    // A charmed target fights for its caster, so a charm arms no retaliation, as it adds no threat.
+    let charms = effects.iter().any(crate::spell::charm::is_charm_effect);
+    if caster_is_player && cast_hits_enemy && !charms {
         crate::spell::effects::arm_spell_retaliation(ctx, caster_guid, target_guid);
     }
 
@@ -308,6 +310,8 @@ pub(crate) enum CastOrigin {
     },
     DeadCreatureCallbackTriggered,
     ChanceOnHit,
+    /// A Triggered Cast that sends no cast packet.
+    Unseen,
 }
 
 impl CastOrigin {
@@ -318,6 +322,7 @@ impl CastOrigin {
                 | Self::AuraTriggered { .. }
                 | Self::DeadCreatureCallbackTriggered
                 | Self::ChanceOnHit
+                | Self::Unseen
         )
     }
 
@@ -575,7 +580,8 @@ fn reagents_are_paid_elsewhere(ctx: &ReducerContext, origin: CastOrigin) -> bool
         CastOrigin::Direct(CastPhase::Trigger)
         | CastOrigin::Triggered
         | CastOrigin::DeadCreatureCallbackTriggered
-        | CastOrigin::ChanceOnHit => true,
+        | CastOrigin::ChanceOnHit
+        | CastOrigin::Unseen => true,
         CastOrigin::Direct(_) => false,
         CastOrigin::AuraTriggered { source_spell } => has_first_reagent(ctx, source_spell),
     }
@@ -1013,7 +1019,7 @@ fn launch_cast<'a>(
         )
     };
     // A queued strike sends its GO when its swing fires.
-    if !queues_next_swing(&spell.effects) {
+    if !queues_next_swing(&spell.effects) && !matches!(origin, CastOrigin::Unseen) {
         crate::native::spell::cast_launch(ctx, &row, request.dest, &targets.go_units());
     }
     Launched { targets, row }
@@ -1169,6 +1175,10 @@ fn run_spell_effects(
             hdr.spell_id,
             u32::from(hdr.school_mask),
         );
+    }
+    if matches!(origin, CastOrigin::Unseen) {
+        cast_follow_up(ctx, hdr.spell_id, caster_guid, level, &landed);
+        return;
     }
     let selected = unit_logs.take(target_guid);
     crate::SpellCastEvent::insert_at(
@@ -1563,6 +1573,27 @@ pub(crate) fn cast_triggered(
         &CastRequest::new(caster_guid, spell_id, level, target_guid),
         &spell,
         CastOrigin::Triggered,
+    )
+    .map_err(String::from)
+}
+
+/// A creature's addon Aura: its Triggered Cast on itself, shown by the Aura update alone.
+pub(crate) fn cast_unseen_on_self(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    spell_id: u32,
+    level: u8,
+) -> Result<(), String> {
+    let mut spell = LoadedSpell::load(ctx, spell_id)?;
+    // A passive Aura of no duration holds until removed, as in `apply_spell_auras`.
+    if spell.header.attributes & SPELL_ATTR_PASSIVE != 0 && spell.header.duration_ms == 0 {
+        spell.header.duration_ms = u32::MAX;
+    }
+    cast_triggered_with_origin(
+        ctx,
+        &CastRequest::new(unit_guid, spell_id, level, unit_guid),
+        &spell,
+        CastOrigin::Unseen,
     )
     .map_err(String::from)
 }
@@ -2120,12 +2151,7 @@ impl GateCheck<'_> {
             }
             CastGate::GroundPointLineOfSight => Ok(()),
             CastGate::Dagger => check_dagger(ctx, caster.guid, hdr),
-            CastGate::SpellFocus => effects
-                .iter()
-                .filter(|effect| effect.kind == E_SUMMON_HOSTILE)
-                .try_for_each(|effect| {
-                    crate::creatures::check_hostile_summon(ctx, caster, hdr, effect).map(|_| ())
-                }),
+            CastGate::SpellFocus => check_spell_focus(ctx, caster, hdr, effects),
             CastGate::CastItem => check_cast_item(ctx, caster.guid, request.cast_item),
             CastGate::Reagents => self.check_reagents(),
             CastGate::ProductStorage => {
@@ -2171,13 +2197,12 @@ impl GateCheck<'_> {
                 }
                 Ok(())
             }
-            CastGate::Tame => crate::creatures::check_pet_gates(
-                ctx,
-                caster,
-                hdr.attributes_ex_2,
-                effects,
-                target_guid,
-            ),
+            // vmangos checks a tame and a charm in one switch of `Spell::CheckCast`.
+            CastGate::Tame => {
+                crate::creatures::check_pet_gates(ctx, caster, hdr, effects, target_guid).and_then(
+                    |()| crate::spell::charm::check(ctx, caster, hdr, effects, target_guid),
+                )
+            }
             CastGate::Guardian => effects
                 .iter()
                 .filter(|effect| effect.kind == E_SUMMON_GUARDIANS)
@@ -2669,6 +2694,21 @@ fn check_power(
     Ok(())
 }
 
+fn check_spell_focus(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    hdr: &Spell,
+    effects: &[SpellEffect],
+) -> Result<(), CastGateRefusal> {
+    effects
+        .iter()
+        .filter(|effect| effect.kind == E_SUMMON_HOSTILE)
+        .try_for_each(|effect| {
+            crate::creatures::check_hostile_summon(ctx, caster, hdr, effect).map(|_| ())
+        })?;
+    crate::spell::send_event::check_focus(ctx, caster, effects)
+}
+
 fn check_effect_data(ctx: &ReducerContext, spell: &LoadedSpell) -> Result<(), CastGateRefusal> {
     let (spell_id, effects) = (spell.header.spell_id, spell.effects.as_slice());
     if let Some(e) = effects
@@ -3120,6 +3160,7 @@ pub(crate) fn begin_loaded_cast(
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     check_cast_gates(ctx, &caster, spell, request, GateRun::Start(admission))?;
     TriggerLink::check(ctx.timestamp, spell_id)?;
+    crate::spell::charm::dismiss_before_cast(ctx, &caster, hdr, &spell.effects);
 
     // Break the previous channel before a new channel can place its aura.
     break_channel(ctx, caster_guid);

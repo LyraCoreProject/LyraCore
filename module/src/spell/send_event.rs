@@ -1,0 +1,59 @@
+//! vmangos `Spell::EffectSendEvent`: a cast starts an `event_scripts` script.
+
+use lyracore_shared::eventai::ScriptTable;
+use lyracore_shared::spell::taxonomy::E_SEND_EVENT;
+use spacetimedb::ReducerContext;
+
+use super::{CastGateRefusal, CastRefusalReason};
+use crate::{game_world_entity, GameObject, SpellEffect, WorldEntity};
+
+/// vmangos MAX_GAMEOBJECT_FOCUS_DISTANCE in `Spell::CheckCast`.
+const FOCUS_REACH_YD: f32 = 10.0;
+
+/// The spell focus the effect's `p1` names, near the caster; `Ok(None)` when it names none.
+fn focus_of(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    effect: &SpellEffect,
+) -> Result<Option<GameObject>, CastGateRefusal> {
+    let Ok(focus_id @ 1..) = u32::try_from(effect.p1) else {
+        return Ok(None);
+    };
+    crate::creatures::spell_focus_near(ctx, caster, focus_id, FOCUS_REACH_YD)
+        .map(Some)
+        .ok_or_else(|| {
+            CastGateRefusal::other(
+                CastRefusalReason::OutOfRange,
+                "required spell focus is out of range",
+            )
+        })
+}
+
+pub(crate) fn check_focus(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    effects: &[SpellEffect],
+) -> Result<(), CastGateRefusal> {
+    effects
+        .iter()
+        .filter(|effect| effect.kind == E_SEND_EVENT)
+        .try_for_each(|effect| focus_of(ctx, caster, effect).map(|_| ()))
+}
+
+/// Starts script `p0` with the caster as its source and the spell focus, if any, as its target.
+pub(crate) fn send(ctx: &ReducerContext, caster_guid: u64, effect: &SpellEffect) {
+    let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
+        return;
+    };
+    let Ok(event_id) = u32::try_from(effect.p0) else {
+        return;
+    };
+    let focus = focus_of(ctx, &caster, effect).ok().flatten();
+    crate::creatures::start_script(
+        ctx,
+        ScriptTable::Event,
+        event_id,
+        caster_guid,
+        focus.map_or(0, |focus| focus.guid),
+    );
+}

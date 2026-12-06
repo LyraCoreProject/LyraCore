@@ -17,7 +17,7 @@ These rules bind an agent working for a maintainer. `AGENTS.md` still applies in
 ## Visual and design work
 
 - For any non-trivial UI, layout or copy change, build several distinct static mocks first, publish
-  them with the `html-communication` skill, report the URL, and stop. Edit real components only
+  them as an HTML page, report the URL, and stop. Edit real components only
   after the user picks one.
 - Standing constraints: information-dense, no decorative card or pill chrome, no light-gray subtitle
   lines above sections, minimal copy, no em dashes.

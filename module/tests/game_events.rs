@@ -931,15 +931,39 @@ fn a_disabled_event_mails_again_at_its_next_operator_start_after_a_clear() {
     );
 }
 
+const WHILE_FESTIVAL: u32 = 900_301;
+const OUTSIDE_FESTIVAL: u32 = 900_302;
+
+/// `WHILE_FESTIVAL` holds while the festival runs and `OUTSIDE_FESTIVAL`, reversed, while it does
+/// not.
+fn festival_conditions(shard: &Standalone) {
+    let active_game_event = lyracore_shared::condition::ConditionKind::ActiveGameEvent.code();
+    for (condition_id, flags) in [(WHILE_FESTIVAL, 0u8), (OUTSIDE_FESTIVAL, 1)] {
+        shard.insert_row(
+            "game_gossip_condition",
+            &[
+                ("condition_id", &condition_id),
+                ("kind", &active_game_event),
+                ("value_1", &FESTIVAL),
+                ("value_2", &0u32),
+                ("value_3", &0u32),
+                ("value_4", &0u32),
+                ("flags", &flags),
+            ],
+        );
+    }
+}
+
 /// Two wolf loot rows on the festival: `JERKY` drops while it runs and `BLADE`, reversed, while it
 /// does not; `group_id` 0 rolls each alone and 1 puts both in one group.
 fn festival_loot(shard: &Standalone, group_id: u32) {
     shard.assert_sql(&format!(
         "DELETE FROM game_creature_loot WHERE creature_entry = {TEST_WOLF_ENTRY}"
     ));
-    for (id, item_entry, event_reversed) in [
-        (900_201u64, FIXTURE_JERKY, false),
-        (900_202, FIXTURE_BLADE, true),
+    festival_conditions(shard);
+    for (id, item_entry, condition_id) in [
+        (900_201u64, FIXTURE_JERKY, WHILE_FESTIVAL),
+        (900_202, FIXTURE_BLADE, OUTSIDE_FESTIVAL),
     ] {
         shard.insert_row(
             "game_creature_loot",
@@ -950,8 +974,7 @@ fn festival_loot(shard: &Standalone, group_id: u32) {
                 ("chance_bp", &10_000u32),
                 ("count", &1u32),
                 ("group_id", &group_id),
-                ("event_entry", &FESTIVAL),
-                ("event_reversed", &event_reversed),
+                ("condition_id", &condition_id),
             ],
         );
     }
@@ -963,6 +986,7 @@ fn festival_group_with_an_equal_chance_member(shard: &Standalone) {
     shard.assert_sql(&format!(
         "DELETE FROM game_creature_loot WHERE creature_entry = {TEST_WOLF_ENTRY}"
     ));
+    festival_conditions(shard);
     shard.insert_rows(
         "game_creature_loot",
         &[
@@ -973,7 +997,7 @@ fn festival_group_with_an_equal_chance_member(shard: &Standalone) {
                 ("chance_bp", &6_000u32),
                 ("count", &1u32),
                 ("group_id", &1u32),
-                ("event_entry", &FESTIVAL),
+                ("condition_id", &WHILE_FESTIVAL),
             ],
             &[
                 ("id", &900_202u64),

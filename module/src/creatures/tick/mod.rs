@@ -15,7 +15,7 @@ mod lifecycle;
 pub(crate) use lifecycle::{pass_decay, pass_gameobject_respawn, pass_respawn};
 
 pub(crate) use lifecycle::{
-    corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
+    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
     CREATURE_CORPSE_DECAY_MICROS,
 };
 
@@ -372,7 +372,9 @@ pub(crate) fn movable_creature(
         return None;
     }
     let c = ctx.db.game_world_entity().guid().find(guid)?;
-    if c.is_player() || c.dead || !scope.covers(c.instance_id) {
+    // A possessed creature moves and casts by its possessor's client.
+    let possessed = c.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED != 0;
+    if c.is_player() || c.dead || possessed || !scope.covers(c.instance_id) {
         return None;
     }
     Some(c)
@@ -380,6 +382,7 @@ pub(crate) fn movable_creature(
 
 pub(crate) fn rout_eligible(ctx: &ReducerContext, c: &WorldEntity) -> bool {
     should_flee(c.health, c.max_health)
+        && !c.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
         && ctx
             .db
             .game_creature_template()

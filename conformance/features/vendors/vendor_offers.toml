@@ -11,6 +11,7 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "importer/src/world_import_items_tests.rs", function = "vendor_stock_import_retains_direct_and_shared_restock_policies", rung = "unit" },
+    { path = "module/tests/conditions.rs", function = "a_vendor_offer_is_sold_only_to_a_character_its_condition_holds_for", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -21,8 +22,3 @@ symbol = "ObjectMgr::LoadVendors"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "Vendor offer condition links are not imported; the tier 1 fixture projects patch 10 membership without implementing conditional visibility in gameplay."
-path = "importer/src/world_import.rs"
-symbol = "vmangos_items_plan"
-evidence = "Vendor 11188 item 14526 uses condition 4000, type 24, patch equality with zero at vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70. Player::IsVendorItemVisible at d9173eca3ea08dd985c52dabbcc826898d1d0b77 evaluates that condition; patch 10 hides the offer. Compatibility Manifest items.vendor-condition; conformance/vmangos-port-census/items.md."
