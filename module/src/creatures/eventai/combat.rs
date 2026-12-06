@@ -14,7 +14,7 @@ use super::{
 };
 use crate::creatures::ai::{rout_close_ms, rout_window_open};
 use crate::creatures::TickScope;
-use crate::{game_creature_ai_definition, game_creature_spawn, game_world_entity};
+use crate::{game_creature_ai_definition, game_creature_spawn};
 
 #[derive(Clone, Copy)]
 pub(super) struct CycleContexts {
@@ -667,7 +667,7 @@ pub(crate) fn with_definition_cache<T>(body: impl FnOnce() -> T) -> T {
 }
 
 fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefinition {
-    let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
+    let Some(creature) = crate::pass::unit(ctx, creature_guid) else {
         return ComposedDefinition::of(EventAiDefinition::empty(creature_guid));
     };
     if !super::runs_eventai(ctx, &creature) {

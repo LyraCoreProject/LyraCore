@@ -8,6 +8,7 @@ impl WorldEntity {
         // Before the row goes, so an interrupted ritual cast is addressed at its caster.
         crate::summoning_ritual::character_left(ctx, guid);
         let removed = ctx.db.game_world_entity().guid().delete(guid);
+        crate::pass::forget_unit(guid);
         crate::items::equip::clear(ctx, guid);
         crate::breath::clear(ctx, guid);
         crate::combo::forget(ctx, guid);
@@ -46,6 +47,7 @@ impl WorldEntity {
     pub(crate) fn insert(mut self, ctx: &ReducerContext) -> Self {
         self.stamp_simulation();
         let entity = ctx.db.game_world_entity().insert(self);
+        crate::pass::forget_unit(entity.guid);
         #[cfg(feature = "conformance_test_fixture")]
         crate::native::debug::record_birth(
             ctx,
@@ -75,6 +77,7 @@ impl WorldEntity {
         self.stamp_simulation();
         let old = ctx.db.game_world_entity().guid().find(self.guid);
         let entity = ctx.db.game_world_entity().guid().update(self);
+        crate::pass::forget_unit(entity.guid);
         crate::aoi::entity_changed(ctx, old.as_ref(), &entity);
         if let Some(old) = old {
             if entity.is_player() {
