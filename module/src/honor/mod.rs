@@ -7,6 +7,7 @@ mod standing;
 use std::collections::BTreeMap;
 
 use lyracore_protocol::codec::HonorView;
+use lyracore_shared::constants::creature_traits;
 use lyracore_shared::faction;
 use spacetimedb::{table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration};
 
@@ -523,7 +524,13 @@ pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
     }
 }
 
-/// vmangos `Player::RewardHonor`: a grey civilian is a Dishonorable Kill, a racial leader 488.
+/// vmangos `Player::IsHonorOrXPTarget`: a civilian worth neither honor nor experience.
+fn is_dishonorable(killer_level: u32, civilian_level: u32, traits: u32) -> bool {
+    crate::xp::is_grey_kill(killer_level, civilian_level)
+        || traits & creature_traits::ZERO_XP_MULTIPLIER != 0
+}
+
+/// vmangos `Player::RewardHonor`: the Dishonorable Kill of a civilian and the 488 of a racial leader.
 pub(crate) fn creature_killed(
     ctx: &ReducerContext,
     creature: &WorldEntity,
@@ -537,11 +544,15 @@ pub(crate) fn creature_killed(
     if has_no_pvp_credit(ctx, creature.guid) {
         return;
     }
-    for &killer_guid in recipients {
+    // vmangos `Unit::Kill` gives a tagger with no Group the kill wherever it is, even dead. One
+    // who has joined a Group since tagging is held to the Group's reward range.
+    let alone = crate::loot::tag::lone_tagger(ctx, creature.guid)
+        .filter(|&tagger| KillParty::of(ctx, tagger).is_none());
+    for &killer_guid in alone.as_ref().map_or(recipients, std::slice::from_ref) {
         let Some(killer) = ctx.db.game_world_entity().guid().find(killer_guid) else {
             continue;
         };
-        if template.civilian && crate::xp::is_grey_kill(killer.level, creature.level) {
+        if template.civilian && is_dishonorable(killer.level, creature.level, template.traits) {
             award_dishonorable_kill(ctx, &killer, creature.guid, template.racial_leader);
         } else if template.racial_leader {
             let victim = Victim::RacialLeader {
@@ -748,6 +759,14 @@ mod tests {
 
     fn row() -> CharacterHonor {
         CharacterHonor::new(7, WEDNESDAY)
+    }
+
+    #[test]
+    fn a_civilian_is_dishonorable_when_grey_or_worth_no_experience() {
+        assert!(is_dishonorable(60, 47, 0));
+        assert!(!is_dishonorable(60, 48, 0));
+        assert!(is_dishonorable(60, 60, creature_traits::ZERO_XP_MULTIPLIER));
+        assert!(!is_dishonorable(60, 60, creature_traits::NO_KILL_XP));
     }
 
     #[test]

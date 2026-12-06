@@ -84,6 +84,8 @@ pub struct BuiltinChannel {
 }
 
 const WORLD_DEFENSE_ID: u32 = 23;
+// The Honor Rank byte, 0 or 5 to 18; 15 is the rank the client shows as 11.
+const WORLD_DEFENSE_MIN_RANK: u8 = 15;
 pub const GUILD_RECRUITMENT_ID: u32 = 25;
 
 const BUILTIN_CHANNELS: [BuiltinChannel; 6] = [
@@ -142,9 +144,9 @@ impl BuiltinChannel {
         flags
     }
 
-    // vmangos lets Honor Rank 15 and above speak in WorldDefense; here no Character may.
-    pub fn players_may_speak(self) -> bool {
-        self.id != WORLD_DEFENSE_ID
+    /// vmangos `Channel::Say`: only Honor Rank 15 and above speaks in WorldDefense.
+    pub fn players_may_speak(self, honor_rank: u8) -> bool {
+        self.id != WORLD_DEFENSE_ID || honor_rank >= WORLD_DEFENSE_MIN_RANK
     }
 }
 
@@ -303,6 +305,16 @@ mod tests {
         assert_eq!(classify("trade - city").map(|b| b.id), Some(2));
         assert_eq!(classify("GENERAL - Westfall").map(|b| b.id), Some(1));
         assert_eq!(classify("lookingforgroup").map(|b| b.id), Some(24));
+    }
+
+    #[test]
+    fn world_defense_takes_speakers_from_honor_rank_15() {
+        let world_defense = classify("WorldDefense").expect("WorldDefense is built-in");
+        for (rank, speaks) in [(0, false), (14, false), (15, true), (18, true)] {
+            assert_eq!(world_defense.players_may_speak(rank), speaks, "{rank}");
+        }
+        let trade = classify("Trade - City").expect("Trade is built-in");
+        assert!(trade.players_may_speak(0));
     }
 
     #[test]

@@ -646,7 +646,9 @@ pub(crate) fn chat_audience(
     let team = team_for_race(request.speaker.race);
     let (channel, speaker) =
         membership(ctx, team, &request.channel_name, speaker_guid).map_err(ChatRefusal::Channel)?;
-    let read_only = classify(&channel.name).is_some_and(|builtin| !builtin.players_may_speak());
+    let read_only = classify(&channel.name).is_some_and(|builtin| {
+        !builtin.players_may_speak(crate::honor::current_rank(ctx, speaker_guid))
+    });
     if speaker.member_flags & member_flag::MUTED != 0 || read_only {
         return Err(ChatRefusal::Channel(ChannelRefusal::Muted));
     }

@@ -518,9 +518,26 @@ pub(crate) fn apply_zone_transition(
     }
 }
 
-/// Moves a Character to `pose`. A ghost bound for its corpse's map revives before the raid gate
-/// runs; any other `teleport_gate` refusal leaves everything unchanged.
+/// Moves a Character to `pose` and casts Honorless Target on one that lands alive in a PvP-enforced
+/// area. A ghost bound for its corpse's map revives before the raid gate runs; any other
+/// `teleport_gate` refusal leaves everything unchanged.
+///
+/// Use this for what vmangos moves with `TeleportTo`, including every map change. Use `leap` for
+/// what it moves with `NearTeleportTo` on the same map, which casts no Honorless Target.
 pub(crate) fn teleport(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    map_id: u32,
+    instance_id: u64,
+    pose: [f32; 4],
+) -> Result<(), crate::actor::ActionRefusal> {
+    leap(ctx, player_guid, map_id, instance_id, pose)?;
+    crate::pvp::landed(ctx, player_guid);
+    Ok(())
+}
+
+/// A `teleport` that casts no Honorless Target, for a spell leap: vmangos `NearTeleportTo`.
+pub(crate) fn leap(
     ctx: &ReducerContext,
     player_guid: u64,
     map_id: u32,
@@ -539,7 +556,9 @@ pub(crate) fn teleport_as_operator(
     map_id: u32,
     pose: [f32; 4],
 ) -> Result<(), crate::actor::ActionRefusal> {
-    relocate(ctx, player_guid, map_id, 0, pose, None)
+    relocate(ctx, player_guid, map_id, 0, pose, None)?;
+    crate::pvp::landed(ctx, player_guid);
+    Ok(())
 }
 
 /// Carries a Passenger to `map_id` with its Transport; `pose` is its world pose there.
@@ -550,7 +569,9 @@ pub(crate) fn teleport_aboard(
     aboard: crate::transport::Aboard,
 ) -> Result<(), crate::actor::ActionRefusal> {
     let guid = aboard.passenger.character_guid;
-    relocate(ctx, guid, map_id, 0, pose, Some(aboard))
+    relocate(ctx, guid, map_id, 0, pose, Some(aboard))?;
+    crate::pvp::landed(ctx, guid);
+    Ok(())
 }
 
 /// The Gate `teleport` applies; call it first only to refuse before writes of your own.
@@ -748,6 +769,7 @@ fn relocate(
         crate::spell::break_stealth(ctx, player_guid);
     }
     if cross_map && !sessionless {
+        crate::pvp::pause_countdown(ctx, player_guid);
         crate::WorldEntity::delete(ctx, player_guid);
     } else {
         let Some(mut e) = entities.guid().find(player_guid) else {

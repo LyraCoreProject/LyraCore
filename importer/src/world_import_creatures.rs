@@ -483,6 +483,9 @@ fn template_traits(
         traits &= !creature_traits::UNKILLABLE;
         finding(findings, "creatures.unkillable-script", entry);
     }
+    if row.number::<f32>("xp_multiplier")? == 0.0 {
+        traits |= creature_traits::ZERO_XP_MULTIPLIER;
+    }
     Ok(traits)
 }
 
@@ -1427,7 +1430,7 @@ pub(crate) mod tests {
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
             .collect::<Vec<_>>()
             .join(",");
-        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', auras TEXT DEFAULT '', PRIMARY KEY (entry,patch));
+        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, PRIMARY KEY (entry,patch));
             INSERT INTO creature_template (entry,patch,unit_class,level_min,level_max,health_multiplier,damage_multiplier,armor_multiplier,display_id1,faction,rank,base_attack_time) VALUES (5090042,10,1,10,10,1,1,1,100,35,3,2000);
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
@@ -1647,6 +1650,36 @@ pub(crate) mod tests {
                 findings.contains_key("creatures.unkillable-script"),
                 !unkillable,
                 "{script_name} {events}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_zero_xp_multiplier_marks_a_template() {
+        for (multiplier, traits) in [(0.0, creature_traits::ZERO_XP_MULTIPLIER), (0.5, 0)] {
+            let source = template_source();
+            source
+                .fixture_connection()
+                .execute(
+                    "UPDATE creature_template SET xp_multiplier = ?1",
+                    [multiplier],
+                )
+                .unwrap();
+            let mut loads = Vec::new();
+            templates(
+                &source,
+                &HashSet::from([5090042]),
+                &HashSet::new(),
+                None,
+                &mut loads,
+                &mut Findings::new(),
+                &BTreeMap::new(),
+            )
+            .unwrap();
+            assert_eq!(
+                template_value(&loads, "traits"),
+                Value::Int(i128::from(traits)),
+                "{multiplier}"
             );
         }
     }

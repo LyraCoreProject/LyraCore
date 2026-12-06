@@ -375,6 +375,7 @@ pub(crate) fn realm_chat_line(ctx: &ReducerContext, line: &RealmChatLine) {
         line.chat_tag,
         line.channel_name.clone(),
         line.message.clone(),
+        line.speaker_rank,
     ) else {
         return;
     };

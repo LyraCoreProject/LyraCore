@@ -381,10 +381,10 @@ symbol = "seed_visibility_world"
 evidence = "Tier 1 two_character_visibility__opposite_faction at harness 004d8d74: the watcher sees the orc with fields_131 and _132 51 and field_35 2 in the reference, and 49 and 1 in core. world/character_entity.rs build_player_entity reads game_race_info, which only the DBC importer fills."
 
 [[known_gaps]]
-description = "An enemy Character that enters a hostile capital by a teleport on one map, or as the visibility fixture's Character does by login, receives no Honorless Target Aura; only a teleport from another map casts it."
-path = "module/src/pvp.rs"
-symbol = "landed"
-evidence = "Tier 1 two_character_visibility__opposite_faction at harness 004d8d74: the watcher sees the orc with Honorless Target 2479 in field_48, flags 0x99 in field_95 and levels 0x0101 in field_101 in the reference, where core has 0x09 and 0x01 from Battle Stance alone. At d9173eca, the Honorless Target Aura comes from DELAYED_CAST_HONORLESS_TARGET, scheduled by a teleport. pvp::landed casts it at a WorldPort only, and the fixture world seeds no Spell 2479, so the three signatures stay."
+description = "Fixture gap: the visibility fixture's enemy Character holds no Honorless Target. The reference one does because its adapter places Characters with a GM teleport and the Aura survives the logout; the fixture places them by row and seeds no Spell 2479."
+path = "module/tests/conformance/tier1.rs"
+symbol = "seed_visibility_world"
+evidence = "Tier 1 two_character_visibility__opposite_faction at harness 004d8d74: the watcher sees the orc with Honorless Target 2479 in field_48, flags 0x99 in field_95 and levels 0x0101 in field_101 in the reference, where core has 0x09 and 0x01 from Battle Stance alone. The harness adapters/vmangos/fixture.rs places each Character with .go xyzo, and vmangos casts 2479 on a teleport, never at login. A teleport casts it here too (module/src/pvp.rs landed), so the three signatures stay until the fixture teleports."
 
 [[known_gaps]]
 description = "UNIT_FIELD_POWER4 differs because vmangos regenerates energy for every Character, so the reference value depends on time since the Character was saved. The data rule records it; no fixed value exists to match."

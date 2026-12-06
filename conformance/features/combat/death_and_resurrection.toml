@@ -48,3 +48,9 @@ description = "On a Realm with an Instance Shard, a ghost whose corpse is in a d
 path = "module/src/corpse.rs"
 symbol = "revive_ghost_bound_for_corpse_map"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "Accepting a Character's resurrection revives where the dead Character lies or its ghost stands. vmangos teleports it to where the resurrector cast from, so Honorless Target and anything else the place decides can differ."
+path = "module/src/spell/scheduler.rs"
+symbol = "do_resurrect_response"
+evidence = "At d9173eca, SpellEffects.cpp Spell::EffectResurrect stores the caster's position with SetResurrectRequestData, and Player.cpp Player::ResurrectUsingRequestData teleports there when the resurrector is a Player. game_resurrect_request holds no position."

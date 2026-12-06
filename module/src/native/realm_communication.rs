@@ -645,6 +645,7 @@ fn finish(ctx: &ReducerContext, query: RealmQuery, unlisted: u32) {
                             line.chat_tag,
                             line.channel_name.clone(),
                             line.message.clone(),
+                            line.speaker_rank,
                         ) {
                             let packet =
                                 packet(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(message)));
@@ -1763,6 +1764,7 @@ pub(super) mod fixture_parts {
             0,
             String::new(),
             "x".repeat(255),
+            0,
         )
         .expect("a guild line builds");
         let packet = lyracore_protocol::world::encode(
