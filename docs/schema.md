@@ -288,8 +288,8 @@ obligations.
 `game_package_relocation` retains the source request, entrance and authority snapshot, and result.
 It is Shard-owned: source Character cleanup must not discard the completion that the Package polls.
 `game_package_arrival` holds the exact Transfer and source that may release an imported body. It is
-deleted with successful release. Import, Moved and Release travel as Peer Calls. Both tables are
-private. See [Package relocation ordering](character-transfer.md#package-relocation).
+deleted with successful release. Import, Moved and Release travel as Peer Calls of kind 13. Both
+tables are private. See [Package relocation ordering](character-transfer.md#package-relocation).
 
 ### Stuck Transfers (`module/src/native/transfer.rs`)
 

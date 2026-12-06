@@ -21,6 +21,38 @@ pub(super) fn outage(ctx: &ReducerContext) -> bool {
     ctx.db.game_debug_peer_call_outage().id().find(0).is_some()
 }
 
+/// A Peer Call kind this Shard answers as unknown, as a Shard on a Module without it does.
+#[table(accessor = game_debug_unknown_peer_call_kind)]
+pub struct UnknownPeerCallKind {
+    #[primary_key]
+    pub kind: u16,
+}
+
+crate::outside_table_catalog!(game_debug_unknown_peer_call_kind);
+
+pub(super) fn unknown(ctx: &ReducerContext, kind: u16) -> bool {
+    ctx.db
+        .game_debug_unknown_peer_call_kind()
+        .kind()
+        .find(kind)
+        .is_some()
+}
+
+#[reducer]
+pub fn debug_set_unknown_peer_call_kind(
+    ctx: &ReducerContext,
+    kind: u16,
+    unknown: bool,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let kinds = ctx.db.game_debug_unknown_peer_call_kind();
+    kinds.kind().delete(kind);
+    if unknown {
+        kinds.insert(UnknownPeerCallKind { kind });
+    }
+    Ok(())
+}
+
 #[reducer]
 pub fn debug_set_peer_call_outage(ctx: &ReducerContext, outage: bool) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
@@ -141,9 +173,13 @@ pub fn debug_queue_peer_call_before_channel(
             };
             ctx.db.game_package_relocation_retry().insert(retry);
         }
-        (CallKind::RealmReport | CallKind::CharacterFacts | CallKind::TransferResolve, _) => {
-            return Err("this kind had no outbox before the channel".into())
-        }
+        (
+            CallKind::RealmReport
+            | CallKind::CharacterFacts
+            | CallKind::Transfer
+            | CallKind::TransferResolve,
+            _,
+        ) => return Err("this kind had no outbox before the channel".into()),
         (CallKind::CharacterProfiles, _) => {
             return Err("profile changes went in game_character_profiles before".into())
         }
