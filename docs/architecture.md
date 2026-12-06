@@ -463,12 +463,47 @@ A Realm chat line (party, raid, raid leader, raid warning, guild, officer) and a
 every member gets alike go as [Fan-outs](../CONTEXT.md#chat): one `game_world_fan_out` row per
 World Shard that holds a recipient, at most 1,000 recipients a row. That World Shard sends the
 packets to each recipient whose World Session is in the world there and, for guild and officer
-lines, who does not ignore the speaker. A recipient in a cross-Shard Transfer or a login Handoff
-misses the line; the Feature Ledger records that gap (`chat_messages`). A Fan-out is sent again
-only after its World Shard refused it whole, every 250 ms for at most 15 seconds. One World Shard's
-Fan-outs arrive in the order sent, but not in order with `game_world_delivery`, which still carries
-replies to one Character. Past 1,000 Fan-outs waiting for one World Shard's results, the Realm
-Shard drops new lines to it (`game_realm_fan_out_lane`).
+lines, who does not ignore the speaker.
+
+A recipient crossing World Shards gets a party, raid, guild or officer line once, after it arrives,
+as vmangos delivers to every Group or guild member's session:
+
+- The World Shard a Fan-out reaches hands the line back to the Realm Shard (Peer Call kind 9,
+  `HandBack`) when that recipient's Transfer is pending there, or when a Transfer released the
+  recipient's connection from there in the last 15 seconds (`game_world_released_connection`). It
+  skips a recipient whose connection simply ended.
+- The Realm Shard sends on only a line it sent to that World Shard for that recipient, from its own
+  copy, which it keeps until the line expires 15 seconds after it was spoken, about 8 MB of them at
+  most per World Shard. It keeps the handed-back line until the recipient arrives somewhere after
+  the line was sent, so it never sends it to a World Shard the recipient has not arrived at since,
+  then sends it on as a Fan-out to that one recipient with the line's own sequence number.
+- A World Shard whose Handoff for the recipient waits for adoption keeps the line as a [Parked
+  Line](../CONTEXT.md#chat), at most 32 lines and 32 KB a Character; past that the lowest sequence
+  numbers go. At adoption it sends them in sequence order, with the ignore Gate, so lines that came
+  straight and lines that came back arrive in the order spoken.
+
+Each line reaches a recipient at most once: each recipient is in one Fan-out, a refused Fan-out
+committed nothing, a hand-back is never resent, and a kept or parked line is deleted in the
+transaction that sends it on. A handed-back line that reaches the target after adoption goes at
+once, after the newer lines sent straight there. The source sends a hand-back and the Transfer's
+directory move (Peer Call kind 13) on the same lane, so a hand-back queued before the move reaches
+the Realm Shard first. A crossing begun before the publish that added kind 13 still moves on its own
+outbox (`game_native_transfer_moved`): its hand-back can trail the move by the source's call-lane
+backlog, at most the line's 15 seconds, and a member can hear lines spoken after the move before
+older handed-back ones.
+
+Still lost: a line whose Fan-out expires before the recipient's World Shard can send it, which
+includes a crossing longer than 15 seconds; a line past the 8 MB or Parked Line caps; a Parked Line
+older than a Handoff's 30-second wait; a line for a World Session that ends, as a Transfer that
+turns back does; a hand-back the Realm Shard refuses or cannot run; and the lines spoken during a
+login, until the World Shard's report of the Character reaches the Realm Shard after adoption
+(Feature Ledger, `chat_messages`). Guild events are not kept: vmangos sends them only to a
+Character in the world.
+
+A Fan-out is sent again only after its World Shard refused it whole, every 250 ms for at most 15
+seconds. One World Shard's Fan-outs arrive in the order sent, but not in order with
+`game_world_delivery`, which still carries replies to one Character. Past 1,000 Fan-outs waiting
+for one World Shard's results, the Realm Shard drops new lines to it (`game_realm_fan_out_lane`).
 
 Mailboxes stay with their Character on its World Shard; letters cross Shards through the Realm. The
 Realm owns Auction Listings, Guild state and the Group and Meeting Stone queues, as the sections

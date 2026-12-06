@@ -260,6 +260,15 @@ pub(super) fn observe_revision(ctx: &ReducerContext, revision: u64) {
     clock.insert(DirectoryClock { id: 0, revision });
 }
 
+/// The last revision this Realm Shard issued or observed; every later one is greater.
+pub(super) fn latest_revision(ctx: &ReducerContext) -> u64 {
+    ctx.db
+        .game_directory_clock()
+        .id()
+        .find(0)
+        .map_or(0, |row| row.revision)
+}
+
 pub(super) fn revision(ctx: &ReducerContext) -> u64 {
     let revision = (ctx.timestamp.to_micros_since_unix_epoch() as u64).max(
         ctx.db

@@ -686,8 +686,8 @@ of its team. The table is in `MANIFEST_EXCLUDE`, so Transfer blobs do not change
 
 ### Publishing this release
 
-This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs, and the terrain and navigation
-Geometry Generations. Publish it once, in this order:
+This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs with Parked Lines, and the
+terrain and navigation Geometry Generations. Publish it once, in this order:
 
 1. Close gameplay. The Party, Guild and Auction notes need it: a command still queued in an old
    outbox could land after a newer one sent as a Peer Call.
@@ -856,10 +856,16 @@ Publish B deletes the five outboxes, their receivers and result reducers.
 
 Realm chat lines and guild events that every member gets alike go as one `game_world_fan_out` row
 per World Shard ([Fan-out](../CONTEXT.md#chat)) instead of one `game_world_delivery` row per
-recipient. The publish adds four private tables (`game_realm_fan_out`, `game_world_fan_out`,
-`game_realm_fan_out_retry`, `game_realm_fan_out_lane`) and the reducer `idc_world_fan_out`,
-removes nothing, and disconnects no client. `game_world_delivery` and its receiver stay, for
-replies to one Character and for rows queued before the publish, which still deliver.
+recipient, and a crossing Character's lines are handed back or parked ([Parked
+Lines](../CONTEXT.md#chat)). Over main every table this adds is new and private:
+`game_realm_fan_out`, `game_world_fan_out`, `game_realm_fan_out_retry`, `game_realm_fan_out_lane`,
+`game_realm_handed_back`, `game_realm_fan_out_reaper`, `game_world_released_connection` and
+`game_world_parked_line`, with the reducer `idc_world_fan_out` and the scheduled reducers
+`recheck_handed_back`, `reap_realm_fan_outs`, `forget_released_connection` and
+`expire_parked_line`. The publish removes nothing and disconnects no client. `game_world_delivery`
+and its receiver stay, for replies to one Character and for rows queued before the publish, which
+still deliver. Peer Call kind 9 gains the `HandBack` message; a Realm Shard on an older Module
+refuses it, and that recipient misses the line.
 
 A Realm Shard on this release sends Fan-outs that a World Shard on an older Module cannot run (it
 has no `idc_world_fan_out`); they are refused, retried and expire after 15 seconds, so that World
