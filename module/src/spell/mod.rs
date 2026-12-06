@@ -2,6 +2,7 @@ pub(crate) mod area_aura;
 pub(crate) mod cast;
 pub(crate) mod chance_on_hit;
 mod channel_cost;
+pub(crate) mod charm;
 mod outcome;
 mod presentation;
 mod repair;
@@ -26,6 +27,7 @@ mod resist;
 pub(crate) mod scheduler;
 mod school_immunity;
 mod self_resurrect;
+pub(crate) mod send_event;
 pub(crate) mod source_behavior;
 mod spell_modifier;
 pub(crate) mod spellbook;
@@ -41,12 +43,13 @@ pub(crate) use cast::blink_forward;
 pub(crate) use cast::{
     apply_direct_heal, apply_effect, apply_item_auras, apply_spell_auras,
     apply_spell_auras_with_amount, aura_apply, begin_cast, begin_loaded_cast, cast_aura_triggered,
-    cast_triggered, charge_spell_cost, check_cast_start_gates, check_list_cast_gates,
-    clear_dead_callback_cast_admission, complete_cast, faction_target_violation,
-    global_cooldown_end, helps_units, queued_strike_chain, recipe_reagents, record_spell_cooldown,
-    refund_avoided_cost, resolve_cast, revive_amount, select_targets, start_creature_spell,
-    start_list_spell, start_spell_cooldown, CastRequest, CreatureSpellCasterAdmission,
-    CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget, ItemGrantOutcome, LoadedSpell,
+    cast_triggered, cast_unseen_on_self, charge_spell_cost, check_cast_start_gates,
+    check_list_cast_gates, clear_dead_callback_cast_admission, complete_cast,
+    faction_target_violation, global_cooldown_end, helps_units, queued_strike_chain,
+    recipe_reagents, record_spell_cooldown, refund_avoided_cost, resolve_cast, revive_amount,
+    select_targets, start_creature_spell, start_list_spell, start_spell_cooldown, CastRequest,
+    CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget,
+    ItemGrantOutcome, LoadedSpell,
 };
 #[cfg(test)]
 pub(crate) use control::cc_blocks;
@@ -115,11 +118,13 @@ pub use tables::{
     CAST_MISS_RESIST,
 };
 
+#[cfg(test)]
+pub(crate) use lyracore_shared::spell::taxonomy::T_SCRIPTED;
 pub(crate) use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_CONTROL, A_DISARM, A_FLAG, A_IMMUNITY, A_MOD_COMBAT, A_MOD_RESISTANCE, A_MOD_SPEED,
-    A_MOUNTED, A_PERIODIC_DAMAGE, A_PERIODIC_ENERGIZE, A_PERIODIC_HEAL, A_PERIODIC_TRIGGER,
-    A_PROC_DAMAGE, A_PROC_TRIGGER, A_SEAL, A_SELF_RESURRECT, A_STEALTH, BEAST_TYPE,
-    CAST_FLAG_ALWAYS_HIT, CAST_FLAG_BINARY, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_CHANNELED,
+    A_MOD_STAT, A_MOD_STAT_PCT, A_MOUNTED, A_PERIODIC_DAMAGE, A_PERIODIC_ENERGIZE, A_PERIODIC_HEAL,
+    A_PERIODIC_TRIGGER, A_PROC_DAMAGE, A_PROC_TRIGGER, A_SEAL, A_SELF_RESURRECT, A_STEALTH,
+    BEAST_TYPE, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_BINARY, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_CHANNELED,
     CAST_FLAG_COMBO_FINISHER, CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_IGNORE_RESISTANCES,
     CAST_FLAG_INCAP_OPENER, CAST_FLAG_LEVEL_SKILL, CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER,
     CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE, CAST_FLAG_REQ_STEALTH, CAST_FLAG_STEALTH_SAFE,
@@ -132,20 +137,19 @@ pub(crate) use lyracore_shared::spell::taxonomy::{
     E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER,
     E_TAME_CREATURE, E_TAUNT, E_TRIGGER, E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, M_FEAR,
     M_POLY, M_ROOT, M_STUN, P_DISPLAY_ID, P_ENTRY, P_GAMEOBJECT_ENTRY, P_MECHANIC, P_PCT_MAX_POWER,
-    P_POWER_TYPE, P_SPEED_KIND, RESIST_ARMOR, SPEED_MOUNTED, SPEED_MOVE, SPELLMOD_OP_CASTING_TIME,
-    SPELLMOD_OP_DAMAGE, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, STAT_AGI, STAT_STR,
-    T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY,
-    T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA, T_SELF, T_TARGET_ALLY,
-    T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    P_POWER_TYPE, P_SPEED_KIND, RESIST_ARMOR, SPEED_CAST, SPEED_MOUNTED, SPEED_MOVE,
+    SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_DAMAGE, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT,
+    STAT_AGI, STAT_STR, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY,
+    T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA, T_SELF,
+    T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
-#[cfg(test)]
-pub(crate) use lyracore_shared::spell::taxonomy::{A_MOD_STAT, T_SCRIPTED};
 pub(crate) use tables::{
     backfill_dbc_form_sets, delete_form_set, shed_auras_before_projection, write_dbc_form_set,
 };
 pub(crate) use tables::{SpellCastEventKind, StrikeSwingReport};
 pub(crate) use taxonomy::DISARM_SWING_RETAINED_PCT;
 
+pub(crate) use charm::{sweep_delete_game_charm, sweep_transfer_game_charm};
 pub(crate) use tables::{
     sweep_delete_game_aura, sweep_delete_game_spell_cd, sweep_transfer_game_aura,
     sweep_transfer_game_spell_cd,

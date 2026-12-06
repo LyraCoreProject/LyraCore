@@ -668,6 +668,10 @@ fn values(cases: &mut Vec<(String, Packet)>) {
     add("mount display", raw(build_mount_display_values(g, 14_376)));
     add("display", raw(build_display_values(CREATURE, 892)));
     add("sheath", raw(build_sheath_values(g, 0x0000_2801)));
+    add(
+        "creature pose",
+        raw(build_creature_pose_values(CREATURE, Some(8), Some(233))),
+    );
     add("target", raw(build_target_values(g, PET)));
     add("target cleared", raw(build_target_values(g, 0)));
     add("sheet stats", raw(build_sheet_stats_values(g, &sheet())));

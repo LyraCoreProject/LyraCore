@@ -140,6 +140,22 @@ pub fn build_display_values(guid: u64, display_id: u32) -> (u16, Vec<u8>) {
     })
 }
 
+/// A creature's stand state byte and UNIT_NPC_EMOTESTATE; `None` leaves a field out.
+pub fn build_creature_pose_values(
+    guid: u64,
+    unit_bytes_1: Option<u32>,
+    emote_state: Option<u32>,
+) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        if let Some(bytes) = unit_bytes_1 {
+            fields.set_u32(idx::UNIT_BYTES_1, bytes);
+        }
+        if let Some(emote) = emote_state {
+            fields.set_u32(idx::UNIT_NPC_EMOTESTATE, emote);
+        }
+    })
+}
+
 pub fn build_sheath_values(guid: u64, unit_bytes_2: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(idx::UNIT_BYTES_2, unit_bytes_2);
@@ -368,6 +384,35 @@ pub fn build_self_res_spell_values(guid: u64, spell_id: u32) -> (u16, Vec<u8>) {
 pub fn build_owner_summon_values(owner_guid: u64, pet_guid: u64) -> (u16, Vec<u8>) {
     values(owner_guid, |fields| {
         fields.set_u64(idx::UNIT_SUMMON, pet_guid);
+    })
+}
+
+/// UNIT_FIELD_CHARM of a charmer; zero when its charm ends.
+pub fn build_charm_values(charmer_guid: u64, charmed_guid: u64) -> (u16, Vec<u8>) {
+    values(charmer_guid, |fields| {
+        fields.set_u64(idx::UNIT_CHARM, charmed_guid);
+    })
+}
+
+/// UNIT_FIELD_CHARMEDBY, faction and unit flags of a charmed unit; a zero `charmer_guid` ends it.
+pub fn build_charmed_values(
+    charmed_guid: u64,
+    charmer_guid: u64,
+    faction_template: u32,
+    unit_flags: u32,
+) -> (u16, Vec<u8>) {
+    values(charmed_guid, |fields| {
+        fields
+            .set_u64(idx::UNIT_CHARMEDBY, charmer_guid)
+            .set_u32(idx::UNIT_FACTIONTEMPLATE, faction_template)
+            .set_u32(idx::UNIT_FLAGS, unit_flags);
+    })
+}
+
+/// PLAYER_FARSIGHT: the unit a Character's camera follows; zero returns it to the Character.
+pub fn build_far_sight_values(guid: u64, viewed_guid: u64) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields.set_u64(idx::PLAYER_FARSIGHT, viewed_guid);
     })
 }
 

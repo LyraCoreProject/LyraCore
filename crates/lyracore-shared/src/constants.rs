@@ -100,11 +100,66 @@ pub mod sheath_state {
     }
 }
 
+/// A creature template's `traits`: behavior bits the Module defines. The importer maps World Source
+/// flags onto them.
+pub mod creature_traits {
+    pub const UNKILLABLE: u32 = 1 << 0;
+    pub const SESSILE: u32 = 1 << 1;
+    pub const NO_REGENERATION: u32 = 1 << 2;
+    pub const DESPAWNS_INSTANTLY: u32 = 1 << 3;
+    pub const NO_MELEE: u32 = 1 << 4;
+    pub const NO_CRUSHING_BLOWS: u32 = 1 << 5;
+    pub const KEEPS_POSITIVE_AURAS: u32 = 1 << 6;
+    pub const NO_KILL_XP: u32 = 1 << 7;
+    pub const IGNORES_SIGHT: u32 = 1 << 8;
+    pub const APPEARS_DEAD: u32 = 1 << 9;
+    /// A unit row only: the creature has a rest state to take back at home.
+    pub const RESTS: u32 = 1 << 10;
+    /// The template bits a creature copies onto its unit row.
+    pub const ON_UNIT: u32 = UNKILLABLE
+        | SESSILE
+        | NO_REGENERATION
+        | DESPAWNS_INSTANTLY
+        | NO_MELEE
+        | NO_CRUSHING_BLOWS
+        | KEEPS_POSITIVE_AURAS;
+}
+
+/// The vmangos `CreatureImmunityFlags` bits the Module reads from a template's `immunity_flags`.
+pub mod creature_immunity {
+    pub const TAUNT: u32 = 0x02;
+    pub const MOD_STAT: u32 = 0x04;
+    pub const MOD_CAST_SPEED: u32 = 0x08;
+    pub const DISEASE: u32 = 0x10;
+    pub const POISON: u32 = 0x20;
+    pub const CURSE: u32 = 0x40;
+}
+
+/// The vmangos `SpawnFlags` bits the Module reads from a spawn's `spawn_flags`.
+pub mod creature_spawn_flags {
+    pub const RANDOM_RESPAWN_TIME: u32 = 0x04;
+}
+
+pub mod emote {
+    // Emotes.dbc of build 5875: the rows whose EmoteSpecProc is 1 or 2.
+    const STATES: [u32; 25] = [
+        10, 12, 13, 26, 27, 28, 29, 30, 64, 65, 68, 69, 93, 133, 173, 193, 214, 233, 234, 313, 333,
+        353, 373, 375, 376,
+    ];
+
+    /// An emote a unit holds in UNIT_NPC_EMOTESTATE until another replaces it; any other plays once.
+    pub fn is_state(emote_id: u32) -> bool {
+        STATES.contains(&emote_id)
+    }
+}
+
 pub mod unit_flags {
     pub const REMOVE_CLIENT_CONTROL: u32 = 0x0000_0004;
     pub const PLAYER_CONTROLLED: u32 = 0x0000_0008;
     pub const PVP: u32 = 0x0000_1000;
     pub const NOT_SELECTABLE: u32 = 0x0200_0000;
+    /// vmangos `UNIT_FLAG_POSSESSED`: a Character's client moves the unit.
+    pub const POSSESSED: u32 = 0x0100_0000;
     pub const IN_COMBAT: u32 = 0x0008_0000;
     pub const TAXI_FLIGHT: u32 = 0x0010_0000;
 }
@@ -249,6 +304,7 @@ pub mod gossip_option {
     pub const BATTLEFIELD: u32 = 12;
     // The dump encodes talent reset as GOSSIP; the importer reclassifies its option text.
     pub const UNLEARNTALENTS: u32 = 16;
+    pub const UNLEARNPETSKILLS: u32 = 17;
 }
 
 pub const MIN_TALENT_LEVEL: u8 = 10;
@@ -339,6 +395,13 @@ mod tests {
             ),
             (1, 2, 3, 4, 5, 6, 8, 9)
         );
+    }
+
+    #[test]
+    fn a_state_emote_is_one_emotes_dbc_marks_as_held() {
+        // EMOTE_STATE_DANCE and EMOTE_STATE_WORK hold; EMOTE_ONESHOT_CHEER plays once.
+        assert!(emote::is_state(10) && emote::is_state(233));
+        assert!(!emote::is_state(4) && !emote::is_state(0));
     }
 
     // Imported `game_gossip_condition.kind` rows store these values.

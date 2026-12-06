@@ -31,12 +31,6 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "Chains of Kel'Thuzad (28410), an AOE_CHARM Aura, does not close a Character's Loot Window. vmangos HandleAuraAoeCharm runs HandleModCharm for that one Spell, which releases the loot; the Module releases it for charm, possess, confuse, stun and fear Auras only."
-path = "module/src/spell/tables.rs"
-symbol = "releases_loot"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
-[[known_gaps]]
 description = "A roll winner who cannot receive the item always gets it reserved, and a member who leaves the group keeps a vote. vmangos reserves only for a Need winner with full bags, frees the item to anyone for a Greed winner with full bags, leaves it blocked for a winner not in the world, and drops a leaver's vote."
 path = "module/src/loot/rolls.rs"
 symbol = "settle_roll_grant"

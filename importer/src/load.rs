@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     /// Every (Import Family, table) `load_rows` takes.
-    const LOADED: [(&str, &str); 127] = [
+    const LOADED: [(&str, &str); 131] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1105,12 +1105,13 @@ mod tests {
         ("events", "game_event_pool"),
         ("events", "game_event_quest"),
         ("events", "game_event_status"),
-        ("events", "game_event_vendor_item"),
         ("gameobjects", "game_gameobject"),
         ("gameobjects", "game_gameobject_pool"),
         ("gameobjects", "game_gameobject_pool_link"),
         ("gameobjects", "game_gameobject_pool_member"),
         ("gameobjects", "game_gameobject_ritual"),
+        ("gameobjects", "game_gameobject_script_start"),
+        ("gameobjects", "game_gameobject_summoned_spawn"),
         ("gameobjects", "game_gameobject_template"),
         ("gameobjects", "game_gameobject_trap"),
         ("gameobjects", "game_meeting_stone"),
@@ -1145,8 +1146,11 @@ mod tests {
         ("loot", "game_item_loot"),
         ("loot", "game_pickpocket_loot"),
         ("loot", "game_skinning_loot"),
+        ("pets", "game_creature_charm_spell"),
         ("pets", "game_pet_create_spell"),
         ("pets", "game_pet_level_stats"),
+        ("pets", "game_pet_owner_aura"),
+        ("pets", "game_pet_teach_spell"),
         ("quests", "game_creature_quest"),
         ("quests", "game_gameobject_quest"),
         ("quests", "game_mail_loot"),
