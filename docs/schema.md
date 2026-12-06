@@ -1532,6 +1532,12 @@ applied in the same Durable Request survives.
 | 4 | `LEAVE_WORLD_CANCELS` 0x80000 | the unit leaves its map or Instance, or the world |
 | 5 | `STEALTH_INVIS_CANCELS` 0x100000 | an `A_STEALTH` Aura lands on the unit |
 | 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character |
+| 7 | `INTERACTING_CANCELS` 0x400 | the Character uses an NPC |
+
+Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
+requests whose vmangos handler does it: gossip hello and option, quest giver hello, vendor list,
+repair, trainer list and buy, innkeeper bind, spirit healer, tabard designer, battlemaster hello and
+the Stable Master's. Buying, selling, the bank, the auction house and the taxi map do neither.
 
 The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, gains Divine
 Shield or Ice Block, or leaves the map loses the flag Aura, and the flag drops because its Aura

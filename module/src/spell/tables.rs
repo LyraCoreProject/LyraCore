@@ -22,6 +22,7 @@ const INTERRUPT_FLAG_DAMAGE_CANCELS: u32 = 0x10;
 const CHANNEL_INTERRUPT_DAMAGE_CANCELS: u32 = 0x02;
 const CHANNEL_INTERRUPT_ACTION_CANCELS: u32 = 0x04;
 const CHANNEL_INTERRUPT_MOVING_CANCELS: u32 = 0x08;
+const CHANNEL_INTERRUPT_INTERACTING_CANCELS: u32 = 0x400;
 const CHANNEL_INTERRUPT_DAMAGE_DELAYS: u32 = 0x4000;
 const PREVENTION_TYPE_SILENCE: u8 = 1;
 
@@ -160,6 +161,11 @@ impl Spell {
     pub(crate) fn channel_ends_on_movement(&self) -> bool {
         self.cast_ends_on_movement()
             || self.channel_interrupt_flags & CHANNEL_INTERRUPT_MOVING_CANCELS != 0
+    }
+
+    /// vmangos `InterruptSpellsWithChannelFlags(AURA_INTERRUPT_INTERACTING_CANCELS)`.
+    pub(crate) fn channel_ends_on_npc_interaction(&self) -> bool {
+        self.channel_interrupt_flags & CHANNEL_INTERRUPT_INTERACTING_CANCELS != 0
     }
 
     /// vmangos `Unit::DealDamage` on a cast in progress; a channelled spell's cast is unaffected.

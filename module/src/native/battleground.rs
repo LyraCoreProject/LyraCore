@@ -167,6 +167,7 @@ pub(super) fn hello(
             false,
         );
     }
+    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     list(ctx, guid, npc_guid, &template);
     Ok(())
 }

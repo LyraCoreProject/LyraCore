@@ -39,3 +39,9 @@ symbol = "WorldSession::HandleTrainerListOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A trainer purchase leaves the Character mounted. vmangos HandleTrainerBuySpellOpcode removes every SPELL_AURA_MOUNTED Aura once the purchase passes its checks; 126 spells in the World Source apply that Aura."
+path = "module/src/native/trainer.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp#L321"

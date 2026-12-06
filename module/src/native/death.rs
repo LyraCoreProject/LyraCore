@@ -64,6 +64,7 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_SPIRIT_HEALER_ACTIVATE(request) => {
             super::actor(ctx, guid)?;
             crate::ghost::spirit_healer_gate(ctx, guid, request.guid.guid())?;
+            crate::spell::interrupt_on_npc_interaction(ctx, guid);
             crate::ghost::do_spirit_healer_res(ctx, guid)
         }
         other => return Err(Unhandled::Declined(other)),

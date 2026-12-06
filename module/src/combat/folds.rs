@@ -324,8 +324,7 @@ pub(crate) fn equipped_ranged_weapon(
     weapon_profile_in_slot(ctx, player_guid, crate::items::equip_slot::RANGED)
 }
 
-// No equipment slot holds a projectile, and vmangos keeps the keyring for keys; ammo moved onto the
-// keyring here is not loaded (Feature Ledger `bag_management` records the missing refusal).
+// No equipment slot holds a projectile, and the keyring takes only keys.
 const AMMO_SLOTS: [std::ops::RangeInclusive<u8>; 2] = [23..=38, 120..=191];
 
 fn chosen_ammo_template(

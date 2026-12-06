@@ -641,6 +641,9 @@ pub(super) fn receive(
             if refused {
                 return Ok(());
             }
+            if lyracore_shared::guid::is_creature(giver) {
+                crate::spell::interrupt_on_npc_interaction(ctx, guid);
+            }
             menu(ctx, giver, guid)?
         }
         ClientOpcodeMessage::CMSG_QUESTGIVER_QUERY_QUEST(q) => {

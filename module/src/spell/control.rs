@@ -312,11 +312,26 @@ pub(crate) fn break_auras_on_move(ctx: &ReducerContext, mover_guid: u64) {
     });
 }
 
-// `game_spell.aura_interrupt` bits 3 to 6: docs/schema.md#aura-interrupt-bits.
+// `game_spell.aura_interrupt` bits 3 to 7: docs/schema.md#aura-interrupt-bits.
 const BREAK_ON_MOUNT: u16 = 0x8;
 const BREAK_ON_LEAVE_WORLD: u16 = 0x10;
 const BREAK_ON_STEALTH: u16 = 0x20;
 const BREAK_ON_INVULNERABILITY: u16 = 0x40;
+const BREAK_ON_NPC_INTERACTION: u16 = 0x80;
+
+/// vmangos `AURA_INTERRUPT_INTERACTING_CANCELS`: using an NPC ends the unit's channel and the Auras
+/// that name the flag. A cast in progress runs on.
+pub(crate) fn interrupt_on_npc_interaction(ctx: &ReducerContext, unit_guid: u64) {
+    for spell_id in channel_spell_ids(ctx, unit_guid) {
+        let spell = ctx.db.game_spell().spell_id().find(spell_id);
+        if spell.is_some_and(|spell| spell.channel_ends_on_npc_interaction()) {
+            end_channel(ctx, unit_guid, spell_id);
+        }
+    }
+    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+        spell.aura_interrupt & BREAK_ON_NPC_INTERACTION != 0
+    });
+}
 
 /// The unit leaves its partition or the world.
 pub(crate) fn break_auras_on_leaving(ctx: &ReducerContext, unit_guid: u64) {

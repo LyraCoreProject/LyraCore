@@ -1,6 +1,8 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::SCENARIO_VENDOR_ENTRY;
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_CHANNELED, T_SELF};
 use lyracore_shared::{constants::npc_flags, guid};
 use serde_json::json;
 use support::{number, poll_until, ReducerConnection, Standalone, POLL_TIMEOUT};
@@ -405,4 +407,80 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
     assert_eq!(stable.list(), None, "a refused listing has no reply");
     assert_eq!(stable.results(CMSG_STABLE_PET, None), [ERR_STABLE]);
     assert_eq!(stable.pets(), [(second, 0, 1), (first, 1, DEAD)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_stable_master_request_ends_a_flagged_channel_and_aura_and_a_banker_request_neither() {
+    const CMSG_BANKER_ACTIVATE: u32 = 0x01B7;
+    const DISGUISE: u32 = 5_143_601;
+    const CHANNEL: u32 = 5_143_602;
+    let mut f = stable("pet-stable-interacting");
+    for (spell, name, cast_flags, aura_interrupt, channel_interrupt_flags) in [
+        (DISGUISE, "Interaction disguise fixture", 0, 0x80u16, 0u32),
+        (
+            CHANNEL,
+            "Interaction channel fixture",
+            CAST_FLAG_CHANNELED,
+            0,
+            0x400,
+        ),
+    ] {
+        f.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &name),
+                ("cost", &0),
+                ("duration_ms", &60_000),
+                ("cast_flags", &cast_flags),
+                ("is_negative", &false),
+                ("gcd_ms", &0),
+                ("range_yd", &30),
+                ("aura_interrupt", &aura_interrupt),
+                ("channel_interrupt_flags", &channel_interrupt_flags),
+            ],
+        );
+        f.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("effect_index", &0),
+                ("kind", &A_MOD_HEALTH_REGEN_PCT),
+                ("target", &T_SELF),
+                ("period_ms", &1_000),
+            ],
+        );
+        f.shard.assert_call(
+            "debug_force_cast",
+            &[&f.hunter.to_string(), &spell.to_string()],
+        );
+    }
+    let held = |f: &Stable| {
+        let mut spells: Vec<u32> = f
+            .shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_aura WHERE target_guid = {}",
+                f.hunter
+            ))
+            .iter()
+            .map(|row| number(row, "spell_id"))
+            .filter(|spell| [DISGUISE, CHANNEL].contains(spell))
+            .collect();
+        spells.sort_unstable();
+        spells
+    };
+    assert_eq!(held(&f), [DISGUISE, CHANNEL]);
+
+    f.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {}",
+        npc_flags::STABLEMASTER | npc_flags::BANKER,
+        f.master
+    ));
+    f.request(CMSG_BANKER_ACTIVATE, None);
+    assert_eq!(held(&f), [DISGUISE, CHANNEL]);
+
+    assert!(f.list().is_some());
+    assert_eq!(held(&f), [0u32; 0]);
 }

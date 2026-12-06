@@ -129,3 +129,9 @@ id = "stock_zero_delay"
 result = "A computed flagged restock interval of zero is floored to one second."
 reason = "The maintainer agreed to preserve restock without reproducing the Reference Server's division by zero."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[known_gaps]]
+description = "A vendor list request removes only a Feign Death Aura that carries AURA_INTERRUPT_INTERACTING_CANCELS. 5 of the 6 spells with SPELL_AURA_FEIGN_DEATH in the World Source carry it; Play Dead (19822) does not and stays. vmangos SendListInventory removes every Feign Death Aura."
+path = "module/src/native/economy.rs"
+symbol = "vendor"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L712-L714"

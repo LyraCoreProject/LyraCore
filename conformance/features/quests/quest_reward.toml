@@ -195,8 +195,7 @@ path = "module/src/native/quest.rs"
 symbol = "offer_reward"
 evidence = "quest_reward tier 1 with conformance.19 conforms on every rule; data signatures world_text_397_text and world_text_397_title remain at offer and repeat. Expected text hashes f3532f35... and 84bf6d36... come from the vmangos reference trace; the fixture text 'Fixture reward 2158.' hashes differently."
 
-[[known_gaps]]
-description = "A reward item can be stored in a quiver, ammo pouch, soul bag or profession bag. 40 of the 122 bag templates are of these kinds. The Reference Server stores an item there only when the bag takes it. The empty-slot count before the turn-in already ignores those bags."
-path = "module/src/items/exchange.rs"
-symbol = "grant"
-evidence = "vmangos d9173eca Player::CanStoreNewItem checks ItemCanGoIntoBag. Counted against the pinned World Source at patch 10, because local imports are paused."
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_granted_item_takes_the_keyring_or_its_own_bag_and_no_other_family_bag"
+rung = "durable_module"

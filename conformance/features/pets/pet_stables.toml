@@ -7,7 +7,6 @@ replies = []
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
 prerequisites = ["The Character is a Hunter beside a Stable Master."]
 
 [vmangos]
@@ -17,12 +16,6 @@ symbol = "WorldSession::HandleListStabledPetsOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A Stable Master request interrupts no spell and removes no Aura with AURA_INTERRUPT_INTERACTING_CANCELS (0x400), which vmangos does before every stable handler; no NPC interaction in the Module does this yet."
-path = "module/src/creatures/stable.rs"
-symbol = "stable_master"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp#L508-L520"
 
 [[tests]]
 path = "module/tests/pet_stable.rs"
@@ -53,3 +46,14 @@ rung = "codec"
 path = "module/src/transfer/legacy_item_rows_tests.rs"
 function = "a_hunter_pet_that_travelled_before_stables_arrives_as_the_current_pet"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/pet_stable.rs"
+function = "a_stable_master_request_ends_a_flagged_channel_and_aura_and_a_banker_request_neither"
+rung = "durable_module"
+
+[[deliberate_deviations]]
+id = "refused_npc_request_keeps_channel_and_auras"
+result = "An NPC request that the Module refuses leaves the Character's channel and Auras as they were. The Reference Server ends them once the NPC check passes, even when the request then fails, such as stabling with no free slot or repairing without the money. Its HandleGossipSelectOptionOpcode checks no NPC first and ends them on every select except a coded option sent without a code; LyraCore ends them only on an option of the open menu whose request it accepts."
+reason = "A refused request writes nothing, so a failed click does not cost the Character its disguise or channel."
+source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp#L508-L520"
