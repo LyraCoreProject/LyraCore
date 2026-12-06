@@ -61,6 +61,7 @@ fn show(
     connection: ConnectionId,
     guid: u64,
     target: u64,
+    loot_type: u8,
     money: u32,
     items: &[codec::LootItemView],
 ) {
@@ -68,7 +69,7 @@ fn show(
     if current != 0 && current != target {
         release(ctx, connection, guid, current);
     }
-    let (opcode, body) = codec::build_loot_response_raw(target, money, items);
+    let (opcode, body) = codec::build_loot_response_raw(target, loot_type, money, items);
     super::send_raw(ctx, connection, opcode, body, false);
     open(ctx, connection, target);
 }
@@ -178,18 +179,25 @@ fn open_item(
         )
     })?;
     if opened == OpenedItem::Loot {
-        show_item_window(ctx, connection, guid, item_guid);
+        show_item_window(ctx, connection, guid, item_guid, codec::LOOT_TYPE_CORPSE);
     }
     Ok(())
 }
 
-fn show_item_window(ctx: &ReducerContext, connection: ConnectionId, guid: u64, item_guid: u64) {
+fn show_item_window(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    item_guid: u64,
+    loot_type: u8,
+) {
     let money = crate::loot::purse(ctx, item_guid);
     show(
         ctx,
         connection,
         guid,
         item_guid,
+        loot_type,
         money,
         &items(ctx, item_guid, guid),
     );
@@ -197,7 +205,8 @@ fn show_item_window(ctx: &ReducerContext, connection: ConnectionId, guid: u64, i
 
 pub(crate) fn show_item(ctx: &ReducerContext, guid: u64, item_guid: u64) {
     if let Some(player) = super::world_session(ctx, guid) {
-        show_item_window(ctx, player.connection_id, guid, item_guid);
+        let loot_type = codec::LOOT_TYPE_PICKPOCKETING;
+        show_item_window(ctx, player.connection_id, guid, item_guid, loot_type);
     }
 }
 
@@ -256,7 +265,8 @@ pub(super) fn receive(
             let items = items(ctx, target, guid);
             if items.is_empty() && money == 0 {
                 if let Err(reason) = crate::professions::skin_corpse(ctx, guid, target) {
-                    let (opcode, body) = codec::build_loot_response_raw(target, 0, &[]);
+                    let (opcode, body) =
+                        codec::build_loot_response_raw(target, codec::LOOT_TYPE_CORPSE, 0, &[]);
                     return Err(Rollback::replies(
                         vec![lyracore_protocol::world::Packet { opcode, body }],
                         reason,
@@ -264,7 +274,15 @@ pub(super) fn receive(
                     .into());
                 }
             }
-            show(ctx, connection, guid, target, money, &items);
+            show(
+                ctx,
+                connection,
+                guid,
+                target,
+                codec::LOOT_TYPE_CORPSE,
+                money,
+                &items,
+            );
             Ok(())
         }
         ClientOpcodeMessage::CMSG_GAMEOBJ_USE(c) => {
@@ -274,7 +292,15 @@ pub(super) fn receive(
             let items = items(ctx, target, guid);
             let money = crate::loot::purse(ctx, target);
             if !items.is_empty() || money != 0 {
-                show(ctx, connection, guid, target, money, &items);
+                show(
+                    ctx,
+                    connection,
+                    guid,
+                    target,
+                    codec::LOOT_TYPE_CORPSE,
+                    money,
+                    &items,
+                );
             }
             Ok(())
         }

@@ -200,14 +200,14 @@ mod tests {
     fn a_locks_own_key_opens_it_and_another_item_does_not() {
         let satchel = [
             entry(0, LOCK_KIND_ITEM, 7208, 0),
-            entry(1, LOCK_KIND_SKILL, 0, 0),
+            entry(1, LOCK_KIND_SKILL, skill_line::LOCKPICKING, 1),
         ];
         assert_eq!(
             lock_opening(&satchel, 1, 1, Some(7208), |_| 0),
             Ok(Opening::Key)
         );
         assert_eq!(
-            lock_opening(&satchel, 1, 1, Some(15869), |_| 0),
+            lock_opening(&satchel, 16, 150, Some(4367), |_| 0),
             Err(CastRefusalReason::BadTargets)
         );
     }

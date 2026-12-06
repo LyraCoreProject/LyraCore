@@ -1113,8 +1113,8 @@ Item. It is private and Character-owned; deleting the Item deletes it.
 `game_item_dynflags` (`module/src/items/dynflags.rs`) holds what an Item's `ITEM_FIELD_FLAGS` adds
 to its binding: that it was picked open, or that it is a gift, with the entry inside and who wrapped
 it. No row means neither. A gift is the same Item under its gift entry until it is opened. Trade and
-buyback keep the row. Mail and the Auction House cannot, so they refuse a gift, and a picked lockbox
-they carry arrives locked.
+buyback keep the row. Mail and the Auction House cannot, so they refuse a gift, and a picked item
+with no loot arrives locked when they carry it.
 
 `game_gameobject_ritual` (`module/src/gameobject.rs`) holds a type-18 template's vmangos
 summoning-ritual data: the participants it needs, the spell its owner then casts, the channel spell

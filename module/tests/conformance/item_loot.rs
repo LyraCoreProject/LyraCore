@@ -1,5 +1,4 @@
 use std::io::Cursor;
-use std::time::{Duration, Instant};
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY};
 use lyracore_package_delta::packed_spell_effect_id;
@@ -13,7 +12,7 @@ use wow_world_messages::vanilla::{
 };
 use wow_world_messages::Guid;
 
-use super::buy_in_slot::{delivered_until, request};
+use super::buy_in_slot::{delivered_until, delivered_while, request};
 use super::{enter, fixture};
 
 const CMSG_OPEN_ITEM: u32 = 0x0ac;
@@ -538,28 +537,12 @@ impl Stage {
     }
 
     /// `packets` and those that follow, until a Loot Window on `source` is among them.
-    fn until_window(
-        &mut self,
-        mut packets: Vec<(u16, Vec<u8>)>,
-        source: u64,
-    ) -> Vec<(u16, Vec<u8>)> {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline
-            && !packets.iter().any(|(opcode, body)| {
+    fn until_window(&mut self, packets: Vec<(u16, Vec<u8>)>, source: u64) -> Vec<(u16, Vec<u8>)> {
+        delivered_while(&mut self.connection, packets, |packets| {
+            !packets.iter().any(|(opcode, body)| {
                 *opcode == SMSG_LOOT_RESPONSE && body[..8] == source.to_le_bytes()
             })
-        {
-            let batch = self
-                .connection
-                .wait_for_packets(Duration::from_secs(1))
-                .unwrap();
-            packets.extend(
-                batch
-                    .into_iter()
-                    .filter_map(|packet| packet.opcode.map(|opcode| (opcode, packet.body))),
-            );
-        }
-        packets
+        })
     }
 
     fn lockpicking(&self) -> String {
@@ -753,14 +736,15 @@ fn picking_a_lockbox_opens_it_for_good_and_raises_lockpicking() {
     let started = stage.pick(lockbox);
     let packets = stage.until_window(started, lockbox);
 
-    assert_eq!(window_money(&window(&packets, lockbox)), LOCKBOX_COPPER);
+    let picked = window(&packets, lockbox);
+    assert_eq!(picked[8], 2, "a picked item opens as pickpocketing");
+    assert_eq!(window_money(&picked), LOCKBOX_COPPER);
     assert_eq!(stage.lockpicking(), "91");
     stage.release(lockbox);
     assert!(stage.pick(lockbox).contains(&cast_refused(ALREADY_OPEN)));
-    assert_eq!(
-        window_money(&window(&stage.open(slot), lockbox)),
-        LOCKBOX_COPPER
-    );
+    let reopened = window(&stage.open(slot), lockbox);
+    assert_eq!(reopened[8], 1, "CMSG_OPEN_ITEM opens as a corpse");
+    assert_eq!(window_money(&reopened), LOCKBOX_COPPER);
 }
 
 #[test]

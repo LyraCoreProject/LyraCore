@@ -1681,7 +1681,7 @@ fn prepare_listing(
         || item.has_generated_loot
         // A Listing cannot carry spent charges; see the item_use Feature Ledger deviation.
         || item.has_spent_charges
-        // Nor the Item inside a gift.
+        // A wrapped gift is refused too; see the item_use Feature Ledger known gap.
         || item.is_gift
     {
         return Err(AuctionRefusal::ItemNotListable);

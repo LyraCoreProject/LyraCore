@@ -71,7 +71,7 @@ symbol = "detach_item"
 evidence = "game_mail, game_auction and their cross-Shard parcels have no column for game_item_dynflags; the gift entry alone would lose the Item inside."
 
 [[known_gaps]]
-description = "A picked lockbox that is mailed or sold at the Auction House arrives locked again; vmangos keeps ITEM_DYNFLAG_UNLOCKED on it. 23 items have a lock that needs Lockpicking."
+description = "A picked Practice Lock (6712) or Lucius's Lockbox (7869), which hold no loot, arrives locked again when mailed or sold at the Auction House; vmangos keeps ITEM_DYNFLAG_UNLOCKED on it."
 path = "module/src/mail.rs"
 symbol = "detach_item"
 evidence = "A Mail row stores an ItemSnapshot and the Item is made again under a new guid."
