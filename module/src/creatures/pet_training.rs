@@ -4,7 +4,7 @@
 use lyracore_shared::trainer::teaches_pet;
 use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
-use super::catalogue::{game_pet_owner_aura, game_pet_teach_spell, pet_teach_key};
+use super::catalogue::{game_pet_owner_aura, game_pet_teach_spell, pet_teach_key, PetOwnerAura};
 use super::hunter_pet::{HunterPet, PetKind};
 use super::pet::{REACT_AGGRESSIVE, REACT_DEFENSIVE};
 use super::pet_spell::{self, Bar, BarOwner};
@@ -478,12 +478,60 @@ pub(super) fn apply_passives(ctx: &ReducerContext, pet: &WorldEntity) {
         .db
         .game_pet_owner_aura()
         .iter()
-        .filter(|row| row.pet_entry == 0 || row.pet_entry == pet.entry)
+        .filter(|row| reaches(row, pet))
         .filter(|row| held.binary_search(&row.spell_id).is_ok())
         .map(|row| row.aura_spell)
         .collect();
     for spell_id in owed {
         crate::spell::apply_spell_auras(ctx, spell_id, pet.guid, level, 1);
+    }
+}
+
+fn reaches(row: &PetOwnerAura, pet: &WorldEntity) -> bool {
+    row.pet_entry == 0 || row.pet_entry == pet.entry
+}
+
+/// vmangos `Unit::AddPetAura` and `Unit::RemovePetAura` for the pet that is out.
+pub(crate) fn owner_aura_changed(ctx: &ReducerContext, aura: &crate::Aura, gained: bool) {
+    // A Character's GUID has no high part.
+    if lyracore_shared::guid::high(aura.target_guid) != 0 {
+        return;
+    }
+    let rows: Vec<PetOwnerAura> = ctx
+        .db
+        .game_pet_owner_aura()
+        .by_spell()
+        .filter(&aura.spell_id)
+        .collect();
+    if rows.is_empty() {
+        return;
+    }
+    let Some(pet) = super::pet_of(ctx, aura.target_guid).filter(|pet| !pet.dead) else {
+        return;
+    };
+    // A spell with several Aura effects stays held until its last one goes.
+    if !gained && crate::spell::has_aura(ctx, aura.target_guid, aura.spell_id) {
+        return;
+    }
+    let owed: Vec<u32> = rows
+        .iter()
+        .filter(|row| reaches(row, &pet))
+        .map(|row| row.aura_spell)
+        .collect();
+    if gained {
+        let level = pet.level as u8;
+        for spell_id in owed {
+            if !crate::spell::has_aura(ctx, pet.guid, spell_id) {
+                crate::spell::apply_spell_auras(ctx, spell_id, pet.guid, level, 1);
+            }
+        }
+        return;
+    }
+    let shed: Vec<crate::Aura> = crate::spell::auras_on(ctx, pet.guid)
+        .filter(|held| owed.contains(&held.spell_id))
+        .collect();
+    if !shed.is_empty() {
+        crate::spell::shed_auras(ctx, shed);
     }
 }
 

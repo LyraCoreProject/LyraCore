@@ -387,6 +387,20 @@ pub(super) fn build_pet_entity(
     pet
 }
 
+/// vmangos `PetAI::DoAttack`: the caster chase distance of a pet without melee.
+const CASTER_CHASE_YD: f32 = 25.0;
+
+/// vmangos `PetAI` holds entry 416 off; the Imp is the one NO_MELEE Character pet. 0 closes in.
+pub(crate) fn pet_chase_distance(unit: &WorldEntity) -> f32 {
+    if unit.has_trait(constants::creature_traits::NO_MELEE)
+        && super::pet_power::is_character_pet(unit)
+    {
+        CASTER_CHASE_YD
+    } else {
+        0.0
+    }
+}
+
 /// The faction a Character's pet takes from its owner; `None` for any other unit.
 pub(super) fn owner_faction(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u32> {
     super::pet_power::is_character_pet(unit)

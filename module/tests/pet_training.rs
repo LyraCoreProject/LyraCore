@@ -10,8 +10,8 @@ use lyracore_protocol::codec::update_mask::idx;
 use lyracore_protocol::codec::values_mask::parse_values_updates;
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_INERT, A_PERIODIC_TRIGGER, CAST_FLAG_CHANNELED, E_SCRIPTED, E_SUMMON_PET, E_TAME_CREATURE,
-    P_ENTRY, T_CASTER_PET, T_SELF, T_TARGET_ENEMY,
+    A_INERT, A_MOD_STAT, A_PERIODIC_TRIGGER, CAST_FLAG_CHANNELED, E_SCRIPTED, E_SUMMON_PET,
+    E_TAME_CREATURE, P_ENTRY, P_STAT_ID, STAT_INT, STAT_STA, T_CASTER_PET, T_SELF, T_TARGET_ENEMY,
 };
 use serde_json::json;
 use support::{number, NativeAudience, NativePacket, ReducerConnection, Row, Standalone};
@@ -48,6 +48,9 @@ const CREATE_PASSIVE: u32 = 5_160_063;
 /// Summons the fixture wolf as the caster's pet.
 const SUMMON: u32 = 5_160_071;
 const UNTRAIN_OPTION: u32 = 5_160_081;
+/// One-minute Auras the owner casts on its pet: 10 Stamina and 20 Intellect.
+const STAMINA_BUFF: u32 = 5_160_091;
+const INTELLECT_BUFF: u32 = 5_160_092;
 
 const CMSG_PET_ACTION: u32 = 0x0175;
 const CMSG_GOSSIP_HELLO: u32 = 0x017B;
@@ -867,17 +870,7 @@ fn a_summoned_pet_takes_its_owners_level_when_summoned_and_when_its_owner_gains_
     warlock
         .shard
         .assert_call("debug_set_level", &[&owner, "20"]);
-    seed_spell(&warlock.shard, SUMMON, "Summon wolf fixture", &[]);
-    seed_effect(
-        &warlock.shard,
-        SUMMON,
-        &[
-            ("kind", &E_SUMMON_PET),
-            ("target", &T_SELF),
-            ("p_0", &TEST_WOLF_ENTRY),
-            ("p_0_kind", &P_ENTRY),
-        ],
-    );
+    seed_summon(&warlock.shard);
     seed_level_row(
         &warlock.shard,
         TEST_WOLF_ENTRY,
@@ -925,6 +918,103 @@ fn a_summoned_pet_takes_its_owners_level_when_summoned_and_when_its_owner_gains_
         [21, 481, 481, 955, 52, 41, 63, 73, 88],
         "vmangos Pet::SynchronizeLevelWithOwner"
     );
+
+    warlock
+        .shard
+        .assert_call("debug_set_level", &[&owner, "22"]);
+    assert_eq!(
+        warlock.pet_values(stats),
+        [22, 481, 481, 955, 52, 41, 63, 73, 88],
+        "vmangos Pet::InitStatsForLevel gives the pet its owner's level without a level row; the \
+         fixture template has no level stats, so its stats stay"
+    );
+}
+
+fn seed_summon(shard: &Standalone) {
+    seed_spell(shard, SUMMON, "Summon wolf fixture", &[]);
+    seed_effect(
+        shard,
+        SUMMON,
+        &[
+            ("kind", &E_SUMMON_PET),
+            ("target", &T_SELF),
+            ("p_0", &TEST_WOLF_ENTRY),
+            ("p_0_kind", &P_ENTRY),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pets_maximum_health_and_mana_follow_the_stamina_and_intellect_its_auras_add() {
+    let mut warlock = hunter("pet-training-pools");
+    let owner = warlock.guid.to_string();
+    warlock
+        .shard
+        .assert_call("debug_set_level", &[&owner, "20"]);
+    seed_summon(&warlock.shard);
+    for (level, health, mana, stats) in [
+        (20u32, 457, 643, [50, 40, 60, 70, 84]),
+        (21, 481, 680, [52, 41, 63, 73, 88]),
+    ] {
+        seed_level_row(&warlock.shard, TEST_WOLF_ENTRY, level, health, 910, stats);
+        warlock.shard.assert_sql(&format!(
+            "UPDATE game_pet_level_stats SET mana = {mana} WHERE id = {}",
+            (u64::from(TEST_WOLF_ENTRY) << 8) | u64::from(level)
+        ));
+    }
+    for (spell, stat, points) in [(STAMINA_BUFF, STAT_STA, 10), (INTELLECT_BUFF, STAT_INT, 20)] {
+        seed_spell(
+            &warlock.shard,
+            spell,
+            "Stat fixture",
+            &[
+                ("duration_ms", &60_000),
+                ("is_negative", &false),
+                ("range_yd", &30),
+            ],
+        );
+        seed_effect(
+            &warlock.shard,
+            spell,
+            &[
+                ("kind", &A_MOD_STAT),
+                ("target", &T_CASTER_PET),
+                ("base_points", &points),
+                ("p_0", &i32::from(stat)),
+                ("p_0_kind", &P_STAT_ID),
+            ],
+        );
+    }
+    let pools = ["max_health", "health", "max_power", "power"];
+
+    warlock.cast(SUMMON);
+    assert_eq!(warlock.pet_values(pools), [457, 457, 643, 643]);
+
+    warlock.cast(STAMINA_BUFF);
+    warlock.cast(INTELLECT_BUFF);
+    assert_eq!(
+        warlock.pet_values(pools),
+        [457 + 10 * 10, 457, 643 + 20 * 15, 643],
+        "vmangos Creature::UpdateMaxHealth and UpdateMaxPower: 10 health for each point of \
+         Stamina and 15 mana for each point of Intellect above the create stat; what the pet \
+         has stays"
+    );
+
+    warlock
+        .shard
+        .assert_call("debug_set_level", &[&owner, "21"]);
+    assert_eq!(
+        warlock.pet_values(pools),
+        [481 + 100, 481 + 100, 680 + 300, 680 + 300],
+        "the new level's pools take the Auras in, full"
+    );
+
+    warlock.shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&warlock.pet().to_string(), &STAMINA_BUFF.to_string()],
+    );
+    assert_eq!(warlock.pet_values(["max_health", "health"]), [481, 481]);
 }
 
 #[test]
@@ -1143,17 +1233,7 @@ fn a_mounted_owners_pet_bar_is_disabled_and_its_orders_are_dropped_until_the_own
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn each_pet_keeps_its_own_react_state_through_a_dismissal() {
     let mut hunter = hunter("pet-training-react");
-    seed_spell(&hunter.shard, SUMMON, "Summon wolf fixture", &[]);
-    seed_effect(
-        &hunter.shard,
-        SUMMON,
-        &[
-            ("kind", &E_SUMMON_PET),
-            ("target", &T_SELF),
-            ("p_0", &TEST_WOLF_ENTRY),
-            ("p_0_kind", &P_ENTRY),
-        ],
-    );
+    seed_summon(&hunter.shard);
     hunter.tame();
     assert_eq!(hunter.react(), REACT_DEFENSIVE);
     hunter.press(button(REACT_AGGRESSIVE, ACT_REACTION), 0);
@@ -1240,6 +1320,43 @@ fn a_built_pet_takes_its_familys_passives_and_the_aura_of_an_owner_aura_and_drop
         "vmangos Pet::_LoadSpells drops a spell that no longer exists and its button empties"
     );
     assert!(hunter.holds(hunter.pet(), THICK_HIDE));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_owner_who_gains_or_loses_an_owner_pet_aura_gives_its_aura_to_or_takes_it_from_the_pet_out() {
+    let mut hunter = hunter("pet-training-live-owner-aura");
+    for spell_id in [OWNER_AURA, PET_AURA] {
+        seed_pet_spell(&hunter.shard, spell_id, "Aura fixture", 0);
+    }
+    hunter.shard.insert_row(
+        "game_pet_owner_aura",
+        &[
+            ("id", &(u64::from(OWNER_AURA) << 32)),
+            ("spell_id", &OWNER_AURA),
+            ("pet_entry", &0),
+            ("aura_spell", &PET_AURA),
+        ],
+    );
+    hunter.tame();
+    let pet = hunter.pet();
+    assert!(!hunter.holds(pet, PET_AURA));
+
+    hunter.cast(OWNER_AURA);
+    assert!(
+        hunter.holds(pet, PET_AURA),
+        "vmangos Unit::AddPetAura casts the Aura on the pet that is out"
+    );
+
+    hunter.shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&hunter.guid.to_string(), &OWNER_AURA.to_string()],
+    );
+    assert!(!hunter.holds(hunter.guid, OWNER_AURA));
+    assert!(
+        !hunter.holds(pet, PET_AURA),
+        "vmangos Unit::RemovePetAura removes it from the pet"
+    );
 }
 
 #[test]

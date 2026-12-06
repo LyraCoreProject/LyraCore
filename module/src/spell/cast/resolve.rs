@@ -1,5 +1,5 @@
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET,
+    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET, E_DISPEL,
 };
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
@@ -1949,11 +1949,12 @@ enum CastGate {
     Tame,
     Guardian,
     SummonTarget,
+    SomethingToDispel,
     EffectData,
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 37] = [
+const CHECK_CAST_ORDER: [CastGate; 38] = [
     CastGate::SpellReady,
     CastGate::CasterAlive,
     CastGate::CasterLevel,
@@ -1990,6 +1991,7 @@ const CHECK_CAST_ORDER: [CastGate; 37] = [
     CastGate::Tame,
     CastGate::Guardian,
     CastGate::SummonTarget,
+    CastGate::SomethingToDispel,
     CastGate::EffectData,
 ];
 
@@ -2012,6 +2014,7 @@ impl CastGate {
                 | Self::GroundPointRange
                 | Self::Power
                 | Self::CasterControl
+                | Self::SomethingToDispel
         )
     }
 
@@ -2271,6 +2274,7 @@ impl GateCheck<'_> {
                 .filter(|effect| effect.kind == E_SUMMON_GUARDIANS)
                 .try_for_each(|effect| crate::creatures::guardian::check(ctx, caster, effect)),
             CastGate::SummonTarget => self.check_summon_target(),
+            CastGate::SomethingToDispel => self.check_something_to_dispel(),
             CastGate::EffectData => check_effect_data(ctx, spell),
         }
     }
@@ -2305,6 +2309,49 @@ impl GateCheck<'_> {
 
     fn range_leeway_yd(&self) -> f32 {
         range_leeway_yd(self.run.is_strict(), self.caster.is_player())
+    }
+
+    /// vmangos `Spell::CheckCast` with `SpellInternal::IsNonPeriodicDispel`.
+    fn check_something_to_dispel(&self) -> Result<(), CastGateRefusal> {
+        let effects = &self.spell.effects;
+        if effects.is_empty()
+            || !effects
+                .iter()
+                .all(|effect| effect.kind == E_DISPEL && effect.radius_yd == 0.0)
+        {
+            return Ok(());
+        }
+        let hdr = &self.spell.header;
+        let categories: Vec<u8> = effects
+            .iter()
+            .map(|effect| match effect.p0 {
+                0 => hdr.dispel_type,
+                category => category as u8,
+            })
+            .collect();
+        let target = if self.request.target_guid == self.caster.guid {
+            Some(self.caster)
+        } else {
+            self.target
+        };
+        if target.is_some_and(|target| {
+            crate::spell::holds_something_to_dispel(
+                self.ctx,
+                self.caster,
+                target,
+                &categories,
+                hdr.school_mask,
+            )
+        }) {
+            return Ok(());
+        }
+        Err(CastGateRefusal::other(
+            CastRefusalReason::NothingToDispel,
+            format!(
+                "spell {} finds nothing to dispel on {}",
+                self.request.spell_id, self.request.target_guid
+            ),
+        ))
     }
 
     fn check_summon_target(&self) -> Result<(), CastGateRefusal> {
@@ -3526,6 +3573,11 @@ mod gate_order_tests {
             G::CasterControl,
             &[G::Tame, G::Guardian, G::SummonTarget, G::EffectData],
         );
+        assert_before(
+            START,
+            G::SummonTarget,
+            &[G::SomethingToDispel, G::EffectData],
+        );
     }
 
     #[test]
@@ -3573,6 +3625,7 @@ mod gate_order_tests {
             G::GroundPointRange,
             G::Power,
             G::CasterControl,
+            G::SomethingToDispel,
         ] {
             assert!(
                 !trigger.contains(&gate),

@@ -1181,6 +1181,13 @@ No vmangos trainer offers a pet-learn wrapper. A trainer row that offers one dir
 a Package adds, is refused with `TrainerRefusal::Unavailable` and takes no money: vmangos casts a
 wrapper whose SpellVisual is not 222 from the trainer NPC, which has no pet, so the cast fails.
 
+### Pet owner Aura migration
+
+`game_pet_owner_aura` gains a `by_spell` index, which the publish builds; clients stay connected
+and no reimport or repair is needed. A pet already out when its owner gains or loses an owner pet
+Aura after the publish takes or loses that Aura at once; one out before keeps what it had until
+its next build.
+
 ### Pet spell migration
 
 `game_pet_bar`, `game_pet_create_spell` and `game_pet_level_stats` are new private tables. Import

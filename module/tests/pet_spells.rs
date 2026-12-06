@@ -6,7 +6,8 @@ use lyracore_shared::constants::unit_flags;
 use lyracore_shared::guid;
 use lyracore_shared::packing::power_type::FOCUS;
 use lyracore_shared::spell::taxonomy::{
-    A_INERT, E_DAMAGE, E_SUMMON_PET, P_ENTRY, T_SELF, T_TARGET_ENEMY,
+    A_INERT, CAST_FLAG_ALWAYS_HIT, E_DAMAGE, E_DISPEL, E_SUMMON_PET, P_ENTRY, T_SELF,
+    T_TARGET_ENEMY,
 };
 use serde_json::json;
 use support::{distance, number, position, ReducerConnection, Row, Standalone};
@@ -25,6 +26,8 @@ const SUMMON: u32 = 5_150_004;
 const FIREBOLT: u32 = 5_150_005;
 /// A harmful instant at a selected enemy with a 5 s cooldown and a 1.5 s global cooldown.
 const TORMENT: u32 = 5_150_006;
+/// A dispel of one magic Aura from a selected unit, as Devour Magic is.
+const DEVOUR: u32 = 5_150_007;
 /// The owner's faction, and one hostile to it that the wolf's template holds, as a demon's does.
 const OWNER_FACTION: u32 = 13_751;
 const ENEMY_FACTION: u32 = 13_752;
@@ -59,6 +62,9 @@ const SPELL_FAILED_BAD_TARGETS: u8 = 0x0A;
 const SPELL_FAILED_NOT_KNOWN: u8 = 0x38;
 const SPELL_FAILED_NOT_READY: u8 = 0x3C;
 const SPELL_FAILED_NO_POWER: u8 = 0x4D;
+const SPELL_FAILED_NOTHING_TO_DISPEL: u8 = 0x4E;
+/// vmangos `DISPEL_MAGIC`.
+const DISPEL_MAGIC: i32 = 1;
 
 type Packet = (u16, Vec<u8>);
 
@@ -520,6 +526,68 @@ fn an_unknown_spell_and_a_missing_target_are_refused_with_their_own_results() {
     );
     assert_eq!(hunter.focus(), MAX_FOCUS);
     assert!(!hunter.pet_holds(UNKNOWN));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_dispel() {
+    let mut hunter = owner("pet-spells-nothing-to-dispel");
+    seed_spell(
+        &hunter.shard,
+        DEVOUR,
+        "Devour fixture",
+        &[
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        DEVOUR,
+        &[
+            ("kind", &E_DISPEL),
+            ("target", &T_TARGET_ENEMY),
+            ("p_0", &DISPEL_MAGIC),
+        ],
+    );
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_pet_create_spell SET spell_3 = {DEVOUR} WHERE creature_entry = {BOAR}"
+    ));
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET dispel_type = {DISPEL_MAGIC} WHERE spell_id = {HOWL}"
+    ));
+    hunter.tame();
+    let boar = hunter.wild_boar_at(10);
+    let devour = button(DEVOUR, ACT_DISABLED);
+
+    assert_eq!(
+        hunter.press(devour, boar),
+        Err(vec![pet_cast_failed(
+            DEVOUR,
+            SPELL_FAILED_NOTHING_TO_DISPEL
+        )]),
+        "vmangos Spell::CheckCast refuses a dispel that finds no Aura to remove"
+    );
+
+    let boar_guid = boar.to_string();
+    hunter.shard.assert_call(
+        "debug_force_cast_at",
+        &[&boar_guid, &HOWL.to_string(), &boar_guid],
+    );
+    assert!(holds_howl(&hunter.shard, boar));
+    hunter
+        .press(devour, boar)
+        .expect("a positive magic Aura on an enemy is something to dispel");
+    assert!(!holds_howl(&hunter.shard, boar), "the dispel removes it");
+}
+
+fn holds_howl(shard: &Standalone, unit: u64) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {unit} AND spell_id = {HOWL}"
+        ))
+        .is_empty()
 }
 
 #[test]

@@ -500,6 +500,8 @@ pub(crate) struct Pursuit {
     pub leg: Option<LegInFlight>,
     /// The template's SESSILE static flag: it faces its victim and never moves to it.
     pub sessile: bool,
+    /// How far from its victim a pet without melee holds; 0 closes to contact.
+    pub chase_distance: f32,
 }
 
 pub(crate) trait PursuitSink {
@@ -1441,6 +1443,10 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         if gap_sq > CHASE_LEASH_SQ {
             continue;
         }
+        if c.chase_distance > 0.0 {
+            hold_at_chase_distance(w, &c, gap_sq);
+            continue;
+        }
         let posture = w.authored_ranged_posture(c.guid);
         if let Some(aim) = posture.and_then(|(distance, angle)| {
             (distance > 0.0 && w.line_of_sight(c.guid, Some(c.at), c.victim_at))
@@ -1473,6 +1479,31 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         commit_chase_leg(w, &c, c.victim_at, CHASE_CONTACT_YD);
     }
     visited
+}
+
+// vmangos `UpdateForCaster` stops a chaser in range; `GetMaxChaseDistance` adds both reaches.
+fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
+    w: &mut W,
+    c: &Pursuit,
+    gap_sq: f32,
+) {
+    let hold = c.chase_distance;
+    let stand_within = if c.leg.is_some() {
+        hold
+    } else {
+        hold + c.combat_reach + c.victim_combat_reach
+    };
+    if gap_sq <= stand_within * stand_within && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
+        stand_and_face(w, c);
+        return;
+    }
+    // Without sight of its victim, it closes until it has it.
+    let stop = if gap_sq > hold * hold {
+        hold
+    } else {
+        CHASE_CONTACT_YD
+    };
+    commit_chase_leg(w, c, c.victim_at, stop);
 }
 
 // vmangos stops on `CanReachWithMeleeAutoAttack`; this stop needs a standing victim, so no leeway.
@@ -1981,6 +2012,7 @@ mod facing_tests {
             routing: false,
             leg,
             sessile: false,
+            chase_distance: 0.0,
         }
     }
 
