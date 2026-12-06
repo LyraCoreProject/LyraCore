@@ -149,6 +149,18 @@ fn only_an_item_sent_or_returned_to_another_account_waits_an_hour() {
     standalone.assert_call("realm_mail_take_item", &[&tester, &back["id"]]);
 }
 
+fn provision(standalone: &Standalone, username: &str) -> String {
+    let credentials = serde_json::to_string(&vec![0u8; 32]).expect("credentials");
+    standalone.assert_call(
+        "provision_account",
+        &[&quoted(username), &credentials, &credentials],
+    );
+    standalone.query_rows(&format!(
+        "SELECT id FROM game_account WHERE username = '{username}'"
+    ))[0]["id"]
+        .clone()
+}
+
 fn create(standalone: &Standalone, account: &str, name: &str) -> String {
     standalone.assert_call(
         "create_character",
@@ -197,13 +209,13 @@ fn item_text(standalone: &Standalone, id: u32) -> Vec<BTreeMap<String, String>> 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn deleting_a_character_returns_only_its_priced_item_mail_from_characters() {
-    const ACCOUNT: &str = "5090";
     const NO_CHARACTER: &str = "5090999";
     const KEPT_TEXT: u32 = 5_090_001;
     const DROPPED_TEXT: u32 = 5_090_002;
     let standalone = tester_with_purse("mail-delivery-deleted-recipient");
-    let doomed = create(&standalone, ACCOUNT, "Doomed");
-    let alt = create(&standalone, ACCOUNT, "Doomedalt");
+    let account = provision(&standalone, "DOOMED");
+    let doomed = create(&standalone, &account, "Doomed");
+    let alt = create(&standalone, &account, "Doomedalt");
     for id in [KEPT_TEXT, DROPPED_TEXT] {
         standalone.insert_row(
             "game_item_text",
@@ -248,7 +260,7 @@ fn deleting_a_character_returns_only_its_priced_item_mail_from_characters() {
     );
 
     let from = now_micros();
-    standalone.assert_call("delete_character", &[ACCOUNT, &actor(&doomed)]);
+    standalone.assert_call("delete_character", &[&account, &actor(&doomed)]);
     let by = now_micros();
 
     let mut left: Vec<String> = standalone
