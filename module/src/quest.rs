@@ -797,6 +797,13 @@ enum GiverKind {
     Party(u64),
 }
 
+fn dead_actor() -> ActionRefusal {
+    ActionRefusal::new(
+        ActionRefusalKind::DeadActor,
+        "dead players cannot use that quest giver",
+    )
+}
+
 fn validate_giver(
     ctx: &ReducerContext,
     player: &crate::WorldEntity,
@@ -813,6 +820,10 @@ fn validate_giver(
             crate::npc_interaction::NpcService::QuestGiver,
         )?;
         return Ok(GiverKind::Creature(giver.entry));
+    }
+    // vmangos `CanInteractWithQuestGiver`: no GameObject or item serves a dead Character.
+    if player.dead {
+        return Err(dead_actor());
     }
     if let Some(go) = ctx
         .db
@@ -876,6 +887,9 @@ fn validate_party_giver(
     };
     if !same_group {
         return Err("target is not a quest giver".to_string().into());
+    }
+    if player.dead {
+        return Err(dead_actor());
     }
     if giver.dead {
         return Err(ActionRefusal::new(
@@ -1298,13 +1312,6 @@ pub(crate) fn accept_offered_quest(
 ) -> Result<(), AcceptQuestRefusal> {
     let player = crate::helpers::live_entity(ctx, player_guid)
         .map_err(|_| ActionRefusal::new(ActionRefusalKind::MissingActor, "player not in world"))?;
-    if player.dead {
-        return Err(ActionRefusal::new(
-            ActionRefusalKind::DeadActor,
-            "dead players cannot accept quests",
-        )
-        .into());
-    }
     let giver = validate_giver(ctx, &player, giver_guid)?;
     if !giver_has_quest_role(ctx, &giver, quest_entry, quest_role::START) {
         return Err(QUEST_NOT_OFFERED.to_string().into());
@@ -1410,6 +1417,25 @@ fn start_giver_script(
     crate::creatures::start_script(ctx, table, script_id, giver_guid, character_guid);
 }
 
+/// An attempt the table does not hold yet.
+fn new_attempt(
+    character_guid: u64,
+    quest_entry: u32,
+    counts: Vec<u32>,
+    deadline_micros: i64,
+) -> CharacterQuest {
+    CharacterQuest {
+        id: 0,
+        character_guid,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+        quest_entry,
+        counts,
+        rewarded: false,
+        deadline_micros,
+        failed: false,
+    }
+}
+
 fn apply_accept_effects(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -1456,18 +1482,9 @@ fn apply_accept_effects(
             row.update(ctx);
         }
         None => {
-            crate::quest::CharacterQuest::insert(
+            CharacterQuest::insert(
                 ctx,
-                CharacterQuest {
-                    id: 0,
-                    character_guid,
-                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-                    quest_entry,
-                    counts,
-                    rewarded: false,
-                    deadline_micros,
-                    failed: false,
-                },
+                new_attempt(character_guid, quest_entry, counts, deadline_micros),
             );
         }
     }
@@ -1537,24 +1554,94 @@ pub(crate) fn request_turn_in_quest(
     quest_entry: u32,
     reward_index: u32,
 ) -> Result<(), ActionRefusal> {
-    let entities = ctx.db.game_world_entity();
-    let player = entities.guid().find(player_guid).ok_or_else(|| {
-        ActionRefusal::new(ActionRefusalKind::MissingActor, "player not in world")
-    })?;
-    if player.dead {
-        return Err(ActionRefusal::new(
-            ActionRefusalKind::DeadActor,
-            "dead players cannot turn in quests",
-        ));
+    turn_in_offered_quest(ctx, player_guid, giver_guid, quest_entry, reward_index)?.run(ctx);
+    Ok(())
+}
+
+/// A refused turn-in; vmangos `Player::CanRewardQuest` sends its own notice for the named ones.
+pub(crate) enum TurnInRefusal {
+    /// An auto-complete quest whose required items the Character does not carry.
+    MissingItems,
+    /// An auto-complete quest whose cost the Character cannot pay.
+    MissingMoney,
+    /// Each reward fits the bags alone, but there are not enough empty slots for all of them.
+    RewardSlots,
+    Refused(ActionRefusal),
+}
+
+impl From<ActionRefusal> for TurnInRefusal {
+    fn from(refusal: ActionRefusal) -> Self {
+        Self::Refused(refusal)
     }
-    let giver = validate_giver(ctx, &player, giver_guid)?;
-    if !giver_has_quest_role(ctx, &giver, quest_entry, quest_role::END) {
-        return Err("that quest giver does not complete this quest"
-            .to_string()
-            .into());
+}
+
+impl From<String> for TurnInRefusal {
+    fn from(detail: String) -> Self {
+        Self::Refused(detail.into())
     }
-    let mut cq = character_quest_row(ctx, player_guid, quest_entry)
-        .ok_or_else(|| "you are not on that quest".to_string())?;
+}
+
+impl From<TurnInRefusal> for ActionRefusal {
+    fn from(refusal: TurnInRefusal) -> Self {
+        match refusal {
+            TurnInRefusal::MissingItems => "missing quest items".to_string().into(),
+            TurnInRefusal::MissingMoney => "not enough money for the quest".to_string().into(),
+            TurnInRefusal::RewardSlots => Self::new(
+                ActionRefusalKind::InventoryFull,
+                lyracore_shared::mail::INVENTORY_FULL,
+            ),
+            TurnInRefusal::Refused(refusal) => refusal,
+        }
+    }
+}
+
+/// What vmangos `Player::RewardQuest` does after it sends the completion; the caller runs it.
+#[must_use]
+pub(crate) struct RewardAftermath {
+    giver: GiverKind,
+    giver_guid: u64,
+    character_guid: u64,
+    tmpl: QuestTemplate,
+}
+
+impl RewardAftermath {
+    pub(crate) fn run(self, ctx: &ReducerContext) {
+        crate::hooks::fire_on_quest_turnin(
+            ctx,
+            &crate::hooks::QuestTurninPayload {
+                character_guid: self.character_guid,
+                quest_entry: self.tmpl.entry,
+            },
+        );
+        start_giver_script(
+            ctx,
+            &self.giver,
+            self.giver_guid,
+            self.character_guid,
+            self.tmpl.entry,
+            ScriptTable::QuestEnd,
+        );
+        cast_reward_spell(
+            ctx,
+            &self.tmpl,
+            self.character_guid,
+            self.giver_guid,
+            &self.giver,
+        );
+    }
+}
+
+/// vmangos `Player::CanRewardQuest`: the attempt a turn-in would reward, with id 0 when untaken.
+pub(crate) fn rewardable_attempt(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    tmpl: &QuestTemplate,
+) -> Result<CharacterQuest, TurnInRefusal> {
+    let existing = character_quest_row(ctx, player.guid, tmpl.entry);
+    if is_auto_complete(ctx, tmpl.entry) {
+        return rewardable_auto_complete(ctx, player, tmpl, existing);
+    }
+    let cq = existing.ok_or_else(|| "you are not on that quest".to_string())?;
     if cq.rewarded {
         return Err("quest already turned in".to_string().into());
     }
@@ -1564,12 +1651,113 @@ pub(crate) fn request_turn_in_quest(
     if !quest_is_complete(ctx, &cq) {
         return Err("quest objectives not complete".to_string().into());
     }
+    Ok(cq)
+}
+
+// An auto-complete quest needs no accept: only its requirements, its items and its cost.
+fn rewardable_auto_complete(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    tmpl: &QuestTemplate,
+    existing: Option<CharacterQuest>,
+) -> Result<CharacterQuest, TurnInRefusal> {
+    if existing.as_ref().is_some_and(|cq| cq.rewarded) && !tmpl.repeatable {
+        return Err("quest already turned in".to_string().into());
+    }
+    let inputs = acceptance_inputs(ctx, player, tmpl);
+    // No attempt: vmangos `CanTakeQuest` with `skipStatusCheck`.
+    lyracore_shared::quest::acceptance(
+        &inputs.requirements,
+        inputs.applicant,
+        None,
+        &inputs.history,
+    )
+    .map_err(|refusal| refusal.text(tmpl.min_level))?;
+    if !crate::game_events::quest_offered(ctx, tmpl.entry) {
+        return Err(QUEST_NOT_OFFERED.to_string().into());
+    }
+    let cq = existing.unwrap_or_else(|| new_attempt(player.guid, tmpl.entry, Vec::new(), 0));
+    let carries_items = ctx
+        .db
+        .game_quest_objective()
+        .by_quest()
+        .filter(&tmpl.entry)
+        .filter(|objective| objective.kind == objective_kind::COLLECT_ITEM)
+        .all(|objective| {
+            crate::items::item_count(ctx, player.guid, objective.target_entry)
+                >= objective.required_count
+        });
+    if !carries_items {
+        return Err(TurnInRefusal::MissingItems);
+    }
+    if player.money < tmpl.required_money {
+        return Err(TurnInRefusal::MissingMoney);
+    }
+    Ok(cq)
+}
+
+/// vmangos `CanRewardQuest`: the rewards must fit the bags before the hand-in frees a slot.
+fn reward_storage_gate(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    has_choices: bool,
+    choice: Option<(u32, u32)>,
+    fixed: &[(u32, u32)],
+) -> Result<(), TurnInRefusal> {
+    if !has_choices && fixed.is_empty() {
+        return Ok(());
+    }
+    let positions = |(entry, count): (u32, u32)| -> Result<usize, ActionRefusal> {
+        let template = ctx
+            .db
+            .game_item_template()
+            .entry()
+            .find(entry)
+            .ok_or_else(|| format!("no such item {entry}"))?;
+        crate::items::ItemStoragePlan::read(ctx, character_guid).positions_for_new(
+            ctx,
+            &template,
+            count.max(1),
+        )
+    };
+    let mut needed = usize::from(has_choices);
+    if let Some(choice) = choice {
+        positions(choice)?;
+    }
+    for &reward in fixed {
+        needed += positions(reward)?;
+    }
+    if crate::items::ItemStoragePlan::read(ctx, character_guid).free_ordinary_slots(ctx) < needed {
+        return Err(TurnInRefusal::RewardSlots);
+    }
+    Ok(())
+}
+
+/// Rewards the quest. The caller announces the completion and then runs the returned aftermath.
+pub(crate) fn turn_in_offered_quest(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    giver_guid: u64,
+    quest_entry: u32,
+    reward_index: u32,
+) -> Result<RewardAftermath, TurnInRefusal> {
+    let entities = ctx.db.game_world_entity();
+    let player = entities.guid().find(player_guid).ok_or_else(|| {
+        ActionRefusal::new(ActionRefusalKind::MissingActor, "player not in world")
+    })?;
+    let giver = validate_giver(ctx, &player, giver_guid)?;
+    if !giver_has_quest_role(ctx, &giver, quest_entry, quest_role::END) {
+        return Err("that quest giver does not complete this quest"
+            .to_string()
+            .into());
+    }
     let tmpl = ctx
         .db
         .game_quest_template()
         .entry()
         .find(quest_entry)
         .ok_or_else(|| format!("no such quest {quest_entry}"))?;
+    let mut cq = rewardable_attempt(ctx, &player, &tmpl)?;
 
     let collect: Vec<(u32, u32)> = ctx
         .db
@@ -1593,7 +1781,9 @@ pub(crate) fn request_turn_in_quest(
         .filter(&quest_entry)
         .map(|c| (c.choice_index, c.item_entry, c.count))
         .collect();
-    if let Some(reward) = pick_choice_reward(&choices, reward_index, quest_entry)? {
+    let choice = pick_choice_reward(&choices, reward_index, quest_entry)?;
+    reward_storage_gate(ctx, player_guid, !choices.is_empty(), choice, &rewards)?;
+    if let Some(reward) = choice {
         rewards.insert(0, reward);
     }
     let payout = turn_in_payout(ctx, player.level, &tmpl);
@@ -1616,7 +1806,8 @@ pub(crate) fn request_turn_in_quest(
         .saturating_sub(tmpl.required_money)
         .saturating_add(tmpl.reward_money)
         .saturating_add(payout.money);
-    if let Some(xp) = payout.xp.filter(|&xp| xp > 0) {
+    // vmangos `GiveXP` gives a dead Character none.
+    if let Some(xp) = payout.xp.filter(|&xp| xp > 0 && !player.dead) {
         crate::xp::XpEvent::send(
             ctx,
             player_guid,
@@ -1635,26 +1826,21 @@ pub(crate) fn request_turn_in_quest(
     // Keep rewarded repeatable rows because later quests read them as prerequisite evidence.
     // The log slot goes before the cost is paid, so paying it sends no slot update for this quest.
     cq.rewarded = true;
-    cq.update(ctx);
+    cq.failed = false;
+    cq.deadline_micros = 0;
+    if cq.id == 0 {
+        CharacterQuest::insert(ctx, cq);
+    } else {
+        cq.update(ctx);
+    }
     CharacterQuestRetake::clear(ctx, player_guid, quest_entry);
     player.update(ctx);
-    crate::hooks::fire_on_quest_turnin(
-        ctx,
-        &crate::hooks::QuestTurninPayload {
-            character_guid: player_guid,
-            quest_entry,
-        },
-    );
-    start_giver_script(
-        ctx,
-        &giver,
+    Ok(RewardAftermath {
+        giver,
         giver_guid,
-        player_guid,
-        quest_entry,
-        ScriptTable::QuestEnd,
-    );
-    cast_reward_spell(ctx, &tmpl, player_guid, giver_guid, &giver);
-    Ok(())
+        character_guid: player_guid,
+        tmpl,
+    })
 }
 
 fn grant_reputation_rewards(ctx: &ReducerContext, character_guid: u64, tmpl: &QuestTemplate) {
@@ -1729,13 +1915,14 @@ fn credit_objective(
             objective_kind::KILL_CREATURE | objective_kind::USE_GAMEOBJECT
         );
     let in_raid = kind_is_raid_gated && crate::group::in_raid(ctx, character_guid);
-    let in_log: Vec<CharacterQuest> = ctx
+    // vmangos credits only an incomplete quest, so a failed one in the log takes none.
+    let active: Vec<CharacterQuest> = ctx
         .db
         .game_character_quest()
         .by_character_active()
-        .filter((character_guid, false))
+        .filter((character_guid, false, false))
         .collect();
-    for mut cq in in_log {
+    for mut cq in active {
         if in_raid && !allowed_in_raid(quest_type_of(ctx, cq.quest_entry)) {
             continue;
         }

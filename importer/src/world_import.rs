@@ -712,7 +712,11 @@ fn build_quests(
     let links = vmangos_quests::QuestLinks::read(&quest_template_rows)?;
     for row in quest_template_rows.iter() {
         let entry: u64 = row.number(qt::ENTRY)?;
-        if entry == 0 || !candidate_quests.contains(&entry) {
+        // vmangos `Quest::IsActive`: an odd `Method` is disabled and never offered.
+        if entry == 0
+            || !candidate_quests.contains(&entry)
+            || row.number::<u32>(qt::METHOD)? & 1 != 0
+        {
             continue;
         }
         valid_quests.insert(entry);

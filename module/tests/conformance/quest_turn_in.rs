@@ -1,14 +1,16 @@
-// Behavior checks for quest_reward and quest_completion against vmangos d9173eca,
-// src/game/Handlers/QuestHandler.cpp and Player::RewardQuest.
+// Behavior checks for quest_reward, quest_completion, quest_offers and quest_progress against
+// vmangos d9173eca, src/game/Handlers/QuestHandler.cpp and Player::RewardQuest.
 use lyracore_package_delta::fixture_ids::{
-    FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS, SCENARIO_QUESTGIVER_ENTRY,
+    FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS, SCENARIO_QUESTGIVER_ENTRY, TEST_WOLF_ENTRY,
 };
 use lyracore_shared::constants::npc_flags;
+use lyracore_shared::spell::taxonomy::T_SELF;
 use lyracore_test_support::{ReducerConnection, Standalone};
 use serde_json::json;
 use std::collections::BTreeMap;
 
 use super::buy_in_slot::{delivered, grant, inventory, request};
+use super::quest_reward_spell::buff;
 use super::{enter, fixture};
 
 const QUEST: u32 = 5_091_200;
@@ -16,6 +18,11 @@ const OBJECTIVE_QUEST: u32 = 5_091_201;
 const UNRELATED_QUEST: u32 = 5_091_202;
 const WORN_ITEM_QUEST: u32 = 5_091_203;
 const ABANDON_QUEST: u32 = 5_091_204;
+const AUTO_QUEST: u32 = 5_091_205;
+const FAILED_QUEST: u32 = 5_091_206;
+const KILL_QUEST: u32 = 5_091_207;
+// The Aura of a creature the living cannot see.
+const CREATURE_GHOST_AURA: u32 = 9036;
 const WORN_ITEM_STAMINA: u32 = 20;
 const REQUIRED_COUNT: u32 = 5;
 const CHOICE_COUNT: u32 = 2;
@@ -32,6 +39,13 @@ const SMSG_LOG_XPGAIN: u16 = 0x1D0;
 const SMSG_QUESTGIVER_QUEST_COMPLETE: u16 = 0x191;
 const SMSG_QUESTGIVER_QUEST_FAILED: u16 = 0x192;
 const SMSG_SET_FACTION_STANDING: u16 = 0x124;
+const CMSG_GOSSIP_HELLO: u32 = 0x17B;
+const SMSG_GOSSIP_MESSAGE: u16 = 0x17D;
+const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x112;
+const SMSG_QUESTGIVER_QUEST_INVALID: u16 = 0x18F;
+const NOT_ENOUGH_MONEY_REASON: u32 = 22;
+const EQUIP_ERR_ITEM_NOT_FOUND: u8 = 0x17;
+const EQUIP_ERR_INVENTORY_FULL: u8 = 0x32;
 const SMSG_UPDATE_OBJECT: u16 = 0xA9;
 const PLAYER_XP: u16 = 716;
 const PLAYER_NEXT_LEVEL_XP: u16 = 717;
@@ -1071,4 +1085,271 @@ fn failing_a_repeatable_untimed_quest_destroys_its_quest_bonded_required_items()
             "SELECT * FROM game_character_quest WHERE quest_entry = {ABANDON_QUEST}"
         ))
         .is_empty());
+}
+
+fn assert_equip_error_then_offer(replies: &[(u16, Vec<u8>)], error: u8) {
+    assert_eq!(
+        opcodes(replies),
+        [SMSG_INVENTORY_CHANGE_FAILURE, SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+    assert_eq!(replies[0].1[0], error);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn rewards_that_fit_one_by_one_but_not_together_show_the_inventory_full_equip_error() {
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-combined-rewards");
+    shard.insert_row(
+        "game_quest_reward_item",
+        &[
+            ("quest_entry", &QUEST),
+            ("item_entry", &FIXTURE_JERKY),
+            ("count", &1),
+        ],
+    );
+    grant_quest(&shard, guid, QUEST);
+    for _ in 1..BACKPACK_SLOTS {
+        shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &FIXTURE_BLADE.to_string(), "1"],
+        );
+    }
+    let before = entries(&shard, guid);
+
+    let replies = choose_reward(&mut connection, giver);
+
+    assert_equip_error_then_offer(&replies, EQUIP_ERR_INVENTORY_FULL);
+    assert_eq!(entries(&shard, guid), before);
+    assert_eq!(rewarded(&shard), "false");
+}
+
+/// A repeatable auto-complete quest for items, the only quest the giver starts and ends.
+fn seed_auto_complete(shard: &Standalone) {
+    seed_quest(shard, AUTO_QUEST, FIXTURE_REINS, true);
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET repeatable = true WHERE entry = {AUTO_QUEST}"
+    ));
+    shard.insert_row(
+        "game_quest_acceptance",
+        &[
+            ("quest_entry", &AUTO_QUEST),
+            ("auto_complete", &true),
+            ("start_spell", &0),
+            ("breadcrumb_for", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &(u64::from(AUTO_QUEST) + 1_000_000)),
+            ("creature_entry", &SCENARIO_QUESTGIVER_ENTRY),
+            ("quest_entry", &AUTO_QUEST),
+            ("role", &0),
+        ],
+    );
+    only_ends(shard, AUTO_QUEST);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_unpaid_auto_complete_cost_is_announced_on_hello_and_on_complete() {
+    let (shard, mut connection, guid, giver) = stage("quest-auto-complete-cost");
+    seed_auto_complete(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET required_money = {QUEST_COST} WHERE entry = {AUTO_QUEST}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = 0 WHERE guid = {guid}"
+    ));
+    shard.assert_call(
+        "debug_grant_item",
+        &[
+            &guid.to_string(),
+            &FIXTURE_REINS.to_string(),
+            &REQUIRED_COUNT.to_string(),
+        ],
+    );
+
+    let greeted = hello(&mut connection, giver);
+    let asked = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_COMPLETE_QUEST,
+        giver,
+        AUTO_QUEST,
+        None,
+    );
+
+    for replies in [greeted, asked] {
+        assert_eq!(
+            opcodes(&replies),
+            [SMSG_QUESTGIVER_QUEST_INVALID, SMSG_QUESTGIVER_REQUEST_ITEMS]
+        );
+        assert_eq!(word(&replies[0].1, 0), NOT_ENOUGH_MONEY_REASON);
+        assert_eq!(completable(after_request_strings(&replies[1].1)), 0);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again() {
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-auto-complete");
+    seed_auto_complete(&shard);
+    let turn_in = |connection: &mut ReducerConnection| {
+        quest_request(
+            connection,
+            CMSG_QUESTGIVER_CHOOSE_REWARD,
+            giver,
+            AUTO_QUEST,
+            Some(0),
+        )
+    };
+
+    let window = hello(&mut connection, giver);
+    assert_eq!(opcodes(&window), [SMSG_QUESTGIVER_REQUEST_ITEMS]);
+    assert_eq!(completable(after_request_strings(&window[0].1)), 0);
+    assert_equip_error_then_offer(&turn_in(&mut connection), EQUIP_ERR_ITEM_NOT_FOUND);
+
+    for turns in 1..=2 {
+        shard.assert_call(
+            "debug_grant_item",
+            &[
+                &guid.to_string(),
+                &FIXTURE_REINS.to_string(),
+                &REQUIRED_COUNT.to_string(),
+            ],
+        );
+        let window = hello(&mut connection, giver);
+        assert_eq!(opcodes(&window), [SMSG_QUESTGIVER_REQUEST_ITEMS]);
+        assert_eq!(completable(after_request_strings(&window[0].1)), 3);
+
+        let replies = turn_in(&mut connection);
+
+        assert!(opcodes(&replies).contains(&SMSG_QUESTGIVER_QUEST_COMPLETE));
+        assert!(item_slots(&shard, guid, FIXTURE_REINS).is_empty());
+        assert_eq!(item_slots(&shard, guid, FIXTURE_BLADE).len(), turns);
+    }
+    let attempts = shard.query_rows(&format!(
+        "SELECT rewarded FROM game_character_quest WHERE quest_entry = {AUTO_QUEST}"
+    ));
+    assert_eq!(attempts.len(), 1, "{attempts:?}");
+    assert_eq!(attempts[0]["rewarded"], "true");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_failed_quest_in_the_log_takes_no_kill_credit() {
+    let (shard, _connection, guid, _giver) = stage("quest-failed-no-credit");
+    for quest in [FAILED_QUEST, KILL_QUEST] {
+        seed_quest(&shard, quest, 0, false);
+        shard.insert_row(
+            "game_quest_objective",
+            &[
+                ("id", &u64::from(quest)),
+                ("quest_entry", &quest),
+                ("obj_index", &0),
+                ("kind", &0),
+                ("target_entry", &TEST_WOLF_ENTRY),
+                ("required_count", &REQUIRED_COUNT),
+            ],
+        );
+        grant_quest(&shard, guid, quest);
+    }
+    shard.assert_call(
+        "debug_expire_quest",
+        &[&guid.to_string(), &FAILED_QUEST.to_string()],
+    );
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&guid.to_string(), &TEST_WOLF_ENTRY.to_string(), "3.0"],
+    );
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .map(|row| row["guid"].parse::<u64>().unwrap())
+        .max()
+        .unwrap()
+        .to_string();
+    // A death credits only the Characters that tapped the creature.
+    shard.assert_call("debug_apply_damage", &[&wolf, "1", &guid.to_string()]);
+
+    shard.assert_call("debug_kill_creature", &[&guid.to_string(), &wolf]);
+
+    let count = |quest: u32| {
+        shard.query_rows(&format!(
+            "SELECT counts FROM game_character_quest WHERE quest_entry = {quest}"
+        ))[0]["counts"]
+            .clone()
+    };
+    assert_eq!(count(KILL_QUEST), "1");
+    assert_eq!(count(FAILED_QUEST), "0");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dead_character_turns_in_only_at_a_giver_that_serves_the_dead() {
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-ghost");
+    only_ends(&shard, QUEST);
+    buff(&shard, CREATURE_GHOST_AURA, T_SELF);
+    grant_quest(&shard, guid, QUEST);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true, health = 0, player_flags = 16 WHERE guid = {guid}"
+    ));
+    let xp_before = xp(&shard, guid);
+    let gossip = |connection: &mut ReducerConnection| {
+        request(connection, CMSG_GOSSIP_HELLO, giver.to_le_bytes().to_vec())
+    };
+    let request_reward = |connection: &mut ReducerConnection| {
+        quest_request(
+            connection,
+            CMSG_QUESTGIVER_REQUEST_REWARD,
+            giver,
+            QUEST,
+            None,
+        )
+    };
+
+    assert!(gossip(&mut connection).is_empty());
+    assert!(hello(&mut connection, giver).is_empty());
+    assert!(choose_reward(&mut connection, giver).is_empty());
+    assert_eq!(rewarded(&shard), "false");
+
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET type_flags = 2 WHERE entry = {SCENARIO_QUESTGIVER_ENTRY}"
+    ));
+    assert!(opcodes(&gossip(&mut connection)).contains(&SMSG_GOSSIP_MESSAGE));
+    assert_eq!(
+        opcodes(&hello(&mut connection, giver)),
+        [SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+    let completed = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_COMPLETE_QUEST,
+        giver,
+        QUEST,
+        None,
+    );
+    assert_eq!(opcodes(&completed), [SMSG_QUESTGIVER_OFFER_REWARD]);
+    // The reward request also needs a giver the living cannot see.
+    assert!(request_reward(&mut connection).is_empty());
+    shard.assert_call(
+        "debug_cast_at",
+        &[
+            &giver.to_string(),
+            &CREATURE_GHOST_AURA.to_string(),
+            &giver.to_string(),
+        ],
+    );
+    assert_eq!(
+        opcodes(&request_reward(&mut connection)),
+        [SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+
+    let replies = choose_reward(&mut connection, giver);
+
+    assert!(opcodes(&replies).contains(&SMSG_QUESTGIVER_QUEST_COMPLETE));
+    assert!(!opcodes(&replies).contains(&SMSG_LOG_XPGAIN));
+    assert_eq!(xp(&shard, guid), xp_before);
+    assert_eq!(rewarded(&shard), "true");
 }

@@ -2,10 +2,15 @@ use lyracore_shared::constants::{npc_flags, type_mask, unit_flags};
 use spacetimedb::ReducerContext;
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
-use crate::{game_world_entity, WorldEntity};
+use crate::{game_creature_template, game_world_entity, WorldEntity};
 
 // 10 yards, squared.
 pub(crate) const INTERACTION_RANGE_SQ: f32 = 100.0;
+// vmangos `CREATURE_TYPEFLAGS_VISIBLE_TO_GHOSTS`, from the VISIBLE_TO_GHOSTS static flag.
+const TYPE_FLAG_VISIBLE_TO_GHOSTS: u32 = 0x2;
+// The Aura of a creature the living cannot see; vmangos `Unit::IsInvisibleForAlive`.
+const CREATURE_GHOST_AURA: u32 = 9036;
+const SPIRIT_SERVICE: u32 = npc_flags::SPIRITHEALER | npc_flags::SPIRITGUIDE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NpcService {
@@ -180,16 +185,31 @@ pub(crate) fn serving_npc(
     service: NpcService,
 ) -> Result<WorldEntity, NpcRefusal> {
     let refuse = |gate| NpcRefusal { gate, service };
-    if !alive(actor) {
+    let npc = ctx.db.game_world_entity().guid().find(npc_guid);
+    if !alive(actor) && !npc.as_ref().is_some_and(|npc| visible_to_dead(ctx, npc)) {
         return Err(refuse(NpcGate::CharacterDead));
     }
-    let npc = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(npc_guid)
-        .ok_or(refuse(NpcGate::NpcAbsent))?;
+    let npc = npc.ok_or(refuse(NpcGate::NpcAbsent))?;
     refusal(ctx, actor, &npc, service).map_or(Ok(npc), |gate| Err(refuse(gate)))
+}
+
+/// vmangos `Unit::IsVisibleForDead`: a creature a dead Character can talk to.
+pub(crate) fn visible_to_dead(ctx: &ReducerContext, npc: &WorldEntity) -> bool {
+    !npc.is_player()
+        && (npc.npc_flags & SPIRIT_SERVICE != 0
+            || ctx
+                .db
+                .game_creature_template()
+                .entry()
+                .find(npc.entry)
+                .is_some_and(|template| template.type_flags & TYPE_FLAG_VISIBLE_TO_GHOSTS != 0))
+}
+
+/// vmangos `Unit::IsInvisibleForAlive`.
+pub(crate) fn invisible_to_living(ctx: &ReducerContext, npc: &WorldEntity) -> bool {
+    !npc.is_player()
+        && (npc.npc_flags & SPIRIT_SERVICE != 0
+            || crate::spell::has_aura(ctx, npc.guid, CREATURE_GHOST_AURA))
 }
 
 /// Finds an NPC within reach that offers `service`, for requests that name no NPC.

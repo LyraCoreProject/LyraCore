@@ -24,6 +24,8 @@ const CONJURER: u32 = 5_091_306;
 const CMSG_QUESTGIVER_REQUEST_REWARD: u32 = 0x18C;
 const CMSG_QUESTGIVER_CHOOSE_REWARD: u32 = 0x18E;
 const SMSG_QUESTGIVER_OFFER_REWARD: u16 = 0x18D;
+const SMSG_QUESTGIVER_QUEST_COMPLETE: u16 = 0x191;
+const SMSG_SPELL_GO: u16 = 0x132;
 
 struct Stage {
     shard: Standalone,
@@ -122,7 +124,7 @@ fn spell(shard: &Standalone, spell_id: u32, effects: &[(u8, u8, u32)]) {
     }
 }
 
-fn buff(shard: &Standalone, spell_id: u32, target: u8) {
+pub(super) fn buff(shard: &Standalone, spell_id: u32, target: u8) {
     spell(shard, spell_id, &[(A_MOD_STAT, target, 0)]);
 }
 
@@ -261,4 +263,19 @@ fn a_create_item_reward_cast_by_the_giver_fills_the_characters_bags() {
 
     assert_eq!(jerky_owned_by(&stage.shard, stage.character), carried + 1);
     assert_eq!(jerky_owned_by(&stage.shard, stage.giver), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_quest_completion_is_sent_before_the_reward_spell_casts() {
+    let mut stage = stage("quest-reward-spell-order", 0, SELF_BUFF);
+    buff(&stage.shard, SELF_BUFF, T_SELF);
+
+    let mut sent: Vec<u16> = turn_in(&mut stage)
+        .into_iter()
+        .map(|(opcode, _)| opcode)
+        .collect();
+
+    sent.retain(|opcode| [SMSG_QUESTGIVER_QUEST_COMPLETE, SMSG_SPELL_GO].contains(opcode));
+    assert_eq!(sent, [SMSG_QUESTGIVER_QUEST_COMPLETE, SMSG_SPELL_GO]);
 }

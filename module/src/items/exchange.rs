@@ -211,6 +211,36 @@ impl ItemStoragePlan {
             })
     }
 
+    /// The size of vmangos `CanStoreNewItem`'s `dest`: the stacks `count` new items would fill.
+    pub(crate) fn positions_for_new(
+        mut self,
+        ctx: &ReducerContext,
+        template: &ItemTemplate,
+        count: u32,
+    ) -> Result<usize, ActionRefusal> {
+        self.grant(ctx, template, count, false, Some(0))?;
+        let topped_up = self
+            .items
+            .iter()
+            .zip(&self.original_stacks)
+            .filter(|(item, original)| item.stack_count != original.1)
+            .count();
+        Ok(topped_up + self.items.len() - self.original_stacks.len())
+    }
+
+    /// vmangos `CountFreeInventorySlots`: the backpack and ordinary bags, no quiver or craft bag.
+    pub(crate) fn free_ordinary_slots(&self, ctx: &ReducerContext) -> usize {
+        free_inventory_slots(&self.items, |entry| {
+            ctx.db
+                .game_item_template()
+                .entry()
+                .find(entry)
+                .filter(|bag| (bag.class, bag.subclass) == (1, 0))
+                .map_or(0, |bag| bag.container_slots)
+        })
+        .len()
+    }
+
     pub(crate) fn purchase(
         &mut self,
         ctx: &ReducerContext,
