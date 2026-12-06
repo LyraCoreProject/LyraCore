@@ -98,6 +98,37 @@ fn broadcast_row() -> Vec<(&'static str, Value)> {
     broadcast
 }
 
+const POINT_COLUMNS: &[(&str, &str)] = &[
+    ("entry", "INTEGER"),
+    ("x", "REAL"),
+    ("y", "REAL"),
+    ("icon", "INTEGER"),
+    ("flags", "INTEGER"),
+    ("data", "INTEGER"),
+    ("icon_name", "TEXT"),
+];
+
+fn point_row() -> Vec<(&'static str, Value)> {
+    vec![
+        ("entry", N(600)),
+        ("x", Value::Real(-8885.5)),
+        ("y", Value::Real(640.0)),
+        ("icon", N(6)),
+        ("flags", N(99)),
+        ("data", N(0)),
+        ("icon_name", Text("Stormwind Bank".into())),
+    ]
+}
+
+fn template_row(entry: i64, menu: i64, patch: i64) -> Vec<(&'static str, Value)> {
+    vec![
+        ("entry", N(entry)),
+        ("gossip_menu_id", N(menu)),
+        ("patch", N(patch)),
+        ("npc_flags", N(1)),
+    ]
+}
+
 fn source() -> WorldSource {
     source_with_scripts(&[], &[])
 }
@@ -264,25 +295,9 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
         },
         FixtureTable {
             name: "points_of_interest",
-            columns: &[
-                ("entry", "INTEGER"),
-                ("x", "REAL"),
-                ("y", "REAL"),
-                ("icon", "INTEGER"),
-                ("flags", "INTEGER"),
-                ("data", "INTEGER"),
-                ("icon_name", "TEXT"),
-            ],
+            columns: POINT_COLUMNS,
             key: &["entry"],
-            rows: &[&[
-                ("entry", N(600)),
-                ("x", Value::Real(-8885.5)),
-                ("y", Value::Real(640.0)),
-                ("icon", N(6)),
-                ("flags", N(99)),
-                ("data", N(0)),
-                ("icon_name", Text("Stormwind Bank".into())),
-            ]],
+            rows: &[&point_row()],
         },
         FixtureTable {
             name: "creature_template",
@@ -294,24 +309,9 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
             ],
             key: &["entry", "patch"],
             rows: &[
-                &[
-                    ("entry", N(100)),
-                    ("gossip_menu_id", N(901)),
-                    ("patch", N(0)),
-                    ("npc_flags", N(1)),
-                ],
-                &[
-                    ("entry", N(100)),
-                    ("gossip_menu_id", N(900)),
-                    ("patch", N(10)),
-                    ("npc_flags", N(1)),
-                ],
-                &[
-                    ("entry", N(101)),
-                    ("gossip_menu_id", N(0)),
-                    ("patch", N(10)),
-                    ("npc_flags", N(1)),
-                ],
+                &template_row(100, 901, 0),
+                &template_row(100, 900, 10),
+                &template_row(101, 0, 10),
             ],
         },
     ])
