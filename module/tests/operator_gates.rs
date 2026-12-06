@@ -79,6 +79,8 @@ const HOST_RESULTS: &[&str] = &[
     "world_auction_answered",
     "realm_guild_command_answered",
     "world_guild_update_answered",
+    "realm_party_command_answered",
+    "world_party_update_answered",
 ];
 
 #[test]
