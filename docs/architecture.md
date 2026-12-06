@@ -459,6 +459,17 @@ Character in the Transfer gap may be absent from a query. Delivery repeats the r
 Gates on the current World Shard, and a reply cannot reach a different Character or a replacement
 connection. No movement updates are sent to the Realm Shard for this feature.
 
+A Realm chat line (party, raid, raid leader, raid warning, guild, officer) and a guild event that
+every member gets alike go as [Fan-outs](../CONTEXT.md#chat): one `game_world_fan_out` row per
+World Shard that holds a recipient, at most 1,000 recipients a row. That World Shard sends the
+packets to each recipient whose World Session is in the world there and, for guild and officer
+lines, who does not ignore the speaker. A recipient in a cross-Shard Transfer or a login Handoff
+misses the line; the Feature Ledger records that gap (`chat_messages`). A Fan-out is sent again
+only after its World Shard refused it whole, every 250 ms for at most 15 seconds. One World Shard's
+Fan-outs arrive in the order sent, but not in order with `game_world_delivery`, which still carries
+replies to one Character. Past 1,000 Fan-outs waiting for one World Shard's results, the Realm
+Shard drops new lines to it (`game_realm_fan_out_lane`).
+
 Mailboxes stay with their Character on its World Shard; letters cross Shards through the Realm. The
 Realm owns Auction Listings, Guild state and the Group and Meeting Stone queues, as the sections
 below describe.
@@ -486,9 +497,10 @@ list.
 ### Guilds across World Shards
 
 `native::realm_guild` routes native guild requests and GM creation to the Realm Shard. It checks
-Character ownership and the current World Session before applying the guild rules. World Shards
-report guild presence and ignore lists as private, versioned facts in the Character facts of their
-[Peer Reports](#peer-reports). The Realm refuses reports from former Character owners, and old
+Character ownership and the current World Session before applying the guild rules. Guild and
+officer chat, and guild events every member gets alike, go as one Fan-out per World Shard. World
+Shards report guild presence and ignore lists as private, versioned facts in the Character facts of
+their [Peer Reports](#peer-reports). The Realm refuses reports from former Character owners, and old
 connections cannot take a replacement connection offline. Invite admission uses the latest accepted
 target facts, then delivery repeats the ignore Gate on the recipient's World Shard.
 
