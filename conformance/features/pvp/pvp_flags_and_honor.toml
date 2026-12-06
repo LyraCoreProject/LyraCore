@@ -55,6 +55,11 @@ function = "a_transfer_carries_the_paused_countdown_to_the_destination"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/transfer_resolve.rs"
+function = "a_package_relocation_keeps_the_running_pvp_countdown"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/taxi_activation.rs"
 function = "a_take_off_drops_a_pvp_flag_the_character_does_not_want"
 rung = "durable_module"
@@ -132,6 +137,16 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/honor.rs"
 function = "a_teleport_on_one_map_casts_honorless_target_on_the_living_only"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "a_flight_that_lands_in_an_enemy_capital_casts_honorless_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/transfer_resolve.rs"
+function = "a_package_character_back_from_a_relocation_into_an_enemy_capital_gets_honorless_target"
 rung = "durable_module"
 
 [[tests]]
@@ -492,9 +507,3 @@ description = "The honor week, its kill minimum, the decay rate and the pool siz
 path = "module/src/honor/standing.rs"
 symbol = "settle"
 evidence = "mangosd.conf.dist.in at d9173eca ships MaintenanceDay 3, MinHonorKills 0 (15 from patch 1.10), RpDecay 0.2, PvP.PoolSizePerFaction 0 and TimeZoneOffset 0. honor/mod.rs week_start and honor/standing.rs hold them as constants."
-
-[[known_gaps]]
-description = "A Character with no World Session, such as a Package-owned one, restarts its PvP countdown at 300 s when it moves to another World Shard; vmangos keeps the running countdown across a far teleport."
-path = "module/src/world.rs"
-symbol = "relocate"
-evidence = "relocate keeps a sessionless Character's entity, so it writes no game_pvp_countdown_pause row, and game_pvp_flag_timer is not_transported. At d9173eca, Player.cpp Player::TeleportTo keeps the Player and its pvpInfo.timerPvPRemaining."

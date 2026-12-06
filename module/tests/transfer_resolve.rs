@@ -6,12 +6,21 @@ mod support;
 use std::process::Output;
 use std::time::Duration;
 
-use support::{database_identity, module_bytes, poll_until, Standalone};
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::unit_flags;
+use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
+use support::{database_identity, module_bytes, number, poll_until, Standalone};
 
 const KIND_RELOCATION: u16 = 3;
 const KIND_TRANSFER: u16 = 13;
 const KIND_RESOLVE: u16 = 14;
 const PACKAGE: &str = "fixture.relocation";
+// vmangos Player::UpdatePvP holds the flag 300 s, 6000 ticks of the 50 ms virtual clock.
+const PVP_FLAG_TICKS: u32 = 6000;
+// vmangos Honorless Target; its Aura is SPELL_AURA_NO_PVP_CREDIT.
+const HONORLESS_TARGET: u32 = 2479;
+const AURA_NO_PVP_CREDIT: i32 = 159;
+const ORGRIMMAR: u32 = 1637;
 
 fn realm_hex() -> String {
     format!("0x{}", "11".repeat(32))
@@ -333,14 +342,22 @@ fn a_release_that_already_ran_is_accepted_again() {
 
 /// A live Package Character, as `peer_shards.rs` makes one.
 fn package_character(shard: &Standalone) -> String {
+    let guid = offline_package_character(shard);
+    shard.assert_call("debug_spawn_player_entity", &[&guid]);
+    guid
+}
+
+/// A human Package Character with no body.
+fn offline_package_character(shard: &Standalone) -> String {
     shard.assert_call(
         "debug_create_package_character",
         &[&format!(r#""{PACKAGE}""#), r#""Mover""#, "1", "1"],
     );
-    let guid =
-        shard.query_rows("SELECT guid FROM game_character WHERE name = 'Mover'")[0]["guid"].clone();
-    shard.assert_call("debug_spawn_player_entity", &[&guid]);
-    guid
+    mover(shard)
+}
+
+fn mover(shard: &Standalone) -> String {
+    shard.query_rows("SELECT guid FROM game_character WHERE name = 'Mover'")[0]["guid"].clone()
 }
 
 fn relocation(shard: &Standalone) -> (String, String) {
@@ -361,8 +378,7 @@ fn the_source_settles_its_fence_by_its_targets_answer() {
     let shard = world_after("transfer-resolve-source", |shard| {
         package_character(shard);
     });
-    let guid =
-        shard.query_rows("SELECT guid FROM game_character WHERE name = 'Mover'")[0]["guid"].clone();
+    let guid = mover(&shard);
     let target = identity_json(&operator_hex(&shard));
     let entity = format!("SELECT guid FROM game_world_entity WHERE guid = {guid}");
 
@@ -822,4 +838,119 @@ fn the_realm_shard_rearms_a_directory_row_from_its_own_profile_so_the_waiting_mo
     );
     let kept = shard.query_rows("SELECT world FROM game_character_directory WHERE guid = 79");
     assert!(kept[0]["world"].contains(&target[2..]), "{kept:?}");
+}
+
+fn advance(shard: &Standalone, ticks: u32) {
+    let mut left = ticks;
+    while left > 0 {
+        let batch = left.min(4000);
+        shard.assert_call("debug_advance_roll_batch", &[&batch.to_string()]);
+        left -= batch;
+    }
+}
+
+fn flagged(shard: &Standalone, guid: &str) -> bool {
+    let row = &shard.query_rows(&format!(
+        "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    number::<u32>(row, "unit_flags") & unit_flags::PVP != 0
+}
+
+/// Relocates `guid` toward a Peer Shard that never imports it, so the source takes it back.
+fn relocate_and_return(shard: &Standalone, guid: &str) {
+    let target = identity_json(&operator_hex(shard));
+    shard.assert_call("debug_begin_package_relocation", &[&target, guid]);
+    let (id, _) = relocation(shard);
+    assert!(answer(shard, id.parse().unwrap(), false).status.success());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_package_relocation_keeps_the_running_pvp_countdown() {
+    let shard = world_after("transfer-package-countdown", |shard| {
+        shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+        let guid = offline_package_character(shard);
+        shard.assert_sql("UPDATE game_character SET pvp_flagged = true WHERE name = 'Mover'");
+        shard.assert_call("debug_spawn_player_entity", &[&guid]);
+    });
+    shard.clear_schedule("game_creature_move_schedule");
+    let guid = mover(&shard);
+    advance(&shard, PVP_FLAG_TICKS / 2);
+
+    relocate_and_return(&shard, &guid);
+
+    advance(&shard, PVP_FLAG_TICKS / 2 - 1);
+    assert!(flagged(&shard, &guid));
+    advance(&shard, 1);
+    assert!(!flagged(&shard, &guid), "the countdown restarted at 300 s");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_package_character_back_from_a_relocation_into_an_enemy_capital_gets_honorless_target() {
+    let shard = world_after("transfer-package-honorless", |shard| {
+        package_character(shard);
+    });
+    let guid = mover(&shard);
+    orgrimmar_around(&shard, &guid);
+    honorless_target_spell(&shard);
+
+    relocate_and_return(&shard, &guid);
+
+    let auras = shard.query_rows(&format!(
+        "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {HONORLESS_TARGET}"
+    ));
+    assert_eq!(auras.len(), 1);
+}
+
+/// Orgrimmar, a Horde capital, under the terrain cell `guid` stands on.
+fn orgrimmar_around(shard: &Standalone, guid: &str) {
+    // DBCEnums.h AREA_FLAG_CAPITAL 0x100 and the AreaTable.dbc Horde team 4.
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &ORGRIMMAR),
+            ("area_bit", &1),
+            ("flags", &312),
+            ("faction_group", &4),
+            ("name", &"Orgrimmar"),
+        ],
+    );
+    let player = &shard.query_rows(&format!(
+        "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    let cell = |column: &str| lyracore_shared::terrain::cell_index(number(player, column)).unwrap();
+    support::put_terrain_cells(
+        shard,
+        number(player, "map_id"),
+        &[support::flat_terrain_cell(
+            cell("x"),
+            cell("y"),
+            number(player, "z"),
+            ORGRIMMAR,
+        )],
+    );
+}
+
+fn honorless_target_spell(shard: &Standalone) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &HONORLESS_TARGET),
+            ("name", &"Honorless Target"),
+            ("duration_ms", &30_000),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(HONORLESS_TARGET, 0)),
+            ("spell_id", &HONORLESS_TARGET),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_1", &AURA_NO_PVP_CREDIT),
+        ],
+    );
 }
