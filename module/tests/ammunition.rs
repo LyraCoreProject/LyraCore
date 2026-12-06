@@ -258,7 +258,7 @@ fn the_repair_after_a_publish_chooses_carried_ammunition_once() {
              WHERE owner_guid = {guid} AND entry = {entry}"
         ));
     }
-    let account = number(
+    let account: u64 = number(
         &shard.query_rows(&format!(
             "SELECT account_id FROM game_character WHERE guid = {guid}"
         ))[0],
