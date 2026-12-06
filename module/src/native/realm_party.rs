@@ -1626,6 +1626,7 @@ pub(crate) fn relay_chat(ctx: &ReducerContext, line: &crate::realm_chat::RealmCh
         line.chat_tag,
         line.channel_name.clone(),
         line.message.clone(),
+        line.speaker_rank,
     ) else {
         return;
     };

@@ -163,6 +163,11 @@ path = "module/tests/conformance/quest_availability.rs"
 function = "a_target_is_refused_while_its_breadcrumb_is_unrewarded_in_the_log"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "a_failed_quest_in_the_log_takes_no_kill_credit"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "quests.complete-script full-world 126 of 252, alliance-single not measured: The import keeps a completion script only when a placed creature rewards the quest and every command translates. 23 are rewarded only by a GameObject. 103 are refused, most often for a scripted map event (command 61, 21 scripts), a GameObject respawn (9, 18), a command condition (13), a movement type (20, 10), a kept equipment slot (19, 7) or waypoints (60, 6)."
 path = "importer/src/eventai_vmangos_scripts.rs"
@@ -216,9 +221,3 @@ description = "Training the Beast 6086 cannot complete its taming sequence: the 
 path = "module/src/items/ops.rs"
 symbol = "apply_item_use"
 evidence = "conformance/vmangos-port-census/event-credit-m4.md: quest 6086 source sequence."
-
-[[known_gaps]]
-description = "A failed quest that stays in the log, such as a timed quest past its deadline, still takes kill, GameObject and spell-cast objective credit. vmangos credits only a quest that is still incomplete, so a failed quest takes none."
-path = "module/src/quest.rs"
-symbol = "credit_objective"
-evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::KilledMonsterCredit and Player::CastedCreatureOrGO credit a quest only at QUEST_STATUS_INCOMPLETE, and Player::FailQuest sets QUEST_STATUS_FAILED. LyraCore: credit_objective credits every unrewarded row, failed ones included. Item objectives already skip a failed quest: native::quest::collects and loot::killer_needs_item read active rows only. Found in PR 1443."

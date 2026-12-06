@@ -129,7 +129,9 @@ impl CreatureTemplate {
     }
 
     pub(crate) fn gives_kill_xp(&self) -> bool {
-        self.traits & constants::creature_traits::NO_KILL_XP == 0
+        let no_experience =
+            constants::creature_traits::NO_KILL_XP | constants::creature_traits::ZERO_XP_MULTIPLIER;
+        self.traits & no_experience == 0
     }
 }
 
@@ -645,6 +647,7 @@ pub(crate) fn build_creature_from_template(
         base_attack_time_ms: tmpl.base_attack_time_ms,
         swing_time_ms: tmpl.base_attack_time_ms,
         off_hand_swing_time_ms: tmpl.base_attack_time_ms,
+        ranged_swing_time_ms: 0,
         npc_flags: tmpl.npc_flags,
         armor: tmpl.armor,
         melee_school: tmpl.damage_school,

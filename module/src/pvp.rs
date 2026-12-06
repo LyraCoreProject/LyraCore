@@ -30,13 +30,28 @@ pub struct PvpFlagTimer {
     pub in_enforced_zone: bool,
 }
 
-crate::outside_table_catalog!(game_pvp_flag_timer);
+/// The countdown time left while a far teleport keeps the Character out of the world.
+#[table(accessor = game_pvp_countdown_pause)]
+pub struct PvpCountdownPause {
+    #[primary_key]
+    pub character_guid: u64,
+    pub remaining_ms: u64,
+}
+
+crate::outside_table_catalog!(game_pvp_flag_timer, game_pvp_countdown_pause);
 
 crate::character_owned!(delete, fn sweep_delete_game_pvp_flag_timer(ctx, character_guid) {
     ctx.db.game_pvp_flag_timer().character_guid().delete(character_guid);
 });
-// The destination starts a fresh countdown for the PvP Flag the Character row carries.
+// A Transfer carries the pause; with none, the destination starts a fresh countdown.
 crate::character_owned!(not_transported, fn sweep_transfer_game_pvp_flag_timer());
+crate::character_owned!(delete, fn sweep_delete_game_pvp_countdown_pause(ctx, character_guid) {
+    ctx.db.game_pvp_countdown_pause().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_pvp_countdown_pause(ctx, character_guid, io) {
+    table = game_pvp_countdown_pause,
+    primary_key = character_guid,
+});
 
 /// What holds a PvP Flag past its countdown, besides `PVP_DESIRED`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -179,9 +194,9 @@ pub(crate) fn update_zone(
 }
 
 /// Restores the saved PvP Flag and `PVP_DESIRED`, then runs the zone check, before viewers build
-/// the CREATE. A WorldPort keeps the countdown that outlived the entity on this Shard, as vmangos
-/// `TeleportTo` keeps the Player; one from another Shard finds none. Any other entry starts a fresh
-/// countdown, as vmangos `Player::LoadFromDB` calls `UpdatePvP(true)`.
+/// the CREATE. A WorldPort resumes the countdown its far teleport paused, as vmangos
+/// `Player::Update` counts it only in world. Any other entry starts a fresh countdown, as vmangos
+/// `Player::LoadFromDB` calls `UpdatePvP(true)`.
 pub(crate) fn enter_world(
     ctx: &ReducerContext,
     saved: &Character,
@@ -192,12 +207,21 @@ pub(crate) fn enter_world(
     if !world_port {
         timers.character_guid().delete(character.guid);
     }
+    let pauses = ctx.db.game_pvp_countdown_pause();
+    let paused = pauses
+        .character_guid()
+        .find(character.guid)
+        .filter(|_| world_port);
+    pauses.character_guid().delete(character.guid);
     if saved.pvp_desired {
         character.player_flags |= player_flags::PVP_DESIRED;
     }
     if saved.pvp_flagged {
         set_flag(ctx, character, true);
-        if timers.character_guid().find(character.guid).is_none() {
+        if let Some(paused) = paused {
+            let due_ms = crate::time::now_ms(ctx).saturating_add(paused.remaining_ms);
+            schedule(ctx, character.guid, due_ms, Hold::default());
+        } else if timers.character_guid().find(character.guid).is_none() {
             arm(ctx, character, Hold::default());
         }
     }
@@ -206,12 +230,41 @@ pub(crate) fn enter_world(
     crate::honor::enter_world(ctx, character);
 }
 
-/// vmangos `DELAYED_CAST_HONORLESS_TARGET`: a far teleport into a PvP-enforced area casts 2479.
+/// Stops the countdown of a Character that leaves the world on a far teleport.
+pub(crate) fn pause_countdown(ctx: &ReducerContext, character_guid: u64) {
+    let timers = ctx.db.game_pvp_flag_timer();
+    let Some(timer) = timers.character_guid().find(character_guid) else {
+        return;
+    };
+    let ScheduleAt::Time(at) = timer.scheduled_at else {
+        return;
+    };
+    let due = crate::time::scheduled_time(ctx, at).to_micros_since_unix_epoch();
+    // A PvP-enforced zone keeps the countdown whole.
+    let remaining_ms = if timer.in_enforced_zone {
+        PVP_FLAG_MS
+    } else {
+        (due.max(0) as u64 / 1000)
+            .saturating_sub(crate::time::now_ms(ctx))
+            .min(PVP_FLAG_MS)
+    };
+    timers.scheduled_id().delete(timer.scheduled_id);
+    let pauses = ctx.db.game_pvp_countdown_pause();
+    pauses.character_guid().delete(character_guid);
+    pauses.insert(PvpCountdownPause {
+        character_guid,
+        remaining_ms,
+    });
+}
+
+/// vmangos `DELAYED_CAST_HONORLESS_TARGET`: a teleport or WorldPort that lands a living Character
+/// in a PvP-enforced area casts 2479.
 pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
     let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
     };
-    if !in_enforced_area(ctx, &character) {
+    // vmangos `Unit::AddSpellAuraHolder` gives a dead unit no Aura.
+    if character.dead || !in_enforced_area(ctx, &character) {
         return;
     }
     let level = character.level.min(u32::from(u8::MAX)) as u8;
@@ -447,19 +500,24 @@ fn refresh(ctx: &ReducerContext, character: &mut WorldEntity, held: Hold) {
 }
 
 fn arm(ctx: &ReducerContext, character: &WorldEntity, held: Hold) {
-    let timers = ctx.db.game_pvp_flag_timer();
-    timers.character_guid().delete(character.guid);
     let start_ms = countdown_start_ms(
         crate::time::now_ms(ctx),
         held.last_pvp_pulse_ms,
         in_combat(character),
         character.combat_until_ms,
     );
-    let due_micros = start_ms.saturating_add(PVP_FLAG_MS).saturating_mul(1000);
+    let due_ms = start_ms.saturating_add(PVP_FLAG_MS);
+    schedule(ctx, character.guid, due_ms, held);
+}
+
+fn schedule(ctx: &ReducerContext, character_guid: u64, due_ms: u64, held: Hold) {
+    let timers = ctx.db.game_pvp_flag_timer();
+    timers.character_guid().delete(character_guid);
+    let due_micros = due_ms.saturating_mul(1000);
     let due = Timestamp::from_micros_since_unix_epoch(due_micros.min(i64::MAX as u64) as i64);
     timers.insert(PvpFlagTimer {
         scheduled_id: 0,
-        character_guid: character.guid,
+        character_guid,
         scheduled_at: crate::time::schedule_time(ctx, due),
         last_pvp_pulse_ms: held.last_pvp_pulse_ms,
         in_enforced_zone: held.in_enforced_zone,

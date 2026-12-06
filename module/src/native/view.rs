@@ -48,6 +48,7 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
         session_start_micros: character.session_start_micros,
         guild_id,
         hide_equipment_flags: character.hide_equipment_flags,
+        has_honor_rank: crate::honor::highest_rank(ctx, character.guid) != 0,
     }
 }
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {
@@ -368,5 +369,6 @@ pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
         // PLAYER_CRIT_PERCENTAGE uses percent; sheet_crit_bp uses basis points.
         crit_pct: e.sheet_crit_bp as f32 / 100.0,
         ranged_crit_pct: e.sheet_ranged_crit_bp as f32 / 100.0,
+        ranged_attack_time_ms: e.ranged_swing_time_ms,
     }
 }

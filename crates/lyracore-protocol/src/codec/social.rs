@@ -215,6 +215,7 @@ pub fn build_realm_chat_line(
     chat_tag: u8,
     channel_name: String,
     message: String,
+    speaker_rank: u8,
 ) -> Option<SMSG_MESSAGECHAT> {
     use lyracore_shared::chat::chat_kind;
     let sender2 = Guid::new(speaker_guid);
@@ -226,7 +227,7 @@ pub fn build_realm_chat_line(
         chat_kind::CHANNEL => SMSG_MESSAGECHAT_ChatType::Channel {
             channel_name,
             player: sender2,
-            player_rank: 0,
+            player_rank: u32::from(speaker_rank),
         },
         chat_kind::RAID => SMSG_MESSAGECHAT_ChatType::Raid { sender2 },
         chat_kind::GUILD => SMSG_MESSAGECHAT_ChatType::Guild { sender2 },
@@ -525,7 +526,7 @@ mod tests {
                 SMSG_MESSAGECHAT_ChatType::Channel {
                     channel_name: "Trade - City".to_string(),
                     player: speaker,
-                    player_rank: 0,
+                    player_rank: 15,
                 },
             ),
             (0x14, SMSG_MESSAGECHAT_ChatType::Afk { sender2: speaker }),
@@ -551,6 +552,7 @@ mod tests {
                 2,
                 "Trade - City".to_string(),
                 "form up".to_string(),
+                15,
             )
             .unwrap_or_else(|| panic!("kind {kind:#x} has no packet"));
             let expected = SMSG_MESSAGECHAT {
@@ -567,19 +569,19 @@ mod tests {
     #[test]
     fn an_unknown_kind_has_no_packet_and_an_unknown_language_is_universal() {
         assert_eq!(
-            build_realm_chat_line(0x00, 42, 0, 0, String::new(), "x".into()),
+            build_realm_chat_line(0x00, 42, 0, 0, String::new(), "x".into(), 0),
             None,
             "say is proximity chat, never a Realm Chat Line"
         );
         assert_eq!(
-            build_realm_chat_line(0xFF, 42, 0, 0, String::new(), "x".into()),
+            build_realm_chat_line(0xFF, 42, 0, 0, String::new(), "x".into(), 0),
             None
         );
-        let line = build_realm_chat_line(0x01, 42, 250, 9, String::new(), "x".into()).unwrap();
+        let line = build_realm_chat_line(0x01, 42, 250, 9, String::new(), "x".into(), 0).unwrap();
         assert_eq!(line.language, Language::Universal);
         assert_eq!(line.tag, PlayerChatTag::None);
         assert_eq!(
-            build_realm_chat_line(0x01, 42, 0xFFFF_FFFF, 1, String::new(), "x".into())
+            build_realm_chat_line(0x01, 42, 0xFFFF_FFFF, 1, String::new(), "x".into(), 0)
                 .unwrap()
                 .language,
             Language::Addon

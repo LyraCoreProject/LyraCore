@@ -22,6 +22,7 @@ const INTERRUPT_FLAG_DAMAGE_CANCELS: u32 = 0x10;
 const CHANNEL_INTERRUPT_DAMAGE_CANCELS: u32 = 0x02;
 const CHANNEL_INTERRUPT_ACTION_CANCELS: u32 = 0x04;
 const CHANNEL_INTERRUPT_MOVING_CANCELS: u32 = 0x08;
+const CHANNEL_INTERRUPT_INTERACTING_CANCELS: u32 = 0x400;
 const CHANNEL_INTERRUPT_DAMAGE_DELAYS: u32 = 0x4000;
 const PREVENTION_TYPE_SILENCE: u8 = 1;
 
@@ -160,6 +161,11 @@ impl Spell {
     pub(crate) fn channel_ends_on_movement(&self) -> bool {
         self.cast_ends_on_movement()
             || self.channel_interrupt_flags & CHANNEL_INTERRUPT_MOVING_CANCELS != 0
+    }
+
+    /// vmangos `InterruptSpellsWithChannelFlags(AURA_INTERRUPT_INTERACTING_CANCELS)`.
+    pub(crate) fn channel_ends_on_npc_interaction(&self) -> bool {
+        self.channel_interrupt_flags & CHANNEL_INTERRUPT_INTERACTING_CANCELS != 0
     }
 
     /// vmangos `Unit::DealDamage` on a cast in progress; a channelled spell's cast is unaffected.
@@ -651,6 +657,7 @@ impl Aura {
             crate::aoi::refresh_entity(ctx, aura.target_guid);
         }
         crate::skill::aura_changed(ctx, None, Some(&aura));
+        crate::combat::disarm_changed(ctx, None, Some(&aura));
         crate::native::aura::changed(ctx, None, Some(&aura));
         crate::threat::taunt_aura_changed(ctx, None, Some(&aura));
         super::area_aura::record_source(ctx, &aura);
@@ -700,6 +707,7 @@ impl Aura {
             crate::aoi::refresh_entity(ctx, aura.target_guid);
         }
         crate::skill::aura_changed(ctx, previous.as_ref(), Some(&aura));
+        crate::combat::disarm_changed(ctx, previous.as_ref(), Some(&aura));
         crate::native::aura::changed(ctx, previous.as_ref(), Some(&aura));
         crate::threat::taunt_aura_changed(ctx, previous.as_ref(), Some(&aura));
         aura
@@ -733,6 +741,7 @@ impl Aura {
                 crate::aoi::refresh_entity(ctx, aura.target_guid);
             }
             crate::skill::aura_changed(ctx, Some(aura), None);
+            crate::combat::disarm_changed(ctx, Some(aura), None);
             crate::native::aura::changed(ctx, Some(aura), None);
             crate::threat::taunt_aura_changed(ctx, Some(aura), None);
             super::area_aura::deleted(ctx, aura);
