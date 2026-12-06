@@ -13,7 +13,12 @@ pub(super) fn receive(
     use ClientOpcodeMessage as C;
     match message {
         C::CMSG_INITIATE_TRADE(request) => {
-            trade::apply_initiate_trade(ctx, actor()?, request.guid.guid())
+            // vmangos answers this request on a taxi, but drops it while the Character teleports.
+            if super::is_teleporting(ctx, guid) {
+                return Ok(());
+            }
+            let initiator = super::available_entity(ctx, guid)?;
+            trade::apply_initiate_trade(ctx, initiator, request.guid.guid())
         }
         C::CMSG_BEGIN_TRADE => trade::apply_begin_trade(ctx, actor()?),
         C::CMSG_CANCEL_TRADE => trade::apply_cancel_trade(ctx, actor()?),

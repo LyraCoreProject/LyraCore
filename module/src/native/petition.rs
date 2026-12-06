@@ -90,6 +90,7 @@ pub(super) fn receive(
             super::available_character(ctx, guid)?;
             let npc = request.guid.guid();
             if fee::npc_serves(ctx, guid, npc, fee_kind::EMBLEM) {
+                crate::spell::interrupt_on_npc_interaction(ctx, guid);
                 super::send(
                     ctx,
                     id,

@@ -87,7 +87,7 @@ first in its row. The Ownership moves rows give lines as of step 4.3.
 | `game_realm_instance_entry` `instance_shard.rs:71` | `:215` | `:452` | Finish the entry refused | deadline `game_instance_entry` `:54`, 60 s | Call, step 2 |
 | `game_world_instance_entry` `instance_shard.rs:202` | `:290` | `:430` | Answer the source with the error | none | Call, step 2 |
 | `game_world_instance_reset` `instance_reset.rs:141` | `:166` | `:217` | Answer the source with no result | none | Call, step 2 |
-| `game_mail_forward` `realm_mail.rs:19`, World to Realm and Realm to World, with no reply | `:125` | `:151` | Route again after 1 s, with no end. The Realm drops a letter to a deleted recipient that no Character sent, with what it carries | `game_mail_forward_retry` `:29` | Call, step 2.1 |
+| `game_mail_forward` `realm_mail.rs:19`, World to Realm and Realm to World, with no reply | `:125` | `:151` | Route again after 1 s, with no end. The Realm drops a letter to a deleted recipient, with what it carries, when no Character sent it, when it is a Returned Mail or when it is a COD payment | `game_mail_forward_retry` `:29` | Call, step 2.1 |
 | `game_package_creation_delivery` `package_creation.rs:70` | `:285` | `:394` | Request and Grant refuse; Created and Complete resend after 1 s | `game_package_creation_retry` `:80` | Call, step 1 |
 | `game_package_guild_delivery` `package_guild.rs:53` | `:273` | `:317` | Request logs; Invitation resends after 1 s | `game_package_guild_retry` `:63` | Call, step 1 |
 | `game_world_delivery` `realm_communication.rs:550` | `:626` | `:665` | Route again after a delay until the deadline. Guild replies and auction notices ride it | deadline `game_realm_delivery` `:540`, `game_realm_delivery_retry` `:561` | Stays |
