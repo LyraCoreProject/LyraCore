@@ -2379,9 +2379,7 @@ pub(crate) fn blink_forward(ctx: &ReducerContext, caster_guid: u64, dist_yd: f32
         {
             let pose = [nx, ny, from.z, from.orientation];
             let (map_id, instance_id) = (caster.map_id, caster.instance_id);
-            if let Err(refusal) =
-                crate::world::teleport(ctx, caster_guid, map_id, instance_id, pose)
-            {
+            if let Err(refusal) = crate::world::leap(ctx, caster_guid, map_id, instance_id, pose) {
                 spacetimedb::log::info!("blink: {caster_guid} stays put: {refusal}");
             }
             return;

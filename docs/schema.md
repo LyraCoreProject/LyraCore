@@ -698,10 +698,12 @@ drop the flags and items, as `Map::RemoveCorpses` does.
 `game_character.pvp_flagged` and `pvp_desired` keep the PvP Flag and `PVP_DESIRED` across logout and
 Transfer, as vmangos `CHARACTER_FLAG_PVP_ENABLED` and `CHARACTER_FLAG_PVP_DESIRED` do. World entry
 restores both. Login starts a fresh 5-minute countdown, as vmangos `Player::LoadFromDB` calls
-`UpdatePvP(true)`. A far teleport on one Shard deletes the entity but keeps its
-`game_pvp_flag_timer` row, so the WorldPort keeps the running countdown. A Transfer carries no timer
-row, so the destination starts a fresh countdown. A taxi take-off drops the flag and its countdown
-unless `PVP_DESIRED` is set.
+`UpdatePvP(true)`. `game_pvp_flag_timer` runs the countdown. A far teleport that takes the Character
+out of the world replaces it with a `game_pvp_countdown_pause` row that holds the time left, and the
+WorldPort resumes it, as vmangos counts the flag down only for a Player in the world. The pause
+crosses a Transfer, and a login drops it. A Character with no World Session keeps its entity through
+a far teleport, so it starts a fresh countdown on another Shard. A taxi take-off drops the flag and
+its countdown unless `PVP_DESIRED` is set.
 
 #### Drunk value
 
@@ -755,19 +757,20 @@ of that count. Inside a battleground the Group is the attacker's Battleground Ra
 `Player::GetGroup` answers there. One kill is worth `GetHonorGain`: 188.3 times a coefficient for the killer's level
 band, the experience factor of the level difference, e^(0.05331 x the victim's visual rank) and
 one tenth less for each earlier kill of that victim today. A share below 1 honor is no kill. A
-victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport to
-another map that lands in a PvP-enforced area casts Honorless Target 2479 on the Character
-(`pvp::landed`).
+victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport or
+WorldPort that lands a living Character in a PvP-enforced area casts Honorless Target 2479 on it
+(`pvp::landed`). A spell leap (`world::leap`) and a login cast none.
 
 `honor::award_bonus` is vmangos `HonorMgr::Add` with `BONUS`: honor that joins today's and the
 week's honor, counts no kill and names no victim in `SMSG_PVP_CREDIT`. A battleground calls it for
 a capture and a win.
 
 A creature with kill credit pays through `honor::creature_killed`, as `Player::RewardHonor` does.
-A `civilian` template that is grey to the killer is a Dishonorable Kill: it takes
-`DishonorableKillPoints` of the killer's level from the rank points at once and counts in the
-week. A `racial_leader` template is an honorable kill worth 488. `SMSG_PVP_CREDIT` carries each
-kill's honor, negative for a Dishonorable Kill.
+A `civilian` template that is grey to the killer, or whose vmangos `xp_multiplier` is 0, is a
+Dishonorable Kill: it takes `DishonorableKillPoints` of the killer's level from the rank points at
+once and counts in the week. A `racial_leader` template is an honorable kill worth 488. A Loot Tag
+with no Group pays its Character wherever it is on the Shard, dead or alive. `SMSG_PVP_CREDIT`
+carries each kill's honor, negative for a Dishonorable Kill.
 
 `game_honor_roll_schedule` is one interval row that fires `roll_honor` every minute, as vmangos
 `HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute. A firing returns at once

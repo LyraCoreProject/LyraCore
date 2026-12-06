@@ -46,7 +46,12 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/pvp.rs"
-function = "a_far_teleport_on_one_shard_keeps_the_running_countdown"
+function = "a_far_teleport_pauses_the_countdown_until_the_loading_screen_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
+function = "a_transfer_carries_the_paused_countdown_to_the_destination"
 rung = "durable_module"
 
 [[tests]]
@@ -122,6 +127,36 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/honor.rs"
 function = "a_teleport_to_another_map_into_an_enemy_capital_casts_honorless_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_teleport_on_one_map_casts_honorless_target_on_the_living_only"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_spell_leap_inside_an_enemy_capital_casts_no_honorless_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_civilian_with_no_experience_multiplier_is_a_dishonorable_kill"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "a_lone_tagger_gets_a_racial_leaders_honor_dead_and_out_of_reward_range"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "world_defense_takes_a_line_from_honor_rank_15_and_names_the_speakers_rank"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/honor.rs"
+function = "the_character_list_marks_a_character_that_has_held_an_honor_rank"
 rung = "durable_module"
 
 [[tests]]
@@ -324,6 +359,26 @@ path = "importer/src/world_import_creatures.rs"
 function = "a_civilian_and_a_racial_leader_reach_the_template"
 rung = "unit"
 
+[[tests]]
+path = "module/src/honor/mod.rs"
+function = "a_civilian_is_dishonorable_when_grey_or_worth_no_experience"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/channel.rs"
+function = "world_defense_takes_speakers_from_honor_rank_15"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/char.rs"
+function = "char_enum_marks_a_character_that_has_held_an_honor_rank"
+rung = "codec"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "only_a_zero_xp_multiplier_marks_a_template"
+rung = "unit"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/MiscHandler.cpp"
@@ -357,10 +412,16 @@ symbol = "standings"
 evidence = "At d9173eca, HonorMgr.cpp HonorMaintenancer::LoadWeeklyScores reads every row of character_honor_cp and characters. honor/mod.rs standings withholds the pass when peer::role names a role, because per-Shard standings pay inflated rank points: a pool of one earns 3000 for any 15 kills. No Peer Call carries a week's scores to the Realm Shard or the standings back."
 
 [[known_gaps]]
-description = "A teleport that stays on one map casts no Honorless Target, so a hearthstone, a summon, a graveyard return, an AreaTrigger or a GM teleport on the same map leaves the Character worth honor at once. vmangos casts it after every Player::TeleportTo without TELE_TO_NOT_LEAVE_COMBAT that lands in a PvP-enforced area."
-path = "module/src/pvp.rs"
-symbol = "landed"
-evidence = "At d9173eca, Player.cpp Player::TeleportTo schedules DELAYED_CAST_HONORLESS_TARGET for a near teleport too, and Unit::NearTeleportTo passes TELE_TO_NOT_LEAVE_COMBAT for Blink and other leaps. native/teleport.rs acknowledges both kinds through one path that does not know which it was, so pvp::landed runs only at a WorldPort."
+description = "Honorless Target stays on a Character that attacks. vmangos removes it at the attack, so the Character is worth honor again at once; here it lasts its whole 30 s."
+path = "importer/src/spell.rs"
+symbol = "aura_interrupt_bits"
+evidence = "At d9173eca, SpellDefines.h names auraInterruptFlags 0x1000 AURA_INTERRUPT_ATTACKING_CANCELS, and spell 2479 carries it at build 5875. aura_interrupt_bits keeps seven other bits; 132 spells of the pinned World Source carry 0x1000."
+
+[[known_gaps]]
+description = "A teleport that stays on one map does not stop combat: the Character keeps its attack and the creatures keep their threat. vmangos stops combat for every Player::TeleportTo without TELE_TO_NOT_LEAVE_COMBAT, which a hearthstone, a summon, an AreaTrigger and a GM teleport use."
+path = "module/src/world.rs"
+symbol = "relocate"
+evidence = "At d9173eca, Player.cpp Player::TeleportTo calls CombatStop for a near teleport without TELE_TO_NOT_LEAVE_COMBAT. world.rs relocate calls combat::disengage only for another map."
 
 [[known_gaps]]
 description = "Kills yield honor, and so do a Warsong Gulch capture and win as bonus honor. Battleground holiday bonus honor, Marks of Honor and quest honor do not reach a Character's week."
@@ -369,28 +430,22 @@ symbol = "award_bonus"
 evidence = "At d9173eca, HonorMgr.h HonorType has BONUS, QUEST and OTHER beside HONORABLE and DISHONORABLE, and HonorMgr::Update adds every type but DISHONORABLE to the week's contribution. honor/mod.rs award_bonus is the BONUS entry and battleground/rewards.rs grant its one caller; nothing awards QUEST or OTHER, and BattleGroundWS::EndBattleGround's holiday amounts are not given."
 
 [[known_gaps]]
-description = "A Dishonorable Kill needs the civilian to be grey to the killer. vmangos also counts one for a civilian that yields no experience for another reason: xp_multiplier 0 or UNIT_STATE_NO_KILL_REWARD."
+description = "A civilian that a script marks as giving no kill reward is a Dishonorable Kill only when grey to the killer."
 path = "module/src/honor/mod.rs"
-symbol = "creature_killed"
-evidence = "At d9173eca, Player.cpp Player::IsHonorOrXPTarget returns false for xp_multiplier 0 and UNIT_STATE_NO_KILL_REWARD; game_creature_template holds neither."
+symbol = "is_dishonorable"
+evidence = "At d9173eca, Creature.h Creature::SetNoXP sets UNIT_STATE_NO_KILL_REWARD from C++ scripts such as boss_herod.cpp, and Player::IsHonorOrXPTarget reads it. The Module runs no such script and keeps no such state."
 
 [[known_gaps]]
-description = "A lone tagger that is dead or beyond 74 yards when its creature dies gets no Dishonorable Kill and no racial leader honor. vmangos pays a tagger without a Group wherever it stands."
-path = "module/src/honor/mod.rs"
-symbol = "creature_killed"
-evidence = "At d9173eca, Unit.cpp Unit::Kill calls Player::RewardSinglePlayerAtKill for a tagger without a Group with no distance or alive check. loot/tag.rs death_entitlement keeps only living recipients in reward range, for experience as well."
+description = "Kill experience ignores an xp_multiplier other than 0: a creature with 0.5 or 7 gives the same experience as one with 1."
+path = "module/src/xp.rs"
+symbol = "award_kill_xp"
+evidence = "At d9173eca, Formulas.h MaNGOS::XP::Gain multiplies by xp_multiplier. The importer carries only the 0 case, as creature_traits::ZERO_XP_MULTIPLIER; 222 templates of the pinned World Source have another value, 179 of them spawned."
 
 [[known_gaps]]
-description = "Nobody may speak in the WorldDefense channel, and a channel message names its speaker with rank 0. vmangos lets a Character with Honor Rank 15 or above speak there and sends each speaker's rank."
-path = "crates/lyracore-shared/src/channel.rs"
-symbol = "players_may_speak"
-evidence = "At d9173eca, Channel.cpp Channel::Say refuses WorldDefense below Honor Rank 15 and passes the rank to BuildChatPacket. crates/lyracore-protocol/src/codec/social.rs build_realm_chat_line writes player_rank 0."
-
-[[known_gaps]]
-description = "The Character list does not mark a Character that has held an Honor Rank."
-path = "crates/lyracore-protocol/src/codec/char.rs"
-symbol = "build_char_enum"
-evidence = "At d9173eca, Player.cpp Player::UpdateCharacterFlags sets CHARACTER_FLAG_HAS_PVP_RANK 0x200 from the highest rank byte; build_char_enum sends only the hide helm and hide cloak flags."
+description = "A lone tagger gets quest kill credit and experience only while alive and within 74 yards of its creature's death; vmangos gives the credit wherever it is, and the experience to any living tagger. A tagger on another World Shard gets nothing, honor included."
+path = "module/src/loot/tag.rs"
+symbol = "death_entitlement"
+evidence = "At d9173eca, Unit.cpp Unit::Kill calls Player::RewardSinglePlayerAtKill for a tagger without a Group with no distance or alive check. death_entitlement keeps only living recipients in reward range; honor/mod.rs creature_killed alone pays loot/tag.rs lone_tagger, and only while it has an entity on the Shard."
 
 [[known_gaps]]
 description = "Character Migration brings no honor: a migrated Character starts without rank points, kills or a highest rank."
@@ -417,13 +472,7 @@ symbol = "settle"
 evidence = "mangosd.conf.dist.in at d9173eca ships MaintenanceDay 3, MinHonorKills 0 (15 from patch 1.10), RpDecay 0.2, PvP.PoolSizePerFaction 0 and TimeZoneOffset 0. honor/mod.rs week_start and honor/standing.rs hold them as constants."
 
 [[known_gaps]]
-description = "A PvP countdown that ends while its Character is on a far teleport's loading screen finds no entity and deletes its timer, so the arrival arms a fresh 300 s countdown. vmangos updates no Player outside the world, so its countdown pauses there and resumes on arrival."
-path = "module/src/pvp.rs"
-symbol = "enter_world"
-evidence = "At d9173eca, Player.cpp Player::Update runs UpdatePvPFlagTimer only for a Player in the world; Player::TeleportTo removes the Player from its map until WorldSession::HandleMoveWorldportAckOpcode."
-
-[[known_gaps]]
-description = "A Transfer restarts the PvP countdown at 300 s; vmangos keeps the running countdown across a far teleport, including a dungeon entry that a split Realm runs as a Transfer."
-path = "module/src/pvp.rs"
-symbol = "enter_world"
-evidence = "At d9173eca, Player.cpp Player::TeleportTo and ExecuteTeleportFar keep the Player and never reset pvpInfo.timerPvPRemaining; module/src/pvp.rs game_pvp_flag_timer is not_transported, so the destination arms a fresh countdown."
+description = "A Character with no World Session, such as a Package-owned one, restarts its PvP countdown at 300 s when it moves to another World Shard; vmangos keeps the running countdown across a far teleport."
+path = "module/src/world.rs"
+symbol = "relocate"
+evidence = "relocate keeps a sessionless Character's entity, so it writes no game_pvp_countdown_pause row, and game_pvp_flag_timer is not_transported. At d9173eca, Player.cpp Player::TeleportTo keeps the Player and its pvpInfo.timerPvPRemaining."

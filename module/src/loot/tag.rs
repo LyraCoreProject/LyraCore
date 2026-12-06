@@ -190,6 +190,19 @@ pub(crate) fn death_entitlement(
     })
 }
 
+fn tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
+    ctx.db
+        .game_creature_quest_tap()
+        .creature_guid()
+        .find(creature_guid)
+        .map(|tag| tag.character_guid)
+}
+
+/// The Character that holds the Loot Tag with no living tag-time Group.
+pub(crate) fn lone_tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
+    tagger(ctx, creature_guid).filter(|_| living_tag_group(ctx, creature_guid).is_none())
+}
+
 // The tag-time Group, or None once it has disbanded.
 fn living_tag_group(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
     ctx.db
@@ -1175,15 +1188,6 @@ fn move_fixture_entity(ctx: &ReducerContext, guid: u64, x: f32) -> Result<(), St
         .unexplored();
     entity.update(ctx);
     Ok(())
-}
-
-#[cfg(feature = "debug_reducers")]
-fn tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
-    ctx.db
-        .game_creature_quest_tap()
-        .creature_guid()
-        .find(creature_guid)
-        .map(|tag| tag.character_guid)
 }
 
 #[cfg(feature = "debug_reducers")]

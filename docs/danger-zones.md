@@ -1575,6 +1575,14 @@ publish. No repair or reimport is needed.
 no PvP Flag until it toggles PvP, moves in a PvP-enforced zone or joins PvP combat. No repair or
 reimport is needed.
 
+### PvP countdown pause migration
+
+The private `game_pvp_countdown_pause` table is new, and the Transfer manifest names it. A World
+Shard on an older Module refuses such a Transfer, so publish every World Shard before Transfers
+resume. Reimport the `creatures` family so templates with vmangos `xp_multiplier` 0 carry their
+trait; until then they give kill experience, and such a civilian is a Dishonorable Kill only when
+grey. No repair is needed.
+
 ### Spell threat migration
 
 The private `game_spell_threat` table starts empty. Until you reimport the `spellmeta` family, no

@@ -36,7 +36,12 @@ pub struct CharacterView {
     pub guild_id: u32,
     /// CHARACTER_FLAG_HIDE_HELM and CHARACTER_FLAG_HIDE_CLOAK, the same bits as PLAYER_FLAGS.
     pub hide_equipment_flags: u32,
+    /// Whether the Character has held an Honor Rank.
+    pub has_honor_rank: bool,
 }
+
+// vmangos CHARACTER_FLAG_HAS_PVP_RANK, which gtker's CharacterFlags does not name.
+const CHARACTER_FLAG_HAS_PVP_RANK: u32 = 0x200;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Appearance {
@@ -108,7 +113,12 @@ pub fn build_char_enum(chars: &[CharacterView]) -> Result<SMSG_CHAR_ENUM> {
             },
             guild_id: c.guild_id,
             flags: CharacterFlags::new(
-                c.hide_equipment_flags & (CharacterFlags::HIDE_HELM | CharacterFlags::HIDE_CLOAK),
+                (c.hide_equipment_flags & (CharacterFlags::HIDE_HELM | CharacterFlags::HIDE_CLOAK))
+                    | if c.has_honor_rank {
+                        CHARACTER_FLAG_HAS_PVP_RANK
+                    } else {
+                        0
+                    },
             ),
             first_login: c.first_login,
             pet_display_id: 0,
@@ -637,6 +647,21 @@ mod tests {
             flags(0xFFFF_FFFF) == CharacterFlags::new(0xC00),
             "no other PLAYER_FLAGS bit reaches the Character list"
         );
+    }
+
+    #[test]
+    fn char_enum_marks_a_character_that_has_held_an_honor_rank() {
+        let view = CharacterView {
+            guid: 1,
+            name: "Tester".into(),
+            race: 1,
+            class: 1,
+            level: 1,
+            has_honor_rank: true,
+            ..Default::default()
+        };
+        let flags = build_char_enum(&[view]).unwrap().characters[0].flags;
+        assert_eq!(flags.as_int(), 0x200);
     }
 
     #[test]
