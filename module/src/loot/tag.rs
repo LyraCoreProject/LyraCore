@@ -55,7 +55,13 @@ pub(crate) fn controlling_character(ctx: &ReducerContext, source_guid: u64) -> O
     let entities = ctx.db.game_world_entity();
     let source = entities.guid().find(source_guid)?;
     if source.is_player() {
-        return (!source.dead).then_some(source.guid);
+        // vmangos `GetCharmerOrOwnerPlayerOrPlayerItself`: a charmed Character's charmer.
+        let character = crate::spell::charm::answering_character(ctx, &source);
+        return entities
+            .guid()
+            .find(character)
+            .filter(|character| !character.dead)
+            .map(|character| character.guid);
     }
     entities
         .guid()
@@ -79,7 +85,11 @@ pub(crate) fn record_first_threat(
     let Some(mut creature) = entities.guid().find(creature_guid) else {
         return false;
     };
-    if creature.is_player() || creature.owner_guid != 0 || creature.dead {
+    // vmangos tags any creature that is not a pet, a charmed one included.
+    let owned = creature.owner_guid != 0
+        && !crate::spell::charm::held(ctx, creature.guid)
+            .is_some_and(|charm| !charm.holds_own_pet());
+    if creature.is_player() || owned || creature.dead {
         return false;
     }
     let Some(character_guid) = controlling_character(ctx, source_guid) else {
@@ -509,6 +519,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
         master_only: false,
         withheld: false,
         random_property_id: 0,
+        condition_id: 0,
     });
     let tagless_xp = entity_xp(ctx, LOOT_TAG_FIXTURE_CHARACTER_B)?;
     if !crate::combat::kill_creature(ctx, tagless, Some(LOOT_TAG_FIXTURE_CHARACTER_B)) {
@@ -992,6 +1003,7 @@ fn verify_corpse_loot_gates(
         master_only: false,
         withheld: false,
         random_property_id: 0,
+        condition_id: 0,
     });
     record_corpse_eligibility(
         ctx,
@@ -1048,6 +1060,7 @@ fn verify_corpse_loot_gates(
         master_only: false,
         withheld: false,
         random_property_id: 0,
+        condition_id: 0,
     });
     record_corpse_eligibility(ctx, solo_corpse, &[LOOT_TAG_FIXTURE_CHARACTER_A]);
     crate::loot::open_creature_corpse(ctx, LOOT_TAG_FIXTURE_CHARACTER_A, solo_corpse)

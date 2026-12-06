@@ -51,6 +51,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     let mail_timers = crate::mail_timer::arm_missing(ctx);
     let proc_profiles = refreeze_proc_profiles(ctx);
     let opened_chests = crate::gameobject::stamp_opened_chests(ctx);
+    let summoned_copies = crate::gameobject::link_summoned_copies(ctx);
     let area_aura_sources = crate::spell::area_aura::record_existing_sources(ctx);
     let ground_area_effects = crate::spell::ground_area::repair_persistent_area_effects(ctx);
     let retired_rows = empty_retired_tables(ctx);
@@ -67,6 +68,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
         + mail_timers
         + proc_profiles
         + opened_chests
+        + summoned_copies
         + area_aura_sources
         + ground_area_effects
         + retired_rows
@@ -79,6 +81,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
          target(s), {weather_climate} weather row(s), {schedules} schedule(s), {auction_mail} \
          Auction mail, {auction_expiries} Auction expiry(ies), {mail_timers} Mail Timer(s), \
          {proc_profiles} Proc profile(s), {opened_chests} opened chest(s), \
+         {summoned_copies} summoned Instance copy(ies), \
          {area_aura_sources} area Aura source(s), {ground_area_effects} Ground Area effect(s), \
          {retired_rows} retired row(s), \
          {retired_motion_rows} retired motion row(s)"

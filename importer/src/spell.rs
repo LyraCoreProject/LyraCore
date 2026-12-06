@@ -59,21 +59,21 @@ use lyracore_shared::spell::taxonomy::{
     E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
     E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_LEARN_SPELL, E_NEXT_SWING,
     E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_POWER_BURN, E_RECALL_HOME, E_REDUCE_THREAT,
-    E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SET_STANCE, E_SUMMON_GUARDIANS,
-    E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT,
-    E_TRIGGER, E_WEAPON_STRIKE, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
-    P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
-    P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
-    P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_MOUNTED, SPEED_MOVE,
-    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPELL_ATTR_PASSIVE,
-    SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY,
-    T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA,
-    T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY,
-    T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE,
+    E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER,
+    E_TAME_CREATURE, E_TAUNT, E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN,
+    P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA,
+    P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE,
+    P_RAW, P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID,
+    SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM,
+    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE,
+    STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY,
+    T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED,
+    T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
-const ATTR_EX1_CHANNELED_MASK: u32 = 0x0000_0044;
+pub(crate) const ATTR_EX1_CHANNELED_MASK: u32 = 0x0000_0044;
 const ATTR_EX1_EXCLUDE_CASTER: u32 = 0x0008_0000;
 const ATTR_EX1_IMMUNITY_TO_HOSTILE_AND_FRIENDLY: u32 = 0x0001_0000;
 const ATTR_EX1_NO_AURA_ICON: u32 = 0x1000_0000;
@@ -432,6 +432,7 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
                 ModStun => M_STUN,
                 ModRoot => M_ROOT,
                 ModFear => M_FEAR,
+                ModCharm | ModPossess | ModPossessPet | AoeCharm => M_CHARM,
                 _ => M_POLY,
             };
             (mech, P_MECHANIC)
@@ -476,6 +477,7 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_DUEL | E_SUMMON_OBJECT => (misc as i32, P_GAMEOBJECT_ENTRY),
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
         E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
+        E_SEND_EVENT => (misc as i32, P_RAW),
         _ => (0, P_NONE),
     }
 }
@@ -1163,6 +1165,9 @@ fn push_spell_effect_rows(
                 .filter(|_| kind == E_CAST_FRIEND_OR_FOE)
                 .map_or(s.effect_trigger_spell[i], |cast| cast.friend),
         };
+        let trigger_spell = spell_overrides::channel_target_cast(trigger_spell)
+            .filter(|_| kind == A_PERIODIC_TRIGGER)
+            .unwrap_or(trigger_spell);
         let learn_kind = lyracore_shared::trainer::learn_kind(kind, target);
         if lyracore_shared::trainer::learn_target_trigger(learn_kind, trigger_spell).is_some() {
             wrapper_to_rank.entry(spell_id).or_insert(trigger_spell);
@@ -1189,7 +1194,7 @@ fn push_spell_effect_rows(
             i32::from(s.effect_aura[i] == 98)
         } else if kind == A_MOD_RESISTANCE {
             AuraMod::from_int(s.effect_aura[i]).map_or(0, resistance_layer)
-        } else if kind == E_SUMMON_HOSTILE {
+        } else if kind == E_SUMMON_HOSTILE || kind == E_SEND_EVENT {
             s.requires_spell_focus as i32
         } else if kind == E_POWER_BURN || (kind == A_ABSORB && s.effect_aura[i] == MANA_SHIELD_AURA)
         {
@@ -1428,7 +1433,7 @@ fn resolve_effect_kind(
         } else if effect_id == 5 && (s.implicit_target_a[i] == 9 || s.implicit_target_b[i] == 9) {
             E_RECALL_HOME
         } else if teaches_caster_pet(effect_id, s.implicit_target_a[i]) {
-            // vmangos teaches a grimoire's spell to the caster's pet, which LyraCore cannot do.
+            // `creatures::pet_training::teach` gives a grimoire's spell to the caster's pet.
             E_SCRIPTED
         } else {
             instant_effect_to_kind(effect_id)
@@ -1558,7 +1563,8 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         | E_SELF_RESURRECT
         | E_RECALL_HOME
         | E_ENCHANT_ITEM_TEMPORARY
-        | E_SUMMON_OBJECT => T_SELF,
+        | E_SUMMON_OBJECT
+        | E_SEND_EVENT => T_SELF,
         E_DUEL | E_CAST_FRIEND_OR_FOE => T_TARGET_ANY,
         _ => target,
     };
@@ -1764,6 +1770,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_REVIVE_PET => "E_REVIVE_PET",
         E_DISMISS_PET => "E_DISMISS_PET",
         E_DRAIN_HAPPINESS => "E_DRAIN_HAPPINESS",
+        E_SEND_EVENT => "E_SEND_EVENT",
         E_CAST_FRIEND_OR_FOE => "E_CAST_FRIEND_OR_FOE",
         E_SUMMON_HOSTILE => "E_SUMMON_HOSTILE",
         E_DISTRACT => "E_DISTRACT",
@@ -2448,7 +2455,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_learn_effect_teaches_its_target_but_a_grimoire_effect_stays_inert() {
+    fn a_learn_effect_teaches_its_target_and_a_grimoire_effect_is_aimed_at_the_caster_pet() {
         // vmangos spell 28285 of Tome of Polymorph: Pig 4142 teaches 28272 to its user.
         let tome = temporary_enchantment_effect("UPDATE spell_template SET effect1=36, effectApplyAuraName1=0, effectTriggerSpell1=28272, effectImplicitTargetA1=0, effectImplicitTargetB1=0, targets=0, spellFamilyName=0, effect2=0 WHERE build=5875");
         assert_eq!(
@@ -3216,7 +3223,13 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(
             imported,
-            [5, 6, 2, 25, 60].map(|source| (A_CONTROL, M_POLY, source))
+            [
+                (A_CONTROL, M_POLY, 5),
+                (A_CONTROL, M_CHARM, 6),
+                (A_CONTROL, M_CHARM, 2),
+                (A_CONTROL, M_POLY, 25),
+                (A_CONTROL, M_POLY, 60),
+            ]
         );
     }
 
@@ -5098,8 +5111,15 @@ pub(crate) mod tests {
         );
         assert_eq!(
             resolve_aura_params(A_CONTROL, ModCharm, 0),
-            (M_POLY, P_MECHANIC)
+            (M_CHARM, P_MECHANIC)
         );
+        for charm in [ModPossess, ModPossessPet, AoeCharm] {
+            assert_eq!(aura_mod_to_kind(charm), A_CONTROL);
+            assert_eq!(
+                resolve_aura_params(A_CONTROL, charm, 0),
+                (M_CHARM, P_MECHANIC)
+            );
+        }
     }
 
     #[test]

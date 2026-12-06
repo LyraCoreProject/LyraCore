@@ -175,6 +175,7 @@ struct PendingToward {
     package_relocation_arrivals: usize,
     mail_parcels: usize,
     auction_work: usize,
+    guild_work: usize,
 }
 
 impl PendingToward {
@@ -191,10 +192,11 @@ impl PendingToward {
             package_relocation_arrivals: package_relocation::arriving_from(ctx, shard),
             mail_parcels: crate::native::realm_mail::pending_toward(ctx, shard),
             auction_work: crate::native::realm_auction::pending_toward(ctx, shard),
+            guild_work: crate::native::realm_petition::pending_toward(ctx, shard),
         }
     }
 
-    fn counts(&self) -> [(usize, &'static str); 7] {
+    fn counts(&self) -> [(usize, &'static str); 8] {
         [
             (self.transfer_departures, "Transfer departure(s)"),
             (self.transfer_messages, "Transfer message(s)"),
@@ -209,6 +211,7 @@ impl PendingToward {
             ),
             (self.mail_parcels, "Mail parcel(s)"),
             (self.auction_work, "auction transaction(s) or answer(s)"),
+            (self.guild_work, "guild transaction(s) or command(s)"),
         ]
     }
 

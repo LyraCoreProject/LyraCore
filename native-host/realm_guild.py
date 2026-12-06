@@ -39,7 +39,8 @@ def check(host, worlds, character, received):
         'guild presence did not reach the Realm')
 
     def settled(shard):
-        host.wait_until(lambda: not host.rows('SELECT id FROM game_realm_guild_command', shard)
+        host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 8', shard)
+        and not host.rows('SELECT id FROM game_peer_call_retry', shard)
             and not host.rows('SELECT guid FROM game_character_fact_report', shard),
             'guild requests did not settle')
 

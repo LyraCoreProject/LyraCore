@@ -185,7 +185,8 @@ pub struct BattlegroundPlayer {
     pub honorable_kills: u32,
     pub deaths: u32,
     pub bonus_honor: u32,
-    /// The battleground's own scoreboard columns: flag captures and returns in Warsong Gulch.
+    /// The battleground's own scoreboard columns: flag captures and returns in Warsong Gulch,
+    /// bases assaulted and defended in Arathi Basin.
     pub objective_1: u32,
     pub objective_2: u32,
     pub return_map: u32,
@@ -201,10 +202,66 @@ crate::character_owned!(delete, fn sweep_delete_game_battleground_player(ctx, ch
 // A battleground runs on one Shard; a Character that leaves the Shard leaves the battleground.
 crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_player());
 
-/// The Instance copy of a `game_battleground_spawn` row.
+/// One scoreboard row as it stood when the battleground ended, which MSG_PVP_LOG_DATA shows until
+/// the battleground goes.
+#[table(
+    accessor = game_battleground_score,
+    index(accessor = by_instance, btree(columns = [instance_id])),
+    index(accessor = by_character, btree(columns = [character_guid]))
+)]
+#[derive(Clone)]
+pub struct BattlegroundScore {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub instance_id: u64,
+    pub character_guid: u64,
+    pub rank: u8,
+    pub killing_blows: u32,
+    pub honorable_kills: u32,
+    pub deaths: u32,
+    pub bonus_honor: u32,
+    pub objective_1: u32,
+    pub objective_2: u32,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_battleground_score(ctx, character_guid) {
+    let scores = ctx.db.game_battleground_score();
+    for score in scores.by_character().filter(character_guid).collect::<Vec<_>>() {
+        scores.id().delete(score.id);
+    }
+});
+// A final scoreboard belongs to its battleground, which runs on one Shard.
+crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_score());
+
+/// A Character's open-lock cast at a GameObject its battleground holds, while the cast runs.
+#[table(
+    accessor = game_battleground_opening,
+    index(accessor = by_instance, btree(columns = [instance_id]))
+)]
+#[derive(Clone)]
+pub struct BattlegroundOpening {
+    #[primary_key]
+    pub caster_guid: u64,
+    /// The `game_pending_cast` row that completes the opening.
+    #[unique]
+    pub scheduled_id: u64,
+    pub instance_id: u64,
+    pub go_guid: u64,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_battleground_opening(ctx, character_guid) {
+    ctx.db.game_battleground_opening().caster_guid().delete(character_guid);
+});
+// An opening belongs to its battleground's cast, which runs on one Shard.
+crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_opening());
+
+/// The Instance copy of a `game_battleground_spawn` row, or a GameObject the rules made.
 #[table(
     accessor = game_battleground_object,
-    index(accessor = by_instance, btree(columns = [instance_id]))
+    index(accessor = by_instance, btree(columns = [instance_id])),
+    index(accessor = by_event, btree(columns = [instance_id, event])),
+    index(accessor = by_copy, btree(columns = [copy]))
 )]
 #[derive(Clone)]
 pub struct BattlegroundObject {
@@ -241,6 +298,45 @@ pub struct WarsongFlag {
     pub due_micros: i64,
 }
 
+/// The resources an Arathi Basin battleground gathers toward its next ticks, keyed by its
+/// Instance; `Battleground.alliance_score` and `horde_score` hold the resources themselves.
+#[table(accessor = game_arathi_basin)]
+#[derive(Clone, PartialEq, Eq)]
+pub struct ArathiBasin {
+    #[primary_key]
+    pub instance_id: u64,
+    /// ms since each side's last resource tick.
+    pub alliance_elapsed_ms: u32,
+    pub horde_elapsed_ms: u32,
+    /// Resources toward each side's next bonus honor and reputation.
+    pub alliance_honor_resources: u32,
+    pub horde_honor_resources: u32,
+    pub alliance_reputation_resources: u32,
+    pub horde_reputation_resources: u32,
+    pub near_victory_announced: bool,
+    /// When the battleground clock last gathered; 0 before the first gathering.
+    pub gathered_at_micros: i64,
+}
+
+/// One node of an Arathi Basin battleground, keyed by `instance_id * 8 + node`.
+#[table(
+    accessor = game_arathi_node,
+    index(accessor = by_instance, btree(columns = [instance_id]))
+)]
+#[derive(Clone)]
+pub struct ArathiNode {
+    #[primary_key]
+    pub key: u64,
+    pub instance_id: u64,
+    pub node: u8,
+    /// `lyracore_shared::battleground::arathi::NodeState`.
+    pub state: u8,
+    /// The state before the current one: a contested node held before is defended, not assaulted.
+    pub previous: u8,
+    /// When a contested node becomes its side's; 0 when the node is not contested.
+    pub capture_due_micros: i64,
+}
+
 /// Drives every battleground and queue deadline; it exists only while one is pending.
 #[table(accessor = game_battleground_tick, scheduled(tick_battlegrounds))]
 pub struct BattlegroundTick {
@@ -268,8 +364,12 @@ crate::outside_table_catalog!(
     game_battleground_wait,
     game_battleground,
     game_battleground_player,
+    game_battleground_score,
+    game_battleground_opening,
     game_battleground_object,
     game_warsong_flag,
+    game_arathi_basin,
+    game_arathi_node,
     game_battleground_tick
 );
 

@@ -29,6 +29,7 @@ use lyracore_package_delta::{
     packed_class_level_id, packed_creature_spawn_guid, packed_gameobject_spawn_guid,
     packed_race_class_id, packed_race_class_level_id,
 };
+use lyracore_shared::eventai::ScriptTable;
 
 use crate::dump::{
     ai, at, cls, go, got, it, lvl, mlt, nv, parse_table, pc, pca, pci, pcs, qr, qt, TableRows,
@@ -37,9 +38,7 @@ use crate::load::{Row, TableLoad, Value};
 use crate::shard::Shard;
 use crate::world_import_scope::{WorldImportProfile, WorldImportScope};
 use crate::world_source::WorldSource;
-use crate::{
-    creature_population, dbc, eventai, gossip_conditions, item_property, package_delta, spell,
-};
+use crate::{conditions, creature_population, dbc, eventai, item_property, package_delta, spell};
 
 #[derive(Clone)]
 pub(crate) struct WorldImportArgs {
@@ -303,7 +302,8 @@ fn build_areatrigger_teleport(dump: &(impl crate::dump::TableRows + ?Sized)) -> 
                 .with("y", r.number::<f32>(at::TARGET_Y)?)
                 .with("z", r.number::<f32>(at::TARGET_Z)?)
                 .with("o", r.number::<f32>(at::TARGET_O)?)
-                .with("name", r.text(at::NAME)?.trim()))
+                .with("name", r.text(at::NAME)?.trim())
+                .with("condition_id", r.number::<u32>(at::REQUIRED_CONDITION)?))
         })
         .collect::<Result<_>>()?;
     eprintln!("areatrigger_teleport: {} portal rows", rows.len());
@@ -838,7 +838,8 @@ fn build_quests(
                 .with("rew_rep_faction_5", rf5)
                 .with("rew_rep_value_5", rv5)
                 .with("reward_spell", reward_spell)
-                .with("reward_spell_cast", reward_spell_cast),
+                .with("reward_spell_cast", reward_spell_cast)
+                .with("condition_id", row.number::<u32>(qt::REQUIRED_CONDITION)?),
         );
         quest_text_rows.push(
             Row::new()
@@ -1121,6 +1122,7 @@ fn build_items_and_loot_with_spells(
         let max_count: u32 = row.number(nv::MAXCOUNT)?;
         let restock_seconds: u32 = row.number("incrtime")?;
         let stock_flags: u32 = row.number("itemflags")?;
+        let condition: u32 = row.number("condition_id")?;
         if (max_count == 0) != (restock_seconds == 0) || !nv_seen.insert((entry, item)) {
             continue;
         }
@@ -1130,9 +1132,8 @@ fn build_items_and_loot_with_spells(
             entry,
             item,
             slot,
-            max_count,
-            restock_seconds,
-            stock_flags,
+            (max_count, restock_seconds, stock_flags),
+            condition,
         )?);
         vendor_id += 1;
     }
@@ -1145,6 +1146,7 @@ fn build_items_and_loot_with_spells(
         let slot: u32 = row.number("slot")?;
         let restock_seconds: u32 = row.number("incrtime")?;
         let stock_flags: u32 = row.number("itemflags")?;
+        let condition: u32 = row.number("condition_id")?;
         if (max_count == 0) != (restock_seconds == 0) {
             continue;
         }
@@ -1152,9 +1154,8 @@ fn build_items_and_loot_with_spells(
             tmpl_stock.entry(t).or_default().push((
                 item,
                 slot,
-                max_count,
-                restock_seconds,
-                stock_flags,
+                (max_count, restock_seconds, stock_flags),
+                condition,
             ));
         }
     }
@@ -1171,19 +1172,13 @@ fn build_items_and_loot_with_spells(
         let Some(stock) = tmpl_stock.get(&vt).filter(|_| vt != 0) else {
             continue;
         };
-        for &(item, slot, max_count, restock_seconds, stock_flags) in stock {
+        for &(item, slot, stock, condition) in stock {
             if !nv_seen.insert((entry, item)) {
                 continue;
             }
             item_ids.insert(item);
             vendor_rows.push(vendor_offer(
-                vendor_id,
-                entry,
-                item,
-                slot,
-                max_count,
-                restock_seconds,
-                stock_flags,
+                vendor_id, entry, item, slot, stock, condition,
             )?);
             vendor_id += 1;
         }
@@ -1400,14 +1395,14 @@ struct ItemRows {
     replacement: ItemReplacement,
 }
 
+/// `stock` is the offer's `(max_count, restock_seconds, stock_flags)`.
 fn vendor_offer(
     id: u64,
     creature_entry: u64,
     item_entry: u64,
     slot: u32,
-    max_count: u32,
-    restock_seconds: u32,
-    stock_flags: u32,
+    (max_count, restock_seconds, stock_flags): (u32, u32, u32),
+    condition: u32,
 ) -> Result<Row> {
     below_operator_templates("npc_vendor", creature_entry, item_entry)?;
     Ok(Row::new()
@@ -1417,7 +1412,8 @@ fn vendor_offer(
         .with("slot", slot)
         .with("max_count", max_count)
         .with("restock_seconds", restock_seconds)
-        .with("stock_flags", stock_flags))
+        .with("stock_flags", stock_flags)
+        .with("condition_id", condition))
 }
 
 /// The Module refuses a base loot or vendor row that names an Operator template, so the import
@@ -1630,6 +1626,14 @@ struct GoMeta {
     ritual: Option<GoRitual>,
     size: f32,
     money: (u32, u32),
+    script_start: GoScriptStart,
+}
+
+/// What a use starts: a goober's `data2` event and `data1` quest, or a chest's `data6` event.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct GoScriptStart {
+    event_id: u32,
+    quest_id: u32,
 }
 
 // vmangos GameObjectInfo summoningRitual: data0, data1, data2, data3 and data6.
@@ -1650,6 +1654,8 @@ struct GoPlacement {
     initial_state: u8,
     rotation: [f64; 4],
     respawn: (u32, u32),
+    /// vmangos `spawntimesecsmin` below 0: the spawn shows only while a script summons it.
+    summoned_only: bool,
 }
 
 impl GoPlacement {
@@ -1703,13 +1709,17 @@ fn spawn_respawn_range(min_secs: i64, max_secs: i64) -> (u32, u32) {
     (secs(min_secs), secs(max_secs.max(min_secs)))
 }
 
-/// The `game_creature_spawn` load of the world spawns, each row's runtime columns zero.
-fn spawn_load(spawns: &[CreatureSpawnRow]) -> TableLoad {
+/// The `game_creature_spawn` load of the world spawns, each row's runtime columns zero; `rests`
+/// holds, by source guid, what a spawn carries beyond its place.
+fn spawn_load(
+    spawns: &[CreatureSpawnRow],
+    rests: &HashMap<u64, vmangos_creatures::SpawnRest>,
+) -> TableLoad {
     let rows = spawns
         .iter()
         .map(
             |&(db_guid, entry, x, y, z, orientation, movement_type, respawn_secs, map)| {
-                Row::new()
+                let placed = Row::new()
                     .with("guid", world_guid(entry, db_guid))
                     .with("entry", entry)
                     .with("map_id", map)
@@ -1723,7 +1733,11 @@ fn spawn_load(spawns: &[CreatureSpawnRow]) -> TableLoad {
                     .with("respawn_secs", respawn_secs)
                     .with("life_seq", 0u64)
                     .with("instance_id", 0u64)
-                    .with("source_guid", 0u64)
+                    .with("source_guid", 0u64);
+                match rests.get(&db_guid) {
+                    Some(rest) => rest.name_on(placed),
+                    None => placed,
+                }
             },
         )
         .collect();
@@ -1801,6 +1815,21 @@ fn collect_gameobject_spawns(
             } else {
                 (0, 0)
             };
+            // vmangos tests an event or quest id with `> 0`; the source also stores -1.
+            let positive = |column| -> Result<u32> {
+                Ok(u32::try_from(row.number::<i64>(column)?).unwrap_or(0))
+            };
+            let script_start = match stored_type {
+                GO_GOOBER => GoScriptStart {
+                    event_id: positive(got::DATA2)?,
+                    quest_id: positive(got::DATA1)?,
+                },
+                GO_CHEST => GoScriptStart {
+                    event_id: positive(got::DATA6)?,
+                    quest_id: 0,
+                },
+                _ => GoScriptStart::default(),
+            };
             Ok(Some((
                 entry,
                 GoMeta {
@@ -1815,11 +1844,13 @@ fn collect_gameobject_spawns(
                     ritual,
                     size,
                     money,
+                    script_start,
                 },
             )))
         })
         .filter_map(Result::transpose)
         .collect::<Result<_>>()?;
+    let go_meta = without_missing_quests(dump, go_meta)?;
     let goober_entries: std::collections::HashSet<u64> = go_meta
         .iter()
         .filter(|(_, m)| m.stored_type == GO_GOOBER)
@@ -1873,6 +1904,7 @@ fn collect_gameobject_spawns(
             initial_state,
             rotation: [rot0, rot1, rot2, rot3],
             respawn: (respawn_min, respawn_max),
+            summoned_only: spawn_secs < 0,
         });
         for (index, slice) in scope.bounded_slices.iter().enumerate() {
             if slice.contains(map, x, y, z) {
@@ -1912,6 +1944,27 @@ fn collect_gameobject_spawns(
     })
 }
 
+/// vmangos gates a goober's script on its quest only when the quest exists.
+fn without_missing_quests(
+    dump: &(impl crate::dump::TableRows + ?Sized),
+    mut go_meta: std::collections::HashMap<u64, GoMeta>,
+) -> Result<std::collections::HashMap<u64, GoMeta>> {
+    if go_meta.values().all(|meta| meta.script_start.quest_id == 0) {
+        return Ok(go_meta);
+    }
+    let quests = dump
+        .columns("quest_template", &["entry"])?
+        .iter()
+        .map(|row| row.number::<u32>("entry"))
+        .collect::<Result<std::collections::HashSet<_>>>()?;
+    for meta in go_meta.values_mut() {
+        if !quests.contains(&meta.script_start.quest_id) {
+            meta.script_start.quest_id = 0;
+        }
+    }
+    Ok(go_meta)
+}
+
 fn gameobject_template_rows(
     spawns: &GameobjectSpawns,
     required_entries: &std::collections::BTreeSet<u64>,
@@ -1927,6 +1980,7 @@ fn gameobject_template_rows(
     let mut go_trap_rows: Vec<Row> = Vec::new();
     let mut go_meeting_stone_rows: Vec<Row> = Vec::new();
     let mut go_ritual_rows: Vec<Row> = Vec::new();
+    let mut go_script_start_rows: Vec<Row> = Vec::new();
     let mut go_type_histogram: std::collections::BTreeMap<u8, u32> =
         std::collections::BTreeMap::new();
     for entry in required_entries {
@@ -1967,6 +2021,14 @@ fn gameobject_template_rows(
                     .with("anim_spell_id", ritual.anim_spell_id)
                     .with("persistent", ritual.persistent)
                     .with("casters_grouped", ritual.casters_grouped),
+            );
+        }
+        if meta.script_start != GoScriptStart::default() {
+            go_script_start_rows.push(
+                Row::new()
+                    .with("entry", entry)
+                    .with("event_id", meta.script_start.event_id)
+                    .with("quest_id", meta.script_start.quest_id),
             );
         }
     }
@@ -2012,6 +2074,7 @@ fn gameobject_template_rows(
         traps: go_trap_rows,
         meeting_stones: go_meeting_stone_rows,
         rituals: go_ritual_rows,
+        script_starts: go_script_start_rows,
     })
 }
 
@@ -2179,6 +2242,7 @@ fn gameobject_loads(templates: GameobjectTemplateRows) -> Vec<TableLoad> {
         load("game_gameobject_trap", templates.traps),
         load("game_meeting_stone", templates.meeting_stones),
         load("game_gameobject_ritual", templates.rituals),
+        load("game_gameobject_script_start", templates.script_starts),
     ]
 }
 
@@ -2281,7 +2345,7 @@ fn items_findings(
         }
     }
     let mut findings: BTreeMap<&str, BTreeSet<(u64, u64)>> = BTreeMap::new();
-    let mut event_conditions = None;
+    let mut conditions = None;
     for table in ["npc_vendor", "npc_vendor_template"] {
         for row in dump.rows(table)?.iter() {
             let entry: u64 = row.number("entry")?;
@@ -2299,11 +2363,12 @@ fn items_findings(
             } else {
                 template_users.get(&entry).cloned().unwrap_or_default()
             };
-            let event_conditions = match &mut event_conditions {
-                Some(events) => events,
-                unread @ None => unread.insert(game_events::active_event_conditions(dump)?),
+            let conditions = match &mut conditions {
+                Some(conditions) => conditions,
+                unread @ None => unread.insert(conditions::read(dump)?),
             };
-            if !event_conditions.contains_key(&condition) {
+            // The offer stays hidden and unsold whenever its condition cannot be answered.
+            if conditions::unavailable(condition, conditions).is_some() {
                 findings
                     .entry("items.vendor-condition")
                     .or_default()
@@ -2422,17 +2487,14 @@ fn vmangos_loot_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Du
     })
 }
 
-/// The source loot tables whose Game Event conditions the import keeps. Reference rows still count:
-/// item loot such as the Mithril and Thorium Lockboxes reaches them and keeps no condition.
-const EVENT_LOOT_TABLES: [&str; 2] = ["creature_loot_template", "fishing_loot_template"];
-
+/// `loot.condition` counts the rows whose condition the Module can never answer, which never drop.
 fn loot_findings(dump: &impl TableRows, tables: &[&str]) -> Result<Vec<serde_json::Value>> {
     let forbidden = forbidden_items(dump)?;
-    let mut event_conditions = None;
+    let mut conditions = None;
     let mut findings = Vec::new();
     for &table in tables {
         let rows = dump.rows(table)?;
-        let mut conditions = 0;
+        let mut unavailable = 0;
         let mut quest_only = 0;
         for row in rows.iter() {
             let minimum = row.number::<i64>("mincountOrRef")?;
@@ -2440,20 +2502,20 @@ fn loot_findings(dump: &impl TableRows, tables: &[&str]) -> Result<Vec<serde_jso
                 continue;
             }
             let condition = row.number::<u32>("condition_id")?;
-            let kept = condition != 0
-                && EVENT_LOOT_TABLES.contains(&table)
-                && match &mut event_conditions {
-                    Some(events) => events,
-                    unread @ None => unread.insert(game_events::event_conditions(dump)?),
-                }
-                .contains_key(&condition);
-            conditions += usize::from(condition != 0 && !kept);
+            if condition != 0 {
+                let conditions = match &mut conditions {
+                    Some(conditions) => conditions,
+                    unread @ None => unread.insert(conditions::read(dump)?),
+                };
+                unavailable +=
+                    usize::from(conditions::unavailable(condition, conditions).is_some());
+            }
             if matches!(table, "skinning_loot_template" | "fishing_loot_template") {
                 quest_only += usize::from(row.number::<f64>("ChanceOrQuestChance")? < 0.0);
             }
         }
         for (code, occurrences) in [
-            ("loot.condition", conditions),
+            ("loot.condition", unavailable),
             ("loot.quest-only", quest_only),
         ] {
             if occurrences != 0 {
@@ -2491,6 +2553,17 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
     let pools = gameobject_pools::collect(dump, &spawns.placements)?;
     let templates = gameobject_template_rows(&spawns, &Default::default())?;
     let mut loads = gameobject_loads(templates);
+    // A pooled placement spawns under its pool point's guid; the World Source pools no such spawn.
+    loads.push(TableLoad::new(
+        lyracore_package_delta::GAMEOBJECT_FAMILY,
+        "game_gameobject_summoned_spawn",
+        spawns
+            .placements
+            .iter()
+            .filter(|placement| placement.summoned_only && !pools.owns(placement.db_guid))
+            .map(|placement| Row::new().with("guid", go_guid(placement.db_guid)))
+            .collect(),
+    ));
     loads.extend(pools.loads());
     loads.extend(transport_load(dump, args.dbc.as_deref())?);
     // The first batch clears the old objects, so it goes even when every placement is pooled.
@@ -2539,10 +2612,6 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
             continue;
         }
         add("gameobjects.spawn-flags", flags & !2 != 0);
-        add(
-            "gameobjects.summoned-spawn",
-            row.number::<i32>("spawntimesecsmin")? < 0,
-        );
         add(
             "gameobjects.animation",
             row.number::<u32>("animprogress")? != 100,
@@ -2618,15 +2687,47 @@ fn script_world(
     }
     let gameobjects = collect_gameobject_spawns(dump, &args.scope)?;
     let pools = gameobject_pools::collect(dump, &gameobjects.placements)?;
+    // A pooled placement spawns under its pool point's guid, which no script names.
+    let placed: Vec<&GoPlacement> = gameobjects
+        .placements
+        .iter()
+        .filter(|placement| !pools.owns(placement.db_guid))
+        .collect();
+    let of_type = |placement: &GoPlacement, types: &[u8]| {
+        gameobjects
+            .go_meta
+            .get(&placement.entry)
+            .is_some_and(|meta| types.contains(&meta.stored_type))
+    };
+    roots.extend(movement_script_roots(dump, &creature_spawns, entries)?);
+    let scripted_spawns = dump
+        .columns("gameobject_scripts", &["id"])?
+        .iter()
+        .map(|row| row.number::<u32>("id"))
+        .collect::<Result<std::collections::BTreeSet<_>>>()?;
+    roots.extend(
+        placed
+            .iter()
+            .filter(|placement| scripted_spawns.contains(&placement.db_guid))
+            .map(|placement| (ScriptTable::GameObject, placement.db_guid)),
+    );
+    roots.extend(event_script_roots(dump, &gameobjects)?);
     Ok(eventai::vmangos::ScriptWorld {
         roots,
         creature_spawns,
-        // A pooled placement spawns under its pool point's guid, which no script names.
-        gameobject_spawns: gameobjects
-            .placements
+        gameobject_spawns: placed.iter().map(|placement| placement.db_guid).collect(),
+        // vmangos `ScriptCommand_RespawnGameObject` refuses a door or a fishing node.
+        summoned_gameobjects: placed
             .iter()
+            .copied()
+            .filter(|placement| placement.summoned_only && !of_type(placement, &[GO_DOOR, 17]))
             .map(|placement| placement.db_guid)
-            .filter(|guid| !pools.owns(*guid))
+            .collect(),
+        doors: placed
+            .iter()
+            .copied()
+            .filter(|placement| of_type(placement, &[GO_DOOR]))
+            .map(|placement| placement.db_guid)
             .collect(),
         gameobject_templates: gameobjects
             .used_go
@@ -2635,6 +2736,71 @@ fn script_world(
             .collect(),
     })
 }
+
+/// The `creature_movement_scripts` an imported spawn's path names: its own path's, else its entry's.
+fn movement_script_roots(
+    dump: &impl TableRows,
+    creature_spawns: &std::collections::BTreeMap<u32, u32>,
+    entries: &std::collections::HashSet<u64>,
+) -> Result<Vec<(ScriptTable, u32)>> {
+    let mut roots = Vec::new();
+    for (table, key) in [
+        ("creature_movement", "id"),
+        ("creature_movement_template", "entry"),
+    ] {
+        for row in dump.columns(table, &[key, "script_id"])?.iter() {
+            let owner = row.number::<u32>(key)?;
+            let kept = if key == "id" {
+                creature_spawns.contains_key(&owner)
+            } else {
+                entries.contains(&u64::from(owner))
+            };
+            let script = row.number::<u32>("script_id")?;
+            if kept && script != 0 {
+                roots.push((ScriptTable::CreatureMovement, script));
+            }
+        }
+    }
+    Ok(roots)
+}
+
+/// The `event_scripts` a use, a loot or a spell starts: a goober's or chest's event, and every
+/// spell's SEND_EVENT effect.
+fn event_script_roots(
+    dump: &impl TableRows,
+    gameobjects: &GameobjectSpawns,
+) -> Result<Vec<(ScriptTable, u32)>> {
+    let mut roots: Vec<(ScriptTable, u32)> = gameobjects
+        .used_go
+        .iter()
+        .filter_map(|entry| gameobjects.go_meta.get(entry))
+        .map(|meta| meta.script_start.event_id)
+        .filter(|event| *event != 0)
+        .map(|event| (ScriptTable::Event, event))
+        .collect();
+    let columns = [
+        "effect1",
+        "effect2",
+        "effect3",
+        "effectMiscValue1",
+        "effectMiscValue2",
+        "effectMiscValue3",
+    ];
+    for row in dump.columns("spell_template", &columns)?.iter() {
+        for slot in 1..=3 {
+            if row.number::<u32>(&format!("effect{slot}"))? == SEND_EVENT_EFFECT {
+                let event = row.number::<i64>(&format!("effectMiscValue{slot}"))?;
+                if let Ok(event @ 1..) = u32::try_from(event) {
+                    roots.push((ScriptTable::Event, event));
+                }
+            }
+        }
+    }
+    Ok(roots)
+}
+
+// vmangos SPELL_EFFECT_SEND_EVENT.
+const SEND_EVENT_EFFECT: u32 = 61;
 
 fn vmangos_eventai_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let (mut eventai, manifest) = vmangos_creature_ai(dump, args)?;
@@ -2768,9 +2934,20 @@ fn append_rows(into: &mut Option<TableLoad>, from: Option<TableLoad>) {
 
 pub(crate) fn globals_findings(dump: &impl TableRows) -> Result<serde_json::Value> {
     let mut conditioned = Vec::new();
+    let mut conditions = None;
     for row in dump.rows("areatrigger_teleport")?.iter() {
-        if row.number::<u32>("required_condition")? != 0 {
-            conditioned.push(row.number::<u32>("id")?);
+        let condition = row.number::<u32>(at::REQUIRED_CONDITION)?;
+        if condition == 0 {
+            continue;
+        }
+        if conditions.is_none() {
+            conditions = Some(conditions::read(dump)?);
+        }
+        if conditions
+            .as_ref()
+            .is_some_and(|conditions| conditions::unavailable(condition, conditions).is_some())
+        {
+            conditioned.push(row.number::<u32>(at::ID)?);
         }
     }
     conditioned.sort_unstable();
@@ -3155,6 +3332,7 @@ struct GameobjectTemplateRows {
     traps: Vec<Row>,
     meeting_stones: Vec<Row>,
     rituals: Vec<Row>,
+    script_starts: Vec<Row>,
 }
 
 #[cfg(test)]

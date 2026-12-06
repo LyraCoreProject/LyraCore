@@ -62,6 +62,69 @@ fn every_operator_reducer_refuses_an_anonymous_caller() {
     );
 }
 
+// The result reducers of the outboxes that Peer Calls replace, and the channel's own. SpacetimeDB
+// 2.14 lets a database's owner call a result reducer, so each refuses a caller other than the host.
+const HOST_RESULTS: &[&str] = &[
+    "peer_call_answered",
+    "package_creation_answered",
+    "package_guild_answered",
+    "character_profiles_answered",
+    "mail_forward_answered",
+    "world_query_answered",
+    "realm_communication_answered",
+    "world_instance_entry_answered",
+    "realm_instance_entry_answered",
+    "world_instance_reset_answered",
+    "realm_auction_request_answered",
+    "world_auction_answered",
+    "realm_guild_command_answered",
+    "world_guild_update_answered",
+];
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn kept_result_reducers_refuse_a_result_the_host_did_not_deliver() {
+    let mut shard = Standalone::start("host-results");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    let schema = shard.describe();
+    let open: Vec<String> = HOST_RESULTS
+        .iter()
+        .filter_map(|reducer| {
+            let params = reducer_params(&schema, reducer);
+            let args: Vec<&str> = params.iter().map(String::as_str).collect();
+            let output = shard.call_database(shard.shard_name(), reducer, &args);
+            let text = output_text(&output);
+            let refused =
+                !output.status.success() && text.contains("only the host delivers a call's result");
+            (!refused).then(|| format!("{reducer}: {text}"))
+        })
+        .collect();
+    assert!(
+        open.is_empty(),
+        "result reducers took a result from the owner:\n{}",
+        open.join("\n")
+    );
+}
+
+fn reducer_params(schema: &Value, name: &str) -> Vec<String> {
+    let typespace = schema_section(schema, "Typespace")["types"]
+        .as_array()
+        .expect("typespace");
+    let reducer = schema_section(schema, "Reducers")
+        .as_array()
+        .expect("reducers")
+        .iter()
+        .find(|reducer| reducer["source_name"] == name)
+        .unwrap_or_else(|| panic!("{name} is not a reducer"));
+    reducer["params"]["elements"]
+        .as_array()
+        .expect("reducer params")
+        .iter()
+        .map(|param| minimal(&param["algebraic_type"], typespace).to_string())
+        .collect()
+}
+
 fn operator_reducers(schema: &Value) -> Vec<(String, Vec<String>)> {
     let typespace = schema_section(schema, "Typespace")["types"]
         .as_array()
