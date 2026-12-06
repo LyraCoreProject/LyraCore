@@ -25,6 +25,23 @@ use crate::{
     CreatureSpawn, CreatureSpawnMap, CreatureWaypoint,
 };
 
+/// The old rows' `(item, group, condition)` with a condition. An Operator loot row or vendor offer
+/// names no condition, so an edit keeps the one the import gave the row.
+fn kept_conditions(old: impl Iterator<Item = (u32, u32, u32)>) -> Vec<(u32, u32, u32)> {
+    old.filter(|&(_, _, condition)| condition != 0).collect()
+}
+
+/// The condition of the old row with this item and group, else of the first old row with this
+/// item. The import gives each flattened reference its own group, so an item that two references
+/// drop under different conditions keeps each.
+fn kept_condition(conditions: &[(u32, u32, u32)], item_entry: u32, group_id: u32) -> u32 {
+    conditions
+        .iter()
+        .find(|&&(item, group, _)| (item, group) == (item_entry, group_id))
+        .or_else(|| conditions.iter().find(|&&(item, _, _)| item == item_entry))
+        .map_or(0, |&(_, _, condition)| condition)
+}
+
 fn next_template_id(last: u32) -> Result<u32, String> {
     use lyracore_package_delta::ids::{OPERATOR_TEMPLATE_ID_CEIL, OPERATOR_TEMPLATE_ID_FLOOR};
     let next = last.saturating_add(1);
@@ -341,10 +358,7 @@ fn create_creature(
         respawn_at: crate::time::now(ctx),
         despawn_at: crate::time::now(ctx),
         movement_type: MOVEMENT_IDLE,
-        respawn_secs: 0,
-        life_seq: 0,
-        instance_id: 0,
-        source_guid: 0,
+        ..crate::world_rows::defaulted(guid)
     };
     place_creature(ctx, &mut spawn, &placement);
     let created = describe_creature(&spawn);
@@ -428,6 +442,10 @@ fn set_waypoints(
             x: point.x,
             y: point.y,
             z: point.z,
+            wait_ms: 0,
+            orientation: 0.0,
+            wander_yd: 0.0,
+            script_id: 0,
         });
     }
     let mut respawned = spawn;
@@ -683,7 +701,7 @@ fn place_creature(
     spawn.z = placement.z;
     spawn.orientation = placement.orientation;
     spawn.movement_type = placement.movement_type;
-    spawn.respawn_secs = placement.respawn_secs;
+    spawn.set_respawn_secs(placement.respawn_secs);
     rearm_respawn(ctx, spawn);
     let maps = ctx.db.game_creature_spawn_map();
     if maps.map_id().find(placement.map_id).is_none() {
@@ -752,7 +770,8 @@ fn insert_gameobject(
         rotation_3: fields.rotation_3,
         respawn_min_secs,
         respawn_max_secs,
-        despawned: false,
+        // An edited summoned spawn still waits for its summon.
+        despawned: crate::gameobject::summoned_only_spawn(ctx, guid),
     }
     .try_insert(ctx)
     .map_err(|e| format!("gameobject spawn {guid} cannot be inserted: {e}"))
@@ -799,6 +818,22 @@ fn describe_route(points: impl Iterator<Item = (f32, f32, f32)>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edited_loot_row_keeps_the_condition_of_its_own_old_row() {
+        // Baron Geddon's item 16836 drops through a Horde and an Alliance reference.
+        let old =
+            kept_conditions([(16836, 1_000_002, 2), (16836, 1_000_004, 3), (1, 0, 0)].into_iter());
+        assert_eq!(kept_condition(&old, 16836, 1_000_002), 2);
+        assert_eq!(kept_condition(&old, 16836, 1_000_004), 3);
+        assert_eq!(
+            kept_condition(&old, 16836, 7),
+            2,
+            "a regrouped item keeps a condition"
+        );
+        assert_eq!(kept_condition(&old, 1, 0), 0);
+        assert_eq!(kept_condition(&old, 9, 0), 0, "a new item has none");
+    }
 
     #[test]
     fn template_allocation_starts_in_range_and_refuses_exhaustion() {

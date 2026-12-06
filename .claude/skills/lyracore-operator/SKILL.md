@@ -5,25 +5,23 @@ description: Operate a LyraCore Realm through targeted updates and read-only dia
 
 # LyraCore operator
 
-Treat `docs/danger-zones.md` as authoritative for traps and migrations. For either branch, first read
-[`references/production-contract.md`](references/production-contract.md) completely; it defines the
-independent production authority, target, topology, redaction, and health proof.
-
-Follow [the native operations guide](../../../docs/native-operations.md). Establish the actual
-service configuration before an operation; the retired Gateway procedures do not apply.
+Treat `docs/danger-zones.md` as authoritative for traps and migrations. Follow
+[the native operations guide](../../../docs/native-operations.md); it owns the target, the update
+steps and the health proof. Establish the actual service configuration before an operation. Stop
+before any mutation if the target is missing or ambiguous, or if the approved configuration, the
+running process and the Shard inventory disagree.
 
 ## Choose one branch
 
-- **Update:** require an explicit request to change a named host, then read
-  [`references/update.md`](references/update.md) completely before acting.
+- **Update:** require an explicit request to change a named host. Follow the guide's update steps.
 - **Diagnose:** read [`references/diagnose.md`](references/diagnose.md) completely and keep the run
   read-only.
 - **Update failure:** preserve the mutation boundary already authorized, switch to the diagnostic
   evidence sequence, and stop at the failed gate. A failure does not authorize a repair outside the
   update workflow.
 
-Use the exact result contract below. Finish when every gate is accounted for, including skipped
-checks and unresolved warnings.
+Finish with the result contract below. Account for every gate, including skipped checks and
+unresolved warnings.
 
 ## Result contract
 
@@ -40,7 +38,6 @@ Emit concise Markdown with these headings in this order:
 ## Topology
 - Expected:
 - Discovered:
-- Gateway configured:
 
 ## Checks
 | Check | Outcome | Evidence |
@@ -49,7 +46,6 @@ Emit concise Markdown with these headings in this order:
 
 ## Service state
 - SpacetimeDB:
-- Gateway:
 - Listeners:
 - Connected databases:
 

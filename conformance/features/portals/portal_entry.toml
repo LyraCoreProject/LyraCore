@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/conditions.rs", function = "an_area_trigger_teleports_only_a_character_its_condition_holds_for", rung = "durable_module" },
+]
 
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
@@ -20,7 +22,14 @@ symbol = "WorldSession::HandleAreaTriggerOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "globals.portal-condition selected 16: Condition kinds are translated. Portal gameplay support remains unimplemented."
+description = "A portal refused for its condition shows nothing: the import does not carry areatrigger_teleport.message, which 13 of the 16 conditional portals hold, and vmangos shows it."
 path = "importer/src/world_import.rs"
-symbol = "build_areatrigger_teleport_sql"
-evidence = "Compatibility Manifest globals.portal-condition; conformance/vmangos-port-census/globals.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "build_areatrigger_teleport"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 MiscHandler.cpp WorldSession::HandleAreaTriggerOpcode."
+
+[[known_gaps]]
+description = "A ghost is checked against the condition of the trigger it enters; vmangos checks the entrance trigger of the map its corpse lies in (GetMapEntranceTrigger) when the two lead to different maps."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 MiscHandler.cpp WorldSession::HandleAreaTriggerOpcode, corpseAt."
+

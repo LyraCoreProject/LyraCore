@@ -34,6 +34,7 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
         36 => E_LEARN_SPELL,
         109 => E_REVIVE_PET,
         102 => E_DISMISS_PET,
+        61 => E_SEND_EVENT,
         _ => E_SCRIPTED,
     }
 }
@@ -116,7 +117,8 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         ModStun => A_CONTROL,
         ModRoot => A_CONTROL,
         ModFear => A_CONTROL,
-        ModConfuse | ModCharm | ModPossess | ModPacify | ModPacifySilence | AoeCharm => A_CONTROL,
+        ModConfuse | ModPacify | ModPacifySilence => A_CONTROL,
+        ModCharm | ModPossess | ModPossessPet | AoeCharm => A_CONTROL,
 
         SchoolImmunity | DamageImmunity | EffectImmunity | StateImmunity | MechanicImmunity
         | MechanicImmunityMask => A_IMMUNITY,

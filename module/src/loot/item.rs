@@ -60,13 +60,15 @@ pub(crate) fn open_item(
         .by_lootable()
         .filter(&item.entry)
         .map(LootRow::from);
-    let winners = super::roll_loot_rows(ctx, item.guid, rows);
+    let mut conditions = super::LootConditions::new(ctx, None, &[looter.guid]);
+    let winners = super::roll_loot_rows(ctx, item.guid, rows, &mut conditions);
     super::insert_corpse_rows(
         ctx,
         item.guid,
         winners,
         &[looter.guid],
         super::UnneededQuestDrop::Drop,
+        &mut conditions,
     );
     super::stock_purse(
         ctx,

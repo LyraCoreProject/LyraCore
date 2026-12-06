@@ -68,7 +68,13 @@ pub(crate) fn skin_corpse(
     } else {
         Vec::new()
     };
-    let winners = crate::loot::roll_loot_rows(ctx, corpse_guid, rows);
+    let mut conditions = crate::loot::LootConditions::new(
+        ctx,
+        Some(crate::condition::Party::Unit(corpse_guid)),
+        &[looter_guid],
+    );
+    let winners = crate::loot::roll_loot_rows(ctx, corpse_guid, rows, &mut conditions);
+    let winners = conditions.kept(winners);
     if winners.is_empty() {
         crate::items::grant_item(ctx, looter_guid, LEATHER_ENTRY, LEATHER_COUNT)?;
     } else {
@@ -114,7 +120,10 @@ pub(crate) fn apply_fish(ctx: &ReducerContext, guid: u64) -> Result<(), crate::R
                 .collect()
         })
         .unwrap_or_default();
-    let winner = crate::loot::roll_loot_rows(ctx, guid, rows)
+    let mut conditions = crate::loot::LootConditions::new(ctx, None, &[guid]);
+    let winners = crate::loot::roll_loot_rows(ctx, guid, rows, &mut conditions);
+    let winner = conditions
+        .kept(winners)
         .into_iter()
         .next()
         .map(|drop| (drop.item_entry, drop.count));

@@ -883,19 +883,20 @@ pub(crate) fn create_instance(
                 && g.instance_id == 0
                 && g.guid & crate::gameobject::POOL_TAG == 0
                 && g.guid & GO_COPY_BAND == 0
-                && ctx
-                    .db
-                    .game_gameobject_template()
-                    .entry()
-                    .find(g.template_entry)
-                    .map(|t| GO_COPY_TYPES.contains(&t.type_id) || copies_every_object)
-                    .unwrap_or(false)
+                && (crate::gameobject::summoned_only_spawn(ctx, g.guid)
+                    || ctx
+                        .db
+                        .game_gameobject_template()
+                        .entry()
+                        .find(g.template_entry)
+                        .map(|t| GO_COPY_TYPES.contains(&t.type_id) || copies_every_object)
+                        .unwrap_or(false))
                 && crate::game_events::spawn_shows(ctx, g.guid)
         })
         .collect();
     let mut copied = 0u32;
     for (next_go_seq, src) in (first_go_seq..).zip(&sources) {
-        crate::gameobject::GameObject {
+        let copy = crate::gameobject::GameObject {
             guid: crate::gameobject::gameobject_guid(GO_COPY_BAND | next_go_seq),
             template_entry: src.template_entry,
             map_id: src.map_id,
@@ -916,9 +917,10 @@ pub(crate) fn create_instance(
             rotation_3: src.rotation_3,
             respawn_min_secs: src.respawn_min_secs,
             respawn_max_secs: src.respawn_max_secs,
-            despawned: false,
+            despawned: crate::gameobject::summoned_only_spawn(ctx, src.guid),
         }
         .insert(ctx);
+        crate::gameobject::link_copy(ctx, &copy, src.guid);
         copied += 1;
     }
     crate::gameobject::arm_instance_pools(ctx, map_id, instance_id);
@@ -1102,6 +1104,7 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
         .collect();
     for guid in &copies {
         crate::loot::reap_corpse_loot_family(ctx, *guid);
+        crate::gameobject::unlink_copy(ctx, *guid);
         crate::GameObject::delete(ctx, guid);
     }
     crate::gameobject::forget_instance_pools(ctx, instance_id);
