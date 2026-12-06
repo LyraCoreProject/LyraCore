@@ -22,11 +22,11 @@ const ALREADY_LOOTED: u8 = 0x31;
 const LOOT_ERROR_DIDNT_KILL: u8 = 0;
 const LOOT_ERROR_TOO_FAR: u8 = 4;
 
-struct Stage {
-    shard: Standalone,
-    connection: ReducerConnection,
-    character: u64,
-    corpse: u64,
+pub(super) struct Stage {
+    pub(super) shard: Standalone,
+    pub(super) connection: ReducerConnection,
+    pub(super) character: u64,
+    pub(super) corpse: u64,
 }
 
 fn spawn_wolf(name: &str) -> (Standalone, u64, u64) {
@@ -49,7 +49,7 @@ fn spawn_wolf(name: &str) -> (Standalone, u64, u64) {
     (shard, character, wolf)
 }
 
-fn stage(name: &str) -> Stage {
+pub(super) fn stage(name: &str) -> Stage {
     let (shard, character, corpse) = spawn_wolf(name);
     shard.assert_call(
         "debug_kill_creature",
@@ -93,7 +93,7 @@ fn stage(name: &str) -> Stage {
 }
 
 /// Opens a Loot Window on `corpse` and returns the slots it lists.
-fn open_corpse_on(connection: &mut ReducerConnection, corpse: u64) -> Vec<u8> {
+pub(super) fn open_corpse_on(connection: &mut ReducerConnection, corpse: u64) -> Vec<u8> {
     let opened = request(connection, CMSG_LOOT, corpse.to_le_bytes().into());
     // A loot error shares the opcode; a real window has a nonzero loot type after the guid.
     let (_, body) = opened
@@ -107,13 +107,13 @@ fn open_corpse_on(connection: &mut ReducerConnection, corpse: u64) -> Vec<u8> {
 }
 
 impl Stage {
-    fn open_corpse(&mut self) -> Vec<u8> {
+    pub(super) fn open_corpse(&mut self) -> Vec<u8> {
         let listed = open_corpse_on(&mut self.connection, self.corpse);
         assert_eq!(self.open_loot(), self.corpse.to_string());
         listed
     }
 
-    fn second_looter(&self) -> (u64, ReducerConnection) {
+    pub(super) fn second_looter(&self) -> (u64, ReducerConnection) {
         let second = provision_second(&self.shard);
         self.shard.insert_row(
             "game_corpse_loot_eligible",
@@ -172,7 +172,7 @@ impl Stage {
         ))
     }
 
-    fn release(&mut self, named: u64) -> Vec<(u16, Vec<u8>)> {
+    pub(super) fn release(&mut self, named: u64) -> Vec<(u16, Vec<u8>)> {
         loot_replies(request(
             &mut self.connection,
             CMSG_LOOT_RELEASE,
@@ -188,7 +188,7 @@ impl Stage {
             .clone()
     }
 
-    fn fill_backpack(&self) {
+    pub(super) fn fill_backpack(&self) {
         for _ in 0..16 {
             self.shard.assert_call(
                 "debug_grant_item",
@@ -198,7 +198,7 @@ impl Stage {
         assert_eq!(self.carried(FIXTURE_BLADE), 16);
     }
 
-    fn carried(&self, entry: u32) -> usize {
+    pub(super) fn carried(&self, entry: u32) -> usize {
         carried_by(&self.shard, self.character, entry)
     }
 
@@ -212,7 +212,7 @@ impl Stage {
         flags & 1 != 0
     }
 
-    fn loot_rows(&self) -> usize {
+    pub(super) fn loot_rows(&self) -> usize {
         self.shard
             .query_rows(&format!(
                 "SELECT id FROM game_corpse_loot WHERE corpse_guid = {}",
@@ -254,7 +254,7 @@ fn provision_second(shard: &Standalone) -> u64 {
     second
 }
 
-fn carried_by(shard: &Standalone, character: u64, entry: u32) -> usize {
+pub(super) fn carried_by(shard: &Standalone, character: u64, entry: u32) -> usize {
     shard
         .query_rows(&format!(
             "SELECT guid FROM game_item_instance WHERE owner_guid = {character} AND entry = {entry}"

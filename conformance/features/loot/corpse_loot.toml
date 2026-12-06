@@ -15,6 +15,8 @@ tests = [
     { path = "module/src/loot/mod.rs", function = "loot_money_reaches_the_looters_map_instance_only", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "loot_money_reaches_any_distance_on_a_raid_map", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_chests_money_goes_to_the_group_members_in_range_in_two_dimensions", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_round_robin_designees_release_lets_another_looter_take_its_item", rung = "durable_module" },
+    { path = "module/src/loot/rolls.rs", function = "a_designee_release_frees_its_rows_unless_its_group_uses_master_loot", rung = "unit" },
 ]
 
 [vmangos]
@@ -24,12 +26,6 @@ symbol = "WorldSession::HandleLootOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A Loot Release by the round-robin designee leaves its rows locked to that designee. vmangos DoLootRelease resets roundRobinPlayer when that player releases the corpse loot under any method but master loot, so every Character present at the kill can then take the items."
-path = "module/src/native/loot.rs"
-symbol = "release_source"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp"
 
 [[known_gaps]]
 description = "Loot range adds a default bounding radius of 0.389 yards per player, where vmangos IsWithinDist adds each player model's own (0.208 for a human female to 0.9747 for a tauren). Two tauren 75.5 yards apart share a Group's money in vmangos and not here; two human females 74.6 yards apart share here and not in vmangos."

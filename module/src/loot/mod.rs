@@ -13,7 +13,7 @@ pub(crate) mod rolls;
 
 pub(crate) use rolls::{
     apply_group_loot_rules, apply_master_give, cast_vote_on, force_resolve_rolls_for_disband,
-    sweep_loot_rolls,
+    release_designated_rows, sweep_loot_rolls,
 };
 
 pub(crate) mod tag;
