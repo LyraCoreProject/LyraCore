@@ -46,7 +46,7 @@ pub(crate) fn repair_cost(lost_durability: u32, multiplier: u32, quality_mod: f3
 }
 
 pub(crate) fn repair_bill(cost: u32, discount_mod: f32) -> u32 {
-    ((cost as f32 * discount_mod + 0.5) as u32).max(1)
+    crate::reputation::discounted(cost, discount_mod).max(1)
 }
 
 pub(crate) fn sell_value_after_wear(sell_value: u32, cost: u32) -> u32 {
