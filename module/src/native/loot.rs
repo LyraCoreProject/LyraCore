@@ -1,3 +1,4 @@
+use lyracore_protocol::world::Packet;
 use lyracore_protocol::{
     codec,
     messages::vanilla::{
@@ -51,15 +52,13 @@ fn slot_type(listing: crate::loot::LootRowListing) -> LootSlotType {
     }
 }
 
-// vmangos `Player::SendLoot` sends Group::MasterLoot's list before the Loot Window.
-fn send_master_list(ctx: &ReducerContext, connection: ConnectionId, guid: u64, corpse: u64) {
-    let Some(eligible) = crate::loot::master_loot_list(ctx, guid, corpse) else {
-        return;
-    };
-    let packet = super::bounded(ServerOpcodeMessage::SMSG_LOOT_MASTER_LIST(Box::new(
-        codec::build_loot_master_list(&eligible),
-    )));
-    super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+// vmangos `Player::SendLoot` sends Group::MasterLoot's list after the release of another Loot
+// Window and before the Loot Window.
+fn master_list(ctx: &ReducerContext, guid: u64, corpse: u64) -> Option<Packet> {
+    let eligible = crate::loot::master_loot_list(ctx, guid, corpse)?;
+    Some(super::bounded(ServerOpcodeMessage::SMSG_LOOT_MASTER_LIST(
+        Box::new(codec::build_loot_master_list(&eligible)),
+    )))
 }
 
 /// Takes `slot` out of every Loot Window open on `source`, as vmangos `Loot::NotifyItemRemoved`.
@@ -93,8 +92,15 @@ fn open(ctx: &ReducerContext, connection: ConnectionId, target: u64) {
     }
 }
 
-/// Shows a Loot Window on `target`. vmangos `SendLoot` first releases a window open on another
-/// Loot Source.
+/// vmangos `SendLoot` first releases a Loot Window open on another Loot Source.
+fn release_other(ctx: &ReducerContext, connection: ConnectionId, guid: u64, target: u64) {
+    let current = open_loot(ctx, connection);
+    if current != 0 && current != target {
+        release(ctx, connection, guid, current);
+    }
+}
+
+/// Shows a Loot Window on `target`.
 fn show(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -103,10 +109,7 @@ fn show(
     money: u32,
     items: &[codec::LootItemView],
 ) {
-    let current = open_loot(ctx, connection);
-    if current != 0 && current != target {
-        release(ctx, connection, guid, current);
-    }
+    release_other(ctx, connection, guid, target);
     let (opcode, body) = codec::build_loot_response_raw(target, money, items);
     super::send_raw(ctx, connection, opcode, body, false);
     open(ctx, connection, target);
@@ -283,18 +286,16 @@ pub(super) fn receive(
                 .find(target)
                 .map_or(0, |row| row.money);
             let items = items(ctx, target, guid);
-            if !items.is_empty() || money != 0 {
-                send_master_list(ctx, connection, guid, target);
-            }
+            release_other(ctx, connection, guid, target);
+            let master_list = master_list(ctx, guid, target);
             if items.is_empty() && money == 0 {
                 if let Err(reason) = crate::professions::skin_corpse(ctx, guid, target) {
                     let (opcode, body) = codec::build_loot_response_raw(target, 0, &[]);
-                    return Err(Rollback::replies(
-                        vec![lyracore_protocol::world::Packet { opcode, body }],
-                        reason,
-                    )
-                    .into());
+                    let replies = master_list.into_iter().chain([Packet { opcode, body }]);
+                    return Err(Rollback::replies(replies.collect(), reason).into());
                 }
+            } else if let Some(list) = master_list {
+                super::send_raw(ctx, connection, list.opcode, list.body, false);
             }
             show(ctx, connection, guid, target, money, &items);
             Ok(())
@@ -338,18 +339,12 @@ pub(super) fn receive(
             let taken = crate::loot::take_item(ctx, guid, current, c.item_slot)
                 .map_err(|reason| take_refusal(current, reason))?;
             // A shared row leaves every open Loot Window; a reserved copy leaves only its taker's.
-            let viewers: Vec<ConnectionId> = ctx
-                .db
-                .game_native_player()
-                .by_open_loot()
-                .filter(current)
-                .filter(|viewer| viewer.connection_id == connection || taken.reserved_for == 0)
-                .map(|viewer| viewer.connection_id)
-                .collect();
-            for viewer in viewers {
+            if taken.reserved_for == 0 {
+                remove_from_windows(ctx, current, taken.slot);
+            } else {
                 super::send(
                     ctx,
-                    viewer,
+                    connection,
                     ServerOpcodeMessage::SMSG_LOOT_REMOVED(codec::build_loot_removed(taken.slot)),
                     false,
                 )?;

@@ -1134,41 +1134,64 @@ fn shares_loot_money(
     if (member.map_id, member.instance_id) != (looter.map_id, looter.instance_id) {
         return false;
     }
-    let reach =
-        crate::group::GROUP_XP_RANGE + PLAYER_BOUNDING_RADIUS * (looter.scale_x + member.scale_x);
-    let (dx, dy) = (member_at.x - looter_at.x, member_at.y - looter_at.y);
-    raid_map(looter.map_id) || dx * dx + dy * dy < reach * reach
+    reaches_loot_reward(
+        raid_map(looter.map_id),
+        false,
+        PLAYER_BOUNDING_RADIUS * (looter.scale_x + member.scale_x),
+        looter_at.dist_2d_sq(member_at),
+    )
 }
 
-/// vmangos `WorldObject::IsWithinLootXPDist` of `member` to `corpse`.
-fn within_loot_reward_reach(
-    ctx: &ReducerContext,
-    member: &WorldEntity,
-    corpse: &WorldEntity,
-) -> bool {
-    const CREATURE_ELITE_WORLDBOSS: u8 = 3;
-    if (member.map_id, member.instance_id) != (corpse.map_id, corpse.instance_id) {
-        return false;
+/// vmangos `WorldObject::IsWithinLootXPDist` to one corpse, which it reads once for every member.
+struct LootRewardReach {
+    map_id: u32,
+    instance_id: u64,
+    raid: bool,
+    world_boss: bool,
+    corpse_radius: f32,
+    corpse_at: crate::world::Position,
+}
+
+impl LootRewardReach {
+    fn of_corpse(ctx: &ReducerContext, corpse: &WorldEntity) -> Self {
+        const CREATURE_ELITE_WORLDBOSS: u8 = 3;
+        let raid = raid_map(corpse.map_id);
+        let (world_boss, corpse_radius, corpse_at) = if raid {
+            (false, 0.0, crate::world::Position::stored(corpse))
+        } else {
+            (
+                ctx.db
+                    .game_creature_template()
+                    .entry()
+                    .find(corpse.entry)
+                    .is_some_and(|template| template.rank == CREATURE_ELITE_WORLDBOSS),
+                crate::creatures::presentation::model_extents(ctx, corpse).bounding_radius,
+                crate::world::position(ctx, corpse),
+            )
+        };
+        Self {
+            map_id: corpse.map_id,
+            instance_id: corpse.instance_id,
+            raid,
+            world_boss,
+            corpse_radius,
+            corpse_at,
+        }
     }
-    let world_boss = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(corpse.entry)
-        .is_some_and(|template| template.rank == CREATURE_ELITE_WORLDBOSS);
-    let radii = PLAYER_BOUNDING_RADIUS * member.scale_x
-        + crate::creatures::presentation::model_extents(ctx, corpse).bounding_radius;
-    let (member_at, corpse_at) = (
-        crate::world::position(ctx, member),
-        crate::world::position(ctx, corpse),
-    );
-    let (dx, dy) = (member_at.x - corpse_at.x, member_at.y - corpse_at.y);
-    reaches_loot_reward(
-        raid_map(corpse.map_id),
-        world_boss,
-        radii,
-        dx * dx + dy * dy,
-    )
+
+    fn includes(&self, ctx: &ReducerContext, member: &WorldEntity) -> bool {
+        if (member.map_id, member.instance_id) != (self.map_id, self.instance_id) {
+            return false;
+        }
+        self.raid
+            || reaches_loot_reward(
+                false,
+                self.world_boss,
+                PLAYER_BOUNDING_RADIUS * member.scale_x + self.corpse_radius,
+                self.corpse_at
+                    .dist_2d_sq(&crate::world::position(ctx, member)),
+            )
+    }
 }
 
 // Any distance on a raid map, elsewhere 74 yards in 2D beyond both bounding radii, 150 more for a

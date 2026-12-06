@@ -718,6 +718,7 @@ pub(crate) fn master_loot_list(
         current_group(ctx, opener_guid).filter(|group| group.loot_method == loot_method::MASTER)?;
     let corpse = ctx.db.game_world_entity().guid().find(corpse_guid)?;
     let recipients = super::tag::corpse_eligible_recipients(ctx, corpse_guid);
+    let reach = super::LootRewardReach::of_corpse(ctx, &corpse);
     let entities = ctx.db.game_world_entity();
     Some(
         crate::group::members_of(ctx, group.group_id)
@@ -728,7 +729,7 @@ pub(crate) fn master_loot_list(
                 entities
                     .guid()
                     .find(guid)
-                    .is_some_and(|member| super::within_loot_reward_reach(ctx, &member, &corpse))
+                    .is_some_and(|member| reach.includes(ctx, &member))
             })
             .collect(),
     )

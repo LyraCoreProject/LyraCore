@@ -146,7 +146,7 @@ fn master_give(connection: &mut ReducerConnection, corpse: u64, target: u64) {
 }
 
 /// Sends one world request and returns each packet it delivered with the connection it went to.
-fn exchange(
+pub(super) fn exchange(
     connection: &mut ReducerConnection,
     opcode: u32,
     body: Vec<u8>,
@@ -169,7 +169,7 @@ fn exchange(
 }
 
 /// The connections a delivery took `slot` out of a Loot Window on.
-fn removed_from(delivered: &[(u128, u16, Vec<u8>)], slot: u8) -> Vec<u128> {
+pub(super) fn removed_from(delivered: &[(u128, u16, Vec<u8>)], slot: u8) -> Vec<u128> {
     let mut windows: Vec<u128> = delivered
         .iter()
         .filter(|(_, opcode, body)| *opcode == SMSG_LOOT_REMOVED && body[..] == [slot])
@@ -216,7 +216,7 @@ fn open_window(connection: &mut ReducerConnection, corpse: u64) -> Window {
     Window { rows, master_list }
 }
 
-/// A row below the threshold, which master loot leaves to every looter.
+/// A row that is not master_only, which every looter may take.
 fn free_row(stage: &Stage) {
     stage.shard.insert_row(
         "game_corpse_loot",
