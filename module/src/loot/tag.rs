@@ -313,6 +313,7 @@ pub(crate) fn revoke_group_member(ctx: &ReducerContext, group_id: u64, character
             crate::native::visibility::loot_flags(ctx, &creature);
         }
     }
+    super::rolls::drop_departed_votes(ctx, group_id, character_guid);
 }
 
 fn loot_recipients(ctx: &ReducerContext, corpse_guid: u64, recipients: &[u64]) -> Vec<u64> {
