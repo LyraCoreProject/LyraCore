@@ -3,6 +3,7 @@ use std::collections::HashSet;
 
 use spacetimedb::{reducer, ReducerContext, Table};
 
+use super::mobility::SummonDespawn;
 use super::stored::game_creature_ai_script_policy;
 use super::{
     AiEventKind, AuraStackCondition, CallForHelpInstruction, CastInstruction,
@@ -18,11 +19,12 @@ use super::{
     PostureAdmission, QuestTakenPredicate, RandomEmoteInstruction, RandomMovementIntent,
     RandomPhaseInstruction, RandomPhaseRangeInstruction, RangedMode, RangedModeInstruction,
     RangedPostureInstruction, ReceiveAiEventCondition, ReceiveEmoteCondition, RecurrencePolicy,
-    RemoveAuraInstruction, RemoveGuardiansInstruction, ScaleAllThreatInstruction,
-    ScaleSelectedThreatInstruction, SetLethalDamageFloorInstruction, SetPhaseInstruction,
-    SetReactStateInstruction, SetStandStateInstruction, SpawnAtActorInstruction, SpawnCondition,
-    SpawnMapCondition, SpawnZoneOrAreaCondition, SpeakInstruction, SpeechMode, SpellCasterRole,
-    SpellEventCondition, SpellStartMode, SpellTargetRole, StartRelayInstruction, SummonInstruction,
+    RemoveAuraInstruction, RemoveGuardiansInstruction, RuledSpawnAtActorInstruction,
+    RuledSummonInstruction, ScaleAllThreatInstruction, ScaleSelectedThreatInstruction,
+    SetLethalDamageFloorInstruction, SetPhaseInstruction, SetReactStateInstruction,
+    SetStandStateInstruction, SpawnAtActorInstruction, SpawnCondition, SpawnMapCondition,
+    SpawnZoneOrAreaCondition, SpeakInstruction, SpeechMode, SpellCasterRole, SpellEventCondition,
+    SpellStartMode, SpellTargetRole, StartRelayInstruction, SummonInstruction,
     TargetRangeCondition, ThrowAiEventInstruction, TimeWindow, WalkingMode,
 };
 use crate::creatures::presentation::NpcFlagsProjection;
@@ -700,24 +702,31 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 },
             ))
         }
-        ["summon", entry, location, target] => {
-            let creature_entry = parse_u32(entry)?;
-            let summon_location_id = parse_u32(location)?;
-            if creature_entry == 0 || summon_location_id == 0 {
-                return Err("summon entry and location must be nonzero".to_string());
-            }
-            Ok(CreatureInstruction::Summon(SummonInstruction {
-                creature_entry,
-                summon_location_id,
-                target: parse_target(target)?,
+        ["summon", entry, location, target] => Ok(CreatureInstruction::Summon(parse_summon(
+            entry, location, target,
+        )?)),
+        ["summon", entry, location, target, despawn] => {
+            let summon = parse_summon(entry, location, target)?;
+            Ok(CreatureInstruction::RuledSummon(RuledSummonInstruction {
+                creature_entry: summon.creature_entry,
+                summon_location_id: summon.summon_location_id,
+                target: summon.target,
+                despawn: SummonDespawn::from_name(despawn)?,
             }))
         }
-        ["spawn-at-actor", entry, target, lifetime] => {
-            Ok(CreatureInstruction::SpawnAtActor(SpawnAtActorInstruction {
-                creature_entry: nonzero_u32(entry, "spawn creature entry")?,
-                target: parse_target(target)?,
-                lifetime_ms: parse_u32(lifetime)?,
-            }))
+        ["spawn-at-actor", entry, target, lifetime] => Ok(CreatureInstruction::SpawnAtActor(
+            parse_spawn_at_actor(entry, target, lifetime)?,
+        )),
+        ["spawn-at-actor", entry, target, lifetime, despawn] => {
+            let spawn = parse_spawn_at_actor(entry, target, lifetime)?;
+            Ok(CreatureInstruction::RuledSpawnAtActor(
+                RuledSpawnAtActorInstruction {
+                    creature_entry: spawn.creature_entry,
+                    target: spawn.target,
+                    lifetime_ms: spawn.lifetime_ms,
+                    despawn: SummonDespawn::from_name(despawn)?,
+                },
+            ))
         }
         ["remove-aura", spell, target] => {
             Ok(CreatureInstruction::RemoveAura(RemoveAuraInstruction {
@@ -1006,6 +1015,31 @@ fn parse_quest_credit_recipient(value: &str) -> Result<QuestCreditRecipientPolic
         "eligible-group" => Ok(QuestCreditRecipientPolicy::EligibleGroup),
         _ => Err(format!("unknown quest credit recipient: {value}")),
     }
+}
+
+fn parse_summon(entry: &str, location: &str, target: &str) -> Result<SummonInstruction, String> {
+    let creature_entry = parse_u32(entry)?;
+    let summon_location_id = parse_u32(location)?;
+    if creature_entry == 0 || summon_location_id == 0 {
+        return Err("summon entry and location must be nonzero".to_string());
+    }
+    Ok(SummonInstruction {
+        creature_entry,
+        summon_location_id,
+        target: parse_target(target)?,
+    })
+}
+
+fn parse_spawn_at_actor(
+    entry: &str,
+    target: &str,
+    lifetime: &str,
+) -> Result<SpawnAtActorInstruction, String> {
+    Ok(SpawnAtActorInstruction {
+        creature_entry: nonzero_u32(entry, "spawn creature entry")?,
+        target: parse_target(target)?,
+        lifetime_ms: parse_u32(lifetime)?,
+    })
 }
 
 fn nonzero_u32(value: &str, label: &str) -> Result<u32, String> {
@@ -1510,6 +1544,18 @@ mod tests {
                 ..
             })
         ));
+        for (encoded, rule) in [
+            ("spawn-at-actor:6911:self:0:manual", SummonDespawn::Manual),
+            ("summon:6911:3:opponent:at-death", SummonDespawn::AtDeath),
+        ] {
+            let despawn = match parse_instruction(encoded).unwrap() {
+                CreatureInstruction::RuledSpawnAtActor(spawn) => spawn.despawn,
+                CreatureInstruction::RuledSummon(summon) => summon.despawn,
+                other => panic!("{encoded} decoded to {other:?}"),
+            };
+            assert_eq!(despawn, rule, "{encoded}");
+        }
+        assert!(parse_instruction("summon:6911:3:opponent:forever").is_err());
         assert!(matches!(
             parse_instruction("remove-aura:8909:self").unwrap(),
             CreatureInstruction::RemoveAura(RemoveAuraInstruction { spell_id: 8909, .. })

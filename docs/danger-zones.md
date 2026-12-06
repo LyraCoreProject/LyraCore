@@ -1564,6 +1564,18 @@ a spell.
 family straight after the publish; until then a repair request repairs nothing and a damaged item
 cannot be sold.
 
+### Script summon type migration
+
+The stored `SummonDespawn` gains `AtDeath`, `CorpseTimed`, `WithCorpse`, `Manual` and `TimedDeath`,
+and `CreatureInstruction` gains `RuledSummon` and `RuledSpawnAtActor`, all after the existing
+variants and without changing either type's size. The publish deletes no data, disconnects no client
+and needs no `debug_repair_after_publish`.
+
+Reimport with `--family creature-ai` and the updated importer, as for the [quest and gossip script
+migration](#quest-and-gossip-script-migration), on each Shard of a split Realm. Until then an EventAI
+summon leaves at death as before and the newly translated scripts stay out. A Module older than the
+importer refuses the new definitions.
+
 ### Taxi multi-hop migration
 
 `game_active_taxi_flight` gains `current_leg_index`, END-appended with default 0, and the private

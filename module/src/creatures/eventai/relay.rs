@@ -332,7 +332,6 @@ impl RelayMove {
 
 impl RelaySummon {
     fn parse(fields: &[&str]) -> Result<Self, String> {
-        use super::mobility::SummonDespawn;
         let Some((spawn, [despawn, count, distance, temporary, dead, relay, attack])) =
             fields.split_first_chunk::<8>()
         else {
@@ -345,15 +344,7 @@ impl RelaySummon {
         let count = parse_u32(count)?;
         Ok(Self {
             spawn: RelaySpawnCreature::parse(spawn)?,
-            despawn: match *despawn {
-                "timed-or-dead" => SummonDespawn::TimedOrDead,
-                "timed-or-corpse" => SummonDespawn::TimedOrCorpse,
-                "timed" => SummonDespawn::Timed,
-                "timed-out-of-combat" => SummonDespawn::TimedOutOfCombat,
-                "timed-combat-or-dead" => SummonDespawn::TimedCombatOrDead,
-                "timed-combat-or-corpse" => SummonDespawn::TimedCombatOrCorpse,
-                rule => return Err(format!("unknown relay summon despawn rule: {rule}")),
-            },
+            despawn: super::mobility::SummonDespawn::from_name(despawn)?,
             limit: if count == 0 {
                 None
             } else {
@@ -1011,14 +1002,10 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
                 step.source_order
             ))
         }
-        RelayInstruction::Emote(emote)
-            if emote.emote_ids.is_empty() || emote.emote_ids.contains(&0) =>
-        {
-            Err(format!(
-                "relay {relay_id} step {} has no emote",
-                step.source_order
-            ))
-        }
+        RelayInstruction::Emote(emote) if emote.emote_ids.is_empty() => Err(format!(
+            "relay {relay_id} step {} has no emote",
+            step.source_order
+        )),
         RelayInstruction::ActivateObject(_)
             if !matches!(
                 step.participants.target,
@@ -2240,8 +2227,8 @@ fn place_summon(
             z: spawn.z,
             orientation: spawn.orientation,
             lifetime_ms: spawn.despawn_ms,
+            despawn,
         },
-        despawn,
         spawn.active,
         spawn.run_by_default,
     )

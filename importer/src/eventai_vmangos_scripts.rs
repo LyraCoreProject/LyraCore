@@ -219,6 +219,24 @@ pub(super) fn choices(command: &Command) -> Result<Vec<u32>, String> {
     Ok(choices)
 }
 
+/// The Module's name for a vmangos `TempSummonType`.
+pub(super) fn despawn_rule(summon_type: i32) -> Option<&'static str> {
+    Some(match summon_type {
+        1 => "timed-or-dead",
+        2 => "timed-or-corpse",
+        3 => "timed",
+        4 => "timed-out-of-combat",
+        5 => "at-death",
+        6 => "corpse-timed",
+        7 => "with-corpse",
+        8 => "manual",
+        9 => "timed-combat-or-dead",
+        10 => "timed-combat-or-corpse",
+        11 => "timed-death",
+        _ => return None,
+    })
+}
+
 // vmangos eDataFlags: swap initial targets, swap final targets, target self, abort on failure.
 const SWAP_INITIAL: u32 = 1;
 const SWAP_FINAL: u32 = 2;
@@ -472,7 +490,8 @@ impl Compiling<'_> {
                     format!("talk-as:{chat}:{}", joined(&ids))
                 })
             }
-            1 if a != 0 && c.ints[0] == 0 => {
+            // Emote 0 clears the emote state a creature holds.
+            1 if c.ints[0] == 0 => {
                 let count = 1 + c.longs[1..].iter().take_while(|id| **id != 0).count();
                 Ok(format!("emote:{}", joined(&c.longs[..count])))
             }
@@ -674,16 +693,7 @@ impl Compiling<'_> {
         if flags & !(SET_RUN | ACTIVE | UNIQUE | UNIQUE_TEMP) != 0 {
             return Err(self.refused("flags"));
         }
-        // The timed TempSummonTypes; the Module has the rule of each.
-        let despawn = match despawn_type {
-            1 => "timed-or-dead",
-            2 => "timed-or-corpse",
-            3 => "timed",
-            4 => "timed-out-of-combat",
-            9 => "timed-combat-or-dead",
-            10 => "timed-combat-or-corpse",
-            _ => return Err(self.refused("despawn-type")),
-        };
+        let despawn = despawn_rule(despawn_type).ok_or_else(|| self.refused("despawn-type"))?;
         let attacks = match attack_target {
             -1 => false,
             // vmangos `ToUnit` of a GameObject target leaves the summon no one to attack.
@@ -716,7 +726,7 @@ impl Compiling<'_> {
             u8::from(flags & SET_RUN != 0),
             u8::from(flags & UNIQUE == 0),
             // vmangos IsRespawnableTempSummonType: these count the dead too.
-            u8::from(matches!(despawn_type, 3 | 4)),
+            u8::from(matches!(despawn_type, 3 | 4 | 8)),
             u8::from(attacks),
         ))
     }
@@ -802,6 +812,18 @@ mod tests {
         );
         assert_eq!(plan.quest_event_entries, BTreeSet::from([41]));
         assert_eq!(plan.broadcast_rows.len(), 1);
+    }
+
+    // vmangos `Unit::HandleEmote` clears UNIT_NPC_EMOTESTATE for emote 0.
+    #[test]
+    fn an_emote_of_zero_clears_the_state_and_can_be_one_random_choice() {
+        let source = source();
+        for (choices, expected) in [([0; 4], "emote:0"), ([0, 10, 0, 0], "emote:0.10")] {
+            assert_eq!(
+                compiled(&source, &[step(1, choices)]).unwrap(),
+                [format!("source>optional-selected,{expected}")]
+            );
+        }
     }
 
     #[test]
@@ -1078,11 +1100,24 @@ mod tests {
         for (despawn_type, rule) in [
             (2, "timed-or-corpse"),
             (4, "timed-out-of-combat"),
+            (5, "at-death"),
+            (6, "corpse-timed"),
+            (7, "with-corpse"),
+            (8, "manual"),
             (9, "timed-combat-or-dead"),
             (10, "timed-combat-or-corpse"),
+            (11, "timed-death"),
         ] {
             let steps = compiled(&source, &[with_ints([0, 0, -1, despawn_type])]).unwrap();
             assert!(steps[0].contains(&format!(":4:{rule}:0:50:")), "{steps:?}");
+        }
+        // UNIQUE_TEMP counts the dead for the types vmangos respawns.
+        for (despawn_type, counts_dead) in [(7, 0), (8, 1)] {
+            let steps = compiled(&source, &[with_ints([8, 0, -1, despawn_type])]).unwrap();
+            assert!(
+                steps[0].ends_with(&format!(":2:50:1:{counts_dead}:0:0")),
+                "{steps:?}"
+            );
         }
         for (command, reason) in [
             (
@@ -1094,8 +1129,8 @@ mod tests {
             ),
             (with_ints([0x10, 20, 0, 1]), "command:10:flags"),
             (with_ints([1 | 8, 20, 1, 1]), "command:10:attack-target"),
-            (with_ints([1 | 8, 20, 0, 7]), "command:10:despawn-type"),
-            (with_ints([1 | 8, 20, 0, 8]), "command:10:despawn-type"),
+            (with_ints([1 | 8, 20, 0, 0]), "command:10:despawn-type"),
+            (with_ints([1 | 8, 20, 0, 12]), "command:10:despawn-type"),
             (
                 Command {
                     position: [0.0; 4],
@@ -1210,7 +1245,6 @@ mod tests {
             (step(4, [147, 16, 1, 0]), "command:4:flags"),
             (step(4, [46, 2, 1, 0]), "command:4:flags"),
             (step(4, [9, 16, 1, 0]), "command:4:field"),
-            (step(1, [0; 4]), "command:1:parameters"),
         ] {
             assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
         }
