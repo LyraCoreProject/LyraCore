@@ -21,11 +21,7 @@ you can read the report before anything changes.
    `LYRACORE_MIGRATION_CHARACTERS_URL` to keep the password off the command line.
 4. Write a plan:
 
-   ```bash
-   cargo run --release -p lyracore-migrator -- plan \
-     --source-kind vmangos --source vmangos-main \
-     --server local --database lyracore --out plan.json
-   ```
+   Run `lyracore-migrator plan` with `--source-kind`, `--source`, `--server`, `--database` and `--out`.
 
    `--source` is the Migration Source label. Use the same label on every run against this source.
    `--account NAME` limits the plan to named Accounts and can repeat.
@@ -37,9 +33,7 @@ you can read the report before anything changes.
    apply: a Character that does not migrate loses its place in what other Characters bring.
 6. Apply the plan:
 
-   ```bash
-   cargo run --release -p lyracore-migrator -- apply --server local --database lyracore plan.json
-   ```
+   Run `lyracore-migrator apply` on the plan.
 
    Each Character is one reducer call. A refusal is printed and the next Character continues.
    Fix the cause, write a new plan and apply it again. Migrated Characters are skipped. `apply`
@@ -51,11 +45,8 @@ its owner can read; keep it as private as the realmd database. `apply` passes ea
 `spacetime` command line, where other local users can read it while the call runs, so run it on a
 host only Operators use. For a remote source, add `?require_ssl=true` to the MySQL URL.
 
-The tool checks every column that it reads against the Source Profile of `--source-kind` before it
-reads rows. A missing column or a column of another type stops the run with its name. The profiles
-are in `migrator/src/read.rs`. The vmangos profile follows vmangos after its 2025-04-28 migration,
-which moved the inn flag into `characters.character_flags`; an older vmangos source must apply its
-migrations first.
+The tool checks every column it reads against the Source Profile in `migrator/src/read.rs` and stops
+with the column name on a mismatch. An older vmangos source must apply its migrations first.
 
 ## Reducers
 
@@ -82,8 +73,8 @@ rerun never brings back a Character that its player deleted.
 | Level, XP, money, played time | Level 1 to 60. XP must stay below the next level; at the cap it is zero. |
 | Position | Kept on a continent. A Character in an Instance map, or with no position, arrives at its home bind. |
 | Home bind, rest | Kept. The last logout time and inn flag feed the normal offline rest at login. |
-| Hidden helm and cloak | Kept from a vmangos source's `character_flags` (0x400, 0x800). A cmangos source has none, so its Characters show both. A plan written before this field reads as nothing hidden. |
-| PvP Flag, `/pvp` toggle | Kept from a vmangos source's `character_flags` (0x40, 0x10000). The first login starts a fresh 5-minute countdown. A cmangos source has none, so its Characters arrive unflagged. A plan written before these fields reads as unflagged. |
+| Hidden helm and cloak | Kept from a vmangos source's `character_flags`. A cmangos source has none, so its Characters show both. A plan written before this field reads as nothing hidden. |
+| PvP Flag, `/pvp` toggle | Kept from a vmangos source's `character_flags`. The first login starts a fresh 5-minute countdown. A cmangos source has none, so its Characters arrive unflagged. A plan written before these fields reads as unflagged. |
 | Items | Vanilla slots 0 to 62 and keyring slots 81 to 112 keep their address. Bag contents use the flat bag-content slot of their bag. |
 | Bank bags, large bags | This model has no bank bag slots and addresses 18 slots in each bag. A bank bag, its contents and Items past slot 18 of a bag move to the first free bank, backpack or bag slot whose bag can hold them, or the Character is refused. |
 | Item state | Entry, stack, durability (capped at the template), permanent enchantment, random property and soulbound. A Letter Copy gets its own Item Text row. |
@@ -91,7 +82,7 @@ rerun never brings back a Character that its player deleted.
 | Skills, action buttons | Kept. First login adds a missing combat skill at the level cap, as for any existing Character. Buttons are 0 to 119. |
 | Reputation | Earned standing is added to the Character's base standing, the faction's Faction.dbc slot for its race and class, and the at-war flag is kept. The faction must have a reputation index. A faction that is neither visible nor away from its base stays behind and starts from its Faction.dbc default flags. |
 | Quests | Rewarded quests and up to 20 quest log entries. A rewarded quest that cannot be repeated stays out of the log. Only a timed quest keeps its deadline. Kill and GameObject counters restart at zero, because the catalogue does not keep each objective's source slot; item objectives count the inventory as usual. |
-| Hunter pet | The active Hunter pet keeps its creature, name, rename right, level, XP, loyalty and happiness (capped at 1,000,000). Its care clock starts at migration. Only a Hunter may bring one, and the creature must be an imported beast. Only the active pet migrates, so stabled pets are reported and stay behind. Pet spells and summoned pets such as Warlock demons do not migrate. |
+| Hunter pet | The active Hunter pet keeps its creature, name, rename right, level, XP, loyalty and happiness (capped at 1,000,000). Its care clock starts at migration. Only a Hunter may bring one, and the creature must be an imported beast. Only the active pet migrates, so stabled pets are reported and stay behind. It keeps the spells this Realm has, with their autocast state, and its saved bar; a bar that is not ten buttons in known states arrives as a new bar, and a button for a spell the pet does not know arrives empty. It keeps its react state and the cost and time of its last untraining. Its cooldowns, its saved Auras and summoned pets such as Warlock demons do not migrate. |
 | Explored zones, taxi nodes | Explored bits map to areas by area bit. Taxi nodes map by `TaxiNodes.dbc` id. |
 
 Every referenced item, spell, skill, faction, quest, area and taxi node must exist in the Shard's

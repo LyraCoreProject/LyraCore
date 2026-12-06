@@ -375,12 +375,6 @@ symbol = "creature_display_info_addon"
 evidence = "Tier 1 two_character_visibility and __opposite_faction at harness 004d8d74: field_129 is 0.306 for human male display 49 and 0.372 for orc male display 51 in the reference, field_130 is 1.5 for both; both fields are absent in core for both recipients. At d9173eca, Unit.cpp Unit::UpdateModelData sets UNIT_FIELD_BOUNDINGRADIUS and UNIT_FIELD_COMBATREACH from the display's addon row."
 
 [[known_gaps]]
-description = "Creature CREATE never sends UNIT_FIELD_COMBATREACH or UNIT_FIELD_BOUNDINGRADIUS, so the client never learns a creature's combat reach or model radius. vmangos sets both from the display's creature_display_info_addon row, scaled by the creature's scale."
-path = "crates/lyracore-protocol/src/codec/entity.rs"
-symbol = "build_create_object"
-evidence = "Source reading, not measured. The creature branch of build_create_object sets neither field. At d9173eca, Unit.cpp Unit::UpdateModelData sets UNIT_FIELD_BOUNDINGRADIUS and UNIT_FIELD_COMBATREACH: https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L9364"
-
-[[known_gaps]]
 description = "Fixture gap: the visibility fixture installs no race rows, so the orc Character falls back to the human display 49 and faction template 1. Add ChrRaces rows for races 1 and 2 to the visibility fixture in a separate change."
 path = "module/tests/conformance/tier1.rs"
 symbol = "seed_visibility_world"
@@ -411,10 +405,10 @@ symbol = "resolve_aura_params"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandleAuraModRangedHaste applies the percent to RANGED_ATTACK only, while Aura::HandleModMeleeSpeedPct applies it to BASE_ATTACK and OFF_ATTACK. The importer maps ModAttackspeed, ModMeleeHaste, ModRangedHaste and ModRangedAmmoHaste to the one SPEED_SWING Aura kind."
 
 [[known_gaps]]
-description = "Only a unit's raid sees its real health. An Empathy (Beast Lore) caster and a charmer still see a percent, because the Module models neither the Empathy Aura nor a charmer."
+description = "Only a unit's raid sees its real health; a charmed creature counts as its charmer's, and a charmed Character as its Character charmer's while still seeing its own. An Empathy (Beast Lore) caster still sees a percent, because the Module does not model the Empathy Aura."
 path = "module/src/native/health.rs"
-symbol = "visible_health"
-evidence = "Review of PR 1040. At d9173eca, Player.cpp Player::CanSeeHealthOf takes the owner from GetCharmerOrOwnerPlayerOrPlayerItself, and Player::CanSeeSpecialInfoOf shows raw health to the caster of a SPELL_AURA_EMPATHY Aura on the target."
+symbol = "health_owner"
+evidence = "Review of PR 1040. At d9173eca, Player.cpp Player::CanSeeSpecialInfoOf shows raw health to the caster of a SPELL_AURA_EMPATHY Aura on the target."
 
 [[known_gaps]]
 description = "A pet's owner never receives the pet's attack power multiplier (an owner-only field): neither CREATE nor VALUES writes it. vmangos writes AP_MOD_PCT - 1 to the update field."

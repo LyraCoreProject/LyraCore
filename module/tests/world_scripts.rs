@@ -1,0 +1,290 @@
+// vmangos d9173eca WaypointMovementGenerator::OnArrived and GetResetPosition, GameObject::Use and
+// Map::ScriptCommand_RespawnGameObject.
+mod support;
+
+use std::time::Duration;
+
+use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::packed_gameobject_spawn_guid;
+use lyracore_shared::eventai::ScriptTable;
+use support::{number, poll_until, Row, Standalone};
+
+const CHARACTER: u64 = 1;
+const FIRST_POINT: u64 = 5_152_001;
+const SECOND_POINT: u64 = 5_152_002;
+const HOUR_MS: u32 = 3_600_000;
+const BUTTON_ENTRY: u32 = 5_152_100;
+const SUMMONED_ENTRY: u32 = 5_152_101;
+// vmangos GAMEOBJECT_TYPE_BUTTON and GAMEOBJECT_TYPE_GOOBER.
+const BUTTON: u8 = 1;
+const GOOBER: u8 = 10;
+
+fn publish(name: &str) -> Standalone {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
+    shard
+}
+
+fn entity(shard: &Standalone, guid: u64) -> Row {
+    shard
+        .query_rows(&format!(
+            "SELECT * FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .pop()
+        .unwrap_or_else(|| panic!("unit {guid} must be in the world"))
+}
+
+fn reached_waypoint(shard: &Standalone, guid: u64) -> Option<u64> {
+    shard
+        .query_rows(&format!(
+            "SELECT reached_waypoint FROM game_creature_patrol WHERE creature_guid = {guid}"
+        ))
+        .pop()
+        .map(|row| number(&row, "reached_waypoint"))
+}
+
+fn returning_home(shard: &Standalone, guid: u64) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT creature_guid FROM game_creature_ai_returning_home WHERE creature_guid = {guid}"
+        ))
+        .is_empty()
+}
+
+fn leg_end(shard: &Standalone, guid: u64) -> Option<(f32, f32)> {
+    shard
+        .query_rows(&format!(
+            "SELECT dx, dy FROM game_creature_spline WHERE guid = {guid}"
+        ))
+        .pop()
+        .map(|leg| (number(&leg, "dx"), number(&leg, "dy")))
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_patroller_walks_back_to_the_waypoint_where_it_left_its_path() {
+    let shard = publish("world-scripts-patrol-home");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_sql("UPDATE game_world_entity SET godmode = true WHERE guid = 1");
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "2"],
+    );
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .map(|row| number::<u64>(row, "guid"))
+        .max()
+        .expect("the spawned wolf must exist");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = true, health = 1000, \
+         max_health = 1000 WHERE guid = {wolf}"
+    ));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
+    ));
+    shard.insert_row(
+        "game_creature_ai_state",
+        &[
+            ("creature_guid", &wolf),
+            ("engagement_id", &1),
+            ("react_state", &0u8),
+        ],
+    );
+    let at = entity(&shard, wolf);
+    let (x, y, z): (f32, f32, f32) = (number(&at, "x"), number(&at, "y"), number(&at, "z"));
+    // Beyond the 15 yd leash of the fight at the Character's feet, so the way back is a walk.
+    let second = (x + 30.0, y);
+    for (id, ahead, wait_ms) in [(FIRST_POINT, 20.0f32, 0u32), (SECOND_POINT, 30.0, HOUR_MS)] {
+        shard.insert_row(
+            "game_creature_waypoint",
+            &[
+                ("id", &id),
+                ("creature_guid", &wolf),
+                ("x", &(x + ahead)),
+                ("y", &y),
+                ("z", &z),
+                ("wait_ms", &wait_ms),
+                ("orientation", &100.0f32),
+                ("wander_yd", &0.0f32),
+                ("script_id", &0u32),
+            ],
+        );
+    }
+
+    for _ in 0..60 {
+        if reached_waypoint(&shard, wolf) == Some(SECOND_POINT) {
+            break;
+        }
+        shard.assert_call("debug_advance_roll_batch", &["10"]);
+    }
+    assert_eq!(
+        reached_waypoint(&shard, wolf),
+        Some(SECOND_POINT),
+        "the patrol starts at its first point and arrives at the second"
+    );
+
+    shard.assert_call("debug_engage", &[&wolf.to_string(), "1"]);
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    // Nothing disengages it: the fight is gone and its combat time runs out.
+    shard.assert_sql(&format!(
+        "DELETE FROM game_melee_attack WHERE attacker_guid = {wolf}"
+    ));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_threat WHERE creature_guid = {wolf}"
+    ));
+    let mut home_leg = None;
+    for _ in 0..200 {
+        shard.assert_call("debug_advance_roll_batch", &["5"]);
+        if returning_home(&shard, wolf) {
+            home_leg = leg_end(&shard, wolf).or(home_leg);
+        } else if home_leg.is_some() {
+            break;
+        }
+    }
+    let (dx, dy) = home_leg.expect("vmangos Creature::OnLeaveCombat takes a patroller home");
+    // The walk home stops once home is inside the 15 yd leash, so it ends short of the point.
+    assert!(
+        (dx - second.0).hypot(dy - second.1) < (dx - x).hypot(dy - y),
+        "the walk home heads for the waypoint it last reached, {second:?}, not its spawn \
+         ({x}, {y}); it ended at ({dx}, {dy})"
+    );
+    assert!(
+        !returning_home(&shard, wolf),
+        "the patroller arrives where it left its path"
+    );
+
+    // Back on its path it reaches its first point, then waits an hour at its second.
+    let reaches = |point| advance_until(&shard, || reached_waypoint(&shard, wolf) == Some(point));
+    assert!(
+        reaches(FIRST_POINT) && reaches(SECOND_POINT),
+        "the patroller goes on along its path"
+    );
+    let at = entity(&shard, wolf);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {}, y = {} WHERE guid = {CHARACTER}",
+        number::<f32>(&at, "x") + 1.0,
+        number::<f32>(&at, "y")
+    ));
+    shard.assert_call("debug_engage", &[&wolf.to_string(), "1"]);
+    shard.assert_call("debug_advance_roll_batch", &["10"]);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_melee_attack WHERE attacker_guid = {wolf}"
+    ));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_threat WHERE creature_guid = {wolf}"
+    ));
+    assert!(
+        reaches(FIRST_POINT),
+        "vmangos WaypointMovementGenerator::Reset ends the hour's wait a fight at the point cut \
+         short, so the patroller walks on to its first point"
+    );
+}
+
+/// Advances the virtual clock five batches at a time until `done`, at most 200 times.
+fn advance_until(shard: &Standalone, done: impl Fn() -> bool) -> bool {
+    for _ in 0..200 {
+        if done() {
+            return true;
+        }
+        shard.assert_call("debug_advance_roll_batch", &["5"]);
+    }
+    done()
+}
+
+fn spawn_gameobject(shard: &Standalone, entry: u32, type_id: u8, x: f32) {
+    let args = [
+        entry.to_string(),
+        type_id.to_string(),
+        "10".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        x.to_string(),
+        "100".to_string(),
+        "100".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+        "0".to_string(),
+    ];
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+}
+
+fn shown(shard: &Standalone, guid: u64) -> bool {
+    shard.query_rows(&format!(
+        "SELECT despawned FROM game_gameobject WHERE guid = {guid}"
+    ))[0]["despawned"]
+        == "false"
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_time() {
+    let shard = publish("world-scripts-button");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
+    ));
+    spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
+    spawn_gameobject(&shard, SUMMONED_ENTRY, GOOBER, 104.0);
+    let summoned = packed_gameobject_spawn_guid(SUMMONED_ENTRY);
+    shard.insert_row("game_gameobject_summoned_spawn", &[("guid", &summoned)]);
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET despawned = true WHERE guid = {summoned}"
+    ));
+    // vmangos keys `gameobject_scripts` by the spawn's guid, which is the template entry here.
+    // The Character who uses the button is the script's source, so it summons the wolf.
+    let steps = format!(
+        "0,0,0,source>source,failure-policy:continue\
+         ~0,0,1,source>optional-selected,respawn-gameobject:{summoned}:5\
+         ~0,0,2,source>optional-selected,summon:{TEST_WOLF_ENTRY}:60000:0:0:102:100:100:0:\
+         timed:0:0:0:0:0:0"
+    );
+    let packed = format!("{},{BUTTON_ENTRY};{steps}", ScriptTable::GameObject as u8);
+    shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
+
+    shard.assert_call(
+        "debug_use_gameobject_entry",
+        &[&CHARACTER.to_string(), &BUTTON_ENTRY.to_string()],
+    );
+    assert!(
+        poll_until(Duration::from_secs(10), || shown(&shard, summoned)),
+        "the button's script shows the summoned spawn"
+    );
+    assert!(
+        poll_until(Duration::from_secs(10), || !shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+            ))
+            .is_empty()),
+        "a script a Character starts summons beside the Character"
+    );
+    let hides_at: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT respawn_at_micros FROM game_gameobject WHERE guid = {summoned}"
+        ))[0],
+        "respawn_at_micros",
+    );
+    assert_ne!(hides_at, 0, "the summon lasts the command's seconds");
+    assert!(
+        poll_until(Duration::from_secs(30), || !shown(&shard, summoned)),
+        "the summoned spawn hides again when its time is up"
+    );
+    assert_eq!(
+        number::<u64>(
+            &shard.query_rows(&format!(
+                "SELECT respawn_at_micros FROM game_gameobject WHERE guid = {summoned}"
+            ))[0],
+            "respawn_at_micros"
+        ),
+        0,
+        "a hidden summoned spawn waits for its next summon, not a respawn"
+    );
+}

@@ -5,8 +5,10 @@ use spacetimedb::{ReducerContext, Table};
 
 use crate::game_world_entity;
 
+mod arathi;
 mod battle;
 mod debug;
+mod opening;
 mod queue;
 pub(crate) mod rewards;
 mod rules;
@@ -14,10 +16,13 @@ pub(crate) mod tables;
 mod warsong;
 
 pub(crate) use battle::{leave, Departure};
+pub(crate) use opening::{complete as complete_opening, start as start_opening};
 pub(crate) use queue::{JoinRefusal, JoinSource};
 pub(crate) use tables::{
-    sweep_delete_game_battleground_player, sweep_delete_game_battleground_queue_player,
-    sweep_transfer_game_battleground_player, sweep_transfer_game_battleground_queue_player,
+    sweep_delete_game_battleground_opening, sweep_delete_game_battleground_player,
+    sweep_delete_game_battleground_queue_player, sweep_delete_game_battleground_score,
+    sweep_transfer_game_battleground_opening, sweep_transfer_game_battleground_player,
+    sweep_transfer_game_battleground_queue_player, sweep_transfer_game_battleground_score,
 };
 
 use tables::{
@@ -200,7 +205,16 @@ pub(crate) fn release_graveyard(
 ) -> Option<(crate::graveyard::Graveyard, u64)> {
     let (battleground, player) = participation(ctx, character_guid)?;
     let side = Side::from_index(player.side)?;
-    let id = rules::of(battleground.kind)?.graveyard(&battleground, side);
+    let at = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(character_guid)
+        .map_or((0.0, 0.0), |ghost| {
+            let stands = crate::world::position(ctx, &ghost);
+            (stands.x, stands.y)
+        });
+    let id = rules::of(battleground.kind)?.graveyard(ctx, &battleground, side, at);
     let graveyard = battle::safe_loc(ctx, id, None)?;
     Some((graveyard, battleground.instance_id))
 }
@@ -210,9 +224,9 @@ pub(crate) fn spirit_released(ctx: &ReducerContext, character_guid: u64) {
 }
 
 pub(crate) use battle::{
-    arrived, character_killed, initial_world_states, logged_out, moved, positions, raid_mates,
-    raid_members, raid_of, restore_at_login, scoreboard, spirit_guide_time, team_chat_audience,
-    teleporting,
+    arrived, casts_refused, character_killed, initial_world_states, logged_out, moved, positions,
+    raid_mates, raid_members, raid_of, restore_at_login, scoreboard, spirit_guide_time,
+    team_chat_audience, teleporting,
 };
 
 /// CMSG_AREA_SPIRIT_HEALER_QUEUE.

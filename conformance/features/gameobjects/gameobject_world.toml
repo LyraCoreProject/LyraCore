@@ -95,12 +95,6 @@ symbol = "collect_gameobject_spawns"
 evidence = "Compatibility Manifest gameobjects.spawn-flags; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "gameobjects.summoned-spawn full-world 467, alliance-single 52: Negative respawn times do not restrict placement to a summon."
-path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "Compatibility Manifest gameobjects.summoned-spawn; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "gameobjects.visibility full-world 4, alliance-single 0: Per-spawn visibility distance is not represented."
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"

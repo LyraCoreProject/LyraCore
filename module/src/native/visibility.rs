@@ -469,14 +469,25 @@ pub(super) fn broadcast_aoi(
     });
 }
 
-pub(crate) fn motion(ctx: &ReducerContext, mover_guid: u64, opcode: u16, movement_info: &[u8]) {
+pub(crate) fn motion(
+    ctx: &ReducerContext,
+    mover_guid: u64,
+    opcode: u16,
+    relayed: &crate::world::RelayedMotion<'_>,
+) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
     if let Some((opcode, body)) =
-        codec::build_movement_relay_raw(u32::from(opcode), mover_guid, movement_info)
+        codec::build_movement_relay_raw(u32::from(opcode), mover_guid, relayed.body)
     {
-        broadcast(ctx, mover_guid, opcode, body, true);
+        let audience = super::NativeAoi {
+            layer: WORLD_ENTITY,
+            entity_guid: mover_guid,
+            exclude_connection: super::world_session(ctx, relayed.sender_guid)
+                .map(|session| session.connection_id),
+        };
+        broadcast_aoi(ctx, audience, opcode, body);
     }
 }
 
@@ -758,6 +769,14 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
     }
     if old.unit_bytes_2 != new.unit_bytes_2 {
         let m = codec::build_sheath_values(new.guid, new.unit_bytes_2);
+        out.push(values(m));
+    }
+    if !is_player && (old.unit_bytes_1 != new.unit_bytes_1 || old.emote_state != new.emote_state) {
+        let m = codec::build_creature_pose_values(
+            new.guid,
+            (old.unit_bytes_1 != new.unit_bytes_1).then_some(new.unit_bytes_1),
+            (old.emote_state != new.emote_state).then_some(new.emote_state),
+        );
         out.push(values(m));
     }
     if is_player && (old.player_flags != new.player_flags || old.unit_bytes_1 != new.unit_bytes_1) {

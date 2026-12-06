@@ -67,10 +67,7 @@ fn explicit_paths_match_the_live_subject_and_path_zero_uses_the_spawn_route() {
 
     world.eventai_paths.borrow_mut().insert(
         (WOLF as u32, MAP + 1, 7),
-        vec![Waypoint {
-            id: 1,
-            at: p(40.0, 40.0, 10.0),
-        }],
+        vec![Waypoint::passing(1, p(40.0, 40.0, 10.0))],
     );
     assert!(!apply(
         &mut world,
@@ -81,14 +78,8 @@ fn explicit_paths_match_the_live_subject_and_path_zero_uses_the_spawn_route() {
     world.eventai_paths.borrow_mut().insert(
         (WOLF as u32, MAP, 7),
         vec![
-            Waypoint {
-                id: 1,
-                at: p(0.0, 0.0, 10.0),
-            },
-            Waypoint {
-                id: 2,
-                at: p(0.0, 8.0, 10.0),
-            },
+            Waypoint::passing(1, p(0.0, 0.0, 10.0)),
+            Waypoint::passing(2, p(0.0, 8.0, 10.0)),
         ],
     );
     assert!(apply(

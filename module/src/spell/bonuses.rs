@@ -110,7 +110,9 @@ fn weapon_damage_mods(ctx: &ReducerContext, unit: &crate::WorldEntity, slot: u8)
         let Some(header) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
             continue;
         };
-        let applies = if !unit.is_player() || header.equipped_item_class == -1 {
+        let applies = if !unit.is_player() {
+            aura.eff_p0 & i32::from(unit.melee_school_mask()) != 0
+        } else if header.equipped_item_class == -1 {
             aura.eff_p0 & 1 != 0
         } else {
             (aura.eff_p0 & 1 != 0 || matches!(unit.class(), 5 | 8 | 9))
@@ -277,6 +279,7 @@ pub(crate) fn damage_taken_multiplier(ctx: &ReducerContext, target: u64, school:
 pub(crate) struct WeaponDamageTaken {
     flat: i32,
     multiplier: f32,
+    physical: bool,
 }
 
 impl WeaponDamageTaken {
@@ -284,15 +287,20 @@ impl WeaponDamageTaken {
     pub(crate) const NONE: Self = Self {
         flat: 0,
         multiplier: 1.0,
+        physical: true,
     };
 
-    pub(crate) fn of(ctx: &ReducerContext, target: u64) -> Self {
+    pub(crate) fn of(ctx: &ReducerContext, target: u64, school_mask: u8) -> Self {
         Self {
             flat: auras_on(ctx, target)
-                .filter(|aura| aura.eff_kind == A_MOD_DAMAGE_TAKEN_FLAT && aura.eff_p0 & 1 != 0)
+                .filter(|aura| {
+                    aura.eff_kind == A_MOD_DAMAGE_TAKEN_FLAT
+                        && aura.eff_p0 & i32::from(school_mask) != 0
+                })
                 .map(|aura| amount(&aura))
                 .sum(),
-            multiplier: damage_taken_multiplier(ctx, target, 1),
+            multiplier: damage_taken_multiplier(ctx, target, school_mask),
+            physical: school_mask == crate::spell::SCHOOL_MASK_PHYSICAL,
         }
     }
 
@@ -300,12 +308,18 @@ impl WeaponDamageTaken {
         if damage == 0 {
             return 0;
         }
-        ((damage as f32 + self.flat as f32) * self.multiplier).max(0.0) as u32
+        // vmangos: a flat reduction takes at most half of a magic melee hit.
+        let flat = if self.physical {
+            self.flat
+        } else {
+            self.flat.max(-(damage as i32 / 2))
+        };
+        ((damage as f32 + flat as f32) * self.multiplier).max(0.0) as u32
     }
 }
 
 pub(crate) fn weapon_damage_taken(ctx: &ReducerContext, target: u64, damage: u32) -> u32 {
-    WeaponDamageTaken::of(ctx, target).apply(damage)
+    WeaponDamageTaken::of(ctx, target, crate::spell::SCHOOL_MASK_PHYSICAL).apply(damage)
 }
 
 pub(crate) fn healing_taken(

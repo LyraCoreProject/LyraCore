@@ -1,0 +1,161 @@
+//! A loot row's condition: vmangos `LootStoreItem::AllowedForTeam` at the roll and
+//! `LootItem::AllowedForPlayer` for each looter. docs/schema.md#conditions has the rules.
+
+use spacetimedb::ReducerContext;
+
+use crate::condition::{Check, Party};
+use crate::game_world_entity;
+
+/// The looters a dropped row's condition lets take it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Viewers {
+    All,
+    /// Some looters but not all, in looter order.
+    Only(Vec<u64>),
+    Nobody,
+    /// A fill with no fixed looters, such as a chest: each viewer is checked as it views and takes.
+    Each,
+}
+
+/// The looters and Loot Source of one fill. A fill with no conditional row reads nothing; one with
+/// conditional rows reads each looter's facts once, whatever the number of rows.
+pub(crate) struct LootConditions<'a> {
+    ctx: &'a ReducerContext,
+    source: Option<Party>,
+    looters: Vec<u64>,
+    /// The Character whose team vmangos `Loot::GetTeam` reads. Only body loot has one; any other
+    /// fill is vmangos `TEAM_CROSSFACTION`.
+    owner: Option<u64>,
+    unattended: Option<Check<'a>>,
+    checks: Vec<Check<'a>>,
+}
+
+impl<'a> LootConditions<'a> {
+    /// A fill with no owner: a chest, gathering node, skinning, fishing, item or pickpocket fill.
+    pub(crate) fn new(ctx: &'a ReducerContext, source: Option<Party>, looters: &[u64]) -> Self {
+        Self {
+            ctx,
+            source,
+            looters: looters.to_vec(),
+            owner: None,
+            unattended: None,
+            checks: Vec::new(),
+        }
+    }
+
+    /// A creature's body loot, owned by its looters' team as in vmangos
+    /// `Creature::GenerateLootForBody`.
+    pub(crate) fn for_body(ctx: &'a ReducerContext, corpse_guid: u64, looters: &[u64]) -> Self {
+        Self {
+            owner: looters.first().copied(),
+            ..Self::new(ctx, source_of(corpse_guid), looters)
+        }
+    }
+
+    /// vmangos `LootStoreItem::AllowedForTeam`, which only a grouped row asks. A root team
+    /// condition must name the owner's team, and a condition that reads no Character must hold
+    /// with no target. As in vmangos `LootGroup::Roll`, a fill with no owner picks equal-chance
+    /// members without their conditions, and each viewer's check then hides the ones it refuses.
+    pub(crate) fn at_roll(&mut self, row: &super::LootRow) -> bool {
+        let id = row.condition_id;
+        if id == 0 || (row.equal_chance && self.owner.is_none()) {
+            return true;
+        }
+        let ctx = self.ctx;
+        if let Some(team) = crate::condition::team(ctx, id) {
+            let loot_team = self.owner.and_then(|owner| {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(owner)
+                    .map(|unit| lyracore_shared::faction::team_for_race(unit.race()))
+            });
+            if loot_team.is_some_and(|loot_team| loot_team != team) {
+                return false;
+            }
+        }
+        if !crate::condition::usable_without_character(ctx, id) {
+            return true;
+        }
+        let source = self.source;
+        self.unattended
+            .get_or_insert_with(|| {
+                let check = Check::new(ctx);
+                match source {
+                    Some(source) => check.source(source),
+                    None => check,
+                }
+            })
+            .holds(id)
+    }
+
+    /// vmangos `LootItem::AllowedForPlayer` for each looter, with the looter as target.
+    pub(crate) fn viewers(&mut self, id: u32) -> Viewers {
+        if id == 0 {
+            return Viewers::All;
+        }
+        if self.looters.is_empty() {
+            return Viewers::Each;
+        }
+        if self.checks.is_empty() {
+            let (ctx, source) = (self.ctx, self.source);
+            self.checks = self
+                .looters
+                .iter()
+                .map(|&looter| {
+                    let check = Check::for_character(ctx, looter);
+                    match source {
+                        Some(source) => check.source(source),
+                        None => check,
+                    }
+                })
+                .collect();
+        }
+        let allowed: Vec<u64> = self
+            .looters
+            .iter()
+            .zip(&mut self.checks)
+            .filter_map(|(&looter, check)| check.holds(id).then_some(looter))
+            .collect();
+        if allowed.is_empty() {
+            Viewers::Nobody
+        } else if allowed.len() == self.looters.len() {
+            Viewers::All
+        } else {
+            Viewers::Only(allowed)
+        }
+    }
+
+    /// The drops the fill's only looter may take, for loot granted straight to the looter.
+    pub(crate) fn kept(&mut self, drops: Vec<super::LootDrop>) -> Vec<super::LootDrop> {
+        drops
+            .into_iter()
+            .filter(|drop| self.viewers(drop.condition_id) != Viewers::Nobody)
+            .collect()
+    }
+}
+
+/// The Loot Source a corpse loot row's `corpse_guid` names: a creature, a pickpocketed creature or
+/// a chest; an opened item is none.
+pub(crate) fn source_of(guid: u64) -> Option<Party> {
+    if lyracore_shared::guid::is_gameobject(guid) {
+        Some(Party::Object(guid))
+    } else if lyracore_shared::guid::is_unit(guid) {
+        Some(Party::Unit(guid))
+    } else {
+        None
+    }
+}
+
+/// Whether `taker` may see and take a row whose condition holds for only some looters.
+pub(crate) fn holds_for(ctx: &ReducerContext, corpse_guid: u64, taker: u64, id: u32) -> bool {
+    if id == 0 {
+        return true;
+    }
+    let check = Check::for_character(ctx, taker);
+    match source_of(corpse_guid) {
+        Some(source) => check.source(source),
+        None => check,
+    }
+    .holds(id)
+}

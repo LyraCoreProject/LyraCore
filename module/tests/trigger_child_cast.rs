@@ -6,8 +6,9 @@ use lyracore_package_delta::fixture_ids::{
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_PERIODIC_TRIGGER, A_STEALTH, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_STEALTH_SAFE,
-    E_DAMAGE, E_HEAL, E_TRIGGER, M_STUN, P_MECHANIC, T_SELF, T_TARGET_ANY, T_TARGET_ENEMY,
+    A_CONTROL, A_INERT, A_PERIODIC_TRIGGER, A_STEALTH, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED,
+    CAST_FLAG_STEALTH_SAFE, E_DAMAGE, E_HEAL, E_TRIGGER, M_STUN, P_MECHANIC, T_SELF, T_TARGET_ANY,
+    T_TARGET_ENEMY,
 };
 use support::{
     actor, event_rows, fence_subscription, number, subscribe_with_fence, Standalone,
@@ -274,6 +275,59 @@ fn a_periodic_trigger_casts_damage_breaks_its_casters_stealth() {
         auras(&shard, STEALTH),
         0,
         "the triggered damage breaks stealth"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_channel_delivers_the_trigger_that_falls_due_at_its_end_between_aura_passes() {
+    let shard = stage("channel-last-trigger");
+    // The Aura pass runs every second; a 2.5 s channel ticking every 1.25 s ends between passes.
+    spell(
+        &shard,
+        PARENT,
+        &[
+            ("duration_ms", &2_500u32),
+            ("cast_flags", &CAST_FLAG_CHANNELED),
+        ],
+    );
+    effect(
+        &shard,
+        PARENT,
+        0,
+        &[
+            ("kind", &A_PERIODIC_TRIGGER),
+            ("target", &T_SELF),
+            ("period_ms", &1_250u32),
+            ("trigger_spell", &CHILD),
+        ],
+    );
+    spell(
+        &shard,
+        CHILD,
+        &[("duration_ms", &60_000u32), ("max_stacks", &10u8)],
+    );
+    effect(&shard, CHILD, 0, &[("kind", &A_INERT), ("target", &T_SELF)]);
+    learn_parent(&shard);
+    let stacks = |shard: &Standalone| -> u32 {
+        shard
+            .query_rows(&format!(
+                "SELECT stacks FROM game_aura WHERE target_guid = 1 AND spell_id = {CHILD}"
+            ))
+            .first()
+            .map_or(0, |row| number(row, "stacks"))
+    };
+
+    cast_parent(&shard, PLAYER);
+    // Some pass falls between 1.25 s and 2.25 s, and none at or after 2.5 s has run yet.
+    shard.assert_call("debug_advance_roll_batch", &["46"]);
+    assert_eq!(stacks(&shard), 1, "the first trigger lands");
+    shard.assert_call("debug_advance_roll_batch", &["60"]);
+    assert_eq!(auras(&shard, PARENT), 0, "the channel has ended");
+    assert_eq!(
+        stacks(&shard),
+        2,
+        "vmangos Aura::Update delivers the tick due at the channel's last instant"
     );
 }
 

@@ -1186,18 +1186,17 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     let pet = HUNTER_PET;
-    let template_name = shard
-        .query_rows(&format!(
-            "SELECT name FROM game_creature_template WHERE entry = {BOAR}"
-        ))
+    // vmangos `Pet::CreateBaseAtCreature` names a new pet after its family.
+    let family_name = shard
+        .query_rows("SELECT name FROM game_creature_family WHERE family_id = 5")
         .remove(0)["name"]
         .clone();
     let tamed = identity(&shard);
-    assert_eq!(tamed["name"], template_name);
+    assert_eq!(tamed["name"], family_name);
     assert_eq!(tamed["rename_allowed"], "true");
     let tamed_at: u32 = number(&tamed, "name_timestamp");
     assert!(tamed_at > 0, "taming stamps the name");
-    assert_eq!(protocol_name(&shard), (template_name.clone(), tamed_at));
+    assert_eq!(protocol_name(&shard), (family_name.clone(), tamed_at));
     assert_ne!(live_pet_flags(&shard) & PET_RENAME_FLAG, 0);
 
     for (pet_guid, name, reason) in [
@@ -1208,7 +1207,7 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     ] {
         assert_refused(rename(&shard, HUNTER, pet_guid, name), reason);
         assert_eq!(identity(&shard), tamed, "{name:?} changed the identity");
-        assert_eq!(protocol_name(&shard), (template_name.clone(), tamed_at));
+        assert_eq!(protocol_name(&shard), (family_name.clone(), tamed_at));
         assert_ne!(live_pet_flags(&shard) & PET_RENAME_FLAG, 0);
     }
 
