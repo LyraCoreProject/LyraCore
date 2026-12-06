@@ -285,10 +285,27 @@ impl Realm {
                     self.open(database) == 0
                         && self.count(database, "SELECT connection FROM game_auction_browse") == 0
                         && self.count(database, "SELECT id FROM game_auction_retry") == 0
-                        && self.count(database, "SELECT id FROM game_peer_call WHERE kind = 10")
-                            == 0
-                        && self.count(database, "SELECT id FROM game_peer_call_retry") == 0
+                        && self.quiet(database, 10)
                 })
+        });
+    }
+
+    // Retry, call, retry: a call that moves between the tables during the reads is still seen.
+    fn quiet(&self, database: &str, kind: u8) -> bool {
+        self.count(database, "SELECT id FROM game_peer_call_retry") == 0
+            && self.count(
+                database,
+                &format!("SELECT id FROM game_peer_call WHERE kind = {kind}"),
+            ) == 0
+            && self.count(database, "SELECT id FROM game_peer_call_retry") == 0
+    }
+
+    // The Mail a cancel sends from the Realm Shard is a kind 12 call.
+    fn mail_settled(&self) {
+        self.eventually("auction Mail was left behind", || {
+            [&self.realm, &self.first, &self.second]
+                .iter()
+                .all(|database| self.quiet(database, 12))
         });
     }
 
@@ -538,7 +555,7 @@ fn a_quote_then_a_cancel_charges_the_cut_once_and_ends_the_listing() {
         &[&SELLER.to_string(), &listing],
     );
     realm.settled();
-    std::thread::sleep(Duration::from_secs(2));
+    realm.mail_settled();
     assert_eq!(realm.listing(), None, "the Listing is still active");
     // The seller paid the deposit and the 5% cut of the 150 bid, once.
     assert_eq!(realm.live_money(&second, SELLER), START - DEPOSIT - 7);
@@ -596,7 +613,7 @@ fn a_cancel_refused_because_a_new_bid_changed_the_cut_refunds_it_and_the_seller_
         &[&SELLER.to_string(), &listing],
     );
     realm.settled();
-    std::thread::sleep(Duration::from_secs(2));
+    realm.mail_settled();
     assert_eq!(
         realm.listing(),
         None,

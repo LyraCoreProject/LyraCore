@@ -20,7 +20,7 @@ def gm_create_guild(host, world, leader):
         packets.append(client.read())
     client.collect()
     client.send(0x95, struct.pack('<II', 0, 7) + f'.guild create {leader} "Retirement Guild"'.encode() + b'\0')
-    host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 8', world),
+    host.wait_until(lambda: host.rows("SELECT guild_id FROM game_guild WHERE name = 'Retirement Guild'"),
                     'guild creation did not reach the Realm')
     client.send(0x4b)
     host.wait_until(lambda: not host.rows('SELECT connection_id FROM game_native_player', world),
