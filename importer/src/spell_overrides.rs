@@ -132,11 +132,6 @@ pub const NAMED_SPELLS: &[NamedSpell] = &[
         ..NAMED
     },
     NamedSpell {
-        name: "Feint",
-        kind_swap: Some((E_TAUNT, E_REDUCE_THREAT)),
-        ..NAMED
-    },
-    NamedSpell {
         name: "Stealth",
         script_kind: Some(A_STEALTH),
         script_kind_aura: Some(AuraMod::ModStealth),
