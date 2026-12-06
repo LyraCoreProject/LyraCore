@@ -430,8 +430,9 @@ removed.
 `equal_chance`, end-appended with defaults 0, false and false. Rust Packages that construct
 `CreatureLoot` must supply all three fields. The stored EventAI `EventPredicate` gains
 `GameEventRunning` and `GameEventNotRunning` after its existing variants. Appended variants
-disconnect no client while the type keeps its size and alignment; the new columns disconnect every
-client. The publish deletes no data. `game_gossip_condition` gains kind 12 as data.
+disconnect no client while the type keeps its size and alignment (see [command lists in
+EventAI](data-ingestion.md#command-lists-in-eventai)); the new columns disconnect every client. The
+publish deletes no data. `game_gossip_condition` gains kind 12 as data.
 
 Until a reimport, event loot drops all year, type-12 gossip options stay hidden and EventAI rules
 on an event stay out. Reimport `items` for creature loot (a cold import; see [vendor stock
