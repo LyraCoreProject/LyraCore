@@ -1,4 +1,4 @@
-use lyracore_shared::mail::{MailSender, CHECK_MASK_RETURNED};
+use lyracore_shared::mail::{MailSender, CHECK_MASK_COD_PAYMENT, CHECK_MASK_RETURNED};
 use spacetimedb::{reducer, table, ReducerContext, Table, Timestamp};
 
 use crate::game_item_instance;
@@ -93,7 +93,7 @@ pub struct Mail {
     #[default(0u32)]
     pub item_text_id: u32,
 }
-// Character deletion and Transfer release Item Text before sweeping these Mail rows.
+// Deletion and Transfer release Item Text first; deletion sends its Returned Mails before that.
 crate::character_owned!(delete, fn sweep_delete_game_mail(ctx, character_guid) {
     let mails = ctx.db.game_mail();
     for r in mails.by_recipient().filter(&character_guid).collect::<Vec<_>>() {
@@ -770,6 +770,36 @@ pub(crate) fn send_back(ctx: &ReducerContext, row: Mail, delay_secs: u32) {
     let back = ctx.db.game_mail().id().update(returned(row, arrives));
     deliver_or_route(ctx, &back);
 }
+// vmangos Player::DeleteFromDB returns only a Character's Mail that has an item and a price.
+fn returns_at_deletion(mail: &Mail) -> bool {
+    plan_return(Some(mail), mail.recipient_guid) == ReturnPlan::Return
+        && !mail.snapshot().is_empty()
+        && mail.cod > 0
+}
+/// Sends back a deleted Character's priced item Mail; call before `drop_character_letters`.
+pub(crate) fn return_before_deletion(ctx: &ReducerContext, character_guid: u64) {
+    // A split Realm drops a Returned Mail for a deleted sender where it routes the parcel.
+    let one_shard = crate::peer::realm_shard(ctx).is_none();
+    let returning: Vec<Mail> = ctx
+        .db
+        .game_mail()
+        .by_recipient()
+        .filter(&character_guid)
+        .filter(returns_at_deletion)
+        .collect();
+    for mail in returning {
+        if one_shard && crate::helpers::character_by_guid(ctx, mail.sender_guid).is_none() {
+            continue;
+        }
+        let same_account = same_account(ctx, character_guid, mail.sender_guid);
+        send_back(ctx, mail, delivery_delay_secs(true, same_account));
+    }
+}
+// A bounce stands in for the send vmangos refuses; vmangos pays no deleted COD seller.
+pub(crate) fn bounces_from_deleted(mail: &Mail) -> bool {
+    plan_return(Some(mail), mail.recipient_guid) == ReturnPlan::Return
+        && mail.check_flags & CHECK_MASK_COD_PAYMENT == 0
+}
 pub(crate) fn delete_mail(ctx: &ReducerContext, mail_id: u64) {
     if let Some(row) = ctx.db.game_mail().id().find(mail_id) {
         crate::mail_text::drop_letter_text(ctx, row.item_text_id);
@@ -1000,6 +1030,55 @@ mod tests {
         assert_eq!(plan_delete(Some(&paid), 7), DeletePlan::Delete);
         assert_eq!(plan_delete(Some(&paid), 8), DeletePlan::NotYours);
         assert_eq!(plan_delete(None, 7), DeletePlan::NotYours);
+    }
+
+    #[test]
+    fn only_a_characters_priced_item_mail_goes_back_when_its_recipient_is_deleted() {
+        let priced = |sender| Mail {
+            item_entry: 509_0001,
+            item_stack_count: 1,
+            cod: 250,
+            ..row(7, sender)
+        };
+        assert!(returns_at_deletion(&priced(MailSender::Character(9))));
+        let unpriced = Mail {
+            cod: 0,
+            money: 100,
+            ..priced(MailSender::Character(9))
+        };
+        let no_item = Mail {
+            item_entry: 0,
+            item_stack_count: 0,
+            ..priced(MailSender::Character(9))
+        };
+        for mail in [
+            unpriced,
+            no_item,
+            priced(MailSender::Character(0)),
+            priced(MailSender::Creature(11_811)),
+            priced(MailSender::AuctionHouse(7)),
+        ] {
+            assert!(!returns_at_deletion(&mail), "{:?}", mail.sender());
+        }
+    }
+
+    #[test]
+    fn a_parcel_to_a_deleted_recipient_bounces_unless_it_is_a_cod_payment() {
+        let copper = Mail {
+            money: 100,
+            ..row(7, MailSender::Character(9))
+        };
+        assert!(bounces_from_deleted(&copper));
+        let payment = Mail {
+            check_flags: CHECK_MASK_COD_PAYMENT,
+            ..copper.clone()
+        };
+        assert!(!bounces_from_deleted(&payment));
+        let returned = Mail {
+            check_flags: CHECK_MASK_RETURNED,
+            ..copper
+        };
+        assert!(!bounces_from_deleted(&returned));
     }
 
     #[test]

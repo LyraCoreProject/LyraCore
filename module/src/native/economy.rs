@@ -32,6 +32,7 @@ pub(super) fn vendor(
     npc: u64,
 ) -> Result<(), Refusal> {
     let npc = interaction(ctx, guid, npc, NpcService::Vendor)?;
+    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let items = crate::items::vendor_offers(ctx, guid, &npc)
         .into_iter()
         .map(|(row, item)| codec::VendorItemView {
@@ -392,7 +393,10 @@ pub(super) fn receive(
                         owned_slot(ctx, guid, c.item.guid())
                     }
                 })
-                .and_then(|slot| crate::items::apply_player_repair(ctx, guid, c.npc.guid(), slot));
+                .and_then(|slot| {
+                    crate::spell::interrupt_on_npc_interaction(ctx, guid);
+                    crate::items::apply_player_repair(ctx, guid, c.npc.guid(), slot)
+                });
             result.map_err(Rollback::silent)
         }
         ClientOpcodeMessage::CMSG_BUY_BANK_SLOT(c) => {

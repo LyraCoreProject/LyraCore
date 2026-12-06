@@ -19,6 +19,7 @@ pub(super) fn list(
 ) -> Result<(), Refusal> {
     let character = super::actor(ctx, guid)?;
     let trainer = crate::trainer::validate_trainer_interaction(ctx, &character, trainer)?;
+    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let trainee = crate::trainer::Trainee::load(ctx, guid);
     let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, &trainer);
     let mut spells: Vec<_> = ctx
@@ -95,6 +96,7 @@ pub(super) fn receive(
             super::actor(ctx, guid).map_err(|refusal| {
                 buy_failed(TrainingFailureReason::Unavailable, &refusal.to_string())
             })?;
+            crate::spell::interrupt_on_npc_interaction(ctx, guid);
             crate::trainer::apply_trainer_buy(ctx, guid, c.guid.guid(), c.id)
                 .map_err(|refusal| buy_failed(failure_reason(refusal), refusal.as_tag()))?;
             Ok(super::send(

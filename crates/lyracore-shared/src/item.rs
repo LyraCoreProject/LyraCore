@@ -70,6 +70,8 @@ pub enum ItemRefusal {
         spell: u32,
         reason: u8,
     },
+    /// The keyring or a specialised bag does not take the item.
+    WrongBag,
     Internal,
 }
 
@@ -106,6 +108,7 @@ impl ItemRefusal {
             Self::StackableCantBeWrapped => "item:stackable_cant_be_wrapped",
             Self::UniqueCantBeWrapped => "item:unique_cant_be_wrapped",
             Self::CastRefused { .. } => "item:cast_refused",
+            Self::WrongBag => "item:wrong_bag",
             Self::Internal => "item:internal",
         }
     }
