@@ -853,6 +853,13 @@ fn materialize(
     if let Some(live) = ctx.db.game_world_entity().guid().find(pet_guid) {
         super::pet_spell::pet_built(ctx, &live);
     }
+    let saved_health = pet.saved_health;
+    super::pet_stats::settle_vitals(
+        ctx,
+        pet_guid,
+        |max_health| restored_health(max_health, saved_health, revive_percent),
+        false,
+    );
 
     // Care pauses while the pet is away; vmangos saves no happiness loss for a dismissed pet.
     pet.care_updated_at = crate::time::now(ctx);

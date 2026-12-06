@@ -427,6 +427,7 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
             if let Some(pet) = entities.guid().find(pet_guid) {
                 super::pet_spell::pet_built(ctx, &pet);
             }
+            super::pet_stats::settle_vitals(ctx, pet_guid, std::convert::identity, true);
         }
         None => spacetimedb::log::info!(
             "E_SUMMON_PET: creature template {entry} not loaded — no pet summoned for {caster_guid}"

@@ -9,7 +9,7 @@ use spacetimedb::ReducerContext;
 
 use super::catalogue::{pet_level_stats, PetLevelStats, HUNTER_PET_STATS_ENTRY};
 use super::hunter_pet::PetKind;
-use crate::{game_creature_template, WorldEntity};
+use crate::{game_creature_template, game_world_entity, WorldEntity};
 
 /// vmangos `Pet::UpdateAttackPowerAndDamage` gives the Imp its Strength less 10.
 const IMP_ENTRY: u32 = 416;
@@ -72,6 +72,25 @@ fn take_template_level(ctx: &ReducerContext, pet: &mut WorldEntity, level: u32) 
         pet.max_power = stats.mana;
     }
     pet.health = pet.max_health;
+}
+
+/// vmangos `Pet::LoadPetFromDB`: health, and mana if `fill_mana`, settle after the pet Auras.
+pub(super) fn settle_vitals(
+    ctx: &ReducerContext,
+    pet_guid: u64,
+    health: impl FnOnce(u32) -> u32,
+    fill_mana: bool,
+) {
+    let Some(mut pet) = ctx.db.game_world_entity().guid().find(pet_guid) else {
+        return;
+    };
+    let health = health(pet.max_health);
+    let power = if fill_mana { pet.max_power } else { pet.power };
+    if (health, power) != (pet.health, pet.power) {
+        pet.health = health;
+        pet.power = power;
+        pet.update(ctx);
+    }
 }
 
 struct PetPools {

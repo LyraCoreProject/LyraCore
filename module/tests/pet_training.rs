@@ -51,6 +51,8 @@ const UNTRAIN_OPTION: u32 = 5_160_081;
 /// One-minute Auras the owner casts on its pet: 10 Stamina and 20 Intellect.
 const STAMINA_BUFF: u32 = 5_160_091;
 const INTELLECT_BUFF: u32 = 5_160_092;
+/// A Boar family passive of 10 Stamina, as Great Stamina is.
+const STAMINA_PASSIVE: u32 = 5_160_093;
 
 const CMSG_PET_ACTION: u32 = 0x0175;
 const CMSG_GOSSIP_HELLO: u32 = 0x017B;
@@ -1320,6 +1322,62 @@ fn a_built_pet_takes_its_familys_passives_and_the_aura_of_an_owner_aura_and_drop
         "vmangos Pet::_LoadSpells drops a spell that no longer exists and its button empties"
     );
     assert!(hunter.holds(hunter.pet(), THICK_HIDE));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_with_a_stamina_passive_is_built_and_called_back_at_its_full_health() {
+    let hunter = hunter("pet-training-stamina-passive");
+    let shard = &hunter.shard;
+    seed_level_row(
+        shard,
+        HUNTER_PET_STATS_ENTRY,
+        BOAR_LEVEL,
+        180,
+        300,
+        [40, 50, 60, 20, 30],
+    );
+    seed_spell(
+        shard,
+        STAMINA_PASSIVE,
+        "Stamina passive fixture",
+        &[("attributes", &SPELL_ATTR_PASSIVE), ("is_negative", &false)],
+    );
+    seed_effect(
+        shard,
+        STAMINA_PASSIVE,
+        &[
+            ("kind", &A_MOD_STAT),
+            ("target", &T_SELF),
+            ("base_points", &10),
+            ("p_0", &i32::from(STAT_STA)),
+            ("p_0_kind", &P_STAT_ID),
+        ],
+    );
+    seed_ability(
+        shard,
+        STAMINA_PASSIVE,
+        BOAR_SKILL_LINE,
+        0,
+        LEARNED_WITH_THE_SKILL,
+    );
+    let full = 180 + 10 * 10;
+
+    hunter.tame();
+    assert!(hunter.holds(hunter.pet(), STAMINA_PASSIVE));
+    assert_eq!(
+        hunter.pet_values(["max_health", "health"]),
+        [full, full],
+        "vmangos Pet::LoadPetFromDB fills health once the passives are on"
+    );
+
+    hunter.dismiss();
+    hunter.call_pet();
+    assert_eq!(
+        hunter.pet_values(["max_health", "health"]),
+        [full, full],
+        "a pet dismissed at full health comes back at full health"
+    );
 }
 
 #[test]

@@ -28,12 +28,16 @@ const FIREBOLT: u32 = 5_150_005;
 const TORMENT: u32 = 5_150_006;
 /// A dispel of one magic Aura from a selected unit, as Devour Magic is.
 const DEVOUR: u32 = 5_150_007;
+/// A dispel of one magic Aura from the caster, and a negative magic Aura it removes.
+const CLEANSE: u32 = 5_150_008;
+const HEX: u32 = 5_150_009;
 /// The owner's faction, and one hostile to it that the wolf's template holds, as a demon's does.
 const OWNER_FACTION: u32 = 13_751;
 const ENEMY_FACTION: u32 = 13_752;
 const BITE_COST: u32 = 25;
 const MAX_FOCUS: u32 = 100;
 
+const CMSG_CAST_SPELL: u32 = 0x012E;
 const CMSG_PET_SET_ACTION: u32 = 0x0174;
 const CMSG_PET_ACTION: u32 = 0x0175;
 const CMSG_PET_CAST_SPELL: u32 = 0x01F0;
@@ -41,6 +45,7 @@ const CMSG_PET_CANCEL_AURA: u32 = 0x026B;
 const CMSG_PET_STOP_ATTACK: u32 = 0x02EA;
 const CMSG_PET_UNLEARN: u32 = 0x02F0;
 const CMSG_PET_SPELL_AUTOCAST: u32 = 0x02F3;
+const SMSG_CAST_RESULT: u16 = 0x0130;
 const SMSG_PET_CAST_FAILED: u16 = 0x0138;
 const SMSG_CLEAR_COOLDOWN: u16 = 0x01DE;
 
@@ -580,6 +585,76 @@ fn a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_disp
         .press(devour, boar)
         .expect("a positive magic Aura on an enemy is something to dispel");
     assert!(!holds_howl(&hunter.shard, boar), "the dispel removes it");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dispel_a_character_casts_on_itself_without_a_target_checks_its_own_auras() {
+    let mut hunter = owner("pet-spells-self-dispel");
+    seed_spell(
+        &hunter.shard,
+        CLEANSE,
+        "Cleanse fixture",
+        &[
+            ("is_negative", &false),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        CLEANSE,
+        &[
+            ("kind", &E_DISPEL),
+            ("target", &T_SELF),
+            ("p_0", &DISPEL_MAGIC),
+        ],
+    );
+    seed_spell(
+        &hunter.shard,
+        HEX,
+        "Hex fixture",
+        &[
+            ("duration_ms", &60_000),
+            ("is_negative", &true),
+            ("dispel_type", &DISPEL_MAGIC),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        HEX,
+        &[("kind", &A_INERT), ("target", &T_SELF)],
+    );
+    hunter.shard.assert_call(
+        "debug_learn_spell",
+        &[&hunter.guid.to_string(), &CLEANSE.to_string()],
+    );
+    // CMSG_CAST_SPELL with no target flags: the client's self cast names no unit.
+    let mut self_cast = CLEANSE.to_le_bytes().to_vec();
+    self_cast.extend([0, 0]);
+
+    let refused = hunter
+        .send(CMSG_CAST_SPELL, self_cast.clone())
+        .expect_err("the caster holds nothing to dispel");
+    let mut nothing_to_dispel = CLEANSE.to_le_bytes().to_vec();
+    nothing_to_dispel.extend([2, SPELL_FAILED_NOTHING_TO_DISPEL]);
+    assert!(
+        refused.contains(&(SMSG_CAST_RESULT, nothing_to_dispel)),
+        "vmangos aims a cast that names no target at its caster: {refused:?}"
+    );
+
+    hunter.cast_on_self(&HEX.to_string());
+    let hexed = format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {HEX}",
+        hunter.guid
+    );
+    assert_eq!(hunter.shard.query_rows(&hexed).len(), 1);
+    hunter
+        .send(CMSG_CAST_SPELL, self_cast)
+        .expect("a negative magic Aura on the caster is something to dispel");
+    assert!(
+        hunter.shard.query_rows(&hexed).is_empty(),
+        "the dispel removes it"
+    );
 }
 
 fn holds_howl(shard: &Standalone, unit: u64) -> bool {

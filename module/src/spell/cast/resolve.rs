@@ -2329,11 +2329,12 @@ impl GateCheck<'_> {
                 category => category as u8,
             })
             .collect();
-        let target = if self.request.target_guid == self.caster.guid {
-            Some(self.caster)
-        } else {
-            self.target
-        };
+        let target =
+            if self.request.target_guid == self.caster.guid || names_no_target(self.request) {
+                Some(self.caster)
+            } else {
+                self.target
+            };
         if target.is_some_and(|target| {
             crate::spell::holds_something_to_dispel(
                 self.ctx,
@@ -3081,20 +3082,23 @@ fn check_cast_range(
     Ok(())
 }
 
+// vmangos `PrepareForSpellSystem` aims a cast that names no unit, item or ground point at its
+// caster (TARGET_FLAG_SELF).
+fn names_no_target(request: &CastRequest) -> bool {
+    request.target_guid == 0 && request.dest.is_none() && request.item_target.is_none()
+}
+
 fn check_target_aura_state(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
     caster_guid: u64,
     request: &CastRequest,
 ) -> Result<(), CastGateRefusal> {
-    // vmangos `PrepareForSpellSystem` aims a cast that names no unit, item or ground point at its
-    // caster (TARGET_FLAG_SELF).
-    let target_guid =
-        if request.target_guid == 0 && request.dest.is_none() && request.item_target.is_none() {
-            caster_guid
-        } else {
-            request.target_guid
-        };
+    let target_guid = if names_no_target(request) {
+        caster_guid
+    } else {
+        request.target_guid
+    };
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let Some(target) = (target_guid != 0)
         .then(|| ctx.db.game_world_entity().guid().find(target_guid))

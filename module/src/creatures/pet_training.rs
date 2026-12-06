@@ -506,7 +506,8 @@ pub(crate) fn owner_aura_changed(ctx: &ReducerContext, aura: &crate::Aura, gaine
     if rows.is_empty() {
         return;
     }
-    let Some(pet) = super::pet_of(ctx, aura.target_guid).filter(|pet| !pet.dead) else {
+    // vmangos `Unit::RemovePetAura` reaches a dead pet too.
+    let Some(pet) = super::pet_of(ctx, aura.target_guid).filter(|pet| !gained || !pet.dead) else {
         return;
     };
     // A spell with several Aura effects stays held until its last one goes.

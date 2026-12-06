@@ -1184,7 +1184,8 @@ wrapper whose SpellVisual is not 222 from the trainer NPC, which has no pet, so 
 ### Pet owner Aura migration
 
 `game_pet_owner_aura` gains a `by_spell` index, which the publish builds; clients stay connected
-and no reimport or repair is needed. A pet already out when its owner gains or loses an owner pet
+and no repair is needed. The `pets` import now keeps only rows whose owner spell has a dummy Aura
+or effect; at the pinned World Source that is all 23, so no reimport is needed. A pet already out when its owner gains or loses an owner pet
 Aura after the publish takes or loses that Aura at once; one out before keeps what it had until
 its next build.
 
