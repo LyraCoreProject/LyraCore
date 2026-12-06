@@ -5,12 +5,13 @@ mod transport;
 #[cfg(test)]
 pub(crate) use transport::{
     admit_command_issuer_import, encode_rows, export_rows_via, import_rows_via, manifest,
-    CommandIssuerImportRefusal, ExportBlob, ManifestEntry, TransportArm, HOT_TABLES,
-    MANIFEST_EXCLUDE, TRANSFER_TABLES_OLD_BLOBS_MAY_LACK,
+    CommandIssuerImportRefusal, ManifestEntry, TransportArm, HOT_TABLES, MANIFEST_EXCLUDE,
+    TRANSFER_TABLES_OLD_BLOBS_MAY_LACK,
 };
 pub(crate) use transport::{
     build_export_blob, check_manifest, decode_blob, decode_character_row, decode_rows, export_rows,
-    import_rows, move_rows, not_transported, payload_for_this_build, Destination, RowIo, TableRows,
+    import_rows, move_rows, not_transported, payload_for_this_build, Destination, ExportBlob,
+    RowIo, TableRows,
 };
 
 #[cfg(test)]
