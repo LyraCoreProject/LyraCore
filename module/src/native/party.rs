@@ -152,11 +152,21 @@ pub(super) fn receive(
         return Err(Unhandled::Declined(message));
     };
     let actor = super::available_entity(ctx, guid)?;
-    // vmangos `HandleGroupDisbandOpcode` and `HandleGroupRaidConvertOpcode` ignore these there.
-    if matches!(request, PartyRequest::Disband | PartyRequest::RaidConvert)
-        && crate::battleground::participates(ctx, guid)
+    // vmangos refuses these inside a battleground.
+    if matches!(
+        request,
+        PartyRequest::Disband
+            | PartyRequest::RaidConvert
+            | PartyRequest::Uninvite(_)
+            | PartyRequest::UninviteGuid(_)
+    ) && crate::battleground::participates(ctx, guid)
     {
-        return Ok(());
+        return Ok(refuse_in_battleground(
+            ctx,
+            connection.connection_id,
+            guid,
+            request,
+        )?);
     }
     let limited_action = match &request {
         PartyRequest::ReadyCheck(check) if check.answer.is_none() => Some(A::ReadyCheckStart),
@@ -204,6 +214,43 @@ pub(super) fn receive(
     }
     if let Some(packet) = reply.packet(PartyResult::Success) {
         super::send(ctx, id, packet, false)?;
+    }
+    Ok(())
+}
+
+/// vmangos judges an uninvite against the Battleground Raid; leave and convert get no answer.
+fn refuse_in_battleground(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    request: PartyRequest,
+) -> Result<(), String> {
+    match request {
+        PartyRequest::Uninvite(request) => {
+            let is_named = |member: u64| {
+                super::realm_party::name(ctx, member)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&request.name))
+            };
+            if is_named(guid) {
+                return Ok(());
+            }
+            let mates = crate::battleground::raid_mates(ctx, guid).unwrap_or_default();
+            if !mates.into_iter().any(is_named) {
+                let reply = CommandReply::Leave(request.name.clone());
+                if let Some(packet) = reply.packet(PartyResult::TargetNotInGroup) {
+                    super::send(ctx, connection, packet, false)?;
+                }
+                return Ok(());
+            }
+        }
+        PartyRequest::UninviteGuid(request) if request.guid.guid() != guid => {}
+        _ => return Ok(()),
+    }
+    if crate::battleground::leads_raid(ctx, guid) {
+        let (opcode, body) = codec::build_battleground_uninvite_refusal();
+        super::send_raw(ctx, connection, opcode, body, false);
+    } else if let Some(packet) = CommandReply::Leave(String::new()).packet(PartyResult::NotLeader) {
+        super::send(ctx, connection, packet, false)?;
     }
     Ok(())
 }

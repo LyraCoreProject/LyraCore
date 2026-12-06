@@ -66,6 +66,9 @@ const MSG_MOVE_WORLDPORT_ACK: u32 = 0xDC;
 const CMSG_CAST_SPELL_OPCODE: u32 = 0x12E;
 const CMSG_MESSAGECHAT: u32 = 0x95;
 const CMSG_GROUP_DISBAND: u32 = 0x7B;
+const CMSG_GROUP_UNINVITE: u32 = 0x75;
+const CMSG_GROUP_UNINVITE_GUID: u32 = 0x76;
+const SMSG_PARTY_COMMAND_RESULT: u16 = 0x7F;
 const CMSG_GROUP_RAID_CONVERT: u32 = 0x28E;
 const SMSG_CLIENT_CONTROL_UPDATE: u16 = 0x0159;
 // One debug_advance_roll_batch tick is 50 ms of the virtual clock.
@@ -1437,21 +1440,28 @@ fn going_afk_removes_a_character_from_its_battleground_unless_it_is_in_combat() 
     let (mut connection, guid) = entered_session(&shard);
     let calm = entity_number(&shard, guid, "unit_flags");
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET unit_flags = {}, combat_until_ms = 1900000000000 \
-         WHERE guid = {guid}",
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {guid}",
         calm | unit_flags::IN_COMBAT
     ));
 
     go_afk(&mut connection);
+    receive(
+        &mut connection,
+        CMSG_LEAVE_BATTLEFIELD,
+        &WARSONG_GULCH.to_le_bytes(),
+    );
 
-    assert!(player(&shard, guid).is_some(), "/afk is ignored in combat");
+    assert!(
+        player(&shard, guid).is_some(),
+        "in combat, neither /afk nor a leave request takes it out"
+    );
     assert_eq!(
         entity_number(&shard, guid, "player_flags") & player_flags::AFK,
         0
     );
 
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET unit_flags = {calm}, combat_until_ms = 0 WHERE guid = {guid}"
+        "UPDATE game_world_entity SET unit_flags = {calm} WHERE guid = {guid}"
     ));
     go_afk(&mut connection);
 
@@ -1573,4 +1583,107 @@ fn inside_a_battleground_a_character_cannot_leave_or_convert_its_group() {
     receive(&mut connection, CMSG_GROUP_DISBAND, &[]);
 
     assert!(groups(&shard).is_empty(), "outside, it leaves its Group");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_afk_character_enters_a_battleground_not_afk() {
+    let shard = warsong("battleground-afk-entry", 1);
+    let (mut connection, guid) = invited_session(&shard);
+    go_afk(&mut connection);
+    assert_ne!(
+        entity_number(&shard, guid, "player_flags") & player_flags::AFK,
+        0
+    );
+
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+
+    assert_eq!(player(&shard, guid).unwrap()["entered"], "true");
+    assert_eq!(
+        entity_number(&shard, guid, "player_flags") & player_flags::AFK,
+        0
+    );
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT kind FROM game_character_away WHERE character_guid = {guid}"
+        ))
+        .is_empty());
+}
+
+/// The bodies of the SMSG_PARTY_COMMAND_RESULT packets a client request delivered.
+fn party_results(connection: &mut ReducerConnection, opcode: u32, body: &[u8]) -> Vec<Vec<u8>> {
+    connection
+        .call("native_world_receive", json!([opcode, body]))
+        .unwrap()
+        .packets()
+        .iter()
+        .filter(|packet| packet.opcode == Some(SMSG_PARTY_COMMAND_RESULT))
+        .map(|packet| packet.body.clone())
+        .collect()
+}
+
+/// SMSG_PARTY_COMMAND_RESULT: the leave operation 2, the member name, then the result.
+fn leave_result(member: &str, result: u32) -> Vec<u8> {
+    [
+        &2u32.to_le_bytes()[..],
+        member.as_bytes(),
+        &[0],
+        &result.to_le_bytes()[..],
+    ]
+    .concat()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_uninvite_inside_a_battleground_removes_nobody() {
+    let shard = warsong("battleground-uninvite", 1);
+    let (mut connection, guid) = world_session(&shard);
+    // The first Alliance test Character arrives first, so it leads the Battleground Raid.
+    fill_at_level(&shard, 1, 1, 1);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    advance(&shard, 1);
+    connection
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    stage(&shard, MEMBER, 1);
+
+    assert_eq!(
+        party_results(
+            &mut connection,
+            CMSG_GROUP_UNINVITE_GUID,
+            &MEMBER.to_le_bytes()
+        ),
+        [leave_result("", 6)],
+        "ERR_NOT_LEADER"
+    );
+
+    // An arrival that leads its own Group leads the Battleground Raid.
+    stage_group(&shard, guid, &[MEMBER]);
+    assert_eq!(
+        party_results(
+            &mut connection,
+            CMSG_GROUP_UNINVITE_GUID,
+            &MEMBER.to_le_bytes()
+        ),
+        [leave_result("", 10)],
+        "ERR_INTERNAL_BATTLEGROUND"
+    );
+    assert_eq!(
+        party_results(&mut connection, CMSG_GROUP_UNINVITE, b"Stranger\0"),
+        [leave_result("Stranger", 2)],
+        "ERR_TARGET_NOT_IN_GROUP_S"
+    );
+    assert_eq!(
+        shard
+            .query_rows("SELECT character_guid FROM game_group_member")
+            .len(),
+        2,
+        "its own Group keeps both members"
+    );
 }

@@ -1,7 +1,9 @@
 use spacetimedb::{table, ReducerContext, Table};
 
 use lyracore_shared::chat::chat_kind;
-use lyracore_shared::constants::{player_flags, unit_flags};
+use lyracore_shared::constants::player_flags;
+
+use crate::game_world_entity;
 
 #[table(accessor = game_character_away)]
 pub struct CharacterAway {
@@ -70,7 +72,7 @@ pub(crate) fn apply_set_away(
         return Err(format!("away kind {kind} is neither AFK nor DND").into());
     }
     // vmangos `HandleChatMessageOpcode` ignores an AFK request in combat.
-    if kind == chat_kind::AFK && entity.unit_flags & unit_flags::IN_COMBAT != 0 {
+    if kind == chat_kind::AFK && entity.in_combat() {
         return Ok(());
     }
     let change = next_away(entity.player_flags, kind, &message);
@@ -86,6 +88,22 @@ pub(crate) fn apply_set_away(
         crate::battleground::leave(ctx, character_guid, crate::battleground::Departure::Deserts);
     }
     Ok(())
+}
+
+/// vmangos `BattleGroundMgr::SendToBattleGround`: a Character enters a battleground not AFK.
+pub(crate) fn end_afk(ctx: &ReducerContext, character_guid: u64) {
+    let Some(mut entity) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(character_guid)
+        .filter(|entity| entity.player_flags & player_flags::AFK != 0)
+    else {
+        return;
+    };
+    entity.player_flags &= !player_flags::AFK;
+    entity.update(ctx);
+    write_reply(ctx, character_guid, None);
 }
 
 pub(crate) fn flags_at_entry(

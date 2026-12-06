@@ -148,10 +148,10 @@ Mark of Honor and loses control of its movement.
 A Character leaves its battleground when it asks to, when it goes AFK, when it teleports to another
 map or Instance by any means, when its World Session ends, and when it is deleted. Leaving a
 battleground that has not ended applies Deserter, except for a Character the battleground removes
-and one whose Account has a GM level. Each queue place stores where the Character stood when it joined, or a dungeon's
-graveyard outside, and the Character returns there, or to its home when that place refuses it.
-`world::relocate` reports the teleport, so no caller needs its own check. A Character whose World
-Session ends keeps its queue places for 60 s.
+and one whose Account has a GM level. Each queue place stores where the Character stood when it
+joined, or a dungeon's graveyard outside, and the Character returns there, or to its home when that
+place refuses it. `world::relocate` reports the teleport, so no caller needs its own check. A
+Character whose World Session ends keeps its queue places for 60 s. A Character enters not AFK.
 
 A pet leaves with its owner by the creature cycle, as it leaves any map or Instance. The pet pass
 runs every four seconds. It leaves alone a pet whose owner is between maps, and places a pet
@@ -164,9 +164,10 @@ A side's Battleground Raid is a roster the battleground keeps in `game_battlegro
 shows the client as its raid with `SMSG_GROUP_LIST`. The last arrival that leads its own Group
 leads the raid, else the first arrival. The Character's own Group is untouched: its
 roster packets wait until the Character leaves, and `/p` and `/raid` still reach it, as in
-vmangos. A request to leave that Group or to make it a Raid does nothing inside. Member Stats and
-`/bg` go to the side. Group rules that read `game_group` still see the own Group inside a
-battleground; the `battleground_entry` Feature Ledger entry lists what that leaves out.
+vmangos. Inside, a request to leave that Group or to make it a Raid does nothing, and an uninvite
+is refused. Member Stats and `/bg` go to the side. Group rules that read `game_group` still see the
+own Group inside a battleground; the `battleground_entry` Feature Ledger entry lists what that
+leaves out.
 
 A Character that releases its spirit goes to its side's graveyard inside the Instance and loses no
 durability. A ghost within 20 yards of its side's spirit guide revives at full health with the

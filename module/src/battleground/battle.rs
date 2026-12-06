@@ -509,6 +509,7 @@ pub(super) fn admit(
         guid,
         &inside_status(battleground, &player, now_micros(ctx)),
     );
+    crate::away::end_afk(ctx, guid);
     let pose = [start.x, start.y, start.z, start.o];
     if let Err(refusal) = crate::world::teleport(
         ctx,
@@ -701,16 +702,16 @@ fn depart(ctx: &ReducerContext, character_guid: u64, departure: Departure, retur
             .as_ref()
             .is_some_and(|battleground| deserts(ctx, battleground, character_guid));
     // A client that disconnects while it loads has no entity, and its Character still deserts.
-    if let Some(character) =
-        crate::helpers::character_by_guid(ctx, character_guid).filter(|_| marked)
-    {
-        crate::spell::apply_spell_auras(
-            ctx,
-            shared::DESERTER_SPELL,
-            character_guid,
-            character.level,
-            1,
-        );
+    if marked {
+        if let Some(character) = crate::helpers::character_by_guid(ctx, character_guid) {
+            crate::spell::apply_spell_auras(
+                ctx,
+                shared::DESERTER_SPELL,
+                character_guid,
+                character.level,
+                1,
+            );
+        }
     }
     notify::status_none(ctx, character_guid, player.queue_slot);
     if player.entered {
@@ -1220,6 +1221,12 @@ pub(crate) fn raid_mates(ctx: &ReducerContext, character_guid: u64) -> Option<Ve
             .map(|mate| mate.character_guid)
             .collect(),
     )
+}
+
+pub(crate) fn leads_raid(ctx: &ReducerContext, character_guid: u64) -> bool {
+    super::player(ctx, character_guid)
+        .filter(|player| player.entered)
+        .is_some_and(|player| roster(ctx, player.instance_id, player.side).leader == character_guid)
 }
 
 /// Who hears the Character's battleground chat; `None` when it may not speak there.

@@ -406,7 +406,7 @@ pub(crate) fn spell_targeted(
     match crate::combat::relation(ctx, &caster, &target) {
         crate::combat::Relation::SelfUnit => {}
         crate::combat::Relation::Friendly => {
-            if in_combat(&target) && spell.attributes_ex & SPELL_ATTR_EX_NO_THREAT == 0 {
+            if target.in_combat() && spell.attributes_ex & SPELL_ATTR_EX_NO_THREAT == 0 {
                 if spell.attributes_ex_2 & SPELL_ATTR_EX2_NO_INITIAL_THREAT == 0 {
                     helped(ctx, &caster, &target, true);
                 }
@@ -466,7 +466,7 @@ pub fn expire_pvp_flag(ctx: &ReducerContext, timer: PvpFlagTimer) {
         arm(ctx, &character, held);
         return;
     }
-    let frozen = (held.last_pvp_pulse_ms.is_some() && in_combat(&character))
+    let frozen = (held.last_pvp_pulse_ms.is_some() && character.in_combat())
         || held.in_enforced_zone
         || character.player_flags & player_flags::PVP_DESIRED != 0;
     if frozen {
@@ -503,7 +503,7 @@ fn arm(ctx: &ReducerContext, character: &WorldEntity, held: Hold) {
     let start_ms = countdown_start_ms(
         crate::time::now_ms(ctx),
         held.last_pvp_pulse_ms,
-        in_combat(character),
+        character.in_combat(),
         character.combat_until_ms,
     );
     let due_ms = start_ms.saturating_add(PVP_FLAG_MS);
@@ -539,10 +539,6 @@ fn countdown_start_ms(
         Some(_) if in_combat => combat_until_ms.max(now_ms),
         Some(_) => now_ms,
     }
-}
-
-fn in_combat(unit: &WorldEntity) -> bool {
-    unit.unit_flags & unit_flags::IN_COMBAT != 0
 }
 
 #[cfg(test)]

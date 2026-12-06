@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Character that leaves a battleground in play is a Deserter, also one whose client disconnects while it loads in, and every Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing."
+scope = "A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Character that leaves a battleground in play is a Deserter, also one whose client disconnects while it loads in, and every Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
 replies = ["0x023D", "0x02D4", "0x02E8"]
 dependencies = ["battleground_queue"]
@@ -83,6 +83,21 @@ path = "module/tests/battlegrounds.rs"
 function = "inside_a_battleground_a_character_cannot_leave_or_convert_its_group"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "an_afk_character_enters_a_battleground_not_afk"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "an_uninvite_inside_a_battleground_removes_nobody"
+rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/social.rs"
+function = "the_battleground_uninvite_refusal_is_leave_result_ten_with_no_name"
+rung = "codec"
+
 [[known_gaps]]
 description = "On a Realm with a Realm Shard every battleground request answers as before battlegrounds existed: an empty list, empty queue slots and the 'Battlegrounds are not available on this realm.' line, and a battleground entrance does nothing. The Battleground Queue and the battleground live on one Shard, and nothing shares them between World Shards."
 path = "module/src/battleground/mod.rs"
@@ -96,7 +111,7 @@ symbol = "of"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAV.cpp"
 
 [[known_gaps]]
-description = "A side's Battleground Raid is a roster the battleground keeps, shown to the client as its raid with member stats and battleground chat. Group rules still read the Character's own Group there: party-wide Auras and Group-targeted spells, raid target icons, ready checks, subgroup moves, leader changes and loot rules. vmangos makes the raid the Character's Group while it is inside."
+description = "A side's Battleground Raid is a roster the battleground keeps, shown to the client as its raid with member stats and battleground chat. Group rules still read the Character's own Group there: party-wide Auras and Group-targeted spells, raid target icons, ready checks, subgroup moves, leader changes and loot rules. vmangos makes the raid the Character's Group while it is inside. A request to leave, convert or uninvite is already refused there as in vmangos, judged by the roster's one leader: the Battleground Raid has no assistants."
 path = "module/src/battleground/battle.rs"
 symbol = "roster"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::AddOrSetPlayerToCorrectBgGroup"
@@ -150,3 +165,9 @@ description = "A Character whose client disconnects while it loads into a battle
 path = "module/src/battleground/battle.rs"
 symbol = "depart"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/WorldSession.cpp WorldSession::LogoutPlayer"
+
+[[known_gaps]]
+description = "Accepting an invitation ends a taxi flight before the teleport Gate runs. When the Gate then refuses the entry, the Character is left off its flight where the route had brought it, with its invitation kept."
+path = "module/src/battleground/battle.rs"
+symbol = "admit"
+evidence = "module/src/world.rs teleport_gate; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/BattleGroundHandler.cpp WorldSession::HandleBattleFieldPortOpcode"
