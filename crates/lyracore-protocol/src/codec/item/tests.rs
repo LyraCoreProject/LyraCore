@@ -890,3 +890,19 @@ fn item_guid_allocation_bits_survive_item_and_container_wire_updates() {
         }
     }
 }
+
+#[test]
+fn a_page_text_response_is_the_page_id_the_c_string_text_and_the_next_page() {
+    assert_eq!(
+        build_page_text_query_response(0x0102, "Hi\0lost", 7),
+        (0x005B, vec![0x02, 0x01, 0, 0, b'H', b'i', 0, 7, 0, 0, 0])
+    );
+}
+
+#[test]
+fn a_read_item_ok_is_the_item_guid() {
+    assert_eq!(
+        build_read_item_ok_raw(0x4000_0000_0000_0007),
+        (0x00AE, vec![7, 0, 0, 0, 0, 0, 0, 0x40])
+    );
+}

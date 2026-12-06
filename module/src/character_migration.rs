@@ -146,6 +146,8 @@ pub struct MigratedReputation {
     // Reputation earned above the faction's base standing.
     pub earned_standing: i32,
     pub at_war: bool,
+    // The faction's vmangos FACTION_FLAG_INACTIVE: the client shows it collapsed.
+    pub inactive: bool,
 }
 
 #[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1032,6 +1034,9 @@ impl Arrival<'_> {
                     at_war: reputation.at_war,
                 },
             );
+            if reputation.inactive {
+                crate::client_state::set_inactive(self.ctx, self.guid, reputation.faction_id, true);
+            }
         }
         Ok(())
     }

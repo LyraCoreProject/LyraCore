@@ -201,7 +201,7 @@ fn bank_purchase_values_combine_coinage_and_bank_slots_without_object_type() {
 
 #[test]
 fn combo_points_values_set_the_combo_target_and_byte_1_of_player_field_bytes() {
-    let (opcode, body) = build_combo_points_values(0x10, 0xF130_0000_0000_0042, 3, 0);
+    let (opcode, body) = build_combo_points_values(0x10, 0xF130_0000_0000_0042, 3, 0, 0);
     assert_eq!(opcode, SMSG_UPDATE_OBJECT_OPCODE);
     let mut expected = vec![1, 0, 0, 0, 0, 0, 0x01, 0x10, 39];
     let mut mask = [0u32; 39];
@@ -217,9 +217,9 @@ fn combo_points_values_set_the_combo_target_and_byte_1_of_player_field_bytes() {
 }
 
 #[test]
-fn combo_points_values_keep_the_highest_honor_rank_in_byte_3() {
-    let update = sent_raw(&build_combo_points_values(0x10, 0x42, 2, 9));
-    assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0900_0200));
+fn combo_points_values_keep_the_action_bars_in_byte_2_and_the_highest_honor_rank_in_byte_3() {
+    let update = sent_raw(&build_combo_points_values(0x10, 0x42, 2, 5, 9));
+    assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0905_0200));
 }
 
 #[test]

@@ -137,6 +137,9 @@ pub(super) fn enter_character(
         if let ServerOpcodeMessage::SMSG_INITIAL_SPELLS(book) = &mut message {
             book.cooldowns = super::book::cooldowns(ctx, guid);
         }
+        if let ServerOpcodeMessage::SMSG_TUTORIAL_FLAGS(tutorials) = &mut message {
+            tutorials.tutorial_data = crate::tutorial::flags(ctx, account_id);
+        }
         super::send(ctx, connection.connection_id, message, false)?;
     }
     for item in &items {
@@ -168,6 +171,7 @@ pub(super) fn enter_character(
         &crate::spell::power_cost_fields(ctx, guid),
     );
     codec::set_create_honor(&mut self_create, &crate::honor::view(ctx, guid));
+    codec::set_create_ammo(&mut self_create, crate::client_state::ammo(ctx, guid));
     self_create.set_freshness(codec::CreateFreshness::Known);
     let mut grants: Vec<_> = ctx.db.game_aoi_grant().by_viewer().filter(guid).collect();
     grants.sort_by_key(|grant| grant.layer != crate::aoi::TRANSPORT);
@@ -344,7 +348,7 @@ pub(super) fn leave(
 )]
 pub(super) fn receive(
     ctx: &ReducerContext,
-    mut connection: NativeWorldConnection,
+    connection: NativeWorldConnection,
     player: NativePlayer,
     relay: super::MotionRelay,
     opcode: u32,
@@ -402,6 +406,13 @@ pub(super) fn receive(
         super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
         return Ok(());
     }
+    if opcode == codec::CMSG_PAGE_TEXT_QUERY_OPCODE {
+        return Ok(super::query::page_text(
+            ctx,
+            connection.connection_id,
+            body,
+        )?);
+    }
     if opcode == codec::CMSG_AUCTION_LIST_ITEMS_OPCODE {
         return super::auction::browse(ctx, connection.connection_id, guid, body);
     }
@@ -410,9 +421,14 @@ pub(super) fn receive(
     }
     if matches!(
         opcode,
-        codec::CMSG_SET_FACTION_ATWAR_OPCODE | codec::CMSG_SET_WATCHED_FACTION_OPCODE
+        codec::CMSG_SET_FACTION_ATWAR_OPCODE
+            | codec::CMSG_SET_FACTION_INACTIVE_OPCODE
+            | codec::CMSG_SET_WATCHED_FACTION_OPCODE
     ) {
         return super::reputation::receive(ctx, guid, opcode, body);
+    }
+    if super::preferences::handles(opcode) {
+        return super::preferences::receive(ctx, guid, opcode, body);
     }
     let message =
         lyracore_protocol::world::decode(opcode, body).map_err(|error| error.to_string())?;
@@ -427,10 +443,7 @@ pub(super) fn receive(
     if super::unavailable::is_ignored(&message) || super::charm::ignores(ctx, guid, &message) {
         return Ok(());
     }
-    let previous_notices = connection.unavailable_notices;
-    if let Some(packets) =
-        super::unavailable::responses(&message, &mut connection.unavailable_notices)
-    {
+    if let Some(packets) = super::unavailable::responses(&message) {
         for packet in packets {
             super::send_raw(
                 ctx,
@@ -439,12 +452,6 @@ pub(super) fn receive(
                 packet.body,
                 false,
             );
-        }
-        if previous_notices != connection.unavailable_notices {
-            ctx.db
-                .game_native_world_connection()
-                .connection_id()
-                .update(connection);
         }
         return Ok(());
     }

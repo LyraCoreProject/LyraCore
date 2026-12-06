@@ -48,6 +48,7 @@ pub(crate) mod party;
 pub(crate) mod peer_call;
 pub(crate) mod pet;
 pub(crate) mod petition;
+mod preferences;
 pub(crate) mod progression;
 pub(crate) mod pvp;
 pub(crate) mod query;
@@ -210,6 +211,7 @@ pub struct NativeWorldConnection {
     pub connection_id: ConnectionId,
     pub server_seed: u32,
     pub state: NativeWorldState,
+    /// Retired: no unavailable notice is rate-limited now, and SpacetimeDB cannot drop a column.
     pub unavailable_notices: u8,
     #[default(None::<chat_flood::ChatFlood>)]
     pub chat_flood: Option<chat_flood::ChatFlood>,

@@ -153,6 +153,7 @@ mod channel;
 mod character;
 mod character_migration;
 mod chat;
+mod client_state;
 mod combat;
 mod condition;
 mod config;
@@ -276,6 +277,7 @@ mod trade;
 mod trainer;
 mod transfer;
 mod transport;
+mod tutorial;
 
 mod vmap;
 mod world_rows;

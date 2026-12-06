@@ -453,12 +453,13 @@ pub(super) fn receive(
         }
         _ => return Err(Unhandled::Declined(message)),
     };
+    let reads_item = matches!(message, ClientOpcodeMessage::CMSG_READ_ITEM(_));
     let item_guids = slots.map(|slot| {
         slot.and_then(|slot| item_in_slot(ctx, guid, slot))
             .map_or(0, |item| item.guid)
     });
     let result = (|| {
-        super::actor(ctx, guid).map_err(|_| ItemRefusal::NotRightNow)?;
+        let reader = super::actor(ctx, guid).map_err(|_| ItemRefusal::NotRightNow)?;
         let source = slots[0].ok_or(ItemRefusal::WrongSlot)?;
         match message {
             ClientOpcodeMessage::CMSG_DESTROYITEM(c) => {
@@ -520,30 +521,29 @@ pub(super) fn receive(
             }
             ClientOpcodeMessage::CMSG_READ_ITEM(_) => {
                 let item = item_in_slot(ctx, guid, source).ok_or(ItemRefusal::ItemNotFound)?;
-                ctx.db
+                let template = ctx
+                    .db
                     .game_item_template()
                     .entry()
                     .find(item.entry)
                     .filter(|t| t.page_text != 0)
                     .ok_or(ItemRefusal::ItemNotFound)?;
-                let (opcode, body) = codec::build_read_item_failed_raw(item.guid);
+                crate::items::check_can_use(ctx, &reader, &template)?;
+                let (opcode, body) = codec::build_read_item_ok_raw(item.guid);
                 super::send_raw(ctx, connection, opcode, body, false);
-                super::send(
-                    ctx,
-                    connection,
-                    ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
-                        codec::build_gm_system_message(
-                            "Item page text is not available on this realm.".into(),
-                        ),
-                    )),
-                    false,
-                )
-                .map_err(|_| ItemRefusal::Internal)
+                Ok(())
             }
             _ => Err(ItemRefusal::Internal),
         }
     })();
     let handled = result.map_err(|reason| {
+        if reads_item && reason != ItemRefusal::ItemNotFound {
+            let (opcode, body) = codec::build_read_item_failed_raw(item_guids[0]);
+            return Rollback::replies(
+                vec![Packet { opcode, body }, item_refusal_packet(reason)],
+                reason.as_tag(),
+            );
+        }
         if let Some((spell, failure)) = cast_result_refusal(ctx, reason) {
             return Rollback::replies(
                 vec![Packet {

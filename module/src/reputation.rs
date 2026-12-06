@@ -86,6 +86,7 @@ const AT_WAR: u32 = 0x02;
 const HIDDEN: u32 = 0x04;
 const INVISIBLE_FORCED: u32 = 0x08;
 const PEACE_FORCED: u32 = 0x10;
+const INACTIVE: u32 = 0x20;
 
 // vmangos ReputationRank REP_HATED, REP_HOSTILE and REP_UNFRIENDLY.
 const HATED: u8 = 0;
@@ -126,6 +127,22 @@ fn faction_flags(defaults: u32, base: i32, stored: Option<StoredReputation>) -> 
         declare_war(&mut flags, stored.earned);
     }
     flags
+}
+
+/// vmangos `SetInactive(faction, true)` refuses a faction that is hidden, forced invisible or not
+/// visible: those flags cannot be marked inactive.
+fn may_be_inactive(flags: u32) -> bool {
+    flags & (HIDDEN | INVISIBLE_FORCED) == 0 && flags & VISIBLE != 0
+}
+
+/// The flags the client is sent: `INACTIVE` joins them while the Character marked the faction so
+/// and the faction still may be, as `LoadFromDB` re-checks it.
+fn with_inactive(flags: u32, inactive: bool) -> u32 {
+    if inactive && may_be_inactive(flags) {
+        flags | INACTIVE
+    } else {
+        flags
+    }
 }
 
 /// A faction's base standing and default flags for one Character's race and class.
@@ -175,6 +192,7 @@ fn stored_row(
 /// vmangos `SendInitialReputations`: each reputation slot's index, earned standing and flags.
 pub(crate) fn initial_factions(ctx: &ReducerContext, character_guid: u64) -> Vec<(i32, i32, u8)> {
     let (race, class) = race_and_class(ctx, character_guid);
+    let inactive = crate::client_state::inactive_factions(ctx, character_guid);
     let rows = ctx
         .db
         .game_player_reputation()
@@ -189,8 +207,9 @@ pub(crate) fn initial_factions(ctx: &ReducerContext, character_guid: u64) -> Vec
             let state = CharacterFaction::new(&faction, race, class);
             let row = rows.iter().find(|row| row.faction_id == faction.faction_id);
             let earned = row.map_or(0, |row| row.standing.saturating_sub(state.base));
+            let flags = with_inactive(state.flags(row), inactive.contains(&faction.faction_id));
             // The client's flag byte holds every vmangos FactionFlags bit.
-            (faction.reputation_index, earned, state.flags(row) as u8)
+            (faction.reputation_index, earned, flags as u8)
         })
         .collect()
 }
@@ -477,6 +496,31 @@ pub(crate) fn apply_set_faction_at_war(
     Ok(())
 }
 
+/// vmangos `HandleSetFactionInactiveOpcode` and `ReputationMgr::SetInactive`: the client shows the
+/// change itself, so nothing is sent back; the next login sends the flag. An unknown slot and a
+/// faction that may not be inactive change nothing.
+pub(crate) fn apply_set_faction_inactive(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    reputation_index: u32,
+    inactive: bool,
+) {
+    let Some(faction) = ctx
+        .db
+        .game_faction()
+        .iter()
+        .find(|f| f.reputation_index == reputation_index as i32)
+    else {
+        return;
+    };
+    let state = CharacterFaction::read(ctx, character_guid, &faction);
+    let row = stored_row(ctx, character_guid, faction.faction_id);
+    if inactive && !may_be_inactive(state.flags(row.as_ref())) {
+        return;
+    }
+    crate::client_state::set_inactive(ctx, character_guid, faction.faction_id, inactive);
+}
+
 pub(crate) fn apply_set_watched_faction(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -499,9 +543,9 @@ pub(crate) fn apply_set_watched_faction(
 #[cfg(test)]
 mod rep_tests {
     use super::{
-        clamped_standing, faction_flags, rank_refuses, reputation_discount_pct, reputation_rank,
-        StoredReputation, AT_WAR, HIDDEN, HOSTILE, INVISIBLE_FORCED, PEACE_FORCED, UNFRIENDLY,
-        VISIBLE,
+        clamped_standing, faction_flags, may_be_inactive, rank_refuses, reputation_discount_pct,
+        reputation_rank, with_inactive, StoredReputation, AT_WAR, HIDDEN, HOSTILE, INACTIVE,
+        INVISIBLE_FORCED, PEACE_FORCED, UNFRIENDLY, VISIBLE,
     };
 
     fn stored(standing: i32, at_war: bool) -> Option<StoredReputation> {
@@ -510,6 +554,23 @@ mod rep_tests {
             earned: standing,
             at_war,
         })
+    }
+
+    #[test]
+    fn only_a_visible_faction_that_is_not_hidden_may_be_inactive() {
+        assert!(may_be_inactive(VISIBLE));
+        assert!(may_be_inactive(VISIBLE | AT_WAR));
+        assert!(!may_be_inactive(0));
+        assert!(!may_be_inactive(VISIBLE | HIDDEN));
+        assert!(!may_be_inactive(VISIBLE | INVISIBLE_FORCED));
+    }
+
+    #[test]
+    fn the_inactive_flag_joins_the_sent_flags_only_while_the_faction_may_be_inactive() {
+        assert_eq!(with_inactive(VISIBLE, true), VISIBLE | INACTIVE);
+        assert_eq!(with_inactive(VISIBLE, false), VISIBLE);
+        assert_eq!(with_inactive(HIDDEN, true), HIDDEN);
+        assert_eq!(with_inactive(0, true), 0);
     }
 
     #[test]

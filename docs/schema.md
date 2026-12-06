@@ -824,6 +824,13 @@ addon-language line keeps its payload untrimmed.
 Status. The `PLAYER_FLAGS` bit on the live entity is what observers see; both change in one
 transaction, and login clears them.
 
+`game_character_client_state` (`module/src/client_state.rs`) is what a client chose for a Character and
+keeps across logins: the ammunition ranged attacks spend (`PLAYER_AMMO_ID`), the action bar toggles
+(byte 2 of `PLAYER_FIELD_BYTES`) and the reputation factions marked inactive. A Character with none
+has no row, and Transfer carries it. `game_account_tutorial` (`module/src/tutorial.rs`) holds the
+Account's eight tutorial words; each Shard keeps its own, so a split Realm shows a hint again on a
+Shard that never saw it dismissed.
+
 `game_chat_channel` is one Chat Channel, keyed by team and lowercase name, with the creator's
 spelling, owner, password and flags. `game_chat_channel_member` is one Channel Membership; its `id`
 is join order. `game_chat_channel_ban` holds bans, and `game_chat_channel_notice_event` is one
@@ -914,6 +921,10 @@ Packages read it. `by_owner_slot`, `(owner_guid, slot)`, finds the Item in one s
 (`item_in_slot`) and the Items in a slot range (`items_in_slots`): the equipment slots 0 to 18
 (`equipped_items`), the bag slots, a bag's contents, or the backpack and bags for ammunition. A
 walk that keeps only some slots seeks them instead of reading every Item the Character owns.
+
+`game_page_text` is the World Source `page_text` table: one page of a book, plaque or letter, with
+the page that follows it. A query follows `next_page` until it reaches 0 or a page it already sent,
+and a page the table lacks reads "Item page missing.".
 
 ### Repair cost (`module/src/items/tables.rs`)
 

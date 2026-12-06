@@ -3019,8 +3019,8 @@ fn check_ranged_weapon(
             CastRefusalReason::Unreported,
             format!("spell {spell_id} needs a ranged weapon (caster {caster_guid})"),
         )),
-        Some((_, _, _, ws::BOW | ws::GUN | ws::CROSSBOW))
-            if crate::combat::find_ammo(ctx, caster_guid).is_none() =>
+        Some((_, _, _, launcher @ (ws::BOW | ws::GUN | ws::CROSSBOW)))
+            if crate::combat::find_ammo(ctx, caster_guid, launcher).is_none() =>
         {
             Err(CastGateRefusal::other(
                 CastRefusalReason::NoAmmo,

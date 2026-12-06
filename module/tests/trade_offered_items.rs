@@ -17,6 +17,7 @@ const STRANGE_DUST: u32 = 10_940;
 const ENCHANT: u32 = 5_091_230;
 const OFFERED_ARROWS: u32 = 5_091_231;
 const SPARE_ARROWS: u32 = 5_091_232;
+const BULLETS: u32 = 5_091_235;
 const ARROW_STACK: u32 = 20;
 const RANGED_SLOT: u8 = 17;
 const STRIKE: u32 = 5_091_233;
@@ -484,6 +485,8 @@ fn a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade() {
             "UPDATE game_item_instance SET stack_count = {ARROW_STACK} WHERE guid = {arrows}"
         ));
     }
+    f.shard
+        .assert_call("debug_set_ammo", &["1", &SPARE_ARROWS.to_string()]);
     f.offer_for_gold(23);
 
     f.shard
@@ -491,6 +494,60 @@ fn a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade() {
 
     assert_eq!(f.stack_count(OFFERED_ARROWS), ARROW_STACK.to_string());
     assert_eq!(f.stack_count(SPARE_ARROWS), (ARROW_STACK - 1).to_string());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ranged_strike_spends_only_the_chosen_ammunition_and_a_gun_refuses_arrows() {
+    const GUN: u8 = 3;
+    const BOW: u8 = 2;
+    let f = fixture("ammunition-chosen");
+    let wolf = stage_bow_strike(&f);
+    f.shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &BULLETS),
+            ("name", &"Fixture bullet"),
+            ("class", &6u8),
+            ("subclass", &3u8),
+            ("inventory_type", &24u8),
+            ("max_stack", &200u32),
+        ],
+    );
+    for (entry, slot) in [(OFFERED_ARROWS, 23), (SPARE_ARROWS, 24), (BULLETS, 25)] {
+        let stack = f.grant_at(entry, slot);
+        f.shard.assert_sql(&format!(
+            "UPDATE game_item_instance SET stack_count = {ARROW_STACK} WHERE guid = {stack}"
+        ));
+    }
+    let carried = || [OFFERED_ARROWS, SPARE_ARROWS, BULLETS].map(|entry| f.stack_count(entry));
+    let untouched = [ARROW_STACK; 3].map(|count| count.to_string());
+    f.shard
+        .assert_call("debug_set_ammo", &["1", &SPARE_ARROWS.to_string()]);
+
+    // vmangos Player::CheckAmmoCompatibility: a gun fires bullets, so chosen arrows are refused.
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET subclass = {GUN} WHERE entry = {FIXTURE_BLADE}"
+    ));
+    let _ = f
+        .shard
+        .call("debug_cast_at", &["1", &STRIKE.to_string(), &wolf]);
+    assert_eq!(carried(), untouched);
+
+    // A bow fires arrows: only the chosen stack loses one, not the lower slot's arrows.
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET subclass = {BOW} WHERE entry = {FIXTURE_BLADE}"
+    ));
+    f.shard
+        .assert_call("debug_cast_at", &["1", &STRIKE.to_string(), &wolf]);
+    assert_eq!(
+        carried(),
+        [
+            ARROW_STACK.to_string(),
+            (ARROW_STACK - 1).to_string(),
+            ARROW_STACK.to_string()
+        ]
+    );
 }
 
 impl Fixture {

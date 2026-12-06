@@ -1,0 +1,73 @@
+//! What the client keeps for its Account and Character between logins: dismissed tutorial hints,
+//! the extra action bars it shows, and the ammunition it chose.
+
+use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
+use spacetimedb::ReducerContext;
+
+use super::Rollback;
+
+/// The opcodes `receive` answers.
+pub(super) fn handles(opcode: u32) -> bool {
+    matches!(
+        opcode,
+        codec::CMSG_TUTORIAL_FLAG_OPCODE
+            | codec::CMSG_TUTORIAL_CLEAR_OPCODE
+            | codec::CMSG_TUTORIAL_RESET_OPCODE
+            | codec::CMSG_SET_ACTIONBAR_TOGGLES_OPCODE
+            | codec::CMSG_SET_AMMO_OPCODE
+    )
+}
+
+pub(super) fn receive(
+    ctx: &ReducerContext,
+    guid: u64,
+    opcode: u32,
+    body: &[u8],
+) -> Result<(), Rollback> {
+    match opcode {
+        codec::CMSG_TUTORIAL_FLAG_OPCODE => {
+            let flag = u32::from_le_bytes(body.try_into().map_err(|_| "invalid tutorial flag")?);
+            let account = super::available_character(ctx, guid)?.account_id;
+            crate::tutorial::dismiss(ctx, account, flag);
+        }
+        codec::CMSG_TUTORIAL_CLEAR_OPCODE | codec::CMSG_TUTORIAL_RESET_OPCODE => {
+            if !body.is_empty() {
+                return Err("invalid tutorial request".into());
+            }
+            let account = super::available_character(ctx, guid)?.account_id;
+            if opcode == codec::CMSG_TUTORIAL_CLEAR_OPCODE {
+                crate::tutorial::dismiss_all(ctx, account);
+            } else {
+                crate::tutorial::reset(ctx, account);
+            }
+        }
+        codec::CMSG_SET_ACTIONBAR_TOGGLES_OPCODE => {
+            let [action_bars] = body else {
+                return Err("invalid action bar toggles".into());
+            };
+            super::available_character(ctx, guid)?;
+            crate::client_state::set_action_bars(ctx, guid, *action_bars);
+        }
+        codec::CMSG_SET_AMMO_OPCODE => {
+            let item = u32::from_le_bytes(body.try_into().map_err(|_| "invalid ammo choice")?);
+            let user = super::available_entity(ctx, guid)?;
+            match crate::client_state::choose_ammo(ctx, &user, item) {
+                Ok(true) => {
+                    let (opcode, body) = codec::build_player_ammo_id_values(guid, item);
+                    super::send_raw_to_character(ctx, guid, opcode, body);
+                }
+                Ok(false) => {}
+                Err(refusal) => {
+                    return Err(Rollback::reply(
+                        ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
+                            codec::build_inventory_refusal(refusal, 0, 0),
+                        )),
+                        refusal.as_tag(),
+                    ));
+                }
+            }
+        }
+        _ => return Err("invalid preference opcode".into()),
+    }
+    Ok(())
+}

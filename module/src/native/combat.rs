@@ -322,8 +322,14 @@ fn send_combo_points(
 ) {
     let points = points.min(crate::combo::MAX_COMBO) as u8;
     let highest_honor_rank = crate::honor::highest_rank(ctx, guid);
-    let (opcode, body) =
-        codec::build_combo_points_values(guid, target_guid, points, highest_honor_rank);
+    let action_bars = crate::client_state::action_bars(ctx, guid);
+    let (opcode, body) = codec::build_combo_points_values(
+        guid,
+        target_guid,
+        points,
+        action_bars,
+        highest_honor_rank,
+    );
     super::send_raw(ctx, connection, opcode, body, false);
 }
 

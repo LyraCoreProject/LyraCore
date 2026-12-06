@@ -13,19 +13,16 @@ pub fn carried_quantity(entry: u32, items: impl IntoIterator<Item = (u8, u32, u3
         .sum()
 }
 
-// Launcher subclass pairing is not enforced by the Module.
-pub fn loaded_ammo<T>(
-    items: impl IntoIterator<Item = T>,
-    fields: impl Fn(&T) -> (u8, u32, Option<u8>),
-) -> Option<T> {
-    items
-        .into_iter()
-        .filter_map(|item| {
-            let (slot, count, class) = fields(&item);
-            (is_carried_slot(slot) && count > 0 && class == Some(6)).then_some((slot, item))
-        })
-        .min_by_key(|(slot, _)| *slot)
-        .map(|(_, item)| item)
+/// vmangos `Player::CheckAmmoCompatibility`: bows and crossbows fire arrows, guns fire bullets.
+pub const fn launcher_fires(launcher_subclass: u8, class: u8, ammo_subclass: u8) -> bool {
+    class == item_class::PROJECTILE
+        && match launcher_subclass {
+            weapon_subclass::BOW | weapon_subclass::CROSSBOW => {
+                ammo_subclass == projectile_subclass::ARROW
+            }
+            weapon_subclass::GUN => ammo_subclass == projectile_subclass::BULLET,
+            _ => false,
+        }
 }
 
 pub const fn is_equipment_slot(slot: u8) -> bool {
@@ -59,6 +56,7 @@ pub enum ItemRefusal {
     BagNotEmpty,
     CouldntSplitItems,
     AlreadyLooted,
+    OnlyAmmoGoesHere,
     Internal,
 }
 
@@ -86,6 +84,7 @@ impl ItemRefusal {
             Self::BagNotEmpty => "item:bag_not_empty",
             Self::CouldntSplitItems => "item:couldnt_split_items",
             Self::AlreadyLooted => "item:already_looted",
+            Self::OnlyAmmoGoesHere => "item:only_ammo_goes_here",
             Self::Internal => "item:internal",
         }
     }
@@ -103,6 +102,12 @@ pub mod armor_subclass {
 pub mod item_class {
     pub const WEAPON: u8 = 2;
     pub const ARMOR: u8 = 4;
+    pub const PROJECTILE: u8 = 6;
+}
+
+pub mod projectile_subclass {
+    pub const ARROW: u8 = 2;
+    pub const BULLET: u8 = 3;
 }
 
 pub mod weapon_subclass {
@@ -253,16 +258,21 @@ mod tests {
     }
 
     #[test]
-    fn loaded_ammo_uses_the_lowest_carried_nonempty_projectile() {
-        let items = [
-            (39, 20, Some(6)),
-            (120, 5, Some(6)),
-            (191, 7, Some(6)),
-            (23, 0, Some(6)),
-            (24, 8, Some(2)),
-            (25, 1, None),
-        ];
-        assert_eq!(loaded_ammo(items, |item| *item), Some((120, 5, Some(6))));
+    fn a_bow_or_crossbow_fires_arrows_and_a_gun_fires_bullets() {
+        use item_class::{ARMOR, PROJECTILE};
+        use projectile_subclass::{ARROW, BULLET};
+        use weapon_subclass::{BOW, CROSSBOW, GUN, THROWN, WAND};
+        for launcher in [BOW, CROSSBOW] {
+            assert!(launcher_fires(launcher, PROJECTILE, ARROW));
+            assert!(!launcher_fires(launcher, PROJECTILE, BULLET));
+        }
+        assert!(launcher_fires(GUN, PROJECTILE, BULLET));
+        assert!(!launcher_fires(GUN, PROJECTILE, ARROW));
+        for other in [THROWN, WAND] {
+            assert!(!launcher_fires(other, PROJECTILE, ARROW));
+            assert!(!launcher_fires(other, PROJECTILE, BULLET));
+        }
+        assert!(!launcher_fires(BOW, ARMOR, ARROW));
     }
 
     const PLAYABLE: [u8; 9] = [1, 2, 3, 4, 5, 7, 8, 9, 11];

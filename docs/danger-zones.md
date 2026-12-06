@@ -478,6 +478,21 @@ money.
 purse rows. An older destination refuses the new manifest, so update both Shards before moving
 active World Sessions.
 
+### Client request migration
+
+`game_page_text` (Row Loader table of the `items` family), the Character-owned
+`game_character_client_state` and `game_account_tutorial` are new tables. No column is added and no
+table removed, so World Sessions stay connected, and no `debug_repair_after_publish` is needed.
+Reimport the `items` family: until then every book, plaque and letter reads "Item page missing.".
+`game_character_client_state` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`, so a blob from before
+the publish imports with no state; an older destination refuses a blob that names it, so update every
+World Shard before moving active World Sessions.
+
+Nothing moves from before the publish. A Character has no chosen ammunition until its client sends
+Set Ammo (a new Character's starting ammunition counts as chosen), so a Hunter shoots again after
+picking its ammunition once. An Account sees every tutorial hint again until its client dismisses
+them, and a Character keeps no marked-inactive faction or action bar toggle.
+
 ### Condition migration
 
 `game_creature_loot`, `game_pickpocket_loot`, `game_gameobject_loot`, `game_item_loot`,

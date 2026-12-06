@@ -259,6 +259,7 @@ impl CharacterHonor {
                 .saturating_add(self.week_dishonorable_kills),
             highest_rank: self.highest_rank,
             rank_progress: rank::progress_bar(self.rank_points),
+            action_bars: 0,
         }
     }
 }
@@ -329,7 +330,10 @@ pub(crate) fn highest_rank(ctx: &ReducerContext, character_guid: u64) -> u8 {
 
 /// The Honor tab of a Character as it reads today.
 pub(crate) fn view(ctx: &ReducerContext, character_guid: u64) -> HonorView {
-    read(ctx, character_guid).view()
+    HonorView {
+        action_bars: crate::client_state::action_bars(ctx, character_guid),
+        ..read(ctx, character_guid).view()
+    }
 }
 
 /// vmangos `GetReputationPriceDiscount`: 10 percent at a capital or Alterac faction from rank 3.

@@ -9,7 +9,14 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/ammunition.rs", function = "a_chosen_ammunition_is_kept_sent_to_its_owner_and_cleared_by_zero", rung = "durable_module" },
+    { path = "module/tests/ammunition.rs", function = "set_ammo_refuses_what_the_character_does_not_carry_or_cannot_use_as_ammunition", rung = "durable_module" },
+    { path = "module/tests/ammunition.rs", function = "a_ranged_strike_spends_only_the_chosen_ammunition_and_a_gun_refuses_arrows", rung = "durable_module" },
+    { path = "module/tests/ammunition.rs", function = "a_new_hunters_starting_ammunition_is_its_chosen_ammunition", rung = "durable_module" },
+    { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
+    { path = "crates/lyracore-shared/src/item.rs", function = "a_bow_or_crossbow_fires_arrows_and_a_gun_fires_bullets", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -20,13 +27,19 @@ symbol = "WorldSession::HandleSetAmmoOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_SET_AMMO."
-path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+description = "Ammunition adds nothing to the ranged damage. vmangos Player::_ApplyAmmoBonuses keeps the chosen ammunition's average damage in m_ammoDPS, which UpdateDamagePhysical(RANGED_ATTACK) adds to the weapon's damage, and the Module reads no `damage_min` or `damage_max` of a projectile. The source holds 40 projectile templates at patch 10 (17 arrows, 23 bullets), every one with a non-zero damage."
+path = "module/src/combat/folds.rs"
+symbol = "ranged_values"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp (Player::_ApplyAmmoBonuses); census: SELECT count(*) FROM item_template WHERE class = 6 at patch 10, 40 rows, subclass 2 in 17 and subclass 3 in 23."
 
 [[known_gaps]]
-description = "Ranged attacks and Shoot load the lowest-slot non-empty projectile in the backpack or a bag (combat::find_ammo). They ignore PLAYER_AMMO_ID, which vmangos Player::SetAmmo sets from the chosen ammo, and the launcher pairing of Player::CheckAmmoCompatibility, which refuses arrows for a gun and bullets for a bow or crossbow."
-path = "module/src/combat/folds.rs"
-symbol = "find_ammo"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+description = "A spell with SPELL_ATTR_NEED_EXOTIC_AMMO is not refused for ammunition without ITEM_FLAG_EXOTIC (0x08), as vmangos Spell::CheckCast refuses it with SPELL_FAILED_NEED_EXOTIC_AMMO. No projectile of the source carries the flag (0 of 40 at patch 10), so the source gives such a spell no ammunition that satisfies it. The spells that carry the attribute are not counted."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_ranged_weapon"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp (Spell::CheckCast, WEAPON_DAMAGE case); census: SELECT count(*) FROM item_template WHERE class = 6 AND flags & 8 != 0 at patch 10, 0 rows."
+
+[[known_gaps]]
+description = "Ammunition does not follow a Character Migration. The migrator does not read vmangos `characters.ammo_id`, so a migrated Hunter has no chosen ammunition until its client sends Set Ammo."
+path = "migrator/src/read.rs"
+symbol = "LegacyCharacter"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp (Player::LoadFromDB reads PLAYER_AMMO_ID from ammo_id)."

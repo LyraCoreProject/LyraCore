@@ -723,8 +723,9 @@ pub fn login_sequence_messages(
             datetime: realm_datetime(unix_seconds),
             timescale: 0.016_666_668,
         }),
+        // The Module fills in the Account's dismissed hints.
         ServerOpcodeMessage::SMSG_TUTORIAL_FLAGS(Box::new(SMSG_TUTORIAL_FLAGS {
-            tutorial_data: [0xFFFF_FFFFu32; 8],
+            tutorial_data: [0; 8],
         })),
         ServerOpcodeMessage::SMSG_INITIAL_SPELLS(Box::new(SMSG_INITIAL_SPELLS {
             unknown1: 0,

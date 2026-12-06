@@ -13,6 +13,7 @@ const MAX_REDUCER_ARGUMENT_BYTES: usize = 120_000;
 const SOULBOUND_FLAG: u32 = 0x1;
 const VISIBLE_FLAG: u32 = 0x1;
 const AT_WAR_FLAG: u32 = 0x2;
+const INACTIVE_FLAG: u32 = 0x20;
 const ACTION_BUTTONS: u8 = 120;
 const MAX_BANK_BAG_SLOTS: u8 = 6;
 const QUEST_STATUS_COMPLETE: u32 = 1;
@@ -160,6 +161,7 @@ pub(crate) struct MigratedReputation {
     pub(crate) faction_id: u32,
     pub(crate) earned_standing: i32,
     pub(crate) at_war: bool,
+    pub(crate) inactive: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -758,6 +760,7 @@ fn reputations(
         faction_id: reputation.faction,
         earned_standing: reputation.standing,
         at_war: reputation.flags & AT_WAR_FLAG != 0,
+        inactive: reputation.flags & INACTIVE_FLAG != 0,
     })
     .collect()
 }
@@ -1680,7 +1683,28 @@ mod tests {
             &[MigratedReputation {
                 faction_id: 72,
                 earned_standing: 3000,
-                at_war: true
+                at_war: true,
+                inactive: false
+            }]
+        );
+    }
+
+    #[test]
+    fn reputation_inactive_comes_from_the_source_flags() {
+        let mut source = character();
+        source.reputations = vec![LegacyReputation {
+            faction: 72,
+            standing: 3000,
+            flags: INACTIVE_FLAG | 1,
+        }];
+        let reputations = &plan_one(source).characters[0].reputations;
+        assert_eq!(
+            reputations,
+            &[MigratedReputation {
+                faction_id: 72,
+                earned_standing: 3000,
+                at_war: false,
+                inactive: true
             }]
         );
     }
@@ -1706,7 +1730,8 @@ mod tests {
             &[MigratedReputation {
                 faction_id: 72,
                 earned_standing: -50,
-                at_war: false
+                at_war: false,
+                inactive: false
             }]
         );
     }

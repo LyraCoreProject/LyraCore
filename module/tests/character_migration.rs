@@ -206,7 +206,7 @@ fn migration(catalogue: &Catalogue, source_guid: u64, name: &str) -> Value {
         ],
         "spells": [catalogue.spell, catalogue.talent_spell],
         "skills": [{"skill_line": SKILL, "current": 40, "max_rank": 100}],
-        "reputations": [{"faction_id": FACTION, "earned_standing": 250, "at_war": false}],
+        "reputations": [{"faction_id": FACTION, "earned_standing": 250, "at_war": false, "inactive": true}],
         "actions": [{"button": 0, "action": catalogue.spell, "action_type": 0}],
         "quests": [
             {"quest_entry": REWARDED_QUEST, "rewarded": true, "log": {"some": {
@@ -310,6 +310,15 @@ fn a_migrated_character_arrives_with_its_source_state() {
             "SELECT standing FROM game_player_reputation WHERE character_guid = {guid}"
         ))[0]["standing"],
         (FACTION_BASE + 250).to_string()
+    );
+    // The faction the source marked inactive stays so: its Character keeps a client state row.
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT character_guid FROM game_character_client_state WHERE character_guid = {guid}"
+            ))
+            .len(),
+        1
     );
     let quests = shard.query_rows(&format!(
         "SELECT quest_entry, rewarded, failed, deadline_micros, counts FROM game_character_quest WHERE character_guid = {guid}"

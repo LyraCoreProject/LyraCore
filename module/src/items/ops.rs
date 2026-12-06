@@ -84,6 +84,10 @@ pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Resul
             let Some(tmpl) = ctx.db.game_item_template().entry().find(entry) else {
                 continue;
             };
+            // vmangos StoreNewItemInBestSlots sets a starting projectile as the chosen ammunition.
+            if tmpl.inventory_type == super::rules::invtype::AMMO {
+                crate::client_state::set_ammo(ctx, owner_guid, entry);
+            }
             match resolve_equip_slot(tmpl.inventory_type, false, |s| occupied.contains(&s)) {
                 Some(eq) => {
                     occupied.insert(eq);
