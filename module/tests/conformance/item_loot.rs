@@ -590,6 +590,61 @@ fn a_chest_with_a_fixed_money_range_shows_that_money() {
     assert_eq!(stage.money(), money_before + CHEST_COPPER);
 }
 
+// vmangos HandleLootMoneyOpcode: the Group members within 74 yards in 2D share, whatever the
+// height, each getting the quotient.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_chests_money_goes_to_the_group_members_in_range_in_two_dimensions() {
+    const PLAYER_TYPE_MASK: u32 = 0x19;
+    let mut stage = stage("item-loot-chest-group-money");
+    let at = stage.shard.query_rows(&format!(
+        "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {}",
+        stage.character
+    ))[0]
+        .clone();
+    let coordinate = |name: &str| at[name].parse::<f32>().unwrap();
+    let (above, beyond) = (900_801u64, 900_802u64);
+    for (guid, dx) in [(above, 70.0f32), (beyond, 80.0)] {
+        stage.shard.insert_row(
+            "game_world_entity",
+            &[
+                ("guid", &guid),
+                ("type_mask", &PLAYER_TYPE_MASK),
+                ("map_id", &at["map_id"]),
+                ("x", &(coordinate("x") + dx)),
+                ("y", &coordinate("y")),
+                ("z", &(coordinate("z") + 100.0)),
+            ],
+        );
+    }
+    stage.shard.assert_call(
+        "debug_stage_meeting_stone_group",
+        &[
+            &stage.character.to_string(),
+            &format!("[{above},{beyond}]"),
+            "false",
+        ],
+    );
+    let chest = stage.spawn_chest(
+        COIN_CHEST,
+        &[("money_min", &CHEST_COPPER), ("money_max", &CHEST_COPPER)],
+    );
+    let money_before = stage.money();
+    window(&stage.use_chest(chest), chest);
+
+    request(&mut stage.connection, CMSG_LOOT_MONEY, Vec::new());
+    let share = CHEST_COPPER / 2;
+    assert_eq!(stage.money(), money_before + share);
+    let member = |guid: u64| {
+        stage.shard.query_rows(&format!(
+            "SELECT money FROM game_world_entity WHERE guid = {guid}"
+        ))[0]["money"]
+            .clone()
+    };
+    assert_eq!(member(above), share.to_string());
+    assert_eq!(member(beyond), "0");
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later() {
