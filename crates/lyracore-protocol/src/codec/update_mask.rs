@@ -59,6 +59,8 @@ pub mod idx {
     /// Main hand, then off hand, in milliseconds.
     pub const UNIT_BASEATTACKTIME: u16 = 126;
     pub const UNIT_OFFHANDATTACKTIME: u16 = 127;
+    /// Private: only the owner receives it.
+    pub const UNIT_RANGEDATTACKTIME: u16 = 128;
     pub const UNIT_BOUNDINGRADIUS: u16 = 129;
     pub const UNIT_COMBATREACH: u16 = 130;
     pub const UNIT_DISPLAYID: u16 = 131;

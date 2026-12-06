@@ -1,20 +1,37 @@
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_MOD_SPEED, A_MOUNTED, M_POLY, M_ROOT, M_STUN, SPEED_MOUNTED, SPEED_MOVE,
-    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPEED_SWING,
+    A_CONTROL, A_MOD_SPEED, A_MOUNTED, M_POLY, M_ROOT, M_STUN, SPEED_EVERY_SWING, SPEED_MOUNTED,
+    SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM,
+    SPEED_SWING,
 };
 use spacetimedb::ReducerContext;
 
 use super::{aura_amounts, AuraAmount};
 
-/// The percent of each swing speed Aura, haste positive and slow negative.
+/// The percent of each melee swing speed Aura, haste positive and slow negative.
 pub(crate) fn swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) -> Vec<i32> {
-    speed_percents(aura_amounts(ctx, unit_guid), SPEED_SWING)
+    speed_percents(
+        aura_amounts(ctx, unit_guid),
+        &[SPEED_SWING, SPEED_EVERY_SWING],
+    )
 }
 
-fn speed_percents(auras: impl IntoIterator<Item = AuraAmount>, speed_kind: u8) -> Vec<i32> {
+/// The percent of each ranged swing speed Aura, haste positive and slow negative.
+pub(crate) fn ranged_swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) -> Vec<i32> {
+    speed_percents(
+        aura_amounts(ctx, unit_guid),
+        &[SPEED_RANGED_SWING, SPEED_EVERY_SWING],
+    )
+}
+
+fn speed_percents(auras: impl IntoIterator<Item = AuraAmount>, speed_kinds: &[u8]) -> Vec<i32> {
     auras
         .into_iter()
-        .filter(|a| a.kind == A_MOD_SPEED && a.parameter == i32::from(speed_kind))
+        .filter(|a| {
+            a.kind == A_MOD_SPEED
+                && speed_kinds
+                    .iter()
+                    .any(|&kind| a.parameter == i32::from(kind))
+        })
         .map(AuraAmount::total)
         .collect()
 }
@@ -59,7 +76,10 @@ pub(crate) fn holds_in_place(kind: u8, parameter: i32) -> bool {
 }
 
 pub(crate) fn moves_swing_speed(kind: u8, parameter: i32) -> bool {
-    kind == A_MOD_SPEED && parameter == i32::from(SPEED_SWING)
+    kind == A_MOD_SPEED
+        && [SPEED_SWING, SPEED_RANGED_SWING, SPEED_EVERY_SWING]
+            .into_iter()
+            .any(|speed| parameter == i32::from(speed))
 }
 
 pub(crate) fn moves_run_speed(kind: u8, parameter: i32) -> bool {
@@ -119,9 +139,10 @@ mod tests {
                 p1: 0,
             },
         ];
-        assert_eq!(speed_percents(auras, SPEED_MOVE), [-120, 10]);
+        assert_eq!(speed_percents(auras, &[SPEED_MOVE]), [-120, 10]);
         assert!(
-            (move_speed_with_pct(7.0, speed_percents(auras, SPEED_MOVE).iter().sum()) - 0.7).abs()
+            (move_speed_with_pct(7.0, speed_percents(auras, &[SPEED_MOVE]).iter().sum()) - 0.7)
+                .abs()
                 < 0.0001
         );
     }
