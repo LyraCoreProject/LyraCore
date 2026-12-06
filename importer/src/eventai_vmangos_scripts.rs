@@ -1323,7 +1323,7 @@ mod tests {
                 0 => child.condition = 7,
                 1 => child.target = 11,
                 2 => child = start,
-                _ => child = step(1, [0; 4]),
+                _ => child = step(61, [0; 4]),
             }
             source
                 .delayed

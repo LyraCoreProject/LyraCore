@@ -3295,7 +3295,7 @@ mod tests {
             summon(None, 0)
         );
         assert!(parse_instruction(
-            "summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:manual:0:0:0:0:0:1"
+            "summon:2044:300000:0:1:-10953.3:1568.47:46.978:3.392:forever:0:0:0:0:0:1"
         )
         .unwrap_err()
         .contains("despawn rule"));
