@@ -403,8 +403,8 @@ fn a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_area_taunt_aura_turns_every_enemy_around_its_caster() {
     let fight = Fight::start("taunt-aura-challenging-shout", 3.0);
-    let idle = fight.spawn_defensive_wolf();
-    fight.make_wolves_hostile(&[&fight.wolf, &idle]);
+    let idle = spawn_defensive_wolf(&fight.shard);
+    fight.make_wolves_hostile(&[fight.wolf.as_str(), idle.as_str()]);
     fight.settle();
     assert_eq!(fight.victim(), VICTIM);
     assert!(

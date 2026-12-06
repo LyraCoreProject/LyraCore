@@ -42,7 +42,7 @@ fn a_knock_back_throws_a_character_whose_flight_is_excused_until_it_lands() {
     let packet = wait_for(&mut wire, SMSG_MOVE_KNOCK_BACK);
     assert_eq!(
         packet.body[..6],
-        [0x01, 0x01, 0, 0, 0, 0],
+        [0x01u8, 0x01, 0, 0, 0, 0],
         "the packed guid, then a zero counter"
     );
     let floats: Vec<f32> = packet.body[6..]
