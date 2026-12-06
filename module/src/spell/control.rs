@@ -437,7 +437,7 @@ fn immunity_names_mechanic(source_aura: i32, p0: i32, mechanic: u8) -> bool {
 }
 
 fn aims_at_enemy(effect: &crate::SpellEffect) -> bool {
-    matches!(effect.target, T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY)
+    lyracore_shared::spell::taxonomy::harms_units(effect.target)
 }
 
 fn is_custom_positive(spell: &crate::Spell) -> bool {

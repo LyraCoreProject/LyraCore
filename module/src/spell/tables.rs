@@ -475,6 +475,14 @@ pub struct SpellTargetPosition {
     pub z: f32,
 }
 
+// vmangos `spell_cone`: a cone spell's width in degrees; a negative width is the cone behind.
+#[table(accessor = game_spell_cone)]
+pub struct SpellCone {
+    #[primary_key]
+    pub spell_id: u32,
+    pub cone_degrees: i16,
+}
+
 #[table(accessor = game_spell_proc_event)]
 pub struct SpellProcEvent {
     #[primary_key]
@@ -578,6 +586,7 @@ pub struct ItemAuraExpiry {
 crate::outside_table_catalog!(
     game_item_aura,
     game_item_aura_expiry,
+    game_spell_cone,
     game_spell_form,
     game_spell_target_position,
     game_spell_threat

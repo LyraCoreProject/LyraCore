@@ -1,5 +1,6 @@
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET,
+    harms_units, CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET,
+    T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
@@ -261,9 +262,7 @@ fn resolve_in_pass(
         crate::items::take_cast_item(ctx, item_guid, item_use);
     }
 
-    let cast_hits_enemy = effects
-        .iter()
-        .any(|e| matches!(e.target, T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY));
+    let cast_hits_enemy = effects.iter().any(|e| harms_units(e.target));
     let caster_is_player = ctx
         .db
         .game_world_entity()
@@ -2444,7 +2443,7 @@ fn applies_aura(effects: &[SpellEffect]) -> bool {
         .any(|effect| effect.kind & KIND_AURA_BIT != 0)
 }
 
-/// Approximates vmangos `IsAreaOfEffectSpell`: one target per effect, misses 24 and 52, adds 29.
+/// Approximates vmangos `IsAreaOfEffectSpell`: one target per effect, adds 29 and 54, misses 52.
 pub(crate) fn is_area_spell(ctx: &ReducerContext, spell_id: u32) -> bool {
     let effects: Vec<SpellEffect> = ctx
         .db
@@ -2462,6 +2461,7 @@ fn is_area_effect(effects: &[SpellEffect]) -> bool {
             T_AREA_ENEMY
                 | T_AREA_ALLY
                 | T_AREA_NOT_HOSTILE
+                | T_CONE_ENEMY
                 | T_PARTY_AREA
                 | T_RAID_AREA
                 | T_TARGET_SUBGROUP
@@ -2539,11 +2539,9 @@ fn check_target_faction(
         return Ok(());
     }
     // Inert DBC markers can name ally targets even when the spell is hostile.
-    let hits_enemy = effects.iter().any(|e| {
-        e.kind != A_FLAG
-            && e.kind != E_DUEL
-            && matches!(e.target, T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY)
-    });
+    let hits_enemy = effects
+        .iter()
+        .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && harms_units(e.target));
     let hits_ally = effects
         .iter()
         .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && helps_units(e.target));
@@ -2553,7 +2551,8 @@ fn check_target_faction(
     let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return Ok(());
     };
-    let friendly = !crate::combat::may_harm(ctx, caster, &target);
+    let friendly = !crate::combat::may_harm(ctx, caster, &target)
+        || (hits_enemy && !crate::combat::flags_allow_harm(ctx, caster, &target));
     let hostile = !crate::combat::may_help(ctx, caster, &target);
     match faction_target_violation(hits_enemy, hits_ally, friendly, hostile) {
         Some(class) => Err(CastGateRefusal::other(

@@ -105,6 +105,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     }
     let threats = super::vmangos_spell_threat::rows(source, known)?;
     let positions = spell_target_positions(source, known)?;
+    let cones = spell_cones(source, known)?;
     let load = |table, rows| TableLoad::new(lyracore_package_delta::SPELLMETA_FAMILY, table, rows);
     let loads = vec![
         load("game_spell_chain", chains),
@@ -114,6 +115,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         load("game_spell_enchant_charges", enchant_charges),
         load("game_spell_threat", threats),
         load("game_spell_target_position", positions),
+        load("game_spell_cone", cones),
     ];
     Ok(DumpPlan {
         stamps: vec![(
@@ -166,6 +168,26 @@ fn spell_target_positions(
                 .with("x", x)
                 .with("y", y)
                 .with("z", z),
+        );
+    }
+    Ok(rows)
+}
+
+/// vmangos `SpellMgr::LoadSpellCones`: a cone's width, from -360 to 360 degrees.
+fn spell_cones(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<Vec<Row>> {
+    let mut rows = Vec::new();
+    for row in source.rows("spell_cone")?.iter() {
+        let id: u32 = row.number("entry")?;
+        let degrees: i16 = row.number("cone_degrees")?;
+        anyhow::ensure!(id != 0 && known(id), "spell_cone {id}: missing spell");
+        anyhow::ensure!(
+            (-360..=360).contains(&degrees),
+            "spell_cone {id}: angle {degrees} outside -360 to 360"
+        );
+        rows.push(
+            Row::new()
+                .with("spell_id", id)
+                .with("cone_degrees", degrees),
         );
     }
     Ok(rows)
@@ -370,7 +392,9 @@ pub(crate) mod tests {
             CREATE TABLE spell_threat (entry INTEGER,threat REAL,multiplier REAL,inverse_effect_mask INTEGER,build_min INTEGER,build_max INTEGER,PRIMARY KEY(entry,build_min,build_max));
             INSERT INTO spell_threat VALUES (10,20.5,2.25,2,0,5875),(20,99.0,1.0,0,0,5000);
             CREATE TABLE spell_target_position (id INTEGER,target_map INTEGER,target_position_x REAL,target_position_y REAL,target_position_z REAL,target_orientation REAL,build_min INTEGER,build_max INTEGER,PRIMARY KEY(id,target_map));
-            INSERT INTO spell_target_position VALUES (30,249,-52.5,-277.75,-92.75,0.0,0,5875),(40,1,1.0,2.0,3.0,0.0,0,5000);").unwrap();
+            INSERT INTO spell_target_position VALUES (30,249,-52.5,-277.75,-92.75,0.0,0,5875),(40,1,1.0,2.0,3.0,0.0,0,5000);
+            CREATE TABLE spell_cone (entry INTEGER PRIMARY KEY,cone_degrees INTEGER);
+            INSERT INTO spell_cone VALUES (20,-120);").unwrap();
         WorldSource::fixture(connection)
     }
 
@@ -407,6 +431,7 @@ pub(crate) mod tests {
             rows("game_spell_target_position"),
             ["spell_id=30,map_id=249,x=-52.5,y=-277.75,z=-92.75"]
         );
+        assert_eq!(rows("game_spell_cone"), ["spell_id=20,cone_degrees=-120"]);
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert_eq!(

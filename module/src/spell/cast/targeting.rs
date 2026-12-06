@@ -3,7 +3,7 @@ use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
     E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, E_SEND_EVENT, E_THREAT,
-    SPELL_FAMILY_POTION,
+    SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -13,7 +13,7 @@ use crate::game_item_instance;
 use crate::{game_character, game_creature_template, game_world_entity, WorldEntity};
 
 use crate::spell::tables::{
-    SPELL_ATTR_DO_NOT_DISPLAY, SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT,
+    game_spell_cone, SPELL_ATTR_DO_NOT_DISPLAY, SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT,
     SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS, SPELL_ATTR_EX3_ONLY_ON_PLAYER,
 };
 use crate::spell::*;
@@ -265,6 +265,7 @@ pub(crate) fn select_targets(
         T_TARGET_SUBGROUP | T_CHAIN_ALLY | T_TARGET_GROUP_CLASS => {
             selected_unit_targets(ctx, caster_guid, one, e, hdr)
         }
+        T_CONE_ENEMY | T_AREA_ENEMY_AT_CASTER => enemies_around_caster(ctx, caster_guid, e, hdr),
         T_AREA_ENEMY | T_AREA_ALLY | T_AREA_NOT_HOSTILE | T_CHAIN_ENEMY => {
             let entities = ctx.db.game_world_entity();
             let Some(caster) = entities.guid().find(caster_guid) else {
@@ -291,6 +292,8 @@ pub(crate) fn select_targets(
             };
             let r2 = radius * radius;
             let want_enemy = matches!(e.target, T_AREA_ENEMY | T_CHAIN_ENEMY);
+            let seen_from =
+                (e.target != T_CHAIN_ENEMY).then(|| crate::world::position(ctx, &caster).point());
 
             let units: Vec<WorldEntity> =
                 crate::helpers::area_candidates(ctx, a_map, a_inst, ax, ay, radius)
@@ -313,6 +316,8 @@ pub(crate) fn select_targets(
                             (false, helped)
                         };
                         aoe_keep(d2, r2, want_enemy, c.guid == caster_guid, harmed, helped)
+                            && seen_from
+                                .is_none_or(|from| caster_sees(ctx, &caster, from, c, at, hdr))
                     })
                     .collect();
 
@@ -335,6 +340,75 @@ pub(crate) fn select_targets(
         }
         _ => vec![one],
     }
+}
+
+// vmangos `SpellMgr::GetSpellCone` for a spell without a `spell_cone` row.
+const DEFAULT_CONE_DEGREES: i16 = 60;
+
+/// vmangos `FillAreaTargets` with `PUSH_IN_CONE` (targets 24 and 54) or `PUSH_SELF_CENTER` (36).
+fn enemies_around_caster(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    e: &SpellEffect,
+    hdr: &Spell,
+) -> Vec<u64> {
+    let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
+        return Vec::new();
+    };
+    let from = crate::world::position(ctx, &caster);
+    let radius = area_radius(e);
+    let cone_degrees = (e.target == T_CONE_ENEMY).then(|| {
+        ctx.db
+            .game_spell_cone()
+            .spell_id()
+            .find(hdr.spell_id)
+            .map_or(DEFAULT_CONE_DEGREES, |cone| cone.cone_degrees)
+    });
+    crate::helpers::area_candidates(
+        ctx,
+        caster.map_id,
+        caster.instance_id,
+        from.x,
+        from.y,
+        radius,
+    )
+    .into_iter()
+    .filter(|unit| !unit.dead && unit.guid != caster_guid)
+    .filter(|unit| {
+        let at = crate::world::position(ctx, unit);
+        from.dist_sq(&at) <= radius * radius
+            && cone_degrees.is_none_or(|degrees| {
+                in_cone(from.orientation, (at.x - from.x, at.y - from.y), degrees)
+            })
+            && crate::combat::area_may_harm(ctx, &caster, unit)
+            && caster_sees(ctx, &caster, from.point(), unit, at, hdr)
+    })
+    .map(|unit| unit.guid)
+    .collect()
+}
+
+/// vmangos `PUSH_IN_CONE`: a positive width is centred ahead of the caster, a negative one behind.
+fn in_cone(orientation: f32, (dx, dy): (f32, f32), degrees: i16) -> bool {
+    let arc = f32::from(degrees).to_radians();
+    match degrees.signum() {
+        1 => crate::geometry::in_arc(orientation, (dx, dy), arc),
+        -1 => !crate::geometry::in_arc(orientation, (dx, dy), std::f32::consts::TAU + arc),
+        _ => false,
+    }
+}
+
+/// vmangos `SpellNotifierCreatureAndPlayer`: an area reaches only a unit its caster sees.
+fn caster_sees(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    from: (f32, f32, f32),
+    unit: &WorldEntity,
+    at: crate::world::Position,
+    hdr: &Spell,
+) -> bool {
+    unit.guid == caster.guid
+        || hdr.attributes_ex_2 & SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT != 0
+        || crate::nav::has_los(ctx, caster.map_id, caster.instance_id, from, at.point())
 }
 
 /// The units past `victim` that a firing queued strike's target 6 chain reaches, in jump order.
@@ -2539,6 +2613,23 @@ mod effect_handler_tests {
         assert!(super::aoe_keep(4.0, r2, false, true, false, false));
         assert!(!super::aoe_keep(4.0, r2, false, false, true, false));
         assert!(!super::aoe_keep(100.0, r2, false, false, false, true));
+    }
+
+    #[test]
+    fn a_cone_spans_its_width_ahead_and_a_negative_width_behind() {
+        // Cone of Cold has no spell_cone row (60 degrees); Tail Sweep 15847 has -120.
+        let at = |degrees: f32| {
+            let angle = degrees.to_radians();
+            (angle.cos() * 5.0, angle.sin() * 5.0)
+        };
+        assert!(super::in_cone(0.0, at(25.0), 60));
+        assert!(!super::in_cone(0.0, at(35.0), 60));
+        assert!(!super::in_cone(0.0, at(180.0), 60));
+        assert!(super::in_cone(0.0, at(170.0), -120));
+        assert!(super::in_cone(0.0, at(-125.0), -120));
+        assert!(!super::in_cone(0.0, at(110.0), -120));
+        assert!(!super::in_cone(0.0, at(0.0), -120));
+        assert!(!super::in_cone(0.0, at(0.0), 0));
     }
 
     #[test]
