@@ -3,6 +3,7 @@ mod support;
 use lyracore_package_delta::fixture_ids::PROFESSION_TRAINER_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{A_MOD_SKILL, T_SELF};
+use serde_json::json;
 use support::{actor, Standalone};
 
 fn fixture(name: &str) -> (Standalone, String) {
@@ -353,4 +354,191 @@ fn a_pet_learn_wrapper_is_refused_without_charging_or_teaching_the_character() {
         shard.query_rows("SELECT spell_id FROM game_player_spell WHERE character_guid = 1"),
         spells_before
     );
+}
+
+const TRAINER_TEMPLATE: u32 = 5_091_601;
+const STORMWIND_FACTION: u32 = 72;
+const FIXTURE_FACTION: u32 = 50900;
+const CMSG_TRAINER_LIST: u32 = 0x1b0;
+const SMSG_TRAINER_LIST: u16 = 0x1b1;
+const TRAINER_SPELL_BYTES: usize = 38;
+const TRAINER_LIST_HEADER_BYTES: usize = 16;
+
+fn trainer_serves_for(shard: &Standalone, npc: &str, faction: u32) {
+    shard.insert_row(
+        "game_faction_template",
+        &[("id", &TRAINER_TEMPLATE), ("faction", &faction)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {TRAINER_TEMPLATE} WHERE guid = {npc}"
+    ));
+}
+
+fn price(shard: &Standalone, offer_id: u32, cost: u32) {
+    shard.assert_sql(&format!(
+        "UPDATE game_trainer_spell SET cost = {cost} WHERE id = {offer_id}"
+    ));
+}
+
+fn set_money(shard: &Standalone, money: u32) {
+    shard.assert_call("debug_set_money", &["1", &money.to_string()]);
+}
+
+/// The trainer list's entries as (spell, state, cost, required spells).
+fn trainer_list(shard: &Standalone, npc: &str) -> Vec<(u32, u8, u32, [u32; 3])> {
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    wire.drain_packets();
+    let npc: u64 = npc.parse().unwrap();
+    let packets = wire
+        .call(
+            "native_world_receive",
+            json!([CMSG_TRAINER_LIST, npc.to_le_bytes().to_vec()]),
+        )
+        .unwrap()
+        .packets()
+        .to_vec();
+    let list = packets
+        .iter()
+        .find(|packet| packet.opcode == Some(SMSG_TRAINER_LIST))
+        .expect("the trainer answers with its list");
+    let word = |at: usize| u32::from_le_bytes(list.body[at..at + 4].try_into().unwrap());
+    let count = word(12) as usize;
+    (0..count)
+        .map(|index| {
+            let at = TRAINER_LIST_HEADER_BYTES + index * TRAINER_SPELL_BYTES;
+            (
+                word(at),
+                list.body[at + 4],
+                word(at + 5),
+                [word(at + 26), word(at + 30), word(at + 34)],
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn an_honored_character_buys_and_lists_a_spell_for_ten_percent_less() {
+    use lyracore_shared::trainer::TrainerRefusal;
+    const SPELL: u32 = 5_091_601;
+    let (shard, npc) = fixture("trainer-honored-discount");
+    trainer_serves_for(&shard, &npc, FIXTURE_FACTION);
+    offer(&shard, 5_091_601, SPELL, 0, 75);
+    price(&shard, 5_091_601, 1000);
+    set_money(&shard, 950);
+
+    assert_eq!(trainer_list(&shard, &npc)[0].2, 1000);
+    refused_buy(&shard, &npc, SPELL, TrainerRefusal::NotEnoughMoney.as_tag());
+
+    shard.assert_call(
+        "debug_grant_reputation",
+        &["1", &FIXTURE_FACTION.to_string(), "9000"],
+    );
+    assert_eq!(
+        trainer_list(&shard, &npc)[0].2,
+        900,
+        "vmangos SendTrainerSpellHelper"
+    );
+    buy(&shard, &npc, SPELL);
+    assert!(knows(&shard, SPELL));
+    assert_eq!(money(&shard), 50, "vmangos HandleTrainerBuySpellOpcode");
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_rank_three_character_pays_a_capital_trainer_ten_percent_less() {
+    const SECOND_RANK_SPELL: u32 = 5_091_611;
+    const THIRD_RANK_SPELL: u32 = 5_091_612;
+    let (shard, npc) = fixture("trainer-rank-discount");
+    trainer_serves_for(&shard, &npc, STORMWIND_FACTION);
+    for (id, spell) in [
+        (5_091_611, SECOND_RANK_SPELL),
+        (5_091_612, THIRD_RANK_SPELL),
+    ] {
+        offer(&shard, id, spell, 0, 75);
+        price(&shard, id, 1000);
+    }
+    set_money(&shard, 100_000);
+
+    // Rank byte 6, the second rank, pays the full cost.
+    shard.assert_call("debug_set_honor", &["1", "2000.0", "0", "0"]);
+    buy(&shard, &npc, SECOND_RANK_SPELL);
+    assert_eq!(money(&shard), 99_000);
+
+    shard.assert_call("debug_set_honor", &["1", "5000.0", "0", "0"]);
+    buy(&shard, &npc, THIRD_RANK_SPELL);
+    assert_eq!(money(&shard), 99_000 - 900);
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_trainer_outside_the_capitals_gives_no_rank_discount() {
+    const SPELL: u32 = 5_091_621;
+    let (shard, npc) = fixture("trainer-rank-other-faction");
+    trainer_serves_for(&shard, &npc, TRAINER_TEMPLATE);
+    offer(&shard, 5_091_621, SPELL, 0, 75);
+    price(&shard, 5_091_621, 1000);
+    set_money(&shard, 100_000);
+    shard.assert_call("debug_set_honor", &["1", "10000.0", "0", "0"]);
+
+    buy(&shard, &npc, SPELL);
+    assert_eq!(money(&shard), 99_000);
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_skill_line_offer_lists_and_enforces_its_required_spell() {
+    use lyracore_shared::trainer::TrainerRefusal;
+    const OFFER: u32 = 5_091_631;
+    const TRIGGER: u32 = 5_091_632;
+    const LESSER: u32 = 5_091_633;
+    const ALCHEMY: u32 = 171;
+    let (shard, npc) = fixture("trainer-skill-line-required-spell");
+    wrapper(&shard, OFFER, TRIGGER);
+    offer(&shard, 5_091_631, OFFER, ALCHEMY, 75);
+    shard.insert_row(
+        "game_skill_ability",
+        &[
+            ("id", &OFFER),
+            ("spell_id", &TRIGGER),
+            ("skill_line", &ALCHEMY),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_chain",
+        &[
+            ("spell_id", &TRIGGER),
+            ("prev_spell", &0),
+            ("first_spell", &TRIGGER),
+            ("rank", &1),
+            ("req_spell", &LESSER),
+        ],
+    );
+
+    let listed = trainer_list(&shard, &npc);
+    assert_eq!(listed[0].0, OFFER);
+    assert_eq!(
+        listed[0].1, 1,
+        "an unmet required spell lists the offer red"
+    );
+    assert_eq!(
+        listed[0].3,
+        [LESSER, 0, 0],
+        "vmangos SendTrainerSpellHelper"
+    );
+    refused_buy(
+        &shard,
+        &npc,
+        OFFER,
+        TrainerRefusal::RequiredSpellMissing.as_tag(),
+    );
+    assert!(!knows(&shard, TRIGGER));
+
+    shard.assert_call("debug_learn_spell", &["1", &LESSER.to_string()]);
+    assert_eq!(trainer_list(&shard, &npc)[0].1, 0);
+    buy(&shard, &npc, OFFER);
+    assert!(knows(&shard, TRIGGER));
+    assert_eq!(skill_row(&shard, ALCHEMY).len(), 1);
 }

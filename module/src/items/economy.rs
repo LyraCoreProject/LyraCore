@@ -405,24 +405,27 @@ impl From<BuyRefusal> for String {
     }
 }
 
-/// vmangos `Player::GetReputationPriceDiscount`: the reputation and Honor Rank discounts add up.
-pub(crate) fn vendor_discount_pct(
-    ctx: &ReducerContext,
-    character_guid: u64,
-    faction_template: u32,
-) -> u32 {
-    crate::reputation::vendor_discount_pct(ctx, character_guid, faction_template)
-        + crate::honor::vendor_discount_pct(ctx, character_guid, faction_template)
-}
-
 pub(crate) fn vendor_purchase_price(
     ctx: &ReducerContext,
     character_guid: u64,
     faction_template: u32,
     price: u32,
 ) -> u32 {
-    let discount = vendor_discount_pct(ctx, character_guid, faction_template);
-    (price as f32 * (1.0 - discount as f32 / 100.0) + 0.5) as u32
+    let modifier = vendor_price_modifier(ctx, character_guid, faction_template);
+    crate::reputation::discounted(price, modifier)
+}
+
+pub(crate) fn vendor_price_modifier(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    faction_template: u32,
+) -> f32 {
+    crate::reputation::price_modifier(
+        ctx,
+        character_guid,
+        faction_template,
+        crate::reputation::PriceService::Purchase,
+    )
 }
 
 pub(crate) fn apply_buy_item(
@@ -600,8 +603,7 @@ pub(crate) fn apply_player_repair(
     }
     targets.sort_by_key(|inst| inst.slot);
 
-    let discount_pct = vendor_discount_pct(ctx, player_guid, npc.faction_template);
-    let discount_mod = 1.0 - discount_pct as f32 / 100.0;
+    let discount_mod = vendor_price_modifier(ctx, player_guid, npc.faction_template);
     let mut spent = false;
     for mut inst in targets {
         let Some(tmpl) = templates.entry().find(inst.entry) else {

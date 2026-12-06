@@ -21,6 +21,13 @@ tests = [
     { path = "module/tests/trainer_professions.rs", function = "an_offer_is_refused_until_its_required_additional_spell_is_known", rung = "durable_module" },
     { path = "crates/lyracore-shared/src/trainer.rs", function = "offering_gates_apply_in_vmangos_order", rung = "unit" },
     { path = "module/src/native/trainer.rs", function = "every_refusal_but_money_and_admission_answers_not_enough_skill", rung = "unit" },
+    { path = "module/src/reputation.rs", function = "honored_takes_a_tenth_off_every_service", rung = "unit" },
+    { path = "module/src/reputation.rs", function = "a_purchase_takes_a_tenth_more_from_visual_rank_three", rung = "unit" },
+    { path = "module/src/reputation.rs", function = "a_discounted_price_rounds_half_up_in_f32_like_vmangos", rung = "unit" },
+    { path = "module/tests/trainer_professions.rs", function = "an_honored_character_buys_and_lists_a_spell_for_ten_percent_less", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_rank_three_character_pays_a_capital_trainer_ten_percent_less", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_trainer_outside_the_capitals_gives_no_rank_discount", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_skill_line_offer_lists_and_enforces_its_required_spell", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -30,15 +37,3 @@ symbol = "WorldSession::HandleTrainerListOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A trainer charges every Character the full cost: neither the reputation discount nor the Honor Rank discount reaches the trainer list or a purchase. vmangos takes 10 percent off from Honored with the trainer's faction and 10 percent more from visual rank 3 at a capital or Alterac Valley faction."
-path = "module/src/trainer.rs"
-symbol = "apply_trainer_buy"
-evidence = "At d9173eca, NPCHandler.cpp WorldSession::SendTrainerList (line 196) and HandleTrainerBuySpellOpcode (line 309) multiply spellCost by Player::GetReputationPriceDiscount. trainer.rs apply_trainer_buy checks and debits offered.cost, and native/trainer.rs lists row.cost."
-
-[[known_gaps]]
-description = "An offer with a skill line, such as a profession or weapon rank, reads no game_spell_chain row: its list entry sends no required spells and its buy skips the req_spell check. vmangos reads the chain node of the trigger spell for every offer. Widening it needs the buy's spell_id and the list's resolve_learn_target to name the same spell first."
-path = "module/src/trainer.rs"
-symbol = "assess"
-evidence = "vmangos Player::GetTrainerSpellState, Player.cpp:4260-4269, and WorldSession::SendTrainerSpellHelper, NPCHandler.cpp:123-137, at d9173eca3ea08dd985c52dabbcc826898d1d0b77."

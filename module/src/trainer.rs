@@ -103,9 +103,7 @@ impl Trainee {
             self.skills.get(&line).map(|&(_, max_rank)| max_rank),
             self.learned.contains(&learn_target),
         );
-        let chain = (line == 0)
-            .then(|| ctx.db.game_spell_chain().spell_id().find(learn_target))
-            .flatten();
+        let chain = ctx.db.game_spell_chain().spell_id().find(learn_target);
         let lacks = |spell: u32| !prerequisite_met(spell, self.learned.contains(&spell));
         let previous_rank_missing = chain.as_ref().is_some_and(|chain| lacks(chain.prev_spell));
         let required_spell_missing = chain.as_ref().is_some_and(|chain| lacks(chain.req_spell));
@@ -497,6 +495,19 @@ pub(crate) fn validate_trainer_interaction(
     Ok(trainer)
 }
 
+pub(crate) fn trainer_price_modifier(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    trainer: &WorldEntity,
+) -> f32 {
+    crate::reputation::price_modifier(
+        ctx,
+        character_guid,
+        trainer.faction_template,
+        crate::reputation::PriceService::Purchase,
+    )
+}
+
 pub(crate) fn apply_trainer_buy(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -526,6 +537,7 @@ pub(crate) fn apply_trainer_buy(
     let profession_line = offered.learn_skill_line;
     let is_weapon_learn =
         profession_line != 0 && crate::skill::is_combat_skill_line(profession_line);
+    let learn_target = resolve_learn_target(ctx, spell_id);
     let grant = if crate::skill::is_riding_skill_line(profession_line) {
         if ctx
             .db
@@ -548,11 +560,7 @@ pub(crate) fn apply_trainer_buy(
     } else if profession_line != 0 {
         BuyGrant::Profession(profession_line, offered.learn_skill_cap)
     } else {
-        BuyGrant::Spell(resolve_learn_target(ctx, spell_id))
-    };
-    let learn_target = match grant {
-        BuyGrant::Spell(to_learn) => to_learn,
-        _ => spell_id,
+        BuyGrant::Spell(learn_target)
     };
     let assessment = Trainee::load(ctx, caster_guid).assess(ctx, &offered, learn_target);
     let state = offering_state(
@@ -561,7 +569,11 @@ pub(crate) fn apply_trainer_buy(
         u32::from(offered.required_level),
         assessment.gates,
     );
-    if let Err(refusal) = trainer_buy_check(state, caster.money, offered.cost) {
+    let cost = crate::reputation::discounted(
+        offered.cost,
+        trainer_price_modifier(ctx, caster_guid, &trainer),
+    );
+    if let Err(refusal) = trainer_buy_check(state, caster.money, cost) {
         let detail = match refusal {
             TrainerRefusal::AlreadyKnown => "already known".to_string(),
             TrainerRefusal::LevelTooLow => format!("requires level {}", offered.required_level),
@@ -573,7 +585,7 @@ pub(crate) fn apply_trainer_buy(
             ),
             TrainerRefusal::PrimaryProfessionLimit => "no free primary profession slot".to_string(),
             TrainerRefusal::NotEnoughMoney => {
-                format!("not enough money (need {})", offered.cost)
+                format!("not enough money (need {cost})")
             }
             TrainerRefusal::Unavailable | TrainerRefusal::NotOffered => {
                 "purchase gate refused the buy".to_string()
@@ -589,16 +601,12 @@ pub(crate) fn apply_trainer_buy(
             "a trainer cannot teach a pet skill",
         ));
     }
-    caster.money = caster.money.saturating_sub(offered.cost);
+    caster.money = caster.money.saturating_sub(cost);
     caster.update(ctx);
     match grant {
         BuyGrant::Profession(line, cap) => {
             crate::skill::learn_profession(ctx, caster_guid, line, cap as u16);
-            crate::spell::learn_spell_with_dependents(
-                ctx,
-                caster_guid,
-                resolve_learn_target(ctx, spell_id),
-            );
+            crate::spell::learn_spell_with_dependents(ctx, caster_guid, learn_target);
         }
         BuyGrant::Riding(tier) => crate::skill::learn_riding(ctx, caster_guid, tier as u16),
         BuyGrant::Spell(id) => crate::spell::learn_spell_with_dependents(ctx, caster_guid, id),
