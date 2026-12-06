@@ -635,13 +635,16 @@ fn an_answer_the_world_shard_refuses_resends_and_settles_once_it_lists_the_realm
     realm.outage(&first, false);
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(realm.open(&first), 1, "the refused answer settled the bid");
+    // The answer moves between the two tables, and two reads are not one snapshot: an answer
+    // refused between them is in the retry table by the third read.
+    let resending = realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry") > 0
+        || realm.count(
+            &realm.realm,
+            "SELECT id FROM game_peer_call WHERE kind = 10",
+        ) > 0
+        || realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry") > 0;
     assert!(
-        realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry")
-            + realm.count(
-                &realm.realm,
-                "SELECT id FROM game_peer_call WHERE kind = 10"
-            )
-            > 0,
+        resending,
         "the Realm Shard stopped resending a refused answer"
     );
     realm.call(

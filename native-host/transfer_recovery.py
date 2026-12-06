@@ -207,7 +207,8 @@ def check(host):
     enter(host, client, guid, eastern)
     one_copy(host, shards, guid)
 
-    check_package(host, eastern, kalimdor)
+    porter = check_package(host, eastern, kalimdor)
+    check_loot_money(host, eastern, kalimdor, porter)
 
 
 def relocation(host, shard, id):
@@ -353,3 +354,73 @@ def check_package(host, eastern, kalimdor):
           and owner == eastern and resending(host, eastern, 13), 'the unknown Moved did not resend')
     host.call('debug_set_unknown_peer_call_kind', [13, False])
     arrives(eastern, kalimdor, moved)
+    return guid
+
+
+def check_loot_money(host, eastern, kalimdor, porter):
+    """Corpse money goes to the Group members in the world near the looter, as vmangos
+    HandleLootMoneyOpcode shares it: a member behind a source fence or logged out gets none, and
+    its Transfer arriving or turning back adds none."""
+    shards = (eastern, kalimdor)
+    forward, backward = 5090670, 5090671
+
+    def settle(source, target, id, outcome):
+        watch(host, shards, porter, lambda held, owner: held[target if outcome == 1 else source] == (True, False)
+              and held[source if outcome == 1 else target] == (False, False) and relocation(host, source, id) == outcome,
+              f'relocation {id} did not settle')
+        host.call('debug_take_package_relocation', ['test_fixture', id], database=source)
+
+    settle(kalimdor, eastern, relocate(host, kalimdor, porter, backward), 1)
+    purser = package_character(host, eastern, 'Purser', 'test_fixture')
+    steward = package_character(host, eastern, 'Steward', 'test_fixture')
+    for member in (porter, steward):
+        host.call('debug_emit_sessionless_group_intent', [purser, member, False], database=eastern)
+    host.wait_until(lambda: sorted(row[0] for row in host.rows('SELECT character_guid FROM game_group_member', eastern))
+                    == sorted((purser, porter, steward)), 'the Package Group did not form')
+    host.sql('UPDATE game_creature_template SET money_min = 101, money_max = 101 WHERE entry = 51000', eastern)
+
+    def stored(guid, shard=eastern):
+        return host.rows(f'SELECT money FROM game_character WHERE guid = {guid}', shard)[0][0]
+
+    def purse(guid):
+        rows = host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}', eastern)
+        return rows[0][0] if rows else stored(guid)
+
+    def loot(shares):
+        before = {guid: purse(guid) for guid in (purser, porter, steward)}
+        query = 'SELECT guid FROM game_world_entity WHERE entry = 51000'
+        known = {row[0] for row in host.rows(query, eastern)}
+        host.call('debug_spawn_at_feet', [purser, 51000, 3], database=eastern)
+        (corpse,) = {row[0] for row in host.rows(query, eastern)} - known
+        host.call('debug_apply_damage', [corpse, 1, purser], database=eastern)
+        host.call('debug_kill_creature', [purser, corpse], database=eastern)
+        host.call('gw_loot_money', [{'guid': purser, 'ownership': None}, corpse], database=eastern)
+        paid = {guid: purse(guid) - before[guid] for guid in before}
+        assert paid == {guid: shares.get(guid, 0) for guid in before}, paid
+        assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {corpse}', eastern) == [[0]]
+
+    loot({purser: 33, porter: 33, steward: 33})
+
+    host.call('debug_set_peer_call_outage', [True], database=kalimdor)
+    arriving = relocate(host, eastern, porter, forward)
+    watch(host, shards, porter, lambda held, owner: held[eastern] == (True, True), 'the Import did not wait')
+    before = stored(porter)
+    loot({purser: 50, steward: 50})
+    host.call('debug_set_peer_call_outage', [False], database=kalimdor)
+    settle(eastern, kalimdor, arriving, 1)
+    assert stored(porter, kalimdor) == before
+    settle(kalimdor, eastern, relocate(host, kalimdor, porter, backward), 1)
+
+    fault(host, eastern, 'loseImport')
+    turned = relocate(host, eastern, porter, forward)
+    watch(host, shards, porter, lambda held, owner: held[eastern] == (True, True), 'the lost Import left no fence')
+    before = stored(porter)
+    loot({purser: 50, steward: 50})
+    fault(host, eastern, 'loseImport', False)
+    host.call('operator_resolve_transfer', [turned], database=eastern)
+    settle(eastern, kalimdor, turned, 2)
+    assert purse(porter) == before
+
+    host.call('debug_logout_character', [porter], database=eastern)
+    loot({purser: 50, steward: 50})
+    assert stored(porter) == before
