@@ -433,6 +433,13 @@ pub fn debug_grant_item(
     crate::items::grant_item(ctx, character_guid, entry, count)
 }
 
+/// Chooses `item` as the Character's ammunition without the checks of Set Ammo.
+#[reducer]
+pub fn debug_set_ammo(ctx: &ReducerContext, character_guid: u64, item: u32) -> Result<(), String> {
+    crate::client_state::set_ammo(ctx, character_guid, item);
+    Ok(())
+}
+
 #[reducer]
 pub fn debug_bind_home(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
     crate::character::set_home(ctx, character_guid);

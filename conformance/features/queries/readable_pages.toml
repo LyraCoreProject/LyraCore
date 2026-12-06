@@ -9,7 +9,14 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/page_text.rs", function = "a_page_query_answers_every_page_of_the_chain_in_order", rung = "durable_module" },
+    { path = "module/tests/page_text.rs", function = "a_missing_page_reads_as_item_page_missing_and_ends_the_chain", rung = "durable_module" },
+    { path = "module/tests/page_text.rs", function = "reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused", rung = "durable_module" },
+    { path = "importer/src/world_import_items_tests.rs", function = "page_text_keeps_every_page_and_cuts_the_link_that_closes_a_loop", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "a_page_text_response_is_the_page_id_the_c_string_text_and_the_next_page", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "a_read_item_ok_is_the_item_guid", rung = "codec" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -20,7 +27,13 @@ symbol = "WorldSession::HandlePageTextQueryOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_PAGE_TEXT_QUERY."
-path = "module/src/native/unavailable.rs"
-symbol = "raw_responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+description = "Using a goober whose `data7` names a page does not open the page. vmangos GameObject::Use sends SMSG_GAMEOBJECT_PAGETEXT for it, and the Module has no builder for that packet. The source holds 2 goober templates with a non-zero `data7` (17188 and 17189)."
+path = "module/src/gameobject.rs"
+symbol = "apply_use_gameobject"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp (case GAMEOBJECT_TYPE_GOOBER); census: SELECT entry FROM gameobject_template WHERE type = 10 AND data7 != 0 on the pinned World Source at patch 10, 2 rows."
+
+[[known_gaps]]
+description = "A page reads in English for every client. vmangos HandlePageTextQueryOpcode replaces the text with `locales_page_text` for a session whose locale index is above 0, and the Module imports no `locales_page_text` and keeps no session locale."
+path = "module/src/native/query.rs"
+symbol = "page_text"
+evidence = "Census on the pinned World Source: locales_page_text holds 1,238 rows, 579 of them with a loc1 text."

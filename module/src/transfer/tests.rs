@@ -1088,12 +1088,13 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 26] = [
+const OLD_BLOBS_MAY_LACK: [&str; 27] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_buyback_item",
     "game_buyback_state",
     "game_character_away",
+    "game_character_client_state",
     "game_character_honor",
     "game_character_quest_log",
     "game_character_quest_retake",
@@ -1228,6 +1229,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_buyback_item", count),
         ("game_buyback_state", count),
         ("game_character_away", count),
+        ("game_character_client_state", count),
         ("game_character_honor", count),
         ("game_character_quest_log", count),
         ("game_character_quest_retake", count),
@@ -1263,7 +1265,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         arms,
     )
     .expect("the filled payload imports");
-    assert_eq!(applied.get(), 27);
+    assert_eq!(applied.get(), 28);
 }
 
 #[test]

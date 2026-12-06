@@ -347,7 +347,7 @@ pub(super) fn receive(
         Route::Ranged => {
             let ammo = crate::combat::equipped_ranged_weapon(ctx, guid)
                 .filter(|weapon| matches!(weapon.3, 2 | 3 | 18))
-                .and_then(|_| crate::combat::find_ammo(ctx, guid))
+                .and_then(|weapon| crate::combat::find_ammo(ctx, guid, weapon.3))
                 .and_then(|item| ctx.db.game_item_template().entry().find(item.entry))
                 .map(|template| (template.display_id, 24));
             super::send(

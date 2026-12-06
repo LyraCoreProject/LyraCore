@@ -1223,7 +1223,7 @@ fn fire_ranged_shot(
     let launcher = matches!(subclass, ws::BOW | ws::GUN | ws::CROSSBOW);
 
     let ammo_display_id: u32 = if launcher {
-        match find_ammo(ctx, attacker_guid) {
+        match find_ammo(ctx, attacker_guid, subclass) {
             Some(a) => {
                 let disp = ctx
                     .db

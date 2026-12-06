@@ -328,23 +328,55 @@ pub(crate) fn equipped_ranged_weapon(
 // keyring here is not loaded (Feature Ledger `bag_management` records the missing refusal).
 const AMMO_SLOTS: [std::ops::RangeInclusive<u8>; 2] = [23..=38, 120..=191];
 
-// Skips an offered stack; see the offered_item_stays_in_the_trade Deliberate Deviation.
-pub(crate) fn find_ammo(ctx: &ReducerContext, player_guid: u64) -> Option<ItemInstance> {
-    let templates = ctx.db.game_item_template();
+// vmangos spends the stack of the ammunition the Character chose (PLAYER_AMMO_ID) when it fits the
+// launcher, Player::CheckAmmoCompatibility. Skips an offered stack; see the
+// offered_item_stays_in_the_trade Deliberate Deviation.
+pub(crate) fn find_ammo(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    launcher_subclass: u8,
+) -> Option<ItemInstance> {
+    let chosen = crate::client_state::ammo(ctx, player_guid);
+    if chosen == 0 {
+        return None;
+    }
+    let template = ctx.db.game_item_template().entry().find(chosen)?;
+    if !lyracore_shared::item::launcher_fires(launcher_subclass, template.class, template.subclass)
+    {
+        return None;
+    }
     let offered = crate::trade::offered_items(ctx, player_guid);
-    lyracore_shared::item::loaded_ammo(
-        AMMO_SLOTS
-            .into_iter()
-            .flat_map(|slots| crate::items::items_in_slots(ctx, player_guid, slots))
-            .filter(|item| item.stack_count > 0 && !offered.contains(&item.guid)),
-        |item| {
-            (
-                item.slot,
-                item.stack_count,
-                templates.entry().find(item.entry).map(|tmpl| tmpl.class),
-            )
-        },
-    )
+    AMMO_SLOTS
+        .into_iter()
+        .flat_map(|slots| crate::items::items_in_slots(ctx, player_guid, slots))
+        .find(|item| item.entry == chosen && item.stack_count > 0 && !offered.contains(&item.guid))
+}
+
+/// The projectile entry the Character would have shot before the choice existed: the carried
+/// projectile in the lowest slot, a launcher-fitting one first. The one-time backfill chooses it.
+pub(crate) fn default_ammo(ctx: &ReducerContext, player_guid: u64) -> Option<u32> {
+    let launcher = equipped_ranged_weapon(ctx, player_guid).map(|(_, _, _, subclass)| subclass);
+    let templates = ctx.db.game_item_template();
+    let mut first = None;
+    for item in AMMO_SLOTS
+        .into_iter()
+        .flat_map(|slots| crate::items::items_in_slots(ctx, player_guid, slots))
+        .filter(|item| item.stack_count > 0)
+    {
+        let Some(template) = templates.entry().find(item.entry) else {
+            continue;
+        };
+        if template.class != lyracore_shared::item::item_class::PROJECTILE {
+            continue;
+        }
+        if launcher.is_some_and(|launcher| {
+            lyracore_shared::item::launcher_fires(launcher, template.class, template.subclass)
+        }) {
+            return Some(item.entry);
+        }
+        first.get_or_insert(item.entry);
+    }
+    first
 }
 
 pub(crate) fn swing_range_ctx(ctx: &ReducerContext, attacker: &WorldEntity) -> (u32, u32) {
@@ -670,7 +702,7 @@ pub(crate) fn spend_ranged_ammo(ctx: &ReducerContext, player_guid: u64) {
             weapon.update(ctx);
         }
     } else if tmpl.subclass != crate::items::weapon_subclass::WAND {
-        if let Some(ammo) = find_ammo(ctx, player_guid) {
+        if let Some(ammo) = find_ammo(ctx, player_guid, tmpl.subclass) {
             spend_one(ctx, ammo);
         }
     }
@@ -696,7 +728,9 @@ pub(crate) fn ranged_projectile(ctx: &ReducerContext, player_guid: u64) -> Optio
     if tmpl.subclass == crate::items::weapon_subclass::WAND {
         return None;
     }
-    let ammo = templates.entry().find(find_ammo(ctx, player_guid)?.entry)?;
+    let ammo = templates
+        .entry()
+        .find(find_ammo(ctx, player_guid, tmpl.subclass)?.entry)?;
     Some((ammo.display_id, u32::from(ammo.inventory_type)))
 }
 
