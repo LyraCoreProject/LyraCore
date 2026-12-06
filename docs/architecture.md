@@ -550,7 +550,12 @@ rather than dropping the text.
 
 ### Groups across World Shards
 
-`native::realm_party` routes native party and raid requests to the Realm Shard. The Realm checks
+`native::realm_party` routes native party and raid requests, Realm chat lines (party, raid, raid
+leader, raid warning, guild, officer), Meeting Stone requests, the first leg of an Instance reset
+and Package Group commands to the Realm Shard as [Peer Calls](#peer-calls) of the Party kind (7),
+and only while that Realm Shard is a Peer Shard; otherwise the World Session hears at once that the
+request is unavailable. None is resent: a resent command could overtake a later one, such as an
+invite after a kick. Calls from one World Shard keep their order. The Realm checks
 the requesting Account, Character, connection and source against its directory and away record,
 applies the Group rules and sends versioned Group projections to its World Shards. Per-Character
 membership revisions survive Transfer, including tombstones after departure, so a late Group

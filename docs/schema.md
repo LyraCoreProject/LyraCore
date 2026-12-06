@@ -307,16 +307,16 @@ refuses that Transfer's Import for good. Both are private. See
 `game_package_party_authority`, declared in `native/package_actor.rs`, is a private table on the
 World and Realm. It retains the Character guid, World, authority revision and active state. Body and
 consent changes advance the revision on the owning World; the Realm keeps it after presence becomes
-inactive to fence delayed commands. Opcode zero in `game_realm_party_command` carries a Package
-command and its authority. A zero connection alone does not grant Group or guild authority. The
-Realm also requires Package Account ownership and the current Character directory owner. See [the
-Package contract](package-api.md#session-less-action-consent) for upgrade and completion
-obligations.
+inactive to fence delayed commands. A Package command travels with its authority as a Peer Call of
+the Party kind; opcode zero in `game_realm_party_command` carries one queued before that. A zero
+connection alone does not grant Group or guild authority. The Realm also requires Package Account
+ownership and the current Character directory owner. See [the Package
+contract](package-api.md#session-less-action-consent) for upgrade and completion obligations.
 
 `game_package_party_refresh` is a private scheduled table with at most one row per World. It
 refreshes statistics for active Package Group members every five seconds, keeping their authority
-revisions unchanged. Outstanding Package commands delay a refresh batch. The timer removes itself
-when no active Package Group members remain.
+revisions unchanged. The statistics travel as Character facts in Peer Reports. The timer removes
+itself when no active Package Group members remain.
 
 ### Package guilds (`module/src/native/package_guild.rs`)
 
