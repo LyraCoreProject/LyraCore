@@ -238,6 +238,22 @@ pub struct QuestAvailability {
     pub max_level: u32,
 }
 
+/// vmangos `Method`, `SrcSpell` and `BreadcrumbForQuestId`; a quest with none of them has no row.
+#[table(
+    accessor = game_quest_acceptance,
+    index(accessor = by_breadcrumb_for, btree(columns = [breadcrumb_for]))
+)]
+pub struct QuestAcceptance {
+    #[primary_key]
+    pub quest_entry: u32,
+    /// `Method` 0: the giver marks the quest as complete before it is taken.
+    pub auto_complete: bool,
+    /// Cast on the Character at acceptance; 0 for none.
+    pub start_spell: u32,
+    /// The quest this one is a breadcrumb for; 0 for none.
+    pub breadcrumb_for: u32,
+}
+
 /// Predecessors beyond `prev_quest_id`: a negative `PrevQuestId` and each source `NextQuestId`.
 #[table(
     accessor = game_quest_prerequisite,
@@ -414,6 +430,7 @@ pub struct CharacterQuestLog {
 crate::outside_table_catalog!(
     game_quest_flags,
     game_quest_emote,
+    game_quest_acceptance,
     game_quest_availability,
     game_quest_prerequisite,
     game_quest_script,
@@ -912,9 +929,16 @@ pub(crate) fn accept_gates(
     Ok(existing)
 }
 
+/// How many breadcrumb targets deep one evaluation reads; a longer chain is refused.
+const BREADCRUMB_DEPTH: u8 = 4;
+
 struct CharacterQuestHistory<'a> {
     ctx: &'a ReducerContext,
     character_guid: u64,
+    applicant: lyracore_shared::quest::Applicant,
+    breadcrumb_depth: u8,
+    /// The last breadcrumb target asked about, so a Gate and a mark evaluate it once.
+    target: std::cell::Cell<Option<(u32, bool)>>,
     /// The quest's condition answer, so an offer's Gate and mark evaluate it once.
     condition: std::cell::Cell<Option<(u32, bool)>>,
 }
@@ -926,6 +950,7 @@ impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
         };
         lyracore_shared::quest::QuestStanding {
             active: row.is_active(),
+            failed: row.failed,
             rewarded: row.reward_recorded(self.ctx),
             repeatable: self
                 .ctx
@@ -973,6 +998,40 @@ impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
         self.condition.set(Some((condition_id, met)));
         met
     }
+
+    fn can_take(&self, quest_entry: u32) -> bool {
+        if let Some((_, takeable)) = self.target.get().filter(|&(entry, _)| entry == quest_entry) {
+            return takeable;
+        }
+        let takeable = self.target_takeable(quest_entry);
+        self.target.set(Some((quest_entry, takeable)));
+        takeable
+    }
+}
+
+impl CharacterQuestHistory<'_> {
+    fn target_takeable(&self, quest_entry: u32) -> bool {
+        let Some(target) = self.ctx.db.game_quest_template().entry().find(quest_entry) else {
+            return true;
+        };
+        if self.breadcrumb_depth >= BREADCRUMB_DEPTH {
+            return false;
+        }
+        let inputs = acceptance_inputs_at(
+            self.ctx,
+            self.character_guid,
+            self.applicant,
+            &target,
+            self.breadcrumb_depth + 1,
+        );
+        lyracore_shared::quest::acceptance(
+            &inputs.requirements,
+            inputs.applicant,
+            inputs.attempt(),
+            &inputs.history,
+        )
+        .is_ok()
+    }
 }
 
 struct AcceptanceInputs<'a> {
@@ -1015,9 +1074,49 @@ fn acceptance_inputs<'a>(
     player: &crate::WorldEntity,
     tmpl: &QuestTemplate,
 ) -> AcceptanceInputs<'a> {
-    use lyracore_shared::quest::{
-        AcceptanceRequirements, Applicant, Prerequisite, ReputationRequirement, SkillRequirement,
+    let applicant = lyracore_shared::quest::Applicant {
+        level: player.level,
+        race: player.race(),
+        class: player.class(),
     };
+    acceptance_inputs_at(ctx, player.guid, applicant, tmpl, 0)
+}
+
+/// vmangos `DependentBreadcrumbQuests`: every breadcrumb that leads to `quest_entry`.
+fn dependent_breadcrumbs(ctx: &ReducerContext, quest_entry: u32) -> Vec<u32> {
+    let mut found = Vec::new();
+    let mut targets = vec![quest_entry];
+    while let Some(target) = targets.pop() {
+        for row in ctx
+            .db
+            .game_quest_acceptance()
+            .by_breadcrumb_for()
+            .filter(target)
+        {
+            if row.quest_entry != quest_entry && !found.contains(&row.quest_entry) {
+                found.push(row.quest_entry);
+                targets.push(row.quest_entry);
+            }
+        }
+    }
+    found
+}
+
+fn acceptance_inputs_at<'a>(
+    ctx: &'a ReducerContext,
+    character_guid: u64,
+    applicant: lyracore_shared::quest::Applicant,
+    tmpl: &QuestTemplate,
+    breadcrumb_depth: u8,
+) -> AcceptanceInputs<'a> {
+    use lyracore_shared::quest::{
+        AcceptanceRequirements, Prerequisite, ReputationRequirement, SkillRequirement,
+    };
+    let acceptance = ctx
+        .db
+        .game_quest_acceptance()
+        .quest_entry()
+        .find(tmpl.entry);
     let reputation = |faction_id, value| {
         (faction_id != 0).then_some(ReputationRequirement { faction_id, value })
     };
@@ -1065,16 +1164,18 @@ fn acceptance_inputs<'a>(
             min_reputation: reputation(tmpl.required_min_rep_faction, tmpl.required_min_rep_value),
             max_reputation: reputation(tmpl.required_max_rep_faction, tmpl.required_max_rep_value),
             condition_id: tmpl.condition_id,
+            breadcrumb_for: acceptance.as_ref().map_or(0, |row| row.breadcrumb_for),
+            dependent_breadcrumbs: dependent_breadcrumbs(ctx, tmpl.entry),
+            auto_complete: acceptance.as_ref().is_some_and(|row| row.auto_complete),
         },
-        applicant: Applicant {
-            level: player.level,
-            race: player.race(),
-            class: player.class(),
-        },
-        existing: character_quest_row(ctx, player.guid, tmpl.entry),
+        applicant,
+        existing: character_quest_row(ctx, character_guid, tmpl.entry),
         history: CharacterQuestHistory {
             ctx,
-            character_guid: player.guid,
+            character_guid,
+            applicant,
+            breadcrumb_depth,
+            target: std::cell::Cell::new(None),
             condition: std::cell::Cell::new(None),
         },
     }
@@ -1095,29 +1196,47 @@ fn acceptance_gate(
     Ok(inputs.existing)
 }
 
-/// Whether the accept Gate passes, and the giver's overhead mark for the quest.
+/// What a giver shows of a quest the Character can start.
+pub(crate) struct StartOffer {
+    /// Whether the accept Gate passes.
+    pub startable: bool,
+    /// The giver's overhead mark for the quest.
+    pub sighting: lyracore_shared::quest::StartSighting,
+    pub auto_complete: bool,
+}
+
 pub(crate) fn start_offer(
     ctx: &ReducerContext,
     player: &crate::WorldEntity,
     tmpl: &QuestTemplate,
-) -> (bool, lyracore_shared::quest::StartSighting) {
+) -> StartOffer {
     let inputs = acceptance_inputs(ctx, player, tmpl);
     let attempt = inputs.attempt();
-    (
-        lyracore_shared::quest::acceptance(
+    StartOffer {
+        startable: lyracore_shared::quest::acceptance(
             &inputs.requirements,
             inputs.applicant,
             attempt,
             &inputs.history,
         )
         .is_ok(),
-        lyracore_shared::quest::start_sighting(
+        sighting: lyracore_shared::quest::start_sighting(
             &inputs.requirements,
             inputs.applicant,
             attempt,
             &inputs.history,
         ),
-    )
+        auto_complete: inputs.requirements.auto_complete,
+    }
+}
+
+/// vmangos `Quest::IsAutoComplete`.
+pub(crate) fn is_auto_complete(ctx: &ReducerContext, quest_entry: u32) -> bool {
+    ctx.db
+        .game_quest_acceptance()
+        .quest_entry()
+        .find(quest_entry)
+        .is_some_and(|row| row.auto_complete)
 }
 
 pub(crate) enum AcceptQuestRefusal {
@@ -1236,7 +1355,36 @@ pub(crate) fn accept_offered_quest(
         quest_entry,
         ScriptTable::QuestStart,
     );
+    cast_start_spell(ctx, player_guid, quest_entry);
     Ok(())
+}
+
+/// vmangos `HandleQuestgiverAcceptQuestOpcode` casts `SrcSpell` on the Character, triggered.
+fn cast_start_spell(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) {
+    let Some(spell_id) = ctx
+        .db
+        .game_quest_acceptance()
+        .quest_entry()
+        .find(quest_entry)
+        .map(|row| row.start_spell)
+        .filter(|&spell_id| spell_id != 0)
+    else {
+        return;
+    };
+    let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
+        return;
+    };
+    if let Err(reason) = crate::spell::cast_triggered(
+        ctx,
+        character_guid,
+        spell_id,
+        character.level as u8,
+        character_guid,
+    ) {
+        spacetimedb::log::info!(
+            "quest {quest_entry} start spell {spell_id} on {character_guid} refused: {reason}"
+        );
+    }
 }
 
 /// vmangos `AddQuest` and `RewardQuest`: a creature giver is the source, the Character the target.

@@ -193,6 +193,8 @@ pub(crate) mod qt {
     pub const EXCLUSIVE_GROUP: &str = "ExclusiveGroup";
     pub const MAX_LEVEL: &str = "MaxLevel";
     pub const BREADCRUMB_FOR_QUEST_ID: &str = "BreadcrumbForQuestId";
+    pub const METHOD: &str = "Method";
+    pub const SRC_SPELL: &str = "SrcSpell";
     pub const SRC_ITEM_ID: &str = "SrcItemId";
     pub const SRC_ITEM_COUNT: &str = "SrcItemCount"; // SrcItemCount zero means one.
     pub const TITLE: &str = "Title";

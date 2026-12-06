@@ -1,7 +1,8 @@
 // Quest availability and giver marks against vmangos d9173eca: Player::CanTakeQuest,
 // Player::CanSeeStartQuest, WorldSession::GetDialogStatus and GameEventMgr::UpdateEventQuests.
-use lyracore_package_delta::fixture_ids::SCENARIO_QUESTGIVER_ENTRY;
+use lyracore_package_delta::{fixture_ids::SCENARIO_QUESTGIVER_ENTRY, packed_spell_effect_id};
 use lyracore_shared::constants::npc_flags;
+use lyracore_shared::spell::taxonomy::{A_MOD_STAT, P_STAT_ID, STAT_STR, T_SELF};
 use lyracore_test_support::{ReducerConnection, Standalone};
 
 use super::buy_in_slot::request;
@@ -23,6 +24,8 @@ const STATUS_UNAVAILABLE: u8 = 1;
 const STATUS_CHAT: u8 = 2;
 const STATUS_REWARD_REP: u8 = 4;
 const STATUS_AVAILABLE: u8 = 5;
+const STATUS_REWARD2: u8 = 7;
+const START_SPELL: u32 = 5_113_100;
 
 struct Stage {
     shard: Standalone,
@@ -667,4 +670,174 @@ fn an_accepted_event_quest_stays_in_the_log_and_rewards_when_its_event_ends() {
     ));
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["rewarded"], "true");
+}
+
+fn acceptance_row(
+    stage: &Stage,
+    quest: u32,
+    auto_complete: bool,
+    start_spell: u32,
+    breadcrumb_for: u32,
+) {
+    stage.shard.insert_row(
+        "game_quest_acceptance",
+        &[
+            ("quest_entry", &quest),
+            ("auto_complete", &auto_complete),
+            ("start_spell", &start_spell),
+            ("breadcrumb_for", &breadcrumb_for),
+        ],
+    );
+}
+
+fn breadcrumb_pair(stage: &Stage) {
+    offer(stage, FIRST, 1, 1);
+    offer(stage, SECOND, 1, 1);
+    acceptance_row(stage, FIRST, false, 0, SECOND);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_breadcrumb_is_hidden_and_refused_once_its_target_is_taken() {
+    let mut stage = stage("quest-breadcrumb-target-taken");
+    breadcrumb_pair(&stage);
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_AVAILABLE));
+
+    accepted(&mut stage, SECOND);
+
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_NONE));
+    refused(&mut stage, FIRST, dont_have_req());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_target_is_refused_while_its_breadcrumb_is_unrewarded_in_the_log() {
+    let mut stage = stage("quest-breadcrumb-in-log");
+    breadcrumb_pair(&stage);
+
+    accepted(&mut stage, FIRST);
+    refused(&mut stage, SECOND, dont_have_req());
+    turn_in(&stage, FIRST);
+
+    accepted(&mut stage, SECOND);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_breadcrumb_waits_until_its_target_can_be_taken() {
+    let mut stage = stage("quest-breadcrumb-target-level");
+    offer(&stage, FIRST, 1, 1);
+    offer(&stage, SECOND, 5, 5);
+    acceptance_row(&stage, FIRST, false, 0, SECOND);
+
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_UNAVAILABLE));
+    refused(&mut stage, FIRST, dont_have_req());
+
+    set_level(&stage, 5);
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_AVAILABLE));
+    accepted(&mut stage, FIRST);
+}
+
+fn end_relation(stage: &Stage, quest: u32) {
+    stage.shard.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &(u64::from(quest) + 1_000_000_000)),
+            ("creature_entry", &SCENARIO_QUESTGIVER_ENTRY),
+            ("quest_entry", &quest),
+            ("role", &1),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_auto_complete_quest_shows_the_blue_mark_before_it_is_taken() {
+    let mut stage = stage("quest-auto-complete-start-mark");
+    offer(&stage, FIRST, 1, 1);
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_AVAILABLE));
+
+    acceptance_row(&stage, FIRST, true, 0, 0);
+
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_REWARD_REP));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_untaken_auto_complete_quest_marks_its_ender_as_complete() {
+    let mut stage = stage("quest-auto-complete-end-mark");
+    offer(&stage, FIRST, 1, 1);
+    acceptance_row(&stage, FIRST, true, 0, 0);
+    end_relation(&stage, FIRST);
+
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_REWARD2));
+}
+
+fn start_spell_fixture(stage: &Stage) {
+    stage.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &START_SPELL),
+            ("name", &"Quest start spell fixture"),
+            ("school_mask", &1),
+            ("range_yd", &30),
+            ("duration_ms", &60_000),
+            ("spell_level", &1),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(START_SPELL, 0)),
+            ("spell_id", &START_SPELL),
+            ("effect_index", &0u8),
+            ("kind", &A_MOD_STAT),
+            ("base_points", &5),
+            ("target", &T_SELF),
+            ("trigger_spell", &0),
+            ("p_0", &i32::from(STAT_STR)),
+            ("p_0_kind", &P_STAT_ID),
+        ],
+    );
+}
+
+fn start_spell_casters(stage: &Stage) -> Vec<String> {
+    stage
+        .shard
+        .query_rows(&format!(
+            "SELECT caster_guid FROM game_aura WHERE target_guid = {} AND spell_id = {START_SPELL}",
+            stage.guid
+        ))
+        .into_iter()
+        .map(|row| row["caster_guid"].clone())
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn accepting_a_quest_casts_its_start_spell_on_the_character() {
+    let mut stage = stage("quest-start-spell");
+    offer(&stage, FIRST, 1, 1);
+    acceptance_row(&stage, FIRST, false, START_SPELL, 0);
+    start_spell_fixture(&stage);
+    assert!(start_spell_casters(&stage).is_empty());
+
+    accepted(&mut stage, FIRST);
+
+    assert_eq!(start_spell_casters(&stage), [stage.guid.to_string()]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_accept_casts_no_start_spell() {
+    let mut stage = stage("quest-start-spell-refused");
+    offer(&stage, FIRST, 1, 1);
+    offer(&stage, SECOND, 1, 1);
+    acceptance_row(&stage, FIRST, false, START_SPELL, 0);
+    prerequisite(&stage, FIRST, SECOND, false);
+    start_spell_fixture(&stage);
+
+    refused(&mut stage, FIRST, dont_have_req());
+
+    assert!(start_spell_casters(&stage).is_empty());
 }

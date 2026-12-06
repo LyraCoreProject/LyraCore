@@ -261,6 +261,7 @@ fn a_quests_reimport_replaces_every_quest_row_package_quests_included() {
             over("game_quest_cast_objective", "id", 8_000_001),
             over("game_quest_reward_item", "id", 8_000_001),
             over("game_quest_reward_choice", "id", 8_000_001),
+            over("game_quest_acceptance", "quest_entry", 8_000_001),
             over("game_quest_availability", "quest_entry", 8_000_001),
             over("game_quest_prerequisite", "id", 8_000_001),
             over("game_creature_quest", "id", 8_000_001),

@@ -53,6 +53,7 @@ fn quest<'a>(
         ("RewChoiceItemCount1", N(1)),
         ("ExclusiveGroup", N(-7)),
         ("MaxLevel", N(20)),
+        ("SrcSpell", N(2791)),
         ("RequiredSkill", N(185)),
         ("RequiredSkillValue", N(50)),
         ("RequiredMinRepFaction", N(72)),
@@ -73,7 +74,7 @@ fn quest<'a>(
 }
 
 fn source() -> WorldSource {
-    let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId RequiredSkill RequiredSkillValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5 RequiredCondition".split_whitespace().map(str::to_string).collect::<Vec<_>>();
+    let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId Method SrcSpell RequiredSkill RequiredSkillValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5 RequiredCondition".split_whitespace().map(str::to_string).collect::<Vec<_>>();
     for slot in 1..=4 {
         for prefix in [
             "ReqCreatureOrGOId",
@@ -289,6 +290,10 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
     assert_eq!(
         crate::load::texts(&quests.availability),
         ["quest_entry=100,exclusive_group=-7,max_level=20"]
+    );
+    assert_eq!(
+        crate::load::texts(&quests.acceptance),
+        ["quest_entry=100,auto_complete=true,start_spell=2791,breadcrumb_for=0"]
     );
     let (mail, items) = build_mail_loot(&source, &HashSet::from([5, 6])).unwrap();
     assert_eq!(
@@ -517,6 +522,72 @@ fn prerequisites_follow_vmangos_prev_quests_from_prev_and_next_quest_ids() {
             "id=1,quest_entry=12,prev_quest_entry=11,must_be_active=true",
             "id=2,quest_entry=13,prev_quest_entry=11,must_be_active=true",
         ]
+    );
+}
+
+#[test]
+fn acceptance_rows_keep_auto_complete_start_spells_and_breadcrumbs_to_imported_quests() {
+    let quest = |entry, method, breadcrumb| {
+        [
+            ("entry", N(entry)),
+            ("patch", N(10)),
+            ("PrevQuestId", N(0)),
+            ("NextQuestId", N(0)),
+            ("BreadcrumbForQuestId", N(breadcrumb)),
+            ("Method", N(method)),
+        ]
+    };
+    let source = sqlite_fixture(&[FixtureTable {
+        name: "quest_template",
+        columns: &[
+            ("entry", "INTEGER"),
+            ("patch", "INTEGER"),
+            ("PrevQuestId", "INTEGER"),
+            ("NextQuestId", "INTEGER"),
+            ("BreadcrumbForQuestId", "INTEGER"),
+            ("Method", "INTEGER"),
+        ],
+        key: &["entry", "patch"],
+        rows: &[
+            &quest(10, 2, 11),
+            &quest(11, 2, 0),
+            &quest(12, 0, 0),
+            &quest(14, 2, 99),
+            &quest(15, 2, 0),
+        ],
+    }])
+    .unwrap();
+    let links = QuestLinks::read(&source.rows("quest_template").unwrap()).unwrap();
+    let source_of = |entry, auto_complete, start_spell, breadcrumb_for| AcceptanceSource {
+        entry,
+        auto_complete,
+        start_spell,
+        breadcrumb_for,
+    };
+    let rows = acceptance_rows(
+        &[
+            source_of(10, false, 0, 11),
+            source_of(12, true, 0, 0),
+            source_of(14, false, 0, 99),
+            source_of(15, false, 5162, 0),
+            source_of(16, false, 0, 0),
+        ],
+        &links,
+        &HashSet::from([10, 11, 12, 14, 15, 16]),
+    );
+    assert_eq!(
+        crate::load::texts(&rows),
+        [
+            "quest_entry=10,auto_complete=false,start_spell=0,breadcrumb_for=11",
+            "quest_entry=12,auto_complete=true,start_spell=0,breadcrumb_for=0",
+            "quest_entry=15,auto_complete=false,start_spell=5162,breadcrumb_for=0",
+        ],
+        "a breadcrumb to a quest the source lacks keeps no row, and one with no rule keeps none"
+    );
+    let rows = acceptance_rows(&[source_of(10, false, 0, 11)], &links, &HashSet::from([10]));
+    assert!(
+        rows.is_empty(),
+        "a breadcrumb to a quest not imported keeps no row"
     );
 }
 

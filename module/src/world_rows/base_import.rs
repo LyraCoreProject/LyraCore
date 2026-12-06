@@ -45,8 +45,8 @@ use crate::items::temporary_enchantment::game_spell_enchant_charges;
 use crate::meeting_stone::game_meeting_stone;
 use crate::operator_content::spells::game_operator_spell_source;
 use crate::quest::{
-    game_quest_availability, game_quest_emote, game_quest_flags, game_quest_prerequisite,
-    game_quest_script,
+    game_quest_acceptance, game_quest_availability, game_quest_emote, game_quest_flags,
+    game_quest_prerequisite, game_quest_script,
 };
 use crate::spell::chance_on_hit::game_enchant_proc_rate;
 use crate::spell::stacking::{game_spell_group, game_spell_group_rule};
@@ -403,6 +403,11 @@ fn quest_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
         "game_quest_reward_choice" => {
             keyed!(db, mode, rows, game_quest_reward_choice.id, |row| row.id
                 > 0)
+        }
+        "game_quest_acceptance" => {
+            keyed!(db, mode, rows, game_quest_acceptance.quest_entry, |row| {
+                row.quest_entry > 0
+            })
         }
         "game_quest_availability" => {
             keyed!(db, mode, rows, game_quest_availability.quest_entry, |row| {
