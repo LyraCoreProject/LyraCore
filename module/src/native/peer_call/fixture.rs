@@ -83,6 +83,28 @@ pub fn debug_queue_peer_call(
     Ok(())
 }
 
+/// Queues `count` copies of one call in one transaction, a backlog ahead of what is sent next.
+#[reducer]
+pub fn debug_queue_peer_calls(
+    ctx: &ReducerContext,
+    target: Identity,
+    kind: u16,
+    payload: Vec<u8>,
+    count: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    for _ in 0..count {
+        ctx.db.game_peer_call().insert(PeerCall {
+            id: 0,
+            database: remote::Identity(target),
+            kind,
+            payload: payload.clone(),
+            attempt: 0,
+        });
+    }
+    Ok(())
+}
+
 /// Queues `payload` in `kind`'s own outbox from before the channel, or in its own retry table when
 /// `retry`, as a Shard did before publish A.
 #[reducer]
