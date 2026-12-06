@@ -687,6 +687,26 @@ function = "a_pass_that_ticks_two_spells_on_one_unit_spares_neither_spells_aura"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_damage_over_time_aura_deals_the_tick_due_at_its_end_between_aura_passes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_heal_over_time_aura_heals_the_tick_due_at_its_end_between_aura_passes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_periodic_trigger_that_is_not_a_channel_casts_the_tick_due_at_its_end_between_aura_passes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_drain_life_channel_drains_the_tick_due_at_its_end_between_aura_passes"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/movement_interrupts.rs"
 function = "a_damaging_fall_breaks_an_aura_that_damage_breaks"
 rung = "durable_module"
@@ -1020,10 +1040,10 @@ symbol = "WorldSession::HandleCastSpellOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "A periodic Aura that is not a channelled spell's periodic trigger loses a tick that falls due exactly at its expiry unless an Aura pass runs at that instant; the pass runs every second. vmangos Aura::Update delivers it for every periodic Aura. In the World Source this is 1183 spells with a periodic Aura that are not channels, 415 of them periodic triggers such as Frost Trap Aura and Abolish Poison, and 120 channels whose periodic Aura is not a trigger, such as Mind Flay and Drain Life; 63 channels with a periodic trigger deliver the tick. The general rule is a follow-up for the Aura scheduler."
+description = "A periodic Aura ticks at the first Aura pass at or after its tick falls due, and the pass runs every second, so a tick lands up to a second late and the tick due at the Aura's end lands after the Aura's end. vmangos Aura::Update ticks in the unit's update on the next map update. In the World Source 1,344 spells carry a periodic Aura (1,161 not channelled, 183 channels); none ticks faster than once a second, so no tick is lost."
 path = "module/src/spell/scheduler.rs"
-symbol = "owes_channel_trigger"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::Update ticks while m_periodicTimer <= 0 to prevent a lost last tick. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, Aura types 3, 8, 20, 21, 23, 24, 53, 62, 64 and 89 under effects 6 and 35, a channel being attributesEx & 0x44."
+symbol = "tick_auras"
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::Update decrements m_periodicTimer by the update's diff and ticks once at or below zero. module/src/seed.rs arms game_aura_schedule every 1,000,000 microseconds. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, Aura types 3, 8, 20, 21, 23, 24, 53, 62, 64 and 89 with a positive amplitude under effects 6 and 35, a channel being attributesEx & 0x44; no such effect has an amplitude below 1,000 ms."
 
 [[known_gaps]]
 description = "Only a create-item effect sends the SMSG_SPELLLOGEXECUTE execute log; vmangos also logs power drain (including Dismiss Pet's happiness drain, EffectPowerDrain), heal, energize, extra attacks, interrupt, dispel, resurrect, summon and other effects."
@@ -1218,5 +1238,5 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/spell/scheduler.rs"
-function = "only_a_channels_trigger_due_at_its_end_is_owed"
+function = "a_periodic_aura_owes_each_tick_due_no_later_than_its_end"
 rung = "unit"

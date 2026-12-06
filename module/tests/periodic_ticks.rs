@@ -1,0 +1,406 @@
+mod support;
+
+use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spell::taxonomy::{
+    A_ABSORB, A_INERT, A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_TRIGGER, A_PROC_TRIGGER,
+    CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, P_SCHOOL_MASK, T_SELF,
+    T_TARGET_ENEMY,
+};
+use lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT;
+use support::{
+    event_rows, fence_subscription, number, subscribe_with_fence, Field, Standalone,
+    TableSubscription,
+};
+
+const CHARACTER: u64 = 1;
+const HEALTH: u32 = 100_000;
+const DOT: u32 = 5_153_501;
+const HOT: u32 = 5_153_502;
+const TRIGGER: u32 = 5_153_503;
+const TRIGGERED_STACK: u32 = 5_153_504;
+const DRAIN: u32 = 5_153_505;
+const TAKEN_PERIODIC_PROC: u32 = 5_153_506;
+const TAKEN_PERIODIC_STACK: u32 = 5_153_507;
+const DEALT_PERIODIC_PROC: u32 = 5_153_508;
+const DEALT_PERIODIC_STACK: u32 = 5_153_509;
+const TAKEN_DAMAGE_PROC: u32 = 5_153_510;
+const TAKEN_DAMAGE_STACK: u32 = 5_153_511;
+// Two ticks 1.25 s apart: the second falls due at the Aura's end, half a second before a pass.
+const DURATION_MS: u32 = 2_500;
+const PERIOD_MS: u32 = 1_250;
+const TICK: i32 = 10;
+// 50 ms scheduler ticks from the cast: 2.3 s holds the pass at 2 s, 5.3 s every later pass.
+const PAST_FIRST_TICK: &str = "46";
+const PAST_EXPIRY: &str = "60";
+// vmangos PROC_FLAG_DEAL_HARMFUL_PERIODIC, PROC_FLAG_TAKE_HARMFUL_PERIODIC and
+// PROC_FLAG_TAKEN_ANY_DAMAGE.
+const DEAL_HARMFUL_PERIODIC: u32 = 0x4_0000;
+const TAKE_HARMFUL_PERIODIC: u32 = 0x8_0000;
+const TAKEN_ANY_DAMAGE: u32 = 0x10_0000;
+/// `debug_fill_aura_slots` gives buff slot 0 spell id 9_000_000.
+const SHIELD: u32 = 9_000_000;
+// Absorbs the whole first tick and part of the second.
+const SHIELD_POOL: i32 = 15;
+const ALL_SCHOOLS: i32 = 127;
+/// `SpellCastEventKind::PeriodicLog`.
+const PERIODIC_LOG: u8 = 6;
+/// `SpellCastEventKind::LeechLog`, the damage log of a leech tick.
+const LEECH_LOG: u8 = 7;
+const CHARACTER_FACTION: u32 = 9_301;
+const WOLF_FACTION: u32 = 9_302;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_damage_over_time_aura_deals_the_tick_due_at_its_end_between_aura_passes() {
+    let (shard, wolf) = stage("periodic-last-tick-damage");
+    dot(&shard);
+    let logs = tick_logs(&shard, DOT, PERIODIC_LOG);
+
+    cast(&shard, CHARACTER, DOT, wolf);
+
+    assert_ticks(&shard, &logs, DOT, wolf);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_heal_over_time_aura_heals_the_tick_due_at_its_end_between_aura_passes() {
+    let (shard, _) = stage("periodic-last-tick-heal");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = {} WHERE guid = {CHARACTER}",
+        HEALTH / 2
+    ));
+    periodic_spell(&shard, HOT, 0, A_PERIODIC_HEAL, T_SELF, &[]);
+    let logs = tick_logs(&shard, HOT, PERIODIC_LOG);
+
+    cast(&shard, CHARACTER, HOT, CHARACTER);
+
+    assert_ticks(&shard, &logs, HOT, CHARACTER);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_periodic_trigger_that_is_not_a_channel_casts_the_tick_due_at_its_end_between_aura_passes() {
+    let (shard, _) = stage("periodic-last-tick-trigger");
+    periodic_spell(
+        &shard,
+        TRIGGER,
+        0,
+        A_PERIODIC_TRIGGER,
+        T_SELF,
+        &[("trigger_spell", &TRIGGERED_STACK)],
+    );
+    stacking_spell(&shard, TRIGGERED_STACK);
+
+    cast(&shard, CHARACTER, TRIGGER, CHARACTER);
+
+    shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
+    assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 1);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_EXPIRY]);
+    assert_eq!(auras(&shard, CHARACTER, TRIGGER), 0, "the Aura has ended");
+    assert_eq!(
+        stacks(&shard, CHARACTER, TRIGGERED_STACK),
+        2,
+        "vmangos Aura::Update casts the trigger due at the Aura's last instant"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_drain_life_channel_drains_the_tick_due_at_its_end_between_aura_passes() {
+    let (shard, wolf) = stage("periodic-last-tick-drain");
+    // A leech heals its caster by the damage times `p_1`, in hundredths.
+    periodic_spell(
+        &shard,
+        DRAIN,
+        CAST_FLAG_CHANNELED,
+        A_PERIODIC_DAMAGE,
+        T_TARGET_ENEMY,
+        &[("p_1", &100)],
+    );
+    let logs = tick_logs(&shard, DRAIN, LEECH_LOG);
+
+    cast(&shard, CHARACTER, DRAIN, wolf);
+
+    assert_ticks(&shard, &logs, DRAIN, wolf);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_periodic_damage_tick_raises_the_dealers_periodic_proc() {
+    let (shard, wolf) = stage("periodic-proc-dealt");
+    dot(&shard);
+    proc_aura(
+        &shard,
+        CHARACTER,
+        DEALT_PERIODIC_PROC,
+        DEAL_HARMFUL_PERIODIC,
+        DEALT_PERIODIC_STACK,
+    );
+
+    cast(&shard, CHARACTER, DOT, wolf);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
+
+    assert_eq!(stacks(&shard, CHARACTER, DEALT_PERIODIC_STACK), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_periodic_damage_tick_raises_the_victims_periodic_proc_and_any_damage_proc_only_past_the_absorb(
+) {
+    let (shard, wolf) = stage("periodic-proc-taken");
+    dot(&shard);
+    shard.assert_call(
+        "debug_fill_aura_slots",
+        &[&wolf.to_string(), &wolf.to_string(), "false", "1"],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_aura SET eff_kind = {A_ABSORB}, eff_p0 = {ALL_SCHOOLS}, \
+         eff_p0_kind = {P_SCHOOL_MASK}, amount_remaining = {SHIELD_POOL} WHERE spell_id = {SHIELD}"
+    ));
+    proc_aura(
+        &shard,
+        wolf,
+        TAKEN_PERIODIC_PROC,
+        TAKE_HARMFUL_PERIODIC,
+        TAKEN_PERIODIC_STACK,
+    );
+    proc_aura(
+        &shard,
+        wolf,
+        TAKEN_DAMAGE_PROC,
+        TAKEN_ANY_DAMAGE,
+        TAKEN_DAMAGE_STACK,
+    );
+
+    cast(&shard, CHARACTER, DOT, wolf);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
+
+    assert_eq!(
+        health(&shard, wolf),
+        HEALTH,
+        "the shield takes the first tick"
+    );
+    assert_eq!(stacks(&shard, wolf, TAKEN_PERIODIC_STACK), 1);
+    assert_eq!(
+        stacks(&shard, wolf, TAKEN_DAMAGE_STACK),
+        0,
+        "a tick the shield takes whole damages nothing"
+    );
+    shard.assert_call("debug_advance_roll_batch", &[PAST_EXPIRY]);
+    assert!(
+        health(&shard, wolf) < HEALTH,
+        "the second tick passes the shield"
+    );
+    assert_eq!(stacks(&shard, wolf, TAKEN_PERIODIC_STACK), 2);
+    assert_eq!(stacks(&shard, wolf, TAKEN_DAMAGE_STACK), 1);
+}
+
+/// A hostile wolf a yard from the Character, both at `HEALTH`; the virtual clock starts on a pass.
+fn stage(name: &str) -> (Standalone, u64) {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&CHARACTER.to_string(), &TEST_WOLF_ENTRY.to_string(), "1.0"],
+    );
+    shard.clear_schedule("game_creature_move_schedule");
+    shard.clear_schedule("game_melee_schedule");
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .filter_map(|row| row["guid"].parse::<u64>().ok())
+        .max()
+        .expect("the spawned wolf must exist");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false, health = {HEALTH}, \
+         max_health = {HEALTH}, faction_template = {CHARACTER_FACTION} WHERE guid = {CHARACTER}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = false, health = {HEALTH}, \
+         max_health = {HEALTH}, faction_template = {WOLF_FACTION} WHERE guid = {wolf}"
+    ));
+    shard.insert_rows(
+        "game_faction_template",
+        &[
+            &[
+                ("id", &CHARACTER_FACTION),
+                ("faction", &CHARACTER_FACTION),
+                ("faction_group", &1),
+                ("friend_group", &1),
+                ("enemy_group", &2),
+            ],
+            &[
+                ("id", &WOLF_FACTION),
+                ("faction", &WOLF_FACTION),
+                ("faction_group", &2),
+                ("friend_group", &2),
+                ("enemy_group", &1),
+            ],
+        ],
+    );
+    (shard, wolf)
+}
+
+fn spell(shard: &Standalone, spell_id: u32, extra: &[Field]) {
+    let name = format!("Periodic tick fixture {spell_id}");
+    let mut fields: Vec<Field> = vec![
+        ("spell_id", &spell_id),
+        ("name", &name),
+        ("gcd_ms", &0u32),
+        ("spell_level", &1u32),
+    ];
+    fields.extend_from_slice(extra);
+    shard.insert_row("game_spell", &fields);
+}
+
+fn effect(shard: &Standalone, spell_id: u32, extra: &[Field]) {
+    let id = packed_spell_effect_id(spell_id, 0);
+    let mut fields: Vec<Field> = vec![("id", &id), ("spell_id", &spell_id), ("effect_index", &0u8)];
+    fields.extend_from_slice(extra);
+    shard.insert_row("game_spell_effect", &fields);
+}
+
+/// A spell of `DURATION_MS` that always lands whole, with one periodic effect of `TICK` points.
+fn periodic_spell(
+    shard: &Standalone,
+    spell_id: u32,
+    channel: u32,
+    kind: u8,
+    target: u8,
+    extra_effect: &[Field],
+) {
+    let cast_flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES | channel;
+    let harmful = target == T_TARGET_ENEMY;
+    spell(
+        shard,
+        spell_id,
+        &[
+            ("duration_ms", &DURATION_MS),
+            ("cast_flags", &cast_flags),
+            ("custom_flags", &CHAN_NO_DIST_LIMIT),
+            ("is_negative", &harmful),
+        ],
+    );
+    let mut fields: Vec<Field> = vec![
+        ("kind", &kind),
+        ("target", &target),
+        ("base_points", &TICK),
+        ("period_ms", &PERIOD_MS),
+    ];
+    fields.extend_from_slice(extra_effect);
+    effect(shard, spell_id, &fields);
+}
+
+fn dot(shard: &Standalone) {
+    periodic_spell(shard, DOT, 0, A_PERIODIC_DAMAGE, T_TARGET_ENEMY, &[]);
+}
+
+/// An Inert Aura on its caster that each cast adds a stack to.
+fn stacking_spell(shard: &Standalone, spell_id: u32) {
+    spell(
+        shard,
+        spell_id,
+        &[("duration_ms", &60_000u32), ("max_stacks", &10u8)],
+    );
+    effect(shard, spell_id, &[("kind", &A_INERT), ("target", &T_SELF)]);
+}
+
+/// `carrier` holds a Proc on `proc_flags` that always casts `stack_spell` at itself.
+fn proc_aura(shard: &Standalone, carrier: u64, spell_id: u32, proc_flags: u32, stack_spell: u32) {
+    spell(
+        shard,
+        spell_id,
+        &[
+            ("duration_ms", &60_000u32),
+            ("proc_flags", &proc_flags),
+            ("proc_chance", &100u8),
+        ],
+    );
+    effect(
+        shard,
+        spell_id,
+        &[
+            ("kind", &A_PROC_TRIGGER),
+            ("target", &T_SELF),
+            ("trigger_spell", &stack_spell),
+        ],
+    );
+    stacking_spell(shard, stack_spell);
+    cast(shard, carrier, spell_id, carrier);
+    assert_eq!(auras(shard, carrier, spell_id), 1, "the Proc must land");
+}
+
+fn cast(shard: &Standalone, caster: u64, spell_id: u32, target: u64) {
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &caster.to_string(),
+            &spell_id.to_string(),
+            &target.to_string(),
+        ],
+    );
+}
+
+fn tick_logs(shard: &Standalone, spell_id: u32, kind: u8) -> TableSubscription {
+    subscribe_with_fence(
+        shard,
+        &[&format!(
+            "SELECT * FROM game_spell_cast_event_live WHERE spell_id = {spell_id} AND kind = {kind}"
+        )],
+    )
+}
+
+/// The Aura on `holder` ticks once by the pass at 2 s and, the pass at 3 s falling after its
+/// end, `DURATION_MS / PERIOD_MS` times in all.
+fn assert_ticks(shard: &Standalone, logs: &TableSubscription, spell_id: u32, holder: u64) {
+    shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
+    assert_eq!(logged_ticks(shard, logs), 1);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_EXPIRY]);
+    assert_eq!(auras(shard, holder, spell_id), 0, "the Aura has ended");
+    assert_eq!(
+        logged_ticks(shard, logs),
+        (DURATION_MS / PERIOD_MS) as usize,
+        "vmangos Aura::Update deals the tick due at the Aura's last instant"
+    );
+}
+
+fn logged_ticks(shard: &Standalone, logs: &TableSubscription) -> usize {
+    fence_subscription(shard, logs);
+    event_rows(logs, "game_spell_cast_event_live").len()
+}
+
+fn auras(shard: &Standalone, holder: u64, spell_id: u32) -> usize {
+    shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {holder} AND spell_id = {spell_id}"
+        ))
+        .len()
+}
+
+fn stacks(shard: &Standalone, holder: u64, spell_id: u32) -> u32 {
+    shard
+        .query_rows(&format!(
+            "SELECT stacks FROM game_aura WHERE target_guid = {holder} AND spell_id = {spell_id}"
+        ))
+        .first()
+        .map_or(0, |row| number(row, "stacks"))
+}
+
+fn health(shard: &Standalone, guid: u64) -> u32 {
+    number(
+        &shard
+            .query_rows(&format!(
+                "SELECT health FROM game_world_entity WHERE guid = {guid}"
+            ))
+            .remove(0),
+        "health",
+    )
+}

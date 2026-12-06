@@ -15,6 +15,12 @@ result = "A travelling Spell rolls its partial resist and, for a melee or ranged
 reason = "Rolling at launch keeps the draws of a travelling Spell in the Caster roll stream in cast order, so Roll Conformance stays stable whatever lands between launch and impact."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
 
+[[deliberate_deviations]]
+id = "entrapment_keeps_its_trap_filter"
+result = "Entrapment rank 5 (19390) roots only from the Hunter traps its first rank's spell_proc_event row names, on a periodic tick or a harmful spell hit alike, so a Serpent Sting tick or an Arcane Shot never roots. The Reference Server's SpellMgr::IsSpellProcEventCanTriggeredBy returns true before the family filter for any Aura whose proc flags carry PROC_FLAG_ON_TRAP_ACTIVATION, and rank 5 alone carries procFlags 0x251000 (ranks 1 to 4 carry 0x200000), so rank 5 rolls its 25% on every periodic damage tick and harmful spell hit of the Hunter."
+reason = "The talent's tooltip and its four lower ranks limit Entrapment to Immolation, Frost and Explosive Trap; the Reference Server's shortcut turns one rank's extra flag bits into a root on any Hunter DoT."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellMgr.cpp"
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Spells/Spell.cpp"
@@ -234,10 +240,28 @@ symbol = "tick_due"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp:1509 Aura::TriggerSpell sets triggerCaster to the Aura's target and changes it only for a channeled spell; tick_due queues every A_PERIODIC_TRIGGER tick with the Aura's caster_guid."
 
 [[known_gaps]]
-description = "An Aura's periodic damage tick raises no procs. vmangos raises PROC_FLAG_DEAL_HARMFUL_PERIODIC for the caster and PROC_FLAG_TAKE_HARMFUL_PERIODIC for the target with PROC_EX_NORMAL_HIT, never PROC_EX_ABSORB, and adds PROC_FLAG_TAKEN_ANY_DAMAGE when damage remains after the absorb."
+description = "Of the 79 spells whose proc flags carry PROC_FLAG_DEAL_HARMFUL_PERIODIC or PROC_FLAG_TAKE_HARMFUL_PERIODIC, a periodic tick fires only the 7 whose Aura is a Proc or carries charges: Pyroclasm (18073, 18096), Entrapment (19390), Insight (18820), Hemorrhage (16511), Aura of Fear (25820) and Cheat Death (28845). The other 72 rest on vmangos proc handlers the proc pass does not model: Nightfall (18094, 18095) gives no Shadow Trance on a Corruption or Drain Life tick, Vampiric Embrace (15286) heals no one on a Shadow Word: Pain tick and Improved Blizzard (11185) chills nothing. A periodic heal, energize or Power Burn tick raises no procs; vmangos raises both periodic flags on a heal tick with PROC_EX_PERIODIC_POSITIVE, which Improved Mend Pet (19572) and the druid Tier 3 bonuses (28716, 28744) match, and on a Power Burn tick."
+path = "module/src/spell/proc.rs"
+symbol = "aura_proc"
+evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp HandleOverrideClassScriptAuraProc casts 17941 for script 4309 (Nightfall), 12484 to 12486 for Improved Blizzard and 24406 for Improved Mend Pet; HandleDummyAuraProc case 15286 heals the party; SpellAuras.cpp Aura::PeriodicTick raises the periodic flags for heal (6067-6084) and Power Burn (6348-6352) ticks. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, with procFlags or a nonzero spell_proc_event override & 0xC0000; the 7 have Aura 42 or 43 or procCharges above zero."
+
+[[known_gaps]]
+description = "Pyroclasm (18073, 18096) never stuns: its Proc casts its Dummy Trigger 18350 on every Rain of Fire tick and Soul Fire hit. vmangos casts Pyroclasm 18093 at 13% or 26% divided by the spell's ticks: 4 for Rain of Fire, 15 for Hellfire, 1 for Soul Fire. Cheat Death (28845) casts 28846 on every hit it takes, a periodic tick among them, where vmangos casts it only on a hit that takes the Character below 20% health from at or above it."
+path = "module/src/spell/proc.rs"
+symbol = "aura_proc"
+evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp HandleProcTriggerSpellAuraProc rolls Pyroclasm by SpellIconID 1137 and sets trigger_spell_id 18093, and checks Cheat Death 28845 against 20% of maximum health. Both are Aura 42 in spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70; 18073 takes 18096's spell_proc_event row as its first rank."
+
+[[known_gaps]]
+description = "A melee hit raises no PROC_FLAG_TAKEN_ANY_DAMAGE; only a periodic damage tick that leaves damage after the absorb does. vmangos raises it for a swing that deals damage. 21 spells carry the flag, such as Battlegear of Might (21838), Reactive Mana (21334) and Drowning Death (16563)."
+path = "module/src/spell/proc.rs"
+symbol = "hit_bits"
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp:1516 Unit::CalculateMeleeDamage adds PROC_FLAG_TAKEN_ANY_DAMAGE to procVictim when totalDamage is above zero. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, with procFlags or a nonzero spell_proc_event override & 0x100000."
+
+[[known_gaps]]
+description = "A periodic damage tick on a creature returning home raises no procs. vmangos DealDamageMods zeroes the tick and Aura::PeriodicTick still raises the periodic proc flags, so Insight (18820) or a Hemorrhage (16511) charge is spent on an evading creature."
 path = "module/src/spell/scheduler.rs"
 symbol = "tick_due"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp:5903-5917 Aura::PeriodicTick builds the periodic proc flags and calls ProcDamageAndSpell before DealDamage; module/src/spell/proc.rs defines no periodic proc flag and tick_due runs no proc pass."
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::PeriodicTick calls DealDamageMods, then ProcDamageAndSpell (5903-5917) whatever damage remains; tick_due skips a returning creature before the tick is noted for procs."
 
 [[known_gaps]]
 description = "A melee swing folds its Seal's holy portion through absorbs as physical damage, so a Mana Shield takes it and a holy absorb does not. vmangos absorbs the Seal's holy damage as its own Spell hit."
@@ -767,6 +791,31 @@ rung = "durable_module"
 path = "module/tests/aura_tick.rs"
 function = "a_mana_shield_takes_no_spell_damage"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_periodic_damage_tick_raises_the_dealers_periodic_proc"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_periodic_damage_tick_raises_the_victims_periodic_proc_and_any_damage_proc_only_past_the_absorb"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "a_periodic_tick_raises_the_periodic_events_on_both_sides"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "only_a_periodic_tick_that_leaves_damage_after_the_absorb_raises_taken_any_damage"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "a_periodic_proc_fires_on_a_tick_an_absorb_took_whole"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/aura_tick.rs"
