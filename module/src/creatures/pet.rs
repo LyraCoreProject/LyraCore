@@ -78,6 +78,15 @@ fn set_pet_command(
     }
 }
 
+/// Gives the Character's pet or charm its command and reaction with no attack order.
+pub(crate) fn give_orders(ctx: &ReducerContext, owner_guid: u64, command: u8, react: u8) {
+    set_pet_command(ctx, owner_guid, command, react, 0);
+}
+
+pub(crate) fn forget_orders(ctx: &ReducerContext, owner_guid: u64) {
+    ctx.db.game_pet_command().owner_guid().delete(owner_guid);
+}
+
 fn is_valid_pet_target(
     ctx: &ReducerContext,
     owner: &WorldEntity,
@@ -97,12 +106,42 @@ fn is_valid_pet_target(
                     && t.unit_flags & 0x0000_0202 == 0
                     && crate::combat::is_hostile_target(ctx, owner, &t);
             }
-            !t.dead
+            // vmangos `PetAI`: a pet whose owner is mounted attacks nothing.
+            !disabled_by_mount(ctx, owner, pet_guid)
+                && !t.dead
                 && !t.is_player()
                 && !crate::faction::is_friendly(ctx, owner.faction_template, t.faction_template)
         }
         None => false,
     }
+}
+
+/// vmangos `Pet::IsEnabled`: a pet's bar takes no order while its owner is mounted.
+pub(crate) fn bar_enabled(ctx: &ReducerContext, pet: &WorldEntity) -> bool {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(pet.owner_guid)
+        .is_none_or(|owner| !disabled_by_mount(ctx, &owner, pet.guid))
+}
+
+/// Whether `owner`'s mount disables `pet_guid`: only a real pet has vmangos `Pet::IsEnabled`, so
+/// a creature `owner` charms stays enabled.
+pub(crate) fn disabled_by_mount(ctx: &ReducerContext, owner: &WorldEntity, pet_guid: u64) -> bool {
+    owner.mount_display_id != 0 && !crate::spell::charm::is_charmed(ctx, pet_guid)
+}
+
+/// vmangos `Pet::SetEnabled`: mounting calls the pet off and disables its bar, and dismounting
+/// enables it again.
+pub(crate) fn owner_mount_changed(ctx: &ReducerContext, owner: &WorldEntity) {
+    let Some(pet) = pet_of(ctx, owner.guid) else {
+        return;
+    };
+    if owner.mount_display_id != 0 {
+        call_off(ctx, pet.guid);
+        cancel_attack_order(ctx, owner.guid);
+    }
+    crate::native::pet::mode_changed(ctx, &pet);
 }
 
 fn nearest_hostile_near(
@@ -112,6 +151,9 @@ fn nearest_hostile_near(
 ) -> Option<u64> {
     let mut best: Option<(u64, f32)> = None;
     let guardian = super::guardian::is_guardian(ctx, pet.guid);
+    if !guardian && disabled_by_mount(ctx, owner, pet.guid) {
+        return None;
+    }
     let pet_at = crate::world::position(ctx, pet);
     for e in crate::helpers::entities_near(
         ctx,
@@ -145,7 +187,9 @@ pub(crate) fn apply_pet_command(
     data: u32,
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    let pet = pet_of(ctx, owner_guid).ok_or_else(|| "no pet".to_string())?;
+    let pet = controlled(ctx, owner_guid)
+        .or_else(|| crate::spell::charm::commanded_character(ctx, owner_guid))
+        .ok_or_else(|| "no pet".to_string())?;
     let flag = ((data >> 24) & 0xFF) as u8;
     let id = (data & 0x00FF_FFFF) as u8;
     let (cmd, react, cmd_target) = pet_command_state(ctx, owner_guid);
@@ -159,12 +203,17 @@ pub(crate) fn apply_pet_command(
             }
             CMD_ATTACK => {
                 set_pet_command(ctx, owner_guid, CMD_ATTACK, react, target_guid);
-                if may_attack(ctx, owner_guid, pet.guid, target_guid) {
+                if pet.is_player() {
+                    crate::spell::charm::command_attack(ctx, &pet, target_guid);
+                } else if may_attack(ctx, owner_guid, pet.guid, target_guid) {
                     take_victim(ctx, pet.guid, target_guid);
                 }
             }
+            // vmangos `Unit::HandlePetCommand`: Dismiss frees a charm, as `Unit::Uncharm`.
             CMD_DISMISS => {
-                if super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned {
+                if pet.is_player() || crate::spell::charm::is_character_charm(&pet) {
+                    crate::spell::charm::release(ctx, pet.guid);
+                } else if super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned {
                     despawn_pets(ctx, owner_guid);
                 }
             }
@@ -182,10 +231,19 @@ pub(crate) fn apply_pet_command(
             } else {
                 set_pet_command(ctx, owner_guid, cmd, id, cmd_target);
             }
+            super::pet_training::remember_react(ctx, &pet, id);
         }
         _ => {}
     }
     Ok(())
+}
+
+/// A built pet takes the react state it left the world with.
+pub(super) fn restore_react(ctx: &ReducerContext, owner_guid: u64, react: u8) {
+    let (command, held, target) = pet_command_state(ctx, owner_guid);
+    if held != react {
+        set_pet_command(ctx, owner_guid, command, react, target);
+    }
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -214,6 +272,25 @@ pub(crate) fn pet_of(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldEntit
         .guid()
         .find(pet_guid_for(owner_guid))
         .filter(|pet| pet.owner_guid == owner_guid)
+}
+
+/// The unit a Character commands: its pet, else the creature it charmed or possessed.
+pub(crate) fn controlled(ctx: &ReducerContext, owner_guid: u64) -> Option<WorldEntity> {
+    pet_of(ctx, owner_guid).or_else(|| {
+        let charm = crate::spell::charm::charm_of(ctx, owner_guid)?;
+        crate::spell::charm::charmed_creature(ctx, owner_guid, charm.charmed_guid)
+    })
+}
+
+/// `unit_guid` when it is the Character's pet or the creature it charmed or possessed.
+pub(crate) fn commanded(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    unit_guid: u64,
+) -> Option<WorldEntity> {
+    pet_of(ctx, owner_guid)
+        .filter(|pet| pet.guid == unit_guid)
+        .or_else(|| crate::spell::charm::charmed_creature(ctx, owner_guid, unit_guid))
 }
 
 /// The pet a spell aimed at the caster's pet reaches; vmangos `Unit::GetPet` looks on its map.
@@ -298,14 +375,12 @@ pub(super) fn build_pet_entity(
         orientation,
         respawn_at: crate::time::now(ctx),
         despawn_at: crate::time::now(ctx),
-        movement_type: 0,
-        respawn_secs: 0,
-        life_seq: 0,
-        source_guid: 0,
         instance_id: owner.instance_id,
+        ..crate::world_rows::defaulted(pet_guid)
     };
     let mut pet = build_creature_entity(ctx, &spawn, tmpl, ctx.random(), owner.instance_id);
     pet.owner_guid = owner.guid;
+    pet.forgo_rest();
     // vmangos `Pet::LoadPetFromDB` and `Unit::SummonPet`: every pet takes its owner's faction.
     pet.faction_template = owner.faction_template;
     crate::pvp::inherit_flag(owner, &mut pet);
@@ -331,7 +406,7 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
         Some(tmpl) => {
             let at = crate::world::position(ctx, &caster).pose();
             let mut pet = build_pet_entity(ctx, &caster, &tmpl, at);
-            super::pet_power::take_owner_level(ctx, &mut pet, caster.level);
+            super::pet_stats::take_level(ctx, &mut pet, PetKind::Summoned, caster.level);
             let pet_guid = pet.guid;
             super::spawn::insert_creature_entity(ctx, pet);
             super::mark_summoned_pet(ctx, pet_guid);
@@ -445,7 +520,10 @@ pub(crate) fn despawn_pet(ctx: &ReducerContext, pet_guid: u64) {
         return;
     }
     if pet.owner_guid == 0 || pet.guid != pet_guid_for(pet.owner_guid) {
-        spacetimedb::log::info!("despawn_pet: refusing malformed pet row guid={pet_guid}");
+        // A charmed creature whose charmer died or left is freed, not removed.
+        if !crate::spell::charm::release(ctx, pet_guid) {
+            spacetimedb::log::info!("despawn_pet: refusing malformed pet row guid={pet_guid}");
+        }
         return;
     }
     // For a dead pet, or one whose owner died or left; vmangos saves a living pet out of slot.

@@ -13,11 +13,11 @@ entry in both files.
 
 ## Index
 
-**A** [Account](CORE_TERMS.md#account) · [Account Character Owner](#retired-terms) · [Account Claim](#retired-terms) · [Account Fence](#retired-terms) · [Action Outcome](#procs) · [Actor](CORE_TERMS.md#actor) · [Alpha Test Tools](#accounts-characters-and-sessions) · [AOI](CORE_TERMS.md#aoi) · [AOI Grant](CORE_TERMS.md#aoi-grant) · [Architecture Test](CORE_TERMS.md#architecture-test) · [Area Aura](#area-auras) · [Assistant](#groups) · [Attack Table](#procs) · [Auction Cut](#auctions) · [Auction House](#auctions) · [Auction Mail](#auctions) · [Auction Market](#auctions) · [Auction Notice](#auctions) · [Aura Holder](#procs) · [Aura Relay](#requests-and-delivery) · [Aura Relay Scope](#requests-and-delivery) · [Authored Casting](#creature-ai) · [Authored Combat](#creature-ai) · [Authored Flee](#creature-ai) · [Authored Spawn](#requests-and-delivery) · [Authoring Library](#packages) · [Auto-Reply](#chat) · [Away Status](#chat)
+**A** [Account](CORE_TERMS.md#account) · [Account Claim](#retired-terms) · [Account Fence](#retired-terms) · [Action Outcome](#procs) · [Actor](CORE_TERMS.md#actor) · [Alpha Test Tools](#accounts-characters-and-sessions) · [AOI](CORE_TERMS.md#aoi) · [AOI Grant](CORE_TERMS.md#aoi-grant) · [Architecture Test](CORE_TERMS.md#architecture-test) · [Area Aura](#area-auras) · [Assistant](#groups) · [Attack Table](#procs) · [Auction Cut](#auctions) · [Auction House](#auctions) · [Auction Mail](#auctions) · [Auction Market](#auctions) · [Auction Notice](#auctions) · [Aura Holder](#procs) · [Aura Relay](#requests-and-delivery) · [Aura Relay Scope](#requests-and-delivery) · [Authored Casting](#creature-ai) · [Authored Combat](#creature-ai) · [Authored Flee](#creature-ai) · [Authored Spawn](#requests-and-delivery) · [Authoring Library](#packages) · [Auto-Reply](#chat) · [Away Status](#chat)
 
 **B** [Base Snapshot](#packages) · [Baseline](#client-content) · [Battleground Event](#pvp) · [Battleground Queue](#pvp) · [Battleground Raid](#pvp) · [Behavior](#conformance) · [Bot Capacity Lease](#bots) · [Bot Controller](#bots) · [Bounded Map Slice](#realm-topology) · [Build Identity](#packages)
 
-**C** [Call for Assistance](#creature-ai) · [Call for Help](#creature-ai) · [Cancellation](#auctions) · [Carrier](#procs) · [Cast Handle](#procs) · [Cast Miss](#procs) · [Cast Request](#procs) · [Chance on Hit](#procs) · [Channel Membership](#chat) · [Channel Notice](#chat) · [Character](CORE_TERMS.md#character) · [Character directory](#realm-topology) · [Character Migration](#accounts-characters-and-sessions) · [Character Name Reservation](#realm-topology) · [Character Relocation](#bots) · [Chat Channel](#chat) · [Chat Flood Limiter](#chat) · [Chat Kind](#chat) · [Claim](#packages) · [Claim Conflict](#packages) · [Client Artifact](#client-content) · [Coalescible Motion](#requests-and-delivery) · [Combat Profile](#forms) · [Command Receipt](#retired-terms) · [Compatibility Manifest](#realm-topology) · [Conformance Audit](#conformance) · [Content Identity](#packages) · [Counterparty](#procs) · [Creature-AI Family](#creature-ai) · [Current Pet](#pets)
+**C** [Call for Assistance](#creature-ai) · [Call for Help](#creature-ai) · [Cancellation](#auctions) · [Carrier](#procs) · [Cast Handle](#procs) · [Cast Miss](#procs) · [Cast Request](#procs) · [Chance on Hit](#procs) · [Channel Membership](#chat) · [Channel Notice](#chat) · [Character](CORE_TERMS.md#character) · [Character directory](#realm-topology) · [Character Migration](#accounts-characters-and-sessions) · [Character Name Reservation](#realm-topology) · [Character Relocation](#bots) · [Charm](#pets) · [Chat Channel](#chat) · [Chat Flood Limiter](#chat) · [Chat Kind](#chat) · [Claim](#packages) · [Claim Conflict](#packages) · [Client Artifact](#client-content) · [Coalescible Motion](#requests-and-delivery) · [Combat Profile](#forms) · [Command Receipt](#retired-terms) · [Compatibility Manifest](#realm-topology) · [Condition](#realm-topology) · [Conformance Audit](#conformance) · [Content Identity](#packages) · [Counterparty](#procs) · [Creature-AI Family](#creature-ai) · [Current Pet](#pets)
 
 **D** [Data Gap](#conformance) · [Data-dependent field](#conformance) · [Datascript](#packages) · [Deliberate Deviation](#conformance) · [Delivery Delay](#mail) · [Development reload](CORE_TERMS.md#development-reload) · [Dishonorable Kill](#pvp) · [Dismount](#mounts) · [Disposable Host](#working-method) · [Distraction](#creature-ai) · [Dormant Character](#accounts-characters-and-sessions) · [Drunk Value](#accounts-characters-and-sessions) · [Duel](#pvp) · [Durable Read](CORE_TERMS.md#durable-read) · [Durable Request](CORE_TERMS.md#durable-request) · [DynamicObject](#requests-and-delivery)
 
@@ -31,7 +31,7 @@ entry in both files.
 
 **I** [Idle Bot](#bots) · [Import Family](#packages) · [Instance Lease](#groups) · [Instance Placement](#realm-topology) · [Instance Shard](#realm-topology) · [Instance Pool](#retired-terms) · [Instance Removal](#groups) · [Instance Vmap Slice](#realm-topology) · [Invocation](#runtime-scripts) · [Item Exchange](#procs) · [Item Spell Charges](#random-properties) · [Item Text](#mail)
 
-**L** [Land Mount](#mounts) · [Leg Position](#creature-ai) · [Lethal Damage Floor](#creature-ai) · [Letter Copy](#mail) · [Listing](#auctions) · [Login Queue](#accounts-characters-and-sessions) · [Logon Limiter](#accounts-characters-and-sessions) · [Loot Release](#loot) · [Loot Roll](#loot) · [Loot Roll Promotion](#retired-terms) · [Loot Roll Promotion Receipt](#retired-terms) · [Loot Source](#loot) · [Loot Tag](#loot) · [Loot Window](#loot) · [Low-Priority Source](#creature-ai)
+**L** [Land Mount](#mounts) · [Leg Position](#creature-ai) · [Lethal Damage Floor](#creature-ai) · [Letter Copy](#mail) · [Listing](#auctions) · [Login Queue](#accounts-characters-and-sessions) · [Logon Limiter](#accounts-characters-and-sessions) · [Loot Release](#loot) · [Loot Roll](#loot) · [Loot Source](#loot) · [Loot Tag](#loot) · [Loot Window](#loot) · [Low-Priority Source](#creature-ai)
 
 **M** [Mail](#mail) · [Mail Arrival](#mail) · [Mail Expiry](#mail) · [Mail Limit](#mail) · [Mail Parcel](#mail) · [Mail Sender](#mail) · [Mail Template](#mail) · [Mail Timer](#mail) · [Meeting Stone](#meeting-stones) · [Meeting Stone Queue](#meeting-stones) · [Melee Reach](#procs) · [Member Stats](#groups) · [Message Ceiling](#realm-topology) · [Migration Source](#accounts-characters-and-sessions) · [Module](CORE_TERMS.md#module) · [Motion Permit](#requests-and-delivery) · [Mount Projection](#mounts) · [Movement Intent](#creature-ai)
 
@@ -39,21 +39,21 @@ entry in both files.
 
 **O** [Officer Note](#guilds) · [Official Package Collection](#packages) · [Official Package Source](#packages) · [Open Role](#meeting-stones) · [Operator](CORE_TERMS.md#operator) · [Operator Content API](#requests-and-delivery) · [Operator Spawn Range](#requests-and-delivery) · [Operator Spell Range](#requests-and-delivery) · [Operator Template Range](#requests-and-delivery) · [Owner Token](#requests-and-delivery)
 
-**P** [Package](CORE_TERMS.md#package) · [Package API](CORE_TERMS.md#package-api) · [Package Cast Range](#packages) · [Package Config](#packages) · [Package Creature Range](#packages) · [Package Delta](#packages) · [Package Event](#runtime-scripts) · [Package EventAI Range](#packages) · [Package Fixture](#packages) · [Package Form Range](#packages) · [Package Gameobject Range](#packages) · [Package Globals Range](#packages) · [Package Gossip Range](#packages) · [Package Identifier Range](#packages) · [Package Import](#packages) · [Package Inventory](#packages) · [Package Item Range](#packages) · [Package Loot Range](#packages) · [Package Quest Range](#packages) · [Package Script Range](#packages) · [Package Source](#packages) · [Package Spell](#packages) · [Package Spell Metadata Range](#packages) · [Package Spell Range](#packages) · [Package Teardown](#packages) · [Package Trainer Range](#packages) · [Package-owned Account](#accounts-characters-and-sessions) · [Party](#groups) · [Party Partition](#groups) · [Passenger](#transports) · [Path Progress](#transports) · [Patrol Pause](#creature-ai) · [Peer Call](#realm-topology) · [Peer Report](#realm-topology) · [Peer Shard](#realm-topology) · [Pet Bar](#pets) · [Petition](#guilds) · [Petitioner](#guilds) · [Pre-auth I/O Deadline](#accounts-characters-and-sessions) · [Proc](#procs) · [Proficiency](#requests-and-delivery) · [Property Pool](#random-properties) · [Protocol Family](CORE_TERMS.md#protocol-family) · [Prototype](#working-method) · [Provenance Stamp](#packages) · [Public Note](#guilds) · [PvP Flag](#pvp)
+**P** [Package](CORE_TERMS.md#package) · [Package API](CORE_TERMS.md#package-api) · [Package Cast Range](#packages) · [Package Config](#packages) · [Package Creature Range](#packages) · [Package Delta](#packages) · [Package Event](#runtime-scripts) · [Package EventAI Range](#packages) · [Package Fixture](#packages) · [Package Form Range](#packages) · [Package Gameobject Range](#packages) · [Package Globals Range](#packages) · [Package Gossip Range](#packages) · [Package Identifier Range](#packages) · [Package Import](#packages) · [Package Inventory](#packages) · [Package Item Range](#packages) · [Package Loot Range](#packages) · [Package Quest Range](#packages) · [Package Script Range](#packages) · [Package Source](#packages) · [Package Spell](#packages) · [Package Spell Metadata Range](#packages) · [Package Spell Range](#packages) · [Package Teardown](#packages) · [Package Trainer Range](#packages) · [Package-owned Account](#accounts-characters-and-sessions) · [Party](#groups) · [Party Partition](#groups) · [Passenger](#transports) · [Path Progress](#transports) · [Patrol Pause](#creature-ai) · [Peer Call](#realm-topology) · [Peer Report](#realm-topology) · [Peer Shard](#realm-topology) · [Pet Bar](#pets) · [Petition](#guilds) · [Petitioner](#guilds) · [Possession](#pets) · [Pre-auth I/O Deadline](#accounts-characters-and-sessions) · [Proc](#procs) · [Proficiency](#requests-and-delivery) · [Property Pool](#random-properties) · [Protocol Family](CORE_TERMS.md#protocol-family) · [Prototype](#working-method) · [Provenance Stamp](#packages) · [Public Note](#guilds) · [PvP Flag](#pvp)
 
 **Q** [Quest Share](#groups)
 
-**R** [Raid](#groups) · [Raid Quest](#groups) · [Raid Slot](#groups) · [Random Property](#random-properties) · [Ranged Posture](#creature-ai) · [Rank Rights](#guilds) · [Ready Check](#groups) · [Realm](CORE_TERMS.md#realm) · [Realm Chat Line](#chat) · [Realm Clock](#world-clock-and-weather) · [Realm Shard](#realm-topology) · [Realm-core](#retired-terms) · [Recorded Revision](#packages) · [Reference Datascript](#packages) · [Reference Package](#packages) · [Reference Server](#conformance) · [Refusal](CORE_TERMS.md#refusal) · [Relay](CORE_TERMS.md#relay) · [Relay Arrival](#realm-topology) · [Relay Definition](#realm-topology) · [Relay Run](#realm-topology) · [Reserve Pool](#forms) · [Returned Mail](#mail) · [Review lane](CORE_TERMS.md#review-lane) · [Reward Letter](#mail) · [Ritual Participant](#summoning) · [Roll Conformance](#conformance) · [Rollback](#requests-and-delivery) · [Roster Revision](#groups) · [Roster Revision Relay](#retired-terms) · [Route Path](#procs) · [Route Step](#procs) · [Row Loader](#realm-topology) · [Rule State](#creature-ai) · [Runtime Script](CORE_TERMS.md#runtime-script) · [Runtime Script Host](#runtime-scripts) · [Runtime Script Toolchain](#packages)
+**R** [Raid](#groups) · [Raid Quest](#groups) · [Raid Slot](#groups) · [Random Property](#random-properties) · [Ranged Posture](#creature-ai) · [Rank Rights](#guilds) · [Ready Check](#groups) · [Realm](CORE_TERMS.md#realm) · [Realm Chat Line](#chat) · [Realm Clock](#world-clock-and-weather) · [Realm Shard](#realm-topology) · [Realm-core](#retired-terms) · [Recorded Revision](#packages) · [Reference Datascript](#packages) · [Reference Package](#packages) · [Reference Server](#conformance) · [Refusal](CORE_TERMS.md#refusal) · [Relay](CORE_TERMS.md#relay) · [Relay Arrival](#realm-topology) · [Relay Definition](#realm-topology) · [Relay Run](#realm-topology) · [Reserve Pool](#forms) · [Returned Mail](#mail) · [Review lane](CORE_TERMS.md#review-lane) · [Reward Letter](#mail) · [Ritual Participant](#summoning) · [Roll Conformance](#conformance) · [Rollback](#requests-and-delivery) · [Roster Revision](#groups) · [Route Path](#procs) · [Route Step](#procs) · [Row Loader](#realm-topology) · [Rule State](#creature-ai) · [Runtime Script](CORE_TERMS.md#runtime-script) · [Runtime Script Host](#runtime-scripts) · [Runtime Script Toolchain](#packages)
 
 **S** [Script Answer](#runtime-scripts) · [Script Artifact](#packages) · [Script Diagnostic](#runtime-scripts) · [Script Directive](#packages) · [Script Identity](#packages) · [Seam](CORE_TERMS.md#seam) · [Seeker](#meeting-stones) · [Self-Resurrection Option](#death-and-resurrection) · [Service Reconciliation](#realm-topology) · [Session](CORE_TERMS.md#session) · [Session Expiry](#accounts-characters-and-sessions) · [SessionActor](#accounts-characters-and-sessions) · [Sessionless Action Consent](#bots) · [Settlement](#auctions) · [Shard](CORE_TERMS.md#shard) · [Signature](#guilds) · [Soulstone](#death-and-resurrection) · [Source Profile](#realm-topology) · [Spatial Claim](#packages) · [Speaker Facts](#chat) · [Spec](#working-method) · [Speech](#chat) · [Spell Cast Event Kind](#procs) · [Spell List](#creature-ai) · [Staged Effect](#runtime-scripts) · [Standalone Supervisor](#realm-topology) · [Stat Kind](#random-properties) · [Stat Projection](#retired-terms) · [Stone Add](#meeting-stones) · [Store](CORE_TERMS.md#store) · [Subgroup](#groups) · [Suffix](#random-properties) · [Summon Offer](#summoning) · [Summoning Ritual](#summoning) · [Swing Check](#procs) · [Swing Clock](#procs) · [Swing Error](#procs)
 
-**T** [Tabard Designer](#guilds) · [Target Icon](#groups) · [Task](#conformance) · [Temporary Enchantment](#random-properties) · [Tier 1 baseline](#conformance) · [Trade Commit](#trading) · [Trade Session](#trading) · [Transfer](#realm-topology) · [Transfer Intent](#retired-terms) · [Transport](#transports) · [Transport Loss](CORE_TERMS.md#transport-loss) · [Trigger Child Cast](#procs) · [Trigger Depth](#procs) · [Triggered Cast](#procs) · [Trust Review](#packages)
+**T** [Tabard Designer](#guilds) · [Target Icon](#groups) · [Task](#conformance) · [Temporary Enchantment](#random-properties) · [Tier 1 baseline](#conformance) · [Trade Commit](#trading) · [Trade Session](#trading) · [Training Points](#pets) · [Transfer](#realm-topology) · [Transfer Intent](#retired-terms) · [Transport](#transports) · [Transport Loss](CORE_TERMS.md#transport-loss) · [Trigger Child Cast](#procs) · [Trigger Depth](#procs) · [Triggered Cast](#procs) · [Trust Review](#packages)
 
 **U** [UI Transform](#client-content)
 
 **V** [Verification](CORE_TERMS.md#verification)
 
-**W** [Weapon Strike](#procs) · [Will-Not-Be-Traded Slot](#trading) · [World Editor](#requests-and-delivery) · [World Import Completion](#realm-topology) · [World Import Profile](#realm-topology) · [World Import Scope](#realm-topology) · [World Session](CORE_TERMS.md#world-session) · [World Session Token](#retired-terms) · [World Shard](#realm-topology) · [World Source](#realm-topology)
+**W** [Weapon Strike](#procs) · [Will-Not-Be-Traded Slot](#trading) · [World Editor](#requests-and-delivery) · [World Import Completion](#realm-topology) · [World Import Profile](#realm-topology) · [World Import Scope](#realm-topology) · [World Session](CORE_TERMS.md#world-session) · [World Shard](#realm-topology) · [World Source](#realm-topology)
 
 **Z** [Zone Weather](#world-clock-and-weather)
 
@@ -115,15 +115,13 @@ _Avoid_: snapshot retry, projection retry
 
 **Message Ceiling**:
 The most bytes one outbox row for a Peer Shard may encode to, 1 MiB, half the body a Shard's host
-accepts. `peer::queue` refuses a larger message before it is queued, because a message the host
-refuses blocks every later message of its lane for good. See
+accepts. A message the host refuses blocks every later message of its lane for good. See
 [the danger zones](docs/danger-zones.md#peer-message-ceiling).
 _Avoid_: size limit, payload cap, max message size
 
 **Peer Shard**:
-Another Shard of the same Realm, listed in `game_peer_shard`. Only a Peer Shard may call this
-Shard's `idc_` reducers. The Operator lists each pair of Shards on each other; a hello between
-them confirms the pair.
+Another Shard of the same Realm, listed in `game_peer_shard`. The Operator lists each pair of
+Shards on each other; a hello between them confirms the pair.
 _Avoid_: remote database, sibling Shard
 
 **Transfer**:
@@ -137,6 +135,12 @@ the loading screen. See [Character Transfer](docs/character-transfer.md).
 The external world database an Operator supplies to an import. vmangos owns the source identifiers,
 content revisions and server spell catalogue. The Operator's client supplies the remaining client
 data and archive names for Map lookup.
+
+**Condition**:
+A vmangos `conditions` row that gates a loot row, a vendor offer, a quest, an AreaTrigger teleport,
+a gossip option or an EventAI rule. It holds or fails for a target and a source, the subjects each
+caller names; one the Module cannot evaluate is unavailable and fails. The rows live in
+`game_gossip_condition`. See [Conditions](docs/schema.md#conditions).
 
 **World Import Profile**:
 A named import plan that selects the maps and content one world import loads into a Shard.
@@ -222,9 +226,8 @@ start limit requires Operator recovery.
 
 **Service Reconciliation**:
 Making a host's Standalone Supervisor match the unit tracked in the checkout. `lyracore-ops service
-reconcile` from the `lyracore-cli` repository performs it, reading every expected value out of the
-tracked unit. A host that does not match afterwards is reported as NOT reconciled, never as a
-success.
+reconcile` from the `lyracore-cli` repository performs it. A host that does not match afterwards is
+reported as NOT reconciled, never as a success.
 
 ### Requests and delivery
 
@@ -253,8 +256,9 @@ an earlier one does, so the Native Host may skip the earlier one in either direc
 stopping, jumping and other discrete movement is never coalesced.
 
 **Motion Permit**:
-The Module's leave for the Native Host to relay one World Session's own movement. It holds while the
-Character moves freely on foot. Without it, the Module relays that movement.
+The Module's leave for the Native Host to relay one World Session's own movement. It names the unit
+the session moves: its Character, or the unit that Character holds under a Possession. It holds while
+that unit moves freely on foot. Without it, the Module relays that movement.
 
 **Aura Relay**:
 The packets that tell clients how a unit's Auras changed: one Aura VALUES to its viewers, and root,
@@ -277,9 +281,9 @@ derivation in `crates/lyracore-shared/src/item.rs`.
 The SpacetimeDB token of the Shard's publisher. It bypasses row-level security.
 
 **Effect Kind**:
-A known durable spell effect code. The shared `EffectKind` enum defines its byte value and whether
-it applies an aura. Imported and authored table rows keep their byte encoding; unknown codes
-remain possible and consumers handle them explicitly.
+A known durable spell effect code, defined by the shared `EffectKind` enum. Imported and authored
+table rows keep their byte encoding; unknown codes remain possible and consumers handle them
+explicitly.
 
 **DynamicObject**:
 The client object that draws a [Ground Area](#area-auras). It has its own GUID, map, Instance and
@@ -370,7 +374,7 @@ _Avoid_: pre-auth read deadline, read timeout, idle timeout (for this limit)
 
 **Logon Limiter**:
 The Module's caps on logon attempts per connection, and on failed logons and open logon connections
-per address. A refusal closes the socket. See `module/src/native/logon.rs`.
+per address. See `module/src/native/logon.rs`.
 _Avoid_: rate limiter, throttle, brute-force lockout
 
 **Session Expiry**:
@@ -583,8 +587,7 @@ Chat Line.
 
 **Chat Flood Limiter**:
 The native connection's count of fast chat lines. A burst mutes the World Session for a short time.
-`/afk`, `/dnd` and addon lines do not count, a Character whose Account has a GM level is never muted, and the
-count survives Character logout. See `module/src/native/chat_flood.rs`.
+The count survives Character logout. See `module/src/native/chat_flood.rs`.
 _Avoid_: rate limiter, throttle, spam filter
 
 ### Loot
@@ -637,6 +640,23 @@ Pet, Revive Pet, a tame's Gate and world entry consider only it; a stabled pet w
 The ten buttons a Character's pet shows its owner, three commands, four spells and three
 reactions, with the spells the pet knows and each spell's autocast state. It is kept with the pet
 while the pet is away. A pet's **create spells** are the spells its entry knows at its first build.
+A charmed creature shows its charmer a Pet Bar built from its charm spell slots, for as long as the
+Charm holds.
+
+**Charm**:
+A unit acting for another unit, its charmer, while a charm Aura holds it. It takes the charmer's
+faction, and every rule that reads a pet's owner reads the charmer. A charmed creature obeys the
+Pet Bar its charmer is shown; a charmed Character's client loses control of it.
+_Avoid_: Mind control, enslave (those are spells)
+
+**Possession**:
+A Charm in which the charmer's client moves the unit and sees through it. The charmer's own body
+stands still until the Possession ends.
+
+**Training Points**:
+What a Hunter pet spends to learn spells: its level for each loyalty level above the first, less
+the cost of each spell it knows. Computed on read, never stored. **Untraining** makes the pet
+forget every spell, so its points return, for a cost that rises with each untraining.
 
 ### Forms
 
@@ -733,11 +753,9 @@ _Avoid_: on-hit trigger, reactive aura
 The Aura rows that one caster's spell, or one equipped item's spell, puts on one unit, one row for
 each effect. The proc pass rolls a holder once and spends at most one charge for all its rows. A
 charged holder with no Proc row, such as Inner Fire or Flurry, spends a charge on an event its
-spell's proc flags admit, unless the hit result its `procEx` names is absent or an aura-type
-handler keeps the charge, as Flurry keeps its last one on a crit. A charged holder with a spell
-modifier row, such as Clearcasting or Presence of Mind, takes no part in the proc pass: each cast
-whose values it changes spends one charge when the cast resolves, and a refused or interrupted cast
-spends none.
+spell's proc flags admit. A charged holder with a spell modifier row, such as Clearcasting, takes no
+part in the proc pass: each cast whose values it changes spends one charge when the cast resolves,
+and a refused or interrupted cast spends none.
 _Avoid_: buff, aura group
 
 **Carrier**:
@@ -751,51 +769,47 @@ _Avoid_: other unit, opponent
 **Follow-up Cast**:
 The Triggered Cast a spell's caster makes at each unit the spell hits, when the spell resolves,
 from `game_spell_follow_up`, as a vmangos spell script's `OnHit` or `OnAfterHit` does. Divine
-Shield's Forbearance, a bandage's Recently Bandaged and Power Word: Shield's Weakened Soul are
-follow-ups. No cast a Follow-up Cast leads to in the same Durable Request makes another.
+Shield's Forbearance and Power Word: Shield's Weakened Soul are follow-ups. No cast a Follow-up Cast
+leads to in the same Durable Request makes another.
 _Avoid_: linked spell, after-hit cast
 
 **Triggered Cast**:
 A cast started by a Proc, a periodic aura, a spell's hit (a Follow-up Cast) or another triggered
 effect. It checks faction targeting and target life, then runs the cast core's effect loop without
 cast-start position, range, line of sight, power cost, cooldown or stealth-break checks. It carries
-no reagents, except that a Proc or periodic trigger of an Aura carries and takes its own when the
-Aura's spell's first reagent slot is empty. A cast short of them is refused and never made, and its
-Proc still spends its charge and starts its cooldown. Its own hits fire no further Procs. Its
-non-periodic damage still ends its caster's stealth, whatever made the cast. The cast an `E_TRIGGER`
-effect makes is a Trigger Child Cast, not a Triggered Cast.
+no reagents, except that a Proc or periodic trigger of an Aura takes the Aura's spell's own when its
+first reagent slot is empty. A cast short of them is refused, and its Proc still spends its charge
+and starts its cooldown. Its own hits fire no further Procs. Its non-periodic damage still ends its
+caster's stealth. The cast an `E_TRIGGER` effect makes is a Trigger Child Cast, not a Triggered
+Cast.
 _Avoid_: proc cast, internal cast, free cast
 
 **Trigger Child Cast**:
 The cast an `E_TRIGGER` effect makes of its trigger spell, at once, inside its parent's effects. It
 runs the cast Gates and the cast core like a direct cast, but skips the Gates vmangos guards with
-`!m_IsTriggeredSpell` that LyraCore models: cooldown, caster life, global cooldown, combat, Form,
-stealth, line of sight, peaceful target, product storage, range, facing, power and combo points,
-and caster control. It neither dismounts nor unstealths its caster at cast start and starts no
-global cooldown.
-It still pays its power cost and starts its own cooldown. It carries and takes no reagents, as vmangos
-ignores them for a trigger spell cast with no triggering spell.
+`!m_IsTriggeredSpell` that LyraCore models, and it starts no global cooldown. It neither dismounts
+nor unstealths its caster at cast start. It still pays its power cost and starts its own cooldown.
+It carries and takes no reagents, as vmangos ignores them for a trigger spell cast with no
+triggering spell.
 _Avoid_: triggered spell, trigger cast
 
 **Trigger Depth**:
 How many spells one Durable Request is resolving inside each other's effects, the first cast
-included, whether a direct cast, a Trigger Child Cast or a Triggered Cast started them. A spell that
-would resolve as the ninth is refused, the eight before it keep their effects, and the Module logs
-the spell ids once. One Durable Request also resolves at most 1024 spells inside other spells'
-effects; past that it refuses every nested spell and logs once, while a spell that starts outside
-any other spell's effects stays free. Both limits stop a loop in operator or Package spell data,
-such as A triggers B while B triggers A, before the reducer traps or does exponential work.
+included. A spell that would resolve as the ninth is refused, the eight before it keep their
+effects, and the Module logs the spell ids once. One Durable Request also resolves at most 1024
+spells inside other spells' effects; past that it refuses every nested spell and logs once. Both
+limits stop a loop in Operator or Package spell data, such as A triggers B while B triggers A,
+before the reducer traps or does exponential work.
 _Avoid_: recursion limit, trigger chain
 
 **Chance on Hit**:
 A weapon spell slot or a combat-spell enchantment that may cast when the weapon strikes a victim
 that is still alive. A white swing that lands and deals damage, or is blocked, rolls the weapon that
-swung. A spell that carries `CAST_FLAG_WEAPON_PROCS` rolls the main hand once per target, even when
-avoided and even as a Triggered Cast. A spell slot rolls its procs-per-minute rate at the weapon's
-speed, else the spell's proc chance. An enchantment rolls its `game_enchant_proc_rate`, else its
-own percent, else one proc per minute. The roll fires a Triggered Cast that rolls no further Chance
-on Hit, at the victim, or at the wielder for a helpful enchantment spell. A Temporary Enchantment
-with charges spends one per roll that fires. No aura carries it, so it is not a Proc.
+swung. A spell that carries `CAST_FLAG_WEAPON_PROCS` rolls the main hand once per target. A spell
+slot rolls its procs-per-minute rate at the weapon's speed, else the spell's proc chance. An
+enchantment rolls its `game_enchant_proc_rate`, else its own percent, else one proc per minute. The
+roll fires a Triggered Cast that rolls no further Chance on Hit, at the victim, or at the wielder
+for a helpful enchantment spell. No aura carries it, so it is not a Proc.
 _Avoid_: item proc, on-hit spell
 
 **Extra Attack**:
@@ -803,37 +817,31 @@ A main-hand swing granted by an extra-attack effect, such as the Hand of Justice
 Chance on Hit. The next melee tick that can swing spends every held Extra Attack at once and
 restarts the main-hand swing timer; a blocked swing keeps them held. An Extra Attack never fires
 the queued strike. A unit that still holds Extra Attacks, or is not auto-attacking in melee, gains
-none, and stopping the auto-attack drops them. While it holds them, a Proc that would grant more
-fails without its cooldown, and a Chance on Hit spell that grants them stops that weapon's roll.
-Reckoning stays unimplemented.
+none. While it holds them, a Proc that would grant more fails without its cooldown. Reckoning stays
+unimplemented.
 _Avoid_: bonus swing, free swing
 
 **Spell Cast Event Kind**:
 The append-only code naming the wire signal in one `game_spell_cast_event` row, such as START, GO
-or PERIODIC_LOG. Zero marks a row from the old schema. See `module/src/spell/tables.rs`.
+or PERIODIC_LOG. Zero marks a row from the old schema.
 _Avoid_: cast flags, event flags, signal flags
 
 **Cast Miss**:
 The primary target's outcome when a harmful spell's hit roll fails, recorded on the GO row. The
 roll runs once per target, before any effect runs, and a missed target takes none of the spell's
-effects. The spell's damage class picks the roll, whatever its effects: a magic spell is resisted
-outright; a melee or ranged spell rolls the Attack Table, which also decides its crit, so its
-target can miss, dodge or parry it; a ranged one can only miss. A melee spell with
-SPELL_ATTR_EX3_COMPLETELY_BLOCKED, such as Kick or Shield Bash, can also be blocked whole. An
-avoided spell with SPELL_ATTR_EX_DISCOUNT_POWER_ON_MISS gives back 82% of an energy cost on a
-miss, dodge, parry or immunity, or of a rage cost on a dodge or parry. Damage class 0 rolls none. A
-creature returning home evades every cast by another unit before any roll or immunity test, and
-every swing too.
+effects. The spell's damage class picks the roll: a magic spell is resisted outright; a melee or
+ranged spell rolls the Attack Table, which also decides its crit; a ranged one can only miss. A
+melee spell with SPELL_ATTR_EX3_COMPLETELY_BLOCKED, such as Kick or Shield Bash, can also be blocked
+whole. Damage class 0 rolls none. A creature returning home evades every cast by another unit
+before any roll or immunity test, and every swing too.
 _Avoid_: spell miss flag, resist flag
 
 **Attack Table**:
 The one roll that decides a weapon attack's outcome: miss, dodge, parry, glancing, block, crit,
 crushing or hit. White swings, queued strikes, ranged attacks and melee or ranged spells share
-it; the attack type and the delivered Spell's facts select which bands apply. A ranged attack rolls
-only miss and crit. A cast Spell crits only through an effect that deals or heals an amount. A
-sitting, sleeping or kneeling Character is never missed and always crit, unless the attack cannot
-crit or is a Character's white swing with no crit chance; the crit of a white swing it sat for
-raises no crit proc for it. Damage stays with the caller. See `module/src/combat/attack_table.rs`.
+it; the attack type and the delivered Spell's facts select which bands apply. A cast Spell crits
+only through an effect that deals or heals an amount. A sitting, sleeping or kneeling Character is
+never missed and always crit, unless the attack cannot crit. Damage stays with the caller.
 _Avoid_: combat table, swing table
 
 **Weapon Strike**:
@@ -845,9 +853,8 @@ _Avoid_: weapon damage spell, special attack
 **Melee Reach**:
 The flat distance inside which one unit's melee swing reaches another: both units' combat reach
 from their display, plus 4/3 yd, and at least 5 yd. The height difference must stay under 6 yd.
-When both units move and one is a Character, the reach grows by 2.66 yd. A moving Character that
-attacks a moving unit other than a Character reaches at least 9 yd. Swings, the chase stop and the
-110% threat margin share it. See `module/src/combat/reach.rs`.
+When both units move and one is a Character, the reach grows by 2.66 yd. Swings, the chase stop and
+the 110% threat margin share it. See `module/src/combat/reach.rs`.
 _Avoid_: melee range, attack distance
 
 **Swing Error**:
@@ -858,19 +865,16 @@ _Avoid_: swing failure, attack error
 **Swing Clock**:
 When each of a Character's hands, Auto Shot included, last swung or restarted, which with the
 hand's interval decides when it may swing again. It belongs to the Character, not to its attack, as
-vmangos keeps the attack timers on the unit: re-sending the attack, stopping and starting it,
-switching to Auto Shot and back or switching target keep the main hand's clock, and re-casting Auto
-Shot keeps the ranged hand's. A new attack or a new target restarts the off hand, as vmangos
-`Unit::Attack` does, and a usable weapon change in combat restarts its hand. A creature or a pet carries no Swing Clock between engagements. See
-`module/src/combat/swing_clock.rs`.
+vmangos keeps the attack timers on the unit: re-sending the attack, stopping and starting it or
+switching target keep the main hand's clock. A new attack or a new target restarts the off hand, as
+vmangos `Unit::Attack` does. A creature or a pet carries no Swing Clock between engagements.
 _Avoid_: swing timer, attack timer
 
 **Swing Check**:
 The Realm Clock time stored on a melee or Auto Shot attack at which the melee tick next resolves
 it: the earliest time a hand or a held Extra Attack is due, at most 5 s ahead. A due hand that
-cannot swing keeps its check in the past and retries on each tick. A change of target, swing clock
-or weapon, a granted Extra Attack and a Character with an Auto Shot who starts moving bring it
-forward to the next tick. A check more than 5 s ahead predates a Realm Clock step back and is due.
+cannot swing keeps its check in the past and retries on each tick. A check more than 5 s ahead
+predates a Realm Clock step back and is due.
 _Avoid_: swing timer, next swing time
 
 **Item Exchange**:
@@ -1326,28 +1330,27 @@ move one folder between the two.
 _Avoid_: registry, package list, enabled flag, state file
 
 **Package Teardown**:
-The Operator step that stops a Package before it leaves the Package Inventory. It makes the
-Package's Characters Dormant Characters, empties the Package's tables, deletes its Package Config,
-and stops its registered code. `lyracore packages disable` runs it.
+The Operator step that stops a Package before it leaves the Package Inventory: its Characters become
+Dormant Characters, its tables empty, its Package Config goes and its registered code stops.
+`lyracore packages disable` runs it.
 _Avoid_: uninstall, package wipe, cleanup
 
 **Reference Package**:
 One rung of the maintained example ladder in the [Official Package Collection](https://github.com/LyraCoreProject/packages#packages):
-`example-script`, `example-client`, `example-data`, `example-rust` or `example-all`. Each adds a
-small welcome at one level of the Package API. `lyracore packages new` copies and renames one,
-`example-script` by default. Core ships no enabled Reference Package.
+`example-script`, `example-client`, `example-data`, `example-rust` or `example-all`. `lyracore
+packages new` copies and renames one, `example-script` by default. Core ships no enabled Reference
+Package.
 _Avoid_: template package, sample package
 
 **Package Source**:
 Where an installed Package was copied from: a local folder on the Operator's machine, a Git Package
-Source, or an Official Package Source. A scaffolded Package records its Reference Package rung and
-the collection revision. The author owns that copy, and `packages update` does not replace it.
+Source, or an Official Package Source. The author owns that copy, and `packages update` does not
+replace it.
 _Avoid_: origin, upstream, repo
 
 **Git Package Source**:
-A repository whose root is one Package, named by a URL. `lyracore packages add <git-url>` installs a
-copy of its tree without the `.git`. An installed Package is never a working copy, so `lyracore
-packages update` clones again rather than pulling.
+A repository whose root is one Package, named by a URL. An installed Package is never a working
+copy, so `lyracore packages update` clones again rather than pulling.
 _Avoid_: git remote, upstream repo, checkout
 
 **Official Package Collection**:
@@ -1358,21 +1361,20 @@ _Avoid_: registry, package repository, marketplace
 
 **Official Package Source**:
 The top-level directory of the Official Package Collection that a bare `lyracore packages add
-<name>` installed. Its Provenance Stamp records the collection's URL and the Recorded Revision. The
-checkout's Package API version selects the collection tag that `packages update` resolves.
+<name>` installed. The checkout's Package API version selects the collection tag that `packages
+update` resolves.
 _Avoid_: registry entry, published package
 
 **Recorded Revision**:
 The exact commit a Git Package Source, Official Package Source or Reference Package was copied
 from, held in its Provenance Stamp. `lyracore packages update` advances from this commit rather
-than from the repository's current branch, so it can name both commits when it reports or restores.
+than from the repository's current branch.
 _Avoid_: version, tag, pin
 
 **Provenance Stamp**:
 The record `lyracore packages add` writes inside an installed Package: its Package Source, its
-Content Identity at install time, when it was installed, and any Recorded Revision. A scaffold also
-records its Reference Package rung. A Package without one is still a Package; only its history is
-unknown.
+Content Identity at install time, when it was installed, and any Recorded Revision. A Package
+without one is still a Package; only its history is unknown.
 _Avoid_: manifest, lockfile, metadata
 
 **Content Identity**:
@@ -1399,15 +1401,14 @@ _Avoid_: sample script, test script
 
 **Authoring Library**:
 The typed API at `datascripts/lib/` that a Datascript writes against. Its `run(package, script)`
-emits one Package Delta. It reads the Base Snapshot and refuses exactly what the artifact parser
-refuses, so a Datascript fails at author time rather than at import.
+emits one Package Delta, and refuses exactly what the artifact parser refuses, so a Datascript
+fails at author time rather than at import.
 _Avoid_: SDK, framework, DSL, builder API
 
 **Base Snapshot**:
 The read-only file of derived base rows a Datascript reads to clone and tune, one per Import Family.
-Only the spell family has one today. It holds the `game_*` values the import would load, never
-client bytes, and stays out of git. It is the only base data a Datascript sees, so one Package
-cannot observe another's claims.
+It holds the `game_*` values the import would load, never client bytes, and stays out of git. It is
+the only base data a Datascript sees, so one Package cannot observe another's claims.
 _Avoid_: dump, base data file, cache
 
 **Package Spell**:
@@ -1418,32 +1419,30 @@ _Avoid_: custom spell, fake spell
 
 **Import Family**:
 One named slice of base data the importer loads as a unit, such as "spell", "creatures" or
-"quests". An import replaces the rows the family owns, or, for an `--only` spell import, those of
-the spells it lists. Import provenance and Package Delta apply both work per family: a family's
-Package claims are reapplied as the last stage of its import, in one transaction. Each claimable
-table's claims belong to one family, though two families can load one table: `dbc` and `globals`
-each load a slice of `game_start_item`, and `spell` writes curated offers into the trainers
-family's `game_trainer_spell`.
+"quests". An import replaces the rows the family owns. A family's Package claims are reapplied as
+the last stage of its import, in one transaction. Each claimable table's claims belong to one
+family, though two families can load one table: `dbc` and `globals` each load a slice of
+`game_start_item`, and `spell` writes curated offers into the trainers family's
+`game_trainer_spell`.
 _Avoid_: data family, import group, dataset
 
 **Package Delta**:
 The versioned artifact recording what one Package changes in the base data: the Package identity,
 the source hash, and one Claim per row. It is canonical JSON, so two artifacts that say the same
 thing are byte-identical. A base import replaces whole Import Families, so the importer replays
-deltas on every reload. They live in the Package's `data/.generated/`.
+deltas on every reload.
 _Avoid_: patch, override file, diff
 
 **Package Import**:
-The record of what one Package contributed to the last apply of one Import Family: the artifact
-digest, the source hash, the row counts and the base import generation. Every apply rewrites it, so
-it says what Packages the Shard runs now. A Provenance Stamp records where a Package came from.
+The record of what one Package contributed to the last apply of one Import Family. Every apply
+rewrites it, so it says what Packages the Shard runs now. A Provenance Stamp records where a
+Package came from.
 _Avoid_: apply log, history, audit trail
 
 **Build Identity**:
 The recorded inputs `packages build` writes in a sibling file next to a source-built Package Delta
 or Script Artifact. `lyracore packages check` and preflight recompute it against the checkout and
-refuse, naming the input that changed. A prebuilt Script Artifact without sources has none. See
-`src/cmd/packages/identity.rs` in lyracore-cli.
+refuse, naming the input that changed. A prebuilt Script Artifact without sources has none.
 _Avoid_: identity file, build fingerprint, artifact metadata
 
 **Claim**:
@@ -1460,8 +1459,7 @@ _Avoid_: collision (for a claim), merge error
 **Package Identifier Range**:
 The identifiers a Package may invent in one Import Family. Each family that allows inserts owns one
 band, and an apply clears the whole band before it writes, so a Package that leaves the enabled set
-takes its invented rows with it. Each band takes its family's name: Package Spell, Script, Item,
-Quest, Loot, Cast, Trainer, Gossip, Globals, Spell Metadata, Creature, Gameobject and EventAI Range.
+takes its invented rows with it. Each band takes its family's name, such as Package Spell Range.
 The spell family also owns the Package Form Range, because a Form id is not a spell id.
 `docs/package-api.md` lists every band.
 _Avoid_: custom id range, synthetic id range, synthetic spell range and its siblings
@@ -1479,8 +1477,8 @@ _Avoid_: hook registration, subscription, listener
 
 **Script Identity**:
 A Runtime Script's Package and source-file stem, paired with its durable numeric ID in
-`script-ids.json`. The Runtime Script Toolchain allocates new IDs and keeps recorded ones, even for
-removed sources. Renaming a handler keeps its identity; renaming its source file creates a new one.
+`script-ids.json`. The Runtime Script Toolchain keeps recorded IDs, even for removed sources.
+Renaming a handler keeps its identity; renaming its source file creates a new one.
 
 **Script Directive**:
 A legacy `@key value` comment at the top of a Runtime Script source. It selects the legacy source
@@ -1698,7 +1696,7 @@ one Shard the pass turns them into standings and rank points.
 _Avoid_: maintenance week
 
 **PvP Flag**:
-`UNIT_FLAG_PVP` on a Character's `WorldEntity`. Another Character may harm it only while the flag is
+A Character's PvP state, saved as `pvp_flagged`. Another Character may harm it only while the flag is
 set, or in a started Duel. The `/pvp` toggle, a PvP-enforced zone and PvP combat set it. It drops 5
 minutes after the last of them ends, or at a taxi take-off without the `/pvp` toggle. It survives
 logout and Transfer. A Character's pets and guardians carry the same flag.
@@ -1708,8 +1706,6 @@ _Avoid_: PvP mode, PvP status
 
 Most name concepts of the multi-Shard Gateway runtime. Some legacy tables and reducers still use
 the names. [Migrating to the Native Host](docs/migrating-to-native-host.md) covers that code.
-
-**Account Character Owner**: retired. A World Shard's record of the Realm Account that owned a transferred Character. _Avoid_ in new text.
 
 **Account Claim**: retired. Realm-core's time-limited ownership of an Account by one World Session. Module tests and the native check still open one through `claim_account`, and meeting stone and Operator reducers still read `game_account_claim`. _Avoid_ in new text.
 
@@ -1731,17 +1727,10 @@ the names. [Migrating to the Native Host](docs/migrating-to-native-host.md) cove
 
 **Instance Pool**: retired. A Shard that hosted instanced maps. _Avoid_ in new text.
 
-**Loot Roll Promotion**: retired. Copying a Loot Roll from a World Shard to Realm-core. _Avoid_ in new text.
-
-**Loot Roll Promotion Receipt**: retired. Realm-core's record that kept an old Loot Roll Promotion from recreating a roll. _Avoid_ in new text.
-
 **Realm-core**: retired. The Gateway-era Shard for Realm-wide state. A native Realm keeps that state in its one Shard or its Realm Shard. `module/src/realm_core.rs` keeps the Gateway Realm locator. _Avoid_ in new text.
-
-**Roster Revision Relay**: retired. The Gateway's push of a Realm-core roster to World Shard mirrors. `sync_group_mirror` remains. _Avoid_ in new text.
 
 **Stat Projection**: withdrawn 2026-12-02 ([ADR 0012](docs/adr/0012-narrow-unit-rows.md) §5) before it was built. A stored row of a unit's modifier totals that combat would have read; combat folds on read instead. _Avoid_ in new text.
 
 **Transfer Intent**: retired. A row a Package wrote to ask the Gateway to Transfer a sessionless Character. Character Relocation replaced it. Only the `debug_bot_transfer` reducer still writes one, and the session-less Gates still refuse a Character that has one. _Avoid_ in new text.
 
-**World Session Token**: retired. The Realm-core ownership token a request carried across Shards. _Avoid_ in new text.
-
+Also retired, with no remaining use: Account Character Owner, Loot Roll Promotion, Loot Roll Promotion Receipt, Roster Revision Relay and World Session Token. _Avoid_ in new text.

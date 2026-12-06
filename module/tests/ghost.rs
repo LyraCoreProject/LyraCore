@@ -5,7 +5,7 @@ use lyracore_shared::constants::{player_flags, unit_vis_flags};
 use lyracore_shared::spell::taxonomy::*;
 use lyracore_test_support::{NativeAudience, NativePacket};
 use serde_json::json;
-use support::{actor, number, ReducerConnection, Row, Standalone};
+use support::{actor, enter_viewer, number, Row, Standalone};
 use wire_client::decode::{self, Field};
 
 fn fixture(name: &str, race: u8) -> Standalone {
@@ -287,47 +287,6 @@ const BONES_FLAGS: u64 = 0x05;
 enum CorpseSeen {
     Destroyed,
     Created { kind: u64, flags: u64 },
-}
-
-/// Enters the world as a new human on its own Account; an Account holds one World Session.
-fn enter_viewer(shard: &Standalone, name: &str) -> (u64, ReducerConnection) {
-    let username = name.to_uppercase();
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    let account = shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone();
-    shard.assert_call(
-        "create_character",
-        &[
-            &account,
-            &format!("\"{name}\""),
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let guid: u64 = number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    );
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
-    (guid, connection)
 }
 
 fn corpse_seen(packets: &[NativePacket], connection: u128) -> Vec<CorpseSeen> {

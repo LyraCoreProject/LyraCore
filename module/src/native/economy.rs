@@ -32,7 +32,7 @@ pub(super) fn vendor(
     npc: u64,
 ) -> Result<(), Refusal> {
     let npc = interaction(ctx, guid, npc, NpcService::Vendor)?;
-    let items = crate::items::vendor_offers(ctx, npc.entry)
+    let items = crate::items::vendor_offers(ctx, guid, &npc)
         .into_iter()
         .map(|(row, item)| codec::VendorItemView {
             item_entry: item.entry,
@@ -155,12 +155,13 @@ fn owned_slot(ctx: &ReducerContext, guid: u64, item: u64) -> Result<u8, String> 
 
 fn purchase_reply(
     ctx: &ReducerContext,
+    character: u64,
     vendor: u64,
     entry: u32,
     lots: u32,
 ) -> Option<ServerOpcodeMessage> {
     let npc = ctx.db.game_world_entity().guid().find(vendor)?;
-    let (index, (offer, template)) = crate::items::vendor_offers(ctx, npc.entry)
+    let (index, (offer, template)) = crate::items::vendor_offers(ctx, character, &npc)
         .into_iter()
         .enumerate()
         .find(|(_, (offer, _))| offer.item_entry == entry)?;
@@ -190,8 +191,8 @@ pub(crate) fn purchase_started(
     if !super::has_world_session(ctx, character) {
         return;
     }
-    let reply =
-        purchase_reply(ctx, vendor, entry, lots).expect("purchase preflight checked the offer");
+    let reply = purchase_reply(ctx, character, vendor, entry, lots)
+        .expect("purchase preflight checked the offer");
     super::send_to_character(ctx, character, reply, super::EncodeFailure::Panic);
 }
 

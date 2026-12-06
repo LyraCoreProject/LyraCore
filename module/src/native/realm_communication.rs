@@ -1013,7 +1013,7 @@ pub(super) fn fan_out(
 
 // A Fan-out goes to the World Shard named when the line was sent. It is sent again only after
 // that World Shard refused it whole, until it expires; a recipient who has left that World Shard
-// misses the line (see docs/architecture.md#realm-communication).
+// misses the line (see docs/architecture.md#world-sessions-and-communication).
 fn send_fan_out(ctx: &ReducerContext, pending: RealmFanOut) {
     let lanes = ctx.db.game_realm_fan_out_lane();
     let mut lane = lanes

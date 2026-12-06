@@ -8,226 +8,157 @@ say: invariants, why a column exists and ordering rules.
 [`architecture.md`](./architecture.md) explains how the tables fit into the runtime.
 [`danger-zones.md`](./danger-zones.md) §1.2 is the authority for migrations.
 
-`game_crit_per_agility` stores imported class/level rates; `game_creature_defense` stores imported
-creature defense flags. Both are new catalogues. See the [white melee migration](danger-zones.md#white-melee-catalogue-migration)
-before publishing to an existing Realm. The private `game_missing_crit_catalogue` singleton records
-the first missing crit rate and suppresses repeat warnings while the previous formula is in use.
-
-`game_npc_vendor.restock_seconds` and `stock_flags` default to zero, preserving legacy purchases
-until the items reimport. The private `game_vendor_stock` key combines spawn GUID and item entry;
-an open-world entry choice uses its source spawn GUID, while Instance copies keep their own GUID.
-Counts and whole-second timestamps are shared by all Characters buying from that spawn.
-`game_vendor_stock_runtime` records the Host process identity that owns those counters.
-See [vendor stock migration](danger-zones.md#vendor-stock-migration) for lifetime and import rules.
-
-`game_active_taxi_flight.first_destination_node_index` is end-appended with default 1. It names
-the first DBC vertex after the stored launch origin, so existing flights retain their route.
-A reconnect sends the unmounted login CREATE, then restarts the remaining spline from the saved
-position. `game_combat_check_schedule` is a new private one-shot schedule: suspending hostility for
-taxi resumption keeps the combat flag until the 1,200 ms check, including when the flight lands first.
-
 ## 1. Conventions
 
-- **Naming.** Core tables take the `game_` prefix; Package tables take `pkg_<name>_`. External
-  gtker crates keep their `wow_` names.
-- **`accessor`** is the Rust identifier the macro exposes as `ctx.db.<accessor>()`. SpacetimeDB 2.x
-  syntax is `#[table(accessor = …)]`, with every index declared inside that one attribute.
+- **Naming.** Core tables take the `game_` prefix; Package tables take `pkg_<name>_`. External gtker
+  crates keep their `wow_` names.
 - **Catalog.** `module/build.rs` re-exports each Core table under `crate::tables` and the crate
   root. A table Packages must not rely on goes in `crate::outside_table_catalog!(..)` in its
   declaring file; [`module-build.md`](./module-build.md) has the rules.
-- **Visibility.** `public` means any connection can subscribe to the table. Without it the table
-  is private, and only the Shard's owner can read it. The Native Host connects in process as that
+- **Visibility.** `public` means any connection can subscribe to the table. Without it the table is
+  private, and only the Shard's owner can read it. The Native Host connects in process as that
   owner.
 - **RLS.** The Module declares no `#[client_visibility_filter]`; §4 says why. `module/Cargo.toml`
   keeps SpacetimeDB's `unstable` feature, because the attribute needs it.
 - **Migration discipline.** Every table grows by END-appending a column with an explicitly typed
   `#[default(...)]`. Ordering-sensitive data uses explicit sequence or timestamp columns, never
   auto-inc ordering.
-- **Retired columns.** SpacetimeDB 2.14 cannot remove a column, and its table macro names the
-  stored column after the Rust field, so a retired column keeps its field name. Every
-  `owner_identity` column is retired. Before the Native Host, it held the Identity with which a
-  client found its own rows. New rows write `crate::tables::RETIRED_OWNER_IDENTITY`
-  (`Identity::ZERO`) and nothing reads it. The columns that copied it are retired the same way:
-  every `recipient_identity` (the event tables and `game_addon_message`),
-  `game_resurrect_request.target_identity` and `game_party_command_intent.reply_identity`.
-  `retired_owner_identity_tripwire` in `module/src/tripwires.rs` refuses any other use of these
-  field names. `game_party_character.identity` is retired by convention only, because its name is
-  too generic to scan. Rows written before the retirement keep their old value.
+- **Retired columns.** SpacetimeDB 2.14 cannot remove a column, and its table macro names the stored
+  column after the Rust field, so a retired column keeps its field name. Every `owner_identity`
+  column, and each column that copied it, is retired: new rows write
+  `crate::tables::RETIRED_OWNER_IDENTITY` and nothing reads it. `retired_owner_identity_tripwire` in
+  `module/src/tripwires.rs` names them and refuses any other use of their field names.
+  `game_party_character.identity` is retired by convention only, because its name is too generic to
+  scan.
 
-`game_native_player.gossip_root_menu_id` is an end-appended column with default 0, the creature
-entry menu. Submenu selections keep this root so a Runtime Script menu replacement invalidates
-the open menu. SpacetimeDB disconnects clients for this schema update; reconnect starts at the
-entry menu. The Host does not decode this table, and its delivery layouts do not change.
+`game_native_player.gossip_root_menu_id` is the root of the open gossip menu, 0 for the creature
+entry menu. Submenu selections keep this root so a Runtime Script menu replacement invalidates the
+open menu.
 
-`game_native_world_connection.proven` is an end-appended optional record with default `None`: the
-Account name and Session key the connection's world proof covers. World authentication and Handoff
-adoption write it after they verify the proof, and the Gate refuses an authenticated connection
-without one. Adding the column disconnects every client, so the publish ends every World Session;
-see the [World Session proof migration](danger-zones.md#world-session-proof-migration). The Host
-does not decode this table.
+`game_native_world_connection.proven` holds the Account name and Session key the connection's world
+proof covers. World authentication and Handoff adoption write it after they verify the proof, and
+the Gate refuses an authenticated connection without one. The Host does not decode this table.
 
-`game_native_player.teleport_started_micros` records when a native teleport began. Its typed zero
-default expires a near teleport already pending at migration on the next tick. World ports do not
-use this timeout.
+`game_native_player.teleport_started_micros` records when a native teleport began, for the near
+teleport timeout. World ports do not use this timeout.
 
-Native world-port Transfer adds private IDC outboxes and a pending connection table. The
-`game_directory_clock` row carries the greatest observed directory revision across World Shards.
-`game_native_player.teleport_origin` is an end-appended optional position with default `None`.
-`game_native_handoff` appends `world_port` (false), `teleport_counter` (0), `transfer_id` (0) and
-`transfer_source` (`None`). Old Handoffs remain ordinary login or selection arrivals. The Native
-Host's cipher and packet layouts do not change. See [Character Transfer](character-transfer.md)
-for the ledger and Handoff ordering.
+The `game_directory_clock` row carries the greatest observed directory revision across World Shards.
+See [Character Transfer](character-transfer.md) for the ledger and Handoff ordering.
 
-`game_character_profile` is a new private directory projection. Its revision orders name and faction
+`game_character_profile` is a private directory projection. Its revision orders name and faction
 facts and deletion tombstones independently of delivery order. World Shards send their changes in
-[Peer Calls](architecture.md#peer-calls) of the Character profiles kind, and
-`game_character_profiles` and `game_character_profiles_retry` only drain rows queued before. A World
-Shard keeps each deletion it reported in the private `game_unconfirmed_deletion` until its Realm
-Shard accepts it, for its next full report; the Realm Shard sends
-profiles to World Shards as [Peer Reports](architecture.md#peer-reports). Existing contact and presence
-row layouts are unchanged. Populate profiles on an existing Realm before opening gameplay; see
-[contacts across World Shards](architecture.md#contacts-across-world-shards).
+[Peer Calls](architecture.md#peer-calls) of the Character profiles kind. A World Shard keeps each
+deletion it reported in the private `game_unconfirmed_deletion` until its Realm Shard accepts it,
+for its next full report; the Realm Shard sends profiles to World Shards as [Peer
+Reports](architecture.md#peer-reports). See [contacts across World
+Shards](architecture.md#contacts-across-world-shards).
 
 `game_creature_level_stats` holds final health, damage, armor and mana by template and level, and
-the intellect and spirit that set a creature's mana regeneration in combat.
-`game_creature_display` holds weighted display choices by template. Both are new tables, so an
-existing Realm migrates without changing stored template rows. A template stat change takes
-precedence over level rows when its endpoint values no longer match the imported endpoints.
-The presence of level rows for an entry preserves the imported stat convention even after an edit
-changes the template endpoints; edited values never acquire classic rank multipliers. An authored
-display or scale change likewise takes precedence over the imported display choices.
-vmangos imports replace the level rows with selected source class-level stats.
-`game_display_combat_reach` is a new table of combat reach by display id, filled by the creatures
-import; until then every unit uses the default reach ([migration](danger-zones.md#melee-reach-migration)).
-`game_creature_equipment` holds a template's weighted virtual equipment choices, as main hand, off
-hand and ranged item entries, from vmangos `creature_equip_template` through
-`creature_template.equipment_id`. The creatures import makes an item the World Source lacks or no
-hand holds no item, and keeps a choice of weight 0, which is never chosen. `game_encounter_equip`
-holds what each creature in the world shows: the three item displays and the item entries they
-came from. A creature takes a choice by weight as it enters the world, or none, unless its event
-data gives it equipment (vmangos `Creature::LoadDefaultEquipment`); it chooses again when it takes
-another template in place, when its event equipment comes off and when a relay's `set-equipment`
-resets it. A template whose choices all weigh 0 then keeps what the creature shows, as vmangos
-`Creature::LoadEquipment` does. A script, Package or Operator `equip_swap` replaces what it shows,
-until one of those choices replaces it again. The CREATE of a creature carries the
-virtual items, each item's display with its class, subclass, inventory type and sheath; a change
-is sent to its viewers as a values update
-([migration](danger-zones.md#creature-template-equipment-migration)).
+the intellect and spirit that set a creature's mana regeneration in combat. `game_creature_display`
+holds weighted display choices by template. A template stat change takes precedence over level rows
+when its endpoint values no longer match the imported endpoints. The presence of level rows for an
+entry preserves the imported stat convention even after an edit changes the template endpoints;
+edited values never acquire classic rank multipliers. An authored display or scale change likewise
+takes precedence over the imported display choices. vmangos imports replace the level rows with
+selected source class-level stats. `game_display_combat_reach` holds combat reach by display id,
+filled by the creatures import. `game_creature_equipment` holds a template's weighted virtual
+equipment choices, as main hand, off hand and ranged item entries, from vmangos
+`creature_equip_template` through `creature_template.equipment_id`. The creatures import makes an
+item the World Source lacks or no hand holds no item, and keeps a choice of weight 0, which is never
+chosen. `game_encounter_equip` holds what each creature in the world shows: the three item displays
+and the item entries they came from. A creature takes a choice by weight as it enters the world, or
+none, unless its event data gives it equipment (vmangos `Creature::LoadDefaultEquipment`); it
+chooses again when it takes another template in place, when its event equipment comes off and when a
+relay's `set-equipment` resets it. A template whose choices all weigh 0 then keeps what the creature
+shows, as vmangos `Creature::LoadEquipment` does. A script, Package or Operator `equip_swap`
+replaces what it shows, until one of those choices replaces it again. The CREATE of a creature
+carries the virtual items, each item's display with its class, subclass, inventory type and sheath;
+a change is sent to its viewers as a values update.
 
-EventAI keeps the published rule's policy enums fieldless. The new private
+EventAI keeps the published rule's policy enums fieldless. The private
 `game_creature_ai_script_policy` table holds command-list boundaries and event admission policies,
-keyed by definition revision and source rule id. Imports replace rules and policies together.
-`game_creature_ai_relay_run.failure_policy` is an end-appended optional enum with a typed `None`
-default, so old relay runs keep their failure behavior. See [command lists](data-ingestion.md#command-lists-in-eventai)
-for execution and failure rules. The stored `RelayInstruction` gains `Move`, `Summon` and
-`TurnToTarget` after its existing variants, for the script commands
-[script tables](data-ingestion.md#script-tables) lists.
+keyed by definition revision and source rule id. Imports replace rules and policies together. See
+[command lists](data-ingestion.md#command-lists-in-eventai) for execution and failure rules.
 
-`game_character_quest_log` is a new private companion table with 20 quest entries per Character;
-zero denotes an empty slot. An absent row projects legacy quests in quest-id order. The next quest
-mutation saves these positions before changing the log. New quests use the first free slot;
-swaps move positions and abandon leaves a hole. Reconnect and Character Transfer retain the row.
-The public `game_character_quest` layout stays unchanged for Package compatibility.
-Runtime paths that want the quest log read it through `by_character_active`, so they skip the
-rewarded history. The quest timer pass reads `game_character_quest` through its
-`by_active_deadline` index ([migration](danger-zones.md#quest-deadline-index-migration)).
-A row's `rewarded` describes the current attempt. While a Character is on a rewarded repeatable
-quest again, the private `game_character_quest_retake` row keeps its reward record for
-prerequisites ([migration](danger-zones.md#quest-retake-migration)).
+`game_character_quest_log` holds 20 quest entries per Character; zero denotes an empty slot. An
+absent row projects legacy quests in quest-id order. The next quest mutation saves these positions
+before changing the log. New quests use the first free slot; swaps move positions and abandon leaves
+a hole. Reconnect and Character Transfer retain the row. Runtime paths that want the quest log read
+it through `by_character_active`, so they skip the rewarded history. The quest timer pass reads
+`game_character_quest` through its `by_active_deadline` index. A row's `rewarded` describes the
+current attempt. While a Character is on a rewarded repeatable quest again, the private
+`game_character_quest_retake` row keeps its reward record for prerequisites.
 
-`game_quest_flags` is a new private companion table for the source `QuestFlags` bits returned in
-quest queries. Absence means zero; reimport quests to populate an existing Realm. The public quest
-template layout stays unchanged for Packages. A Package sets a quest's flags with a `game_quest_flags`
-claim ([Package API](package-api.md#package-identifier-ranges)); an authored template with no claim
-has zero flags. These stored bits do not implement the gameplay
-rules for every flag; the import Compatibility Manifest continues to report that gap.
+`game_quest_flags` holds the source `QuestFlags` bits returned in quest queries; absence means zero.
+A Package sets a quest's flags with a `game_quest_flags` claim ([Package
+API](package-api.md#package-identifier-ranges)); an authored template with no claim has zero flags.
+These stored bits do not implement the gameplay rules for every flag; the import Compatibility
+Manifest continues to report that gap.
 
-`game_quest_share` is a new private table holding each Character's Quest Share: the sharer and
-quest pushed to it. A row ends when the receiver accepts any quest, fails to accept one, or
-declines, and when either Character logs out, transfers or is removed from the Group; it stops
-counting once the two Characters are not in one Group. A refused accept commits the end of the row
-and the sharer's result, and leaves the quest log and bags unchanged. Only a quest whose
-`game_quest_flags` row has the shareable bit can be pushed
-([migration](danger-zones.md#quest-share-migration)).
+`game_quest_share` holds each Character's Quest Share: the sharer and quest pushed to it. A row ends
+when the receiver accepts any quest, fails to accept one, or declines, and when either Character
+logs out, transfers or is removed from the Group; it stops counting once the two Characters are not
+in one Group. A refused accept commits the end of the row and the sharer's result, and leaves the
+quest log and bags unchanged. Only a quest whose `game_quest_flags` row has the shareable bit can be
+pushed.
 
-`game_quest_emote` is a new private companion table for the source quest emotes: the emote the
-giver plays while the quest is incomplete or complete, and up to four offer-reward emotes with
-their delays. Absence means no emotes; reimport quests to populate an existing Realm. The public
-quest template layout stays unchanged for Packages.
+`game_quest_availability` and `game_quest_prerequisite` hold the source quest availability rules. An
+availability row holds a quest's signed `ExclusiveGroup` and its `MaxLevel`; absence means neither.
+Prerequisite rows hold the predecessors vmangos adds beyond a positive `PrevQuestId`: a negative
+`PrevQuestId` and each quest whose `NextQuestId` names the quest, with `must_be_active` for a
+negative link. `prev_quest_id` keeps the positive `PrevQuestId`, so Packages can still set one.
 
-`game_quest_availability` and `game_quest_prerequisite` are new private companion tables for the
-source quest availability rules. An availability row holds a quest's signed `ExclusiveGroup` and
-its `MaxLevel`; absence means neither. Prerequisite rows hold the predecessors vmangos adds beyond
-a positive `PrevQuestId`: a negative `PrevQuestId` and each quest whose `NextQuestId` names the
-quest, with `must_be_active` for a negative link. `prev_quest_id` keeps the positive `PrevQuestId`,
-so Packages can still set one. Reimport quests to populate an existing Realm.
+`game_quest_script` and `game_gossip_script` hold the source scripts a creature starts. A quest's
+row holds its `StartScript` and `CompleteScript`, 0 for none, and `start_script_credits`: the
+acceptance script gives the quest's own event credit, so the quest cannot be shared. A gossip row
+holds one script and whose it is: `scope` is a `gossip_script_scope` from `lyracore-shared`, which
+makes `owner` a `game_gossip_option` row, a `game_gossip_menu_profile_option` row, a creature entry
+or a menu id, and `text_id` is the greeting that starts a greeting's script. A row exists only for a
+script whose Relay Definition the `creature-ai` catalogue carries, and the Module finds that
+definition by the script's table and id; a row without one starts nothing. [Script
+tables](data-ingestion.md#script-tables) has the rules.
 
-`game_quest_script` and `game_gossip_script` are new private companion tables for the source
-scripts a creature starts. A quest's row holds its `StartScript` and `CompleteScript`, 0 for none,
-and `start_script_credits`: the acceptance script gives the quest's own event credit, so the quest
-cannot be shared.
-A gossip row holds one script and whose it is: `scope` is a `gossip_script_scope` from
-`lyracore-shared`, which makes `owner` a `game_gossip_option` row, a
-`game_gossip_menu_profile_option` row, a creature entry or a menu id, and `text_id` is the greeting
-that starts a greeting's script. A row exists only for a script whose Relay Definition the
-`creature-ai` catalogue carries, and the Module finds that definition by the script's table and
-id; a row without one starts nothing. The public quest and gossip layouts stay unchanged for
-Packages. `game_creature_ai_summon_expiry` gains `despawn`, end-appended with default
-`TimedOrCorpse`: the rule that ends the summon, which a script's summon names. [Script
-tables](data-ingestion.md#script-tables) has the rules and
-[the migration](danger-zones.md#quest-and-gossip-script-migration) the reimport.
-
-`game_quest_template.reward_spell` is the source `RewSpell`, which the quest details, offer-reward and
-quest-query packets show. A turn-in casts `reward_spell_cast`, or `reward_spell` when that is 0, as
-a triggered cast on the Character after its other rewards and the turn-in hook, as vmangos
+`game_quest_template.reward_spell` is the source `RewSpell`, which the quest details, offer-reward
+and quest-query packets show. A turn-in casts `reward_spell_cast`, or `reward_spell` when that is 0,
+as a triggered cast on the Character after its other rewards and the turn-in hook, as vmangos
 `Player::RewardQuest` does. A creature ender casts a spell with an `E_LEARN_SPELL` or
 `E_CREATE_ITEM` effect or an effect whose imported target is `T_TARGET_ALLY`; otherwise the
 Character casts it. vmangos checks the raw implicit target for 21 or 25, so for a few spells the
 caster differs (the `reward_spell_caster`
-[deviation](../conformance/features/quests/quest_reward.toml)). The retired
-`game_quest_reward_spell` held the taught spell of a single-effect learn reward.
+[deviation](../conformance/features/quests/quest_reward.toml)).
 
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
 spells, and teaches any other target nothing, as vmangos `Spell::EffectLearnSpell` does. A
-grimoire's learn effect aims at the caster's pet, so it imports as `E_SCRIPTED` and teaches
-nothing. An `E_CREATE_ITEM` effect that a creature casts on a Character fills that Character's
-bags. Every item use first checks the item's class and race masks, its required skill and rank,
-its required spell, its required honor rank, its required level and its required reputation rank,
-as vmangos `Player::CanUseItem` does. The importer keeps `required_spell` and
-`required_honor_rank` in `game_item_template`. An item's use and equip read the highest Honor Rank
-the Character has held, and a vendor's sale the rank it holds now ([Honor](#honor-modulesrchonor)).
+grimoire's learn effect aims at the caster's pet, so it imports as `E_SCRIPTED` and teaches nothing.
+An `E_CREATE_ITEM` effect that a creature casts on a Character fills that Character's bags. Every
+item use first checks the item's class and race masks, its required skill and rank, its required
+spell, its required honor rank, its required level and its required reputation rank, as vmangos
+`Player::CanUseItem` does. An item's use and equip read the highest Honor Rank the Character has
+held, and a vendor's sale the rank it holds now ([Honor](#honor-modulesrchonor)).
 
 ### The three migration rules that have bitten
 
-1. **A default must be END-appended and explicitly typed.** A bare `#[default(0)]` on a `u64`
-   column encodes as a 4-byte i32, and the publish migration rejects it (`data too short for
-   u64`). Write `#[default(0u64)]`. See the typed field defaults in `module/src/character.rs`.
-2. **`#[default(...)]` cannot default a `String`.** The macro type-checks the expression in a
-   const block, and dropping a `String` in const-evaluated Rust is `error[E0493]` on stable. Put
-   new string data in a new table, the one-row-plus-child-rows shape that `game_creature_waypoint`
-   and `game_npc_text_slot` use.
-3. **Native reducer arguments are a binary contract.** The Native Host passes them as BSATN with
-   no field names, and shares the `game_native_cipher` and `game_native_packet` layouts with the
-   Module. Change both sides together and run the native protocol check. `./lyracore dev watch`
-   refuses any change to reducer arguments or private tables.
+1. **A default must be END-appended and explicitly typed.** A bare `#[default(0)]` on a `u64` column
+   encodes as a 4-byte i32, and the publish migration rejects it (`data too short for u64`). Write
+   `#[default(0u64)]`.
+2. **`#[default(...)]` cannot default a `String`** (`error[E0493]`). Put new string data in a new
+   table; see [danger zones](./danger-zones.md) §1 item 6.
+3. **Native reducer arguments are a binary contract.** The Native Host passes them as BSATN with no
+   field names. Change both sides together and run the native protocol check.
 
-`game_operator_spell_source` is a new private table keyed by spell id. It retains the editable
-source fields committed with an Operator spell edit. See [spell edits](operator-content-api.md#spell-edits)
-for replacement and import rules. Existing spell table layouts stay unchanged.
+`game_operator_spell_source` is a private table keyed by spell id. It retains the editable source
+fields committed with an Operator spell edit. See [spell edits](operator-content-api.md#spell-edits)
+for replacement and import rules.
 
-`game_world_instance_reset` and `game_instance_reset_result` were the private outboxes for manual
-Instance resets; resets now travel as Peer Calls of the Instance kind, and the two outboxes stay
-until their rows drain ([Instance outbox removal](danger-zones.md#instance-outbox-removal)). Reset state uses
-the existing `game_instance.reset_requested` field. See [Instance lifecycle](instance-lifecycle.md#manual-resets).
+Manual Instance resets travel as Peer Calls of the Instance kind, and reset state uses
+`game_instance.reset_requested`. See [Instance lifecycle](instance-lifecycle.md#manual-resets).
 
-`game_instance.holder_guid` is end-appended with 0, which means a run without a holder. See the
-[holder migration](danger-zones.md#dungeon-run-holder-migration).
+A `game_instance.holder_guid` of 0 means a run without a holder.
 
-`game_instance_binding.world` is end-appended with `None::<Identity>`. A legacy `None` uses the
-unchanged default map owner; new bindings record their hosting Shard explicitly. Transfer carries
-this column with the binding. `game_instance_host` and `game_instance_placement` are new private
-tables for host configuration and Realm placement. See the [allocation upgrade](instance-lifecycle.md#upgrade-an-existing-realm)
-before enabling multiple hosts for existing leases.
+A `game_instance_binding.world` of `None` uses the default map owner; new bindings record their
+hosting Shard explicitly. Transfer carries this column with the binding. See the [allocation
+upgrade](instance-lifecycle.md#upgrade-an-existing-realm) before enabling multiple hosts for
+existing leases.
 
 ## 2. Inventory
 
@@ -240,63 +171,21 @@ Character Transfer. Finite equip Auras use `game_item_aura_expiry` to expire at 
 independent of the general Aura sweep. World entry rebuilds them from equipment. Spell cooldowns
 travel separately in `game_spell_cd` and keep their absolute deadlines.
 
-`game_spell.form_mask`, `form_exclude`, `attributes_ex_2`, `visual_id`, `duration_index`, `category`
-and `category_cooldown_ms` retain source fields needed by equip effects. The five
-`game_item_template.spellcategory_*` fields override category admission for an Item cast.
+The five `game_item_template.spellcategory_*` fields override category admission for an Item cast.
 `game_spell_cd.category` identifies the shared category owner; `category_ready_micros` keeps its
 absolute deadline. `game_pending_cast.cooldown_category` preserves an Item's override, including
 zero, through cast completion. `game_pending_cast.cast_item_guid` names the Item that started a
-cast; zero means no cast item, and a row in flight at upgrade already used up its Item at start. A
-channel whose Item is destroyed, sold, traded, mailed or auctioned sets it, and an
-`item_target_guid` naming the same Item, to zero and runs on, as vmangos `ClearCastItem` does. Their
-typed defaults preserve old rows during an additive publish. The five
-`game_item_template.spellcharges_*` fields hold vmangos `SpellCharges`: zero is unlimited, and a
-negative count is expendable. After the cast's `SMSG_SPELL_GO` and effects, the cast spends a
-charge, and an expendable spell's last charge uses up one Item. The item query carries these
-charges, and `ITEM_FIELD_SPELL_CHARGES` carries the charges an Item has left. A use with none left
-answers `SPELL_FAILED_NO_CHARGES_REMAIN`. See [equip spell
-migration](danger-zones.md#equip-spell-migration) before play resumes.
+cast; zero means no cast item. A channel whose Item is destroyed, sold, traded, mailed or auctioned
+sets it, and an `item_target_guid` naming the same Item, to zero and runs on, as vmangos
+`ClearCastItem` does. The five `game_item_template.spellcharges_*` fields hold vmangos
+`SpellCharges`: zero is unlimited, and a negative count is expendable. After the cast's
+`SMSG_SPELL_GO` and effects, the cast spends a charge, and an expendable spell's last charge uses up
+one Item. The item query carries these charges, and `ITEM_FIELD_SPELL_CHARGES` carries the charges
+an Item has left. A use with none left answers `SPELL_FAILED_NO_CHARGES_REMAIN`.
 
-Recount rather than trust a number here. The pattern matches both `#[table(...)]` and the fully
-qualified `#[spacetimedb::table(...)]`; missing the second form undercounts.
-
-```bash
-grep -rEn '^#\[(spacetimedb::)?table\(' module/src --include='*.rs' | wc -l
-grep -rEc '^#\[(spacetimedb::)?table\(' module/src --include='*.rs' | grep -v ':0$'  # per file
-```
-
-| Domain | Where |
-|---|---|
-| Auth, Sessions, guid allocation | `auth.rs`, `account_ownership.rs`, `sessionless.rs` |
-| Native connections, admission and AOI Grants | `native/mod.rs`, `native/logon.rs`, `native/admission.rs`, `native/member_stats.rs`, `aoi.rs` |
-| Character and per-Character progression | `character.rs`, `skill.rs`, `reputation.rs`, `talent.rs`, `spell/spellbook.rs`, `action_bar.rs`, `combo.rs`, `rest.rs`, `corpse.rs`, `xp.rs`, `exploration.rs`, `breath.rs`, `breath_relay.rs`, `fatigue.rs`, `graveyard.rs` |
-| World entity and movement | `world.rs`, `motion.rs` |
-| Terrain, nav and exact vmap | `terrain.rs`, `geometry_generation.rs`, `nav.rs`, `vmap.rs` |
-| Chat, social and addon bridge | `chat.rs`, `channel.rs`, `realm_chat.rs`, `away.rs`, `bridge.rs` |
-| Combat, threat, duel and PvP | `combat/engage.rs`, `combat/damage.rs`, `combat/energy.rs`, `threat.rs`, `duel.rs`, `pvp.rs` |
-| Spell and aura | `spell/tables.rs`, `spell/control.rs`, `spell/stacking.rs`, `spell/cast/resolve.rs` |
-| Quest | `quest.rs` |
-| Item, trade and mail | `items/tables.rs`, `items/buyback.rs`, `items/properties.rs`, `trade.rs`, `mail.rs`, `mail_reward.rs`, `mail_escrow.rs`, `mail_timer.rs`, `mail_text.rs` |
-| Auction house | `auction.rs` |
-| Creature (template, spawn, AI, pet, trainer) | `creatures/*`, `trainer.rs`, `gossip.rs` |
-| GameObject and Summoning Ritual | `gameobject.rs`, `go_model.rs`, `go_collider.rs`, `summoning_ritual.rs` |
-| Loot | `loot/*` |
-| Group, Meeting Stones and Guild | `group.rs`, `meeting_stone/mod.rs`, `guild/*` |
-| Instance and encounter | `instance.rs`, `encounter.rs` |
-| Battlegrounds | `battleground/tables.rs` |
-| Taxi, Transport, weather and Game Events | `taxi.rs`, `transport/mod.rs`, `weather.rs`, `game_events.rs` |
-| Packages | `package_account.rs`, `package_config.rs`, `package_import.rs`, `package_teardown.rs`, `script_binding.rs` |
-| Event GC | `gc.rs` |
-| Config, static data and diagnostics | `config.rs`, `gm.rs`, `faction.rs`, `skilldata.rs`, `stats.rs`, `import_meta.rs`, `debug/*` |
-| Gateway residue and Character Transfer | `realm_core.rs`, `gw.rs`, `transfer/mod.rs` |
-| Retired tables | `retired.rs` |
-
-`install_guid_range` in `auth.rs` installs the Shard's guid range. `realm_core.rs` keeps the
-Gateway-era Realm locator, and `gw.rs` the Gateway Verbs that durable tests still call.
-`transfer/mod.rs` keeps the Transfer ledger: native Transfer between World Shards runs through its
-`apply_*` functions. Nothing writes the tables in `retired.rs`. `debug_repair_after_publish` empties
-them, and a later release deletes their declarations; see
-[Removing a table](danger-zones.md#removing-a-table).
+Nothing writes the tables in `module/src/retired.rs`. `debug_repair_after_publish` empties them, and
+a later release deletes their declarations; see [Removing a
+table](danger-zones.md#removing-a-table).
 
 Two shapes recur:
 
@@ -327,91 +216,72 @@ from the source World Shard's reducer timestamp; a source cannot replace a diffe
 Shards. It is removed on completion, failure or connection close. The same row holds a Character
 login until its Handoff, and the 30-second deadline of a Handoff row that waits for adoption.
 `game_selection_result` carries correlated replies and directory changes.
-`game_selection_request.selection_id` and `game_native_away.world` are typed, END-appended defaults;
-a legacy away row uses the default World Shard.
 
-`game_world_session_end` is a new private Realm outbox to `idc_end_world_session` on a World Shard.
+`game_world_session_end` is the private Realm outbox to `idc_end_world_session` on a World Shard.
 `game_world_session_end_retry` is a private scheduled Realm table with at most one row per Account.
-It holds the 90-second bound that Login Queue tickets of the Account wait for the away World
-Session to end, and fires at that bound. `game_world_session_owed_end` is a new private scheduled Realm table with
-at most one row per connection. It holds an end the Realm Shard owes a World Shard and fires every
-30 seconds to send it again when the earlier send has its answer. All start empty. See
-[the admission rules](architecture.md#host-listeners-and-admission) and
-[the deploy order](danger-zones.md#world-session-end-migration).
+It holds the 90-second bound that Login Queue tickets of the Account wait for the away World Session
+to end, and fires at that bound. `game_world_session_owed_end` is a private scheduled Realm table
+with at most one row per connection. It holds an end the Realm Shard owes a World Shard and fires
+every 30 seconds to send it again when the earlier send has its answer. See [the admission
+rules](architecture.md#host-listeners-and-admission) and [the deploy
+order](danger-zones.md#world-session-end-migration).
 
 `game_away_revocation_check` is a private scheduled Realm table with at most one row. It runs every
 5 seconds while `game_native_away` has a row and owes the end of each away World Session whose
 Account is banned or gone or whose Session is gone. See
 [the revocation rules](architecture.md#host-listeners-and-admission).
 
-`game_native_away.arrival` and `game_world_session_owed_end.arrival` and `.sent` are END-appended
-with default 0. `arrival` stamps each arrival of a World Session on a World Shard, and `sent` is the
-id of the `game_world_session_end` send whose answer counts. `game_native_handed_off` is a new
-private table, one row per connection whose Handoff marker this Shard wrote, until the connection
-closes here or this Shard adopts it again.
+`arrival`, on `game_native_away` and `game_world_session_owed_end`, stamps each arrival of a World
+Session on a World Shard, and `sent`, on `game_world_session_owed_end`, is the id of the `game_world_session_end` send whose answer
+counts. `game_native_handed_off` holds one row per connection whose Handoff marker this Shard wrote,
+until the connection closes here or this Shard adopts it again.
 
-`game_character_name` is a new private Realm table keyed by the lowercased name. A pending row
-has guid zero. Its selection id is nonzero for native creation and zero for Package creation;
-a completed row has its Character guid and selection id zero. The Account and World identify the creator. Confirmed deletion releases the row. It stays
-on the Realm through Transfer and selection expiry. `game_character_names_ready` records World
-Shards whose complete name report committed. `game_character_name_report` retains the current
-report revision, expected batch count and accepted batch indexes until that World becomes ready.
-All three tables start empty. See the
-[upgrade procedure](architecture.md#upgrade-character-name-reservations).
+`game_character_name` is a private Realm table keyed by the lowercased name. A pending row has guid
+zero. Its selection id is nonzero for native creation and zero for Package creation; a completed row
+has its Character guid and selection id zero. The Account and World identify the creator. Confirmed
+deletion releases the row. It stays on the Realm through Transfer and selection expiry.
+`game_character_names_ready` records World Shards whose complete name report committed.
+`game_character_name_report` retains the current report revision, expected batch count and accepted
+batch indexes until that World becomes ready. See the [upgrade
+procedure](architecture.md#upgrade-character-name-reservations).
 
 ### Peer Calls (`module/src/native/peer_call.rs`)
 
 `game_peer_call` is the private outbox of [Peer Calls](architecture.md#peer-calls): a target, a kind
 number, the BSATN payload of that kind and the count of earlier failed sends. The host deletes a row
 once its result commits. `game_peer_call_retry` is private and scheduled; it holds a call that waits
-to resend. A Shard without a Shard role writes neither. Both tables are new and start empty. The
-three Package outboxes and retry tables they replace stay until they drain on every Shard; see
-[Package outbox removal](danger-zones.md#package-outbox-removal).
+to resend. A Shard without a Shard role writes neither.
 
-`game_peer_report` is the private outbox of [Peer Reports](architecture.md#peer-reports): a target,
-a kind number and the BSATN payload of that kind. `game_peer_report_key` holds one row per Peer
-Shard and changed key (a Group, a Group Character, a guild, a guild membership, a profile or a
-Package guild invitation), with the id of the report in flight that carries it, or 0, its failures
-alone, its holds and `held_until`, the time a held key waits for. The scheduled
-`game_peer_report_due` holds one row per Peer Shard that has keys or Group events to receive or a
-report in flight: that report, its failed sends, the key and event caps of the next report, a key
-on probe, the lone event that last failed and its count, and the newest Group event the Peer Shard
-accepted. The scheduled
-`game_peer_report_replay` holds one row per World Shard that receives every key, with the table and
-subject its next batch starts after. `game_peer_report_group_event`, declared in
-`native/realm_party.rs`, keeps each Group event of a Realm Shard until every waiting World Shard
-accepted it or it expired. On a World Shard, `game_peer_report_seen_event` holds the newest Group
-event applied from each Realm Shard. All six are private, new and start empty, and a Shard without
-a Shard role writes none of them. On a World Shard, `game_character_fact_report` holds the latest
-unsent Group presence of each Character, by guid, and `game_character_guild_fact_report` its latest
-unsent guild facts, each with the Package authority of a Package Character; both are private, new
-and start empty. Their `facts` column nests `PartyCharacter`, `GuildFacts` and
-`PackagePartyAuthority`, so a field added to any of them changes that column's type and needs a
-migration as well as a new Peer Report kind. `game_guild`, `game_party_character`, `game_character_directory`,
-`game_character_profile`, `game_guild_projection` and `game_guild_membership_projection` gain a
-`replay_order` index; an added index changes no row layout.
+`game_peer_report` is the private outbox of [Peer Reports](architecture.md#peer-reports).
+`game_peer_report_key` holds one row per Peer Shard and changed key, the scheduled
+`game_peer_report_due` one row per Peer Shard with keys or Group events to receive or a report in
+flight, and the scheduled `game_peer_report_replay` one row per World Shard that receives every key.
+`game_peer_report_group_event`, declared in `native/realm_party.rs`, keeps each Group event of a
+Realm Shard until every waiting World Shard accepted it or it expired. On a World Shard,
+`game_peer_report_seen_event` holds the newest Group event applied from each Realm Shard, and
+`game_character_fact_report` and `game_character_guild_fact_report` hold the latest unsent Group
+presence and guild facts of each Character. A Shard without a Shard role writes none of them. The
+`facts` column nests `PartyCharacter`, `GuildFacts` and `PackagePartyAuthority`, so a field added to
+any of them changes that column's type and needs a migration as well as a new Peer Report kind.
 
 ### Package Character creation (`module/src/native/package_creation.rs`)
 
 `game_package_character_request` retains each World's Package request and its Pending, Created or
-Refused result until the Package consumes it. It has at most 64 rows per Package per Shard.
-Request, grant, created-profile and completion messages travel as [Peer
-Calls](architecture.md#peer-calls). `game_package_creation_delivery` and
-`game_package_creation_retry` only drain rows queued before the Peer Call channel; nothing new
-writes them. All three tables are private. Request ids are local to the requesting World.
-A grant failure rolls back World creation before its Realm callback releases the pending name.
-Package Account allocation on the Realm includes both directory entries and pending reservations.
-See [the Package contract](package-api.md#asynchronous-package-character-creation) for result
-consumption and upgrade obligations.
+Refused result until the Package consumes it. It has at most 64 rows per Package per Shard. Request,
+grant, created-profile and completion messages travel as [Peer Calls](architecture.md#peer-calls).
+It is private. Request ids are local to the requesting World. A grant failure rolls back World
+creation before its Realm callback releases the pending name. Package Account allocation on the
+Realm includes both directory entries and pending reservations. See [the Package
+contract](package-api.md#asynchronous-package-character-creation) for result consumption and upgrade
+obligations.
 
 ### Package relocation (`module/src/native/package_relocation.rs`)
 
 `game_package_relocation` retains the source request, entrance and authority snapshot, and result.
 It is Shard-owned: source Character cleanup must not discard the completion that the Package polls.
 `game_package_arrival` holds the exact Transfer and source that may release an imported body. It is
-deleted with successful release. Import, Moved and Release travel as Peer Calls.
-`game_package_relocation_delivery` and its retry table only drain rows queued before the Peer Call
-channel. These four tables are private. See [Package relocation ordering](character-transfer.md#package-relocation).
+deleted with successful release. Import, Moved and Release travel as Peer Calls. Both tables are
+private. See [Package relocation ordering](character-transfer.md#package-relocation).
 
 ### Stuck Transfers (`module/src/native/transfer.rs`)
 
@@ -427,96 +297,77 @@ refuses that Transfer's Import for good. Both are private. See
 ### Package Groups (`module/src/native/realm_party/package.rs`)
 
 `game_package_party_authority`, declared in `native/package_actor.rs`, is a private table on the
-World and Realm. It retains the Character guid, World, authority revision and active state. Body and consent changes advance the
-revision on the owning World; the Realm keeps it after presence becomes inactive to fence delayed
-commands. Existing Group table layouts and IDC arguments are unchanged. A Package command travels
-with its authority as a Peer Call of the Party kind; in `game_realm_party_command`, the outbox from
-before Peer Calls that only drains now, opcode zero carries one. A zero connection alone
-does not grant Group or guild authority. The Realm also requires Package Account ownership and
-the current Character directory owner. See [the Package contract](package-api.md#session-less-action-consent)
-for upgrade and completion obligations.
+World and Realm. It retains the Character guid, World, authority revision and active state. Body and
+consent changes advance the revision on the owning World; the Realm keeps it after presence becomes
+inactive to fence delayed commands. A Package command travels with its authority as a Peer Call of
+the Party kind; opcode zero in `game_realm_party_command` carries one queued before that. A zero
+connection alone does not grant Group or guild authority. The Realm also requires Package Account
+ownership and the current Character directory owner. See [the Package
+contract](package-api.md#session-less-action-consent) for upgrade and completion obligations.
 
-`game_package_party_refresh` is a new private scheduled table with at most one row per World. It
+`game_package_party_refresh` is a private scheduled table with at most one row per World. It
 refreshes statistics for active Package Group members every five seconds, keeping their authority
-revisions unchanged. The statistics travel as Character facts in Peer Reports. The timer removes itself
-when no active Package Group members remain. After upgrading an existing World, the Package Group
-presence report starts the timer for existing membership.
+revisions unchanged. The statistics travel as Character facts in Peer Reports. The timer removes
+itself when no active Package Group members remain.
 
 ### Package guilds (`module/src/native/package_guild.rs`)
 
-World requests and Realm invitation projections travel as Peer Calls. `game_package_guild_delivery`
-and `game_package_guild_retry` only drain rows queued before the Peer Call channel.
+World requests and Realm invitation projections travel as Peer Calls.
 `game_package_guild_invitation` retains one current invitation or cleared revision per Character on
 its World. Cleared rows survive Character removal to prevent a delayed delivery from restoring an
-old invitation. All three tables are private. The existing `game_package_party_authority` layout is unchanged and fences both Group and
-guild actions. See [the Package contract](package-api.md#sessionless-guild-membership) for explicit
-acceptance, asynchronous completion and the presence report required after an upgrade.
+old invitation. It is private. `game_package_party_authority` fences both Group and guild actions.
+See [the Package contract](package-api.md#sessionless-guild-membership) for explicit acceptance,
+asynchronous completion and the presence report required after an upgrade.
 
 ### Realm communication (`module/src/native/realm_communication.rs`)
 
-`game_native_away.character_guid` is END-appended with default zero. New world entries record the
-Character guid. Existing away rows with zero cannot use Realm whispers or `/who` until logout and
-world entry, or reconnect. This prevents replies reaching a different Character on the same
-connection. A planned update closes existing World Sessions; development reload cannot add this
-column.
-
 Requests, queries and answers travel as Peer Calls of the Communication kind in `game_peer_call`.
-`game_realm_communication_request`, `game_world_query` and `game_world_query_answer`, the outboxes
-from before Peer Calls, are written no more and stay until their rows drain ([Realm communication
-outbox removal](danger-zones.md#realm-communication-outbox-removal)). `game_world_delivery` is an
-IDC outbox. `game_realm_query` joins replies from the configured World Shards and expires after 15
-seconds; `game_realm_query_tally` counts the World Shards that answered a query and the matches
-they counted but did not list. `game_realm_delivery` holds a reply batch for one Account,
-Character and connection, with a 15-second expiry; `game_realm_delivery_retry` schedules another
-attempt only after a refused IDC. Successful delivery removes the pending batch.
-`game_realm_fan_out` holds a [Fan-out](../CONTEXT.md#chat) for one World Shard (its recipients,
-the packets once, and the speaker an ignore Gate checks), with the same 15-second expiry;
-`game_world_fan_out` is its IDC outbox, and `game_realm_fan_out_retry` schedules another attempt
-after a refused IDC. `game_realm_fan_out_lane` counts, per World Shard, the Fan-outs without a
-result and the lines dropped while 1,000 waited. They are new private tables, so the publish
-disconnects no client. These tables
-belong to the Realm communication flow and do not follow Character Transfer or deletion sweeps.
-All new tables start empty on migration. See [Realm routing](architecture.md#durable-state-and-extension-points) for the
-snapshot and delivery limits.
+`game_world_delivery` is an IDC outbox. `game_realm_query` joins replies from the configured World
+Shards and expires after 15 seconds; `game_realm_query_tally` counts the World Shards that answered
+a query and the matches they counted but did not list. `game_realm_delivery` holds a reply batch for
+one Account, Character and connection, with a 15-second expiry; `game_realm_delivery_retry`
+schedules another attempt only after a refused IDC. Successful delivery removes the pending batch.
+`game_realm_fan_out` holds a [Fan-out](../CONTEXT.md#chat) for one World Shard, with the same
+15-second expiry; `game_world_fan_out` is its IDC outbox, and `game_realm_fan_out_retry` schedules
+another attempt after a refused IDC. `game_realm_fan_out_lane` counts, per World Shard, the
+Fan-outs without a result and the lines dropped while 1,000 waited. The Fan-out tables are new and
+private, so the publish disconnects no client.
+These tables belong to the Realm communication flow and do not follow Character Transfer or deletion
+sweeps. See [Realm routing](architecture.md#durable-state-and-extension-points) for the snapshot and
+delivery limits.
 
 ### Map catalogue (`module/src/config.rs`)
 
 `game_map` stores selected vmangos `map_template` rows. `internal_name` alone comes from the
-client's `Map.dbc`, joined by map id, and names the WDT/ADT archive directory. Missing client
-maps refuse the import. The gameplay fields are `map_type`, `linked_zone`, `parent`, `name`,
-`player_limit`, `reset_delay`, and `ghost_entrance_map/x/y`. A ghost map of -1 means
-no entrance. Instance admission, reset schedules and ghost routing do not yet consume these fields.
-This is a new table, so publishing it adds an empty catalogue without changing existing rows.
+client's `Map.dbc`, joined by map id, and names the WDT/ADT archive directory. Missing client maps
+refuse the import. The gameplay fields are `map_type`, `linked_zone`, `parent`, `name`,
+`player_limit`, `reset_delay`, and `ghost_entrance_map/x/y`. A ghost map of -1 means no entrance.
+Instance admission, reset schedules and ghost routing do not yet consume these fields.
 
 ### Tavern AreaTriggers (`module/src/config.rs`)
 
 `game_tavern_area_trigger` holds the selected vmangos `areatrigger_tavern` ids. Each id resolves
-through `game_area_trigger` for its map and three-dimensional volume. The table is new, so an
-existing Realm gains an empty catalogue until the world import runs again. Inn rest applies only
-inside a selected trigger; a missing geometry row cannot grant rest.
+through `game_area_trigger` for its map and three-dimensional volume. Inn rest applies only inside a
+selected trigger; a missing geometry row cannot grant rest.
 
 ### Taxi catalogue (`module/src/taxi/catalogue.rs`)
 
-`game_taxi_node` comes from vmangos `taxi_nodes`. `game_taxi_path` and `game_taxi_path_node`
-come from the Operator's `TaxiPath.dbc` and `TaxiPathNode.dbc`. These rows are public.
-A node's `id` is its storage key
-and `client_node_id` is its unique wire id in the client's fixed 256-bit taxi mask. Imported nodes
-use their source id for both; reserved fixtures keep 509xxxx storage ids with bounded synthetic wire
+`game_taxi_node` comes from vmangos `taxi_nodes`. `game_taxi_path` and `game_taxi_path_node` come
+from the Operator's `TaxiPath.dbc` and `TaxiPathNode.dbc`. A node's `id` is its storage key and
+`client_node_id` is its unique wire id in the client's fixed 256-bit taxi mask. Imported nodes use
+their source id for both; reserved fixtures keep 509xxxx storage ids with bounded synthetic wire
 ids. Paths are directed edges with their fare in copper; the reverse direction exists only when the
-DBC has a second row. Path nodes keep explicit `(path_id, node_index)` order. `flags` stays the DBC's
-signed `int32` container so every raw bit survives, and `delay_ms` holds the DBC's seconds in
+DBC has a second row. Path nodes keep explicit `(path_id, node_index)` order. `flags` stays the
+DBC's signed `int32` container so every raw bit survives, and `delay_ms` holds the DBC's seconds in
 milliseconds. The importer validates references, wire-id bounds and collisions, and duplicate
 ordinals before it writes. It replaces nodes first, paths second and path nodes last, so a
-successful rerun removes stale geometry. `own_mount_horde` and `own_mount_alliance` are end-appended
-with default true and record whether the source node names a mount for that team itself. The mount
-displays fill an empty team slot from the other team for flight, so only these flags tell the teams
-apart. `in_taxi_network` is end-appended with default true; it is false only for a node that has
-paths and every one is a spell path (`SPELL_EFFECT_SEND_TAXI`). The node-status query, the taxi menu and the
-learn step share one lookup, as vmangos `GetNearestTaxiNode` does: the nearest node on the
-creature's map that is in the network and has the Character's own team flag, however far.
-Reimport the `dbc` family before play resumes; see the
-[taxi team mount migration](danger-zones.md#taxi-team-mount-migration) and the
-[taxi network migration](danger-zones.md#taxi-network-migration).
+successful rerun removes stale geometry. `own_mount_horde` and `own_mount_alliance` record whether
+the source node names a mount for that team itself. The mount displays fill an empty team slot from
+the other team for flight, so only these flags tell the teams apart. `in_taxi_network` is false only
+for a node that has paths and every one is a spell path (`SPELL_EFFECT_SEND_TAXI`). The node-status
+query, the taxi menu and the learn step share one lookup, as vmangos `GetNearestTaxiNode` does: the
+nearest node on the creature's map that is in the network and has the Character's own team flag,
+however far.
 
 ### Transports (`module/src/transport/mod.rs`)
 
@@ -575,14 +426,13 @@ deletes it. It is the visibility source and the descriptor source for `SMSG_UPDA
   each index adds an entry change to every row update.
 
 Never `.iter()` this table or the other spatial tables; see [danger zones](./danger-zones.md) §1.7.
-`game_creature_spline` carries the same grid and cell keys.
-`game_gameobject`'s grid key has three columns, without `instance_id`.
-`game_gameobject.respawn_min_secs` and `respawn_max_secs` END-append a source spawn's respawn range
-(0 and 0: the spawn takes its template's `respawn_secs`). `despawned` END-appends with a false
-default: AOI grants a despawned object to no viewer, and use, lock picking and loot refuse it. A
-looted chest or a gathered node stays despawned until it respawns. A chest's
-`game_corpse_loot_eligible` rows name the Characters who opened it since it rolled its loot; a quest
-row one of them can take keeps the chest from despawning at a Loot Release.
+`game_creature_spline` carries the same grid and cell keys. `game_gameobject`'s grid key has three
+columns, without `instance_id`. `game_gameobject.respawn_min_secs` and `respawn_max_secs` hold a
+source spawn's respawn range (0 and 0: the spawn takes its template's `respawn_secs`). AOI grants a
+`despawned` object to no viewer, and use, lock picking and loot refuse it. A looted chest or a
+gathered node stays despawned until it respawns. A chest's `game_corpse_loot_eligible` rows name the
+Characters who opened it since it rolled its loot; a quest row one of them can take keeps the chest
+from despawning at a Loot Release.
 
 `mount_display_id` carries `UNIT_FIELD_MOUNTDISPLAYID` for both mounted mechanics, and the Module
 decides which one owns it:
@@ -599,6 +449,18 @@ decides which one owns it:
 `run_speed_mult_bp` holds the effective multiplier from the shared move-speed fold while a land
 mount is active (16000 for a nominal 60% mount). A change becomes `SMSG_FORCE_RUN_SPEED_CHANGE`.
 
+A creature's rest state is what it shows outside combat: stand state, sheath, state emote, mount
+and the Auras of up to four spells. `game_creature_spawn` names a spawn's own and
+`game_creature_template` the mount and Auras a spawn takes when it names none.
+`creatures/rest.rs` owns it: a creature takes it as it spawns, loses its stand state, emote state
+and mount as it enters combat, and takes it back when its fight ends and it arrives home. A pet has
+none, and a rest spell that holds no Aura is not cast.
+
+`game_creature_template.traits` holds the vmangos creature flags the Module reads, as
+`constants::creature_traits` bits. A creature's `game_world_entity` row copies the `ON_UNIT` bits
+and the template's damage school (`melee_school`), so a swing or a regeneration reads no template.
+See the [creature rest state migration](danger-zones.md#creature-rest-state-migration).
+
 `power` and `max_power` are the shown pool, whose power type is `unit_bytes_0` byte 3. While a Form
 shows a pool of another power type, `reserve_power_type`, `reserve_power` and `reserve_max_power`
 hold the unit's own pool, the Reserve Pool; `reserve_power_type` 255 means the unit holds none.
@@ -606,21 +468,19 @@ hold the unit's own pool, the Reserve Pool; `reserve_power_type` 255 means the u
 out in one partial VALUES mask to the owner and peers, as vmangos marks every `UNIT_FIELD_POWERn`
 and `MAXPOWERn` public. A Character's CREATE carries both pools; a creature's CREATE carries the
 non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. Logout
-saves the own pool to `game_character.power`; a Form's pool is not saved and starts empty when
-world entry shows it again. A pool that appears sends its current value, so the client
-never keeps the full energy that Character CREATE writes. A spell cost, an energize and an
-energize tick reach the pool of their power type, shown or reserved; an energize skips a pool whose
-max is 0. A Character's cost in a power type it holds in neither pool is refused with `NoPower`, as
-vmangos `Spell::CheckPower` does. Any other unit pays a cost from a pool it holds with a max above
-0, down to 0, and pays nothing in a power type it lacks (`WorldEntity::pays_cost_in`). A short
-pool refuses a creature that is not a pet only for mana, and a pet for any pool it holds
-(`WorldEntity::refuses_short_cost_in`), so a creature in a stance casts a rage spell at 0 rage.
-Pets hold no pool yet, so they cast free; `cast_and_interrupt.toml` records the gap. A cost in
-health (power type 254, vmangos `POWER_HEALTH`) is paid from health by any caster and refused with
-`CasterAuraState` when health is at or below it. A cast an item starts pays no cost and is never
-refused for one. Resurrection, corpse reclaim and the GM
-heal set every pool the unit holds by its power type; a resurrect request sets mana by its
-percentage, energy full and rage to 0.
+saves the own pool to `game_character.power`; a Form's pool is not saved and starts empty when world
+entry shows it again. A pool that appears sends its current value, so the client never keeps the
+full energy that Character CREATE writes. A spell cost, an energize and an energize tick reach the
+pool of their power type, shown or reserved; an energize skips a pool whose max is 0. A Character's
+cost in a power type it holds in neither pool is refused with `NoPower`, as vmangos
+`Spell::CheckPower` does. Any other unit pays a cost from a pool it holds with a max above 0, down
+to 0, and pays nothing in a power type it lacks (`WorldEntity::pays_cost_in`). A short pool refuses
+a creature that is not a pet only for mana, and a pet for any pool it holds
+(`WorldEntity::refuses_short_cost_in`), so a creature in a stance casts a rage spell at 0 rage. A
+cost in health (power type 254, vmangos `POWER_HEALTH`) is paid from health by any caster and
+refused with `CasterAuraState` when health is at or below it. A cast an item starts pays no cost and
+is never refused for one. Resurrection, corpse reclaim and the GM heal set every pool the unit holds
+by its power type; a resurrect request sets mana by its percentage, energy full and rage to 0.
 
 Hunter pets keep a durable identity in `game_hunter_pet`. A materialized pet is an ordinary owned
 `game_world_entity`, classified by `game_live_pet_kind`; summoned demons have no Hunter identity or
@@ -630,23 +490,21 @@ entry build the live pet from the durable row through one builder: Revive Pet at
 percent of maximum health, the others with the saved health, or at full health when none is
 saved. Every build gives the pet full focus.
 
-`game_hunter_pet` end-appends `presence`, `display_id`, `saved_health` and `saved_power`, each with
-default 0. `presence` is 1 while the pet is out, including across logout and Transfer, so world
-entry rebuilds it; 0 after a dismiss, a spirit release or the owner's death, so only Call Pet brings
-it back; 2 once it dies, so only Revive Pet does. Abandon, and a summon with a creature entry over a
-live Hunter pet, delete the row. `display_id` is the pet's model; 0 until the first build, which
-stores the model it chose. `saved_health` holds the health of a living pet that left the world; 0
-means none is saved, and each build clears it. `saved_power` is retired: nothing writes or reads
-it. A Transfer carries all four columns; see the
-[Hunter pet presence migration](danger-zones.md#hunter-pet-presence-migration).
+In `game_hunter_pet`, `presence` is 1 while the pet is out, including across logout and Transfer, so
+world entry rebuilds it; 0 after a dismiss, a spirit release or the owner's death, so only Call Pet
+brings it back; 2 once it dies, so only Revive Pet does. Abandon, and a summon with a creature entry
+over a live Hunter pet, delete the row. `display_id` is the pet's model; 0 until the first build,
+which stores the model it chose. `saved_health` holds the health of a living pet that left the
+world; 0 means none is saved, and each build clears it. `saved_power` is retired: nothing writes or
+reads it. A Transfer carries all four columns.
 
-`game_hunter_pet` also end-appends `stable_slot`: 0 for the owner's Current Pet, otherwise the
-stable slot, 1 or 2, that holds it. A stabled pet keeps its row, so its level, XP, name, loyalty and
-happiness wait unchanged; care stops while it is not out, and world entry never builds it. A new
-tame takes its `pet_id` from the GUID Range; the client sees the low 32 bits as the pet number.
-`game_character_stable` (`module/src/creatures/stable.rs`) holds the slots one Character has
-bought, by `character_guid`; no row means none. It is private and Character-owned, and a Transfer
-carries it. See the [Hunter pet stable migration](danger-zones.md#hunter-pet-stable-migration).
+`game_hunter_pet.stable_slot` is 0 for the owner's Current Pet, otherwise the stable slot, 1 or 2,
+that holds it. A stabled pet keeps its row, so its level, XP, name, loyalty and happiness wait
+unchanged; care stops while it is not out, and world entry never builds it. A new tame takes its
+`pet_id` from the GUID Range; the client sees the low 32 bits as the pet number.
+`game_character_stable` (`module/src/creatures/stable.rs`) holds the slots one Character has bought,
+by `character_guid`; no row means none. It is private and Character-owned, and a Transfer carries
+it.
 
 A pet's Auras go when it leaves the world. `game_hunter_pet_aura`
 (`module/src/creatures/hunter_pet_aura.rs`) keeps the Auras of a Hunter pet that left, one row per
@@ -659,39 +517,41 @@ that no longer decodes after `game_aura` gains a column is dropped with a warnin
 and Character deletion delete its rows, and a Transfer carries them. See the
 [Hunter pet Aura migration](danger-zones.md#hunter-pet-aura-migration).
 
-`game_pet_bar` (`module/src/creatures/pet_spell.rs`) holds one row per pet a Character has had
-out: the ten bar buttons and the spells the pet knows, each packed as `action | state << 24` in
-the form SMSG_PET_SPELLS carries. A Hunter pet's row is found by `hunter_pet_id`, so it follows
-the pet through dismissal, stabling and a Transfer and is deleted with the pet. A summoned pet's
-row has `hunter_pet_id` 0 and is found by its owner and `creature_entry`, as vmangos keeps one
+`game_pet_bar` (`module/src/creatures/pet_spell.rs`) holds one row per pet a Character has had out:
+the ten bar buttons and the spells the pet knows, each packed as `action | state << 24` in the form
+SMSG_PET_SPELLS carries. A Hunter pet's row is found by `hunter_pet_id`, so it follows the pet
+through dismissal, stabling and a Transfer and is deleted with the pet. A summoned pet's row has
+`hunter_pet_id` 0 and is found by its owner and `creature_entry`, as vmangos keeps one
 `character_pet` row per demon. A pet's cooldowns are `game_spell_cd` rows under its owner's pet
 GUID, which every pet of that owner shares; `last_out` marks the bar of the pet they belong to, the
-build of another pet deletes them, and so does deleting the Character. `game_pet_create_spell` and `game_pet_level_stats`
-(`module/src/creatures/catalogue.rs`) are imported by the `pets` family: the spells a pet of an
-entry knows at its first build, and a summoned pet's health, mana, armor, intellect and spirit by
-entry and level, keyed `entry << 8 | level`. A Hunter pet's focus and a summoned pet's mana are
-the pet's shown pool on `game_world_entity`. See the
-[pet spell migration](danger-zones.md#pet-spell-migration).
+build of another pet deletes them, and so does deleting the Character. `game_pet_create_spell` and
+`game_pet_level_stats` (`module/src/creatures/catalogue.rs`) are imported by the `pets` family: the
+spells a pet of an entry knows at its first build, and a pet's health, mana, armor, five stats and,
+for a summoned pet, swing by entry and level, keyed `entry << 8 | level`; every Hunter pet reads
+entry 1. A Hunter pet's focus and a summoned pet's mana are the pet's shown pool on
+`game_world_entity`.
+
+`game_pet_state` (`module/src/creatures/pet_training.rs`) holds a pet's react state and last
+untraining, found as its `game_pet_bar` row is. It is Character-owned: deleting the Character or the
+Hunter pet deletes it, and a Transfer carries it with fresh keys. Training points are computed on
+read, never stored. The `pets` family imports `game_pet_teach_spell` and `game_pet_owner_aura`
+(`catalogue.rs`).
 
 ### Retired motion tables
 
 `game_entity_motion` (`world.rs`), `game_entity_motion_pending` and `game_motion_publish_schedule`
-(`motion.rs`) held the Module's 50 ms movement staging. The Module now relays each movement that
-reaches it through `native_world_receive` (without a Motion Permit, or after a failed Host check) in
-the transaction that applies it, and nothing writes these tables. A schedule row left on a Shard
-fires `publish_motion` once, which deletes it, and `debug_repair_after_publish` empties all three. A
-later release deletes their declarations.
+(`motion.rs`) held the Module's 50 ms movement staging, and nothing writes them now. A schedule row
+left on a Shard fires `publish_motion` once, which deletes it, and `debug_repair_after_publish`
+empties all three. A later release deletes their declarations.
 
 ### Forms (`module/src/form/`)
 
 A Form is data composed from building blocks the Module defines in Rust. `game_form` holds one row
-per Form, keyed by its own `form_id`, and `game_form_spell` holds the passive spells the Form grants.
-The `spell` import writes them for the 1.12 player Forms: the warrior stances, Cat, Bear, Dire
-Bear, Travel, Aquatic and Moonkin Form, Ghost Wolf, Shadowform and Stealth.
-`debug_seed_warrior_forms` and `debug_seed_druid_forms` write the same warrior stances and feral
-druid Forms for tests.
-A new Form needs rows, not Rust: a Package adds one through its Package Delta, at a `form_id` in the
-Package Form Range (`docs/package-api.md`).
+per Form, keyed by its own `form_id`, and `game_form_spell` holds the passive spells the Form
+grants. The `spell` import writes them for the 1.12 player Forms: the warrior stances, Cat, Bear,
+Dire Bear, Travel, Aquatic and Moonkin Form, Ghost Wolf, Shadowform and Stealth. A new Form needs
+rows, not Rust: a Package adds one through its Package Delta, at a `form_id` in the Package Form
+Range (`docs/package-api.md`).
 
 A `game_form_spell` row can put two conditions on its passive, as vmangos
 `HandleShapeshiftBoosts` does for the feral Forms. A rank line is a spell and the later ranks of
@@ -913,13 +773,7 @@ the roll is skipped, and the destination's next nightly roll closes it.
 `game_character_honor` crosses with its Character; `game_honor_damage` does not.
 
 LyraCore leaves vmangos in three results, recorded as Deliberate Deviations in
-`conformance/features/pvp/pvp_flags_and_honor.toml`. The roll runs within a minute after 00:00 UTC
-with Characters in the world, not at a restart. A week without activity shows an empty last week,
-where vmangos leaves the kills and honor of an older week in place. A Dishonorable Kill on the last
-day of a week counts once in the lifetime total, where vmangos counts it twice until the next pass.
-
-`debug_set_honor` sets a Character's rank points and open week. `debug_roll_honor_day` ages every
-row by one day and `debug_roll_honor_week` closes every row's week at once.
+`conformance/features/pvp/pvp_flags_and_honor.toml`.
 
 ### Accounts and Sessions (`module/src/auth.rs`, `module/src/account_ownership.rs`)
 
@@ -933,10 +787,9 @@ refuses an expired row like an absent one, and `reap_sessions` deletes expired r
 minutes. `game_operator` is a singleton holding the one Operator identity, captured by
 `claim_operator`.
 
-`game_account_fence` and `game_account_character_owner` are retired Gateway tables in
-`module/src/retired.rs`, and nothing writes them. Module tests and the native check still open Account Claims in
-`game_account_claim`. Operator reducers that act for a Character take a `SessionActor`; a null
-ownership refuses a Character with an active Account Claim.
+Module tests and the native check still open Account Claims in `game_account_claim`. Operator
+reducers that act for a Character take a `SessionActor`; a null ownership refuses a Character with
+an active Account Claim.
 
 ### Character Migration (`module/src/character_migration.rs`)
 
@@ -974,11 +827,6 @@ is join order. `game_chat_channel_ban` holds bans, and `game_chat_channel_notice
 Channel Notice with its recipients. `realm_channel_op` runs every channel op from an op byte. The
 last member to leave deletes the channel with its password and bans.
 
-`game_character_contact` (public) holds friend and ignore rows.
-
-`game_channel_member`, `game_channel_event` and `game_whisper_event` in `module/src/retired.rs`
-are retired. Nothing writes them, and the repair after publish empties them.
-
 ### Buyback (`module/src/items/buyback.rs`)
 
 `game_buyback_item` holds a sold Item's complete instance and any paused Temporary Enchantment.
@@ -1013,23 +861,15 @@ references and receives local ids; the source deletion sweep releases each buyba
 and sends no destroy delivery for transported Items. Fresh login discards transported buyback,
 including after a sessionless Transfer; Package relocation clears it while making its source dormant.
 
-Both buyback tables are additive. The old `game_character_buyback` declaration and row layout stay
-for migration compatibility; no gameplay reads its snapshots. `debug_repair_after_publish` discards
-those rows and ends connected World Sessions without buyback state, so the client discards legacy
-objects and fields and a fresh login establishes the timestamp origin. Sessions with buyback state
-remain connected, including Sessions adopted by Handoff. Native World Port import refuses a
-missing buyback session row before adoption. Login also clears the Character's legacy rows. See
-[the buyback migration](danger-zones.md#buyback-migration) before updating an existing Realm.
-
 ### Mail (`module/src/mail.rs`, `mail_timer.rs`, `mail_text.rs`)
 
 `mail::store_letter` allocates Mail ids for new and arriving letters. It also reserves ids for
-imported Item Text, so text and future letters cannot collide. The END-appended header columns carry what the 1.12 inbox reads: `sender_kind`
-(the vanilla `MailMessageType`: 0 Character, 2 Auction, 3 Creature, 4 Gameobject), `sender_entry`
-(the auction house id, or the creature or gameobject entry), `check_flags` (the `MailCheckMask`
-bits except READ, which stays `was_read`), `mail_template_id` and `deliver_micros` (when the
-recipient can first see the Mail). Every default is a real value: a legacy row is a Character mail
-with no stored flags, visible since creation.
+imported Item Text, so text and future letters cannot collide. The header columns carry what the
+1.12 inbox reads: `sender_kind` (the vanilla `MailMessageType`: 0 Character, 2 Auction, 3 Creature,
+4 Gameobject), `sender_entry` (the auction house id, or the creature or gameobject entry),
+`check_flags` (the `MailCheckMask` bits except READ, which stays `was_read`), `mail_template_id` and
+`deliver_micros` (when the recipient can first see the Mail). Every default is a real value: a
+legacy row is a Character mail with no stored flags, visible since creation.
 
 `check_flags` also holds server-only bits above the five vanilla ones
 (`lyracore_shared::mail::CLIENT_CHECK_MASK`), and the codec never sends them. 0x20 is
@@ -1055,17 +895,14 @@ buyback releases its reference. A sale retains the reference until the Item is r
 every item snapshot (mail, trade, auction) keeps it.
 
 A letter and its attachment text travel between Shards as a Peer Call of the Mail kind in
-`game_peer_call`. `game_mail_forward`, the outbox from before Peer Calls, is written no more; it stays
-until its rows drain ([Mail outbox removal](danger-zones.md#mail-outbox-removal)).
-`game_mail_forward_retry` retains every parcel that was not accepted and routes it again, resolving
-the recipient's current World on the Realm. Both are private and survive Character logout, deletion
-and Transfer. Resident inboxes use `game_mail`.
+`game_peer_call`. `game_mail_forward_retry` retains every parcel that was not accepted and routes it
+again, resolving the recipient's current World on the Realm. Both are private and survive Character
+logout, deletion and Transfer. Resident inboxes use `game_mail`.
 
 `game_mail_escrow` and `game_mail_delivery` hold legacy cross-Shard Mail value. Only Character
 Transfer still writes `game_mail_escrow`, carrying the rows a source Shard holds; the repair after
-publish empties `game_mail_delivery`. World Session mail
-uses the forward outbox, and a Reward Letter inserts or forwards its Mail directly
-(`module/src/mail_reward.rs`).
+publish empties `game_mail_delivery`. World Session mail between Shards travels as Peer Calls, and a
+Reward Letter inserts or forwards its Mail directly (`module/src/mail_reward.rs`).
 
 ### Item slots (`module/src/items/tables.rs`)
 
@@ -1078,11 +915,9 @@ walk that keeps only some slots seeks them instead of reading every Item the Cha
 ### Repair cost (`module/src/items/tables.rs`)
 
 `game_durability_cost` holds `DurabilityCosts.dbc` as one row per item level and multiplier column:
-column 0..=20 is a weapon subclass and 21..=28 is an armor subclass. The key `id` is
-`item_level * 32 + multiplier_id`.
-`game_durability_quality` holds `DurabilityQuality.dbc`; an item quality reads row
-`(quality + 1) * 2`. Only the importer writes both. See
-[repair cost migration](danger-zones.md#repair-cost-migration).
+column 0..=20 is a weapon subclass and 21..=28 is an armor subclass. The key `id` is `item_level *
+32 + multiplier_id`. `game_durability_quality` holds `DurabilityQuality.dbc`; an item quality reads
+row `(quality + 1) * 2`. Only the importer writes both.
 
 ### Auctions (`module/src/auction.rs`)
 
@@ -1102,21 +937,16 @@ Every mail a bid, buyout, expiry, Cancellation or refused listing sends is an Au
 `game_auction_notice` is the matching live packet: one row per outbid, won, sold, expired, new-bid
 or removed notice, inserted in the same transaction as its mail and reaped by the event GC.
 
-
 In a sharded Realm, `game_auction` and its authoritative receipts and expiries live on the Realm.
 World receipts retain accepted sell identities for repeated packets; they do not own a Listing.
-`game_auction_transaction` is private World state keyed by operation id and indexed by Character.
-It retains the request, reserved copper and eventual outcome until settlement completes.
-Requests and answers travel as Peer Calls of the Auction kind in `game_peer_call`.
-`game_realm_auction_request` and `game_world_auction_answer`, the outboxes from before Peer Calls,
-are written no more and stay until their rows drain ([Auction outbox
-removal](danger-zones.md#auction-outbox-removal)). `game_auction_retry` schedules refunds that still
-need purse space; its `Deliver` rows, written before Peer Calls, run as Auction answers.
-`game_auction_deletion` fences late Auction requests until a pending Character deletion finishes.
-`game_auction_browse` is private World state keyed by connection: the one list request a World
-Session has in flight, deleted when its page or failure arrives and swept after 30 s.
-These six tables are additive; adding `game_auction_browse` disconnects no client. Existing row layouts remain unchanged. The migration and failure
-contracts are in [Auctions across World Shards](architecture.md#auctions-across-world-shards).
+`game_auction_transaction` is private World state keyed by operation id and indexed by Character. It
+retains the request, reserved copper and eventual outcome until settlement completes. Requests and
+answers travel as Peer Calls of the Auction kind in `game_peer_call`. `game_auction_retry` schedules
+refunds that still need purse space. `game_auction_deletion` fences late Auction requests until a
+pending Character deletion finishes. `game_auction_browse` is private World state keyed by
+connection: the one list request a World Session has in flight, deleted when its page or failure
+arrives and swept after 30 s. The failure contracts are in [Auctions across World
+Shards](architecture.md#auctions-across-world-shards).
 
 ### Guilds (`module/src/guild/`)
 
@@ -1138,29 +968,19 @@ PLAYER_GUILDID and PLAYER_GUILDRANK are not stored. The Module projects them fro
 Realm-owned; World Shards hold guild, rank and membership projections. `game_guild_sequence`
 keeps the highest allocated Realm guild id, including after disband.
 
-`game_guild_character` holds current connection facts, roster fields and private ignore snapshots
-on the Realm. Presence reports include stored roster fields for offline members.
+`game_guild_character` holds current connection facts, roster fields and private ignore snapshots on
+the Realm. Presence reports include stored roster fields for offline members.
 `game_guild_projection` retains guild revisions and disband records.
-`game_guild_membership_projection` retains each membership's own revision and optional member row;
-a missing member is a deletion record, not permission to restore an older roster. These records
-survive Transfer. `game_realm_guild_presence` is an IDC outbox. Guild commands travel as Peer Calls
-of the Guild kind in `game_peer_call`; `game_realm_guild_command`, the outbox from before them, is
-written no more and stays until its rows drain ([Guild outbox
-removal](danger-zones.md#guild-outbox-removal)).
-Guilds and memberships reach World Shards as [Peer Reports](architecture.md#peer-reports);
-`game_world_guild_update` and `game_guild_projection_retry` only drain rows queued before them. See [the guild migration procedure](architecture.md#guilds-across-world-shards) before
-using these tables on an existing Realm.
+`game_guild_membership_projection` retains each membership's own revision and optional member row; a
+missing member is a deletion record, not permission to restore an older roster. These records
+survive Transfer. Guild commands travel as Peer Calls of the Guild kind in `game_peer_call`. Guilds
+and memberships reach World Shards as [Peer Reports](architecture.md#peer-reports). See [Guilds
+across World Shards](architecture.md#guilds-across-world-shards).
 
-`game_guild_transaction` records one unsettled World request per Character, the id its call
-carries (`call_id`; the outbox row's id for a request from before Peer Calls), operation, debited
-copper and optional result. `game_guild_transaction_retry` schedules remaining-refund retries; a
-closure or reconciliation row there from before Peer Calls is sent again as a Guild call, or deleted
-when it cannot be sent, leaving the Petition to the next login's reconciliation. Transfer
-and deletion refuse while this state exists; it never travels in a Character export. Successful
-settlement deletes it.
-
-`game_guild_fee_hold` and
-`game_guild_fee_decision` are retired Gateway tables, and nothing writes them.
+`game_guild_transaction` records one unsettled World request per Character, the id its call carries
+(`call_id`), operation, debited copper and optional result. `game_guild_transaction_retry` schedules
+remaining-refund retries. Transfer and deletion refuse while this state exists; it never travels in
+a Character export. Successful settlement deletes it.
 
 ### Riding (`module/src/skill.rs`, `module/src/skilldata.rs`, `module/src/trainer.rs`)
 
@@ -1396,6 +1216,51 @@ pool rolling again when no other is free. The replacement's object is despawned 
 own respawn delay passes. A pooled chest in an Instance, or one without a respawn time, despawns in
 place like any chest.
 
+### Summoned GameObject spawns
+
+A World Source spawn with a negative `spawntimesecsmin` shows only while a script summons it.
+`game_gameobject_summoned_spawn` names it by guid. It loads despawned with no respawn time, the
+hidden state Game Events use, and an Instance copies it hidden. A Respawn GameObject command shows
+it and sets `respawn_at_micros` to when it hides again. When it hides, or when it is looted, it
+goes back to waiting with no respawn time. `game_gameobject_copy` maps an Instance copy to the
+world spawn it was made from, so a command that names a spawn finds the copy.
+
+### Conditions
+
+`game_gossip_condition` holds every vmangos `conditions` row. It keeps its gossip-era name:
+SpacetimeDB 2.14 renames no table, so a new name would drop the old table at the publish.
+`crates/lyracore-shared/src/condition.rs` evaluates it for every caller. A missing reference, a
+cycle, an unknown kind, a bad operand or a missing subject leaves the condition unavailable, and
+every caller treats an unavailable condition as failed. `condition_id` 0 always holds. The `gossip` family writes the table, so the other families' conditions read
+nothing until it is imported.
+
+| Caller | Target | Source | Checked |
+| --- | --- | --- | --- |
+| Gossip option, greeting | the Character | the gossip NPC | at the menu and the click |
+| Loot row | each looter | the corpse, chest or creature; none for an item or fishing | at the roll if grouped, then at the fill, view and take |
+| Vendor offer | the Character | the vendor | at the list and the purchase |
+| Quest `condition_id` | the Character | none | at the mark, the offer and the acceptance |
+| AreaTrigger teleport | the Character | the Character | at entry |
+| EventAI script event | the invoker, else the victim, else none | the creature | before the rule runs |
+
+A Character whose Account has a GM level sees every vendor offer and passes every AreaTrigger
+condition, as vmangos `IsGameMaster`.
+
+A grouped loot row follows vmangos `LootStoreItem::AllowedForTeam` at the roll: a root Team
+condition must name the loot owner's team, and a condition that reads no Character must hold with
+no target, or the member weighs nothing. Only body loot has an owner, the team of its looters. A
+chest, gathering node, skinning, fishing, item or pickpocket fill has none, as vmangos
+`TEAM_CROSSFACTION`: every Team condition passes the roll and equal-chance members are picked
+without their conditions. An ungrouped row is not checked at the roll. The import
+skips a reference row whose condition reads a Character, as vmangos `LoadLootTable` does, and gives
+a reference's condition to each item of it. Every dropped row's condition is then checked for each
+looter as target, as vmangos `LootItem::AllowedForPlayer`: held by none, the row is left out; by
+one of several, it is reserved for that looter; by some but not all, the shared row keeps
+`condition_id` and each taker is checked as it views and takes. A chest has no fixed looters, so
+its rows keep `condition_id` and every opener is checked. One fill reads each looter's subject,
+items, Auras, skills, quests and reputation at most once, whatever the number of rows; a fill with
+no conditional row reads nothing.
+
 ### Game events
 
 `module/src/game_events.rs` runs vmangos Game Events for spawns, creature data, quests, vendor
@@ -1406,8 +1271,7 @@ which its script runs instead of the calendar, and `disabled` an event vmangos d
 out of patch 1.12.
 `game_event_link` holds a Game Event Link: a creature spawn's source guid or a world GameObject's
 guid, its event, and `while_inactive` for a negative vmangos id. `game_event_pool` names a top-level
-GameObject pool that rolls only while its event runs. `game_event_quest` ties a quest to its event
-and `game_event_vendor_item` a vendor's item to the event its vmangos condition asks for.
+GameObject pool that rolls only while its event runs. `game_event_quest` ties a quest to its event.
 `game_event_creature_data` holds a vmangos `game_event_creature_data` row: the template, the three
 virtual equipment item entries and the start and end spells a creature spawn's source guid takes
 for its event, each 0 when the row leaves it as it is. `game_event_mail` holds a vmangos
@@ -1470,21 +1334,18 @@ givers show no mark and list no entry for it, start or end. An accept that meets
 requirement is refused with only the gossip close; a failed requirement sends its own message
 first, as vmangos `Player::CanTakeQuest` checks the event last. A Character who took it keeps it
 in the log when the event ends, and a turn-in request at its ender still rewards it, as in
-vmangos. A vendor item tied to an event is left out of the vendor's list and refused as an item the
-vendor does not sell while the event does not run. Both read the event's state at the moment of
-the request, not the minute pass.
+vmangos. It reads the event's state at the moment of the request, not the minute pass.
 
 A vmangos `CONDITION_ACTIVE_GAME_EVENT` holds while its event runs, as vmangos
 `GameEventMgr::IsActiveEvent`, and reversed while it does not, including while the event is
-unscheduled; an Operator hold counts. A gossip option's condition reads it through
-`game_gossip_condition` kind 12, alone or inside a compound condition. A `game_creature_loot` or
-`game_fishing_loot` row with a nonzero `event_entry` drops only while that event runs, or with
-`event_reversed` only while it does not. The condition is checked as the loot rolls. A refused
-ungrouped row still draws its chance and drops nothing. In a group, as vmangos `LootGroup::Roll`, a
-refused member weighs nothing, and the members with `equal_chance` (vmangos chance 0, stored as
-their share of what the explicit chances leave) share equally what the group holds beyond its
-allowed explicit chances; a group with every member allowed rolls its stored chances. An EventAI
-rule whose event condition is `event.N` or `not-event.N` checks the event, whoever invoked it.
+unscheduled; an Operator hold counts. Every [condition](#conditions) caller reads it as kind 12,
+alone or inside a compound condition, at the moment of its check; a vendor offer of an event is so
+left out of the list and refused while the event does not run. A refused ungrouped loot row still
+draws its chance and drops nothing. In a group, as vmangos `LootGroup::Roll`, a refused member
+weighs nothing, and the members with `equal_chance` (vmangos chance 0, stored as their share of
+what the explicit chances leave) share equally what the group holds beyond its allowed explicit
+chances; a group with every member allowed rolls its stored chances. An EventAI rule whose event
+condition is `event.N` or `not-event.N` checks the event, whoever invoked it.
 
 Each pass first follows every event's start, as vmangos `ApplyNewEvent` does. An event that runs
 and is not in `game_event_started` is recorded there, and each of its `game_event_mail` rows is
@@ -1523,8 +1384,9 @@ The `battlegrounds` Import Family owns five of them and loads them through the R
 
 - `game_battleground_template`: one battleground type, keyed by vmangos `BattleGroundTypeId` in
   `kind`. `alliance_start_loc` and `horde_start_loc` are `game_graveyard` ids; `alliance_start_o`
-  and `horde_start_o` are the facings vmangos keeps in `world_safe_locs_facing`. Nothing reads the
-  four win and lose spells yet.
+  and `horde_start_o` are the facings vmangos keeps in `world_safe_locs_facing`. The four win and
+  lose spells name the Marks of Honor a battle's end gives: the Module reads the item and count
+  from each spell's create-item effect instead of casting it.
 - `game_battlemaster`: the battleground type a creature entry is a battlemaster of.
 - `game_battleground_spawn`: one authored spawn that a Battleground Event shows and hides. `spawn`
   is the instance-zero identity the `creatures` or `gameobjects` family gave the spawn, and
@@ -1554,16 +1416,33 @@ The other tables are runtime state and belong to the Shard:
   Character has at most one row. `entered` is false until its client has loaded the map; only
   entered rows count as members of the side's Battleground Raid. A row and a
   `game_battleground_queue_player` row never share a `queue_slot` for one Character.
-- `game_battleground_object` names the Instance copy of each `game_battleground_spawn` row.
+- `game_battleground_opening` names the GameObject of a Character's open-lock cast at a
+  battleground's banner, keyed by the caster, until the `game_pending_cast` row `scheduled_id`
+  completes. A cancelled cast leaves its row until the caster's next opening or the battleground
+  goes.
+- `game_battleground_score` is one scoreboard row as it stood at the end, which MSG_PVP_LOG_DATA
+  shows from then on. The rows go with their battleground.
+- `game_battleground_object` names the Instance copy of each `game_battleground_spawn` row, and
+  each GameObject the rules make themselves: Arathi Basin's fifteen buffs, bound as event 255 with
+  their node as `variant`. `by_event` and `by_copy` serve the lookups by event and by GameObject.
 - `game_warsong_flag` is one flag of a Warsong Gulch battleground, keyed by
   `instance_id * 2 + side`. Exactly one of these holds: the flag stands at its base, `carrier`
   names a Character, `dropped` names its GameObject on the ground, or `due_micros` says when a
   captured flag respawns. The dropped GameObject's identity is `1 << 43 | key` in the GameObject
   low field, a band nothing else allocates.
+- `game_arathi_basin` is one Arathi Basin battleground's progress toward its next resource tick,
+  bonus honor and reputation for each side. `game_battleground.alliance_score` and `horde_score`
+  hold the resources.
+- `game_arathi_node` is one node of an Arathi Basin battleground, keyed by `instance_id * 8 + node`.
+  `state` is the node's Battleground Event variant: 0 neutral, 1 and 2 contested by the Alliance
+  and the Horde, 3 and 4 occupied by them. `previous` is the state before; `capture_due_micros` is
+  when a contested node becomes its side's. A buff's identity is `1 << 42 | instance_id * 16 + slot`
+  in the GameObject low field, a band nothing else allocates.
 
-`game_battleground_queue_player` and `game_battleground_player` are Character-owned. Deleting a
-Character takes it out of its queues and its battleground. Neither table travels in a Character
-Transfer: battlegrounds run only on a Realm of one Shard, where no Transfer happens.
+`game_battleground_queue_player`, `game_battleground_player`, `game_battleground_opening` and
+`game_battleground_score` are Character-owned. Deleting a Character takes it out of its queues, its
+battleground and the final scoreboard. None of them travels in a Character Transfer: battlegrounds
+run only on a Realm of one Shard, where no Transfer happens.
 
 ### Global cooldowns (`module/src/spell/tables.rs`)
 
@@ -1576,8 +1455,7 @@ category 133 cooldown. Cancelling a timed cast clears only its category.
 
 `game_global_cooldown` holds one row per caster and category, keyed by `by_caster_category`. It is
 public and transient: a row lingers after `ready_at` and is overwritten by the next cooldown in its
-category. It replaces `game_spell_cooldown`, which kept one row per caster and is retired. Packages
-claim `gcd_category`; a Package Delta without it gives a new spell category 0.
+category. Packages claim `gcd_category`; a Package Delta without it gives a new spell category 0.
 
 ### Aura interrupt bits
 
@@ -1597,8 +1475,7 @@ applied in the same Durable Request survives.
 
 The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, gains Divine
 Shield or Ice Block, or leaves the map loses the flag Aura, and the flag drops because its Aura
-left. Bits 3 to 6 exist only after a `spell` reimport; see
-[Battleground migration](danger-zones.md#battleground-migration).
+left.
 
 vmangos also fires these flags where the Module has no single place for the event: a taxi
 take-off for bit 3, an invisibility Aura and Feign Death for bit 5, and an unattackable Aura for
@@ -1819,9 +1696,6 @@ An impact lands as vmangos `CheckAtDelay` and `DoAllEffectOnTarget` land a delay
 
 The spell's table threat, PvP flag, weapon-roll reacts and Follow-up Casts happen at launch.
 
-A row stored before `carries_damage` and `effect_mask` were added reads `carries_damage` true and
-`effect_mask` 0, so it lands its damage alone.
-
 ### Combo finishers (`module/src/combo.rs`)
 
 A finisher is a Rogue or Druid spell whose `Spell.dbc` AttributesEx carries 0x0010_0000 or
@@ -1956,6 +1830,15 @@ delays. Every table here belongs to the Shard that simulates the creature, and a
 that Shard's rows, so a split Realm needs nothing more: each World Shard and Instance Shard
 imports the `casts` family as it imports its other world data.
 
+### Creature waypoints
+
+`game_creature_waypoint` keeps each vmangos `creature_movement` point: `wait_ms`, the
+`orientation` it turns to while it waits (100 keeps its facing), `wander_yd` and the
+`creature_movement_scripts` `script_id` an arrival starts. The importer writes a special path's
+points as points the patrol walks through. `game_creature_patrol` holds the waypoint a patroller
+last reached, which is where it returns to after combat, and the end of a wander at that point.
+A wait is a hold on `leg_ends_ms`, so a waiting patrol reads nothing.
+
 ### Pet autocast
 
 The private `game_pet_autocast` (`module/src/creatures/pet_spell.rs`) holds one row per
@@ -2007,14 +1890,56 @@ attack and interrupt its cast or channel (`call_off`); Passive also ends an atta
 Attack order on a unit the pet may attack gives the pet that victim at once and leaves a cast in
 progress. Stay, Defensive and Aggressive only store the state.
 
-The sense tick still chooses a pet's victim, stands it down, moves it and despawns it. A cast
-holds back only the follow leg: a casting pet still takes a victim, stands down, which also
-interrupts its cast, and is restaged to an owner on another map or Instance, which interrupts
-the cast too. Crowd control holds back everything. The sense tick also gives a pet with no row
-its due time, which is how a pet that was out at the publish that added the table starts. The
-row goes with the pet's entity (`despawn_creature_entity`, which a pet's death also reaches). It
-belongs to the Shard that simulates the pet and is rebuilt with the pet after a Transfer, so
-nothing crosses Shards.
+The sense tick still chooses a pet's victim, stands it down, moves it and despawns it. A cast holds
+back only the follow leg: a casting pet still takes a victim, stands down, which also interrupts its
+cast, and is restaged to an owner on another map or Instance, which interrupts the cast too. Crowd
+control holds back everything. The sense tick also gives a pet with no row its due time. The row
+goes with the pet's entity (`despawn_creature_entity`, which a pet's death also reaches). It belongs
+to the Shard that simulates the pet and is rebuilt with the pet after a Transfer, so nothing crosses
+Shards.
+
+### Charm
+
+A charm or a possession (`module/src/spell/charm/`) is derived from Auras, as a Form is. An
+`A_CONTROL` Aura of class `M_CHARM` holds the unit; the low byte of its `eff_p1` is the source aura:
+6 a charm, 2 a possession, 128 Eyes of the Beast, and 177 a charm for Chains of Kel'Thuzad (28410)
+alone. `game_charm` holds one row per held unit, keyed by `charmed_guid`: the charmer, the spell,
+that source aura as `kind`, the faction template the unit returns to, and a charmed Character's
+heartbeat draw. The row is written when the first such Aura lands and deleted when the last one
+ends, when either unit dies or leaves the world, and with a deleted Character. It is not in the
+Transfer manifest. A Character holds one charm, so a second one releases the first; a creature holds
+any number.
+
+While the row stands, `game_world_entity` of the held unit carries the charm:
+
+- `faction_template` is the charmer's, except under Eyes of the Beast.
+- A creature's `owner_guid` is its charmer, so every rule that reads a pet's owner reads the
+  charmer, and a creature that already has an owner cannot be charmed. A Character keeps
+  `owner_guid` 0; PvP, health, Loot Tag and area Aura rules read its charmer from `game_charm`
+  whenever that table has rows. A Character's charm on a Character, as the Gnomish Mind Control
+  Cap's, changes none of its flags, so no flag can stand in for that read. A creature's charm
+  always names its charmer in `owner_guid`, so a creature with no owner reads nothing.
+- `unit_flags` has `PLAYER_CONTROLLED` when the charmer is a Character, and lacks it on a Character
+  a creature charmed. A creature with that flag and an owner that is no Hunter pet or summoned pet
+  is a Character's charm; no row is read to tell.
+- `unit_flags` has `POSSESSED` under a possession.
+
+A Character's charm of a creature has a Pet Bar in `game_charm.bar_buttons` and `bar_spells`,
+built from the creature's `game_creature_charm_spell` rows; it goes with the row.
+`game_creature_charm_spell` is imported by the `pets` family from `creature_charm_spells`: the
+candidates of each of a creature's four charm slots, each with a share of 10,000, a cooldown
+range in seconds and `only_self_cast`, set when each implicit target A of the spell is the caster
+or none. A slot's spell is drawn when the creature is charmed.
+
+A charmed Character's charm Aura ticks every second. Each tick runs the body's action
+(`charm/body.rs`): it picks a victim, attacks and runs to it, or follows a Character charmer.
+
+Under a possession the possessor's client moves the unit. `game_native_motion_permit.character_guid`
+then names the possessed unit, so the Native Host relays the session's movement under that GUID.
+`game_native_client_mover` holds the unit a client last named in CMSG_SET_ACTIVE_MOVER, and only
+while that is not its own Character. A session without a permit moves a unit only when that client
+mover is the unit the Module gave it, so a packet sent before the client took or gave back the
+possessed unit moves nothing. See the [charm migration](danger-zones.md#charm-migration).
 
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
@@ -2024,35 +1949,9 @@ which contributes nothing. Amounts are flat points, except crit, hit, dodge, par
 use basis points, and regeneration, which uses points per five seconds. Spell power keeps a school
 mask.
 
-| Code | Contribution |
-| --- | --- |
-| 0 | Unknown |
-| 1 | Strength |
-| 2 | Agility |
-| 3 | Stamina |
-| 4 | Intellect |
-| 5 | Spirit |
-| 6 | Health |
-| 7 | Mana |
-| 8 | Holy resistance |
-| 9 | Fire resistance |
-| 10 | Nature resistance |
-| 11 | Frost resistance |
-| 12 | Shadow resistance |
-| 13 | Arcane resistance |
-| 14 | Armor |
-| 15 | Weapon damage |
-| 16 | Spell power |
-| 17 | Healing power |
-| 18 | Mana per five seconds |
-| 19 | Health per five seconds |
-| 20 | Crit |
-| 21 | Hit |
-| 22 | Defense |
-| 23 | Dodge |
-| 24 | Parry |
-| 25 | Block |
-| 26 | Combat spell: a Chance on Hit, no stat. `spell_id` is the spell. `amount` is its percent chance when `game_enchant_proc_rate` has no rate; zero means one proc per minute |
+The codes are the constants in `crates/lyracore-shared/src/item_property.rs`. Kind 26, a combat
+spell, is a Chance on Hit and no stat: `spell_id` is the spell, and `amount` is its percent chance
+when `game_enchant_proc_rate` has no rate; zero means one proc per minute.
 
 Each enchantment effect has key `(u64(enchant_id) << 8) | effect_index`. Indices reserve 64
 positions per client enchantment slot, and a referenced spell's three subeffects each reserve eight
@@ -2121,11 +2020,7 @@ generation is verified or imported again.
 
 ## 4. Row-level security
 
-The Module declares no `#[client_visibility_filter]`. Recount at any time:
-
-```bash
-rg -n '#\[client_visibility_filter' module/src --glob '*.rs'
-```
+The Module declares no `#[client_visibility_filter]`.
 
 An RLS filter applies only to a subscription made under a client identity. The Native Host
 connects in process as the Shard owner, which bypasses RLS. The Module decides what each client
@@ -2142,57 +2037,12 @@ Two constraints bind any filter added later:
 
 ## 5. Scheduled tables
 
-Scheduled reducers drive every periodic and deferred effect in the game. List them with:
+Scheduled reducers drive every periodic and deferred effect in the game. The scheduled tables are
+the `scheduled(..)` attributes in `module/src`, each naming its reducer.
 
-```bash
-rg -n 'scheduled\(' module/src --glob '*.rs'
-```
-
-| Scheduled table | Reducer | Cadence | Where |
-|---|---|---|---|
-| `game_motion_publish_schedule` | `publish_motion` | retired, not armed; a leftover row deletes itself | `motion.rs` |
-| `game_melee_schedule` | `tick_melee` | 100 ms; resolves only attacks whose swing check has passed | `combat/engage.rs` |
-| `game_duel_schedule` | `tick_duels` | 250 ms | `duel.rs` |
-| `game_taxi_flight_schedule` | `advance_taxi_flight` | per flyer, an interval each firing rewrites to reach the next 100 ms tick that lands, enters a route point or AOI cell, or passes the AOI viewer margin, else 1 s | `taxi.rs` |
-| `game_transport_carry_schedule` | `carry_transport_passengers` | 500 ms per Transport while it has Passengers, armed by boarding | `transport/mod.rs` |
-| `game_transport_crossing` | `cross_transport_map` | one-shot at a route's next map change, armed by `init`, `debug_repair_after_publish` and each firing | `transport/mod.rs` |
-| `game_creature_move_schedule` | `tick_creatures` | 125 ms in four guid slices, so each creature runs every 500 ms (proximity aggro every 2nd run, 1 s; sensing every 8th, about 4 s); the Realm-wide passes run with slice 0 | `creatures/tick/mod.rs` |
-| `game_ground_area_schedule` | `tick_ground_areas` | 100 ms while a Ground Area exists; the pass removes the row when none is left and the next cast arms it | `spell/tables.rs` |
-| `game_native_admission_tick` | `native_admission_tick` | 1 s while the Login Queue holds waiters | `native/admission.rs` |
-| `game_battleground_tick` | `tick_battlegrounds` | 1 s while a Battleground Queue entry or a battleground exists, armed by a queue join | `battleground/tables.rs` |
-| `game_aura_schedule` | `tick_auras` | 1 s | `spell/tables.rs` |
-| `game_breath_schedule` | `tick_breath` | 1 s | `breath.rs` |
-| `game_event_reaper_schedule` | `reap_movement_events` | 1 s (`EVENT_TTL_MICROS`) | `gc.rs` |
-| `game_transfer_reaper_schedule` | `reap_transfers` | 5 s, armed lazily | `transfer/mod.rs` |
-| `game_mail_escrow_reaper_schedule` | `reap_mail_escrows` | not armed; `debug_repair_after_publish` empties it | `mail_escrow.rs` |
-| `game_meeting_stone_reminder_schedule` | `remind_queued_parties` | 5 s; a queued Party hears `IN_PROGRESS` every 5 min | `meeting_stone/mod.rs` |
-| `game_away_revocation_check` | `check_away_revocations` | 5 s while a World Session is away, armed by world entry and `debug_repair_after_publish` | `native/replacement.rs` |
-| `game_native_member_stats` | `tick_native_member_stats` | 5 s per grouped native connection | `native/member_stats.rs` |
-| `game_pet_care_schedule` | `tick_pet_care` | 7.5 s | `creatures/pet_care.rs` |
-| `game_gateway_lease_reaper_schedule` | `reap_gateway_leases` | 15 s; closes expired Account Claims | `gw.rs` |
-| `game_native_logon_reaper` | `native_reap_logon_addresses` | 60 s, armed by a logon connection | `native/logon.rs` |
-| `game_instance_reaper_schedule` | `reap_instances` | 60 s | `instance.rs` |
-| `game_event_schedule` | `tick_game_events` | 60 s | `game_events.rs` |
-| `game_honor_roll_schedule` | `roll_honor` | 60 s; rolls once the UTC day has changed | `honor/mod.rs` |
-| `game_session_reaper_schedule` | `reap_sessions` | 5 min, armed by `establish_session` | `auth.rs` |
-| `game_weather_schedule` | `tick_weather` | 10 min | `weather.rs` |
-| `game_pending_cast` | `fire_pending_cast` | one-shot at cast completion | `spell/tables.rs` |
-| `game_pending_spell_impact` | `fire_spell_impact` | one-shot at projectile landing | `spell/tables.rs` |
-| `game_ranged_impact_schedule` | `ranged_impact` | one-shot at shot landing | `combat/engage.rs` |
-| `game_pvp_flag_timer` | `expire_pvp_flag` | one-shot 5 min after a Character's PvP Flag was last refreshed; a held flag re-arms it | `pvp.rs` |
-| `game_auction_expiry` | `expire_auction` | one-shot at listing expiry | `auction.rs` |
-| `game_instance_removal` | `expire_instance_removal` | one-shot 60 s after an Instance Removal starts | `instance.rs` |
-| `game_mail_timer` | `fire_mail_timer` | one-shot at a Mail's delivery, then at its expiry | `mail_timer.rs` |
-| `game_summoning_ritual_schedule` | `advance_summoning_ritual` | one-shot at a Summoning Ritual's spell completion, else at its channel's end | `summoning_ritual.rs` |
-| `game_creature_ai_summon_expiry` | `expire_eventai_summon` | one-shot at summon lifetime end | `creatures/eventai/mobility.rs` |
-| `game_creature_ai_forced_despawn` | `fire_eventai_forced_despawn` | one-shot at the authored despawn time | `creatures/eventai/mobility.rs` |
-| `game_creature_ai_relay_continuation` | `resume_relay_run` | one-shot at the authored relay delay | `creatures/eventai/relay.rs` |
-| `game_creature_ai_relay_arrival` | `resume_relay_arrival` | one-shot on movement completion | `creatures/eventai/relay.rs` |
-
-`init` inserts the interval rows (`arm_interval_schedules` in `module/src/seed.rs`). The transfer,
-mail-escrow, session and native logon reapers, the native admission and member-stat ticks, the
-battleground tick, the away revocation check and the Transport carry schedules are armed by their own entry points, lazily and idempotently. Scheduled
-reducers check `ctx.sender() == ctx.database_identity()`, so nothing outside can drive them.
+`init` inserts the interval rows (`arm_interval_schedules` in `module/src/seed.rs`). Other schedules
+are armed by their own entry points, lazily and idempotently. Scheduled reducers check `ctx.sender()
+== ctx.database_identity()`, so nothing outside can drive them.
 
 In a conformance build the virtual clock drives every scheduled table that is not marked
 `virtual_clock_exempt!`. The build generates that registry; see
@@ -2209,20 +2059,13 @@ quantize itself for a slower cadence.
 
 ## 6. Descriptor field indices
 
-Every `SMSG_UPDATE_OBJECT` field needs its `uint32` index for build 5875. The indices, and the
-GUID fields of each object type, are hand-authored constants in
-`crates/lyracore-protocol/src/codec/update_mask.rs`, module `idx`, taken from vmangos
-`UpdateFields_1_12_1.h`. No generated setter takes part.
-
-`crates/lyracore-protocol/src/codec/update_object.rs` writes every CREATE and VALUES block from
-those indices, and `world::encode` refuses an `SMSG_UPDATE_OBJECT`. The generated
-`wow_world_messages` update-mask types expose only slot 0 of each indexed descriptor array, so
-auras (48 slots), quest-log counters (20 slots × 3) and multi-field item descriptors could not go
-through them. `tests/fixtures/update-object-5875.txt` pins the bodies the generated path wrote
-before the writer replaced it; [Benilla compatibility](./benilla-compatibility.md#update-objects)
-says what it covers. The two rules that crash the client, partial VALUES without
-`OBJECT_FIELD_TYPE` and the faction-standing reputation index, are in
-[danger zones](./danger-zones.md) §1.
+Every `SMSG_UPDATE_OBJECT` field index for build 5875, and the GUID fields of each object type, is a
+hand-authored constant in module `idx` of `crates/lyracore-protocol/src/codec/update_mask.rs`, taken
+from vmangos `UpdateFields_1_12_1.h`. `crates/lyracore-protocol/src/codec/update_object.rs` writes
+every CREATE and VALUES block from those indices, and `world::encode` refuses an
+`SMSG_UPDATE_OBJECT`. The generated `wow_world_messages` update-mask types expose only slot 0 of
+each indexed descriptor array, so auras, quest-log counters and multi-field item descriptors cannot
+go through them. The two rules that crash the client are in [danger zones](./danger-zones.md) §1.
 
 ## 7. The seeded fixture
 
@@ -2245,16 +2088,17 @@ transaction, so a partial seed never persists.
 Real world content is not seeded. It comes from the importer; see
 [`data-ingestion.md`](./data-ingestion.md).
 
+## 8. Spell effect rules
+
 ### Equip aura support
 
-`game_world_entity.sheet_ap_modifiers` and `sheet_ranged_ap_modifiers` cache the wire AP
-breakdown. The low signed-16 half is the positive modifier and the high signed-16 half is the
-negative modifier. They are END-appended with zero defaults and refreshed by publish repair.
-The ranged base AP stays separate and exists for every Character, with or without a launcher.
-Damage uses the signed total scaled by `1 + multiplier`, where `sheet_ap_multiplier` and
-`sheet_ranged_ap_multiplier` hold the multiplier the client receives; both CREATE and VALUES
-retain the individual modifier halves. `sheet_ap_base` and `sheet_ranged_ap` store the bits of a
-signed base. Priests, mages and warlocks ignore ranged AP Auras, flat and percent.
+`game_world_entity.sheet_ap_modifiers` and `sheet_ranged_ap_modifiers` cache the wire AP breakdown.
+The low signed-16 half is the positive modifier and the high signed-16 half is the negative
+modifier. The ranged base AP stays separate and exists for every Character, with or without a
+launcher. Damage uses the signed total scaled by `1 + multiplier`, where `sheet_ap_multiplier` and
+`sheet_ranged_ap_multiplier` hold the multiplier the client receives; both CREATE and VALUES retain
+the individual modifier halves. `sheet_ap_base` and `sheet_ranged_ap` store the bits of a signed
+base. Priests, mages and warlocks ignore ranged AP Auras, flat and percent.
 
 `game_world_entity.swing_time_ms` and `off_hand_swing_time_ms` cache the public attack time
 fields with swing speed Auras applied, each Aura's percent folded in turn as vmangos does (a creature's off hand equals its main hand). `recompute_sheet` refreshes
@@ -2279,53 +2123,47 @@ spell or baseline combat calculation is complete.
 
 Unsupported cast effects import as `A_INERT` (0xB9). They keep their Aura holder, icon, duration,
 refresh, stack limit and dispel behavior; no numeric consumer reads this kind. This does not enable
-those effects on equipment. Arcane Elixir, Greater Arcane Elixir and Ephemeral Power now add magic damage;
-Curse of Weakness reduces physical weapon damage. Dampen and Amplify Magic modify incoming
-spell damage and healing by school. They replace each other. The spell plan imports source
-stack groups for school modifiers, including Arcane versus Greater Arcane Elixir. The zero-default
-END column `game_spell_group.power_rank` preserves each source group's stronger-spell order.
-Groups with zero power ranks retain their existing magnitude comparisons. A cast checks every
-source group before it removes conflicting auras; a refusal preserves the active spell.
-Aspect of the Hawk contributes only its ranged AP to the separate ranged field. Unrestricted crit
-checks only the source equipment class of -1; masks are ignored in that case, including Recklessness
-and Elixir of the Mongoose. Ranged AP uses the class formula, and ranged damage retains its fraction
-on the wire. The sheet sends both melee and ranged crit percentages, using each attack slot's weapon skill.
+those effects on equipment. Arcane Elixir, Greater Arcane Elixir and Ephemeral Power now add magic
+damage; Curse of Weakness reduces physical weapon damage. Dampen and Amplify Magic modify incoming
+spell damage and healing by school. They replace each other. The spell plan imports source stack
+groups for school modifiers, including Arcane versus Greater Arcane Elixir.
+`game_spell_group.power_rank` preserves each source group's stronger-spell order. Groups with zero
+power ranks retain their existing magnitude comparisons. A cast checks every source group before it
+removes conflicting auras; a refusal preserves the active spell. Aspect of the Hawk contributes only
+its ranged AP to the separate ranged field. Unrestricted crit checks only the source equipment class
+of -1; masks are ignored in that case, including Recklessness and Elixir of the Mongoose. Ranged AP
+uses the class formula, and ranged damage retains its fraction on the wire. The sheet sends both
+melee and ranged crit percentages, using each attack slot's weapon skill.
 
-`game_spell` END-appends source equipment class, subclass and inventory masks, attribute words
-3 and 4, and damage class. The importer computes missing damage and healing coefficients from
-the source cast time, channel duration, direct/periodic split, area targets, extra effects and
-spell level. Explicit coefficients already include level penalties. The pinned Reference uses
-no caster-level downranking factor. Intellect contributes spell crit, not spell damage or healing.
-Damage-only bonuses do not increase healing. Physical nonweapon spells such as Eviscerate
-use their source coefficients too. Area and pet-area modifier shapes remain inert until their
-propagation is supported. Seal of Righteousness uses its source weapon-speed
-base and 0.10 one-hand / 0.125 two-hand coefficient; the judgement Dummy remains a holder.
-Physical flat damage enters each weapon slot once;
-weapon-restricted magic bonuses do not become general spell power. Flat incoming magic damage
-and healing reductions cannot remove more than half the spell's pre-mitigation amount.
-A [Ground Area](#ground-areas) takes the caster's outgoing spell power at the cast, and each tick
-of its Aura applies the unit's incoming modifiers. `game_ground_area.effect_id` names the effect
-whose Aura the area gives. `game_ground_area.by_caster` finds the caster's channelled Ground Areas
-when its channel ends, and all of its Ground Areas when it changes map or Instance or leaves the
-world. A Character or creature
+The importer computes missing damage and healing coefficients from the source cast time, channel
+duration, direct/periodic split, area targets, extra effects and spell level. Explicit coefficients
+already include level penalties. The pinned Reference uses no caster-level downranking factor.
+Intellect contributes spell crit, not spell damage or healing. Damage-only bonuses do not increase
+healing. Physical nonweapon spells such as Eviscerate use their source coefficients too. Area and
+pet-area modifier shapes remain inert until their propagation is supported. Seal of Righteousness
+uses its source weapon-speed base and 0.10 one-hand / 0.125 two-hand coefficient; the judgement
+Dummy remains a holder. Physical flat damage enters each weapon slot once; weapon-restricted magic
+bonuses do not become general spell power. Flat incoming magic damage and healing reductions cannot
+remove more than half the spell's pre-mitigation amount. A [Ground Area](#ground-areas) takes the
+caster's outgoing spell power at the cast, and each tick of its Aura applies the unit's incoming
+modifiers. `game_ground_area.effect_id` names the effect whose Aura the area gives.
+`game_ground_area.by_caster` finds the caster's channelled Ground Areas when its channel ends, and
+all of its Ground Areas when it changes map or Instance or leaves the world. A Character or creature
 that changes map or Instance or leaves the world also loses its travelling spells, through
-`game_pending_spell_impact.by_caster`, and each single-target Aura it cast on another unit or another
-unit cast on it, as vmangos `Unit::CleanupsBeforeDelete` and `Unit::RemoveFromWorld` do. A
-single-target Aura is one whose spell carries the `SINGLE_TARGET_AURA` custom flag. vmangos ends
-the travelling spells of a Character that changes map through `InterruptNonMeleeSpells` in
-`Player::ExecuteTeleportFar`; dropping them also ends any older impact still in flight.
-The native CREATE and aura VALUES send all seven signed positive/negative damage fields and
-float percent multipliers. `game_item_template.damage_school` END-appends the source
-`dmg_type1` index (zero defaults to physical). Wand attacks use that school for spell crit,
-ignore flat spell power, and retain the school on a projectile already in flight.
-Damage display fields are derived from active auras and need no new durable cache.
+`game_pending_spell_impact.by_caster`, and each single-target Aura it cast on another unit or
+another unit cast on it, as vmangos `Unit::CleanupsBeforeDelete` and `Unit::RemoveFromWorld` do. A
+single-target Aura is one whose spell carries the `SINGLE_TARGET_AURA` custom flag. vmangos ends the
+travelling spells of a Character that changes map through `InterruptNonMeleeSpells` in
+`Player::ExecuteTeleportFar`; dropping them also ends any older impact still in flight. The native
+CREATE and aura VALUES send all seven signed positive/negative damage fields and float percent
+multipliers. `game_item_template.damage_school` is the source `dmg_type1` index (0 is physical).
+Wand attacks use that school for spell crit, ignore flat spell power, and retain the school on a
+projectile already in flight. Damage display fields are derived from active auras and need no new
+durable cache.
 
-`game_world_entity.sheet_ranged_dmg_min_fraction` and `sheet_ranged_dmg_max_fraction` are
-zero-default END-appended caches for the fractional parts. The existing integer damage columns and
-Character Transfer layout stay unchanged. The zero-default END cache `sheet_ranged_crit_bp`
-keeps ranged crit separate from melee crit and refreshes when the ranged weapon skill changes.
-Publish repair refreshes these projections; see
-[the migration order](danger-zones.md#equip-spell-migration).
+`game_world_entity.sheet_ranged_dmg_min_fraction` and `sheet_ranged_dmg_max_fraction` cache the
+fractional parts of ranged damage, and `sheet_ranged_crit_bp` keeps ranged crit separate from melee
+crit and refreshes when the ranged weapon skill changes.
 
 `game_player_skill.current` stores earned progress without bonuses; `max_rank` stores the level
 or profession cap. A new weapon, ranged, unarmed or defense skill starts at 1 with a cap of five
@@ -2534,12 +2372,13 @@ A Spell's `mechanic` and an effect's `effect_mechanic` (zero names none) carry t
 mechanic, as vmangos `SharedDefines.h` numbers it: 5 is fear, 7 root, 12 stun, 17 polymorph. So does
 an `A_IMMUNITY` row with `p0_kind` `P_MECHANIC`: aura 77 keeps its misc value, and aura 147 keeps
 its mask, with the source aura id in the low byte of `p1`. An `A_CONTROL` row's `p0` is not a
-Spell.dbc mechanic but a control class (`M_STUN`, `M_ROOT`, `M_FEAR`, `M_POLY`), which several
-mechanics share: it picks the unit's control state and its diminishing-returns category, and no
-immunity reads it. Its `p1` keeps the source aura id (`EffectApplyAuraName`), and its Aura copies
-it to `eff_p1`. `M_POLY` covers confuse, charm, possess, pacify and Gouge's stun; the Module reads
-the source aura to release a Character's loot on a confuse, charm, possess or stun but not on a
-pacify, as vmangos does.
+Spell.dbc mechanic but a control class (`M_STUN`, `M_ROOT`, `M_FEAR`, `M_POLY`, `M_CHARM`), which
+several mechanics share: it picks the unit's control state and its diminishing-returns category, and
+no immunity reads it. Its `p1` keeps the source aura id (`EffectApplyAuraName`), and its Aura copies
+it to `eff_p1`. `M_POLY` covers confuse, pacify and Gouge's stun, and holds the unit in place.
+`M_CHARM` covers charm, possess, Eyes of the Beast and the area charm, and does not: the
+[charm](#charm) moves the unit. The Module reads the source aura to release a Character's loot on a
+confuse, charm, possess or stun but not on a pacify, as vmangos does.
 
 A target is immune to a whole cast when it holds an immunity Aura that names the Spell's `mechanic`,
 before the hit roll and before any effect runs, as vmangos `IsImmuneToSpell` decides. It is immune
