@@ -288,8 +288,8 @@ obligations.
 `game_package_relocation` retains the source request, entrance and authority snapshot, and result.
 It is Shard-owned: source Character cleanup must not discard the completion that the Package polls.
 `game_package_arrival` holds the exact Transfer and source that may release an imported body. It is
-deleted with successful release. Import, Moved and Release travel as Peer Calls. Both tables are
-private. See [Package relocation ordering](character-transfer.md#package-relocation).
+deleted with successful release. Import, Moved and Release travel as Peer Calls of kind 13. Both
+tables are private. See [Package relocation ordering](character-transfer.md#package-relocation).
 
 ### Stuck Transfers (`module/src/native/transfer.rs`)
 
@@ -397,8 +397,10 @@ announces it; the taxi menu opens only on a known node. A status query only read
 
 `game_active_taxi_flight` has at most one row per Character, because `character_guid` is its
 primary key. A successful activation creates the row in the same transaction that deducts the
-fare, so a duplicate activation sees the row before it can charge again. The Module queues the
-activation reply before it arms the flight schedule. `game_taxi_flight_schedule` is the route clock:
+fare, so a duplicate activation sees the row before it can charge again. `fare_modifier` is the
+reputation and Honor Rank price modifier of the flight master's faction; each later leg pays by it.
+The Module queues the activation reply before it arms the flight schedule.
+`game_taxi_flight_schedule` is the route clock:
 one row per flyer, an interval that each firing rewrites with its wait to the next due tick. A
 firing moves the flyer to its place on the route, then waits for the first 100 ms tick that lands,
 enters a route point, moves the flyer to another AOI cell, or takes it past its AOI viewer's
@@ -2427,6 +2429,22 @@ which is how Fear Ward is used up: it fires on any spell whose header mechanic i
 the result. A cast an aura started runs no such pass, a harmful item cast runs it, and a helpful spell raises no
 proc event. A finisher refused whole keeps its combo points.
 
+### Effect and state immunity
+
+An effect immunity (aura 37) or a state immunity (aura 38) imports as an `A_IMMUNITY` row with
+`p0_kind` `P_RAW`: `p0` is the Spell.dbc effect or aura type it names, and `p1` the source aura id.
+An effect lands on a unit that holds one naming its source, with the polarity rule of
+[mechanic numbering](#mechanic-numbering), as vmangos `IsImmuneToSpellEffect` decides. A row keeps
+its source effect only for a kind that one effect makes (`source_effect` in
+`module/src/spell/control.rs`), and its source aura type in `p1` for `A_CONTROL`, `A_FLAG` and
+`A_IMMUNITY`, or by kind for a periodic heal, a leech, Stealth and a transform. An immunity to any
+other source refuses nothing.
+
+A creature's template adds the immunities vmangos `Creature::InitEntry` gives its type: a mechanical
+creature (9) refuses heals, periodic heals and periodic leeches, and with an elemental one (4) every
+poison and disease. A creature immune to taunt refuses the `E_TAUNT` effect (Spell.dbc 114) and the
+taunt Aura (11), an `A_FLAG` that forces no victim; an `E_THREAT` effect (63) still adds its threat.
+
 ### Immunity purge
 
 `game_spell.attributes_ex` is the verbatim Spell.dbc AttributesEx. A Spell with
@@ -2440,7 +2458,7 @@ item's Aura.
 | --- | --- |
 | Mechanic (77) or mechanic mask (147) | Spell `mechanic` or effect `effect_mechanic` is named; a Spell with `SPELL_ATTR_NO_IMMUNITIES` stays |
 | School (39), on a helpful Spell only | Spell is harmful and its school is in the mask; a Spell with `SPELL_ATTR_NO_IMMUNITIES` stays |
-| State (38) | source aura id is the type; only `A_CONTROL`, `A_FLAG` and `A_IMMUNITY` Auras keep it in `eff_p1` |
+| State (38) | source aura type is the type, as [effect and state immunity](#effect-and-state-immunity) reads it |
 | Dispel (41) | Spell `dispel_type` is the type, or Magic, Curse, Disease or Poison for type 7 |
 
 State and dispel purges spare no `SPELL_ATTR_NO_IMMUNITIES` Spell, as in vmangos.

@@ -8,13 +8,15 @@ use lyracore_shared::spell::taxonomy::{
 };
 use spacetimedb::ReducerContext;
 
-use super::control::{is_mechanic_immunity_mask, SOURCE_AURA_MASK, SPELL_ATTR_NO_IMMUNITIES};
+use super::control::{
+    is_mechanic_immunity_mask, source_aura, SOURCE_AURA_MASK, SOURCE_STATE_IMMUNITY,
+    SPELL_ATTR_NO_IMMUNITIES,
+};
 use super::school_immunity::SOURCE_SCHOOL_IMMUNITY;
 use super::{auras_on, is_action_blocked, shed_auras};
 use crate::{game_spell, game_spell_effect, Aura, Spell, SpellEffect};
 
 const SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT: u32 = 0x8000;
-const SOURCE_STATE_IMMUNITY: i32 = 38;
 const SOURCE_DISPEL_IMMUNITY: i32 = 41;
 const DISPEL_ALL: i32 = 7;
 // vmangos DISPEL_ALL_MASK: Magic, Curse, Disease and Poison.
@@ -54,10 +56,7 @@ impl Purge {
         match *self {
             Self::Mechanics(mask) => !unaffected && mechanics_of(ctx, aura, spell) & mask != 0,
             Self::Schools(mask) => !unaffected && spell.school_mask & mask != 0 && spell.negative(),
-            Self::AuraType(source_aura) => {
-                matches!(aura.eff_kind, A_CONTROL | A_FLAG | A_IMMUNITY)
-                    && aura.eff_p1 & SOURCE_AURA_MASK == source_aura
-            }
+            Self::AuraType(aura_type) => source_aura(aura.eff_kind, aura.eff_p1) == Some(aura_type),
             Self::DispelTypes(mask) => dispel_in(mask, spell),
         }
     }
