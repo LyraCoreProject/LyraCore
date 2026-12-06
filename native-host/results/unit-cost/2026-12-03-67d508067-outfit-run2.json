@@ -1,0 +1,2841 @@
+{
+  "date": "2026-12-03T01:07:23+00:00",
+  "tool_commit": "67d508067e5d156f68b3c161ae90d9d9b3a1cebb",
+  "host_binary_sha256": "0d698fa2b78538dd0811ff95b6c24fdd8eac7326f059f20c4b7c0d52f8da2020",
+  "module_sha256": "116b557184694796f8f6c33a664017a87034ae47cd203c5ccd0f3cac64c8455a",
+  "cpu_model": "Intel(R) Core(TM) i7-7820HQ CPU @ 2.90GHz",
+  "cpu_threads": 8,
+  "python": "3.14.8",
+  "label": "67d508067",
+  "parameters": {
+    "characters": 40,
+    "creatures": 800,
+    "groups": 4,
+    "group_spacing": 200,
+    "radius": 60,
+    "pairs": 40,
+    "warmup": 10,
+    "seconds": 60,
+    "repeat": 2,
+    "hz": 2,
+    "speed": 7,
+    "run_length": 40,
+    "outfit": true
+  },
+  "wall_seconds": 445.47309515508823,
+  "missing_metrics": [],
+  "notes": [
+    "Firings are the count of spacetime_reducer_plus_query_duration_sec. spacetime_num_txns_total counts two transactions per committed firing (the write and the read that evaluates subscriptions), so it is not used.",
+    "Duration runs from the start of the write transaction, so it includes the wait for the write lock and subscription evaluation. The Host queue before the transaction is not in it. Its buckets are the Prometheus defaults, 5 ms and up, so the p95 is a coarse bound.",
+    "CPU per firing is the spacetime_txn_cpu_time_sec sum over firings. It adds the write and the read transaction and leaves out the lock wait.",
+    "Busy ms/s is the duration sum per second. It ranks the largest costs.",
+    "Rows and index entries are the counters SpacetimeDB derives at commit: index entries are row versions times the indexes of the table, and an update equal to the committed row counts nothing. They are not measured work.",
+    "Rows count inserts plus deletes, so an update counts 2 rows."
+  ],
+  "phases": {
+    "idle": {
+      "windows": [
+        {
+          "seconds": 30.386288790032268,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 242,
+              "mean_ms": 8.566850132231405,
+              "p95_bound_ms": 25.0,
+              "cpu_ms_per_firing": 8.529790921487615,
+              "busy_ms_per_second": 68.22740830002486
+            },
+            "tick_melee": {
+              "firings": 302,
+              "mean_ms": 0.15250300000000017,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.13174789735099343,
+              "busy_ms_per_second": 1.515680520192645
+            },
+            "tick_duels": {
+              "firings": 121,
+              "mean_ms": 0.06613870247933878,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.06199067768595044,
+              "busy_ms_per_second": 0.2633682268768925
+            },
+            "reap_movement_events": {
+              "firings": 30,
+              "mean_ms": 0.12310676666666663,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.12018066666666663,
+              "busy_ms_per_second": 0.12154175936126477
+            },
+            "tick_auras": {
+              "firings": 30,
+              "mean_ms": 0.0959506666666666,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.09345236666666668,
+              "busy_ms_per_second": 0.0947308840474211
+            },
+            "tick_breath": {
+              "firings": 30,
+              "mean_ms": 0.032307266666666674,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.030626833333333325,
+              "busy_ms_per_second": 0.03189655724979276
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.11371400000000002,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.107697,
+              "busy_ms_per_second": 0.022453679839435095
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.045017249999999995,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.042081999999999994,
+              "busy_ms_per_second": 0.005925995150124049
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.015359,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.014778000000000003,
+              "busy_ms_per_second": 0.0010109164765812581
+            }
+          },
+          "tables": {
+            "game_character_regeneration": {
+              "rows": 1200,
+              "index_entries": 2400,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 600,
+                  "deleted": 600,
+                  "index_inserted": 1200,
+                  "index_deleted": 1200,
+                  "rows": 1200,
+                  "index_entries": 2400,
+                  "firings": 302,
+                  "rows_per_firing": 3.9735099337748343,
+                  "index_entries_per_firing": 7.947019867549669
+                }
+              },
+              "rows_per_second": 39.491495927388165,
+              "index_entries_per_second": 78.98299185477633
+            },
+            "game_world_entity": {
+              "rows": 560,
+              "index_entries": 3920,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 280,
+                  "deleted": 280,
+                  "index_inserted": 1960,
+                  "index_deleted": 1960,
+                  "rows": 560,
+                  "index_entries": 3920,
+                  "firings": 242,
+                  "rows_per_firing": 2.3140495867768593,
+                  "index_entries_per_firing": 16.198347107438018
+                }
+              },
+              "rows_per_second": 18.429364766114478,
+              "index_entries_per_second": 129.00555336280135
+            },
+            "game_creature_tick_cursor": {
+              "rows": 484,
+              "index_entries": 484,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 242,
+                  "deleted": 242,
+                  "index_inserted": 242,
+                  "index_deleted": 242,
+                  "rows": 484,
+                  "index_entries": 484,
+                  "firings": 242,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 15.928236690713227,
+              "index_entries_per_second": 15.928236690713227
+            },
+            "game_native_packet": {
+              "rows": 280,
+              "index_entries": 280,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 280,
+                  "deleted": 0,
+                  "index_inserted": 280,
+                  "index_deleted": 0,
+                  "rows": 280,
+                  "index_entries": 280,
+                  "firings": 242,
+                  "rows_per_firing": 1.1570247933884297,
+                  "index_entries_per_firing": 1.1570247933884297
+                }
+              },
+              "rows_per_second": 9.214682383057239,
+              "index_entries_per_second": 9.214682383057239
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 242,
+                  "rows_per_firing": 0.12396694214876033,
+                  "index_entries_per_firing": 0.12396694214876033
+                }
+              },
+              "rows_per_second": 0.9872873981847041,
+              "index_entries_per_second": 0.9872873981847041
+            },
+            "st_sequence": {
+              "rows": 14,
+              "index_entries": 14,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 7,
+                  "deleted": 7,
+                  "index_inserted": 7,
+                  "index_deleted": 7,
+                  "rows": 14,
+                  "index_entries": 14,
+                  "firings": 242,
+                  "rows_per_firing": 0.05785123966942149,
+                  "index_entries_per_firing": 0.05785123966942149
+                }
+              },
+              "rows_per_second": 0.46073411915286194,
+              "index_entries_per_second": 0.46073411915286194
+            }
+          },
+          "per_second": {
+            "rows_scanned": 31439.574822752995,
+            "index_seeks": 63972.89953479494,
+            "bytes_written": 4783.50617294471
+          },
+          "commit_log_bytes_per_second": 10995.979216442021,
+          "host_cpu_cores": 0.08095756665114577,
+          "driver_cpu_cores": 0.011170630357180904
+        },
+        {
+          "seconds": 30.43388745910488,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 244,
+              "mean_ms": 8.600745901639351,
+              "p95_bound_ms": 25.0,
+              "cpu_ms_per_firing": 8.576759106557377,
+              "busy_ms_per_second": 68.95543669273084
+            },
+            "tick_melee": {
+              "firings": 306,
+              "mean_ms": 0.12986811111111143,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.11725097385620921,
+              "busy_ms_per_second": 1.3057694996539533
+            },
+            "tick_duels": {
+              "firings": 123,
+              "mean_ms": 0.060379284552845566,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.05587910569105694,
+              "busy_ms_per_second": 0.2440257430135886
+            },
+            "reap_movement_events": {
+              "firings": 31,
+              "mean_ms": 0.10386374193548388,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.10230032258064517,
+              "busy_ms_per_second": 0.10579575167078245
+            },
+            "tick_auras": {
+              "firings": 31,
+              "mean_ms": 0.09709364516129042,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0929856129032258,
+              "busy_ms_per_second": 0.0988997217014921
+            },
+            "tick_breath": {
+              "firings": 31,
+              "mean_ms": 0.027903677419354848,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.02649851612903226,
+              "busy_ms_per_second": 0.028422724542250838
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.06660116666666666,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.06453683333333331,
+              "busy_ms_per_second": 0.013130330475755566
+            },
+            "roll_honor": {
+              "firings": 1,
+              "mean_ms": 0.27995899999999996,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.27620000000000006,
+              "busy_ms_per_second": 0.009198923416411755
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.04859375,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.04682725,
+              "busy_ms_per_second": 0.0063867949916417595
+            },
+            "reap_instances": {
+              "firings": 1,
+              "mean_ms": 0.041591,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.041147,
+              "busy_ms_per_second": 0.0013666016231376073
+            },
+            "tick_game_events": {
+              "firings": 1,
+              "mean_ms": 0.034238,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.033555999999999996,
+              "busy_ms_per_second": 0.0011249959455888387
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.013365000000000005,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0126385,
+              "busy_ms_per_second": 0.0008782972611013983
+            }
+          },
+          "tables": {
+            "game_character_regeneration": {
+              "rows": 1244,
+              "index_entries": 2488,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 622,
+                  "deleted": 622,
+                  "index_inserted": 1244,
+                  "index_deleted": 1244,
+                  "rows": 1244,
+                  "index_entries": 2488,
+                  "firings": 306,
+                  "rows_per_firing": 4.065359477124183,
+                  "index_entries_per_firing": 8.130718954248366
+                }
+              },
+              "rows_per_second": 40.875487946507256,
+              "index_entries_per_second": 81.75097589301451
+            },
+            "game_world_entity": {
+              "rows": 640,
+              "index_entries": 4480,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 320,
+                  "deleted": 320,
+                  "index_inserted": 2240,
+                  "index_deleted": 2240,
+                  "rows": 640,
+                  "index_entries": 4480,
+                  "firings": 244,
+                  "rows_per_firing": 2.622950819672131,
+                  "index_entries_per_firing": 18.360655737704917
+                }
+              },
+              "rows_per_second": 21.029189940325278,
+              "index_entries_per_second": 147.20432958227696
+            },
+            "game_creature_tick_cursor": {
+              "rows": 488,
+              "index_entries": 488,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 244,
+                  "deleted": 244,
+                  "index_inserted": 244,
+                  "index_deleted": 244,
+                  "rows": 488,
+                  "index_entries": 488,
+                  "firings": 244,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 16.034757329498024,
+              "index_entries_per_second": 16.034757329498024
+            },
+            "game_native_packet": {
+              "rows": 320,
+              "index_entries": 320,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 320,
+                  "deleted": 0,
+                  "index_inserted": 320,
+                  "index_deleted": 0,
+                  "rows": 320,
+                  "index_entries": 320,
+                  "firings": 244,
+                  "rows_per_firing": 1.3114754098360655,
+                  "index_entries_per_firing": 1.3114754098360655
+                }
+              },
+              "rows_per_second": 10.514594970162639,
+              "index_entries_per_second": 10.514594970162639
+            },
+            "game_energy_clock": {
+              "rows": 32,
+              "index_entries": 32,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 16,
+                  "deleted": 16,
+                  "index_inserted": 16,
+                  "index_deleted": 16,
+                  "rows": 32,
+                  "index_entries": 32,
+                  "firings": 244,
+                  "rows_per_firing": 0.13114754098360656,
+                  "index_entries_per_firing": 0.13114754098360656
+                }
+              },
+              "rows_per_second": 1.0514594970162638,
+              "index_entries_per_second": 1.0514594970162638
+            },
+            "st_sequence": {
+              "rows": 16,
+              "index_entries": 16,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 8,
+                  "deleted": 8,
+                  "index_inserted": 8,
+                  "index_deleted": 8,
+                  "rows": 16,
+                  "index_entries": 16,
+                  "firings": 244,
+                  "rows_per_firing": 0.06557377049180328,
+                  "index_entries_per_firing": 0.06557377049180328
+                }
+              },
+              "rows_per_second": 0.5257297485081319,
+              "index_entries_per_second": 0.5257297485081319
+            },
+            "game_honor_roll_schedule": {
+              "rows": 2,
+              "index_entries": 2,
+              "by_reducer": {
+                "roll_honor": {
+                  "inserted": 1,
+                  "deleted": 1,
+                  "index_inserted": 1,
+                  "index_deleted": 1,
+                  "rows": 2,
+                  "index_entries": 2,
+                  "firings": 1,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 0.06571621856351649,
+              "index_entries_per_second": 0.06571621856351649
+            }
+          },
+          "per_second": {
+            "rows_scanned": 31639.763447699934,
+            "index_seeks": 64368.37892077877,
+            "bytes_written": 5407.163321515419
+          },
+          "commit_log_bytes_per_second": 12154.608920633756,
+          "host_cpu_cores": 0.07951662446185502,
+          "driver_cpu_cores": 0.013935781308579306
+        }
+      ]
+    },
+    "wander": {
+      "windows": [
+        {
+          "seconds": 30.225165323819965,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 242,
+              "mean_ms": 8.028110880165304,
+              "p95_bound_ms": 25.0,
+              "cpu_ms_per_firing": 8.019012086776879,
+              "busy_ms_per_second": 64.27765777905975
+            },
+            "tick_melee": {
+              "firings": 302,
+              "mean_ms": 0.08047454304635857,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0777045231788077,
+              "busy_ms_per_second": 0.8040754033807463
+            },
+            "tick_duels": {
+              "firings": 121,
+              "mean_ms": 0.05354494214876059,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.051175057851239554,
+              "busy_ms_per_second": 0.21435575060011616
+            },
+            "reap_movement_events": {
+              "firings": 30,
+              "mean_ms": 0.10926056666666663,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.10580060000000015,
+              "busy_ms_per_second": 0.10844661939423055
+            },
+            "tick_auras": {
+              "firings": 30,
+              "mean_ms": 0.09068270000000007,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.08737030000000004,
+              "busy_ms_per_second": 0.09000715036142531
+            },
+            "tick_breath": {
+              "firings": 30,
+              "mean_ms": 0.028005300000000028,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.026958766666666675,
+              "busy_ms_per_second": 0.027796671779918607
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.05902916666666666,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.056902,
+              "busy_ms_per_second": 0.01171788462380652
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.041723500000000004,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.03964049999999997,
+              "busy_ms_per_second": 0.005521690227728003
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.015118499999999995,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0144885,
+              "busy_ms_per_second": 0.0010003915504200964
+            }
+          },
+          "tables": {
+            "game_world_entity": {
+              "rows": 4372,
+              "index_entries": 30604,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 2186,
+                  "deleted": 2186,
+                  "index_inserted": 15302,
+                  "index_deleted": 15302,
+                  "rows": 4372,
+                  "index_entries": 30604,
+                  "firings": 242,
+                  "rows_per_firing": 18.06611570247934,
+                  "index_entries_per_firing": 126.46280991735537
+                }
+              },
+              "rows_per_second": 144.64767862012312,
+              "index_entries_per_second": 1012.5337503408618
+            },
+            "game_creature_spline": {
+              "rows": 2063,
+              "index_entries": 8252,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 980,
+                  "deleted": 1083,
+                  "index_inserted": 3920,
+                  "index_deleted": 4332,
+                  "rows": 2063,
+                  "index_entries": 8252,
+                  "firings": 242,
+                  "rows_per_firing": 8.524793388429751,
+                  "index_entries_per_firing": 34.099173553719005
+                }
+              },
+              "rows_per_second": 68.25438266086779,
+              "index_entries_per_second": 273.01753064347116
+            },
+            "game_native_packet": {
+              "rows": 980,
+              "index_entries": 980,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 980,
+                  "deleted": 0,
+                  "index_inserted": 980,
+                  "index_deleted": 0,
+                  "rows": 980,
+                  "index_entries": 980,
+                  "firings": 242,
+                  "rows_per_firing": 4.049586776859504,
+                  "index_entries_per_firing": 4.049586776859504
+                }
+              },
+              "rows_per_second": 32.42331313991781,
+              "index_entries_per_second": 32.42331313991781
+            },
+            "game_creature_tick_cursor": {
+              "rows": 484,
+              "index_entries": 484,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 242,
+                  "deleted": 242,
+                  "index_inserted": 242,
+                  "index_deleted": 242,
+                  "rows": 484,
+                  "index_entries": 484,
+                  "firings": 242,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 16.01314648951043,
+              "index_entries_per_second": 16.01314648951043
+            },
+            "st_sequence": {
+              "rows": 56,
+              "index_entries": 56,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 28,
+                  "deleted": 28,
+                  "index_inserted": 28,
+                  "index_deleted": 28,
+                  "rows": 56,
+                  "index_entries": 56,
+                  "firings": 242,
+                  "rows_per_firing": 0.23140495867768596,
+                  "index_entries_per_firing": 0.23140495867768596
+                }
+              },
+              "rows_per_second": 1.8527607508524462,
+              "index_entries_per_second": 1.8527607508524462
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 242,
+                  "rows_per_firing": 0.12396694214876033,
+                  "index_entries_per_firing": 0.12396694214876033
+                }
+              },
+              "rows_per_second": 0.9925504022423819,
+              "index_entries_per_second": 0.9925504022423819
+            }
+          },
+          "per_second": {
+            "rows_scanned": 33286.23645962733,
+            "index_seeks": 66030.80507973759,
+            "bytes_written": 35939.489109888265
+          },
+          "commit_log_bytes_per_second": 70383.60178375816,
+          "host_cpu_cores": 0.0767572311067442,
+          "driver_cpu_cores": 0.007814647081974947
+        },
+        {
+          "seconds": 30.36035485402681,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 242,
+              "mean_ms": 9.452649483471069,
+              "p95_bound_ms": 25.0,
+              "cpu_ms_per_firing": 9.43580890082645,
+              "busy_ms_per_second": 75.3463253640658
+            },
+            "tick_melee": {
+              "firings": 304,
+              "mean_ms": 0.09430184539473734,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.09101220065789459,
+              "busy_ms_per_second": 0.9442498659134689
+            },
+            "tick_duels": {
+              "firings": 121,
+              "mean_ms": 0.06577421487603297,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.06287442975206615,
+              "busy_ms_per_second": 0.2621405460596716
+            },
+            "reap_movement_events": {
+              "firings": 31,
+              "mean_ms": 0.10186754838709683,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.09970432258064521,
+              "busy_ms_per_second": 0.1040137381523773
+            },
+            "tick_auras": {
+              "firings": 31,
+              "mean_ms": 0.08162767741935482,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.07953806451612902,
+              "busy_ms_per_second": 0.08334744478997337
+            },
+            "tick_breath": {
+              "firings": 31,
+              "mean_ms": 0.026890419354838723,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.025412838709677414,
+              "busy_ms_per_second": 0.027456958392218414
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.0827255,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0799715,
+              "busy_ms_per_second": 0.016348721956198308
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.05772525000000001,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.055755499999999965,
+              "busy_ms_per_second": 0.007605345889736027
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.021864999999999996,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.020916000000000008,
+              "busy_ms_per_second": 0.0014403652463963186
+            },
+            "roll_honor": {
+              "firings": 1,
+              "mean_ms": 0.028520999999999994,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.028147000000000023,
+              "busy_ms_per_second": 0.0009394158973809604
+            },
+            "tick_game_events": {
+              "firings": 1,
+              "mean_ms": 0.01653,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.015992,
+              "busy_ms_per_second": 0.0005444600393992946
+            },
+            "reap_instances": {
+              "firings": 1,
+              "mean_ms": 0.009557000000000003,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.009139999999999997,
+              "busy_ms_per_second": 0.000314785517032006
+            }
+          },
+          "tables": {
+            "game_world_entity": {
+              "rows": 4472,
+              "index_entries": 31304,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 2236,
+                  "deleted": 2236,
+                  "index_inserted": 15652,
+                  "index_deleted": 15652,
+                  "rows": 4472,
+                  "index_entries": 31304,
+                  "firings": 242,
+                  "rows_per_firing": 18.479338842975206,
+                  "index_entries_per_firing": 129.35537190082644
+                }
+              },
+              "rows_per_second": 147.29735609156958,
+              "index_entries_per_second": 1031.081492640987
+            },
+            "game_creature_spline": {
+              "rows": 2117,
+              "index_entries": 8468,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 1106,
+                  "deleted": 1011,
+                  "index_inserted": 4424,
+                  "index_deleted": 4044,
+                  "rows": 2117,
+                  "index_entries": 8468,
+                  "firings": 242,
+                  "rows_per_firing": 8.74793388429752,
+                  "index_entries_per_firing": 34.99173553719008
+                }
+              },
+              "rows_per_second": 69.72909276517281,
+              "index_entries_per_second": 278.91637106069123
+            },
+            "game_native_packet": {
+              "rows": 1106,
+              "index_entries": 1106,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 1106,
+                  "deleted": 0,
+                  "index_inserted": 1106,
+                  "index_deleted": 0,
+                  "rows": 1106,
+                  "index_entries": 1106,
+                  "firings": 242,
+                  "rows_per_firing": 4.570247933884297,
+                  "index_entries_per_firing": 4.570247933884297
+                }
+              },
+              "rows_per_second": 36.429086725687824,
+              "index_entries_per_second": 36.429086725687824
+            },
+            "game_creature_tick_cursor": {
+              "rows": 484,
+              "index_entries": 484,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 242,
+                  "deleted": 242,
+                  "index_inserted": 242,
+                  "index_deleted": 242,
+                  "rows": 484,
+                  "index_entries": 484,
+                  "firings": 242,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 15.941842653917638,
+              "index_entries_per_second": 15.941842653917638
+            },
+            "st_sequence": {
+              "rows": 64,
+              "index_entries": 64,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 32,
+                  "deleted": 32,
+                  "index_inserted": 32,
+                  "index_deleted": 32,
+                  "rows": 64,
+                  "index_entries": 64,
+                  "firings": 242,
+                  "rows_per_firing": 0.2644628099173554,
+                  "index_entries_per_firing": 0.2644628099173554
+                }
+              },
+              "rows_per_second": 2.108012251757704,
+              "index_entries_per_second": 2.108012251757704
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 242,
+                  "rows_per_firing": 0.12396694214876033,
+                  "index_entries_per_firing": 0.12396694214876033
+                }
+              },
+              "rows_per_second": 0.9881307430114239,
+              "index_entries_per_second": 0.9881307430114239
+            }
+          },
+          "per_second": {
+            "rows_scanned": 33269.7363010574,
+            "index_seeks": 65898.43925143186,
+            "bytes_written": 37252.06788385061
+          },
+          "commit_log_bytes_per_second": 72481.69563828829,
+          "host_cpu_cores": 0.08563799772765678,
+          "driver_cpu_cores": 0.012457001962539254
+        }
+      ],
+      "activity": {
+        "table": "game_creature_spline",
+        "reducer": "tick_creatures",
+        "inserts_per_second": [
+          32.42331313991781,
+          36.429086725687824
+        ]
+      },
+      "creatures_away_from_spawn": 374
+    },
+    "motion": {
+      "windows": [
+        {
+          "seconds": 30.24858667002991,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 242,
+              "mean_ms": 9.423811359504127,
+              "p95_bound_ms": 25.0,
+              "cpu_ms_per_firing": 9.39674769008257,
+              "busy_ms_per_second": 75.39401340888313
+            },
+            "native_world_motion": {
+              "firings": 1520,
+              "mean_ms": 0.23279389671052647,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.20853436447368462,
+              "busy_ms_per_second": 11.697958878541229
+            },
+            "tick_melee": {
+              "firings": 303,
+              "mean_ms": 0.09526679207920784,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.08914597359735946,
+              "busy_ms_per_second": 0.9542871643851066
+            },
+            "tick_duels": {
+              "firings": 121,
+              "mean_ms": 0.06178527272727273,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.05657583471074377,
+              "busy_ms_per_second": 0.24715263828862416
+            },
+            "reap_movement_events": {
+              "firings": 30,
+              "mean_ms": 0.10251306666666643,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.09995253333333334,
+              "busy_ms_per_second": 0.10167060145811936
+            },
+            "tick_auras": {
+              "firings": 30,
+              "mean_ms": 0.09196913333333369,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.08811420000000014,
+              "busy_ms_per_second": 0.09121331948820215
+            },
+            "tick_breath": {
+              "firings": 30,
+              "mean_ms": 0.025515099999999975,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.024773033333333302,
+              "busy_ms_per_second": 0.025305413715689562
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.07692533333333335,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.06852683333333336,
+              "busy_ms_per_second": 0.015258630263783617
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.06313599999999998,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.05160675,
+              "busy_ms_per_second": 0.008348952060302995
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.014600499999999997,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.013855500000000005,
+              "busy_ms_per_second": 0.0009653674176100315
+            },
+            "reap_instances": {
+              "firings": 1,
+              "mean_ms": 0.02885399999999999,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.028024999999999998,
+              "busy_ms_per_second": 0.0009538958072572804
+            },
+            "roll_honor": {
+              "firings": 1,
+              "mean_ms": 0.026256,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.025881999999999985,
+              "busy_ms_per_second": 0.0008680074968928801
+            },
+            "tick_game_events": {
+              "firings": 1,
+              "mean_ms": 0.020645000000000004,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.020031,
+              "busy_ms_per_second": 0.0006825112268949388
+            }
+          },
+          "tables": {
+            "game_world_entity": {
+              "rows": 3040,
+              "index_entries": 21280,
+              "by_reducer": {
+                "native_world_motion": {
+                  "inserted": 1520,
+                  "deleted": 1520,
+                  "index_inserted": 10640,
+                  "index_deleted": 10640,
+                  "rows": 3040,
+                  "index_entries": 21280,
+                  "firings": 1520,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 14.0
+                }
+              },
+              "rows_per_second": 100.50056332093067,
+              "index_entries_per_second": 703.5039432465146
+            },
+            "game_creature_tick_cursor": {
+              "rows": 484,
+              "index_entries": 484,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 242,
+                  "deleted": 242,
+                  "index_inserted": 242,
+                  "index_deleted": 242,
+                  "rows": 484,
+                  "index_entries": 484,
+                  "firings": 242,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 16.0007475813587,
+              "index_entries_per_second": 16.0007475813587
+            },
+            "game_aoi_viewer": {
+              "rows": 224,
+              "index_entries": 448,
+              "by_reducer": {
+                "native_world_motion": {
+                  "inserted": 112,
+                  "deleted": 112,
+                  "index_inserted": 224,
+                  "index_deleted": 224,
+                  "rows": 224,
+                  "index_entries": 448,
+                  "firings": 1520,
+                  "rows_per_firing": 0.14736842105263157,
+                  "index_entries_per_firing": 0.29473684210526313
+                }
+              },
+              "rows_per_second": 7.4053046657527855,
+              "index_entries_per_second": 14.810609331505571
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 242,
+                  "rows_per_firing": 0.12396694214876033,
+                  "index_entries_per_firing": 0.12396694214876033
+                }
+              },
+              "rows_per_second": 0.9917818748776053,
+              "index_entries_per_second": 0.9917818748776053
+            }
+          },
+          "per_second": {
+            "rows_scanned": 35862.76647678255,
+            "index_seeks": 68025.98820389665,
+            "bytes_written": 21037.710189299592
+          },
+          "commit_log_bytes_per_second": 51077.42774411325,
+          "host_cpu_cores": 0.10380650290385603,
+          "driver_cpu_cores": 0.014453270321987167
+        },
+        {
+          "seconds": 30.386159450979903,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 243,
+              "mean_ms": 9.329271139917726,
+              "p95_bound_ms": 25.0,
+              "cpu_ms_per_firing": 9.308250090535006,
+              "busy_ms_per_second": 74.60675939179605
+            },
+            "native_world_motion": {
+              "firings": 1480,
+              "mean_ms": 0.21646493310810955,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.20757926418918965,
+              "busy_ms_per_second": 10.543224507092843
+            },
+            "tick_melee": {
+              "firings": 304,
+              "mean_ms": 0.0941744605263165,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0896160986842111,
+              "busy_ms_per_second": 0.9421735591885397
+            },
+            "tick_duels": {
+              "firings": 122,
+              "mean_ms": 0.07177585245901606,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.06776704918032758,
+              "busy_ms_per_second": 0.2881790314477394
+            },
+            "reap_movement_events": {
+              "firings": 31,
+              "mean_ms": 0.107973,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.10385587096774179,
+              "busy_ms_per_second": 0.11015419718967016
+            },
+            "tick_auras": {
+              "firings": 31,
+              "mean_ms": 0.08176845161290297,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0797349999999999,
+              "busy_ms_per_second": 0.08342028231929943
+            },
+            "native_world_receive": {
+              "firings": 40,
+              "mean_ms": 0.041756800000000704,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.04071140000000192,
+              "busy_ms_per_second": 0.05496818387643144
+            },
+            "tick_breath": {
+              "firings": 31,
+              "mean_ms": 0.028173032258064508,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.027442258064516077,
+              "busy_ms_per_second": 0.02874216471512115
+            },
+            "remind_queued_parties": {
+              "firings": 7,
+              "mean_ms": 0.07341042857142861,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.07104942857142851,
+              "busy_ms_per_second": 0.01691141655558675
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.04572400000000003,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.04252099999999999,
+              "busy_ms_per_second": 0.006019056152688688
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.013975499999999995,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.01340550000000001,
+              "busy_ms_per_second": 0.0009198595842653823
+            }
+          },
+          "tables": {
+            "game_world_entity": {
+              "rows": 2960,
+              "index_entries": 20720,
+              "by_reducer": {
+                "native_world_motion": {
+                  "inserted": 1480,
+                  "deleted": 1480,
+                  "index_inserted": 10360,
+                  "index_deleted": 10360,
+                  "rows": 2960,
+                  "index_entries": 20720,
+                  "firings": 1480,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 14.0
+                }
+              },
+              "rows_per_second": 97.41277125775581,
+              "index_entries_per_second": 681.8893988042906
+            },
+            "game_creature_tick_cursor": {
+              "rows": 486,
+              "index_entries": 486,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 243,
+                  "deleted": 243,
+                  "index_inserted": 243,
+                  "index_deleted": 243,
+                  "rows": 486,
+                  "index_entries": 486,
+                  "firings": 243,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 15.994123929482878,
+              "index_entries_per_second": 15.994123929482878
+            },
+            "game_aoi_viewer": {
+              "rows": 200,
+              "index_entries": 400,
+              "by_reducer": {
+                "native_world_motion": {
+                  "inserted": 100,
+                  "deleted": 100,
+                  "index_inserted": 200,
+                  "index_deleted": 200,
+                  "rows": 200,
+                  "index_entries": 400,
+                  "firings": 1480,
+                  "rows_per_firing": 0.13513513513513514,
+                  "index_entries_per_firing": 0.2702702702702703
+                }
+              },
+              "rows_per_second": 6.581944003902419,
+              "index_entries_per_second": 13.163888007804838
+            },
+            "game_energy_clock": {
+              "rows": 32,
+              "index_entries": 32,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 16,
+                  "deleted": 16,
+                  "index_inserted": 16,
+                  "index_deleted": 16,
+                  "rows": 32,
+                  "index_entries": 32,
+                  "firings": 243,
+                  "rows_per_firing": 0.13168724279835392,
+                  "index_entries_per_firing": 0.13168724279835392
+                }
+              },
+              "rows_per_second": 1.053111040624387,
+              "index_entries_per_second": 1.053111040624387
+            }
+          },
+          "per_second": {
+            "rows_scanned": 35912.007957452144,
+            "index_seeks": 68030.31502993501,
+            "bytes_written": 20385.300781406397
+          },
+          "commit_log_bytes_per_second": 49525.640199043635,
+          "host_cpu_cores": 0.10267832646087766,
+          "driver_cpu_cores": 0.018840715982010616
+        }
+      ],
+      "activity": {
+        "table": "game_world_entity",
+        "reducer": "native_world_motion",
+        "inserts_per_second": [
+          50.25028166046533,
+          48.706385628877904
+        ]
+      }
+    },
+    "combat": {
+      "windows": [
+        {
+          "seconds": 30.217485535191372,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 242,
+              "mean_ms": 7.9267943553718485,
+              "p95_bound_ms": 25.0,
+              "cpu_ms_per_firing": 7.918240115702462,
+              "busy_ms_per_second": 63.4825896339372
+            },
+            "tick_melee": {
+              "firings": 303,
+              "mean_ms": 2.0274412739273955,
+              "p95_bound_ms": 10.0,
+              "cpu_ms_per_firing": 2.0171659537953803,
+              "busy_ms_per_second": 20.329775794368068
+            },
+            "tick_duels": {
+              "firings": 121,
+              "mean_ms": 0.05703781818181824,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.05413509090909091,
+              "busy_ms_per_second": 0.2283967668971798
+            },
+            "reap_movement_events": {
+              "firings": 30,
+              "mean_ms": 0.09555526666666682,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.09292320000000022,
+              "busy_ms_per_second": 0.0948675228672315
+            },
+            "tick_auras": {
+              "firings": 30,
+              "mean_ms": 0.0728444666666668,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.07094756666666645,
+              "busy_ms_per_second": 0.07232018022991879
+            },
+            "tick_breath": {
+              "firings": 30,
+              "mean_ms": 0.027232900000000025,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.025976333333333355,
+              "busy_ms_per_second": 0.02703689554342751
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.061129000000000044,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.05886016666666662,
+              "busy_ms_per_second": 0.012137806753406208
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.0387435,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.03664149999999996,
+              "busy_ms_per_second": 0.005128619977976554
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.012421000000000008,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.011206000000000008,
+              "busy_ms_per_second": 0.0008221067888348602
+            },
+            "tick_game_events": {
+              "firings": 1,
+              "mean_ms": 0.014390000000000003,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.013552000000000005,
+              "busy_ms_per_second": 0.00047621434229666023
+            },
+            "roll_honor": {
+              "firings": 1,
+              "mean_ms": 0.014283999999999988,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.013792999999999984,
+              "busy_ms_per_second": 0.00047270643956674686
+            },
+            "reap_instances": {
+              "firings": 1,
+              "mean_ms": 0.009559999999999997,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.009179000000000005,
+              "busy_ms_per_second": 0.000316373114131763
+            }
+          },
+          "tables": {
+            "game_world_entity": {
+              "rows": 5252,
+              "index_entries": 36764,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 712,
+                  "deleted": 712,
+                  "index_inserted": 4984,
+                  "index_deleted": 4984,
+                  "rows": 1424,
+                  "index_entries": 9968,
+                  "firings": 242,
+                  "rows_per_firing": 5.884297520661157,
+                  "index_entries_per_firing": 41.1900826446281
+                },
+                "tick_melee": {
+                  "inserted": 1914,
+                  "deleted": 1914,
+                  "index_inserted": 13398,
+                  "index_deleted": 13398,
+                  "rows": 3828,
+                  "index_entries": 26796,
+                  "firings": 303,
+                  "rows_per_firing": 12.633663366336634,
+                  "index_entries_per_firing": 88.43564356435644
+                }
+              },
+              "rows_per_second": 173.80665224058782,
+              "index_entries_per_second": 1216.6465656841149
+            },
+            "game_native_packet": {
+              "rows": 4163,
+              "index_entries": 4163,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 4163,
+                  "deleted": 0,
+                  "index_inserted": 4163,
+                  "index_deleted": 0,
+                  "rows": 4163,
+                  "index_entries": 4163,
+                  "firings": 303,
+                  "rows_per_firing": 13.73927392739274,
+                  "index_entries_per_firing": 13.73927392739274
+                }
+              },
+              "rows_per_second": 137.76791570403032,
+              "index_entries_per_second": 137.76791570403032
+            },
+            "game_melee_attack": {
+              "rows": 3336,
+              "index_entries": 10008,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 1668,
+                  "deleted": 1668,
+                  "index_inserted": 5004,
+                  "index_deleted": 5004,
+                  "rows": 3336,
+                  "index_entries": 10008,
+                  "firings": 303,
+                  "rows_per_firing": 11.009900990099009,
+                  "index_entries_per_firing": 33.02970297029703
+                }
+              },
+              "rows_per_second": 110.39965572631398,
+              "index_entries_per_second": 331.1989671789419
+            },
+            "game_combat_event_live": {
+              "rows": 1280,
+              "index_entries": 1280,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 1280,
+                  "deleted": 0,
+                  "index_inserted": 1280,
+                  "index_deleted": 0,
+                  "rows": 1280,
+                  "index_entries": 1280,
+                  "firings": 303,
+                  "rows_per_firing": 4.224422442244224,
+                  "index_entries_per_firing": 4.224422442244224
+                }
+              },
+              "rows_per_second": 42.35958013479673,
+              "index_entries_per_second": 42.35958013479673
+            },
+            "game_honor_damage": {
+              "rows": 1272,
+              "index_entries": 1272,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 636,
+                  "deleted": 636,
+                  "index_inserted": 636,
+                  "index_deleted": 636,
+                  "rows": 1272,
+                  "index_entries": 1272,
+                  "firings": 303,
+                  "rows_per_firing": 4.198019801980198,
+                  "index_entries_per_firing": 4.198019801980198
+                }
+              },
+              "rows_per_second": 42.094832758954254,
+              "index_entries_per_second": 42.094832758954254
+            },
+            "game_character_regeneration": {
+              "rows": 1200,
+              "index_entries": 2400,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 600,
+                  "deleted": 600,
+                  "index_inserted": 1200,
+                  "index_deleted": 1200,
+                  "rows": 1200,
+                  "index_entries": 2400,
+                  "firings": 303,
+                  "rows_per_firing": 3.9603960396039604,
+                  "index_entries_per_firing": 7.920792079207921
+                }
+              },
+              "rows_per_second": 39.712106376371935,
+              "index_entries_per_second": 79.42421275274387
+            },
+            "game_threat": {
+              "rows": 814,
+              "index_entries": 2442,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 407,
+                  "deleted": 407,
+                  "index_inserted": 1221,
+                  "index_deleted": 1221,
+                  "rows": 814,
+                  "index_entries": 2442,
+                  "firings": 303,
+                  "rows_per_firing": 2.6864686468646863,
+                  "index_entries_per_firing": 8.05940594059406
+                }
+              },
+              "rows_per_second": 26.938045491972296,
+              "index_entries_per_second": 80.81413647591688
+            },
+            "st_sequence": {
+              "rows": 504,
+              "index_entries": 504,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 252,
+                  "deleted": 252,
+                  "index_inserted": 252,
+                  "index_deleted": 252,
+                  "rows": 504,
+                  "index_entries": 504,
+                  "firings": 303,
+                  "rows_per_firing": 1.6633663366336633,
+                  "index_entries_per_firing": 1.6633663366336633
+                }
+              },
+              "rows_per_second": 16.67908467807621,
+              "index_entries_per_second": 16.67908467807621
+            },
+            "game_creature_tick_cursor": {
+              "rows": 484,
+              "index_entries": 484,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 242,
+                  "deleted": 242,
+                  "index_inserted": 242,
+                  "index_deleted": 242,
+                  "rows": 484,
+                  "index_entries": 484,
+                  "firings": 242,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 16.017216238470013,
+              "index_entries_per_second": 16.017216238470013
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 242,
+                  "rows_per_firing": 0.12396694214876033,
+                  "index_entries_per_firing": 0.12396694214876033
+                }
+              },
+              "rows_per_second": 0.9928026594092983,
+              "index_entries_per_second": 0.9928026594092983
+            },
+            "game_item_instance": {
+              "rows": 8,
+              "index_entries": 24,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 4,
+                  "deleted": 4,
+                  "index_inserted": 12,
+                  "index_deleted": 12,
+                  "rows": 8,
+                  "index_entries": 24,
+                  "firings": 303,
+                  "rows_per_firing": 0.026402640264026403,
+                  "index_entries_per_firing": 0.07920792079207921
+                }
+              },
+              "rows_per_second": 0.2647473758424796,
+              "index_entries_per_second": 0.7942421275274387
+            }
+          },
+          "per_second": {
+            "rows_scanned": 48937.6258086669,
+            "index_seeks": 78440.67625148906,
+            "bytes_written": 65172.53057692339
+          },
+          "commit_log_bytes_per_second": 99226.224382836,
+          "host_cpu_cores": 0.10126587125974851,
+          "driver_cpu_cores": 0.011038343994954361
+        },
+        {
+          "seconds": 30.35431566182524,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 243,
+              "mean_ms": 7.44904739094647,
+              "p95_bound_ms": 10.0,
+              "cpu_ms_per_firing": 7.439963720164672,
+              "busy_ms_per_second": 59.632987156303024
+            },
+            "tick_melee": {
+              "firings": 303,
+              "mean_ms": 1.8867524554455413,
+              "p95_bound_ms": 10.0,
+              "cpu_ms_per_firing": 1.8814061155115602,
+              "busy_ms_per_second": 18.833763223954787
+            },
+            "tick_duels": {
+              "firings": 122,
+              "mean_ms": 0.06111422131147618,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0586937540983606,
+              "busy_ms_per_second": 0.24563014640376052
+            },
+            "reap_movement_events": {
+              "firings": 31,
+              "mean_ms": 0.11002009677419383,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.10774112903225835,
+              "busy_ms_per_second": 0.11236039836962425
+            },
+            "tick_auras": {
+              "firings": 31,
+              "mean_ms": 0.09448506451612922,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.09209141935483871,
+              "busy_ms_per_second": 0.0964949113869721
+            },
+            "tick_breath": {
+              "firings": 31,
+              "mean_ms": 0.03473716129032263,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.03357951612903226,
+              "busy_ms_per_second": 0.03547607569207341
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.0775798333333334,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.07542633333333341,
+              "busy_ms_per_second": 0.015334854034789023
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.046734750000000026,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.04482550000000001,
+              "busy_ms_per_second": 0.0061585641423338635
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.0353985,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.033499500000000015,
+              "busy_ms_per_second": 0.0023323536853455417
+            }
+          },
+          "tables": {
+            "game_world_entity": {
+              "rows": 5110,
+              "index_entries": 35770,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 606,
+                  "deleted": 606,
+                  "index_inserted": 4242,
+                  "index_deleted": 4242,
+                  "rows": 1212,
+                  "index_entries": 8484,
+                  "firings": 243,
+                  "rows_per_firing": 4.987654320987654,
+                  "index_entries_per_firing": 34.91358024691358
+                },
+                "tick_melee": {
+                  "inserted": 1949,
+                  "deleted": 1949,
+                  "index_inserted": 13643,
+                  "index_deleted": 13643,
+                  "rows": 3898,
+                  "index_entries": 27286,
+                  "firings": 303,
+                  "rows_per_firing": 12.864686468646864,
+                  "index_entries_per_firing": 90.05280528052805
+                }
+              },
+              "rows_per_second": 168.3450899348238,
+              "index_entries_per_second": 1178.4156295437665
+            },
+            "game_native_packet": {
+              "rows": 4133,
+              "index_entries": 4133,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 4133,
+                  "deleted": 0,
+                  "index_inserted": 4133,
+                  "index_deleted": 0,
+                  "rows": 4133,
+                  "index_entries": 4133,
+                  "firings": 303,
+                  "rows_per_firing": 13.64026402640264,
+                  "index_entries_per_firing": 13.64026402640264
+                }
+              },
+              "rows_per_second": 136.15856295511284,
+              "index_entries_per_second": 136.15856295511284
+            },
+            "game_melee_attack": {
+              "rows": 3074,
+              "index_entries": 9222,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 1537,
+                  "deleted": 1537,
+                  "index_inserted": 4611,
+                  "index_deleted": 4611,
+                  "rows": 3074,
+                  "index_entries": 9222,
+                  "firings": 303,
+                  "rows_per_firing": 10.145214521452145,
+                  "index_entries_per_firing": 30.435643564356436
+                }
+              },
+              "rows_per_second": 101.2706079177394,
+              "index_entries_per_second": 303.81182375321816
+            },
+            "game_honor_damage": {
+              "rows": 1272,
+              "index_entries": 1272,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 636,
+                  "deleted": 636,
+                  "index_inserted": 636,
+                  "index_deleted": 636,
+                  "rows": 1272,
+                  "index_entries": 1272,
+                  "firings": 303,
+                  "rows_per_firing": 4.198019801980198,
+                  "index_entries_per_firing": 4.198019801980198
+                }
+              },
+              "rows_per_second": 41.90507913837492,
+              "index_entries_per_second": 41.90507913837492
+            },
+            "game_combat_event_live": {
+              "rows": 1240,
+              "index_entries": 1240,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 1240,
+                  "deleted": 0,
+                  "index_inserted": 1240,
+                  "index_deleted": 0,
+                  "rows": 1240,
+                  "index_entries": 1240,
+                  "firings": 303,
+                  "rows_per_firing": 4.092409240924092,
+                  "index_entries_per_firing": 4.092409240924092
+                }
+              },
+              "rows_per_second": 40.85086331099442,
+              "index_entries_per_second": 40.85086331099442
+            },
+            "game_character_regeneration": {
+              "rows": 1230,
+              "index_entries": 2460,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 615,
+                  "deleted": 615,
+                  "index_inserted": 1230,
+                  "index_deleted": 1230,
+                  "rows": 1230,
+                  "index_entries": 2460,
+                  "firings": 303,
+                  "rows_per_firing": 4.0594059405940595,
+                  "index_entries_per_firing": 8.118811881188119
+                }
+              },
+              "rows_per_second": 40.521420864938015,
+              "index_entries_per_second": 81.04284172987603
+            },
+            "game_threat": {
+              "rows": 762,
+              "index_entries": 2286,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 381,
+                  "deleted": 381,
+                  "index_inserted": 1143,
+                  "index_deleted": 1143,
+                  "rows": 762,
+                  "index_entries": 2286,
+                  "firings": 303,
+                  "rows_per_firing": 2.514851485148515,
+                  "index_entries_per_firing": 7.544554455445544
+                }
+              },
+              "rows_per_second": 25.103514389498184,
+              "index_entries_per_second": 75.31054316849455
+            },
+            "game_creature_tick_cursor": {
+              "rows": 486,
+              "index_entries": 486,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 243,
+                  "deleted": 243,
+                  "index_inserted": 243,
+                  "index_deleted": 243,
+                  "rows": 486,
+                  "index_entries": 486,
+                  "firings": 243,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 16.010902878341362,
+              "index_entries_per_second": 16.010902878341362
+            },
+            "st_sequence": {
+              "rows": 478,
+              "index_entries": 478,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 239,
+                  "deleted": 239,
+                  "index_inserted": 239,
+                  "index_deleted": 239,
+                  "rows": 478,
+                  "index_entries": 478,
+                  "firings": 303,
+                  "rows_per_firing": 1.5775577557755776,
+                  "index_entries_per_firing": 1.5775577557755776
+                }
+              },
+              "rows_per_second": 15.747348921496236,
+              "index_entries_per_second": 15.747348921496236
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 243,
+                  "rows_per_firing": 0.12345679012345678,
+                  "index_entries_per_firing": 0.12345679012345678
+                }
+              },
+              "rows_per_second": 0.9883273381692198,
+              "index_entries_per_second": 0.9883273381692198
+            },
+            "game_item_instance": {
+              "rows": 20,
+              "index_entries": 60,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 10,
+                  "deleted": 10,
+                  "index_inserted": 30,
+                  "index_deleted": 30,
+                  "rows": 20,
+                  "index_entries": 60,
+                  "firings": 303,
+                  "rows_per_firing": 0.066006600660066,
+                  "index_entries_per_firing": 0.19801980198019803
+                }
+              },
+              "rows_per_second": 0.6588848921128132,
+              "index_entries_per_second": 1.9766546763384396
+            }
+          },
+          "per_second": {
+            "rows_scanned": 48644.022037926356,
+            "index_seeks": 78130.37284126975,
+            "bytes_written": 63965.59954213929
+          },
+          "commit_log_bytes_per_second": 95515.84138153687,
+          "host_cpu_cores": 0.09718552158663958,
+          "driver_cpu_cores": 0.015002512495207277
+        }
+      ],
+      "activity": {
+        "table": "game_combat_event_live",
+        "reducer": "tick_melee",
+        "inserts_per_second": [
+          42.35958013479673,
+          40.85086331099442
+        ]
+      },
+      "wounded": 80
+    },
+    "chase": {
+      "windows": [
+        {
+          "seconds": 30.207496606046334,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 242,
+              "mean_ms": 8.689230111570257,
+              "p95_bound_ms": 25.0,
+              "cpu_ms_per_firing": 8.679279966942158,
+              "busy_ms_per_second": 69.61165019477671
+            },
+            "tick_melee": {
+              "firings": 303,
+              "mean_ms": 1.7527998052805225,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 1.7443006567656754,
+              "busy_ms_per_second": 17.581673447699522
+            },
+            "native_world_motion": {
+              "firings": 1200,
+              "mean_ms": 0.1808251108333353,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.17602242333333432,
+              "busy_ms_per_second": 7.183320611763956
+            },
+            "tick_duels": {
+              "firings": 121,
+              "mean_ms": 0.06099999173553718,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.05836020661157032,
+              "busy_ms_per_second": 0.2443432865774987
+            },
+            "reap_movement_events": {
+              "firings": 30,
+              "mean_ms": 0.11229639999999995,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.11002173333333364,
+              "busy_ms_per_second": 0.11152503115156126
+            },
+            "tick_auras": {
+              "firings": 30,
+              "mean_ms": 0.09283303333333323,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.08881036666666679,
+              "busy_ms_per_second": 0.09219535919578828
+            },
+            "tick_breath": {
+              "firings": 30,
+              "mean_ms": 0.03378856666666671,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.03304220000000001,
+              "busy_ms_per_second": 0.03355647153485428
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.07409400000000009,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.07163866666666656,
+              "busy_ms_per_second": 0.014717009019245131
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.059314749999999965,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.05746500000000002,
+              "busy_ms_per_second": 0.007854308587508376
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.03417349999999998,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.03320199999999998,
+              "busy_ms_per_second": 0.002262584049626927
+            }
+          },
+          "tables": {
+            "game_world_entity": {
+              "rows": 8542,
+              "index_entries": 59794,
+              "by_reducer": {
+                "native_world_motion": {
+                  "inserted": 1200,
+                  "deleted": 1200,
+                  "index_inserted": 8400,
+                  "index_deleted": 8400,
+                  "rows": 2400,
+                  "index_entries": 16800,
+                  "firings": 1200,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 14.0
+                },
+                "tick_creatures": {
+                  "inserted": 1699,
+                  "deleted": 1699,
+                  "index_inserted": 11893,
+                  "index_deleted": 11893,
+                  "rows": 3398,
+                  "index_entries": 23786,
+                  "firings": 242,
+                  "rows_per_firing": 14.041322314049587,
+                  "index_entries_per_firing": 98.2892561983471
+                },
+                "tick_melee": {
+                  "inserted": 1372,
+                  "deleted": 1372,
+                  "index_inserted": 9604,
+                  "index_deleted": 9604,
+                  "rows": 2744,
+                  "index_entries": 19208,
+                  "firings": 303,
+                  "rows_per_firing": 9.056105610561056,
+                  "index_entries_per_firing": 63.39273927392739
+                }
+              },
+              "rows_per_second": 282.7774877011898,
+              "index_entries_per_second": 1979.4424139083287
+            },
+            "game_native_packet": {
+              "rows": 4713,
+              "index_entries": 4713,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 1230,
+                  "deleted": 0,
+                  "index_inserted": 1230,
+                  "index_deleted": 0,
+                  "rows": 1230,
+                  "index_entries": 1230,
+                  "firings": 242,
+                  "rows_per_firing": 5.082644628099174,
+                  "index_entries_per_firing": 5.082644628099174
+                },
+                "tick_melee": {
+                  "inserted": 3483,
+                  "deleted": 0,
+                  "index_inserted": 3483,
+                  "index_deleted": 0,
+                  "rows": 3483,
+                  "index_entries": 3483,
+                  "firings": 303,
+                  "rows_per_firing": 11.495049504950495,
+                  "index_entries_per_firing": 11.495049504950495
+                }
+              },
+              "rows_per_second": 156.02087327741836,
+              "index_entries_per_second": 156.02087327741836
+            },
+            "game_creature_spline": {
+              "rows": 2460,
+              "index_entries": 9840,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 1230,
+                  "deleted": 1230,
+                  "index_inserted": 4920,
+                  "index_deleted": 4920,
+                  "rows": 2460,
+                  "index_entries": 9840,
+                  "firings": 242,
+                  "rows_per_firing": 10.165289256198347,
+                  "index_entries_per_firing": 40.66115702479339
+                }
+              },
+              "rows_per_second": 81.43673843888163,
+              "index_entries_per_second": 325.74695375552653
+            },
+            "game_melee_attack": {
+              "rows": 1560,
+              "index_entries": 4680,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 780,
+                  "deleted": 780,
+                  "index_inserted": 2340,
+                  "index_deleted": 2340,
+                  "rows": 1560,
+                  "index_entries": 4680,
+                  "firings": 303,
+                  "rows_per_firing": 5.148514851485149,
+                  "index_entries_per_firing": 15.445544554455445
+                }
+              },
+              "rows_per_second": 51.64280974172982,
+              "index_entries_per_second": 154.92842922518946
+            },
+            "game_honor_damage": {
+              "rows": 1484,
+              "index_entries": 1484,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 742,
+                  "deleted": 742,
+                  "index_inserted": 742,
+                  "index_deleted": 742,
+                  "rows": 1484,
+                  "index_entries": 1484,
+                  "firings": 303,
+                  "rows_per_firing": 4.897689768976898,
+                  "index_entries_per_firing": 4.897689768976898
+                }
+              },
+              "rows_per_second": 49.12687798508144,
+              "index_entries_per_second": 49.12687798508144
+            },
+            "game_character_regeneration": {
+              "rows": 1212,
+              "index_entries": 2424,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 606,
+                  "deleted": 606,
+                  "index_inserted": 1212,
+                  "index_deleted": 1212,
+                  "rows": 1212,
+                  "index_entries": 2424,
+                  "firings": 303,
+                  "rows_per_firing": 4.0,
+                  "index_entries_per_firing": 8.0
+                }
+              },
+              "rows_per_second": 40.122490645497784,
+              "index_entries_per_second": 80.24498129099557
+            },
+            "game_combat_event_live": {
+              "rows": 780,
+              "index_entries": 780,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 780,
+                  "deleted": 0,
+                  "index_inserted": 780,
+                  "index_deleted": 0,
+                  "rows": 780,
+                  "index_entries": 780,
+                  "firings": 303,
+                  "rows_per_firing": 2.5742574257425743,
+                  "index_entries_per_firing": 2.5742574257425743
+                }
+              },
+              "rows_per_second": 25.82140487086491,
+              "index_entries_per_second": 25.82140487086491
+            },
+            "st_sequence": {
+              "rows": 760,
+              "index_entries": 760,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 123,
+                  "deleted": 123,
+                  "index_inserted": 123,
+                  "index_deleted": 123,
+                  "rows": 246,
+                  "index_entries": 246,
+                  "firings": 242,
+                  "rows_per_firing": 1.0165289256198347,
+                  "index_entries_per_firing": 1.0165289256198347
+                },
+                "tick_melee": {
+                  "inserted": 257,
+                  "deleted": 257,
+                  "index_inserted": 257,
+                  "index_deleted": 257,
+                  "rows": 514,
+                  "index_entries": 514,
+                  "firings": 303,
+                  "rows_per_firing": 1.6963696369636965,
+                  "index_entries_per_firing": 1.6963696369636965
+                }
+              },
+              "rows_per_second": 25.159317566483757,
+              "index_entries_per_second": 25.159317566483757
+            },
+            "game_creature_tick_cursor": {
+              "rows": 484,
+              "index_entries": 484,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 242,
+                  "deleted": 242,
+                  "index_inserted": 242,
+                  "index_deleted": 242,
+                  "rows": 484,
+                  "index_entries": 484,
+                  "firings": 242,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 16.022512766023866,
+              "index_entries_per_second": 16.022512766023866
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 242,
+                  "rows_per_firing": 0.12396694214876033,
+                  "index_entries_per_firing": 0.12396694214876033
+                }
+              },
+              "rows_per_second": 0.9931309565717272,
+              "index_entries_per_second": 0.9931309565717272
+            },
+            "game_item_instance": {
+              "rows": 8,
+              "index_entries": 24,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 4,
+                  "deleted": 4,
+                  "index_inserted": 12,
+                  "index_deleted": 12,
+                  "rows": 8,
+                  "index_entries": 24,
+                  "firings": 303,
+                  "rows_per_firing": 0.026402640264026403,
+                  "index_entries_per_firing": 0.07920792079207921
+                }
+              },
+              "rows_per_second": 0.2648349217524606,
+              "index_entries_per_second": 0.7945047652573818
+            }
+          },
+          "per_second": {
+            "rows_scanned": 50580.78860113723,
+            "index_seeks": 80183.63890224465,
+            "bytes_written": 100950.04030852468
+          },
+          "commit_log_bytes_per_second": 155693.20627048012,
+          "host_cpu_cores": 0.12513450052803768,
+          "driver_cpu_cores": 0.019741093006715373
+        },
+        {
+          "seconds": 30.316454048035666,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 242,
+              "mean_ms": 8.452813623966799,
+              "p95_bound_ms": 25.0,
+              "cpu_ms_per_firing": 8.443950425619843,
+              "busy_ms_per_second": 67.47427960271321
+            },
+            "tick_melee": {
+              "firings": 303,
+              "mean_ms": 1.6814585148514858,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 1.6724611848184863,
+              "busy_ms_per_second": 16.80545914745632
+            },
+            "native_world_motion": {
+              "firings": 1200,
+              "mean_ms": 0.17968882916666448,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.17497406833333543,
+              "busy_ms_per_second": 7.11252690233305
+            },
+            "tick_duels": {
+              "firings": 121,
+              "mean_ms": 0.058420000000000374,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.056103495867768235,
+              "busy_ms_per_second": 0.23316777050507542
+            },
+            "reap_movement_events": {
+              "firings": 31,
+              "mean_ms": 0.10770480645161327,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.10592006451612875,
+              "busy_ms_per_second": 0.11013322978702221
+            },
+            "tick_auras": {
+              "firings": 31,
+              "mean_ms": 0.09595787096774137,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0935097096774193,
+              "busy_ms_per_second": 0.09812143581457958
+            },
+            "tick_breath": {
+              "firings": 31,
+              "mean_ms": 0.032686935483871,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.031216290322580543,
+              "busy_ms_per_second": 0.03342392874821245
+            },
+            "remind_queued_parties": {
+              "firings": 7,
+              "mean_ms": 0.07908414285714287,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.07708014285714304,
+              "busy_ms_per_second": 0.018260347965591627
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.043189500000000075,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.042223749999999935,
+              "busy_ms_per_second": 0.005698489662619169
+            },
+            "reap_instances": {
+              "firings": 1,
+              "mean_ms": 0.029774999999999992,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.027525000000000004,
+              "busy_ms_per_second": 0.0009821399281334897
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.013122499999999995,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.012665999999999997,
+              "busy_ms_per_second": 0.0008657015084420969
+            },
+            "tick_game_events": {
+              "firings": 1,
+              "mean_ms": 0.017074000000000006,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.016643,
+              "busy_ms_per_second": 0.0005631925149605781
+            },
+            "roll_honor": {
+              "firings": 1,
+              "mean_ms": 0.015216000000000025,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.013587999999999982,
+              "busy_ms_per_second": 0.0005019056640295284
+            }
+          },
+          "tables": {
+            "game_world_entity": {
+              "rows": 8542,
+              "index_entries": 59794,
+              "by_reducer": {
+                "native_world_motion": {
+                  "inserted": 1200,
+                  "deleted": 1200,
+                  "index_inserted": 8400,
+                  "index_deleted": 8400,
+                  "rows": 2400,
+                  "index_entries": 16800,
+                  "firings": 1200,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 14.0
+                },
+                "tick_creatures": {
+                  "inserted": 1655,
+                  "deleted": 1655,
+                  "index_inserted": 11585,
+                  "index_deleted": 11585,
+                  "rows": 3310,
+                  "index_entries": 23170,
+                  "firings": 242,
+                  "rows_per_firing": 13.677685950413224,
+                  "index_entries_per_firing": 95.74380165289256
+                },
+                "tick_melee": {
+                  "inserted": 1416,
+                  "deleted": 1416,
+                  "index_inserted": 9912,
+                  "index_deleted": 9912,
+                  "rows": 2832,
+                  "index_entries": 19824,
+                  "firings": 303,
+                  "rows_per_firing": 9.346534653465346,
+                  "index_entries_per_firing": 65.42574257425743
+                }
+              },
+              "rows_per_second": 281.76118442036176,
+              "index_entries_per_second": 1972.3282909425322
+            },
+            "game_native_packet": {
+              "rows": 4662,
+              "index_entries": 4662,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 1210,
+                  "deleted": 0,
+                  "index_inserted": 1210,
+                  "index_deleted": 0,
+                  "rows": 1210,
+                  "index_entries": 1210,
+                  "firings": 242,
+                  "rows_per_firing": 5.0,
+                  "index_entries_per_firing": 5.0
+                },
+                "tick_melee": {
+                  "inserted": 3452,
+                  "deleted": 0,
+                  "index_inserted": 3452,
+                  "index_deleted": 0,
+                  "rows": 3452,
+                  "index_entries": 3452,
+                  "firings": 303,
+                  "rows_per_firing": 11.392739273927393,
+                  "index_entries_per_firing": 11.392739273927393
+                }
+              },
+              "rows_per_second": 153.7778789238734,
+              "index_entries_per_second": 153.7778789238734
+            },
+            "game_creature_spline": {
+              "rows": 2420,
+              "index_entries": 9680,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 1210,
+                  "deleted": 1210,
+                  "index_inserted": 4840,
+                  "index_deleted": 4840,
+                  "rows": 2420,
+                  "index_entries": 9680,
+                  "firings": 242,
+                  "rows_per_firing": 10.0,
+                  "index_entries_per_firing": 40.0
+                }
+              },
+              "rows_per_second": 79.82463899523243,
+              "index_entries_per_second": 319.29855598092973
+            },
+            "game_melee_attack": {
+              "rows": 1560,
+              "index_entries": 4680,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 780,
+                  "deleted": 780,
+                  "index_inserted": 2340,
+                  "index_deleted": 2340,
+                  "rows": 1560,
+                  "index_entries": 4680,
+                  "firings": 303,
+                  "rows_per_firing": 5.148514851485149,
+                  "index_entries_per_firing": 15.445544554455445
+                }
+              },
+              "rows_per_second": 51.45720530271181,
+              "index_entries_per_second": 154.37161590813545
+            },
+            "game_honor_damage": {
+              "rows": 1468,
+              "index_entries": 1468,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 734,
+                  "deleted": 734,
+                  "index_inserted": 734,
+                  "index_deleted": 734,
+                  "rows": 1468,
+                  "index_entries": 1468,
+                  "firings": 303,
+                  "rows_per_firing": 4.8448844884488445,
+                  "index_entries_per_firing": 4.8448844884488445
+                }
+              },
+              "rows_per_second": 48.4225496053724,
+              "index_entries_per_second": 48.4225496053724
+            },
+            "game_character_regeneration": {
+              "rows": 1200,
+              "index_entries": 2400,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 600,
+                  "deleted": 600,
+                  "index_inserted": 1200,
+                  "index_deleted": 1200,
+                  "rows": 1200,
+                  "index_entries": 2400,
+                  "firings": 303,
+                  "rows_per_firing": 3.9603960396039604,
+                  "index_entries_per_firing": 7.920792079207921
+                }
+              },
+              "rows_per_second": 39.582465617470625,
+              "index_entries_per_second": 79.16493123494125
+            },
+            "game_combat_event_live": {
+              "rows": 780,
+              "index_entries": 780,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 780,
+                  "deleted": 0,
+                  "index_inserted": 780,
+                  "index_deleted": 0,
+                  "rows": 780,
+                  "index_entries": 780,
+                  "firings": 303,
+                  "rows_per_firing": 2.5742574257425743,
+                  "index_entries_per_firing": 2.5742574257425743
+                }
+              },
+              "rows_per_second": 25.728602651355907,
+              "index_entries_per_second": 25.728602651355907
+            },
+            "st_sequence": {
+              "rows": 774,
+              "index_entries": 774,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 121,
+                  "deleted": 121,
+                  "index_inserted": 121,
+                  "index_deleted": 121,
+                  "rows": 242,
+                  "index_entries": 242,
+                  "firings": 242,
+                  "rows_per_firing": 1.0,
+                  "index_entries_per_firing": 1.0
+                },
+                "tick_melee": {
+                  "inserted": 266,
+                  "deleted": 266,
+                  "index_inserted": 266,
+                  "index_deleted": 266,
+                  "rows": 532,
+                  "index_entries": 532,
+                  "firings": 303,
+                  "rows_per_firing": 1.7557755775577557,
+                  "index_entries_per_firing": 1.7557755775577557
+                }
+              },
+              "rows_per_second": 25.530690323268555,
+              "index_entries_per_second": 25.530690323268555
+            },
+            "game_creature_tick_cursor": {
+              "rows": 484,
+              "index_entries": 484,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 242,
+                  "deleted": 242,
+                  "index_inserted": 242,
+                  "index_deleted": 242,
+                  "rows": 484,
+                  "index_entries": 484,
+                  "firings": 242,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 15.964927799046487,
+              "index_entries_per_second": 15.964927799046487
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 242,
+                  "rows_per_firing": 0.12396694214876033,
+                  "index_entries_per_firing": 0.12396694214876033
+                }
+              },
+              "rows_per_second": 0.9895616404367656,
+              "index_entries_per_second": 0.9895616404367656
+            },
+            "game_item_instance": {
+              "rows": 8,
+              "index_entries": 24,
+              "by_reducer": {
+                "tick_melee": {
+                  "inserted": 4,
+                  "deleted": 4,
+                  "index_inserted": 12,
+                  "index_deleted": 12,
+                  "rows": 8,
+                  "index_entries": 24,
+                  "firings": 303,
+                  "rows_per_firing": 0.026402640264026403,
+                  "index_entries_per_firing": 0.07920792079207921
+                }
+              },
+              "rows_per_second": 0.26388310411647087,
+              "index_entries_per_second": 0.7916493123494126
+            }
+          },
+          "per_second": {
+            "rows_scanned": 50500.8269626177,
+            "index_seeks": 79939.16426241898,
+            "bytes_written": 100485.53155897159
+          },
+          "commit_log_bytes_per_second": 153700.49520359124,
+          "host_cpu_cores": 0.12402505893474147,
+          "driver_cpu_cores": 0.023036698120875807
+        }
+      ],
+      "activity": {
+        "table": "game_creature_spline",
+        "reducer": "tick_creatures",
+        "inserts_per_second": [
+          40.71836921944082,
+          39.91231949761622
+        ]
+      }
+    },
+    "idle_end": {
+      "windows": [
+        {
+          "seconds": 30.215946388198063,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 241,
+              "mean_ms": 6.6046678672199475,
+              "p95_bound_ms": 10.0,
+              "cpu_ms_per_firing": 6.59633116597488,
+              "busy_ms_per_second": 52.67830884892334
+            },
+            "tick_melee": {
+              "firings": 302,
+              "mean_ms": 0.09152358940396887,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.08763157947020074,
+              "busy_ms_per_second": 0.9147528806443228
+            },
+            "tick_duels": {
+              "firings": 120,
+              "mean_ms": 0.0627715749999997,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.05953089999999964,
+              "busy_ms_per_second": 0.24929184422110606
+            },
+            "reap_movement_events": {
+              "firings": 30,
+              "mean_ms": 0.10542099999999953,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.10382806666666648,
+              "busy_ms_per_second": 0.10466758046788388
+            },
+            "tick_auras": {
+              "firings": 30,
+              "mean_ms": 0.09461563333333274,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.09312686666666638,
+              "busy_ms_per_second": 0.09393943726047414
+            },
+            "tick_breath": {
+              "firings": 30,
+              "mean_ms": 0.03654169999999981,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.03426463333333327,
+              "busy_ms_per_second": 0.036280544912145295
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.07969200000000014,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.07741883333333331,
+              "busy_ms_per_second": 0.015824491937368557
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.04200850000000012,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.03647174999999987,
+              "busy_ms_per_second": 0.0055611033274017285
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.01228949999999997,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.011741500000000009,
+              "busy_ms_per_second": 0.0008134446521787635
+            }
+          },
+          "tables": {
+            "game_creature_tick_cursor": {
+              "rows": 482,
+              "index_entries": 482,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 241,
+                  "deleted": 241,
+                  "index_inserted": 241,
+                  "index_deleted": 241,
+                  "rows": 482,
+                  "index_entries": 482,
+                  "firings": 241,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 15.951841911801335,
+              "index_entries_per_second": 15.951841911801335
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 241,
+                  "rows_per_firing": 0.12448132780082988,
+                  "index_entries_per_firing": 0.12448132780082988
+                }
+              },
+              "rows_per_second": 0.9928532310249792,
+              "index_entries_per_second": 0.9928532310249792
+            }
+          },
+          "per_second": {
+            "rows_scanned": 31140.973971529278,
+            "index_seeks": 63971.91652269388,
+            "bytes_written": 76.25112814271841
+          },
+          "commit_log_bytes_per_second": 1279.3244832833866,
+          "host_cpu_cores": 0.06817592186371532,
+          "driver_cpu_cores": 0.006306769199009227
+        },
+        {
+          "seconds": 30.337158772861585,
+          "reducers": {
+            "tick_creatures": {
+              "firings": 243,
+              "mean_ms": 6.8391847160492585,
+              "p95_bound_ms": 10.0,
+              "cpu_ms_per_firing": 6.830816119341517,
+              "busy_ms_per_second": 54.781724895300975
+            },
+            "tick_melee": {
+              "firings": 303,
+              "mean_ms": 0.09045867326731931,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.08691618481847868,
+              "busy_ms_per_second": 0.9034787405509026
+            },
+            "tick_duels": {
+              "firings": 122,
+              "mean_ms": 0.06495554918032857,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.06195166393442629,
+              "busy_ms_per_second": 0.26121684826626207
+            },
+            "reap_movement_events": {
+              "firings": 31,
+              "mean_ms": 0.11153229032258069,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.10932990322580613,
+              "busy_ms_per_second": 0.1139691764112381
+            },
+            "tick_auras": {
+              "firings": 31,
+              "mean_ms": 0.09930770967741952,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.09658103225806419,
+              "busy_ms_per_second": 0.10147749903177958
+            },
+            "tick_breath": {
+              "firings": 31,
+              "mean_ms": 0.03460370967741925,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.033847774193548494,
+              "busy_ms_per_second": 0.03535977142854936
+            },
+            "remind_queued_parties": {
+              "firings": 6,
+              "mean_ms": 0.07021416666666659,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.06831800000000005,
+              "busy_ms_per_second": 0.01388676517646947
+            },
+            "tick_pet_care": {
+              "firings": 4,
+              "mean_ms": 0.059267,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.0532017500000001,
+              "busy_ms_per_second": 0.00781444306551448
+            },
+            "roll_honor": {
+              "firings": 1,
+              "mean_ms": 0.028761999999999992,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.028399999999999998,
+              "busy_ms_per_second": 0.0009480782368363821
+            },
+            "reap_gateway_leases": {
+              "firings": 2,
+              "mean_ms": 0.013783500000000021,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.01316600000000002,
+              "busy_ms_per_second": 0.00090868760012755
+            },
+            "tick_game_events": {
+              "firings": 1,
+              "mean_ms": 0.01550299999999999,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.01505000000000001,
+              "busy_ms_per_second": 0.0005110234651858155
+            },
+            "reap_instances": {
+              "firings": 1,
+              "mean_ms": 0.009341000000000004,
+              "p95_bound_ms": 5.0,
+              "cpu_ms_per_firing": 0.008992000000000005,
+              "busy_ms_per_second": 0.000307906223847043
+            }
+          },
+          "tables": {
+            "game_creature_tick_cursor": {
+              "rows": 486,
+              "index_entries": 486,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 243,
+                  "deleted": 243,
+                  "index_inserted": 243,
+                  "index_deleted": 243,
+                  "rows": 486,
+                  "index_entries": 486,
+                  "firings": 243,
+                  "rows_per_firing": 2.0,
+                  "index_entries_per_firing": 2.0
+                }
+              },
+              "rows_per_second": 16.019957690789298,
+              "index_entries_per_second": 16.019957690789298
+            },
+            "game_energy_clock": {
+              "rows": 30,
+              "index_entries": 30,
+              "by_reducer": {
+                "tick_creatures": {
+                  "inserted": 15,
+                  "deleted": 15,
+                  "index_inserted": 15,
+                  "index_deleted": 15,
+                  "rows": 30,
+                  "index_entries": 30,
+                  "firings": 243,
+                  "rows_per_firing": 0.12345679012345678,
+                  "index_entries_per_firing": 0.12345679012345678
+                }
+              },
+              "rows_per_second": 0.988886277209216,
+              "index_entries_per_second": 0.988886277209216
+            }
+          },
+          "per_second": {
+            "rows_scanned": 31221.710875815694,
+            "index_seeks": 64200.21118596946,
+            "bytes_written": 76.53979785599331
+          },
+          "commit_log_bytes_per_second": 1279.4210654532837,
+          "host_cpu_cores": 0.070870183199994,
+          "driver_cpu_cores": 0.009596679840052764
+        }
+      ]
+    }
+  }
+}
