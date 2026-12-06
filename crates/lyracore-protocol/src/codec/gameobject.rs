@@ -183,6 +183,18 @@ pub fn build_gameobject_query_response(
     }
 }
 
+// vmangos `DynamicObject::Create`: DYNAMIC_OBJECT_AREA_SPELL, and for Flare bytes 0x10 with the
+// radius doubled, which draws its flare at its true size.
+const FLARE: u32 = 1543;
+
+fn dynamicobject_bytes_and_radius(spell_id: u32, radius: f32) -> (u32, f32) {
+    if spell_id == FLARE {
+        (0x10, radius * 2.0)
+    } else {
+        (1, radius)
+    }
+}
+
 pub fn build_dynamicobject_create_object(
     guid: u64,
     caster_guid: u64,
@@ -192,12 +204,13 @@ pub fn build_dynamicobject_create_object(
     z: f32,
     radius: f32,
 ) -> ObjectCreate {
+    let (bytes, radius) = dynamicobject_bytes_and_radius(spell_id, radius);
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::OBJECT_ENTRY, spell_id)
         .set_f32(idx::OBJECT_SCALE_X, 1.0)
         .set_u64(idx::DYNAMICOBJECT_CASTER, caster_guid)
-        .set_u32(idx::DYNAMICOBJECT_BYTES, 1)
+        .set_u32(idx::DYNAMICOBJECT_BYTES, bytes)
         .set_u32(idx::DYNAMICOBJECT_SPELLID, spell_id)
         .set_f32(idx::DYNAMICOBJECT_RADIUS, radius)
         .set_f32(idx::DYNAMICOBJECT_POS_X, x)
@@ -271,6 +284,19 @@ mod tests {
         assert_eq!(create.field(idx::GAMEOBJECT_STATE), Some(1));
         assert_eq!(create.field(idx::GAMEOBJECT_TYPE_ID), Some(3));
         assert_eq!(create.float(idx::OBJECT_SCALE_X), Some(0.7));
+    }
+
+    #[test]
+    fn flare_sends_dynamic_object_bytes_0x10_and_twice_its_radius() {
+        let guid = lyracore_shared::guid::compose(lyracore_shared::guid::DYNAMIC_OBJECT, 1);
+        for (spell_id, bytes, radius) in [(10, 1, 8.0), (1543, 0x10, 16.0)] {
+            let create = sent(
+                &build_dynamicobject_create_object(guid, 2, spell_id, 1.0, 2.0, 3.0, 8.0).packet(),
+            );
+            assert_eq!(create.field(idx::DYNAMICOBJECT_BYTES), Some(bytes));
+            assert_eq!(create.float(idx::DYNAMICOBJECT_RADIUS), Some(radius));
+            assert_eq!(create.field(idx::DYNAMICOBJECT_SPELLID), Some(spell_id));
+        }
     }
 
     #[test]

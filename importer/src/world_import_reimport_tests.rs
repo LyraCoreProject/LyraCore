@@ -330,6 +330,7 @@ fn a_spellmeta_reimport_replaces_proc_events_below_spell_50_000_and_every_other_
             over("game_enchant_proc_rate", "spell_id", 14_000_001),
             over("game_spell_enchant_charges", "spell_id", 14_000_001),
             over("game_spell_threat", "spell_id", 14_000_001),
+            over("game_spell_target_position", "spell_id", 14_000_001),
         ],
         none,
     );

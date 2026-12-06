@@ -50,10 +50,10 @@ use crate::quest::{
 };
 use crate::spell::chance_on_hit::game_enchant_proc_rate;
 use crate::spell::stacking::{game_spell_group, game_spell_group_rule};
-use crate::spell::tables::game_spell_threat;
 use crate::spell::tables::{
     game_spell, game_spell_effect, game_spell_follow_up, game_spell_form, game_spell_reagent,
 };
+use crate::spell::tables::{game_spell_target_position, game_spell_threat};
 use crate::stats::game_crit_per_agility;
 use crate::transport::game_transport;
 use crate::{
@@ -475,6 +475,11 @@ fn spellmeta_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resu
         "game_spell_threat" => keyed!(db, mode, rows, game_spell_threat.spell_id, |row| row
             .spell_id
             > 0),
+        "game_spell_target_position" => {
+            keyed!(db, mode, rows, game_spell_target_position.spell_id, |row| {
+                row.spell_id > 0
+            })
+        }
         _ => refused(SPELLMETA_FAMILY, table),
     }
 }

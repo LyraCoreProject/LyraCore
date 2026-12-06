@@ -958,7 +958,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/spell/ground_area.rs"
-function = "an_area_gives_every_aura_kind_but_a_periodic_trigger"
+function = "an_area_gives_every_aura_kind_but_a_channels_periodic_trigger"
 rung = "unit"
 
 [[tests]]
@@ -995,6 +995,51 @@ rung = "unit"
 path = "module/tests/channelled_ground_area.rs"
 function = "one_casters_overlapping_areas_keep_the_higher_rank_on_a_unit"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_unit_inside_an_areas_periodic_trigger_casts_it_at_itself_each_period_until_it_leaves"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "an_area_at_its_target_position_lands_there_on_the_casters_map_only"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_flare_reveals_a_stealthed_unit_inside_and_keeps_it_from_stealthing_again"
+rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+function = "flare_sends_dynamic_object_bytes_0x10_and_twice_its_radius"
+rung = "codec"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_persistent_area_periodic_trigger_imports_as_a_trigger_the_unit_inside_casts"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_channelled_persistent_area_periodic_trigger_is_still_cast_by_the_unit_inside"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_persistent_area_aura_at_the_database_location_imports_at_its_target_position"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_spellmeta.rs"
+function = "source_metadata_selects_builds_derives_missing_ranks_and_uses_the_active_proc_mask"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/ground_area.rs"
+function = "a_self_trigger_owes_its_ticks_as_periodic_damage_does"
+rung = "unit"
 
 [[tests]]
 path = "module/src/spell/cast/targeting.rs"
@@ -1104,22 +1149,22 @@ symbol = "build_creature_from_template"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
 
 [[known_gaps]]
-description = "A Ground Area's periodic trigger gives no Aura and casts nothing: Aura 23 of Frost Trap Aura (trigger 18350), Air Bubbles (18733) and Summoning Portal (15794, 15792). The area and its DynamicObject are placed. vmangos gives each unit inside a PersistentAreaAura that casts the trigger spell at the unit on every period."
-path = "module/src/spell/ground_area.rs"
-symbol = "gives_aura"
-evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper adds a PersistentAreaAura for any Aura type, and SpellAuras.cpp Aura::PeriodicTick runs TriggerSpell for SPELL_AURA_PERIODIC_TRIGGER_SPELL. The importer writes a periodic trigger outside a channel as E_TRIGGER, and the Module's A_PERIODIC_TRIGGER casts from the Aura's caster as a channel does."
+description = "No spell raises PROC_FLAG_ON_TRAP_ACTIVATION (0x200000), so Entrapment (19184, 19387 to 19390), the 5 spells with that proc flag, never roots. vmangos raises it each time Frost Trap Aura's periodic trigger fires, its only effect, since the trigger 18350 Dummy Trigger does nothing, and when a fire trap effect, Freezing Trap Effect or Frost Trap Aura is cast."
+path = "module/src/spell/proc.rs"
+symbol = "hit_bits"
+evidence = "Source reading, not measured. At d9173eca, spell_hunter.cpp HunterFrostTrapAuraScript::OnPeriodicTrigger calls ProcDamageAndSpell with PROC_FLAG_ON_TRAP_ACTIVATION, and Spell.cpp 793 adds it to m_procAttacker for the trap spells. The Module defines no proc flag for it."
 
 [[known_gaps]]
-description = "Flare (1543) places its Ground Area and gives enemies inside an Aura that does nothing: its Aura 41 (dispel immunity to stealth and invisibility) imports as an inert Aura, so it reveals no unit. Its DynamicObject is sent with DYNAMICOBJECT_BYTES 1 and the effect radius, where vmangos sends bytes 0x10 and twice the radius."
-path = "crates/lyracore-protocol/src/codec/gameobject.rs"
-symbol = "build_dynamicobject_create_object"
-evidence = "Source reading, not measured. At d9173eca, DynamicObject.cpp DynamicObject::Create sets bytes 0x10 and radius * 2 for spell 1543. importer/src/spell_kind.rs aura_mod_to_kind maps DispelImmunity to an inert kind."
+description = "The periodic trigger of a Ground Area runs its spell as the unit inside, with no original caster, so what the trigger deals or gives is credited to that unit. It also fires for a banished unit and ignores SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL on the trigger. vmangos passes the area's caster as the original caster, skips a unit with UNIT_STATE_ISOLATED and skips a peaceful-only trigger while the unit is in combat. 4 spells have such a trigger: Frost Trap Aura (13810), Air Bubbles (17441) and Summoning Portal (16136, 16139)."
+path = "module/src/spell/scheduler.rs"
+symbol = "fire_self_trigger"
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::TriggerSpell returns for UNIT_STATE_ISOLATED (1135), skips SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL in combat (1556) and casts with casterGUID as the original caster (1570)."
 
 [[known_gaps]]
-description = "Heated Ground (22191 to 22202) aims its SPELL_EFFECT_PERSISTENT_AREA_AURA at TARGET_LOCATION_DATABASE (17), so its Ground Area lands on its caster. vmangos places it at the spell's spell_target_position row, which the importer does not read. Nothing casts it today."
+description = "SPELL_EFFECT_TELEPORT_UNITS aimed at TARGET_LOCATION_DATABASE (17) does not read the spell's spell_target_position row: 137 effects in 137 spells, such as the mage portals. Only a Ground Area reads the position. vmangos teleports the unit there."
 path = "importer/src/spell.rs"
 symbol = "ground_area_target"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::SetTargetMap sets the destination of TARGET_LOCATION_DATABASE from sSpellMgr.GetSpellTargetPosition, and SpellEffects.cpp Spell::EffectPersistentAA creates the DynamicObject at that destination."
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::SetTargetMap sets the destination of TARGET_LOCATION_DATABASE from sSpellMgr.GetSpellTargetPosition, and SpellEffects.cpp Spell::EffectTeleportUnits moves the unit to it. The importer writes effect 5 with a target of 17 through instant_effect_to_kind and loads the rows into game_spell_target_position, which only ground_area::place reads."
 
 [[known_gaps]]
 description = "A Ground Area picks its units with no contested PvP and no forced reaction, measures its radius to the unit's centre, and takes no SPELLMOD_RADIUS modifier. Its Aura takes the amount that the cast rolled once, with the caster's bonus at the cast, and shows the area's remaining time. vmangos reads contested PvP and forced ranks in GetReactionTo, adds the unit's bounding radius, applies the caster's radius modifiers, rolls each unit's amount when the unit enters, and gives an Aura of an area that is not channelled the spell's full duration. A Character that hides with GM visibility off is not modelled; godmode stands for the Game Master state."

@@ -3246,6 +3246,22 @@
       },
       "locked_rows": 4
     },
+    "spell_target_position": {
+      "columns": {
+        "integer": [
+          "build_max",
+          "build_min",
+          "id",
+          "target_map"
+        ],
+        "real": [
+          "target_position_x",
+          "target_position_y",
+          "target_position_z"
+        ]
+      },
+      "locked_rows": 307
+    },
     "spell_template": {
       "columns": {
         "integer": [

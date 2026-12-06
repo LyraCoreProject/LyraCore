@@ -71,6 +71,9 @@ effect_kinds! {
     A_PERIODIC_HEAL => AuraPeriodicHeal = 0x91,
     A_PERIODIC_ENERGIZE => AuraPeriodicEnergize = 0x92,
     A_PERIODIC_TRIGGER => AuraPeriodicTrigger = 0x93,
+    // Each period the unit holding the Aura casts `trigger_spell` at itself, as vmangos casts a
+    // persistent area Aura's periodic trigger. Only a Ground Area's effect imports as it.
+    A_PERIODIC_SELF_TRIGGER => AuraPeriodicSelfTrigger = 0x94,
     A_MOD_STAT => AuraModStat = 0xA0,
     A_MOD_RESISTANCE => AuraModResistance = 0xA1,
     A_ABSORB => AuraAbsorb = 0xA2,
@@ -225,10 +228,15 @@ pub const T_TARGET_GROUP_CLASS: u8 = 14;
 pub const T_GROUND_AREA: u8 = 15;
 // As `T_GROUND_AREA`, placed at the caster when the cast names no ground point.
 pub const T_GROUND_AREA_AT_CASTER: u8 = 16;
+// Source target 17: a Ground Area at the spell's `game_spell_target_position` on the caster's map.
+pub const T_GROUND_AREA_AT_TARGET_POSITION: u8 = 17;
 
 /// Whether an effect with this target places a Ground Area.
 pub const fn places_ground_area(target: u8) -> bool {
-    matches!(target, T_GROUND_AREA | T_GROUND_AREA_AT_CASTER)
+    matches!(
+        target,
+        T_GROUND_AREA | T_GROUND_AREA_AT_CASTER | T_GROUND_AREA_AT_TARGET_POSITION
+    )
 }
 pub const COMBAT_ATTACK_POWER: u8 = 0;
 pub const COMBAT_CRIT: u8 = 1;
@@ -325,6 +333,7 @@ mod tests {
         assert_eq!(E_SEND_EVENT, 0x32);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
+        assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);
         assert_eq!(A_ABSORB, 0xA2);
         assert_eq!(A_MOD_COMBAT, 0xA3);
         assert_eq!(A_MOD_POWER_REGEN_PCT, 0xB7);
@@ -360,6 +369,7 @@ mod tests {
             A_MOD_COMBAT,
             A_FLAG,
             A_CONTROL,
+            A_PERIODIC_SELF_TRIGGER,
         ] {
             assert_ne!(
                 k & KIND_AURA_BIT,

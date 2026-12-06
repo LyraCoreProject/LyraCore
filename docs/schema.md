@@ -1033,6 +1033,11 @@ by its first rank. Higher ranks take the first rank's rate through `game_spell_c
 row means no charge limit. It is private. The `spellmeta` dump family loads it, and packages cannot
 claim it.
 
+`game_spell_target_position` (`module/src/spell/tables.rs`) carries the vmangos
+`spell_target_position` row: the map and point of a spell aimed at TARGET_LOCATION_DATABASE (17).
+Only a [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` reads it. It is private.
+The `spellmeta` dump family loads it, and packages cannot claim it.
+
 `game_spell_threat` (`module/src/spell/tables.rs`) carries the vmangos `spell_threat` row: a spell's flat
 `threat`, the `multiplier` on its damage and heal threat, and the `inverse_effect_mask` of effect
 indexes whose targets skip the flat threat. A rank without its own row takes its first rank's row
@@ -1116,10 +1121,14 @@ spell of the same name, such as a "Poison" of another chain, still removes the o
 ### Ground Areas
 
 A source effect 27 (`SPELL_EFFECT_PERSISTENT_AREA_AURA`) imports as its Aura effect with the target
-`T_GROUND_AREA` (15) or `T_GROUND_AREA_AT_CASTER` (16). When the cast lands, each such effect places
-one Ground Area: a `game_ground_area` row and its DynamicObject, as vmangos
-`Spell::EffectPersistentAA` creates one object for each effect. A ground point wins; else a
-`T_GROUND_AREA` area goes on the cast's target and a `T_GROUND_AREA_AT_CASTER` area on the caster.
+`T_GROUND_AREA` (15), `T_GROUND_AREA_AT_CASTER` (16) or, for source target 17,
+`T_GROUND_AREA_AT_TARGET_POSITION` (17). When the cast lands, each such effect places one Ground
+Area: a `game_ground_area` row and its DynamicObject, as vmangos `Spell::EffectPersistentAA` creates
+one object for each effect. A `T_GROUND_AREA_AT_TARGET_POSITION` area goes on its spell's
+`game_spell_target_position` point when that row names the caster's map. Otherwise a ground point
+wins; else a `T_GROUND_AREA` or `T_GROUND_AREA_AT_TARGET_POSITION` area goes on the cast's target
+and a `T_GROUND_AREA_AT_CASTER` area on the caster. Its periodic trigger (aura 23) imports as
+`A_PERIODIC_SELF_TRIGGER`, channel or not.
 The area lasts the spell's duration; a spell with no duration, or a permanent one, places none.
 `amount` holds the Aura's amount with the caster's bonus as the cast took it. `school_mask`,
 `period_ms` and `next_tick_micros` are unread. A row of the kind `E_PERSISTENT_AREA`, from before
@@ -1171,8 +1180,13 @@ inside the vmap query cache and the nav cell cache, as the melee pass does:
   other Aura, as vmangos `RemoveNoStackAurasDueToAuraHolder` allows.
 - A spell whose casters share one stacking Aura (`ALLOW_STACK_BETWEEN_CASTER`) gets no stack from
   a second caster's area. No 1.12 Ground Area spell has that flag.
-- An effect whose kind is not an Aura, or is a periodic trigger, places the area and its
-  DynamicObject and gives nothing. An area with radius 0 gives nothing, as in vmangos.
+- An `A_PERIODIC_SELF_TRIGGER` Aura ticks in the same pass: at each tick the unit holding it casts
+  the effect's `trigger_spell` at itself as a Triggered Cast, as vmangos `Aura::TriggerSpell` does
+  for a persistent area Aura.
+- An effect whose kind is not an Aura, or is a channel's `A_PERIODIC_TRIGGER`, places the area and
+  its DynamicObject and gives nothing. An area with radius 0 gives nothing, as in vmangos.
+- The DynamicObject of Flare (1543) goes out with `DYNAMICOBJECT_BYTES` 0x10 and twice the area's
+  radius, as vmangos `DynamicObject::Create` sends it; every other one with bytes 1 and the radius.
 
 A Character Transfer leaves an area's Aura behind, and the pass sheds it. An area, its caster and
 the units inside are on the Shard that holds the map, so a split Realm needs no Peer Call.
@@ -2397,9 +2411,16 @@ template names silence (9), as vmangos `Creature::LockOutSpells` does; it still 
 unless the creature is immune to interrupt (26). An Aura that names silence does not skip the
 lockout.
 
-A helpful spell aimed at a target that is immune to its header mechanic is refused when the cast
-starts, with `SPELL_FAILED_TARGET_AURASTATE`, so no item, power or cooldown is spent, as vmangos
-`Spell::CheckCast` does. A harmful one is refused after it starts.
+A target that holds an `A_FLAG` Aura of source aura 41 (`SPELL_AURA_DISPEL_IMMUNITY`) is immune to
+a whole cast of a Spell that is not passive and whose `dispel_type` is the Aura's `eff_p0`, under
+the same polarity rule, with `SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY_EFFECTS` (AttributesEx
+0x10000) in place of bit 0x100. So Flare and Faerie Fire keep their unit from Stealth and
+invisibility, and Stoneform keeps poison and disease spells off its unit.
+
+A helpful spell aimed at a target that is immune to its header mechanic or dispel type is refused
+when the cast starts, with `SPELL_FAILED_TARGET_AURASTATE`, so no item, power or cooldown is spent,
+as vmangos `Spell::CheckCast` does. A cast that names no unit and no ground point is checked
+against its caster, as vmangos reads `TARGET_FLAG_SELF`. A harmful one is refused after it starts.
 
 A cast that was refused whole on a target reports it as immune (`SpellMissInfo` Immune, for the
 primary target): Immune when the header mechanic refused it, and Immune2 when only effect

@@ -47,29 +47,31 @@ use lyracore_shared::spell::taxonomy::{
     A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT, A_MOD_POWER_REGEN, A_MOD_POWER_REGEN_PCT,
     A_MOD_REGEN, A_MOD_RESISTANCE, A_MOD_SCHOOL_CRIT, A_MOD_SKILL, A_MOD_SPEED, A_MOD_STAT,
     A_MOD_STAT_PCT, A_MOUNTED, A_PERIODIC_DAMAGE, A_PERIODIC_ENERGIZE, A_PERIODIC_HEAL,
-    A_PERIODIC_TRIGGER, A_PROC_DAMAGE, A_PROC_TRIGGER, A_SEAL, A_SELF_RESURRECT, A_SHAPESHIFT,
-    A_SPELLMOD_FLAT, A_SPELLMOD_PCT, A_TRANSFORM, CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED,
-    CAST_FLAG_COMBO_FINISHER, CAST_FLAG_ITEM_TARGET, CAST_FLAG_LEVEL_SKILL, CAST_FLAG_LOCKS_FORM,
-    CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA, CAST_FLAG_RANGED_AUTO_REPEAT,
-    CAST_FLAG_REFUSES_SELF_CAST, CAST_FLAG_RIGHTEOUSNESS, CAST_FLAG_WEAPON_PROCS,
-    COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_CRIT, COMBAT_DODGE, COMBAT_HIT,
-    COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT, COMBAT_THREAT,
-    E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_BLINK, E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE,
-    E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DUEL,
-    E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
-    E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_LEARN_SPELL, E_NEXT_SWING,
-    E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_POWER_BURN, E_RECALL_HOME, E_REDUCE_THREAT,
-    E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE,
-    E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER,
-    E_TAME_CREATURE, E_TAUNT, E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN,
-    P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA,
-    P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE,
-    P_RAW, P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID,
-    SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM,
-    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE,
-    STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY,
-    T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED,
-    T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    A_PERIODIC_SELF_TRIGGER, A_PERIODIC_TRIGGER, A_PROC_DAMAGE, A_PROC_TRIGGER, A_SEAL,
+    A_SELF_RESURRECT, A_SHAPESHIFT, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, A_TRANSFORM,
+    CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_ITEM_TARGET,
+    CAST_FLAG_LEVEL_SKILL, CAST_FLAG_LOCKS_FORM, CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA,
+    CAST_FLAG_RANGED_AUTO_REPEAT, CAST_FLAG_REFUSES_SELF_CAST, CAST_FLAG_RIGHTEOUSNESS,
+    CAST_FLAG_WEAPON_PROCS, COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_CRIT,
+    COMBAT_DODGE, COMBAT_HIT, COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT,
+    COMBAT_SPELL_CRIT, COMBAT_THREAT, E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_BLINK,
+    E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET,
+    E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE,
+    E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT,
+    E_JUDGEMENT, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET,
+    E_POWER_BURN, E_RECALL_HOME, E_REDUCE_THREAT, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
+    E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
+    E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_TRIGGER,
+    E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
+    P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
+    P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
+    P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_MOUNTED, SPEED_MOVE,
+    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPELL_ATTR_PASSIVE,
+    SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY,
+    T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA,
+    T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA,
+    T_SCRIPTED, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS,
+    T_TARGET_SUBGROUP,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -210,13 +212,16 @@ const EFFECT_PERSISTENT_AREA_AURA: i32 = 27;
 const EFFECT_APPLY_AREA_AURA_PARTY: i32 = 35;
 const EFFECT_APPLY_AREA_AURA_PET: i32 = 119;
 
-/// vmangos centres these Ground Areas on the cast's ground point or target, the rest on the caster.
+/// vmangos centres these Ground Areas on the cast's ground point or target, on the spell's
+/// `spell_target_position`, or on the caster.
 fn ground_area_target(target_a: i32) -> u8 {
     const ENEMY_AOE_AT_DEST_LOC: i32 = 16;
+    const LOCATION_DATABASE: i32 = 17;
     const ENEMY_IN_CONE: i32 = 24;
     const ENEMY_AOE_AT_DYNOBJ_LOC: i32 = 28;
     match target_a {
         ENEMY_AOE_AT_DEST_LOC | ENEMY_IN_CONE | ENEMY_AOE_AT_DYNOBJ_LOC => T_GROUND_AREA,
+        LOCATION_DATABASE => T_GROUND_AREA_AT_TARGET_POSITION,
         _ => T_GROUND_AREA_AT_CASTER,
     }
 }
@@ -1518,10 +1523,13 @@ fn resolve_effect_kind(
     } else {
         period_ms
     };
-    let kind = if channeled && kind == E_TRIGGER && period_ms > 0 {
-        A_PERIODIC_TRIGGER
-    } else {
-        kind
+    // vmangos `Aura::TriggerSpell` casts a Ground Area's trigger from the unit inside, channel or not.
+    let kind = match kind {
+        E_TRIGGER if period_ms > 0 && effect_id == EFFECT_PERSISTENT_AREA_AURA => {
+            A_PERIODIC_SELF_TRIGGER
+        }
+        E_TRIGGER if channeled && period_ms > 0 => A_PERIODIC_TRIGGER,
+        _ => kind,
     };
     ResolvedEffect {
         kind,
@@ -1787,6 +1795,7 @@ fn kind_name(kind: u8) -> &'static str {
         A_PERIODIC_HEAL => "A_PERIODIC_HEAL",
         A_PERIODIC_ENERGIZE => "A_PERIODIC_ENERGIZE",
         A_PERIODIC_TRIGGER => "A_PERIODIC_TRIGGER",
+        A_PERIODIC_SELF_TRIGGER => "A_PERIODIC_SELF_TRIGGER",
         A_MOD_STAT => "A_MOD_STAT",
         A_MOD_RESISTANCE => "A_MOD_RESISTANCE",
         A_ABSORB => "A_ABSORB",
@@ -4207,6 +4216,50 @@ pub(crate) mod tests {
             let effect = area_aura_effect(27, aura, (28, 0), 0);
             assert_eq!((effect.kind, effect.target), (kind, T_GROUND_AREA));
         }
+    }
+
+    #[test]
+    fn a_persistent_area_periodic_trigger_imports_as_a_trigger_the_unit_inside_casts() {
+        // Frost Trap Aura's Dummy Trigger and Air Bubbles' Water Breathing every 2 s.
+        let effect = area_aura_effect(27, 23, (28, 0), 0);
+        assert_eq!(
+            (effect.kind, effect.target, effect.period_ms),
+            (A_PERIODIC_SELF_TRIGGER, T_GROUND_AREA, 1000)
+        );
+    }
+
+    #[test]
+    fn a_channelled_persistent_area_periodic_trigger_is_still_cast_by_the_unit_inside() {
+        // Summoning Portal (16136) channels a 5 s summon trigger in front of its caster.
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 10,
+            name: "Summoning Portal fixture".to_string(),
+            attributes_ex1: 0x4,
+            duration: 1,
+            effect: [27, 0, 0],
+            effect_aura: [23, 0, 0],
+            effect_amplitude: [5000, 0, 0],
+            effect_trigger_spell: [15794, 0, 0],
+            implicit_target_a: [47, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = &rows.effects[0];
+        assert_eq!(
+            (effect.kind, effect.target, effect.trigger_spell),
+            (A_PERIODIC_SELF_TRIGGER, T_GROUND_AREA_AT_CASTER, 15794)
+        );
+    }
+
+    #[test]
+    fn a_persistent_area_aura_at_the_database_location_imports_at_its_target_position() {
+        // Heated Ground (22191 to 22202) aims at TARGET 17 then 16.
+        let effect = area_aura_effect(27, 3, (17, 16), 0);
+        assert_eq!(
+            (effect.kind, effect.target),
+            (A_PERIODIC_DAMAGE, T_GROUND_AREA_AT_TARGET_POSITION)
+        );
     }
 
     #[test]

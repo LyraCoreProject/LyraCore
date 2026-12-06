@@ -931,6 +931,15 @@ Hurricane's slow, Frost Trap Aura, Flare and Explosive Trap Effect, keeps the ol
 Delta emitted from an older Base Snapshot writes the old shape; emit it again from a Base Snapshot
 of this revision. Reimport `creatures` to fill `immune_to_area`.
 
+### Ground Area trigger and target position migration
+
+No column changes, so the publish disconnects no client. The private `game_spell_target_position`
+table starts empty. Reimport `spell` and `spellmeta` before play resumes: until the `spell`
+reimport, the periodic trigger of Frost Trap Aura, Air Bubbles and Summoning Portal keeps its old
+kind and the area gives no Aura for it, and Heated Ground keeps `T_GROUND_AREA_AT_CASTER`; until the
+`spellmeta` reimport, a `T_GROUND_AREA_AT_TARGET_POSITION` area finds no position and lands on its
+cast target or caster. No repair is needed.
+
 ### Group join reset migration
 
 The private Character-owned `game_group_join_reset` table starts empty. A blob from an older source

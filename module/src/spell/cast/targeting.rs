@@ -1028,6 +1028,18 @@ fn keeps_other_casters_rank(
     other_caster && same_chain && has_periodic_damage()
 }
 
+/// The Aura's `eff_p1`: a trigger Aura freezes its effect's `trigger_spell` there.
+pub(crate) fn frozen_eff_p1(e: &SpellEffect) -> i32 {
+    if matches!(
+        e.kind,
+        A_PERIODIC_TRIGGER | A_PERIODIC_SELF_TRIGGER | A_PROC_TRIGGER
+    ) {
+        e.trigger_spell as i32
+    } else {
+        e.p1
+    }
+}
+
 /// Puts or refreshes one Aura; false when stacking or a full slot bar refuses it.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn place_aura(
@@ -1120,12 +1132,7 @@ pub(crate) fn place_aura(
         } else {
             0
         };
-    // Trigger Auras freeze trigger_spell in eff_p1.
-    let eff_p1 = if e.kind == A_PERIODIC_TRIGGER || e.kind == A_PROC_TRIGGER {
-        e.trigger_spell as i32
-    } else {
-        e.p1
-    };
+    let eff_p1 = frozen_eff_p1(e);
     // Refreshing refills proc charges but preserves any running internal cooldown.
     let proc = crate::spell::proc::freeze_profile(ctx, hdr, caster_guid);
     let refreshing = existing.is_some();
@@ -1441,6 +1448,7 @@ pub(crate) fn apply_effect(
         | EffectKind::AuraPeriodicHeal
         | EffectKind::AuraPeriodicEnergize
         | EffectKind::AuraPeriodicTrigger
+        | EffectKind::AuraPeriodicSelfTrigger
         | EffectKind::AuraModStat
         | EffectKind::AuraModResistance
         | EffectKind::AuraAbsorb

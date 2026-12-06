@@ -28,8 +28,9 @@ use crate::spell::{
     E_NEXT_SWING, E_SCRIPTED, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_TAME_CREATURE,
     E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME, SPELL_ATTR_PASSIVE,
     SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET,
-    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA,
-    T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
+    T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY, T_TARGET_ANY,
+    T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use crate::{
     game_aura, game_global_cooldown, game_pending_cast, game_school_lockout, game_spell,
@@ -2139,9 +2140,7 @@ impl GateCheck<'_> {
             CastGate::TargetFaction => {
                 check_target_faction(ctx, caster, effects, target_guid, spell_id)
             }
-            CastGate::TargetImmunity => {
-                check_target_aura_state(ctx, spell, caster.guid, target_guid)
-            }
+            CastGate::TargetImmunity => check_target_aura_state(ctx, spell, caster.guid, request),
             CastGate::Behind => self.check_behind(),
             CastGate::GroundPointLineOfSight
                 if aims_at_ground_point
@@ -2405,6 +2404,7 @@ fn is_area_effect(effects: &[SpellEffect]) -> bool {
                 | T_TARGET_GROUP_CLASS
                 | T_GROUND_AREA
                 | T_GROUND_AREA_AT_CASTER
+                | T_GROUND_AREA_AT_TARGET_POSITION
         )
     })
 }
@@ -2974,8 +2974,14 @@ fn check_target_aura_state(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
     caster_guid: u64,
-    target_guid: u64,
+    request: &CastRequest,
 ) -> Result<(), CastGateRefusal> {
+    // vmangos reads a cast that names no unit and no ground point as aimed at its caster.
+    let target_guid = if request.target_guid == 0 && request.dest.is_none() {
+        caster_guid
+    } else {
+        request.target_guid
+    };
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let Some(target) = (target_guid != 0)
         .then(|| ctx.db.game_world_entity().guid().find(target_guid))
@@ -2993,7 +2999,7 @@ fn check_target_aura_state(
         ))
     };
     if crate::spell::refuses_helpful_spell(ctx, caster_guid, target_guid, hdr, effects) {
-        return refusal("mechanic");
+        return refusal("mechanic or dispel type");
     }
     if !crate::spell::spell_is_harmful(hdr, effects)
         && crate::spell::school_refuses_spell(ctx, caster_guid, &target, hdr, false)
@@ -3579,6 +3585,7 @@ mod companion_los_tests {
             assert!(targets_unit(target));
         }
         assert!(!targets_unit(T_GROUND_AREA_AT_CASTER));
+        assert!(!targets_unit(T_GROUND_AREA_AT_TARGET_POSITION));
         assert!(!targets_unit(T_SELF));
         assert!(!targets_unit(T_SCRIPTED));
     }

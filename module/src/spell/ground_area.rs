@@ -2,13 +2,14 @@
 
 use lyracore_shared::spell::taxonomy::{
     places_ground_area, A_PERIODIC_DAMAGE, A_PERIODIC_ENERGIZE, A_PERIODIC_HEAL,
-    A_PERIODIC_TRIGGER, E_PERSISTENT_AREA, KIND_AURA_BIT, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
-    T_SELF,
+    A_PERIODIC_SELF_TRIGGER, A_PERIODIC_TRIGGER, E_PERSISTENT_AREA, KIND_AURA_BIT, T_GROUND_AREA,
+    T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_SELF,
 };
 use spacetimedb::{table, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::spell::cast::{aura_points, displaces_other_rank, place_aura, AuraPlacement};
 use crate::spell::stacking::rank_of;
+use crate::spell::tables::game_spell_target_position;
 use crate::{
     game_aura, game_ground_area, game_spell, game_spell_effect, game_world_entity, Aura,
     GroundArea, Spell, SpellEffect, WorldEntity,
@@ -80,7 +81,8 @@ fn dynamic_object_guid(area_id: u64) -> u64 {
     lyracore_shared::guid::compose(lyracore_shared::guid::DYNAMIC_OBJECT, area_id)
 }
 
-/// The Aura kinds an area gives; docs/schema.md#ground-areas names the periodic trigger gap.
+/// The Aura kinds an area gives: every one but a channel's periodic trigger, which casts from its
+/// caster.
 fn gives_aura(kind: u8) -> bool {
     kind & KIND_AURA_BIT != 0 && kind != A_PERIODIC_TRIGGER
 }
@@ -88,7 +90,7 @@ fn gives_aura(kind: u8) -> bool {
 fn ticks(kind: u8) -> bool {
     matches!(
         kind,
-        A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_PERIODIC_ENERGIZE
+        A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_PERIODIC_ENERGIZE | A_PERIODIC_SELF_TRIGGER
     )
 }
 
@@ -111,6 +113,11 @@ pub(crate) fn place(
         return;
     };
     let e = &e;
+    let dest = if e.target == T_GROUND_AREA_AT_TARGET_POSITION {
+        target_position(ctx, e.spell_id, caster.map_id).or(dest)
+    } else {
+        dest
+    };
     let (map_id, instance_id, x, y, z) = match dest {
         Some((x, y, z)) => (caster.map_id, caster.instance_id, x, y, z),
         None => {
@@ -177,6 +184,16 @@ pub(crate) fn place(
         crate::native::aura::channel_started(ctx, caster_guid, e.spell_id, hdr.duration_ms);
     }
     Reach::of(ctx, &area, false).give(ctx, now, true);
+}
+
+/// vmangos `SetTargetMap` TARGET_LOCATION_DATABASE: the spell's position, on the caster's map only.
+fn target_position(ctx: &ReducerContext, spell_id: u32, map_id: u32) -> Option<(f32, f32, f32)> {
+    ctx.db
+        .game_spell_target_position()
+        .spell_id()
+        .find(spell_id)
+        .filter(|position| position.map_id == map_id)
+        .map(|position| (position.x, position.y, position.z))
 }
 
 fn holds_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u32) -> bool {
@@ -626,9 +643,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_area_gives_every_aura_kind_but_a_periodic_trigger() {
+    fn an_area_gives_every_aura_kind_but_a_channels_periodic_trigger() {
         use lyracore_shared::spell::taxonomy::{A_INERT, A_MOD_SPEED, E_SCRIPTED, E_TRIGGER};
-        for kind in [A_PERIODIC_DAMAGE, A_MOD_SPEED, A_PERIODIC_ENERGIZE, A_INERT] {
+        for kind in [
+            A_PERIODIC_DAMAGE,
+            A_MOD_SPEED,
+            A_PERIODIC_ENERGIZE,
+            A_INERT,
+            A_PERIODIC_SELF_TRIGGER,
+        ] {
             assert!(gives_aura(kind), "kind {kind:#x}");
         }
         for kind in [A_PERIODIC_TRIGGER, E_TRIGGER, E_SCRIPTED, E_PERSISTENT_AREA] {
@@ -640,6 +663,22 @@ mod tests {
     fn an_aura_owes_each_tick_up_to_its_end_and_none_after() {
         assert!(tick_owed(A_PERIODIC_DAMAGE, 1000, 8_000_000, 8_000_000));
         assert!(!tick_owed(A_PERIODIC_DAMAGE, 1000, 9_000_000, 8_000_000));
+    }
+
+    #[test]
+    fn a_self_trigger_owes_its_ticks_as_periodic_damage_does() {
+        assert!(tick_owed(
+            A_PERIODIC_SELF_TRIGGER,
+            2000,
+            2_000_000,
+            30_000_000
+        ));
+        assert!(!tick_owed(
+            A_PERIODIC_SELF_TRIGGER,
+            0,
+            2_000_000,
+            30_000_000
+        ));
     }
 
     #[test]

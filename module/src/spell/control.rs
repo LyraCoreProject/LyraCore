@@ -472,6 +472,41 @@ fn is_immune_to_mechanic(
         })
 }
 
+// vmangos AuraType SPELL_AURA_DISPEL_IMMUNITY, kept in an A_FLAG effect's p1.
+const AURA_DISPEL_IMMUNITY: i32 = 41;
+// vmangos SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY_EFFECTS, kept in `attributes_ex`.
+const SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY: u32 = 0x0001_0000;
+
+/// vmangos `IsImmuneToSpell` dispel list: a dispel immunity Aura, such as Flare's or Faerie Fire's,
+/// refuses a spell of its dispel type when one spell is helpful and the other harmful, or always
+/// when the immunity's Spell carries SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY_EFFECTS.
+fn is_immune_to_dispel_type(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    spell: &crate::Spell,
+    effects: &[crate::SpellEffect],
+) -> bool {
+    if spell.dispel_type == 0 {
+        return false;
+    }
+    let harmful = spell_is_harmful(spell, effects);
+    auras_on(ctx, unit_guid).any(|aura| {
+        aura.eff_kind == A_FLAG
+            && aura.eff_p1 & SOURCE_AURA_MASK == AURA_DISPEL_IMMUNITY
+            && aura.eff_p0 == i32::from(spell.dispel_type)
+            && ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(aura.spell_id)
+                .is_none_or(|source| {
+                    source.negative() != harmful
+                        || source.attributes_ex & SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY
+                            != 0
+                })
+    })
+}
+
 fn template_names_mechanic(ctx: &ReducerContext, unit_guid: u64, mechanic: u8) -> bool {
     (1..=32).contains(&mechanic)
         && ctx
@@ -565,11 +600,11 @@ pub(crate) fn is_immune_to_spell(
         && spell.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_RESTRICTIONS == 0
         && (template_is_immune_to_mechanic(ctx, caster_guid, unit_guid, spell.mechanic)
             || (spell.attributes & SPELL_ATTR_PASSIVE == 0
-                && template_immunity_refuses(
+                && (template_immunity_refuses(
                     ctx,
                     unit_guid,
                     immunity_flag_of_dispel_type(spell.dispel_type),
-                ))
+                ) || is_immune_to_dispel_type(ctx, unit_guid, spell, effects)))
             || is_immune_to_mechanic(
                 ctx,
                 unit_guid,
