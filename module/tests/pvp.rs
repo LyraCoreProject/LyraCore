@@ -11,7 +11,7 @@ use lyracore_shared::spell::taxonomy::{
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
-use support::{number, poll_until, Standalone, POLL_TIMEOUT};
+use support::{actor, number, poll_until, Standalone, POLL_TIMEOUT};
 use wow_world_messages::vanilla::{
     ClientMessage, SpellCastTargets, SpellCastTargets_SpellCastTargetFlags,
     SpellCastTargets_SpellCastTargetFlags_Unit, CMSG_CAST_SPELL,
@@ -367,7 +367,7 @@ fn the_pvp_flag_and_pvp_desired_survive_logout_and_login_restarts_the_countdown(
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_far_teleport_on_one_shard_keeps_the_running_countdown() {
+fn a_far_teleport_pauses_the_countdown_until_the_loading_screen_ends() {
     let (shard, account) = realm("pvp-far-teleport");
     shard.clear_schedule("game_creature_move_schedule");
     let guid = character(&shard, &account, "Traveller", HUMAN);
@@ -377,29 +377,81 @@ fn a_far_teleport_on_one_shard_keeps_the_running_countdown() {
     toggle(&mut connection, &[]);
     toggle(&mut connection, &[0]);
     advance(&shard, PVP_FLAG_TICKS / 2);
-    let countdown = timer(&shard, guid);
 
     shard.assert_call(
         "debug_teleport",
         &[&guid.to_string(), "1", "300.0", "300.0", "30.0", "0.0"],
     );
+    assert_eq!(timer(&shard, guid), None);
+    // vmangos Player::Update counts the flag down only in world.
+    advance(&shard, PVP_FLAG_TICKS);
     connection
         .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
         .unwrap();
+
     let flagged = (unit_flags_before | unit_flags::PVP, player_flags_before);
     assert_eq!(flags(&shard, guid), flagged);
-    assert_eq!(
-        timer(&shard, guid),
-        countdown,
-        "vmangos Player::TeleportTo keeps the Player and its countdown"
-    );
-    advance(&shard, PVP_FLAG_TICKS - PVP_FLAG_TICKS / 2 - 1);
+    advance(&shard, PVP_FLAG_TICKS / 2 - 1);
     assert_eq!(flags(&shard, guid), flagged);
     advance(&shard, 1);
     assert_eq!(
         flags(&shard, guid),
         (unit_flags_before, player_flags_before)
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_transfer_carries_the_paused_countdown_to_the_destination() {
+    let (source, _) = realm("pvp-transfer-source");
+    let mut destination = Standalone::start("pvp-transfer-destination");
+    destination.publish_module();
+    destination.assert_call("claim_operator", &[]);
+    destination.assert_call("install_guid_range", &["1000000000"]);
+    source.assert_sql("UPDATE game_character SET pvp_flagged = true WHERE guid = 1");
+    // Half the countdown, as a far teleport leaves it.
+    source.insert_row(
+        "game_pvp_countdown_pause",
+        &[("character_guid", &1u64), ("remaining_ms", &150_000u64)],
+    );
+
+    let transfer = "5091416";
+    source.assert_call(
+        "begin_transfer",
+        &[
+            transfer,
+            &actor(1),
+            "1",
+            "0",
+            "300",
+            "300",
+            "30",
+            "0",
+            "true",
+        ],
+    );
+    let out = source.query_rows(&format!(
+        "SELECT blob FROM game_transfer_out WHERE transfer_id = {transfer}"
+    ));
+    let blob = serde_json::to_string(out[0]["blob"].strip_prefix("0x").unwrap()).unwrap();
+    let system = actor(0);
+    destination.assert_call("import_character_blob", &[transfer, &blob, &system]);
+    source.assert_call("confirm_import", &[transfer, &system]);
+    source.assert_call("finish_transfer", &[transfer, &system]);
+    destination.assert_call("release_transfer", &[transfer, &system]);
+    destination.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let key = serde_json::to_string(&vec![7u8; 40]).unwrap();
+    destination.assert_call(
+        "establish_session",
+        &["1", &key, r#"{"__identity__":"0x1"}"#],
+    );
+    destination.assert_call("gw_player_world_port", &["1", &actor(1)]);
+
+    assert_ne!(flags(&destination, 1).0 & unit_flags::PVP, 0);
+    advance(&destination, PVP_FLAG_TICKS / 2 - 1);
+    assert_ne!(flags(&destination, 1).0 & unit_flags::PVP, 0);
+    advance(&destination, 1);
+    assert_eq!(flags(&destination, 1).0 & unit_flags::PVP, 0);
 }
 
 #[test]

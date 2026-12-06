@@ -74,6 +74,10 @@ fn quest<'a>(
 }
 
 fn source() -> WorldSource {
+    source_with_method(0)
+}
+
+fn source_with_method(method: i64) -> WorldSource {
     let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId Method SrcSpell RequiredSkill RequiredSkillValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5 RequiredCondition".split_whitespace().map(str::to_string).collect::<Vec<_>>();
     for slot in 1..=4 {
         for prefix in [
@@ -152,17 +156,21 @@ fn source() -> WorldSource {
             ("patch_max", N(10)),
         ]
     };
+    let mut quests = [
+        quest(&columns, 100, 9, "Old"),
+        quest(&columns, 100, 10, "Snow 雪"),
+        quest(&columns, 100, 11, "Future"),
+        quest(&columns, 101, 10, "No selected relation"),
+    ];
+    for row in &mut quests {
+        row.iter_mut().find(|(key, _)| *key == "Method").unwrap().1 = N(method);
+    }
     sqlite_fixture(&[
         FixtureTable {
             name: "quest_template",
             columns: &columns,
             key: &["entry", "patch"],
-            rows: &[
-                &quest(&columns, 100, 9, "Old"),
-                &quest(&columns, 100, 10, "Snow 雪"),
-                &quest(&columns, 100, 11, "Future"),
-                &quest(&columns, 101, 10, "No selected relation"),
-            ],
+            rows: &[&quests[0], &quests[1], &quests[2], &quests[3]],
         },
         FixtureTable {
             name: "creature_questrelation",
@@ -301,6 +309,26 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
         ["mail_template_id=5,item_entry=903,count=1"]
     );
     assert_eq!(items, HashSet::from([903]));
+}
+
+#[test]
+fn a_disabled_quest_is_not_imported() {
+    for method in [1, 3] {
+        let source = source_with_method(method);
+        let quests = build_quests(
+            &source,
+            &HashSet::from([200]),
+            &HashSet::from([300]),
+            &HashSet::from([300]),
+            &HashSet::from([900]),
+            None,
+        )
+        .unwrap();
+        assert!(quests.entries.is_empty(), "Method {method}");
+        assert!(quests.templates.is_empty(), "Method {method}");
+        assert!(quests.relations.is_empty(), "Method {method}");
+        assert!(quests.objectives.is_empty(), "Method {method}");
+    }
 }
 
 #[test]

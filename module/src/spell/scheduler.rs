@@ -152,6 +152,10 @@ pub(crate) fn do_resurrect_response(
                 t.set_each_pool(|pool| request_resurrected_power(pool, pct));
                 t.update(ctx);
                 crate::ghost::finish_resurrection(ctx, target_guid);
+                // vmangos `ResurrectUsingRequestData` teleports to a player resurrector first.
+                if lyracore_shared::guid::high(req.caster_guid) == 0 {
+                    crate::pvp::landed(ctx, target_guid);
+                }
             }
         }
     }

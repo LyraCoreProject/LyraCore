@@ -43,10 +43,17 @@ fn hello(
     npc: u64,
 ) -> Result<(), Refusal> {
     let character = super::actor(ctx, guid)?;
-    let (actor, npc) = if character.player_flags & player_flags::GHOST != 0 {
-        crate::ghost::spirit_healer_gate(ctx, guid, npc)?
-    } else {
-        crate::npc_interaction::gate(ctx, guid, npc, crate::npc_interaction::NpcService::Gossip)?
+    let spirit_healer = (character.player_flags & player_flags::GHOST != 0)
+        .then(|| crate::ghost::spirit_healer_gate(ctx, guid, npc))
+        .and_then(Result::ok);
+    let (actor, npc) = match spirit_healer {
+        Some(pair) => pair,
+        None => crate::npc_interaction::gate(
+            ctx,
+            guid,
+            npc,
+            crate::npc_interaction::NpcService::Gossip,
+        )?,
     };
     let menu = crate::gossip::active_menu(ctx, &npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
