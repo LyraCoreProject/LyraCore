@@ -250,6 +250,12 @@ pub struct AcceptanceRequirements {
     pub max_reputation: Option<ReputationRequirement>,
     /// vmangos `RequiredCondition`, held by the Character with no source; 0 for none.
     pub condition_id: u32,
+    /// vmangos `BreadcrumbForQuestId`: the quest this one leads to; 0 for none.
+    pub breadcrumb_for: u32,
+    /// Every breadcrumb quest that leads to this quest, through any chain of breadcrumbs.
+    pub dependent_breadcrumbs: Vec<u32>,
+    /// vmangos `Quest::IsAutoComplete`: `Method` 0.
+    pub auto_complete: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -275,6 +281,7 @@ pub struct Prerequisite {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QuestStanding {
     pub active: bool,
+    pub failed: bool,
     pub rewarded: bool,
     pub repeatable: bool,
 }
@@ -296,6 +303,8 @@ pub trait QuestHistory {
     fn skill_value(&self, skill_line: u32) -> u32;
     /// Whether the Character meets the Condition `condition_id`; an unavailable one is not met.
     fn condition_met(&self, condition_id: u32) -> bool;
+    /// vmangos `CanTakeQuest` of another quest, which a breadcrumb asks of its target.
+    fn can_take(&self, quest_entry: u32) -> bool;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -366,7 +375,10 @@ pub fn acceptance(
     if !reputation_met(requirements, history) {
         return Err(AcceptanceRefusal::Reputation);
     }
-    if !prerequisites_met(requirements, history) || !chain_open(requirements, history) {
+    if !prerequisites_met(requirements, history)
+        || !chain_open(requirements, history)
+        || !breadcrumbs_open(requirements, history)
+    {
         return Err(AcceptanceRefusal::Prerequisite);
     }
     Ok(())
@@ -382,6 +394,8 @@ pub enum StartSighting {
     /// Within `HIGH_LEVEL_HIDE_DIFF` levels below the quest's minimum level.
     Upcoming,
     Offered,
+    /// vmangos `DIALOG_STATUS_REWARD_REP` for an auto-complete quest.
+    AutoComplete,
     /// More than `LOW_LEVEL_HIDE_DIFF` levels below the Character.
     Trivial,
     /// A repeatable quest the Character was rewarded for and can take again.
@@ -411,6 +425,7 @@ pub fn start_sighting(
         && exclusive_group_open(requirements, history)
         && reputation_met(requirements, history)
         && prerequisites_met(requirements, history)
+        && breadcrumbs_open(requirements, history)
         && chain_open(requirements, history);
     let quest_level = match requirements.quest_level {
         0 => applicant.level,
@@ -420,6 +435,8 @@ pub fn start_sighting(
         StartSighting::Hidden
     } else if applicant.level < requirements.min_level {
         StartSighting::Upcoming
+    } else if requirements.auto_complete {
+        StartSighting::AutoComplete
     } else if rewarded_repeatable(requirements, existing) {
         StartSighting::RewardedRepeatable
     } else if applicant.level > quest_level.saturating_add(LOW_LEVEL_HIDE_DIFF) {
@@ -506,6 +523,18 @@ fn chain_open(requirements: &AcceptanceRequirements, history: &impl QuestHistory
             .prev_chain
             .iter()
             .any(|&earlier| history.standing(earlier).active)
+}
+
+/// vmangos `SatisfyQuestBreadcrumbQuest` and `SatisfyQuestDependentBreadcrumbQuests`.
+fn breadcrumbs_open(requirements: &AcceptanceRequirements, history: &impl QuestHistory) -> bool {
+    (requirements.breadcrumb_for == 0 || history.can_take(requirements.breadcrumb_for))
+        && !requirements
+            .dependent_breadcrumbs
+            .iter()
+            .any(|&breadcrumb| {
+                let standing = history.standing(breadcrumb);
+                (standing.active || standing.failed) && !standing.rewarded
+            })
 }
 
 impl AcceptanceRefusal {
@@ -615,6 +644,7 @@ mod rule_tests {
         reputations: std::collections::BTreeMap<u32, i32>,
         skills: std::collections::BTreeMap<u32, u32>,
         failing_conditions: std::collections::BTreeSet<u32>,
+        untakeable: std::collections::BTreeSet<u32>,
     }
 
     impl History {
@@ -627,6 +657,11 @@ mod rule_tests {
             for member in members {
                 self.groups.insert(*member, group);
             }
+            self
+        }
+
+        fn untakeable(mut self, quest_entry: u32) -> Self {
+            self.untakeable.insert(quest_entry);
             self
         }
 
@@ -672,15 +707,27 @@ mod rule_tests {
         fn condition_met(&self, condition_id: u32) -> bool {
             !self.failing_conditions.contains(&condition_id)
         }
+
+        fn can_take(&self, quest_entry: u32) -> bool {
+            !self.untakeable.contains(&quest_entry)
+        }
     }
 
     const ACTIVE: QuestStanding = QuestStanding {
         active: true,
+        failed: false,
+        rewarded: false,
+        repeatable: false,
+    };
+    const FAILED: QuestStanding = QuestStanding {
+        active: false,
+        failed: true,
         rewarded: false,
         repeatable: false,
     };
     const REWARDED: QuestStanding = QuestStanding {
         active: false,
+        failed: false,
         rewarded: true,
         repeatable: false,
     };
@@ -994,6 +1041,72 @@ mod rule_tests {
                 StartSighting::Hidden
             );
         }
+    }
+
+    #[test]
+    fn a_breadcrumb_is_offered_only_while_its_target_can_be_taken() {
+        let breadcrumb = AcceptanceRequirements {
+            breadcrumb_for: 2,
+            ..requirements(false)
+        };
+        assert_eq!(accept(&breadcrumb, &History::default()), Ok(()));
+        assert_eq!(
+            start_sighting(&breadcrumb, eligible(), None, &History::default()),
+            StartSighting::Offered
+        );
+        let closed = History::default().untakeable(2);
+        assert_eq!(
+            accept(&breadcrumb, &closed),
+            Err(AcceptanceRefusal::Prerequisite)
+        );
+        assert_eq!(
+            start_sighting(&breadcrumb, eligible(), None, &closed),
+            StartSighting::Hidden
+        );
+    }
+
+    #[test]
+    fn a_target_closes_while_any_breadcrumb_to_it_is_in_the_log_unrewarded() {
+        let target = AcceptanceRequirements {
+            dependent_breadcrumbs: vec![2, 3],
+            ..requirements(false)
+        };
+        assert_eq!(accept(&target, &History::default()), Ok(()));
+        assert_eq!(
+            accept(&target, &History::default().with(2, REWARDED)),
+            Ok(())
+        );
+        for held in [ACTIVE, FAILED] {
+            let history = History::default().with(3, held);
+            assert_eq!(
+                accept(&target, &history),
+                Err(AcceptanceRefusal::Prerequisite)
+            );
+            assert_eq!(
+                start_sighting(&target, eligible(), None, &history),
+                StartSighting::Hidden
+            );
+        }
+    }
+
+    #[test]
+    fn an_auto_complete_quest_shows_the_reward_sighting_from_its_minimum_level() {
+        let quest = AcceptanceRequirements {
+            auto_complete: true,
+            ..requirements(false)
+        };
+        assert_eq!(sighting(2, &quest), StartSighting::Hidden);
+        assert_eq!(sighting(9, &quest), StartSighting::Upcoming);
+        assert_eq!(sighting(10, &quest), StartSighting::AutoComplete);
+        assert_eq!(sighting(60, &quest), StartSighting::AutoComplete);
+        let skilled = AcceptanceRequirements {
+            required_skill: Some(SkillRequirement {
+                skill_line: 185,
+                value: 50,
+            }),
+            ..quest
+        };
+        assert_eq!(sighting(10, &skilled), StartSighting::Hidden);
     }
 
     fn rewarded_attempt() -> Option<Attempt> {

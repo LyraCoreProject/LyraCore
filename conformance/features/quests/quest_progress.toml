@@ -148,11 +148,20 @@ path = "crates/lyracore-shared/src/quest.rs"
 function = "a_required_condition_refuses_after_the_skill_and_hides_the_quest"
 rung = "unit"
 
-[[known_gaps]]
-description = "quests.breadcrumb full-world 23, alliance-single 9: Breadcrumb prerequisites are not represented."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest quests.breadcrumb; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+[[tests]]
+path = "module/tests/conformance/quest_availability.rs"
+function = "accepting_a_quest_casts_its_start_spell_on_the_character"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_availability.rs"
+function = "a_refused_accept_casts_no_start_spell"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_availability.rs"
+function = "a_target_is_refused_while_its_breadcrumb_is_unrewarded_in_the_log"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "quests.complete-script full-world 126 of 252, alliance-single not measured: The import keeps a completion script only when a placed creature rewards the quest and every command translates. 23 are rewarded only by a GameObject. 103 are refused, most often for a scripted map event (command 61, 21 scripts), a GameObject respawn (9, 18), a command condition (13), a movement type (20, 10), a kept equipment slot (19, 7) or waypoints (60, 6)."
@@ -195,12 +204,6 @@ description = "quests.start-script-gameobject-giver full-world 8, quests.complet
 path = "module/src/quest.rs"
 symbol = "start_giver_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.start-script-gameobject-giver and quests.complete-script-gameobject-giver confirms it. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::AddQuest and Player::RewardQuest."
-
-[[known_gaps]]
-description = "quests.start-spell full-world 4, alliance-single 2: Acceptance spell casts are not represented."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest quests.start-spell; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "quests.unavailable-collect-objective full-world 937, alliance-single 415: Objectives for items absent from the current catalogue availability set are omitted."
