@@ -2,7 +2,7 @@ mod support;
 
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{player_flags, unit_flags};
-use lyracore_shared::spell::taxonomy::{A_CONTROL, A_FLAG, A_INERT, M_STUN, P_MECHANIC, T_SELF};
+use lyracore_shared::spell::taxonomy::{A_CONTROL, A_INERT, M_STUN, P_MECHANIC, T_SELF};
 use lyracore_test_support::NativePacket;
 use serde_json::json;
 use support::{number, Standalone};
@@ -47,10 +47,6 @@ const MOUNT_DISPLAY: u32 = 1147;
 const SLOW_CAST: u32 = 5_090_391;
 const STUN_SELF: u32 = 5_090_392;
 const CAT_FORM: u32 = 768;
-// vmangos Honorless Target; its Aura is SPELL_AURA_NO_PVP_CREDIT.
-const HONORLESS_TARGET: u32 = 2479;
-const AURA_NO_PVP_CREDIT: i32 = 159;
-const ORGRIMMAR: u32 = 1637;
 const HOSTILE_FACTION_TEMPLATE: u32 = 14;
 const FRIENDLY_FACTION_TEMPLATE: u32 = 1;
 
@@ -617,8 +613,14 @@ fn a_three_node_route_lands_on_the_real_scheduler() {
 fn a_flight_that_lands_in_an_enemy_capital_casts_honorless_target() {
     let (shard, mut wire, master) = stage("taxi-activation-honorless", 1000);
     let (x, node_y) = insert_hops(&shard, &[0, 1, 2]);
-    orgrimmar(&shard, x + 2.0 * HOP_YARDS, node_y);
-    honorless_target_spell(&shard);
+    let player = &shard.query_rows("SELECT map_id, z FROM game_world_entity WHERE guid = 1")[0];
+    support::orgrimmar(
+        &shard,
+        shard.shard_name(),
+        number(player, "map_id"),
+        [x + 2.0 * HOP_YARDS, node_y, number(player, "z")],
+    );
+    support::honorless_target_spell(&shard, shard.shard_name());
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     assert_eq!(
         replies(&express(
@@ -629,74 +631,20 @@ fn a_flight_that_lands_in_an_enemy_capital_casts_honorless_target() {
         [status(0)]
     );
     advance(&mut wire, 40);
-    assert!(!holds_honorless_target(&shard));
+    assert!(!support::holds_honorless_target(
+        &shard,
+        shard.shard_name(),
+        1
+    ));
 
     advance(&mut wire, 60);
 
     assert_eq!(flights(&shard), 0);
     assert!(
-        holds_honorless_target(&shard),
+        support::holds_honorless_target(&shard, shard.shard_name(), 1),
         "vmangos FlightPathMovementGenerator::Finalize"
     );
     assert_eq!(pvp_state(&shard), (true, false, true));
-}
-
-/// Orgrimmar, a Horde capital, under the terrain cell holding `x`, `y` on the Character's map.
-fn orgrimmar(shard: &Standalone, x: f32, y: f32) {
-    // DBCEnums.h AREA_FLAG_CAPITAL 0x100 and the AreaTable.dbc Horde team 4.
-    shard.insert_row(
-        "game_area",
-        &[
-            ("id", &ORGRIMMAR),
-            ("area_bit", &1),
-            ("flags", &312),
-            ("faction_group", &4),
-            ("name", &"Orgrimmar"),
-        ],
-    );
-    let player = &shard.query_rows("SELECT map_id, z FROM game_world_entity WHERE guid = 1")[0];
-    let cell = |at: f32| lyracore_shared::terrain::cell_index(at).unwrap();
-    support::put_terrain_cells(
-        shard,
-        number(player, "map_id"),
-        &[support::flat_terrain_cell(
-            cell(x),
-            cell(y),
-            number(player, "z"),
-            ORGRIMMAR,
-        )],
-    );
-}
-
-fn honorless_target_spell(shard: &Standalone) {
-    shard.insert_row(
-        "game_spell",
-        &[
-            ("spell_id", &HONORLESS_TARGET),
-            ("name", &"Honorless Target"),
-            ("duration_ms", &30_000),
-            ("spell_level", &1),
-            ("gcd_ms", &0),
-        ],
-    );
-    shard.insert_row(
-        "game_spell_effect",
-        &[
-            ("id", &packed_spell_effect_id(HONORLESS_TARGET, 0)),
-            ("spell_id", &HONORLESS_TARGET),
-            ("kind", &A_FLAG),
-            ("target", &T_SELF),
-            ("p_1", &AURA_NO_PVP_CREDIT),
-        ],
-    );
-}
-
-fn holds_honorless_target(shard: &Standalone) -> bool {
-    !shard
-        .query_rows(&format!(
-            "SELECT id FROM game_aura WHERE target_guid = 1 AND spell_id = {HONORLESS_TARGET}"
-        ))
-        .is_empty()
 }
 
 #[test]

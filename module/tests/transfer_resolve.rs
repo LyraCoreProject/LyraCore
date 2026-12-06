@@ -6,10 +6,11 @@ mod support;
 use std::process::Output;
 use std::time::Duration;
 
-use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags;
-use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
-use support::{database_identity, module_bytes, number, poll_until, Standalone};
+use support::{
+    database_identity, holds_honorless_target, honorless_target_spell, module_bytes, number,
+    orgrimmar, poll_until, Standalone,
+};
 
 const KIND_RELOCATION: u16 = 3;
 const KIND_TRANSFER: u16 = 13;
@@ -17,10 +18,6 @@ const KIND_RESOLVE: u16 = 14;
 const PACKAGE: &str = "fixture.relocation";
 // vmangos Player::UpdatePvP holds the flag 300 s, 6000 ticks of the 50 ms virtual clock.
 const PVP_FLAG_TICKS: u32 = 6000;
-// vmangos Honorless Target; its Aura is SPELL_AURA_NO_PVP_CREDIT.
-const HONORLESS_TARGET: u32 = 2479;
-const AURA_NO_PVP_CREDIT: i32 = 159;
-const ORGRIMMAR: u32 = 1637;
 
 fn realm_hex() -> String {
     format!("0x{}", "11".repeat(32))
@@ -840,20 +837,42 @@ fn the_realm_shard_rearms_a_directory_row_from_its_own_profile_so_the_waiting_mo
     assert!(kept[0]["world"].contains(&target[2..]), "{kept:?}");
 }
 
-fn advance(shard: &Standalone, ticks: u32) {
+fn advance(shard: &Standalone, database: &str, ticks: u32) {
     let mut left = ticks;
     while left > 0 {
         let batch = left.min(4000);
-        shard.assert_call("debug_advance_roll_batch", &[&batch.to_string()]);
+        shard.assert_call_database(database, "debug_advance_roll_batch", &[&batch.to_string()]);
         left -= batch;
     }
 }
 
-fn flagged(shard: &Standalone, guid: &str) -> bool {
-    let row = &shard.query_rows(&format!(
-        "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
-    ))[0];
+fn flagged(shard: &Standalone, database: &str, guid: &str) -> bool {
+    let query = format!("SELECT unit_flags FROM game_world_entity WHERE guid = {guid}");
+    let row = &shard.query_database_rows(database, &query)[0];
     number::<u32>(row, "unit_flags") & unit_flags::PVP != 0
+}
+
+/// Stops creature movement and starts the virtual clock that `advance` moves.
+fn freeze_time(shard: &Standalone, database: &str) {
+    shard.assert_call_database(
+        database,
+        "debug_clear_schedule",
+        &[r#""game_creature_move_schedule""#],
+    );
+    shard.assert_call_database(database, "debug_start_virtual_clock", &["1800000000000000"]);
+}
+
+/// Gives `guid` a PvP Flag with a fresh 300 s countdown, as a saved flag does at world entry.
+fn flag_with_countdown(shard: &Standalone, database: &str, guid: &str) {
+    shard.assert_sql_database(
+        database,
+        &format!("UPDATE game_character SET pvp_flagged = true WHERE guid = {guid}"),
+    );
+    shard.assert_sql_database(
+        database,
+        &format!("DELETE FROM game_world_entity WHERE guid = {guid}"),
+    );
+    shard.assert_call_database(database, "debug_spawn_player_entity", &[guid]);
 }
 
 /// Relocates `guid` toward a Peer Shard that never imports it, so the source takes it back.
@@ -864,93 +883,164 @@ fn relocate_and_return(shard: &Standalone, guid: &str) {
     assert!(answer(shard, id.parse().unwrap(), false).status.success());
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_package_relocation_keeps_the_running_pvp_countdown() {
-    let shard = world_after("transfer-package-countdown", |shard| {
-        shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-        let guid = offline_package_character(shard);
-        shard.assert_sql("UPDATE game_character SET pvp_flagged = true WHERE name = 'Mover'");
-        shard.assert_call("debug_spawn_player_entity", &[&guid]);
-    });
-    shard.clear_schedule("game_creature_move_schedule");
-    let guid = mover(&shard);
-    advance(&shard, PVP_FLAG_TICKS / 2);
+/// `pair()` moved under a Realm Shard that answers, so a relocation completes. The target owns
+/// map 1, where `debug_begin_package_relocation` sends the Character.
+fn answering_pair(name: &str) -> (Standalone, String, String, String) {
+    let (mut shard, source, target, guid) = pair(name);
+    let realm = format!("{source}-realm");
+    shard.publish_named_module_bytes(&realm, module_bytes());
+    shard.assert_call_database(&realm, "claim_operator", &[]);
+    for world in [&source, &target] {
+        shard.assert_call_database(
+            &realm,
+            "operator_add_peer_shard",
+            &[&database_identity(&shard, world), r#""world""#],
+        );
+    }
+    shard.assert_call_database(
+        &realm,
+        "operator_set_shard_role",
+        &[&format!(
+            r#"{{"some":{{"realm":{}}}}}"#,
+            database_identity(&shard, &source)
+        )],
+    );
+    let account: u64 = number(
+        &shard.query_database_rows(
+            &source,
+            &format!("SELECT account_id FROM game_character WHERE guid = {guid}"),
+        )[0],
+        "account_id",
+    );
+    shard.insert_row_database(
+        &realm,
+        "game_package_account",
+        &[("account_id", &account), ("package_name", &PACKAGE)],
+    );
+    let realm_identity = database_identity(&shard, &realm);
+    for world in [&source, &target] {
+        shard.assert_call_database(
+            world,
+            "operator_add_peer_shard",
+            &[&realm_identity, r#""realm""#],
+        );
+        shard.assert_call_database(
+            world,
+            "operator_set_shard_role",
+            &[&format!(r#"{{"some":{{"world":{realm_identity}}}}}"#)],
+        );
+    }
+    let entry = format!("SELECT guid FROM game_character_directory WHERE guid = {guid}");
+    assert!(
+        poll_until(Duration::from_secs(20), || rows(&shard, &realm, &entry)
+            == 1),
+        "the source never reported its Character to the Realm Shard"
+    );
+    shard.assert_call_database(
+        &target,
+        "operator_set_map_owner",
+        &["1", &database_identity(&shard, &target)],
+    );
+    shard.assert_call_database(
+        &source,
+        "debug_set_transfer_fault",
+        &[r#"{"loseImport":[]}"#, "false"],
+    );
+    (shard, source, target, guid)
+}
 
-    relocate_and_return(&shard, &guid);
-
-    advance(&shard, PVP_FLAG_TICKS / 2 - 1);
-    assert!(flagged(&shard, &guid));
-    advance(&shard, 1);
-    assert!(!flagged(&shard, &guid), "the countdown restarted at 300 s");
+/// Relocates `guid` and waits for the target to release it.
+fn relocate_to(shard: &Standalone, source: &str, target: &str, guid: &str) {
+    shard.assert_call_database(
+        source,
+        "debug_begin_package_relocation",
+        &[&database_identity(shard, target), guid],
+    );
+    let entity = format!("SELECT guid FROM game_world_entity WHERE guid = {guid}");
+    assert!(
+        poll_until(Duration::from_secs(60), || rows(shard, target, &entity)
+            == 1),
+        "the target never released the Character"
+    );
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_package_character_back_from_a_relocation_into_an_enemy_capital_gets_honorless_target() {
+fn a_package_relocation_resumes_the_pvp_countdown_on_its_target() {
+    let (shard, source, target, guid) = answering_pair("transfer-package-arrival-countdown");
+    freeze_time(&shard, &source);
+    freeze_time(&shard, &target);
+    flag_with_countdown(&shard, &source, &guid);
+    advance(&shard, &source, PVP_FLAG_TICKS / 2);
+
+    relocate_to(&shard, &source, &target, &guid);
+
+    advance(&shard, &target, PVP_FLAG_TICKS / 2 - 1);
+    assert!(flagged(&shard, &target, &guid));
+    advance(&shard, &target, 1);
+    assert!(
+        !flagged(&shard, &target, &guid),
+        "the countdown restarted at 300 s"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_package_character_arriving_in_an_enemy_capital_gets_honorless_target() {
+    let (shard, source, target, guid) = answering_pair("transfer-package-arrival-honorless");
+    orgrimmar(&shard, &target, 1, [0.0, 0.0, 0.0]);
+    honorless_target_spell(&shard, &target);
+
+    relocate_to(&shard, &source, &target, &guid);
+
+    assert!(holds_honorless_target(&shard, &target, &guid));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_package_relocation_keeps_the_running_pvp_countdown() {
+    let shard = world_after("transfer-package-countdown", |shard| {
+        offline_package_character(shard);
+    });
+    let guid = mover(&shard);
+    freeze_time(&shard, shard.shard_name());
+    flag_with_countdown(&shard, shard.shard_name(), &guid);
+    advance(&shard, shard.shard_name(), PVP_FLAG_TICKS / 2);
+
+    relocate_and_return(&shard, &guid);
+
+    advance(&shard, shard.shard_name(), PVP_FLAG_TICKS / 2 - 1);
+    assert!(flagged(&shard, shard.shard_name(), &guid));
+    advance(&shard, shard.shard_name(), 1);
+    assert!(
+        !flagged(&shard, shard.shard_name(), &guid),
+        "the countdown restarted at 300 s"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_relocation_puts_a_package_character_back_in_an_enemy_capital_with_honorless_target() {
     let shard = world_after("transfer-package-honorless", |shard| {
         package_character(shard);
     });
     let guid = mover(&shard);
-    orgrimmar_around(&shard, &guid);
-    honorless_target_spell(&shard);
-
-    relocate_and_return(&shard, &guid);
-
-    let auras = shard.query_rows(&format!(
-        "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {HONORLESS_TARGET}"
-    ));
-    assert_eq!(auras.len(), 1);
-}
-
-/// Orgrimmar, a Horde capital, under the terrain cell `guid` stands on.
-fn orgrimmar_around(shard: &Standalone, guid: &str) {
-    // DBCEnums.h AREA_FLAG_CAPITAL 0x100 and the AreaTable.dbc Horde team 4.
-    shard.insert_row(
-        "game_area",
-        &[
-            ("id", &ORGRIMMAR),
-            ("area_bit", &1),
-            ("flags", &312),
-            ("faction_group", &4),
-            ("name", &"Orgrimmar"),
-        ],
-    );
     let player = &shard.query_rows(&format!(
         "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
     ))[0];
-    let cell = |column: &str| lyracore_shared::terrain::cell_index(number(player, column)).unwrap();
-    support::put_terrain_cells(
-        shard,
+    orgrimmar(
+        &shard,
+        shard.shard_name(),
         number(player, "map_id"),
-        &[support::flat_terrain_cell(
-            cell("x"),
-            cell("y"),
+        [
+            number(player, "x"),
+            number(player, "y"),
             number(player, "z"),
-            ORGRIMMAR,
-        )],
+        ],
     );
-}
+    honorless_target_spell(&shard, shard.shard_name());
 
-fn honorless_target_spell(shard: &Standalone) {
-    shard.insert_row(
-        "game_spell",
-        &[
-            ("spell_id", &HONORLESS_TARGET),
-            ("name", &"Honorless Target"),
-            ("duration_ms", &30_000),
-            ("spell_level", &1),
-            ("gcd_ms", &0),
-        ],
-    );
-    shard.insert_row(
-        "game_spell_effect",
-        &[
-            ("id", &packed_spell_effect_id(HONORLESS_TARGET, 0)),
-            ("spell_id", &HONORLESS_TARGET),
-            ("kind", &A_FLAG),
-            ("target", &T_SELF),
-            ("p_1", &AURA_NO_PVP_CREDIT),
-        ],
-    );
+    relocate_and_return(&shard, &guid);
+
+    assert!(holds_honorless_target(&shard, shard.shard_name(), &guid));
 }

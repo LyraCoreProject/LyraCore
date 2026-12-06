@@ -764,7 +764,8 @@ one tenth less for each earlier kill of that victim today. A share below 1 honor
 victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport,
 WorldPort or taxi landing that leaves a living Character in a PvP-enforced area casts Honorless
 Target 2479 on it (`pvp::landed`), and so does accepting a Character's resurrection. A spell leap
-(`world::leap`) and a login cast none.
+(`world::leap`) casts none, nor does a login; the Feature Ledger records the login where vmangos
+teleports.
 
 `honor::award_bonus` is vmangos `HonorMgr::Add` with `BONUS`: honor that joins today's and the
 week's honor, counts no kill and names no victim in `SMSG_PVP_CREDIT`. A battleground calls it for

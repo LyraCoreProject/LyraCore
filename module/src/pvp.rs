@@ -194,24 +194,24 @@ pub(crate) fn update_zone(
 }
 
 /// Restores the saved PvP Flag and `PVP_DESIRED`, then runs the zone check, before viewers build
-/// the CREATE. A `world_port` arrival resumes the paused countdown, as vmangos `Player::Update`
-/// counts it only in world. Any other entry starts a fresh countdown, as vmangos
+/// the CREATE. With `resume_paused`, an arrival resumes the paused countdown, as vmangos
+/// `Player::Update` counts it only in world. Without it the countdown starts fresh, as vmangos
 /// `Player::LoadFromDB` calls `UpdatePvP(true)`.
 pub(crate) fn enter_world(
     ctx: &ReducerContext,
     saved: &Character,
     character: &mut WorldEntity,
-    world_port: bool,
+    resume_paused: bool,
 ) {
     let timers = ctx.db.game_pvp_flag_timer();
-    if !world_port {
+    if !resume_paused {
         timers.character_guid().delete(character.guid);
     }
     let pauses = ctx.db.game_pvp_countdown_pause();
     let paused = pauses
         .character_guid()
         .find(character.guid)
-        .filter(|_| world_port);
+        .filter(|_| resume_paused);
     pauses.character_guid().delete(character.guid);
     if saved.pvp_desired {
         character.player_flags |= player_flags::PVP_DESIRED;

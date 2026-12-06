@@ -56,7 +56,12 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/transfer_resolve.rs"
-function = "a_package_relocation_keeps_the_running_pvp_countdown"
+function = "a_refused_package_relocation_keeps_the_running_pvp_countdown"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/transfer_resolve.rs"
+function = "a_package_relocation_resumes_the_pvp_countdown_on_its_target"
 rung = "durable_module"
 
 [[tests]]
@@ -146,7 +151,12 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/transfer_resolve.rs"
-function = "a_package_character_back_from_a_relocation_into_an_enemy_capital_gets_honorless_target"
+function = "a_refused_relocation_puts_a_package_character_back_in_an_enemy_capital_with_honorless_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/transfer_resolve.rs"
+function = "a_package_character_arriving_in_an_enemy_capital_gets_honorless_target"
 rung = "durable_module"
 
 [[tests]]
@@ -507,3 +517,9 @@ description = "The honor week, its kill minimum, the decay rate and the pool siz
 path = "module/src/honor/standing.rs"
 symbol = "settle"
 evidence = "mangosd.conf.dist.in at d9173eca ships MaintenanceDay 3, MinHonorKills 0 (15 from patch 1.10), RpDecay 0.2, PvP.PoolSizePerFaction 0 and TimeZoneOffset 0. honor/mod.rs week_start and honor/standing.rs hold them as constants."
+
+[[known_gaps]]
+description = "A login into a full Instance, or into a raid Instance whose encounter is engaged, enters it. vmangos refuses the map and teleports the Player out from the login, which casts Honorless Target in a PvP-enforced area."
+path = "module/src/character.rs"
+symbol = "apply_player_login"
+evidence = "At d9173eca, Map.cpp DungeonMap::CanEnter refuses both, CharacterHandler.cpp WorldSession::HandlePlayerLogin then calls Player::TeleportTo to the go-back AreaTrigger or the homebind, and Player::ExecuteTeleportFar schedules DELAYED_CAST_HONORLESS_TARGET. apply_player_login checks neither the player limit nor an encounter. A reset Instance is not this case: Player::LoadFromDB relocates that Player without a teleport. The pinned World Source has 22 dungeon and 8 raid maps."
