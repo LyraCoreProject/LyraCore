@@ -567,7 +567,7 @@ pub(super) fn is_keyring_slot(slot: u8) -> bool {
 }
 
 // vmangos `Player::GetMaxKeyringSize`.
-pub(super) fn keyring_slots(level: u32) -> std::ops::Range<u8> {
+fn keyring_slots(level: u32) -> std::ops::Range<u8> {
     let size = match level {
         61.. => 16,
         50..=60 => 12,
@@ -820,7 +820,8 @@ pub(crate) fn has_free_slot(ctx: &ReducerContext, owner_guid: u64) -> bool {
     .is_empty()
 }
 
-/// vmangos `Player::CanStoreItems`: whether `arriving` fits once `leaving` is gone.
+/// Whether each of `arriving` finds an empty slot once `leaving` is gone. Unlike vmangos
+/// `Player::CanStoreItems`, it counts no room in partial stacks.
 pub(crate) fn can_receive(
     ctx: &ReducerContext,
     owner_guid: u64,

@@ -64,3 +64,9 @@ description = "quests.breadcrumb-target-not-imported full-world 0, alliance-sing
 path = "importer/src/world_import_quests.rs"
 symbol = "acceptance_rows"
 evidence = "Compatibility Manifest quests.breadcrumb-target-not-imported. All 23 breadcrumb targets at patch 10 have a placed giver in the full world, counted against the pinned World Source because local imports are paused; the alliance-single profile needs the importer's scope logic."
+
+[[known_gaps]]
+description = "A quest giver hello removes only a Feign Death Aura that carries AURA_INTERRUPT_INTERACTING_CANCELS. 5 of the 6 spells with SPELL_AURA_FEIGN_DEATH in the World Source carry it; Play Dead (19822) does not and stays. vmangos HandleQuestgiverHelloOpcode removes every Feign Death Aura."
+path = "module/src/native/quest.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp#L88-L90"

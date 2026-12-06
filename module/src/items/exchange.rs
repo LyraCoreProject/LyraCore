@@ -2,8 +2,7 @@ use crate::actor::{ActionRefusal, ActionRefusalKind};
 use spacetimedb::{ReducerContext, Timestamp};
 
 use super::inventory::{
-    free_slots_in, is_carried_slot, is_keyring_slot, is_plain_bag, item_fits_bag, keyring_slots,
-    BAG_FAMILY_KEYS,
+    free_slots_in, is_carried_slot, is_keyring_slot, is_plain_bag, item_fits_bag, BAG_FAMILY_KEYS,
 };
 use super::ItemPush;
 use super::{allocate_item_guids, binds_on_grant, merge_amount, select_property};
@@ -378,7 +377,6 @@ impl ItemStoragePlan {
         slot: u8,
     ) -> Result<Vec<u8>, super::economy::BuyRefusal> {
         use lyracore_protocol::{codec, messages::vanilla::InventoryResult};
-        let character = crate::helpers::live_entity(ctx, self.character_guid)?;
         let (preferred, explicit) = if bag == 255 {
             if is_keyring_slot(slot)
                 && template.bag_family != BAG_FAMILY_KEYS
@@ -437,12 +435,7 @@ impl ItemStoragePlan {
             .chain(specialized.iter().copied())
             .chain(regular.iter().copied())
             .collect();
-        let empty: Vec<_> = keyring_slots(character.level)
-            .filter(|_| template.bag_family == BAG_FAMILY_KEYS)
-            .chain(specialized.iter().copied())
-            .chain(23..39)
-            .chain(regular.iter().copied())
-            .collect();
+        let empty = free_slots_in(ctx, self.character_guid, &self.items, template);
         let mut order: Vec<_> = explicit.into_iter().collect();
         let mut append = |slots: &[u8], merge: bool| {
             order.extend(slots.iter().copied().filter(|slot| {

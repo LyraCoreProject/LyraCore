@@ -54,6 +54,6 @@ rung = "durable_module"
 
 [[deliberate_deviations]]
 id = "refused_npc_request_keeps_channel_and_auras"
-result = "An NPC request that the Module refuses leaves the Character's channel and Auras as they were. The Reference Server ends them once the NPC check passes, even when the request then fails, such as stabling with no free slot or repairing without the money."
+result = "An NPC request that the Module refuses leaves the Character's channel and Auras as they were. The Reference Server ends them once the NPC check passes, even when the request then fails, such as stabling with no free slot or repairing without the money. Its HandleGossipSelectOptionOpcode checks no NPC first and ends them on every select except a coded option sent without a code; LyraCore ends them only on an option of the open menu whose request it accepts."
 reason = "A refused request writes nothing, so a failed click does not cost the Character its disguise or channel."
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp#L508-L520"
