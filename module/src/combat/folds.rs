@@ -6,7 +6,7 @@ use crate::{
 };
 
 use super::queued_strike::{QueuedStrike, QueuedStrikeDamage};
-use super::tables::scale_swing_for_attack_power_multiplier;
+use super::tables::{ammunition_damage, scale_swing_for_attack_power_multiplier};
 use super::*;
 use crate::form::CombatProfile;
 use crate::spell::SCHOOL_MASK_PHYSICAL;
@@ -620,13 +620,13 @@ fn ranged_attack_power_bonus(ctx: &ReducerContext, unit: &WorldEntity) -> i32 {
     )
 }
 
-/// `ranged_sheet_values` from the unit's stats and Auras; `weapon` may carry a normalized delay.
+/// The ranged sheet values with the chosen ammunition; `weapon` may carry a normalized delay.
 pub(crate) fn ranged_values(
     ctx: &ReducerContext,
     unit: &WorldEntity,
     weapon: Option<(u32, u32, u32, u8)>,
 ) -> (i32, f32, f32) {
-    ranged_sheet_values(
+    let (attack_power_base, min, max) = ranged_sheet_values(
         unit.class(),
         crate::form::combat_profile(ctx, unit.guid),
         crate::modifiers::effective_stat(ctx, unit, crate::spell::STAT_AGI),
@@ -634,7 +634,33 @@ pub(crate) fn ranged_values(
         weapon,
         ranged_attack_power_bonus(ctx, unit),
         ranged_attack_power_multiplier(ctx, unit),
-    )
+    );
+    let ammunition = chosen_ammunition_damage(ctx, unit.guid, weapon);
+    (attack_power_base, min + ammunition, max + ammunition)
+}
+
+// vmangos _ApplyAmmoBonuses reads the choice, not a stack, so a stack's last shot keeps it.
+fn chosen_ammunition_damage(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    weapon: Option<(u32, u32, u32, u8)>,
+) -> f32 {
+    use crate::items::weapon_subclass as ws;
+    let Some((_, _, delay_ms, launcher @ (ws::BOW | ws::GUN | ws::CROSSBOW))) = weapon else {
+        return 0.0;
+    };
+    let chosen = crate::client_state::ammo(ctx, player_guid);
+    if chosen == 0 {
+        return 0.0;
+    }
+    ctx.db
+        .game_item_template()
+        .entry()
+        .find(chosen)
+        .filter(|ammo| lyracore_shared::item::launcher_fires(launcher, ammo.class, ammo.subclass))
+        .map_or(0.0, |ammo| {
+            ammunition_damage(ammo.damage_min, ammo.damage_max, delay_ms)
+        })
 }
 
 fn strike_weapon_range(
