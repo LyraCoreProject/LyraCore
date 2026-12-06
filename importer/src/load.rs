@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     /// Every (Import Family, table) `load_rows` takes.
-    const LOADED: [(&str, &str); 134] = [
+    const LOADED: [(&str, &str); 136] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1134,9 +1134,11 @@ mod tests {
         ("gossip", "game_gossip_menu_profile_greeting"),
         ("gossip", "game_gossip_menu_profile_option"),
         ("gossip", "game_gossip_option"),
+        ("gossip", "game_gossip_option_detail"),
         ("gossip", "game_gossip_script"),
         ("gossip", "game_npc_text"),
         ("gossip", "game_npc_text_slot"),
+        ("gossip", "game_point_of_interest"),
         ("items", "game_creature_loot"),
         ("items", "game_item_property_weight"),
         ("items", "game_item_template"),

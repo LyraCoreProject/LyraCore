@@ -17,6 +17,11 @@ tests = [
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_gossip_option_script_runs_when_the_option_is_chosen", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_gossip_menu_script_runs_when_the_menu_opens_with_its_greeting", rung = "durable_module" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "a_kept_script_writes_its_row_and_a_script_that_cannot_start_is_a_finding", rung = "unit" },
+    { path = "importer/src/world_import_gossip_tests.rs", function = "an_option_keeps_its_point_of_interest_and_female_label_beside_its_row", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/npc.rs", function = "gossip_poi_bytes_follow_the_5875_field_order", rung = "unit" },
+    { path = "module/tests/gossip_options.rs", function = "choosing_a_direction_option_marks_its_point_of_interest_before_the_next_menu", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "an_option_without_a_point_of_interest_marks_nothing", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "a_female_character_reads_the_female_label_until_the_option_text_changes", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -70,22 +75,16 @@ symbol = "plan"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
-description = "gossip.option-confirmation selected 5: The option table has no confirmation text."
+description = "gossip.option-input full-world 0 of 2654 options: vmangos sends a box_coded option as coded, so the client asks for a code, and hands the code only to a C++ script. The import hides such an option."
 path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.option-confirmation; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "options"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GossipDef.cpp PlayerMenu::SendGossipMenu and NPCHandler.cpp WorldSession::HandleGossipSelectOptionOpcode."
 
 [[known_gaps]]
-description = "gossip.option-gender selected 7: Option labels store one string; male text wins when both genders are present."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.option-gender; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "gossip.option-poi selected 351: Source points of interest are not sent."
-path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.option-poi; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "A plain gossip option with action_menu_id 0 keeps the window on the current menu in vmangos; only -1 closes it. The import stores both as 0 and the Module closes the window for both. 12 of 2654 source options have 0, 8 of them with a script."
+path = "module/src/native/gossip.rs"
+symbol = "select"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::OnGossipSelect."
 
 [[known_gaps]]
 description = "gossip.option-script selected 241 of 526: The import keeps an option's script only when a creature opens its menu and every command translates. 155 are options of a menu no imported creature template names; the next gap says whose they are. 86 are refused, most often for the meeting stone queue (command 36, 19 options), a command condition (12), an item for the Character (17, 8), a sound (16, 7), a script event (85, 6) or a scripted map event (61, 6)."

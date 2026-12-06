@@ -544,6 +544,7 @@ struct GossipEtl {
     greeting_rows: Vec<Row>,
     profile_greeting_rows: Vec<Row>,
     condition_rows: Vec<Row>,
+    point_of_interest_rows: Vec<Row>,
 }
 
 struct QuestEtl {
@@ -2291,6 +2292,7 @@ fn gossip_loads(gossip: GossipEtl) -> Vec<TableLoad> {
             "game_gossip_menu_profile_option",
             gossip.profile_option_rows,
         ),
+        load("game_point_of_interest", gossip.point_of_interest_rows),
     ]
 }
 

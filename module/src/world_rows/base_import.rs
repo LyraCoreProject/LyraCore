@@ -39,7 +39,7 @@ use crate::gameobject::{
     game_gameobject_ritual, game_gameobject_script_start, game_gameobject_summoned_spawn,
     game_gameobject_template, game_gameobject_trap,
 };
-use crate::gossip::game_gossip_script;
+use crate::gossip::{game_gossip_option_detail, game_gossip_script, game_point_of_interest};
 use crate::items::tables::{
     game_durability_cost, game_durability_quality, game_page_text, game_vendor_stock,
 };
@@ -380,6 +380,15 @@ fn gossip_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<
                 game_gossip_menu_profile_option.row_id,
                 |row| { row.row_id > 0 }
             )
+        }
+        "game_gossip_option_detail" => {
+            keyed!(db, mode, rows, game_gossip_option_detail.id, |row| row.id
+                > 0)
+        }
+        "game_point_of_interest" => {
+            keyed!(db, mode, rows, game_point_of_interest.entry, |row| {
+                row.entry > 0
+            })
         }
         _ => refused(GOSSIP_FAMILY, table),
     }

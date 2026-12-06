@@ -77,7 +77,7 @@ impl ScriptTable {
     }
 }
 
-/// Whose script a `game_gossip_script` row names, as its `scope` column stores it.
+/// The `scope` of a `game_gossip_script` row, and of a `game_gossip_option_detail` row.
 pub mod gossip_script_scope {
     /// `owner` is a `game_gossip_option` row id.
     pub const ENTRY_OPTION: u8 = 0;
