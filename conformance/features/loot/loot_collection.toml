@@ -19,10 +19,10 @@ tests = [
     { path = "module/tests/conformance/group_loot.rs", function = "a_member_who_leaves_the_group_loses_its_loot_roll_vote", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_master_chosen_after_the_kill_gives_the_item_and_the_old_master_cannot", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_master_give_to_a_character_who_left_the_group_is_refused", rung = "durable_module" },
-    { path = "module/tests/conformance/group_loot.rs", function = "a_switch_away_from_master_loot_frees_the_masters_items", rung = "durable_module" },
     { path = "module/src/loot/rolls.rs", function = "an_unstored_roll_item_stays_with_a_need_winner_or_one_out_of_the_world", rung = "unit" },
-    { path = "module/src/loot/rolls.rs", function = "master_loot_lifts_only_for_a_taker_whose_group_uses_another_method", rung = "unit" },
-    { path = "module/src/loot/rolls.rs", function = "the_master_is_the_chosen_master_then_the_leader_then_the_first_eligible", rung = "unit" },
+    { path = "module/src/loot/rolls.rs", function = "the_giving_master_is_the_chosen_master_else_the_leader", rung = "unit" },
+    { path = "module/src/loot/rolls.rs", function = "the_master_list_goes_to_the_eligible_master_else_the_first_eligible_recipient", rung = "unit" },
+    { path = "module/src/loot/rolls.rs", function = "group_loot_decision_matches_the_threshold_split_matrix", rung = "unit" },
 ]
 
 [vmangos]
@@ -47,23 +47,29 @@ symbol = "settle_roll_grant"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "A refused master give answers nothing, and the give needs neither an open Loot Window nor range. vmangos HandleLootMasterGiveOpcode answers SMSG_LOOT_RESPONSE with LOOT_ERROR_DIDNT_KILL, PLAYER_NOT_FOUND, MASTER_OTHER, TOO_FAR, MASTER_INV_FULL or MASTER_UNIQUE_ITEM, sends the target SMSG_INVENTORY_CHANGE_FAILURE when it cannot store the item, and refuses a master whose Loot Window is not open on the source or who is beyond group reward distance of it."
+description = "A refused master give answers nothing, and the give needs neither an open Loot Window nor range. vmangos HandleLootMasterGiveOpcode answers SMSG_LOOT_RESPONSE with LOOT_ERROR_DIDNT_KILL, PLAYER_NOT_FOUND, MASTER_OTHER, TOO_FAR, MASTER_INV_FULL or MASTER_UNIQUE_ITEM, sends the target SMSG_INVENTORY_CHANGE_FAILURE when it cannot store the item, and refuses a master whose Loot Window is not open on the source or who is beyond group reward distance of it. It also answers MASTER_OTHER for a target flagged PLAYER_FLAGS_NO_PLAY_TIME."
 path = "module/src/loot/rolls.rs"
 symbol = "apply_master_give"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp"
 
 [[known_gaps]]
-description = "A Loot Window lists only the rows its viewer may take, all as LOOT_SLOT_TYPE_ALLOW_LOOT, and SMSG_LOOT_MASTER_LIST reaches only the master chosen at the kill. vmangos LootView::WriteLoot also lists master-loot rows as LOOT_SLOT_TYPE_MASTER and rows under a Loot Roll as LOOT_SLOT_TYPE_ROLL_ONGOING, and Group::MasterLoot sends the list to each Character that opens the corpse under master loot, so a master chosen after the kill can give from the client's menu. 110,644 of the 196,352 non-quest creature_loot_template rows at patch 10 drop Uncommon or better items, the rows the default threshold holds back."
+description = "A Loot Window lists only the rows its viewer may take, all as LOOT_SLOT_TYPE_ALLOW_LOOT, and SMSG_LOOT_MASTER_LIST reaches only the master chosen at the kill. vmangos LootView::WriteLoot also lists master-loot rows as LOOT_SLOT_TYPE_MASTER and rows under a Loot Roll as LOOT_SLOT_TYPE_ROLL_ONGOING, and Group::MasterLoot sends the list to each Character that opens the corpse under master loot, so a master chosen after the kill can give from the client's menu. Of the creature_loot_template rows at patch 10 that are neither quest drops (2,588) nor references (28,295), 110,644 of 196,352 drop Uncommon or better items, the rows the default threshold holds back."
 path = "module/src/native/loot.rs"
 symbol = "items"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/LootMgr.cpp"
 needs_real_client = true
 
 [[known_gaps]]
-description = "A row keeps the round-robin designation it got at the kill when the leader changes the loot method, and a master-loot row freed by a switch goes to every eligible looter. vmangos Player::SendLoot takes the permission from the method at each open: after a switch to free-for-all every looter takes round-robin rows, and after a switch from master loot to round robin only the loot's roundRobinPlayer sees the former master rows."
+description = "Loot rules keep the loot method of the kill. A master-loot row stays locked to the master's give after the leader switches away from master loot, because the corpse does not record its kill Group (the Loot Tag is cleared at death) and the taker's current Group could be another one. A switch to master loot after the kill locks nothing, and a row keeps the round-robin designation it got at the kill. vmangos HandleAutostoreLootItemOpcode refuses auto-store of every creature item at or above the threshold, other than quest and party-loot copies, while the taker's current Group uses master loot, free-for-all, round-robin and a Need winner's reserved rows included, and allows it otherwise; a groupless original tagger has OWNER_PERMISSION and no master check. Player::SendLoot takes the permission from the method at each open, so after a switch to free-for-all every looter takes round-robin rows."
 path = "module/src/loot/mod.rs"
 symbol = "CorpseLoot::takeable_by"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "Need before greed rolls every row and puts every eligible looter on the roll. vmangos Group::NeedBeforeGreed rolls only items at or above the threshold and leaves the rest to round robin, and StartLootRoll puts on a need-before-greed roll only the Characters who can use the item (Player::CanUseItem). 85,708 of the 196,352 non-quest, non-reference creature_loot_template rows at patch 10 drop items below Uncommon."
+path = "module/src/loot/rolls.rs"
+symbol = "group_loot_decision_for_row"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
 description = "A Character who leaves the Group keeps access to the corpse loot it was eligible for at the kill. vmangos Player::SendLoot gives NONE_PERMISSION to a Character outside the loot recipient's Group, other than the recipient itself."

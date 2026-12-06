@@ -3,6 +3,7 @@ use spacetimedb::{table, Identity, ReducerContext, Table};
 use super::LootRefusal;
 use crate::game_corpse_loot;
 use crate::game_group;
+use crate::game_group_member;
 use crate::game_item_template;
 use crate::game_world_entity;
 use crate::group::{loot_method, Group};
@@ -76,7 +77,7 @@ pub(crate) fn group_loot_decision_for_row(
             if quality >= threshold {
                 GroupLootDecision::Master
             } else {
-                GroupLootDecision::Designate
+                GroupLootDecision::Ffa
             }
         }
         GROUP => {
@@ -163,13 +164,18 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
         .map(|g| ctx.db.game_world_entity().guid().find(g).is_some())
         .collect();
     let mut rr_cursor_dirty = false;
-    let designee = advance_rr_cursor(&online, group.rr_cursor).map(|(idx, next_cursor)| {
-        group.rr_cursor = next_cursor;
-        rr_cursor_dirty = true;
-        members[idx]
-    });
+    // vmangos `Group::UpdateLooterGuid` keeps the round-robin turn under master loot.
+    let designee = if group.loot_method == loot_method::MASTER {
+        None
+    } else {
+        advance_rr_cursor(&online, group.rr_cursor).map(|(idx, next_cursor)| {
+            group.rr_cursor = next_cursor;
+            rr_cursor_dirty = true;
+            members[idx]
+        })
+    };
     let master_guid =
-        master_of(&group, &recipients).expect("two eligible recipients were checked above");
+        kill_master(&group, &recipients).expect("two eligible recipients were checked above");
 
     let templates = ctx.db.game_item_template();
     let rows: Vec<CorpseLoot> = ctx
@@ -639,9 +645,19 @@ pub(crate) fn force_resolve_rolls_for_disband(
     }
 }
 
-/// vmangos `Group::_removeRolls`: a member who leaves the Group loses its vote on the Group's open
-/// Loot Rolls, and a roll left with only cast votes settles at its deadline.
+/// vmangos `Group::RemoveMember`: a member who leaves a Group that stays loses its vote on the
+/// Group's open Loot Rolls; a leave that disbands the Group leaves the votes to the disband.
 pub(crate) fn drop_departed_votes(ctx: &ReducerContext, group_id: u64, character_guid: u64) {
+    let staying = ctx
+        .db
+        .game_group_member()
+        .by_group()
+        .filter(&group_id)
+        .filter(|member| member.character_guid != character_guid)
+        .count();
+    if staying < 2 {
+        return;
+    }
     let open: Vec<u64> = ctx
         .db
         .game_loot_roll()
@@ -686,17 +702,6 @@ fn designee_release_frees_rows(releaser_loot_method: Option<u8>) -> bool {
     releaser_loot_method != Some(loot_method::MASTER)
 }
 
-/// Whether a master-loot row is still left to the master's give for `taker_guid`. vmangos
-/// `HandleAutostoreLootItemOpcode` checks the taker's Group's current loot method.
-pub(crate) fn master_loot_holds(ctx: &ReducerContext, taker_guid: u64) -> bool {
-    !master_loot_lifted(current_loot_method(ctx, taker_guid))
-}
-
-// A taker outside any Group stays locked out; vmangos refuses it the corpse.
-fn master_loot_lifted(taker_loot_method: Option<u8>) -> bool {
-    taker_loot_method.is_some_and(|method| method != loot_method::MASTER)
-}
-
 fn current_group(ctx: &ReducerContext, character_guid: u64) -> Option<Group> {
     let member = crate::group::group_of(ctx, character_guid)?;
     ctx.db.game_group().group_id().find(member.group_id)
@@ -706,17 +711,22 @@ fn current_loot_method(ctx: &ReducerContext, character_guid: u64) -> Option<u8> 
     current_group(ctx, character_guid).map(|group| group.loot_method)
 }
 
-/// The Group's master looter for a corpse: its chosen master, else its leader, when eligible;
-/// otherwise the first eligible recipient.
-fn master_of(group: &Group, recipients: &[u64]) -> Option<u64> {
-    let preferred = if group.master_looter_guid != 0 {
+/// vmangos `Group::GetLooterGuid` under master loot: the chosen master, else the leader.
+fn current_master(group: &Group) -> u64 {
+    if group.master_looter_guid != 0 {
         group.master_looter_guid
     } else {
         group.leader_guid
-    };
+    }
+}
+
+/// Who receives a kill's master list: the current master when eligible for the corpse, otherwise
+/// the first eligible recipient.
+fn kill_master(group: &Group, recipients: &[u64]) -> Option<u64> {
+    let master = current_master(group);
     recipients
-        .contains(&preferred)
-        .then_some(preferred)
+        .contains(&master)
+        .then_some(master)
         .or_else(|| recipients.first().copied())
 }
 
@@ -738,7 +748,7 @@ pub(crate) fn apply_master_give(
     let recipients = super::tag::corpse_eligible_recipients(ctx, corpse_guid);
     let group = current_group(ctx, master_guid)
         .filter(|group| row.master_only && group.loot_method == loot_method::MASTER)
-        .filter(|group| master_of(group, &recipients) == Some(master_guid))
+        .filter(|group| current_master(group) == master_guid)
         .ok_or_else(|| {
             refused(
                 LootRefusal::NotMasterLooter,
@@ -827,16 +837,6 @@ mod tests {
         assert!(!designee_release_frees_rows(Some(MASTER)));
     }
 
-    #[test]
-    fn master_loot_lifts_only_for_a_taker_whose_group_uses_another_method() {
-        use crate::group::loot_method::*;
-        assert!(!master_loot_lifted(Some(MASTER)));
-        assert!(!master_loot_lifted(None), "a taker outside any Group");
-        for method in [FFA, ROUND_ROBIN, GROUP, NEED_BEFORE_GREED] {
-            assert!(master_loot_lifted(Some(method)));
-        }
-    }
-
     fn group_mastered_by(leader_guid: u64, master_looter_guid: u64) -> Group {
         Group {
             group_id: 1,
@@ -850,15 +850,21 @@ mod tests {
     }
 
     #[test]
-    fn the_master_is_the_chosen_master_then_the_leader_then_the_first_eligible() {
-        assert_eq!(master_of(&group_mastered_by(1, 2), &[1, 2, 3]), Some(2));
-        assert_eq!(master_of(&group_mastered_by(1, 0), &[1, 2, 3]), Some(1));
+    fn the_giving_master_is_the_chosen_master_else_the_leader() {
+        assert_eq!(current_master(&group_mastered_by(1, 2)), 2);
+        assert_eq!(current_master(&group_mastered_by(1, 0)), 1);
+    }
+
+    #[test]
+    fn the_master_list_goes_to_the_eligible_master_else_the_first_eligible_recipient() {
+        assert_eq!(kill_master(&group_mastered_by(1, 2), &[1, 2, 3]), Some(2));
+        assert_eq!(kill_master(&group_mastered_by(1, 0), &[1, 2, 3]), Some(1));
         assert_eq!(
-            master_of(&group_mastered_by(1, 9), &[2, 3]),
+            kill_master(&group_mastered_by(1, 9), &[2, 3]),
             Some(2),
             "a master not eligible for the corpse"
         );
-        assert_eq!(master_of(&group_mastered_by(1, 2), &[]), None);
+        assert_eq!(kill_master(&group_mastered_by(1, 2), &[]), None);
     }
 
     #[test]
@@ -891,7 +897,11 @@ mod tests {
         assert_eq!(group_loot_decision_for_row(NEED_BEFORE_GREED, 0, 2), Roll);
         assert_eq!(group_loot_decision_for_row(NEED_BEFORE_GREED, 6, 6), Roll);
 
-        assert_eq!(group_loot_decision_for_row(MASTER, 1, 2), Designate);
+        assert_eq!(
+            group_loot_decision_for_row(MASTER, 1, 2),
+            Ffa,
+            "master loot leaves a row below the threshold to every looter"
+        );
         assert_eq!(group_loot_decision_for_row(MASTER, 2, 2), Master);
         assert_eq!(group_loot_decision_for_row(MASTER, 6, 2), Master);
 

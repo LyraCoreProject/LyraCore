@@ -11,7 +11,6 @@ const CMSG_AUTOSTORE_LOOT_ITEM: u32 = 0x108;
 const CMSG_LOOT_ROLL: u32 = 0x2a0;
 const CMSG_LOOT_MASTER_GIVE: u32 = 0x2a3;
 
-const FREE_FOR_ALL: u32 = 0;
 const ROUND_ROBIN: u8 = 1;
 const MASTER_LOOT: u32 = 2;
 const UNCOMMON: u32 = 2;
@@ -291,20 +290,5 @@ fn a_master_give_to_a_character_who_left_the_group_is_refused() {
     assert_eq!(carried_by(&stage.shard, third, FIXTURE_JERKY), 0);
     assert_eq!(stage.loot_rows(), 1);
     master_give(&mut stage.connection, stage.corpse, second);
-    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_switch_away_from_master_loot_frees_the_masters_items() {
-    let mut stage = stage("group-loot-master-switched-off");
-    let (second, mut second_connection) = stage.second_looter();
-    master_loot_by(&mut stage, &[second]);
-    assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
-
-    set_loot_method(&mut stage.connection, FREE_FOR_ALL, 0);
-
-    assert_eq!(open_corpse_on(&mut second_connection, stage.corpse), [0]);
-    take(&mut second_connection);
     assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
 }
