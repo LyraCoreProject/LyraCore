@@ -62,8 +62,16 @@ def check(host, worlds, character, received):
         host.sql(f"UPDATE game_character_directory SET world = {identity['__identity__']} WHERE guid = {crosser_guid}")
         host.call('debug_native_away', [crosser_account.id, connection(), identity, crosser_guid])
 
+    faults = {}
+
     def fault(shard, name):
-        host.call('debug_set_transfer_fault', [{'some': {name: []}} if name else {'none': []}], database=shard)
+        """Leaves `shard` holding only the Transfer fault `name`, or none."""
+        held = faults.pop(str(shard), None)
+        if held:
+            host.call('debug_set_transfer_fault', [{held: []}, False], database=shard)
+        if name:
+            host.call('debug_set_transfer_fault', [{name: []}, True], database=shard)
+            faults[str(shard)] = name
 
     def stall(source, target, map_id, fault_name='loseResult'):
         """Starts a Transfer that waits with the Character departed from `source`."""
