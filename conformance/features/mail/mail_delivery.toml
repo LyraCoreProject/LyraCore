@@ -8,7 +8,7 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = [
-    { id = "deletion_return_delay_follows_the_accounts", result = "An item returned because its recipient was deleted waits the Delivery Delay only when its sender is on another Account. vmangos drops the deleted Character from its cache before it reads that Character's Account, so the item waits an hour for an offline sender, an alt included, and arrives at once for an online one.", reason = "The wait would depend on whether the sender is online, which is an accident of the order in Player::DeleteFromDB. Every other return in both servers compares the two Accounts.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4355-L4435" },
+    { id = "deletion_return_delay_follows_the_accounts", result = "An item returned because its recipient was deleted waits the Delivery Delay only when its sender is on another Account. vmangos drops the deleted Character from its cache before it reads that Character's Account, so the item waits an hour for an offline sender, an alt included, and arrives at once for an online one.", reason = "The wait would depend on whether the sender is online, which is an accident of the order in Player::DeleteFromDB. Every other return in both servers compares the two Accounts. The Account lookup finds nothing once the cache entry is gone (https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ObjectMgr.cpp#L820-L829), and SendReturnToSender looks up the receiver's Account only when the receiver is offline (https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Mail/Mail.cpp#L252-L272).", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4355-L4435" },
 ]
 prerequisites = []
 tests = [
@@ -46,7 +46,7 @@ symbol = "receive"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L161-L166"
 
 [[known_gaps]]
-description = "On a split Realm, a Mail still on its way when its recipient was deleted goes back to its sender at once when a Character sent it, it was not returned before and it is not a COD payment, whatever it carries. vmangos, which holds that Mail in the mailbox it deletes, returns it only with an item and a cash on delivery price, after the Delivery Delay, and deletes any other with what it carries. The Realm Shard cannot tell it from a send made after the deletion, which vmangos refuses."
+description = "On a split Realm, a Mail still on its way when its recipient was deleted goes back to its sender at once when a Character sent it, it was not returned before and it is not a COD payment, whatever it carries. vmangos, which holds that Mail in the mailbox it deletes, returns it only with an item and a cash on delivery price, with the item delay described under `deletion_return_delay_follows_the_accounts`, and deletes any other with what it carries. The Realm Shard cannot tell it from a send made after the deletion, which vmangos refuses."
 path = "module/src/mail.rs"
 symbol = "bounces_from_deleted"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4362-L4476"
