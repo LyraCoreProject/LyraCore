@@ -55,19 +55,28 @@ pub struct GiverQuestEval {
     pub title: String,
     pub level: u32,
     pub role: u8,
-    /// The full accept Gate passes; the quest list offers it.
+    /// The full accept Gate passes; the quest list offers it. Also read for an untaken
+    /// auto-complete quest this giver ends.
     pub startable: bool,
     /// The overhead mark of a quest this giver starts; `Hidden` for one it ends.
     pub sighting: StartSighting,
     pub active: bool,
     pub complete: bool,
+    /// vmangos `Quest::IsAutoComplete`; an untaken one this giver ends marks as complete.
+    pub auto_complete: bool,
+    pub repeatable: bool,
 }
 
 pub fn eval_status(e: &GiverQuestEval) -> QuestGiverStatus {
     if e.role == quest_role::END {
         return match (e.active, e.complete) {
+            (true, true) if e.auto_complete && e.repeatable => QuestGiverStatus::RewardRep,
             (true, true) => QuestGiverStatus::Reward2,
             (true, false) => QuestGiverStatus::Incomplete,
+            (false, _) if e.auto_complete && e.startable && e.repeatable => {
+                QuestGiverStatus::RewardRep
+            }
+            (false, _) if e.auto_complete && e.startable => QuestGiverStatus::Reward2,
             (false, _) => QuestGiverStatus::None,
         };
     }
@@ -76,7 +85,9 @@ pub fn eval_status(e: &GiverQuestEval) -> QuestGiverStatus {
         StartSighting::Upcoming => QuestGiverStatus::Unavailable,
         StartSighting::Trivial => QuestGiverStatus::Chat,
         StartSighting::Offered => QuestGiverStatus::Available,
-        StartSighting::RewardedRepeatable => QuestGiverStatus::RewardRep,
+        StartSighting::AutoComplete | StartSighting::RewardedRepeatable => {
+            QuestGiverStatus::RewardRep
+        }
     }
 }
 
@@ -207,7 +218,9 @@ fn menu_icon(e: &GiverQuestEval) -> QuestGiverStatus {
         } else {
             QuestGiverStatus::Incomplete
         }
-    } else if e.startable {
+    } else if e.role == quest_role::START && e.startable && e.auto_complete {
+        QuestGiverStatus::RewardRep
+    } else if e.role == quest_role::START && e.startable {
         QuestGiverStatus::Available
     } else {
         QuestGiverStatus::None
@@ -438,6 +451,8 @@ mod tests {
             },
             active,
             complete,
+            auto_complete: false,
+            repeatable: false,
         }
     }
 
@@ -469,6 +484,73 @@ mod tests {
         assert_eq!(
             eval_status(&sighted(StartSighting::RewardedRepeatable)),
             QuestGiverStatus::RewardRep
+        );
+        assert_eq!(
+            eval_status(&sighted(StartSighting::AutoComplete)),
+            QuestGiverStatus::RewardRep
+        );
+    }
+
+    fn auto_completed(role: u8, repeatable: bool) -> GiverQuestEval {
+        GiverQuestEval {
+            auto_complete: true,
+            repeatable,
+            ..ev(role, true, false, false)
+        }
+    }
+
+    #[test]
+    fn an_untaken_auto_complete_quest_marks_its_ender_as_complete() {
+        assert_eq!(
+            eval_status(&auto_completed(quest_role::END, false)),
+            QuestGiverStatus::Reward2
+        );
+        assert_eq!(
+            eval_status(&auto_completed(quest_role::END, true)),
+            QuestGiverStatus::RewardRep
+        );
+        assert_eq!(
+            eval_status(&GiverQuestEval {
+                startable: false,
+                ..auto_completed(quest_role::END, false)
+            }),
+            QuestGiverStatus::None
+        );
+    }
+
+    #[test]
+    fn a_taken_complete_repeatable_auto_complete_quest_marks_its_ender_with_the_reward_rep_status()
+    {
+        let complete = |auto_complete, repeatable| GiverQuestEval {
+            auto_complete,
+            repeatable,
+            ..ev(quest_role::END, false, true, true)
+        };
+        assert_eq!(
+            eval_status(&complete(true, true)),
+            QuestGiverStatus::RewardRep
+        );
+        assert_eq!(
+            eval_status(&complete(true, false)),
+            QuestGiverStatus::Reward2
+        );
+        assert_eq!(
+            eval_status(&complete(false, true)),
+            QuestGiverStatus::Reward2
+        );
+    }
+
+    #[test]
+    fn the_quest_list_offers_an_auto_complete_quest_with_the_reward_icon_from_its_starter_only() {
+        let evals = [
+            auto_completed(quest_role::START, false),
+            auto_completed(quest_role::END, false),
+        ];
+        let items = quest_menu_items(&evals);
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0].quest_icon,
+            QuestGiverStatus::RewardRep.as_int() as u32
         );
     }
 

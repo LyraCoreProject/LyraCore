@@ -1369,6 +1369,13 @@ trap after the rewrite can leave that stale entry in place of the retry.
 0. Reimport the `trainers` family straight after the publish; until then a Character can buy any
 rank or recipe its level allows.
 
+### Quest acceptance migration
+
+The private `game_quest_acceptance` table is new and starts empty; a new table disconnects no
+client. It holds each quest's auto-complete mark, start spell and breadcrumb target. Reimport the
+`quests` family straight after the publish; until then no quest is auto-complete, casts a start
+spell or is a breadcrumb. No `debug_repair_after_publish` is needed.
+
 ### Quest and gossip script migration
 
 The private `game_quest_script` and `game_gossip_script` tables start empty.
