@@ -131,7 +131,7 @@ impl RaidSlot {
     }
 }
 
-// game_group_event kind 9 is retired and must not be reused.
+// game_group_event kinds 7 and 9 are retired and must not be reused.
 pub mod event_kind {
     pub const INVITE: u8 = 0;
     // The roster payload and membership change commit in the same transaction.
@@ -416,7 +416,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_group_event_kind_is_distinct_and_none_reuses_kind_9() {
+    fn every_group_event_kind_is_distinct_and_none_reuses_a_retired_kind() {
         use crate::loot_roll::event_kind as roll;
         use crate::meeting_stone::event_kind as stone;
         use crate::quest::share_event_kind as share;
@@ -428,7 +428,6 @@ mod tests {
             roll::ROLL_START,
             roll::ROLL_VOTE,
             roll::ROLL_WON,
-            roll::MASTER_LIST,
             roll::MONEY_SHARE,
             roll::ALL_PASSED,
             event_kind::DEATH_DURABILITY,
@@ -450,10 +449,7 @@ mod tests {
         sorted.sort_unstable();
         assert_eq!(
             sorted,
-            [
-                0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-                30
-            ]
+            [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 12, 13, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
         );
         assert_eq!(event_kind::LOOT_ROLL_RESERVED_START, roll::ROLL_START);
     }

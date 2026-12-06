@@ -1,15 +1,23 @@
 use lyracore_shared::loot_roll::vote_kind;
 use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
 use wow_world_messages::vanilla::{
-    Gold, LootMethodError, RollVote, SMSG_LOOT_RESPONSE_LootMethod, SMSG_LOOT_ALL_PASSED,
-    SMSG_LOOT_MASTER_LIST, SMSG_LOOT_MONEY_NOTIFY, SMSG_LOOT_RELEASE_RESPONSE, SMSG_LOOT_REMOVED,
-    SMSG_LOOT_RESPONSE, SMSG_LOOT_ROLL, SMSG_LOOT_ROLL_WON, SMSG_LOOT_START_ROLL,
+    Gold, LootMethodError, LootSlotType, RollVote, SMSG_LOOT_RESPONSE_LootMethod,
+    SMSG_LOOT_ALL_PASSED, SMSG_LOOT_MASTER_LIST, SMSG_LOOT_MONEY_NOTIFY,
+    SMSG_LOOT_RELEASE_RESPONSE, SMSG_LOOT_REMOVED, SMSG_LOOT_RESPONSE, SMSG_LOOT_ROLL,
+    SMSG_LOOT_ROLL_WON, SMSG_LOOT_START_ROLL,
 };
 use wow_world_messages::Guid;
 
 const SMSG_LOOT_RESPONSE_OPCODE: u16 = 0x0160;
 
-pub type LootItemView = (u8, u32, u32, u32, u32);
+pub struct LootItemView {
+    pub slot: u8,
+    pub item_entry: u32,
+    pub count: u32,
+    pub display_id: u32,
+    pub random_property_id: u32,
+    pub slot_type: LootSlotType,
+}
 
 /// gtker emits 6 bytes per loot item; build 5875 reads 22, including four extra u32 fields.
 pub fn build_loot_response_raw(guid: u64, money: u32, items: &[LootItemView]) -> (u16, Vec<u8>) {
@@ -19,14 +27,14 @@ pub fn build_loot_response_raw(guid: u64, money: u32, items: &[LootItemView]) ->
     body.push(1u8); // LootMethod::Corpse
     body.extend_from_slice(&money.to_le_bytes());
     body.push(items.len() as u8);
-    for &(slot, item_id, count, display_id, random_property_id) in items {
-        body.push(slot);
-        body.extend_from_slice(&item_id.to_le_bytes());
-        body.extend_from_slice(&count.to_le_bytes());
-        body.extend_from_slice(&display_id.to_le_bytes());
+    for item in items {
+        body.push(item.slot);
+        body.extend_from_slice(&item.item_entry.to_le_bytes());
+        body.extend_from_slice(&item.count.to_le_bytes());
+        body.extend_from_slice(&item.display_id.to_le_bytes());
         body.extend_from_slice(&0u32.to_le_bytes()); // No random suffix.
-        body.extend_from_slice(&random_property_id.to_le_bytes());
-        body.push(0u8); // TypeAllowLoot
+        body.extend_from_slice(&item.random_property_id.to_le_bytes());
+        body.push(item.slot_type.as_int());
     }
     (SMSG_LOOT_RESPONSE_OPCODE, body)
 }
@@ -237,10 +245,21 @@ mod tests {
         assert!(response.items.is_empty());
     }
 
+    fn item(slot_type: LootSlotType) -> LootItemView {
+        LootItemView {
+            slot: 0,
+            item_entry: 25,
+            count: 2,
+            display_id: 1542,
+            random_property_id: 117,
+            slot_type,
+        }
+    }
+
     #[test]
     fn loot_response_item_layout_is_full_vanilla() {
         let guid = 0xF130_0000_0000_0001;
-        let (_op, body) = build_loot_response_raw(guid, 5, &[(0, 25, 2, 1542, 117)]);
+        let (_op, body) = build_loot_response_raw(guid, 5, &[item(LootSlotType::TypeMaster)]);
         assert_eq!(
             body.len(),
             14 + 22,
@@ -265,7 +284,33 @@ mod tests {
             "display id"
         );
         assert_eq!(u32::from_le_bytes(it[17..21].try_into().unwrap()), 117);
-        assert_eq!(it[21], 0, "slot_type = TypeAllowLoot");
+        assert_eq!(it[21], 2, "slot type LOOT_SLOT_TYPE_MASTER");
+    }
+
+    #[test]
+    fn each_row_carries_its_own_slot_type_as_vmangos_numbers_it() {
+        let types = [
+            (LootSlotType::TypeAllowLoot, 0),
+            (LootSlotType::TypeRollOngoing, 1),
+            (LootSlotType::TypeMaster, 2),
+            (LootSlotType::TypeLocked, 3),
+            (LootSlotType::TypeOwner, 4),
+        ];
+        let items: Vec<LootItemView> = types
+            .iter()
+            .enumerate()
+            .map(|(slot, &(slot_type, _))| LootItemView {
+                slot: slot as u8,
+                ..item(slot_type)
+            })
+            .collect();
+        let (_op, body) = build_loot_response_raw(0xF130_0000_0000_0001, 0, &items);
+        assert_eq!(body[13], 5);
+        for (index, &(_, wire)) in types.iter().enumerate() {
+            let row = &body[14 + index * 22..14 + (index + 1) * 22];
+            assert_eq!(row[0], index as u8, "loot slot");
+            assert_eq!(row[21], wire, "slot type of row {index}");
+        }
     }
 
     #[test]

@@ -32,3 +32,9 @@ description = "Loot range adds a default bounding radius of 0.389 yards per play
 path = "module/src/loot/mod.rs"
 symbol = "shares_loot_money"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
+
+[[known_gaps]]
+description = "The skinning branch of CMSG_LOOT grants the skinned items at once and answers SMSG_LOOT_RESPONSE with loot type 1 (LOOT_CORPSE) and no items. vmangos Player::SendLoot opens a skinning Loot Window on the corpse and sends LOOT_SKINNING as loot type 2 (LOOT_PICKPOCKETING), because the client has no skinning type. 896 creature templates at patch 10 have a skinning_loot_id."
+path = "module/src/native/loot.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"

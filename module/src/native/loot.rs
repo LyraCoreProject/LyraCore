@@ -2,7 +2,7 @@ use lyracore_protocol::{
     codec,
     messages::vanilla::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-        LootMethodError, SMSG_INVENTORY_CHANGE_FAILURE,
+        LootMethodError, LootSlotType, SMSG_INVENTORY_CHANGE_FAILURE,
     },
 };
 use lyracore_shared::guid;
@@ -20,23 +20,62 @@ fn items(ctx: &ReducerContext, target: u64, guid: u64) -> Vec<codec::LootItemVie
         .game_corpse_loot()
         .by_corpse()
         .filter(target)
-        .filter(|row| row.takeable_by(ctx, guid))
-        .map(|row| {
-            (
-                row.slot,
-                row.item_entry,
-                row.count,
-                ctx.db
+        .filter_map(|row| {
+            let listing = row.listed_for(ctx, guid)?;
+            Some(codec::LootItemView {
+                slot: row.slot,
+                item_entry: row.item_entry,
+                count: row.count,
+                display_id: ctx
+                    .db
                     .game_item_template()
                     .entry()
                     .find(row.item_entry)
                     .map_or(0, |item| item.display_id),
-                row.random_property_id,
-            )
+                random_property_id: row.random_property_id,
+                slot_type: slot_type(listing),
+            })
         })
         .collect();
-    items.sort_by_key(|row| row.0);
+    items.sort_by_key(|row| row.slot);
     items
+}
+
+// vmangos LootView::WriteLoot never sends LOOT_SLOT_TYPE_LOCKED or LOOT_SLOT_TYPE_OWNER.
+fn slot_type(listing: crate::loot::LootRowListing) -> LootSlotType {
+    use crate::loot::LootRowListing;
+    match listing {
+        LootRowListing::Take => LootSlotType::TypeAllowLoot,
+        LootRowListing::RollOngoing => LootSlotType::TypeRollOngoing,
+        LootRowListing::MasterGive => LootSlotType::TypeMaster,
+    }
+}
+
+// vmangos `Player::SendLoot` sends Group::MasterLoot's list before the Loot Window.
+fn send_master_list(ctx: &ReducerContext, connection: ConnectionId, guid: u64, corpse: u64) {
+    let Some(eligible) = crate::loot::master_loot_list(ctx, guid, corpse) else {
+        return;
+    };
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_LOOT_MASTER_LIST(Box::new(
+        codec::build_loot_master_list(&eligible),
+    )));
+    super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+}
+
+/// Takes `slot` out of every Loot Window open on `source`, as vmangos `Loot::NotifyItemRemoved`.
+pub(crate) fn remove_from_windows(ctx: &ReducerContext, source: u64, slot: u8) {
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_LOOT_REMOVED(
+        codec::build_loot_removed(slot),
+    ));
+    for viewer in ctx.db.game_native_player().by_open_loot().filter(source) {
+        super::send_raw(
+            ctx,
+            viewer.connection_id,
+            packet.opcode,
+            packet.body.clone(),
+            false,
+        );
+    }
 }
 
 fn open_loot(ctx: &ReducerContext, connection: ConnectionId) -> u64 {
@@ -244,6 +283,9 @@ pub(super) fn receive(
                 .find(target)
                 .map_or(0, |row| row.money);
             let items = items(ctx, target, guid);
+            if !items.is_empty() || money != 0 {
+                send_master_list(ctx, connection, guid, target);
+            }
             if items.is_empty() && money == 0 {
                 if let Err(reason) = crate::professions::skin_corpse(ctx, guid, target) {
                     let (opcode, body) = codec::build_loot_response_raw(target, 0, &[]);
@@ -395,11 +437,6 @@ pub(super) fn group_event(
                 )))
             })
         }
-        roll::event_kind::MASTER_LIST => roll::decode_master_list(payload).map(|(_, eligible)| {
-            ServerOpcodeMessage::SMSG_LOOT_MASTER_LIST(Box::new(codec::build_loot_master_list(
-                &eligible,
-            )))
-        }),
         roll::event_kind::MONEY_SHARE => roll::decode_money_share(payload).map(|share| {
             ServerOpcodeMessage::SMSG_LOOT_MONEY_NOTIFY(codec::build_loot_money_notify(share))
         }),
