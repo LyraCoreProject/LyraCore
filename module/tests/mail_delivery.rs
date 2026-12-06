@@ -148,3 +148,155 @@ fn only_an_item_sent_or_returned_to_another_account_waits_an_hour() {
     );
     standalone.assert_call("realm_mail_take_item", &[&tester, &back["id"]]);
 }
+
+fn create(standalone: &Standalone, account: &str, name: &str) -> String {
+    standalone.assert_call(
+        "create_character",
+        &[
+            account,
+            &quoted(name),
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    standalone.query_rows(&format!(
+        "SELECT guid FROM game_character WHERE name = '{name}'"
+    ))[0]["guid"]
+        .clone()
+}
+
+fn seed_with_item(
+    standalone: &Standalone,
+    [recipient, sender, subject]: [&str; 3],
+    cod: u32,
+    columns: &str,
+) {
+    standalone.assert_call(
+        "debug_seed_mail",
+        &[recipient, sender, &quoted(subject), "\"\"", "0"],
+    );
+    let id = letter(standalone, recipient, subject)["id"].clone();
+    standalone.assert_sql(&format!(
+        "UPDATE game_mail SET item_entry = {BLADE}, item_stack_count = 1, cod = {cod}{columns} \
+         WHERE id = {id}"
+    ));
+}
+
+fn item_text(standalone: &Standalone, id: u32) -> Vec<BTreeMap<String, String>> {
+    standalone.query_rows(&format!(
+        "SELECT letters FROM game_item_text WHERE id = {id}"
+    ))
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn deleting_a_character_returns_only_its_priced_item_mail_from_characters() {
+    const ACCOUNT: &str = "5090";
+    const NO_CHARACTER: &str = "5090999";
+    const KEPT_TEXT: u32 = 5_090_001;
+    const DROPPED_TEXT: u32 = 5_090_002;
+    let standalone = tester_with_purse("mail-delivery-deleted-recipient");
+    let doomed = create(&standalone, ACCOUNT, "Doomed");
+    let alt = create(&standalone, ACCOUNT, "Doomedalt");
+    for id in [KEPT_TEXT, DROPPED_TEXT] {
+        standalone.insert_row(
+            "game_item_text",
+            &[("id", &id), ("text", &"a note"), ("letters", &1u32)],
+        );
+    }
+
+    let owned = blades(&standalone);
+    standalone.assert_call("debug_grant_item", &[TESTER, BLADE, "1"]);
+    let sword = blades(&standalone)
+        .into_iter()
+        .find(|guid| !owned.contains(guid))
+        .expect("the granted Blade");
+    standalone.assert_call(
+        "realm_mail_send",
+        &[
+            &actor(TESTER),
+            &doomed,
+            "\"priced\"",
+            "\"\"",
+            "40",
+            "250",
+            &sword,
+            "false",
+        ],
+    );
+    let kept_text = format!(", item_text_id = {KEPT_TEXT}");
+    seed_with_item(&standalone, [&doomed, &alt, "from alt"], 250, &kept_text);
+    seed_with_item(&standalone, [&doomed, NO_CHARACTER, "sender gone"], 250, "");
+    let from_a_creature = ", sender_kind = 3";
+    seed_with_item(
+        &standalone,
+        [&doomed, TESTER, "creature"],
+        250,
+        from_a_creature,
+    );
+    let dropped_text = format!(", item_text_id = {DROPPED_TEXT}");
+    seed_with_item(&standalone, [&doomed, TESTER, "gift"], 0, &dropped_text);
+    standalone.assert_call(
+        "debug_seed_mail",
+        &[&doomed, TESTER, "\"copper\"", "\"\"", "100"],
+    );
+
+    let from = now_micros();
+    standalone.assert_call("delete_character", &[ACCOUNT, &actor(&doomed)]);
+    let by = now_micros();
+
+    let mut left: Vec<String> = standalone
+        .query_rows("SELECT subject FROM game_mail")
+        .into_iter()
+        .map(|row| row["subject"].clone())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["from alt", "priced"]);
+
+    let priced = letter(&standalone, TESTER, "priced");
+    assert_eq!(
+        [
+            &priced["sender_guid"],
+            &priced["money"],
+            &priced["cod"],
+            &priced["check_flags"],
+        ],
+        [doomed.as_str(), "40", "0", "2"],
+        "a Returned Mail with its copper and no price: {priced:?}"
+    );
+    assert!(
+        (from + HOUR_MICROS..=by + HOUR_MICROS).contains(&deliver_micros(&priced)),
+        "an item returned to another Account waits an hour: {priced:?}"
+    );
+    let from_alt = letter(&standalone, &alt, "from alt");
+    assert!(
+        (from..=by).contains(&deliver_micros(&from_alt)),
+        "an item returned to an alt arrives at once: {from_alt:?}"
+    );
+    for id in [&priced["id"], &from_alt["id"]] {
+        let item = standalone.query_rows(&format!(
+            "SELECT item_entry, item_stack_count FROM game_mail WHERE id = {id}"
+        ));
+        assert_eq!(
+            [&item[0]["item_entry"], &item[0]["item_stack_count"]],
+            [BLADE, "1"],
+        );
+    }
+    assert_eq!(item_text(&standalone, KEPT_TEXT)[0]["letters"], "1");
+    assert!(item_text(&standalone, DROPPED_TEXT).is_empty());
+    let mut timed: Vec<String> = standalone
+        .query_rows("SELECT mail_id FROM game_mail_timer")
+        .into_iter()
+        .map(|row| row["mail_id"].clone())
+        .collect();
+    timed.sort();
+    let mut returned = [priced["id"].clone(), from_alt["id"].clone()];
+    returned.sort();
+    assert_eq!(timed, returned, "a deleted Mail keeps no Mail Timer");
+}

@@ -1108,7 +1108,8 @@ or a Gameobject.
 **Returned Mail**:
 A Character's Mail sent back to that Character once. It arrives unread, without its cash on delivery
 price, and cannot be returned again. A Mail from any other Mail Sender, or from guid 0, cannot be
-returned.
+returned. Deleting a Character returns each Mail it holds that a Character sent with an item and a
+cash on delivery price, and deletes the rest with what they carry.
 
 **Mail Template**:
 An imported letter body from `MailTemplate.dbc`. The client shows it for a mail that names the
