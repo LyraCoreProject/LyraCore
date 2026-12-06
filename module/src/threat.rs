@@ -133,11 +133,7 @@ pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
         log::warn!("add_threat: negative amount {amount} for creature {creature_guid} source {source_guid} (upstream bug?)");
         return;
     }
-    let threat_mult = (100
-        + crate::modifiers::combat_field_bonus(ctx, source_guid, crate::spell::COMBAT_THREAT)
-            as i64)
-        .max(0);
-    let amount = amount * threat_mult / 100;
+    let amount = amount * source_threat_pct(ctx, source_guid) / 100;
     if amount > 0 {
         crate::loot::tag::record_first_threat(ctx, creature_guid, source_guid);
     }
@@ -156,6 +152,41 @@ pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
             source_guid,
             threat: amount,
         });
+    }
+}
+
+fn source_threat_pct(ctx: &ReducerContext, source_guid: u64) -> i64 {
+    (100 + crate::modifiers::combat_field_bonus(ctx, source_guid, crate::spell::COMBAT_THREAT)
+        as i64)
+        .max(0)
+}
+
+/// vmangos `Spell::EffectThreat`: a negative `amount` lowers the source's threat, to no less than
+/// zero. Without `creates_entry` (SPELL_ATTR_EX_NO_THREAT) a source not yet on the creature's
+/// threat list stays off it; otherwise even a negative amount puts it on.
+pub(crate) fn add_effect_threat(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    source_guid: u64,
+    amount: i64,
+    creates_entry: bool,
+) {
+    if returning_home(ctx, creature_guid) {
+        return;
+    }
+    let threats = ctx.db.game_threat();
+    let held = threats
+        .by_creature()
+        .filter(&creature_guid)
+        .find(|r| r.source_guid == source_guid);
+    match held {
+        None if !creates_entry => {}
+        Some(mut row) if amount < 0 => {
+            let lowered = amount.saturating_neg() * source_threat_pct(ctx, source_guid) / 100;
+            row.threat = threat_after_reduction(row.threat, lowered);
+            threats.id().update(row);
+        }
+        _ => add_threat(ctx, creature_guid, source_guid, amount.max(0)),
     }
 }
 
@@ -567,24 +598,6 @@ pub(crate) fn clear_all(ctx: &ReducerContext) {
     let all: Vec<u64> = threats.iter().map(|r| r.id).collect();
     for id in all {
         threats.id().delete(id);
-    }
-}
-
-pub(crate) fn reduce_threat_from_source(ctx: &ReducerContext, source_guid: u64, amount: i64) {
-    if amount <= 0 {
-        return;
-    }
-    let threats = ctx.db.game_threat();
-    let hits: Vec<u64> = threats
-        .by_source()
-        .filter(&source_guid)
-        .map(|r| r.id)
-        .collect();
-    for id in hits {
-        if let Some(mut row) = threats.id().find(id) {
-            row.threat = threat_after_reduction(row.threat, amount);
-            threats.id().update(row);
-        }
     }
 }
 
