@@ -359,6 +359,7 @@ fn a_pet_learn_wrapper_is_refused_without_charging_or_teaching_the_character() {
 const TRAINER_TEMPLATE: u32 = 5_091_601;
 const STORMWIND_FACTION: u32 = 72;
 const FIXTURE_FACTION: u32 = 50900;
+const NON_CAPITAL_FACTION: u32 = 5_091_602;
 const CMSG_TRAINER_LIST: u32 = 0x1b0;
 const SMSG_TRAINER_LIST: u16 = 0x1b1;
 const TRAINER_SPELL_BYTES: usize = 38;
@@ -384,12 +385,19 @@ fn set_money(shard: &Standalone, money: u32) {
     shard.assert_call("debug_set_money", &["1", &money.to_string()]);
 }
 
-/// The trainer list's entries as (spell, state, cost, required spells).
-fn trainer_list(shard: &Standalone, npc: &str) -> Vec<(u32, u8, u32, [u32; 3])> {
+type Listed = (u32, u8, u32, [u32; 3]);
+
+fn open_world(shard: &Standalone) -> support::ReducerConnection {
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([1])).unwrap();
     wire.drain_packets();
+    wire
+}
+
+/// The trainer's entry for `spell` as (spell, state, cost, required spells). The connection stays
+/// open: dropping it logs the Character out.
+fn listed_entry(wire: &mut support::ReducerConnection, npc: &str, spell: u32) -> Listed {
     let npc: u64 = npc.parse().unwrap();
     let packets = wire
         .call(
@@ -415,7 +423,8 @@ fn trainer_list(shard: &Standalone, npc: &str) -> Vec<(u32, u8, u32, [u32; 3])> 
                 [word(at + 26), word(at + 30), word(at + 34)],
             )
         })
-        .collect()
+        .find(|entry| entry.0 == spell)
+        .unwrap_or_else(|| panic!("the list offers spell {spell}"))
 }
 
 #[test]
@@ -428,8 +437,9 @@ fn an_honored_character_buys_and_lists_a_spell_for_ten_percent_less() {
     offer(&shard, 5_091_601, SPELL, 0, 75);
     price(&shard, 5_091_601, 1000);
     set_money(&shard, 950);
+    let mut wire = open_world(&shard);
 
-    assert_eq!(trainer_list(&shard, &npc)[0].2, 1000);
+    assert_eq!(listed_entry(&mut wire, &npc, SPELL).2, 1000);
     refused_buy(&shard, &npc, SPELL, TrainerRefusal::NotEnoughMoney.as_tag());
 
     shard.assert_call(
@@ -437,7 +447,7 @@ fn an_honored_character_buys_and_lists_a_spell_for_ten_percent_less() {
         &["1", &FIXTURE_FACTION.to_string(), "9000"],
     );
     assert_eq!(
-        trainer_list(&shard, &npc)[0].2,
+        listed_entry(&mut wire, &npc, SPELL).2,
         900,
         "vmangos SendTrainerSpellHelper"
     );
@@ -477,7 +487,7 @@ fn a_rank_three_character_pays_a_capital_trainer_ten_percent_less() {
 fn a_trainer_outside_the_capitals_gives_no_rank_discount() {
     const SPELL: u32 = 5_091_621;
     let (shard, npc) = fixture("trainer-rank-other-faction");
-    trainer_serves_for(&shard, &npc, TRAINER_TEMPLATE);
+    trainer_serves_for(&shard, &npc, NON_CAPITAL_FACTION);
     offer(&shard, 5_091_621, SPELL, 0, 75);
     price(&shard, 5_091_621, 1000);
     set_money(&shard, 100_000);
@@ -517,17 +527,10 @@ fn a_skill_line_offer_lists_and_enforces_its_required_spell() {
         ],
     );
 
-    let listed = trainer_list(&shard, &npc);
-    assert_eq!(listed[0].0, OFFER);
-    assert_eq!(
-        listed[0].1, 1,
-        "an unmet required spell lists the offer red"
-    );
-    assert_eq!(
-        listed[0].3,
-        [LESSER, 0, 0],
-        "vmangos SendTrainerSpellHelper"
-    );
+    let mut wire = open_world(&shard);
+    let listed = listed_entry(&mut wire, &npc, OFFER);
+    assert_eq!(listed.1, 1, "an unmet required spell lists the offer red");
+    assert_eq!(listed.3, [LESSER, 0, 0], "vmangos SendTrainerSpellHelper");
     refused_buy(
         &shard,
         &npc,
@@ -537,8 +540,70 @@ fn a_skill_line_offer_lists_and_enforces_its_required_spell() {
     assert!(!knows(&shard, TRIGGER));
 
     shard.assert_call("debug_learn_spell", &["1", &LESSER.to_string()]);
-    assert_eq!(trainer_list(&shard, &npc)[0].1, 0);
+    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
     buy(&shard, &npc, OFFER);
     assert!(knows(&shard, TRIGGER));
     assert_eq!(skill_row(&shard, ALCHEMY).len(), 1);
+}
+
+fn riding_fixture(name: &str) -> (Standalone, String) {
+    const APPRENTICE: u32 = 33389;
+    const APPRENTICE_TAUGHT: u32 = 33388;
+    const JOURNEYMAN: u32 = 33392;
+    const JOURNEYMAN_TAUGHT: u32 = 33391;
+    let (shard, npc) = fixture(name);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET trainer_type = {} WHERE entry = {PROFESSION_TRAINER_ENTRY}",
+        lyracore_shared::trainer::trainer_type::MOUNTS
+    ));
+    wrapper(&shard, APPRENTICE, APPRENTICE_TAUGHT);
+    wrapper(&shard, JOURNEYMAN, JOURNEYMAN_TAUGHT);
+    offer(&shard, 5_091_641, APPRENTICE, RIDING, 75);
+    offer(&shard, 5_091_642, JOURNEYMAN, RIDING, 150);
+    shard.insert_row(
+        "game_spell_chain",
+        &[
+            ("spell_id", &JOURNEYMAN_TAUGHT),
+            ("prev_spell", &APPRENTICE_TAUGHT),
+            ("first_spell", &APPRENTICE_TAUGHT),
+            ("rank", &2),
+            ("req_spell", &0),
+        ],
+    );
+    (shard, npc)
+}
+
+const RIDING: u32 = 762;
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn journeyman_riding_is_bought_after_apprentice_riding_taught_its_spell() {
+    use lyracore_shared::trainer::TrainerRefusal;
+    let (shard, npc) = riding_fixture("trainer-riding-tiers");
+
+    refused_buy(
+        &shard,
+        &npc,
+        33392,
+        TrainerRefusal::PreviousRankMissing.as_tag(),
+    );
+    buy(&shard, &npc, 33389);
+    assert!(
+        knows(&shard, 33388),
+        "vmangos: Apprentice Riding teaches 33388"
+    );
+    buy(&shard, &npc, 33392);
+    assert!(knows(&shard, 33391));
+    assert_eq!(skill_row(&shard, RIDING)[0]["max_rank"], "150");
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_character_holding_only_the_apprentice_riding_skill_still_buys_journeyman() {
+    let (shard, npc) = riding_fixture("trainer-riding-skill-only");
+    shard.assert_call("debug_learn_riding", &["1", "75"]);
+    assert!(!knows(&shard, 33388));
+
+    buy(&shard, &npc, 33392);
+    assert_eq!(skill_row(&shard, RIDING)[0]["max_rank"], "150");
 }

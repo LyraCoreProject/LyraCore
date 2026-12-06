@@ -105,7 +105,14 @@ impl Trainee {
         );
         let chain = ctx.db.game_spell_chain().spell_id().find(learn_target);
         let lacks = |spell: u32| !prerequisite_met(spell, self.learned.contains(&spell));
-        let previous_rank_missing = chain.as_ref().is_some_and(|chain| lacks(chain.prev_spell));
+        // A Character that bought an earlier riding step before it taught its spell holds only the skill.
+        let riding_step_held = line == lyracore_shared::trainer::RIDING_SKILL_LINE
+            && self.skills.get(&line).is_some_and(|&(_, max_rank)| {
+                max_rank + lyracore_shared::trainer::APPRENTICE_SKILL_CAP >= offered.learn_skill_cap
+            });
+        let previous_rank_missing = chain
+            .as_ref()
+            .is_some_and(|chain| lacks(chain.prev_spell) && !riding_step_held);
         let required_spell_missing = chain.as_ref().is_some_and(|chain| lacks(chain.req_spell));
         let base_required_skill =
             self.skills
@@ -608,7 +615,10 @@ pub(crate) fn apply_trainer_buy(
             crate::skill::learn_profession(ctx, caster_guid, line, cap as u16);
             crate::spell::learn_spell_with_dependents(ctx, caster_guid, learn_target);
         }
-        BuyGrant::Riding(tier) => crate::skill::learn_riding(ctx, caster_guid, tier as u16),
+        BuyGrant::Riding(tier) => {
+            crate::skill::learn_riding(ctx, caster_guid, tier as u16);
+            crate::spell::learn_spell_with_dependents(ctx, caster_guid, learn_target);
+        }
         BuyGrant::Spell(id) => crate::spell::learn_spell_with_dependents(ctx, caster_guid, id),
     }
     Ok(())

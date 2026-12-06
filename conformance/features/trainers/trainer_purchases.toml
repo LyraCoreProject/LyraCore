@@ -28,6 +28,8 @@ tests = [
     { path = "module/tests/trainer_professions.rs", function = "a_rank_three_character_pays_a_capital_trainer_ten_percent_less", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_trainer_outside_the_capitals_gives_no_rank_discount", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_skill_line_offer_lists_and_enforces_its_required_spell", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "journeyman_riding_is_bought_after_apprentice_riding_taught_its_spell", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_character_holding_only_the_apprentice_riding_skill_still_buys_journeyman", rung = "durable_module" },
 ]
 
 [vmangos]
