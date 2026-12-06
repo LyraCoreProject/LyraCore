@@ -429,10 +429,9 @@ removed.
 `game_creature_loot` and `game_fishing_loot` gain `event_entry`, `event_reversed` and
 `equal_chance`, end-appended with defaults 0, false and false. Rust Packages that construct
 `CreatureLoot` must supply all three fields. The stored EventAI `EventPredicate` gains
-`GameEventRunning` and `GameEventNotRunning` after its existing variants; SpacetimeDB classifies
-the appended variants as a client-breaking change, which a normal publish acknowledges without
-deleting data (see [command lists in EventAI](data-ingestion.md#command-lists-in-eventai)).
-`game_gossip_condition` gains kind 12 as data.
+`GameEventRunning` and `GameEventNotRunning` after its existing variants. Appended variants
+disconnect no client while the type keeps its size and alignment; the new columns disconnect every
+client. The publish deletes no data. `game_gossip_condition` gains kind 12 as data.
 
 Until a reimport, event loot drops all year, type-12 gossip options stay hidden and EventAI rules
 on an event stay out. Reimport `items` for creature loot (a cold import; see [vendor stock
@@ -1498,9 +1497,10 @@ spell or is a breadcrumb. No `debug_repair_after_publish` is needed.
 
 The private `game_quest_script` and `game_gossip_script` tables start empty.
 `game_creature_ai_summon_expiry` gains `despawn`, END-appended with default `TimedOrCorpse`. The
-stored `RelayInstruction` gains `Move`, `Summon` and `TurnToTarget` after its existing variants;
-SpacetimeDB classifies appended variants as a client-breaking change, so publish as a planned
-update with gameplay closed. The publish deletes no data.
+stored `RelayInstruction` gains `Move`, `Summon` and `TurnToTarget` after its existing variants.
+Appended variants disconnect no client while the type keeps its size and alignment; the new column
+disconnects every client, so publish as a planned update with gameplay closed. The publish deletes
+no data.
 
 Reimport with one command: `--family creature-ai` with the updated importer, and `--packages` as
 for a `quests` or `gossip` import. It writes the `quests` and `gossip` families in the same run and
