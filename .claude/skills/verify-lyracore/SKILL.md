@@ -19,10 +19,10 @@ When a change needs a real-client check for a feature, read [checks.md](checks.m
 
 ## Choose the target
 
-For local work, record `./lyracore dev status` and `./lyracore packages list` before startup. Native
-`dev up` uses this checkout's `.lyracore/native-data` and one Shard, `lyracore`. The default HTTP,
-logon and world ports are 3000, 3724 and 8085, so another checkout can still own those ports. Inspect
-its process identity before starting or stopping anything.
+For local work, record `./lyracore dev status` and `./lyracore packages list`, then start the Realm as
+[the quickstart](../../../docs/quickstart.md) says (wrap `./lyracore dev up` in
+`flock -o ~/.cache/lyracore-build.lock`). Another checkout can own the default ports; inspect its
+process identity before starting or stopping anything. Inspect actual socket ownership as well.
 
 A deployed Realm requires the user's authorization. Use the `lyracore-operator` skill and
 [the native operations guide](../../../docs/native-operations.md) to establish its exact Host,
@@ -31,28 +31,11 @@ separate service. A login can replace an existing World Session, so use named te
 create dedicated fixtures within the authorized scope. Keep host access details and passwords out
 of tracked files and published evidence.
 
-## Start a local Realm
-
-```bash
-./lyracore dev status
-./lyracore packages list
-flock -o ~/.cache/lyracore-build.lock ./lyracore dev up
-./lyracore dev status
-```
-
-Ready means the Native Host is running, both native listeners are present, and the Shard is
-published. Inspect actual socket ownership as well. Native logs come from `./lyracore dev logs
-spacetime`.
-
 Provision a dedicated Account through `./lyracore account create NAME --password-stdin`. Creating
 an existing Account resets its password. Use a new name unless that reset is intended. The seeded
 `TEST` Account owns `Tester`, a level 1 Human Warrior in Northshire. Grant GM only if the specific
-check needs it.
-
-The content check must pass before treating a seeded fixture as a populated-world test. An import
-needs a 1.12.1 client's `Data/` and the source dump. Import only when authorized and needed; it is
-not a routine fix for a failed login. Report incompatible installed Packages rather than silently
-replacing them.
+check needs it. The content check must pass before treating a seeded fixture as a populated-world
+test. Report incompatible installed Packages rather than silently replacing them.
 
 ## Drive Benilla
 
@@ -110,7 +93,7 @@ spacetime --config-path .lyracore/native-cli.toml sql \
 
 Live Character values can reside in `game_world_entity` until logout persists them. Check both the
 live result and relogged durable state when persistence matters. Read field names from the current
-schema. SQL has no `ORDER BY`, `IN` or subqueries. Do not dump authentication tables.
+schema. Do not dump authentication tables.
 
 Debug reducers may stage a fixture or trigger a specified condition, such as death. Record those
 calls separately from the client actions being tested. A debug cast does not prove the client's

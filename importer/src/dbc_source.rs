@@ -156,6 +156,7 @@ pub(super) fn skill_ability(source: &(impl TableRows + ?Sized)) -> Result<TableL
             ("acquire_method", "learn_on_get_skill", Signed),
             ("gray", "max_value", Signed),
             ("green", "min_value", Signed),
+            ("training_points", "req_train_points", Unsigned),
         ],
     )
 }
@@ -292,7 +293,7 @@ pub(crate) mod tests {
             CREATE TABLE faction_template (id INTEGER, build INTEGER, faction_id INTEGER,faction_flags INTEGER,our_mask INTEGER,friendly_mask INTEGER,hostile_mask INTEGER,enemy_faction1 INTEGER,enemy_faction2 INTEGER,enemy_faction3 INTEGER,enemy_faction4 INTEGER,friend_faction1 INTEGER,friend_faction2 INTEGER,friend_faction3 INTEGER,friend_faction4 INTEGER,PRIMARY KEY(id,build)); INSERT INTO faction_template VALUES(1,5875,1,13,2,3,4,5,6,7,8,9,10,11,12);
             CREATE TABLE area_template (entry INTEGER,map_id INTEGER,zone_id INTEGER,explore_flag INTEGER,flags INTEGER,area_level INTEGER,team INTEGER,name TEXT); INSERT INTO area_template VALUES (1,0,2,3,4,-1,6,'O''Brien');
             CREATE TABLE areatrigger_template (id INTEGER,build INTEGER,map_id INTEGER,x REAL,y REAL,z REAL,radius REAL,box_x REAL,box_y REAL,box_z REAL,box_orientation REAL,cooldown INTEGER,condition_id INTEGER,script_id INTEGER,script_name TEXT,PRIMARY KEY(id,build)); INSERT INTO areatrigger_template VALUES (1,5875,0,1,2,3,4,5,6,7,8,9,10,11,'example');
-            CREATE TABLE skill_line_ability (id INTEGER,build INTEGER,spell_id INTEGER,skill_id INTEGER,race_mask INTEGER,class_mask INTEGER,req_skill_value INTEGER,learn_on_get_skill INTEGER,max_value INTEGER,min_value INTEGER,PRIMARY KEY(id,build)); INSERT INTO skill_line_ability VALUES(1,5875,10,20,3,4,5,2,100,75);
+            CREATE TABLE skill_line_ability (id INTEGER,build INTEGER,spell_id INTEGER,skill_id INTEGER,race_mask INTEGER,class_mask INTEGER,req_skill_value INTEGER,learn_on_get_skill INTEGER,max_value INTEGER,min_value INTEGER,req_train_points INTEGER,PRIMARY KEY(id,build)); INSERT INTO skill_line_ability VALUES(1,5875,10,20,3,4,5,2,100,75,15);
             CREATE TABLE taxi_nodes (id INTEGER,build INTEGER,map_id INTEGER,x REAL,y REAL,z REAL,name TEXT,mount_creature_id1 INTEGER,mount_creature_id2 INTEGER,PRIMARY KEY(id,build)); INSERT INTO taxi_nodes VALUES (1,5875,0,1,2,3,'Source',100,200),(1,6000,0,9,9,9,'Future',1,2);").unwrap();
         WorldSource::fixture(connection)
     }
@@ -319,7 +320,7 @@ pub(crate) mod tests {
             ),
             (
                 skill_ability(&source).unwrap(),
-                "id=1,spell_id=10,skill_line=20,race_mask=3,class_mask=4,min_skill=5,acquire_method=2,gray=100,green=75",
+                "id=1,spell_id=10,skill_line=20,race_mask=3,class_mask=4,min_skill=5,acquire_method=2,gray=100,green=75,training_points=15",
             ),
         ] {
             assert_eq!(load.text(), [expected]);

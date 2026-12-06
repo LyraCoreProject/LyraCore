@@ -1,0 +1,379 @@
+use super::*;
+use std::collections::HashMap;
+
+/// A level 20 Human Warrior targeted by a creature of entry 500 placed as spawn 9001.
+struct Facts {
+    target: Option<SubjectFacts>,
+    source: Option<SubjectFacts>,
+    quest: QuestState,
+    event_running: bool,
+    items: u32,
+    skill: Option<u16>,
+}
+
+impl Default for Facts {
+    fn default() -> Self {
+        Self {
+            target: Some(SubjectFacts {
+                level: 20,
+                race: 1,
+                class: 1,
+                alive: true,
+                health_percent: 50.0,
+                player_owned: true,
+                ..SubjectFacts::default()
+            }),
+            source: Some(SubjectFacts {
+                kind: ObjectKind::Creature,
+                entry: 500,
+                spawn_guid: 9001,
+                ..SubjectFacts::default()
+            }),
+            quest: QuestState::Absent,
+            event_running: false,
+            items: 0,
+            skill: None,
+        }
+    }
+}
+
+impl ConditionFacts for Facts {
+    fn subject(&mut self, who: Subject) -> Option<SubjectFacts> {
+        match who {
+            Subject::Target => self.target,
+            Subject::Source => self.source,
+        }
+    }
+
+    fn map_id(&mut self) -> Option<u32> {
+        Some(0)
+    }
+
+    fn quest(&mut self, _who: Subject, _quest: u32) -> Option<QuestState> {
+        Some(self.quest)
+    }
+
+    fn game_event_running(&mut self, _event: u32) -> Option<bool> {
+        Some(self.event_running)
+    }
+
+    fn item_count(&mut self, _who: Subject, _item: u32, _with_bank: bool) -> Option<u32> {
+        Some(self.items)
+    }
+
+    fn skill(&mut self, _who: Subject, _skill: u32) -> Option<Option<u16>> {
+        Some(self.skill)
+    }
+}
+
+fn row(kind: ConditionKind, a: u32, b: u32) -> Condition {
+    Condition {
+        kind,
+        values: [a, b, 0, 0],
+        flags: 0,
+    }
+}
+
+fn eval(id: u32, facts: &mut Facts, rows: &HashMap<u32, Condition>) -> Result<bool, Unavailable> {
+    evaluate(id, facts, |id| rows.get(&id).copied())
+}
+
+fn option(kind: u32, a: u32, b: u32, facts: &mut Facts) -> Result<bool, Unavailable> {
+    evaluate_option(kind, a, b, facts, |_| None)
+}
+
+#[test]
+fn stored_codes_keep_existing_realm_meanings() {
+    for (code, kind) in [
+        (-3, ConditionKind::Not),
+        (-2, ConditionKind::Any),
+        (-1, ConditionKind::All),
+        (0, ConditionKind::Always),
+        (6, ConditionKind::Team),
+        (8, ConditionKind::QuestRewarded),
+        (9, ConditionKind::QuestTaken),
+        (12, ConditionKind::ActiveGameEvent),
+        (14, ConditionKind::RaceClass),
+        (15, ConditionKind::Level),
+        (22, ConditionKind::QuestAbsent),
+        (59, ConditionKind::AreaExplored),
+        (24, ConditionKind::Unsupported(24)),
+        (99, ConditionKind::Unsupported(99)),
+        (i32::MIN, ConditionKind::Unsupported(i32::MIN)),
+    ] {
+        assert_eq!(ConditionKind::from_code(code), kind);
+        assert_eq!(kind.code(), code);
+    }
+}
+
+#[test]
+fn quest_taken_distinguishes_incomplete_complete_failed_and_rewarded() {
+    for (state, expected) in [
+        (QuestState::Absent, [false, false, false, false]),
+        (QuestState::Incomplete, [true, true, false, true]),
+        (QuestState::Complete, [true, false, true, true]),
+        (QuestState::Failed, [false, false, false, false]),
+        (QuestState::Rewarded, [false, false, false, false]),
+    ] {
+        let mut facts = Facts {
+            quest: state,
+            ..Facts::default()
+        };
+        for (operand, expected) in expected.into_iter().enumerate() {
+            assert_eq!(
+                option(encoded::QUEST_TAKEN, 777, operand as u32, &mut facts),
+                Ok(expected)
+            );
+        }
+        assert_eq!(
+            option(encoded::QUEST_REWARDED, 777, 0, &mut facts),
+            Ok(state == QuestState::Rewarded)
+        );
+        assert_eq!(
+            option(encoded::QUEST_NONE, 777, 0, &mut facts),
+            Ok(matches!(state, QuestState::Absent | QuestState::Failed))
+        );
+    }
+}
+
+#[test]
+fn level_team_and_race_class_read_both_operands() {
+    for (kind, a, b, expected) in [
+        (encoded::LEVEL, 20, 0, true),
+        (encoded::LEVEL, 21, 0, false),
+        (encoded::LEVEL, 19, 1, true),
+        (encoded::LEVEL, 21, 1, false),
+        (encoded::LEVEL, 21, 2, true),
+        (encoded::LEVEL, 19, 2, false),
+        (encoded::TEAM, 469, 0, true),
+        (encoded::TEAM, 67, 0, false),
+        (encoded::RACE_CLASS, 1, 1, true),
+        (encoded::RACE_CLASS, 2, 1, false),
+        (encoded::RACE_CLASS, 1, 2, false),
+        (encoded::RACE_CLASS, 0, 1, true),
+        (encoded::RACE_CLASS, 1, 0, true),
+        (encoded::RACE_CLASS, 0x101, 0x21, true),
+    ] {
+        assert_eq!(option(kind, a, b, &mut Facts::default()), Ok(expected));
+    }
+}
+
+#[test]
+fn compound_references_and_reverse_flags_preserve_boolean_semantics() {
+    let mut rows = HashMap::from([
+        (1, row(ConditionKind::Level, 20, 0)),
+        (2, row(ConditionKind::QuestRewarded, 777, 0)),
+        (3, row(ConditionKind::Not, 2, 0)),
+        (4, row(ConditionKind::All, 1, 3)),
+        (5, row(ConditionKind::Any, 1, 2)),
+    ]);
+    let mut facts = Facts::default();
+    assert_eq!(eval(2, &mut facts, &rows), Ok(false));
+    assert_eq!(eval(3, &mut facts, &rows), Ok(true));
+    assert_eq!(eval(4, &mut facts, &rows), Ok(true));
+    assert_eq!(eval(5, &mut facts, &rows), Ok(true));
+    rows.get_mut(&4).unwrap().flags = flag::REVERSE_RESULT;
+    assert_eq!(eval(4, &mut facts, &rows), Ok(false));
+}
+
+#[test]
+fn a_game_event_condition_follows_its_event_alone_and_reversed_or_combined() {
+    const FESTIVAL: u32 = 12;
+    let mut reversed = row(ConditionKind::ActiveGameEvent, FESTIVAL, 0);
+    reversed.flags = flag::REVERSE_RESULT;
+    let rows = HashMap::from([
+        (1, row(ConditionKind::ActiveGameEvent, FESTIVAL, 0)),
+        (2, reversed),
+        (3, row(ConditionKind::Level, 20, 0)),
+        (4, row(ConditionKind::All, 1, 3)),
+        (5, row(ConditionKind::Any, 2, 6)),
+        (6, row(ConditionKind::ActiveGameEvent, 0, 0)),
+    ]);
+    let mut on = Facts {
+        event_running: true,
+        ..Facts::default()
+    };
+    let mut off = Facts::default();
+    assert_eq!(
+        [eval(1, &mut on, &rows), eval(1, &mut off, &rows)],
+        [Ok(true), Ok(false)]
+    );
+    assert_eq!(
+        [eval(2, &mut on, &rows), eval(2, &mut off, &rows)],
+        [Ok(false), Ok(true)]
+    );
+    assert_eq!(
+        [eval(4, &mut on, &rows), eval(4, &mut off, &rows)],
+        [Ok(true), Ok(false)]
+    );
+    assert_eq!(eval(5, &mut off, &rows), Err(Unavailable::Operands(12)));
+}
+
+#[test]
+fn unsupported_missing_cyclic_and_invalid_conditions_stay_unavailable_under_negation() {
+    for bad in [
+        row(ConditionKind::Unsupported(99), 0, 0),
+        row(ConditionKind::Not, 99, 0),
+        row(ConditionKind::Not, 2, 0),
+        row(ConditionKind::Level, 0, 0),
+    ] {
+        let rows = HashMap::from([
+            (1, row(ConditionKind::Not, 2, 0)),
+            (2, bad),
+            (3, row(ConditionKind::Always, 0, 0)),
+            (4, row(ConditionKind::Any, 3, 1)),
+        ]);
+        for id in [1, 4] {
+            assert!(eval(id, &mut Facts::default(), &rows).is_err());
+            assert!(validate(id, |id| rows.get(&id).copied()).is_err());
+        }
+        let mut reverse = bad;
+        reverse.flags = flag::REVERSE_RESULT;
+        let rows = HashMap::from([(2, reverse)]);
+        assert!(eval(2, &mut Facts::default(), &rows).is_err());
+    }
+}
+
+#[test]
+fn work_is_bounded_even_when_an_acyclic_graph_reuses_subtrees() {
+    let result = evaluate(1, &mut Facts::default(), |id| {
+        Some(if id < 20 {
+            row(ConditionKind::All, id + 1, id + 1)
+        } else {
+            row(ConditionKind::Always, 0, 0)
+        })
+    });
+    assert_eq!(result, Err(Unavailable::Limit));
+}
+
+#[test]
+fn invalid_race_class_masks_stay_unavailable_under_reverse_and_not() {
+    for (race, class) in [(0, 0), (0x100, 0), (0, 0x20)] {
+        for flags in [0, flag::REVERSE_RESULT] {
+            let mut invalid = row(ConditionKind::RaceClass, race, class);
+            invalid.flags = flags;
+            let rows = HashMap::from([(1, invalid), (2, row(ConditionKind::Not, 1, 0))]);
+            for id in [1, 2] {
+                assert_eq!(
+                    eval(id, &mut Facts::default(), &rows),
+                    Err(Unavailable::Operands(14))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_missing_quest_subject_stays_unavailable_under_reverse_not_and_or() {
+    for kind in [
+        ConditionKind::QuestRewarded,
+        ConditionKind::QuestTaken,
+        ConditionKind::QuestAbsent,
+    ] {
+        for flags in [0, flag::REVERSE_RESULT] {
+            let mut missing_quest = row(kind, 777, 0);
+            missing_quest.flags = flags;
+            let rows = HashMap::from([
+                (1, missing_quest),
+                (2, row(ConditionKind::Not, 1, 0)),
+                (3, row(ConditionKind::Always, 0, 0)),
+                (4, row(ConditionKind::Any, 3, 1)),
+            ]);
+            let mut facts = Facts {
+                quest: QuestState::Missing,
+                ..Facts::default()
+            };
+            for id in [1, 2, 4] {
+                assert_eq!(
+                    eval(id, &mut facts, &rows),
+                    Err(Unavailable::MissingQuest(777))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_missing_subject_fails_before_the_reverse_flag_and_a_swap_reads_the_other_subject() {
+    let mut reversed_team = row(ConditionKind::Team, 469, 0);
+    reversed_team.flags = flag::REVERSE_RESULT;
+    let mut swapped_entry = row(ConditionKind::SourceEntry, 500, 0);
+    swapped_entry.flags = flag::SWAP_TARGETS;
+    let rows = HashMap::from([
+        (1, reversed_team),
+        (2, row(ConditionKind::SourceEntry, 500, 0)),
+        (3, swapped_entry),
+        (4, row(ConditionKind::SpawnGuid, 1, 9001)),
+    ]);
+    let mut no_target = Facts {
+        target: None,
+        ..Facts::default()
+    };
+    // vmangos `Meets` returns false for a missing Character before it applies REVERSE_RESULT.
+    assert_eq!(eval(1, &mut no_target, &rows), Ok(false));
+    assert_eq!(eval(2, &mut no_target, &rows), Ok(true));
+    assert_eq!(eval(4, &mut no_target, &rows), Ok(true));
+    // Swapped, the creature source is read as the target and the Character as the source.
+    assert_eq!(eval(3, &mut Facts::default(), &rows), Ok(false));
+    assert_eq!(eval(3, &mut no_target, &rows), Ok(false));
+}
+
+#[test]
+fn items_skills_and_health_compare_as_vmangos_does() {
+    let rows = HashMap::from([
+        (1, row(ConditionKind::Item, 2589, 3)),
+        (2, row(ConditionKind::Skill, 129, 150)),
+        (3, row(ConditionKind::SkillBelow, 129, 1)),
+        (4, row(ConditionKind::SkillBelow, 129, 150)),
+        (5, row(ConditionKind::HealthPercent, 50, 2)),
+        (6, row(ConditionKind::HealthPercent, 51, 1)),
+    ]);
+    let mut facts = Facts {
+        items: 3,
+        skill: Some(149),
+        ..Facts::default()
+    };
+    assert_eq!(eval(1, &mut facts, &rows), Ok(true));
+    assert_eq!(eval(2, &mut facts, &rows), Ok(false));
+    assert_eq!(eval(3, &mut facts, &rows), Ok(false));
+    assert_eq!(eval(4, &mut facts, &rows), Ok(true));
+    assert_eq!(eval(5, &mut facts, &rows), Ok(true));
+    assert_eq!(eval(6, &mut facts, &rows), Ok(false));
+    facts.skill = None;
+    assert_eq!(eval(3, &mut facts, &rows), Ok(true));
+    assert_eq!(eval(4, &mut facts, &rows), Ok(false));
+}
+
+#[test]
+fn a_fact_the_check_cannot_read_leaves_the_condition_unavailable() {
+    let rows = HashMap::from([
+        (1, row(ConditionKind::ReputationRankMin, 529, 4)),
+        (2, row(ConditionKind::Not, 1, 0)),
+    ]);
+    for id in [1, 2] {
+        assert_eq!(
+            eval(id, &mut Facts::default(), &rows),
+            Err(Unavailable::Fact(5))
+        );
+    }
+    assert_eq!(validate(2, |id| rows.get(&id).copied()), Ok(()));
+}
+
+#[test]
+fn only_conditions_that_read_no_character_are_usable_without_one() {
+    let rows = HashMap::from([
+        (1, row(ConditionKind::Team, 469, 0)),
+        (2, row(ConditionKind::ActiveGameEvent, 12, 0)),
+        (3, row(ConditionKind::Not, 1, 0)),
+        (4, row(ConditionKind::All, 2, 2)),
+        (5, row(ConditionKind::Any, 2, 1)),
+        (6, row(ConditionKind::Level, 10, 1)),
+    ]);
+    let usable = |id| usable_without_character(id, |id| rows.get(&id).copied());
+    assert_eq!(
+        [1, 2, 3, 4, 5, 6].map(usable),
+        [false, true, false, true, false, true]
+    );
+    assert_eq!(team(1, |id| rows.get(&id).copied()), Some(469));
+    assert_eq!(team(2, |id| rows.get(&id).copied()), None);
+}

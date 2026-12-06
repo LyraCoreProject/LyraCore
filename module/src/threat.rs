@@ -15,7 +15,6 @@ pub struct TauntLock {
 
 use crate::creatures::eventai::movement::returning_home;
 use crate::spell::tables::{game_spell_threat, SpellThreat};
-use crate::spell::SCHOOL_MASK_PHYSICAL;
 use crate::{game_melee_attack, game_spell, game_spell_effect, game_world_entity, WorldEntity};
 use lyracore_shared::spell::taxonomy::{A_CONTROL, M_FEAR, M_POLY};
 
@@ -197,6 +196,15 @@ pub(crate) fn threat_of(ctx: &ReducerContext, creature_guid: u64, source_guid: u
         .unwrap_or(0)
 }
 
+/// How many units `creature_guid` holds on its threat list.
+pub(crate) fn threat_list_len(ctx: &ReducerContext, creature_guid: u64) -> usize {
+    ctx.db
+        .game_threat()
+        .by_creature()
+        .filter(&creature_guid)
+        .count()
+}
+
 /// Orders `(source_guid, threat)` pairs highest threat first; the lower guid wins a tie.
 pub(crate) fn rank(mut sources: Vec<(u64, i64)>) -> Vec<(u64, i64)> {
     sources.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -234,8 +242,8 @@ pub(crate) enum SourceStanding {
     Unattackable,
 }
 
-/// vmangos `IsValidAttackTarget`, `IsSecondaryThreatTarget` and immunity to the creature's melee,
-/// which is physical: the Module imports no creature `damage_school`. It summons no Totems.
+/// vmangos `IsValidAttackTarget`, `IsSecondaryThreatTarget` and immunity to the creature's melee.
+/// It summons no Totems.
 pub(crate) fn source_standing(
     ctx: &ReducerContext,
     creature: &WorldEntity,
@@ -243,18 +251,18 @@ pub(crate) fn source_standing(
 ) -> SourceStanding {
     if !crate::combat::may_harm(ctx, creature, source) {
         SourceStanding::Unattackable
-    } else if is_low_priority(ctx, source) {
+    } else if is_low_priority(ctx, source, creature.melee_school_mask()) {
         SourceStanding::LowPriority
     } else {
         SourceStanding::Free
     }
 }
 
-fn is_low_priority(ctx: &ReducerContext, source: &WorldEntity) -> bool {
+fn is_low_priority(ctx: &ReducerContext, source: &WorldEntity, melee: u8) -> bool {
     let spells = ctx.db.game_spell();
-    crate::spell::template_immune_to_school(ctx, source, SCHOOL_MASK_PHYSICAL)
+    crate::spell::template_immune_to_school(ctx, source, melee)
         || crate::spell::auras_on(ctx, source.guid).any(|aura| {
-            crate::spell::aura_refuses_damage(ctx, &aura, SCHOOL_MASK_PHYSICAL)
+            crate::spell::aura_refuses_damage(ctx, &aura, melee)
                 || spells.spell_id().find(aura.spell_id).is_some_and(|spell| {
                     makes_low_priority(
                         spell.negative(),
@@ -266,7 +274,8 @@ fn is_low_priority(ctx: &ReducerContext, source: &WorldEntity) -> bool {
         })
 }
 
-// vmangos `IsTargetSecondaryThreatFocus`; confuse, pacify and charm import as one control class.
+// vmangos `IsTargetSecondaryThreatFocus`; confuse and pacify import as one control class, `M_POLY`,
+// and a charm, which vmangos leaves out, has its own.
 fn makes_low_priority(harmful: bool, aura_interrupt: u16, kind: u8, control: i32) -> bool {
     harmful
         && (crate::spell::breaks_on_damage(aura_interrupt)

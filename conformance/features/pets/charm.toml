@@ -1,0 +1,211 @@
+schema_version = 1
+id = "charm"
+system = "pets"
+scope = "A charm Aura (SPELL_AURA_MOD_CHARM, and SPELL_AURA_AOE_CHARM for Chains of Kel'Thuzad 28410 alone) makes a unit act for its caster while the Aura holds. A possess Aura (SPELL_AURA_MOD_POSSESS, and SPELL_AURA_MOD_POSSESS_PET on the caster's own pet) also gives the caster's client the unit to move. The cast is refused with SPELL_FAILED_HIGHLEVEL for a target above the effect's level cap, SPELL_FAILED_CHARMED for a charmed target or a charmed caster, SPELL_FAILED_ALREADY_HAVE_SUMMON and SPELL_FAILED_ALREADY_HAVE_CHARM for a Character with a pet or a charm unless the spell dismisses them first (SPELL_ATTR_EX_DISMISS_PET_FIRST, as Enslave Demon has), and SPELL_FAILED_NO_PET for Eyes of the Beast without a pet; a Character that holds a charm cannot tame a pet, and cannot summon one unless the summon dismisses first, which frees the charm. The charmed unit stops its cast, drops its victim, its threat and its combat but keeps its Loot Tag, and takes its charmer's faction, so friend and enemy are judged as its charmer's would be. UNIT_FIELD_CHARMEDBY on the unit and UNIT_FIELD_CHARM on the charmer name each other. A creature charmed by a Character is that Character's to command like a pet: it follows, its reaction is Defensive, a kill by it gives its charmer the experience, loot and honor a pet's kill gives, and its charmer and that Character's Group see its real health. The charmer receives SMSG_PET_SPELLS with the time left of the charm and a bar of Attack, Follow, Stay, four spell buttons and the three reactions. The four spells are the creature's charm spell slots: each slot takes one of its candidates by availability, a passive one is applied to the creature, one that is itself a charm is known but not shown, and a harmful one, or one whose every implicit target A is the caster or none, starts with autocast on. The spell list is sent only to a Warlock that charms a demon. A slot spell cast by the charmed creature takes a cooldown drawn between the slot's bounds. CMSG_PET_ACTION Dismiss ends the charm. A possession sends the possessor PLAYER_FARSIGHT, a bar of Attack and the slot spells with no other command, and SMSG_CLIENT_CONTROL_UPDATE for the unit; the possessed unit has UNIT_FLAG_POSSESSED. After its client answers CMSG_SET_ACTIVE_MOVER for the unit, the possessor's movement packets move the unit and nearby clients see it move, a packet sent before that answer moves the possessor's own body, and one sent after the possession ended and before the client took its Character back moves nothing. The possessed creature does not act on its own. A Character under a charm or possession receives SMSG_CLIENT_CONTROL_UPDATE without control and its movement packets are dropped; its client's Aura cancel is ignored while it is possessed. A client that moves another unit has its item use, item open, GameObject use and pet Aura cancel ignored, and a possessor of a Character its cast and channel cancels too. Such a client may cancel a harmful spell with a possess Aura, which ends its channel of that spell. A creature's charm removes the Character's UNIT_FLAG_PLAYER_CONTROLLED. A Character a creature charms attacks a unit on the creature's threat list that it may harm, keeps a victim it may still harm, and goes free once the creature dies or leaves combat. A Character another Character charms follows its charmer, attacks its own victim or its charmer's (only its own while Passive), obeys CMSG_PET_ACTION commands and reactions but no spell, and goes free once its charmer dies. A body stops attacking a victim the same charmer holds, and while it is feared, stunned or polymorphed. PvP rules read a charmed Character's Character charmer, and a Character a creature charms is not held to them; that charmer and its Group see the Character's real health, and the Loot Tag and kill credit of the Character's kills go to that charmer. The charm ends with its Aura, with the death of either unit, when either leaves the world, by logout, Transfer or battleground entry, and when a Character charmer charms another unit. The unit returns to its own faction and control, the bar is cleared, the far sight and the mover return, and a possessor is sent SMSG_CLIENT_CONTROL_UPDATE giving it its own body back. A freed creature loses the PvP flag unless its template has it. Each creature attacking a freed creature or a freed possessed unit drops its threat on it and gains 1 threat on the charmer. A Character freed from a charm, not a possession, stays in combat with its charmer when both live and the charmer is in combat. A living creature freed by anything but its own death attacks its former charmer with threat equal to its maximum health. A charmed creature can be tagged by damage, and one that dies while charmed dies as its own creature and gives its loot and experience to its Loot Tag's side. Eyes of the Beast leaves the pet's fight alone. A charmed creature stands up, ends its emote state and dismounts; a possessed one keeps its mount. Freed, a creature that evades takes its rest state back at home. A charmed creature melees and chases whatever its template's NO_MELEE and SESSILE traits say. Charms share a diminishing-returns category on Characters: every charm counts it up, and it shortens one cast by a player-controlled caster. A charm with SPELL_ATTR_HEARTBEAT_RESIST and more than 10 s of duration after diminishing returns is resisted over time: a creature rolls the spell's miss chance every 5 s, and a Character breaks once a chance that is one half at 12 s and 99 percent at 15 s reaches the draw its charm landed with. A creature does not cast a charm from its Spell List while exactly one unit is on its threat list, and a charmed creature counts as controlled for a Spell List slot aimed at a controlled friend. Chains of Kel'Thuzad closes its victim's Loot Window."
+requests = ["0x0136", "0x0175", "0x026A", "0x027A"]
+replies = ["0x0159", "0x0179"]
+dependencies = ["pet_commands"]
+required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = ["The `spell` Import Family has been reimported, so charm and possess effects carry the M_CHARM control class; before it they hold their target in place.", "The `pets` Import Family has loaded game_creature_charm_spell; before it a charmed creature's bar holds no spell."]
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/game/Spells/SpellAuras.cpp"
+symbol = "Aura::HandleModCharm"
+
+[real_client]
+status = "unverified"
+
+[[known_gaps]]
+description = "A creature that already answers to a unit cannot be charmed or possessed: a pet, a guardian or a totem is refused with SPELL_FAILED_CANT_BE_CHARMED, because the charm names the charmer in the creature's owner field. vmangos charms such a unit and keeps its owner."
+path = "module/src/spell/charm/gate.rs"
+symbol = "check"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModCharm sets the charmer GUID beside the owner GUID."
+
+[[known_gaps]]
+description = "A charm spell slot takes its candidate each time the creature is charmed. vmangos draws the four slots once, when the creature is created, so a creature charmed twice shows the same spells. At the pinned World Source 45 of the 2,638 slot rows have an availability below 100 and 6 slots have more than one candidate."
+path = "module/src/creatures/pet_spell.rs"
+symbol = "charm_spells"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp Creature::UpdateEntry rolls sObjectMgr.GetCreatureCharmSpellSlotsArray into m_spells; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_charm_spells at patch 10."
+
+[[known_gaps]]
+description = "A slot spell's drawn cooldown starts when the cast starts and only for a slot that has one. vmangos Creature::AddCooldown starts it when the spell's own cooldown would start, gives a slot spell with no bounds no cooldown of its own, and applies the slot bounds to an uncharmed creature of that entry too. 380 of the 2,638 slot rows have no cooldown at the pinned World Source."
+path = "module/src/creatures/pet_spell.rs"
+symbol = "start_charm_cooldown"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp Creature::AddCooldown and Creature::GetCharmSpellCooldown; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_charm_spells at patch 10."
+
+[[known_gaps]]
+description = "A creature's heartbeat resist rolls the Module's spell miss chance on each roll, which is at most 78 percent. vmangos computes MagicSpellHitChance once when the Aura lands, with a hit chance floor of 1 percent, and rolls that. At build 5875, 7 spells carry SPELL_ATTR_HEARTBEAT_RESIST with a charm or possess Aura: 4 charm and 3 possess."
+path = "module/src/spell/charm/heartbeat.rs"
+symbol = "breaks"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp SpellAuraHolder::CalculateHeartBeat and SpellAuraHolder::Update."
+
+[[known_gaps]]
+description = "A possessor's AOI stays centred on its own body. PLAYER_FARSIGHT moves the camera, but units near the possessed unit and outside the body's AOI are not sent, and CMSG_FAR_SIGHT is accepted without effect. vmangos moves the viewpoint with Camera::SetView."
+path = "module/src/native/charm.rs"
+symbol = "far_sight"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Unit::ModPossess calls Camera::SetView; https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp WorldSession::HandleFarSightOpcode."
+
+[[known_gaps]]
+description = "A possessed unit that is rooted or stunned is not rooted on its possessor's client: observers get SMSG_SPLINE_MOVE_ROOT, the Module drops the possessor's steering, and no SMSG_FORCE_MOVE_ROOT reaches the possessor, so its client shows movement the Realm did not accept until the hold ends."
+path = "module/src/spell/charm/mod.rs"
+symbol = "hold_in_place_changed"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::SetRooted queues the root for the unit's controller through MovementPacketSender::AddMovementFlagChangeToController."
+
+[[known_gaps]]
+description = "A viewer other than the charmer that meets a charmer after the charm landed does not see UNIT_FIELD_CHARM on it: the field is sent as a VALUES update when the charm lands and is not in a later CREATE. A charmed creature's UNIT_FIELD_CHARMEDBY is in its CREATE, and a charmed Character's follows it."
+path = "module/src/native/charm.rs"
+symbol = "landed"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::SetCharm stores UNIT_FIELD_CHARM, which every CREATE carries."
+
+[[known_gaps]]
+description = "A creature freed from a charm takes threat against its former charmer through the ordinary threat path, which gives the charmer's side the Loot Tag when no one tagged the creature before or during the charm, and a freed creature that is returning home takes no threat. vmangos calls AttackedBy and AddThreat only, and tags a creature only on damage."
+path = "module/src/spell/charm/mod.rs"
+symbol = "lift"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModCharm, the remove branch."
+
+[[known_gaps]]
+description = "A creature charmed by another creature shows that creature in UNIT_FIELD_SUMMONEDBY to a viewer that meets it later, because the charmer is held in the owner field. vmangos sets only UNIT_FIELD_CHARMEDBY."
+path = "module/src/spell/charm/mod.rs"
+symbol = "land"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModCharm."
+
+[[known_gaps]]
+description = "A charmed Character's body only fights in melee and follows on straight legs, once a second. vmangos PlayerControlledAI also casts a random usable spell of the body's spellbook every 1.5 s, at its charmer or itself for a helpful spell, and chases with the motion master."
+path = "module/src/spell/charm/body.rs"
+symbol = "act"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PlayerAI.cpp PlayerControlledAI::UpdateAI."
+
+[[known_gaps]]
+description = "A Character charmer is not sent its charmed Character's owner-only fields and Aura list, and its CMSG_REQUEST_PET_INFO bar for that Character shows the charm's first command and reaction, not the current ones. vmangos sends the owner-only VALUES when the charm lands."
+path = "module/src/native/pet.rs"
+symbol = "charm_bar"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModCharm calls BuildValuesUpdateBlockForPlayerWithFlags with UF_FLAG_OWNER_ONLY."
+
+
+[[known_gaps]]
+description = "A possessed unit that is feared or confused does not flee or wander, and its possessor keeps steering it. vmangos Unit::UpdateControl sends the possessor SMSG_CLIENT_CONTROL_UPDATE without control while the unit flees or is confused, and the unit's motion master moves it. The Module's creature cycle skips a possessed creature, and the Motion Permit stays with the possessor. 13 spells possess at build 5875."
+path = "module/src/creatures/tick/mod.rs"
+symbol = "movable_creature"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::UpdateControl."
+
+[[known_gaps]]
+description = "Eyes of the Beast does not end when its possessor gives back the mover while the pet is out of range. vmangos HandleSetActiveMoverOpcode, when the client takes its Character back from the pet, dismisses a pet beyond the map's grid activation distance. Eyes of the Beast (1002) is the one spell with SPELL_AURA_MOD_POSSESS_PET at build 5875."
+path = "module/src/native/motion_permit.rs"
+symbol = "client_took_mover"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleSetActiveMoverOpcode, lines 877 to 886."
+
+[[known_gaps]]
+description = "A creature attacking a freed unit loses its threat entry on that unit. vmangos RemoveAttackersThreat keeps the entry at 0 through modifyThreatPercent(-100), so the creature keeps the unit on its threat list."
+path = "module/src/spell/charm/mod.rs"
+symbol = "remove_attackers_threat"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Threat/ThreatManager.cpp ThreatContainer::modifyThreatPercent removes the entry only below -100 percent."
+
+[[known_gaps]]
+description = "A mover guid the client does not control: CMSG_SET_ACTIVE_MOVER naming a unit other than the Character or the unit it possesses changes nothing. vmangos instead sets the client's mover to the server's mover, so such a guid sent during a possession lets the possessor's next movement packets move the unit before its client named it. Neither answers the client."
+path = "module/src/native/motion_permit.rs"
+symbol = "client_took_mover"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleSetActiveMoverOpcode sets m_clientMoverGuid to GetMover() and returns on an incorrect guid."
+
+[[known_gaps]]
+description = "A possessed creature stands up and ends its emote state when the possession lands. vmangos does it when its possessor first moves it (Unit::HandleInterruptsOnMovement), so a possessed creature that is never moved stays sitting."
+path = "module/src/spell/charm/mod.rs"
+symbol = "leave_rest_for"
+evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::DoSpellHitOnUnit skips AttackedBy and SetInCombatWithAggressor for a spell with SPELL_AURA_MOD_POSSESS."
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_charmed_creature_takes_its_charmers_faction_and_a_bar_of_its_charm_spell_slots"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_creature_freed_from_a_charm_returns_to_its_faction_and_attacks_its_former_charmer"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_charm_is_refused_above_its_level_cap_and_while_the_caster_holds_another_charm"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_charmed_creature_casts_its_slot_spell_by_its_button_and_obeys_dismiss"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_heartbeat_breaks_a_charm_its_creature_resists_and_spares_one_it_cannot_resist"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_charmed_creature_that_dies_leaves_its_own_corpse_and_its_charmers_death_frees_a_charm"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_possessor_moves_the_creature_only_after_its_client_takes_the_mover"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_charmed_character_loses_its_client_and_acts_under_its_charmers_faction"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_character_a_creature_charms_attacks_one_it_fights_and_goes_free_when_it_stops"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_mind_controlled_mob_keeps_its_loot_tag_and_its_attackers_turn_on_the_priest"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "a_possessor_ends_its_channelled_possession_by_cancelling_its_harmful_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/charm/mod.rs"
+function = "only_a_charm_control_aura_charms_and_an_area_charm_only_for_chains_of_kelthuzad"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/charm/mod.rs"
+function = "a_charm_spell_is_a_charm_or_a_possession_and_not_the_area_charm_or_eyes_of_the_beast"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/charm/heartbeat.rs"
+function = "the_player_side_chance_is_half_at_twelve_seconds_and_all_but_one_percent_at_fifteen"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/charm/heartbeat.rs"
+function = "a_heartbeat_needs_more_than_ten_seconds_and_the_flag_or_one_of_two_spells"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "a_charm_bar_knows_every_slot_spell_and_shows_the_castable_ones_that_do_not_charm"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "a_possess_bar_holds_attack_and_each_castable_spell_with_no_other_command"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_spell.rs"
+function = "a_slot_roll_takes_the_candidate_whose_share_of_the_hundred_percent_holds_it"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/pet.rs"
+function = "a_charm_bar_carries_what_is_left_of_the_charm"
+rung = "codec"

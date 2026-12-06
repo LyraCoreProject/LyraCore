@@ -77,6 +77,14 @@ fn kill_creature_with_attribution(
         return false;
     }
     clear_lethal_damage_floor(ctx, target_guid);
+    // A charmed creature dies as its own creature: its charm ends first and keeps its Loot Tag, so
+    // the tag's side gets its loot and experience.
+    if target.owner_guid != 0 && crate::spell::charm::release_dying(ctx, target_guid) {
+        let Some(freed) = entities.guid().find(target_guid) else {
+            return false;
+        };
+        target = freed;
+    }
     if target.owner_guid != 0 {
         let guardian = crate::creatures::guardian::die(ctx, target_guid);
         crate::creatures::begin_death_dispatch(ctx, target_guid, killer);
@@ -139,6 +147,7 @@ fn kill_creature_with_attribution(
     roll_corpse_loot(ctx, &mut target, target_guid, entitlement.as_ref());
     target.health = 0;
     target.dead = true;
+    let decay_micros = crate::creatures::corpse_decay_micros(&target);
     target.update(ctx);
     crate::creatures::begin_death_dispatch(ctx, target_guid, killer);
     // Snapshot threat before disengage clears the ledger used by death hooks.
@@ -157,9 +166,7 @@ fn kill_creature_with_attribution(
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(target_guid) {
         spawn.despawn_at = crate::time::now(ctx)
-            .checked_add(TimeDuration::from_micros(
-                crate::creatures::CREATURE_CORPSE_DECAY_MICROS,
-            ))
+            .checked_add(TimeDuration::from_micros(decay_micros))
             .unwrap_or(crate::time::now(ctx));
         spawns.guid().update(spawn);
     }
@@ -218,15 +225,20 @@ fn award_tag_rewards(
 ) {
     let template = ctx.db.game_creature_template().entry().find(target.entry);
     let rank = template.as_ref().map(|t| t.rank).unwrap_or(0);
-    crate::xp::award_kill_xp(
-        ctx,
-        target_guid,
-        target.level,
-        rank,
-        target.map_id,
-        in_party,
-        recipients,
-    );
+    let gives_xp = template
+        .as_ref()
+        .is_none_or(crate::CreatureTemplate::gives_kill_xp);
+    if gives_xp {
+        crate::xp::award_kill_xp(
+            ctx,
+            target_guid,
+            target.level,
+            rank,
+            target.map_id,
+            in_party,
+            recipients,
+        );
+    }
     for recipient in recipients {
         crate::quest::on_creature_killed(ctx, *recipient, target.entry);
     }
@@ -243,7 +255,7 @@ fn award_tag_rewards(
             .find(reward_guid)
             .map(|character| character.level)
             .unwrap_or(0);
-        let yields_xp = !crate::xp::is_grey_kill(reward_level, target.level);
+        let yields_xp = gives_xp && !crate::xp::is_grey_kill(reward_level, target.level);
         // vmangos `spell_chain` ranks Drain Soul from 1120; every rank grants the shard.
         let draining_soul = ctx
             .db
@@ -381,6 +393,7 @@ fn kill_character(
     disengage(ctx, victim_guid);
     crate::combo::forget(ctx, victim_guid);
     crate::spell::break_channel(ctx, victim_guid);
+    crate::spell::charm::uncharm(ctx, victim_guid);
     crate::spell::record_self_resurrect_option(ctx, victim_guid);
     crate::spell::remove_auras_on_death(ctx, victim_guid);
     crate::trade::cancel_trade_for(ctx, victim_guid);

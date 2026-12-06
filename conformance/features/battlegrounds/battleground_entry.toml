@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, enters Warsong Gulch at its side's start, and leaves by request, by its side's tunnel or when the battleground ends. A Character that leaves a battleground in play is a Deserter, and every Character returns to where it queued."
+scope = "A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by its side's tunnel or when the battleground ends. A Character that leaves a battleground in play is a Deserter, and every Character returns to where it queued."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
 replies = ["0x023D", "0x02D4", "0x02E8"]
 dependencies = ["battleground_queue"]
@@ -70,10 +70,10 @@ symbol = "offered"
 evidence = "module/src/native/battleground.rs unoffered; docs/instance-lifecycle.md#battlegrounds"
 
 [[known_gaps]]
-description = "Arathi Basin and Alterac Valley have no rules. Their battlemasters and join requests answer 'Battlegrounds are not available on this realm.', their lists are empty and their entrances do nothing. A rules module is not all they need. The scoreboard has two battleground columns where Alterac Valley has seven. A rules module names a graveyard by side, not by where the Character died. A battleground whose side stays below the minimum ends after five minutes, which vmangos does not do in Alterac Valley. A Character inside a battleground cannot accept an invitation to another one, where vmangos lets it change battleground without Deserter. vmangos refuses a Group join for Alterac Valley."
+description = "Alterac Valley has no rules. Its battlemasters and join requests answer 'Battlegrounds are not available on this realm.', its list is empty and its entrance does nothing. Its rules module needs the mines, towers and graveyards that change sides, the reinforcements, the captains and generals, and the quest turn-ins that summon; the pinned World Source binds 1362 creatures and 656 gameobjects on map 30 to 219 Battleground Events. Beyond its rules module, the scoreboard has two battleground columns where Alterac Valley has seven; a battleground whose side stays below the minimum ends after five minutes, which vmangos does not do in Alterac Valley; a Character inside a battleground cannot accept an invitation to another one, where vmangos lets it change battleground without Deserter; and vmangos refuses a Group join for Alterac Valley."
 path = "module/src/battleground/rules.rs"
 symbol = "of"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAV.cpp"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAV.cpp"
 
 [[known_gaps]]
 description = "A Character on a taxi flight cannot accept its invitation; vmangos ends the flight and enters. The invitation stays until the Character lands or it expires."

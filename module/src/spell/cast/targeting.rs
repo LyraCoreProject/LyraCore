@@ -2,7 +2,8 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, SPELL_FAMILY_POTION,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, E_SEND_EVENT,
+    SPELL_FAMILY_POTION,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -860,7 +861,9 @@ pub(crate) fn aura_apply_amount(
     let now_micros = now.to_micros_since_unix_epoch();
     let dr_category =
         crate::spell::stacking::dr_category_for_effect(ctx, e.kind, e.p0_kind, e.p0, target_guid);
-    let duration_ms = if let Some(category) = dr_category {
+    let duration_ms = if let Some(category) = dr_category
+        .filter(|&category| crate::spell::stacking::shortens_for(ctx, category, caster_guid))
+    {
         match crate::spell::stacking::resolve_dr_for_target(ctx, target_guid, category, now_micros)
         {
             crate::spell::stacking::ApplyDecision::Refuse { reason } => {
@@ -1274,7 +1277,7 @@ pub(crate) fn place_aura(
             .map(|t| !t.is_player())
             .unwrap_or(false);
         // vmangos AddThreat(caster) on a harmful hit lists the caster with no threat of its own.
-        if caster_is_player && target_is_creature {
+        if caster_is_player && target_is_creature && !crate::spell::charm::is_charm_effect(e) {
             crate::threat::add_threat(ctx, target_guid, caster_guid, 0);
         }
     }
@@ -1394,6 +1397,7 @@ pub(crate) fn apply_effect(
         | EffectKind::TameCreature
         | EffectKind::SummonObject
         | EffectKind::SummonPlayer
+        | EffectKind::SendEvent
         | EffectKind::LearnSpell => {
             apply_character_effect(ctx, e, caster_guid, target_guid, points)
         }
@@ -2105,6 +2109,12 @@ fn apply_delegating_effect(
             }
             EffectHit::none()
         }
+        E_SCRIPTED if lyracore_shared::trainer::teaches_pet(e.kind, e.target) => {
+            if e.trigger_spell != 0 {
+                crate::creatures::pet_training::teach(ctx, target_guid, e.trigger_spell);
+            }
+            EffectHit::none()
+        }
         E_SCRIPTED => {
             if e.script_id != 0 {
                 // An earlier effect can change or remove this script after the cast Gates ran.
@@ -2185,9 +2195,7 @@ fn apply_character_effect(
             EffectHit::none()
         }
         E_TAME_CREATURE => {
-            if let Err(error) = crate::creatures::tame_creature(ctx, caster_guid, target_guid) {
-                log::info!("tame completion for caster {caster_guid} and target {target_guid} failed: {error}");
-            }
+            crate::creatures::tame_effect(ctx, caster_guid, target_guid);
             EffectHit::none()
         }
         E_SUMMON_OBJECT => {
@@ -2200,6 +2208,10 @@ fn apply_character_effect(
         }
         E_LEARN_SPELL => {
             crate::spell::learn_from_effect(ctx, target_guid, e.trigger_spell);
+            EffectHit::none()
+        }
+        E_SEND_EVENT => {
+            crate::spell::send_event::send(ctx, caster_guid, e);
             EffectHit::none()
         }
         _ => EffectHit::none(),

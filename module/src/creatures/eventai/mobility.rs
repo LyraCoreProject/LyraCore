@@ -596,7 +596,7 @@ pub(super) fn place_relay_summon(
         .game_world_entity()
         .guid()
         .find(summoner_guid)
-        .filter(|unit| !unit.is_player() && !unit.dead)
+        .filter(|unit| !unit.dead)
         .ok_or_else(|| format!("relay summoner {summoner_guid} is unavailable"))?;
     let guid = place_temporary_summon(ctx, &summoner, entry, location)?;
     let expiries = ctx.db.game_creature_ai_summon_expiry();

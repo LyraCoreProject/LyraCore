@@ -160,6 +160,12 @@ fn refresh_live_level(ctx: &ReducerContext, pet: &HunterPet, level: u32) {
     if !eligible_live_pet(pet.pet_id, super::live_pet_kind(ctx, live.guid), live.dead) {
         return;
     }
+    let kind = super::PetKind::Hunter { pet_id: pet.pet_id };
+    if super::pet_stats::take_level(ctx, &mut live, kind, level) {
+        live.update(ctx);
+        return;
+    }
+    // A Shard that has not imported the Hunter pet level rows scales the template's health.
     let Some(template) = ctx
         .db
         .game_creature_template()

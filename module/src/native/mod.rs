@@ -10,6 +10,7 @@ mod cast;
 pub(crate) mod channel;
 mod character;
 pub(crate) mod character_names;
+pub(crate) mod charm;
 pub(crate) mod chat;
 mod chat_flood;
 pub(crate) mod combat;
