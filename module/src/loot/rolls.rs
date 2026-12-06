@@ -5,6 +5,7 @@ use crate::game_corpse_loot;
 use crate::game_group;
 use crate::game_item_template;
 use crate::game_world_entity;
+use crate::group::{loot_method, Group};
 use lyracore_shared::loot_roll::{event_kind as roll_event_kind, vote_kind};
 
 use super::refused;
@@ -167,16 +168,8 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
         rr_cursor_dirty = true;
         members[idx]
     });
-    let preferred_master = if group.master_looter_guid != 0 {
-        group.master_looter_guid
-    } else {
-        group.leader_guid
-    };
-    let master_guid = recipients
-        .contains(&preferred_master)
-        .then_some(preferred_master)
-        .or_else(|| recipients.first().copied())
-        .expect("two eligible recipients were checked above");
+    let master_guid =
+        master_of(&group, &recipients).expect("two eligible recipients were checked above");
 
     let templates = ctx.db.game_item_template();
     let rows: Vec<CorpseLoot> = ctx
@@ -209,7 +202,6 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
                 }
             }
             GroupLootDecision::Master => {
-                row.designated_looter_guid = master_guid;
                 row.master_only = true;
                 master_rows.push(row.slot);
                 ctx.db.game_corpse_loot().id().update(row);
@@ -400,11 +392,14 @@ pub(crate) fn cast_vote_on(
     Ok(())
 }
 
+/// Gives a Loot Roll's item to its winner. vmangos `Group::CountTheRoll`: a winner who cannot store
+/// it keeps it reserved after Need and frees it to every looter after Greed.
 pub(crate) fn settle_roll_grant(
     ctx: &ReducerContext,
     corpse_guid: u64,
     slot: u8,
     winner_guid: u64,
+    winning_vote: u8,
 ) {
     let loot = ctx.db.game_corpse_loot();
     let Some(mut row) = loot
@@ -425,24 +420,39 @@ pub(crate) fn settle_roll_grant(
         );
         return;
     }
-    match crate::items::grant_item_property(
-        ctx,
-        winner_guid,
-        row.item_entry,
-        row.count.max(1),
-        Some(row.random_property_id),
-    ) {
-        Ok(()) => {
-            loot.id().delete(row.id);
-            super::refresh_lootable(ctx, corpse_guid);
-        }
-        Err(_) => {
-            row.withheld = false;
-            row.reserved_for = winner_guid;
-            row.designated_looter_guid = 0;
-            row.master_only = false;
-            loot.id().update(row);
-        }
+    let in_world = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(winner_guid)
+        .is_some();
+    let granted = in_world
+        && crate::items::grant_item_property(
+            ctx,
+            winner_guid,
+            row.item_entry,
+            row.count.max(1),
+            Some(row.random_property_id),
+        )
+        .is_ok();
+    if granted {
+        loot.id().delete(row.id);
+        super::refresh_lootable(ctx, corpse_guid);
+        return;
+    }
+    row.withheld = false;
+    row.designated_looter_guid = 0;
+    row.master_only = false;
+    row.reserved_for = unstored_roll_item_reservee(in_world, winning_vote, winner_guid);
+    loot.id().update(row);
+}
+
+// A winner out of the world keeps the item; vmangos leaves it blocked to every looter.
+fn unstored_roll_item_reservee(winner_in_world: bool, winning_vote: u8, winner_guid: u64) -> u64 {
+    if winner_in_world && winning_vote == vote_kind::GREED {
+        0
+    } else {
+        winner_guid
     }
 }
 
@@ -491,7 +501,7 @@ fn resolve_roll(ctx: &ReducerContext, roll: &LootRoll, votes: &[LootRollVote], r
     let winner_guid = votes[tier[w]].voter_guid;
     let winning_vote = votes[tier[w]].vote;
 
-    settle_roll_grant(ctx, roll.corpse_guid, roll.slot, winner_guid);
+    settle_roll_grant(ctx, roll.corpse_guid, roll.slot, winner_guid, winning_vote);
     let payload = lyracore_shared::loot_roll::encode_won(
         roll.corpse_guid,
         roll.slot,
@@ -599,14 +609,20 @@ pub(crate) fn force_resolve_rolls_for_disband(
         });
         match survivor.filter(|s| all.iter().any(|v| v.voter_guid == *s)) {
             Some(winner_guid) => {
-                settle_roll_grant(ctx, roll.corpse_guid, roll.slot, winner_guid);
+                settle_roll_grant(
+                    ctx,
+                    roll.corpse_guid,
+                    roll.slot,
+                    winner_guid,
+                    vote_kind::NEED,
+                );
                 // Forced disband has no contest; Need is the label sent for the sole survivor.
                 let payload = lyracore_shared::loot_roll::encode_won(
                     roll.corpse_guid,
                     roll.slot,
                     roll.item_entry,
                     0,
-                    lyracore_shared::loot_roll::vote_kind::NEED,
+                    vote_kind::NEED,
                     roll.random_property_id,
                 );
                 crate::group::push_event(
@@ -623,6 +639,89 @@ pub(crate) fn force_resolve_rolls_for_disband(
     }
 }
 
+/// vmangos `Group::_removeRolls`: a member who leaves the Group loses its vote on the Group's open
+/// Loot Rolls, and a roll left with only cast votes settles at its deadline.
+pub(crate) fn drop_departed_votes(ctx: &ReducerContext, group_id: u64, character_guid: u64) {
+    let open: Vec<u64> = ctx
+        .db
+        .game_loot_roll()
+        .iter()
+        .filter(|roll| !roll.resolved && roll.group_id == group_id)
+        .map(|roll| roll.id)
+        .collect();
+    let votes = ctx.db.game_loot_roll_vote();
+    for roll_id in open {
+        let departed: Vec<u64> = votes
+            .by_roll()
+            .filter(&roll_id)
+            .filter(|vote| vote.voter_guid == character_guid)
+            .map(|vote| vote.id)
+            .collect();
+        for id in departed {
+            votes.id().delete(id);
+        }
+    }
+}
+
+/// vmangos `DoLootRelease`: the round-robin designee's Loot Release frees its designated rows on
+/// `corpse_guid` to every looter, unless the designee's Group now uses master loot.
+pub(crate) fn release_designated_rows(ctx: &ReducerContext, looter_guid: u64, corpse_guid: u64) {
+    let loot = ctx.db.game_corpse_loot();
+    let designated: Vec<CorpseLoot> = loot
+        .by_corpse()
+        .filter(&corpse_guid)
+        .filter(|row| row.designated_looter_guid == looter_guid)
+        .collect();
+    if designated.is_empty() || !designee_release_frees_rows(current_loot_method(ctx, looter_guid))
+    {
+        return;
+    }
+    for mut row in designated {
+        row.designated_looter_guid = 0;
+        loot.id().update(row);
+    }
+}
+
+fn designee_release_frees_rows(releaser_loot_method: Option<u8>) -> bool {
+    releaser_loot_method != Some(loot_method::MASTER)
+}
+
+/// Whether a master-loot row is still left to the master's give for `taker_guid`. vmangos
+/// `HandleAutostoreLootItemOpcode` checks the taker's Group's current loot method.
+pub(crate) fn master_loot_holds(ctx: &ReducerContext, taker_guid: u64) -> bool {
+    !master_loot_lifted(current_loot_method(ctx, taker_guid))
+}
+
+// A taker outside any Group stays locked out; vmangos refuses it the corpse.
+fn master_loot_lifted(taker_loot_method: Option<u8>) -> bool {
+    taker_loot_method.is_some_and(|method| method != loot_method::MASTER)
+}
+
+fn current_group(ctx: &ReducerContext, character_guid: u64) -> Option<Group> {
+    let member = crate::group::group_of(ctx, character_guid)?;
+    ctx.db.game_group().group_id().find(member.group_id)
+}
+
+fn current_loot_method(ctx: &ReducerContext, character_guid: u64) -> Option<u8> {
+    current_group(ctx, character_guid).map(|group| group.loot_method)
+}
+
+/// The Group's master looter for a corpse: its chosen master, else its leader, when eligible;
+/// otherwise the first eligible recipient.
+fn master_of(group: &Group, recipients: &[u64]) -> Option<u64> {
+    let preferred = if group.master_looter_guid != 0 {
+        group.master_looter_guid
+    } else {
+        group.leader_guid
+    };
+    recipients
+        .contains(&preferred)
+        .then_some(preferred)
+        .or_else(|| recipients.first().copied())
+}
+
+/// vmangos `HandleLootMasterGiveOpcode`: the giver is its Group's current master under master loot,
+/// and the target is in the world, in that Group, on the giver's map and eligible for the corpse.
 pub(crate) fn apply_master_give(
     ctx: &ReducerContext,
     master_guid: u64,
@@ -636,20 +735,30 @@ pub(crate) fn apply_master_give(
         .filter(&corpse_guid)
         .find(|l| l.slot == loot_slot)
         .ok_or_else(|| refused(LootRefusal::NothingToLoot, "no loot in that slot"))?;
-    if !row.master_only || row.designated_looter_guid != master_guid {
-        return Err(refused(
-            LootRefusal::NotMasterLooter,
-            "Actor does not hold the master-looter right on that row",
+    let recipients = super::tag::corpse_eligible_recipients(ctx, corpse_guid);
+    let group = current_group(ctx, master_guid)
+        .filter(|group| row.master_only && group.loot_method == loot_method::MASTER)
+        .filter(|group| master_of(group, &recipients) == Some(master_guid))
+        .ok_or_else(|| {
+            refused(
+                LootRefusal::NotMasterLooter,
+                "Actor is not its Group's master looter for that row",
+            )
+        })?;
+    let master = crate::helpers::live_entity(ctx, master_guid)
+        .map_err(|_| refused(LootRefusal::LooterUnavailable, "master looter not in world"))?;
+    let target = crate::helpers::live_entity(ctx, target_guid).map_err(|_| {
+        refused(
+            LootRefusal::RecipientUnavailable,
+            &format!("master-loot recipient {target_guid} is not in the world"),
         )
-        .into());
-    }
-    let is_eligible = ctx
-        .db
-        .game_corpse_loot_eligible()
-        .by_corpse()
-        .filter(&corpse_guid)
-        .any(|e| e.eligible_guid == target_guid);
-    if !is_eligible
+    })?;
+    let in_group = crate::group::group_of(ctx, target_guid)
+        .is_some_and(|member| member.group_id == group.group_id);
+    let same_map = (target.map_id, target.instance_id) == (master.map_id, master.instance_id);
+    if !in_group
+        || !same_map
+        || !recipients.contains(&target_guid)
         || !super::conditions::holds_for(ctx, corpse_guid, target_guid, row.condition_id)
     {
         return Err(refused(
@@ -658,12 +767,6 @@ pub(crate) fn apply_master_give(
         )
         .into());
     }
-    crate::helpers::live_entity(ctx, target_guid).map_err(|_| {
-        refused(
-            LootRefusal::RecipientUnavailable,
-            &format!("master-loot recipient {target_guid} is not in the world"),
-        )
-    })?;
     crate::items::grant_item_property(
         ctx,
         target_guid,
@@ -699,6 +802,63 @@ mod tests {
             master_delivery_error("no such item 123".to_string()),
             "no such item 123"
         );
+    }
+
+    #[test]
+    fn an_unstored_roll_item_stays_with_a_need_winner_or_one_out_of_the_world() {
+        use vote_kind::*;
+        assert_eq!(unstored_roll_item_reservee(true, NEED, 7), 7);
+        assert_eq!(
+            unstored_roll_item_reservee(true, GREED, 7),
+            0,
+            "a Greed winner with full bags frees the item"
+        );
+        assert_eq!(unstored_roll_item_reservee(false, NEED, 7), 7);
+        assert_eq!(unstored_roll_item_reservee(false, GREED, 7), 7);
+    }
+
+    #[test]
+    fn a_designee_release_frees_its_rows_unless_its_group_uses_master_loot() {
+        use crate::group::loot_method::*;
+        assert!(designee_release_frees_rows(None));
+        for method in [FFA, ROUND_ROBIN, GROUP, NEED_BEFORE_GREED] {
+            assert!(designee_release_frees_rows(Some(method)));
+        }
+        assert!(!designee_release_frees_rows(Some(MASTER)));
+    }
+
+    #[test]
+    fn master_loot_lifts_only_for_a_taker_whose_group_uses_another_method() {
+        use crate::group::loot_method::*;
+        assert!(!master_loot_lifted(Some(MASTER)));
+        assert!(!master_loot_lifted(None), "a taker outside any Group");
+        for method in [FFA, ROUND_ROBIN, GROUP, NEED_BEFORE_GREED] {
+            assert!(master_loot_lifted(Some(method)));
+        }
+    }
+
+    fn group_mastered_by(leader_guid: u64, master_looter_guid: u64) -> Group {
+        Group {
+            group_id: 1,
+            leader_guid,
+            loot_method: crate::group::loot_method::MASTER,
+            loot_threshold: 2,
+            rr_cursor: 0,
+            master_looter_guid,
+            group_type: 0,
+        }
+    }
+
+    #[test]
+    fn the_master_is_the_chosen_master_then_the_leader_then_the_first_eligible() {
+        assert_eq!(master_of(&group_mastered_by(1, 2), &[1, 2, 3]), Some(2));
+        assert_eq!(master_of(&group_mastered_by(1, 0), &[1, 2, 3]), Some(1));
+        assert_eq!(
+            master_of(&group_mastered_by(1, 9), &[2, 3]),
+            Some(2),
+            "a master not eligible for the corpse"
+        );
+        assert_eq!(master_of(&group_mastered_by(1, 2), &[]), None);
     }
 
     #[test]

@@ -13,7 +13,7 @@ pub(crate) mod rolls;
 
 pub(crate) use rolls::{
     apply_group_loot_rules, apply_master_give, cast_vote_on, force_resolve_rolls_for_disband,
-    sweep_loot_rolls,
+    release_designated_rows, sweep_loot_rolls,
 };
 
 pub(crate) mod tag;
@@ -117,7 +117,7 @@ pub struct CorpseLoot {
     pub reserved_for: u64,
     #[default(0u64)]
     pub designated_looter_guid: u64,
-    // Even the master must use the explicit assignment path.
+    // While the taker's Group uses master loot, only its master's give moves the row.
     #[default(false)]
     pub master_only: bool,
     // A withheld row belongs to a live Loot Roll.
@@ -414,7 +414,7 @@ fn quest_take_allowed(reserved_for: u64, taker_guid: u64, taker_needs_item: bool
 fn group_loot_take_allowed(
     withheld: bool,
     reserved_for: u64,
-    master_only: bool,
+    master_locked: bool,
     designated_looter_guid: u64,
     taker_guid: u64,
 ) -> bool {
@@ -424,7 +424,7 @@ fn group_loot_take_allowed(
     if reserved_for != 0 {
         return reserved_for == taker_guid;
     }
-    !master_only && (designated_looter_guid == 0 || designated_looter_guid == taker_guid)
+    !master_locked && (designated_looter_guid == 0 || designated_looter_guid == taker_guid)
 }
 
 impl CorpseLoot {
@@ -444,7 +444,7 @@ impl CorpseLoot {
             group_loot_take_allowed(
                 self.withheld,
                 self.reserved_for,
-                self.master_only,
+                self.master_only && rolls::master_loot_holds(ctx, taker_guid),
                 self.designated_looter_guid,
                 taker_guid,
             )

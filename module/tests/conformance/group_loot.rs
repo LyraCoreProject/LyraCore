@@ -1,0 +1,310 @@
+use lyracore_package_delta::fixture_ids::FIXTURE_JERKY;
+use lyracore_shared::loot_roll::vote_kind;
+use lyracore_test_support::{ReducerConnection, Standalone};
+
+use super::buy_in_slot::request;
+use super::loot_refusals::{carried_by, open_corpse_on, stage, Stage};
+
+const CMSG_GROUP_UNINVITE_GUID: u32 = 0x076;
+const CMSG_LOOT_METHOD: u32 = 0x07a;
+const CMSG_AUTOSTORE_LOOT_ITEM: u32 = 0x108;
+const CMSG_LOOT_ROLL: u32 = 0x2a0;
+const CMSG_LOOT_MASTER_GIVE: u32 = 0x2a3;
+
+const FREE_FOR_ALL: u32 = 0;
+const ROUND_ROBIN: u8 = 1;
+const MASTER_LOOT: u32 = 2;
+const UNCOMMON: u32 = 2;
+
+const JERKY_ROW: u64 = 900_001;
+const ROLL: u64 = 917_100;
+
+fn group_with(stage: &Stage, members: &[u64]) -> String {
+    stage.shard.assert_call(
+        "debug_stage_meeting_stone_group",
+        &[
+            &stage.character.to_string(),
+            &serde_json::json!(members).to_string(),
+            "false",
+        ],
+    );
+    stage.shard.query_rows("SELECT group_id FROM game_group")[0]["group_id"].clone()
+}
+
+/// A Character on the second looter's Account, in the world and eligible for the corpse.
+fn third_looter(stage: &Stage) -> u64 {
+    let account = stage
+        .shard
+        .query_rows("SELECT id FROM game_account WHERE username = 'SECOND'")[0]["id"]
+        .clone();
+    stage.shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            "\"Third\"",
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let third: u64 = stage
+        .shard
+        .query_rows("SELECT guid FROM game_character WHERE name = 'Third'")[0]["guid"]
+        .parse()
+        .unwrap();
+    stage
+        .shard
+        .assert_call("debug_spawn_player_entity", &[&third.to_string()]);
+    stage.shard.insert_row(
+        "game_corpse_loot_eligible",
+        &[
+            ("id", &900_004),
+            ("corpse_guid", &stage.corpse),
+            ("eligible_guid", &third),
+        ],
+    );
+    third
+}
+
+/// Puts the jerky under a Loot Roll of `group`; a voter with `Some(vote)` has already voted.
+fn stage_roll(shard: &Standalone, corpse: u64, group: &str, voters: &[(u64, Option<u8>)]) {
+    shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET withheld = true WHERE id = {JERKY_ROW}"
+    ));
+    shard.insert_row(
+        "game_loot_roll",
+        &[
+            ("id", &ROLL),
+            ("corpse_guid", &corpse),
+            ("slot", &0),
+            ("item_entry", &FIXTURE_JERKY),
+            ("deadline_micros", &i64::MAX),
+            ("promotion_source", &format!("0x{}", "00".repeat(32))),
+            ("group_id", &group),
+        ],
+    );
+    for (index, (voter, cast)) in voters.iter().enumerate() {
+        let id = ROLL + 1 + index as u64;
+        match cast {
+            Some(vote) => shard.insert_row(
+                "game_loot_roll_vote",
+                &[
+                    ("id", &id),
+                    ("roll_id", &ROLL),
+                    ("voter_guid", voter),
+                    ("voted", &true),
+                    ("vote", vote),
+                ],
+            ),
+            None => shard.insert_row(
+                "game_loot_roll_vote",
+                &[("id", &id), ("roll_id", &ROLL), ("voter_guid", voter)],
+            ),
+        }
+    }
+}
+
+fn vote(connection: &mut ReducerConnection, corpse: u64, vote: u8) {
+    let mut body = corpse.to_le_bytes().to_vec();
+    body.extend(0u32.to_le_bytes());
+    body.push(vote);
+    request(connection, CMSG_LOOT_ROLL, body);
+}
+
+fn master_give(connection: &mut ReducerConnection, corpse: u64, target: u64) {
+    let mut body = corpse.to_le_bytes().to_vec();
+    body.push(0);
+    body.extend(target.to_le_bytes());
+    request(connection, CMSG_LOOT_MASTER_GIVE, body);
+}
+
+fn set_loot_method(connection: &mut ReducerConnection, method: u32, master: u64) {
+    let mut body = method.to_le_bytes().to_vec();
+    body.extend(master.to_le_bytes());
+    body.extend(UNCOMMON.to_le_bytes());
+    request(connection, CMSG_LOOT_METHOD, body);
+}
+
+fn uninvite(connection: &mut ReducerConnection, target: u64) {
+    request(
+        connection,
+        CMSG_GROUP_UNINVITE_GUID,
+        target.to_le_bytes().into(),
+    );
+}
+
+fn take(connection: &mut ReducerConnection) {
+    request(connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
+}
+
+fn master_loot_by(stage: &mut Stage, members: &[u64]) {
+    group_with(stage, members);
+    set_loot_method(&mut stage.connection, MASTER_LOOT, stage.character);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET master_only = true WHERE id = {JERKY_ROW}"
+    ));
+}
+
+/// The jerky row's `(reserved_for, withheld)`.
+fn jerky_row(shard: &Standalone) -> (String, String) {
+    let row = shard.query_rows(&format!(
+        "SELECT reserved_for, withheld FROM game_corpse_loot WHERE id = {JERKY_ROW}"
+    ))[0]
+        .clone();
+    (row["reserved_for"].clone(), row["withheld"].clone())
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_round_robin_designees_release_lets_another_looter_take_its_item() {
+    let mut stage = stage("group-loot-round-robin-release");
+    let (second, mut second_connection) = stage.second_looter();
+    group_with(&stage, &[second]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_group SET loot_method = {ROUND_ROBIN}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET designated_looter_guid = {} WHERE id = {JERKY_ROW}",
+        stage.character
+    ));
+    assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
+    assert_eq!(stage.open_corpse(), [0]);
+
+    stage.release(stage.corpse);
+
+    assert_eq!(open_corpse_on(&mut second_connection, stage.corpse), [0]);
+    take(&mut second_connection);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_need_winner_with_full_bags_keeps_the_item_reserved() {
+    let mut stage = stage("group-loot-need-winner-full-bags");
+    let (second, mut second_connection) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+    stage.fill_backpack();
+
+    vote(&mut stage.connection, stage.corpse, vote_kind::NEED);
+
+    assert_eq!(
+        jerky_row(&stage.shard),
+        (stage.character.to_string(), "false".to_string())
+    );
+    assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_greed_winner_with_full_bags_frees_the_item_to_every_looter() {
+    let mut stage = stage("group-loot-greed-winner-full-bags");
+    let (second, mut second_connection) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+    stage.fill_backpack();
+
+    vote(&mut stage.connection, stage.corpse, vote_kind::GREED);
+
+    assert_eq!(
+        jerky_row(&stage.shard),
+        ("0".to_string(), "false".to_string())
+    );
+    assert_eq!(open_corpse_on(&mut second_connection, stage.corpse), [0]);
+    take(&mut second_connection);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_member_who_leaves_the_group_loses_its_loot_roll_vote() {
+    let mut stage = stage("group-loot-leaver-vote");
+    let (second, mut second_connection) = stage.second_looter();
+    let third = third_looter(&stage);
+    let group = group_with(&stage, &[second, third]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[
+            (stage.character, Some(vote_kind::PASS)),
+            (second, None),
+            (third, Some(vote_kind::NEED)),
+        ],
+    );
+
+    uninvite(&mut stage.connection, third);
+
+    assert!(stage
+        .shard
+        .query_rows(&format!(
+            "SELECT id FROM game_loot_roll_vote WHERE voter_guid = {third}"
+        ))
+        .is_empty());
+    vote(&mut second_connection, stage.corpse, vote_kind::GREED);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+    assert_eq!(carried_by(&stage.shard, third, FIXTURE_JERKY), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_master_chosen_after_the_kill_gives_the_item_and_the_old_master_cannot() {
+    let mut stage = stage("group-loot-master-changed");
+    let (second, mut second_connection) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+
+    set_loot_method(&mut stage.connection, MASTER_LOOT, second);
+    master_give(&mut stage.connection, stage.corpse, stage.character);
+
+    assert_eq!(stage.loot_rows(), 1, "the old master's give is refused");
+    master_give(&mut second_connection, stage.corpse, stage.character);
+    assert_eq!(stage.carried(FIXTURE_JERKY), 1);
+    assert_eq!(stage.loot_rows(), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_master_give_to_a_character_who_left_the_group_is_refused() {
+    let mut stage = stage("group-loot-master-give-leaver");
+    let (second, _second_connection) = stage.second_looter();
+    let third = third_looter(&stage);
+    master_loot_by(&mut stage, &[second, third]);
+
+    uninvite(&mut stage.connection, third);
+    master_give(&mut stage.connection, stage.corpse, third);
+
+    assert_eq!(carried_by(&stage.shard, third, FIXTURE_JERKY), 0);
+    assert_eq!(stage.loot_rows(), 1);
+    master_give(&mut stage.connection, stage.corpse, second);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_switch_away_from_master_loot_frees_the_masters_items() {
+    let mut stage = stage("group-loot-master-switched-off");
+    let (second, mut second_connection) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
+
+    set_loot_method(&mut stage.connection, FREE_FOR_ALL, 0);
+
+    assert_eq!(open_corpse_on(&mut second_connection, stage.corpse), [0]);
+    take(&mut second_connection);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+}
