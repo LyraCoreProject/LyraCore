@@ -16,7 +16,7 @@ use super::control::is_mechanic_immunity_mask;
 use super::*;
 use crate::{
     game_aura, game_spell, game_spell_effect, game_spell_proc_event, Aura, Spell, SpellCastEvent,
-    SpellProcEvent,
+    SpellEffect, SpellProcEvent,
 };
 
 // Bit values match procFlags and procEx in cmangos SpellMgr.h.
@@ -993,23 +993,38 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
     }
 }
 
-/// Whether every effect of the spell is a script effect with no script, as Dummy Trigger 18350:
-/// vmangos never casts it, as each Proc that names it has a handler casting another spell instead
-/// (Pyroclasm's casts 18093). With that handler not modelled, the Proc fires and casts nothing.
+/// Whether casting the spell would show and do nothing: it has no visual and every effect is a
+/// script effect with no script, as Dummy Trigger 18350. vmangos never casts such a placeholder,
+/// as each Proc naming it has a handler that casts another spell in its place (Pyroclasm's casts
+/// 18093). With that handler not modelled, the Proc fires and casts nothing. A spell with a visual
+/// is cast, as vmangos sends its SMSG_SPELL_GO even where LyraCore models none of its effects.
 fn does_nothing(ctx: &ReducerContext, spell_id: u32) -> bool {
-    let mut effects = ctx
+    let effects: Vec<SpellEffect> = ctx
         .db
         .game_spell_effect()
         .by_spell()
         .filter(&spell_id)
-        .peekable();
-    effects.peek().is_some()
-        && effects.all(|e| {
+        .collect();
+    placeholder(&effects, || {
+        ctx.db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .map_or(0, |spell| spell.visual_id)
+    })
+}
+
+/// Whether the spell has effects, each a script effect LyraCore runs nothing for, and no visual;
+/// the visual is read only for such a spell.
+fn placeholder(effects: &[SpellEffect], visual_id: impl FnOnce() -> u32) -> bool {
+    !effects.is_empty()
+        && effects.iter().all(|e| {
             e.kind == E_SCRIPTED
                 && e.script_id == 0
                 && e.trigger_spell == 0
                 && !lyracore_shared::trainer::teaches_pet(e.kind, e.target)
         })
+        && visual_id() == 0
 }
 
 fn fire_proc_damage(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
@@ -1228,6 +1243,20 @@ mod tests {
             ..plain
         };
         assert!(decide(&always, ProcSide::Victim, &absorbed_tick, 0, 0).is_some());
+    }
+
+    #[test]
+    fn a_proc_casts_a_scripted_trigger_spell_unless_it_is_an_unscripted_one_with_no_visual() {
+        let effect = |effect_index: u8, script_id: u32| SpellEffect {
+            kind: E_SCRIPTED,
+            script_id,
+            ..SpellEffect::blank(18350, effect_index)
+        };
+        assert!(placeholder(&[effect(0, 0)], || 0));
+        // Flame Attack Visual Effect (15651) has visual 2519: vmangos sends its SMSG_SPELL_GO.
+        assert!(!placeholder(&[effect(0, 0)], || 2519));
+        assert!(!placeholder(&[effect(0, 0), effect(1, 1)], || 0));
+        assert!(!placeholder(&[], || 0));
     }
 
     #[test]

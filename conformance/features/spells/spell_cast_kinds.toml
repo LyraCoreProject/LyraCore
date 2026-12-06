@@ -240,7 +240,7 @@ symbol = "aura_proc"
 evidence = "Source reading, not measured. A damaging tick also raises PROC_FLAG_TAKEN_ANY_DAMAGE, which 18 more such Auras match: the 12 Engineering bomb and grenade stuns (4064 to 4069, 12421, 12543, 12562, 13808, 19769, 19784), Wyvern Sting (19386, 24132, 24133), Battlegear of Might (21838), Reactive Mana (21334) and Drowning Death (16563). At d9173eca, UnitAuraProcHandler.cpp HandleOverrideClassScriptAuraProc casts 17941 for script 4309 (Nightfall), 12484 to 12486 for Improved Blizzard and 24406 for Improved Mend Pet; HandleDummyAuraProc case 15286 heals the party; SpellAuras.cpp Aura::PeriodicTick raises the periodic flags for heal (6067-6084) and Power Burn (6348-6352) ticks. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, with procFlags or a nonzero spell_proc_event override & 0xC0000; the 7 have Aura 42 or 43 or procCharges above zero."
 
 [[known_gaps]]
-description = "Pyroclasm (18073, 18096) never stuns: its Proc names Dummy Trigger 18350, a spell that does nothing, so it fires on every Rain of Fire tick and Soul Fire hit and casts nothing. vmangos casts Pyroclasm 18093 at 13% or 26% divided by the spell's ticks: 4 for Rain of Fire, 15 for Hellfire, 1 for Soul Fire. Cheat Death (28845) casts 28846 on every hit it takes, a periodic tick among them, where vmangos casts it only on a hit that takes the Character below 20% health from at or above it."
+description = "Pyroclasm (18073, 18096) never stuns: its Proc names Dummy Trigger 18350, a spell with no visual and no modelled effect, so it fires on every Rain of Fire tick and Soul Fire hit and casts nothing. vmangos casts Pyroclasm 18093 at 13% or 26% divided by the spell's ticks: 4 for Rain of Fire, 15 for Hellfire, 1 for Soul Fire. Cheat Death (28845) casts 28846 on every hit it takes, a periodic tick among them, where vmangos casts it only on a hit that takes the Character below 20% health from at or above it."
 path = "module/src/spell/proc.rs"
 symbol = "aura_proc"
 evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp HandleProcTriggerSpellAuraProc rolls Pyroclasm by SpellIconID 1137 and sets trigger_spell_id 18093, and checks Cheat Death 28845 against 20% of maximum health. Both are Aura 42 in spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70; 18073 takes 18096's spell_proc_event row as its first rank."
@@ -261,7 +261,7 @@ evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::Peri
 description = "A Spell hit that an absorb, block or resist takes whole fires a Proc with no family mask whose procEx names a hit or names nothing: a fully blocked melee or ranged strike, a fully resisted wand shot. vmangos fires such a Proc only on a Spell hit that leaves damage, or when its procEx also names a result the hit raised that deals no damage; LyraCore holds only periodic ticks to that rule."
 path = "module/src/spell/proc.rs"
 symbol = "fires_without_damage"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp:4288-4300 Unit::HandleTriggers passes Aura::CanProcFrom active = amount != 0, the damage left after absorb, block and resist (Spell.cpp:1444 passes damageInfo.damage); SpellAuras.cpp:982-995 CanProcFrom returns false for an inactive hit unless the Aura has a class mask, PROC_EX_EX_TRIGGER_ALWAYS or a PROX_EX_NO_DAMAGE_MASK result. module/tests/melee_strike_block.rs and ranged_impact.rs expect such a default Proc to fire."
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp:4288-4300 Unit::HandleTriggers passes Aura::CanProcFrom active = amount != 0, the damage left after absorb, block and resist (Spell.cpp:1448 passes damageInfo.damage); SpellAuras.cpp:982-995 CanProcFrom returns false for an inactive hit unless the Aura has a class mask, PROC_EX_EX_TRIGGER_ALWAYS or a PROX_EX_NO_DAMAGE_MASK result. vmangos contradicts three durable tests that expect such a default Proc to fire: melee_strike_block.rs a_fully_blocked_cast_melee_strike_also_raises_a_normal_hit_for_a_default_proc, ranged_impact.rs a_fully_resisted_wand_shot_fires_the_victims_default_proc and a_fully_blocked_cast_ranged_strike_also_raises_a_normal_hit_for_a_default_proc."
 
 [[known_gaps]]
 description = "A melee swing folds its Seal's holy portion through absorbs as physical damage, so a Mana Shield takes it and a holy absorb does not. vmangos absorbs the Seal's holy damage as its own Spell hit."
@@ -815,6 +815,11 @@ rung = "unit"
 [[tests]]
 path = "module/src/spell/proc.rs"
 function = "a_periodic_proc_fires_on_a_tick_an_absorb_took_whole_only_by_family_or_always"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "a_proc_casts_a_scripted_trigger_spell_unless_it_is_an_unscripted_one_with_no_visual"
 rung = "unit"
 
 [[tests]]

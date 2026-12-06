@@ -1046,10 +1046,10 @@ symbol = "tick_auras"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::Update decrements m_periodicTimer by the update's diff and ticks once at or below zero. module/src/seed.rs arms game_aura_schedule every 1,000,000 microseconds. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, Aura types 3, 8, 20, 21, 23, 24, 53, 62, 64 and 89 with a positive amplitude under effects 6 and 35, a channel being attributesEx & 0x44; no such effect has an amplitude below 1,000 ms."
 
 [[known_gaps]]
-description = "The tick due at a periodic Aura's end is lost when the Aura goes between its end and the next Aura pass, up to a second later: a refresh restarts its tick schedule, and a dispel, the target's death, a Transfer or the caster starting a new cast or channel removes it. vmangos deals that tick at the Aura's end, before any of these can happen."
+description = "The tick due at a periodic Aura's end is lost when the Aura goes between its end and the next Aura pass, up to a second later: a refresh restarts its tick schedule; a dispel, the target's death, a Transfer or the caster starting a new cast or channel removes it; and a channel whose target leaves range between the Aura's end and the pass is not dealt it. vmangos deals that tick at the Aura's end, before any of these can happen."
 path = "module/src/spell/scheduler.rs"
 symbol = "owes_last_tick"
-evidence = "Source reading, not measured. module/src/spell/cast/targeting.rs place_aura sets next_tick_micros afresh on a refresh; module/src/spell/cast/resolve.rs begin_cast calls break_channel before the new cast; tick_auras_in_scope reads only Auras still in game_aura. At d9173eca, SpellAuras.cpp Aura::Update ticks in the unit update at the end's map update."
+evidence = "Source reading, not measured. module/src/spell/cast/targeting.rs place_aura sets next_tick_micros afresh on a refresh; module/src/spell/cast/resolve.rs begin_cast calls break_channel before the new cast; tick_due deals no tick past an Aura's end when channel_target_in_range fails; tick_auras_in_scope reads only Auras still in game_aura. At d9173eca, SpellAuras.cpp Aura::Update ticks in the unit update at the end's map update."
 
 [[known_gaps]]
 description = "Only a create-item effect sends the SMSG_SPELLLOGEXECUTE execute log; vmangos also logs power drain (including Dismiss Pet's happiness drain, EffectPowerDrain), heal, energize, extra attacks, interrupt, dispel, resurrect, summon and other effects."
