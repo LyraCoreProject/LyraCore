@@ -168,6 +168,31 @@ path = "module/tests/conformance/quest_turn_in.rs"
 function = "a_failed_quest_in_the_log_takes_no_kill_credit"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "a_taming_rod_channel_that_runs_its_course_charms_the_beast_and_meets_the_quest_event"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "a_taming_rod_channel_cut_short_neither_charms_the_beast_nor_meets_the_quest_event"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "a_quest_complete_effect_meets_no_event_without_the_quest_or_for_a_failed_quest"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/world_import_quests_tests.rs"
+function = "a_taming_rod_credit_spell_is_the_event_source_of_the_quest_it_completes"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "actual_taming_rods_charm_the_beast_and_complete_their_quest_when_the_channel_ends"
+rung = "unit"
+
 [[known_gaps]]
 description = "quests.complete-script full-world 126 of 252, alliance-single not measured: The import keeps a completion script only when a placed creature rewards the quest and every command translates. 23 are rewarded only by a GameObject. 103 are refused, most often for a scripted map event (command 61, 21 scripts), a GameObject respawn (9, 18), a command condition (13), a movement type (20, 10), a kept equipment slot (19, 7) or waypoints (60, 6)."
 path = "importer/src/eventai_vmangos_scripts.rs"
@@ -181,10 +206,10 @@ symbol = "ConditionKind"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
-description = "quests.event-credit-without-source full-world 141, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists; the count is 142 if an EventAI rule already credited one of the 34."
+description = "quests.event-credit-without-source full-world 129, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists and the taming rods' credit spells 12 more; the count is 130 if an EventAI rule already credited one of the 34."
 path = "importer/src/world_import_quests.rs"
 symbol = "plan"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, less the 12 Taming the Beast quests conformance/vmangos-port-census/event-credit-m4.md lists without a source, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
 
 [[known_gaps]]
 description = "quests.flags full-world 3048, alliance-single 1034: Raw QuestFlags and SpecialFlags beyond repeatable/event are not carried."
@@ -217,7 +242,19 @@ symbol = "plan"
 evidence = "Compatibility Manifest quests.unavailable-collect-objective; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Training the Beast 6086 cannot complete its taming sequence: the rod use loses its target, the reward wrapper is refused and the C++ aura callback is absent. A taming rod spell carries SPELL_ATTR_EX2_SPECIAL_TAMING, so its start now runs the taming check that Tame Beast runs, but nothing casts the quest credit spell when its Aura ends: vmangos does that in the taming Aura callback in SpellAuras.cpp, which has no imported form."
+description = "A taming rod, like every item with item_required_target rows, casts at any unit its spell accepts, so a rod tames for credit any tameable beast at or below the Hunter's level. vmangos refuses SPELL_FAILED_BAD_TARGETS unless the target is the row's creature entry, alive or dead as the row's type says. The table is not imported: 37 rows for 23 items, 20 naming a living creature and 17 a dead one, among them the 12 rods."
 path = "module/src/items/ops.rs"
-symbol = "apply_item_use"
-evidence = "conformance/vmangos-port-census/event-credit-m4.md: quest 6086 source sequence."
+symbol = "apply_item_use_on"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/SpellHandler.cpp WorldSession::HandleUseItemOpcode calls Item::IsTargetValidForItemUse (Objects/Item.cpp); item_required_target in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source, counted by query."
+
+[[known_gaps]]
+description = "A beast a taming rod charms stays charmed for the 15 minutes of its charm and then turns on its Hunter. vmangos despawns it after 10 minutes: each rod credit spell's third effect is a periodic trigger of Despawn Caster 19614 every 600000 ms, whose EffectDummy despawns the beast. The importer turns a periodic trigger outside a channel into one trigger at the cast, and 19614's dummy effect runs nothing. All 12 rod credit spells carry it."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectDummy case 19614; spell_template 19597 and the 11 other credit spells at build 5875 in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot, effect3 6 with aura 23, amplitude 600000 and trigger 19614."
+
+[[known_gaps]]
+description = "27 quests whose vmangos event credit comes from a SPELL_EFFECT_QUEST_COMPLETE spell other than a taming rod's complete through their other objectives without that event, among them 28 and 29 (spell 19719) and 754, 758 and 760 (4975, 4977, 4978). The spell now meets the event, but the importer gates only the 12 taming rod quests on it, because it cannot tell whether a Character can reach the others' spells."
+path = "importer/src/world_import_quests.rs"
+symbol = "with_taming_rod_quests"
+evidence = "conformance/vmangos-port-census/event-credit-m4.md: the 39 quests of the C++ spell effect category less the 12 Taming the Beast quests; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellEffects.cpp Spell::EffectQuestComplete."

@@ -469,6 +469,47 @@ fn emitted_credit_and_classic_script_gates_determine_event_requirements() {
 }
 
 #[test]
+fn a_taming_rod_credit_spell_is_the_event_source_of_the_quest_it_completes() {
+    let spell = |entry, effect, quest| {
+        [
+            ("entry", N(entry)),
+            ("build", N(5875)),
+            ("effect1", N(6)),
+            ("effect2", N(effect)),
+            ("effect3", N(6)),
+            ("effectMiscValue1", N(0)),
+            ("effectMiscValue2", N(quest)),
+            ("effectMiscValue3", N(0)),
+        ]
+    };
+    let source = sqlite_fixture(&[FixtureTable {
+        name: "spell_template",
+        columns: &[
+            ("entry", "INTEGER"),
+            ("build", "INTEGER"),
+            ("effect1", "INTEGER"),
+            ("effect2", "INTEGER"),
+            ("effect3", "INTEGER"),
+            ("effectMiscValue1", "INTEGER"),
+            ("effectMiscValue2", "INTEGER"),
+            ("effectMiscValue3", "INTEGER"),
+        ],
+        key: &["entry", "build"],
+        // Tame Ice Claw Bear 19597 completes 6085; spell 19719 completes 28 outside a rod channel.
+        rows: &[
+            &spell(19597, 16, 6085),
+            &spell(19719, 16, 28),
+            &spell(19677, 6, 6064),
+        ],
+    }])
+    .unwrap();
+    assert_eq!(
+        with_taming_rod_quests(&source, &BTreeSet::from([41])).unwrap(),
+        BTreeSet::from([41, 6085])
+    );
+}
+
+#[test]
 fn invalid_reward_numbers_cannot_silently_remove_a_spell_or_item() {
     for (sql, column) in [
         (

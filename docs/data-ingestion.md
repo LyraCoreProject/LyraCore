@@ -119,8 +119,9 @@ offers.
 The quests family selects quest patches and relation ranges. Only the `creature-ai` family replaces
 `game_quest_event_requirement`; importing `quests` leaves that catalogue intact. A source
 exploration or event flag adds an event-credit requirement only when the same scoped import emits
-a translated EventAI or script credit source for that quest; the Compatibility Manifest lists each
-missing source under `quests.event-credit-without-source`. The XP rules follow `Quest::XPValue`
+a translated EventAI or script credit source for that quest, or a taming rod's credit spell
+completes it (`spell_overrides::TAMING_ROD_CASTS`); the Compatibility Manifest lists each missing
+source under `quests.event-credit-without-source`. The XP rules follow `Quest::XPValue`
 in vmangos. The manifest counts each quest whose `StartScript` or `CompleteScript` the import does
 not keep; [script tables](#script-tables) has the rules.
 

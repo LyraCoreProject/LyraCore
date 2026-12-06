@@ -154,6 +154,42 @@ fn placed_creatures(dump: &impl TableRows, scope: &WorldImportScope) -> Result<H
     Ok(entries)
 }
 
+// vmangos SPELL_EFFECT_QUEST_COMPLETE.
+const QUEST_COMPLETE_EFFECT: u32 = 16;
+
+/// `credit_sources` and the quests a taming rod's channel-end spell completes.
+fn with_taming_rod_quests(
+    dump: &impl TableRows,
+    credit_sources: &BTreeSet<u32>,
+) -> Result<BTreeSet<u32>> {
+    let credit_spells: BTreeSet<u32> =
+        lyracore_importer::spell_overrides::taming_rod_credit_spells().collect();
+    let mut sources = credit_sources.clone();
+    let columns = [
+        "entry",
+        "effect1",
+        "effect2",
+        "effect3",
+        "effectMiscValue1",
+        "effectMiscValue2",
+        "effectMiscValue3",
+    ];
+    for row in dump.columns("spell_template", &columns)?.iter() {
+        if !credit_spells.contains(&row.number::<u32>("entry")?) {
+            continue;
+        }
+        for slot in 1..=3 {
+            if row.number::<u32>(&format!("effect{slot}"))? == QUEST_COMPLETE_EFFECT {
+                let quest = row.number::<i64>(&format!("effectMiscValue{slot}"))?;
+                if let Ok(quest @ 1..) = u32::try_from(quest) {
+                    sources.insert(quest);
+                }
+            }
+        }
+    }
+    Ok(sources)
+}
+
 fn event_requirements(
     dump: &impl TableRows,
     entries: &HashSet<u64>,
@@ -278,7 +314,8 @@ pub(super) fn event_requirement_rows(
                 .map(|(_, quest)| quest),
         );
     }
-    Ok(event_requirements(dump, &entries, credit_sources)?.0)
+    let credit_sources = with_taming_rod_quests(dump, credit_sources)?;
+    Ok(event_requirements(dump, &entries, &credit_sources)?.0)
 }
 
 /// The quests a giver placed in the import's own scope starts or ends, by the giver's kind.
@@ -411,8 +448,8 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let (mail, _) = build_mail_loot(dump, &quests.reward_mail_template_ids)?;
     let template_count = quests.templates.len() as u64;
     let (creature_ai, _) = super::vmangos_creature_ai(dump, args)?;
-    let (_, without_source) =
-        event_requirements(dump, &quests.entries, &creature_ai.quest_event_entries)?;
+    let credit_sources = with_taming_rod_quests(dump, &creature_ai.quest_event_entries)?;
+    let (_, without_source) = event_requirements(dump, &quests.entries, &credit_sources)?;
     let (scripts, script_findings) = script_rows(
         dump,
         &Givers::read(dump, args)?,

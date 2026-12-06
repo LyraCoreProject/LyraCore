@@ -1186,11 +1186,20 @@ path = "module/tests/retaliation.rs"
 function = "retaliation_strikes_back_at_a_melee_ability_hit"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "SPELL_EFFECT_QUEST_COMPLETE, effect 16, completes nothing: the spell family imports it as E_SCRIPTED, which the Module does not run. vmangos Spell::EffectQuestComplete meets the quest's event objective for a Character target. 51 spells carry it, with 55 effects, in the pinned World Source's spell_template at build 5875. Arathi Basin gives its Control quests' credit without the spell."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectQuestComplete; module/src/battleground/arathi.rs node_occupied"
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_quest_complete_effect_imports_with_the_quest_it_completes"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_taming_rods_aura_casts_its_credit_spell_at_the_beast_when_the_channel_ends"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "a_quest_complete_effect_meets_no_event_without_the_quest_or_for_a_failed_quest"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "SPELL_AURA_MOD_TAUNT (aura 11) imports as an A_FLAG that forces no victim, so the 16 spells that taunt only through it, among them Mocking Blow (6 ranks), Challenging Shout 1161 and Challenging Roar 5209, change no creature's target. 20 spells carry aura 11; the other 4, such as Taunt 355, taunt through effect 114."

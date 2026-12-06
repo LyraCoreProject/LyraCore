@@ -59,13 +59,13 @@ use lyracore_shared::spell::taxonomy::{
     E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE,
     E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT,
     E_JUDGEMENT, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET,
-    E_POWER_BURN, E_RECALL_HOME, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT,
-    E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT,
-    E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_THREAT, E_TRIGGER, E_WEAPON_STRIKE,
-    M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID,
-    P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY,
-    P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK, P_SKILL_LINE,
-    P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_MOUNTED, SPEED_MOVE,
+    E_POWER_BURN, E_QUEST_COMPLETE, E_RECALL_HOME, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
+    E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
+    E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_THREAT, E_TRIGGER,
+    E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
+    P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
+    P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
+    P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_MOUNTED, SPEED_MOVE,
     SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPELL_ATTR_PASSIVE,
     SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY,
     T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA,
@@ -482,7 +482,7 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_DUEL | E_SUMMON_OBJECT => (misc as i32, P_GAMEOBJECT_ENTRY),
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
         E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
-        E_SEND_EVENT => (misc as i32, P_RAW),
+        E_SEND_EVENT | E_QUEST_COMPLETE => (misc as i32, P_RAW),
         _ => (0, P_NONE),
     }
 }
@@ -807,6 +807,7 @@ struct SpellHeader {
     school_mask: u8,
     is_negative: bool,
     channeled: bool,
+    duration_ms: u32,
 }
 
 struct ResolvedEffect {
@@ -1027,6 +1028,7 @@ fn push_spell_header_row(
         school_mask,
         is_negative,
         channeled,
+        duration_ms,
     }
 }
 
@@ -1171,6 +1173,7 @@ fn push_spell_effect_rows(
                 .map_or(s.effect_trigger_spell[i], |cast| cast.friend),
         };
         let trigger_spell = spell_overrides::channel_target_cast(trigger_spell)
+            .or(spell_overrides::taming_rod_cast(spell_id))
             .filter(|_| kind == A_PERIODIC_TRIGGER)
             .unwrap_or(trigger_spell);
         let learn_kind = lyracore_shared::trainer::learn_kind(kind, target);
@@ -1531,6 +1534,15 @@ fn resolve_effect_kind(
         E_TRIGGER if channeled && period_ms > 0 => A_PERIODIC_TRIGGER,
         _ => kind,
     };
+    // A taming rod's Aura casts its credit spell once, at the end of its channel, as Tame Beast's.
+    let (kind, period_ms, p0, p0_kind) = if aura == AuraMod::Dummy
+        && is_aura_effect(effect_id)
+        && spell_overrides::taming_rod_cast(s.id).is_some()
+    {
+        (A_PERIODIC_TRIGGER, header.duration_ms, 0, P_RAW)
+    } else {
+        (kind, period_ms, p0, p0_kind)
+    };
     ResolvedEffect {
         kind,
         p0,
@@ -1778,6 +1790,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_DISMISS_PET => "E_DISMISS_PET",
         E_DRAIN_HAPPINESS => "E_DRAIN_HAPPINESS",
         E_SEND_EVENT => "E_SEND_EVENT",
+        E_QUEST_COMPLETE => "E_QUEST_COMPLETE",
         E_CAST_FRIEND_OR_FOE => "E_CAST_FRIEND_OR_FOE",
         E_SUMMON_HOSTILE => "E_SUMMON_HOSTILE",
         E_DISTRACT => "E_DISTRACT",
@@ -2929,6 +2942,76 @@ pub(crate) mod tests {
         assert_eq!(effect(18378, 0), (0xc1, 8, 0, true));
         assert_eq!(effect(12956, 2), (0xc2, 3, 0, true));
         assert_eq!(effect(430, 0), (0xc1, 42, 0, true));
+    }
+
+    #[test]
+    #[ignore = "requires LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
+    fn actual_taming_rods_charm_the_beast_and_complete_their_quest_when_the_channel_ends() {
+        let path = std::env::var("LYRACORE_VMANGOS_SQLITE").unwrap();
+        let client = std::env::var("LYRACORE_TEST_DBC").unwrap();
+        let source = crate::world_source::WorldSource::open(Path::new(&path)).unwrap();
+        // vmangos SpellAuras.cpp's rod list, and the quest each credit spell's effect 16 names.
+        let rods = [
+            (19548, 19597, 6085),
+            (19674, 19677, 6064),
+            (19687, 19676, 6084),
+            (19688, 19678, 6061),
+            (19689, 19679, 6087),
+            (19692, 19680, 6088),
+            (19693, 19684, 6063),
+            (19694, 19681, 6062),
+            (19696, 19682, 6083),
+            (19697, 19683, 6082),
+            (19699, 19685, 6101),
+            (19700, 19686, 6102),
+        ];
+        let ids: Vec<u32> = rods
+            .iter()
+            .flat_map(|&(rod, credit, _)| [rod, credit])
+            .collect();
+        let plan = selected_world_plan(&source, &client, &ids, &[]).unwrap();
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p_0,p_0_kind,p_1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
+        for sql in plan
+            .loads
+            .iter()
+            .filter(|load| load.table == "game_spell_effect")
+            .flat_map(TableLoad::insert_sql)
+        {
+            db.execute_batch(&sql).unwrap();
+        }
+        let effect = |spell: u32, index: u32| {
+            let sql = "SELECT kind, target, period_ms, trigger_spell, p_0, p_1 \
+                FROM game_spell_effect WHERE spell_id = ?1 AND effect_index = ?2";
+            db.query_row(sql, [spell, index], |row| {
+                Ok((
+                    row.get::<_, u8>(0)?,
+                    row.get::<_, u8>(1)?,
+                    row.get::<_, u32>(2)?,
+                    row.get::<_, u32>(3)?,
+                    row.get::<_, i32>(4)?,
+                    row.get::<_, i32>(5)?,
+                ))
+            })
+            .unwrap()
+        };
+        for (rod, credit, quest) in rods {
+            assert_eq!(
+                effect(rod, 1),
+                (A_PERIODIC_TRIGGER, T_TARGET_ENEMY, 20_000, credit, 0, 0),
+                "rod {rod}"
+            );
+            assert_eq!(
+                effect(credit, 0),
+                (A_CONTROL, T_TARGET_ENEMY, 0, 0, M_CHARM, 6),
+                "credit {credit}"
+            );
+            assert_eq!(
+                effect(credit, 1),
+                (E_QUEST_COMPLETE, T_SELF, 0, 0, quest as i32, 0),
+                "credit {credit}"
+            );
+        }
     }
 
     fn imported_spell_fixture(
@@ -4251,6 +4334,57 @@ pub(crate) mod tests {
         );
     }
 
+    fn taming_rod_fixture(id: u32) -> Vec<GameSpellEffect> {
+        let mut dbc = fixture_tables();
+        // Tame Ice Claw Bear 19548: a channel of a threat effect and a Dummy Aura at the beast.
+        dbc.spells = vec![Spell {
+            id,
+            name: "Taming rod fixture".to_string(),
+            attributes_ex1: 0x4,
+            duration: 1,
+            effect: [63, 6, 0],
+            effect_aura: [0, 4, 0],
+            effect_base_points: [9, 0, 0],
+            implicit_target_a: [6, 6, 0],
+            ..Default::default()
+        }];
+        derive_spell_rows(&dbc, &[], &[]).unwrap().0.effects
+    }
+
+    #[test]
+    fn a_taming_rods_aura_casts_its_credit_spell_at_the_beast_when_the_channel_ends() {
+        let effects = taming_rod_fixture(19548);
+        let aura = effects.iter().find(|e| e.effect_index == 1).unwrap();
+        assert_eq!(
+            (aura.kind, aura.target, aura.period_ms, aura.trigger_spell),
+            (A_PERIODIC_TRIGGER, T_TARGET_ENEMY, 12_000, 19597)
+        );
+        let other = taming_rod_fixture(10);
+        let dummy = other.iter().find(|e| e.effect_index == 1).unwrap();
+        assert_eq!((dummy.kind, dummy.trigger_spell), (A_FLAG, 0));
+    }
+
+    #[test]
+    fn a_quest_complete_effect_imports_with_the_quest_it_completes() {
+        let mut dbc = fixture_tables();
+        // Tame Ice Claw Bear 19597's effect 2 completes quest 6085 for its caster.
+        dbc.spells = vec![Spell {
+            id: 10,
+            name: "Quest complete fixture".to_string(),
+            duration: 1,
+            effect: [16, 0, 0],
+            effect_misc_value: [6085, 0, 0],
+            implicit_target_a: [1, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = &rows.effects[0];
+        assert_eq!(
+            (effect.kind, effect.target, effect.p0, effect.p0_kind),
+            (E_QUEST_COMPLETE, T_SELF, 6085, P_RAW)
+        );
+    }
+
     #[test]
     fn a_persistent_area_aura_at_the_database_location_imports_at_its_target_position() {
         // Heated Ground (22191 to 22202) aims at TARGET 17 then 16.
@@ -5032,6 +5166,7 @@ pub(crate) mod tests {
         assert_eq!(instant_effect_to_kind(33), E_OPEN_LOCK);
         assert_eq!(instant_effect_to_kind(59), E_OPEN_LOCK);
         assert_eq!(instant_effect_to_kind(36), E_LEARN_SPELL);
+        assert_eq!(instant_effect_to_kind(16), E_QUEST_COMPLETE);
     }
 
     #[test]
