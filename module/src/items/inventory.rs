@@ -831,16 +831,13 @@ pub(crate) fn can_receive(
     let mut held = owned_items(ctx, owner_guid);
     held.retain(|item| leaving.iter().all(|gone| gone.guid != item.guid));
     arriving.iter().all(|item| {
-        let Some(slot) = ctx
-            .db
-            .game_item_template()
-            .entry()
-            .find(item.entry)
-            .and_then(|template| {
-                free_slots_in(ctx, owner_guid, &held, &template)
-                    .first()
-                    .copied()
-            })
+        // A missing template is no full inventory: delivery fails on it and rolls the request back.
+        let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {
+            return true;
+        };
+        let Some(slot) = free_slots_in(ctx, owner_guid, &held, &template)
+            .first()
+            .copied()
         else {
             return false;
         };
