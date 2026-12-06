@@ -4,7 +4,9 @@ use lyracore_package_delta::ids::{
     is_fixture_reserved_spell_id, is_fixture_reserved_trainer_id, is_operator_spell_id,
     is_package_spell_id, is_package_trainer_id, packed_spell_effect_id,
 };
-use lyracore_shared::spell::taxonomy::{EffectKind, P_RAW, P_SPELL_ID, T_GROUND_AREA_AT_CASTER};
+use lyracore_shared::spell::taxonomy::{
+    EffectKind, P_RAW, P_SPELL_ID, T_GROUND_AREA_AT_TARGET_POSITION,
+};
 use spacetimedb::{reducer, table, ReducerContext, SpacetimeType, Table};
 
 use crate::game_item_template;
@@ -156,7 +158,7 @@ fn check_children(
             return Err("invalid or duplicate effect key".into());
         }
         if EffectKind::try_from(row.kind).is_err()
-            || row.target > T_GROUND_AREA_AT_CASTER
+            || row.target > T_GROUND_AREA_AT_TARGET_POSITION
             || (row.p0_kind > 16 && row.p0_kind != P_RAW)
             || ![
                 row.per_level,

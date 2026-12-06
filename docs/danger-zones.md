@@ -707,6 +707,31 @@ The private `game_transport_boarding` table starts empty, so a Passenger aboard 
 no boarding point: if a crossing to another Shard refuses it for its size, it goes to a graveyard
 of its team. The table is in `MANIFEST_EXCLUDE`, so Transfer blobs do not change.
 
+### Publishing this release
+
+This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs, and the terrain and navigation
+Geometry Generations. Publish it once, in this order:
+
+1. Close gameplay. The Party, Guild and Auction notes need it: a command still queued in an old
+   outbox could land after a newer one sent as a Peer Call.
+2. Publish every World Shard, then the Realm Shard, in one window; publish A of every step is in
+   this one Module. World Shards go first so that no Realm Fan-out reaches a World Shard that cannot
+   run it ([Realm Fan-outs](#realm-fan-outs)).
+3. Run [After every publish](#after-every-publish). Reimport terrain and navigation when you choose;
+   until then each map keeps its legacy rows ([Legacy terrain](#legacy-terrain), [Legacy
+   navigation](#legacy-navigation)).
+4. Open gameplay.
+5. Later, publish B of steps 2 and 3, in one client-breaking publish with gameplay closed ([Party
+   outbox removal](#party-outbox-removal)).
+
+The notes for this release, each of which this order satisfies: [Realm projection outbox
+removal](#realm-projection-outbox-removal), [Presence outbox removal](#presence-outbox-removal) and
+[Profile outbox removal](#profile-outbox-removal) (step 3); [Mail](#mail-outbox-removal), [Realm
+communication](#realm-communication-outbox-removal), [Instance](#instance-outbox-removal),
+[Auction](#auction-outbox-removal), [Guild](#guild-outbox-removal) and [Party](#party-outbox-removal)
+outbox removal (step 2); [Realm Fan-outs](#realm-fan-outs); and, for step 4.1, [a stuck
+Transfer](character-transfer.md#a-stuck-transfer), which adds no publish order.
+
 ### Realm projection outbox removal
 
 The Realm Shard sends Groups, guilds, memberships, profiles and Package guild invitations to World
@@ -850,6 +875,35 @@ lease until the entry expires. Publish the Realm Shard and its World Shards toge
 
 Publish B deletes the five outboxes, their receivers and result reducers.
 
+### Realm Fan-outs
+
+Realm chat lines and guild events that every member gets alike go as one `game_world_fan_out` row
+per World Shard ([Fan-out](../CONTEXT.md#chat)) instead of one `game_world_delivery` row per
+recipient. The publish adds four private tables (`game_realm_fan_out`, `game_world_fan_out`,
+`game_realm_fan_out_retry`, `game_realm_fan_out_lane`) and the reducer `idc_world_fan_out`,
+removes nothing, and disconnects no client. `game_world_delivery` and its receiver stay, for
+replies to one Character and for rows queued before the publish, which still deliver.
+
+A Realm Shard on this release sends Fan-outs that a World Shard on an older Module cannot run (it
+has no `idc_world_fan_out`); they are refused, retried and expire after 15 seconds, so that World
+Shard's Characters hear no Realm chat or guild events. A Realm Shard on an older Module still sends
+one delivery per recipient, which a World Shard on this release runs. So:
+
+- When the publish also carries ADR 0010 step 2 or 3, as this release does, follow [Publishing
+  this release](#publishing-this-release): all Shards together, with gameplay closed, World Shards
+  first.
+- From a release that already has steps 2 and 3, publishing the World Shards first and the Realm
+  Shard after, with gameplay open, loses no line.
+
+A World Shard that is down holds the head row of its lane, so the host keeps every later row for
+it; each one expires there unread when it returns, and fresh lines wait behind them. The Realm
+Shard keeps at most 1,000 Fan-outs without a result per World Shard
+(`SELECT world, queued, dropped FROM game_realm_fan_out_lane`) and drops new lines to it past
+that, so its cost during a long outage is at most 1,000 rows of at most about 32 KB each. When the
+World Shard returns, its Characters hear new lines once the backlog drains, about two seconds at
+the measured lane rate; the lines spoken while it was down are lost, as they would be for a
+Character who was offline.
+
 ### Party outbox removal
 
 Group requests, Realm chat lines, Meeting Stone requests, the first leg of an Instance reset and
@@ -972,6 +1026,15 @@ Reimport `spell` before play resumes; until then an effect 27 without periodic d
 Hurricane's slow, Frost Trap Aura, Flare and Explosive Trap Effect, keeps the old shape. A Package
 Delta emitted from an older Base Snapshot writes the old shape; emit it again from a Base Snapshot
 of this revision. Reimport `creatures` to fill `immune_to_area`.
+
+### Ground Area trigger and target position migration
+
+No column changes, so the publish disconnects no client. The private `game_spell_target_position`
+table starts empty. Reimport `spell` and `spellmeta` before play resumes: until the `spell`
+reimport, the periodic trigger of Frost Trap Aura, Air Bubbles and Summoning Portal keeps its old
+kind and the area gives no Aura for it, and Heated Ground keeps `T_GROUND_AREA_AT_CASTER`; until the
+`spellmeta` reimport, a `T_GROUND_AREA_AT_TARGET_POSITION` area finds no position and lands on its
+cast target or caster. No repair is needed.
 
 ### Group join reset migration
 
