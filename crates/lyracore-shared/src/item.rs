@@ -59,6 +59,17 @@ pub enum ItemRefusal {
     CouldntSplitItems,
     AlreadyLooted,
     OnlyAmmoGoesHere,
+    EquippedCantBeWrapped,
+    WrappedCantBeWrapped,
+    BagsCantBeWrapped,
+    BoundCantBeWrapped,
+    StackableCantBeWrapped,
+    UniqueCantBeWrapped,
+    /// An item cast refused with SMSG_CAST_RESULT; `reason` is the Module's cast Refusal code.
+    CastRefused {
+        spell: u32,
+        reason: u8,
+    },
     Internal,
 }
 
@@ -88,6 +99,13 @@ impl ItemRefusal {
             Self::CouldntSplitItems => "item:couldnt_split_items",
             Self::AlreadyLooted => "item:already_looted",
             Self::OnlyAmmoGoesHere => "item:only_ammo_goes_here",
+            Self::EquippedCantBeWrapped => "item:equipped_cant_be_wrapped",
+            Self::WrappedCantBeWrapped => "item:wrapped_cant_be_wrapped",
+            Self::BagsCantBeWrapped => "item:bags_cant_be_wrapped",
+            Self::BoundCantBeWrapped => "item:bound_cant_be_wrapped",
+            Self::StackableCantBeWrapped => "item:stackable_cant_be_wrapped",
+            Self::UniqueCantBeWrapped => "item:unique_cant_be_wrapped",
+            Self::CastRefused { .. } => "item:cast_refused",
             Self::Internal => "item:internal",
         }
     }

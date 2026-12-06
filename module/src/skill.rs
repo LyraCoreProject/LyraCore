@@ -728,6 +728,34 @@ pub(crate) fn gain_profession_skill(
     orange: u32,
     gray: u32,
 ) {
+    roll_skill_point(ctx, guid, line, |current| {
+        skillup_chance_bp(current, orange, gray)
+    });
+}
+
+/// The skill point vmangos `Player::UpdateGatherSkill` may give for a lock that needs `required`.
+pub(crate) fn gain_lock_skill(ctx: &ReducerContext, guid: u64, line: u32, required: u32) {
+    roll_skill_point(ctx, guid, line, |current| {
+        gathering_chance_bp(current, required)
+    });
+}
+
+// vmangos SkillGainChance with its default orange, yellow, green and grey rates.
+fn gathering_chance_bp(current: u32, required: u32) -> u32 {
+    match current.saturating_sub(required) {
+        0..25 => 10_000,
+        25..50 => 7_500,
+        50..100 => 2_500,
+        _ => 0,
+    }
+}
+
+fn roll_skill_point(
+    ctx: &ReducerContext,
+    guid: u64,
+    line: u32,
+    chance_bp: impl FnOnce(u32) -> u32,
+) {
     let current = ctx
         .db
         .game_player_skill()
@@ -736,7 +764,7 @@ pub(crate) fn gain_profession_skill(
         .find(|s| s.skill_line == line)
         .map(|s| s.current as u32)
         .unwrap_or(0);
-    if ctx.random::<u32>() % 10_000 < skillup_chance_bp(current, orange, gray) {
+    if ctx.random::<u32>() % 10_000 < chance_bp(current) {
         let Some(new_current) = raise_skill(ctx, guid, line) else {
             return;
         };
@@ -1141,6 +1169,20 @@ pub fn debug_reseed_skills(ctx: &ReducerContext, character_guid: u64) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lock_teaches_less_the_further_the_skill_is_above_it() {
+        for (current, chance) in [
+            (1, 10_000),
+            (94, 10_000),
+            (95, 7_500),
+            (120, 2_500),
+            (169, 2_500),
+            (170, 0),
+        ] {
+            assert_eq!(gathering_chance_bp(current, 70), chance, "{current}");
+        }
+    }
 
     #[test]
     fn riding_is_neither_a_combat_line_nor_a_profession() {

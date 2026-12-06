@@ -11,7 +11,7 @@ use lyracore_shared::loot_roll as roll;
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{game_native_player, Rollback, Unhandled};
-use crate::loot::{LootRefusal, OpenItemRefusal};
+use crate::loot::{LootRefusal, OpenItemRefusal, OpenedItem};
 use crate::{game_corpse_loot, game_item_template, game_world_entity, Refusal};
 
 fn items(ctx: &ReducerContext, target: u64, guid: u64) -> Vec<codec::LootItemView> {
@@ -171,12 +171,19 @@ fn open_item(
             cause,
         )
     })?;
-    crate::loot::open_item(ctx, &looter, item).map_err(|refusal| {
+    let opened = crate::loot::open_item(ctx, &looter, item).map_err(|refusal| {
         Rollback::reply(
             inventory_failure(open_item_failure(refusal, item_guid)),
             refusal.as_tag(),
         )
     })?;
+    if opened == OpenedItem::Loot {
+        show_item_window(ctx, connection, guid, item_guid);
+    }
+    Ok(())
+}
+
+fn show_item_window(ctx: &ReducerContext, connection: ConnectionId, guid: u64, item_guid: u64) {
     let money = crate::loot::purse(ctx, item_guid);
     show(
         ctx,
@@ -186,7 +193,12 @@ fn open_item(
         money,
         &items(ctx, item_guid, guid),
     );
-    Ok(())
+}
+
+pub(crate) fn show_item(ctx: &ReducerContext, guid: u64, item_guid: u64) {
+    if let Some(player) = super::world_session(ctx, guid) {
+        show_item_window(ctx, player.connection_id, guid, item_guid);
+    }
 }
 
 fn release(ctx: &ReducerContext, connection: ConnectionId, guid: u64, current: u64) {

@@ -1151,6 +1151,19 @@ seconds after the publish. Character Transfer does not carry it.
 `game_pending_spell_impact` gains a `by_caster` index, which SpacetimeDB builds in the publish. No
 reimport or repair is needed.
 
+### Lockpicking and gift wrap migration
+
+`game_item_dynflags` (Character-owned) and `game_item_wrapper` (Row Loader table of the `items`
+family) are new tables. No column is added and no table removed, so World Sessions stay connected,
+and `debug_repair_after_publish` is not needed.
+
+Reimport the `items` and `spell` families. Until then wrapping answers "item not found", and Pick
+Lock and a skeleton key answer "bad targets" on every lockbox, because an old OPEN_LOCK effect names
+no lock type.
+
+`game_item_dynflags` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. An older destination refuses a
+blob that names it, so update every World Shard before moving active World Sessions.
+
 ### Party area Aura migration
 
 The private `game_area_aura_source` and `game_area_aura_copy` tables start empty. Run

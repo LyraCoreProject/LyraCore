@@ -953,6 +953,9 @@ walk that keeps only some slots seeks them instead of reading every Item the Cha
 the page that follows it. A query follows `next_page` until it reaches 0 or a page it already sent,
 and a page the table lacks reads "Item page missing.".
 
+`game_item_wrapper` is `item_template.wrapped_gift`: the gift entry a wrapping paper makes. A paper
+also needs the template flag 0x200, which its gift entry carries too.
+
 ### Repair cost (`module/src/items/tables.rs`)
 
 `game_durability_cost` holds `DurabilityCosts.dbc` as one row per item level and multiplier column:
@@ -1101,6 +1104,12 @@ spending the last charge or deleting the item deletes it earlier.
 Item has spent, by `item_guid` with its `owner_guid`. No row means the Item holds its template
 charges. Only an Item that cannot stack keeps a row, as vmangos stores charges only on such an
 Item. It is private and Character-owned; deleting the Item deletes it.
+
+`game_item_dynflags` (`module/src/items/dynflags.rs`) holds what an Item's `ITEM_FIELD_FLAGS` adds
+to its binding: that it was picked open, or that it is a gift, with the entry inside and who wrapped
+it. No row means neither. A gift is the same Item under its gift entry until it is opened. Trade and
+buyback keep the row. Mail and the Auction House cannot, so they refuse a gift, and a picked lockbox
+they carry arrives locked.
 
 `game_gameobject_ritual` (`module/src/gameobject.rs`) holds a type-18 template's vmangos
 summoning-ritual data: the participants it needs, the spell its owner then casts, the channel spell

@@ -97,6 +97,9 @@ pub struct ItemInstanceView {
     pub owner_guid: u64,
     pub contained_guid: Option<u64>,
     pub soulbound: bool,
+    pub unlocked: bool,
+    /// Who wrapped the item; zero for an item that is no gift.
+    pub gift_creator_guid: u64,
     pub slot: u8,
     pub stack_count: u32,
     pub durability: u32,
@@ -442,7 +445,8 @@ pub fn build_inventory_refusal(
         },
         ItemRefusal::NotRightNow
         | ItemRefusal::SpellCooldown(_)
-        | ItemRefusal::NoChargesRemain(_) => SMSG_INVENTORY_CHANGE_FAILURE::CantDoRightNow {
+        | ItemRefusal::NoChargesRemain(_)
+        | ItemRefusal::CastRefused { .. } => SMSG_INVENTORY_CHANGE_FAILURE::CantDoRightNow {
             item1,
             item2,
             bag_type_subclass,
@@ -458,6 +462,40 @@ pub fn build_inventory_refusal(
             bag_type_subclass,
         },
         ItemRefusal::OnlyAmmoGoesHere => SMSG_INVENTORY_CHANGE_FAILURE::OnlyAmmoCanGoHere {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+        ItemRefusal::EquippedCantBeWrapped => {
+            SMSG_INVENTORY_CHANGE_FAILURE::EquippedCantBeWrapped {
+                item1,
+                item2,
+                bag_type_subclass,
+            }
+        }
+        ItemRefusal::WrappedCantBeWrapped => SMSG_INVENTORY_CHANGE_FAILURE::WrappedCantBeWrapped {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+        ItemRefusal::BagsCantBeWrapped => SMSG_INVENTORY_CHANGE_FAILURE::BagsCantBeWrapped {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+        ItemRefusal::BoundCantBeWrapped => SMSG_INVENTORY_CHANGE_FAILURE::BoundCantBeWrapped {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+        ItemRefusal::StackableCantBeWrapped => {
+            SMSG_INVENTORY_CHANGE_FAILURE::StackableCantBeWrapped {
+                item1,
+                item2,
+                bag_type_subclass,
+            }
+        }
+        ItemRefusal::UniqueCantBeWrapped => SMSG_INVENTORY_CHANGE_FAILURE::UniqueCantBeWrapped {
             item1,
             item2,
             bag_type_subclass,
@@ -556,6 +594,19 @@ pub fn build_buy_bank_slot_result(result: BuyBankSlotResult) -> SMSG_BUY_BANK_SL
     SMSG_BUY_BANK_SLOT_RESULT { result }
 }
 
+fn item_dynamic_flags(inst: &ItemInstanceView) -> u32 {
+    // vmangos ITEM_DYNFLAG_BINDED, _UNLOCKED and _WRAPPED.
+    u32::from(inst.soulbound)
+        | u32::from(inst.unlocked) << 2
+        | u32::from(inst.gift_creator_guid != 0) << 3
+}
+
+pub fn build_item_flags_values(inst: &ItemInstanceView) -> (u16, Vec<u8>) {
+    let mut mask = UpdateMaskValues::new();
+    mask.set_u32(idx::ITEM_FLAGS, item_dynamic_flags(inst));
+    build_values_update_raw(inst.guid, &mask)
+}
+
 pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
     let mut fields = UpdateMaskValues::new();
     fields
@@ -567,13 +618,16 @@ pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
             idx::ITEM_CONTAINED,
             inst.contained_guid.unwrap_or(inst.owner_guid),
         )
-        .set_u32(idx::ITEM_FLAGS, u32::from(inst.soulbound))
+        .set_u32(idx::ITEM_FLAGS, item_dynamic_flags(inst))
         .set_u32(idx::ITEM_STACK_COUNT, inst.stack_count.max(1))
         .set_u32(idx::ITEM_DURABILITY, inst.durability)
         .set_u32(idx::ITEM_MAXDURABILITY, inst.max_durability)
         .set_u32(idx::ITEM_SPELL_CHARGES, inst.spell_charges[0] as u32)
         .set_u32(idx::ITEM_TEXT_ID, inst.item_text_id)
         .set_u32(idx::ITEM_ENCHANTMENT, inst.enchantment);
+    if inst.gift_creator_guid != 0 {
+        fields.set_u64(idx::ITEM_GIFTCREATOR, inst.gift_creator_guid);
+    }
     let kind = if inst.container_slots > 0 {
         fields.set_u32(idx::CONTAINER_NUM_SLOTS, u32::from(inst.container_slots));
         ObjectKind::Container

@@ -728,6 +728,7 @@ fn gather_commit_side(
 struct Leaving {
     spent_charges: u32,
     enchantment: Option<crate::items::temporary_enchantment::PausedEnchantment>,
+    dynflags: Option<crate::items::dynflags::ItemDynFlags>,
 }
 
 fn deliver_item(
@@ -743,6 +744,7 @@ fn deliver_item(
         .entry()
         .find(inst.entry)
         .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
+    crate::items::dynflags::carry(ctx, leaving.dynflags, guid, recipient.guid);
     crate::items::store_instance_state(
         ctx,
         recipient.guid,
@@ -833,6 +835,7 @@ fn run_trade_commit(
                     .map(|inst| Leaving {
                         spent_charges: crate::items::spent_charges(ctx, inst.guid),
                         enchantment: crate::items::temporary_enchantment::pause(ctx, inst.guid),
+                        dynflags: crate::items::dynflags::of(ctx, inst.guid),
                     })
                     .collect()
             };

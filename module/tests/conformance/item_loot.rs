@@ -1,14 +1,35 @@
+use std::io::Cursor;
+use std::time::{Duration, Instant};
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, M_FEAR, M_POLY, M_ROOT, M_STUN, P_MECHANIC, T_SELF,
+    A_CONTROL, E_OPEN_LOCK, M_FEAR, M_POLY, M_ROOT, M_STUN, P_MECHANIC, P_RAW, T_SCRIPTED, T_SELF,
 };
 use lyracore_test_support::{Field, ReducerConnection, Standalone};
+use wow_world_messages::vanilla::{
+    ClientMessage, SpellCastTargets, SpellCastTargets_SpellCastTargetFlags,
+    SpellCastTargets_SpellCastTargetFlags_Item, CMSG_CAST_SPELL,
+};
+use wow_world_messages::Guid;
 
 use super::buy_in_slot::{delivered_until, request};
 use super::{enter, fixture};
 
 const CMSG_OPEN_ITEM: u32 = 0x0ac;
+const CMSG_CAST_SPELL_OPCODE: u32 = 0x12e;
+const CMSG_WRAP_ITEM: u32 = 0x1d3;
+const SMSG_CAST_RESULT: u16 = 0x130;
+const ALREADY_OPEN: u8 = 0x06;
+const LOW_CASTLEVEL: u8 = 0x2c;
+const STACKABLE_CANT_BE_WRAPPED: u8 = 43;
+const ITEM_FLAG_WRAPPER: u32 = 0x200;
+const LOCKPICKING: u32 = 633;
+const PICK_LOCK: u32 = 5_093_092;
+const WRAPPING_PAPER: u32 = 900_504;
+const GIFT: u32 = 900_505;
+const TRINKET: u32 = 900_506;
+const LOCKBOX_COPPER: u32 = 41;
 const CMSG_GAMEOBJ_USE: u32 = 0x0b1;
 const CMSG_AUTOSTORE_LOOT_ITEM: u32 = 0x108;
 const CMSG_LOOT_MONEY: u32 = 0x15e;
@@ -443,6 +464,157 @@ impl Stage {
     }
 }
 
+impl Stage {
+    /// A level 20 Character with `skill` Lockpicking, a Pick Lock fixture and a lockbox of skill 70.
+    fn lockbox(&mut self, skill: u32) -> (u64, u8) {
+        let character = self.character.to_string();
+        self.shard
+            .assert_call("debug_set_level", &[&character, "20"]);
+        self.shard.assert_call(
+            "debug_set_skill",
+            &[&character, &LOCKPICKING.to_string(), &skill.to_string()],
+        );
+        self.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &PICK_LOCK),
+                ("name", &"Pick Lock fixture"),
+                ("school_mask", &1u8),
+                ("cast_time_ms", &200u32),
+                ("spell_level", &1),
+            ],
+        );
+        self.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(PICK_LOCK, 0)),
+                ("spell_id", &PICK_LOCK),
+                ("kind", &E_OPEN_LOCK),
+                ("base_points", &5),
+                ("target", &T_SCRIPTED),
+                ("p_0", &1),
+                ("p_0_kind", &P_RAW),
+            ],
+        );
+        self.shard
+            .assert_call("debug_learn_spell", &[&character, &PICK_LOCK.to_string()]);
+        self.lootable_template(LOCKBOX, LOCKBOX_LOCK, LOCKBOX_COPPER);
+        self.shard.insert_row(
+            "game_lock",
+            &[
+                ("id", &900_503),
+                ("lock_id", &LOCKBOX_LOCK),
+                ("index", &0),
+                ("kind", &2),
+                ("property", &LOCKPICKING),
+                ("required_skill", &70),
+            ],
+        );
+        let lockbox = self.grant(LOCKBOX);
+        self.connection.drain_packets();
+        lockbox
+    }
+
+    fn pick(&mut self, item: u64) -> Vec<(u16, Vec<u8>)> {
+        let mut frame = Vec::new();
+        CMSG_CAST_SPELL {
+            spell: PICK_LOCK,
+            targets: SpellCastTargets {
+                target_flags: SpellCastTargets_SpellCastTargetFlags::new_item(
+                    SpellCastTargets_SpellCastTargetFlags_Item::Item {
+                        item: Guid::new(item),
+                    },
+                ),
+            },
+        }
+        .write_unencrypted_client(&mut Cursor::new(&mut frame))
+        .unwrap();
+        // A client frame is a two-byte size and a four-byte opcode before the body.
+        request(
+            &mut self.connection,
+            CMSG_CAST_SPELL_OPCODE,
+            frame[6..].to_vec(),
+        )
+    }
+
+    /// `packets` and those that follow, until a Loot Window on `source` is among them.
+    fn until_window(
+        &mut self,
+        mut packets: Vec<(u16, Vec<u8>)>,
+        source: u64,
+    ) -> Vec<(u16, Vec<u8>)> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline
+            && !packets.iter().any(|(opcode, body)| {
+                *opcode == SMSG_LOOT_RESPONSE && body[..8] == source.to_le_bytes()
+            })
+        {
+            let batch = self
+                .connection
+                .wait_for_packets(Duration::from_secs(1))
+                .unwrap();
+            packets.extend(
+                batch
+                    .into_iter()
+                    .filter_map(|packet| packet.opcode.map(|opcode| (opcode, packet.body))),
+            );
+        }
+        packets
+    }
+
+    fn lockpicking(&self) -> String {
+        self.shard.query_rows(&format!(
+            "SELECT * FROM game_player_skill WHERE character_guid = {} AND skill_line = {LOCKPICKING}",
+            self.character
+        ))[0]["current"]
+            .clone()
+    }
+
+    fn wrapping_templates(&self) {
+        for (entry, name, max_stack, flags) in [
+            (WRAPPING_PAPER, "Fixture paper", 20, ITEM_FLAG_WRAPPER),
+            (GIFT, "Fixture gift", 1, ITEM_FLAG_WRAPPER),
+            (TRINKET, "Fixture trinket", 1, 0),
+        ] {
+            self.shard.insert_row(
+                "game_item_template",
+                &[
+                    ("entry", &entry),
+                    ("class", &15),
+                    ("name", &name),
+                    ("max_stack", &max_stack),
+                    ("item_flags", &flags),
+                ],
+            );
+        }
+        self.shard.insert_row(
+            "game_item_wrapper",
+            &[("entry", &WRAPPING_PAPER), ("gift_entry", &GIFT)],
+        );
+    }
+
+    fn entry_of(&self, item: u64) -> String {
+        self.shard.query_rows(&format!(
+            "SELECT entry FROM game_item_instance WHERE guid = {item}"
+        ))[0]["entry"]
+            .clone()
+    }
+
+    fn wrap(&mut self, paper_slot: u8, item_slot: u8) -> Vec<(u16, Vec<u8>)> {
+        request(
+            &mut self.connection,
+            CMSG_WRAP_ITEM,
+            vec![BACKPACK, paper_slot, BACKPACK, item_slot],
+        )
+    }
+}
+
+fn cast_refused(reason: u8) -> (u16, Vec<u8>) {
+    let mut body = PICK_LOCK.to_le_bytes().to_vec();
+    body.extend([2, reason]);
+    (SMSG_CAST_RESULT, body)
+}
+
 fn release_response(source: u64) -> (u16, Vec<u8>) {
     let mut body = source.to_le_bytes().to_vec();
     body.push(1);
@@ -570,6 +742,87 @@ fn opening_a_lockbox_that_needs_lockpicking_answers_item_locked() {
             "SELECT source_guid FROM game_loot_money WHERE source_guid = {lockbox}"
         ))
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn picking_a_lockbox_opens_it_for_good_and_raises_lockpicking() {
+    let mut stage = stage("item-loot-pick-lock");
+    let (lockbox, slot) = stage.lockbox(90);
+
+    let started = stage.pick(lockbox);
+    let packets = stage.until_window(started, lockbox);
+
+    assert_eq!(window_money(&window(&packets, lockbox)), LOCKBOX_COPPER);
+    assert_eq!(stage.lockpicking(), "91");
+    stage.release(lockbox);
+    assert!(stage.pick(lockbox).contains(&cast_refused(ALREADY_OPEN)));
+    assert_eq!(
+        window_money(&window(&stage.open(slot), lockbox)),
+        LOCKBOX_COPPER
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn picking_a_lockbox_above_the_rogues_skill_is_refused() {
+    let mut stage = stage("item-loot-pick-lock-low");
+    let (lockbox, slot) = stage.lockbox(64);
+
+    assert!(stage.pick(lockbox).contains(&cast_refused(LOW_CASTLEVEL)));
+
+    assert_eq!(stage.lockpicking(), "64");
+    assert_eq!(stage.open(slot), [inventory_failure(ITEM_LOCKED, lockbox)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn opening_a_wrapped_gift_gives_the_item_back() {
+    let mut stage = stage("item-loot-gift");
+    stage.wrapping_templates();
+    let (_, paper_slot) = stage.grant(WRAPPING_PAPER);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET stack_count = 2 WHERE owner_guid = {} AND entry = {WRAPPING_PAPER}",
+        stage.character
+    ));
+    let (trinket, slot) = stage.grant(TRINKET);
+    stage.connection.drain_packets();
+
+    stage.wrap(paper_slot, slot);
+
+    assert_eq!(stage.entry_of(trinket), GIFT.to_string());
+    let paper = stage.shard.query_rows(&format!(
+        "SELECT stack_count FROM game_item_instance WHERE owner_guid = {} AND entry = {WRAPPING_PAPER}",
+        stage.character
+    ));
+    assert_eq!(paper[0]["stack_count"], "1");
+
+    stage.open(slot);
+
+    assert_eq!(stage.entry_of(trinket), TRINKET.to_string());
+    assert_eq!(stage.open_loot(), "0");
+    assert!(stage
+        .shard
+        .query_rows("SELECT item_guid FROM game_item_dynflags")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_stack_cannot_be_gift_wrapped() {
+    let mut stage = stage("item-loot-gift-stack");
+    stage.wrapping_templates();
+    let (_, paper_slot) = stage.grant(WRAPPING_PAPER);
+    let (jerky, slot) = stage.grant(FIXTURE_JERKY);
+    stage.connection.drain_packets();
+
+    assert_eq!(
+        stage.wrap(paper_slot, slot),
+        [inventory_failure(STACKABLE_CANT_BE_WRAPPED, jerky)]
+    );
+
+    assert_eq!(stage.entry_of(jerky), FIXTURE_JERKY.to_string());
+    assert_eq!(stage.held(WRAPPING_PAPER), 1);
 }
 
 #[test]
