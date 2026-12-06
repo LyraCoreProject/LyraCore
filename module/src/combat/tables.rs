@@ -174,6 +174,11 @@ pub(crate) fn ranged_sheet_values(
     }
 }
 
+/// vmangos CalculateMinMaxDamage: average projectile damage for each second of weapon delay.
+pub(super) fn ammunition_damage(damage_min: f32, damage_max: f32, delay_ms: u32) -> f32 {
+    (damage_min + damage_max) / 2.0 * (delay_ms as f32 / 1000.0)
+}
+
 pub(crate) fn player_swing_range_ap(ap: f32, attack_time_ms: u32) -> (u32, u32) {
     let bonus = attack_power_damage(ap, attack_time_ms);
     (UNARMED_BASE_MIN + bonus, UNARMED_BASE_MAX + bonus)
@@ -650,6 +655,14 @@ mod tests {
             ),
             (50, 18.0, 22.0)
         );
+    }
+
+    #[test]
+    fn ammunition_adds_its_average_damage_for_each_second_of_the_weapon_delay() {
+        // Rough Arrow (1 to 2) and Thorium Headed Arrow (17 to 18) on a 2.8 s bow.
+        assert!((ammunition_damage(1.0, 2.0, 2800) - 4.2).abs() < 0.0001);
+        assert!((ammunition_damage(17.0, 18.0, 2800) - 49.0).abs() < 0.0001);
+        assert!((ammunition_damage(17.0, 18.0, 2000) - 35.0).abs() < 0.0001);
     }
 
     #[test]

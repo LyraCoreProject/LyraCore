@@ -100,8 +100,7 @@ pub(crate) fn set_inactive(
     true
 }
 
-/// Records the chosen ammunition without the checks of `choose_ammo`, for the outfit a new
-/// Character starts with.
+/// Records the chosen ammunition without the checks of `choose_ammo` and refreshes the sheet.
 pub(crate) fn set_ammo(ctx: &ReducerContext, character_guid: u64, ammo_id: u32) {
     store(
         ctx,
@@ -110,6 +109,7 @@ pub(crate) fn set_ammo(ctx: &ReducerContext, character_guid: u64, ammo_id: u32) 
             ..state(ctx, character_guid)
         },
     );
+    crate::spell::recompute_sheet(ctx, character_guid);
 }
 
 /// vmangos `HandleSetAmmoOpcode` and `Player::SetAmmo`: 0 puts the ammunition away, otherwise the
