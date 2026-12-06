@@ -20,6 +20,16 @@ tests = [
     { path = "crates/lyracore-shared/src/quest.rs", function = "a_repeatable_quest_without_a_reward_or_with_the_deliver_more_flag_shows_no_repeat_sighting", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "each_start_sighting_has_its_own_mark", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "the_highest_numeric_status_wins", rung = "codec" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "a_breadcrumb_is_hidden_and_refused_once_its_target_is_taken", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "a_breadcrumb_waits_until_its_target_can_be_taken", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "an_auto_complete_quest_shows_the_blue_mark_before_it_is_taken", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "an_untaken_auto_complete_quest_marks_its_ender_as_complete", rung = "durable_module" },
+    { path = "crates/lyracore-shared/src/quest.rs", function = "a_breadcrumb_is_offered_only_while_its_target_can_be_taken", rung = "unit" },
+    { path = "crates/lyracore-shared/src/quest.rs", function = "a_target_closes_while_any_breadcrumb_to_it_is_in_the_log_unrewarded", rung = "unit" },
+    { path = "crates/lyracore-shared/src/quest.rs", function = "an_auto_complete_quest_shows_the_reward_sighting_from_its_minimum_level", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "an_untaken_auto_complete_quest_marks_its_ender_as_complete", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "the_quest_list_offers_an_auto_complete_quest_with_the_reward_icon_from_its_starter_only", rung = "codec" },
+    { path = "importer/src/world_import_quests_tests.rs", function = "acceptance_rows_keep_auto_complete_start_spells_and_breadcrumbs_to_imported_quests", rung = "unit" },
 ]
 
 [vmangos]
@@ -37,13 +47,19 @@ reason = "The mark follows the LyraCore failed-quest retry, which the maintainer
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp"
 
 [[known_gaps]]
-description = "An auto-complete quest (QuestMethod 0) shows no blue mark. vmangos GetDialogStatus gives DIALOG_STATUS_REWARD_REP to an auto-complete quest; the importer keeps no QuestMethod."
-path = "crates/lyracore-shared/src/quest.rs"
-symbol = "start_sighting"
-evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:524-527, 557-558."
+description = "A Character cannot turn in an auto-complete quest (Method 0) without taking it: vmangos CanRewardQuest lets the ender reward it untaken, and a giver with one such quest opens the request-items window. 681 of the 4,225 quests with a placed giver or ender are auto-complete, 411 of them repeatable; the mark and the quest list show them as ready, and the details window still asks for an accept."
+path = "module/src/quest.rs"
+symbol = "request_turn_in_quest"
+evidence = "vmangos d9173eca Player.cpp Player::CanRewardQuest, Player::CanCompleteQuest, Player::SendPreparedQuest. Counted against the pinned World Source at patch 10 for quests whose creature or GameObject giver has a spawn, because local imports are paused."
 
 [[known_gaps]]
-description = "The giver mark and quest list ignore breadcrumbs."
-path = "crates/lyracore-shared/src/quest.rs"
-symbol = "start_sighting"
-evidence = "vmangos d9173eca Player.cpp Player::CanSeeStartQuest; Compatibility Manifest quests.breadcrumb."
+description = "A disabled quest (Method 1 or 3, Quest::IsActive false) is still offered. 30 quests with a placed giver are disabled."
+path = "importer/src/world_import.rs"
+symbol = "build_quests"
+evidence = "vmangos d9173eca QuestDef.cpp Quest::Quest, Player.cpp Player::CanSeeStartQuest and Player::CanTakeQuest. Counted against the pinned World Source at patch 10 for quests whose creature or GameObject giver has a spawn, because local imports are paused."
+
+[[known_gaps]]
+description = "quests.breadcrumb-target-not-imported full-world 0, alliance-single not measured: A breadcrumb whose target quest has no placed giver in the profile keeps no acceptance row, so the Character is offered it whatever the target's rules say."
+path = "importer/src/world_import_quests.rs"
+symbol = "acceptance_rows"
+evidence = "Compatibility Manifest quests.breadcrumb-target-not-imported. All 23 breadcrumb targets at patch 10 have a placed giver in the full world, counted against the pinned World Source because local imports are paused; the alliance-single profile needs the importer's scope logic."

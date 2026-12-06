@@ -562,6 +562,7 @@ struct QuestEtl {
     reward_mail_template_ids: std::collections::HashSet<u64>,
     availability: Vec<Row>,
     prerequisites: Vec<Row>,
+    acceptance: Vec<Row>,
 }
 
 fn parse_creature_drops(
@@ -705,6 +706,7 @@ fn build_quests(
     let mut rew_choice_id: u64 = 1;
     let mut quest_obj_count: std::collections::HashMap<u64, u8> = std::collections::HashMap::new();
     let mut availability_rows = Vec::new();
+    let mut acceptance_sources = Vec::new();
     let quest_template_rows = parse_table(dump, "quest_template")?;
     let links = vmangos_quests::QuestLinks::read(&quest_template_rows)?;
     for row in quest_template_rows.iter() {
@@ -793,6 +795,12 @@ fn build_quests(
         let reward_spell_cast: u32 = row.number(qt::REW_SPELL_CAST)?;
         let exclusive_group: i32 = row.number(qt::EXCLUSIVE_GROUP)?;
         let max_level: u32 = row.number(qt::MAX_LEVEL)?;
+        acceptance_sources.push(vmangos_quests::AcceptanceSource {
+            entry,
+            auto_complete: row.number::<u32>(qt::METHOD)? == 0,
+            start_spell: row.number(qt::SRC_SPELL)?,
+            breadcrumb_for: row.number(qt::BREADCRUMB_FOR_QUEST_ID)?,
+        });
         if exclusive_group != 0 || max_level != 0 {
             availability_rows.push(
                 Row::new()
@@ -1000,6 +1008,7 @@ fn build_quests(
     emit_go_relations(&go_ends, 1);
 
     let prerequisites = links.prerequisite_rows(&valid_quests);
+    let acceptance = vmangos_quests::acceptance_rows(&acceptance_sources, &links, &valid_quests);
     Ok(QuestEtl {
         entries: valid_quests,
         templates: quest_rows,
@@ -1016,6 +1025,7 @@ fn build_quests(
         reward_mail_template_ids,
         availability: availability_rows,
         prerequisites,
+        acceptance,
     })
 }
 
@@ -2259,6 +2269,7 @@ fn quest_loads(quests: QuestEtl, mail_loot: Vec<Row>) -> Vec<TableLoad> {
         load("game_quest_reward_choice", quests.reward_choices),
         load("game_quest_availability", quests.availability),
         load("game_quest_prerequisite", quests.prerequisites),
+        load("game_quest_acceptance", quests.acceptance),
         load("game_creature_quest", quests.relations),
         load("game_gameobject_quest", quests.go_relations),
         load("game_quest_reward_mail", quests.reward_mail),

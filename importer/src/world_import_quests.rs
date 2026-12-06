@@ -17,7 +17,7 @@ use super::{
 struct QuestLink {
     prev: i64,
     next: i64,
-    breadcrumb: bool,
+    breadcrumb_for: u64,
 }
 
 /// Every source quest's `PrevQuestId`, `NextQuestId` and breadcrumb mark, imported or not.
@@ -32,7 +32,7 @@ impl QuestLinks {
                     QuestLink {
                         prev: row.number(qt::PREV_QUEST_ID)?,
                         next: row.number(qt::NEXT_QUEST_ID)?,
-                        breadcrumb: row.number::<u64>(qt::BREADCRUMB_FOR_QUEST_ID)? != 0,
+                        breadcrumb_for: row.number(qt::BREADCRUMB_FOR_QUEST_ID)?,
                     },
                 ))
             })
@@ -45,7 +45,7 @@ impl QuestLinks {
         let prev = self.0.get(&entry)?.prev;
         self.0
             .get(&prev.unsigned_abs())
-            .filter(|target| prev != 0 && !target.breadcrumb)
+            .filter(|target| prev != 0 && target.breadcrumb_for == 0)
             .map(|_| prev)
     }
 
@@ -95,6 +95,40 @@ impl QuestLinks {
             })
             .collect()
     }
+}
+
+/// One imported quest's `Method` 0, `SrcSpell` and `BreadcrumbForQuestId`.
+pub(super) struct AcceptanceSource {
+    pub entry: u64,
+    pub auto_complete: bool,
+    pub start_spell: u32,
+    pub breadcrumb_for: u64,
+}
+
+/// `game_quest_acceptance` rows; a breadcrumb to no quest or to a quest not imported is dropped.
+pub(super) fn acceptance_rows(
+    sources: &[AcceptanceSource],
+    links: &QuestLinks,
+    imported: &HashSet<u64>,
+) -> Vec<Row> {
+    sources
+        .iter()
+        .filter_map(|source| {
+            let target = source.breadcrumb_for;
+            let breadcrumb_for = if links.0.contains_key(&target) && imported.contains(&target) {
+                target
+            } else {
+                0
+            };
+            (source.auto_complete || source.start_spell != 0 || breadcrumb_for != 0).then(|| {
+                Row::new()
+                    .with("quest_entry", source.entry)
+                    .with("auto_complete", source.auto_complete)
+                    .with("start_spell", source.start_spell)
+                    .with("breadcrumb_for", breadcrumb_for)
+            })
+        })
+        .collect()
 }
 
 fn placed_creatures(dump: &impl TableRows, scope: &WorldImportScope) -> Result<HashSet<u64>> {
@@ -437,13 +471,15 @@ fn findings(
                 crate::conditions::unavailable(condition, conditions).is_some(),
             );
         }
-        for (column, code) in [
-            ("BreadcrumbForQuestId", "quests.breadcrumb"),
-            ("SrcSpell", "quests.start-spell"),
-            ("RewRepSpilloverMask", "quests.reputation-spillover-mask"),
-        ] {
-            add(code, row.number::<i64>(column)? != 0);
-        }
+        let breadcrumb_for: u64 = row.number(qt::BREADCRUMB_FOR_QUEST_ID)?;
+        add(
+            "quests.breadcrumb-target-not-imported",
+            breadcrumb_for != 0 && !quests.entries.contains(&breadcrumb_for),
+        );
+        add(
+            "quests.reputation-spillover-mask",
+            row.number::<i64>("RewRepSpilloverMask")? != 0,
+        );
         add(
             "quests.flags",
             row.number::<u32>("QuestFlags")? != 0 || row.number::<u32>("SpecialFlags")? & !3 != 0,
