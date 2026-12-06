@@ -71,7 +71,7 @@ The global creature tick covers every Instance without a dedicated tick row. Ope
 for a different cadence.
 
 `reap_instances` observes player occupancy once per minute. It stamps an empty Instance and reaps it
-after 30 minutes empty, or on the next empty observation when `reset_requested` is set. Re-entry
+after `INSTANCE_EMPTY_REAP_MICROS` empty, or on the next empty observation when `reset_requested` is set. Re-entry
 clears the stamp. Teardown removes population, encounter state, the dedicated tick row, Character
 bindings, and finally the lease.
 
@@ -84,14 +84,9 @@ creature corpse decay waits for open rolls to end first. On a despawn vmangos do
 `Group::CountTheRoll` drops the roll without a result, so resolving it at Instance teardown is a
 deliberate deviation in the `loot_collection` Feature Ledger entry.
 
-Teardown keeps player corpses. vmangos keeps a resurrectable corpse when its map unloads:
-`Map::UnloadAll` removes only corpses already queued for removal. `Player::TeleportTo` then revives
-a ghost that travels to its corpse's map, whatever the Instance
-([`Map.cpp`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp),
-[`Player.cpp`](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp)).
-After a wipe and a reset, the ghosts therefore revive at the entrance and enter the new run alive.
-A resurrectable corpse left in a reaped Instance turns to bones after three days, and bones go an
-hour after they form. On a Realm with an Instance Shard, the entrance revive does not reach such a
+Teardown keeps player corpses, as vmangos keeps a resurrectable corpse when its map unloads
+(`Map::UnloadAll`). After a wipe and a reset, the ghosts therefore revive at the entrance and enter
+the new run alive. On a Realm with an Instance Shard, the entrance revive does not reach such a
 corpse; the `death_and_resurrection` Feature Ledger entry records this gap.
 
 Each Instance copies its selected source spawn rows and waypoint routes. The copies own their death and
@@ -108,14 +103,11 @@ entry of a remote Shard also send `SMSG_RAID_GROUP_ONLY` with no countdown and e
 it on every far teleport through `Player::TeleportTo` and `MapManager::CanPlayerEnter`, so a refused
 summon shows no message here.
 
-Creature copies set bit 23 (`INSTANCE_POP_LOW_BAND` in `module/src/creatures/population.rs`) in
-the low field. This separates their identities from imported spawns and encounter wave allocation. A copy skips any guid that a spawn
-row or entity already holds, because dormant instance-zero spawns in the Operator Spawn Range and
-the Package Creature Range carry bit 23 too. GameObject copies use `0xF110 | bit46 | seq`, below the
-pool band and above static and debug identifiers.
+Creature copies set `INSTANCE_POP_LOW_BAND` (bit 23) in the low field, and skip any guid that a
+spawn row or entity already holds.
 
 A Character standing in a Group's dungeon Instance without membership, or in a solo run that
-neither it nor a member of its Group holds, gets a 60-second removal timer.
+neither it nor a member of its Group holds, gets a removal timer (`INSTANCE_REMOVAL_MS`).
 `reconcile_instance_removal` runs when membership or location changes, including login and Group
 projection. `expire_instance_removal` checks the rule again before moving the Character home.
 
@@ -125,10 +117,11 @@ All tables are private.
 
 `module/src/battleground/` runs battlegrounds as vmangos does at d9173eca. `queue.rs` is the
 Battleground Queue, `battle.rs` one battleground from its creation to its last Character's return,
-and `rules.rs` the interface a battleground type implements. `warsong.rs` is the only type so far.
-A new type implements `Rules` and gains an arm in `rules::of`. Arathi Basin and Alterac Valley
-also need changes to the queue and the lifecycle, which the `battleground_entry` Feature Ledger
-entry lists. [Battlegrounds](schema.md#battlegrounds) describes the tables.
+and `rules.rs` the interface a battleground type implements. `warsong.rs` is Warsong Gulch and
+`arathi.rs` Arathi Basin; `rewards.rs` holds the honor, reputation and Marks both give. A new type
+implements `Rules` and gains an arm in `rules::of`. Alterac Valley also needs changes to the queue
+and the lifecycle, which the `battleground_entry` Feature Ledger entry lists.
+[Battlegrounds](schema.md#battlegrounds) describes the tables.
 
 A battleground is an Instance of its map with no Instance Lease. The queue creates it through
 `create_instance` when both sides of one level bracket hold the type's minimum, and
@@ -146,16 +139,11 @@ partition. While it is inside, a Character holds the PvP Flag on any Realm type.
 that a Battleground Event shows and hides opens only when the battleground opens it.
 
 One scheduled table, `game_battleground_tick`, drives every deadline once a second. It exists only
-while a queue entry or a battleground does.
-
-| Moment | What happens |
-|---|---|
-| A queue changes | Free places of running battlegrounds fill first, newest battleground first, in join order. Then a new battleground starts if both sides hold the minimum. Two Groups of six or more that fit meet each other before the entries ahead of them. |
-| Invitation | The entry holds its places for 80 s. The client hears a reminder after 60 s. An unanswered entry leaves the queue. |
-| First arrival | The 2 min preparation starts, with a line at 1 min and at 30 s. |
-| Start | The gates open, the rules show what the battle needs, and the resurrection wave starts its 30 s cycle. The gates despawn 60 s later. |
-| A side stays below the minimum for 5 min | The battleground ends for the side that holds it, or for nobody. |
-| End | Every Character is revived and leaves combat. After 2 min the battleground returns everyone still inside. |
+while a queue entry or a battleground does. The deadlines are in `battle.rs` and `queue.rs`. When a
+queue changes, free places of running battlegrounds fill first, newest battleground first, in join
+order; two Groups of six or more that fit meet each other before the entries ahead of them. At the
+end the scoreboard is kept as it stands, and every Character is revived, leaves combat, earns its
+Mark of Honor and loses control of its movement.
 
 A Character leaves its battleground when it asks to, when it teleports to another map or Instance
 by any means, when its World Session ends, and when it is deleted. Leaving a battleground that has
@@ -188,9 +176,26 @@ A kill inside a battleground pays honor through `honor::character_died` like any
 attackers of one side share it as their Battleground Raid, not as their own Groups. The
 scoreboard counts kills as vmangos `BattleGround::HandleKillPlayer` does, whatever honor the kill
 paid: the killer gets a killing blow and an honorable kill, and each side mate within 74 yards an
-honorable kill. `rewards::grant` gives the bonus honor of a Warsong Gulch capture and win
-by level bracket through `honor::award_bonus`, and the scoreboard shows what was added. Marks of
-Honor, the capture reputation and the holiday amounts are not given.
+honorable kill. `rewards::grant` gives the bonus honor of a Warsong Gulch capture and win, and
+of an Arathi Basin win and every 330 resources, by level bracket through `honor::award_bonus`;
+the scoreboard shows what was added. A Warsong Gulch capture gives the side 35 reputation, and
+every 200 Arathi Basin resources 10. At the end the winners, and the losers of a battle that lasted
+ten minutes from the first arrival, earn the Marks of Honor of the template's win or lose spell.
+The Marks that the bags cannot hold come from the battlemaster by mail 15 minutes later. The
+holiday amounts are not given: Game Events carry no holiday.
+
+After the end a Character casts nothing: `native::cast` answers every cast with
+`SPELL_FAILED_DONT_REPORT`. `SMSG_CLIENT_CONTROL_UPDATE` takes its movement at the end, or on
+arrival after it, and the teleport out gives it back, as in vmangos.
+
+Arathi Basin keeps each node's state in `game_arathi_node`. An open-lock cast at a locked
+GameObject a battleground holds is a timed cast through the spell path; `game_battleground_opening`
+names the GameObject until `battleground::complete_opening` hands it to the rules as the cast
+completes. A claim or assault makes the node contested for a minute; the side that held it before
+can win it back at once. Each node's Battleground Event variant is its state. A ghost goes to the
+nearest node its side holds, else to its side's start graveyard, and a ghost waiting at a spirit
+guide that goes is released again. Holding four or five nodes gives the Control quests' event
+credit. The rules make fifteen buffs, three a node, and show one a node when the gates open.
 
 Battlegrounds run only on a Realm of one Shard. `battleground::offered` is false on a Shard that
 has a Realm Shard, and every battleground request there answers as it did before battlegrounds
@@ -199,10 +204,6 @@ on this realm." A queue and its battleground live in one Shard's tables, while t
 one bracket stand on several World Shards, and an Instance Shard hosts only dungeon Instance
 Leases. Lifting this needs the queue on the Realm Shard and a Transfer into the battleground's
 Shard.
-
-With `debug_reducers`, `debug_fill_battleground_queue` queues session-less Characters,
-`debug_accept_battleground_invitations` enters them, `debug_skip_battleground_preparation` opens
-the gates and `debug_end_battleground` ends a battleground for a side or for nobody.
 
 ## Dedicated Instance Shard
 
@@ -278,10 +279,9 @@ reservation protects a local world port until arrival, just as it protects a rem
 
 ### Upgrade an existing Realm
 
-Close gameplay, drain Transfers and reset requests and replies, and publish every Shard. The new nullable `world`
-column is end-appended to `game_instance_binding`; old rows use the unchanged default map owner.
-Existing admission payloads remain decodable, and IDC signatures and Host delivery layouts do not
-change. `game_instance_host` and `game_instance_placement` start empty.
+The `world` column on `game_instance_binding` is nullable; old rows use the unchanged default map
+owner. `game_instance_host` and `game_instance_placement` start empty. Close gameplay and drain
+Transfers and reset requests before you publish.
 
 ### Add Instance hosts
 
@@ -299,8 +299,8 @@ removed. Add hosts with gameplay closed and no grouped run left on the map:
    SELECT instance_id FROM game_instance WHERE map_id = <map> AND party_id != 0
    ```
 
-   The reaper removes a run about 30 minutes after it empties, or after 12 hours on a Shard whose
-   `game_config.hosts_instances` is off. Expect gameplay to stay closed for up to about 30 minutes.
+   The reaper removes a run `INSTANCE_EMPTY_REAP_MICROS` after it empties, or
+   `INSTANCE_LEASE_REAP_MICROS` after it on a Shard whose `game_config.hosts_instances` is off.
 2. On the Realm Shard and on every World Shard, call `operator_set_instance_host(<map>, <host>,
    true)` for each host. Register the map owner too if it should keep taking new runs. A World Shard
    that owns the map handles an entry itself unless it has a host row for the map, so every Shard
@@ -356,6 +356,5 @@ Reset work and its results travel as Peer Calls of the Instance kind. A reset ta
 the call or cannot run it answers the source unavailable at once, and the other targets answer as
 usual. Reset bindings include their hosting Shard; drain the kind's calls before upgrading their
 internal payload ([Instance outbox removal](danger-zones.md#instance-outbox-removal)).
-IDC signatures and Host delivery layouts are unchanged. Publish the Realm and every
-World before reopening gameplay. Raid lockouts, scheduled raid resets and dungeon difficulty
+IDC signatures and Host delivery layouts are unchanged. Raid lockouts, scheduled raid resets and dungeon difficulty
 selection remain outside this path.

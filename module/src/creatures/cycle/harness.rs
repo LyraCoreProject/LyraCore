@@ -171,6 +171,8 @@ struct Scenario {
     fears: RefCell<Vec<(u64, u64)>>,
     engaged: RefCell<HashSet<u64>>,
     routes: RefCell<HashMap<u64, Vec<Waypoint>>>,
+    patrols: RefCell<HashMap<u64, PatrolProgress>>,
+    movement_scripts: RefCell<Vec<(u64, u32)>>,
     homes: RefCell<HashMap<u64, Home>>,
     now_micros: Cell<u64>,
     rolls: RefCell<VecDeque<u32>>,
@@ -200,6 +202,7 @@ struct Scenario {
     casting: RefCell<HashSet<u64>>,
     channeling: RefCell<HashSet<u64>>,
     slowed: RefCell<HashSet<u64>>,
+    sessile: RefCell<HashSet<u64>>,
     not_ready: RefCell<HashSet<u32>>,
     eventai_spell_ranges: RefCell<HashMap<u32, u32>>,
     casts: RefCell<Vec<CastEffect>>,
@@ -240,6 +243,7 @@ struct Scenario {
     eventai_exclude_caster_spells: RefCell<HashSet<u32>>,
     eventai_quests_taken: RefCell<HashSet<(u64, u32)>>,
     eventai_running_events: RefCell<HashSet<u32>>,
+    eventai_held_conditions: RefCell<HashSet<(u32, Option<u64>)>>,
     eventai_areas: RefCell<HashMap<u64, u32>>,
     eventai_returning_home: RefCell<HashSet<u64>>,
     eventai_movement: RefCell<HashMap<u64, ScenarioMovement>>,
@@ -379,6 +383,13 @@ impl Scenario {
 
     fn eventai_game_event_running(self, event_entry: u32) -> Self {
         self.eventai_running_events.borrow_mut().insert(event_entry);
+        self
+    }
+
+    fn eventai_condition_held(self, id: u32, target: Option<u64>) -> Self {
+        self.eventai_held_conditions
+            .borrow_mut()
+            .insert((id, target));
         self
     }
 
@@ -965,13 +976,15 @@ impl Scenario {
     }
 
     fn route(self, guid: u64, waypoints: &[(u64, Point)]) -> Self {
-        self.routes.borrow_mut().insert(
-            guid,
-            waypoints
-                .iter()
-                .map(|(id, at)| Waypoint { id: *id, at: *at })
-                .collect(),
-        );
+        let route: Vec<_> = waypoints
+            .iter()
+            .map(|(id, at)| Waypoint::passing(*id, *at))
+            .collect();
+        self.detailed_route(guid, &route)
+    }
+
+    fn detailed_route(self, guid: u64, waypoints: &[Waypoint]) -> Self {
+        self.routes.borrow_mut().insert(guid, waypoints.to_vec());
         self
     }
 
@@ -985,7 +998,19 @@ impl Scenario {
     }
 
     fn home(self, guid: u64, at: Point, wanders: bool) -> Self {
-        self.homes.borrow_mut().insert(guid, Home { at, wanders });
+        self.homes.borrow_mut().insert(
+            guid,
+            Home {
+                at,
+                wanders,
+                wander_yd: 0.0,
+            },
+        );
+        self
+    }
+
+    fn wander_distance(self, guid: u64, wander_yd: f32) -> Self {
+        self.homes.borrow_mut().get_mut(&guid).unwrap().wander_yd = wander_yd;
         self
     }
 
@@ -1054,6 +1079,11 @@ impl Scenario {
 
     fn rooted(self, guid: u64) -> Self {
         self.frozen.borrow_mut().insert(guid);
+        self
+    }
+
+    fn sessile(self, guid: u64) -> Self {
+        self.sessile.borrow_mut().insert(guid);
         self
     }
 
@@ -1761,7 +1791,14 @@ impl EventAiWorld for Scenario {
             EventPredicate::GameEventNotRunning(event_entry) => {
                 !self.eventai_running_events.borrow().contains(&event_entry)
             }
+            EventPredicate::Condition(_) => false,
         }
+    }
+
+    fn eventai_condition_holds(&self, _creature_guid: u64, target: Option<u64>, id: u32) -> bool {
+        self.eventai_held_conditions
+            .borrow()
+            .contains(&(id, target))
     }
 
     fn eventai_in_zone_or_area(&self, unit: &EventAiUnit, zone_or_area_id: u32) -> bool {
@@ -2491,7 +2528,11 @@ impl IdleSink for Scenario {
                 intent.idle,
                 Some(IdleMovementIntent::RandomAroundCurrentPosition(_))
             ) {
-                return intent.anchor.map(|at| Home { at, wanders: true });
+                return intent.anchor.map(|at| Home {
+                    at,
+                    wanders: true,
+                    wander_yd: 0.0,
+                });
             }
             if matches!(
                 intent.idle,
@@ -2611,6 +2652,32 @@ impl IdleSink for Scenario {
     fn aim_at_waypoint(&mut self, guid: u64, waypoint_id: u64) {
         if let Some(c) = self.creatures.borrow_mut().get_mut(&guid) {
             c.wp_target = waypoint_id;
+        }
+    }
+    fn patrol_progress(&self, guid: u64) -> PatrolProgress {
+        self.patrols
+            .borrow()
+            .get(&guid)
+            .copied()
+            .unwrap_or_default()
+    }
+    fn patrol_step(&mut self, guid: u64, step: PatrolStep) {
+        let now_ms = (self.now_micros.get() / 1000) as u32;
+        if let Some(c) = self.creatures.borrow_mut().get_mut(&guid) {
+            c.wp_target = step.cursor;
+            if step.hold_ms != 0 {
+                c.leg_ends_ms = now_ms.wrapping_add(step.hold_ms);
+            }
+        }
+        if let Some(facing) = step.facing {
+            let at = self.at(guid).at;
+            PursuitSink::face(self, guid, at, facing);
+        }
+        self.patrols.borrow_mut().insert(guid, step.progress);
+        if step.script_id != 0 {
+            self.movement_scripts
+                .borrow_mut()
+                .push((guid, step.script_id));
         }
     }
     fn teleport(&mut self, guid: u64, at: Point) {
@@ -3157,6 +3224,7 @@ impl PursuitSink for Scenario {
                     last_move_ms: c.last_move_ms,
                     routing: self.is_routing(f.attacker),
                     leg: legs.iter().find(|l| l.guid == f.attacker).cloned(),
+                    sessile: self.sessile.borrow().contains(&f.attacker),
                 })
             })
             .collect()
@@ -3691,7 +3759,8 @@ fn a_dedicated_firing_advances_only_its_instance_splines() {
 fn a_later_pass_reads_the_advanced_position_not_the_leg_start() {
     let mut w = wolf_mid_flight(HALF_WAY)
         .awake([WOLF])
-        .route(WOLF, &[(1, p(-4.0, 0.0, 10.0)), (2, p(11.0, 0.0, 10.0))]);
+        .route(WOLF, &[(1, p(-4.0, 0.0, 10.0)), (2, p(11.0, 0.0, 10.0))])
+        .walking_to(WOLF, 99);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
@@ -3798,6 +3867,97 @@ fn a_displaced_patroller_converges_then_resumes_ordinary_patrolling() {
         ),
         (p(0.0, 0.0, 10.0), 15900, now_ms + 15900),
         "once close, patrolling resumes one held leg to the waypoint"
+    );
+}
+
+fn patroller_at_its_first_point(first: Waypoint) -> Scenario {
+    Scenario::new(HALF_WAY)
+        .creature(WOLF, p(0.0, 0.0, 10.0))
+        .awake([WOLF])
+        .detailed_route(WOLF, &[first, Waypoint::passing(2, p(10.0, 0.0, 10.0))])
+        .walking_to(WOLF, 1)
+}
+
+fn fire(w: &mut Scenario, after_micros: u64) {
+    w.advance_clock(after_micros);
+    let tick = w.tick(true, catch_all());
+    run_cycle(w, tick);
+}
+
+#[test]
+fn a_patroller_arriving_at_a_waypoint_faces_waits_and_starts_its_script() {
+    let mut w = patroller_at_its_first_point(Waypoint {
+        wait_ms: 3000,
+        facing: Some(1.5),
+        script_id: 7,
+        ..Waypoint::passing(1, p(0.0, 0.0, 10.0))
+    });
+    fire(&mut w, 0);
+
+    let now_ms = (HALF_WAY / 1000) as u32;
+    let turns: Vec<_> = w
+        .effects()
+        .iter()
+        .map(|e| (e.facing, e.facing_angle))
+        .collect();
+    assert_eq!(
+        (
+            turns,
+            w.at(WOLF).wp_target,
+            w.at(WOLF).leg_ends_ms,
+            w.movement_scripts.borrow().clone(),
+            w.patrol_progress(WOLF).reached,
+        ),
+        (vec![(true, 1.5)], 2, now_ms + 3000, vec![(WOLF, 7)], 1),
+        "arrival turns to the point's facing, holds for its wait and starts its script once"
+    );
+
+    fire(&mut w, 1_000_000);
+    assert_eq!(w.effects().len(), 1, "a waiting patrol throws nothing");
+
+    fire(&mut w, 2_000_000);
+    assert_eq!(
+        w.effects().last().map(|e| e.dest),
+        Some(p(10.0, 0.0, 10.0)),
+        "the wait over, it walks to the next point"
+    );
+}
+
+#[test]
+fn a_patroller_wanders_around_a_waypoint_for_its_wait_then_returns_and_goes_on() {
+    let mut w = patroller_at_its_first_point(Waypoint {
+        wait_ms: 5000,
+        wander_yd: 3.0,
+        ..Waypoint::passing(1, p(0.0, 0.0, 10.0))
+    })
+    .rolls([1, 0, u32::MAX]);
+    fire(&mut w, 0);
+    assert_eq!(
+        (w.effects().len(), w.at(WOLF).wp_target),
+        (0, 1),
+        "arrival starts the wander and keeps the cursor on the point"
+    );
+
+    fire(&mut w, 500_000);
+    assert_eq!(
+        w.effects().last().map(|e| e.dest),
+        Some(p(3.0, 0.0, 10.0)),
+        "it wanders within the point's distance"
+    );
+
+    fire(&mut w, 5_000_000);
+    assert_eq!(
+        w.effects().last().map(|e| e.dest),
+        Some(p(0.0, 0.0, 10.0)),
+        "the wait over, it walks back to the point"
+    );
+
+    fire(&mut w, 2_000_000);
+    let now_ms = (w.now_micros.get() / 1000) as u32;
+    assert_eq!(
+        (w.at(WOLF).wp_target, w.at(WOLF).leg_ends_ms),
+        (2, now_ms + 1000),
+        "back at the point, it stands a second before the next leg"
     );
 }
 
@@ -3922,6 +4082,32 @@ fn an_idle_creature_that_holds_its_post_never_loiters() {
     assert!(
         w.effects().is_empty(),
         "an IDLE-movement creature stays on its post"
+    );
+}
+
+#[test]
+fn a_spawns_wander_distance_is_the_radius_it_loiters_in() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
+        .wander_distance(WOLF, 3.0)
+        .rolls([0, 0, u32::MAX]);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    let effect = w.effects()[0];
+    assert_eq!((effect.dest, effect.run), (p(3.0, 0.0, 10.0), false));
+}
+
+#[test]
+fn a_creature_inside_a_wander_distance_longer_than_the_leash_is_home() {
+    let mut w = idle_wolf(p(0.0, 20.0, 10.0), true)
+        .wander_distance(WOLF, 25.0)
+        .rolls([99]);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    assert!(
+        w.effects().is_empty(),
+        "20 yd out is past the default leash and inside a 25 yd wander"
     );
 }
 
@@ -4675,6 +4861,22 @@ fn assert_running_legs_to(w: &Scenario, want: &[Point], why: &str) {
             "{why}: expected a running leg to {want:?}, got {leg:?}"
         );
     }
+}
+
+#[test]
+fn a_sessile_creature_turns_to_its_victim_and_never_runs_to_it() {
+    let mut w = wolf_fighting(p(0.0, 15.0, 10.0))
+        .sessile(WOLF)
+        .awake([WOLF]);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+
+    assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
+    let effects = w.effects();
+    assert!(
+        !effects.is_empty() && effects.iter().all(|effect| effect.facing),
+        "{effects:?}"
+    );
 }
 
 #[test]

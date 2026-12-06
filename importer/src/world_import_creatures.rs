@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use lyracore_shared::constants::{creature_immunity, creature_spawn_flags, creature_traits};
+
 use super::*;
 use crate::world_source::Row;
 
@@ -332,6 +334,62 @@ fn level_stats(
         .collect()
 }
 
+/// vmangos `CreatureStaticFlags` bits and the `constants::creature_traits` bit each imports as.
+const STATIC_FLAGS_1_TRAITS: [(u32, u32); 7] = [
+    (0x0000_0002, creature_traits::NO_KILL_XP),
+    (STATIC_FLAG_UNKILLABLE, creature_traits::UNKILLABLE),
+    (0x0000_0100, creature_traits::SESSILE),
+    (
+        STATIC_FLAG_NO_AUTOMATIC_REGEN,
+        creature_traits::NO_REGENERATION,
+    ),
+    (0x0000_0800, creature_traits::DESPAWNS_INSTANTLY),
+    (0x0010_0000, creature_traits::NO_MELEE),
+    (STATIC_FLAG_IGNORE_COMBAT, creature_traits::IGNORES_SIGHT),
+];
+const STATIC_FLAGS_2_TRAITS: [(u32, u32); 1] = [(0x0000_0010, creature_traits::NO_CRUSHING_BLOWS)];
+/// vmangos `CreatureFlagsExtra`: `NO_AGGRO`, `KEEP_POSITIVE_AURAS_ON_EVADE`, `APPEAR_DEAD` and
+/// `NO_TARGET`.
+const EXTRA_FLAGS_TRAITS: [(u32, u32); 4] = [
+    (0x0000_0002, creature_traits::IGNORES_SIGHT),
+    (0x0000_1000, creature_traits::KEEPS_POSITIVE_AURAS),
+    (0x0000_4000, creature_traits::APPEARS_DEAD),
+    (0x0002_0000, creature_traits::IGNORES_SIGHT),
+];
+const STATIC_FLAG_UNKILLABLE: u32 = 0x0000_0008;
+const STATIC_FLAG_NO_AUTOMATIC_REGEN: u32 = 0x0000_0400;
+const STATIC_FLAG_IGNORE_COMBAT: u32 = 0x0200_0000;
+
+fn mapped_traits(flags: u32, map: &[(u32, u32)]) -> u32 {
+    map.iter()
+        .filter(|(flag, _)| flags & flag != 0)
+        .fold(0, |traits, (_, bit)| traits | bit)
+}
+
+const fn mapped_flags(map: &[(u32, u32)]) -> u32 {
+    let (mut flags, mut at) = (0, 0);
+    while at < map.len() {
+        flags |= map[at].0;
+        at += 1;
+    }
+    flags
+}
+
+// Counts bits vmangos never reads as read; IGNORE_COMBAT is built only in part.
+const STATIC_FLAGS_1_READ: u32 =
+    0x51e1_4270 | 0x1 | 0x4 | (mapped_flags(&STATIC_FLAGS_1_TRAITS) & !STATIC_FLAG_IGNORE_COMBAT);
+const STATIC_FLAGS_2_READ: u32 = 0x8 | 0x1 | mapped_flags(&STATIC_FLAGS_2_TRAITS);
+const EXTRA_FLAGS_READ: u32 = 0x14 | mapped_flags(&EXTRA_FLAGS_TRAITS);
+// A disabled spawn is not retained.
+const SPAWN_FLAG_DISABLED: u32 = 0x2;
+const IMMUNITY_FLAGS_READ: u32 = CREATURE_IMMUNITY_AOE
+    | creature_immunity::TAUNT
+    | creature_immunity::MOD_STAT
+    | creature_immunity::MOD_CAST_SPEED
+    | creature_immunity::DISEASE
+    | creature_immunity::POISON
+    | creature_immunity::CURSE;
+
 fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findings) -> Result<()> {
     let extra = row.number::<u32>("flags_extra")?;
     if !row
@@ -341,27 +399,342 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
     {
         finding(findings, "creatures.script", entry);
     }
-    if !row.optional_text("auras")?.unwrap_or_default().is_empty() {
-        finding(findings, "creatures.auras", entry);
-    }
     if row.number::<u32>("static_flags1")? & 0x60 & !restored != 0 {
         finding(findings, "creatures.scripted-immunity", entry);
     }
-    if row.number::<u32>("static_flags1")? & !0x51e1_4270 != 0
-        || row.number::<u32>("static_flags2")? & !8 != 0
+    if row.number::<u32>("static_flags1")? & !STATIC_FLAGS_1_READ != 0
+        || row.number::<u32>("static_flags2")? & !STATIC_FLAGS_2_READ != 0
     {
         finding(findings, "creatures.static-behavior", entry);
     }
-    if extra & !0x14 != 0 {
+    if extra & !EXTRA_FLAGS_READ != 0
+        || row.number::<u32>("totem_spell_id")? != 0
+        || row.number::<u32>("immunity_flags")? & !IMMUNITY_FLAGS_READ != 0
+    {
         finding(findings, "creatures.template-behavior", entry);
     }
-    for name in ["spawn_spell_id", "totem_spell_id"] {
-        if row.number::<u32>(name)? != 0 {
-            finding(findings, "creatures.template-behavior", entry);
+    Ok(())
+}
+
+/// The spells of a World Source `auras` list, and whether all of it fits the four columns.
+fn rest_auras(text: &str) -> ([u32; 4], bool) {
+    let mut auras = [0; 4];
+    let mut whole = true;
+    for (at, token) in text.split_whitespace().enumerate() {
+        match (auras.get_mut(at), token.parse::<u32>()) {
+            (Some(slot), Ok(spell)) => *slot = spell,
+            _ => whole = false,
         }
     }
-    if row.number::<u32>("immunity_flags")? & !CREATURE_IMMUNITY_AOE != 0 {
-        finding(findings, "creatures.template-behavior", entry);
+    (auras, whole)
+}
+
+/// Names the template's rest and behaviour columns on `loaded`, and reports what they cannot hold.
+/// `has_events` says the World Source gives the template EventAI events.
+fn with_template_behavior(
+    row: &Row,
+    entry: u64,
+    has_events: bool,
+    loaded: crate::load::Row,
+    findings: &mut Findings,
+) -> Result<crate::load::Row> {
+    let (auras, whole) = rest_auras(row.optional_text("auras")?.unwrap_or_default());
+    if !whole {
+        finding(
+            findings,
+            "creatures.auras",
+            format!("creature_template:{entry}"),
+        );
+    }
+    let mut damage_school: u8 = row.number("damage_school")?;
+    if damage_school > 6 {
+        damage_school = 0;
+    }
+    Ok(loaded
+        .with("mount_display_id", row.number::<u32>("mount_display_id")?)
+        .with("aura_1", auras[0])
+        .with("aura_2", auras[1])
+        .with("aura_3", auras[2])
+        .with("aura_4", auras[3])
+        .with("damage_school", damage_school)
+        .with(
+            "immunity_flags",
+            row.number::<u32>("immunity_flags")? & !CREATURE_IMMUNITY_AOE,
+        )
+        .with("spawn_spell_id", row.number::<u32>("spawn_spell_id")?)
+        .with("traits", template_traits(row, entry, has_events, findings)?))
+}
+
+// A script is what ends an unkillable creature, and the Module runs no ending script.
+fn template_traits(
+    row: &Row,
+    entry: u64,
+    has_events: bool,
+    findings: &mut Findings,
+) -> Result<u32> {
+    let mut traits = mapped_traits(row.number("static_flags1")?, &STATIC_FLAGS_1_TRAITS)
+        | mapped_traits(row.number("static_flags2")?, &STATIC_FLAGS_2_TRAITS)
+        | mapped_traits(row.number("flags_extra")?, &EXTRA_FLAGS_TRAITS);
+    let scripted = !row
+        .optional_text("script_name")?
+        .unwrap_or_default()
+        .is_empty();
+    if traits & creature_traits::UNKILLABLE != 0 && (scripted || has_events) {
+        traits &= !creature_traits::UNKILLABLE;
+        finding(findings, "creatures.unkillable-script", entry);
+    }
+    Ok(traits)
+}
+
+/// What a spawn carries beyond its place: its own `creature` columns and its `creature_addon` row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SpawnRest {
+    pub(crate) wander_distance: f32,
+    pub(crate) respawn_max_secs: u32,
+    pub(crate) spawn_flags: u32,
+    pub(crate) health_percent: u8,
+    pub(crate) mana_percent: u8,
+    pub(crate) stand_state: u8,
+    pub(crate) sheath_state: u8,
+    pub(crate) emote_state: u32,
+    pub(crate) mount_display_id: i32,
+    pub(crate) auras: [u32; 4],
+}
+
+impl Default for SpawnRest {
+    fn default() -> Self {
+        Self {
+            wander_distance: 0.0,
+            respawn_max_secs: 0,
+            spawn_flags: 0,
+            health_percent: 100,
+            mana_percent: 100,
+            stand_state: 0,
+            sheath_state: 1,
+            emote_state: 0,
+            mount_display_id: -1,
+            auras: [0; 4],
+        }
+    }
+}
+
+impl SpawnRest {
+    /// Names each column that differs from its published default on `loaded`.
+    pub(crate) fn name_on(&self, mut loaded: crate::load::Row) -> crate::load::Row {
+        let plain = Self::default();
+        if self.wander_distance != plain.wander_distance {
+            loaded = loaded.with("wander_distance", self.wander_distance);
+        }
+        if self.respawn_max_secs != plain.respawn_max_secs {
+            loaded = loaded.with("respawn_max_secs", self.respawn_max_secs);
+        }
+        if self.spawn_flags != plain.spawn_flags {
+            loaded = loaded.with("spawn_flags", self.spawn_flags);
+        }
+        if self.health_percent != plain.health_percent {
+            loaded = loaded.with("health_percent", self.health_percent);
+        }
+        if self.mana_percent != plain.mana_percent {
+            loaded = loaded.with("mana_percent", self.mana_percent);
+        }
+        if self.stand_state != plain.stand_state {
+            loaded = loaded.with("stand_state", self.stand_state);
+        }
+        if self.sheath_state != plain.sheath_state {
+            loaded = loaded.with("sheath_state", self.sheath_state);
+        }
+        if self.emote_state != plain.emote_state {
+            loaded = loaded.with("emote_state", self.emote_state);
+        }
+        if self.mount_display_id != plain.mount_display_id {
+            loaded = loaded.with("mount_display_id", self.mount_display_id);
+        }
+        for (column, spell) in ["aura_1", "aura_2", "aura_3", "aura_4"]
+            .into_iter()
+            .zip(self.auras)
+        {
+            if spell != 0 {
+                loaded = loaded.with(column, spell);
+            }
+        }
+        loaded
+    }
+}
+
+fn whole_percent(percent: f32) -> u8 {
+    percent.clamp(0.0, 100.0).round() as u8
+}
+
+/// Each retained spawn's rest that differs from a plain one, by source guid.
+fn spawn_rests(
+    dump: &impl TableRows,
+    retained: &HashSet<u64>,
+    findings: &mut Findings,
+) -> Result<HashMap<u64, SpawnRest>> {
+    let mut rests = HashMap::new();
+    let mut unhealing = HashMap::new();
+    for row in dump.rows("creature_template")?.iter() {
+        if row.number::<u32>("static_flags1")? & STATIC_FLAG_NO_AUTOMATIC_REGEN != 0 {
+            unhealing.insert(
+                row.number::<u64>("entry")?,
+                row.number::<u32>("unit_class")?,
+            );
+        }
+    }
+    for row in dump.rows("creature")?.iter() {
+        let guid: u64 = row.number("guid")?;
+        let entry: u64 = row.number("id")?;
+        if entry == 0 {
+            finding(findings, "creatures.spawn-entry-zero", guid);
+        }
+        if !retained.contains(&guid) {
+            continue;
+        }
+        let mut rest = SpawnRest::default();
+        let spawn_flags: u32 = row.number("spawn_flags")?;
+        rest.spawn_flags = spawn_flags & !SPAWN_FLAG_DISABLED;
+        if spawn_flags & !(SPAWN_FLAG_DISABLED | creature_spawn_flags::RANDOM_RESPAWN_TIME) != 0 {
+            finding(findings, "creatures.spawn-flags", guid);
+        }
+        let (min, max): (i64, i64) = (
+            row.number("spawntimesecsmin")?,
+            row.number("spawntimesecsmax")?,
+        );
+        match u32::try_from(max) {
+            Ok(max) if i64::from(max) > min && min >= 0 => rest.respawn_max_secs = max,
+            _ if max != min => finding(findings, "creatures.respawn-range", guid),
+            _ => {}
+        }
+        // vmangos `ObjectMgr::LoadCreatures` refills a spawn whose template regenerates.
+        if let Some(&unit_class) = unhealing.get(&entry) {
+            let health: f32 = row.number("health_percent")?;
+            // vmangos loads a spawn at 0 percent health dead.
+            if health <= 0.0 {
+                finding(findings, "creatures.spawn-resources", guid);
+            } else {
+                rest.health_percent = whole_percent(health);
+            }
+            // A warrior holds no mana to start short of.
+            if unit_class != 1 {
+                rest.mana_percent = whole_percent(row.number("mana_percent")?);
+            }
+        }
+        let wander: f32 = row.number("wander_distance")?;
+        // vmangos `LoadCreatures` drops the wander distance of a spawn that does not wander.
+        if row.number::<u8>("movement_type")? == 1 && wander.is_finite() && wander > 0.0 {
+            rest.wander_distance = wander;
+        }
+        if row.number::<f32>("visibility_mod")? != 0.0 {
+            finding(findings, "creatures.spawn-distance", guid);
+        }
+        if rest != SpawnRest::default() {
+            rests.insert(guid, rest);
+        }
+    }
+    for row in dump.rows("creature_addon")?.iter() {
+        let guid: u64 = row.number("guid")?;
+        if !retained.contains(&guid) {
+            continue;
+        }
+        let rest: &mut SpawnRest = rests.entry(guid).or_default();
+        let (stand, sheath): (u8, u8) = (row.number("stand_state")?, row.number("sheath_state")?);
+        // vmangos `MAX_UNIT_STAND_STATE` is 9 and `MAX_SHEATH_STATE` 3.
+        if stand < 9 && sheath < 3 {
+            rest.stand_state = stand;
+            rest.sheath_state = sheath;
+        } else {
+            finding(findings, "creatures.addon-state", guid);
+        }
+        rest.emote_state = row.number("emote_state")?;
+        rest.mount_display_id = row.number::<i32>("mount_display_id")?.max(-1);
+        let (auras, whole) = rest_auras(row.optional_text("auras")?.unwrap_or_default());
+        rest.auras = auras;
+        if !whole {
+            finding(
+                findings,
+                "creatures.auras",
+                format!("creature_addon:{guid}"),
+            );
+        }
+        if row.number::<u32>("display_id")? != 0 {
+            finding(findings, "creatures.addon-display", guid);
+        }
+        if row.number::<i32>("equipment_id")? >= 0 {
+            finding(findings, "creatures.addon-equipment", guid);
+        }
+        if *rest == SpawnRest::default() {
+            rests.remove(&guid);
+        }
+    }
+    Ok(rests)
+}
+
+/// The rest spells that cost a creature nothing: those that hold an Aura, and Dual Wield.
+/// An unchanneled periodic trigger imports as one instant trigger and holds none.
+fn complete_rest_spells(dump: &impl TableRows) -> Result<HashSet<u32>> {
+    // vmangos SPELL_EFFECT_APPLY_AURA and its area forms, and SPELL_AURA_PERIODIC_TRIGGER_SPELL.
+    const AURA_EFFECTS: [u32; 5] = [6, 35, 119, 128, 129];
+    const PERIODIC_TRIGGER_SPELL: u32 = 23;
+    // vmangos `Spell::EffectDualWield` acts on a player alone.
+    const DUAL_WIELD_EFFECT: u32 = 40;
+    let columns = [
+        "entry",
+        "attributesEx",
+        "effect1",
+        "effect2",
+        "effect3",
+        "effectApplyAuraName1",
+        "effectApplyAuraName2",
+        "effectApplyAuraName3",
+    ];
+    let mut complete = HashSet::new();
+    for row in dump.columns("spell_template", &columns)?.iter() {
+        let channeled =
+            row.number::<u32>("attributesEx")? & crate::spell::ATTR_EX1_CHANNELED_MASK != 0;
+        for slot in 1..=3 {
+            let effect: u32 = row.number(&format!("effect{slot}"))?;
+            let aura: u32 = row.number(&format!("effectApplyAuraName{slot}"))?;
+            let holds =
+                AURA_EFFECTS.contains(&effect) && (channeled || aura != PERIODIC_TRIGGER_SPELL);
+            if holds || effect == DUAL_WIELD_EFFECT {
+                complete.insert(row.number::<u32>("entry")?);
+            }
+        }
+    }
+    Ok(complete)
+}
+
+/// Reports each kept template and retained addon row that names a rest spell holding no Aura.
+fn unheld_rest_aura_findings(
+    dump: &impl TableRows,
+    entries: &HashSet<u64>,
+    retained: &HashSet<u64>,
+    findings: &mut Findings,
+) -> Result<()> {
+    let mut named = Vec::new();
+    for (table, key, kept) in [
+        ("creature_template", "entry", entries),
+        ("creature_addon", "guid", retained),
+    ] {
+        for row in dump.rows(table)?.iter() {
+            let id: u64 = row.number(key)?;
+            let (auras, _) = rest_auras(row.optional_text("auras")?.unwrap_or_default());
+            if kept.contains(&id) && auras != [0; 4] {
+                named.push((format!("{table}:{id}"), auras));
+            }
+        }
+    }
+    if named.is_empty() {
+        return Ok(());
+    }
+    let complete = complete_rest_spells(dump)?;
+    for (key, auras) in named {
+        if auras
+            .iter()
+            .any(|spell| *spell != 0 && !complete.contains(spell))
+        {
+            finding(findings, "creatures.auras", key);
+        }
     }
     Ok(())
 }
@@ -465,6 +838,11 @@ fn templates(
     let mut defenses = Vec::new();
     let mut equipment = Vec::new();
     let choices = equipment_choices(dump)?;
+    let scripted_entries = dump
+        .rows("creature_ai_events")?
+        .iter()
+        .map(|row| row.number("creature_id"))
+        .collect::<Result<HashSet<u64>>>()?;
     for row in dump.rows("creature_template")?.iter() {
         let entry: u64 = row.number("entry")?;
         if u32::try_from(entry).is_ok_and(lyracore_package_delta::ids::is_operator_template_id) {
@@ -578,44 +956,46 @@ fn templates(
         else {
             unreachable!("fields names 14 columns")
         };
-        templates.push(
-            crate::load::Row::new()
-                .with("entry", entry)
-                .with("name", row.text("name")?)
-                .with("subname", row.optional_text("subname")?.unwrap_or_default())
-                .with("display_id", display)
-                .with("level", min)
-                .with("health", health)
-                .with("faction_template", faction)
-                .with("npc_flags", npc_flags)
-                .with("unit_flags", unit)
-                .with("creature_type", creature_type)
-                .with("creature_family", creature_family)
-                .with("type_flags", kind)
-                .with("rank", rank)
-                .with("scale", scale)
-                .with("base_attack_time_ms", base_attack_time)
-                .with("money_min", gold_min)
-                .with("money_max", gold_max)
-                .with("max_level", max)
-                .with("max_level_health", max_health)
-                .with("aggro_range", 0u32)
-                .with("damage_min", low)
-                .with("damage_max", high)
-                .with("armor", armor)
-                .with("pickpocket_loot_id", pickpocket)
-                .with("skin_loot_id", skin)
-                .with("trainer_type", trainer_type)
-                .with("trainer_class", trainer_class)
-                .with("mechanic_immune_mask", mechanic_immune)
-                .with("call_for_help_range", call_for_help_range)
-                .with("school_immune_mask", school_immune)
-                .with("mana", first.mana)
-                .with("max_level_mana", max_level_mana)
-                .with("unit_class", unit_class)
-                .with("civilian", civilian)
-                .with("racial_leader", racial_leader),
-        );
+        let template = crate::load::Row::new()
+            .with("entry", entry)
+            .with("name", row.text("name")?)
+            .with("subname", row.optional_text("subname")?.unwrap_or_default())
+            .with("display_id", display)
+            .with("level", min)
+            .with("health", health)
+            .with("faction_template", faction)
+            .with("npc_flags", npc_flags)
+            .with("unit_flags", unit)
+            .with("creature_type", creature_type)
+            .with("creature_family", creature_family)
+            .with("type_flags", kind)
+            .with("rank", rank)
+            .with("scale", scale)
+            .with("base_attack_time_ms", base_attack_time)
+            .with("money_min", gold_min)
+            .with("money_max", gold_max)
+            .with("max_level", max)
+            .with("max_level_health", max_health)
+            .with("aggro_range", 0u32)
+            .with("damage_min", low)
+            .with("damage_max", high)
+            .with("armor", armor)
+            .with("pickpocket_loot_id", pickpocket)
+            .with("skin_loot_id", skin)
+            .with("trainer_type", trainer_type)
+            .with("trainer_class", trainer_class)
+            .with("mechanic_immune_mask", mechanic_immune)
+            .with("call_for_help_range", call_for_help_range)
+            .with("school_immune_mask", school_immune)
+            .with("mana", first.mana)
+            .with("max_level_mana", max_level_mana)
+            .with("unit_class", unit_class)
+            .with("civilian", civilian)
+            .with("racial_leader", racial_leader);
+        let has_events = scripted_entries.contains(&entry);
+        templates.push(with_template_behavior(
+            row, entry, has_events, template, findings,
+        )?);
         template_findings(row, entry, restored, findings)?;
     }
     let load = |table, rows| TableLoad::new(lyracore_package_delta::CREATURE_FAMILY, table, rows);
@@ -633,80 +1013,135 @@ fn templates(
     Ok(())
 }
 
+/// One vmangos `WaypointNode`: where the point is and what a patrol does on arriving there.
+#[derive(Clone, Copy)]
+struct WaypointNode {
+    at: (f32, f32, f32),
+    orientation: f32,
+    wait_ms: u32,
+    wander_yd: f32,
+    script_id: u32,
+    special_path: u32,
+}
+
+fn waypoint_node(row: &Row, owner: impl std::fmt::Display) -> Result<WaypointNode> {
+    let node = WaypointNode {
+        at: (
+            row.number("position_x")?,
+            row.number("position_y")?,
+            row.number("position_z")?,
+        ),
+        orientation: row.number("orientation")?,
+        wait_ms: row.number("waittime")?,
+        wander_yd: row.number("wander_distance")?,
+        script_id: row.number("script_id")?,
+        special_path: row.number("path_id")?,
+    };
+    anyhow::ensure!(
+        [
+            node.at.0,
+            node.at.1,
+            node.at.2,
+            node.orientation,
+            node.wander_yd
+        ]
+        .iter()
+        .all(|n| n.is_finite()),
+        "{owner}: invalid waypoint"
+    );
+    Ok(node)
+}
+
+/// The rows of `table` keyed by `key`, each owner's points in point order, as vmangos
+/// `WaypointManager::Load` keeps them: a point whose script is missing is left out.
+fn waypoint_paths(
+    dump: &impl TableRows,
+    table: &str,
+    key: &str,
+    movement_scripts: &HashSet<u32>,
+) -> Result<BTreeMap<u64, BTreeMap<u32, WaypointNode>>> {
+    let mut paths = BTreeMap::<u64, BTreeMap<u32, WaypointNode>>::new();
+    for row in dump.rows(table)?.iter() {
+        let owner: u64 = row.number(key)?;
+        let point: u32 = row.number("point")?;
+        let node = waypoint_node(row, format_args!("{table} {owner} point {point}"))?;
+        if node.script_id != 0 && !movement_scripts.contains(&node.script_id) {
+            continue;
+        }
+        anyhow::ensure!(
+            paths
+                .entry(owner)
+                .or_default()
+                .insert(point, node)
+                .is_none(),
+            "{table} {owner}: duplicate point {point}"
+        );
+    }
+    Ok(paths)
+}
+
+/// The waypoints of every spawn with waypoint movement: its own path, else its template's, as
+/// vmangos `WaypointManager::GetDefaultPath`. A point reached by a special path walks that path's
+/// points first, as `WaypointMovementGenerator::StartMove` moves by it.
 fn waypoints(
     dump: &impl TableRows,
     spawns: &[CreatureSpawnRow],
     loads: &mut Vec<TableLoad>,
-    findings: &mut Findings,
 ) -> Result<()> {
-    let mut paths = [
-        BTreeMap::<u64, BTreeMap<u32, (f32, f32, f32)>>::new(),
-        BTreeMap::new(),
-    ];
-    for (index, table, key) in [
-        (0, "creature_movement", "id"),
-        (1, "creature_movement_template", "entry"),
-    ] {
-        for row in dump.rows(table)?.iter() {
-            let owner: u64 = row.number(key)?;
-            let point: u32 = row.number("point")?;
-            if row.number::<u32>("path_id")? != 0 {
-                finding(
-                    findings,
-                    "creatures.alternate-path",
-                    format!("{table}:{owner}"),
-                );
-                continue;
-            }
-            let position = (
-                row.number::<f32>("position_x")?,
-                row.number::<f32>("position_y")?,
-                row.number::<f32>("position_z")?,
-            );
-            anyhow::ensure!(
-                [position.0, position.1, position.2]
-                    .iter()
-                    .all(|n| n.is_finite()),
-                "{table} {owner}: invalid position"
-            );
-            anyhow::ensure!(
-                paths[index]
-                    .entry(owner)
-                    .or_default()
-                    .insert(point, position)
-                    .is_none(),
-                "{table} {owner}: duplicate point {point}"
-            );
-            if row.number::<u32>("script_id")? != 0
-                || row.number::<u32>("waittime")? != 0
-                || row.number::<f32>("wander_distance")? != 0.0
-                || row.number::<f32>("orientation")? != 0.0
-            {
-                finding(
-                    findings,
-                    "creatures.waypoint-detail",
-                    format!("{table}:{owner}:{point}"),
-                );
-            }
-        }
-    }
+    let movement_scripts = dump
+        .columns("creature_movement_scripts", &["id"])?
+        .iter()
+        .map(|row| row.number::<u32>("id"))
+        .collect::<Result<HashSet<_>>>()?;
+    let own = waypoint_paths(dump, "creature_movement", "id", &movement_scripts)?;
+    let template = waypoint_paths(
+        dump,
+        "creature_movement_template",
+        "entry",
+        &movement_scripts,
+    )?;
+    let special = waypoint_paths(dump, "creature_movement_special", "id", &movement_scripts)?;
     let mut rows = Vec::new();
     for &(guid, entry, _, _, _, _, movement, _, _) in spawns {
         if movement != 2 {
             continue;
         }
-        let path = paths[0].get(&guid).or_else(|| paths[1].get(&entry));
-        if let Some(path) = path {
-            for &(x, y, z) in path.values() {
-                rows.push(
-                    crate::load::Row::new()
-                        .with("id", rows.len() + 1)
-                        .with("creature_guid", world_guid(entry, guid))
-                        .with("x", x)
-                        .with("y", y)
-                        .with("z", z),
-                );
+        let Some(path) = own.get(&guid).or_else(|| template.get(&entry)) else {
+            continue;
+        };
+        let creature_guid = world_guid(entry, guid);
+        let mut push = |node: &WaypointNode| {
+            let (x, y, z) = node.at;
+            rows.push(
+                crate::load::Row::new()
+                    .with("id", rows.len() + 1)
+                    .with("creature_guid", creature_guid)
+                    .with("x", x)
+                    .with("y", y)
+                    .with("z", z)
+                    .with("wait_ms", node.wait_ms)
+                    .with("orientation", node.orientation)
+                    .with("wander_yd", node.wander_yd)
+                    .with("script_id", node.script_id),
+            );
+        };
+        for node in path.values() {
+            // The special path ends at the point, which the point's own row then stands for.
+            // vmangos `MoveSplineInit::Launch` puts the creature's position in place of its first
+            // point.
+            let walked = special.get(&u64::from(node.special_path));
+            for step in walked
+                .into_iter()
+                .flat_map(|path| path.values().skip(1).take(path.len().saturating_sub(2)))
+            {
+                push(&WaypointNode {
+                    wait_ms: 0,
+                    wander_yd: 0.0,
+                    script_id: 0,
+                    ..*step
+                });
             }
+            push(node);
         }
     }
     loads.push(TableLoad::new(
@@ -904,39 +1339,16 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             &mut findings,
             &immunities,
         )?;
-        waypoints(dump, &population.spawns, &mut plan.loads, &mut findings)?;
+        waypoints(dump, &population.spawns, &mut plan.loads)?;
         plan.loads.extend(population.loads());
-        plan.spawns = Some(spawn_load(&population.spawns));
         let retained = population
             .spawns
             .iter()
             .map(|s| s.0)
             .collect::<HashSet<_>>();
-        for row in dump.rows("creature")?.iter() {
-            let guid: u64 = row.number("guid")?;
-            if row.number::<u32>("id")? == 0 {
-                finding(&mut findings, "creatures.spawn-entry-zero", guid);
-            }
-            if !retained.contains(&guid) {
-                continue;
-            }
-            if row.number::<u32>("spawn_flags")? & !2 != 0 {
-                finding(&mut findings, "creatures.spawn-flags", guid);
-            }
-            if row.number::<i64>("spawntimesecsmin")? != row.number::<i64>("spawntimesecsmax")? {
-                finding(&mut findings, "creatures.respawn-range", guid);
-            }
-            if row.number::<f32>("health_percent")? != 100.0
-                || row.number::<f32>("mana_percent")? != 100.0
-            {
-                finding(&mut findings, "creatures.spawn-resources", guid);
-            }
-            if row.number::<f32>("visibility_mod")? != 0.0
-                || row.number::<f32>("wander_distance")? != 0.0
-            {
-                finding(&mut findings, "creatures.spawn-distance", guid);
-            }
-        }
+        let rests = spawn_rests(dump, &retained, &mut findings)?;
+        unheld_rest_aura_findings(dump, &entries, &retained, &mut findings)?;
+        plan.spawns = Some(spawn_load(&population.spawns, &rests));
         for row in dump.rows("creature_groups")?.iter() {
             finding(
                 &mut findings,
@@ -1009,7 +1421,7 @@ pub(crate) mod tests {
 
     fn template_source() -> WorldSource {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
-        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader";
+        let fields = "entry patch unit_class level_min level_max health_multiplier damage_multiplier armor_multiplier mana_multiplier damage_variance static_flags1 static_flags2 display_total_probability display_id1 display_probability1 display_scale1 display_id2 display_probability2 display_scale2 display_id3 display_probability3 display_scale3 display_id4 display_probability4 display_scale4 faction npc_flags type pet_family rank base_attack_time gold_min gold_max pickpocket_loot_id skinning_loot_id trainer_type trainer_class spawn_spell_id totem_spell_id immunity_flags mechanic_immune_mask school_immune_mask flags_extra call_for_help_range equipment_id civilian racial_leader mount_display_id damage_school";
         let columns = fields
             .split_whitespace()
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
@@ -1053,6 +1465,9 @@ pub(crate) mod tests {
         let connection = source.fixture_connection();
         connection.execute_batch("CREATE TABLE creature (guid INTEGER, id INTEGER, id2 INTEGER, id3 INTEGER, id4 INTEGER, id5 INTEGER, spawn_flags INTEGER, map INTEGER, patch_min INTEGER, patch_max INTEGER);
             INSERT INTO creature VALUES (42,0,5090042,0,0,0,0,0,0,10);").unwrap();
+        connection
+            .execute_batch(&format!("CREATE TABLE creature_addon ({ADDON_COLUMNS})"))
+            .unwrap();
         for table in [
             "game_event_creature",
             "pool_template",
@@ -1063,6 +1478,8 @@ pub(crate) mod tests {
             "pool_gameobject_template",
             "creature_movement",
             "creature_movement_template",
+            "creature_movement_special",
+            "creature_movement_scripts",
             "creature_groups",
         ] {
             connection
@@ -1089,6 +1506,365 @@ pub(crate) mod tests {
             .iter()
             .any(|finding| finding["code"] == "creatures.spawn-entry-zero"
                 && finding["source_ids"] == serde_json::json!(["42"])));
+    }
+
+    const ADDON_COLUMNS: &str =
+        "guid INTEGER, patch INTEGER DEFAULT 0, display_id INTEGER DEFAULT 0, \
+        mount_display_id INTEGER DEFAULT -1, equipment_id INTEGER DEFAULT -1, \
+        stand_state INTEGER DEFAULT 0, sheath_state INTEGER DEFAULT 1, \
+        emote_state INTEGER DEFAULT 0, auras TEXT, PRIMARY KEY (guid, patch)";
+
+    #[test]
+    fn a_template_carries_its_rest_and_behaviour_columns() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute(
+                "UPDATE creature_template SET auras = '11966 3616', mount_display_id = 2404, \
+                 damage_school = 2, immunity_flags = 115, spawn_spell_id = 12980, \
+                 flags_extra = 20502, static_flags1 = 33554439",
+                [],
+            )
+            .unwrap();
+        let mut loads = Vec::new();
+        let mut findings = Findings::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut findings,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let named = |column| template_value(&loads, column);
+        assert_eq!(named("mount_display_id"), Value::Int(2404));
+        assert_eq!(
+            ["aura_1", "aura_2", "aura_3", "aura_4"].map(named),
+            [11_966, 3_616, 0, 0].map(Value::Int)
+        );
+        assert_eq!(named("damage_school"), Value::Int(2));
+        assert_eq!(
+            named("immunity_flags"),
+            Value::Int(114),
+            "the area bit stays on the defense row"
+        );
+        assert_eq!(named("spawn_spell_id"), Value::Int(12_980));
+        let traits = creature_traits::NO_KILL_XP
+            | creature_traits::IGNORES_SIGHT
+            | creature_traits::KEEPS_POSITIVE_AURAS
+            | creature_traits::APPEARS_DEAD;
+        assert_eq!(
+            named("traits"),
+            Value::Int(i128::from(traits)),
+            "NO_XP, IGNORE_COMBAT and the read extra flags, without MOUNTABLE, NO_LOOT and \
+             NO_PET_SCALING"
+        );
+        assert!(
+            findings.contains_key("creatures.static-behavior"),
+            "IGNORE_COMBAT is read only in part"
+        );
+        assert!(
+            !findings.contains_key("creatures.template-behavior")
+                && !findings.contains_key("creatures.auras"),
+            "the read flags, the carried Auras and the spawn spell are no findings"
+        );
+        source
+            .fixture_connection()
+            .execute("UPDATE creature_template SET static_flags1 = 7", [])
+            .unwrap();
+        let mut findings = Findings::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut Vec::new(),
+            &mut findings,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(
+            !findings.contains_key("creatures.static-behavior"),
+            "vmangos reads neither MOUNTABLE nor NO_LOOT, and NO_XP is carried"
+        );
+    }
+
+    /// The loads and findings of the fixture template flagged `UNKILLABLE`, with `script_name` and
+    /// the `events` statement run on its source.
+    pub(crate) fn unkillable_template(
+        script_name: &str,
+        events: &str,
+    ) -> (Vec<TableLoad>, Findings) {
+        let source = template_source();
+        let connection = source.fixture_connection();
+        connection
+            .execute(
+                "UPDATE creature_template SET static_flags1 = 8, script_name = ?1",
+                [script_name],
+            )
+            .unwrap();
+        connection.execute_batch(events).unwrap();
+        let mut loads = Vec::new();
+        let mut findings = Findings::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut findings,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        (loads, findings)
+    }
+
+    #[test]
+    fn only_a_template_no_script_could_end_stays_unkillable() {
+        for (script_name, events, unkillable) in [
+            ("", "", true),
+            ("boss_jeklik", "", false),
+            (
+                "",
+                "INSERT INTO creature_ai_events (creature_id) VALUES (5090042)",
+                false,
+            ),
+        ] {
+            let (loads, findings) = unkillable_template(script_name, events);
+            let traits = if unkillable {
+                creature_traits::UNKILLABLE
+            } else {
+                0
+            };
+            assert_eq!(
+                template_value(&loads, "traits"),
+                Value::Int(i128::from(traits)),
+                "{script_name} {events}"
+            );
+            assert_eq!(
+                findings.contains_key("creatures.unkillable-script"),
+                !unkillable,
+                "{script_name} {events}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_immunity_or_extra_flag_the_module_does_not_read_stays_a_finding() {
+        for unread in [
+            "immunity_flags = 128",
+            "flags_extra = 2048",
+            "flags_extra = 1024",
+            "totem_spell_id = 8187",
+        ] {
+            let source = template_source();
+            source
+                .fixture_connection()
+                .execute(&format!("UPDATE creature_template SET {unread}"), [])
+                .unwrap();
+            let mut findings = Findings::new();
+            templates(
+                &source,
+                &HashSet::from([5090042]),
+                &HashSet::new(),
+                None,
+                &mut Vec::new(),
+                &mut findings,
+                &BTreeMap::new(),
+            )
+            .unwrap();
+            assert!(
+                findings.contains_key("creatures.template-behavior"),
+                "{unread}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_aura_list_fills_four_columns_and_reports_what_does_not_fit() {
+        assert_eq!(rest_auras(""), ([0; 4], true));
+        assert_eq!(rest_auras(" 11966  3616 "), ([11_966, 3_616, 0, 0], true));
+        assert_eq!(rest_auras("1 2 3 4"), ([1, 2, 3, 4], true));
+        assert_eq!(rest_auras("1 2 3 4 5"), ([1, 2, 3, 4], false));
+        assert_eq!(rest_auras("1 x 3"), ([1, 0, 3, 0], false));
+    }
+
+    fn spawn_source(spawns: &str, addons: &str) -> WorldSource {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute_batch(&format!(
+                "CREATE TABLE creature (guid INTEGER, id INTEGER, spawn_flags INTEGER DEFAULT 0, \
+                 spawntimesecsmin INTEGER DEFAULT 300, spawntimesecsmax INTEGER DEFAULT 300, \
+                 wander_distance REAL DEFAULT 0, health_percent REAL DEFAULT 100, \
+                 mana_percent REAL DEFAULT 100, movement_type INTEGER DEFAULT 0, \
+                 visibility_mod REAL DEFAULT 0, patch_min INTEGER DEFAULT 0, \
+                 patch_max INTEGER DEFAULT 10);
+                 CREATE TABLE creature_addon ({ADDON_COLUMNS});
+                 {spawns}
+                 {addons}"
+            ))
+            .unwrap();
+        source
+    }
+
+    #[test]
+    fn a_spawn_carries_its_wander_distance_respawn_range_and_addon() {
+        let source = spawn_source(
+            "INSERT INTO creature (guid, id, spawn_flags, spawntimesecsmax, wander_distance, \
+             movement_type) VALUES (1, 5090042, 5, 600, 20, 1), (2, 5090042, 0, 300, 9, 0), \
+             (3, 5090042, 0, 300, 0, 0), (4, 5090042, 0, 300, 0, 0);",
+            "INSERT INTO creature_addon (guid, mount_display_id, stand_state, sheath_state, \
+             emote_state, auras) VALUES (2, 0, 3, 0, 233, '11966'), (3, -1, 0, 1, 0, NULL), \
+             (9, 0, 8, 1, 0, '1');",
+        );
+        let mut findings = Findings::new();
+        let rests = spawn_rests(&source, &HashSet::from([1, 2, 3, 4]), &mut findings).unwrap();
+        assert_eq!(
+            rests[&1],
+            SpawnRest {
+                wander_distance: 20.0,
+                respawn_max_secs: 600,
+                spawn_flags: 5,
+                ..SpawnRest::default()
+            }
+        );
+        assert_eq!(
+            rests[&2],
+            SpawnRest {
+                stand_state: 3,
+                sheath_state: 0,
+                emote_state: 233,
+                mount_display_id: 0,
+                auras: [11_966, 0, 0, 0],
+                ..SpawnRest::default()
+            },
+            "a spawn that does not wander drops its wander distance, as vmangos does at load"
+        );
+        assert_eq!(
+            rests.keys().copied().collect::<BTreeSet<_>>(),
+            BTreeSet::from([1, 2]),
+            "a plain spawn, a plain addon row and an addon row of no retained spawn name nothing"
+        );
+        assert_eq!(
+            findings,
+            Findings::from([("creatures.spawn-flags", BTreeSet::from(["1".to_string()]))]),
+            "the active flag is not read; the respawn range and its random spread are"
+        );
+        let loaded = spawn_load(&[(2, 5090042, 0.0, 0.0, 0.0, 0.0, 0, 300, 0)], &rests);
+        let row = &loaded.rows[0];
+        assert_eq!(row.get("stand_state"), Some(&Value::Int(3)));
+        assert_eq!(row.get("sheath_state"), Some(&Value::Int(0)));
+        assert_eq!(row.get("mount_display_id"), Some(&Value::Int(0)));
+        assert_eq!(row.get("aura_1"), Some(&Value::Int(11_966)));
+        assert_eq!(
+            row.get("wander_distance"),
+            None,
+            "a default is left to the table"
+        );
+    }
+
+    #[test]
+    fn a_spawn_value_the_row_cannot_hold_is_a_finding() {
+        let source = spawn_source(
+            "INSERT INTO creature (guid, id, spawn_flags, spawntimesecsmin, spawntimesecsmax, \
+             health_percent, mana_percent, visibility_mod) VALUES \
+             (1, 5090042, 128, 300, 300, 100, 0, 0), (2, 5090042, 0, 300, 120, 100, 100, 0), \
+             (3, 5090042, 0, 300, 300, 60, 100, 100);",
+            "INSERT INTO creature_addon (guid, display_id, equipment_id, stand_state, auras) \
+             VALUES (1, 4449, 0, 9, '1 2 3 4 5');",
+        );
+        let mut findings = Findings::new();
+        spawn_rests(&source, &HashSet::from([1, 2, 3]), &mut findings).unwrap();
+        let reported = |code: &str| {
+            findings
+                .get(code)
+                .map(|guids| guids.iter().map(String::as_str).collect::<Vec<_>>())
+                .unwrap_or_default()
+        };
+        assert_eq!(reported("creatures.spawn-flags"), ["1"]);
+        assert_eq!(reported("creatures.respawn-range"), ["2"]);
+        assert_eq!(reported("creatures.spawn-distance"), ["3"]);
+        assert_eq!(reported("creatures.addon-state"), ["1"]);
+        assert_eq!(reported("creatures.addon-display"), ["1"]);
+        assert_eq!(reported("creatures.addon-equipment"), ["1"]);
+        assert_eq!(reported("creatures.auras"), ["creature_addon:1"]);
+        assert_eq!(reported("creatures.spawn-resources"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_rest_spell_that_holds_no_aura_is_a_finding() {
+        let source = spawn_source(
+            "",
+            "INSERT INTO creature_addon (guid, auras) VALUES (1, '1 3 5'), (2, '4'), (3, '4');",
+        );
+        let columns = "attributesEx effect1 effect2 effect3 effectApplyAuraName1 \
+                       effectApplyAuraName2 effectApplyAuraName3"
+            .split_whitespace()
+            .map(|name| format!("{name} INTEGER DEFAULT 0"))
+            .collect::<Vec<_>>()
+            .join(",");
+        source
+            .fixture_connection()
+            .execute_batch(&format!(
+                "CREATE TABLE spell_template (entry INTEGER, build INTEGER DEFAULT 5875, \
+                 {columns}, PRIMARY KEY (entry,build));
+                 INSERT INTO spell_template (entry, attributesEx, effect1, effectApplyAuraName1) \
+                 VALUES (1, 0, 6, 4), (2, 0, 6, 23), (3, 4, 6, 23), (4, 0, 3, 0), (5, 0, 40, 0);
+                 UPDATE creature_template SET auras = '2';"
+            ))
+            .unwrap();
+        let mut findings = Findings::new();
+        unheld_rest_aura_findings(
+            &source,
+            &HashSet::from([5_090_042]),
+            &HashSet::from([1, 2]),
+            &mut findings,
+        )
+        .unwrap();
+
+        assert_eq!(
+            findings["creatures.auras"],
+            BTreeSet::from([
+                "creature_addon:2".to_string(),
+                "creature_template:5090042".to_string()
+            ]),
+            "spell 1 and channeled spell 3 hold an Aura, and Dual Wield 5 gives a creature nothing"
+        );
+    }
+
+    #[test]
+    fn a_spawn_starts_short_only_when_its_template_does_not_regenerate() {
+        let source = spawn_source(
+            "INSERT INTO creature (guid, id, health_percent, mana_percent) VALUES \
+             (1, 5090042, 29, 0), (2, 5090042, 0, 100);",
+            "",
+        );
+        let read = |findings: &mut Findings| {
+            spawn_rests(&source, &HashSet::from([1, 2]), findings).unwrap()
+        };
+        let mut findings = Findings::new();
+        assert_eq!(
+            read(&mut findings),
+            HashMap::new(),
+            "vmangos refills a spawn whose template regenerates"
+        );
+        source
+            .fixture_connection()
+            .execute(
+                "UPDATE creature_template SET static_flags1 = 1024, unit_class = 2",
+                [],
+            )
+            .unwrap();
+        let rests = read(&mut findings);
+        assert_eq!((rests[&1].health_percent, rests[&1].mana_percent), (29, 0));
+        assert_eq!(
+            findings["creatures.spawn-resources"],
+            BTreeSet::from(["2".to_string()]),
+            "a spawn at no health loads dead, which a spawn row cannot say"
+        );
     }
 
     #[test]
@@ -1457,12 +2233,52 @@ pub(crate) mod tests {
         assert_eq!(extrapolated_stat(0.0, 5.0, 3, 2, false), 10.0);
     }
 
+    const PASSED: &str = "wait_ms=0,orientation=0,wander_yd=0,script_id=0";
+
+    #[test]
+    fn a_waypoint_keeps_its_wait_facing_wander_and_script_and_walks_its_special_path_first() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch("CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            INSERT INTO creature_movement VALUES (1,2,0,10,20,30,7,5000,3,1.5);
+            INSERT INTO creature_movement VALUES (1,1,0,1,2,3,0,0,0,100);
+            INSERT INTO creature_movement VALUES (1,3,90,50,60,70,0,0,0,0);
+            INSERT INTO creature_movement VALUES (1,4,0,80,90,100,8,0,0,0);
+            CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_special (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            INSERT INTO creature_movement_special VALUES (90,0,0,7,7,7,0,0,0,0);
+            INSERT INTO creature_movement_special VALUES (90,1,0,40,41,42,0,9000,0,0);
+            INSERT INTO creature_movement_special VALUES (90,2,0,50,60,70,0,0,0,0);
+            CREATE TABLE creature_movement_scripts (id INTEGER);
+            INSERT INTO creature_movement_scripts VALUES (7);").unwrap();
+        let source = crate::world_source::WorldSource::fixture(connection);
+        let mut loads = Vec::new();
+        waypoints(
+            &source,
+            &[(1, 10, 0.0, 0.0, 0.0, 0.0, 2, 60, 0)],
+            &mut loads,
+        )
+        .unwrap();
+        let guid = world_guid(10, 1);
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_creature_waypoint"),
+            [
+                format!("id=1,creature_guid={guid},x=1,y=2,z=3,wait_ms=0,orientation=100,wander_yd=0,script_id=0"),
+                format!("id=2,creature_guid={guid},x=10,y=20,z=30,wait_ms=5000,orientation=1.5,wander_yd=3,script_id=7"),
+                format!("id=3,creature_guid={guid},x=40,y=41,z=42,{PASSED}"),
+                format!("id=4,creature_guid={guid},x=50,y=60,z=70,{PASSED}"),
+            ],
+            "point 4 names a script vmangos does not have and is left out"
+        );
+    }
+
     #[test]
     fn only_waypoint_movement_emits_source_paths() {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
             INSERT INTO creature_movement VALUES (1,1,0,10,20,30,0,0,0,0);
             CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_special (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_scripts (id INTEGER);
             INSERT INTO creature_movement_template VALUES (10,1,0,40,50,60,0,0,0,0);").unwrap();
         let source = crate::world_source::WorldSource::fixture(connection);
         for movement in [0, 1, 2, 3] {
@@ -1471,14 +2287,20 @@ pub(crate) mod tests {
                 (2, 10, 0.0, 0.0, 0.0, 0.0, movement, 60, 0),
             ];
             let mut loads = Vec::new();
-            waypoints(&source, &spawns, &mut loads, &mut Findings::new()).unwrap();
+            waypoints(&source, &spawns, &mut loads).unwrap();
             let rows = crate::load::loaded_text(&loads, "game_creature_waypoint");
             if movement == 2 {
                 assert_eq!(
                     rows,
                     [
-                        format!("id=1,creature_guid={},x=10,y=20,z=30", world_guid(10, 1)),
-                        format!("id=2,creature_guid={},x=40,y=50,z=60", world_guid(10, 2)),
+                        format!(
+                            "id=1,creature_guid={},x=10,y=20,z=30,{PASSED}",
+                            world_guid(10, 1)
+                        ),
+                        format!(
+                            "id=2,creature_guid={},x=40,y=50,z=60,{PASSED}",
+                            world_guid(10, 2)
+                        ),
                     ]
                 );
             } else {
@@ -1876,12 +2698,14 @@ pub(crate) mod tests {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
             INSERT INTO creature_movement VALUES (1,1,0,10,20,30,0,0,0,0);
-            CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);").unwrap();
+            CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_special (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+            CREATE TABLE creature_movement_scripts (id INTEGER);").unwrap();
         let paths = crate::world_source::WorldSource::fixture(connection);
         let spawns = [(1, 5090042, 0.0, 0.0, 0.0, 0.0, 2, 60, 0)];
-        waypoints(&paths, &spawns, &mut loads, &mut Findings::new()).unwrap();
+        waypoints(&paths, &spawns, &mut loads).unwrap();
         loads.extend(crate::creature_population::tests::sample_loads());
-        loads.push(spawn_load(&spawns));
+        loads.push(spawn_load(&spawns, &HashMap::new()));
         loads
     }
 

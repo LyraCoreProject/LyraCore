@@ -77,6 +77,7 @@ pub(crate) mod at {
     pub const TARGET_Y: &str = "target_position_y";
     pub const TARGET_Z: &str = "target_position_z";
     pub const TARGET_O: &str = "target_orientation";
+    pub const REQUIRED_CONDITION: &str = "required_condition";
 }
 
 pub(crate) mod it {
@@ -181,6 +182,7 @@ pub(crate) mod qt {
     pub const REQUIRED_MIN_REP_VALUE: &str = "RequiredMinRepValue";
     pub const REQUIRED_MAX_REP_FACTION: &str = "RequiredMaxRepFaction";
     pub const REQUIRED_MAX_REP_VALUE: &str = "RequiredMaxRepValue";
+    pub const REQUIRED_CONDITION: &str = "RequiredCondition";
     // LimitTime is seconds after acceptance; zero means untimed.
     pub const LIMIT_TIME: &str = "LimitTime";
     pub const QUEST_FLAGS: &str = "QuestFlags";

@@ -250,6 +250,9 @@ fn effect_index(effect_id: u64) -> u8 {
 
 /// A unit's own Character, or its owner's: vmangos `GetCharmerOrOwnerPlayerOrPlayerItself`.
 fn character_of(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
+    if unit.is_player() {
+        return Some(crate::spell::charm::answering_character(ctx, unit));
+    }
     crate::pvp::affecting_character(ctx, unit).map(|character| character.guid)
 }
 
@@ -276,7 +279,10 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         });
     let mut units: Vec<WorldEntity> = match area.reach {
         Reach::Pet => owner.into_iter().collect(),
-        Reach::Party => match party_members(ctx, owner_guid).filter(|_| owner_is_player) {
+        Reach::Party => match owner_is_player
+            .then(|| party_members(ctx, owner_guid))
+            .flatten()
+        {
             Some(members) => members
                 .into_iter()
                 .filter(|member| member_gains(ctx, area, owner_guid, member))

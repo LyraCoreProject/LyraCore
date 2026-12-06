@@ -1,7 +1,7 @@
 schema_version = 1
 id = "trainer_offers"
 system = "trainers"
-scope = "A trainer offers spells under their skill and riding requirements."
+scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class."
 requests = []
 replies = []
 dependencies = []
@@ -11,6 +11,8 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "importer/src/world_import_trainers.rs", function = "selected_shared_offers_win_and_skill_steps_replace_synthetic_tiers", rung = "unit" },
+    { path = "crates/lyracore-shared/src/trainer.rs", function = "a_pet_trainer_serves_only_hunters_whatever_its_trainer_class", rung = "unit" },
+    { path = "crates/lyracore-shared/src/trainer.rs", function = "mount_and_profession_trainers_serve_every_class_even_with_a_populated_trainer_class", rung = "unit" },
 ]
 
 [vmangos]

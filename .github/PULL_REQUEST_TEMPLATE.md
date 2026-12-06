@@ -13,9 +13,9 @@ Closes #
 
 ## What you verified
 
-<!-- CI runs fmt, clippy, the unit, durable, native and Runtime Script checks on this PR (see
-     .github/workflows and docs/testing.md). Do not run them locally; link the green run. List here
-     what CI does not cover. -->
+<!-- CI runs fmt, clippy and the unit checks on every push, and the durable and native checks
+     once the `full-ci` label is added (see .github/workflows). Do not run them locally; link the
+     green run. List here what CI does not cover. -->
 
 - [ ] CI is green: <link to the run>
 
@@ -24,7 +24,6 @@ Other checks:
 - [ ] Comment review per `CODING_STANDARDS.md#comment-review`: state the scope and result.
 - [ ] Module or schema changes: a plain `spacetime publish` against your local stack migrates cleanly (**never** `publish -c`)
 - [ ] `shellcheck --severity=warning` on any shell script you changed
-- [ ] Markdown links you added resolve
 
 Higher rungs, if the change reaches them — no rung substitutes for another
 (*unit-test green is not suite green is not played green is not measured green*):
