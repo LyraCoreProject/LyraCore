@@ -913,7 +913,7 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
             .into_iter()
             .filter_map(|guid| online_participant(ctx, guid))
             .collect();
-        super::realm_communication::fan_out(ctx, recipients, vec![packet], None);
+        super::realm_communication::fan_out(ctx, recipients, vec![packet], None, false);
         return true;
     }
     for guid in recipients {

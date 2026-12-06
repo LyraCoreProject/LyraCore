@@ -809,9 +809,38 @@ Found in step 4.1; not done there.
   4,300 players per World Shard instead of 270. At worst, when every audience spans every World
   Shard, it carries 3 × 0.02 × N × P in a burst: about 1,900 players at N = 4 and 940 at N = 8.
   With the mix above the command lane now binds first (3,300 at N = 4); its `/who` term is the only
-  one that grows with N and is ordered with nothing, so it would be the first to move to a lane of its own. A Realm with Shards
-  on different hosts must measure its round trip before it relies on one lane of either kind. Step
-  4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
+  one that grows with N and is ordered with nothing, so it would be the first to move to a lane of its own.
+
+  A crossing Character adds hand-back traffic. A Realm chat line that reaches a source World Shard
+  while a recipient's Transfer is pending, or after a Transfer released the recipient's connection
+  there in the last 15 s, goes back to the Realm Shard as one kind 9 call on that Shard's command
+  lane; a connection that simply ended hands nothing back, so a Native Host that drops a World
+  Shard's 2,000 connections adds no calls. The Realm Shard keeps the line until the recipient
+  arrives elsewhere and then sends it once, as a one-recipient Fan-out on the target's delivery
+  lane, which the target parks until adoption. For C Characters crossing for W seconds while they
+  hear r lines a second, that is C × r × W calls and as many rows, and no resend. In the boat case,
+  40 Characters of a raid crossing at once for up to about 2 s, the mix's raid rate in a threefold
+  burst (0.6 lines a second) makes 48 calls and 48 rows; a raid chatting 5 lines a second makes 400
+  of each, about 0.65 s of the source's command lane (610 calls a second) and about a second of the
+  target's delivery lane. A kept line is looked at again once a second until its recipient arrives,
+  at most 2 reducers each in the boat case.
+
+  To name a line it sent, the Realm Shard keeps each answered Fan-out a recipient in transit may
+  need until the line expires, 15 s after it was spoken. A row carries the packets and 32 bytes a
+  recipient, about 0.9 KB with the mix above; at P = 2,000 and N = 4 a World Shard's rows come to
+  about 1,050 (0.9 MB), and the Realm Shard holds every World Shard's, about 3.7 MB, three times
+  that in a burst. The Realm Shard keeps about 8 MB of answered rows per World Shard
+  (`game_realm_fan_out_lane.kept`, which counts packets and recipients but not each row's own
+  fields); past that an answered row goes at once, and a recipient in transit misses that line.
+  The 1,000 Fan-outs `queued` counts, at most about 32 KB each, and the kept rows come to about
+  40 MB per World Shard, but that is not a bound: `queued` does not count a refused Fan-out waiting
+  250 ms to go again, so a World Shard that refuses every Fan-out leaves the Realm Shard holding
+  every line sent to it in the last 15 s. One reaper deletes expired rows
+  once a second while any exist, instead of one scheduled reducer per row, which would be about 280
+  a second at P = 2,000 and N = 4.
+
+  A Realm with Shards on different hosts must measure its round trip before it relies on one lane of
+  either kind. Step 4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
   [decision 8](#8-one-transfer-saga).
 - Whether dropping an outbox table removes its `st_outbound_stream` rows.
 - Row counts of the old tables on the production Shard. This proposal read no production state.

@@ -27,7 +27,7 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "On a split Realm, a party, raid, guild or officer line reaches no Character in a cross-Shard Transfer or a login Handoff: the source World Shard skips a Character whose Transfer is pending, and a Fan-out that reaches the target before adoption finds no World Session. vmangos queues party and raid lines to every Group member's session (Group::BroadcastPacket, Group.cpp:1485) and guild lines to every member it finds, in the world or not (Guild::BroadcastToGuild, Guild.cpp:613)."
+description = "On a split Realm, a party, raid, guild or officer line spoken during a login can miss the Character. From world_entry_answered writing the new World Session's away record until the World Shard's presence report lands on the Realm Shard after adoption, the Realm Shard addresses the connection it was last told of: a login on a new connection gets none of these lines, and a re-entry from character selection on the same connection gets party and raid lines (parked until adoption) but not guild and officer lines, since counts_online is false until presence arrives. vmangos links the Group and finds the guild member from HandlePlayerLogin on, so it delivers them (Group::BroadcastPacket, Group.cpp:1485; Guild::BroadcastToGuild, Guild.cpp:613)."
 path = "module/src/native/realm_communication.rs"
-symbol = "reach"
+symbol = "fan_out"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"

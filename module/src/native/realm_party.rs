@@ -1651,6 +1651,7 @@ pub(crate) fn relay_chat(ctx: &ReducerContext, line: &crate::realm_chat::RealmCh
         recipients,
         vec![(packet.opcode, packet.body)],
         line.ignorable.then_some(line.speaker_guid),
+        true,
     );
 }
 
