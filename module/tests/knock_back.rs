@@ -175,10 +175,15 @@ fn a_knock_back_breaks_a_creatures_cast_and_leaves_it_where_it_stands() {
         "debug_spawn_at_feet",
         &[&CHARACTER.to_string(), &TEST_WOLF_ENTRY.to_string(), "2"],
     );
-    let wolf = shard.query_rows(&format!(
-        "SELECT guid, x, y, z FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-    ));
-    let guid = wolf[0]["guid"].clone();
+    // The seeded world already holds a test wolf; the spawned one has the highest guid.
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid, x, y, z FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .into_iter()
+        .max_by_key(|row| number::<u64>(row, "guid"))
+        .unwrap();
+    let guid = wolf["guid"].clone();
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = true WHERE guid = {guid}"
     ));
@@ -200,9 +205,11 @@ fn a_knock_back_breaks_a_creatures_cast_and_leaves_it_where_it_stands() {
         shard.query_rows(&casting).is_empty(),
         "vmangos `Unit::KnockBack` interrupts the unit's cast"
     );
-    let after = shard.query_rows(&format!(
-        "SELECT guid, x, y, z FROM game_world_entity WHERE guid = {guid}"
-    ));
+    let after = shard
+        .query_rows(&format!(
+            "SELECT guid, x, y, z FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .remove(0);
     assert_eq!(
         after, wolf,
         "vmangos moves only a Character a knock back throws"
