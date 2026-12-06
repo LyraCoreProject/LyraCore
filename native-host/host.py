@@ -220,9 +220,14 @@ class Host:
     def rows(self, query, database=None):
         return self.sql(query, database)[0]['rows']
 
-    def refused_reports(self, database=None):
-        """Whether a Peer Report of `database` waits to be built again after a failed send."""
-        return any(attempt > 0 for [attempt] in self.rows('SELECT attempt FROM game_peer_report_due', database))
+    def refused_reports(self, database=None, peer=None):
+        """Whether a Peer Report of `database` to `peer` waits to be built again after a failed send."""
+        where = f" WHERE peer = {self.identity(peer)['__identity__']}" if peer else ''
+        return any(attempt > 0 for [attempt] in self.rows(f'SELECT attempt FROM game_peer_report_due{where}', database))
+
+    def retried_calls(self, kind, database=None):
+        """The Peer Calls of `kind` that wait in `database` to be sent again."""
+        return [call for [call] in self.rows('SELECT call FROM game_peer_call_retry', database) if call[2] == kind]
 
     def wait_until(self, condition, message, timeout=SETTLE_SECONDS, interval=0.05):
         """Returns the first truthy result of `condition()`, or raises AssertionError(message)."""

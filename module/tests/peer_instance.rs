@@ -136,9 +136,9 @@ impl Realm {
             0,
             "the Instance host holds a lease for a refused entry"
         );
-        assert_eq!(
-            self.in_flight(&self.realm),
-            0,
+        // The Realm Shard's Answer goes when its result returns, after the first Shard settled.
+        assert!(
+            poll_until(Duration::from_secs(10), || self.in_flight(&self.realm) == 0),
             "an Instance call is left on the Realm Shard"
         );
     }

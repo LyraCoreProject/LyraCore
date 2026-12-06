@@ -38,10 +38,11 @@ def check(host, worlds, character, received):
     host.wait_until(lambda: len(host.rows('SELECT guid FROM game_guild_character')) >= 4,
         'guild presence did not reach the Realm')
 
+    # Guild commands never resend, and the ignores the invite checks ride the guild facts.
     def settled(shard):
         host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 8', shard)
-        and not host.rows('SELECT id FROM game_peer_call_retry', shard)
-            and not host.rows('SELECT guid FROM game_character_fact_report', shard),
+            and not host.rows('SELECT guid FROM game_character_fact_report', shard)
+            and not host.rows('SELECT guid FROM game_character_guild_fact_report', shard),
             'guild requests did not settle')
 
     def command(kind, name, result):

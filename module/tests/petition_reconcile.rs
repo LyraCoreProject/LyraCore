@@ -1092,13 +1092,22 @@ fn a_turn_in_the_realm_shard_cannot_run_keeps_the_charter_and_the_petition() {
     let money = realm.money();
     realm.outage(true);
     realm.turn_in(&mut wire, charter);
-    let shard = &realm.world.shard;
+    // The notice comes from the step settling Undelivered, so the Realm Shard can no longer run it.
     assert!(
-        poll_until(Duration::from_secs(30), || shard
-            .query_rows("SELECT operation FROM game_guild_transaction")
-            .iter()
-            .all(|row| !row["operation"].contains("turn_in"))),
-        "the turn-in did not settle"
+        receives(&mut wire, SMSG_NOTIFICATION, b"Guild request unavailable"),
+        "the turn-in was not answered Undelivered"
+    );
+    // Settling it starts the Reconcile that resends until the outage ends.
+    let operations = realm
+        .world
+        .shard
+        .query_rows("SELECT operation FROM game_guild_transaction");
+    assert_eq!(operations.len(), 1);
+    assert!(operations[0]["operation"].contains("reconcile"));
+    assert_eq!(
+        realm.charters(),
+        1,
+        "the Undelivered turn-in took the charter"
     );
     realm.outage(false);
     realm.settled_everywhere();
@@ -1175,19 +1184,21 @@ fn an_abandoned_close_settles_and_the_next_reconcile_closes_the_petition() {
     realm.outage(true);
     realm.sell_and_log_out(&mut wire, vendor, charter);
     let shard = &realm.world.shard;
+    // A retry row can fire and be replaced between reading its id and abandoning it.
     assert!(
-        poll_until(Duration::from_secs(30), || !shard
+        poll_until(Duration::from_secs(30), || shard
             .query_rows("SELECT id FROM game_peer_call_retry")
-            .is_empty()),
+            .first()
+            .is_some_and(|retry| shard
+                .call("operator_abandon_peer_call", &[&retry["id"]])
+                .status
+                .success())),
         "the charter's Close did not wait to resend"
     );
-    let retry = shard.query_rows("SELECT id FROM game_peer_call_retry")[0]["id"].clone();
-    shard.assert_call("operator_abandon_peer_call", &[&retry]);
     // The Close settles; the Reconcile that follows it waits for the Realm Shard instead.
-    assert!(shard
-        .query_rows("SELECT operation FROM game_guild_transaction")
-        .iter()
-        .all(|row| !row["operation"].contains("close")));
+    let operations = shard.query_rows("SELECT operation FROM game_guild_transaction");
+    assert_eq!(operations.len(), 1);
+    assert!(operations[0]["operation"].contains("reconcile"));
     assert_eq!(realm.petition_charter(), Some(charter));
     realm.outage(false);
     realm.settled_everywhere();

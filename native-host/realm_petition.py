@@ -19,9 +19,11 @@ def insert(host, shard, table, row):
 
 
 def settled(host, shard, guid):
+    # Retry, call, retry: a resend commits its call before its retry row goes.
     host.wait_until(lambda: not host.rows(f'SELECT guid FROM game_guild_transaction WHERE guid = {guid}', shard)
+        and not host.retried_calls(8, shard)
         and not host.rows('SELECT id FROM game_peer_call WHERE kind = 8', shard)
-        and not host.rows('SELECT id FROM game_peer_call_retry', shard), 'guild transaction did not settle')
+        and not host.retried_calls(8, shard), 'guild transaction did not settle')
 
 
 def enter(client, guid):
