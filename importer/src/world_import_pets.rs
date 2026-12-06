@@ -324,23 +324,45 @@ pub(crate) mod tests {
 
     const INTEGER: &str = "INTEGER";
 
+    const SPELL_COLUMNS: [(&str, &str); 12] = [
+        ("entry", INTEGER),
+        ("build", INTEGER),
+        ("effect1", INTEGER),
+        ("effect2", INTEGER),
+        ("effect3", INTEGER),
+        ("effectApplyAuraName1", INTEGER),
+        ("effectApplyAuraName2", INTEGER),
+        ("effectApplyAuraName3", INTEGER),
+        ("effectTriggerSpell1", INTEGER),
+        ("effectImplicitTargetA1", INTEGER),
+        ("effectImplicitTargetA2", INTEGER),
+        ("effectImplicitTargetA3", INTEGER),
+    ];
+
+    /// A `spell_template` row with one effect, aimed at the caster unless it deals damage.
+    fn spell(
+        entry: i64,
+        effect: i64,
+        aura: i64,
+        trigger: i64,
+    ) -> [(&'static str, rusqlite::types::Value); 12] {
+        [
+            ("entry", N(entry)),
+            ("build", N(5875)),
+            ("effect1", N(effect)),
+            ("effect2", N(0)),
+            ("effect3", N(0)),
+            ("effectApplyAuraName1", N(aura)),
+            ("effectApplyAuraName2", N(0)),
+            ("effectApplyAuraName3", N(0)),
+            ("effectTriggerSpell1", N(trigger)),
+            ("effectImplicitTargetA1", N(if effect == 2 { 6 } else { 1 })),
+            ("effectImplicitTargetA2", N(0)),
+            ("effectImplicitTargetA3", N(0)),
+        ]
+    }
+
     fn pet_source() -> crate::world_source::WorldSource {
-        let spell = |entry, effect, aura, trigger| {
-            [
-                ("entry", N(entry)),
-                ("build", N(5875)),
-                ("effect1", N(effect)),
-                ("effect2", N(0)),
-                ("effect3", N(0)),
-                ("effectApplyAuraName1", N(aura)),
-                ("effectApplyAuraName2", N(0)),
-                ("effectApplyAuraName3", N(0)),
-                ("effectTriggerSpell1", N(trigger)),
-                ("effectImplicitTargetA1", N(if effect == 2 { 6 } else { 1 })),
-                ("effectImplicitTargetA2", N(0)),
-                ("effectImplicitTargetA3", N(0)),
-            ]
-        };
         let template = |entry, list| {
             [
                 ("entry", N(entry)),
@@ -402,20 +424,7 @@ pub(crate) mod tests {
         sqlite_fixture(&[
             FixtureTable {
                 name: "spell_template",
-                columns: &[
-                    ("entry", INTEGER),
-                    ("build", INTEGER),
-                    ("effect1", INTEGER),
-                    ("effect2", INTEGER),
-                    ("effect3", INTEGER),
-                    ("effectApplyAuraName1", INTEGER),
-                    ("effectApplyAuraName2", INTEGER),
-                    ("effectApplyAuraName3", INTEGER),
-                    ("effectTriggerSpell1", INTEGER),
-                    ("effectImplicitTargetA1", INTEGER),
-                    ("effectImplicitTargetA2", INTEGER),
-                    ("effectImplicitTargetA3", INTEGER),
-                ],
+                columns: &SPELL_COLUMNS,
                 key: &["entry", "build"],
                 rows: &[
                     &spell(3110, 6, 0, 0),
