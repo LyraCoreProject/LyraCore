@@ -325,8 +325,9 @@ fn outer_dungeon(ctx: &ReducerContext, map_id: u32) -> Option<u32> {
     }
     entrances(ctx, map_id)
         .into_iter()
-        .filter(|(_, from)| *from != map_id)
-        .find_map(|(_, from)| crate::instance::dungeon_row(ctx, from).map(|outer| outer.id))
+        .filter(|(_, from)| *from != map_id && crate::instance::dungeon_row(ctx, *from).is_some())
+        .min_by_key(|(entrance, _)| entrance.trigger_id)
+        .map(|(_, from)| from)
 }
 
 fn is_on_the_way_to(ctx: &ReducerContext, dungeon: u32, corpse_map: u32) -> bool {

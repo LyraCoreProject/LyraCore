@@ -2368,10 +2368,8 @@ fn rest_area_rejects_a_flyer_above_the_goldshire_inn() {
     assert_eq!(flyer["player_flags"], "0");
 }
 
-/// A Character resting at a tavern takes a 400 yard flight: Elwynn, then `middle`, then Westfall.
+/// Starts a 130 yard flight from a tavern: Elwynn, one terrain cell of `middle`, then Westfall.
 fn fly_from_a_tavern(name: &str, middle: u32) -> (Standalone, ReducerConnection, u64) {
-    use std::collections::BTreeMap;
-
     let (shard, passenger, _) = fixture(name);
     shard.insert_row(
         "game_area_trigger",
@@ -2409,30 +2407,26 @@ fn fly_from_a_tavern(name: &str, middle: u32) -> (Standalone, ReducerConnection,
         ],
     );
     let y_cell = lyracore_shared::terrain::cell_index(0.0).unwrap();
-    let mut areas = BTreeMap::new();
-    for x in (0..=400).step_by(5) {
-        let cell = lyracore_shared::terrain::cell_index(x as f32).unwrap();
-        let area = if x < 100 {
-            12
-        } else if x < 200 {
-            middle
-        } else {
-            40
-        };
-        areas.entry(cell).or_insert(area);
-    }
-    let cells = areas
-        .into_iter()
-        .map(|(cell, area)| taxi_route::terrain_cell(area, (cell, y_cell)))
-        .collect::<Vec<_>>()
-        .join(",");
+    let cells = [
+        (0.0, 12),
+        (16.0, 12),
+        (50.0, middle),
+        (83.0, 40),
+        (116.0, 40),
+    ]
+    .map(|(x, area)| {
+        let x_cell = lyracore_shared::terrain::cell_index(x).unwrap();
+        taxi_route::terrain_cell(area, (x_cell, y_cell))
+    })
+    .join(",");
     shard.assert_call("debug_put_terrain_cells", &["0", &format!("[{cells}]")]);
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = 0, x = 0, y = 0, z = 0, zone_id = 0 WHERE guid = {passenger}"
     ));
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     let connection = enter(&shard, passenger);
     assert_eq!(resting(&shard, passenger), ("true".into(), "32".into()));
-    start_taxi_flight(&shard, passenger, 400);
+    start_taxi_flight(&shard, passenger, 130);
     (shard, connection, passenger)
 }
 
@@ -2444,40 +2438,29 @@ fn resting(shard: &Standalone, guid: u64) -> (String, String) {
     (row["resting"].clone(), row["player_flags"].clone())
 }
 
-/// The rest state of a flyer still in the air over Westfall.
-fn resting_over_westfall(shard: &Standalone, passenger: u64) -> (String, String) {
-    assert!(lyracore_test_support::poll_until(
-        Duration::from_secs(20),
-        || {
-            shard.query_rows(&format!(
-                "SELECT zone_id FROM game_world_entity WHERE guid = {passenger}"
-            ))[0]["zone_id"]
-                == "40"
-        }
-    ));
-    let state = resting(shard, passenger);
-    assert!(
-        !shard
-            .query_rows(&format!(
-                "SELECT character_guid FROM game_active_taxi_flight WHERE character_guid = {passenger}"
-            ))
-            .is_empty(),
-        "the flyer landed before its rest state was read"
-    );
-    state
+fn in_the_air(shard: &Standalone, passenger: u64) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT character_guid FROM game_active_taxi_flight WHERE character_guid = {passenger}"
+        ))
+        .is_empty()
 }
 
-fn wait_for_landing(shard: &Standalone, passenger: u64) {
-    assert!(lyracore_test_support::poll_until(
-        Duration::from_secs(20),
-        || {
-            shard
-                .query_rows(&format!(
-                    "SELECT character_guid FROM game_active_taxi_flight WHERE character_guid = {passenger}"
-                ))
-                .is_empty()
-        }
-    ));
+/// Flies 3.5 s at 32 yd/s, which ends over Westfall with the flight still active.
+fn resting_over_westfall(shard: &Standalone, passenger: u64) -> (String, String) {
+    shard.assert_call("debug_advance_roll_batch", &["70"]);
+    assert!(in_the_air(shard, passenger));
+    let flyer = &shard.query_rows(&format!(
+        "SELECT zone_id FROM game_world_entity WHERE guid = {passenger}"
+    ))[0];
+    assert_eq!(flyer["zone_id"], "40");
+    resting(shard, passenger)
+}
+
+fn resting_after_landing(shard: &Standalone, passenger: u64) -> (String, String) {
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert!(!in_the_air(shard, passenger));
+    resting(shard, passenger)
 }
 
 #[test]
@@ -2489,8 +2472,10 @@ fn a_tavern_rest_lasts_through_a_flight_until_landing_checks_it_again() {
         resting_over_westfall(&shard, passenger),
         ("true".into(), "32".into())
     );
-    wait_for_landing(&shard, passenger);
-    assert_eq!(resting(&shard, passenger), ("false".into(), "0".into()));
+    assert_eq!(
+        resting_after_landing(&shard, passenger),
+        ("false".into(), "0".into())
+    );
 }
 
 #[test]
@@ -2503,8 +2488,10 @@ fn a_flight_over_a_capital_replaces_a_tavern_rest_with_a_city_rest() {
         resting_over_westfall(&shard, passenger),
         ("false".into(), "0".into())
     );
-    wait_for_landing(&shard, passenger);
-    assert_eq!(resting(&shard, passenger), ("false".into(), "0".into()));
+    assert_eq!(
+        resting_after_landing(&shard, passenger),
+        ("false".into(), "0".into())
+    );
 }
 
 #[test]

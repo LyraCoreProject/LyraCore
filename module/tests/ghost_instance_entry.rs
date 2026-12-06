@@ -1,6 +1,8 @@
 mod support;
 
+use lyracore_shared::condition::ConditionKind;
 use lyracore_shared::constants::player_flags;
+use lyracore_shared::faction::TEAM_HORDE;
 use lyracore_shared::quest::objective_kind;
 use lyracore_shared::spell::taxonomy::*;
 use serde_json::json;
@@ -20,6 +22,7 @@ const TO_BLACKROCK_DEPTHS: u32 = 5_340_003;
 const RAID_ENTRANCE_IN_DEPTHS: u32 = 5_340_000;
 const EXPLORE_TRIGGER: u32 = 5_340_004;
 const EXPLORE_QUEST: u32 = 5_340_100;
+const HORDE_ONLY: u32 = 5_340_200;
 const AREA_TRIGGER_MESSAGE: u16 = 0x2b8;
 const INVITE: &str = "0";
 const ACCEPT: &str = "1";
@@ -277,7 +280,30 @@ fn a_ghost_whose_corpse_is_in_an_inner_dungeon_lands_at_its_entrance() {
         );
     }
     let max_health = release_with_corpse_on(&shard, DEADMINES_GHOST, RAID_MAP);
+    shard.insert_row(
+        "game_gossip_condition",
+        &[
+            ("condition_id", &HORDE_ONLY),
+            ("kind", &ConditionKind::Team.code()),
+            ("value_1", &TEAM_HORDE),
+        ],
+    );
+    let require_inside = |condition: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_areatrigger_teleport SET condition_id = {condition} \
+             WHERE trigger_id = {RAID_ENTRANCE_IN_DEPTHS}"
+        ));
+    };
 
+    // The inner entrance's condition decides, not that of the trigger the ghost walks into.
+    require_inside(HORDE_ONLY);
+    enter_trigger(&shard, DEADMINES_GHOST, TO_BLACKROCK_DEPTHS);
+    let refused = entity(&shard, DEADMINES_GHOST);
+    assert_eq!(refused["map_id"], "0");
+    assert_eq!(refused["dead"], "true");
+    assert!(has_resurrectable_corpse(&shard, DEADMINES_GHOST));
+
+    require_inside(0);
     enter_trigger(&shard, DEADMINES_GHOST, TO_BLACKROCK_DEPTHS);
 
     let landed = character(&shard, DEADMINES_GHOST);
